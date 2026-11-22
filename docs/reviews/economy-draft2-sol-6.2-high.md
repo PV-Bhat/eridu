@@ -1,0 +1,13 @@
+Draft 2 adopts most of my draft 1 requests correctly. The subsistence crew removes unfed housing spam, skipping final-day consumption closes the vaulting exploit, and escrow stays in wealth. The phase order, partial deliveries, cumulative demolition refunds, six-day deadline, runner requirements and deferred benchmark checks are in place. The first-delivery payout rule resolves my tie-break concern, though it differs from Neon’s requested settlement-day order. Four contributors delivering five units each get `4 × 22 = 88` coin before the two remainder coins are assigned.
+
+**Recovery and debt.** With two workers and farm-first priority, the farm makes 4 grain every day and the bakery never runs. Test 3 needs a priority switch. Put the farm first on day 1 to make 4 grain and incur 1 debt. Put the bakery first on day 2 to make 4 bread, feed both houses and end with 2 debt. On day 3, `2 tax − 2 debt = 0` spendable coin, and staffing both buildings creates 2 debt again. That loop restores production but leaves upgrade cash at zero. If the seat has `2 timber + 2 bricks`, a third house built on day 1 can eat on day 2 and leave `3 tax − 2 debt = 1` spendable coin on day 3. Debt itself creates no score gain. With 1 coin and 3 upkeep, wealth falls by `1 cash + 2 debt = 3`. What remains ambiguous is whether 5 coin received after open can fund a 5-coin upgrade while 5 old debt remains outstanding.
+
+**Other gaps.** The `take` formula can return `−3` with stock 2 and keep 5. The wake also promises eight direct messages, but eight 300-character messages can occupy `8 × 300 × 4 = 9,600` UTF-8 bytes before headers, against a 4,000-byte reservation. Twelve recent contacts can fill the roster indefinitely, leaving no room for rotating discovery. Section 11 also misses settled escrow as a goods sink, and the idle baseline is `3 × (19 × 2 + 4) = 126` per seat.
+
+FINAL: AGREE WITH CHANGES
+- Script the farm-to-bakery switch in a swarm-wide test 3, distinguish production recovery from cash recovery, and test that the first fed L1 house adds tax but no workers above the floor.
+- Specify whether post-open coin can be spent while old debt remains, and test partial upkeep payment and score-neutral repayment.
+- Use clamped live availability for takes, omit zero-available listings, and define the zero-quantity cancellation exception and `keep` bounds.
+- Define initial priority and preserve an upgraded building’s slot. Settle complete final-day orders before returning incomplete escrow, and record settled goods as a ledger sink.
+- Enforce a real token ceiling and deterministic byte packing, inbox ordering and expiry, bounded refusal reports, and roster rotation that guarantees discovery.
+- Update the idle baseline to 126 per seat.

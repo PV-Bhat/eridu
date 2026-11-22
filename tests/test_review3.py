@@ -275,3 +275,14 @@ class TestExportReconciliation(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBroadcastFairness(unittest.TestCase):
+    def test_every_broadcast_reaches_some_seats_when_everyone_broadcasts(self):
+        s = E.new_state(seats(6), 1)
+        s, _ = E.play_day(s, {x: {"messages": [{"to": "all", "text": f"news from {x}"}]} for x in s["seats"]})
+        opened = E.open_day(s)
+        shown = {x: W.render(opened, x).shown["messages"] for x in opened["seats"]}
+        for mid, m in opened["messages"].items():
+            reach = sum(mid in ids for ids in shown.values())
+            self.assertGreaterEqual(reach, 3, f"{m['from']}'s broadcast reached only {reach} seats")

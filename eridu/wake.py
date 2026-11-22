@@ -485,6 +485,9 @@ def render(state, seat, history=()):
     casts = sorted((m for m in state["messages"].values() if m["broadcast"]
                     and m["delivery"].get(seat) == "queued" and m["due"] == day),
                    key=lambda m: (order.index(m["from"]), int(m["id"][1:])))
+    if casts:                                   # round-robin: each recipient starts at a different sender, so the
+        k = state["seats"].index(seat) % len(casts)       # last sender in the day's order still reaches most seats
+        casts = casts[k:] + casts[:k]
     used, count = 0, 0
     for m in casts:
         line = f"to all from {m['from']}: {m['text']}"

@@ -7,12 +7,12 @@
   "states": {}
  },
  "messages": {
-  "absence_checks_expected": 335,
-  "absence_checks_run": 335,
+  "absence_checks_expected": 413,
+  "absence_checks_run": 413,
   "complete": true,
   "leaks": 0,
   "states": {
-   "shown": 6
+   "shown": 7
   }
  },
  "notes": {
@@ -31,6 +31,6 @@
    "proved_reader_versions": 10
   }
  },
- "proved_items": 2069,
- "span_checks": 2069
+ "proved_items": 2026,
+ "span_checks": 2026
 }

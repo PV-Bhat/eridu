@@ -1,0 +1,156 @@
+// The city's state at a moment inside a day: the previous day's closing snapshot plus this day's events up to that
+// moment. Pure. It applies no game rule: every change is an exported event, copied onto the state.
+//
+// `applied` counts the phases whose events have happened: 0 is the previous day's close, `phases.length` is this
+// day's close and equals this day's snapshot.
+
+import type { ObserverEvent } from "../events.gen";
+import type { Snapshot } from "../types";
+
+export interface BuildingNow {
+  id: string;
+  owner: string;
+  type: string;
+  level: number;
+  pending: string | null; // "build", "upgrade" or null
+  active: number | null; // houses: the active level
+  staffed: number;
+  starved: boolean; // has workers, but its last production phase made nothing
+}
+
+export interface OrderNow {
+  id: string;
+  deadline: number;
+  status: string;
+  basket: Record<string, number>;
+  delivered: Record<string, number>;
+}
+
+/** A trader visit, as announced. */
+export interface Visit {
+  id: string;
+  announced: number | null; // day; null when the announcement was not read
+  open: number | null;
+  close: number | null;
+  price: Record<string, number>;
+  quota: Record<string, number>;
+}
+
+export interface SeatNow { workers: number | null; money: number | null; stock: number | null }
+
+export interface DayState {
+  buildings: Map<string, BuildingNow>;
+  orders: OrderNow[]; // open, or closed today
+  seats: Record<string, SeatNow>;
+  visits: { visit: Visit; open: boolean }[]; // announced or open now
+}
+
+const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
+
+/** Every visit announced in these events. */
+export function visitsIn(events: readonly ObserverEvent[]): Visit[] {
+  const out: Visit[] = [];
+  for (const e of events) {
+    if (e.type !== "trader_announced") continue;
+    out.push({ id: e.data.visit, announced: e.day, open: e.data.open, close: e.data.close,
+      price: e.data.price as Record<string, number>, quota: e.data.quota as Record<string, number> });
+  }
+  return out;
+}
+
+/** The buildings that made something in these events. */
+function producers(events: readonly ObserverEvent[] | undefined): Set<string> | null {
+  if (!events) return null;
+  const made = new Set<string>();
+  for (const e of events) {
+    if (e.type === "resource_flow" && e.data.cause === "production" && e.data.qty > 0 && e.data.building) made.add(e.data.building);
+  }
+  return made;
+}
+
+export function dayState(input: {
+  day: number;
+  /** The previous day's snapshot. Without it the state is this day's close in every phase. */
+  prev: Snapshot | null;
+  snapshot: Snapshot;
+  events: readonly ObserverEvent[];
+  /** The previous day's events: they say which workshops were starved before today's production. */
+  eventsBefore?: readonly ObserverEvent[];
+  /** Visits announced on earlier days. */
+  visits?: readonly Visit[];
+  phases: readonly string[];
+  applied: number;
+}): DayState {
+  const { day, prev, snapshot, phases, applied } = input;
+  const base = prev ?? snapshot;
+  const events = prev ? input.events.filter((e) => { const at = phases.indexOf(e.phase); return at >= 0 && at < applied; }) : [];
+
+  const buildings = new Map<string, BuildingNow>();
+  for (const b of Object.values(base.buildings)) {
+    buildings.set(b.id, { id: b.id, owner: b.owner, type: b.type, level: b.level, pending: b.pending, active: b.active,
+      staffed: b.staffed, starved: false });
+  }
+  const orders = new Map<string, OrderNow>();
+  for (const o of Object.values(base.orders)) {
+    if (o.status === "open") orders.set(o.id, { id: o.id, deadline: o.deadline, status: o.status, basket: o.basket, delivered: { ...o.delivered } });
+  }
+  const visits = new Map<string, { visit: Visit; open: boolean }>();
+  for (const v of input.visits ?? []) {
+    if (v.announced !== null && v.announced < day && (v.close ?? Infinity) >= day) visits.set(v.id, { visit: v, open: (v.open ?? Infinity) < day });
+  }
+  const workers: Record<string, number> = {};
+  let staffedToday = false;
+
+  for (const e of events) {
+    if (e.type === "building_placed" && e.seat) {
+      // The event has no active level. It does not change on the day of placing, so the day's snapshot has it.
+      buildings.set(e.data.building, { id: e.data.building, owner: e.seat, type: e.data.building_type, level: 0, pending: "build",
+        active: snapshot.buildings[e.data.building]?.active ?? null, staffed: 0, starved: false });
+    } else if (e.type === "building_state_changed") {
+      const b = buildings.get(e.data.building);
+      if (!b) continue;
+      if (e.data.state === "demolished") buildings.delete(b.id);
+      else if (e.data.state === "upgrading") b.pending = "upgrade";
+      else if (e.data.state === "active") Object.assign(b, { pending: null, level: e.data.level ?? b.level });
+      else if (e.data.state === "active_level") b.active = e.data.active ?? b.active;
+    } else if (e.type === "staffing") {
+      staffedToday = true;
+      const at = e.data.buildings as Record<string, number>;
+      for (const b of buildings.values()) if (b.owner === e.seat) b.staffed = at[b.id] ?? 0;
+    } else if (e.type === "population_changed" && e.seat) {
+      workers[e.seat] = e.data.workers;
+    } else if (e.type === "commission_opened") {
+      orders.set(e.data.order, { id: e.data.order, deadline: e.data.deadline, status: "open", basket: e.data.basket as Record<string, number>,
+        delivered: {} });
+    } else if (e.type === "commission_progressed") {
+      const o = orders.get(e.data.order);
+      if (o) o.delivered[e.data.good] = (o.delivered[e.data.good] ?? 0) + e.data.qty;
+    } else if (e.type === "commission_closed") {
+      const o = orders.get(e.data.order);
+      if (o) o.status = e.data.status;
+    } else if (e.type === "trader_announced") {
+      visits.set(e.data.visit, { visit: visitsIn([e])[0]!, open: false });
+    } else if (e.type === "trader_opened") {
+      const v = visits.get(e.data.visit);
+      if (v) v.open = true;
+      else visits.set(e.data.visit, { visit: { id: e.data.visit, announced: null, open: day, close: null, price: {}, quota: {} }, open: true });
+    } else if (e.type === "trader_closed") {
+      visits.delete(e.data.visit);
+    }
+  }
+
+  // A staffed workshop that made nothing in its last production phase is starved.
+  const made = producers(staffedToday ? events : prev ? input.eventsBefore : input.events);
+  if (made) for (const b of buildings.values()) b.starved = b.staffed > 0 && b.type !== "house" && !made.has(b.id);
+
+  // Holdings: the exported state after the last applied phase. Before the first phase, the previous close.
+  const after = applied > 0 ? snapshot.phases?.[phases[Math.min(applied, phases.length) - 1] ?? ""] : undefined;
+  const seats: Record<string, SeatNow> = {};
+  for (const seat of new Set([...Object.keys(base.seats), ...Object.keys(snapshot.seats)])) {
+    const s = (prev && applied === 0 ? prev.seats[seat] : snapshot.seats[seat]) ?? base.seats[seat];
+    const at = after?.[seat];
+    seats[seat] = { workers: workers[seat] ?? base.seats[seat]?.workers ?? null,
+      money: at ? at.money : s ? s.coin - s.debt : null, stock: at ? sum(at.stock) : s ? sum(s.stock) : null };
+  }
+  return { buildings, orders: [...orders.values()], seats, visits: [...visits.values()] };
+}

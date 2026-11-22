@@ -75,7 +75,11 @@ export interface Snapshot {
     delivered: Record<string, number>; escrow: Record<string, Record<string, number>>; status: string;
     payout?: Record<string, number> }>;
   messages: Record<string, { id: string; from: string; day: number; text: string; broadcast: boolean; to: string[];
-    due: number; delivery: Record<string, string> }>;
+    due: number; delivery: Record<string, string>; source?: "manual" | "policy"; policy?: string;
+    tag?: { kind: string; good: string; number: number } }>;
+  /** Every announced trader visit (draft 3 exports). */
+  traders?: Record<string, { id: string; announce: number; open: number; close: number; price: Record<string, number>;
+    quota: Record<string, number>; sold: Record<string, number>; premium?: Record<string, number>; flat?: boolean }>;
   wealth: number;
   score: number;
   /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
@@ -98,6 +102,8 @@ export interface DaySummary {
   orders_expired: number;
   refusals: number;
   failed_seats: string[];
+  /** Absent in exports made before draft 3. */
+  automation?: { signals: number; policies: number; depth: Record<string, number>; adopted: number; seats: number };
 }
 
 export interface ChannelAudit {

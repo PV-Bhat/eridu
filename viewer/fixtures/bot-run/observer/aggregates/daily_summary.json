@@ -1,6 +1,17 @@
 {
  "days": [
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 253,
     "coin": 140,
@@ -62,6 +73,17 @@
    "workers": 20
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 269,
     "coin": 138,
@@ -124,6 +146,17 @@
    "workers": 20
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 269,
     "coin": 136,
@@ -185,6 +218,17 @@
    "workers": 20
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 269,
     "coin": 136,
@@ -246,6 +290,17 @@
    "workers": 24
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 269,
     "coin": 136,
@@ -307,6 +362,17 @@
    "workers": 24
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
     "buildings": 269,
     "coin": 136,

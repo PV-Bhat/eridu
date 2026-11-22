@@ -1,13 +1,14 @@
-// One drawable frame of the city: the list of model instances, labels and anchors for a day and a phase. It is a
-// pure function of the layout and the exported facts (the day's closing snapshot, its events and its phase state),
-// so it is tested without a GPU. It applies no game rule: a building under construction is one whose
-// `building_placed` or `upgrading` event has happened and whose `active` event has not.
+// What the scene draws, as plain lists of model instances, labels and anchors. Pure functions of the layout and the
+// city's state (`state.ts`), so they are tested without a GPU. They apply no game rule.
+//
+//   staticFrame   roads, ground, plaza and gate: fixed while the layout is the same
+//   cityAnchors   where flows start and end on one day: fixed for the day
+//   cityFrame     buildings, commissions, trader stalls, district blocks and labels at one moment
 
-import type { ObserverEvent } from "../events.gen";
-import type { Snapshot } from "../types";
-import { byId, homeCell, idNumber, PLOTS_PER_CELL, roadTiles, slotPosition, TILE, CELL_PLOTS, type CityLayout,
-  type RoadTile } from "./layout";
+import { bounds, byId, homeCell, idNumber, PLOTS_PER_CELL, roadTiles, slotPosition, TILE, CELL_PLOTS, type Bounds,
+  type CityLayout, type RoadTile } from "./layout";
 import { FAMILY_COLOR, knownType, look, mix, MODEL_HEIGHT, seatColor } from "./looks";
+import type { DayState } from "./state";
 
 export type Layer = "always" | "near";
 
@@ -19,25 +20,35 @@ export interface Instance {
   rot: number; // quarter turns about the vertical axis
   scale: number;
   tint: number;
-  ghost: boolean; // translucent: under construction
+  ghost: boolean; // translucent: under construction, or a trader who has not opened yet
   layer: Layer; // "near": hidden when zoomed out to the district blocks
 }
 
 export interface Label {
   key: string;
-  kind: "district" | "annex" | "order" | "plaza";
+  kind: "district" | "annex" | "order" | "plaza" | "trader";
   x: number;
   y: number;
   z: number;
   color: number | null;
   title: string;
-  detail: string; // the totals, shown when zoomed out
+  detail: string;
 }
 
-export interface Block { x: number; z: number; size: number; tint: number }
+export interface Block { x: number; z: number; size: number; height: number; tint: number }
 export interface Scaffold { x: number; z: number; height: number }
 export interface Pip { x: number; y: number; z: number }
 export type Point = readonly [number, number, number];
+
+export interface Anchors {
+  building: Map<string, Point>; // the top of every building that stands at some moment of the day
+  district: Map<string, Point>;
+  order: Map<string, Point>; // every commission open at some moment of the day
+  stall: Map<string, Point>; // every trader visit announced or open at some moment of the day
+  plaza: Point;
+  gate: Point;
+  crate: number; // scale of a commission's crates: smaller when the plaza is full
+}
 
 export interface CityFrame {
   instances: Instance[];
@@ -45,49 +56,13 @@ export interface CityFrame {
   scaffolds: Scaffold[];
   pips: Pip[];
   labels: Label[];
-  /** Where flows start and end: the top of each visible building, each seat's district and each order. */
-  buildingTop: Map<string, Point>;
-  district: Map<string, Point>;
-  order: Map<string, Point>;
-  plaza: Point;
   warnings: string[];
-  counts: { buildings: number; constructing: number; hidden: number };
-}
-
-export type BuildingState = "hidden" | "constructing" | "upgrading" | "standing";
-
-/** What the day's events say about each building at a phase: not yet placed, being built, being upgraded. */
-export function buildingStates(snapshot: Snapshot, events: readonly ObserverEvent[], phases: readonly string[],
-  phase: number): Map<string, { state: BuildingState; level: number }> {
-  const placed = new Map<string, number>();
-  const upgrading = new Map<string, { at: number; level: number }>();
-  const active = new Map<string, number>();
-  for (const e of events) {
-    const at = phases.indexOf(e.phase);
-    if (e.type === "building_placed") placed.set(e.data.building, at);
-    else if (e.type === "building_state_changed") {
-      if (e.data.state === "upgrading") upgrading.set(e.data.building, { at, level: e.data.level ?? 0 });
-      else if (e.data.state === "active") active.set(e.data.building, at);
-    }
-  }
-  const out = new Map<string, { state: BuildingState; level: number }>();
-  for (const b of Object.values(snapshot.buildings)) {
-    const done = phase >= (active.get(b.id) ?? Infinity);
-    const p = placed.get(b.id), u = upgrading.get(b.id);
-    let state: BuildingState = b.pending === "build" ? "constructing" : b.pending === "upgrade" ? "upgrading" : "standing";
-    let level = b.level;
-    if (p !== undefined && !done) {
-      state = phase < p ? "hidden" : "constructing";
-    } else if (u !== undefined && !done) {
-      state = phase < u.at ? "standing" : "upgrading";
-      level = u.level || b.level;
-    }
-    out.set(b.id, { state, level });
-  }
-  return out;
+  counts: { buildings: number; constructing: number; idle: number; starved: number };
 }
 
 const GREY = 0x8d8d8d;
+export const STARVED = 0xb5372b;
+export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
 const tier = (level: number) => Math.max(0, Math.min(2, Math.round(level) - 1));
 const PROP_SPOTS: readonly (readonly [number, number])[] = [
   [-0.55, -0.55], [0, -0.55], [0.55, -0.55], [-0.55, 0], [0, 0], [0.55, 0], [-0.55, 0.55], [0, 0.55], [0.55, 0.55],
@@ -107,22 +82,23 @@ function road(t: RoadTile): Instance {
 }
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
+const putter = (instances: Instance[]) => (model: string, x: number, y: number, z: number, more: Partial<Instance> = {}) =>
+  instances.push({ model, x, y, z, rot: 0, scale: 1, tint: 0xffffff, ghost: false, layer: "near", ...more });
 
-export function cityFrame(input: { layout: CityLayout; snapshot: Snapshot; events: readonly ObserverEvent[];
-  phases: readonly string[]; phase: number }): CityFrame {
-  const { layout, snapshot, events, phases, phase } = input;
+/** The city gate, where traders stand: just outside the city, level with the plaza. Decoration, like every position. */
+export function gatePoint(layout: CityLayout): Point {
+  return [bounds(layout).maxX + 2 * TILE, 0.6, layout.cells[0]!.z];
+}
+
+/** The world rectangle the camera frames: the city and its gate. */
+export function viewBounds(layout: CityLayout): Bounds {
+  const b = bounds(layout);
+  return { ...b, maxX: b.maxX + 4 * TILE };
+}
+
+export function staticFrame(layout: CityLayout): Instance[] {
   const instances: Instance[] = [];
-  const blocks: Block[] = [];
-  const scaffolds: Scaffold[] = [];
-  const pips: Pip[] = [];
-  const labels: Label[] = [];
-  const warnings: string[] = [];
-  const buildingTop = new Map<string, Point>();
-  const district = new Map<string, Point>();
-  const order = new Map<string, Point>();
-  const counts = { buildings: 0, constructing: 0, hidden: 0 };
-  const put = (model: string, x: number, y: number, z: number, more: Partial<Instance> = {}) =>
-    instances.push({ model, x, y, z, rot: 0, scale: 1, tint: 0xffffff, ghost: false, layer: "near", ...more });
+  const put = putter(instances);
 
   // Roads, with a parked car now and then (decoration).
   roadTiles(layout).forEach((t) => {
@@ -130,94 +106,148 @@ export function cityFrame(input: { layout: CityLayout; snapshot: Snapshot; event
     const pick = ((t.tx * 73856093) ^ (t.tz * 19349663)) >>> 0;
     if (t.kind === "straight" && pick % 13 === 0) {
       const along = t.mask === 5 || t.mask === 1 || t.mask === 4; // the road runs north to south
-      const side = (pick >> 4) % 2 ? 0.45 : -0.45;
-      put(["car_sedan", "car_taxi", "car_hatchback"][(pick >> 8) % 3]!, t.x + (along ? side : 0), 0.1,
-        t.z + (along ? 0 : side), { rot: (along ? 0 : 1) + ((pick >> 4) % 2 ? 2 : 0) });
+      const flip = (pick >>> 4) % 2 === 1;
+      put(["car_sedan", "car_taxi", "car_hatchback"][(pick >>> 8) % 3]!, t.x + (along ? (flip ? 0.45 : -0.45) : 0), 0.1,
+        t.z + (along ? 0 : flip ? 0.45 : -0.45), { rot: (along ? 0 : 1) + (flip ? 2 : 0) });
     }
   });
 
-  // The plaza: cell 0. Orders stand on its outer plots.
-  const plazaCell = layout.cells[0]!;
-  const plaza: Point = [plazaCell.x, 0.4, plazaCell.z];
-  for (let s = 0; s < PLOTS_PER_CELL; s++) {
-    const p = slotPosition(plazaCell, s);
-    put("base", p.x, 0, p.z, { tint: 0xf3ead2, layer: "always" });
+  // The ground of every plot. District plots sit a little low, so a building's own base covers them.
+  for (const c of layout.cells) {
+    const tint = c.owner === null ? 0xf3ead2 : mix(seatColor(layout.seats.indexOf(c.owner)), 0xffffff, 0.45);
+    for (let s = 0; s < PLOTS_PER_CELL; s++) {
+      const p = slotPosition(c, s);
+      if (c.owner === null) put("base", p.x, 0, p.z, { tint, layer: "always" });
+      else put("base", p.x, -0.03, p.z, { tint });
+    }
   }
-  put("watertower", plazaCell.x, 0.1, plazaCell.z, { scale: 2.2 });
+
+  // Plaza furniture and the gate.
+  const plaza = layout.cells[0]!;
+  put("watertower", plaza.x, 0.1, plaza.z, { scale: 2.2 });
   for (const [i, [dx, dz]] of ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).entries()) {
-    put("bench", plazaCell.x + dx * 1.3, 0.1, plazaCell.z + dz * 1.3, { rot: i, scale: 1.6 });
-    put("streetlight", plazaCell.x + dx * 3.6, 0.1, plazaCell.z + dz * 3.6, { rot: i, scale: 1.4 });
-    put("bush", plazaCell.x + dx * 0.7, 0.1, plazaCell.z + dz * 0.7, { scale: 1.6 });
+    put("bench", plaza.x + dx * 1.3, 0.1, plaza.z + dz * 1.3, { rot: i, scale: 1.6 });
+    put("streetlight", plaza.x + dx * 3.6, 0.1, plaza.z + dz * 3.6, { rot: i, scale: 1.4 });
+    put("bush", plaza.x + dx * 0.7, 0.1, plaza.z + dz * 0.7, { scale: 1.6 });
   }
-  const closedToday = new Set<string>();
-  for (const e of events) if (e.type === "commission_closed") closedToday.add(e.data.order);
-  const shown = Object.values(snapshot.orders).filter((o) => o.status === "open" || closedToday.has(o.id))
-    .sort((a, b) => byId(a.id, b.id));
-  const stack = new Map<number, number>();
-  const ringSlots = PLOTS_PER_CELL - (CELL_PLOTS - 2) ** 2; // the outer plots of the plaza
-  for (const o of shown) {
-    const n = idNumber(o.id);
-    const slot = (CELL_PLOTS - 2) ** 2 + ((Number.isSafeInteger(n) ? n : 0) + ringSlots - 1) % ringSlots;
-    const level = stack.get(slot) ?? 0;
-    stack.set(slot, level + 1);
-    const p = slotPosition(plazaCell, slot);
-    const y = 0.1 + level * 0.45;
+  const gate = gatePoint(layout);
+  for (const dz of [-TILE, 0, TILE]) put("base", gate[0], 0, gate[2] + dz, { tint: 0xe2d3ad, layer: "always" });
+  for (const dz of [-1.5 * TILE, 1.5 * TILE]) put("streetlight", gate[0] - TILE / 2, 0, gate[2] + dz, { scale: 1.4 });
+  return instances;
+}
+
+function topOf(b: { type: string; level: number }): number {
+  const lk = look(b.type);
+  return lk.kind === "extractor" ? 0.1 + lk.prop!.scale * 0.38 : MODEL_HEIGHT[lk.models[tier(b.level)]!] ?? 2;
+}
+
+/**
+ * The day's flow anchors, from the states at its start and its end: a building demolished today and one placed today
+ * both have one. Commissions stand on a ring around the plaza, in order of ID.
+ */
+export function cityAnchors(layout: CityLayout, start: DayState, end: DayState): Anchors {
+  const building = new Map<string, Point>();
+  for (const b of [...start.buildings.values(), ...end.buildings.values()]) {
+    const plot = layout.plots.get(b.id);
+    if (plot) building.set(b.id, [plot.x, topOf(b), plot.z]);
+  }
+  const district = new Map<string, Point>();
+  for (const seat of layout.seats) {
+    const home = homeCell(layout, seat)!;
+    district.set(seat, [home.x, 0.6, home.z]);
+  }
+  const plazaCell = layout.cells[0]!;
+  const ids = [...new Set([...start.orders, ...end.orders].map((o) => o.id))].sort(byId);
+  const order = new Map<string, Point>();
+  ids.forEach((id, i) => {
+    // The outer ring holds 34, the most the rules allow at N = 50; any more go on an inner ring.
+    const inner = i >= 34;
+    const n = inner ? Math.max(12, ids.length - 34) : Math.max(12, Math.min(34, ids.length));
+    const a = (2 * Math.PI * (inner ? i - 34 : i)) / n, r = inner ? 2.3 : 3.3;
+    order.set(id, [plazaCell.x + r * Math.cos(a), 0.1, plazaCell.z + r * Math.sin(a)]);
+  });
+  const gate = gatePoint(layout);
+  const visits = [...new Set([...start.visits, ...end.visits].map((v) => v.visit.id))].sort(byId);
+  const stall = new Map<string, Point>(visits.map((id, i) => [id, [gate[0], 0.6, gate[2] + (i - (visits.length - 1) / 2) * 5]]));
+  return { building, district, order, stall, plaza: [plazaCell.x, 0.4, plazaCell.z], gate, crate: ids.length > 16 ? 1.5 : 2.4 };
+}
+
+export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState }): CityFrame {
+  const { layout, anchors, state } = input;
+  const instances: Instance[] = [];
+  const blocks: Block[] = [];
+  const scaffolds: Scaffold[] = [];
+  const pips: Pip[] = [];
+  const labels: Label[] = [];
+  const warnings: string[] = [];
+  const counts = { buildings: 0, constructing: 0, idle: 0, starved: 0 };
+  const put = putter(instances);
+
+  // Commissions: crates on the plaza ring.
+  const k = anchors.crate / 2.4;
+  for (const o of state.orders) {
+    const at = anchors.order.get(o.id);
+    if (!at) continue;
     const tint = o.status === "open" ? 0xffd66b : o.status === "settled" ? 0x8fd08f : GREY;
-    put("box_A", p.x - 0.2, y, p.z, { scale: 2.4, tint });
-    put("box_B", p.x + 0.35, y, p.z + 0.2, { scale: 2.4, tint, rot: 1 });
-    order.set(o.id, [p.x, y + 0.5, p.z]);
-    labels.push({ key: `order:${o.id}`, kind: "order", x: p.x, y: y + 0.9, z: p.z, color: tint,
-      title: `${o.id} ${o.status}`, detail: `due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
+    put("box_A", at[0] - 0.2 * k, at[1], at[2], { scale: anchors.crate, tint });
+    put("box_B", at[0] + 0.35 * k, at[1], at[2] + 0.2 * k, { scale: anchors.crate, tint, rot: 1 });
+    labels.push({ key: `order:${o.id}`, kind: "order", x: at[0], y: at[1] + 0.9, z: at[2], color: tint, title: `${o.id} ${o.status}`,
+      detail: `due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
   }
-  labels.push({ key: "plaza", kind: "plaza", x: plazaCell.x, y: 2, z: plazaCell.z, color: null, title: "Commissions",
-    detail: `${shown.filter((o) => o.status === "open").length} open` });
+  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2, z: anchors.plaza[2], color: null, title: "Commissions",
+    detail: `${state.orders.filter((o) => o.status === "open").length} open` });
+
+  // Traders: a wagon at the gate, translucent until the visit opens.
+  for (const { visit: v, open } of state.visits) {
+    const at = anchors.stall.get(v.id) ?? anchors.gate;
+    put("car_stationwagon", at[0], 0.1, at[2], { scale: 1.5, ghost: !open, layer: "always", rot: 1 });
+    if (open) {
+      put("box_A", at[0] - 1.3, 0.1, at[2] - 0.4, { scale: 2.4, tint: 0xffd66b, layer: "always" });
+      put("box_B", at[0] - 1.3, 0.1, at[2] + 0.4, { scale: 2.4, tint: 0xffd66b, layer: "always" });
+    }
+    const when = open ? `open${v.close === null ? "" : ` to day ${v.close}`}` : `opens day ${v.open ?? "?"}`;
+    const buys = Object.entries(v.price).map(([g, p]) => `${g} at ${p}${v.quota[g] === undefined ? "" : ` (quota ${v.quota[g]})`}`);
+    labels.push({ key: `trader:${v.id}`, kind: "trader", x: at[0], y: 1.6, z: at[2], color: null, title: `Trader ${v.id} ${when}`,
+      detail: buys.length ? `buys ${buys.join(", ")}` : "its announcement was not read" });
+  }
 
   // Buildings, on their plots.
-  const states = buildingStates(snapshot, events, phases, phase);
-  const taken = new Set<string>();
-  const ownedCount: Record<string, number> = {};
+  const per: Record<string, { n: number; idle: number }> = {};
   const unknownTypes = new Set<string>();
   let noPlot = 0;
-  for (const b of Object.values(snapshot.buildings).sort((a, c) => byId(a.id, c.id))) {
+  for (const b of [...state.buildings.values()].sort((a, c) => byId(a.id, c.id))) {
     const plot = layout.plots.get(b.id);
     if (!plot) {
       noPlot++;
       continue;
     }
-    const st = states.get(b.id)!;
-    if (st.state === "hidden") {
-      counts.hidden++;
-      continue;
-    }
     counts.buildings++;
-    ownedCount[b.owner] = (ownedCount[b.owner] ?? 0) + 1;
-    taken.add(`${plot.cell}:${plot.slot}`);
     const lk = look(b.type);
     if (!knownType(b.type)) unknownTypes.add(b.type);
-    const ghost = st.state === "constructing";
-    if (ghost) counts.constructing++;
-    const t = tier(st.level);
-    const model = lk.models[t]!;
+    const ghost = b.pending === "build";
     const idle = !ghost && (lk.kind === "house" ? b.active === 0 : b.staffed === 0);
-    let height: number;
+    const starved = !ghost && b.starved;
+    const seat = per[b.owner] ??= { n: 0, idle: 0 };
+    seat.n++;
+    if (ghost) counts.constructing++;
+    else if (idle || starved) seat.idle++;
+    if (idle) counts.idle++;
+    if (starved) counts.starved++;
+    const dull = (c: number, t: number) => (starved ? mix(c, STARVED, 0.6) : idle ? mix(c, GREY, t) : c);
+    const height = topOf(b);
     if (lk.kind === "extractor") {
-      const ground = mix(FAMILY_COLOR[lk.family], 0xffffff, 0.35);
-      put("base", plot.x, 0, plot.z, { tint: idle ? mix(ground, GREY, 0.6) : ground, ghost });
+      put("base", plot.x, 0, plot.z, { tint: dull(mix(FAMILY_COLOR[lk.family], 0xffffff, 0.35), 0.6), ghost });
       const prop = lk.prop!;
-      const n = Math.min(PROP_SPOTS.length, 3 * (t + 1));
+      const n = Math.min(PROP_SPOTS.length, 3 * (tier(b.level) + 1));
       for (let i = 0; i < n; i++) {
         const [dx, dz] = PROP_SPOTS[i]!; // a row of three per level
-        put(prop.model, plot.x + dx, 0.1, plot.z + dz, { scale: prop.scale, tint: idle ? mix(prop.tint, GREY, 0.6) : prop.tint,
-          ghost, rot: (idNumber(b.id) + i) % 4 });
+        put(prop.model, plot.x + dx, 0.1, plot.z + dz, { scale: prop.scale, tint: dull(prop.tint, 0.6), ghost, rot: (idNumber(b.id) + i) % 4 });
       }
-      height = 0.1 + prop.scale * 0.38;
     } else {
       const base = lk.kind === "house" ? 0xffffff : mix(FAMILY_COLOR[lk.family], 0xffffff, 0.4);
-      put(model, plot.x, 0, plot.z, { tint: idle ? mix(base, GREY, 0.7) : base, ghost });
-      height = MODEL_HEIGHT[model] ?? 2;
+      put(lk.models[tier(b.level)]!, plot.x, 0, plot.z, { tint: dull(base, 0.7), ghost });
     }
-    buildingTop.set(b.id, [plot.x, height, plot.z]);
-    if (st.state !== "standing") scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) + 0.4 });
+    if (b.pending) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) + 0.4 });
     if (lk.kind !== "house" && !ghost) {
       for (let i = 0; i < b.staffed; i++) {
         pips.push({ x: plot.x - 0.6 + (i % 6) * 0.24, y: height + 0.3 + Math.floor(i / 6) * 0.26, z: plot.z + 0.6 });
@@ -229,38 +259,30 @@ export function cityFrame(input: { layout: CityLayout; snapshot: Snapshot; event
     warnings.push(`Building types this viewer does not know, drawn as a plain block: ${[...unknownTypes].sort().join(", ")}.`);
   }
 
-  // Districts: the ground of empty plots, the far-zoom blocks and the labels with the exported totals.
-  const phaseName = phases[phase];
-  const phaseState = phaseName ? snapshot.phases?.[phaseName] : undefined;
+  // Districts: the far-zoom blocks (height: workers; greyer: more of its buildings idle or starved) and the labels.
   layout.seats.forEach((seat, i) => {
     const color = seatColor(i);
-    const home = homeCell(layout, seat)!;
-    district.set(seat, [home.x, 0.6, home.z]);
+    const s = state.seats[seat];
+    const mine = per[seat] ?? { n: 0, idle: 0 };
+    const block = { size: CELL_PLOTS * TILE, height: BLOCK_BASE + BLOCK_PER_WORKER * (s?.workers ?? 0),
+      tint: mix(color, GREY, mine.n ? (0.85 * mine.idle) / mine.n : 0) };
     for (const c of layout.cells) {
       if (c.owner !== seat) continue;
-      blocks.push({ x: c.x, z: c.z, size: CELL_PLOTS * TILE, tint: color });
-      for (let s = 0; s < PLOTS_PER_CELL; s++) {
-        if (taken.has(`${c.index}:${s}`)) continue;
-        const p = slotPosition(c, s);
-        put("base", p.x, 0, p.z, { tint: mix(color, 0xffffff, 0.45) });
-      }
+      blocks.push({ x: c.x, z: c.z, ...block });
       if (c.ordinal > 0) {
         labels.push({ key: `annex:${seat}:${c.ordinal}`, kind: "annex", x: c.x, y: 1, z: c.z, color, title: `${seat} +${c.ordinal}`,
           detail: "" });
       }
     }
-    const s = snapshot.seats[seat];
-    const at = phaseState?.[seat];
-    const parts = [`${ownedCount[seat] ?? 0} buildings`];
-    if (s) parts.push(`${s.workers} workers`);
-    if (at) parts.push(`money ${at.money}`, `stock ${sum(at.stock)}`);
-    else if (s) parts.push(`coin ${s.coin}`, `stock ${sum(s.stock)}`);
+    const parts = [`${mine.n} buildings`];
+    if (mine.idle) parts.push(`${mine.idle} idle or starved`);
+    if (s) parts.push(`${s.workers} workers`, `money ${s.money}`, `stock ${s.stock}`);
     else parts.push("no seat data");
-    labels.push({ key: `district:${seat}`, kind: "district", x: home.x, y: 1, z: home.z, color, title: seat,
-      detail: parts.join(" · ") });
+    const home = anchors.district.get(seat)!;
+    labels.push({ key: `district:${seat}`, kind: "district", x: home[0], y: 1, z: home[2], color, title: seat, detail: parts.join(" · ") });
   });
-  const strangers = Object.keys(snapshot.seats).filter((s) => !layout.seats.includes(s));
+  const strangers = Object.keys(state.seats).filter((s) => !layout.seats.includes(s));
   if (strangers.length) warnings.push(`Seats in the snapshot but not in the manifest, not drawn: ${strangers.sort().join(", ")}.`);
 
-  return { instances, blocks, scaffolds, pips, labels, buildingTop, district, order, plaza, warnings, counts };
+  return { instances, blocks, scaffolds, pips, labels, warnings, counts };
 }

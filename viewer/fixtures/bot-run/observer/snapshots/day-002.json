@@ -295,6 +295,7 @@
    "due": 2,
    "from": "S01",
    "id": "m1",
+   "source": "manual",
    "text": "S01 day 1",
    "to": [
     "S00",
@@ -312,6 +313,7 @@
    "due": 2,
    "from": "S01",
    "id": "m2",
+   "source": "manual",
    "text": "to you from S01 on 1",
    "to": [
     "S00"
@@ -326,6 +328,7 @@
    "due": 2,
    "from": "S01",
    "id": "m3",
+   "source": "manual",
    "text": "to you from S01 on 1",
    "to": [
     "S04"
@@ -343,6 +346,7 @@
    "due": 3,
    "from": "S01",
    "id": "m4",
+   "source": "manual",
    "text": "S01 day 2",
    "to": [
     "S00",
@@ -360,6 +364,7 @@
    "due": 3,
    "from": "S01",
    "id": "m5",
+   "source": "manual",
    "text": "to you from S01 on 2",
    "to": [
     "S02"
@@ -374,6 +379,7 @@
    "due": 3,
    "from": "S01",
    "id": "m6",
+   "source": "manual",
    "text": "to you from S01 on 2",
    "to": [
     "S04"
@@ -1165,5 +1171,6 @@
    "workers": 4
   }
  },
+ "traders": {},
  "wealth": 793
 }

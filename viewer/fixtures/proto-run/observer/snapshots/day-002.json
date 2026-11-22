@@ -122,9 +122,9 @@
   },
   "b20": {
    "active": null,
-   "book_value": 37,
+   "book_value": 9,
    "id": "b20",
-   "level": 2,
+   "level": 1,
    "owner": "S04",
    "pending": null,
    "staffed": 2,
@@ -252,9 +252,9 @@
   },
   "b32": {
    "active": null,
-   "book_value": 37,
+   "book_value": 9,
    "id": "b32",
-   "level": 2,
+   "level": 1,
    "owner": "S07",
    "pending": null,
    "staffed": 2,
@@ -575,7 +575,7 @@
    "book_value": 8,
    "id": "b61",
    "level": 1,
-   "owner": "S05",
+   "owner": "S04",
    "pending": null,
    "staffed": 0,
    "type": "house"
@@ -585,7 +585,7 @@
    "book_value": 8,
    "id": "b62",
    "level": 1,
-   "owner": "S07",
+   "owner": "S05",
    "pending": null,
    "staffed": 0,
    "type": "house"
@@ -595,7 +595,7 @@
    "book_value": 8,
    "id": "b63",
    "level": 1,
-   "owner": "S03",
+   "owner": "S07",
    "pending": null,
    "staffed": 0,
    "type": "house"
@@ -604,6 +604,36 @@
    "active": 0,
    "book_value": 8,
    "id": "b64",
+   "level": 1,
+   "owner": "S07",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b65": {
+   "active": 0,
+   "book_value": 8,
+   "id": "b65",
+   "level": 1,
+   "owner": "S03",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b66": {
+   "active": 0,
+   "book_value": 8,
+   "id": "b66",
+   "level": 1,
+   "owner": "S01",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b67": {
+   "active": 0,
+   "book_value": 8,
+   "id": "b67",
    "level": 1,
    "owner": "S01",
    "pending": null,
@@ -622,9 +652,9 @@
   },
   "b8": {
    "active": null,
-   "book_value": 37,
+   "book_value": 9,
    "id": "b8",
-   "level": 2,
+   "level": 1,
    "owner": "S01",
    "pending": null,
    "staffed": 2,
@@ -700,16 +730,16 @@
     }
    },
    "S01": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S02": {
@@ -728,7 +758,7 @@
    "S03": {
     "money": 27,
     "stock": {
-     "bread": 12,
+     "bread": 42,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -739,16 +769,16 @@
     }
    },
    "S04": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S05": {
@@ -778,16 +808,16 @@
     }
    },
    "S07": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    }
   },
@@ -806,22 +836,22 @@
     }
    },
    "S01": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 18,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S02": {
     "money": 24,
     "stock": {
-     "bread": 12,
+     "bread": 14,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -834,7 +864,7 @@
    "S03": {
     "money": 24,
     "stock": {
-     "bread": 14,
+     "bread": 44,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -845,16 +875,16 @@
     }
    },
    "S04": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 14,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S05": {
@@ -873,7 +903,7 @@
    "S06": {
     "money": 24,
     "stock": {
-     "bread": 12,
+     "bread": 14,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -884,16 +914,16 @@
     }
    },
    "S07": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 14,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    }
   },
@@ -912,22 +942,22 @@
     }
    },
    "S01": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 18,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S02": {
     "money": 24,
     "stock": {
-     "bread": 12,
+     "bread": 14,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -940,7 +970,7 @@
    "S03": {
     "money": 24,
     "stock": {
-     "bread": 14,
+     "bread": 44,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -951,16 +981,16 @@
     }
    },
    "S04": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 14,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S05": {
@@ -979,7 +1009,7 @@
    "S06": {
     "money": 24,
     "stock": {
-     "bread": 12,
+     "bread": 14,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -990,16 +1020,16 @@
     }
    },
    "S07": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 14,
-     "bricks": 0,
+     "bread": 4,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    }
   },
@@ -1018,16 +1048,16 @@
     }
    },
    "S01": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    },
    "S02": {
@@ -1046,7 +1076,7 @@
    "S03": {
     "money": 27,
     "stock": {
-     "bread": 12,
+     "bread": 36,
      "bricks": 2,
      "clay": 0,
      "cloth": 0,
@@ -1057,16 +1087,16 @@
     }
    },
    "S04": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    },
    "S05": {
@@ -1096,16 +1126,16 @@
     }
    },
    "S07": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    }
   },
@@ -1124,22 +1154,22 @@
     }
    },
    "S01": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 16,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S02": {
     "money": 27,
     "stock": {
-     "bread": 10,
+     "bread": 12,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1152,7 +1182,7 @@
    "S03": {
     "money": 27,
     "stock": {
-     "bread": 12,
+     "bread": 42,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1163,16 +1193,16 @@
     }
    },
    "S04": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S05": {
@@ -1191,7 +1221,7 @@
    "S06": {
     "money": 27,
     "stock": {
-     "bread": 10,
+     "bread": 12,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1202,16 +1232,16 @@
     }
    },
    "S07": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 0,
+     "bread": 2,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    }
   },
@@ -1230,22 +1260,22 @@
     }
    },
    "S01": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 20,
-     "bricks": 0,
+     "bread": 6,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S02": {
     "money": 24,
     "stock": {
-     "bread": 14,
+     "bread": 16,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1258,7 +1288,7 @@
    "S03": {
     "money": 24,
     "stock": {
-     "bread": 16,
+     "bread": 46,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1269,16 +1299,16 @@
     }
    },
    "S04": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 16,
-     "bricks": 0,
+     "bread": 6,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    },
    "S05": {
@@ -1297,7 +1327,7 @@
    "S06": {
     "money": 24,
     "stock": {
-     "bread": 14,
+     "bread": 16,
      "bricks": 0,
      "clay": 0,
      "cloth": 0,
@@ -1308,16 +1338,16 @@
     }
    },
    "S07": {
-    "money": 24,
+    "money": 30,
     "stock": {
-     "bread": 16,
-     "bricks": 0,
+     "bread": 6,
+     "bricks": 4,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 4
+     "timber": 7
     }
    }
   },
@@ -1336,16 +1366,16 @@
     }
    },
    "S01": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    },
    "S02": {
@@ -1364,7 +1394,7 @@
    "S03": {
     "money": 27,
     "stock": {
-     "bread": 12,
+     "bread": 36,
      "bricks": 2,
      "clay": 0,
      "cloth": 0,
@@ -1375,16 +1405,16 @@
     }
    },
    "S04": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    },
    "S05": {
@@ -1414,21 +1444,21 @@
     }
    },
    "S07": {
-    "money": 27,
+    "money": 32,
     "stock": {
-     "bread": 12,
-     "bricks": 2,
+     "bread": 4,
+     "bricks": 8,
      "clay": 0,
      "cloth": 0,
      "flax": 0,
      "furniture": 0,
      "grain": 0,
-     "timber": 6
+     "timber": 11
     }
    }
   }
  },
- "score": 88,
+ "score": 91,
  "seats": {
   "S00": {
    "auto": {
@@ -1538,9 +1568,7 @@
     "balance": 0,
     "bonus": 0,
     "effort": "medium",
-    "flags": [
-     "need-bread"
-    ],
+    "flags": [],
     "plan": {
      "give": "S03"
     },
@@ -1572,8 +1600,8 @@
     "sleep": null,
     "values": {
      "low": {
-      "number": 12,
-      "value": false
+      "number": 4,
+      "value": true
      }
     },
     "wake_rule": {
@@ -1586,15 +1614,15 @@
      "source": "manual"
     }
    },
-   "coin": 24,
+   "coin": 30,
    "debt": 0,
    "escrow": {},
    "ledger": {
-    "buildings": 88,
-    "coin": 24,
+    "buildings": 68,
+    "coin": 30,
     "debt": 0,
     "escrow": 0,
-    "stock": 58
+    "stock": 31
    },
    "listings": {
     "bread": {
@@ -1619,17 +1647,17 @@
     "b56"
    ],
    "stock": {
-    "bread": 18,
-    "bricks": 0,
+    "bread": 4,
+    "bricks": 4,
     "clay": 0,
     "cloth": 0,
     "flax": 0,
     "furniture": 0,
     "grain": 0,
-    "timber": 4
+    "timber": 7
    },
    "subscribe": [],
-   "wealth": 170,
+   "wealth": 129,
    "workers": 4
   },
   "S02": {
@@ -1682,11 +1710,11 @@
     "values": {
      "go": {
       "number": null,
-      "value": true
+      "value": false
      },
      "needy": {
       "number": null,
-      "value": true
+      "value": false
      },
      "plenty": {
       "number": 12,
@@ -1703,7 +1731,7 @@
     "coin": 24,
     "debt": 0,
     "escrow": 0,
-    "stock": 40
+    "stock": 46
    },
    "listings": {
     "bread": {
@@ -1728,7 +1756,7 @@
     "b47"
    ],
    "stock": {
-    "bread": 12,
+    "bread": 14,
     "bricks": 0,
     "clay": 0,
     "cloth": 0,
@@ -1738,7 +1766,7 @@
     "timber": 4
    },
    "subscribe": [],
-   "wealth": 152,
+   "wealth": 158,
    "workers": 4
   },
   "S03": {
@@ -1766,7 +1794,7 @@
     "coin": 24,
     "debt": 0,
     "escrow": 0,
-    "stock": 46
+    "stock": 136
    },
    "listings": {
     "bread": {
@@ -1791,7 +1819,7 @@
     "b35"
    ],
    "stock": {
-    "bread": 14,
+    "bread": 44,
     "bricks": 0,
     "clay": 0,
     "cloth": 0,
@@ -1801,7 +1829,7 @@
     "timber": 4
    },
    "subscribe": [],
-   "wealth": 158,
+   "wealth": 248,
    "workers": 4
   },
   "S04": {
@@ -1810,9 +1838,7 @@
     "balance": 0,
     "bonus": 0,
     "effort": "medium",
-    "flags": [
-     "need-bread"
-    ],
+    "flags": [],
     "plan": {
      "give": "S03"
     },
@@ -1844,8 +1870,8 @@
     "sleep": null,
     "values": {
      "low": {
-      "number": 12,
-      "value": false
+      "number": 4,
+      "value": true
      }
     },
     "wake_rule": {
@@ -1858,15 +1884,15 @@
      "source": "manual"
     }
    },
-   "coin": 24,
+   "coin": 30,
    "debt": 0,
    "escrow": {},
    "ledger": {
-    "buildings": 88,
-    "coin": 24,
+    "buildings": 68,
+    "coin": 30,
     "debt": 0,
     "escrow": 0,
-    "stock": 46
+    "stock": 31
    },
    "listings": {
     "bread": {
@@ -1891,17 +1917,17 @@
     "b41"
    ],
    "stock": {
-    "bread": 14,
-    "bricks": 0,
+    "bread": 4,
+    "bricks": 4,
     "clay": 0,
     "cloth": 0,
     "flax": 0,
     "furniture": 0,
     "grain": 0,
-    "timber": 4
+    "timber": 7
    },
    "subscribe": [],
-   "wealth": 158,
+   "wealth": 129,
    "workers": 4
   },
   "S05": {
@@ -2056,11 +2082,11 @@
     "values": {
      "go": {
       "number": null,
-      "value": true
+      "value": false
      },
      "needy": {
       "number": null,
-      "value": true
+      "value": false
      },
      "plenty": {
       "number": 12,
@@ -2077,7 +2103,7 @@
     "coin": 24,
     "debt": 0,
     "escrow": 0,
-    "stock": 40
+    "stock": 46
    },
    "listings": {
     "bread": {
@@ -2102,7 +2128,7 @@
     "b50"
    ],
    "stock": {
-    "bread": 12,
+    "bread": 14,
     "bricks": 0,
     "clay": 0,
     "cloth": 0,
@@ -2112,7 +2138,7 @@
     "timber": 4
    },
    "subscribe": [],
-   "wealth": 152,
+   "wealth": 158,
    "workers": 4
   },
   "S07": {
@@ -2121,9 +2147,7 @@
     "balance": 0,
     "bonus": 0,
     "effort": "medium",
-    "flags": [
-     "need-bread"
-    ],
+    "flags": [],
     "plan": {
      "give": "S03"
     },
@@ -2155,8 +2179,8 @@
     "sleep": null,
     "values": {
      "low": {
-      "number": 12,
-      "value": false
+      "number": 4,
+      "value": true
      }
     },
     "wake_rule": {
@@ -2169,15 +2193,15 @@
      "source": "manual"
     }
    },
-   "coin": 24,
+   "coin": 30,
    "debt": 0,
    "escrow": {},
    "ledger": {
-    "buildings": 88,
-    "coin": 24,
+    "buildings": 68,
+    "coin": 30,
     "debt": 0,
     "escrow": 0,
-    "stock": 46
+    "stock": 31
    },
    "listings": {
     "bread": {
@@ -2202,19 +2226,36 @@
     "b53"
    ],
    "stock": {
-    "bread": 14,
-    "bricks": 0,
+    "bread": 4,
+    "bricks": 4,
     "clay": 0,
     "cloth": 0,
     "flax": 0,
     "furniture": 0,
     "grain": 0,
-    "timber": 4
+    "timber": 7
    },
    "subscribe": [],
-   "wealth": 158,
+   "wealth": 129,
    "workers": 4
   }
  },
- "wealth": 1264
+ "traders": {
+  "t1": {
+   "announce": 1,
+   "close": 8,
+   "id": "t1",
+   "open": 6,
+   "price": {
+    "bricks": 5
+   },
+   "quota": {
+    "bricks": 24
+   },
+   "sold": {
+    "bricks": 0
+   }
+  }
+ },
+ "wealth": 1267
 }

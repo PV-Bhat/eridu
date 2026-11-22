@@ -1,16 +1,27 @@
 {
  "days": [
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 0,
+     "2": 0,
+     "3": 0
+    },
+    "policies": 0,
+    "seats": 0,
+    "signals": 0
+   },
    "components": {
-    "buildings": 640,
-    "coin": 200,
+    "buildings": 556,
+    "coin": 215,
     "debt": 0,
     "escrow": 0,
-    "stock": 384
+    "stock": 453
    },
    "day": 1,
    "failed_seats": [],
-   "gives": 0,
+   "gives": 3,
    "houses_by_active_level": {
     "1": 16
    },
@@ -23,11 +34,11 @@
      "stock": 48
     },
     "S01": {
-     "buildings": 80,
-     "coin": 25,
+     "buildings": 52,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 48
+     "stock": 47
     },
     "S02": {
      "buildings": 80,
@@ -41,14 +52,14 @@
      "coin": 25,
      "debt": 0,
      "escrow": 0,
-     "stock": 48
+     "stock": 120
     },
     "S04": {
-     "buildings": 80,
-     "coin": 25,
+     "buildings": 52,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 48
+     "stock": 47
     },
     "S05": {
      "buildings": 80,
@@ -65,11 +76,11 @@
      "stock": 48
     },
     "S07": {
-     "buildings": 80,
-     "coin": 25,
+     "buildings": 52,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 48
+     "stock": 47
     }
    },
    "messages": 0,
@@ -83,18 +94,29 @@
    "workers": 32
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 192,
+    "buildings": 644,
+    "coin": 210,
     "debt": 0,
     "escrow": 0,
-    "stock": 368
+    "stock": 413
    },
    "day": 2,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 3,
    "houses_by_active_level": {
-    "0": 8,
+    "0": 11,
     "1": 16
    },
    "ledger_checksum": {
@@ -106,32 +128,32 @@
      "stock": 46
     },
     "S01": {
-     "buildings": 88,
-     "coin": 24,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 58
+     "stock": 31
     },
     "S02": {
      "buildings": 88,
      "coin": 24,
      "debt": 0,
      "escrow": 0,
-     "stock": 40
+     "stock": 46
     },
     "S03": {
      "buildings": 88,
      "coin": 24,
      "debt": 0,
      "escrow": 0,
-     "stock": 46
+     "stock": 136
     },
     "S04": {
-     "buildings": 88,
-     "coin": 24,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 46
+     "stock": 31
     },
     "S05": {
      "buildings": 88,
@@ -145,39 +167,50 @@
      "coin": 24,
      "debt": 0,
      "escrow": 0,
-     "stock": 40
+     "stock": 46
     },
     "S07": {
-     "buildings": 88,
-     "coin": 24,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 46
+     "stock": 31
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 2,
-   "refusals": 16,
-   "score": 88,
+   "refusals": 13,
+   "score": 91,
    "takes": 0,
-   "wealth": 1264,
+   "wealth": 1267,
    "workers": 32
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 644,
+    "coin": 205,
     "debt": 0,
     "escrow": 0,
-    "stock": 392
+    "stock": 428
    },
    "day": 3,
    "failed_seats": [],
    "gives": 2,
    "houses_by_active_level": {
-    "1": 24
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -188,32 +221,32 @@
      "stock": 49
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 73
+     "stock": 43
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 43
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 49
+     "stock": 139
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 49
+     "stock": 31
     },
     "S05": {
      "buildings": 88,
@@ -227,14 +260,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 43
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 49
+     "stock": 31
     }
    },
    "messages": 1,
@@ -242,24 +275,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 104,
+   "score": 101,
    "takes": 0,
-   "wealth": 1280,
+   "wealth": 1277,
    "workers": 32
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 660,
+    "coin": 205,
     "debt": 0,
     "escrow": 0,
-    "stock": 416
+    "stock": 451
    },
    "day": 4,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 1,
    "houses_by_active_level": {
-    "1": 24
+    "0": 2,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -270,32 +315,32 @@
      "stock": 52
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 88
+     "stock": 17
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 46
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 52
+     "stock": 160
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 52
+     "stock": 39
     },
     "S05": {
      "buildings": 88,
@@ -309,39 +354,50 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 46
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 52
+     "stock": 39
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 18,
-   "score": 128,
+   "refusals": 16,
+   "score": 140,
    "takes": 0,
-   "wealth": 1304,
-   "workers": 48
+   "wealth": 1316,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 660,
+    "coin": 205,
     "debt": 0,
     "escrow": 0,
-    "stock": 440
+    "stock": 484
    },
    "day": 5,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "1": 29
    },
    "ledger_checksum": {
     "S00": {
@@ -352,32 +408,32 @@
      "stock": 55
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 91
+     "stock": 19
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 49
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 55
+     "stock": 163
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 55
+     "stock": 47
     },
     "S05": {
      "buildings": 88,
@@ -391,39 +447,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 49
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 68,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 55
+     "stock": 47
     }
    },
-   "messages": 0,
+   "messages": 1,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 15,
-   "score": 152,
+   "refusals": 18,
+   "score": 173,
    "takes": 0,
-   "wealth": 1328,
-   "workers": 48
+   "wealth": 1349,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 692,
+    "coin": 206,
     "debt": 0,
     "escrow": 0,
-    "stock": 464
+    "stock": 493
    },
    "day": 6,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 4,
    "houses_by_active_level": {
-    "1": 24
+    "0": 4,
+    "1": 29
    },
    "ledger_checksum": {
     "S00": {
@@ -434,32 +502,32 @@
      "stock": 58
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 106
+     "stock": 41
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 46
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 58
+     "stock": 178
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 58
+     "stock": 33
     },
     "S05": {
      "buildings": 88,
@@ -473,39 +541,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 46
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 58
+     "stock": 33
     }
    },
    "messages": 1,
    "orders_expired": 3,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 21,
-   "score": 176,
+   "refusals": 17,
+   "score": 215,
    "takes": 0,
-   "wealth": 1352,
-   "workers": 48
+   "wealth": 1391,
+   "workers": 58
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 708,
+    "coin": 207,
     "debt": 0,
     "escrow": 0,
-    "stock": 488
+    "stock": 506
    },
    "day": 7,
    "failed_seats": [],
-   "gives": 0,
+   "gives": 1,
    "houses_by_active_level": {
-    "1": 24
+    "0": 2,
+    "1": 33
    },
    "ledger_checksum": {
     "S00": {
@@ -513,35 +593,35 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 61
+     "stock": 46
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 32,
      "debt": 0,
      "escrow": 0,
-     "stock": 109
+     "stock": 50
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 49
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 61
+     "stock": 181
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 61
+     "stock": 35
     },
     "S05": {
      "buildings": 88,
@@ -555,39 +635,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 49
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 30,
      "debt": 0,
      "escrow": 0,
-     "stock": 61
+     "stock": 35
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 18,
-   "score": 200,
+   "refusals": 16,
+   "score": 245,
    "takes": 0,
-   "wealth": 1376,
-   "workers": 48
+   "wealth": 1421,
+   "workers": 58
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 184,
+    "buildings": 708,
+    "coin": 210,
     "debt": 0,
     "escrow": 0,
-    "stock": 512
+    "stock": 557
    },
    "day": 8,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 4,
+    "1": 31
    },
    "ledger_checksum": {
     "S00": {
@@ -595,35 +687,35 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 64
+     "stock": 49
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 33,
      "debt": 0,
      "escrow": 0,
-     "stock": 124
+     "stock": 54
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 52
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 64
+     "stock": 184
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 64
+     "stock": 51
     },
     "S05": {
      "buildings": 88,
@@ -637,14 +729,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 52
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 64
+     "stock": 51
     }
    },
    "messages": 0,
@@ -652,24 +744,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 224,
+   "score": 299,
    "takes": 0,
-   "wealth": 1400,
-   "workers": 48
+   "wealth": 1475,
+   "workers": 66
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 708,
+    "coin": 381,
     "debt": 0,
     "escrow": 0,
-    "stock": 464
+    "stock": 529
    },
    "day": 9,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 7,
+    "1": 28
    },
    "ledger_checksum": {
     "S00": {
@@ -677,35 +781,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 43
+     "stock": 28
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 36,
      "debt": 0,
      "escrow": 0,
-     "stock": 127
+     "stock": 67
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 55
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 67
+     "stock": 187
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 67
+     "stock": 59
     },
     "S05": {
      "buildings": 88,
@@ -719,14 +823,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 55
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 84,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 67
+     "stock": 59
     }
    },
    "messages": 1,
@@ -734,24 +838,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 344,
+   "score": 442,
    "takes": 0,
-   "wealth": 1520,
-   "workers": 48
+   "wealth": 1618,
+   "workers": 62
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 784,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 488
+    "stock": 505
    },
    "day": 10,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 14,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -759,35 +875,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 46
+     "stock": 31
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 144,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 142
+     "stock": 44
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 58
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 70
+     "stock": 190
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 70
+     "stock": 51
     },
     "S05": {
      "buildings": 88,
@@ -801,39 +917,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 58
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 70
+     "stock": 51
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 26,
-   "score": 368,
+   "refusals": 19,
+   "score": 489,
    "takes": 0,
-   "wealth": 1544,
-   "workers": 48
+   "wealth": 1665,
+   "workers": 56
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 784,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 512
+    "stock": 540
    },
    "day": 11,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 14,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -841,35 +969,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 49
+     "stock": 34
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 144,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 145
+     "stock": 48
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 61
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 73
+     "stock": 193
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 73
+     "stock": 59
     },
     "S05": {
      "buildings": 88,
@@ -883,14 +1011,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 61
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 73
+     "stock": 59
     }
    },
    "messages": 0,
@@ -898,24 +1026,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 17,
-   "score": 392,
+   "score": 524,
    "takes": 0,
-   "wealth": 1568,
-   "workers": 48
+   "wealth": 1700,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 784,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 536
+    "stock": 575
    },
    "day": 12,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 14,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -923,35 +1063,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 52
+     "stock": 37
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 144,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 160
+     "stock": 52
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 64
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 76
+     "stock": 196
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 76
+     "stock": 67
     },
     "S05": {
      "buildings": 88,
@@ -965,14 +1105,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 64
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 76
+     "stock": 67
     }
    },
    "messages": 1,
@@ -980,24 +1120,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 416,
+   "score": 559,
    "takes": 0,
-   "wealth": 1592,
-   "workers": 48
+   "wealth": 1735,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 800,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 560
+    "stock": 594
    },
    "day": 13,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 16,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1005,35 +1157,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 55
+     "stock": 40
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 160,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 163
+     "stock": 40
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 67
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 79
+     "stock": 199
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 79
+     "stock": 75
     },
     "S05": {
      "buildings": 88,
@@ -1047,39 +1199,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 67
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 79
+     "stock": 75
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 18,
-   "score": 440,
+   "refusals": 16,
+   "score": 594,
    "takes": 0,
-   "wealth": 1616,
-   "workers": 48
+   "wealth": 1770,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 800,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 584
+    "stock": 629
    },
    "day": 14,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 16,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1087,35 +1251,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 58
+     "stock": 43
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 160,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 178
+     "stock": 44
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 70
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 82
+     "stock": 202
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 82
+     "stock": 83
     },
     "S05": {
      "buildings": 88,
@@ -1129,14 +1293,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 70
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 82
+     "stock": 83
     }
    },
    "messages": 0,
@@ -1144,24 +1308,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 21,
-   "score": 464,
+   "score": 629,
    "takes": 0,
-   "wealth": 1640,
-   "workers": 48
+   "wealth": 1805,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 800,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 608
+    "stock": 664
    },
    "day": 15,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 16,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1169,35 +1345,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 61
+     "stock": 46
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 160,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 181
+     "stock": 48
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 73
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 85
+     "stock": 205
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 85
+     "stock": 91
     },
     "S05": {
      "buildings": 88,
@@ -1211,14 +1387,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 73
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 85
+     "stock": 91
     }
    },
    "messages": 1,
@@ -1226,24 +1402,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 488,
+   "score": 664,
    "takes": 0,
-   "wealth": 1664,
-   "workers": 48
+   "wealth": 1840,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 808,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 632
+    "stock": 691
    },
    "day": 16,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 17,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1251,35 +1439,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 64
+     "stock": 49
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 168,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 196
+     "stock": 44
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 76
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 88
+     "stock": 208
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 88
+     "stock": 99
     },
     "S05": {
      "buildings": 88,
@@ -1293,39 +1481,51 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 76
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 88
+     "stock": 99
     }
    },
    "messages": 0,
    "orders_expired": 0,
    "orders_settled": 0,
    "posts": 0,
-   "refusals": 18,
-   "score": 512,
+   "refusals": 17,
+   "score": 699,
    "takes": 0,
-   "wealth": 1688,
-   "workers": 48
+   "wealth": 1875,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 808,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 656
+    "stock": 726
    },
    "day": 17,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 17,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1333,35 +1533,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 67
+     "stock": 52
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 168,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 199
+     "stock": 48
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 79
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 91
+     "stock": 211
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 91
+     "stock": 107
     },
     "S05": {
      "buildings": 88,
@@ -1375,14 +1575,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 79
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 91
+     "stock": 107
     }
    },
    "messages": 0,
@@ -1390,24 +1590,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 15,
-   "score": 536,
+   "score": 734,
    "takes": 0,
-   "wealth": 1712,
-   "workers": 48
+   "wealth": 1910,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 808,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 680
+    "stock": 761
    },
    "day": 18,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 17,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1415,35 +1627,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 70
+     "stock": 55
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 168,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 214
+     "stock": 52
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 82
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 94
+     "stock": 214
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 94
+     "stock": 115
     },
     "S05": {
      "buildings": 88,
@@ -1457,14 +1669,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 34
+     "stock": 82
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 94
+     "stock": 115
     }
    },
    "messages": 1,
@@ -1472,24 +1684,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 21,
-   "score": 560,
+   "score": 769,
    "takes": 0,
-   "wealth": 1736,
-   "workers": 48
+   "wealth": 1945,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 808,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 704
+    "stock": 796
    },
    "day": 19,
    "failed_seats": [],
    "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 17,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1497,35 +1721,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 73
+     "stock": 58
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 168,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 217
+     "stock": 56
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 85
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 97
+     "stock": 217
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 97
+     "stock": 123
     },
     "S05": {
      "buildings": 88,
@@ -1539,14 +1763,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 37
+     "stock": 85
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 97
+     "stock": 123
     }
    },
    "messages": 0,
@@ -1554,24 +1778,36 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 24,
-   "score": 584,
+   "score": 804,
    "takes": 0,
-   "wealth": 1760,
-   "workers": 48
+   "wealth": 1980,
+   "workers": 54
   },
   {
+   "automation": {
+    "adopted": 0,
+    "depth": {
+     "1": 11,
+     "2": 2,
+     "3": 0
+    },
+    "policies": 7,
+    "seats": 7,
+    "signals": 13
+   },
    "components": {
-    "buildings": 704,
-    "coin": 352,
+    "buildings": 808,
+    "coin": 376,
     "debt": 0,
     "escrow": 0,
-    "stock": 800
+    "stock": 912
    },
    "day": 20,
    "failed_seats": [],
-   "gives": 2,
+   "gives": 0,
    "houses_by_active_level": {
-    "1": 24
+    "0": 17,
+    "1": 27
    },
    "ledger_checksum": {
     "S00": {
@@ -1579,35 +1815,35 @@
      "coin": 79,
      "debt": 0,
      "escrow": 0,
-     "stock": 85
+     "stock": 70
     },
     "S01": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 168,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 241
+     "stock": 72
     },
     "S02": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 43
+     "stock": 97
     },
     "S03": {
      "buildings": 88,
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 109
+     "stock": 229
     },
     "S04": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 109
+     "stock": 143
     },
     "S05": {
      "buildings": 88,
@@ -1621,14 +1857,14 @@
      "coin": 23,
      "debt": 0,
      "escrow": 0,
-     "stock": 43
+     "stock": 97
     },
     "S07": {
-     "buildings": 88,
-     "coin": 23,
+     "buildings": 100,
+     "coin": 31,
      "debt": 0,
      "escrow": 0,
-     "stock": 109
+     "stock": 143
     }
    },
    "messages": 0,
@@ -1636,10 +1872,10 @@
    "orders_settled": 0,
    "posts": 0,
    "refusals": 24,
-   "score": 680,
+   "score": 920,
    "takes": 0,
-   "wealth": 1856,
-   "workers": 48
+   "wealth": 2096,
+   "workers": 54
   }
  ]
 }

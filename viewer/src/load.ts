@@ -21,8 +21,9 @@ export class Run {
   breaks: ContractBreak[] = [];
   /** Files the export should contain but that could not be read: their checks are unproved, never passed. */
   missing: string[] = [];
-  private snapshots = new Map<number, Snapshot>();
-  private events = new Map<number, ObserverEvent[]>();
+  // promises, not results: two views asking for the same day at once share one fetch
+  private snapshots = new Map<number, Promise<Snapshot>>();
+  private events = new Map<number, Promise<ObserverEvent[]>>();
 
   constructor(private fetchText: FetchText) {}
 
@@ -40,24 +41,28 @@ export class Run {
     return this;
   }
 
-  async snapshot(day: number): Promise<Snapshot> {
-    const cached = this.snapshots.get(day);
-    if (cached) return cached;
-    const snap = await this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`);
-    this.snapshots.set(day, snap);
-    return snap;
+  snapshot(day: number): Promise<Snapshot> {
+    let p = this.snapshots.get(day);
+    if (!p) {
+      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`);
+      p.catch(() => this.snapshots.delete(day));            // a failed fetch can be tried again
+      this.snapshots.set(day, p);
+    }
+    return p;
   }
 
   /** Every event of a committed day. A line that breaks the contract is kept out and recorded in `breaks`. */
-  async dayEvents(day: number): Promise<ObserverEvent[]> {
-    const cached = this.events.get(day);
-    if (cached) return cached;
-    const file = `observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
-    const text = await this.fetchText(file);
-    if (text === null) this.missing.push(file);
-    const events = this.parse(file, text ?? "");
-    this.events.set(day, events);
-    return events;
+  dayEvents(day: number): Promise<ObserverEvent[]> {
+    let p = this.events.get(day);
+    if (!p) {
+      const file = `observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
+      p = this.fetchText(file).then((text) => {
+        if (text === null) this.missing.push(file);
+        return this.parse(file, text ?? "");
+      });
+      this.events.set(day, p);
+    }
+    return p;
   }
 
   async abortedEvents(day: number, tryNo: number): Promise<ObserverEvent[]> {

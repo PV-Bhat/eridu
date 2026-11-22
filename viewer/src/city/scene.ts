@@ -1,17 +1,19 @@
 // The three.js scene of the city: a fixed-angle orthographic camera (pan and zoom only), every model loaded once
-// and drawn with instanced meshes, flow particles in one Points object, and day-phase lighting. The scene draws
-// what `frame.ts` and `flows.ts` give it and knows nothing about the game. It renders only when something changed.
+// and drawn with instanced meshes, flow particles in one Points object, far-zoom ribbons in one mesh, and day-phase
+// lighting. The scene draws what `frame.ts` and `flows.ts` give it and knows nothing about the game. It renders
+// only when something changed. The pieces come in two sets: "fixed" (roads and ground, set once per layout) and
+// "live" (buildings and the rest, set at every step of the day), so a step rebuilds only the live set.
 
 import {
-  AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, Group,
+  AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, Group,
   IcosahedronGeometry, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   OrthographicCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial, Vector3, WebGLRenderer,
   type Material, type Texture,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "./daylight";
-import { particleAt, type DayFlows } from "./flows";
-import type { CityFrame, Label } from "./frame";
+import { particleAt, particleSize, ribbonWidth, SETTLE, type DayFlows } from "./flows";
+import type { CityFrame, Instance, Label } from "./frame";
 import type { Bounds } from "./layout";
 import { css, ITEM_COLOR, MODELS, UNKNOWN_ITEM_COLOR } from "./looks";
 
@@ -30,11 +32,16 @@ export interface SceneOptions {
 
 interface Part { geometry: BufferGeometry; material: Material }
 interface Batch { meshes: InstancedMesh[]; capacity: number }
+type SetName = "fixed" | "live";
+interface Pieces { model: string; ghost: boolean; layer: Layer; items: Xform[] }
+interface LabelEntry { el: HTMLDivElement; at: Vector3; kind: Label["kind"]; w: number; h: number; hot: boolean }
 interface ViewRect { r0: number; r1: number; u0: number; u1: number }
 interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number }
 
 const FAR_BELOW = 12; // pixels per world unit: below this the districts are drawn as blocks
-const CROWDED_BELOW = 7.5; // below this the district labels drop their totals, so 50 labels do not collide
+const ORDER_LABELS_FROM = 25; // from this zoom every commission has its label; below it, only on hover or click
+const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
+const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4 };
 const MIN_ZOOM = 1.5, MAX_ZOOM = 110;
 const VIEW = new Vector3(1, 1, 1).normalize(); // from the ground towards the camera: the fixed angle
 const RIGHT = new Vector3(1, 0, -1).normalize(); // ground direction that is screen right
@@ -51,13 +58,20 @@ export class CityScene {
   private ground: Mesh<PlaneGeometry, MeshLambertMaterial>;
   private models = new Map<string, Part[]>();
   private batches = new Map<string, Batch>();
+  private sets: Record<SetName, Map<string, Pieces>> = { fixed: new Map(), live: new Map() };
+  private ribbons: Mesh<BufferGeometry, MeshBasicMaterial>;
+  private ribbonsOf: { flows: DayFlows | null; phase: number } = { flows: null, phase: -1 };
   private owned: { dispose(): void }[] = [];
   private solid = new MeshLambertMaterial();
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
   private points: Points<BufferGeometry, ShaderMaterial>;
   private flows: DayFlows | null = null;
   private labelLayer = document.createElement("div");
-  private labels = new Map<string, { el: HTMLDivElement; at: Vector3 }>();
+  private labels = new Map<string, LabelEntry>();
+  private labelsDirty = true; // labels are placed again only when the camera or the labels changed
+  private viewKey = "";
+  private hover: string | null = null;
+  private selected: string | null = null;
   private focus = new Vector3();
   private zoom = 20;
   private width = 1;
@@ -66,7 +80,7 @@ export class CityScene {
   private mode: ZoomMode = "near";
   private clock = 0;
   private phaseCount = 1;
-  private frame: CityFrame | null = null;
+  private hasCity = false;
   private fitted = false;
   private raf = 0;
   private disposed = false;
@@ -75,7 +89,7 @@ export class CityScene {
   private missingModels = new Set<string>();
   private loaded = false;
   private toldMissing = false;
-  private stats = { instances: 0, particles: 0, cpuMs: 0 };
+  private stats = { particles: 0, cpuMs: 0 };
   /** The ground rectangle, in screen-right and screen-up coordinates, whose near pieces are in the buffers. */
   private built: ViewRect | null = null;
   readonly canvas: HTMLCanvasElement;
@@ -98,19 +112,27 @@ export class CityScene {
     this.scene.add(this.ground);
 
     const geometry = new BufferGeometry();
+    // `look`: x is the dot's size as a multiple of the base size, y is its shape (0 round, 1 diamond).
     const material = new ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, uniforms: { size: { value: 8 } },
-      vertexShader: `attribute vec4 tint; uniform float size; varying vec4 vTint;
-        void main() { vTint = tint; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = size; }`,
-      fragmentShader: `varying vec4 vTint;
-        void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
+      vertexShader: `attribute vec4 tint; attribute vec2 look; uniform float size; varying vec4 vTint; varying float vShape;
+        void main() { vTint = tint; vShape = look.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * look.x * (1.0 + 0.25 * look.y); }`,
+      fragmentShader: `varying vec4 vTint; varying float vShape;
+        void main() { vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = vShape > 0.5 ? abs(p.x) + abs(p.y) : length(p);
+          if (r > 1.0) discard;
           gl_FragColor = vec4(mix(vTint.rgb, vec3(0.07, 0.07, 0.14), smoothstep(0.6, 0.78, r)), vTint.a); }`,
     });
     this.points = new Points(geometry, material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 10;
-    this.scene.add(this.points);
-    this.owned.push(this.ground.geometry, this.ground.material, geometry, material, this.solid, this.ghost);
+    this.ribbons = new Mesh(new BufferGeometry(),
+      new MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide }));
+    this.ribbons.frustumCulled = false;
+    this.ribbons.renderOrder = 9;
+    this.scene.add(this.points, this.ribbons);
+    this.owned.push(this.ground.geometry, this.ground.material, geometry, material, this.solid, this.ghost,
+      this.ribbons.geometry, this.ribbons.material);
 
     this.procedural();
     this.listen();
@@ -175,22 +197,46 @@ export class CityScene {
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;
-    if (this.frame) this.build(this.frame);
+    this.build();
     this.invalidate();
   }
 
   // ---------------------------------------------------------------- data
 
-  /** Draw a frame. The first frame, and any frame with `fit`, also frames the whole city. */
-  setFrame(frame: CityFrame, cityBounds: Bounds, fit = false) {
-    this.frame = frame;
+  private collect(name: SetName) {
+    const set = this.sets[name] = new Map<string, Pieces>();
+    return (model: string, ghost: boolean, layer: Layer, item: Xform) => {
+      const key = `${name}|${model}|${ghost ? 1 : 0}|${layer}`;
+      (set.get(key) ?? set.set(key, { model, ghost, layer, items: [] }).get(key)!).items.push(item);
+    };
+  }
+
+  private addInstances(add: ReturnType<CityScene["collect"]>, instances: Instance[]) {
+    for (const i of instances) add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint });
+  }
+
+  /** The pieces that stay while the layout stays: roads, ground, plaza. The first call, and any with `fit`, frames the city. */
+  setStatic(instances: Instance[], cityBounds: Bounds, fit = false) {
     this.bounds = cityBounds;
     const b = cityBounds, margin = 16;
     this.ground.scale.set(b.maxX - b.minX + margin, b.maxZ - b.minZ + margin, 1);
     this.ground.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
-    this.syncLabels(frame.labels);
-    if (this.loaded) this.build(frame);
+    this.addInstances(this.collect("fixed"), instances);
+    this.hasCity = true;
     if (fit || !this.fitted) this.resetView();
+    this.build("fixed");
+    this.invalidate();
+  }
+
+  /** The pieces of one moment: buildings, crates, blocks, labels. */
+  setFrame(frame: CityFrame) {
+    const add = this.collect("live");
+    this.addInstances(add, frame.instances);
+    for (const b of frame.blocks) add("_block", false, "far", { x: b.x, y: 0, z: b.z, rot: 0, sx: b.size, sy: b.height, sz: b.size, tint: b.tint });
+    for (const s of frame.scaffolds) add("_scaffold", false, "near", { x: s.x, y: 0, z: s.z, rot: 0, sx: 1.9, sy: s.height, sz: 1.9, tint: 0xffffff });
+    for (const p of frame.pips) add("_pip", false, "near", { x: p.x, y: p.y, z: p.z, rot: 0, sx: 1, sy: 1, sz: 1, tint: 0xffffff });
+    this.syncLabels(frame.labels);
+    this.build("live");
     this.invalidate();
   }
 
@@ -200,13 +246,12 @@ export class CityScene {
     const g = this.points.geometry;
     if (!g.getAttribute("position") || g.getAttribute("position").count < n) {
       const size = Math.max(64, 2 ** Math.ceil(Math.log2(Math.max(1, n))));
-      const position = new BufferAttribute(new Float32Array(size * 3), 3);
-      const tint = new BufferAttribute(new Float32Array(size * 4), 4);
-      position.setUsage(DynamicDrawUsage);
-      tint.setUsage(DynamicDrawUsage);
       g.dispose(); // frees the old buffers; the geometry is filled again on the next draw
-      g.setAttribute("position", position);
-      g.setAttribute("tint", tint);
+      for (const [name, width] of [["position", 3], ["tint", 4], ["look", 2]] as const) {
+        const attribute = new BufferAttribute(new Float32Array(size * width), width);
+        attribute.setUsage(DynamicDrawUsage);
+        g.setAttribute(name, attribute);
+      }
     }
     this.invalidate();
   }
@@ -218,61 +263,60 @@ export class CityScene {
     this.invalidate();
   }
 
-  private build(frame: CityFrame) {
-    // Only the near pieces in or close to the view go to the GPU: zoomed in on a large city, most are left out.
-    const view = this.built = this.viewRect(1.2);
-    const lists = new Map<string, { model: string; ghost: boolean; layer: Layer; items: Xform[] }>();
-    const add = (model: string, ghost: boolean, layer: Layer, item: Xform) => {
-      if (layer === "near") {
-        const r = item.x * RIGHT.x + item.z * RIGHT.z, u = item.x * UP.x + item.z * UP.z;
-        if (r < view.r0 || r > view.r1 || u < view.u0 || u > view.u1) return;
-      }
-      const key = `${model}|${ghost ? 1 : 0}|${layer}`;
-      (lists.get(key) ?? lists.set(key, { model, ghost, layer, items: [] }).get(key)!).items.push(item);
-    };
-    for (const i of frame.instances) {
-      add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint });
+  /**
+   * Write one set of pieces, or both, into the instanced meshes. Only the near pieces in or close to the view are
+   * written: zoomed in on a large city, most are left out. A mesh has room for every piece of its kind, so moving
+   * the view never allocates.
+   */
+  private build(only?: SetName) {
+    if (!this.loaded) return;
+    if (!only || !this.built) {
+      this.built = this.viewRect(1.2);
+      only = undefined;
     }
-    for (const b of frame.blocks) add("_block", false, "far", { x: b.x, y: 0, z: b.z, rot: 0, sx: b.size, sy: 0.8, sz: b.size, tint: b.tint });
-    for (const s of frame.scaffolds) add("_scaffold", false, "near", { x: s.x, y: 0, z: s.z, rot: 0, sx: 1.9, sy: s.height, sz: 1.9, tint: 0xffffff });
-    for (const p of frame.pips) add("_pip", false, "near", { x: p.x, y: p.y, z: p.z, rot: 0, sx: 1, sy: 1, sz: 1, tint: 0xffffff });
-
+    const view = this.built;
     const matrix = new Matrix4(), position = new Vector3(), scale = new Vector3(), turn = new Quaternion();
     const axis = new Vector3(0, 1, 0), color = new Color();
-    let total = 0;
-    for (const batch of this.batches.values()) for (const m of batch.meshes) m.count = 0;
-    for (const [key, list] of lists) {
-      const parts = this.models.get(list.model);
-      if (!parts) continue;
-      let batch = this.batches.get(key);
-      if (!batch || batch.capacity < list.items.length) {
-        batch?.meshes.forEach((m) => { m.removeFromParent(); m.dispose(); });
-        const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(list.items.length)));
-        batch = { capacity, meshes: parts.map((p) => {
-          const mesh = new InstancedMesh(p.geometry, list.ghost ? this.ghost : p.material, capacity);
-          mesh.frustumCulled = false;
-          if (list.ghost) mesh.renderOrder = 5;
-          this.groups[list.layer].add(mesh);
-          return mesh;
-        }) };
-        this.batches.set(key, batch);
-      }
-      list.items.forEach((it, i) => {
-        matrix.compose(position.set(it.x, it.y, it.z), turn.setFromAxisAngle(axis, (it.rot * Math.PI) / 2), scale.set(it.sx, it.sy, it.sz));
-        color.setHex(it.tint);
-        for (const mesh of batch!.meshes) {
-          mesh.setMatrixAt(i, matrix);
-          mesh.setColorAt(i, color);
+    for (const name of only ? [only] : (["fixed", "live"] as const)) {
+      const set = this.sets[name];
+      for (const [key, batch] of this.batches) if (key.startsWith(name) && !set.has(key)) for (const m of batch.meshes) m.count = 0;
+      for (const [key, list] of set) {
+        const parts = this.models.get(list.model);
+        if (!parts) continue;
+        let batch = this.batches.get(key);
+        if (!batch || batch.capacity < list.items.length) {
+          batch?.meshes.forEach((m) => { m.removeFromParent(); m.dispose(); });
+          const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(list.items.length)));
+          batch = { capacity, meshes: parts.map((p) => {
+            const mesh = new InstancedMesh(p.geometry, list.ghost ? this.ghost : p.material, capacity);
+            mesh.frustumCulled = false;
+            if (list.ghost) mesh.renderOrder = 5;
+            this.groups[list.layer].add(mesh);
+            return mesh;
+          }) };
+          this.batches.set(key, batch);
         }
-      });
-      for (const mesh of batch.meshes) {
-        mesh.count = list.items.length;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        let n = 0;
+        for (const it of list.items) {
+          if (list.layer === "near") {
+            const r = it.x * RIGHT.x + it.z * RIGHT.z, u = it.x * UP.x + it.z * UP.z;
+            if (r < view.r0 || r > view.r1 || u < view.u0 || u > view.u1) continue;
+          }
+          matrix.compose(position.set(it.x, it.y, it.z), turn.setFromAxisAngle(axis, (it.rot * Math.PI) / 2), scale.set(it.sx, it.sy, it.sz));
+          color.setHex(it.tint);
+          for (const mesh of batch.meshes) {
+            mesh.setMatrixAt(n, matrix);
+            mesh.setColorAt(n, color);
+          }
+          n++;
+        }
+        for (const mesh of batch.meshes) {
+          mesh.count = n;
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
       }
-      total += list.items.length;
     }
-    this.stats.instances = total;
     if (this.missingModels.size && !this.toldMissing) {
       this.toldMissing = true;
       this.options.onError(`Some models could not be loaded (${[...this.missingModels].join(", ")}): the pieces that use them are not drawn.`);
@@ -303,34 +347,90 @@ export class CityScene {
         const el = document.createElement("div");
         el.append(document.createElement("i"), document.createElement("b"), document.createElement("span"));
         this.labelLayer.append(el);
-        entry = { el, at: new Vector3() };
+        entry = { el, at: new Vector3(), kind: l.kind, w: 0, h: 0, hot: false };
         this.labels.set(l.key, entry);
       }
       entry.at.set(l.x, l.y, l.z);
       const [swatch, title, detail] = entry.el.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
-      entry.el.className = `city-label city-label-${l.kind}`;
+      entry.el.className = `city-label city-label-${l.kind}${entry.hot ? " hot" : ""}`;
       entry.el.dataset.key = l.key;
       swatch.style.background = l.color === null ? "transparent" : css(l.color);
       swatch.hidden = l.color === null;
-      if (title.textContent !== l.title) title.textContent = l.title;
-      if (detail.textContent !== l.detail) detail.textContent = l.detail;
+      if (title.textContent !== l.title || detail.textContent !== l.detail) {
+        title.textContent = l.title;
+        detail.textContent = l.detail;
+        entry.w = 0; // measure again
+      }
     }
     for (const [key, entry] of this.labels) {
       if (keep.has(key)) continue;
       entry.el.remove();
       this.labels.delete(key);
     }
+    this.labelsDirty = true;
   }
 
+  private project(at: Vector3, out: Vector3) {
+    out.copy(at).project(this.camera);
+    out.set((out.x * 0.5 + 0.5) * this.width, (-out.y * 0.5 + 0.5) * this.height, 0);
+  }
+
+  /**
+   * Put the labels on the screen. A commission's label shows only at close zoom, or when it is pointed at or
+   * selected. Where two labels would overlap, the less important one is hidden.
+   */
   private placeLabels() {
     const v = new Vector3();
-    for (const { el, at } of this.labels.values()) {
-      v.copy(at).project(this.camera);
-      const x = (v.x * 0.5 + 0.5) * this.width, y = (-v.y * 0.5 + 0.5) * this.height;
-      const off = x < -80 || y < -30 || x > this.width + 80 || y > this.height + 30;
-      el.style.display = off ? "none" : "";
-      if (!off) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+    const shown: { e: LabelEntry; x: number; y: number; rank: number }[] = [];
+    for (const [key, e] of this.labels) {
+      const hot = key === this.hover || key === this.selected;
+      if (hot !== e.hot) {
+        e.hot = hot;
+        e.el.classList.toggle("hot", hot);
+        e.w = 0;
+      }
+      this.project(e.at, v);
+      const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
+      const show = !off && (hot || (e.kind === "order" ? this.zoom >= ORDER_LABELS_FROM : e.kind !== "annex" || this.mode === "near"));
+      e.el.style.display = show ? "" : "none";
+      if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }
+    for (const { e } of shown) {
+      if (e.w) continue;
+      e.w = e.el.offsetWidth;
+      e.h = e.el.offsetHeight;
+    }
+    shown.sort((a, b) => a.rank - b.rank);
+    const kept: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    for (const { e, x, y, rank } of shown) {
+      const box = { x0: x - e.w / 2, y0: y - e.h / 2, x1: x + e.w / 2, y1: y + e.h / 2 };
+      if (rank >= 0 && kept.some((k) => box.x0 < k.x1 && box.x1 > k.x0 && box.y0 < k.y1 && box.y1 > k.y0)) {
+        e.el.style.display = "none";
+        continue;
+      }
+      kept.push(box);
+      e.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+    }
+  }
+
+  /** The label whose anchor is nearest to a point of the canvas, if one is close. Annexes and the plaza are not picked. */
+  private pick(px: number, py: number): string | null {
+    const v = new Vector3();
+    let best: string | null = null, bestD = PICK_RADIUS;
+    for (const [key, e] of this.labels) {
+      if (e.kind === "annex" || e.kind === "plaza") continue;
+      this.project(e.at, v);
+      const d = Math.hypot(v.x - px, v.y - py);
+      if (d < bestD) [best, bestD] = [key, d];
+    }
+    return best;
+  }
+
+  private point(which: "hover" | "selected", key: string | null) {
+    if (this[which] === key) return;
+    this[which] = key;
+    this.labelsDirty = true;
+    this.invalidate();
   }
 
   // ---------------------------------------------------------------- camera
@@ -383,13 +483,23 @@ export class CityScene {
       const [a, b] = [...pointers.values()];
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
+    const local = (e: PointerEvent) => {
+      const rect = c.getBoundingClientRect();
+      return [e.clientX - rect.left, e.clientY - rect.top] as const;
+    };
+    let dragged = 0;
     on("pointerdown", (e) => {
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      dragged = 0;
     });
     on("pointermove", (e) => {
       const p = pointers.get(e.pointerId);
-      if (!p) return;
+      if (!p) {
+        this.point("hover", this.pick(...local(e)));
+        return;
+      }
+      dragged += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
       const before = spread();
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX;
@@ -402,9 +512,12 @@ export class CityScene {
         this.zoomAt(spread() / before, (a!.x + b!.x) / 2 - rect.left, (a!.y + b!.y) / 2 - rect.top);
       }
     });
-    const up = (e: PointerEvent) => { pointers.delete(e.pointerId); };
-    on("pointerup", up);
-    on("pointercancel", up);
+    on("pointerup", (e) => {
+      // A click without a drag selects the label under the pointer, or clears the selection.
+      if (pointers.delete(e.pointerId) && dragged < 4) this.point("selected", this.pick(...local(e)));
+    });
+    on("pointercancel", (e) => { pointers.delete(e.pointerId); });
+    on("pointerleave", () => this.point("hover", null));
     on("wheel", (e) => {
       e.preventDefault();
       const rect = c.getBoundingClientRect();
@@ -438,7 +551,7 @@ export class CityScene {
     this.height = h;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
-    if (!this.fitted && this.frame) this.resetView();
+    if (!this.fitted && this.hasCity) this.resetView();
     this.invalidate();
   }
 
@@ -468,16 +581,20 @@ export class CityScene {
     cam.updateMatrixWorld();
 
     const mode: ZoomMode = this.zoom < FAR_BELOW ? "far" : "near";
-    const crowded = this.zoom < CROWDED_BELOW ? "1" : "0";
-    if (this.host.dataset.crowded !== crowded) this.host.dataset.crowded = crowded;
     if (mode !== this.mode || this.host.dataset.zoom !== mode) {
       this.mode = mode;
       this.host.dataset.zoom = mode;
+      for (const e of this.labels.values()) e.w = 0; // the label styles differ by zoom: measure again
       this.options.onMode?.(mode);
     }
-    if (mode === "near" && this.loaded && this.frame && !this.covered()) this.build(this.frame);
-    this.groups.near.visible = mode === "near";
-    this.groups.far.visible = mode === "far";
+    if (mode === "near" && !this.covered()) this.build();
+    this.groups.near.visible = this.points.visible = mode === "near";
+    this.groups.far.visible = this.ribbons.visible = mode === "far";
+    const viewKey = `${this.focus.x},${this.focus.z},${this.zoom},${this.width},${this.height},${mode}`;
+    if (viewKey !== this.viewKey) {
+      this.viewKey = viewKey;
+      this.labelsDirty = true;
+    }
 
     const light = daylight(this.clock, this.phaseCount);
     this.renderer.setClearColor(light.sky);
@@ -488,27 +605,36 @@ export class CityScene {
     this.ambient.color.setHex(light.ambient);
     this.ambient.intensity = light.ambientPower;
 
-    this.stats.particles = this.fillParticles();
-    this.points.material.uniforms.size!.value = Math.max(6, Math.min(18, this.zoom * 0.5)) * this.renderer.getPixelRatio();
+    const phase = Math.min(this.phaseCount - 1, Math.floor(this.clock));
+    const u = this.clock - phase;
+    if (mode === "near") {
+      this.stats.particles = this.fillParticles(phase, u);
+      this.points.material.uniforms.size!.value = Math.max(6, Math.min(18, this.zoom * 0.5)) * this.renderer.getPixelRatio();
+    } else {
+      this.fillRibbons(phase);
+      this.ribbons.material.opacity = 0.85 * Math.min(1, (1 - u) / (1 - SETTLE)); // fades once the phase has settled
+    }
     this.renderer.render(this.scene, cam);
-    this.placeLabels();
+    if (this.labelsDirty) {
+      this.labelsDirty = false;
+      this.placeLabels();
+    }
     this.stats.cpuMs = performance.now() - t0;
     return this.stats.cpuMs;
   }
 
-  private fillParticles(): number {
+  private fillParticles(phase: number, u: number): number {
     const g = this.points.geometry;
     const flows = this.flows;
     const position = g.getAttribute("position") as BufferAttribute | undefined;
     const tint = g.getAttribute("tint") as BufferAttribute | undefined;
-    if (!flows || !position || !tint) {
+    const look = g.getAttribute("look") as BufferAttribute | undefined;
+    if (!flows || !position || !tint || !look) {
       g.setDrawRange(0, 0);
       return 0;
     }
-    const phase = Math.min(this.phaseCount - 1, Math.floor(this.clock));
-    const u = this.clock - phase;
     const [first, end] = flows.ranges[phase] ?? [0, 0];
-    const xyz = position.array as Float32Array, rgba = tint.array as Float32Array;
+    const xyz = position.array as Float32Array, rgba = tint.array as Float32Array, looks = look.array as Float32Array;
     const at = { x: 0, y: 0, z: 0 };
     let n = 0;
     for (let i = first; i < end; i++) {
@@ -523,18 +649,50 @@ export class CityScene {
       rgba[n * 4 + 1] = ((c >> 8) & 255) / 255;
       rgba[n * 4 + 2] = (c & 255) / 255;
       rgba[n * 4 + 3] = alpha;
+      looks[n * 2] = particleSize(p.qty);
+      looks[n * 2 + 1] = p.kind === "auto_gift" ? 1 : 0;
       n++;
     }
-    position.needsUpdate = true;
-    tint.needsUpdate = true;
+    // Send only the particles in flight to the GPU, not the whole buffer.
+    for (const [attribute, width] of [[position, 3], [tint, 4], [look, 2]] as const) {
+      attribute.clearUpdateRanges();
+      if (n) attribute.addUpdateRange(0, n * width);
+      attribute.needsUpdate = n > 0;
+    }
     g.setDrawRange(0, n);
     return n;
+  }
+
+  /**
+   * Far zoom: one wedge per pair of places that moved goods in this phase. It is wide at the sender and comes to a
+   * point at the receiver, and sits to one side of the line so the two directions do not cover each other.
+   */
+  private fillRibbons(phase: number) {
+    if (this.ribbonsOf.flows === this.flows && this.ribbonsOf.phase === phase) return;
+    this.ribbonsOf = { flows: this.flows, phase };
+    const list = this.flows?.ribbons[phase] ?? [];
+    const xyz = new Float32Array(list.length * 9), rgb = new Float32Array(list.length * 9);
+    list.forEach((r, i) => {
+      const dx = r.to[0] - r.from[0], dz = r.to[2] - r.from[2], length = Math.hypot(dx, dz) || 1;
+      const nx = -dz / length, nz = dx / length;
+      const w = ribbonWidth(r.value, this.flows!.ribbonMax);
+      xyz.set([r.from[0] + nx * 0.15, 1, r.from[2] + nz * 0.15, r.from[0] + nx * (w + 0.15), 1, r.from[2] + nz * (w + 0.15),
+        r.to[0] + nx * 0.15, 1, r.to[2] + nz * 0.15], i * 9);
+      const c = ITEM_COLOR[r.item] ?? UNKNOWN_ITEM_COLOR;
+      for (let k = 0; k < 3; k++) rgb.set([((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255], i * 9 + k * 3);
+    });
+    const g = this.ribbons.geometry;
+    g.dispose();
+    g.setAttribute("position", new BufferAttribute(xyz, 3));
+    g.setAttribute("color", new BufferAttribute(rgb, 3));
   }
 
   /** What the last frame drew: for the readout under the city and for performance checks. */
   info() {
     const r = this.renderer.info.render;
-    return { ...this.stats, calls: r.calls, triangles: r.triangles, zoom: this.zoom, mode: this.mode };
+    let instances = 0;
+    for (const batch of this.batches.values()) instances += batch.meshes[0]?.count ?? 0;
+    return { ...this.stats, instances, labels: this.labels.size, calls: r.calls, triangles: r.triangles, zoom: this.zoom, mode: this.mode };
   }
 
   /** Free every GPU resource and take the canvas out of the page. */

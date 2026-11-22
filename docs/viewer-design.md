@@ -150,3 +150,58 @@ Landmark or monument events are added only if the economy spec adds landmarks. T
 - **Stage 4 gains:** credit accounting in the schemas, the reconciliation and the Compute view.
 - **Stage 5 keeps** its preregistration and same-N ablation requirements unchanged.
 - **Stage 6 is the City** (layout generation, the three.js scene and its lenses), **Compare** with the divergence spine, and export.
+
+## I. Prototype as built (after Neon's prototype review)
+
+Neon's review is `docs/reviews/prototype-viewer-gemini-4-neon-high.md` ("agree with changes"). This section records what the prototype does about each of its five changes, and where it differs from the review's suggestion.
+
+**1. Truthfulness**
+- **Network:**
+  - Firings are version-true. Each `policy_fired` owns the gift or message emitted just before it in the policies phase, so a later edit of a policy never moves its history.
+  - Edges with different units never share a scale. Each edge kind has its own width scale, and the tooltip names the unit (reference value, messages, credits, wakes).
+  - One relation is one edge. A policy's armed target and its gifts share a path: dashed when it is set up but not used yet, solid and wider with use.
+  - Edges that the old view hid are now drawn: fill gifts, returned compute credits (red dashed), credits lost (stats and tooltip), and inactive listing signals.
+  - Policy messages and manual talk are separate kinds.
+  - Labels say what they mean: "asleep today", "woken by a rule today", and the effort the wake actually ran at.
+  - A reverse pair of edges bends apart, and arrowheads stop at the node's rim. Selection dims everything except the selected node's own edges and its cascade.
+- **City (Fable 5.2 subagent):**
+  - Every phase shows the state the phase starts from: commissions, buildings (including demolished, starved and staffing) and district totals.
+  - The view switches to the phase's results at 90% of the phase, once its particles have landed (`SETTLE` in `city/flows.ts`).
+  - Trader wagons stand at a gate, and sales are animated.
+  - Particles do not saturate: one per flow, sized on a log scale, with a legend. Policy gifts are diamonds and manual gifts are round dots.
+
+**2. Cascades and wake causes**
+- **Wake causes.** A wake is one of: scheduled, own signal, another seat's policy message, or a manual message. The view finds the waking message as the engine does: the sender's message of the day before, lowest id first. Graph and raster both show the four causes, and armed wake rules are drawn as dotted tethers on sleepers.
+- **Cascade links** (`network/summary.ts`) join causes to effects across days:
+  - flag → signal rise;
+  - tagged message → inbox rise;
+  - gift, or the seat's own move → stock rise (marked inferred);
+  - rise → firing;
+  - firing → gift;
+  - message → wake.
+- **Tracing.** Clicking a seat traces "what led here" or "what it led to", up to 6 steps. The trace is drawn as red arcs and listed with days.
+
+**3. Automation against talk, and hubs**
+- **Sparkband.** A day-aligned band over the raster shows:
+  - manual against automated acts;
+  - the automated share;
+  - complexity: signals by composite depth, and policies (from `daily_summary.json`, field `automation`, new in this draft);
+  - the share of seats asleep.
+- **Hubs.** Seat size is a hub score. Halo rings mark each role's top three: supplier, watched, compute bank, waker. Adoption draws lineage edges.
+
+**4. Network at N = 50**
+- **Two levels.** "Seats only" is the default above 12 seats and lifts every edge to seat level. Selecting a seat opens a layered inspector: inputs, signals by depth, policies, targets.
+- **Layered layout.** It is a small in-house layout, not elkjs. Shortcut: replace it with elkjs if seats ever need more than 8 signals and 6 policies, or if crossings become a problem.
+- **Raster.** It is a canvas, with sorting by name, by days asleep or by firings.
+- **Loading.**
+  - All files are fetched in parallel once, and the run summary is computed once.
+  - Prefix sums make each day change cost only that day.
+  - At N = 50, 12 days, a day change takes about 36 ms.
+  - Difference from the review: no exported `network_summary.json`. The summary is built in the browser from the exported events, so there is no second derived file to keep in step. Upgrade to an exported summary if runs at N = 50 pass about 60 days.
+
+**5. City at N = 50 (Fable)**
+- Snapshots are fetched in parallel, and the folded layout is cached per day.
+- At far zoom, district blocks encode workers and idle share, and flows are bundled into ribbons by reference value.
+- The plaza is a ring for 34 commissions, with hover-only labels and culling in screen space.
+- Static and dynamic geometry are rendered separately, and instanced capacities only grow.
+- Difference from the review: no exported `observer/layout/`, for the same reason as above.

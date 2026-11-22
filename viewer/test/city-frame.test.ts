@@ -1,127 +1,287 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
-import { dayFlows, particleAt, particleCount } from "../src/city/flows";
-import { buildingStates, cityFrame } from "../src/city/frame";
+import { dayFlows, particleAt, particleSize, ribbonWidth, SETTLE } from "../src/city/flows";
+import { cityAnchors, cityFrame, staticFrame } from "../src/city/frame";
 import { emptyLayout, extendLayout, layoutThrough } from "../src/city/layout";
+import { dayState, visitsIn, type Visit } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
 import type { Snapshot } from "../src/types";
 
-const files = import.meta.glob("../fixtures/bot-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
+const files = import.meta.glob("../fixtures/{bot-run,proto-run}/observer/**/*", { query: "?raw", import: "default", eager: true }) as
   Record<string, string>;
-const open = () => new Run(async (p) => files[`../fixtures/bot-run/${p}`] ?? null).open();
+const open = (name: string) => new Run(async (p) => files[`../fixtures/${name}/${p}`] ?? null).open();
 
-async function fixtureDay(day: number) {
-  const run = await open();
+/** One day of a fixture, with what the City view loads for it. */
+async function fixtureDay(name: string, day: number) {
+  const run = await open(name);
   const snaps: Snapshot[] = [];
   for (let d = 0; d <= day; d++) snaps.push(await run.snapshot(d));
   const layout = layoutThrough(run.manifest.seats, snaps.map((s) => s.buildings));
-  const events = day ? await run.dayEvents(day) : [];
-  return { run, snapshot: snaps[day]!, layout, events, phases: run.manifest.phases };
+  const visits: Visit[] = [];
+  for (let d = 1; d < day; d++) visits.push(...visitsIn(await run.dayEvents(d)));
+  const phases = run.manifest.phases;
+  const input = { day, prev: snaps[day - 1] ?? null, snapshot: snaps[day]!, events: day ? await run.dayEvents(day) : [],
+    eventsBefore: day > 1 ? await run.dayEvents(day - 1) : undefined, visits, phases };
+  const state = (applied: number) => dayState({ ...input, applied });
+  const anchors = cityAnchors(layout, state(0), state(phases.length));
+  const frame = (applied: number) => cityFrame({ layout, anchors, state: state(applied) });
+  return { run, ...input, layout, state, anchors, frame, after: (phase: string) => phases.indexOf(phase) + 1 };
 }
 
-const flow = (seat: string, phase: string, data: Record<string, unknown>): ObserverEvent =>
-  ({ day: 1, phase, type: "resource_flow", seat, provenance: "engine", data }) as unknown as ObserverEvent;
+const event = (type: string, phase: string, seat: string | null, data: Record<string, unknown>): ObserverEvent =>
+  ({ day: 1, phase, type, seat, provenance: "engine", data }) as unknown as ObserverEvent;
+const flow = (seat: string, phase: string, data: Record<string, unknown>) => event("resource_flow", phase, seat, data);
+const building = (id: string, type: string, more: Record<string, unknown> = {}) =>
+  ({ id, owner: "A", type, level: 1, pending: null, active: type === "house" ? 1 : null, staffed: 0, book_value: 0, ...more });
+const snap = (more: Record<string, unknown>) => ({ day: 0, seats: {}, buildings: {}, orders: {}, messages: {}, wealth: 0, score: 0, ...more }) as unknown as Snapshot;
+const PHASES = ["open", "actions", "production", "close"];
 
-describe("the city frame", () => {
-  it("draws every building of the fixture's snapshot, and labels each district with exported totals", async () => {
-    const { run, snapshot, layout, events, phases } = await fixtureDay(6);
-    const f = cityFrame({ layout, snapshot, events, phases, phase: phases.length - 1 });
-    expect(f.counts.buildings).toBe(Object.keys(snapshot.buildings).length);
-    expect(f.buildingTop.size).toBe(f.counts.buildings);
-    expect(f.warnings).toEqual([]);
-    for (const seat of run.manifest.seats) {
-      const label = f.labels.find((l) => l.key === `district:${seat}`)!;
-      expect(label.detail).toContain(`${snapshot.seats[seat]!.workers} workers`);
-      expect(label.detail).toContain(`money ${snapshot.phases!.close![seat]!.money}`);
+describe("the city's state inside a day", () => {
+  it("ends every day of the fixtures at that day's snapshot", async () => {
+    for (const [name, days] of [["bot-run", 6], ["proto-run", 20]] as const) {
+      for (let day = 1; day <= days; day++) {
+        const d = await fixtureDay(name, day);
+        const end = d.state(d.phases.length);
+        expect([...end.buildings.keys()].sort()).toEqual(Object.keys(d.snapshot.buildings).sort());
+        for (const b of Object.values(d.snapshot.buildings)) {
+          expect(end.buildings.get(b.id), `${name} day ${day} ${b.id}`).toMatchObject({ owner: b.owner, type: b.type, level: b.level,
+            pending: b.pending, staffed: b.staffed });
+          if (b.type === "house" && !b.pending) expect(end.buildings.get(b.id)!.active).toBe(b.active);
+        }
+        const closed = new Set(d.events.flatMap((e) => (e.type === "commission_closed" ? [e.data.order] : [])));
+        const want = Object.values(d.snapshot.orders).filter((o) => o.status === "open" || closed.has(o.id));
+        expect(Object.fromEntries(end.orders.map((o) => [o.id, [o.status, o.deadline, o.delivered]])))
+          .toEqual(Object.fromEntries(want.map((o) => [o.id, [o.status, o.deadline, o.delivered]])));
+      }
     }
-    expect(f.pips.length).toBe(Object.values(snapshot.buildings).reduce((n, b) => n + (b.type === "house" ? 0 : b.staffed), 0));
+  });
+
+  it("keeps an order that expires in close open until close", async () => {
+    const d = await fixtureDay("proto-run", 12);
+    const expired = d.events.flatMap((e) => (e.type === "commission_closed" && e.data.status === "expired" ? [e.data.order] : []));
+    expect(expired.length).toBeGreaterThan(0);
+    const status = (applied: number) => d.state(applied).orders.find((o) => o.id === expired[0])!.status;
+    expect(status(0)).toBe("open");
+    expect(status(d.after("close") - 1)).toBe("open");
+    expect(status(d.after("close"))).toBe("expired");
+    const tint = (applied: number) => d.frame(applied).labels.find((l) => l.key === `order:${expired[0]}`)!.color;
+    expect(tint(0)).toBe(0xffd66b);
+    expect(tint(d.phases.length)).toBe(0x8d8d8d);
+    // An order opened in close is not on the plaza before close.
+    const opened = d.events.flatMap((e) => (e.type === "commission_opened" ? [e.data.order] : []));
+    expect(d.frame(0).labels.some((l) => l.key === `order:${opened[0]}`)).toBe(false);
+    expect(d.frame(d.phases.length).labels.some((l) => l.key === `order:${opened[0]}`)).toBe(true);
   });
 
   it("follows the day's events: a building placed today is absent, then under construction, then standing", async () => {
-    const { snapshot, layout, events, phases } = await fixtureDay(1);
-    const placed = events.filter((e) => e.type === "building_placed");
+    const d = await fixtureDay("bot-run", 1);
+    const placed = d.events.filter((e) => e.type === "building_placed");
     expect(placed.length).toBeGreaterThan(0);
     const id = (placed[0]!.data as { building: string }).building;
-    const at = (name: string) => buildingStates(snapshot, events, phases, phases.indexOf(name)).get(id)!.state;
-    expect(at("open")).toBe("hidden");
-    expect(at("actions")).toBe("constructing");
-    expect(at("production")).toBe("constructing");
-    expect(at("close")).toBe("standing");
-    const mid = cityFrame({ layout, snapshot, events, phases, phase: phases.indexOf("production") });
+    expect(d.state(d.after("actions") - 1).buildings.has(id)).toBe(false);
+    expect(d.state(d.after("actions")).buildings.get(id)!.pending).toBe("build");
+    expect(d.state(d.phases.length).buildings.get(id)!.pending).toBe(null);
+    const upgrading = d.events.filter((e) => e.type === "building_state_changed" && e.data.state === "upgrading");
+    const mid = d.frame(d.after("production"));
     expect(mid.counts.constructing).toBe(placed.length);
     expect(mid.instances.some((i) => i.ghost)).toBe(true);
-    const upgrading = events.filter((e) => e.type === "building_state_changed" && e.data.state === "upgrading");
     expect(mid.scaffolds).toHaveLength(placed.length + upgrading.length);
-    expect(cityFrame({ layout, snapshot, events, phases, phase: 0 }).counts.hidden).toBe(placed.length);
+    expect(d.frame(0).counts.buildings).toBe(d.frame(d.phases.length).counts.buildings - placed.length);
+    expect(d.anchors.building.has(id)).toBe(true);
+  });
+
+  it("keeps a building demolished in actions until actions, and shows a staffed workshop with no output as starved", () => {
+    const prev = snap({ seats: { A: { coin: 50, debt: 20, stock: { grain: 3 }, workers: 4 } }, buildings: {
+      b1: building("b1", "house"), b2: building("b2", "bakery", { staffed: 2 }), b3: building("b3", "farm", { staffed: 2 }) } });
+    const snapshot = snap({ day: 1, seats: { A: { coin: 9, debt: 0, stock: { grain: 1 }, workers: 6 } }, buildings: {
+      b2: building("b2", "bakery", { staffed: 3 }), b3: building("b3", "farm", { staffed: 3 }) } });
+    const events = [
+      event("population_changed", "open", "A", { workers: 6 }),
+      event("building_state_changed", "actions", "A", { building: "b1", state: "demolished", book_value: 0 }),
+      event("staffing", "production", "A", { workers: 6, idle: 0, buildings: { b2: 3, b3: 3 } }),
+      flow("A", "production", { item: "grain", qty: 6, cause: "production", building: "b3" }),
+    ];
+    const before = [flow("A", "production", { item: "grain", qty: 4, cause: "production", building: "b3" }),
+      flow("A", "production", { item: "bread", qty: 4, cause: "production", building: "b2" })];
+    const layout = extendLayout(emptyLayout(["A"]), Object.values(prev.buildings));
+    const state = (applied: number) => dayState({ day: 1, prev, snapshot, events, eventsBefore: before, phases: PHASES, applied });
+    expect(state(0).buildings.has("b1")).toBe(true);
+    expect(state(1).buildings.has("b1")).toBe(true);
+    expect(state(2).buildings.has("b1")).toBe(false);
+    const anchors = cityAnchors(layout, state(0), state(4));
+    expect(anchors.building.has("b1")).toBe(true);
+    expect(cityFrame({ layout, anchors, state: state(1) }).counts.buildings).toBe(3);
+    expect(cityFrame({ layout, anchors, state: state(2) }).counts.buildings).toBe(2);
+    // The bakery made bread yesterday and nothing today: it is starved from today's production on.
+    expect(state(2).buildings.get("b2")).toMatchObject({ staffed: 2, starved: false });
+    expect(state(3).buildings.get("b2")).toMatchObject({ staffed: 3, starved: true });
+    expect(state(3).buildings.get("b3")!.starved).toBe(false);
+    const f = cityFrame({ layout, anchors, state: state(3) });
+    expect(f.counts).toMatchObject({ starved: 1, idle: 0 });
+    expect(f.labels.find((l) => l.key === "district:A")!.detail).toContain("1 idle or starved");
+    // Without phase states the totals are coin minus debt: the previous close first, then this day's close.
+    expect(state(0).seats.A).toEqual({ workers: 4, money: 30, stock: 3 });
+    expect(state(1).seats.A).toEqual({ workers: 6, money: 9, stock: 1 });
+  });
+
+  it("shows the district totals a phase starts from: the totals after the phase before it", async () => {
+    const d = await fixtureDay("proto-run", 9);
+    const seat = d.run.manifest.seats[0]!;
+    const before = d.prev!.seats[seat]!;
+    expect(d.state(0).seats[seat]!.money).toBe(before.coin - before.debt);
+    d.phases.forEach((phase, i) => expect(d.state(i + 1).seats[seat]!.money).toBe(d.snapshot.phases![phase]![seat]!.money));
+    expect(d.frame(d.phases.length).labels.find((l) => l.key === `district:${seat}`)!.detail)
+      .toContain(`money ${d.snapshot.phases!.close![seat]!.money}`);
+  });
+
+  it("draws every building of the closing snapshot, with its workers", async () => {
+    const d = await fixtureDay("bot-run", 6);
+    const f = d.frame(d.phases.length);
+    expect(f.counts.buildings).toBe(Object.keys(d.snapshot.buildings).length);
+    expect(f.warnings).toEqual([]);
+    for (const seat of d.run.manifest.seats) {
+      expect(f.labels.find((l) => l.key === `district:${seat}`)!.detail).toContain(`${d.snapshot.seats[seat]!.workers} workers`);
+    }
+    expect(f.pips.length).toBe(Object.values(d.snapshot.buildings).reduce((n, b) => n + (b.type === "house" ? 0 : b.staffed), 0));
+    expect(f.blocks).toHaveLength(d.layout.cells.length - 1);
+    expect(f.blocks.every((b) => b.height > 0)).toBe(true);
   });
 
   it("shows a pending build or upgrade from the snapshot alone, and warns about what it cannot draw", () => {
-    const snapshot = { day: 0, seats: {}, orders: {}, messages: {}, wealth: 0, score: 0, buildings: {
-      b1: { id: "b1", owner: "A", type: "house", level: 0, pending: "build", active: null, staffed: 0, book_value: 0 },
-      b2: { id: "b2", owner: "A", type: "kiln", level: 2, pending: "upgrade", active: null, staffed: 1, book_value: 0 },
-      b3: { id: "b3", owner: "A", type: "observatory", level: 1, pending: null, active: null, staffed: 1, book_value: 0 },
-      b4: { id: "b4", owner: "Z", type: "farm", level: 1, pending: null, active: null, staffed: 1, book_value: 0 },
-    } } as unknown as Snapshot;
+    const snapshot = snap({ buildings: {
+      b1: building("b1", "house", { level: 0, pending: "build" }), b2: building("b2", "kiln", { level: 2, pending: "upgrade", staffed: 1 }),
+      b3: building("b3", "observatory", { staffed: 1 }), b4: building("b4", "farm", { owner: "Z", staffed: 1 }) } });
     const layout = extendLayout(emptyLayout(["A", "B", "C"]), Object.values(snapshot.buildings));
-    const f = cityFrame({ layout, snapshot, events: [], phases: ["open", "close"], phase: 0 });
-    expect(f.counts).toEqual({ buildings: 3, constructing: 1, hidden: 0 });
+    const state = dayState({ day: 0, prev: null, snapshot, events: [], phases: ["open", "close"], applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
+    expect(f.counts).toMatchObject({ buildings: 3, constructing: 1 });
     expect(f.scaffolds).toHaveLength(2);
     expect(f.warnings.join(" ")).toMatch(/observatory/);
     expect(f.warnings.join(" ")).toMatch(/1 buildings have no plot/);
     expect(f.labels.find((l) => l.key === "district:A")!.detail).toContain("no seat data");
   });
+
+  it("gives up to 34 commissions their own place on the plaza", () => {
+    const orders = Object.fromEntries(Array.from({ length: 34 }, (_, i) => [`o${i + 1}`,
+      { id: `o${i + 1}`, opened: 0, deadline: 3, basket: { bread: 2 }, delivered: {}, escrow: {}, status: "open" }]));
+    const layout = emptyLayout(["A", "B"]);
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ orders }), events: [], phases: PHASES, applied: 0 });
+    const spots = [...cityAnchors(layout, state, state).order.values()];
+    expect(spots).toHaveLength(34);
+    for (const [i, a] of spots.entries()) {
+      expect(Math.hypot(a[0] - layout.cells[0]!.x, a[2] - layout.cells[0]!.z)).toBeLessThan(4); // on the plaza
+      for (const b of spots.slice(i + 1)) expect(Math.hypot(a[0] - b[0], a[2] - b[2])).toBeGreaterThan(0.55);
+    }
+    expect(cityFrame({ layout, anchors: cityAnchors(layout, state, state), state }).labels.filter((l) => l.kind === "order")).toHaveLength(34);
+  });
+
+  it("keeps roads, ground and plaza out of the frame that changes with the phase", async () => {
+    const d = await fixtureDay("bot-run", 2);
+    const fixed = staticFrame(d.layout);
+    expect(fixed.filter((i) => i.model.startsWith("road_")).length).toBeGreaterThan(0);
+    expect(d.frame(0).instances.some((i) => i.model.startsWith("road_") || i.model === "watertower")).toBe(false);
+  });
+});
+
+describe("traders", () => {
+  it("stands a trader at the gate while a visit is announced or open, and animates the sales of proto-run day 9", async () => {
+    const d = await fixtureDay("proto-run", 9);
+    const sales = d.events.flatMap((e) => (e.type === "resource_flow" && e.data.cause === "sale" ? [e.data] : []));
+    expect(sales.length).toBeGreaterThan(0);
+    // Announced on an earlier day: there before it opens, translucent. Open after today's open phase.
+    expect(d.state(0).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", false], ["t3", false]]);
+    expect(d.state(d.after("open")).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", true], ["t3", false]]);
+    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "car_stationwagon");
+    expect(wagon(0).map((i) => i.ghost)).toEqual([true, true]);
+    expect(wagon(d.after("actions")).map((i) => i.ghost)).toEqual([false, true]);
+    expect(d.frame(d.after("actions")).labels.find((l) => l.key === "trader:t2")!.detail).toMatch(/buys bread at 7/);
+
+    const flows = dayFlows(d.events, d.phases, d.anchors, d.run.manifest.reference_prices);
+    expect(flows.drawn.sale).toBe(sales.length);
+    expect(flows.notAnimated.sale).toBeUndefined();
+    const stall = d.anchors.stall.get("t2")!;
+    const sale = flows.particles.filter((p) => p.kind === "sale");
+    const goods = sale.filter((p) => p.item !== "coin"), coin = sale.filter((p) => p.item === "coin");
+    expect(goods.every((p) => p.to === stall && [...d.anchors.district.values()].includes(p.from))).toBe(true);
+    expect(coin.every((p) => p.from === stall && [...d.anchors.district.values()].includes(p.to))).toBe(true);
+    expect(goods.length).toBe(coin.length);
+    expect(coin.reduce((n, p) => n + p.qty, 0)).toBe(sales.reduce((n, e) => n + (e.item === "coin" ? e.qty : 0), 0));
+    // Day 10 has no event for t2 or t3 and announces t4. t2 closes on day 11: it is gone after that day's close.
+    expect((await fixtureDay("proto-run", 10)).state(3).visits.map((v) => [v.visit.id, v.open]))
+      .toEqual([["t2", true], ["t3", false], ["t4", false]]);
+    const last = await fixtureDay("proto-run", 11);
+    expect(last.state(last.phases.length - 1).visits.some((v) => v.visit.id === "t2")).toBe(true);
+    expect(last.state(last.phases.length).visits.some((v) => v.visit.id === "t2")).toBe(false);
+  });
 });
 
 describe("the flow particles", () => {
   it("animates the fixture's production, processing and consumption, and counts the rest", async () => {
-    const { snapshot, layout, events, phases } = await fixtureDay(2);
-    const frame = cityFrame({ layout, snapshot, events, phases, phase: phases.length - 1 });
-    const f = dayFlows(events, phases, frame);
+    const d = await fixtureDay("bot-run", 2);
+    const f = dayFlows(d.events, d.phases, d.anchors);
     const causes: Record<string, number> = {};
-    for (const e of events) if (e.type === "resource_flow") causes[e.data.cause] = (causes[e.data.cause] ?? 0) + 1;
+    for (const e of d.events) if (e.type === "resource_flow") causes[e.data.cause] = (causes[e.data.cause] ?? 0) + 1;
     const { production, processing, consumption, ...rest } = causes;
     expect(f.drawn).toEqual({ production, processing, consumption });
     expect(production).toBeGreaterThan(0);
     expect(f.notAnimated).toEqual(rest);
     expect(f.unplaced).toBe(0);
-    expect(f.ranges).toHaveLength(phases.length);
+    expect(f.ranges).toHaveLength(d.phases.length);
     f.ranges.forEach(([a, b], phase) => expect(f.particles.slice(a, b).every((p) => p.phase === phase)).toBe(true));
-    expect(f.particles.every((p) => p.start >= 0 && p.start + p.span <= 1)).toBe(true);
+    // Every particle has landed when the city switches to the phase's results.
+    expect(f.particles.every((p) => p.start >= 0 && p.start + p.span <= SETTLE + 1e-9)).toBe(true);
   });
 
-  it("draws a transfer once, from the giver to the receiver, and commission flows through the plaza", () => {
-    const snapshot = { day: 1, seats: {}, buildings: {}, messages: {}, wealth: 0, score: 0, orders: {
-      o1: { id: "o1", opened: 0, deadline: 3, basket: { bread: 2 }, delivered: {}, escrow: {}, status: "open" } } } as unknown as Snapshot;
-    const phases = ["open", "actions", "close"];
-    const frame = cityFrame({ layout: emptyLayout(["A", "B", "C"]), snapshot, events: [], phases, phase: 2 });
+  it("draws a transfer once, tells manual gifts from policy gifts, and sends commission flows through the plaza", () => {
+    const snapshot = snap({ day: 1, orders: {
+      o1: { id: "o1", opened: 0, deadline: 3, basket: { bread: 2 }, delivered: {}, escrow: {}, status: "open" } } });
+    const phases = ["open", "actions", "policies", "close"];
+    const layout = emptyLayout(["A", "B", "C"]);
+    const state = dayState({ day: 1, prev: null, snapshot, events: [], phases, applied: 0 });
+    const anchors = cityAnchors(layout, state, state);
     const events = [
       flow("A", "actions", { item: "bread", qty: -3, cause: "give", counterpart: "B" }),
       flow("B", "actions", { item: "bread", qty: 3, cause: "give", counterpart: "A" }),
       flow("C", "actions", { item: "cloth", qty: 1, cause: "take", counterpart: "A" }),
       flow("A", "actions", { item: "cloth", qty: -1, cause: "take", counterpart: "C" }),
+      flow("A", "actions", { item: "grain", qty: -800, cause: "give", counterpart: "B" }),
+      flow("A", "policies", { item: "bread", qty: -8, cause: "give", counterpart: "B" }),
+      flow("B", "policies", { item: "bread", qty: 8, cause: "give", counterpart: "A" }),
       flow("B", "actions", { item: "bread", qty: -2, cause: "escrow_in", order: "o1" }),
       flow("B", "close", { item: "coin", qty: 40, cause: "payout", order: "o1" }),
       flow("B", "close", { item: "bread", qty: -2, cause: "settled_escrow", order: "o1" }),
       flow("A", "actions", { item: "grain", qty: 4, cause: "production", building: "b99" }),
       flow("Q", "actions", { item: "bread", qty: -1, cause: "give", counterpart: "B" }),
     ];
-    const f = dayFlows(events, phases, frame);
-    expect(f.drawn).toEqual({ transfer: 2, escrow_in: 1, payout: 1 });
+    const f = dayFlows(events, phases, anchors, { bread: 3, grain: 1, cloth: 3, coin: 1 });
+    expect(f.drawn).toEqual({ transfer: 3, auto_gift: 1, escrow_in: 1, payout: 1 });
     expect(f.notAnimated).toEqual({ settled_escrow: 1 });
     expect(f.unplaced).toBe(2);
     const give = f.particles.find((p) => p.kind === "transfer" && p.item === "bread")!;
-    expect(give.from).toEqual(frame.district.get("A"));
-    expect(give.to).toEqual(frame.district.get("B"));
+    expect([give.from, give.to, give.qty]).toEqual([anchors.district.get("A"), anchors.district.get("B"), 3]);
     const take = f.particles.find((p) => p.kind === "transfer" && p.item === "cloth")!;
-    expect([take.from, take.to]).toEqual([frame.district.get("A"), frame.district.get("C")]);
-    expect(f.particles.find((p) => p.kind === "escrow_in")!.to).toEqual(frame.order.get("o1"));
-    expect(f.particles.find((p) => p.kind === "payout")!.from).toEqual(frame.order.get("o1"));
-    expect(f.particles.filter((p) => p.kind === "payout")).toHaveLength(particleCount(40));
+    expect([take.from, take.to]).toEqual([anchors.district.get("A"), anchors.district.get("C")]);
+    expect(f.particles.find((p) => p.kind === "auto_gift")).toMatchObject({ phase: 2, qty: 8 });
+    expect(f.particles.find((p) => p.kind === "escrow_in")!.to).toEqual(anchors.order.get("o1"));
+    expect(f.particles.find((p) => p.kind === "payout")!.from).toEqual(anchors.order.get("o1"));
+    // One particle per flow. Its size, not a capped count, carries the quantity: 800 is not drawn like 8.
+    expect(f.particles).toHaveLength(6);
+    expect(particleSize(800)).toBeGreaterThan(particleSize(8) + 0.9);
+    expect(particleSize(8)).toBeGreaterThan(particleSize(1));
+    // Far zoom: one ribbon per pair of places and phase, worth its goods at reference prices.
+    expect(f.ribbons[1]!.map((r) => [r.from, r.to, r.value, r.item])).toEqual([
+      [anchors.district.get("A"), anchors.district.get("B"), 3 * 3 + 800, "grain"],
+      [anchors.district.get("A"), anchors.district.get("C"), 3, "cloth"],
+      [anchors.district.get("B"), anchors.plaza, 6, "bread"],
+    ]);
+    expect(f.ribbons[3]).toEqual([{ from: anchors.plaza, to: anchors.district.get("B"), value: 40, item: "coin" }]);
+    expect(f.ribbonMax).toBe(809);
+    expect(ribbonWidth(809, f.ribbonMax)).toBeGreaterThan(ribbonWidth(40, f.ribbonMax));
   });
 
   it("moves a particle from its start to its end as a function of the clock alone", () => {
-    const p = { phase: 0, kind: "transfer" as const, item: "bread", from: [0, 1, 0] as const, to: [10, 1, 4] as const, lift: 3,
+    const p = { phase: 0, kind: "transfer" as const, item: "bread", qty: 1, from: [0, 1, 0] as const, to: [10, 1, 4] as const, lift: 3,
       start: 0.2, span: 0.4 };
     const at = { x: 0, y: 0, z: 0 };
     expect(particleAt(p, 0.1, at)).toBe(0);

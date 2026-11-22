@@ -76,7 +76,7 @@ export const MODEL_HEIGHT: Record<string, number> = {
 export const MODELS = [
   "building_A", "building_B", "building_D", "building_E", "building_F", "building_G", "building_H", "base",
   "road_straight", "road_corner", "road_tsplit", "road_junction", "bush", "box_A", "box_B", "bench", "streetlight",
-  "watertower", "car_sedan", "car_taxi", "car_hatchback",
+  "watertower", "car_sedan", "car_taxi", "car_hatchback", "car_stationwagon",
 ] as const;
 
 export function mix(a: number, b: number, t: number): number {

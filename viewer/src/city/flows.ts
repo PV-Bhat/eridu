@@ -1,36 +1,43 @@
-// Flow particles for one day, from its `resource_flow` events. Pure: the scene only asks where each particle is at
-// a clock value, so playback is a function of the cursor and nothing else.
+// Flow particles and far-zoom ribbons for one day, from its `resource_flow` events. Pure: the scene only asks where
+// each particle is at a clock value, so playback is a function of the cursor and nothing else.
 //
 //   production     a pulse rising from the building
 //   processing     an input pulse dropping into the building
 //   consumption    a pulse dropping into the house
 //   give, take     an arc from the giving district to the receiving one (the engine exports both ends of a
-//                  transfer; only the outgoing end is drawn, so a transfer is one arc)
+//                  transfer; only the outgoing end is drawn, so a transfer is one arc). A give in the `policies`
+//                  phase is automatic and is drawn as a diamond; one in `actions` is manual and is a round dot
 //   escrow_in      an arc from the district to the order on the plaza
 //   escrow_out     an arc from the order back to the district (an expired order returns its goods)
 //   payout         an arc from the order to each contributor
+//   sale           goods from the district to the trader at the gate, and coin back
 //
+// One flow event is one particle. Its size shows the quantity (`particleSize`), with no upper limit.
 // Other causes (tax, upkeep, cost, refund, settled_escrow) are counted and reported, not animated.
 
 import type { ObserverEvent } from "../events.gen";
-import type { CityFrame, Point } from "./frame";
+import type { Anchors, Point } from "./frame";
 
-export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "escrow_in" | "escrow_out" | "payout";
+export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
+  | "payout" | "sale";
 
 export const FLOW_KINDS: readonly { kind: FlowKind; label: string }[] = [
   { kind: "production", label: "production: rises from the building" },
   { kind: "processing", label: "processing: an input drops into the building" },
   { kind: "consumption", label: "consumption: drops into the house" },
-  { kind: "transfer", label: "give or take: an arc from the giver's district to the receiver's" },
+  { kind: "transfer", label: "manual give or take (actions): a round dot from the giver's district to the receiver's" },
+  { kind: "auto_gift", label: "automatic policy gift (policies): a diamond from the giver's district to the receiver's" },
   { kind: "escrow_in", label: "delivery to a commission: district to plaza" },
   { kind: "escrow_out", label: "goods returned by an expired commission: plaza to district" },
   { kind: "payout", label: "payout: plaza to each contributor" },
+  { kind: "sale", label: "sale to a trader: goods from the district to the gate, coin back" },
 ];
 
 export interface Particle {
   phase: number; // index into the manifest's phase table
   kind: FlowKind;
   item: string;
+  qty: number; // always positive
   from: Point;
   to: Point;
   lift: number; // height of the arc at its middle
@@ -38,78 +45,102 @@ export interface Particle {
   span: number;
 }
 
+/** Far zoom: everything one place sent to another in one phase, as one wedge. */
+export interface Ribbon { from: Point; to: Point; value: number; item: string } // item: the good with the most value
+
 export interface DayFlows {
   particles: Particle[];
   /** Particles of each phase, as index ranges into `particles` (they are sorted by phase). */
   ranges: [number, number][];
+  ribbons: Ribbon[][]; // by phase
+  ribbonMax: number; // the largest ribbon value of the day: the width scale
   drawn: Record<string, number>; // flow events animated, by kind
   notAnimated: Record<string, number>; // flow events of causes this view does not animate, by cause
   unplaced: number; // flow events whose building, seat or phase is not in the layout: not drawn
 }
 
-/** How many particles one flow gets: 1 for one unit, up to 4 for eight or more. */
-export const particleCount = (qty: number): number => Math.min(4, 1 + Math.floor(Math.log2(Math.max(1, Math.abs(qty)))));
+/** A particle's diameter, as a multiple of the diameter for one unit. It grows with the logarithm, without a cap. */
+export const particleSize = (qty: number): number => 1 + 0.5 * Math.log10(Math.max(1, Math.abs(qty)));
 
-const ARC = 0.38, PULSE = 0.3, STAGGER = 0.025, WINDOW = 0.5, LEAD = 0.02;
+/** A ribbon's width at its sender, in world units: it grows with the square root of its value. `max` is the day's largest. */
+export const ribbonWidth = (value: number, max: number): number => 0.5 + 3.5 * Math.sqrt(value / Math.max(1, max));
 
-export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], frame: CityFrame): DayFlows {
+/** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
+export const SETTLE = 0.9;
+const ARC = 0.38, PULSE = 0.3, WINDOW = 0.5, LEAD = 0.02;
+
+export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], anchors: Anchors,
+  prices: Readonly<Record<string, number>> = {}): DayFlows {
   const drawn: Record<string, number> = {};
   const notAnimated: Record<string, number> = {};
   let unplaced = 0;
-  const perPhase: { kind: FlowKind; item: string; qty: number; from: Point; to: Point; lift: number }[][] =
-    phases.map(() => []);
+  const perPhase: Omit<Particle, "phase" | "start" | "span">[][] = phases.map(() => []);
+  const bundles: Map<string, Ribbon & { byItem: Record<string, number> }>[] = phases.map(() => new Map());
   let n = 0;
   for (const e of events) {
     if (e.type !== "resource_flow") continue;
     n++;
-    const { cause, item, qty, building, counterpart, order } = e.data;
+    const { cause, item, qty, building, counterpart, order, visit } = e.data;
     const phase = phases.indexOf(e.phase);
-    const top = building ? frame.buildingTop.get(building) : undefined;
-    const home = e.seat ? frame.district.get(e.seat) : undefined;
-    const stall = order ? frame.order.get(order) ?? frame.plaza : frame.plaza;
+    const top = building ? anchors.building.get(building) : undefined;
+    const home = e.seat ? anchors.district.get(e.seat) : undefined;
     const wobble = ((n * 2654435761) >>> 0) / 2 ** 32 - 0.5; // spreads flows that share both ends
-    let flow: { kind: FlowKind; from: Point; to: Point; lift: number } | null | undefined;
+    let kind: FlowKind, ends: [Point, Point] | undefined;
+    let hub: { key: string; at: Point } | undefined; // the other end of an arc, as the ribbons see it
     if (cause === "production") {
-      flow = top && { kind: "production", from: top, to: [top[0], top[1] + 1.8, top[2]], lift: 0 };
+      kind = cause;
+      ends = top && [top, [top[0], top[1] + 1.8, top[2]]];
     } else if (cause === "processing" || cause === "consumption") {
-      flow = top && { kind: cause, from: [top[0] + 0.5 + wobble * 0.4, top[1] + 2, top[2] + 0.5], to: top, lift: 0 };
+      kind = cause;
+      ends = top && [[top[0] + 0.5 + wobble * 0.4, top[1] + 2, top[2] + 0.5], top];
     } else if (cause === "give" || cause === "take") {
       if (qty > 0) continue; // the receiving end of a transfer already drawn from its giving end
-      const to = counterpart ? frame.district.get(counterpart) : undefined;
-      flow = home && to && { kind: "transfer", from: home, to, lift: arc(home, to) + wobble };
-    } else if (cause === "escrow_in") {
-      flow = home && { kind: "escrow_in", from: home, to: stall, lift: arc(home, stall) + wobble };
-    } else if (cause === "escrow_out" || cause === "payout") {
-      flow = home && { kind: cause, from: stall, to: home, lift: arc(home, stall) + wobble };
+      kind = e.phase === "policies" ? "auto_gift" : "transfer";
+      const to = counterpart ? anchors.district.get(counterpart) : undefined;
+      ends = home && to && [home, to];
+      hub = to && { key: counterpart!, at: to };
+    } else if (cause === "sale") {
+      kind = cause;
+      hub = { key: `visit:${visit}`, at: (visit && anchors.stall.get(visit)) || anchors.gate };
+      ends = home && (qty < 0 ? [home, hub.at] : [hub.at, home]);
+    } else if (cause === "escrow_in" || cause === "escrow_out" || cause === "payout") {
+      kind = cause;
+      const crate = (order && anchors.order.get(order)) || anchors.plaza;
+      hub = { key: "plaza", at: anchors.plaza }; // ribbons join districts and the plaza, not single orders
+      ends = home && (qty < 0 ? [home, crate] : [crate, home]);
     } else {
       notAnimated[cause] = (notAnimated[cause] ?? 0) + 1;
       continue;
     }
-    if (!flow || phase < 0) {
+    if (!ends || phase < 0) {
       unplaced++;
       continue;
     }
-    drawn[flow.kind] = (drawn[flow.kind] ?? 0) + 1;
-    perPhase[phase]!.push({ ...flow, item, qty });
+    drawn[kind] = (drawn[kind] ?? 0) + 1;
+    const [from, to] = ends;
+    const lift = hub ? 2 + 0.18 * Math.hypot(from[0] - to[0], from[2] - to[2]) + wobble : 0;
+    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift });
+    if (hub && home) {
+      const out = from === home;
+      const key = out ? `${e.seat}>${hub.key}` : `${hub.key}>${e.seat}`;
+      const r = bundles[phase]!.get(key)
+        ?? bundles[phase]!.set(key, { from: out ? home : hub.at, to: out ? hub.at : home, value: 0, item, byItem: {} }).get(key)!;
+      const value = Math.abs(qty) * (prices[item] ?? 1);
+      r.value += value;
+      r.byItem[item] = (r.byItem[item] ?? 0) + value;
+      if (r.byItem[item]! > (r.byItem[r.item] ?? 0)) r.item = item;
+    }
   }
   const particles: Particle[] = [];
   const ranges: [number, number][] = [];
   perPhase.forEach((list, phase) => {
     const first = particles.length;
-    list.forEach((f, i) => {
-      const span = f.kind === "production" || f.kind === "processing" || f.kind === "consumption" ? PULSE : ARC;
-      const start = LEAD + WINDOW * (i / list.length);
-      for (let j = 0; j < particleCount(f.qty); j++) {
-        particles.push({ phase, kind: f.kind, item: f.item, from: f.from, to: f.to, lift: f.lift, start: start + j * STAGGER, span });
-      }
-    });
+    list.forEach((f, i) => particles.push({ ...f, phase, start: LEAD + WINDOW * (i / list.length), span: f.lift ? ARC : PULSE }));
     ranges.push([first, particles.length]);
   });
-  return { particles, ranges, drawn, notAnimated, unplaced };
-}
-
-function arc(a: Point, b: Point): number {
-  return 2 + 0.18 * Math.hypot(a[0] - b[0], a[2] - b[2]);
+  const ribbons = bundles.map((m) => [...m.values()].map(({ from, to, value, item }) => ({ from, to, value, item })));
+  const ribbonMax = Math.max(0, ...ribbons.flat().map((r) => r.value));
+  return { particles, ranges, ribbons, ribbonMax, drawn, notAnimated, unplaced };
 }
 
 /**

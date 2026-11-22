@@ -24,14 +24,12 @@
 .city-label b { font-weight: 600; }
 .city-label span { color: var(--muted); }
 .city-label span:empty { display: none; }
-.city-host[data-zoom="near"] .city-label-district span,
+/* A label is its title. The rest shows when it is pointed at or selected; the plaza count shows when zoomed out. */
+.city-label-district span, .city-label-trader span, .city-label-order span,
 .city-host[data-zoom="near"] .city-label-plaza span { display: none; }
-.city-host[data-zoom="far"] .city-label-district { flex-wrap: wrap; justify-content: center; max-width: 112px; white-space: normal;
-  text-align: center; line-height: 1.2; font-size: 10px; gap: 0 4px; }
-.city-host[data-zoom="far"] .city-label-district span { flex-basis: 100%; }
-.city-host[data-crowded="1"] .city-label-district span { display: none; }
-.city-host[data-zoom="far"] .city-label-order,
-.city-host[data-zoom="far"] .city-label-annex { display: none !important; }
+/* The label under the pointer, and the selected one: complete, and above the rest. */
+.city-host .city-label.hot span { display: inline; }
+.city-label.hot { z-index: 2; border-color: var(--accent); background: var(--panel); }
 .city-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 24px; text-align: center; font-weight: 600; color: var(--fail); background: var(--panel);
   border: 2px solid var(--fail); border-radius: 6px; }
@@ -46,6 +44,8 @@
 .city-legend ul.col { flex-direction: column; flex-wrap: nowrap; }
 .city-legend li { display: flex; align-items: center; gap: 5px; }
 .city-legend .dot, .city-legend .sq { width: 10px; height: 10px; flex: none; border: 1px solid rgba(20, 20, 35, 0.75); }
-.city-legend .dot { border-radius: 50%; }
+.city-legend .dot { border-radius: 50%; background: var(--muted); }
+.city-legend .dot.diamond { border-radius: 0; transform: rotate(45deg) scale(0.8); }
+.city-legend h3:not(:first-child) { margin-top: 8px; }
 .city-legend .sq { border-radius: 2px; }
 .city-legend .sq.ghost { background: transparent; border: 2px solid #ff9d2e; }

@@ -15,25 +15,36 @@ from eridu import bots as B          # noqa: E402
 from eridu import observer as O      # noqa: E402
 from eridu import runner as RN       # noqa: E402
 
+FULL = {"policies": 3, "policy_messages": True, "tags": True, "flags": True, "sleep": True, "compute": True,
+        "transfers": True, "routing": True, "bank_bonus": 0, "traders": "waves"}
+ROLES = ["supplier", "sleeper", "helper", "planner", "sleeper", "supplier", "helper", "sleeper"]
+
 GAMES = {
     # a short game with a retried send, an aborted try (two failed seats on day 3) and an unparseable reply
     "bot-run": dict(n=5, days=6, seed=7, flaky={"S00": {(2, 1), (3, 1), (3, 2)}, "S01": {(3, 1), (3, 2)}},
                     garbage={"S04"}),
+    # the prototype: every stage 3 and 4 mechanic and trader waves, played by role bots
+    "proto-run": dict(n=8, days=20, seed=11, switches=FULL),
 }
 
 
-def make(name, n, days, seed, flaky, garbage):
+def make(name, n, days, seed, flaky=None, garbage=(), switches=None):
     seats = [f"S{i:02d}" for i in range(n)]
     kinds = (B.Builder, B.Chatty, B.Idle)
     backends = {}
+    flaky = flaky or {}
+    peers = {"supplier": "S00", "planner": "S03", "sleeper": "S01"}
     for i, s in enumerate(seats):
+        if switches:
+            backends[s] = B.Auto(s, ROLES[i % len(ROLES)], peers)
+            continue
         inner = B.Garbage if s in garbage else kinds[i % len(kinds)]
         backends[s] = B.Flaky(s, flaky[s], inner) if s in flaky else inner(s)
     out = ROOT / "viewer" / "fixtures" / name
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name / "run.sqlite"
         path.parent.mkdir()
-        RN.play(path, seats, seed, backends, days=days)
+        RN.play(path, seats, seed, backends, days=days, switches=switches)
         O.export(path, Path(tmp) / "export")
         shutil.rmtree(out, ignore_errors=True)
         shutil.copytree(Path(tmp) / "export" / "observer", out / "observer")

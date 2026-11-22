@@ -1,0 +1,92 @@
+{
+ "per_seat": {
+  "S00": {
+   "accepted": 20,
+   "attempts": 20,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S01": {
+   "accepted": 9,
+   "attempts": 9,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S02": {
+   "accepted": 20,
+   "attempts": 20,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S03": {
+   "accepted": 20,
+   "attempts": 20,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S04": {
+   "accepted": 8,
+   "attempts": 8,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S05": {
+   "accepted": 20,
+   "attempts": 20,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S06": {
+   "accepted": 20,
+   "attempts": 20,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S07": {
+   "accepted": 8,
+   "attempts": 8,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  }
+ }
+}

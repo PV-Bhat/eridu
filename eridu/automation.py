@@ -129,7 +129,9 @@ def validate_signals(state, seat, raw, resolve_seat):
         clean = {"id": sid, "kind": kind}
         if kind in ("stock", "settlement", "order"):
             clean.update(good=_good(sig.get("good"), coin=False), op=_op(sig.get("op")), n=_int(sig.get("n")))
-        elif kind in ("coin", "workers"):
+        elif kind == "coin":                               # coin minus debt can be negative: a signed threshold
+            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), -R.MAX_QTY))
+        elif kind == "workers":
             clean.update(op=_op(sig.get("op")), n=_int(sig.get("n")))
         elif kind == "shortage":
             clean.update(good=_good(sig.get("good"), coin=False))

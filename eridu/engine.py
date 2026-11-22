@@ -629,7 +629,7 @@ def _order(state, ref):
     return order
 
 
-def _move(d, src, dst, good, qty, cause):
+def _move(d, src, dst, good, qty, cause, phase="actions"):
     state = d.state
     if good == "coin":
         state["seat"][src]["coin"] -= qty
@@ -637,8 +637,8 @@ def _move(d, src, dst, good, qty, cause):
     else:
         state["seat"][src]["stock"][good] -= qty
         state["seat"][dst]["stock"][good] += qty
-    d.flow("actions", src, good, -qty, cause, counterpart=dst)
-    d.flow("actions", dst, good, qty, cause, counterpart=src)
+    d.flow(phase, src, good, -qty, cause, counterpart=dst)
+    d.flow(phase, dst, good, qty, cause, counterpart=src)
 
 
 def _fmt(goods):
@@ -979,7 +979,7 @@ def _policy_move(d, src, dst, good, qty):
     s = d.state["seat"][src]
     if not _has(s, {good: qty}):
         raise A.Invalid(f"less than {qty} {good} in stock")
-    _move(d, src, dst, good, qty, "give")
+    _move(d, src, dst, good, qty, "give", phase="policies")
     d.log(dst, f"{src}'s policy gave you {qty} {good}", kind="in")
 
 

@@ -65,6 +65,72 @@ class Garbage(Bot):
                       "model_source": "requested"}
 
 
+class Auto(Builder):
+    """A bot for the stage 3 and 4 mechanics, by role, so a prototype run shows signals, policies, flags, sleep,
+    wake rules, compute routing and trader sales. Roles:
+    - supplier: raises supplier-bread, fills tagged bread requests by policy, sells to traders;
+    - sleeper: requests bread by policy when low, sleeps with a wake rule, routes compute to the planner;
+    - helper: gives bread to any seat whose need-bread flag it watches;
+    - planner: stays awake on high effort, funded by the sleepers.
+    Each role also builds like Builder on the days it is awake."""
+
+    def __init__(self, seat, role, peers):
+        super().__init__(seat)
+        self.role, self.peers = role, peers
+
+    def decide(self, state):
+        sw = state["switches"]
+        reply = super().decide(state)
+        reply.pop("note", None)
+        day, me = state["day"], state["seat"][self.seat]
+        settings = reply.setdefault("settings", {})
+        supplier, planner = self.peers.get("supplier"), self.peers.get("planner")
+        if self.role == "supplier":
+            if day == 1:
+                settings["signals"] = [{"id": "asked", "kind": "inbox", "tag": "request", "good": "bread", "op": ">=",
+                                        "n": 1}, {"id": "rich", "kind": "stock", "good": "bread", "op": ">", "n": 12}]
+                settings["policies"] = [{"id": "serve", "when": "asked", "trigger": "level",
+                                         "do": {"fill": "request", "good": "bread", "max": 6}}]
+                settings["flags"] = {"raise": ["supplier-bread"]}
+                reply["post"] = f"{self.seat}: bread supplier. Send me a tagged request and my policy fills it."
+            sells = []
+            for v in state.get("traders", {}).values():
+                if v["open"] <= day <= v["close"]:
+                    for g in v["price"]:
+                        if me["stock"][g] > 4:
+                            sells.append(["sell", v["id"], g, me["stock"][g] - 4])
+            reply["actions"] = (sells + reply["actions"])[:4]
+        elif self.role == "sleeper":
+            if day == 1:
+                settings["signals"] = [{"id": "low", "kind": "stock", "good": "bread", "op": "<", "n": 8}]
+                if sw.get("policies", 0) >= 3 and sw.get("policy_messages") and supplier:
+                    settings["policies"] = [{"id": "ask", "when": "low", "trigger": "rise",
+                                             "do": {"send": supplier, "tag": "request", "good": "bread", "number": 5}}]
+                if sw.get("sleep"):
+                    settings["wake_rule"] = {"signals": ["low"], "from": [planner] if planner else [], "source": "manual"}
+                if sw.get("routing") and planner:
+                    settings["compute_plan"] = {"give": planner}
+                if sw.get("flags"):
+                    settings["flags"] = {"raise": ["need-bread"]}
+            if sw.get("sleep") and day >= 2 and day + 4 <= state["days"]:
+                reply["sleep"] = {"until": day + 4}
+        elif self.role == "helper":
+            if day == 1 and sw.get("flags"):
+                watch = self.peers.get("sleeper")
+                if watch:
+                    settings["signals"] = [{"id": "needy", "kind": "flag", "seat": watch, "flag": "need-bread"},
+                                           {"id": "plenty", "kind": "stock", "good": "bread", "op": ">", "n": 10},
+                                           {"id": "go", "kind": "all", "of": ["needy", "plenty"]}]
+                    settings["policies"] = [{"id": "feed", "when": "go", "trigger": "level",
+                                             "do": {"give": watch, "good": "bread", "qty": 2}}]
+        elif self.role == "planner":
+            if sw.get("compute"):
+                reply["effort"] = "high"
+            if day % 3 == 0 and self.peers.get("sleeper"):
+                reply["messages"] = [{"to": self.peers["sleeper"], "text": f"plan check, day {day}"}]
+        return reply
+
+
 class Flaky(Bot):
     """Fails the sends listed in `fail` ({(day, attempt)}), then behaves like `inner`."""
 

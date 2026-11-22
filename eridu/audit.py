@@ -19,6 +19,7 @@ from collections import defaultdict
 from contextlib import closing
 
 from . import engine as E
+from . import traders as T
 from . import wake as W
 from .runner import decode, fingerprint, runner_events
 from .transport import expected_payload
@@ -222,6 +223,13 @@ def _check_items(opened, seat, wake):
             _need(line in entries or grouped, f"{seat}: span {key} does not hold one of its log lines")
             n += 1
             continue
+        elif kind == "roster":
+            _need(rest in opened["seat"] and rest != seat, f"{seat}: roster span {key} names no other seat")
+            body = W.roster_line(opened, rest, seat)
+        elif kind == "trader":
+            visit = opened.get("traders", {}).get(rest)
+            _need(visit is not None and T.visible(visit, opened["day"]), f"{seat}: trader {rest} is not announced")
+            body = W.trader_line(visit, opened["day"])
         else:
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")

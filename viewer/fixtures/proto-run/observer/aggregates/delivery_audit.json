@@ -1,0 +1,36 @@
+{
+ "broadcasts": {
+  "absence_checks_expected": 0,
+  "absence_checks_run": 0,
+  "complete": true,
+  "leaks": 0,
+  "states": {}
+ },
+ "messages": {
+  "absence_checks_expected": 335,
+  "absence_checks_run": 335,
+  "complete": true,
+  "leaks": 0,
+  "states": {
+   "shown": 6
+  }
+ },
+ "notes": {
+  "absence_checks_expected": 0,
+  "absence_checks_run": 0,
+  "complete": true,
+  "leaks": 0,
+  "states": {}
+ },
+ "posts": {
+  "absence_checks_expected": 14,
+  "absence_checks_run": 14,
+  "complete": true,
+  "leaks": 0,
+  "states": {
+   "proved_reader_versions": 10
+  }
+ },
+ "proved_items": 2069,
+ "span_checks": 2069
+}

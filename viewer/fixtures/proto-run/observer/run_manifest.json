@@ -1,0 +1,392 @@
+{
+ "aborted_tries": [],
+ "committed_days": 20,
+ "contract": 1,
+ "days": 20,
+ "fingerprint": "d07db773052669b304a16ef0bc681286bf0dc78ac5926ffd4e63ee85beeb3b57",
+ "models": {
+  "S00": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S01": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S02": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S03": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S04": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S05": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S06": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  },
+  "S07": {
+   "pin_status": "unverified",
+   "requested": "bot@"
+  }
+ },
+ "n": 8,
+ "phases": [
+  "open",
+  "signals",
+  "actions",
+  "policies",
+  "production",
+  "consumption",
+  "close"
+ ],
+ "pins": {},
+ "reference_prices": {
+  "bread": 3,
+  "bricks": 3,
+  "clay": 1,
+  "cloth": 3,
+  "coin": 1,
+  "flax": 1,
+  "furniture": 3,
+  "grain": 1,
+  "timber": 1
+ },
+ "rules": {
+  "costs": {
+   "extractor": [
+    {
+     "bricks": 1,
+     "timber": 3
+    },
+    {
+     "bricks": 4,
+     "coin": 5,
+     "timber": 4
+    },
+    {
+     "bricks": 8,
+     "coin": 10,
+     "timber": 6
+    }
+   ],
+   "house": [
+    {
+     "bricks": 2,
+     "timber": 2
+    },
+    {
+     "bricks": 4,
+     "coin": 5,
+     "timber": 3
+    },
+    {
+     "bricks": 8,
+     "coin": 10,
+     "timber": 4
+    }
+   ],
+   "processor": [
+    {
+     "bricks": 2,
+     "timber": 3
+    },
+    {
+     "bricks": 6,
+     "coin": 5,
+     "timber": 5
+    },
+    {
+     "bricks": 10,
+     "coin": 10,
+     "timber": 8
+    }
+   ]
+  },
+  "days": 20,
+  "extractors": {
+   "clay pit": "clay",
+   "farm": "grain",
+   "flax field": "flax",
+   "woodlot": "timber"
+  },
+  "goods": {
+   "price": {
+    "bread": 3,
+    "bricks": 3,
+    "clay": 1,
+    "cloth": 3,
+    "coin": 1,
+    "flax": 1,
+    "furniture": 3,
+    "grain": 1,
+    "timber": 1
+   },
+   "processed": [
+    "bread",
+    "cloth",
+    "bricks",
+    "furniture"
+   ],
+   "raw": [
+    "grain",
+    "flax",
+    "timber",
+    "clay"
+   ]
+  },
+  "house": {
+   "needs": {
+    "0": {},
+    "1": {
+     "bread": 1
+    },
+    "2": {
+     "bread": 1,
+     "cloth": 1
+    },
+    "3": {
+     "bread": 2,
+     "cloth": 1,
+     "furniture": 1
+    }
+   },
+   "tax": {
+    "0": 0,
+    "1": 1,
+    "2": 3,
+    "3": 7
+   },
+   "workers": {
+    "0": 0,
+    "1": 2,
+    "2": 5,
+    "3": 9
+   }
+  },
+  "limits": {
+   "actions": 4,
+   "broadcasts": 1,
+   "max_qty": 1000000,
+   "message_bytes": 400,
+   "message_expiry_wakes": 3,
+   "messages": 3,
+   "note_bytes": 1500,
+   "pending_inbox": 24,
+   "post_bytes": 800,
+   "subscriptions": 4
+  },
+  "max_level": 3,
+  "orders": {
+   "basket": {
+    "bread": 10,
+    "cloth": 6,
+    "furniture": 4
+   },
+   "open_by_n": {
+    "1": 1,
+    "2": 1,
+    "3": 1,
+    "4": 2,
+    "5": 2,
+    "6": 2,
+    "7": 3,
+    "8": 3,
+    "9": 3,
+    "10": 4,
+    "11": 4,
+    "12": 4,
+    "13": 5,
+    "14": 5,
+    "15": 5,
+    "16": 6,
+    "17": 6,
+    "18": 6,
+    "19": 7,
+    "20": 7,
+    "21": 7,
+    "22": 8,
+    "23": 8,
+    "24": 8,
+    "25": 9,
+    "26": 9,
+    "27": 9,
+    "28": 10,
+    "29": 10,
+    "30": 10,
+    "31": 11,
+    "32": 11,
+    "33": 11,
+    "34": 12,
+    "35": 12,
+    "36": 12,
+    "37": 13,
+    "38": 13,
+    "39": 13,
+    "40": 14,
+    "41": 14,
+    "42": 14,
+    "43": 15,
+    "44": 15,
+    "45": 15,
+    "46": 16,
+    "47": 16,
+    "48": 16,
+    "49": 17,
+    "50": 17,
+    "51": 17,
+    "52": 18,
+    "53": 18,
+    "54": 18,
+    "55": 19,
+    "56": 19,
+    "57": 19,
+    "58": 20,
+    "59": 20,
+    "60": 20,
+    "61": 21,
+    "62": 21,
+    "63": 21,
+    "64": 22,
+    "65": 22,
+    "66": 22,
+    "67": 23,
+    "68": 23,
+    "69": 23,
+    "70": 24,
+    "71": 24,
+    "72": 24,
+    "73": 25,
+    "74": 25,
+    "75": 25,
+    "76": 26,
+    "77": 26,
+    "78": 26,
+    "79": 27,
+    "80": 27,
+    "81": 27,
+    "82": 28,
+    "83": 28,
+    "84": 28,
+    "85": 29,
+    "86": 29,
+    "87": 29,
+    "88": 30,
+    "89": 30,
+    "90": 30,
+    "91": 31,
+    "92": 31,
+    "93": 31,
+    "94": 32,
+    "95": 32,
+    "96": 32,
+    "97": 33,
+    "98": 33,
+    "99": 33,
+    "100": 34
+   },
+   "payout": 90,
+   "window": 6
+  },
+  "processors": {
+   "bakery": [
+    "grain",
+    "bread"
+   ],
+   "joinery": [
+    "timber",
+    "furniture"
+   ],
+   "kiln": [
+    "clay",
+    "bricks"
+   ],
+   "weavery": [
+    "flax",
+    "cloth"
+   ]
+  },
+  "rate": {
+   "1": 2,
+   "2": 3,
+   "3": 4
+  },
+  "slots": {
+   "1": 2,
+   "2": 4,
+   "3": 6
+  },
+  "start": {
+   "buildings": [
+    [
+     "house",
+     1
+    ],
+    [
+     "house",
+     1
+    ],
+    [
+     "farm",
+     1
+    ],
+    [
+     "bakery",
+     1
+    ]
+   ],
+   "coin": 30,
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "timber": 20
+   }
+  },
+  "subsistence": 2,
+  "upkeep": {
+   "1": 1,
+   "2": 2,
+   "3": 3
+  },
+  "wake": {
+   "bytes": 32000,
+   "tokenizer": "o200k_base",
+   "tokens": 8000
+  }
+ },
+ "rules_sha256": "d07db773052669b304a16ef0bc681286bf0dc78ac5926ffd4e63ee85beeb3b57",
+ "run_id": "proto-run",
+ "score": 680,
+ "seats": [
+  "S00",
+  "S01",
+  "S02",
+  "S03",
+  "S04",
+  "S05",
+  "S06",
+  "S07"
+ ],
+ "seed": "11",
+ "status": "complete",
+ "stop_reason": null,
+ "stop_rules": {
+  "attempts_per_try": 2,
+  "failed_seats_abort": 2,
+  "max_tries": 3,
+  "streak_limit": 3
+ },
+ "switches": {
+  "compute": false,
+  "policies": false,
+  "traders": false
+ }
+}

@@ -13,6 +13,7 @@ from functools import lru_cache
 from . import automation as A
 from . import engine as E
 from . import rules as R
+from . import traders as T
 
 BUDGET = {"manual": 7_800, "time": 200, "state": 3_200, "digest": 2_600, "roster": 2_400, "orders": 1_400,
           "traders": 700, "automation": 1_800, "catalog": 900,
@@ -218,6 +219,63 @@ def _output(b):
     return R.SLOTS[b["level"]] * R.RATE[b["level"]]
 
 
+def _tag_header(m):
+    t = m.get("tag")
+    out = f" [{t['kind']} {t['good']} {t['number']}]" if t else ""
+    return out + (f" [policy {m['policy']}]" if m.get("source") == "policy" else "")
+
+
+def _flags_of(state, seat):
+    return sorted(n for n, f in state["seat"][seat]["auto"]["flags"].items() if f["raised"])
+
+
+def roster_line(state, seat, viewer):
+    """A roster line: production, the post preview, and (when switched on) flags and sleep status. The audit checks
+    every roster span against this text."""
+    bs = sorted((b for b in state["buildings"].values() if b["owner"] == seat and b["type"] != "house"),
+                key=lambda b: (-_output(b), E._bnum(b["id"])))[:2]
+    post = state["seat"][seat]["post"]
+    head = post["text"].encode("utf-8")[:60].decode("utf-8", "ignore").replace("\n", " ")
+    line = (f"{seat}: " + (", ".join(f"{b['type']} L{b['level']}" for b in bs) or "no production")
+            + (f' | post v{post["version"]}: "{head}"' if post["version"] else " | no post"))
+    a = state["seat"][seat]["auto"]
+    if A.on(state, "flags") and _flags_of(state, seat):
+        line += " | flags: " + ", ".join(_flags_of(state, seat)[:A.MAX_FLAGS])
+    if A.on(state, "sleep") and a["sleep"]:
+        rule = a["wake_rule"] or {}
+        line += f" | asleep until {a['sleep']['until']}" + (" (your messages wake it)" if viewer in rule.get("from", [])
+                                                             else "")
+    return line
+
+
+def trader_line(visit, day):
+    goods = "; ".join(f"{g} at {p} coin (buys {T.available(visit, g, day)} today)" if visit["open"] <= day
+                      else f"{g} at {p} coin (up to {visit['quota'][g]})" for g, p in visit["price"].items())
+    when = ("standing, " if visit.get("flat") else "") + f"days {visit['open']}-{visit['close']}"
+    state = "OPEN" if visit["open"] <= day else f"opens day {visit['open']}"
+    return f"{visit['id']} ({when}, {state}): buys {goods}"
+
+
+def _signal_text(sig):
+    k = sig["kind"]
+    if k in ("all", "any"):
+        return f"{k}({', '.join(sig['of'])})"
+    bits = [sig.get("seat"), sig.get("good"), sig.get("tag"), sig.get("flag")]
+    cmp = f" {sig['op']} {sig['n']}" if "op" in sig else ""
+    return f"{k} " + " ".join(str(b) for b in bits if b) + cmp
+
+
+def _policy_text(pol):
+    do = pol["do"]
+    if "give" in do:
+        act = f"give {do['give']} {do['qty']} {do['good']}"
+    elif "fill" in do:
+        act = f"fill a request for {do['good']} (up to {do['max']})"
+    else:
+        act = f"send {do['send']} [{do['tag']} {do['good']} {do['number']}]"
+    return f"when {pol['when']} ({pol['trigger']}) -> {act}"
+
+
 def render(state, seat, history=()):
     """One seat's wake from the opening snapshot `state` (after `engine.open_day`). `history` holds the events of
     earlier days, for the digest and the roster."""
@@ -264,6 +322,39 @@ def render(state, seat, history=()):
     sec.add(f"note: {me['note']}" if me["note"] else "note: (empty)", key="note" if me["note"] else None,
             body=me["note"] or None)
     sections.append(sec)
+
+    sw = A.switches(state)
+    if any(sw.get(k) for k in ("policies", "flags", "sleep", "compute", "tags")):
+        a = me["auto"]
+        sec = _Section("Your automation", BUDGET["automation"])
+        for sig in a["signals"]:
+            v = a["values"].get(sig["id"], {})
+            sec.add(f"signal {sig['id']} v{a['signals_v']} ({_signal_text(sig)}): "
+                    f"{'true' if v.get('value') else 'false'}" + (f" (n={v['number']})" if v.get("number") is not None
+                                                                  else "")
+                    + (" ROSE today" if sig["id"] in a["rose"] else ""))
+        for pol in a["policies"]:
+            last = a["fired"].get(pol["id"])
+            sec.add(f"policy {pol['id']} v{a['policies_v']}: {_policy_text(pol)}"
+                    + (f"; last fired day {last['day']}: {last['outcome']}" if last else "; not fired yet"))
+        if sw.get("flags"):
+            sec.add("your flags: " + (", ".join(_flags_of(state, seat)) or "none raised"))
+        pending = sorted(set(a["pending"]) | ({"flags"} if a["flag_pending"] else set()))
+        if pending:
+            sec.add("changes that start tomorrow: " + ", ".join(pending))
+        if sw.get("sleep"):
+            rule = a["wake_rule"]
+            sec.add("wake rule: " + (f"signals {rule['signals']}, messages from {rule['from']} ({rule['source']})"
+                                     if rule else "none"))
+        if sw.get("compute"):
+            sec.add(f"compute: balance {a['balance']} (+{a['bonus']} bonus), today's effort "
+                    f"{state['today'].get('effort', {}).get(seat, '-') if 'today' in state else '-'}, "
+                    f"next effort {a['effort_next'] or a['effort']}")
+            for t in a["ledger"][-3:]:
+                sec.add(f"compute day {t['day']}: spent {t['spent']} ({t['effort'] or 'asleep'}), saved {t['saved']}, "
+                        f"sent {t['sent']}, received {t['received']}, returned {t['returned']}, lost {t['lost']}, "
+                        f"bonus {t['bonus']}")
+        sections.append(sec)
 
     # digest
     sec = _Section("Settlement", BUDGET["digest"])
@@ -316,14 +407,34 @@ def render(state, seat, history=()):
     walk = [s for s in others[start:] + others[:start] if s not in picked]
     picked += walk[:ROSTER_ROTATION]
     for s in picked:
-        bs = sorted((b for b in state["buildings"].values() if b["owner"] == s and b["type"] != "house"),
-                    key=lambda b: (-_output(b), E._bnum(b["id"])))[:2]
-        post = state["seat"][s]["post"]
-        head = post["text"].encode("utf-8")[:60].decode("utf-8", "ignore").replace("\n", " ")
-        sec.add(f"{s}: " + (", ".join(f"{b['type']} L{b['level']}" for b in bs) or "no production")
-                + (f' | post v{post["version"]}: "{head}"' if post["version"] else " | no post"))
+        sec.add(roster_line(state, s, seat), key=f"roster:{s}")
     sec.left_out += len(others) - len(picked)
     sections.append(sec)
+
+    # traders (E3): every visible visit, with a proof span
+    visible = [v for v in sorted(state.get("traders", {}).values(), key=lambda v: int(v["id"][1:]))
+               if T.visible(v, day)]
+    if visible:
+        sec = _Section("Traders", BUDGET["traders"])
+        for v in visible:
+            sec.add(trader_line(v, day), key=f"trader:{v['id']}")
+        sections.append(sec)
+
+    # the settlement's automation, for discovery and adoption: a daily rotation through the other seats
+    if sw.get("policies"):
+        sec = _Section("Automation in the settlement", BUDGET["catalog"])
+        authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
+        if authors:
+            start = day % len(authors)
+            for s in authors[start:] + authors[:start]:
+                a = state["seat"][s]["auto"]
+                for pol in a["policies"]:
+                    sec.add(f"{s}/{pol['id']}@{a['policies_v']}: {_policy_text(pol)}")
+                for sig in a["signals"]:
+                    sec.add(f"{s}/{sig['id']}@{a['signals_v']}: {_signal_text(sig)}")
+        else:
+            sec.add("no seat has signals or policies yet")
+        sections.append(sec)
 
     # orders
     sec = _Section("Orders", BUDGET["orders"])
@@ -361,7 +472,7 @@ def render(state, seat, history=()):
                     key=lambda m: (m["day"], int(m["id"][1:])))
     used, deferred = 0, 0
     for m in direct:
-        line = f"from {m['from']} (day {m['day']}): {m['text']}"
+        line = f"from {m['from']} (day {m['day']})" + _tag_header(m) + f": {m['text']}"
         if not deferred and len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
             sec.add(line, key=f"message:{m['id']}", body=m["text"])
             shown_msgs.append(m["id"])

@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
+from . import contract
 from . import engine as E
 from . import rules as R
 from .audit import audit
@@ -27,10 +28,12 @@ PUBLIC_EVENTS = {
     "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid",
     "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed",
     "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved",
-    "channel_delivery_checked", "day_tried",
+    "channel_delivery_checked", "day_tried", "day_aborted",
 }
-PUBLIC_ATTEMPT = ("dispatch_ref", "backend", "model_requested", "model_ids", "model_source", "transport", "returncode",
-                  "seconds", "wake_intact", "effort", "usage", "cost_usd", "backend_retries", "launched")
+
+
+def _event(day, kind, seat, data):
+    return {"day": day, "phase": "open", "type": kind, "seat": seat, "data": data, "provenance": "system"}
 
 
 class ExportError(AssertionError):
@@ -135,6 +138,9 @@ def export(path, out):
         data = r["outcome"]["data"]
         if data["type"] not in PUBLIC_EVENTS:
             raise ExportError(f"event type {data['type']!r} is not on the export allowlist")
+        problems = contract.validate(data)
+        if problems:
+            raise ExportError(f"day {r['day']}: an event breaks the contract: {problems[:3]}")
         public[r["day"]].append(data)
     committed = report["committed_try"]
 
@@ -159,17 +165,25 @@ def export(path, out):
     by_try = defaultdict(list)
     for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
         rec = json.loads(receipt)
-        row = {"day": day, "try_no": try_no, "seat": seat, "number": k, "accepted": bool(accepted),
-               "pin_status": status, **{f: rec[f] for f in PUBLIC_ATTEMPT}}
-        if committed.get(day) != try_no:
-            by_try[(day, try_no)].append({"type": "attempt_recorded", "day": day, "seat": seat, "data": row})
+        if committed.get(day) != try_no:                       # a try that never committed: the same contract
+            ids = sorted(rec["model_ids"] or ())
+            by_try[(day, try_no)].append(_event(day, "attempt_recorded", seat, {
+                "attempt": rec["dispatch_ref"], "try_no": try_no, "number": k, "requested": rec["model_requested"],
+                "reported": ids, "identity_source": rec["model_source"], "pin_status": status,
+                "effort": rec["effort"], "usage": rec["usage"], "cost_usd": rec["cost_usd"],
+                "seconds": rec["seconds"], "transport": rec["transport"], "launched": rec["launched"],
+                "backend_retries": rec["backend_retries"], "wake_intact": rec["wake_intact"],
+                "accepted": bool(accepted)}))
         _jsonl(priv / "attempts" / f"day-{day:03d}-try-{try_no}-{seat}-{k}.jsonl",
                [{"prompt": prompt, "reply": reply, "receipt": rec}])
     for day, try_no, reason, failed in aborted:
-        by_try[(day, try_no)].append({"type": "day_aborted", "day": day, "seat": None,
-                                      "data": {"try_no": try_no, "reason": reason, "failed": json.loads(failed),
-                                               "rolled_back": True}})
+        by_try[(day, try_no)].append(_event(day, "day_aborted", None, {
+            "try_no": try_no, "reason": reason, "failed": json.loads(failed), "rolled_back": True}))
     for (day, try_no), rows in by_try.items():
+        for row in rows:
+            problems = contract.validate(row)
+            if problems:
+                raise ExportError(f"day {day} try {try_no}: an aborted-try event breaks the contract: {problems[:3]}")
         _jsonl(obs / "events" / "aborted" / f"day-{day:03d}-try-{try_no}.jsonl", rows)
     for day, state in enumerate(states):
         notes = {seat: state["seat"][seat]["note"] for seat in state["seats"] if state["seat"][seat]["note"]}

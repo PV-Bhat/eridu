@@ -149,3 +149,33 @@ class TestReconciliation(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContractSchema(Base):
+    def test_the_allowlist_and_the_schema_name_the_same_types(self):
+        from eridu import contract
+        self.assertEqual(set(contract.schema()["types"]), O.PUBLIC_EVENTS)
+
+    def test_every_exported_event_conforms_and_breaks_are_caught(self):
+        from eridu import contract
+        names = seats(4)
+        backends = cast(names, (B.Builder, B.Chatty, B.Garbage))
+        backends["S03"] = B.Flaky("S03", {(2, 1), (5, 1), (5, 2)}, B.Builder)
+        backends["S02"] = B.Flaky("S02", {(5, 1), (5, 2)}, B.Garbage)
+        RN.play(self.path, names, 2, backends, days=8)
+        O.export(self.path, self.out)
+        self.assertTrue(list((self.out / "observer" / "events" / "aborted").glob("*.jsonl")))
+        seen = set()
+        for p in (self.out / "observer" / "events").rglob("*.jsonl"):
+            for line in p.read_text(encoding="utf-8").splitlines():
+                event = json.loads(line)
+                self.assertEqual(contract.validate(event), [], event)
+                seen.add(event["type"])
+        self.assertGreater(len(seen), 15)
+        good = {"day": 1, "phase": "close", "type": "day_committed", "seat": None, "provenance": "engine",
+                "data": {"wealth": 1, "score": 0}}
+        self.assertEqual(contract.validate(good), [])
+        for broken in ({**good, "type": "day_vanished"}, {**good, "data": {"wealth": 1}},
+                       {**good, "data": {"wealth": 1, "score": 0, "extra": 1}}, {**good, "phase": "dusk"},
+                       {**good, "data": {"wealth": True, "score": 0}}):
+            self.assertTrue(contract.validate(broken), broken)

@@ -1,138 +1,149 @@
-# Eridu mechanics for policies, signals, flags, sleep and compute (stages 3 and 4): draft 1
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 2
 
-Claude, 2026-11-23. Status: **draft, under adversarial review.** This spec makes `docs/policy-and-compute-design.md` (agreed, decision E4) and build-plan B7 and B8 exact enough to build and test. Every number is provisional and is calibrated with the rest in stage 2. Each piece is a run switch (section 8).
+Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
+- Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopts their changes, and the code follows it:
+  - `eridu/automation.py`;
+  - `eridu/traders.py`;
+  - `eridu/engine.py`;
+  - `tests/test_automation.py`.
+- It makes `docs/policy-and-compute-design.md` (E4) and E3 exact.
+- Numbers are provisional until stage 2 calibration.
 
-## 1. Principles
+## 1. The day
 
-- **Declarative and typed.** Policies are data, not code: no expressions, no loops, no free text (B7, C5). The engine evaluates them deterministically.
-- **Frozen inputs, next-day effects.**
-  - Signals read only the opening state and the previous day's committed facts.
-  - Any change a reply makes to signals, policies, flags, wake rules or compute plans takes effect the next day.
-- **Automation buys reliability, never extra actions.** Policy actions share the seat's daily allowance (4) and its message cap (3 a day). A refused firing still uses one unit.
-- **Everything is visible to its owner.** A seat's wake shows its own signals' values, its policies' last firings and refusals, its flags, its sleep and wake rule, and its compute ledger, all bounded.
+1. **Open:** tax and workers; trader announcements and openings.
+2. **Activation:** what yesterday's replies set takes effect. That covers signals, policies, flags, the wake rule, the compute plan, sleep and effort.
+3. **Signal pass:** every seat, asleep or not, from the opening state and yesterday's committed facts.
+4. **Wake gate:** which seats are called today (at most once each).
+5. **Compute:** fresh grants, routing of fresh grants, inflow admission and wake charges.
+6. **Actions:** each awake seat's reply, in the day's seeded order.
+7. **Policies:**
+   - every seat runs them, awake or asleep;
+   - seats go in the seeded order, and each seat's policies in the order it listed them;
+   - they use the seat's remaining action slots.
+8. **Production,** then **consumption** (not on the last day).
+9. **Close:** builds finish, traders and orders close, messages expire by **wakes**, and the day commits.
 
-## 2. Signals (tier 1, switch `policies` ≥ 1)
+A seat-day is `awake_ok`, `awake_failed` or `sleeping`. Sleeping is never a failure, and it breaks a failure streak (C2). A day with no wakes commits with no adapter calls. A failed wake gets its compute back (no bonus).
 
-A seat declares up to **8 signals** in `settings.signals` (a full replacement list; the new version applies from the next day). Each signal has:
-- an `id` of 1 to 24 ASCII letters, digits, `-` or `_`, unique within the seat;
-- one `kind` from the table below, with its static inputs.
+## 2. Signals (switch `policies` ≥ 1)
 
-| Kind | Inputs | Value |
+**The list.** `settings.signals` is a full list of at most 8. It is validated now, activated tomorrow, and refused whole on any error.
+
+| Kind | Inputs | Number compared |
 |---|---|---|
-| `stock` | `good`, `op`, `n` | own stock of `good` compared with `n` |
-| `coin` | `op`, `n` | own coin minus debt |
-| `workers` | `op`, `n` | own workers today |
-| `settlement` | `good`, `op`, `n` | settlement stock of `good` |
-| `shortage` | `good` | the good is in the digest's shortage list |
-| `listing` | `seat`, `good`, `op`, `n` | that seat's available listing quantity |
-| `order` | `good`, `op`, `n` | the most any open order still needs of `good` |
-| `inbox` | `tag`, `good?`, `from?` (a list, at most 4 seats), `op`, `n` | tagged direct messages shown to this seat in its last wake |
-| `flag` | `seat`, `flag` | that seat's flag is raised (as committed yesterday) |
-| `all` / `any` | `of`: 2 to 4 signal ids of the seat | a conjunction or disjunction |
+| `stock` | good, op, n | own stock |
+| `coin` | op, n (may be negative) | own coin minus debt |
+| `workers` | op, n | own workers today |
+| `settlement` | good, op, n | all seats' stock (escrow excluded) |
+| `shortage` | good | true when settlement stock is below what houses eat |
+| `listing` | seat (**only a seat you subscribe to**), good, op, n | its available listing, 0 if none |
+| `order` | good, op, n | the most any open order still needs, 0 if none |
+| `inbox` (needs `tags`) | tag, good?, from? (at most 4), op, n | tagged direct messages **shown to you on day d−1** |
+| `flag` (needs `flags`) | seat, flag | that seat's flag is raised |
+| `all` / `any` | `of`: 2 to 4 different signal ids | — |
 
-- **Operators** are `<`, `<=`, `>`, `>=`, `==`. `n` is a whole number from 0 to 1,000,000.
-- **Limits.** Composite depth is at most 3, and fan-in at most 4. A cycle refuses the whole new signal list, and the old one stays.
-- **Adoption** (tier 2): `{"adopt": "<seat>/<signal id>@<version>"}` copies another seat's signal at that exact version. It is then evaluated on the adopter's own inputs (its own stock and inbox). Adopted signals count toward the 8.
-- **Evaluation.** Every signal is evaluated in the signal pass (phase 2), from:
-  - the opening snapshot;
-  - the previous day's committed flags;
-  - yesterday's shown-message tags.
+**Rules.**
+- **Limits:** depth at most 3, and a cycle refuses the list.
+- **No orphans:** a signals list that drops a signal still used by a policy or the wake rule is refused.
+- **Rises:** a signal rises on the day it becomes true. Edges are tracked every day.
+- **Versions:** a changed list raises the version. Its first sample never rises, and an edit that changes nothing keeps the version and the edge baseline.
+- **Adoption** (`policies` ≥ 2): `{"adopt": "<seat>/<id>@<version>", "id": local id}` copies a committed item at its current version, to run on the adopter's own inputs. Composite signals cannot be adopted.
 
-  The result is a boolean, plus the number compared where there is one.
-- **Edges.** A signal **rises** on day `d` when it was false on `d−1` and is true on `d`.
+## 3. Policies (switch `policies` = 3)
 
-## 3. Policies (tiers 2 and 3)
+**The list.** `settings.policies` is a full list of at most 6, each `{"id", "when": signal id, "trigger": "level" | "rise", "do"}`. The allowed actions are:
+- `{"give": seat, "good", "qty"}`: all or nothing, never to oneself;
+- `{"fill": "request", "good", "max"}` (needs `tags`): **one exact gift.** It pays the oldest request for that good shown to the seat on d−1 that is still unfilled, with `0 < number ≤ max`, by giving exactly that number. The request is then used up.
+- `{"send": seat, "tag", "good", "number"}` (needs `policy_messages`): a templated direct message with provenance `policy:<id>@v<version>`.
 
-A seat declares up to **6 policies** in `settings.policies` (a full replacement list, applied from the next day). Each has:
-- an `id`;
-- `when`: a signal id of the seat;
-- `trigger`: `level` (fires each day the signal is true) or `rise` (fires only on the day it rises);
-- `do`: exactly one allow-listed action.
+Automatic commission delivery is **not** allowed (B7.3).
 
-| `do` | Tier | Effect |
-|---|---|---|
-| `{"give": seat, "good": g, "qty": n}` | 3.3a | a give, all or nothing |
-| `{"fill": "request", "good": g, "max": n}` | 3.3a | for each `request` message shown to this seat yesterday for good `g` (oldest first), give the requester `min(number, max, stock)` |
-| `{"deliver": "nearest", "good": g, "qty": n}` | 3.3a | deliver to the open order with the nearest deadline that still needs `g` |
-| `{"send": seat, "tag": t, "good": g, "number": n}` | 3.3b | a templated direct message. The text is generated: `"[policy] <tag> <good> <number>"` |
+**Slots and caps.**
+- Each seat has **4 action slots a day**. Manual actions use them in reply order, refusals included. Its policies then get what is left: one slot per firing attempt, applied or refused.
+- A policy whose trigger is false, or that finds no slot left, does not fire. A sleeping seat or a seat with no manual actions has all 4.
+- **Outflow:** a seat's automatic gifts may move at most **40 reference value a day**, checked before anything moves. 13 bread (39) passes; 14 (42) is refused.
+- **Messages:** at most **2 policy messages a day**, and at most one a day for each (recipient, tag, good). They share the **3 a day** message cap with manual messages, and the quotas are reserved before delivery.
 
-- **When policies run:** in phase 4, after every seat's manual actions. Seats run in the day's seeded order, and each seat's policies in their listed order.
-- **Caps:**
-  - A policy uses the seat's remaining allowance (4 minus the manual actions it used).
-  - Each policy fires at most once a day.
-  - A seat's policies may give away at most **40 reference value a day** in total. A firing that would pass this cap is refused.
-  - A refused firing uses one unit of allowance and is logged with its reason.
-- **Policy messages:**
-  - at most 2 a day;
-  - at most one a day for each (recipient, tag, good);
-  - never to `all`;
-  - they share the 3 a day message cap and the pending-inbox cap.
-- **Adoption:** a seat may adopt another seat's policy at a version. It then runs as the adopter's own, acting on the adopter's goods.
+## 4. Tags and flags
 
-## 4. Tags and flags (switches `tags` and `flags`)
+**Tags** (switch `tags`).
+- A direct message may carry `{"kind": request|offer|status|alert, "good", "number" 0..1,000,000}`. A tag on a broadcast is refused.
+- The wake shows the tag, and the policy provenance, in the message header.
 
-**Tags.**
-- A direct message may carry `"tag": {"kind": k, "good": g, "number": n}`, where `k` is `request`, `offer`, `status` or `alert`, `g` is a good or coin, and `n` is 0 to 1,000,000.
-- The tag is shown with the message and counts only through `inbox` signals.
+**Flags** (switch `flags`) come from a **fixed public vocabulary**, so they carry no free text: `busy`, `help`, `ready`, `need-<good>`, `have-<good>`, `supplier-<good>`.
+- At most 4 can be raised, and each changes at most once a day.
+- `settings.flags` `{"raise", "clear"}` is applied whole or refused, clears before raises, and must not name the same flag twice.
+- A flag is visible from the next day: in roster lines (with proof spans), to `flag` signals, and in the raiser's own wake.
 
-**Flags.**
-- `settings.flags`: `{"raise": [names], "clear": [names]}`. A name is 1 to 24 characters from `a-z`, `0-9` and `-`.
-- At most **4 raised flags** a seat. Each flag changes at most once a day, and a write that changes nothing is ignored.
-- A raised flag is visible from the next day:
-  - to `flag` signals that name the seat;
-  - in roster lines (up to 4 flags a line);
-  - in the raiser's own wake, prominently.
+## 5. Sleep (switch `sleep`)
 
-## 5. Sleep and wake rules (switch `sleep`)
+**Sleeping.** Reply `"sleep": {"until": day}` (a later day) or `{"until": "rule"}`. Sleep starts tomorrow. While asleep:
+- the seat is not called;
+- its settings, listings, flags, signals and policies keep working;
+- messages wait for it, up to the 24-message inbox cap.
 
-- **Sleep.** A reply may set `"sleep": {"until": d}` (a day after today), or `"sleep": {"until": "rule"}`. Sleep begins the next day.
-  - While asleep, the seat makes no model call. Its settings, listings, flags, signals and policies stay in force.
-- **The wake rule.** `settings.wake_rule`:
-  - `{"signals": [ids], "from": [seats], "source": "manual" | "any"}`;
-  - **edge-triggered:** it fires when any listed signal rises, or when a direct message from a listed seat (manual messages only, unless `source` is `any`) arrived since the seat's last wake.
-- **The wake gate** (phase 2b, after the signal pass):
-  - a sleeping seat wakes today if its sleep day has come, or its rule fired;
-  - the wake cause is recorded as an event, and a seat wakes at most once a day;
-  - the gate reads only frozen inputs, so messages sent today cannot wake anyone today.
-- **Seat-days** are `awake_ok`, `awake_failed` or `sleeping`. A sleeping seat-day is never a failure under C2, and a day with no wakes commits with no adapter calls.
-- **What others see.** Roster lines show `asleep until d` (or `asleep (rule)`), and whether the rule listens to the viewer's seat. Messages to a sleeper queue under the pending-inbox cap (24).
+**The wake rule.** `settings.wake_rule` is `{"signals": up to 4 own ids, "from": up to 4 seats, "source": "manual"|"any"}`. It is edge-triggered and wakes the seat when:
+- its sleep day comes;
+- a listed signal rises;
+- a listed seat sends it a direct message (of the right source) **after the sleep began**.
 
-## 6. Compute (switches `compute`, `transfers`, `bank_bonus`, `routing`)
+The precedence is scheduled, then signal, then message. Any wake clears the sleep. Roster lines show "asleep until …" and whether the rule listens to the viewer.
 
-- **Credits** are whole numbers. Each seat gets **c = 4 credits** every day.
-- **Effort prices** are provisional and calibrated per model family in stage 4: `low` 1, `medium` 2, `high` 4. The wake's effort is the one the seat chose in its last reply (`"effort": "high"`), or its default.
-- **Balance and bank.**
-  - A wake costs its effort's price. Credits a seat does not spend stay in its balance.
-  - The balance is capped at **8**; excess is lost and the seat is told.
-  - With too little balance for the chosen effort, the wake runs at the highest effort the balance pays for (at least `low`, which is always affordable from the daily grant).
-- **Transfers** (`transfers`): `"compute": {"give": {seat: n}}` in a reply moves `n` credits from the next day.
-  - A seat must keep the price of `low` for itself.
-  - Each seat may receive at most **2c = 8 a day**, and excess goes back to the sender.
-  - Transfers are one hop only: received credits cannot be sent on that day.
-- **Routing policies** (`routing`): `settings.compute_plan`, `{"while_asleep": "save" | {"give": seat}}`. The plan is applied to each sleeping day's grant.
-- **The bank bonus** (`bank_bonus`, 0 by default): the bonus fraction is added once, to the part of the day's **own grant** that was saved. Bonus credits cannot be transferred.
-- **Score.** Credits never count toward the score. Extra credits buy effort, never wakes, replies or actions.
-- **Each wake shows** the balance, today's spend, what was saved and sent, and the incoming transfers, grouped with the top 3 donors.
+## 6. Compute (switches `compute`, `transfers`, `routing`, `bank_bonus`)
 
-## 7. Events (new types for the observer contract)
+**Prices and grants.**
+- Credits are whole numbers. Effort prices are provisional and are calibrated per family in stage 4: low 1, medium 2, high 4.
+- The grant is **2 a day**, so medium every day is affordable, while high needs saving or transfers.
+- The balance cap is **8**, which is 2 × the price of high.
 
-- `signal_evaluated`: seat, signal, version, value, number, rose.
-- `policy_fired`: seat, policy, version, trigger, do, outcome (applied or refused), reason, allowance_left, outflow_value.
-- `flag_changed`: seat, flag, raised, version.
-- `sleep_changed`: seat, asleep, until.
-- `wake_gate`: seat, woke, cause (`scheduled`, `rule:signal:<id>`, `rule:message:<seat>`), or slept.
-- `compute_changed`: seat, grant, spent, effort, saved, sent, received, refused_inflow, balance.
-- `settings_changed`: seat, which (`signals`, `policies`, `flags`, `wake_rule` or `compute_plan`), version, accepted or refused, reason.
+**Order on each day:**
+1. Grants.
+2. **Routing of fresh grants only.**
+   - A sleeping seat's `compute_plan` `{"give": seat}` sends its whole grant.
+   - Otherwise yesterday's reply `"compute": {"give": {seat: n}}` sends up to the grant, keeping the low price if the seat is awake.
+   - Received, banked and bonus credits are never sent on, and a transfer is one hop.
+3. **Inflow admission,** in fixed seat order: up to **2 × grant** a day, and never past the receiver's bank room. The rest goes back to the sender.
+4. **Charges:** the wake costs its chosen effort, or the highest the balance pays for (at least low).
+5. A sleeping day saves the grant and adds `bank_bonus` whole credits (0 by default) as non-transferable bonus.
+6. Anything over the cap spills (bonus first).
 
-## 8. Switches and defaults
+**Checks.**
+- **Every day balances:** opening + grant + received + bonus − spent − sent − lost = closing. A test checks it.
+- **Credits never enter the score:** a test checks that identical economic play with different compute ledgers scores the same.
 
-`policies` (0 = off, 1 = signals, 2 = adoption, 3 = actions), `policy_messages`, `tags`, `flags`, `sleep`, `compute`, `transfers`, `routing`, `bank_bonus` (a fraction, default 0) and `traders` (E3). The stage 1 rules are all switches off. Each switch is in the run config and the fingerprint, and each is a same-N ablation in stage 5.
+## 7. Traders (switch `traders`: off, flat or waves)
 
-## 9. Traders (E3, switch `traders`)
+**The schedule.**
+- **The same for every N:** 5 visits per run from the seed alone, opening on evenly spaced days. Each is announced **5 days** before it opens, is open for 3 days, and never overlaps another.
+- **Goods and prices:** each visit buys 1 or 2 goods (never coin) at whole-coin prices above the reference price (raw 2–3, processed 5–7).
+- **Quotas:** each good's quota is **3 × N**.
 
-- **The schedule.** Visits are generated per seed. There are `ceil(N / 4)` visits over a 20-day run.
-  - Each visit wants 1 or 2 goods, each with a quantity cap of `6 × N / ceil(N / 4)` and a buy price of 1.5 to 2.5 times the reference price.
-  - A visit's window is 3 days. It is announced 4 days before it opens, and stays shown until it closes.
-- **Selling.** The action `["sell", visit, good, qty]` fills `min(qty, stock, remaining cap)` at the visit's price. Same-day sales fill in the seeded order.
-- **Baseline.** With waves off (`traders = flat`), the same total quantity and average premium are spread evenly over the game as one standing visit.
-- **Score.** A sale changes the score by `qty × (price − reference price)`.
+**Selling.** `["sell", visit, good, qty]` uses one action slot and fills `min(qty, stock, quota left)`. Same-day sales fill in the seeded order, and the coin repays debt first. A sale changes the score by `qty × (price − reference price)`.
+
+**The flat baseline** gives the same goods and the same total quantity per good, at the quantity-weighted mean price rounded to a whole coin. It is released evenly over the same days, and unused quota carries over.
+
+**Proofs.** Visits are shown, with proof spans, from their announcement to their close.
+
+## 8. Prompt bounds
+
+| Section | Bytes |
+|---|---|
+| manual | 7,800 |
+| time | 200 |
+| own state | 3,200 |
+| digest | 2,600 |
+| roster | 2,400 |
+| orders | 1,400 |
+| traders | 700 |
+| own automation | 1,800 |
+| settlement catalog (rotating) | 900 |
+| posts | 3,000 |
+| inbox (direct 3,800, broadcasts 1,700, notices 500) | 6,000 |
+| log | 2,000 |
+
+The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order.
+
+## 9. Not in this draft
+
+Stateful chains (B7.4) come later, with explicit step, memory and state caps.

@@ -134,7 +134,10 @@ export async function health(run: Run): Promise<Health> {
       if (e.data.transport !== "ok") failedAttempts += 1;
     }
   }
-  const wakes = count("wake_opened"), expectedWakes = m.committed_days * m.seats.length;
+  // A sleeping seat has no wake: each committed day expects one wake per seat that was not asleep (day_tried).
+  const asleep = events.filter((e) => e.type === "day_tried").reduce(
+    (n, e) => n + (e.type === "day_tried" ? ((e.data as { asleep?: string[] }).asleep ?? []).length : 0), 0);
+  const wakes = count("wake_opened"), expectedWakes = m.committed_days * m.seats.length - asleep;
   items.push({
     key: "prompt", label: "Prompt headroom",
     status: wakes < expectedWakes ? "unproved" : maxBytes > byteCap || maxTokens > tokenCap ? "fail"

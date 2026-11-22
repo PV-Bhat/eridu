@@ -72,6 +72,16 @@ def ledger(state, seat):
             "buildings": sum(E.book_value(b) for b in state["buildings"].values() if b["owner"] == seat)}
 
 
+def _auto_public(a):
+    """A seat's automation as the swarm and the observer may see it: definitions, flags, sleep and the compute
+    ledger. Signal values are the engine's own. Nothing here is free text from a reply."""
+    return {"signals": a["signals"], "signals_v": a["signals_v"], "policies": a["policies"],
+            "policies_v": a["policies_v"], "values": a["values"], "rose": a["rose"],
+            "flags": sorted(n for n, f in a["flags"].items() if f["raised"]), "sleep": a["sleep"],
+            "wake_rule": a["wake_rule"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
+            "effort": a["effort"], "plan": a["plan"]}
+
+
 def snapshot(state):
     """The allowlisted public snapshot of one closed day. Notes and logs stay out."""
     seats = {}
@@ -83,7 +93,8 @@ def snapshot(state):
                        "subscribe": list(s["subscribe"]),
                        "post": {"text": s["post"]["text"], "version": s["post"]["version"],
                                 "readers": {v: sorted(r) for v, r in s["post"]["readers"].items()}},
-                       "ledger": ledger(state, seat), "wealth": E.seat_wealth(state, seat)}
+                       "ledger": ledger(state, seat), "wealth": E.seat_wealth(state, seat),
+                       "auto": _auto_public(s["auto"])}
     buildings = {bid: {k: b[k] for k in ("id", "owner", "type", "level", "pending", "active", "staffed")}
                  | {"book_value": E.book_value(b)} for bid, b in state["buildings"].items()}
     orders = {oid: {k: o[k] for k in ("id", "opened", "deadline", "basket", "delivered", "escrow", "status")}
@@ -269,8 +280,7 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
     _write(obs / "run_manifest.json", {
         "contract": CONTRACT, "run_id": path.parent.name, "seed": config["seed"], "fingerprint": report["fingerprint"],
         "rules_sha256": report["fingerprint"], "n": len(config["seats"]), "days": config["days"],
-        "seats": config["seats"], "phases": list(E.PHASES), "switches": {"traders": False, "policies": False,
-                                                                       "compute": False},
+        "seats": config["seats"], "phases": list(E.PHASES), "switches": config.get("switches", {}),
         "stop_rules": {"failed_seats_abort": FAILED_SEATS_ABORT, "max_tries": MAX_TRIES,
                        "streak_limit": STREAK_LIMIT, "attempts_per_try": MAX_ATTEMPTS},
         "reference_prices": dict(R.PRICE), "rules": R.tables(),

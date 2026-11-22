@@ -1,15 +1,18 @@
 import { useEffect, useState } from "preact/hooks";
 import { health, type Health } from "./health";
 import type { FetchText, Run } from "./load";
+import { CityView } from "./city";
+import { NetworkView } from "./network";
 import { CommunicationView, ComputeView, EconomyView, HealthView, InspectorView } from "./views";
 
-const TABS = ["Health and Audit", "Economy", "Communication", "Compute", "Agent Inspector"] as const;
+const TABS = ["City", "Coordination network", "Health and Audit", "Economy", "Communication", "Compute",
+  "Agent Inspector"] as const;
 export type Tab = (typeof TABS)[number];
 
 export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
   const m = run.manifest;
   const [h, setH] = useState<Health | null>(null);
-  const [tab, setTab] = useState<Tab>("Health and Audit");
+  const [tab, setTab] = useState<Tab>("City");
   const [day, setDay] = useState(m.committed_days);
   useEffect(() => { health(run).then(setH); }, [run]);
 
@@ -46,6 +49,8 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
         <span class="muted">day 0 is the start</span>
       </div>
       <main>
+        {tab === "City" && <CityView run={run} day={day} />}
+        {tab === "Coordination network" && <NetworkView run={run} day={day} />}
         {tab === "Health and Audit" && <HealthView run={run} h={h} />}
         {tab === "Economy" && <EconomyView run={run} day={day} />}
         {tab === "Communication" && <CommunicationView run={run} day={day} />}

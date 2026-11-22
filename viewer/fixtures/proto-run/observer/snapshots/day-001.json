@@ -1351,6 +1351,22 @@
  "score": 48,
  "seats": {
   "S00": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1394,6 +1410,22 @@
    "workers": 4
   },
   "S01": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1437,6 +1469,22 @@
    "workers": 4
   },
   "S02": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1480,6 +1528,22 @@
    "workers": 4
   },
   "S03": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1523,6 +1587,22 @@
    "workers": 4
   },
   "S04": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1566,6 +1646,22 @@
    "workers": 4
   },
   "S05": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1609,6 +1705,22 @@
    "workers": 4
   },
   "S06": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},
@@ -1652,6 +1764,22 @@
    "workers": 4
   },
   "S07": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 25,
    "debt": 0,
    "escrow": {},

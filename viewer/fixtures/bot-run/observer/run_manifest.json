@@ -376,8 +376,15 @@
   "streak_limit": 3
  },
  "switches": {
+  "bank_bonus": 0,
   "compute": false,
-  "policies": false,
-  "traders": false
+  "flags": false,
+  "policies": 0,
+  "policy_messages": false,
+  "routing": false,
+  "sleep": false,
+  "tags": false,
+  "traders": "off",
+  "transfers": false
  }
 }

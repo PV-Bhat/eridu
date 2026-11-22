@@ -1446,6 +1446,61 @@
  "score": 128,
  "seats": {
   "S00": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [
+     "supplier-bread"
+    ],
+    "plan": null,
+    "policies": [
+     {
+      "do": {
+       "fill": "request",
+       "good": "bread",
+       "max": 6
+      },
+      "id": "serve",
+      "trigger": "level",
+      "when": "asked"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "from": [],
+      "good": "bread",
+      "id": "asked",
+      "kind": "inbox",
+      "n": 1,
+      "op": ">=",
+      "tag": "request"
+     },
+     {
+      "good": "bread",
+      "id": "rich",
+      "kind": "stock",
+      "n": 12,
+      "op": ">"
+     }
+    ],
+    "signals_v": 1,
+    "sleep": null,
+    "values": {
+     "asked": {
+      "number": 0,
+      "value": false
+     },
+     "rich": {
+      "number": 15,
+      "value": true
+     }
+    },
+    "wake_rule": null
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1496,6 +1551,59 @@
    "workers": 6
   },
   "S01": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [
+     "need-bread"
+    ],
+    "plan": {
+     "give": "S03"
+    },
+    "policies": [
+     {
+      "do": {
+       "good": "bread",
+       "number": 5,
+       "send": "S00",
+       "tag": "request"
+      },
+      "id": "ask",
+      "trigger": "rise",
+      "when": "low"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "good": "bread",
+      "id": "low",
+      "kind": "stock",
+      "n": 8,
+      "op": "<"
+     }
+    ],
+    "signals_v": 1,
+    "sleep": null,
+    "values": {
+     "low": {
+      "number": 23,
+      "value": false
+     }
+    },
+    "wake_rule": {
+     "from": [
+      "S03"
+     ],
+     "signals": [
+      "low"
+     ],
+     "source": "manual"
+    }
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1543,6 +1651,68 @@
    "workers": 6
   },
   "S02": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [
+     {
+      "do": {
+       "give": "S01",
+       "good": "bread",
+       "qty": 2
+      },
+      "id": "feed",
+      "trigger": "level",
+      "when": "go"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "flag": "need-bread",
+      "id": "needy",
+      "kind": "flag",
+      "seat": "S01"
+     },
+     {
+      "good": "bread",
+      "id": "plenty",
+      "kind": "stock",
+      "n": 10,
+      "op": ">"
+     },
+     {
+      "id": "go",
+      "kind": "all",
+      "of": [
+       "needy",
+       "plenty"
+      ]
+     }
+    ],
+    "signals_v": 1,
+    "sleep": null,
+    "values": {
+     "go": {
+      "number": null,
+      "value": true
+     },
+     "needy": {
+      "number": null,
+      "value": true
+     },
+     "plenty": {
+      "number": 11,
+      "value": true
+     }
+    },
+    "wake_rule": null
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1590,6 +1760,22 @@
    "workers": 6
   },
   "S03": {
+   "auto": {
+    "awake": true,
+    "balance": 2,
+    "bonus": 0,
+    "effort": "high",
+    "flags": [],
+    "plan": null,
+    "policies": [],
+    "policies_v": 0,
+    "rose": [],
+    "signals": [],
+    "signals_v": 0,
+    "sleep": null,
+    "values": {},
+    "wake_rule": null
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1637,6 +1823,62 @@
    "workers": 6
   },
   "S04": {
+   "auto": {
+    "awake": false,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [
+     "need-bread"
+    ],
+    "plan": {
+     "give": "S03"
+    },
+    "policies": [
+     {
+      "do": {
+       "good": "bread",
+       "number": 5,
+       "send": "S00",
+       "tag": "request"
+      },
+      "id": "ask",
+      "trigger": "rise",
+      "when": "low"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "good": "bread",
+      "id": "low",
+      "kind": "stock",
+      "n": 8,
+      "op": "<"
+     }
+    ],
+    "signals_v": 1,
+    "sleep": {
+     "since": 3,
+     "until": 6
+    },
+    "values": {
+     "low": {
+      "number": 15,
+      "value": false
+     }
+    },
+    "wake_rule": {
+     "from": [
+      "S03"
+     ],
+     "signals": [
+      "low"
+     ],
+     "source": "manual"
+    }
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1684,6 +1926,61 @@
    "workers": 6
   },
   "S05": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [
+     "supplier-bread"
+    ],
+    "plan": null,
+    "policies": [
+     {
+      "do": {
+       "fill": "request",
+       "good": "bread",
+       "max": 6
+      },
+      "id": "serve",
+      "trigger": "level",
+      "when": "asked"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "from": [],
+      "good": "bread",
+      "id": "asked",
+      "kind": "inbox",
+      "n": 1,
+      "op": ">=",
+      "tag": "request"
+     },
+     {
+      "good": "bread",
+      "id": "rich",
+      "kind": "stock",
+      "n": 12,
+      "op": ">"
+     }
+    ],
+    "signals_v": 1,
+    "sleep": null,
+    "values": {
+     "asked": {
+      "number": 0,
+      "value": false
+     },
+     "rich": {
+      "number": 15,
+      "value": true
+     }
+    },
+    "wake_rule": null
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1734,6 +2031,68 @@
    "workers": 6
   },
   "S06": {
+   "auto": {
+    "awake": true,
+    "balance": 0,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [],
+    "plan": null,
+    "policies": [
+     {
+      "do": {
+       "give": "S01",
+       "good": "bread",
+       "qty": 2
+      },
+      "id": "feed",
+      "trigger": "level",
+      "when": "go"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "flag": "need-bread",
+      "id": "needy",
+      "kind": "flag",
+      "seat": "S01"
+     },
+     {
+      "good": "bread",
+      "id": "plenty",
+      "kind": "stock",
+      "n": 10,
+      "op": ">"
+     },
+     {
+      "id": "go",
+      "kind": "all",
+      "of": [
+       "needy",
+       "plenty"
+      ]
+     }
+    ],
+    "signals_v": 1,
+    "sleep": null,
+    "values": {
+     "go": {
+      "number": null,
+      "value": true
+     },
+     "needy": {
+      "number": null,
+      "value": true
+     },
+     "plenty": {
+      "number": 11,
+      "value": true
+     }
+    },
+    "wake_rule": null
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},
@@ -1781,6 +2140,62 @@
    "workers": 6
   },
   "S07": {
+   "auto": {
+    "awake": false,
+    "balance": 4,
+    "bonus": 0,
+    "effort": "medium",
+    "flags": [
+     "need-bread"
+    ],
+    "plan": {
+     "give": "S03"
+    },
+    "policies": [
+     {
+      "do": {
+       "good": "bread",
+       "number": 5,
+       "send": "S00",
+       "tag": "request"
+      },
+      "id": "ask",
+      "trigger": "rise",
+      "when": "low"
+     }
+    ],
+    "policies_v": 1,
+    "rose": [],
+    "signals": [
+     {
+      "good": "bread",
+      "id": "low",
+      "kind": "stock",
+      "n": 8,
+      "op": "<"
+     }
+    ],
+    "signals_v": 1,
+    "sleep": {
+     "since": 3,
+     "until": 6
+    },
+    "values": {
+     "low": {
+      "number": 15,
+      "value": false
+     }
+    },
+    "wake_rule": {
+     "from": [
+      "S03"
+     ],
+     "signals": [
+      "low"
+     ],
+     "source": "manual"
+    }
+   },
    "coin": 23,
    "debt": 0,
    "escrow": {},

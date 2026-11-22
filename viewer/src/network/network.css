@@ -1,0 +1,60 @@
+.net { --sig: #2f7d4f; --pol: #3d5a80; --wake: #c98a12; --compute: #8a5a9e; --talk: #8a8478; --gift: #2a8a8a; }
+@media (prefers-color-scheme: dark) {
+  .net { --sig: #6cc08b; --pol: #8fb3e0; --wake: #f0b44c; --compute: #c79be0; --talk: #9c958a; --gift: #5cc6c6; }
+}
+.net-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.net-stats b { font-size: 16px; }
+.net-controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; margin-bottom: 6px; }
+.net-canvas { width: 100%; height: auto; max-height: 78vh; display: block; background: var(--bg); border-radius: 6px; }
+.net-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.lg { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 2px; }
+.lg.seat { border-radius: 50%; border: 2px solid var(--ink); }
+.lg.signal { transform: rotate(45deg); background: var(--sig); }
+.lg.policy { border-radius: 50%; background: var(--pol); }
+.lg-edge { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: 3px; margin-right: 2px; }
+.lg-cell { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 2px; border-radius: 2px; }
+
+.edge { fill: none; opacity: 0.75; }
+.edge.dim, .node.dim { opacity: 0.12; }
+.edge.live { stroke-dasharray: 6 5; animation: flow 0.9s linear infinite; opacity: 1; }
+.edge.refused { stroke: var(--fail) !important; stroke-dasharray: 2 4; }
+@keyframes flow { to { stroke-dashoffset: -11; } }
+@media (prefers-reduced-motion: reduce) { .edge.live { animation: none; } }
+.arrowhead { fill: var(--muted); }
+.e-uses, .e-composite { stroke: var(--sig); border-color: var(--sig); }
+.e-watches, .e-listens { stroke: var(--sig); stroke-dasharray: 3 3; border-color: var(--sig); }
+.e-gives, .e-sends { stroke: var(--pol); border-color: var(--pol); }
+.e-auto-gift { stroke: var(--gift); border-color: var(--gift); }
+.e-wake-message, .e-wake-signal { stroke: var(--wake); border-color: var(--wake); }
+.e-compute { stroke: var(--compute); border-color: var(--compute); }
+.e-message { stroke: var(--talk); border-color: var(--talk); opacity: 0.4; }
+
+.node { cursor: pointer; }
+.node circle, .node rect { stroke-width: 2; }
+.n-seat circle { fill: var(--panel); stroke: var(--ink); }
+.n-seat:not(.asleep) circle { fill: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.n-seat.asleep circle { fill: var(--bg); stroke-dasharray: 3 3; stroke: var(--muted); }
+.n-signal rect { fill: var(--bg); stroke: var(--sig); }
+.n-signal.on rect { fill: var(--sig); }
+.n-signal.rose rect { stroke: var(--wake); stroke-width: 3; }
+.n-policy circle { fill: var(--bg); stroke: var(--pol); }
+.n-policy.fired-applied circle { fill: var(--ok); stroke: var(--ok); }
+.n-policy.fired-refused circle { fill: var(--fail); stroke: var(--fail); }
+.node.picked circle, .node.picked rect { stroke-width: 4; }
+.seat-label { font: 600 11px system-ui, sans-serif; fill: var(--ink); text-anchor: middle; pointer-events: none; }
+.mini-label { font: 10px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; pointer-events: none; }
+.flag-label { font: 10px system-ui, sans-serif; fill: var(--wake); text-anchor: middle; pointer-events: none; }
+.zzz { font: italic 700 12px system-ui, sans-serif; fill: var(--muted); }
+
+.raster { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+.raster th { font-weight: 500; color: var(--muted); padding: 0 4px; text-align: center; }
+.raster th.cur { color: var(--ink); font-weight: 700; }
+.raster td { width: 22px; height: 20px; text-align: center; border-radius: 3px; padding: 0; color: #fff; font-weight: 600; }
+.raster td.cur { outline: 2px solid var(--ink); }
+.c-awake { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.c-asleep { background: color-mix(in srgb, var(--muted) 30%, transparent); color: var(--ink) !important; }
+.c-woke-rule { background: var(--wake); }
+.c-woke-scheduled { background: color-mix(in srgb, var(--wake) 45%, var(--accent)); }
+.c-failed { background: var(--fail); }
+.c-none { background: transparent; border: 1px dashed var(--line); }
+.net-detail code { font-size: 12px; word-break: break-word; }

@@ -1,0 +1,51 @@
+/* The City view. Colours come from the app's theme variables, so it follows light and dark mode. */
+.city-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
+.city-controls button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+.city-controls button:disabled { color: var(--muted); cursor: default; }
+.city-controls button[aria-pressed="true"] { border-color: var(--accent); }
+.city-scrub { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 220px; max-width: 360px; }
+.city-scrub input { flex: 1; min-width: 0; }
+.city-phases { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.city-phases button { padding: 1px 6px; font-size: 12px; color: var(--muted); }
+.city-phases button.on { color: var(--ink); border-color: var(--accent); }
+.city-note { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--warn); color: var(--warn); border-radius: 6px;
+  background: var(--panel); }
+.city-stage { position: relative; height: min(68vh, 640px); min-height: 340px; border: 1px solid var(--line);
+  border-radius: 6px; overflow: hidden; background: var(--bg); }
+.city-host { position: absolute; inset: 0; }
+.city-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline-offset: -3px; }
+.city-canvas:active { cursor: grabbing; }
+.city-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.city-label { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; padding: 1px 6px;
+  font-size: 11px; white-space: nowrap; color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); }
+.city-label i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.city-label b { font-weight: 600; }
+.city-label span { color: var(--muted); }
+.city-label span:empty { display: none; }
+.city-host[data-zoom="near"] .city-label-district span,
+.city-host[data-zoom="near"] .city-label-plaza span { display: none; }
+.city-host[data-zoom="far"] .city-label-district { flex-wrap: wrap; justify-content: center; max-width: 112px; white-space: normal;
+  text-align: center; line-height: 1.2; font-size: 10px; gap: 0 4px; }
+.city-host[data-zoom="far"] .city-label-district span { flex-basis: 100%; }
+.city-host[data-crowded="1"] .city-label-district span { display: none; }
+.city-host[data-zoom="far"] .city-label-order,
+.city-host[data-zoom="far"] .city-label-annex { display: none !important; }
+.city-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; font-weight: 600; color: var(--fail); background: var(--panel);
+  border: 2px solid var(--fail); border-radius: 6px; }
+.city-badge { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; font-size: 12px; color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); border-radius: 6px;
+  pointer-events: none; }
+.city-facts { margin: 8px 0; }
+.city-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 20px; margin: 8px 0;
+  font-size: 12px; }
+.city-legend h3 { font-size: 12px; margin: 0 0 4px; color: var(--muted); font-weight: 500; }
+.city-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3px 12px; }
+.city-legend ul.col { flex-direction: column; flex-wrap: nowrap; }
+.city-legend li { display: flex; align-items: center; gap: 5px; }
+.city-legend .dot, .city-legend .sq { width: 10px; height: 10px; flex: none; border: 1px solid rgba(20, 20, 35, 0.75); }
+.city-legend .dot { border-radius: 50%; }
+.city-legend .sq { border-radius: 2px; }
+.city-legend .sq.ghost { background: transparent; border: 2px solid #ff9d2e; }

@@ -385,8 +385,15 @@
   "streak_limit": 3
  },
  "switches": {
-  "compute": false,
-  "policies": false,
-  "traders": false
+  "bank_bonus": 0,
+  "compute": true,
+  "flags": true,
+  "policies": 3,
+  "policy_messages": true,
+  "routing": true,
+  "sleep": true,
+  "tags": true,
+  "traders": "waves",
+  "transfers": true
  }
 }

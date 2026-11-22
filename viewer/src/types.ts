@@ -12,7 +12,7 @@ export interface Manifest {
   days: number;
   seats: string[];
   phases: string[];
-  switches: Record<string, boolean>;
+  switches: Record<string, boolean | number | string>;
   stop_rules: { failed_seats_abort: number; max_tries: number; streak_limit: number; attempts_per_try: number };
   reference_prices: Record<string, number>;
   rules: Record<string, unknown>;
@@ -45,6 +45,25 @@ export interface SeatSnapshot {
   post: { text: string; version: number; readers: Record<string, string[]> };
   ledger: Ledger;
   wealth: number;
+  /** The seat's automation as the swarm sees it (stages 3 and 4); absent in older exports. */
+  auto?: AutoSnapshot;
+}
+
+export interface AutoSnapshot {
+  signals: ({ id: string; kind: string } & Record<string, unknown>)[];
+  signals_v: number;
+  policies: { id: string; when: string; trigger: string; do: Record<string, unknown> }[];
+  policies_v: number;
+  values: Record<string, { value: boolean; number: number | null }>;
+  rose: string[];
+  flags: string[];
+  sleep: { since: number; until: number | string } | null;
+  wake_rule: { signals: string[]; from: string[]; source: string } | null;
+  awake: boolean;
+  balance: number;
+  bonus: number;
+  effort: string;
+  plan: Record<string, string> | null;
 }
 
 export interface Snapshot {

@@ -45,6 +45,11 @@ class DispatchReceipt:
     seconds: float
     error: str                  # last 500 characters, or ""
     model_source: str = ""      # where model_ids came from: the provider's own report, or "requested" (a fallback)
+    effort: str = ""            # the effort the backend was asked for ("" when it has none)
+    usage: dict | None = None   # the provider's token usage, as reported (reasoning tokens included where reported)
+    cost_usd: float | None = None
+    backend_retries: int = 0    # rate-limit or timeout retries inside this one attempt
+    launched: bool = True       # False when a local check blocked the send: nothing reached the provider
 
 
 def _sha(text):
@@ -143,12 +148,21 @@ def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, 
         transport, error = "ok", ""
     else:
         transport, error = "failed", meta.get("error") or meta.get("stderr") or f"exit {rc}"
-    offset, intact = wake_position(backend, system, wake.prompt, sent, keys)
+    if problem:                                         # nothing was sent, so there is nothing to hash or locate
+        sent_sha, offset, intact = "", None, False
+    else:
+        sent_sha = _sha(sent)
+        offset, intact = wake_position(backend, system, wake.prompt, sent, keys)
+    cost = meta.get("cost_usd")
     receipt = DispatchReceipt(
         dispatch_ref=uuid.uuid4().hex, seat=wake.seat, round=wake.round, backend=name,
         model_requested=str(meta.get("model_requested") or getattr(backend, "model", name)),
         model_ids=tuple(meta.get("model_ids") or ()), system_sha256=_sha(system), wake_sha256=_sha(wake.prompt),
-        sent_sha256=_sha(sent), wake_offset=offset, wake_intact=intact, transport=transport, returncode=rc,
+        sent_sha256=sent_sha, wake_offset=offset, wake_intact=intact, transport=transport, returncode=rc,
         seconds=float(meta.get("seconds", round(time.time() - t0, 1))), error=str(error)[-500:],
-        model_source=str(meta.get("model_source") or ""))
+        model_source=str(meta.get("model_source") or ""), effort=str(getattr(backend, "effort", None) or ""),
+        usage=meta.get("usage") if isinstance(meta.get("usage"), dict) else None,
+        cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+        backend_retries=int(meta.get("retries") or 0) + int(meta.get("timeout_retries") or 0),
+        launched=not problem)
     return receipt, text if transport == "ok" else None

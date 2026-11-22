@@ -8,6 +8,7 @@ the note, listings and refusal reports), and the list of items to mark as shown 
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from . import engine as E
 from . import rules as R
@@ -24,6 +25,11 @@ assert sum(BUDGET.values()) == R.WAKE_BYTES
 
 def _b(text):
     return len(text.encode("utf-8"))
+
+
+@lru_cache(maxsize=1)
+def _manual_tokens():
+    return count_tokens(manual())[0]
 
 
 def count_tokens(text):
@@ -352,7 +358,39 @@ def render(state, seat, history=()):
     sec.left_out += max(0, len(entries) - LOG_LINES)
     sections.append(sec)
 
-    # assemble, with byte spans
+    prompt, spans, omitted = _assemble(sections)
+    system_tokens = _manual_tokens()
+    for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
+        sec = next((s for s in sections if s.title.startswith(title)), None)
+        while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS:
+            order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
+            idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0])), None)
+            if idx is None:
+                break
+            key = sec.keys[idx][0]
+            del sec.lines[idx], sec.keys[idx]
+            sec.left_out += 1
+            if key and key.startswith("message:"):
+                shown_msgs.remove(key.split(":", 1)[1])      # a direct message stays queued for a later wake
+            if key and key.startswith("post:"):
+                _, author, version = key.split(":")
+                shown_posts.remove([author, int(version)])
+            prompt, spans, omitted = _assemble(sections)
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted)
+
+
+# What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last
+# subscription first), then broadcasts, then the newest direct messages (they wait for a later wake), then roster lines.
+TRIM_ORDER = (
+    ("Your log", lambda line, key: True, True),
+    ("Posts", lambda line, key: bool(key), False),
+    ("Inbox", lambda line, key: line.startswith("to all from "), False),
+    ("Inbox", lambda line, key: bool(key) and line.startswith("from "), False),
+    ("Seats", lambda line, key: True, False),
+)
+
+
+def _assemble(sections):
     out, spans, omitted = bytearray(), {}, {}
     for s in sections:
         out += f"## {s.title}\n".encode("utf-8")
@@ -365,5 +403,4 @@ def render(state, seat, history=()):
         if s.left_out:
             out += f"({s.left_out} more left out)\n".encode("utf-8")
             omitted[s.title] = s.left_out
-    prompt = out.decode("utf-8")
-    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted)
+    return out.decode("utf-8"), spans, omitted

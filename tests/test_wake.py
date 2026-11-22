@@ -148,3 +148,46 @@ class TestRoster(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTokenCeiling(unittest.TestCase):
+    @unittest.skipUnless(W.count_tokens("x")[1], "tiktoken with o200k_base is not installed")
+    def test_dense_text_is_trimmed_under_the_token_ceiling_in_a_fixed_order(self):
+        import random
+        rng = random.Random(1)
+        syms = "!#$%&()*+,-./:;<=>?@[]^_{|}~0123456789"
+
+        def dense(n):
+            return "".join(rng.choice(syms) for _ in range(n))
+
+        s = E.new_state(names(20), seed=3)
+        replies = {}
+        for seat in s["seats"]:
+            st = s["seat"][seat]
+            st["post"] = {"text": dense(R.POST_BYTES), "version": 1, "day": 0, "readers": {}}
+            st["note"] = dense(R.NOTE_BYTES)
+            others = [o for o in s["seats"] if o != seat]
+            target = "S00" if seat != "S00" else "S01"
+            replies[seat] = {"messages": [{"to": "all", "text": dense(400)}, {"to": target, "text": dense(400)},
+                                          {"to": target, "text": dense(400)}],
+                             "settings": {"subscribe": others[:4]}, "actions": [["fly"]] * 6}
+        s, events = E.play_day(s, replies)
+        opened = E.open_day(s)
+        w = W.render(opened, "S00", events)
+        tokens, exact = W.count_tokens(W.manual() + w.prompt)
+        self.assertTrue(exact)
+        self.assertLessEqual(tokens, R.WAKE_TOKENS)
+        self.assertEqual(w, W.render(opened, "S00", events))
+        data = w.prompt.encode("utf-8")
+        for key, (a, b) in w.spans.items():
+            if key.startswith("message:"):
+                self.assertEqual(data[a:b], opened["messages"][key.split(":")[1]]["text"].encode("utf-8"))
+        self.assertEqual(set(w.shown["messages"]), {k.split(":")[1] for k in w.spans if k.startswith("message:")})
+        self.assertEqual(sorted(map(tuple, w.shown["posts"])),
+                         sorted((k.split(":")[1], int(k.split(":")[2])) for k in w.spans if k.startswith("post:")))
+        self.assertIn("Your log (last 3 days)", w.omitted)
+        dms = [m for m in w.shown["messages"] if not opened["messages"][m]["broadcast"]]
+        self.assertGreater(len(dms), 0)
+        s2, _ = E.play_day(s, {}, shown={"S00": w.shown})
+        later = [m for m, msg in s2["messages"].items() if not msg["broadcast"] and msg["delivery"].get("S00") == "queued"]
+        self.assertTrue(later, "trimmed direct messages stay queued")

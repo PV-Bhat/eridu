@@ -210,6 +210,8 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
     (real runs), every model is pinned before day 1 and checked on every accepted reply."""
     if not isinstance(backends, Mapping) or set(backends) != set(seats):
         raise ValueError("give one backend for every seat")
+    if not W.count_tokens("x")[1]:
+        raise ValueError(f"the {R.TOKENIZER} tokenizer is needed for the token ceiling: pip install tiktoken")
     config = {"seats": sorted(seats), "seed": str(seed), "days": int(days), "contract": CONTRACT,
               "models": {s: _model_key(b) for s, b in sorted(backends.items())}}
     journal = Journal(path, config, fingerprint())

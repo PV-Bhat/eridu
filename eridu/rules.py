@@ -31,21 +31,26 @@ HOUSE_WORKERS = _ro({0: 0, 1: 2, 2: 5, 3: 9})
 HOUSE_TAX = _ro({0: 0, 1: 1, 2: 3, 3: 7})
 SUBSISTENCE = 2                                 # a seat always has at least this many workers
 
-_COSTS = {
-    "house": ({"timber": 2, "bricks": 2}, {"timber": 3, "bricks": 4, "coin": 5}, {"timber": 4, "bricks": 8, "coin": 10}),
-    "extractor": ({"timber": 3, "bricks": 1}, {"timber": 4, "bricks": 4, "coin": 5},
-                  {"timber": 6, "bricks": 8, "coin": 10}),
-    "processor": ({"timber": 3, "bricks": 2}, {"timber": 5, "bricks": 6, "coin": 5},
-                  {"timber": 8, "bricks": 10, "coin": 10}),
-}
+_COSTS = _ro({
+    "house": (_ro({"timber": 2, "bricks": 2}), _ro({"timber": 3, "bricks": 4, "coin": 5}),
+              _ro({"timber": 4, "bricks": 8, "coin": 10})),
+    "extractor": (_ro({"timber": 3, "bricks": 1}), _ro({"timber": 4, "bricks": 4, "coin": 5}),
+                  _ro({"timber": 6, "bricks": 8, "coin": 10})),
+    "processor": (_ro({"timber": 3, "bricks": 2}), _ro({"timber": 5, "bricks": 6, "coin": 5}),
+                  _ro({"timber": 8, "bricks": 10, "coin": 10})),
+})
 
 
 def kind(building_type):
+    if building_type not in TYPES:
+        raise ValueError(f"unknown building type {building_type!r}")
     return "house" if building_type == "house" else "extractor" if building_type in EXTRACTORS else "processor"
 
 
 def cost(building_type, level):
-    """The cost of reaching `level` (1 = the build) for one building of this type."""
+    """A new dict: the cost of reaching `level` (1 = the build) for one building of this type."""
+    if type(level) is not int or not 1 <= level <= MAX_LEVEL:
+        raise ValueError(f"no level {level!r}")
     return dict(_COSTS[kind(building_type)][level - 1])
 
 
@@ -78,21 +83,25 @@ def open_orders(n_seats):
 
 
 def tables():
-    """Every rule table as plain data: the fingerprint's input, and the manual's source."""
+    """Every rule value as a new plain copy: the fingerprint's input, and the manual's source. Changing the copy
+    changes nothing. Every value the engine reads is here, including derived ones (the order board for each N)."""
     return {
-        "goods": {"raw": RAW, "processed": PROCESSED, "price": dict(PRICE)},
+        "goods": {"raw": list(RAW), "processed": list(PROCESSED), "price": dict(PRICE)},
         "extractors": dict(EXTRACTORS), "processors": {k: list(v) for k, v in PROCESSORS.items()},
+        "max_level": MAX_LEVEL,
         "slots": dict(SLOTS), "rate": dict(RATE), "upkeep": dict(UPKEEP),
         "house": {"needs": {k: dict(v) for k, v in HOUSE_NEEDS.items()}, "workers": dict(HOUSE_WORKERS),
                   "tax": dict(HOUSE_TAX)},
-        "subsistence": SUBSISTENCE, "costs": _COSTS,
+        "subsistence": SUBSISTENCE,
+        "costs": {k: [dict(c) for c in v] for k, v in _COSTS.items()},
         "limits": {"actions": ACTIONS_PER_DAY, "max_qty": MAX_QTY, "messages": MESSAGES_PER_WAKE,
                    "broadcasts": BROADCASTS_PER_WAKE, "message_bytes": MESSAGE_BYTES, "post_bytes": POST_BYTES,
                    "note_bytes": NOTE_BYTES, "subscriptions": MAX_SUBSCRIPTIONS,
                    "message_expiry_wakes": MESSAGE_EXPIRY_WAKES},
         "orders": {"basket": dict(ORDER_BASKET), "payout": ORDER_PAYOUT, "window": ORDER_WINDOW,
-                   "open": "ceil(N / 3)"},
-        "start": {"buildings": START_BUILDINGS, "stock": dict(START_STOCK), "coin": START_COIN},
+                   "open_by_n": {n: open_orders(n) for n in range(1, 101)}},
+        "start": {"buildings": [list(b) for b in START_BUILDINGS], "stock": dict(START_STOCK),
+                  "coin": START_COIN},
         "days": DAYS,
         "wake": {"bytes": WAKE_BYTES, "tokens": WAKE_TOKENS, "tokenizer": TOKENIZER},
     }

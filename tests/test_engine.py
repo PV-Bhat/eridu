@@ -337,6 +337,7 @@ class TestCommissions(unittest.TestCase):
             s, _ = E.play_day(s, idle(s))
         self.assertEqual(s["orders"][oid]["status"], "expired")
         self.assertEqual(E.escrow_of(s, "A"), {})
+        self.assertEqual(s["seat"]["A"]["stock"]["bread"], s["seat"]["B"]["stock"]["bread"])
         opened, d = turn(s, "A", {"actions": [["deliver", oid, "bread", 1]]})
         self.assertTrue(any(e["type"] == "action_refused" for e in d.events))
 
@@ -421,10 +422,15 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(opened["seat"]["Birch"]["stock"]["bread"], 11)
 
     def test_pending_buildings_cannot_be_upgraded_or_demolished(self):
-        opened, d = turn(fresh(), "Ash", {"actions": [["upgrade", "farm L1"], ["upgrade", "farm L1"],
-                                                       ["build", "house"], ["demolish", "b5"]]})
-        refused = [e for e in d.events if e["type"] == "action_refused"]
+        s = fresh()
+        new_id = f"b{s['next_building']}"
+        farm = s["seat"]["Ash"]["priority"][0]
+        opened, d = turn(s, "Ash", {"actions": [["upgrade", "farm L1"], ["upgrade", farm],
+                                                ["build", "house"], ["demolish", new_id]]})
+        refused = [e["data"]["reason"] for e in d.events if e["type"] == "action_refused"]
         self.assertEqual(len(refused), 2)
+        self.assertTrue(all("pending" in r for r in refused), refused)
+        self.assertEqual(opened["buildings"][new_id]["owner"], "Ash")
 
     def test_unparseable_reply_is_empty(self):
         opened, d = turn(fresh(), "Ash", "not json")

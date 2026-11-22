@@ -7,8 +7,23 @@ deterministic: the only randomness is the seeded seat order of each day, keyed b
 
 import copy
 import random
+import re
 
 from . import rules as R
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def scrub(obj):
+    """Replace lone UTF-16 surrogates (which json.loads accepts from an escape) with U+FFFD everywhere in a reply,
+    so byte counts, logs and wakes are always valid UTF-8."""
+    if isinstance(obj, str):
+        return _SURROGATE.sub("�", obj)
+    if isinstance(obj, dict):
+        return {scrub(k): scrub(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [scrub(v) for v in obj]
+    return obj
 
 PHASES = ("open", "signals", "actions", "policies", "production", "consumption", "close")
 
@@ -33,20 +48,31 @@ class Day:
 
 # ---------------------------------------------------------------- state and wealth
 
+def _key(name):
+    return name.casefold()
+
+
 def new_state(seats, seed, days=R.DAYS):
-    names = sorted(seats)
-    if len(names) != len(set(n.lower() for n in names)) or not names:
-        raise ValueError("seat names must be distinct (ignoring case) and not empty")
-    if any(n.lower() == "all" for n in names):
+    names = sorted(seats) if all(isinstance(n, str) for n in seats) else None
+    if not names or any(not n or n != n.strip() or n.startswith("@") for n in names):
+        raise ValueError("seat names must be non-empty text, with no surrounding spaces and no leading @")
+    if len(names) != len({_key(n) for n in names}):
+        raise ValueError("seat names must be distinct, ignoring case")
+    if any(_key(n) == "all" for n in names):
         raise ValueError('"all" is reserved for broadcasts')
-    state = {"day": 0, "seed": str(seed), "days": int(days), "seats": names, "seat": {}, "buildings": {},
+    if type(days) is not int or days < 1:
+        raise ValueError("days must be a whole number of at least 1")
+    if type(seed) not in (int, str):
+        raise ValueError("the seed must be an int or a string")
+    state = {"day": 0, "seed": str(seed), "days": days, "seats": names, "seat": {}, "buildings": {},
              "next_building": 1, "orders": {}, "next_order": 1, "messages": {}, "next_message": 1,
              "log": {n: [] for n in names}}
     for name in names:
         stock = {g: 0 for g in R.GOODS}
         stock.update(R.START_STOCK)
         state["seat"][name] = {"coin": R.START_COIN, "debt": 0, "stock": stock, "priority": [], "listings": {},
-                               "note": "", "subscribe": [], "post": {"text": "", "version": 0, "day": 0},
+                               "note": "", "subscribe": [],
+                               "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": []}
         for kind, level in R.START_BUILDINGS:
             bid = _new_building(state, name, kind)
@@ -156,6 +182,8 @@ def open_day(state):
     """The open phase of the next day. The result is the opening snapshot."""
     if state["day"] >= state["days"]:
         raise ValueError("the game is over")
+    if "today" in state:
+        raise ValueError("this snapshot is already open: resolve it before opening the next day")
     state = copy.deepcopy(state)
     state["day"] += 1
     state["today"] = {"order": seat_order(state, state["day"]), "events": [], "turn": {}}
@@ -195,8 +223,8 @@ def _qty(value, allow_zero=False):
 def resolve_seat(state, name, sender=None):
     if not isinstance(name, str):
         raise Refused("unknown seat")
-    key = name.strip().lstrip("@").strip().lower()
-    found = [s for s in state["seats"] if s.lower() == key]
+    key = _key(name.strip().removeprefix("@").strip())
+    found = [s for s in state["seats"] if _key(s) == key]
     if len(found) != 1:
         raise Refused(f"unknown seat {name!r}")
     if found[0] == sender:
@@ -229,7 +257,8 @@ def _target(state, seat, target):
             raise Refused(f"{t} has a build or upgrade pending today")
         return b
     head, _, level = t.rpartition(" ")
-    if head and level[:1].upper() == "L" and level[1:].isdigit():
+    digits = level[1:]
+    if head and level[:1].upper() == "L" and 0 < len(digits) <= 2 and digits.isascii() and digits.isdigit():
         kind, lvl = head.strip().lower(), int(level[1:])
         found = sorted((b for b in state["buildings"].values() if b["owner"] == seat and b["type"] == kind
                         and b["level"] == lvl and not b["pending"]), key=lambda b: _bnum(b["id"]))
@@ -276,10 +305,11 @@ def _apply_settings(d, seat, settings):
             else:
                 s["listings"][good] = {"remaining": qty, "keep": keep}
             d.event("actions", "listing_changed", seat, good=good, remaining=qty, keep=keep)
-    if "subscribe" in settings:
-        names = settings["subscribe"]
+    if "subscribe" in settings and not isinstance(settings["subscribe"], list):
+        d.log(seat, "refused subscribe: it must be a list of seat names; your subscriptions did not change")
+    elif "subscribe" in settings:
         chosen = []
-        for raw in names if isinstance(names, list) else [names]:
+        for raw in settings["subscribe"]:
             try:
                 name = resolve_seat(state, raw, sender=seat)
             except Refused as why:
@@ -344,7 +374,7 @@ def _action(d, seat, act, turn):
     if verb == "demolish":
         need(1)
         b = _target(state, seat, args[0])
-        refund = {g: q // 2 for g, q in b["paid"].items() if g != "coin" and q // 2}
+        refund = {g: b["paid"][g] // 2 for g in R.GOODS if b["paid"].get(g, 0) // 2}
         for g, q in refund.items():
             s["stock"][g] += q
             d.flow("actions", seat, g, q, "refund")
@@ -452,7 +482,7 @@ def _messages(d, seat, messages):
                 recipients, broadcast = [s for s in state["seats"] if s != seat], True
                 broadcasts += 1
             else:
-                recipients, broadcast = [resolve_seat(state, to, sender=seat)], False
+                recipients, broadcast = [resolve_seat(state, to)], False
         except Refused as why:
             d.log(seat, f"refused message: {why}")
             continue
@@ -472,9 +502,9 @@ def _post(d, seat, text):
         d.log(seat, "refused post: it must be text")
     elif _bytes(text) > R.POST_BYTES:
         d.log(seat, f"refused post: {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
-    elif text != s["post"]["text"]:
+    elif text != s["post"]["text"]:                      # the same text again is not a rewrite
         s["post"] = {"text": text, "version": s["post"]["version"] + 1, "day": d.day,
-                     "readers": []}
+                     "readers": s["post"].get("readers", {})}
         d.event("actions", "post_published", seat, version=s["post"]["version"], bytes=_bytes(text))
 
 
@@ -483,17 +513,24 @@ def apply_reply(d, seat, reply, turn):
     if reply is None:
         return
     if not isinstance(reply, dict):
-        d.log(seat, "your reply could not be read, so it counted as an empty reply", kind="notice")
+        d.log(seat, "your reply could not be read as one JSON object, so it counted as an empty reply",
+              kind="notice")
         d.event("actions", "reply_invalid", seat)
         return
-    settings = dict(reply.get("settings") or {}) if isinstance(reply.get("settings") or {}, dict) else None
+    reply = scrub(reply)
+    settings = reply.get("settings", {})
     if settings is None:
+        settings = {}
+    if not isinstance(settings, dict):
         d.log(seat, "refused settings: they must be an object")
         settings = {}
+    settings = dict(settings)
     if "note" in reply and "note" not in settings:
         settings["note"] = reply["note"]
     _apply_settings(d, seat, settings)
-    actions = reply.get("actions") or []
+    actions = reply.get("actions", [])
+    if actions is None:
+        actions = []
     if not isinstance(actions, list):
         d.log(seat, "refused actions: they must be a list")
         actions = []
@@ -585,21 +622,29 @@ def _open_orders(state, d):
                 basket=dict(R.ORDER_BASKET))
 
 
+def _escrow_rows(state, order):
+    """(seat, good, qty) in fixed seat order and fixed goods order, never in dict order (a JSON round trip may
+    reorder keys, and the ledger sequence must not change)."""
+    return [(seat, g, order["escrow"][seat][g]) for seat in state["seats"] if seat in order["escrow"]
+            for g in R.GOODS if order["escrow"][seat].get(g)]
+
+
 def _settle(d, order):
     state = d.state
-    value = {seat: sum(q * R.PRICE[g] for g, q in goods.items()) for seat, goods in order["escrow"].items()}
+    contributors = [seat for seat in state["seats"] if seat in order["escrow"]]
+    value = {seat: sum(q * R.PRICE[g] for g, q in order["escrow"][seat].items()) for seat in contributors}
     total = sum(value.values())
-    pay = {seat: R.ORDER_PAYOUT * v // total for seat, v in value.items()}
+    pay = {seat: R.ORDER_PAYOUT * value[seat] // total for seat in contributors}
     rest = R.ORDER_PAYOUT - sum(pay.values())
-    for seat in sorted(order["first"], key=lambda s: tuple(order["first"][s])):
+    for seat in sorted(contributors, key=lambda s: tuple(order["first"][s])):
         if rest == 0:
             break
         pay[seat] += 1
         rest -= 1
-    for seat, goods in order["escrow"].items():
-        for g, q in goods.items():
-            d.flow("close", seat, g, -q, "settled_escrow", order=order["id"])
-    for seat, coin in pay.items():
+    for seat, g, q in _escrow_rows(state, order):
+        d.flow("close", seat, g, -q, "settled_escrow", order=order["id"])
+    for seat in contributors:
+        coin = pay[seat]
         receive_coin(state["seat"][seat], coin)
         d.flow("close", seat, "coin", coin, "payout", order=order["id"])
         d.log(seat, f"{order['id']} completed: you got {coin} coin", kind="in")
@@ -609,11 +654,12 @@ def _settle(d, order):
 
 def _expire(d, order):
     state = d.state
-    for seat, goods in order["escrow"].items():
-        for g, q in goods.items():
-            state["seat"][seat]["stock"][g] += q
-            d.flow("close", seat, g, q, "escrow_out", order=order["id"])
-        d.log(seat, f"{order['id']} expired: your delivered goods came back", kind="in")
+    for seat, g, q in _escrow_rows(state, order):
+        state["seat"][seat]["stock"][g] += q
+        d.flow("close", seat, g, q, "escrow_out", order=order["id"])
+    for seat in state["seats"]:
+        if seat in order["escrow"]:
+            d.log(seat, f"{order['id']} expired: your delivered goods came back", kind="in")
     order["status"] = "expired"
     d.event("close", "commission_closed", None, order=order["id"], status="expired")
 
@@ -648,20 +694,23 @@ def _close(d):
 
 
 def _close_messages(d, last):
-    """Expire direct messages that stayed undelivered for 3 wakes; drop broadcasts that their wake did not show."""
+    """Expire direct messages that stayed undelivered for 3 wakes; drop broadcasts that their wake did not show.
+    At the final close, whatever is still queued is marked "game ended": it had no more wakes to reach."""
     state, day = d.state, d.day
     for mid in sorted(state["messages"], key=lambda m: int(m[1:])):
         msg = state["messages"][mid]
-        for r, st in msg["delivery"].items():
-            if st != "queued":
+        for r in msg["to"]:
+            if msg["delivery"][r] != "queued":
                 continue
             if msg["broadcast"] and day >= msg["due"]:
                 msg["delivery"][r] = "not shown"
-            elif not msg["broadcast"] and (day >= msg["due"] + R.MESSAGE_EXPIRY_WAKES - 1 or last):
+            elif not msg["broadcast"] and day >= msg["due"] + R.MESSAGE_EXPIRY_WAKES - 1:
                 msg["delivery"][r] = "expired"
                 d.event("close", "message_expired", msg["from"], message=mid, recipient=r)
                 state["seat"][msg["from"]]["notices"].append({"day": day, "kind": "expired", "message": mid,
                                                               "recipient": r})
+            elif last:
+                msg["delivery"][r] = "game ended"
         if msg["broadcast"] and day == msg["due"]:
             reach = sum(st == "shown" for st in msg["delivery"].values())
             state["seat"][msg["from"]]["notices"].append({"day": day, "kind": "reach", "message": mid,
@@ -688,15 +737,21 @@ def resolve_day(opened, replies):
 
 
 def mark_shown(state, seat, day, shown):
-    """Record what a proved wake showed: {"messages": [ids], "posts": [[author, version], ...]}."""
+    """Record what a proved wake showed: {"messages": [ids], "posts": [[author, version], ...]}. Only a queued,
+    due message to this seat, or a post version published before today, can be marked; anything else is ignored,
+    so a stale or wrong receipt can never create a delivery."""
+    if seat not in state["seat"]:
+        return
     for mid in shown.get("messages", ()):
-        msg = state["messages"][mid]
-        if msg["delivery"].get(seat) == "queued" and msg["due"] <= day:
+        msg = state["messages"].get(mid)
+        if msg and msg["delivery"].get(seat) == "queued" and msg["due"] <= day:
             msg["delivery"][seat] = "shown"
     for author, version in shown.get("posts", ()):
-        post = state["seat"][author]["post"]
-        if post["version"] == version and seat not in post.setdefault("readers", []):
-            post["readers"].append(seat)
+        post = state["seat"].get(author, {}).get("post")
+        if post and post["version"] == version >= 1 and post["day"] < day:
+            readers = post["readers"].setdefault(str(version), [])
+            if seat not in readers:
+                readers.append(seat)
 
 
 def play_day(state, replies, shown=None):

@@ -237,6 +237,30 @@ class TestAudit(Base):
         with self.assertRaises(AuditError):
             audit(self.path)
 
+    def test_a_changed_journal_event_fails(self):
+        rows = self.rows("SELECT seq, record FROM events")
+        seq, record = next((q, r) for q, r in rows if '"cause": "production"' in r)
+        changed = record.replace('"qty": 4', '"qty": 5', 1)
+        self.assertNotEqual(changed, record)
+        self.tamper("UPDATE events SET record = ? WHERE seq = ?", changed, seq)
+        with self.assertRaises(AuditError):
+            audit(self.path)
+
+    def test_a_renderer_span_bug_fails_even_when_runner_and_audit_agree(self):
+        real = RN.W.render
+
+        def shifted(state, seat, history=()):
+            w = real(state, seat, history)
+            w.spans = {k: (a + 1, b + 1) if k.startswith("message:") else (a, b) for k, (a, b) in w.spans.items()}
+            return w
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            with mock.patch.object(RN.W, "render", shifted):
+                RN.play(path, self.names, 2, cast(self.names, (B.Chatty, B.Builder)), days=3)
+                with self.assertRaisesRegex(AuditError, "does not hold the delivered text"):
+                    audit(path)
+
     def test_an_unproved_accepted_attempt_fails(self):
         self.tamper("UPDATE attempts SET receipt = replace(receipt, '\"wake_intact\": true', "
                     "'\"wake_intact\": false') WHERE day = 3 AND seat = 'S02'")

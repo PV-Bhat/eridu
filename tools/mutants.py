@@ -1,0 +1,120 @@
+"""Apply each rule mutant to a scratch copy of the repository and run the tests: every mutant must be killed (C4).
+
+Usage: python tools/mutants.py [name-substring]
+Each mutant is (name, file, old text, new text). The old text must occur exactly once.
+"""
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py"]
+
+ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
+                                      "eridu/audit.py")
+MUTANTS = [
+    ("constant fingerprint", RULES, "return hashlib.sha256(json.dumps(tables(), sort_keys=True).encode(\"utf-8\")).hexdigest()",
+     "return \"x\""),
+    ("max level out of tables", RULES, '"max_level": MAX_LEVEL,', ""),
+    ("seed ignored", ENGINE, "random.Random(f\"{state['seed']}:order:{day}\")", "random.Random(f\"x:order:{day}\")"),
+    ("settings after actions", ENGINE, "    _apply_settings(d, seat, settings)\n    actions = reply.get(\"actions\", [])",
+     "    actions = reply.get(\"actions\", [])"),
+    ("priority drops omitted", ENGINE, "s[\"priority\"] = listed + [b for b in s[\"priority\"] if b not in listed]",
+     "s[\"priority\"] = listed"),
+    ("expiry burns escrow", ENGINE, "        state[\"seat\"][seat][\"stock\"][g] += q\n        d.flow(\"close\", seat, g, q, \"escrow_out\"",
+     "        d.flow(\"close\", seat, g, -q, \"settled_escrow\""),
+    ("payout not credited", ENGINE, "        receive_coin(state[\"seat\"][seat], coin)\n        d.flow(\"close\", seat, \"coin\", coin, \"payout\"",
+     "        d.flow(\"close\", seat, \"coin\", 0, \"payout\""),
+    ("gift skips debt", ENGINE, "        state[\"seat\"][src][\"coin\"] -= qty\n        receive_coin(state[\"seat\"][dst], qty)",
+     "        state[\"seat\"][src][\"coin\"] -= qty\n        state[\"seat\"][dst][\"coin\"] += qty"),
+    ("upkeep all debt", ENGINE, "    paid = min(seat_state[\"coin\"], n)", "    paid = 0"),
+    ("upkeep when unstaffed", ENGINE, "            if b[\"staffed\"]:\n                staffed.append(b)",
+     "            if True:\n                staffed.append(b)"),
+    ("partial give", ENGINE, "            if not _has(s, {good: qty}):\n                raise Refused(f\"you have less than {qty} {good}\")",
+     "            fill = min(qty, s[\"coin\"] if good == \"coin\" else s[\"stock\"][good])"),
+    ("take ignores remaining", ENGINE, "fill = min(qty, listing[\"remaining\"], max(0, held - listing[\"keep\"]))",
+     "fill = min(qty, max(0, held - listing[\"keep\"]))"),
+    ("exhausted listing kept", ENGINE, "            if listing[\"remaining\"] == 0:\n                del state[\"seat\"][other][\"listings\"][good]",
+     "            pass"),
+    ("keep defaults to 1", ENGINE, "keep = _qty(entry[2], allow_zero=True) if len(entry) == 3 else 0",
+     "keep = _qty(entry[2], allow_zero=True) if len(entry) == 3 else 1"),
+    ("deliver ignores stock", ENGINE, "fill = min(qty, held, still)", "fill = min(qty, still)"),
+    ("shorthand picks highest", ENGINE, "        if found:\n            return found[0]", "        if found:\n            return found[-1]"),
+    ("pending id targetable", ENGINE, "        if b[\"pending\"]:\n            raise Refused(f\"{t} has a build or upgrade pending today\")",
+     "        pass"),
+    ("upgrade works at new level", ENGINE, "            b[\"staffed\"] = min(R.SLOTS[b[\"level\"]], left)",
+     "            b[\"staffed\"] = min(R.SLOTS[min(3, b[\"level\"] + (b[\"pending\"] == \"upgrade\"))], left)"),
+    ("new building prepended", ENGINE, "                state[\"seat\"][b[\"owner\"]][\"priority\"].append(bid)",
+     "                state[\"seat\"][b[\"owner\"]][\"priority\"].insert(0, bid)"),
+    ("house tiebreak reversed", ENGINE, "key=lambda h: (-h[\"level\"], _bnum(h[\"id\"]))", "key=lambda h: (-h[\"level\"], -_bnum(h[\"id\"]))"),
+    ("houses lowest level first", ENGINE, "key=lambda h: (-h[\"level\"], _bnum(h[\"id\"]))", "key=lambda h: (h[\"level\"], _bnum(h[\"id\"]))"),
+    ("new house starts supplied", ENGINE, "            b.update(level=1, pending=None)\n            if b[\"type\"] != \"house\":",
+     "            b.update(level=1, pending=None, active=1 if b[\"type\"] == \"house\" else None)\n            if b[\"type\"] != \"house\":"),
+    ("demolish refunds coin", ENGINE, "refund = {g: b[\"paid\"][g] // 2 for g in R.GOODS if b[\"paid\"].get(g, 0) // 2}",
+     "refund = {g: b[\"paid\"][g] // 2 for g in R.TRADABLE if b[\"paid\"].get(g, 0) // 2}"),
+    ("remainder discarded", ENGINE, "        pay[seat] += 1\n        rest -= 1", "        rest -= 1"),
+    ("remainder alphabetical", ENGINE, "for seat in sorted(contributors, key=lambda s: tuple(order[\"first\"][s])):",
+     "for seat in sorted(contributors):"),
+    ("open orders floor", RULES, "return -(-n_seats // 3)", "return max(1, n_seats // 3)"),
+    ("houses eat on the last day", ENGINE, "    if state[\"day\"] < state[\"days\"]:\n        _consumption(d)", "    _consumption(d)"),
+    ("final day order expires", ENGINE, "        if order[\"status\"] == \"open\" and order[\"delivered\"] == order[\"basket\"]:\n            _settle(d, order)",
+     "        if order[\"status\"] == \"open\" and order[\"delivered\"] == order[\"basket\"] and not last:\n            _settle(d, order)"),
+    ("orders opened after the last close", ENGINE, "    if not last:\n        _open_orders(state, d)", "    _open_orders(state, d)"),
+    ("score field holds wealth", ENGINE, "wealth=wealth(state), score=score(state))", "wealth=wealth(state), score=wealth(state))"),
+    ("booleans as quantities", ENGINE, "    if isinstance(value, bool):\n        raise Refused(\"the quantity must be a whole number\")\n", ""),
+    ("refusals free", ENGINE, "        if i >= R.ACTIONS_PER_DAY:",
+     "        if i >= R.ACTIONS_PER_DAY + sum(e[\"type\"] == \"action_refused\" and e[\"seat\"] == seat for e in d.events):"),
+    ("unlimited subscriptions", ENGINE, "            if len(chosen) >= R.MAX_SUBSCRIPTIONS:", "            if False:"),
+    ("post cap in characters", ENGINE, "    elif _bytes(text) > R.POST_BYTES:", "    elif len(text) > R.POST_BYTES:"),
+    ("note cap in characters", ENGINE, "    elif _bytes(note) > R.NOTE_BYTES:", "    elif len(note) > R.NOTE_BYTES:"),
+    ("any seat marks a dm", ENGINE, "        if msg and msg[\"delivery\"].get(seat) == \"queued\" and msg[\"due\"] <= day:\n            msg[\"delivery\"][seat] = \"shown\"",
+     "        if msg and msg[\"due\"] <= day:\n            msg[\"delivery\"][next(iter(msg[\"delivery\"]))] = \"shown\""),
+    ("post version not raised", ENGINE, "\"version\": s[\"post\"][\"version\"] + 1, \"day\": d.day,", "\"version\": max(1, s[\"post\"][\"version\"]), \"day\": d.day,"),
+    ("stale post receipt credited", ENGINE, "if post and post[\"version\"] == version >= 1 and post[\"day\"] < day:", "if post:"),
+    ("subsistence floor removed", ENGINE, "s[\"workers\"] = max(R.SUBSISTENCE, ", "s[\"workers\"] = max(0, "),
+    ("tax skips debt", ENGINE, "        repaid = receive_coin(s, tax)", "        s[\"coin\"] += tax\n        repaid = 0"),
+    ("processors before extractors", ENGINE, "            if b[\"type\"] in R.EXTRACTORS:", "            if b[\"type\"] in R.PROCESSORS and False:"),
+    ("wake shows phantom listing", WAKE, "offers = sorted((o for o in offers if o[1] > 0),", "offers = sorted((o for o in offers),"),
+    ("roster rotation stuck", WAKE, "start = (4 * day) % len(rotation) if rotation else 0", "start = 0"),
+    ("broadcasts crowd dms", WAKE, "if len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX[\"direct\"]:",
+     "if len(shown_msgs) < DIRECT_MAX + 4 and used + _b(line) + 1 <= INBOX[\"direct\"] + 1800:"),
+    ("streak counts accepted tries", RUNNER, "SELECT day, seat, MIN(ok) FROM", "SELECT day, seat, MAX(ok) FROM"),
+    ("one failed seat aborts", RUNNER, "FAILED_SEATS_ABORT = 2", "FAILED_SEATS_ABORT = 1"),
+    ("no retry", RUNNER, "MAX_ATTEMPTS = 2", "MAX_ATTEMPTS = 1"),
+    ("audit skips spans", AUDIT, "                checks += _check_spans(opened, seat, wake)", "                checks += 0"),
+    ("audit skips replay compare", AUDIT, "_need(events == journal_events[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
+]
+
+
+def run(only=None):
+    survived = []
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "repo"
+        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "runs", "__pycache__", "node_modules",
+                                                                   "reference", "viewer"))
+        for name, rel, old, new in MUTANTS:
+            if only and only not in name:
+                continue
+            path = copy / rel
+            text = path.read_text(encoding="utf-8")
+            if text.count(old) != 1:
+                print(f"BROKEN MUTANT {name}: its text occurs {text.count(old)} times")
+                survived.append(name)
+                continue
+            path.write_text(text.replace(old, new), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *TESTS],
+                               cwd=copy, capture_output=True, text=True)
+            path.write_text(text, encoding="utf-8")
+            killed = r.returncode != 0
+            print(f"{'killed  ' if killed else 'SURVIVED'} {name}")
+            if not killed:
+                survived.append(name)
+    print(f"\n{len(survived)} survived" + (f": {survived}" if survived else ""))
+    return survived
+
+
+if __name__ == "__main__":
+    sys.exit(1 if run(sys.argv[1] if len(sys.argv) > 1 else None) else 0)

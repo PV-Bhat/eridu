@@ -47,7 +47,7 @@ class TestManual(unittest.TestCase):
             self.assertIn(f"L{n}: {R.SLOTS[n]} worker slots, {R.RATE[n]} output per worker, upkeep {R.UPKEEP[n]}", m)
         for good, price in R.PRICE.items():
             self.assertIn(f"{good} {price}", m)
-        self.assertIn(E._fmt(R.cost("processor", 3)), m)
+        self.assertIn(E._fmt(R.cost("bakery", 3)), m)
 
 
 class TestCeilings(unittest.TestCase):

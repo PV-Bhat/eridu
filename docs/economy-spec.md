@@ -121,7 +121,7 @@ Each has a level from 1 to 3.
    - **Each action is checked against live state at that moment.** A refused action leaves state unchanged and uses one unit of allowance.
    - A seat whose turn comes later sees the effects of earlier seats only through live checks, not in its wake.
 4. **Action policies.** Empty in stage 1; they are used from stage 3.
-5. **Production,** for each seat in seat order:
+5. **Production,** for each seat in fixed seat order (section 9):
    1. Workers fill production buildings in priority order, `min(slots, workers left)` each. Houses do not take workers.
    2. Each staffed building owes upkeep (section 3).
    3. Extractors produce `staffed × output per worker`.
@@ -187,7 +187,8 @@ Every field is optional. An empty reply is a valid choice that does nothing.
 
 **Communication** uses no allowance and has its own caps. **All text caps are in UTF-8 bytes,** so the byte ceilings in section 9 hold for any script.
 - **Messages:** at most 3 per wake, each at most 400 bytes. At most 1 of the 3 may go to `all`. Each message goes to one seat or to `all`, and a seat does not receive its own broadcast.
-- **Post:** one per seat, at most 800 bytes. Each accepted rewrite raises its version by 1, at most once per wake. The record shows which seats received each version (B9).
+- **Post:** one per seat, at most 800 bytes. Each accepted rewrite raises its version by 1, at most once per wake. The same text again is not a rewrite. The record shows which seats received each version (B9).
+- A seat may send a direct message to itself.
 
 ## 6. The internal exchange
 
@@ -301,6 +302,7 @@ So it gains 2 bread a day for 19 days, and 4 on the last day, when houses do not
    - Overflow is deferred and marked. A message that is still undelivered 3 wakes after it was first due expires, and its sender's next wake shows the count of its expired messages.
    - **Broadcasts:** at most 4 per wake, picked round-robin by sender in the seeded order of the day being woken. A broadcast that is not shown is not deferred. Its sender's next wake shows to how many seats each broadcast was shown.
    - Broadcasts can never push out direct messages.
+   - At the final close, every message still queued is marked "game ended": it had no wake left to reach.
 9. **The seat's own log for the last 3 days,** in shorthand, at most 30 lines:
    - its own actions and refusals first, each refusal with its reason. Above 10 refusals, they are grouped by reason with counts;
    - then incoming events, grouped (for example "3 seats took 14 bread from you");

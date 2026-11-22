@@ -41,7 +41,7 @@ describe("the bot-run fixture", () => {
   it("shows a contract break instead of skipping it", async () => {
     const run = await fixture({
       "observer/events/day-002.jsonl": (t) => t + JSON.stringify({ day: 2, phase: "close", type: "day_vanished",
-        seat: null, data: {}, provenance: "engine" }) + "\n",
+        seat: null, data: {}, provenance: "engine", seq: 999, try: 1, phase_order: 6 }) + "\n",
     }).open();
     const h = await health(run);
     expect(h.items.find((i) => i.key === "contract")!.status).toBe("fail");
@@ -81,7 +81,7 @@ describe("the bot-run fixture", () => {
 
 describe("the contract check matches the Python one", () => {
   const good = { day: 1, phase: "close", type: "day_committed", seat: null, provenance: "engine",
-    data: { wealth: 1, score: 0 } };
+    data: { wealth: 1, score: 0 }, seq: 1, try: 1, phase_order: 6 };
   it("accepts a good event and refuses each break", () => {
     expect(validate(good)).toEqual([]);
     for (const broken of [{ ...good, type: "day_vanished" }, { ...good, data: { wealth: 1 } },
@@ -89,5 +89,63 @@ describe("the contract check matches the Python one", () => {
       { ...good, data: { wealth: true, score: 0 } }, { ...good, data: { wealth: 1.5, score: 0 } }])
       expect(validate(broken).length).toBeGreaterThan(0);
     expect(check(null, { type: ["object", "null"] }, "x")).toEqual([]);
+  });
+});
+
+describe("missing or contradictory evidence is never green (Sol, review 3)", () => {
+  const item = async (overrides: Record<string, (t: string) => string | null>, key: string) => {
+    const run = await new Run(async (p) => {
+      const text = files[`../fixtures/bot-run/${p}`];
+      if (text === undefined) return null;
+      const change = overrides[p];
+      return change ? change(text) : text;
+    }).open();
+    return (await health(run)).items.find((i) => i.key === key)!;
+  };
+  const events = Object.keys(files).filter((f) => f.includes("/events/")).map((f) => f.replace("../fixtures/bot-run/", ""));
+  const drop = Object.fromEntries(events.map((f) => [f, () => null]));
+
+  it("is unproved when the event files are gone", async () => {
+    for (const key of ["contract", "prompt", "attempts", "stop"]) expect((await item(drop, key)).status).toBe("unproved");
+  });
+
+  it("is unproved when the absence counts or pins are gone", async () => {
+    const noCounts = { "observer/aggregates/delivery_audit.json": () => JSON.stringify({ proved_items: 0, span_checks: 0 }) };
+    expect((await item(noCounts, "channel:messages")).status).toBe("unproved");
+    const noPins = { "observer/run_manifest.json": (t: string) => JSON.stringify({ ...JSON.parse(t), models: {} }) };
+    expect((await item(noPins, "pins")).status).toBe("unproved");
+  });
+
+  it("fails a wake over the token cap", async () => {
+    const over = { "observer/events/day-002.jsonl": (t: string) => t.replace(/"tokens": \d+/, '"tokens": 8001') };
+    expect((await item(over, "prompt")).status).toBe("fail");
+  });
+
+  it("fails compensating errors and a missing summary day", async () => {
+    const shifted = { "observer/aggregates/daily_summary.json": (t: string) => {
+      const s = JSON.parse(t);
+      s.days[1].components.coin += 10;
+      s.days[1].components.debt += 10;
+      return JSON.stringify(s);
+    } };
+    expect((await item(shifted, "reconcile")).status).toBe("fail");
+    const checksum = { "observer/aggregates/daily_summary.json": (t: string) => {
+      const s = JSON.parse(t);
+      s.days[1].ledger_checksum.S00 = { coin: 999 };
+      return JSON.stringify(s);
+    } };
+    expect((await item(checksum, "reconcile")).status).toBe("fail");
+    const short = { "observer/aggregates/daily_summary.json": (t: string) => {
+      const s = JSON.parse(t);
+      s.days = s.days.slice(0, 1);
+      return JSON.stringify(s);
+    } };
+    expect((await item(short, "reconcile")).status).toBe("fail");
+  });
+
+  it("refuses prototype names as event types", () => {
+    const e = { day: 1, phase: "close", type: "toString", seat: null, provenance: "engine", data: {}, seq: 1, try: 1,
+      phase_order: 6 };
+    expect(validate(e).length).toBeGreaterThan(0);
   });
 });

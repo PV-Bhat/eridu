@@ -9,7 +9,7 @@
  "committed_days": 6,
  "contract": 1,
  "days": 6,
- "fingerprint": "bcc49e9c6e2efd834b5deb9893111b91cdf36301cf08cea24b8302ef11938cb2",
+ "fingerprint": "a0dd51a02443dbeb9a08d281f94237d0aacf7df15344c8e1b0945df48236bcde",
  "models": {
   "S00": {
    "pin_status": "unverified",
@@ -174,6 +174,7 @@
    "message_expiry_wakes": 3,
    "messages": 3,
    "note_bytes": 1500,
+   "pending_inbox": 24,
    "post_bytes": 800,
    "subscriptions": 4
   },
@@ -355,7 +356,7 @@
    "tokens": 8000
   }
  },
- "rules_sha256": "bcc49e9c6e2efd834b5deb9893111b91cdf36301cf08cea24b8302ef11938cb2",
+ "rules_sha256": "a0dd51a02443dbeb9a08d281f94237d0aacf7df15344c8e1b0945df48236bcde",
  "run_id": "bot-run",
  "score": 188,
  "seats": [

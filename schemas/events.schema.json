@@ -3,7 +3,7 @@
   "contract": 1,
   "envelope": {
     "type": "object",
-    "required": ["day", "phase", "type", "seat", "data", "provenance"],
+    "required": ["day", "phase", "type", "seat", "data", "provenance", "seq", "try", "phase_order"],
     "additionalProperties": false,
     "properties": {
       "day": {"type": "integer", "minimum": 1},
@@ -11,7 +11,10 @@
       "type": {"type": "string"},
       "seat": {"type": ["string", "null"]},
       "data": {"type": "object"},
-      "provenance": {"enum": ["engine", "manual", "system"]}
+      "provenance": {"enum": ["engine", "manual", "system"]},
+      "seq": {"type": "integer", "minimum": 1},
+      "try": {"type": "integer", "minimum": 1},
+      "phase_order": {"type": "integer", "minimum": 0}
     }
   },
   "types": {
@@ -89,7 +92,7 @@
         "pin_status": {"enum": ["", "verified", "unverified", "mismatch"]},
         "effort": {"type": "string"}, "usage": {"type": ["object", "null"]}, "cost_usd": {"type": ["number", "null"]},
         "seconds": {"type": "number"},
-        "transport": {"enum": ["ok", "failed", "timeout", "tool_use", "isolation_failed"]},
+        "transport": {"enum": ["ok", "failed", "timeout", "tool_use", "isolation_failed", "interrupted"]},
         "launched": {"type": "boolean"}, "backend_retries": {"type": "integer"}, "wake_intact": {"type": "boolean"},
         "accepted": {"type": "boolean"}
       }

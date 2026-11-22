@@ -41,8 +41,9 @@ PUBLIC_EVENTS = {
 }
 
 
-def _event(day, kind, seat, data):
-    return {"day": day, "phase": "open", "type": kind, "seat": seat, "data": data, "provenance": "system"}
+def _event(day, kind, seat, data, try_no, seq):
+    return {"day": day, "phase": "open", "type": kind, "seat": seat, "data": data, "provenance": "system",
+            "seq": seq, "try": try_no, "phase_order": 0}
 
 
 class ExportError(AssertionError):
@@ -191,7 +192,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
 
     public = defaultdict(list)
     for r in report["records"]:
-        data = r["outcome"]["data"]
+        data = {**r["outcome"]["data"], "seq": r["seq"], "try": report["committed_try"][r["day"]],
+                "phase_order": E.PHASES.index(r["outcome"]["data"]["phase"])}
         if data["type"] not in PUBLIC_EVENTS:
             raise ExportError(f"event type {data['type']!r} is not on the export allowlist")
         problems = contract.validate(data)
@@ -206,6 +208,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         snap = snapshot(state)
         if day:
             snap["phases"] = phase_states(snapshots[-1], report["events"][day - 1])
+            if snap["phases"] != report["phases"][day - 1]:
+                raise ExportError(f"day {day}: the phase states differ from the engine's state after each phase")
         file = obs / "snapshots" / f"day-{day:03d}.json"
         _write(file, snap)
         snap = json.loads(file.read_text(encoding="utf-8"))          # reconcile what was written, not memory
@@ -219,7 +223,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         rec = json.loads(receipt)
         if committed.get(day) != try_no:                       # a try that never committed: the same contract
             ids = sorted(rec["model_ids"] or ())
-            by_try[(day, try_no)].append(_event(day, "attempt_recorded", seat, {
+            by_try[(day, try_no)].append(_event(day, "attempt_recorded", seat, try_no=try_no,
+                                                seq=len(by_try[(day, try_no)]) + 1, data={
                 "attempt": rec["dispatch_ref"], "try_no": try_no, "number": k, "requested": rec["model_requested"],
                 "reported": ids, "identity_source": rec["model_source"], "pin_status": status,
                 "effort": rec["effort"], "usage": rec["usage"], "cost_usd": rec["cost_usd"],
@@ -229,7 +234,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         _jsonl(priv / "attempts" / f"day-{day:03d}-try-{try_no}-{seat}-{k}.jsonl",
                [{"prompt": prompt, "reply": reply, "receipt": rec}])
     for day, try_no, reason, failed in aborted:
-        by_try[(day, try_no)].append(_event(day, "day_aborted", None, {
+        by_try[(day, try_no)].append(_event(day, "day_aborted", None, try_no=try_no,
+                                            seq=len(by_try[(day, try_no)]) + 1, data={
             "try_no": try_no, "reason": reason, "failed": json.loads(failed), "rolled_back": True}))
     for (day, try_no), rows in by_try.items():
         for row in rows:
@@ -244,9 +250,10 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
 
     days = analyze(snapshots, [public[d] for d in range(1, report["days"] + 1)])
     for d, state in zip(days, states[1:]):
-        c = d["components"]
-        if c["coin"] - c["debt"] + c["stock"] + c["escrow"] + c["buildings"] != E.wealth(state) \
-                or d["score"] != E.score(state) or d["wealth"] != E.wealth(state):
+        engine = {seat: ledger(state, seat) for seat in state["seats"]}
+        totals = {k: sum(v[k] for v in engine.values()) for k in ("coin", "debt", "stock", "escrow", "buildings")}
+        if d["components"] != totals or d["ledger_checksum"] != engine or d["score"] != E.score(state) \
+                or d["wealth"] != E.wealth(state):
             raise ExportError(f"day {d['day']}: the aggregate differs from the engine")
     _write(obs / "aggregates" / "daily_summary.json", {"days": days})
 

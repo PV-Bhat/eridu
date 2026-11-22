@@ -186,7 +186,8 @@ Every field is optional. An empty reply is a valid choice that does nothing.
 - `note`: the seat's private note to itself, at most 1,500 bytes in UTF-8. The next wake shows it.
 
 **Communication** uses no allowance and has its own caps. **All text caps are in UTF-8 bytes,** so the byte ceilings in section 9 hold for any script.
-- **Messages:** at most 3 per wake, each at most 400 bytes. At most 1 of the 3 may go to `all`. Each message goes to one seat or to `all`, and a seat does not receive its own broadcast.
+- **Messages:** at most 3 a day, each at most 400 bytes. At most 1 of the 3 may go to `all` (decision E4: a day, not a wake).
+- **A full inbox refuses.** A direct message to a seat that already holds 24 waiting direct messages is refused, and the sender's log says so (E4). Each message goes to one seat or to `all`, and a seat does not receive its own broadcast.
 - **Post:** one per seat, at most 800 bytes. Each accepted rewrite raises its version by 1, at most once per wake. The same text again is not a rewrite. The record shows which seats received each version (B9).
 - A seat may send a direct message to itself.
 

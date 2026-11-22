@@ -1,7 +1,7 @@
 {
  "broadcasts": {
-  "absence_checks_expected": 0,
-  "absence_checks_run": 0,
+  "absence_checks_expected": 15,
+  "absence_checks_run": 15,
   "complete": true,
   "leaks": 0,
   "states": {
@@ -10,8 +10,8 @@
   }
  },
  "messages": {
-  "absence_checks_expected": 90,
-  "absence_checks_run": 90,
+  "absence_checks_expected": 120,
+  "absence_checks_run": 120,
   "complete": true,
   "leaks": 0,
   "states": {
@@ -27,8 +27,8 @@
   "states": {}
  },
  "posts": {
-  "absence_checks_expected": 60,
-  "absence_checks_run": 60,
+  "absence_checks_expected": 0,
+  "absence_checks_run": 0,
   "complete": true,
   "leaks": 0,
   "states": {

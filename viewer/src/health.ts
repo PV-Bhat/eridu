@@ -39,18 +39,22 @@ export interface Health {
   tokensExact: boolean;
 }
 
+const LEDGER_KEYS = ["coin", "debt", "stock", "escrow", "buildings"] as const;
+
 export async function health(run: Run): Promise<Health> {
   const m = run.manifest;
   const items: Item[] = [];
   const events: ObserverEvent[] = [];
   for (let day = 1; day <= m.committed_days; day++) events.push(...(await run.dayEvents(day)));
   for (const a of m.aborted_tries) events.push(...(await run.abortedEvents(a.day, a.try_no)));
+  const count = (type: string) => events.filter((e) => e.type === type).length;
 
   items.push({
     key: "contract", label: "Event contract",
-    status: run.breaks.length ? "fail" : "ok",
+    status: run.breaks.length ? "fail" : run.missing.length ? "unproved" : "ok",
     detail: run.breaks.length ? `${run.breaks.length} events break the contract (first: ${run.breaks[0]!.problems[0]})`
-      : `every event matches contract ${m.contract}`,
+      : run.missing.length ? `${run.missing.length} event files are missing (first: ${run.missing[0]})`
+        : `every event of ${m.committed_days} days matches contract ${m.contract}`,
   });
 
   items.push({
@@ -61,26 +65,31 @@ export async function health(run: Run): Promise<Health> {
   });
 
   for (const name of ["messages", "broadcasts", "posts", "notes"] as const) {
-    const c = run.delivery[name];
-    const ran = c.absence_checks_run, expected = c.absence_checks_expected;
-    const status: Status = c.leaks ? "fail" : ran < expected ? "unproved" : "ok";
+    const c = run.delivery?.[name];
+    const ran = c?.absence_checks_run, expected = c?.absence_checks_expected;
+    const known = c !== undefined && typeof ran === "number" && typeof expected === "number"
+      && typeof c.leaks === "number";
+    const status: Status = !known ? "unproved" : c.leaks ? "fail" : ran! < expected! ? "unproved" : "ok";
     items.push({
       key: `channel:${name}`, label: `Channel: ${name}`, status,
-      detail: c.leaks ? `${c.leaks} leaks` : ran < expected
-        ? `only ${ran} of ${expected} absence checks ran: absence is not proved`
-        : `${expected} absence checks ran, no leaks; delivery states ${JSON.stringify(c.states)}`,
+      detail: !known ? "the delivery audit has no absence counts for this channel"
+        : c.leaks ? `${c.leaks} leaks` : ran! < expected!
+          ? `only ${ran} of ${expected} absence checks ran: absence is not proved`
+          : `${expected} absence checks ran, no leaks; delivery states ${JSON.stringify(c.states)}`,
     });
   }
 
-  const pins = Object.entries(m.models);
-  const mismatched = pins.filter(([, p]) => p.pin_status === "mismatch").map(([s]) => s);
-  const unverified = pins.filter(([, p]) => p.pin_status === "unverified").map(([s]) => s);
+  const statuses = m.seats.map((s) => m.models?.[s]?.pin_status);
+  const mismatched = m.seats.filter((_, i) => statuses[i] === "mismatch");
+  const unverified = m.seats.filter((_, i) => statuses[i] === "unverified");
+  const unknown = m.seats.filter((_, i) => !["verified", "unverified", "mismatch"].includes(statuses[i] ?? ""));
   items.push({
     key: "pins", label: "Model pins",
-    status: mismatched.length ? "fail" : unverified.length ? "warn" : "ok",
+    status: mismatched.length ? "fail" : unknown.length ? "unproved" : unverified.length ? "warn" : "ok",
     detail: mismatched.length ? `answered as another model: ${mismatched.join(", ")}`
-      : unverified.length ? `${unverified.length} seats report only the requested model name, so identity is not verified`
-        : "every accepted reply matched its pin",
+      : unknown.length ? `no pin status for ${unknown.join(", ")}`
+        : unverified.length ? `${unverified.length} seats report only the requested model name, so identity is not verified`
+          : "every accepted reply matched its pin",
   });
 
   const failedByDay: Record<number, string[]> = {};
@@ -100,19 +109,24 @@ export async function health(run: Run): Promise<Health> {
   }
   const worstStreak = Math.max(0, ...Object.values(streaks));
   const maxFailed = Math.max(0, ...Object.values(failedByDay).map((f) => f.length));
+  const triedDays = Object.keys(failedByDay).length;
   items.push({
     key: "stop", label: "Stop rules",
-    status: m.aborted_tries.length || worstStreak >= m.stop_rules.streak_limit - 1 || maxFailed > 0 ? "warn" : "ok",
-    detail: `${m.aborted_tries.length} aborted tries; most failed seats in a committed day ${maxFailed} ` +
-      `(a day aborts at ${m.stop_rules.failed_seats_abort}); longest current streak ${worstStreak} of ` +
-      `${m.stop_rules.streak_limit}`,
+    status: triedDays < m.committed_days ? "unproved"
+      : m.aborted_tries.length || worstStreak >= m.stop_rules.streak_limit - 1 || maxFailed > 0 ? "warn" : "ok",
+    detail: triedDays < m.committed_days ? `only ${triedDays} of ${m.committed_days} days record their try`
+      : `${m.aborted_tries.length} aborted tries; most failed seats in a committed day ${maxFailed} ` +
+        `(a day aborts at ${m.stop_rules.failed_seats_abort}); longest current streak ${worstStreak} of ` +
+        `${m.stop_rules.streak_limit}`,
   });
 
-  let maxBytes = 0, cap = 0, exact = true, retries = 0, failedAttempts = 0;
+  let maxBytes = 0, byteCap = 0, maxTokens = 0, tokenCap = 0, exact = true, retries = 0, failedAttempts = 0;
   for (const e of events) {
     if (e.type === "wake_opened") {
       maxBytes = Math.max(maxBytes, e.data.prompt_bytes);
-      cap = e.data.byte_cap;
+      maxTokens = Math.max(maxTokens, e.data.tokens);
+      byteCap = e.data.byte_cap;
+      tokenCap = e.data.token_cap;
       exact &&= e.data.tokens_exact;
     }
     if (e.type === "attempt_recorded") {
@@ -120,29 +134,47 @@ export async function health(run: Run): Promise<Health> {
       if (e.data.transport !== "ok") failedAttempts += 1;
     }
   }
+  const wakes = count("wake_opened"), expectedWakes = m.committed_days * m.seats.length;
   items.push({
     key: "prompt", label: "Prompt headroom",
-    status: maxBytes > cap ? "fail" : !exact ? "warn" : "ok",
-    detail: `largest wake ${maxBytes} of ${cap} bytes` + (exact ? "" : "; tokens counted as bytes (no tokenizer)"),
+    status: wakes < expectedWakes ? "unproved" : maxBytes > byteCap || maxTokens > tokenCap ? "fail"
+      : !exact ? "warn" : "ok",
+    detail: wakes < expectedWakes ? `only ${wakes} of ${expectedWakes} wakes record their size`
+      : `largest wake ${maxBytes} of ${byteCap} bytes and ${maxTokens} of ${tokenCap} tokens`
+        + (exact ? "" : "; tokens counted as bytes (no tokenizer)"),
   });
+  const attempts = count("attempt_recorded");
   items.push({
     key: "attempts", label: "Adapter attempts",
-    status: failedAttempts ? "warn" : "ok",
-    detail: `${failedAttempts} failed attempts, ${retries} retries`,
+    status: attempts < expectedWakes ? "unproved" : failedAttempts ? "warn" : "ok",
+    detail: attempts < expectedWakes ? `only ${attempts} attempts recorded for ${expectedWakes} wakes`
+      : `${attempts} attempts, ${failedAttempts} failed, ${retries} retries`,
   });
 
   const mismatches: string[] = [];
-  for (const d of run.summary) {
-    const snap = await run.snapshot(d.day);
+  for (let day = 1; day <= m.committed_days; day++) {
+    const d = run.summary.find((x) => x.day === day);
+    const snap = await run.snapshot(day);
+    if (!d) {
+      mismatches.push(`day ${day}: no summary`);
+      continue;
+    }
     const view = viewWealth(snap);
-    if (view !== snap.wealth || view !== ledgerTotal(d.components) || d.wealth !== snap.wealth)
-      mismatches.push(`day ${d.day}: view ${view}, snapshot ${snap.wealth}, aggregate ${ledgerTotal(d.components)}`);
+    if (view !== snap.wealth || d.wealth !== snap.wealth) mismatches.push(`day ${day}: wealth`);
+    for (const key of LEDGER_KEYS) {
+      const total = Object.values(snap.seats).reduce((sum, s) => sum + s.ledger[key], 0);
+      if (d.components[key] !== total) mismatches.push(`day ${day}: ${key}`);
+    }
+    for (const [seat, s] of Object.entries(snap.seats)) {
+      const sum = d.ledger_checksum?.[seat];
+      if (!sum || LEDGER_KEYS.some((k) => sum[k] !== s.ledger[k])) mismatches.push(`day ${day}: ${seat}'s checksum`);
+    }
   }
   items.push({
     key: "reconcile", label: "Reconciliation",
-    status: mismatches.length ? "fail" : run.summary.length ? "ok" : "unproved",
+    status: mismatches.length ? "fail" : m.committed_days ? "ok" : "unproved",
     detail: mismatches.length ? mismatches.slice(0, 3).join("; ")
-      : `snapshot = aggregate = view on ${run.summary.length} days (the engine check ran at export)`,
+      : `snapshot = aggregate = view, every seat and component, on ${m.committed_days} days (the engine check ran at export)`,
   });
 
   return { items, status: worst(items), streaks, failedByDay, maxPromptBytes: maxBytes, tokensExact: exact };

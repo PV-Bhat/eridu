@@ -173,7 +173,7 @@ class TestContractSchema(Base):
                 seen.add(event["type"])
         self.assertGreater(len(seen), 15)
         good = {"day": 1, "phase": "close", "type": "day_committed", "seat": None, "provenance": "engine",
-                "data": {"wealth": 1, "score": 0}}
+                "data": {"wealth": 1, "score": 0}, "seq": 1, "try": 1, "phase_order": 6}
         self.assertEqual(contract.validate(good), [])
         for broken in ({**good, "type": "day_vanished"}, {**good, "data": {"wealth": 1}},
                        {**good, "data": {"wealth": 1, "score": 0, "extra": 1}}, {**good, "phase": "dusk"},

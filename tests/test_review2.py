@@ -92,7 +92,7 @@ class TestAuditSemantics(Base):
 
         with mock.patch.object(RN.W, "render", leaky):
             RN.play(self.path, seats(3), 2, cast(seats(3), (Secret,)), days=3)
-            with self.assertRaisesRegex(AuditError, "note leaked"):
+            with self.assertRaisesRegex(AuditError, "may not see"):
                 audit(self.path)
 
     def test_a_renderer_that_shows_an_unsubscribed_post_is_caught(self):

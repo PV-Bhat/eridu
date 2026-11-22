@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
-         "tests/test_review2.py", "tests/test_observer.py", "tests/test_transport.py"]
+         "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
@@ -107,6 +107,21 @@ MUTANTS = [
     ("no snapshot reconciliation", OBSERVER, "        reconcile(day, state, snap)\n", "        pass\n"),
     ("analyzer misses failed seats", OBSERVER, "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolved\"",
      "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolvedX\""),
+    # from Sol's third review
+    ("absence by non-interference off", AUDIT, "        if again.prompt != wake.prompt or again.spans != wake.spans:",
+     "        if False:"),
+    ("payload framing unchecked", AUDIT, "        _need(rec[\"sent\"] == expected_payload(", "        _need(True or (rec[\"sent\"] == expected_payload("),
+    ("inbox cap off", ENGINE, "                if waiting >= R.PENDING_INBOX:", "                if False:"),
+    ("earlier tries ignored", RUNNER, "    failed_today = sorted(set(failed) | earlier)", "    failed_today = sorted(set(failed))"),
+    ("special tokens refused", WAKE, ".encode(text, disallowed_special=())", ".encode(text)"),
+    ("own post trimmed early", WAKE, "bool(key) and not key.startswith(f\"post:{seat}:\"), False),", "bool(key), False),"),
+    ("model ids unsanitized", TRANSPORT, "model_ids=_ids(meta.get(\"model_ids\")),", "model_ids=tuple(meta.get(\"model_ids\") or ()),"),
+    ("phase states unchecked", OBSERVER, "            if snap[\"phases\"] != report[\"phases\"][day - 1]:", "            if False:"),
+    ("aggregate checked by net only", OBSERVER, "        if d[\"components\"] != totals or d[\"ledger_checksum\"] != engine or",
+     "        if sum(d[\"components\"].values()) - 2 * d[\"components\"][\"debt\"] != sum(totals.values()) - 2 * totals[\"debt\"] or"),
+    ("events past the head allowed", AUDIT, "    _need(all(1 <= r[\"day\"] <= head_day for r in records),", "    _need(True or all(1 <= r[\"day\"] <= head_day for r in records),"),
+    ("log spans unchecked", AUDIT, "            _need(line in entries or grouped,", "            _need(True or line in entries or grouped,"),
+    ("two reply objects accepted", RUNNER, "            if len(found) != 1:", "            if not found:"),
     ("audit skips replay compare", AUDIT, "_need(events == journal_engine[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
 ]
 

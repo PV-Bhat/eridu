@@ -490,6 +490,10 @@ def _messages(d, seat, messages):
                 broadcasts += 1
             else:
                 recipients, broadcast = [resolve_seat(state, to)], False
+                waiting = sum(1 for m in state["messages"].values()
+                              if not m["broadcast"] and m["delivery"].get(recipients[0]) == "queued")
+                if waiting >= R.PENDING_INBOX:
+                    raise Refused(f"{recipients[0]}'s inbox already holds {R.PENDING_INBOX} waiting messages")
         except Refused as why:
             d.log(seat, f"refused message: {why}")
             continue
@@ -532,7 +536,7 @@ def apply_reply(d, seat, reply, turn):
         return
     settings = reply.get("settings", {})
     if settings is None:
-        d.log(seat, "ignored settings: it was null", kind="notice")
+        d.log(seat, "refused settings: it was null; send an object or leave it out")
         settings = {}
     if not isinstance(settings, dict):
         d.log(seat, "refused settings: they must be an object")
@@ -543,7 +547,7 @@ def apply_reply(d, seat, reply, turn):
     _apply_settings(d, seat, settings)
     actions = reply.get("actions", [])
     if actions is None:
-        d.log(seat, "ignored actions: it was null", kind="notice")
+        d.log(seat, "refused actions: it was null; send a list or leave it out")
         actions = []
     if not isinstance(actions, list):
         d.log(seat, "refused actions: they must be a list")
@@ -734,19 +738,28 @@ def _close_messages(d, last):
         state["seat"][seat]["notices"] = [n for n in notices if n["day"] > day - 3]
 
 
-def resolve_day(opened, replies):
+def resolve_day(opened, replies, on_phase=None):
     """Apply each seat's reply (None for a missed wake) to the opening snapshot, then finish the day.
-    Returns (closed state, events). The input is not changed."""
+    Returns (closed state, events). The input is not changed. `on_phase(name, state)`, when given, sees the state
+    after each phase (read only), so the export can reconcile its phase states with the engine."""
+    seen = on_phase or (lambda name, state: None)
     state = copy.deepcopy(opened)
     today = state.pop("today")
     d = Day(state)
     d.events = list(today["events"])
+    seen("open", state)
+    seen("signals", state)
     for turn, seat in enumerate(today["order"]):
         apply_reply(d, seat, replies.get(seat), turn)
+    seen("actions", state)
+    seen("policies", state)
     _production(d)
+    seen("production", state)
     if state["day"] < state["days"]:
         _consumption(d)
+    seen("consumption", state)
     _close(d)
+    seen("close", state)
     return state, d.events
 
 

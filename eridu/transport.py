@@ -8,6 +8,7 @@ Real CLI backends must have `keep_raw = True`, so `send` can return the model's 
 
 import hashlib
 import json
+import re
 import subprocess
 import time
 import uuid
@@ -75,6 +76,18 @@ def sent_text(backend, system, prompt, keys=None):
     return prompt
 
 
+def expected_payload(name, system, prompt):
+    """The exact payload a backend of this name must send for this wake (Claude's structured mode is refused by the
+    precheck, so it never sends). The audit compares every captured payload with it: an extra or missing byte fails."""
+    if name == "claude":
+        return prompt + JSON_ONLY
+    if name in ("codex", "agy"):
+        return f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+    if name == "grok":
+        return f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+    return prompt
+
+
 _MARK = "<<eridu-wake-mark>>"
 
 
@@ -125,6 +138,20 @@ def _usage(raw):
     return out or None
 
 
+_IDENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,63}")
+
+
+def _ident(value):
+    """A provider's model name or identity source, as a short identifier, or "". These fields are public, so free
+    text from a provider (or a misbehaving adapter) never passes through them."""
+    return value if isinstance(value, str) and _IDENT.fullmatch(value) else ""
+
+
+def _ids(raw):
+    ids = [_ident(v) for v in (raw or ())][:4] if isinstance(raw, (list, tuple)) else []
+    return tuple(i for i in ids if i)
+
+
 def _count(value):
     if isinstance(value, (list, tuple)):
         return len(value)
@@ -172,11 +199,11 @@ def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, 
     cost = meta.get("cost_usd")
     receipt = DispatchReceipt(
         dispatch_ref=uuid.uuid4().hex, seat=wake.seat, round=wake.round, backend=name,
-        model_requested=str(meta.get("model_requested") or getattr(backend, "model", name)),
-        model_ids=tuple(meta.get("model_ids") or ()), system_sha256=_sha(system), wake_sha256=_sha(wake.prompt),
+        model_requested=_ident(meta.get("model_requested") or getattr(backend, "model", name)) or "unknown",
+        model_ids=_ids(meta.get("model_ids")), system_sha256=_sha(system), wake_sha256=_sha(wake.prompt),
         sent_sha256=sent_sha, wake_offset=offset, wake_intact=intact, transport=transport, returncode=rc,
         seconds=float(meta.get("seconds", round(time.time() - t0, 1))), error=str(error)[-500:],
-        model_source=str(meta.get("model_source") or ""), effort=str(getattr(backend, "effort", None) or ""),
+        model_source=_ident(meta.get("model_source")), effort=str(getattr(backend, "effort", None) or ""),
         usage=_usage(meta.get("usage")),
         cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
         backend_retries=_count(meta.get("retries")) + _count(meta.get("timeout_retries")),

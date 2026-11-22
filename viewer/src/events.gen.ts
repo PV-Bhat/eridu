@@ -127,7 +127,7 @@ export interface AttemptRecordedData {
   usage: Record<string, unknown> | null;
   cost_usd: number | null;
   seconds: number;
-  transport: "ok" | "failed" | "timeout" | "tool_use" | "isolation_failed";
+  transport: "ok" | "failed" | "timeout" | "tool_use" | "isolation_failed" | "interrupted";
   launched: boolean;
   backend_retries: number;
   wake_intact: boolean;

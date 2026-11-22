@@ -34,7 +34,6 @@ from . import engine as E
 from . import rules as R
 from . import wake as W
 from .journal import Event, Journal, Source
-from .llm import extract_json
 from .transport import Wake as SendWake
 from .transport import backend_name, send
 
@@ -46,7 +45,7 @@ RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limi
 REPLY_KEYS = {"actions", "settings", "messages", "post", "note"}
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
-_SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py")
+_SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py")
 
 
 @dataclass(frozen=True)
@@ -91,6 +90,7 @@ def _db(path):
     db.execute("CREATE TABLE IF NOT EXISTS aborted (day INTEGER, try INTEGER, reason TEXT, failed TEXT, "
                "PRIMARY KEY (day, try))")
     db.execute("CREATE TABLE IF NOT EXISTS stopped (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER, reason TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS tries (day INTEGER, try INTEGER, PRIMARY KEY (day, try))")
     db.execute("CREATE TABLE IF NOT EXISTS model_pins (model TEXT PRIMARY KEY, ids TEXT NOT NULL, source TEXT)")
     return db
 
@@ -106,8 +106,11 @@ def stop_record(path):
     return row
 
 
-def _stop(path, day, reason):
+def _stop(path, day, reason, abort=None):
+    """Record the stop, and the try's abort with it when given, in one transaction: a crash leaves both or neither."""
     with closing(_db(path)) as db, db:
+        if abort:
+            db.execute("INSERT OR IGNORE INTO aborted VALUES (?, ?, ?, ?)", abort)
         db.execute("INSERT OR IGNORE INTO stopped VALUES (1, ?, ?)", (day, reason))
     raise RunStopped(f"day {day} not committed: {reason}. The run is stopped.")
 
@@ -115,7 +118,8 @@ def _stop(path, day, reason):
 def _close_interrupted(path, day):
     """Record every earlier try of `day` that neither committed nor aborted (the runner died in it) as aborted."""
     with closing(_db(path)) as db, db:
-        tries = [t for (t,) in db.execute("SELECT DISTINCT try FROM attempts WHERE day = ?", (day,))]
+        tries = [t for (t,) in db.execute("SELECT try FROM tries WHERE day = ? UNION "
+                                           "SELECT DISTINCT try FROM attempts WHERE day = ?", (day, day))]
         done = {t for (t,) in db.execute("SELECT try FROM aborted WHERE day = ?", (day,))}
         for t in sorted(set(tries) - done):
             failed = [s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try = ? GROUP BY seat "
@@ -123,8 +127,12 @@ def _close_interrupted(path, day):
             db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)",
                        (day, t, "interrupted: the runner stopped before this try committed", json.dumps(failed)))
         row = db.execute("SELECT MAX(t) FROM (SELECT try AS t FROM attempts WHERE day = ? UNION "
-                         "SELECT try FROM aborted WHERE day = ?)", (day, day)).fetchone()
-    return (row[0] or 0) + 1
+                         "SELECT try FROM aborted WHERE day = ? UNION SELECT try FROM tries WHERE day = ?)",
+                         (day, day, day)).fetchone()
+        nxt = (row[0] or 0) + 1
+        if nxt <= MAX_TRIES:
+            db.execute("INSERT INTO tries VALUES (?, ?)", (day, nxt))
+    return nxt
 
 
 @contextmanager
@@ -215,12 +223,30 @@ def decode(raw):
         try:
             obj = json.loads(text)
         except ValueError:
-            obj = extract_json(raw, REPLY_KEYS)
-            if not isinstance(obj, dict):
+            found = _objects(raw)
+            if len(found) != 1:                       # none, or two candidates: which one is the reply is unclear
                 return "unparseable"
+            obj = found[0]
         return E.scrub(obj) if isinstance(obj, dict) else "unparseable"
     except (ValueError, RecursionError):            # not JSON, or nested too deep to walk
         return "unparseable"
+
+
+def _objects(text):
+    """Every top-level JSON object in prose that has a reply key, left to right, never one nested in another."""
+    decoder, found, pos = json.JSONDecoder(strict=False), [], 0
+    while True:
+        start = text.find("{", pos)
+        if start < 0:
+            return found
+        try:
+            obj, end = decoder.raw_decode(text, start)
+        except ValueError:
+            pos = start + 1
+            continue
+        if isinstance(obj, dict) and REPLY_KEYS & obj.keys():
+            found.append(obj)
+        pos = end
 
 
 # ---------------------------------------------------------------- the run
@@ -268,6 +294,11 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
         raise ValueError("real backends need a probe: their models must be pinned before day 1")
     if not W.count_tokens("x")[1]:
         raise ValueError(f"the {R.TOKENIZER} tokenizer is needed for the token ceiling: pip install tiktoken")
+    for backend in backends.values():
+        if hasattr(backend, "internal_retries"):
+            backend.internal_retries = False        # the runner makes every provider call its own attempt
+        if backend_name(backend) != "mock":
+            backend.keep_raw = True
     config = {"seats": sorted(seats), "seed": str(seed), "days": days, "contract": CONTRACT,
               "models": {s: model_key(b) for s, b in sorted(backends.items())}}
     journal = Journal(path, config, fingerprint())
@@ -305,13 +336,14 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
     def record(seat, k, receipt, raw, take, status):
         w = wakes[seat]
         with write, closing(_db(path)) as db, db:
-            db.execute("INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (day, try_no, seat, k, json.dumps(receipt), w.prompt, json.dumps(w.spans),
                         json.dumps(w.shown), raw, int(take), status))
 
     def attempts(seat):
         pin, w = model_pins.get(keys[seat]), wakes[seat]
         for k in range(1, MAX_ATTEMPTS + 1):
+            record(seat, k, _in_flight(seat, day, backends[seat], system, w.prompt), None, False, "")
             with lock_for(type(backends[seat]).__name__):
                 receipt, raw = send(backends[seat], system, SendWake(seat, day, w.prompt, dict(w.spans)))
             rec = asdict(receipt)
@@ -333,15 +365,21 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
              for s, a in accepted.items() if a[3] == "mismatch"]
     failed = [s for s in seats if s not in accepted]
     streak = _streaks(path, state["day"])
-    streaks = [f"{s} would fail {streak[s] + 1} days in a row" for s in failed if streak[s] + 1 >= STREAK_LIMIT]
+    with closing(_db(path)) as db:                   # a failure on any earlier try of today counts too (C2)
+        earlier = {s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try < ? GROUP BY try, seat "
+                                            "HAVING MAX(accepted) = 0", (day, try_no))}
+    failed_today = sorted(set(failed) | earlier)
+    streaks = [f"{s} would fail {streak[s] + 1} days in a row" for s in failed_today
+               if streak[s] + 1 >= STREAK_LIMIT]
     reasons = ([f"{len(failed)} seats failed ({', '.join(failed)})"] if len(failed) >= FAILED_SEATS_ABORT else [])
     reasons += streaks + drift
     if reasons:
         reason = "; ".join(reasons)
-        with closing(_db(path)) as db, db:
-            db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)", (day, try_no, reason, json.dumps(failed)))
+        abort = (day, try_no, reason, json.dumps(failed))
         if drift or streaks or try_no >= MAX_TRIES:
-            _stop(path, day, reason)
+            _stop(path, day, reason, abort)
+        with closing(_db(path)) as db, db:
+            db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)", abort)
         return state
 
     replies = {}
@@ -360,6 +398,18 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
         records.append(Event(day, e["seat"], Source(e["provenance"]), Fact(e["type"], e)))
     journal.commit(state["day"], closed, records)
     return closed
+
+
+def _in_flight(seat, day, backend, system, prompt):
+    """The receipt written before a call: if the runner dies during the call, this row says a call was made."""
+    import uuid
+    return {"dispatch_ref": uuid.uuid4().hex, "seat": seat, "round": day, "backend": backend_name(backend),
+            "model_requested": str(getattr(backend, "model", "bot")), "model_ids": [], "system_sha256": _sha(system),
+            "wake_sha256": _sha(prompt), "sent_sha256": "", "wake_offset": None, "wake_intact": False,
+            "transport": "interrupted", "returncode": None, "seconds": 0.0,
+            "error": "the runner stopped during this call", "model_source": "",
+            "effort": str(getattr(backend, "effort", None) or ""), "usage": None, "cost_usd": None,
+            "backend_retries": 0, "launched": True, "sent": ""}
 
 
 def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system):

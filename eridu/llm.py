@@ -205,7 +205,7 @@ class ClaudeCLI:
             meta["raw_full"] = scrub(payload) if isinstance(payload, str) else json.dumps(payload)
         try:
             return extract_json(payload, keys), {**meta, "raw": payload if isinstance(payload, str) else None}
-        except (ValueError, json.JSONDecodeError) as e:
+        except (ValueError, json.JSONDecodeError, RecursionError) as e:
             field = "decode_error" if self.keep_raw else "error"
             return None, {**meta, field: f"unparseable reply: {e}", "raw": str(payload)[-2000:]}
 
@@ -416,7 +416,7 @@ def _parse(text, meta, keys=None):
     text = scrub(text) if isinstance(text, str) else text
     try:
         return scrub(extract_json(text, keys)), {**meta, "raw": text[-4000:]}
-    except (ValueError, json.JSONDecodeError) as e:
+    except (ValueError, json.JSONDecodeError, RecursionError) as e:
         field = "decode_error" if "raw_full" in meta else "error"
         return None, {**meta, field: f"unparseable reply: {e}", "raw": text[-2000:]}
 

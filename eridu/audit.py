@@ -21,8 +21,9 @@ from contextlib import closing
 from . import engine as E
 from . import wake as W
 from .runner import decode, fingerprint, runner_events
+from .transport import expected_payload
 
-MIN_BODY = 8          # bodies shorter than this are checked by their framed line, longer ones anywhere
+SENTINEL = "\u2063absence-check\u2063"     # replaces what a seat may not see; it never occurs in real text
 
 
 class AuditError(AssertionError):
@@ -44,7 +45,7 @@ def read(db):
     tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     rows = db.execute("SELECT day, try, seat, attempt, receipt, prompt, spans, shown, reply, accepted, pin_status "
                       "FROM attempts ORDER BY day, try, seat, attempt").fetchall() if "attempts" in tables else []
-    records = [json.loads(r) for (r,) in db.execute("SELECT record FROM events ORDER BY seq")]
+    records = [{**json.loads(r), "seq": seq} for seq, r in db.execute("SELECT seq, record FROM events ORDER BY seq")]
     return head_day, json.loads(head_state), json.loads(config), rows, records
 
 
@@ -58,6 +59,7 @@ def audit(path, keep_states=False, db=None):
     _need(config.get("rules_sha256") == fingerprint(),
           "the journal was written by other code or rules than this audit's (fingerprint mismatch)")
     journal_engine, journal_system, committed_try = defaultdict(list), defaultdict(list), {}
+    _need(all(1 <= r["day"] <= head_day for r in records), "the journal has events outside its committed days")
     for r in records:
         data = r["outcome"]["data"]
         if data.get("provenance") == "system":
@@ -79,10 +81,11 @@ def audit(path, keep_states=False, db=None):
     system = W.manual()
     history, proved_items, checks = [], 0, 0
     absence = defaultdict(lambda: {"expected": 0, "run": 0, "leaks": 0})
-    states, day_events = [state], []
+    states, day_events, day_phases = [state], [], []
     for day in range(1, head_day + 1):
         _need(day in committed_try, f"day {day}: no committed try recorded")
         opened = E.open_day(state)
+        pristine = json.loads(json.dumps(opened))     # before any receipt is marked: what every wake was built from
         hist = [e for e in history if e["day"] > day - 4]
         by_seat = defaultdict(list)
         for a in attempts[(day, committed_try[day])]:
@@ -110,8 +113,15 @@ def audit(path, keep_states=False, db=None):
                 replies[seat] = decode(a["reply"])
             else:
                 replies[seat] = None
-        _check_absence(opened, wakes, absence)
-        state, events = E.resolve_day(opened, replies)
+        checked = {s for s in state["seats"] if all(_payload_known(a) for a in by_seat.get(s, []))}
+        _check_absence(pristine, hist, wakes, checked, absence)
+        phases = {}
+
+        def capture(name, st):
+            phases[name] = {s: {"money": st["seat"][s]["coin"] - st["seat"][s]["debt"],
+                                "stock": dict(st["seat"][s]["stock"])} for s in st["seats"]}
+
+        state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None)
         _need(events == journal_engine[day], f"day {day}: replayed events differ from the journal")
         rebuilt = runner_events(day, committed_try[day], state["seats"], wakes, attempt_rows, replies, system)
         _need(json.loads(json.dumps(rebuilt)) == journal_system[day],
@@ -120,6 +130,7 @@ def audit(path, keep_states=False, db=None):
         if keep_states:
             states.append(state)
             day_events.append(events)
+            day_phases.append(phases)
     if head_day:
         _need(state == head_state, "the replayed state differs from the committed head")
     for (day, try_no) in attempts:
@@ -129,7 +140,7 @@ def audit(path, keep_states=False, db=None):
               "absence": {k: dict(v) for k, v in absence.items()}, "committed_try": committed_try,
               "fingerprint": config["rules_sha256"]}
     if keep_states:
-        report.update(states=states, events=day_events, records=records)
+        report.update(states=states, events=day_events, records=records, phases=day_phases)
     return report
 
 
@@ -150,6 +161,15 @@ def _check_receipt(a, seat, day, wake, system):
               f"day {day}, {seat}: the accepted payload is missing or does not match its hash")
         _need(isinstance(offset, int) and data[offset:offset + len(wake_bytes)] == wake_bytes,
               f"day {day}, {seat}: the accepted payload does not hold the wake intact at its offset")
+    if rec.get("sent"):
+        _need(rec["sent"] == expected_payload(rec["backend"], system, wake.prompt),
+              f"day {day}, {seat}: a captured payload holds more or less than its wake and framing")
+
+
+def _payload_known(a):
+    """Whether we know exactly what this attempt sent: nothing (blocked), or a captured payload checked above."""
+    rec = a["receipt"]
+    return not rec["launched"] or bool(rec.get("sent"))
 
 
 def _listing_line(state, key):
@@ -191,56 +211,62 @@ def _check_items(opened, seat, wake):
         elif kind == "listing":
             body = _listing_line(opened, key)
             _need(body is not None, f"{seat}: span {key} shows a listing with nothing available")
-        else:
+        elif kind == "log":
+            line = data[a:b].decode("utf-8", "replace")
+            entries = {f"day {e['day']}: {e['text']}" for e in opened["log"][seat]}
+            grouped = line.startswith(f"day {opened['day'] - 1}: refused ") and " times: " in line
+            _need(line in entries or grouped, f"{seat}: span {key} does not hold one of its log lines")
             n += 1
             continue
+        else:
+            raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")
         n += 1
     return n
 
 
-def _unauthorized_view(data, wake):
-    """The prompt's bytes with this seat's authorized item bodies blanked out, so an item that is legitimately here
-    cannot hide or fake a leak of a similar one."""
-    out = bytearray(data)
-    for key, (a, b) in wake.spans.items():
-        if key.split(":")[0] in ("message", "post", "note"):
-            out[a:b] = b"\x00" * (b - a)
-    return bytes(out)
+def _blinded(opened, seat):
+    """The opening state with everything `seat` may not see replaced by a sentinel: other seats' notes, messages not
+    addressed to it, and the full text of posts it does not subscribe to (beyond the 60-byte roster preview that every
+    seat sees). Rendering this state for `seat` must give the same wake, byte for byte."""
+    blind = json.loads(json.dumps(opened))
+    counts = defaultdict(int)
+    for other, s in blind["seat"].items():
+        if other == seat:
+            continue
+        if s["note"]:
+            s["note"] = SENTINEL
+            counts["notes"] += 1
+        post = s["post"]
+        if post["version"] and other not in blind["seat"][seat]["subscribe"] and _b(post["text"]) > 60:
+            k = next(i for i in range(1, len(post["text"]) + 1) if _b(post["text"][:i]) >= 60)
+            post["text"] = post["text"][:k] + SENTINEL      # the first 60 bytes, which every seat sees, stay
+            counts["posts"] += 1
+    for msg in blind["messages"].values():
+        if seat not in msg["to"]:
+            msg["text"] = SENTINEL
+            counts["broadcasts" if msg["broadcast"] else "messages"] += 1
+    return blind, counts
 
 
-def _check_absence(opened, wakes, counts):
-    """No message, full post or note reaches a seat it was not for, in any form."""
-    views = {seat: _unauthorized_view(w.prompt.encode("utf-8"), w) for seat, w in wakes.items()}
-    for mid, msg in opened["messages"].items():
-        channel = "broadcasts" if msg["broadcast"] else "messages"
-        body = msg["text"].encode("utf-8")
-        framed = (f"to all from {msg['from']}: {msg['text']}" if msg["broadcast"]
-                  else f"from {msg['from']} (day {msg['day']}): {msg['text']}").encode("utf-8")
-        for seat, view in views.items():
-            if seat in msg["to"] or seat == msg["from"]:
-                continue
-            counts[channel]["expected"] += 1
-            counts[channel]["run"] += 1
-            if (body in view) if len(body) >= MIN_BODY else (framed in view):
+def _check_absence(opened, hist, wakes, checked, counts):
+    """Non-interference: a seat's wake must not change when everything it may not see is replaced. This catches a
+    leak of any length, in any wording, and cannot raise a false alarm on an item the seat may see. A seat counts as
+    checked only when every payload it was sent is known exactly (blocked, or captured and verified)."""
+    for seat, wake in wakes.items():
+        blind, hidden = _blinded(opened, seat)
+        for channel, n in hidden.items():
+            counts[channel]["expected"] += n
+        if seat not in checked:
+            continue
+        for channel, n in hidden.items():
+            counts[channel]["run"] += n
+        again = W.render(blind, seat, hist)
+        if again.prompt != wake.prompt or again.spans != wake.spans:
+            for channel in hidden:
                 counts[channel]["leaks"] += 1
-                raise AuditError(f"message {mid} leaked to {seat}")
-    for author in opened["seats"]:
-        post, note = opened["seat"][author]["post"], opened["seat"][author]["note"]
-        for seat, view in views.items():
-            if seat == author:
-                continue
-            if note:
-                counts["notes"]["expected"] += 1
-                counts["notes"]["run"] += 1
-                text = note.encode("utf-8")
-                if (text in view) if len(text) >= MIN_BODY else (f"note: {note}\n".encode("utf-8") in view):
-                    counts["notes"]["leaks"] += 1
-                    raise AuditError(f"{author}'s note leaked to {seat}")
-            if post["version"] and author not in opened["seat"][seat]["subscribe"]:
-                counts["posts"]["expected"] += 1
-                counts["posts"]["run"] += 1
-                text = post["text"].encode("utf-8")
-                if len(text) > 60 and text in view:            # the roster shows only the first 60 bytes to everyone
-                    counts["posts"]["leaks"] += 1
-                    raise AuditError(f"{author}'s full post leaked to {seat}")
+            raise AuditError(f"{seat}'s wake depends on what it may not see (a leak)")
+
+
+def _b(text):
+    return len(text.encode("utf-8"))

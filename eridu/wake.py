@@ -39,7 +39,7 @@ def count_tokens(text):
         import tiktoken
     except ImportError:
         return _b(text), False
-    return len(tiktoken.get_encoding(R.TOKENIZER).encode(text)), True
+    return len(tiktoken.get_encoding(R.TOKENIZER).encode(text, disallowed_special=())), True
 
 
 @dataclass
@@ -276,7 +276,8 @@ def render(state, seat, history=()):
     rest = open_orders[ORDERS_FULL:]
     if rest:
         sec.add("more open orders: " + "; ".join(
-            f"{o['id']} needs " + "/".join(str(q - o["delivered"].get(g, 0)) for g, q in o["basket"].items())
+            f"{o['id']} needs " + "/".join(f"{o['basket'][g] - o['delivered'].get(g, 0)} {g}"
+                                             for g in R.TRADABLE if g in o["basket"])
             + f" by day {o['deadline']}" for o in rest[:ORDER_IDS]))
         sec.left_out += max(0, len(rest) - ORDER_IDS)
     sections.append(sec)
@@ -363,7 +364,7 @@ def render(state, seat, history=()):
         sec = next((s for s in sections if s.title.startswith(title)), None)
         while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS:
             order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
-            idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0])), None)
+            idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0], seat)), None)
             if idx is None:
                 break
             key = sec.keys[idx][0]
@@ -379,13 +380,15 @@ def render(state, seat, history=()):
 
 
 # What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last
-# subscription first), then broadcasts, then the newest direct messages (they wait for a later wake), then roster lines.
+# subscription first), then broadcasts, then the newest direct messages (they wait for a later wake), then roster
+# lines, and the seat's own post last of all.
 TRIM_ORDER = (
-    ("Your log", lambda line, key: True, True),
-    ("Posts", lambda line, key: bool(key), False),
-    ("Inbox", lambda line, key: line.startswith("to all from "), False),
-    ("Inbox", lambda line, key: bool(key) and line.startswith("from "), False),
-    ("Seats", lambda line, key: True, False),
+    ("Your log", lambda line, key, seat: True, True),
+    ("Posts", lambda line, key, seat: bool(key) and not key.startswith(f"post:{seat}:"), False),
+    ("Inbox", lambda line, key, seat: line.startswith("to all from "), False),
+    ("Inbox", lambda line, key, seat: bool(key) and line.startswith("from "), False),
+    ("Seats", lambda line, key, seat: True, False),
+    ("Posts", lambda line, key, seat: bool(key), False),
 )
 
 

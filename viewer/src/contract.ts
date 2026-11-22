@@ -59,8 +59,8 @@ export function validate(event: unknown): string[] {
   const errors = check(event, SCHEMA.envelope, "event");
   if (errors.length) return errors;
   const e = event as { type: string; data: unknown };
-  const rule = SCHEMA.types[e.type];
-  if (!rule) return [`event: unknown type ${JSON.stringify(e.type)}`];
+  if (!Object.hasOwn(SCHEMA.types, e.type)) return [`event: unknown type ${JSON.stringify(e.type)}`];
+  const rule = SCHEMA.types[e.type]!;
   return check(e.data, rule, `${e.type}.data`, true);
 }
 

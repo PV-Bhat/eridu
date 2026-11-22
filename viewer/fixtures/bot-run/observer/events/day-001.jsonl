@@ -1,119 +1,119 @@
-{"data": {"order": ["S01", "S00", "S04", "S03", "S02"]}, "day": 1, "phase": "open", "provenance": "engine", "seat": null, "type": "day_started"}
-{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"workers": 4}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S00", "type": "population_changed"}
-{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"workers": 4}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S01", "type": "population_changed"}
-{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"workers": 4}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S02", "type": "population_changed"}
-{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"workers": 4}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S03", "type": "population_changed"}
-{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"workers": 4}, "day": 1, "phase": "open", "provenance": "engine", "seat": "S04", "type": "population_changed"}
-{"data": {"bytes": 9, "message": "m1", "to": "all"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S01", "type": "message_queued"}
-{"data": {"bytes": 20, "message": "m2", "to": "S00"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S01", "type": "message_queued"}
-{"data": {"bytes": 20, "message": "m3", "to": "S04"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S01", "type": "message_queued"}
-{"data": {"bytes": 17, "version": 1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S01", "type": "post_published"}
-{"data": {"good": "bread", "keep": 20, "remaining": 5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "listing_changed"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b21", "building_type": "woodlot"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "building_placed"}
-{"data": {"action": "build woodlot", "result": "build woodlot -> b21, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b22", "building_type": "clay pit"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "building_placed"}
-{"data": {"action": "build clay pit", "result": "build clay pit -> b22, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -2}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b23", "building_type": "kiln"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "building_placed"}
-{"data": {"action": "build kiln", "result": "build kiln -> b23, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -6}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "coin", "qty": -5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b4", "level": 1, "state": "upgrading"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "building_state_changed"}
-{"data": {"action": "upgrade bakery L1", "result": "upgrade b4 to L2, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "action_applied"}
-{"data": {"bytes": 26, "version": 1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S00", "type": "post_published"}
-{"data": {}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S04", "type": "reply_invalid"}
-{"data": {"good": "bread", "keep": 20, "remaining": 5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "listing_changed"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b24", "building_type": "woodlot"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "building_placed"}
-{"data": {"action": "build woodlot", "result": "build woodlot -> b24, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b25", "building_type": "clay pit"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "building_placed"}
-{"data": {"action": "build clay pit", "result": "build clay pit -> b25, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -2}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b26", "building_type": "kiln"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "building_placed"}
-{"data": {"action": "build kiln", "result": "build kiln -> b26, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "action_applied"}
-{"data": {"cause": "cost", "item": "timber", "qty": -5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "bricks", "qty": -6}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"cause": "cost", "item": "coin", "qty": -5}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b16", "level": 1, "state": "upgrading"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "building_state_changed"}
-{"data": {"action": "upgrade bakery L1", "result": "upgrade b16 to L2, ready tomorrow"}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "action_applied"}
-{"data": {"bytes": 26, "version": 1}, "day": 1, "phase": "actions", "provenance": "manual", "seat": "S03", "type": "post_published"}
-{"data": {"building": "b3", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b4", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"buildings": {"b3": 2, "b4": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "staffing"}
-{"data": {"building": "b3", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b4", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b4", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b7", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b8", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"buildings": {"b7": 2, "b8": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "staffing"}
-{"data": {"building": "b7", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b8", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b8", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b11", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b12", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"buildings": {"b11": 2, "b12": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "staffing"}
-{"data": {"building": "b11", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b12", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b12", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b15", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b16", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"buildings": {"b15": 2, "b16": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "staffing"}
-{"data": {"building": "b15", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b16", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b16", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b19", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b20", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"buildings": {"b19": 2, "b20": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "staffing"}
-{"data": {"building": "b19", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b20", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b20", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b1", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b2", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S00", "type": "resource_flow"}
-{"data": {"building": "b5", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b6", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S01", "type": "resource_flow"}
-{"data": {"building": "b9", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b10", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S02", "type": "resource_flow"}
-{"data": {"building": "b13", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b14", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S03", "type": "resource_flow"}
-{"data": {"building": "b17", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b18", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "provenance": "engine", "seat": "S04", "type": "resource_flow"}
-{"data": {"building": "b4", "level": 2, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S00", "type": "building_state_changed"}
-{"data": {"building": "b16", "level": 2, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S03", "type": "building_state_changed"}
-{"data": {"building": "b21", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S00", "type": "building_state_changed"}
-{"data": {"building": "b22", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S00", "type": "building_state_changed"}
-{"data": {"building": "b23", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S00", "type": "building_state_changed"}
-{"data": {"building": "b24", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S03", "type": "building_state_changed"}
-{"data": {"building": "b25", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S03", "type": "building_state_changed"}
-{"data": {"building": "b26", "level": 1, "state": "active"}, "day": 1, "phase": "close", "provenance": "engine", "seat": "S03", "type": "building_state_changed"}
-{"data": {"score": 30, "wealth": 765}, "day": 1, "phase": "close", "provenance": "engine", "seat": null, "type": "day_committed"}
-{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4896, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": "S00", "type": "wake_opened"}
-{"data": {"accepted": true, "attempt": "200c1101da4f47f4b991066a0f0e34cc", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "provenance": "system", "seat": "S00", "type": "attempt_recorded"}
-{"data": {"attempt": "200c1101da4f47f4b991066a0f0e34cc", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "provenance": "system", "seat": "S00", "type": "wake_resolved"}
-{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4896, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": "S01", "type": "wake_opened"}
-{"data": {"accepted": true, "attempt": "455172fe1dcc44b3ba1eda220b79680f", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "provenance": "system", "seat": "S01", "type": "attempt_recorded"}
-{"data": {"attempt": "455172fe1dcc44b3ba1eda220b79680f", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "provenance": "system", "seat": "S01", "type": "wake_resolved"}
-{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4901, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": "S02", "type": "wake_opened"}
-{"data": {"accepted": true, "attempt": "5deab5ca9ff841e48d373169bdf0fcaf", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "provenance": "system", "seat": "S02", "type": "attempt_recorded"}
-{"data": {"attempt": "5deab5ca9ff841e48d373169bdf0fcaf", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "provenance": "system", "seat": "S02", "type": "wake_resolved"}
-{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4902, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": "S03", "type": "wake_opened"}
-{"data": {"accepted": true, "attempt": "500b7cc4796b401a848f9fb32729901a", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "provenance": "system", "seat": "S03", "type": "attempt_recorded"}
-{"data": {"attempt": "500b7cc4796b401a848f9fb32729901a", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "provenance": "system", "seat": "S03", "type": "wake_resolved"}
-{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4902, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": "S04", "type": "wake_opened"}
-{"data": {"accepted": true, "attempt": "4f69d738817c4b4ebfc48c5659a3a4cf", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "provenance": "system", "seat": "S04", "type": "attempt_recorded"}
-{"data": {"attempt": "4f69d738817c4b4ebfc48c5659a3a4cf", "reply": "unparseable", "status": "accepted"}, "day": 1, "phase": "open", "provenance": "system", "seat": "S04", "type": "wake_resolved"}
-{"data": {"failed": [], "try_no": 1}, "day": 1, "phase": "open", "provenance": "system", "seat": null, "type": "day_tried"}
+{"data": {"order": ["S01", "S00", "S04", "S03", "S02"]}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": null, "seq": 1, "try": 1, "type": "day_started"}
+{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S00", "seq": 2, "try": 1, "type": "resource_flow"}
+{"data": {"workers": 4}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S00", "seq": 3, "try": 1, "type": "population_changed"}
+{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S01", "seq": 4, "try": 1, "type": "resource_flow"}
+{"data": {"workers": 4}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S01", "seq": 5, "try": 1, "type": "population_changed"}
+{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S02", "seq": 6, "try": 1, "type": "resource_flow"}
+{"data": {"workers": 4}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S02", "seq": 7, "try": 1, "type": "population_changed"}
+{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S03", "seq": 8, "try": 1, "type": "resource_flow"}
+{"data": {"workers": 4}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S03", "seq": 9, "try": 1, "type": "population_changed"}
+{"data": {"cause": "tax", "item": "coin", "qty": 2, "repaid_debt": 0}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S04", "seq": 10, "try": 1, "type": "resource_flow"}
+{"data": {"workers": 4}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "engine", "seat": "S04", "seq": 11, "try": 1, "type": "population_changed"}
+{"data": {"bytes": 9, "message": "m1", "to": "all"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S01", "seq": 12, "try": 1, "type": "message_queued"}
+{"data": {"bytes": 20, "message": "m2", "to": "S00"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S01", "seq": 13, "try": 1, "type": "message_queued"}
+{"data": {"bytes": 20, "message": "m3", "to": "S04"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S01", "seq": 14, "try": 1, "type": "message_queued"}
+{"data": {"bytes": 17, "version": 1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S01", "seq": 15, "try": 1, "type": "post_published"}
+{"data": {"good": "bread", "keep": 20, "remaining": 5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 16, "try": 1, "type": "listing_changed"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 17, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 18, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b21", "building_type": "woodlot"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 19, "try": 1, "type": "building_placed"}
+{"data": {"action": "build woodlot", "result": "build woodlot -> b21, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 20, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 21, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 22, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b22", "building_type": "clay pit"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 23, "try": 1, "type": "building_placed"}
+{"data": {"action": "build clay pit", "result": "build clay pit -> b22, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 24, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 25, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -2}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 26, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b23", "building_type": "kiln"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 27, "try": 1, "type": "building_placed"}
+{"data": {"action": "build kiln", "result": "build kiln -> b23, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 28, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 29, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -6}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 30, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "coin", "qty": -5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 31, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b4", "level": 1, "state": "upgrading"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 32, "try": 1, "type": "building_state_changed"}
+{"data": {"action": "upgrade bakery L1", "result": "upgrade b4 to L2, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 33, "try": 1, "type": "action_applied"}
+{"data": {"bytes": 26, "version": 1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S00", "seq": 34, "try": 1, "type": "post_published"}
+{"data": {}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S04", "seq": 35, "try": 1, "type": "reply_invalid"}
+{"data": {"good": "bread", "keep": 20, "remaining": 5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 36, "try": 1, "type": "listing_changed"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 37, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 38, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b24", "building_type": "woodlot"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 39, "try": 1, "type": "building_placed"}
+{"data": {"action": "build woodlot", "result": "build woodlot -> b24, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 40, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 41, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 42, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b25", "building_type": "clay pit"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 43, "try": 1, "type": "building_placed"}
+{"data": {"action": "build clay pit", "result": "build clay pit -> b25, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 44, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -3}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 45, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -2}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 46, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b26", "building_type": "kiln"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 47, "try": 1, "type": "building_placed"}
+{"data": {"action": "build kiln", "result": "build kiln -> b26, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 48, "try": 1, "type": "action_applied"}
+{"data": {"cause": "cost", "item": "timber", "qty": -5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 49, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "bricks", "qty": -6}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 50, "try": 1, "type": "resource_flow"}
+{"data": {"cause": "cost", "item": "coin", "qty": -5}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 51, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b16", "level": 1, "state": "upgrading"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 52, "try": 1, "type": "building_state_changed"}
+{"data": {"action": "upgrade bakery L1", "result": "upgrade b16 to L2, ready tomorrow"}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 53, "try": 1, "type": "action_applied"}
+{"data": {"bytes": 26, "version": 1}, "day": 1, "phase": "actions", "phase_order": 2, "provenance": "manual", "seat": "S03", "seq": 54, "try": 1, "type": "post_published"}
+{"data": {"building": "b3", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 55, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b4", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 56, "try": 1, "type": "resource_flow"}
+{"data": {"buildings": {"b3": 2, "b4": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 57, "try": 1, "type": "staffing"}
+{"data": {"building": "b3", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 58, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b4", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 59, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b4", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S00", "seq": 60, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b7", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 61, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b8", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 62, "try": 1, "type": "resource_flow"}
+{"data": {"buildings": {"b7": 2, "b8": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 63, "try": 1, "type": "staffing"}
+{"data": {"building": "b7", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 64, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b8", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 65, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b8", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S01", "seq": 66, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b11", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 67, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b12", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 68, "try": 1, "type": "resource_flow"}
+{"data": {"buildings": {"b11": 2, "b12": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 69, "try": 1, "type": "staffing"}
+{"data": {"building": "b11", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 70, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b12", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 71, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b12", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S02", "seq": 72, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b15", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 73, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b16", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 74, "try": 1, "type": "resource_flow"}
+{"data": {"buildings": {"b15": 2, "b16": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 75, "try": 1, "type": "staffing"}
+{"data": {"building": "b15", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 76, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b16", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 77, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b16", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S03", "seq": 78, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b19", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 79, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b20", "cause": "upkeep", "item": "coin", "qty": -1}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 80, "try": 1, "type": "resource_flow"}
+{"data": {"buildings": {"b19": 2, "b20": 2}, "idle": 0, "workers": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 81, "try": 1, "type": "staffing"}
+{"data": {"building": "b19", "cause": "production", "item": "grain", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 82, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b20", "cause": "processing", "item": "grain", "qty": -4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 83, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b20", "cause": "production", "item": "bread", "qty": 4}, "day": 1, "phase": "production", "phase_order": 4, "provenance": "engine", "seat": "S04", "seq": 84, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b1", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S00", "seq": 85, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b2", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S00", "seq": 86, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b5", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S01", "seq": 87, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b6", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S01", "seq": 88, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b9", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S02", "seq": 89, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b10", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S02", "seq": 90, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b13", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S03", "seq": 91, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b14", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S03", "seq": 92, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b17", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S04", "seq": 93, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b18", "cause": "consumption", "item": "bread", "qty": -1}, "day": 1, "phase": "consumption", "phase_order": 5, "provenance": "engine", "seat": "S04", "seq": 94, "try": 1, "type": "resource_flow"}
+{"data": {"building": "b4", "level": 2, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S00", "seq": 95, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b16", "level": 2, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S03", "seq": 96, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b21", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S00", "seq": 97, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b22", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S00", "seq": 98, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b23", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S00", "seq": 99, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b24", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S03", "seq": 100, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b25", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S03", "seq": 101, "try": 1, "type": "building_state_changed"}
+{"data": {"building": "b26", "level": 1, "state": "active"}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": "S03", "seq": 102, "try": 1, "type": "building_state_changed"}
+{"data": {"score": 30, "wealth": 765}, "day": 1, "phase": "close", "phase_order": 6, "provenance": "engine", "seat": null, "seq": 103, "try": 1, "type": "day_committed"}
+{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4896, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S00", "seq": 104, "try": 1, "type": "wake_opened"}
+{"data": {"accepted": true, "attempt": "cfe806f6d46a4c97acd9cbf4dcb7da3d", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S00", "seq": 105, "try": 1, "type": "attempt_recorded"}
+{"data": {"attempt": "cfe806f6d46a4c97acd9cbf4dcb7da3d", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S00", "seq": 106, "try": 1, "type": "wake_resolved"}
+{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4896, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S01", "seq": 107, "try": 1, "type": "wake_opened"}
+{"data": {"accepted": true, "attempt": "0cb7c10f84734e30ad1e46c872d87ee2", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S01", "seq": 108, "try": 1, "type": "attempt_recorded"}
+{"data": {"attempt": "0cb7c10f84734e30ad1e46c872d87ee2", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S01", "seq": 109, "try": 1, "type": "wake_resolved"}
+{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4901, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S02", "seq": 110, "try": 1, "type": "wake_opened"}
+{"data": {"accepted": true, "attempt": "df89aae1dfd84e0d9957dd42f4b35039", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S02", "seq": 111, "try": 1, "type": "attempt_recorded"}
+{"data": {"attempt": "df89aae1dfd84e0d9957dd42f4b35039", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S02", "seq": 112, "try": 1, "type": "wake_resolved"}
+{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4902, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S03", "seq": 113, "try": 1, "type": "wake_opened"}
+{"data": {"accepted": true, "attempt": "26ba3ea5e2de41d4a2b630abb5965a09", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S03", "seq": 114, "try": 1, "type": "attempt_recorded"}
+{"data": {"attempt": "26ba3ea5e2de41d4a2b630abb5965a09", "reply": "parsed", "status": "accepted"}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S03", "seq": 115, "try": 1, "type": "wake_resolved"}
+{"data": {"byte_cap": 32000, "omitted": {}, "prompt_bytes": 4902, "token_cap": 8000, "tokens": 1446, "tokens_exact": true, "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S04", "seq": 116, "try": 1, "type": "wake_opened"}
+{"data": {"accepted": true, "attempt": "113b8182ba07427aac0c34e428992169", "backend_retries": 0, "cost_usd": null, "effort": "", "identity_source": "requested", "launched": true, "number": 1, "pin_status": "unverified", "reported": ["bot"], "requested": "bot", "seconds": 0.0, "transport": "ok", "try_no": 1, "usage": null, "wake_intact": true}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S04", "seq": 117, "try": 1, "type": "attempt_recorded"}
+{"data": {"attempt": "113b8182ba07427aac0c34e428992169", "reply": "unparseable", "status": "accepted"}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": "S04", "seq": 118, "try": 1, "type": "wake_resolved"}
+{"data": {"failed": [], "try_no": 1}, "day": 1, "phase": "open", "phase_order": 0, "provenance": "system", "seat": null, "seq": 119, "try": 1, "type": "day_tried"}

@@ -19,6 +19,8 @@ export class Run {
   delivery!: DeliveryAudit;
   compute!: ComputeSummary;
   breaks: ContractBreak[] = [];
+  /** Files the export should contain but that could not be read: their checks are unproved, never passed. */
+  missing: string[] = [];
   private snapshots = new Map<number, Snapshot>();
   private events = new Map<number, ObserverEvent[]>();
 
@@ -51,14 +53,18 @@ export class Run {
     const cached = this.events.get(day);
     if (cached) return cached;
     const file = `observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
-    const events = this.parse(file, (await this.fetchText(file)) ?? "");
+    const text = await this.fetchText(file);
+    if (text === null) this.missing.push(file);
+    const events = this.parse(file, text ?? "");
     this.events.set(day, events);
     return events;
   }
 
   async abortedEvents(day: number, tryNo: number): Promise<ObserverEvent[]> {
     const file = `observer/events/aborted/day-${String(day).padStart(3, "0")}-try-${tryNo}.jsonl`;
-    return this.parse(file, (await this.fetchText(file)) ?? "");
+    const text = await this.fetchText(file);
+    if (text === null) this.missing.push(file);
+    return this.parse(file, text ?? "");
   }
 
   private parse(file: string, text: string): ObserverEvent[] {

@@ -1,0 +1,369 @@
+"""The manual and the constant-size wake (docs/economy-spec.md, section 9).
+
+`manual()` is the system text: the same for every seat and every day. `render()` builds one seat's wake from the
+opening snapshot. Every section has a byte budget and packs its items in a fixed order, so the wake can never pass the
+ceilings, at any N. The wake records the byte span of every item whose delivery must be proved (messages, posts,
+the note, listings and refusal reports), and the list of items to mark as shown once the send is proved.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from . import engine as E
+from . import rules as R
+
+BUDGET = {"manual": 7_000, "time": 200, "state": 4_000, "digest": 3_000, "roster": 2_600, "orders": 1_800,
+          "posts": 4_400, "inbox": 6_000, "log": 3_000}
+INBOX = {"direct": 3_600, "broadcast": 1_800, "notices": 600}
+DIRECT_MAX, BROADCAST_MAX, ROSTER_CONTACTS, ROSTER_ROTATION = 8, 4, 8, 4
+LOG_LINES, LOG_REFUSALS = 30, 10
+ORDERS_FULL, ORDER_IDS = 6, 20
+MARK = 60                                   # bytes kept back in each section for its omission marker
+assert sum(BUDGET.values()) == R.WAKE_BYTES
+
+
+def _b(text):
+    return len(text.encode("utf-8"))
+
+
+def count_tokens(text):
+    """(tokens, exact). With tiktoken, the pinned tokenizer's count. Without it, the byte count, an upper bound:
+    every token of a byte-level BPE tokenizer covers at least one byte."""
+    try:
+        import tiktoken
+    except ImportError:
+        return _b(text), False
+    return len(tiktoken.get_encoding(R.TOKENIZER).encode(text)), True
+
+
+@dataclass
+class Wake:
+    seat: str
+    day: int
+    prompt: str
+    spans: dict = field(default_factory=dict)      # item key -> (start, end) byte offsets in the prompt
+    shown: dict = field(default_factory=dict)      # what to mark as shown once the send is proved
+    omitted: dict = field(default_factory=dict)    # section -> items left out
+
+
+class _Section:
+    """Lines packed under a byte budget. An item that does not fit is left out and counted."""
+
+    def __init__(self, title, budget):
+        self.title, self.budget, self.lines, self.keys, self.left_out = title, budget, [], [], 0
+        self.used = _b(f"## {title}\n")
+
+    def add(self, line, key=None, body=None):
+        """`body` is the delivered text at the end of the line: its span is what proves delivery."""
+        size = _b(line) + 1
+        if self.used + size > self.budget - MARK:
+            self.left_out += 1
+            return False
+        self.lines.append(line)
+        self.keys.append((key, body))
+        self.used += size
+        return True
+
+
+# ---------------------------------------------------------------- the manual
+
+def manual():
+    t = R.tables()
+    lv = range(1, R.MAX_LEVEL + 1)
+    prices = ", ".join(f"{g} {p}" for g, p in R.PRICE.items())
+    extract = ", ".join(f"{b} makes {g}" for b, g in R.EXTRACTORS.items())
+    process = ", ".join(f"{b} turns {a} into {o}" for b, (a, o) in R.PROCESSORS.items())
+    levels = "; ".join(f"L{n}: {R.SLOTS[n]} worker slots, {R.RATE[n]} output per worker, upkeep {R.UPKEEP[n]} coin"
+                       for n in lv)
+    house = "; ".join(f"active L{n}: eats {E._fmt(R.HOUSE_NEEDS[n]) or 'nothing'}, gives {R.HOUSE_WORKERS[n]} "
+                      f"workers and {R.HOUSE_TAX[n]} tax" for n in range(0, R.MAX_LEVEL + 1))
+    costs = "; ".join(f"{k}: " + ", ".join(f"L{n} {E._fmt(c)}" for n, c in zip(lv, v))
+                      for k, v in t["costs"].items())
+    basket = E._fmt(R.ORDER_BASKET)
+    return f"""# ERIDU: THE MANUAL
+
+You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
+
+OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start. No seat has a
+score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
+buildings. Reference prices: {prices}.
+
+THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
+workers come from your houses; (2) actions: seats take turns in a new random order each day; (3) production;
+(4) consumption: houses eat (not on the last day); (5) close: builds finish, orders settle or expire, the score is
+computed. Your wake shows the state at the open. Seats that act before you may change things you see.
+
+BUILDINGS. {extract}. {process} (1 input for 1 output). Levels: {levels}. Upkeep is owed only by a building with
+workers. Workers fill your buildings in your priority order.
+
+HOUSES. A house eats from your own stock at the highest level it can, up to its built level, and that is its active
+level for the next day: {house}. You always have at least {R.SUBSISTENCE} workers. A new house first eats the day
+after it is built.
+
+COSTS (goods and coin, paid at once; builds and upgrades finish at the close): {costs}. Book value = the reference
+value of everything paid into a building, so building does not change the score. Demolish returns half of the goods
+paid in, rounded down, and no coin. Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
+cannot spend coin while you have debt.
+
+ORDERS. Open orders each ask for {basket}. Any seats may deliver parts. A complete order pays {R.ORDER_PAYOUT} coin at
+the close, split by the value each seat delivered. An order takes deliveries for {R.ORDER_WINDOW} days; if it is not
+complete by then, every delivered good goes back.
+
+ACTIONS: {R.ACTIONS_PER_DAY} a day; a refused action still uses one. ["build", type], ["upgrade", target],
+["demolish", target], ["give", seat, good, qty], ["take", seat, good, qty] (from that seat's listing),
+["deliver", order, good, qty]. A target is a building ID or "type Ln" (for example "bakery L1"). Coin is a good for
+give, take and listings. Partial fills: take and deliver fill what is available.
+
+FREE SETTINGS (no action used): "priority": [building IDs]; "list": [[good, qty, keep]] offers up to qty to any seat
+and never takes your stock below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} seats whose posts
+you see in full; "note": your private note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake.
+
+TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one seat or to "all" (at most
+{R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. One post per seat (up to {R.POST_BYTES} bytes),
+rewritten in place.
+
+REPLY with one JSON object. Every field is optional, and an empty object does nothing:
+{{"actions": [["build", "kiln"]], "settings": {{"priority": ["b3"], "list": [["bread", 20, 10]], "subscribe": [],
+"note": "..."}}, "messages": [{{"to": "all", "text": "..."}}], "post": "..."}}
+"""
+
+
+# ---------------------------------------------------------------- the wake
+
+def _history(history, day):
+    """Events of the last 3 days, by type."""
+    out = defaultdict(list)
+    for e in history:
+        if e["day"] > day - 4:
+            out[e["type"]].append(e)
+    return out
+
+
+def _available(state, seller, good):
+    listing = state["seat"][seller]["listings"][good]
+    held = state["seat"][seller]["coin"] if good == "coin" else state["seat"][seller]["stock"][good]
+    return min(listing["remaining"], max(0, held - listing["keep"]))
+
+
+def _output(b):
+    if b["type"] == "house" or b["level"] == 0:
+        return 0
+    return R.SLOTS[b["level"]] * R.RATE[b["level"]]
+
+
+def render(state, seat, history=()):
+    """One seat's wake from the opening snapshot `state` (after `engine.open_day`). `history` holds the events of
+    earlier days, for the digest and the roster."""
+    day, me = state["day"], state["seat"][seat]
+    hist = _history(history, day)
+    sections = []
+
+    # time
+    sec = _Section("Time", BUDGET["time"])
+    sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. Settlement score so far: "
+            f"{E.score(state)}." + (" This is the last day: houses do not eat today." if day == state["days"] else ""))
+    sections.append(sec)
+
+    # own state
+    sec = _Section(f"You: {seat}", BUDGET["state"])
+    sec.add(f"coin {me['coin']}, debt {me['debt']}, workers today {me['workers']}")
+    sec.add("stock: " + ", ".join(f"{g} {me['stock'][g]}" for g in R.GOODS))
+    escrow = E.escrow_of(state, seat)
+    if escrow:
+        sec.add("held in orders: " + E._fmt(escrow))
+    for good, l in sorted(me["listings"].items()):
+        sec.add(f"your listing: {good} {l['remaining']} (keep {l['keep']}), available now "
+                f"{_available(state, seat, good)}")
+    prio = me["priority"]
+    sec.add("priority: " + (", ".join(prio[:12]) + (f" (+{len(prio) - 12} more in their order)"
+                                                   if len(prio) > 12 else "") if prio else "none"))
+    mine = sorted((b for b in state["buildings"].values() if b["owner"] == seat), key=lambda b: E._bnum(b["id"]))
+    if len(mine) <= 12:
+        for b in mine:
+            if b["type"] == "house":
+                desc = f"house L{b['level']}, active L{b['active']}"
+            else:
+                desc = f"{b['type']} L{b['level']}, staffed {b['staffed']}/{R.SLOTS.get(b['level'], 0)} yesterday"
+            sec.add(f"{b['id']} {desc}" + (f" ({b['pending']} finishes tonight)" if b["pending"] else ""))
+    else:
+        groups = defaultdict(list)
+        for b in mine:
+            groups[(b["type"], b["level"], b["pending"])].append(b)
+        for (kind, level, pending), bs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1], str(kv[0][2]))):
+            ids = ", ".join(b["id"] for b in bs[:8]) + (f" +{len(bs) - 8} more" if len(bs) > 8 else "")
+            extra = (f"active levels {sorted(b['active'] for b in bs)}" if kind == "house"
+                     else f"staffed {sum(b['staffed'] for b in bs)}/{len(bs) * R.SLOTS.get(level, 0)}")
+            sec.add(f"{len(bs)} x {kind} L{level}" + (f" ({pending} pending)" if pending else "") + f": {extra}; {ids}")
+    sec.add(f"note: {me['note']}" if me["note"] else "note: (empty)", key="note" if me["note"] else None,
+            body=me["note"] or None)
+    sections.append(sec)
+
+    # digest
+    sec = _Section("Settlement", BUDGET["digest"])
+    totals = {g: sum(state["seat"][s]["stock"][g] for s in state["seats"]) for g in R.GOODS}
+    sec.add("stock: " + ", ".join(f"{g} {totals[g]}" for g in R.GOODS))
+    made, eaten = defaultdict(int), defaultdict(int)
+    for e in hist["resource_flow"]:
+        if e["day"] == day - 1 and e["data"]["cause"] == "production":
+            made[e["data"]["item"]] += e["data"]["qty"]
+        if e["day"] == day - 1 and e["data"]["cause"] == "consumption":
+            eaten[e["data"]["item"]] -= e["data"]["qty"]
+    sec.add("made yesterday: " + (E._fmt(dict(made)) or "nothing") + "; eaten yesterday: "
+            + (E._fmt(dict(eaten)) or "nothing"))
+    active = defaultdict(int)
+    needs = defaultdict(int)
+    for b in state["buildings"].values():
+        if b["type"] == "house" and not b["pending"] == "build":
+            active[b["active"]] += 1
+            for g, q in R.HOUSE_NEEDS[b["active"]].items():
+                needs[g] += q
+    sec.add("houses by active level: " + ", ".join(f"L{k} {v}" for k, v in sorted(active.items())))
+    short = [g for g in R.GOODS if totals[g] < needs[g]]
+    sec.add("shortages: " + (", ".join(f"{g} (stock {totals[g]}, houses eat {needs[g]})" for g in short)
+                             or "none"))
+    for good in R.TRADABLE:
+        offers = [(s, _available(state, s, good)) for s in state["seats"]
+                  if good in state["seat"][s]["listings"] and s != seat]
+        offers = sorted((o for o in offers if o[1] > 0), key=lambda o: (-o[1], state["seats"].index(o[0])))[:3]
+        for seller, avail in offers:
+            sec.add(f"listing: {seller} offers {avail} {good}", key=f"listing:{seller}:{good}")
+    sections.append(sec)
+
+    # roster
+    sec = _Section("Seats", BUDGET["roster"])
+    others = [s for s in state["seats"] if s != seat]
+    contacted = defaultdict(int)
+    for mid, msg in state["messages"].items():
+        if not msg["broadcast"] and seat in msg["to"] and msg["day"] > day - 4:
+            contacted[msg["from"]] = max(contacted[msg["from"]], msg["day"])
+    partners = defaultdict(int)
+    for e in hist["resource_flow"]:
+        if e["seat"] == seat and e["data"]["cause"] in ("give", "take"):
+            partners[e["data"]["counterpart"]] = max(partners[e["data"]["counterpart"]], e["day"])
+    picked = []
+    for group in (contacted, {s: 0 for s in me["subscribe"]}, partners):
+        for s in sorted(group, key=lambda s: (-group[s], state["seats"].index(s))):
+            if s not in picked and s != seat and len(picked) < ROSTER_CONTACTS:
+                picked.append(s)
+    rotation = [s for s in others if s not in picked]
+    start = (4 * day) % len(rotation) if rotation else 0
+    rotation = rotation[start:] + rotation[:start]
+    picked += rotation[:ROSTER_ROTATION]
+    for s in picked:
+        bs = sorted((b for b in state["buildings"].values() if b["owner"] == s and b["type"] != "house"),
+                    key=lambda b: (-_output(b), E._bnum(b["id"])))[:2]
+        post = state["seat"][s]["post"]
+        head = post["text"].encode("utf-8")[:60].decode("utf-8", "ignore").replace("\n", " ")
+        sec.add(f"{s}: " + (", ".join(f"{b['type']} L{b['level']}" for b in bs) or "no production")
+                + (f' | post v{post["version"]}: "{head}"' if post["version"] else " | no post"))
+    sec.left_out += len(others) - len(picked)
+    sections.append(sec)
+
+    # orders
+    sec = _Section("Orders", BUDGET["orders"])
+    open_orders = [o for o in state["orders"].values() if o["status"] == "open"]
+    open_orders.sort(key=lambda o: (seat not in o["escrow"], o["deadline"], int(o["id"][1:])))
+    for o in open_orders[:ORDERS_FULL]:
+        still = {g: q - o["delivered"].get(g, 0) for g, q in o["basket"].items()}
+        sec.add(f"{o['id']}: still needs {E._fmt({g: q for g, q in still.items() if q}) or 'nothing'}; "
+                f"last delivery day {o['deadline']}"
+                + (f"; you delivered {E._fmt(o['escrow'][seat])}" if seat in o["escrow"] else ""))
+    rest = open_orders[ORDERS_FULL:]
+    if rest:
+        sec.add("more open orders: " + "; ".join(
+            f"{o['id']} needs " + "/".join(str(q - o["delivered"].get(g, 0)) for g, q in o["basket"].items())
+            + f" by day {o['deadline']}" for o in rest[:ORDER_IDS]))
+        sec.left_out += max(0, len(rest) - ORDER_IDS)
+    sections.append(sec)
+
+    # posts
+    sec = _Section("Posts", BUDGET["posts"])
+    shown_posts = []
+    for author in [seat] + me["subscribe"]:
+        post = state["seat"][author]["post"]
+        if post["version"] and sec.add(f"[{author} v{post['version']}] {post['text']}",
+                                       key=f"post:{author}:{post['version']}", body=post["text"]):
+            shown_posts.append([author, post["version"]])
+    sections.append(sec)
+
+    # inbox
+    sec = _Section("Inbox", BUDGET["inbox"])
+    shown_msgs = []
+    direct = sorted((m for m in state["messages"].values() if not m["broadcast"]
+                     and m["delivery"].get(seat) == "queued" and m["due"] <= day),
+                    key=lambda m: (m["day"], int(m["id"][1:])))
+    used, deferred = 0, 0
+    for m in direct:
+        line = f"from {m['from']} (day {m['day']}): {m['text']}"
+        if len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
+            sec.add(line, key=f"message:{m['id']}", body=m["text"])
+            shown_msgs.append(m["id"])
+            used += _b(line) + 1
+        else:
+            deferred += 1
+    if deferred:
+        sec.add(f"({deferred} more direct messages wait for your next wakes)")
+    order = state["today"]["order"] if "today" in state else state["seats"]
+    casts = sorted((m for m in state["messages"].values() if m["broadcast"]
+                    and m["delivery"].get(seat) == "queued" and m["due"] == day),
+                   key=lambda m: (order.index(m["from"]), int(m["id"][1:])))
+    used, count = 0, 0
+    for m in casts:
+        line = f"to all from {m['from']}: {m['text']}"
+        if count < BROADCAST_MAX and used + _b(line) + 1 <= INBOX["broadcast"]:
+            sec.add(line, key=f"message:{m['id']}", body=m["text"])
+            shown_msgs.append(m["id"])
+            used += _b(line) + 1
+            count += 1
+    if len(casts) > count:
+        sec.add(f"({len(casts) - count} broadcasts were not shown to you)")
+    used = 0
+    for n in me["notices"]:
+        if n["day"] != day - 1:
+            continue
+        if n["kind"] == "expired":
+            line = f"notice: your message {n['message']} to {n['recipient']} expired unread"
+        else:
+            line = f"notice: your broadcast {n['message']} was shown to {n['shown']} of {n['of']} seats"
+        if used + _b(line) + 1 <= INBOX["notices"]:
+            sec.add(line)
+            used += _b(line) + 1
+    sections.append(sec)
+
+    # log
+    sec = _Section("Your log (last 3 days)", BUDGET["log"])
+    lines = [line for line in state["log"][seat] if line["day"] >= day - 3]
+    own = [line for line in lines if line["kind"] in ("own", "notice")]
+    refusals = [line for line in own if line["text"].startswith("refused")]
+    if len(refusals) > LOG_REFUSALS:
+        grouped = defaultdict(int)
+        for line in refusals:
+            grouped[line["text"].split(":", 1)[-1].strip()] += 1
+        own = [line for line in own if not line["text"].startswith("refused")]
+        own += [{"day": day - 1, "kind": "own", "text": f"refused {n} times: {why}"} for why, n in grouped.items()]
+    incoming = defaultdict(int)
+    for line in lines:
+        if line["kind"] == "in":
+            incoming[line["text"]] += 1
+    entries = [(f"day {line['day']}: {line['text']}", f"log:{line['day']}:{i}") for i, line in enumerate(own)]
+    entries += [(f"{text}" + (f" (x{n})" if n > 1 else ""), None) for text, n in incoming.items()]
+    for text, key in entries[:LOG_LINES]:
+        sec.add(text, key=key)
+    sec.left_out += max(0, len(entries) - LOG_LINES)
+    sections.append(sec)
+
+    # assemble, with byte spans
+    out, spans, omitted = bytearray(), {}, {}
+    for s in sections:
+        out += f"## {s.title}\n".encode("utf-8")
+        for line, (key, body) in zip(s.lines, s.keys):
+            start = len(out)
+            out += (line + "\n").encode("utf-8")
+            if key:
+                end = start + _b(line)
+                spans[key] = (end - _b(body), end) if body else (start, end)
+        if s.left_out:
+            out += f"({s.left_out} more left out)\n".encode("utf-8")
+            omitted[s.title] = s.left_out
+    prompt = out.decode("utf-8")
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted)

@@ -16,6 +16,7 @@ Every attempt is written the moment its call returns, so a crash never loses a c
 that was interrupted before it committed or aborted is recorded as aborted ("interrupted") at the next start.
 """
 
+import copy
 import hashlib
 import json
 import os
@@ -44,7 +45,7 @@ MAX_TRIES = 3             # an aborted day is tried at most 3 times
 FAILED_SEATS_ABORT = 2    # this many failed seats abort a day, at every N
 STREAK_LIMIT = 3
 RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limited call (each call is an attempt)
-REPLY_KEYS = {"actions", "settings", "messages", "post", "note"}
+REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effort", "compute"}
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
 _SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
@@ -76,7 +77,7 @@ def fingerprint(switches=None):
     switches starts a new journal."""
     here = Path(__file__).resolve().parent
     sw = {**A.SWITCHES, **(switches or {})}
-    parts = [R.fingerprint(), hashlib.sha256(W.manual(sw).encode("utf-8")).hexdigest(), str(CONTRACT),
+    parts = [R.fingerprint(), hashlib.sha256(W.manual(sw).encode("utf-8")).hexdigest(), str(CONTRACT), W.tokenizer_id(),
              json.dumps({"auto": A.table(), "traders": T.table(), "switches": sw}, sort_keys=True)]
     parts += [hashlib.sha256((here / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for name in _SOURCES]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
@@ -164,8 +165,26 @@ def _lease(path):
 
 # ---------------------------------------------------------------- identity
 
+def at_effort(backend, effort):
+    """The backend for one wake, at the effort the seat's compute bought. A copy: the journal's backend never changes
+    (a second play with the same objects must see the same config). Bots and backends without effort run as they are."""
+    if not effort or backend_name(backend) == "mock" or not hasattr(backend, "effort"):
+        return backend
+    if hasattr(backend, "at_effort"):
+        return backend.at_effort(effort)
+    twin = copy.copy(backend)
+    twin.effort = effort
+    return twin
+
+
+_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
+
+
 def identity(receipt):
-    return tuple(sorted(receipt.get("model_ids") or ())), receipt.get("model_source") or ""
+    """(model ids, their source). An agy model name carries the wake's effort ('gemini-4-neon-low'): the pin is the
+    model, so that suffix is not part of the identity."""
+    ids = {_EFFORT_SUFFIX.sub("", x) if receipt.get("backend") == "agy" else x for x in receipt.get("model_ids") or ()}
+    return tuple(sorted(ids)), receipt.get("model_source") or ""
 
 
 def pin_status(receipt, pin):
@@ -299,8 +318,6 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
         raise ValueError("days must be a whole number of at least 1")
     if probe is None and any(backend_name(b) != "mock" for b in backends.values()):
         raise ValueError("real backends need a probe: their models must be pinned before day 1")
-    if not W.count_tokens("x")[1]:
-        raise ValueError(f"the {R.TOKENIZER} tokenizer is needed for the token ceiling: pip install tiktoken")
     for backend in backends.values():
         if hasattr(backend, "internal_retries"):
             backend.internal_retries = False        # the runner makes every provider call its own attempt
@@ -342,9 +359,7 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
             observe(opened, history)
     keys = {seat: models[seat] for seat in seats}
     efforts = opened["today"].get("effort") or {}
-    for seat in seats:                                      # the effort the seat's compute bought for this wake
-        if efforts.get(seat) and backend_name(backends[seat]) != "mock" and hasattr(backends[seat], "effort"):
-            backends[seat].effort = efforts[seat]
+    callers = {seat: at_effort(backends[seat], efforts.get(seat)) for seat in seats}
     write = threading.Lock()
     results = {seat: [] for seat in seats}
 
@@ -358,9 +373,9 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
     def attempts(seat):
         pin, w = model_pins.get(keys[seat]), wakes[seat]
         for k in range(1, MAX_ATTEMPTS + 1):
-            record(seat, k, _in_flight(seat, day, backends[seat], system, w.prompt), None, False, "")
+            record(seat, k, _in_flight(seat, day, callers[seat], system, w.prompt), None, False, "")
             with lock_for(type(backends[seat]).__name__):
-                receipt, raw = send(backends[seat], system, SendWake(seat, day, w.prompt, dict(w.spans)))
+                receipt, raw = send(callers[seat], system, SendWake(seat, day, w.prompt, dict(w.spans)))
             rec = asdict(receipt)
             proved = rec["transport"] == "ok" and rec["wake_intact"]
             status = pin_status(rec, pin) if proved else ""

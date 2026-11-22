@@ -222,6 +222,7 @@ export interface ComputeChangedData {
 
 export interface ComputeRefundData {
   credits: number;
+  lost: number;
 }
 
 export interface SettingsChangedData {
@@ -249,6 +250,7 @@ export interface TraderClosedData {
 }
 
 export interface TraderSaleData {
+  coin: number;
   visit: string;
   good: string;
   qty: number;

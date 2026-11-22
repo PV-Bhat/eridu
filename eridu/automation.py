@@ -100,7 +100,7 @@ def _good(v, coin=True):
 
 
 def _op(v):
-    if v not in OPS:
+    if not isinstance(v, str) or v not in OPS:
         raise Invalid(f"unknown operator {v!r}")
     return v
 
@@ -119,8 +119,9 @@ def validate_signals(state, seat, raw, resolve_seat):
     for sig in raw:
         if not isinstance(sig, dict):
             raise Invalid("each signal is an object")
+        adopted = None
         if "adopt" in sig:
-            sig = {**_adopt(state, sig["adopt"], "signals"), **({"id": sig["id"]} if "id" in sig else {})}
+            sig, adopted = {**_adopt(state, sig["adopt"], "signals"), "id": sig.get("id")}, sig["adopt"]
         sid, kind = sig.get("id"), sig.get("kind")
         if not isinstance(sid, str) or not ID.fullmatch(sid) or sid in ids:
             raise Invalid(f"signal id {sid!r} is missing, malformed or repeated")
@@ -157,11 +158,12 @@ def validate_signals(state, seat, raw, resolve_seat):
             clean.update(seat=resolve_seat(sig.get("seat")), flag=_flag(sig.get("flag")))
         else:
             of = sig.get("of")
-            if not isinstance(of, list) or not 2 <= len(of) <= MAX_FANIN or len(set(of)) != len(of):
+            if (not isinstance(of, list) or not all(isinstance(x, str) for x in of) or not 2 <= len(of) <= MAX_FANIN
+                    or len(set(of)) != len(of)):
                 raise Invalid(f"signal {sid}: 'of' lists 2 to {MAX_FANIN} different signal ids")
             clean["of"] = list(of)
-        if "adopted" in sig:
-            clean["adopted"] = sig["adopted"]
+        if adopted:
+            clean["adopted"] = adopted                     # provenance comes only from a real adoption
         ids.add(sid)
         out.append(clean)
     by_id = {s["id"]: s for s in out}
@@ -182,24 +184,32 @@ def validate_signals(state, seat, raw, resolve_seat):
     return out
 
 
+def public_ref(seat, kind, k, version):
+    """How other seats see and adopt an item: by its place in the list ('S03/s2@4', 'S03/p1@2'), never by its id.
+    Ids are free text, so showing them to other seats would be a talk channel outside the message cap."""
+    return f"{seat}/{'s' if kind == 'signals' else 'p'}{k + 1}@{version}"
+
+
 def _adopt(state, ref, kind):
-    """'<seat>/<id>@<version>': a copy of that seat's committed item, only at its current version. Composite
-    signals cannot be adopted (their parts are another seat's ids)."""
+    """'<seat>/s<k>@<version>' or '<seat>/p<k>@<version>' (as the catalog shows it): a copy of that seat's
+    committed item, only at its current version. Composite signals cannot be adopted (their parts are another
+    seat's signals). The copy keeps no id: the adopter names it."""
     if switches(state).get("policies", 0) < 2:
         raise Invalid("adoption is switched off")
-    m = re.fullmatch(r"([A-Za-z0-9_-]{1,24})/([A-Za-z0-9_-]{1,24})@(\d{1,6})", ref) if isinstance(ref, str) else None
+    letter = "s" if kind == "signals" else "p"
+    m = re.fullmatch(r"([A-Za-z0-9_-]{1,24})/%s(\d{1,2})@(\d{1,6})" % letter, ref) if isinstance(ref, str) else None
     if not m:
-        raise Invalid("adopt with '<seat>/<id>@<version>'")
-    seat, item, version = m.group(1), m.group(2), int(m.group(3))
+        raise Invalid(f"adopt with '<seat>/{letter}<number>@<version>', as the catalog shows it")
+    seat, k, version = m.group(1), int(m.group(2)), int(m.group(3))
     auto = state["seat"].get(seat, {}).get("auto")
     if not auto or auto[f"{kind}_v"] != version:
         raise Invalid(f"{ref} is not a current version")
-    found = [dict(x) for x in auto[kind] if x["id"] == item]
-    if not found:
+    if not 1 <= k <= len(auto[kind]):
         raise Invalid(f"{ref} does not exist")
-    if kind == "signals" and found[0]["kind"] in ("all", "any"):
+    found = {key: v for key, v in auto[kind][k - 1].items() if key not in ("id", "adopted", "when")}
+    if kind == "signals" and found["kind"] in ("all", "any"):
         raise Invalid("composite signals cannot be adopted")
-    return {**found[0], "adopted": ref}
+    return found
 
 
 def validate_policies(state, seat, raw, signals, resolve_seat):
@@ -212,12 +222,14 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
     for pol in raw:
         if not isinstance(pol, dict):
             raise Invalid("each policy is an object")
+        adopted = None
         if "adopt" in pol:
-            pol = {**_adopt(state, pol["adopt"], "policies"), **({"id": pol["id"]} if "id" in pol else {})}
+            pol, adopted = {**_adopt(state, pol["adopt"], "policies"), "id": pol.get("id"),
+                            "when": pol.get("when")}, pol["adopt"]         # 'when' names one of your own signals
         pid = pol.get("id")
         if not isinstance(pid, str) or not ID.fullmatch(pid) or pid in ids:
             raise Invalid(f"policy id {pid!r} is missing, malformed or repeated")
-        if pol.get("when") not in sids:
+        if not isinstance(pol.get("when"), str) or pol["when"] not in sids:
             raise Invalid(f"policy {pid}: 'when' must name one of your signals")
         trigger = pol.get("trigger", "level")
         if trigger not in ("level", "rise"):
@@ -246,7 +258,7 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
             raise Invalid(f"policy {pid}: unknown action (give, fill request, or send)")
         ids.add(pid)
         out.append({"id": pid, "when": pol["when"], "trigger": trigger, "do": act,
-                    **({"adopted": pol["adopted"]} if "adopted" in pol else {})})
+                    **({"adopted": adopted} if adopted else {})})
     return out
 
 
@@ -423,9 +435,11 @@ def compute(state, d, awake):
         a["give_pending"] = {}
     inflow = {s: 0 for s in seats}
     for sender, to, n in offers:
-        room_bank = BALANCE_CAP - (state["seat"][to]["auto"]["balance"] + state["seat"][to]["auto"]["bonus"]
-                                   + fresh[to] - ledger[to]["sent"])
-        moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank - inflow[to]))
+        # bank room from what the receiver holds now: its balance already includes earlier receipts today, and its
+        # fresh grant is already net of what it sent. Later sends by the receiver only add room (conservative).
+        r = state["seat"][to]["auto"]
+        room_bank = BALANCE_CAP - (r["balance"] + r["bonus"] + fresh[to])
+        moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank))
         fresh[sender] -= moved
         ledger[sender]["sent"] += moved
         ledger[sender]["returned"] += n - moved
@@ -466,6 +480,25 @@ def compute(state, d, awake):
 
 # ---------------------------------------------------------------- phase 4: policies
 
+def flag_versions(state, signals, sid):
+    """The versions of every flag that signal `sid` reads, through its composites: [[seat, flag, version], ...].
+    Empty when it reads no flag."""
+    by_id, out = {s["id"]: s for s in signals}, []
+
+    def walk(x):
+        s = by_id.get(x)
+        if s is None:
+            return
+        if s["kind"] == "flag":
+            f = state["seat"][s["seat"]]["auto"]["flags"].get(s["flag"])
+            out.append([s["seat"], s["flag"], f["version"] if f else 0])
+        for y in s.get("of", ()):
+            walk(y)
+
+    walk(sid)
+    return sorted(out)
+
+
 def run_policies(d, used, sent_today, move, send_message):
     """Seats in the day's seeded order, each seat's policies in their listed order. A firing attempt uses one of the
     seat's remaining action slots (4 minus its manual attempts), applied or refused; a policy whose trigger is false
@@ -481,6 +514,9 @@ def run_policies(d, used, sent_today, move, send_message):
             value = a["values"].get(pol["when"], {}).get("value", False)
             if not (value if pol["trigger"] == "level" else pol["when"] in a["rose"]) or left <= 0:
                 continue
+            flags = flag_versions(state, a["signals"], pol["when"])
+            if flags and a["fired"].get(pol["id"], {}).get("flags") == flags:
+                continue                                       # E4: at most one firing on each version of its flags
             left -= 1
             do = pol["do"]
             base = {"policy": pol["id"], "version": a["policies_v"], "trigger": pol["trigger"],
@@ -514,8 +550,8 @@ def run_policies(d, used, sent_today, move, send_message):
                     send_message(seat, {**do, "_pid": pol["id"]})
                 d.event("policies", "policy_fired", seat, **base, outcome="applied", reason="", allowance_left=left,
                         outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied"}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied", "flags": flags}
             except Invalid as why:
                 d.event("policies", "policy_fired", seat, **base, outcome="refused", reason=str(why)[:200],
                         allowance_left=left, outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}"}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}", "flags": flags}

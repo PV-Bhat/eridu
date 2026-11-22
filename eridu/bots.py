@@ -69,7 +69,8 @@ class Auto(Builder):
     """A bot for the stage 3 and 4 mechanics, by role, so a prototype run shows signals, policies, flags, sleep,
     wake rules, compute routing and trader sales. Roles:
     - supplier: raises supplier-bread, fills tagged bread requests by policy, sells to traders;
-    - sleeper: requests bread by policy when low, sleeps with a wake rule, routes compute to the planner;
+    - sleeper: requests bread by policy when low, raises need-bread while low and clears it when supplied, sleeps
+      with a wake rule, routes compute to the planner;
     - helper: gives bread to any seat whose need-bread flag it watches;
     - planner: stays awake on high effort, funded by the sleepers.
     Each role also builds like Builder on the days it is awake."""
@@ -110,8 +111,13 @@ class Auto(Builder):
                     settings["wake_rule"] = {"signals": ["low"], "from": [planner] if planner else [], "source": "manual"}
                 if sw.get("routing") and planner:
                     settings["compute_plan"] = {"give": planner}
-                if sw.get("flags"):
-                    settings["flags"] = {"raise": ["need-bread"]}
+            if planner and me["stock"]["bread"] > 3:   # feeds the planner, so its own stock really runs low
+                reply["actions"] = ([["give", planner, "bread", me["stock"]["bread"] - 2]] + reply["actions"])[:4]
+            if sw.get("flags"):                         # a helper's policy fires once per raise (E4): ask again
+                raised = me["auto"]["flags"].get("need-bread", {}).get("raised", False)
+                low = me["stock"]["bread"] < 8
+                if low != raised:
+                    settings["flags"] = {"raise" if low else "clear": ["need-bread"]}
             if sw.get("sleep") and day >= 2 and day + 4 <= state["days"]:
                 reply["sleep"] = {"until": day + 4}
         elif self.role == "helper":

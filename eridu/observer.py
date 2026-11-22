@@ -100,9 +100,25 @@ def snapshot(state):
     orders = {oid: {k: o[k] for k in ("id", "opened", "deadline", "basket", "delivered", "escrow", "status")}
               | ({"payout": o["payout"]} if "payout" in o else {}) for oid, o in state["orders"].items()}
     messages = {mid: {k: m[k] for k in ("id", "from", "day", "text", "broadcast", "to", "due", "delivery")}
+                | {"source": m.get("source", "manual")} | {k: m[k] for k in ("policy", "tag") if k in m}
                 for mid, m in state["messages"].items()}
+    traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
+               | {k: v[k] for k in ("premium", "flat") if k in v}
+               for vid, v in state.get("traders", {}).items() if v["announce"] <= state["day"]}
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
-            "wealth": E.wealth(state), "score": E.score(state)}
+            "traders": traders, "wealth": E.wealth(state), "score": E.score(state)}
+
+
+def compute_conserved(day, previous, snap, events):
+    """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
+    close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
+    changed = {e["seat"]: e["data"] for e in events if e["type"] == "compute_changed"}
+    refund = {e["seat"]: e["data"]["credits"] for e in events if e["type"] == "compute_refund"}
+    for seat, t in changed.items():
+        held = lambda v: v["seats"][seat]["auto"]["balance"] + v["seats"][seat]["auto"]["bonus"]
+        flow = t["opening"] + t["grant"] + t["received"] + t["bonus"] - t["spent"] - t["sent"] - t["lost"]
+        if flow != t["closing"] or t["opening"] != held(previous) or t["closing"] + refund.get(seat, 0) != held(snap):
+            raise ExportError(f"day {day}, {seat}: the compute ledger does not balance against the snapshots")
 
 
 def phase_states(previous, events):
@@ -148,6 +164,31 @@ def reconcile(day, state, snap):
                 raise ExportError(f"day {day}, {seat}: the phase states do not end at the snapshot")
 
 
+def complexity(snap):
+    """The settlement's automation on one day: signal and policy counts, signals by composite depth, adoptions, and
+    how many seats automate at all (for the viewer's complexity band)."""
+    out = {"signals": 0, "policies": 0, "depth": {"1": 0, "2": 0, "3": 0}, "adopted": 0, "seats": 0}
+    for seat in snap["seats"].values():
+        a = seat.get("auto")
+        if not a:
+            continue
+        by_id = {s["id"]: s for s in a["signals"]}
+
+        def depth(sid, seen=()):
+            s = by_id.get(sid)
+            if s is None or sid in seen or s["kind"] not in ("all", "any"):
+                return 1
+            return 1 + max(depth(x, seen + (sid,)) for x in s["of"])
+
+        for s in a["signals"]:
+            out["depth"][str(min(3, depth(s["id"])))] += 1
+        out["signals"] += len(a["signals"])
+        out["policies"] += len(a["policies"])
+        out["adopted"] += sum("adopted" in x for x in a["signals"] + a["policies"])
+        out["seats"] += bool(a["signals"] or a["policies"])
+    return out
+
+
 def analyze(snapshots, day_events):
     """The minimal analyzer: daily components and coordination counts, from the snapshots and every public event of
     each committed day (engine and runner events both)."""
@@ -175,7 +216,8 @@ def analyze(snapshots, day_events):
                                            and e["data"]["status"] == "expired"),
                      "refusals": sum(refused.values()),
                      "failed_seats": [e["seat"] for e in events if e["type"] == "wake_resolved"
-                                      and e["data"]["status"] == "failed"]})
+                                      and e["data"]["status"] == "failed"],
+                     "automation": complexity(snap)})
     return days
 
 
@@ -227,6 +269,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         _write(file, snap)
         snap = json.loads(file.read_text(encoding="utf-8"))          # reconcile what was written, not memory
         reconcile(day, state, snap)
+        if day:
+            compute_conserved(day, snapshots[-1], snap, report["events"][day - 1])
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)

@@ -1,7 +1,8 @@
-# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 2
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3
 
 Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
-- Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopts their changes, and the code follows it:
+- Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopted their changes.
+- Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes. The code follows this draft:
   - `eridu/automation.py`;
   - `eridu/traders.py`;
   - `eridu/engine.py`;
@@ -48,7 +49,12 @@ A seat-day is `awake_ok`, `awake_failed` or `sleeping`. Sleeping is never a fail
 - **No orphans:** a signals list that drops a signal still used by a policy or the wake rule is refused.
 - **Rises:** a signal rises on the day it becomes true. Edges are tracked every day.
 - **Versions:** a changed list raises the version. Its first sample never rises, and an edit that changes nothing keeps the version and the edge baseline.
-- **Adoption** (`policies` ≥ 2): `{"adopt": "<seat>/<id>@<version>", "id": local id}` copies a committed item at its current version, to run on the adopter's own inputs. Composite signals cannot be adopted.
+- **Adoption** (`policies` ≥ 2):
+  - Other seats see an item **by its place, never by its id**: `S03/s2@4` is S03's second signal at version 4, and `S03/p1@2` is its first policy. Ids are free text, so showing them would be a talk channel outside the message cap.
+  - `{"adopt": "S03/s2@4", "id": local id}` copies a committed item at its current version, to run on the adopter's own inputs. An adopted policy also needs `"when"`, one of the adopter's own signals.
+  - Composite signals cannot be adopted.
+  - The `adopted` provenance comes only from a real adoption. A reply cannot set it.
+- **The group rule:** signals, policies and the wake rule sent in one reply must fit together. If tomorrow's policies or wake rule would name a missing signal, every one of the three that the reply set is refused.
 
 ## 3. Policies (switch `policies` = 3)
 
@@ -62,8 +68,9 @@ Automatic commission delivery is **not** allowed (B7.3).
 **Slots and caps.**
 - Each seat has **4 action slots a day**. Manual actions use them in reply order, refusals included. Its policies then get what is left: one slot per firing attempt, applied or refused.
 - A policy whose trigger is false, or that finds no slot left, does not fire. A sleeping seat or a seat with no manual actions has all 4.
+- **Flags:** a policy whose signal reads a flag (directly or through a composite) fires at most once on each version of those flags (E4). A firing attempt counts, applied or refused.
 - **Outflow:** a seat's automatic gifts may move at most **40 reference value a day**, checked before anything moves. 13 bread (39) passes; 14 (42) is refused.
-- **Messages:** at most **2 policy messages a day**, and at most one a day for each (recipient, tag, good). They share the **3 a day** message cap with manual messages, and the quotas are reserved before delivery.
+- **Messages:** at most **2 policy messages a day**, and at most one a day for each (recipient, tag, good). They share the **3 a day** message cap with manual messages, and the quotas are reserved before delivery. A manual message to a full inbox (24 waiting) is refused and uses one of the 3, like a failed policy send.
 
 ## 4. Tags and flags
 
@@ -78,10 +85,11 @@ Automatic commission delivery is **not** allowed (B7.3).
 
 ## 5. Sleep (switch `sleep`)
 
-**Sleeping.** Reply `"sleep": {"until": day}` (a later day) or `{"until": "rule"}`. Sleep starts tomorrow. While asleep:
-- the seat is not called;
+**Sleeping.** Reply `"sleep": {"until": day}` (a later day, at most the last day) or `{"until": "rule"}`. Sleep starts tomorrow. While asleep:
+- the seat is not called, and the engine never applies a reply for it;
 - its settings, listings, flags, signals and policies keep working;
-- messages wait for it, up to the 24-message inbox cap.
+- direct messages wait for it, up to the 24-message inbox cap;
+- broadcasts due on a sleeping day are missed ("not shown"), as in stage 1. The manual says so.
 
 **The wake rule.** `settings.wake_rule` is `{"signals": up to 4 own ids, "from": up to 4 seats, "source": "manual"|"any"}`. It is edge-triggered and wakes the seat when:
 - its sleep day comes;
@@ -104,26 +112,28 @@ The precedence is scheduled, then signal, then message. Any wake clears the slee
    - Otherwise yesterday's reply `"compute": {"give": {seat: n}}` sends up to the grant, keeping the low price if the seat is awake.
    - Received, banked and bonus credits are never sent on, and a transfer is one hop.
 3. **Inflow admission,** in fixed seat order: up to **2 × grant** a day, and never past the receiver's bank room. The rest goes back to the sender.
-4. **Charges:** the wake costs its chosen effort, or the highest the balance pays for (at least low).
-5. A sleeping day saves the grant and adds `bank_bonus` whole credits (0 by default) as non-transferable bonus.
+   - The bank room is `cap − (balance + bonus + fresh grant)` at that moment. The balance already includes earlier receipts, and the fresh grant is already net of earlier sends.
+4. **Charges:** the wake costs its chosen effort, or the highest the balance pays for (at least low). The provider call runs at exactly that effort: the runner calls a copy of the backend at that effort, and the audit checks each receipt's effort.
+5. A sleeping day that keeps its whole grant adds `bank_bonus` whole credits (0 by default) as non-transferable bonus. A sleeper that routes its grant gets no bonus.
 6. Anything over the cap spills (bonus first).
+7. **Refunds:** a failed wake's charge comes back, up to the cap. The rest is reported as `lost` in `compute_refund`. The day's ledger entry gets `refund`, and its `closing` is updated.
 
 **Checks.**
-- **Every day balances:** opening + grant + received + bonus − spent − sent − lost = closing. A test checks it.
+- **Every day balances:** opening + grant + received + bonus − spent − sent − lost = closing, and closing + refund = the snapshot's balance. The export checks this for every seat and day from the public events and snapshots alone.
 - **Credits never enter the score:** a test checks that identical economic play with different compute ledgers scores the same.
 
 ## 7. Traders (switch `traders`: off, flat or waves)
 
 **The schedule.**
-- **The same for every N:** 5 visits per run from the seed alone, opening on evenly spaced days. Each is announced **5 days** before it opens, is open for 3 days, and never overlaps another.
+- **The same for every N:** 5 visits per run from the seed alone, opening on evenly spaced days (floor spacing). Each is announced **5 days** before it opens, is open for 3 days, and never overlaps another. A run needs at least 20 days for 5 visits; a shorter run gets as many as fit. The last visit closes on the last day.
 - **Goods and prices:** each visit buys 1 or 2 goods (never coin) at whole-coin prices above the reference price (raw 2–3, processed 5–7).
 - **Quotas:** each good's quota is **3 × N**.
 
-**Selling.** `["sell", visit, good, qty]` uses one action slot and fills `min(qty, stock, quota left)`. Same-day sales fill in the seeded order, and the coin repays debt first. A sale changes the score by `qty × (price − reference price)`.
+**Selling.** `["sell", visit, good, qty]` uses one action slot and fills `min(qty, stock, quota left)`. Same-day sales fill in the seeded order, and the coin repays debt first. A sale changes the score by its coin minus `qty × reference price`.
 
-**The flat baseline** gives the same goods and the same total quantity per good, at the quantity-weighted mean price rounded to a whole coin. It is released evenly over the same days, and unused quota carries over.
+**The flat baseline** is one standing visit from the first opening to the last close. It buys the same goods, the same total quantity per good, for **exactly the same total coin**. Whole coins cannot always give one price, so the first `premium` units of a good pay one coin more than the rest. The quota is released evenly over the span, and unused quota carries over. Unlike the waves, it is open on the days between visits: that continuous demand is the baseline.
 
-**Proofs.** Visits are shown, with proof spans, from their announcement to their close.
+**Proofs.** Visits are shown, with proof spans, from their announcement to their close. Snapshots export every announced visit with its quota and sales.
 
 ## 8. Prompt bounds
 
@@ -142,8 +152,33 @@ The precedence is scheduled, then signal, then message. Any wake clears the slee
 | inbox (direct 3,800, broadcasts 1,700, notices 500) | 6,000 |
 | log | 2,000 |
 
-The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order.
+The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order. tiktoken is required, and its version and encoding are part of the fingerprint, so one fingerprint always renders the same wakes.
 
-## 9. Not in this draft
+A message's proof span covers its **whole line**: sender, day, tag and policy provenance, and text. Exported messages keep their source, tag and policy provenance.
+
+## 9. Audit additions
+
+- Attempts by a sleeping seat are refused in **every** try of a day, aborted tries included.
+- Each attempt's receipt effort must equal the effort the seat's compute bought.
+- Agy reports the effort in its model name, so a pin compares the model without that suffix.
+
+## 10. Changes from draft 2 (Sol's prototype review)
+
+| # | Defect | Change |
+|---|---|---|
+| 1 | Non-string values crashed the runner | Every membership check takes strings only; a fuzz test sends random JSON into every reply key |
+| 2 | Bank room double-counted | Room from current holdings (section 6) |
+| 3 | Gemini kept its configured effort; backends were changed in place | A per-wake copy at the bought effort; the audit checks it |
+| 4 | Refunds left the ledger wrong | Refund in the ledger; `lost` reported; export checks conservation |
+| 5 | A refused replacement left orphans | The group rule (section 2) |
+| 6 | Signal ids were a free-text channel; `adopted` could be forged | Positional refs; provenance only from real adoption |
+| 7 | Sleeper attempts in aborted tries passed; the engine applied sleeper replies | Audit checks every try; `resolve_day` drops sleeper replies |
+| 8 | The tokenizer fallback changed wakes under one fingerprint | tiktoken required and fingerprinted |
+| 9 | Tag headers outside proofs; export dropped tags and traders | Whole-line spans; tags, provenance and traders exported |
+| 10 | Probing a full inbox was free | The attempt uses a message |
+| 11 | Visit count and flat value depended on the horizon and rounding | Floor spacing; exact two-tier flat price |
+| 12 | Reply and rule gaps | Prose with only `sleep` or `effort` decodes; flag-version firing; the manual states the sleep, broadcast and bonus rules |
+
+## 11. Not in this draft
 
 Stateful chains (B7.4) come later, with explicit step, memory and state caps.

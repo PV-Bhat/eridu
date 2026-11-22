@@ -80,7 +80,7 @@ class TestSpansAndAbsence(unittest.TestCase):
         self.assertTrue(any(k.startswith("message:") for k in w.spans))
         for key, (a, b) in w.spans.items():
             if key.startswith("message:"):
-                self.assertEqual(data[a:b], opened["messages"][key.split(":")[1]]["text"].encode("utf-8"))
+                self.assertEqual(data[a:b], W.message_line(opened["messages"][key.split(":")[1]]).encode("utf-8"))
             elif key.startswith("post:"):
                 _, author, version = key.split(":")
                 self.assertEqual(data[a:b], opened["seat"][author]["post"]["text"].encode("utf-8"))
@@ -181,7 +181,7 @@ class TestTokenCeiling(unittest.TestCase):
         data = w.prompt.encode("utf-8")
         for key, (a, b) in w.spans.items():
             if key.startswith("message:"):
-                self.assertEqual(data[a:b], opened["messages"][key.split(":")[1]]["text"].encode("utf-8"))
+                self.assertEqual(data[a:b], W.message_line(opened["messages"][key.split(":")[1]]).encode("utf-8"))
         self.assertEqual(set(w.shown["messages"]), {k.split(":")[1] for k in w.spans if k.startswith("message:")})
         self.assertEqual(sorted(map(tuple, w.shown["posts"])),
                          sorted((k.split(":")[1], int(k.split(":")[2])) for k in w.spans if k.startswith("post:")))

@@ -367,20 +367,14 @@ def _auto_settings(d, seat, settings):
         d.event("actions", "settings_changed", seat, which=which, version=a.get(f"{which}_v", 0), accepted=False,
                 reason=str(why)[:200])
 
+    group = [k for k in ("signals", "policies", "wake_rule") if k in settings]
+    before = {k: a["pending"][k] for k in group if k in a["pending"]}      # to undo the group as one
     signals = a["pending"].get("signals", a["signals"])
     if "signals" in settings:
         try:
             if not sw.get("policies"):
                 raise A.Invalid("signals are switched off")
-            new = A.validate_signals(state, seat, settings["signals"], who)
-            ids = {x["id"] for x in new}
-            policies = a["pending"].get("policies", a["policies"]) if "policies" not in settings else []
-            rule = a["pending"].get("wake_rule", a["wake_rule"]) if "wake_rule" not in settings else None
-            orphan = [p["id"] for p in policies if p["when"] not in ids]
-            orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
-            if orphan:
-                raise A.Invalid(f"this list drops signals still used by {orphan}; change those first")
-            signals = new
+            signals = A.validate_signals(state, seat, settings["signals"], who)
             a["pending"]["signals"] = signals
             d.log(seat, f"signals accepted ({len(signals)}); they start tomorrow")
         except (A.Invalid, Refused) as why:
@@ -426,7 +420,8 @@ def _auto_settings(d, seat, settings):
                     raise A.Invalid("a wake rule is an object")
                 sigs = r.get("signals", []) or []
                 ids = {x["id"] for x in signals}
-                if not isinstance(sigs, list) or any(x not in ids for x in sigs) or len(sigs) > A.MAX_FANIN:
+                if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in ids for x in sigs)
+                        or len(sigs) > A.MAX_FANIN):
                     raise A.Invalid("wake_rule.signals must list at most 4 of your signals")
                 frm = r.get("from", []) or []
                 if not isinstance(frm, list) or len(frm) > A.MAX_FANIN:
@@ -438,6 +433,20 @@ def _auto_settings(d, seat, settings):
             a["pending"]["wake_rule"] = rule
         except (A.Invalid, Refused) as why:
             refuse("wake_rule", why)
+    if group:                                                # what will run tomorrow must name only real signals
+        ids = {x["id"] for x in a["pending"].get("signals", a["signals"])}
+        rule = a["pending"]["wake_rule"] if "wake_rule" in a["pending"] else a["wake_rule"]
+        orphan = [p["id"] for p in a["pending"].get("policies", a["policies"]) if p["when"] not in ids]
+        orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
+        if orphan:
+            for k in group:
+                if a["pending"].get(k, before) is before.get(k, before):
+                    continue                                 # refused already: nothing of this key was set
+                a["pending"].pop(k, None)
+                if k in before:
+                    a["pending"][k] = before[k]
+                refuse(k,f"tomorrow's policies or wake rule would use missing signals {orphan}, so signals, "
+                          "policies and wake_rule in this reply were all refused")
     if "compute_plan" in settings:
         try:
             if not sw.get("routing"):
@@ -473,7 +482,7 @@ def _auto_reply(d, seat, reply):
     if "effort" in reply:
         if not sw.get("compute"):
             d.log(seat, "refused effort: compute is switched off")
-        elif reply["effort"] in A.EFFORT_PRICE:
+        elif isinstance(reply["effort"], str) and reply["effort"] in A.EFFORT_PRICE:
             a["effort_next"] = reply["effort"]
         else:
             d.log(seat, f"refused effort: choose one of {list(A.EFFORT_PRICE)}")
@@ -588,14 +597,14 @@ def _action(d, seat, act, turn):
         if fill == 0:
             raise Refused(f"{vid} buys no more {good} today" if T.available(visit, good, day) == 0
                           else f"you have no {good}")
-        price = visit["price"][good]
+        price, coin = visit["price"][good], T.revenue(visit, good, fill)
         s["stock"][good] -= fill
         visit["sold"][good] += fill
-        receive_coin(s, fill * price)
+        receive_coin(s, coin)
         d.flow("actions", seat, good, -fill, "sale", visit=vid)
-        d.flow("actions", seat, "coin", fill * price, "sale", visit=vid)
-        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price)
-        return f"sell {fill} {good} to {vid} at {price} coin" + (f" (asked {qty})" if fill < qty else "")
+        d.flow("actions", seat, "coin", coin, "sale", visit=vid)
+        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price, coin=coin)
+        return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
         order = _order(state, args[0])
@@ -673,7 +682,10 @@ def _messages(d, seat, messages):
                 waiting = sum(1 for m in state["messages"].values()
                               if not m["broadcast"] and m["delivery"].get(recipients[0]) == "queued")
                 if waiting >= R.PENDING_INBOX:
-                    raise Refused(f"{recipients[0]}'s inbox already holds {R.PENDING_INBOX} waiting messages")
+                    sent += 1                                    # the attempt uses the quota (no free probing)
+                    d.sent[seat] = d.sent.get(seat, 0) + 1
+                    raise Refused(f"{recipients[0]}'s inbox already holds {R.PENDING_INBOX} waiting messages; "
+                                  "the attempt used one of your messages")
             tag = msg.get("tag")
             if tag is not None:
                 if not A.on(state, "tags"):
@@ -954,12 +966,16 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
         t = state["seat"][seat]["auto"]
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost:
-            t["balance"] = min(A.BALANCE_CAP - t["bonus"], t["balance"] + cost)
-            d.event("open", "compute_refund", seat, credits=cost)
+            back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
+            t["balance"] += back
+            if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                t["ledger"][-1] = {**t["ledger"][-1], "refund": back, "closing": t["balance"] + t["bonus"]}
+            d.event("open", "compute_refund", seat, credits=back, lost=cost - back)
+    awake = set(today.get("awake", today["order"]))
     seen("open", state)
     seen("signals", state)
     for turn, seat in enumerate(today["order"]):
-        apply_reply(d, seat, replies.get(seat), turn)
+        apply_reply(d, seat, replies.get(seat) if seat in awake else None, turn)
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
     A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))

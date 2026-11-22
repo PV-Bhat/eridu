@@ -823,6 +823,14 @@ class AgyCLI:
 
     def __init__(self, model="gemini-4-hydrogen", timeout=300, effort=None):
         self.model, self.timeout = agy_model(model, effort), timeout
+        self.base, _, self.effort = self.model.rpartition("-")      # agy's effort is the model name's suffix
+
+    def at_effort(self, effort):
+        """A copy that runs at another effort: agy takes effort only through the model name."""
+        import copy
+        twin = copy.copy(self)
+        twin.model, twin.effort = agy_model(self.base, effort), effort
+        return twin
 
     internal_retries = True   # Eridu's runner sets False
 

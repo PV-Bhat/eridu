@@ -12,11 +12,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
-         "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py"]
+         "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
+         "tests/test_automation.py", "tests/test_review4.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
 TRANSPORT, OBSERVER = "eridu/transport.py", "eridu/observer.py"
+AUTO, TRADERS = "eridu/automation.py", "eridu/traders.py"
 MUTANTS = [
     ("constant fingerprint", RULES, "return hashlib.sha256(json.dumps(tables(), sort_keys=True).encode(\"utf-8\")).hexdigest()",
      "return \"x\""),
@@ -123,6 +125,40 @@ MUTANTS = [
     ("log spans unchecked", AUDIT, "            _need(line in entries or grouped,", "            _need(True or line in entries or grouped,"),
     ("two reply objects accepted", RUNNER, "            if len(found) != 1:", "            if not found:"),
     ("audit skips replay compare", AUDIT, "_need(events == journal_engine[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
+    # stages 3 and 4 and traders, and Sol's prototype review (tests/test_automation.py, tests/test_review4.py)
+    ("bank room double counted", AUTO, "moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank))",
+     "moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank - inflow[to]))"),
+    ("inflow cap off", AUTO, "moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank))", "moved = max(0, min(n, room_bank))"),
+    ("spill off", AUTO, "        if over > 0:                                           # only unused", "        if False:                                           # only unused"),
+    ("routing sends banked credits", AUTO, "            budget = fresh[s] - keep", "            budget = fresh[s] + a[\"balance\"] - keep"),
+    ("refund past the cap", ENGINE, "back = max(0, min(cost, A.BALANCE_CAP - t[\"bonus\"] - t[\"balance\"]))", "back = cost"),
+    ("refund outside the ledger", ENGINE, "            if t[\"ledger\"] and t[\"ledger\"][-1][\"day\"] == state[\"day\"]:", "            if False:"),
+    ("sleeper reply applied", ENGINE, "replies.get(seat) if seat in awake else None", "replies.get(seat)"),
+    ("group rule off", ENGINE, "        if orphan:\n            for k in group:", "        if False:\n            for k in group:"),
+    ("flag versions ignored", AUTO, "            if flags and a[\"fired\"].get(pol[\"id\"], {}).get(\"flags\") == flags:", "            if False:"),
+    ("ids in the catalog", WAKE, "{_signal_text(sig, place.get)}", "{sig['id']} {_signal_text(sig)}"),
+    ("adoption provenance forgeable", AUTO, "        if adopted:\n            clean[\"adopted\"] = adopted",
+     "        if adopted or \"adopted\" in sig:\n            clean[\"adopted\"] = adopted or sig[\"adopted\"]"),
+    ("full inbox is free", ENGINE, "                    sent += 1                                    # the attempt uses the quota",
+     "                    pass                                    # the attempt uses the quota"),
+    ("outflow cap off", AUTO, "                    if outflow + value_out > POLICY_OUTFLOW:\n                        raise Invalid(f\"over the daily automatic outflow of {POLICY_OUTFLOW}\")\n                    move(",
+     "                    move("),
+    ("request filled twice", AUTO, "                    m[\"filled\"] = True", "                    pass"),
+    ("policies ignore spent slots", AUTO, "        left = R.ACTIONS_PER_DAY - used.get(seat, 0)", "        left = R.ACTIONS_PER_DAY"),
+    ("visits overlap", TRADERS, "    count = min(VISITS, span // WINDOW + 1)", "    count = VISITS"),
+    ("flat price rounded", TRADERS, "\"premium\": {g: weighted[g] % totals[g] for g in goods},", "\"premium\": {g: 0 for g in goods},"),
+    ("quota scales with nothing", TRADERS, "v[\"quota\"] = {g: QUOTA_PER_SEAT * n for g in v[\"price\"]}", "v[\"quota\"] = {g: QUOTA_PER_SEAT * 3 for g in v[\"price\"]}"),
+    ("runner ignores bought effort", RUNNER, "callers = {seat: at_effort(backends[seat], efforts.get(seat)) for seat in seats}",
+     "callers = dict(backends)"),
+    ("audit skips aborted-try sleepers", AUDIT, "            _need(dd != day or {a[\"seat\"] for a in rows_of_try} <= set(awake),",
+     "            _need(True or {a[\"seat\"] for a in rows_of_try} <= set(awake),"),
+    ("audit skips effort", AUDIT, "                _need(a[\"receipt\"][\"backend\"] == \"mock\" or not bought.get(seat)",
+     "                _need(True or not bought.get(seat)"),
+    ("message header unproved", WAKE, "            sec.add(line, key=f\"message:{m['id']}\", body=line)\n            shown_msgs.append(m[\"id\"])\n            used += _b(line) + 1\n        else:",
+     "            sec.add(line, key=f\"message:{m['id']}\", body=m[\"text\"])\n            shown_msgs.append(m[\"id\"])\n            used += _b(line) + 1\n        else:"),
+    ("no compute conservation check", OBSERVER, "            compute_conserved(day, snapshots[-1], snap, report[\"events\"][day - 1])", "            pass"),
+    ("tokenizer not fingerprinted", RUNNER, "str(CONTRACT), W.tokenizer_id(),", "str(CONTRACT),"),
+    ("sleep-only prose unread", RUNNER, "\"note\", \"sleep\", \"effort\", \"compute\"}", "\"note\"}"),
 ]
 
 

@@ -93,7 +93,9 @@ def audit(path, keep_states=False, db=None):
             by_seat[a["seat"]].append(a)
         replies, wakes, attempt_rows = {}, {}, {}
         awake = list(opened["today"]["awake"])
-        _need(set(by_seat) <= set(awake), f"day {day}: a sleeping seat has attempts")
+        for (dd, _), rows_of_try in attempts.items():          # every try of the day, aborted ones too
+            _need(dd != day or {a["seat"] for a in rows_of_try} <= set(awake), f"day {day}: a sleeping seat has attempts")
+        bought = opened["today"].get("effort") or {}
         for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
@@ -101,6 +103,10 @@ def audit(path, keep_states=False, db=None):
             _need(tries, f"day {day}, {seat}: no attempt recorded")
             _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)), f"day {day}, {seat}: attempts missing")
             for a in tries:
+                _need(a["receipt"]["backend"] == "mock" or not bought.get(seat)
+                      or a["receipt"]["effort"] == bought[seat],
+                      f"day {day}, {seat}: the call ran at effort {a['receipt']['effort']!r}, not the "
+                      f"{bought.get(seat)!r} its compute bought")
                 _check_receipt(a, seat, day, wake, system)
             took = [a for a in tries if a["accepted"]]
             _need(len(took) <= 1 and (not took or took[0] is tries[-1]),
@@ -203,7 +209,7 @@ def _check_items(opened, seat, wake):
             msg = opened["messages"].get(rest)
             _need(msg is not None and seat in msg["to"] and rest in wake.shown["messages"],
                   f"{seat} was shown {rest}, which was not for it")
-            body = msg["text"]
+            body = W.message_line(msg)                     # the header too: sender, day, tag and provenance
         elif kind == "post":
             author, _, version = rest.rpartition(":")
             _need(author == seat or author in me["subscribe"],

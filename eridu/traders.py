@@ -2,13 +2,16 @@
 preset waves.
 
 - The visit schedule is generated from the seed alone, so it is the same for every N and every model family on a seed:
-  VISITS visits per run, opening on evenly spaced days, each announced NOTICE days before it opens and open for WINDOW
-  days, never overlapping.
+  VISITS visits per run (when the run has at least NOTICE + VISITS x WINDOW days; a shorter run gets as many as fit),
+  opening on evenly spaced days, each announced NOTICE days before it opens and open for WINDOW days, never
+  overlapping. The last visit closes on the last day.
 - Each visit buys 1 or 2 goods (never coin), each with a quota of QUOTA_PER_SEAT x N units and a whole-coin price
   above the reference price.
-- `traders = "flat"` is the matched baseline: the same goods and the same total quantity per good, at the
-  quantity-weighted mean price rounded to a whole coin, released evenly over the same days (unused quota carries over).
-- A sale (`["sell", visit, good, qty]`, one action) fills min(qty, stock, remaining quota) at the visit's price.
+- `traders = "flat"` is the matched baseline: one standing visit from the first opening to the last close, buying the
+  same goods and the same total quantity per good for the same total coin. Whole coins cannot always give one price,
+  so the first `premium` units of a good pay `price + 1` and the rest `price`. The quota is released evenly over the
+  span (unused quota carries over).
+- A sale (`["sell", visit, good, qty]`, one action) fills min(qty, stock, remaining quota); `revenue` prices it.
 """
 
 import random
@@ -29,17 +32,15 @@ def _waves(seed, days):
     if last < first:
         return []
     span = last - first
-    opens = sorted({first + round(i * span / (VISITS - 1)) for i in range(VISITS)}) if VISITS > 1 else [first]
-    out, prev_close = [], 0
+    count = min(VISITS, span // WINDOW + 1)              # floor spacing of at least WINDOW days: never an overlap
+    opens = [first + i * span // (count - 1) for i in range(count)] if count > 1 else [last]
+    out = []
     for i, opens_on in enumerate(opens):
-        if opens_on <= prev_close:                       # never overlap: skip a visit that would
-            continue
         rng = random.Random(f"{seed}:trader:{i}")
         goods = rng.sample(list(R.GOODS), rng.choice((1, 2)))
         want = {g: rng.choice(PRICE_STEPS[R.PRICE[g]]) for g in sorted(goods, key=R.GOODS.index)}
         out.append({"id": f"t{i + 1}", "announce": opens_on - NOTICE, "open": opens_on,
                     "close": opens_on + WINDOW - 1, "price": want})
-        prev_close = opens_on + WINDOW - 1
     return out
 
 
@@ -58,11 +59,18 @@ def schedule(seed, days, n, mode):
         for g, p in v["price"].items():
             totals[g] = totals.get(g, 0) + v["quota"][g]
             weighted[g] = weighted.get(g, 0) + v["quota"][g] * p
-    first, last = waves[0]["announce"] + NOTICE, days
-    flat = {"id": "t0", "announce": waves[0]["announce"], "open": first, "close": last,
-            "price": {g: (2 * weighted[g] + totals[g]) // (2 * totals[g]) for g in sorted(totals, key=R.GOODS.index)},
-            "quota": totals, "sold": {g: 0 for g in totals}, "flat": True}
+    goods = sorted(totals, key=R.GOODS.index)
+    flat = {"id": "t0", "announce": waves[0]["announce"], "open": waves[0]["open"], "close": waves[-1]["close"],
+            "price": {g: weighted[g] // totals[g] for g in goods},
+            "premium": {g: weighted[g] % totals[g] for g in goods},           # units that pay one coin more
+            "quota": {g: totals[g] for g in goods}, "sold": {g: 0 for g in goods}, "flat": True}
     return {"t0": flat}
+
+
+def revenue(visit, good, qty):
+    """The coin for the next `qty` units of a good. Only a flat visit has premium units (they sell first)."""
+    sold, premium = visit["sold"][good], visit.get("premium", {}).get(good, 0)
+    return qty * visit["price"][good] + max(0, min(premium, sold + qty) - min(premium, sold))
 
 
 def available(visit, good, day):

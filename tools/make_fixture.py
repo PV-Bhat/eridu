@@ -1,6 +1,7 @@
 """Record the viewer's test fixtures: bot games exported to viewer/fixtures/<name>/observer (no private files).
 
-    python tools/make_fixture.py
+    python tools/make_fixture.py            # the committed fixtures
+    python tools/make_fixture.py --scale    # viewer/fixtures/scale-run (N = 50), not committed
 """
 
 import shutil
@@ -26,6 +27,8 @@ GAMES = {
     # the prototype: every stage 3 and 4 mechanic and trader waves, played by role bots
     "proto-run": dict(n=8, days=20, seed=11, switches=FULL),
 }
+# the study's largest swarm, for scale checks; too big for git, so it is made only on request (--scale)
+SCALE = {"scale-run": dict(n=50, days=12, seed=13, switches=FULL)}
 
 
 def make(name, n, days, seed, flaky=None, garbage=(), switches=None):
@@ -52,5 +55,5 @@ def make(name, n, days, seed, flaky=None, garbage=(), switches=None):
 
 
 if __name__ == "__main__":
-    for name, spec in GAMES.items():
+    for name, spec in (SCALE if "--scale" in sys.argv else GAMES).items():
         make(name, **spec)

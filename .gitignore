@@ -6,3 +6,5 @@ runs/
 .source_commit
 REVIEW_BRIEF.md
 PROPOSAL_BRIEF.md
+review-media/
+viewer/fixtures/scale-run/

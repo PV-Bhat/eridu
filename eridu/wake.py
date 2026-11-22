@@ -36,13 +36,16 @@ def _manual_tokens(key=()):
 
 
 def count_tokens(text):
-    """(tokens, exact). With tiktoken, the pinned tokenizer's count. Without it, the byte count, an upper bound:
-    every token of a byte-level BPE tokenizer covers at least one byte."""
-    try:
-        import tiktoken
-    except ImportError:
-        return _b(text), False
+    """(tokens, exact): the pinned tokenizer's count. tiktoken is required: a byte-count stand-in would trim
+    differently, so the same fingerprint could render different wakes (Sol, prototype review 8)."""
+    import tiktoken
     return len(tiktoken.get_encoding(R.TOKENIZER).encode(text, disallowed_special=())), True
+
+
+def tokenizer_id():
+    """For the fingerprint: the tokenizer's package version and encoding."""
+    from importlib.metadata import version
+    return f"tiktoken {version('tiktoken')} {R.TOKENIZER}"
 
 
 @dataclass
@@ -87,8 +90,10 @@ signal is evaluated every morning from the open's state and yesterday's facts, e
 the most an open order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: tagged messages shown to you yesterday), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3 deep). A signal
 "rises" on the day it becomes true.""")
     if sw.get("policies", 0) >= 2:
-        out.append("""ADOPTION: {"adopt": "<seat>/<id>@<version>"} copies another seat's signal or policy at its current
-version; it then runs on your own stock and inbox.""")
+        out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "S03/s2@4" is S03's second
+signal at version 4, "S03/p1@2" its first policy. {"adopt": "S03/s2@4", "id": "yourname"} copies that signal at its
+current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
+ids.""")
     if sw.get("policies", 0) >= 3:
         acts = ['{"give": seat, "good": g, "qty": n}']
         if sw.get("tags"):
@@ -101,24 +106,28 @@ version; it then runs on your own stock and inbox.""")
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
 Actions: {"; ".join(acts)}. Policies run after everyone's actions and use what is left of your {R.ACTIONS_PER_DAY}
 daily actions (a refused firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value
-a day. They run while you sleep.""")
+a day. They run while you sleep. Signals, policies and wake_rule sent in one reply must fit together: if tomorrow's
+policies or wake rule would name a signal that does not exist, all three are refused.""")
     if sw.get("tags"):
         out.append(f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
 Policies and inbox signals read tags, never text.""")
     if sw.get("flags"):
         out.append(f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
 raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
-them with flag signals.""")
+them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.""")
     if sw.get("sleep"):
-        out.append("""SLEEP: reply "sleep": {"until": day} or {"until": "rule"} to stop being woken from tomorrow. While
+        out.append("""SLEEP: reply "sleep": {"until": day} (a later day, at most the last day) or {"until": "rule"} to stop being woken
+from tomorrow. While
 asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
 "wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed
-signal rises or a listed seat messages you after your sleep began. Messages wait for you (at most 24).""")
+signal rises or a listed seat messages you after your sleep began. Direct messages wait for you (at most 24); messages
+to all that arrive while you sleep are missed.""")
     if sw.get("compute"):
         parts = [f"""COMPUTE: thinking effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
 high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
 {A.BALANCE_CAP}). Reply "effort": "low"|"medium"|"high" to choose your next wake's effort; if your balance is short,
-you get the highest effort it pays for. A sleeping day saves your whole grant."""]
+you get the highest effort it pays for. A sleeping day saves your whole grant. If a wake fails, its credits come
+back."""]
         if sw.get("transfers"):
             parts.append(f'Reply "compute": {{"give": {{seat: credits}}}} to send some of tomorrow\'s fresh grant '
                          f'(keep {A.EFFORT_PRICE["low"]} if you wake); a seat receives at most {A.INFLOW_CAP} a day.')
@@ -187,7 +196,8 @@ and never takes your stock below keep (qty 0 removes it); "subscribe": up to {R.
 you see in full; "note": your private note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake.
 
 TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one seat or to "all" (at most
-{R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. One post per seat (up to {R.POST_BYTES} bytes),
+{R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A seat holds at most {R.PENDING_INBOX} waiting messages:
+a message to a full inbox is refused and still uses one of yours. One post per seat (up to {R.POST_BYTES} bytes),
 rewritten in place.
 
 {_auto_block}REPLY with one JSON object. Every field is optional, and an empty object does nothing:
@@ -225,6 +235,13 @@ def _tag_header(m):
     return out + (f" [policy {m['policy']}]" if m.get("source") == "policy" else "")
 
 
+def message_line(m):
+    """A message as a wake shows it. Its proof span covers the whole line, header included."""
+    if m["broadcast"]:
+        return f"to all from {m['from']}: {m['text']}"
+    return f"from {m['from']} (day {m['day']})" + _tag_header(m) + f": {m['text']}"
+
+
 def _flags_of(state, seat):
     return sorted(n for n, f in state["seat"][seat]["auto"]["flags"].items() if f["raised"])
 
@@ -248,24 +265,32 @@ def roster_line(state, seat, viewer):
     return line
 
 
+def _price_text(visit, g):
+    extra = visit.get("premium", {}).get(g, 0) - visit["sold"][g]
+    p = visit["price"][g]
+    return f"{p + 1} coin for the next {extra}, then {p}" if extra > 0 else f"{p} coin"
+
+
 def trader_line(visit, day):
-    goods = "; ".join(f"{g} at {p} coin (buys {T.available(visit, g, day)} today)" if visit["open"] <= day
-                      else f"{g} at {p} coin (up to {visit['quota'][g]})" for g, p in visit["price"].items())
+    goods = "; ".join(f"{g} at {_price_text(visit, g)} (buys {T.available(visit, g, day)} today)"
+                      if visit["open"] <= day else f"{g} at {_price_text(visit, g)} (up to {visit['quota'][g]})"
+                      for g in visit["price"])
     when = ("standing, " if visit.get("flat") else "") + f"days {visit['open']}-{visit['close']}"
     state = "OPEN" if visit["open"] <= day else f"opens day {visit['open']}"
     return f"{visit['id']} ({when}, {state}): buys {goods}"
 
 
-def _signal_text(sig):
+def _signal_text(sig, name=lambda x: x):
+    """`name` maps a signal id to how the reader sees it: the id in the seat's own wake, the place elsewhere."""
     k = sig["kind"]
     if k in ("all", "any"):
-        return f"{k}({', '.join(sig['of'])})"
+        return f"{k}({', '.join(name(x) for x in sig['of'])})"
     bits = [sig.get("seat"), sig.get("good"), sig.get("tag"), sig.get("flag")]
     cmp = f" {sig['op']} {sig['n']}" if "op" in sig else ""
-    return f"{k} " + " ".join(str(b) for b in bits if b) + cmp
+    return " ".join([k] + [str(b) for b in bits if b]) + cmp
 
 
-def _policy_text(pol):
+def _policy_text(pol, name=lambda x: x):
     do = pol["do"]
     if "give" in do:
         act = f"give {do['give']} {do['qty']} {do['good']}"
@@ -273,7 +298,7 @@ def _policy_text(pol):
         act = f"fill a request for {do['good']} (up to {do['max']})"
     else:
         act = f"send {do['send']} [{do['tag']} {do['good']} {do['number']}]"
-    return f"when {pol['when']} ({pol['trigger']}) -> {act}"
+    return f"when {name(pol['when'])} ({pol['trigger']}) -> {act}"
 
 
 def render(state, seat, history=()):
@@ -353,7 +378,7 @@ def render(state, seat, history=()):
             for t in a["ledger"][-3:]:
                 sec.add(f"compute day {t['day']}: spent {t['spent']} ({t['effort'] or 'asleep'}), saved {t['saved']}, "
                         f"sent {t['sent']}, received {t['received']}, returned {t['returned']}, lost {t['lost']}, "
-                        f"bonus {t['bonus']}")
+                        f"bonus {t['bonus']}" + (f", refunded {t['refund']} (failed wake)" if t.get("refund") is not None else ""))
         sections.append(sec)
 
     # digest
@@ -428,10 +453,11 @@ def render(state, seat, history=()):
             start = day % len(authors)
             for s in authors[start:] + authors[:start]:
                 a = state["seat"][s]["auto"]
-                for pol in a["policies"]:
-                    sec.add(f"{s}/{pol['id']}@{a['policies_v']}: {_policy_text(pol)}")
-                for sig in a["signals"]:
-                    sec.add(f"{s}/{sig['id']}@{a['signals_v']}: {_signal_text(sig)}")
+                place = {x["id"]: f"s{k + 1}" for k, x in enumerate(a["signals"])}
+                for k, pol in enumerate(a["policies"]):
+                    sec.add(f"{A.public_ref(s, 'policies', k, a['policies_v'])}: {_policy_text(pol, place.get)}")
+                for k, sig in enumerate(a["signals"]):
+                    sec.add(f"{A.public_ref(s, 'signals', k, a['signals_v'])}: {_signal_text(sig, place.get)}")
         else:
             sec.add("no seat has signals or policies yet")
         sections.append(sec)
@@ -472,9 +498,9 @@ def render(state, seat, history=()):
                     key=lambda m: (m["day"], int(m["id"][1:])))
     used, deferred = 0, 0
     for m in direct:
-        line = f"from {m['from']} (day {m['day']})" + _tag_header(m) + f": {m['text']}"
+        line = message_line(m)
         if not deferred and len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
-            sec.add(line, key=f"message:{m['id']}", body=m["text"])
+            sec.add(line, key=f"message:{m['id']}", body=line)
             shown_msgs.append(m["id"])
             used += _b(line) + 1
         else:
@@ -490,9 +516,9 @@ def render(state, seat, history=()):
         casts = casts[k:] + casts[:k]
     used, count = 0, 0
     for m in casts:
-        line = f"to all from {m['from']}: {m['text']}"
+        line = message_line(m)
         if count < BROADCAST_MAX and used + _b(line) + 1 <= INBOX["broadcast"]:
-            sec.add(line, key=f"message:{m['id']}", body=m["text"])
+            sec.add(line, key=f"message:{m['id']}", body=line)
             shown_msgs.append(m["id"])
             used += _b(line) + 1
             count += 1

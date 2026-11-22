@@ -819,10 +819,14 @@
     },
     "compute_refund": {
       "required": [
-        "credits"
+        "credits",
+        "lost"
       ],
       "properties": {
         "credits": {
+          "type": "integer"
+        },
+        "lost": {
           "type": "integer"
         }
       }
@@ -904,9 +908,13 @@
         "visit",
         "good",
         "qty",
-        "price"
+        "price",
+        "coin"
       ],
       "properties": {
+        "coin": {
+          "type": "integer"
+        },
         "visit": {
           "type": "string"
         },

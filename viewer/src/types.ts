@@ -59,7 +59,8 @@ export interface Snapshot {
     due: number; delivery: Record<string, string> }>;
   wealth: number;
   score: number;
-  phases?: Record<string, Record<string, Record<string, number>>>;
+  /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
+  phases?: Record<string, Record<string, { money: number; stock: Record<string, number> }>>;
 }
 
 export interface DaySummary {

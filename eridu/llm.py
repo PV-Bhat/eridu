@@ -165,7 +165,7 @@ class ClaudeCLI:
             except OSError:
                 pass
         meta = {"seconds": round(time.time() - t0, 1), "returncode": proc.returncode,
-                "stderr": proc.stderr.decode("utf-8", "replace")[-500:], "validator": []}
+                "stderr": proc.stderr.decode("utf-8", "replace")[-500:], "validator": [], "sent": prompt}
         final = None
         lines = proc.stdout.decode("utf-8", "replace").splitlines()
         meta.update(model_meta(self.model, *claude_stream_models(lines)))
@@ -447,11 +447,15 @@ class CodexCLI:
     RATE_LIMIT_WAITS = (30, 60, 120, 240)
     sleep = staticmethod(time.sleep)
 
+    internal_retries = True   # Eridu's runner sets False: it makes every provider call a recorded attempt itself
+
     def __call__(self, system, prompt, keys=None):
         waited, t0, timeouts = [], time.time(), []
-        for wait in (*self.RATE_LIMIT_WAITS, None):
+        waits = self.RATE_LIMIT_WAITS if self.internal_retries else ()
+        retries = self.TIMEOUT_RETRIES if self.internal_retries else 0
+        for wait in (*waits, None):
             reply, meta = self._call_once(system, prompt, keys)
-            while meta.get("timed_out") and len(timeouts) < self.TIMEOUT_RETRIES:
+            while meta.get("timed_out") and len(timeouts) < retries:
                 timeouts.append(meta["seconds"])
                 reply, meta = self._call_once(system, prompt, keys)
             if timeouts:
@@ -477,7 +481,8 @@ class CodexCLI:
                                env=codex_env())
             except subprocess.TimeoutExpired:
                 return None, {"seconds": round(time.time() - t0, 1), "returncode": None, "retries": 0,
-                              "timed_out": True, "error": f"codex call timed out after {self.timeout} s"}
+                              "timed_out": True, "error": f"codex call timed out after {self.timeout} s",
+                              "sent": full}
             log = proc.stdout.decode("utf-8", "replace") + proc.stderr.decode("utf-8", "replace")
             try:
                 text = out_file.read_text(encoding="utf-8")
@@ -486,7 +491,8 @@ class CodexCLI:
         finally:
             shutil.rmtree(work, ignore_errors=True)
             shutil.rmtree(outdir, ignore_errors=True)
-        return self.parse(log, text, proc.returncode, round(time.time() - t0, 1), keys)
+        reply, meta = self.parse(log, text, proc.returncode, round(time.time() - t0, 1), keys)
+        return reply, {**meta, "sent": full}
 
     def parse(self, log, text, returncode=0, seconds=0.0, keys=None):
         """A finished call's console output (`--json` events) and -o file text (None if missing) -> (reply, meta).
@@ -646,7 +652,7 @@ class GrokCLI:
         on the command line they exceeded Windows' 32,767-character limit (WinError 206) and every Grok wake failed.
         Only the short no-tools notice stays on the command line, as the system prompt, as agy does."""
         path = os.path.join(work, "prompt.txt")
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="") as f:     # no CRLF translation: spans stay byte-exact
             f.write(f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}")
         cmd = [_exe("grok"), "--prompt-file", path, "-m", self.model, "--output-format", "json",
                "--disable-web-search", "--max-turns", "1", "--cwd", work,
@@ -665,7 +671,10 @@ class GrokCLI:
         work, home = _sandbox_dir(), tempfile.mkdtemp(prefix="eridu-grok-home-")
         t0 = time.time()
         try:
-            proc = subprocess.run(self.command(system, prompt, work), capture_output=True, timeout=self.timeout,
+            cmd = self.command(system, prompt, work)
+            with open(cmd[cmd.index("--prompt-file") + 1], encoding="utf-8", newline="") as f:
+                sent = f.read()                                  # the exact file the CLI will read
+            proc = subprocess.run(cmd, capture_output=True, timeout=self.timeout,
                                   stdin=subprocess.DEVNULL, env=grok_env(home), creationflags=NO_WINDOW)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -673,11 +682,13 @@ class GrokCLI:
         err = proc.stderr.decode("utf-8", "replace")
         reply, meta = self.parse(proc.stdout.decode("utf-8", "replace"), err, proc.returncode,
                                  round(time.time() - t0, 1), keys)
-        return reply, meta, err
+        return reply, {**meta, "sent": sent}, err
+
+    internal_retries = True   # Eridu's runner sets False
 
     def __call__(self, system, prompt, keys=None):
         waited, t0 = [], time.time()
-        for wait in (*self.RATE_LIMIT_WAITS, None):
+        for wait in (*(self.RATE_LIMIT_WAITS if self.internal_retries else ()), None):
             reply, meta, err = self._once(system, prompt, keys)
             if reply is not None or wait is None or not _GROK_BUSY.search(str(meta.get("error", "")) + str(meta.get("raw", "")) + err):
                 break
@@ -813,12 +824,15 @@ class AgyCLI:
     def __init__(self, model="gemini-4-hydrogen", timeout=300, effort=None):
         self.model, self.timeout = agy_model(model, effort), timeout
 
+    internal_retries = True   # Eridu's runner sets False
+
     def __call__(self, system, prompt, keys=None):
         waited, t0 = [], time.time()
-        for wait in (*self.RATE_LIMIT_WAITS, None):
-            out, err, rc, seconds = agy_run(self.model, f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}"
-                                                        f"{JSON_ONLY}", self.timeout)
+        text = f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+        for wait in (*(self.RATE_LIMIT_WAITS if self.internal_retries else ()), None):
+            out, err, rc, seconds = agy_run(self.model, text, self.timeout)
             reply, meta = self.parse(out, err, rc, seconds, keys)
+            meta["sent"] = text                                  # the content of the one stream-json user event
             if reply is not None or wait is None or not _AGY_BUSY.search(meta.get("error", "") + err):
                 break
             wait = round(wait * (1 + 0.25 * random.random()), 1)

@@ -27,8 +27,8 @@
   "states": {}
  },
  "posts": {
-  "absence_checks_expected": 0,
-  "absence_checks_run": 0,
+  "absence_checks_expected": 60,
+  "absence_checks_run": 60,
   "complete": true,
   "leaks": 0,
   "states": {

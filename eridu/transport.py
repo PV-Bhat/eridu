@@ -8,7 +8,6 @@ Real CLI backends must have `keep_raw = True`, so `send` can return the model's 
 
 import hashlib
 import json
-import os
 import subprocess
 import time
 import uuid
@@ -50,6 +49,7 @@ class DispatchReceipt:
     cost_usd: float | None = None
     backend_retries: int = 0    # rate-limit or timeout retries inside this one attempt
     launched: bool = True       # False when a local check blocked the send: nothing reached the provider
+    sent: str = ""              # private: the exact payload the backend captured; never exported
 
 
 def _sha(text):
@@ -63,11 +63,6 @@ def backend_name(backend):
     return "mock"
 
 
-def _transform(backend, prompt):
-    """How the backend changes the wake on its way out: the Grok prompt file is written in text mode."""
-    return prompt.replace("\n", os.linesep) if isinstance(backend, GrokCLI) else prompt
-
-
 def sent_text(backend, system, prompt, keys=None):
     """The exact text each backend sends for this call. tests/test_transport.py pins each one against the
     bytes a fake subprocess receives."""
@@ -76,17 +71,17 @@ def sent_text(backend, system, prompt, keys=None):
     if isinstance(backend, (CodexCLI, AgyCLI)):         # stdin (agy wraps it in one stream-json user event)
         return f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
     if isinstance(backend, GrokCLI):                    # the prompt file
-        return _transform(backend, f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}")
+        return f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
     return prompt
 
 
-_MARK = "<<eridu-wake-mark>>"                              # no newline, so no transform changes it
+_MARK = "<<eridu-wake-mark>>"
 
 
 def wake_position(backend, system, prompt, sent, keys=None):
     """(wake_offset, wake_intact): the wake must sit at the byte offset where this backend puts it."""
     head = sent_text(backend, system, _MARK, keys).split(_MARK)[0]
-    wake = _transform(backend, prompt).encode("utf-8")
+    wake = prompt.encode("utf-8")
     data, offset = sent.encode("utf-8"), len(head.encode("utf-8"))
     if data[offset:offset + len(wake)] == wake:
         return offset, True
@@ -118,11 +113,28 @@ def preflight(backend):
     return None
 
 
+USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens", "reasoning_output_tokens", "total_tokens",
+              "cache_read_input_tokens", "cache_creation_input_tokens", "cached_input_tokens")
+
+
+def _usage(raw):
+    """Only known numeric token counts: provider usage objects can carry anything, and this field is public."""
+    if not isinstance(raw, dict):
+        return None
+    out = {k: raw[k] for k in USAGE_KEYS if isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool)}
+    return out or None
+
+
+def _count(value):
+    if isinstance(value, (list, tuple)):
+        return len(value)
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
 def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, str | None]:
     """Call the backend once, unchanged. Return (receipt, raw reply text or None). The text is returned only when
     the transport is "ok"."""
     name = backend_name(backend)
-    sent = sent_text(backend, system, wake.prompt, keys)
     t0 = time.time()
     blocked, problem = _precheck(backend, name)
     reply, meta = None, {}
@@ -148,8 +160,12 @@ def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, 
         transport, error = "ok", ""
     else:
         transport, error = "failed", meta.get("error") or meta.get("stderr") or f"exit {rc}"
-    if problem:                                         # nothing was sent, so there is nothing to hash or locate
-        sent_sha, offset, intact = "", None, False
+    # The proof is about the payload the backend captured at its process boundary, never a reconstruction. An
+    # in-process callable (a bot or a mock) receives the prompt object itself. A CLI backend that reports no payload
+    # proves nothing.
+    sent = meta.get("sent") if isinstance(meta.get("sent"), str) else (wake.prompt if name == "mock" else None)
+    if problem or sent is None:
+        sent, sent_sha, offset, intact = "", "", None, False
     else:
         sent_sha = _sha(sent)
         offset, intact = wake_position(backend, system, wake.prompt, sent, keys)
@@ -161,8 +177,8 @@ def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, 
         sent_sha256=sent_sha, wake_offset=offset, wake_intact=intact, transport=transport, returncode=rc,
         seconds=float(meta.get("seconds", round(time.time() - t0, 1))), error=str(error)[-500:],
         model_source=str(meta.get("model_source") or ""), effort=str(getattr(backend, "effort", None) or ""),
-        usage=meta.get("usage") if isinstance(meta.get("usage"), dict) else None,
+        usage=_usage(meta.get("usage")),
         cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
-        backend_retries=int(meta.get("retries") or 0) + int(meta.get("timeout_retries") or 0),
-        launched=not problem)
+        backend_retries=_count(meta.get("retries")) + _count(meta.get("timeout_retries")),
+        launched=not problem, sent=sent)
     return receipt, text if transport == "ok" else None

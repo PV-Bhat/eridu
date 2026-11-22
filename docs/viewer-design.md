@@ -45,6 +45,11 @@ The viewer serves three audiences, all from the same data:
 
 The files are physically separate. **`observer/`** is shareable. **`private/`** holds prompts, replies and interviews, and is local only. The exporter writes **only fields on an allowlist** into `observer/`. Tests check public files, served routes and captured clips for private text.
 
+**The boundary, made exact during stage 1** (after Sol's review of the export):
+- **Public:** every game event and what the seats saw of each other. That includes message and post text, and the action arguments that refusals quote, because those are game facts the swarm itself exchanged.
+- **Private:** whole prompts, whole replies, the payloads each backend captured, notes (each seat's private memory) and interviews.
+- **Provider metadata:** token usage is reduced to known numeric fields before it can reach `observer/`.
+
 1. `observer/run_manifest.json`:
    - contract version, run ID, seed, rule fingerprint, N, days;
    - **the phase table;**

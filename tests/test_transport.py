@@ -46,7 +46,7 @@ def grok_out(**extra):
 @pytest.fixture
 def proc(monkeypatch, tmp_path):
     """A fake subprocess layer. `seen["stdin"]` holds the exact bytes a call received (the prompt file for Grok)."""
-    seen = {"stdout": b"", "rc": 0, "calls": 0, "reply": REPLY}
+    seen = {"stdout": b"", "stderr": b"", "rc": 0, "calls": 0, "reply": REPLY}
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     (codex_home / "auth.json").write_text("{}")
@@ -65,7 +65,7 @@ def proc(monkeypatch, tmp_path):
         if "--prompt-file" in cmd:
             seen["stdin"] = Path(cmd[cmd.index("--prompt-file") + 1]).read_bytes()
         out = seen["stdout"](cmd) if callable(seen["stdout"]) else seen["stdout"]
-        return subprocess.CompletedProcess(cmd, seen["rc"], out, b"")
+        return subprocess.CompletedProcess(cmd, seen["rc"], out, seen["stderr"])
 
     class Popen:
         def __init__(self, cmd, **kw):
@@ -76,7 +76,7 @@ def proc(monkeypatch, tmp_path):
             seen["stdin"] = input
             if seen["reply"] is not None:
                 Path(self.cmd[self.cmd.index("-o") + 1]).write_text(seen["reply"], encoding="utf-8")
-            return seen["stdout"], b""
+            return seen["stdout"], seen["stderr"]
 
     monkeypatch.setattr(llm.subprocess, "run", run)
     monkeypatch.setattr(llm.subprocess, "Popen", Popen)
@@ -134,12 +134,12 @@ def test_agy_sends_one_stream_json_event_holding_the_text(proc):
     assert receipt.transport == "ok" and receipt.model_ids == ("gemini-x",)
 
 
-def test_grok_sends_its_prompt_file_with_native_newlines(proc):
+def test_grok_sends_its_prompt_file_byte_exact(proc):
     proc["stdout"] = grok_out()
     receipt, _ = send(raw(GrokCLI("grok-x")), SYSTEM, WAKE)
-    native = WAKE.prompt.replace("\n", os.linesep)
+    assert b"\r\n" not in proc["stdin"]                # no newline translation, so spans stay byte-exact
     assert receipt.sent_sha256 == sha(proc["stdin"]) and receipt.wake_intact and receipt.wake_offset > 0
-    assert wake_bytes_at(proc["stdin"], receipt, native) == native.encode("utf-8")
+    assert wake_bytes_at(proc["stdin"], receipt) == WAKE.prompt.encode("utf-8")
     assert receipt.transport == "ok" and receipt.model_ids == ("grok-x",)
 
 
@@ -154,7 +154,7 @@ def test_a_tampered_moved_or_missing_wake_is_not_intact(backend):
     good = sent_text(backend, SYSTEM, WAKE.prompt)
     offset, intact = wake_position(backend, SYSTEM, WAKE.prompt, good)
     assert intact and offset == good.encode("utf-8").index(WAKE.prompt.encode("utf-8")[:6])
-    native = WAKE.prompt.replace("\n", os.linesep) if isinstance(backend, GrokCLI) else WAKE.prompt
+    native = WAKE.prompt
     tampered = good.replace("héllo", "hello")
     assert wake_position(backend, SYSTEM, WAKE.prompt, tampered) == (None, False)
     assert wake_position(backend, SYSTEM, WAKE.prompt, good.replace(native, "")) == (None, False)
@@ -320,3 +320,62 @@ def test_grok_preflight_passes_and_refuses_personal_context(proc):
 
 def test_a_mock_needs_no_preflight():
     assert preflight(lambda s, p, k=None: (None, {})) is None
+
+
+# ------------------------------------------------------------------ the proof is the captured payload (Sol, stage 1)
+def test_a_cli_backend_that_reports_no_payload_proves_nothing(proc, monkeypatch):
+    proc["stdout"] = claude_out()
+    backend = raw(ClaudeCLI("claude-x"))
+    real = ClaudeCLI.__call__
+
+    def no_payload(self, system, prompt, keys=None):
+        reply, meta = real(self, system, prompt, keys)
+        meta.pop("sent")
+        return reply, meta
+
+    monkeypatch.setattr(ClaudeCLI, "__call__", no_payload)
+    receipt, text = send(backend, SYSTEM, WAKE)
+    assert receipt.transport == "ok" and not receipt.wake_intact and receipt.sent_sha256 == ""
+
+
+def test_a_payload_that_lost_part_of_the_wake_is_not_intact(proc, monkeypatch):
+    proc["stdout"] = claude_out()
+    backend = raw(ClaudeCLI("claude-x"))
+    real = ClaudeCLI.__call__
+
+    def dropped(self, system, prompt, keys=None):
+        reply, meta = real(self, system, prompt.replace("héllo", ""), keys)
+        return reply, meta
+
+    monkeypatch.setattr(ClaudeCLI, "__call__", dropped)
+    receipt, _ = send(backend, SYSTEM, WAKE)
+    assert not receipt.wake_intact
+
+
+def test_usage_keeps_only_numeric_token_counts():
+    def backend(system, prompt, keys=None):
+        return {"actions": []}, {"usage": {"input_tokens": 5, "leak": prompt, "output_tokens": "x"}}
+
+    receipt, _ = send(backend, SYSTEM, WAKE)
+    assert receipt.usage == {"input_tokens": 5}
+
+
+def test_timeout_retry_lists_are_counted():
+    def backend(system, prompt, keys=None):
+        return {"actions": []}, {"timeout_retries": [150.0], "retries": 2}
+
+    receipt, _ = send(backend, SYSTEM, WAKE)
+    assert receipt.backend_retries == 3
+
+
+@pytest.mark.parametrize("backend", [CodexCLI("gpt-x"), AgyCLI("gemini-x"), GrokCLI("grok-x")])
+def test_internal_retries_can_be_switched_off(proc, backend):
+    proc["stdout"] = proc["stderr"] = b"HTTP 429 Too Many Requests: rate limit exceeded, usage limit reached"
+    proc["rc"], proc["reply"] = 1, None
+    backend.sleep = lambda s: None
+    backend(SYSTEM, WAKE.prompt)
+    assert proc["calls"] > 1                           # the legacy behaviour retries a rate limit
+    proc["calls"] = 0
+    backend.internal_retries = False
+    backend(SYSTEM, WAKE.prompt)
+    assert proc["calls"] == 1

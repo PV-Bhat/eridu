@@ -191,3 +191,37 @@ class TestTokenCeiling(unittest.TestCase):
         s2, _ = E.play_day(s, {}, shown={"S00": w.shown})
         later = [m for m, msg in s2["messages"].items() if not msg["broadcast"] and msg["delivery"].get("S00") == "queued"]
         self.assertTrue(later, "trimmed direct messages stay queued")
+
+
+
+class TestReviewTwoOrdering(unittest.TestCase):
+    def roster(self, state, seat):
+        part = W.render(E.open_day(state), seat).prompt.split("## Seats\n")[1].split("\n## ")[0]
+        return [line.split(":")[0] for line in part.splitlines() if not line.startswith("(")]
+
+    def test_rotation_starts_at_its_offset_and_skips_contacts(self):
+        s = E.new_state(list("ABCDEFGHIJ"), seed=1)
+        s["seat"]["A"]["subscribe"] = ["B"]
+        self.assertEqual(self.roster(s, "A"), ["B", "F", "G", "H", "I"])      # day 1: offset 4 in B..J is F
+
+    def test_every_seat_is_shown_within_the_promised_days_whatever_the_subscriptions(self):
+        s = E.new_state(list("ABCDEFGHIJ"), seed=1)
+        seen = set()
+        subs = [[], ["C", "D"], []]
+        for day, sub in zip(range(3), subs):
+            s["day"] = day
+            s["seat"]["A"]["subscribe"] = sub
+            seen |= set(self.roster(s, "A"))
+        self.assertEqual(seen, set("BCDEFGHIJ"))
+
+    def test_an_oversized_older_message_defers_every_later_one(self):
+        s = E.new_state(["A", "Bbbbbbbbbbbbbbbbbbbbbbb", "C"], seed=1)
+        long = "x" * R.MESSAGE_BYTES
+        s, _ = E.play_day(s, {"Bbbbbbbbbbbbbbbbbbbbbbb": {"messages": [{"to": "A", "text": long}] * 3},
+                              "C": {"messages": [{"to": "A", "text": long}] * 3}})
+        s, _ = E.play_day(s, {"C": {"messages": [{"to": "A", "text": "short"}]}})
+        w = W.render(E.open_day(s), "A")
+        shown = [int(m[1:]) for m in w.shown["messages"]]
+        self.assertEqual(shown, sorted(shown))
+        queued = sorted(int(m[1:]) for m, msg in s["messages"].items() if msg["delivery"].get("A") == "queued")
+        self.assertEqual(shown, queued[:len(shown)], "no later message overtakes an older one")

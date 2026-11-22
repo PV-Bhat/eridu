@@ -48,14 +48,17 @@ class Day:
 
 # ---------------------------------------------------------------- state and wealth
 
+_NAME = re.compile(r"[A-Za-z0-9_-]{1,24}")
+
+
 def _key(name):
     return name.casefold()
 
 
 def new_state(seats, seed, days=R.DAYS):
     names = sorted(seats) if all(isinstance(n, str) for n in seats) else None
-    if not names or any(not n or n != n.strip() or n.startswith("@") for n in names):
-        raise ValueError("seat names must be non-empty text, with no surrounding spaces and no leading @")
+    if not names or any(not _NAME.fullmatch(n) for n in names):
+        raise ValueError("seat names must be 1 to 24 ASCII letters, digits, '-' or '_'")
     if len(names) != len({_key(n) for n in names}):
         raise ValueError("seat names must be distinct, ignoring case")
     if any(_key(n) == "all" for n in names):
@@ -321,8 +324,11 @@ def _apply_settings(d, seat, settings):
                 d.log(seat, f"refused subscription {raw!r}: at most {R.MAX_SUBSCRIPTIONS}")
                 continue
             chosen.append(name)
-        s["subscribe"] = chosen
-        d.event("actions", "subscription_changed", seat, seats=chosen)
+        if settings["subscribe"] and not chosen:
+            d.log(seat, "every subscription was refused, so your subscriptions did not change")
+        else:
+            s["subscribe"] = chosen
+            d.event("actions", "subscription_changed", seat, seats=chosen)
     if "note" in settings:
         _set_note(d, seat, settings["note"])
 
@@ -456,7 +462,8 @@ def _move(d, src, dst, good, qty, cause):
 
 
 def _fmt(goods):
-    return ", ".join(f"{q} {g}" for g, q in goods.items())
+    """Goods in the fixed goods order (never dict order: equal states must render equal bytes)."""
+    return ", ".join(f"{goods[g]} {g}" for g in R.TRADABLE if g in goods)
 
 
 def _messages(d, seat, messages):
@@ -498,8 +505,8 @@ def _messages(d, seat, messages):
 
 def _post(d, seat, text):
     s = d.state["seat"][seat]
-    if not isinstance(text, str):
-        d.log(seat, "refused post: it must be text")
+    if not isinstance(text, str) or not text.strip():
+        d.log(seat, "refused post: it must be non-empty text")
     elif _bytes(text) > R.POST_BYTES:
         d.log(seat, f"refused post: {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
     elif text != s["post"]["text"]:                      # the same text again is not a rewrite
@@ -517,9 +524,15 @@ def apply_reply(d, seat, reply, turn):
               kind="notice")
         d.event("actions", "reply_invalid", seat)
         return
-    reply = scrub(reply)
+    try:
+        reply = scrub(reply)
+    except RecursionError:
+        d.log(seat, "your reply was nested too deeply to read, so it counted as an empty reply", kind="notice")
+        d.event("actions", "reply_invalid", seat)
+        return
     settings = reply.get("settings", {})
     if settings is None:
+        d.log(seat, "ignored settings: it was null", kind="notice")
         settings = {}
     if not isinstance(settings, dict):
         d.log(seat, "refused settings: they must be an object")
@@ -530,6 +543,7 @@ def apply_reply(d, seat, reply, turn):
     _apply_settings(d, seat, settings)
     actions = reply.get("actions", [])
     if actions is None:
+        d.log(seat, "ignored actions: it was null", kind="notice")
         actions = []
     if not isinstance(actions, list):
         d.log(seat, "refused actions: they must be a list")
@@ -740,7 +754,7 @@ def mark_shown(state, seat, day, shown):
     """Record what a proved wake showed: {"messages": [ids], "posts": [[author, version], ...]}. Only a queued,
     due message to this seat, or a post version published before today, can be marked; anything else is ignored,
     so a stale or wrong receipt can never create a delivery."""
-    if seat not in state["seat"]:
+    if seat not in state["seat"] or "today" not in state or day != state["day"]:
         return
     for mid in shown.get("messages", ()):
         msg = state["messages"].get(mid)
@@ -748,7 +762,8 @@ def mark_shown(state, seat, day, shown):
             msg["delivery"][seat] = "shown"
     for author, version in shown.get("posts", ()):
         post = state["seat"].get(author, {}).get("post")
-        if post and post["version"] == version >= 1 and post["day"] < day:
+        allowed = author == seat or author in state["seat"][seat]["subscribe"]
+        if post and allowed and post["version"] == version >= 1 and post["day"] < day:
             readers = post["readers"].setdefault(str(version), [])
             if seat not in readers:
                 readers.append(seat)

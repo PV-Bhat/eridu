@@ -5,10 +5,20 @@
   with phase summaries, and aggregates.
 - `out/private/`: prompts, replies and notes. Local only.
 
-The export runs the full delivery audit first and builds every snapshot from the audit's replay, so nothing that
-fails the audit can be exported. Reconciliation: the engine state, the snapshot and the analyzer's aggregate must
-agree on every ledger component, for every seat and day, or the export fails.
+The export holds the journal's write lock for its whole run and reads everything through the same connection as the
+full delivery audit, which runs first. Every snapshot is built from the audit's replay, so nothing that fails the audit,
+and nothing committed after it, can be exported. The output folders are emptied first.
+
+Reconciliation is field by field: each snapshot, read back from disk, must equal the engine state in every coin, debt,
+good, escrow and building, its ledger must equal the values recomputed from those fields, the phase states must end
+at the snapshot, and the analyzer's totals must equal the engine's wealth and score.
+
+What is public (docs/viewer-design.md, section D): every game event and what the seats saw of each other, including
+message and post text and the action arguments that refusals quote. What is private: whole prompts, replies, the
+captured payloads, and notes.
 """
+
+import shutil
 
 import json
 import sqlite3
@@ -20,8 +30,7 @@ from . import contract
 from . import engine as E
 from . import rules as R
 from .audit import audit
-from .journal import Journal
-from .runner import CONTRACT, FAILED_SEATS_ABORT, MAX_ATTEMPTS, MAX_TRIES, STREAK_LIMIT, fingerprint
+from .runner import CONTRACT, FAILED_SEATS_ABORT, MAX_ATTEMPTS, MAX_TRIES, STREAK_LIMIT
 
 PUBLIC_EVENTS = {
     "day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing",
@@ -82,17 +91,52 @@ def snapshot(state):
             "wealth": E.wealth(state), "score": E.score(state)}
 
 
-def phase_summary(events):
-    """What each phase changed, per seat: the flows by cause. Playback replays these in the phase order."""
-    out = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
-    for e in events:
-        if e["type"] == "resource_flow":
-            out[e["phase"]][e["seat"]][f"{e['data']['cause']}:{e['data']['item']}"] += e["data"]["qty"]
-    return {p: {s: dict(v) for s, v in seats.items()} for p, seats in out.items()}
+def phase_states(previous, events):
+    """Each seat's holdings after each phase of the day (money is coin minus debt), built from the previous close
+    and the day's flows. Playback steps through these; the last one must equal the day's snapshot."""
+    holding = {seat: {"money": v["coin"] - v["debt"], "stock": dict(v["stock"])}
+               for seat, v in previous["seats"].items()}
+    out = {}
+    for phase in E.PHASES:
+        for e in events:
+            if e["type"] == "resource_flow" and e["phase"] == phase and e["data"]["cause"] != "settled_escrow":
+                h, d = holding[e["seat"]], e["data"]
+                if d["item"] == "coin":
+                    h["money"] += d["qty"]
+                else:
+                    h["stock"][d["item"]] += d["qty"]
+        out[phase] = {seat: {"money": h["money"], "stock": dict(h["stock"])} for seat, h in holding.items()}
+    return out
+
+
+def reconcile(day, state, snap):
+    """The snapshot read back from disk against the engine, field by field."""
+    for seat in state["seats"]:
+        s, v = state["seat"][seat], snap["seats"][seat]
+        escrow = E.escrow_of(state, seat)
+        if (v["coin"], v["debt"], v["stock"], v["escrow"]) != (s["coin"], s["debt"], s["stock"], escrow):
+            raise ExportError(f"day {day}, {seat}: the snapshot holdings differ from the engine")
+        own = {bid: b for bid, b in state["buildings"].items() if b["owner"] == seat}
+        if {bid: (b["level"], E.book_value(b)) for bid, b in own.items()} != \
+                {bid: (b["level"], b["book_value"]) for bid, b in snap["buildings"].items() if b["owner"] == seat}:
+            raise ExportError(f"day {day}, {seat}: the snapshot buildings differ from the engine")
+        recomputed = {"coin": v["coin"], "debt": v["debt"],
+                      "stock": sum(q * R.PRICE[g] for g, q in v["stock"].items()),
+                      "escrow": sum(q * R.PRICE[g] for g, q in v["escrow"].items()),
+                      "buildings": sum(b["book_value"] for b in snap["buildings"].values() if b["owner"] == seat)}
+        total = recomputed["coin"] - recomputed["debt"] + recomputed["stock"] + recomputed["escrow"] \
+            + recomputed["buildings"]
+        if v["ledger"] != recomputed or v["wealth"] != total or total != E.seat_wealth(state, seat):
+            raise ExportError(f"day {day}, {seat}: the snapshot ledger differs from its own fields or the engine")
+        if day and "phases" in snap:
+            last = snap["phases"]["close"][seat]
+            if (last["money"], last["stock"]) != (s["coin"] - s["debt"], s["stock"]):
+                raise ExportError(f"day {day}, {seat}: the phase states do not end at the snapshot")
 
 
 def analyze(snapshots, day_events):
-    """The minimal analyzer: daily components and coordination counts, from the snapshots and public events."""
+    """The minimal analyzer: daily components and coordination counts, from the snapshots and every public event of
+    each committed day (engine and runner events both)."""
     days = []
     for snap, events in zip(snapshots[1:], day_events):
         kinds = Counter(e["type"] for e in events)
@@ -123,18 +167,30 @@ def analyze(snapshots, day_events):
 
 def export(path, out):
     path, out = Path(path), Path(out)
-    report = audit(path, keep_states=True)
-    config = Journal.read_config(path)
-    with closing(sqlite3.connect(path)) as db:
-        records = [json.loads(r) for (r,) in db.execute("SELECT record FROM events ORDER BY seq")]
+    with closing(sqlite3.connect(path, timeout=30)) as db:
+        db.execute("BEGIN IMMEDIATE")                  # no commit can land between the audit and the files
+        report = audit(path, keep_states=True, db=db)
+        tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        config = json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])
         attempts = db.execute("SELECT day, try, seat, attempt, receipt, prompt, reply, accepted, pin_status "
-                              "FROM attempts ORDER BY day, try, seat, attempt").fetchall()
-        aborted = db.execute("SELECT day, try, reason, failed FROM aborted ORDER BY day, try").fetchall()
-        pins = db.execute("SELECT model, ids, source FROM model_pins").fetchall()
+                              "FROM attempts ORDER BY day, try, seat, attempt").fetchall() if "attempts" in tables else []
+        aborted = db.execute("SELECT day, try, reason, failed FROM aborted ORDER BY day, try").fetchall() \
+            if "aborted" in tables else []
+        pins = db.execute("SELECT model, ids, source FROM model_pins").fetchall() if "model_pins" in tables else []
+        stop = db.execute("SELECT day, reason FROM stopped").fetchone() if "stopped" in tables else None
+        result = _write_export(path, out, report, config, attempts, aborted, pins, stop)
+        db.rollback()
+    return result
+
+
+def _write_export(path, out, report, config, attempts, aborted, pins, stop):
     obs, priv = out / "observer", out / "private"
+    for folder in (obs, priv):
+        if folder.exists():
+            shutil.rmtree(folder)
 
     public = defaultdict(list)
-    for r in records:
+    for r in report["records"]:
         data = r["outcome"]["data"]
         if data["type"] not in PUBLIC_EVENTS:
             raise ExportError(f"event type {data['type']!r} is not on the export allowlist")
@@ -149,15 +205,11 @@ def export(path, out):
     for day, state in enumerate(states):
         snap = snapshot(state)
         if day:
-            snap["phases"] = phase_summary(report["events"][day - 1])
+            snap["phases"] = phase_states(snapshots[-1], report["events"][day - 1])
         file = obs / "snapshots" / f"day-{day:03d}.json"
         _write(file, snap)
         snap = json.loads(file.read_text(encoding="utf-8"))          # reconcile what was written, not memory
-        for seat in state["seats"]:
-            parts = snap["seats"][seat]["ledger"]
-            total = parts["coin"] - parts["debt"] + parts["stock"] + parts["escrow"] + parts["buildings"]
-            if total != E.seat_wealth(state, seat) or snap["seats"][seat]["wealth"] != total:
-                raise ExportError(f"day {day}, {seat}: the snapshot ledger differs from the engine's wealth")
+        reconcile(day, state, snap)
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)
@@ -190,11 +242,11 @@ def export(path, out):
         if notes:
             _write(priv / "notes" / f"day-{day:03d}.json", notes)
 
-    days = analyze(snapshots, report["events"])
+    days = analyze(snapshots, [public[d] for d in range(1, report["days"] + 1)])
     for d, state in zip(days, states[1:]):
         c = d["components"]
         if c["coin"] - c["debt"] + c["stock"] + c["escrow"] + c["buildings"] != E.wealth(state) \
-                or d["score"] != E.score(state):
+                or d["score"] != E.score(state) or d["wealth"] != E.wealth(state):
             raise ExportError(f"day {d['day']}: the aggregate differs from the engine")
     _write(obs / "aggregates" / "daily_summary.json", {"days": days})
 
@@ -205,10 +257,9 @@ def export(path, out):
     final = states[-1]
     _write(obs / "aggregates" / "delivery_audit.json", _delivery(final, report))
     _write(obs / "aggregates" / "compute_summary.json", _compute(attempts))
-    stopped = bool(aborted) and report["days"] < config["days"] and aborted[-1][0] == report["days"] + 1
     _write(obs / "run_manifest.json", {
-        "contract": CONTRACT, "run_id": path.parent.name, "seed": config["seed"], "fingerprint": fingerprint(),
-        "rules_sha256": config.get("rules_sha256"), "n": len(config["seats"]), "days": config["days"],
+        "contract": CONTRACT, "run_id": path.parent.name, "seed": config["seed"], "fingerprint": report["fingerprint"],
+        "rules_sha256": report["fingerprint"], "n": len(config["seats"]), "days": config["days"],
         "seats": config["seats"], "phases": list(E.PHASES), "switches": {"traders": False, "policies": False,
                                                                        "compute": False},
         "stop_rules": {"failed_seats_abort": FAILED_SEATS_ABORT, "max_tries": MAX_TRIES,
@@ -219,8 +270,8 @@ def export(path, out):
                           "unverified" if "unverified" in seat_status[seat] or not seat_status[seat] else "verified"}
                    for seat in config["seats"]},
         "pins": {m: {"ids": json.loads(ids), "source": src} for m, ids, src in pins},
-        "status": "complete" if report["days"] == config["days"] else "stopped" if stopped else "in progress",
-        "stop_reason": aborted[-1][2] if stopped else None, "committed_days": report["days"],
+        "status": "complete" if report["days"] == config["days"] else "stopped" if stop else "in progress",
+        "stop_reason": stop[1] if stop else None, "committed_days": report["days"],
         "aborted_tries": [{"day": d, "try_no": t, "reason": r} for d, t, r, _ in aborted],
         "score": report["score"]})
     return {"days": report["days"], "score": report["score"], "observer": str(obs), "private": str(priv)}

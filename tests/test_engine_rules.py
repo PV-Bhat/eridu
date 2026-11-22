@@ -91,12 +91,13 @@ class TestDefects(unittest.TestCase):
             self.assertEqual(e1, e2)
 
     def test_seat_names_are_validated_and_matched_by_casefold(self):
-        for bad in (["@A", "B"], [" A", "B"], ["", "B"], ["A", "a"], ["all", "B"]):
+        for bad in (["@A", "B"], [" A", "B"], ["", "B"], ["A", "a"], ["all", "B"], ["Σοφία", "B"],
+                    ["X" * 25, "B"], ["A B", "C"], ["\ud800", "B"]):
             with self.assertRaises(ValueError):
                 E.new_state(bad, 1)
-        s = E.new_state(["Σοφία", "B"], 1)
-        s, _ = E.play_day(s, {"B": {"actions": [["give", "σοφίΑ", "bread", 1]]}})
-        self.assertEqual(s["seat"]["Σοφία"]["stock"]["bread"], 13)
+        s = E.new_state(["Ash-1", "B"], 1)
+        s, _ = E.play_day(s, {"B": {"actions": [["give", "@aSH-1", "bread", 1]]}})
+        self.assertEqual(s["seat"]["Ash-1"]["stock"]["bread"], 13)
 
     def test_setup_refuses_bad_days_and_unordered_seeds(self):
         for days in (0, 1.5, True):
@@ -106,12 +107,16 @@ class TestDefects(unittest.TestCase):
             E.new_state(["A", "B"], {"x", "y"})
 
     def test_post_receipts_need_publication_before_today_and_keep_every_version(self):
-        s, _ = play({"post": "hi"})
-        early = copy.deepcopy(s)
-        early["day"] -= 0
+        s, _ = E.play_day(fresh(), {"Ash": {"post": "hi"}, "Birch": {"settings": {"subscribe": ["Ash"]}},
+                                    "Cedar": {"settings": {"subscribe": ["Ash"]}}})
         opened = E.open_day(s)
         E.mark_shown(opened, "Birch", opened["day"], {"posts": [["Ash", 1]]})
         self.assertEqual(opened["seat"]["Ash"]["post"]["readers"], {"1": ["Birch"]})
+        stray = E.open_day(E.play_day(fresh(), {"Ash": {"post": "hi"}})[0])
+        E.mark_shown(stray, "Birch", stray["day"], {"posts": [["Ash", 1]]})
+        self.assertEqual(stray["seat"]["Ash"]["post"]["readers"], {}, "an unsubscribed reader is never credited")
+        E.mark_shown(opened, "Cedar", opened["day"] + 1, {"posts": [["Ash", 1]]})
+        self.assertNotIn("Cedar", opened["seat"]["Ash"]["post"]["readers"]["1"], "a receipt for another day")
         same = E.open_day(s)
         same.pop("today")
         d = E.Day(same)
@@ -396,3 +401,29 @@ class TestMutants(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestReviewTwo(unittest.TestCase):
+    """Engine items from Sol's review of slices 2 to 4 (docs/reviews/stage1-slices2-4-sol-6.2-high.md)."""
+
+    def test_null_fields_are_noted(self):
+        s, _ = play({"actions": None, "settings": None})
+        self.assertEqual(sum("was null" in line["text"] for line in s["log"]["Ash"]), 2)
+
+    def test_an_all_invalid_subscribe_list_keeps_the_old_one(self):
+        s, _ = play({"settings": {"subscribe": ["Birch"]}})
+        s, _ = E.play_day(s, {"Ash": {"settings": {"subscribe": ["INVALID"]}}})
+        self.assertEqual(s["seat"]["Ash"]["subscribe"], ["Birch"])
+        s, _ = E.play_day(s, {"Ash": {"settings": {"subscribe": []}}})
+        self.assertEqual(s["seat"]["Ash"]["subscribe"], [])
+
+    def test_an_empty_post_is_refused(self):
+        s, _ = play({"post": "hello"})
+        s, _ = E.play_day(s, {"Ash": {"post": ""}})
+        self.assertEqual((s["seat"]["Ash"]["post"]["text"], s["seat"]["Ash"]["post"]["version"]), ("hello", 1))
+
+    def test_goods_print_in_fixed_order(self):
+        self.assertEqual(E._fmt({"furniture": 1, "bread": 2, "cloth": 3}), "2 bread, 3 cloth, 1 furniture")
+        self.assertEqual(E._fmt(json.loads(json.dumps({"furniture": 1, "bread": 2}, sort_keys=True))),
+                         E._fmt({"furniture": 1, "bread": 2}))

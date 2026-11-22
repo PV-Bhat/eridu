@@ -251,10 +251,9 @@ def render(state, seat, history=()):
         for s in sorted(group, key=lambda s: (-group[s], state["seats"].index(s))):
             if s not in picked and s != seat and len(picked) < ROSTER_CONTACTS:
                 picked.append(s)
-    rotation = [s for s in others if s not in picked]
-    start = (4 * day) % len(rotation) if rotation else 0
-    rotation = rotation[start:] + rotation[:start]
-    picked += rotation[:ROSTER_ROTATION]
+    start = (ROSTER_ROTATION * day) % len(others) if others else 0
+    walk = [s for s in others[start:] + others[:start] if s not in picked]
+    picked += walk[:ROSTER_ROTATION]
     for s in picked:
         bs = sorted((b for b in state["buildings"].values() if b["owner"] == s and b["type"] != "house"),
                     key=lambda b: (-_output(b), E._bnum(b["id"])))[:2]
@@ -301,7 +300,7 @@ def render(state, seat, history=()):
     used, deferred = 0, 0
     for m in direct:
         line = f"from {m['from']} (day {m['day']}): {m['text']}"
-        if len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
+        if not deferred and len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
             sec.add(line, key=f"message:{m['id']}", body=m["text"])
             shown_msgs.append(m["id"])
             used += _b(line) + 1

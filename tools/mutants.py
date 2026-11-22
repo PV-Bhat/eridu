@@ -11,10 +11,12 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py"]
+TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
+         "tests/test_review2.py", "tests/test_observer.py", "tests/test_transport.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
+TRANSPORT, OBSERVER = "eridu/transport.py", "eridu/observer.py"
 MUTANTS = [
     ("constant fingerprint", RULES, "return hashlib.sha256(json.dumps(tables(), sort_keys=True).encode(\"utf-8\")).hexdigest()",
      "return \"x\""),
@@ -85,6 +87,27 @@ MUTANTS = [
     ("one failed seat aborts", RUNNER, "FAILED_SEATS_ABORT = 2", "FAILED_SEATS_ABORT = 1"),
     ("no retry", RUNNER, "MAX_ATTEMPTS = 2", "MAX_ATTEMPTS = 1"),
     ("audit skips spans", AUDIT, "                checks += _check_spans(opened, seat, wake)", "                checks += 0"),
+    # from Sol's review of slices 2 to 4
+    ("blank sent hash", TRANSPORT, "        sent_sha = _sha(sent)\n", "        sent_sha = \"\"\n"),
+    ("one dispatch id", TRANSPORT, "dispatch_ref=uuid.uuid4().hex,", "dispatch_ref=\"0\" * 32,"),
+    ("audit skips post authorization", AUDIT, "            _need(author == seat or author in me[\"subscribe\"],",
+     "            _need(True,"),
+    ("no public proof events", RUNNER, "            for key, (a, b) in sorted(w.spans.items()):\n                ev(\"channel_delivery_checked\"",
+     "            for key, (a, b) in sorted({}.items()):\n                ev(\"channel_delivery_checked\""),
+    ("dms newest first", WAKE, "                    key=lambda m: (m[\"day\"], int(m[\"id\"][1:])))",
+     "                    key=lambda m: (-m[\"day\"], -int(m[\"id\"][1:])))"),
+    ("broadcast senders reversed", WAKE, "key=lambda m: (order.index(m[\"from\"]), int(m[\"id\"][1:])))",
+     "key=lambda m: (-order.index(m[\"from\"]), int(m[\"id\"][1:])))"),
+    ("only the first subscription", WAKE, "    for author in [seat] + me[\"subscribe\"]:", "    for author in [seat] + me[\"subscribe\"][:1]:"),
+    ("no roster contacts", WAKE, "    for group in (contacted, {s: 0 for s in me[\"subscribe\"]}, partners):",
+     "    for group in ():"),
+    ("expiry order reversed", ENGINE, "    for oid in sorted(state[\"orders\"], key=lambda o: int(o[1:])):\n        order = state[\"orders\"][oid]\n        if order[\"status\"] == \"open\" and (order[\"deadline\"]",
+     "    for oid in sorted(state[\"orders\"], key=lambda o: -int(o[1:])):\n        order = state[\"orders\"][oid]\n        if order[\"status\"] == \"open\" and (order[\"deadline\"]"),
+    ("streak counts only the first try", RUNNER, "WHERE day <= ? GROUP BY day, try, seat) GROUP BY day, seat ORDER BY day\"",
+     "WHERE day <= ? AND try = 1 GROUP BY day, try, seat) GROUP BY day, seat ORDER BY day\""),
+    ("no snapshot reconciliation", OBSERVER, "        reconcile(day, state, snap)\n", "        pass\n"),
+    ("analyzer misses failed seats", OBSERVER, "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolved\"",
+     "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolvedX\""),
     ("audit skips replay compare", AUDIT, "_need(events == journal_events[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
 ]
 
@@ -94,7 +117,12 @@ def run(only=None):
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "repo"
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "runs", "__pycache__", "node_modules",
-                                                                   "reference", "viewer"))
+                                                                   "reference", "fixtures", "assets"))
+        base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *TESTS],
+                              cwd=copy, capture_output=True, text=True)
+        if base.returncode != 0:
+            print(base.stdout[-2000:], base.stderr[-2000:])
+            raise SystemExit("the unmutated tests do not pass, so no mutant result means anything")
         for name, rel, old, new in MUTANTS:
             if only and only not in name:
                 continue
@@ -108,7 +136,11 @@ def run(only=None):
             r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *TESTS],
                                cwd=copy, capture_output=True, text=True)
             path.write_text(text, encoding="utf-8")
-            killed = r.returncode != 0
+            if r.returncode not in (0, 1):                  # pytest: 1 = tests failed; 2+ = could not run
+                print(f"BROKEN   {name}: the tests could not run (exit {r.returncode})")
+                survived.append(name)
+                continue
+            killed = r.returncode == 1
             print(f"{'killed  ' if killed else 'SURVIVED'} {name}")
             if not killed:
                 survived.append(name)

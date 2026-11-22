@@ -1,42 +1,52 @@
-"""Run an Eridu game: one wake per seat per day, with a receipt per send attempt, proofs and stop rules
+"""Run an Eridu game: one wake per seat per day, with a receipt per provider call, proofs and stop rules
 (build plan C2; docs/economy-spec.md, section 4).
 
 The journal's run.sqlite holds the public record (head state and events) and, in private tables, every attempt with
-its prompt and reply text, aborted tries and model pins. The observer export later copies only allowlisted public
-fields out of it.
+its prompt, the exact payload the backend captured, and the reply; aborted tries; durable stops; and model pins. The
+observer export later copies only allowlisted public fields out of it, and only after the full audit passes.
 
 Stop rules:
-- A day is not committed when 2 or more seats fail. It is retried at most twice; a third abort stops the run.
+- A day is not committed when 2 or more seats fail. It is tried at most 3 times; a third abort stops the run.
 - A seat's failure on any try of a day counts once toward its streak. A run stops before committing a day that would
   make any seat fail 3 days in a row.
 - A run stops when an accepted reply answers as a different model than its pin.
+A stop is durable: it is recorded, and `play` refuses to resume a stopped journal.
+
+Every attempt is written the moment its call returns, so a crash never loses a call that reached a provider. A try
+that was interrupted before it committed or aborted is recorded as aborted ("interrupted") at the next start.
 """
 
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
+import time
 from collections import defaultdict
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from . import engine as E
 from . import rules as R
 from . import wake as W
 from .journal import Event, Journal, Source
-from .llm import extract_json, scrub
+from .llm import extract_json
 from .transport import Wake as SendWake
-from .transport import send
+from .transport import backend_name, send
 
-MAX_ATTEMPTS = 2          # sends per seat per try: the first and one retry
-MAX_TRIES = 3             # an aborted day is retried at most twice
+MAX_ATTEMPTS = 2          # provider calls per seat per try: the first and one retry
+MAX_TRIES = 3             # an aborted day is tried at most 3 times
 FAILED_SEATS_ABORT = 2    # this many failed seats abort a day, at every N
 STREAK_LIMIT = 3
+RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limited call (each call is an attempt)
 REPLY_KEYS = {"actions", "settings", "messages", "post", "note"}
 CONTRACT = 1
+_RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
+_SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py")
 
 
 @dataclass(frozen=True)
@@ -51,7 +61,7 @@ class Fact:
 
 
 class RunStopped(RuntimeError):
-    """The run stopped before committing a day. Calling `play` again resumes from the committed head."""
+    """The run stopped before committing a day. A stop is durable: `play` refuses to resume this journal."""
 
 
 class JournalBusy(RuntimeError):
@@ -59,9 +69,12 @@ class JournalBusy(RuntimeError):
 
 
 def fingerprint():
-    """The rule tables and the exact manual: a run can never mix two versions of either."""
-    manual = hashlib.sha256(W.manual().encode("utf-8")).hexdigest()
-    return hashlib.sha256(f"{R.fingerprint()}:{manual}:{CONTRACT}".encode()).hexdigest()
+    """The rule tables, the exact manual, and the source of every module that shapes a prompt, an event or the
+    state. A run can never mix two versions of any of them: any change to the code starts a new journal."""
+    here = Path(__file__).resolve().parent
+    parts = [R.fingerprint(), hashlib.sha256(W.manual().encode("utf-8")).hexdigest(), str(CONTRACT)]
+    parts += [hashlib.sha256((here / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for name in _SOURCES]
+    return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
 
 def _sha(text):
@@ -71,25 +84,47 @@ def _sha(text):
 # ---------------------------------------------------------------- private tables
 
 def _db(path):
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=30)
     db.execute("CREATE TABLE IF NOT EXISTS attempts (day INTEGER, try INTEGER, seat TEXT, attempt INTEGER, "
                "receipt TEXT, prompt TEXT, spans TEXT, shown TEXT, reply TEXT, accepted INTEGER, pin_status TEXT, "
                "PRIMARY KEY (day, try, seat, attempt))")
     db.execute("CREATE TABLE IF NOT EXISTS aborted (day INTEGER, try INTEGER, reason TEXT, failed TEXT, "
                "PRIMARY KEY (day, try))")
+    db.execute("CREATE TABLE IF NOT EXISTS stopped (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER, reason TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS model_pins (model TEXT PRIMARY KEY, ids TEXT NOT NULL, source TEXT)")
     return db
-
-
-def _next_try(path, day):
-    with closing(_db(path)) as db:
-        row = db.execute("SELECT MAX(try) FROM attempts WHERE day = ?", (day,)).fetchone()
-    return (row[0] or 0) + 1
 
 
 def pins(path):
     with closing(_db(path)) as db:
         return {m: (tuple(json.loads(ids)), src) for m, ids, src in db.execute("SELECT * FROM model_pins")}
+
+
+def stop_record(path):
+    with closing(_db(path)) as db:
+        row = db.execute("SELECT day, reason FROM stopped").fetchone()
+    return row
+
+
+def _stop(path, day, reason):
+    with closing(_db(path)) as db, db:
+        db.execute("INSERT OR IGNORE INTO stopped VALUES (1, ?, ?)", (day, reason))
+    raise RunStopped(f"day {day} not committed: {reason}. The run is stopped.")
+
+
+def _close_interrupted(path, day):
+    """Record every earlier try of `day` that neither committed nor aborted (the runner died in it) as aborted."""
+    with closing(_db(path)) as db, db:
+        tries = [t for (t,) in db.execute("SELECT DISTINCT try FROM attempts WHERE day = ?", (day,))]
+        done = {t for (t,) in db.execute("SELECT try FROM aborted WHERE day = ?", (day,))}
+        for t in sorted(set(tries) - done):
+            failed = [s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try = ? GROUP BY seat "
+                                               "HAVING MAX(accepted) = 0", (day, t))]
+            db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)",
+                       (day, t, "interrupted: the runner stopped before this try committed", json.dumps(failed)))
+        row = db.execute("SELECT MAX(t) FROM (SELECT try AS t FROM attempts WHERE day = ? UNION "
+                         "SELECT try FROM aborted WHERE day = ?)", (day, day)).fetchone()
+    return (row[0] or 0) + 1
 
 
 @contextmanager
@@ -129,11 +164,15 @@ def pin_status(receipt, pin):
     return "unverified" if source == "requested" or pin[1] == "requested" else "verified"
 
 
+def model_key(backend):
+    return f"{getattr(backend, 'model', 'bot')}@{getattr(backend, 'effort', None) or ''}"
+
+
 def pin_models(path, backends, probe):
     """Probe each distinct model once, before day 1, and pin it. A resume must resolve to the same pins."""
     stored, seen = pins(path), {}
     for backend in backends.values():
-        key = f"{getattr(backend, 'model', 'bot')}@{getattr(backend, 'effort', None) or ''}"
+        key = model_key(backend)
         if key not in seen:
             seen[key] = probe(backend)
     for key, pin in seen.items():
@@ -147,28 +186,40 @@ def pin_models(path, backends, probe):
     return seen
 
 
-def _model_key(backend):
-    return f"{getattr(backend, 'model', 'bot')}@{getattr(backend, 'effort', None) or ''}"
+def real_backends(models):
+    """{seat: "model@effort"} -> backends for a real run: whole replies kept, and no retries inside a backend (the
+    runner makes every provider call its own recorded attempt)."""
+    from .llm import make_backend
+
+    out = {}
+    for seat, model in models.items():
+        backend = make_backend(model)
+        backend.keep_raw = True
+        backend.internal_retries = False
+        out[seat] = backend
+    return out
 
 
 # ---------------------------------------------------------------- replies
 
 def decode(raw):
-    """A reply object, or the string "unparseable". An empty object is a valid reply."""
+    """A reply object, or the string "unparseable". The reply must be one JSON object: a whole text that parses as
+    something else (an array, a number) is unparseable, never searched for an inner object. Prose around a single
+    object is accepted (lesson 10). An empty object is a valid reply."""
     if raw is None:
         return None
     text = raw.strip()
     if text.startswith("```"):
         text = text.strip("`").removeprefix("json").strip()
     try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            return scrub(obj)
-    except ValueError:
-        pass
-    try:
-        return scrub(extract_json(raw, REPLY_KEYS))
-    except ValueError:
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            obj = extract_json(raw, REPLY_KEYS)
+            if not isinstance(obj, dict):
+                return "unparseable"
+        return E.scrub(obj) if isinstance(obj, dict) else "unparseable"
+    except (ValueError, RecursionError):            # not JSON, or nested too deep to walk
         return "unparseable"
 
 
@@ -181,7 +232,7 @@ def _history(journal, day):
 
 def _streaks(path, committed_day):
     """Each seat's run of failed days at the committed head. A seat fails a day when it failed on any try of that day
-    (no attempt of that try was accepted); it counts once however many tries failed (spec C2)."""
+    (no attempt of that try was accepted); it counts once however many tries failed (C2)."""
     with closing(_db(path)) as db:
         rows = db.execute("SELECT day, seat, MIN(ok) FROM (SELECT day, try, seat, MAX(accepted) AS ok FROM attempts "
                           "WHERE day <= ? GROUP BY day, try, seat) GROUP BY day, seat ORDER BY day",
@@ -205,43 +256,40 @@ def _limits(per_provider):
     return lock_for
 
 
-def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6, probe=None):
-    """Play the journal at `path` to its last day, or resume it. `backends` is {seat: backend}. With `probe`
-    (real runs), every model is pinned before day 1 and checked on every accepted reply."""
+def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6, probe=None,
+         rate_limit_wait=RATE_LIMIT_WAIT):
+    """Play the journal at `path` to its last day, or resume it. `backends` is {seat: backend}. Real backends need
+    `probe`: every model is pinned before day 1 and checked on every accepted reply."""
     if not isinstance(backends, Mapping) or set(backends) != set(seats):
         raise ValueError("give one backend for every seat")
+    if type(days) is not int or days < 1:
+        raise ValueError("days must be a whole number of at least 1")
+    if probe is None and any(backend_name(b) != "mock" for b in backends.values()):
+        raise ValueError("real backends need a probe: their models must be pinned before day 1")
     if not W.count_tokens("x")[1]:
         raise ValueError(f"the {R.TOKENIZER} tokenizer is needed for the token ceiling: pip install tiktoken")
-    config = {"seats": sorted(seats), "seed": str(seed), "days": int(days), "contract": CONTRACT,
-              "models": {s: _model_key(b) for s, b in sorted(backends.items())}}
+    config = {"seats": sorted(seats), "seed": str(seed), "days": days, "contract": CONTRACT,
+              "models": {s: model_key(b) for s, b in sorted(backends.items())}}
     journal = Journal(path, config, fingerprint())
     with _lease(path):
+        stopped = stop_record(path)
+        if stopped:
+            raise RunStopped(f"this run stopped on day {stopped[0]}: {stopped[1]}")
         model_pins = pin_models(path, backends, probe) if probe else pins(path)
         head, state = journal.load()
         state = state if head else E.new_state(seats, seed, days)
         lock_for = _limits(per_provider)
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             while state["day"] < state["days"]:
-                state = _play_day(path, journal, state, backends, pool, lock_for, model_pins)
+                state = _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait)
     return state
 
 
-def _attempts(backend, system, wake, lock_for):
-    out = []
-    for _ in range(MAX_ATTEMPTS):
-        with lock_for(type(backend).__name__):
-            receipt, raw = send(backend, system, SendWake(wake.seat, wake.day, wake.prompt, dict(wake.spans)))
-        out.append((asdict(receipt), raw))
-        if receipt.transport == "ok" and receipt.wake_intact:
-            break
-    return out
-
-
-def _play_day(path, journal, state, backends, pool, lock_for, model_pins):
+def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait):
     day, seats = state["day"] + 1, state["seats"]
-    try_no = _next_try(path, day)
+    try_no = _close_interrupted(path, day)
     if try_no > MAX_TRIES:
-        raise RunStopped(f"day {day} aborted {MAX_TRIES} times")
+        _stop(path, day, f"day {day} was tried {MAX_TRIES} times")
     opened = E.open_day(state)
     history = _history(journal, day)
     system = W.manual()
@@ -250,37 +298,50 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins):
         observe = getattr(backends[seat], "observe", None)
         if observe:
             observe(opened, history)
-    results = dict(zip(seats, pool.map(lambda s: _attempts(backends[s], system, wakes[s], lock_for), seats)))
+    keys = {seat: model_key(backends[seat]) for seat in seats}
+    write = threading.Lock()
+    results = {seat: [] for seat in seats}
 
-    accepted, rows, drift = {}, [], []
-    for seat in seats:
-        pin = model_pins.get(_model_key(backends[seat]))
-        for k, (receipt, raw) in enumerate(results[seat], 1):
-            proved = receipt["transport"] == "ok" and receipt["wake_intact"]
-            status = pin_status(receipt, pin) if proved else ""
-            take = proved and seat not in accepted
-            if take:
-                accepted[seat] = (k, receipt, raw, status)
-                if status == "mismatch":
-                    drift.append(f"{seat} answered as {list(identity(receipt)[0])}, not its pin {list(pin[0])}")
-            rows.append((day, try_no, seat, k, json.dumps(receipt), wakes[seat].prompt,
-                         json.dumps(wakes[seat].spans), json.dumps(wakes[seat].shown), raw, int(take), status))
+    def record(seat, k, receipt, raw, take, status):
+        w = wakes[seat]
+        with write, closing(_db(path)) as db, db:
+            db.execute("INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (day, try_no, seat, k, json.dumps(receipt), w.prompt, json.dumps(w.spans),
+                        json.dumps(w.shown), raw, int(take), status))
+
+    def attempts(seat):
+        pin, w = model_pins.get(keys[seat]), wakes[seat]
+        for k in range(1, MAX_ATTEMPTS + 1):
+            with lock_for(type(backends[seat]).__name__):
+                receipt, raw = send(backends[seat], system, SendWake(seat, day, w.prompt, dict(w.spans)))
+            rec = asdict(receipt)
+            proved = rec["transport"] == "ok" and rec["wake_intact"]
+            status = pin_status(rec, pin) if proved else ""
+            record(seat, k, rec, raw, proved, status)
+            results[seat].append((rec, raw, proved, status))
+            if proved:
+                return
+            if k < MAX_ATTEMPTS and rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
+                time.sleep(rate_limit_wait)
+
+    for future in as_completed([pool.submit(attempts, seat) for seat in seats]):
+        future.result()
+
+    accepted = {seat: (k, rec, raw, status) for seat in seats
+                for k, (rec, raw, proved, status) in enumerate(results[seat], 1) if proved}
+    drift = [f"{s} answered as {list(identity(a[1])[0])}, not its pin {list(model_pins[keys[s]][0])}"
+             for s, a in accepted.items() if a[3] == "mismatch"]
     failed = [s for s in seats if s not in accepted]
-    with closing(_db(path)) as db, db:
-        db.executemany("INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
-
     streak = _streaks(path, state["day"])
-    reasons = []
-    if len(failed) >= FAILED_SEATS_ABORT:
-        reasons.append(f"{len(failed)} seats failed ({', '.join(failed)})")
-    reasons += [f"{s} would fail {streak[s] + 1} days in a row" for s in failed if streak[s] + 1 >= STREAK_LIMIT]
-    reasons += drift
+    streaks = [f"{s} would fail {streak[s] + 1} days in a row" for s in failed if streak[s] + 1 >= STREAK_LIMIT]
+    reasons = ([f"{len(failed)} seats failed ({', '.join(failed)})"] if len(failed) >= FAILED_SEATS_ABORT else [])
+    reasons += streaks + drift
     if reasons:
         reason = "; ".join(reasons)
         with closing(_db(path)) as db, db:
             db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)", (day, try_no, reason, json.dumps(failed)))
-        if drift or any("days in a row" in r for r in reasons) or try_no >= MAX_TRIES:
-            raise RunStopped(f"day {day} try {try_no} not committed: {reason}")
+        if drift or streaks or try_no >= MAX_TRIES:
+            _stop(path, day, reason)
         return state
 
     replies = {}
@@ -291,7 +352,8 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins):
         else:
             replies[seat] = None
     closed, events = E.resolve_day(opened, replies)
-    events += _runner_events(day, try_no, seats, wakes, results, accepted, replies, model_pins, backends, system)
+    attempt_rows = {seat: [(rec, proved, status) for rec, _, proved, status in results[seat]] for seat in seats}
+    events += runner_events(day, try_no, seats, wakes, attempt_rows, replies, system)
     records = []
     for e in events:
         e.setdefault("provenance", "manual" if e["phase"] == "actions" and e["seat"] else "engine")
@@ -300,7 +362,9 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins):
     return closed
 
 
-def _runner_events(day, try_no, seats, wakes, results, accepted, replies, model_pins, backends, system):
+def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system):
+    """The public system events of a committed try, from its wakes and attempt rows only. The audit rebuilds them
+    the same way from the private attempts table and compares them with the journal."""
     out = []
 
     def ev(kind, seat=None, **data):
@@ -312,25 +376,24 @@ def _runner_events(day, try_no, seats, wakes, results, accepted, replies, model_
         tokens, exact = W.count_tokens(total)
         ev("wake_opened", seat, prompt_bytes=len(total.encode("utf-8")), byte_cap=R.WAKE_BYTES, tokens=tokens,
            tokens_exact=exact, token_cap=R.WAKE_TOKENS, omitted=w.omitted, try_no=try_no)
-        pin = model_pins.get(_model_key(backends[seat]))
-        for k, (receipt, _) in enumerate(results[seat], 1):
-            ids, source = identity(receipt)
-            ev("attempt_recorded", seat, attempt=receipt["dispatch_ref"], try_no=try_no, number=k,
-               requested=receipt["model_requested"], reported=list(ids), identity_source=source,
-               pin_status=pin_status(receipt, pin) if receipt["transport"] == "ok" else "",
-               effort=receipt["effort"], usage=receipt["usage"], cost_usd=receipt["cost_usd"],
-               seconds=receipt["seconds"], transport=receipt["transport"], launched=receipt["launched"],
-               backend_retries=receipt["backend_retries"], wake_intact=receipt["wake_intact"],
-               accepted=seat in accepted and accepted[seat][0] == k)
-        if seat in accepted:
-            k, receipt = accepted[seat][0], accepted[seat][1]
-            ev("wake_resolved", seat, status="accepted", attempt=receipt["dispatch_ref"],
+        accepted = None
+        for k, (rec, proved, status) in enumerate(attempt_rows[seat], 1):
+            ids, source = identity(rec)
+            ev("attempt_recorded", seat, attempt=rec["dispatch_ref"], try_no=try_no, number=k,
+               requested=rec["model_requested"], reported=list(ids), identity_source=source, pin_status=status,
+               effort=rec["effort"], usage=rec["usage"], cost_usd=rec["cost_usd"], seconds=rec["seconds"],
+               transport=rec["transport"], launched=rec["launched"], backend_retries=rec["backend_retries"],
+               wake_intact=rec["wake_intact"], accepted=proved)
+            if proved:
+                accepted = rec
+        if accepted:
+            ev("wake_resolved", seat, status="accepted", attempt=accepted["dispatch_ref"],
                reply="unparseable" if replies[seat] == "unparseable" else "parsed")
             for key, (a, b) in sorted(w.spans.items()):
-                ev("channel_delivery_checked", seat, item=key, attempt=receipt["dispatch_ref"],
+                ev("channel_delivery_checked", seat, item=key, attempt=accepted["dispatch_ref"],
                    prompt_sha256=_sha(w.prompt), start=a, end=b,
                    snippet_sha256=hashlib.sha256(w.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
         else:
-            ev("wake_resolved", seat, status="failed", attempts=len(results[seat]))
-    ev("day_tried", None, try_no=try_no, failed=[s for s in seats if s not in accepted])
+            ev("wake_resolved", seat, status="failed", attempts=len(attempt_rows[seat]))
+    ev("day_tried", None, try_no=try_no, failed=[s for s in seats if not any(p for _, p, _ in attempt_rows[s])])
     return out

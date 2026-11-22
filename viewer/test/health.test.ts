@@ -26,7 +26,7 @@ describe("the bot-run fixture", () => {
     expect(by["channel:messages"]).toBe("ok");
     expect(by.pins).toBe("warn");          // bots report only the requested name
     expect(by.stop).toBe("warn");          // the fixture has an aborted try on day 3
-    expect(by.prompt).toBe("warn");        // no tokenizer installed: tokens are a byte bound
+    expect(by.prompt).toBe("ok");          // counted with the pinned tokenizer
     expect(h.status).toBe("warn");
     expect(h.failedByDay[3]).toEqual([]);
     expect(run.manifest.aborted_tries.map((a) => [a.day, a.try_no])).toEqual([[3, 1]]);

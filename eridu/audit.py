@@ -56,7 +56,7 @@ def audit(path, keep_states=False, db=None):
         with closing(sqlite3.connect(path)) as conn:
             return audit(path, keep_states, conn)
     head_day, head_state, config, rows, records = read(db)
-    _need(config.get("rules_sha256") == fingerprint(),
+    _need(config.get("rules_sha256") == fingerprint(config.get("switches")),
           "the journal was written by other code or rules than this audit's (fingerprint mismatch)")
     journal_engine, journal_system, committed_try = defaultdict(list), defaultdict(list), {}
     _need(all(1 <= r["day"] <= head_day for r in records), "the journal has events outside its committed days")
@@ -77,8 +77,8 @@ def audit(path, keep_states=False, db=None):
                                         "shown": json.loads(shown), "reply": reply, "accepted": bool(accepted),
                                         "status": status})
 
-    state = E.new_state(config["seats"], config["seed"], config["days"])
-    system = W.manual()
+    state = E.new_state(config["seats"], config["seed"], config["days"], config.get("switches"))
+    system = W.manual(state["switches"])
     history, proved_items, checks = [], 0, 0
     absence = defaultdict(lambda: {"expected": 0, "run": 0, "leaks": 0})
     states, day_events, day_phases = [state], [], []
@@ -91,7 +91,9 @@ def audit(path, keep_states=False, db=None):
         for a in attempts[(day, committed_try[day])]:
             by_seat[a["seat"]].append(a)
         replies, wakes, attempt_rows = {}, {}, {}
-        for seat in state["seats"]:
+        awake = list(opened["today"]["awake"])
+        _need(set(by_seat) <= set(awake), f"day {day}: a sleeping seat has attempts")
+        for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
             tries = sorted(by_seat.get(seat, []), key=lambda a: a["k"])
@@ -113,7 +115,8 @@ def audit(path, keep_states=False, db=None):
                 replies[seat] = decode(a["reply"])
             else:
                 replies[seat] = None
-        checked = {s for s in state["seats"] if all(_payload_known(a) for a in by_seat.get(s, []))}
+        checked = {s for s in awake if all(_payload_known(a) for a in by_seat.get(s, []))}
+        failed = [s for s in awake if replies.get(s) is None]
         _check_absence(pristine, hist, wakes, checked, absence)
         phases = {}
 
@@ -121,9 +124,10 @@ def audit(path, keep_states=False, db=None):
             phases[name] = {s: {"money": st["seat"][s]["coin"] - st["seat"][s]["debt"],
                                 "stock": dict(st["seat"][s]["stock"])} for s in st["seats"]}
 
-        state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None)
+        state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None, failed=failed)
         _need(events == journal_engine[day], f"day {day}: replayed events differ from the journal")
-        rebuilt = runner_events(day, committed_try[day], state["seats"], wakes, attempt_rows, replies, system)
+        rebuilt = runner_events(day, committed_try[day], awake, wakes, attempt_rows, replies, system,
+                                asleep=[s for s in state["seats"] if s not in awake])
         _need(json.loads(json.dumps(rebuilt)) == journal_system[day],
               f"day {day}: the public proof and attempt events differ from the private record")
         history = [e for e in history + events if e["type"] in ("resource_flow", "message_queued")]

@@ -3,114 +3,923 @@
   "contract": 1,
   "envelope": {
     "type": "object",
-    "required": ["day", "phase", "type", "seat", "data", "provenance", "seq", "try", "phase_order"],
+    "required": [
+      "day",
+      "phase",
+      "type",
+      "seat",
+      "data",
+      "provenance",
+      "seq",
+      "try",
+      "phase_order"
+    ],
     "additionalProperties": false,
     "properties": {
-      "day": {"type": "integer", "minimum": 1},
-      "phase": {"enum": ["open", "signals", "actions", "policies", "production", "consumption", "close"]},
-      "type": {"type": "string"},
-      "seat": {"type": ["string", "null"]},
-      "data": {"type": "object"},
-      "provenance": {"enum": ["engine", "manual", "system"]},
-      "seq": {"type": "integer", "minimum": 1},
-      "try": {"type": "integer", "minimum": 1},
-      "phase_order": {"type": "integer", "minimum": 0}
+      "day": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "phase": {
+        "enum": [
+          "open",
+          "signals",
+          "actions",
+          "policies",
+          "production",
+          "consumption",
+          "close"
+        ]
+      },
+      "type": {
+        "type": "string"
+      },
+      "seat": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "data": {
+        "type": "object"
+      },
+      "provenance": {
+        "enum": [
+          "engine",
+          "manual",
+          "system"
+        ]
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "try": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "phase_order": {
+        "type": "integer",
+        "minimum": 0
+      }
     }
   },
   "types": {
-    "day_started": {"required": ["order"], "properties": {"order": {"type": "array", "items": {"type": "string"}}}},
-    "population_changed": {"required": ["workers"], "properties": {"workers": {"type": "integer", "minimum": 0}}},
+    "day_started": {
+      "required": [
+        "order"
+      ],
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "population_changed": {
+      "required": [
+        "workers"
+      ],
+      "properties": {
+        "workers": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "resource_flow": {
-      "required": ["item", "qty", "cause"],
+      "required": [
+        "item",
+        "qty",
+        "cause"
+      ],
       "properties": {
-        "item": {"enum": ["grain", "flax", "timber", "clay", "bread", "cloth", "bricks", "furniture", "coin"]},
-        "qty": {"type": "integer"},
-        "cause": {"enum": ["tax", "upkeep", "production", "processing", "consumption", "cost", "refund", "give", "take",
-                           "escrow_in", "escrow_out", "settled_escrow", "payout"]},
-        "building": {"type": "string"},
-        "counterpart": {"type": "string"},
-        "order": {"type": "string"},
-        "repaid_debt": {"type": "integer", "minimum": 0}
+        "item": {
+          "enum": [
+            "grain",
+            "flax",
+            "timber",
+            "clay",
+            "bread",
+            "cloth",
+            "bricks",
+            "furniture",
+            "coin"
+          ]
+        },
+        "qty": {
+          "type": "integer"
+        },
+        "cause": {
+          "enum": [
+            "tax",
+            "upkeep",
+            "production",
+            "processing",
+            "consumption",
+            "cost",
+            "refund",
+            "give",
+            "take",
+            "escrow_in",
+            "escrow_out",
+            "settled_escrow",
+            "payout",
+            "sale"
+          ]
+        },
+        "building": {
+          "type": "string"
+        },
+        "counterpart": {
+          "type": "string"
+        },
+        "order": {
+          "type": "string"
+        },
+        "repaid_debt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visit": {
+          "type": "string"
+        }
       }
     },
-    "building_placed": {"required": ["building", "building_type"],
-                        "properties": {"building": {"type": "string"}, "building_type": {"type": "string"}}},
+    "building_placed": {
+      "required": [
+        "building",
+        "building_type"
+      ],
+      "properties": {
+        "building": {
+          "type": "string"
+        },
+        "building_type": {
+          "type": "string"
+        }
+      }
+    },
     "building_state_changed": {
-      "required": ["building", "state"],
+      "required": [
+        "building",
+        "state"
+      ],
       "properties": {
-        "building": {"type": "string"},
-        "state": {"enum": ["upgrading", "active", "demolished", "active_level"]},
-        "level": {"type": "integer"},
-        "active": {"type": "integer"},
-        "book_value": {"type": "integer"}
+        "building": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "upgrading",
+            "active",
+            "demolished",
+            "active_level"
+          ]
+        },
+        "level": {
+          "type": "integer"
+        },
+        "active": {
+          "type": "integer"
+        },
+        "book_value": {
+          "type": "integer"
+        }
       }
     },
-    "staffing": {"required": ["workers", "idle", "buildings"],
-                 "properties": {"workers": {"type": "integer"}, "idle": {"type": "integer"},
-                                "buildings": {"type": "object"}}},
-    "listing_changed": {"required": ["good", "remaining", "keep"],
-                        "properties": {"good": {"type": "string"}, "remaining": {"type": "integer"},
-                                       "keep": {"type": "integer"}}},
-    "subscription_changed": {"required": ["seats"], "properties": {"seats": {"type": "array", "items": {"type": "string"}}}},
-    "action_applied": {"required": ["action", "result"],
-                       "properties": {"action": {"type": "string"}, "result": {"type": "string"}}},
-    "action_refused": {"required": ["action", "reason", "charged"],
-                       "properties": {"action": {"type": "string"}, "reason": {"type": "string"},
-                                      "charged": {"type": "boolean"}}},
-    "reply_invalid": {"required": [], "properties": {}},
-    "message_queued": {"required": ["message", "to", "bytes"],
-                       "properties": {"message": {"type": "string"}, "to": {"type": "string"},
-                                      "bytes": {"type": "integer"}}},
-    "message_expired": {"required": ["message", "recipient"],
-                        "properties": {"message": {"type": "string"}, "recipient": {"type": "string"}}},
-    "post_published": {"required": ["version", "bytes"],
-                       "properties": {"version": {"type": "integer"}, "bytes": {"type": "integer"}}},
-    "commission_opened": {"required": ["order", "deadline", "basket"],
-                          "properties": {"order": {"type": "string"}, "deadline": {"type": "integer"},
-                                         "basket": {"type": "object"}}},
-    "commission_progressed": {"required": ["order", "good", "qty"],
-                              "properties": {"order": {"type": "string"}, "good": {"type": "string"},
-                                             "qty": {"type": "integer", "minimum": 1}}},
-    "commission_closed": {"required": ["order", "status"],
-                          "properties": {"order": {"type": "string"}, "status": {"enum": ["settled", "expired"]},
-                                         "payout": {"type": "object"}}},
-    "day_committed": {"required": ["wealth", "score"],
-                      "properties": {"wealth": {"type": "integer"}, "score": {"type": "integer"}}},
+    "staffing": {
+      "required": [
+        "workers",
+        "idle",
+        "buildings"
+      ],
+      "properties": {
+        "workers": {
+          "type": "integer"
+        },
+        "idle": {
+          "type": "integer"
+        },
+        "buildings": {
+          "type": "object"
+        }
+      }
+    },
+    "listing_changed": {
+      "required": [
+        "good",
+        "remaining",
+        "keep"
+      ],
+      "properties": {
+        "good": {
+          "type": "string"
+        },
+        "remaining": {
+          "type": "integer"
+        },
+        "keep": {
+          "type": "integer"
+        }
+      }
+    },
+    "subscription_changed": {
+      "required": [
+        "seats"
+      ],
+      "properties": {
+        "seats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "action_applied": {
+      "required": [
+        "action",
+        "result"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        }
+      }
+    },
+    "action_refused": {
+      "required": [
+        "action",
+        "reason",
+        "charged"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "charged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reply_invalid": {
+      "required": [],
+      "properties": {}
+    },
+    "message_queued": {
+      "required": [
+        "message",
+        "to",
+        "bytes"
+      ],
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      }
+    },
+    "message_expired": {
+      "required": [
+        "message",
+        "recipient"
+      ],
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "recipient": {
+          "type": "string"
+        }
+      }
+    },
+    "post_published": {
+      "required": [
+        "version",
+        "bytes"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      }
+    },
+    "commission_opened": {
+      "required": [
+        "order",
+        "deadline",
+        "basket"
+      ],
+      "properties": {
+        "order": {
+          "type": "string"
+        },
+        "deadline": {
+          "type": "integer"
+        },
+        "basket": {
+          "type": "object"
+        }
+      }
+    },
+    "commission_progressed": {
+      "required": [
+        "order",
+        "good",
+        "qty"
+      ],
+      "properties": {
+        "order": {
+          "type": "string"
+        },
+        "good": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "commission_closed": {
+      "required": [
+        "order",
+        "status"
+      ],
+      "properties": {
+        "order": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "settled",
+            "expired"
+          ]
+        },
+        "payout": {
+          "type": "object"
+        }
+      }
+    },
+    "day_committed": {
+      "required": [
+        "wealth",
+        "score"
+      ],
+      "properties": {
+        "wealth": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        }
+      }
+    },
     "wake_opened": {
-      "required": ["prompt_bytes", "byte_cap", "tokens", "tokens_exact", "token_cap", "omitted", "try_no"],
-      "properties": {"prompt_bytes": {"type": "integer"}, "byte_cap": {"type": "integer"},
-                     "tokens": {"type": "integer"}, "tokens_exact": {"type": "boolean"},
-                     "token_cap": {"type": "integer"}, "omitted": {"type": "object"}, "try_no": {"type": "integer"}}
+      "required": [
+        "prompt_bytes",
+        "byte_cap",
+        "tokens",
+        "tokens_exact",
+        "token_cap",
+        "omitted",
+        "try_no"
+      ],
+      "properties": {
+        "prompt_bytes": {
+          "type": "integer"
+        },
+        "byte_cap": {
+          "type": "integer"
+        },
+        "tokens": {
+          "type": "integer"
+        },
+        "tokens_exact": {
+          "type": "boolean"
+        },
+        "token_cap": {
+          "type": "integer"
+        },
+        "omitted": {
+          "type": "object"
+        },
+        "try_no": {
+          "type": "integer"
+        }
+      }
     },
     "attempt_recorded": {
-      "required": ["attempt", "try_no", "number", "requested", "reported", "identity_source", "pin_status", "effort",
-                   "usage", "cost_usd", "seconds", "transport", "launched", "backend_retries", "wake_intact", "accepted"],
+      "required": [
+        "attempt",
+        "try_no",
+        "number",
+        "requested",
+        "reported",
+        "identity_source",
+        "pin_status",
+        "effort",
+        "usage",
+        "cost_usd",
+        "seconds",
+        "transport",
+        "launched",
+        "backend_retries",
+        "wake_intact",
+        "accepted"
+      ],
       "properties": {
-        "attempt": {"type": "string"}, "try_no": {"type": "integer"}, "number": {"type": "integer"},
-        "requested": {"type": "string"}, "reported": {"type": "array", "items": {"type": "string"}},
-        "identity_source": {"type": "string"},
-        "pin_status": {"enum": ["", "verified", "unverified", "mismatch"]},
-        "effort": {"type": "string"}, "usage": {"type": ["object", "null"]}, "cost_usd": {"type": ["number", "null"]},
-        "seconds": {"type": "number"},
-        "transport": {"enum": ["ok", "failed", "timeout", "tool_use", "isolation_failed", "interrupted"]},
-        "launched": {"type": "boolean"}, "backend_retries": {"type": "integer"}, "wake_intact": {"type": "boolean"},
-        "accepted": {"type": "boolean"}
+        "attempt": {
+          "type": "string"
+        },
+        "try_no": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "requested": {
+          "type": "string"
+        },
+        "reported": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "identity_source": {
+          "type": "string"
+        },
+        "pin_status": {
+          "enum": [
+            "",
+            "verified",
+            "unverified",
+            "mismatch"
+          ]
+        },
+        "effort": {
+          "type": "string"
+        },
+        "usage": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "transport": {
+          "enum": [
+            "ok",
+            "failed",
+            "timeout",
+            "tool_use",
+            "isolation_failed",
+            "interrupted"
+          ]
+        },
+        "launched": {
+          "type": "boolean"
+        },
+        "backend_retries": {
+          "type": "integer"
+        },
+        "wake_intact": {
+          "type": "boolean"
+        },
+        "accepted": {
+          "type": "boolean"
+        }
       }
     },
-    "wake_resolved": {"required": ["status"],
-                      "properties": {"status": {"enum": ["accepted", "failed"]}, "attempt": {"type": "string"},
-                                     "reply": {"enum": ["parsed", "unparseable"]}, "attempts": {"type": "integer"}}},
-    "channel_delivery_checked": {
-      "required": ["item", "attempt", "prompt_sha256", "start", "end", "snippet_sha256", "status"],
-      "properties": {"item": {"type": "string"}, "attempt": {"type": "string"}, "prompt_sha256": {"type": "string"},
-                     "start": {"type": "integer"}, "end": {"type": "integer"}, "snippet_sha256": {"type": "string"},
-                     "status": {"enum": ["proved"]}}
+    "wake_resolved": {
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "accepted",
+            "failed"
+          ]
+        },
+        "attempt": {
+          "type": "string"
+        },
+        "reply": {
+          "enum": [
+            "parsed",
+            "unparseable"
+          ]
+        },
+        "attempts": {
+          "type": "integer"
+        }
+      }
     },
-    "day_aborted": {"required": ["try_no", "reason", "failed", "rolled_back"],
-                    "properties": {"try_no": {"type": "integer"}, "reason": {"type": "string"},
-                                   "failed": {"type": "array", "items": {"type": "string"}},
-                                   "rolled_back": {"type": "boolean"}}},
-    "day_tried": {"required": ["try_no", "failed"],
-                  "properties": {"try_no": {"type": "integer"}, "failed": {"type": "array", "items": {"type": "string"}}}}
+    "channel_delivery_checked": {
+      "required": [
+        "item",
+        "attempt",
+        "prompt_sha256",
+        "start",
+        "end",
+        "snippet_sha256",
+        "status"
+      ],
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "string"
+        },
+        "prompt_sha256": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer"
+        },
+        "end": {
+          "type": "integer"
+        },
+        "snippet_sha256": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "proved"
+          ]
+        }
+      }
+    },
+    "day_aborted": {
+      "required": [
+        "try_no",
+        "reason",
+        "failed",
+        "rolled_back"
+      ],
+      "properties": {
+        "try_no": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rolled_back": {
+          "type": "boolean"
+        }
+      }
+    },
+    "day_tried": {
+      "required": [
+        "try_no",
+        "failed"
+      ],
+      "properties": {
+        "try_no": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "asleep": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "signal_evaluated": {
+      "required": [
+        "signal",
+        "version",
+        "value",
+        "number",
+        "rose"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rose": {
+          "type": "boolean"
+        }
+      }
+    },
+    "policy_fired": {
+      "required": [
+        "policy",
+        "version",
+        "trigger",
+        "do",
+        "outcome",
+        "reason",
+        "allowance_left",
+        "outflow_value"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "trigger": {
+          "enum": [
+            "level",
+            "rise"
+          ]
+        },
+        "do": {
+          "enum": [
+            "give",
+            "fill",
+            "send"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "applied",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "allowance_left": {
+          "type": "integer"
+        },
+        "outflow_value": {
+          "type": "integer"
+        }
+      }
+    },
+    "flag_changed": {
+      "required": [
+        "flag",
+        "raised",
+        "version"
+      ],
+      "properties": {
+        "flag": {
+          "type": "string"
+        },
+        "raised": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer"
+        }
+      }
+    },
+    "sleep_changed": {
+      "required": [
+        "asleep",
+        "until"
+      ],
+      "properties": {
+        "asleep": {
+          "type": "boolean"
+        },
+        "until": {
+          "type": "string"
+        }
+      }
+    },
+    "wake_gate": {
+      "required": [
+        "woke",
+        "cause"
+      ],
+      "properties": {
+        "woke": {
+          "type": "boolean"
+        },
+        "cause": {
+          "type": "string"
+        }
+      }
+    },
+    "compute_transfer": {
+      "required": [
+        "to",
+        "asked",
+        "moved"
+      ],
+      "properties": {
+        "to": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "integer"
+        },
+        "moved": {
+          "type": "integer"
+        }
+      }
+    },
+    "compute_changed": {
+      "required": [
+        "grant",
+        "spent",
+        "effort",
+        "saved",
+        "sent",
+        "received",
+        "returned",
+        "lost",
+        "bonus",
+        "opening",
+        "closing"
+      ],
+      "properties": {
+        "grant": {
+          "type": "integer"
+        },
+        "spent": {
+          "type": "integer"
+        },
+        "saved": {
+          "type": "integer"
+        },
+        "sent": {
+          "type": "integer"
+        },
+        "received": {
+          "type": "integer"
+        },
+        "returned": {
+          "type": "integer"
+        },
+        "lost": {
+          "type": "integer"
+        },
+        "bonus": {
+          "type": "integer"
+        },
+        "opening": {
+          "type": "integer"
+        },
+        "closing": {
+          "type": "integer"
+        },
+        "effort": {
+          "type": "string"
+        }
+      }
+    },
+    "compute_refund": {
+      "required": [
+        "credits"
+      ],
+      "properties": {
+        "credits": {
+          "type": "integer"
+        }
+      }
+    },
+    "settings_changed": {
+      "required": [
+        "which",
+        "version",
+        "accepted",
+        "reason"
+      ],
+      "properties": {
+        "which": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "trader_announced": {
+      "required": [
+        "visit",
+        "open",
+        "close",
+        "price",
+        "quota"
+      ],
+      "properties": {
+        "visit": {
+          "type": "string"
+        },
+        "open": {
+          "type": "integer"
+        },
+        "close": {
+          "type": "integer"
+        },
+        "price": {
+          "type": "object"
+        },
+        "quota": {
+          "type": "object"
+        }
+      }
+    },
+    "trader_opened": {
+      "required": [
+        "visit"
+      ],
+      "properties": {
+        "visit": {
+          "type": "string"
+        }
+      }
+    },
+    "trader_closed": {
+      "required": [
+        "visit",
+        "sold"
+      ],
+      "properties": {
+        "visit": {
+          "type": "string"
+        },
+        "sold": {
+          "type": "object"
+        }
+      }
+    },
+    "trader_sale": {
+      "required": [
+        "visit",
+        "good",
+        "qty",
+        "price"
+      ],
+      "properties": {
+        "visit": {
+          "type": "string"
+        },
+        "good": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "integer"
+        },
+        "price": {
+          "type": "integer"
+        }
+      }
+    }
   }
 }

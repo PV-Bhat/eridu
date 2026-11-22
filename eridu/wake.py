@@ -10,12 +10,14 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+from . import automation as A
 from . import engine as E
 from . import rules as R
 
-BUDGET = {"manual": 7_000, "time": 200, "state": 4_000, "digest": 3_000, "roster": 2_600, "orders": 1_800,
-          "posts": 4_400, "inbox": 6_000, "log": 3_000}
-INBOX = {"direct": 3_600, "broadcast": 1_800, "notices": 600}
+BUDGET = {"manual": 7_800, "time": 200, "state": 3_200, "digest": 2_600, "roster": 2_400, "orders": 1_400,
+          "traders": 700, "automation": 1_800, "catalog": 900,
+          "posts": 3_000, "inbox": 6_000, "log": 2_000}
+INBOX = {"direct": 3_800, "broadcast": 1_700, "notices": 500}
 DIRECT_MAX, BROADCAST_MAX, ROSTER_CONTACTS, ROSTER_ROTATION = 8, 4, 8, 4
 LOG_LINES, LOG_REFUSALS = 30, 10
 ORDERS_FULL, ORDER_IDS = 6, 20
@@ -28,8 +30,8 @@ def _b(text):
 
 
 @lru_cache(maxsize=1)
-def _manual_tokens():
-    return count_tokens(manual())[0]
+def _manual_tokens(key=()):
+    return count_tokens(manual(dict(key)))[0]
 
 
 def count_tokens(text):
@@ -73,7 +75,64 @@ class _Section:
 
 # ---------------------------------------------------------------- the manual
 
-def manual():
+def _manual_automation(sw):
+    """The manual's sections for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly)."""
+    out = []
+    if sw.get("policies"):
+        out.append(f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
+signal is evaluated every morning from the open's state and yesterday's facts, even while you sleep. Kinds:
+{{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}}; also "coin", "workers" (op, n),
+"settlement" (good, op, n: all seats' stock), "shortage" (good), "listing" (seat, good, op, n), "order" (good, op, n:
+the most an open order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: tagged messages shown to you yesterday), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3 deep). A signal
+"rises" on the day it becomes true.""")
+    if sw.get("policies", 0) >= 2:
+        out.append("""ADOPTION: {"adopt": "<seat>/<id>@<version>"} copies another seat's signal or policy at its current
+version; it then runs on your own stock and inbox.""")
+    if sw.get("policies", 0) >= 3:
+        acts = ['{"give": seat, "good": g, "qty": n}']
+        if sw.get("tags"):
+            acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you yesterday '
+                        'exactly what it asked, once)')
+        if sw.get("policy_messages"):
+            acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
+                        f'{A.POLICY_MESSAGES} a day)')
+        out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
+{{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
+Actions: {"; ".join(acts)}. Policies run after everyone's actions and use what is left of your {R.ACTIONS_PER_DAY}
+daily actions (a refused firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value
+a day. They run while you sleep.""")
+    if sw.get("tags"):
+        out.append(f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
+Policies and inbox signals read tags, never text.""")
+    if sw.get("flags"):
+        out.append(f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
+raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
+them with flag signals.""")
+    if sw.get("sleep"):
+        out.append("""SLEEP: reply "sleep": {"until": day} or {"until": "rule"} to stop being woken from tomorrow. While
+asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
+"wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed
+signal rises or a listed seat messages you after your sleep began. Messages wait for you (at most 24).""")
+    if sw.get("compute"):
+        parts = [f"""COMPUTE: thinking effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
+high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
+{A.BALANCE_CAP}). Reply "effort": "low"|"medium"|"high" to choose your next wake's effort; if your balance is short,
+you get the highest effort it pays for. A sleeping day saves your whole grant."""]
+        if sw.get("transfers"):
+            parts.append(f'Reply "compute": {{"give": {{seat: credits}}}} to send some of tomorrow\'s fresh grant '
+                         f'(keep {A.EFFORT_PRICE["low"]} if you wake); a seat receives at most {A.INFLOW_CAP} a day.')
+        if sw.get("routing"):
+            parts.append('Free setting "compute_plan": "save" or {"give": seat} decides where your grant goes on '
+                         'days you sleep.')
+        if sw.get("bank_bonus"):
+            parts.append(f'Each fully saved sleeping day adds {int(sw["bank_bonus"])} bonus credits (not transferable).')
+        parts.append("Credits never count toward the score: they buy thinking, and only the settlement's value "
+                     "matters.")
+        out.append(" ".join(parts))
+    return "\n\n".join(out)
+
+
+def manual(switches=None):
     t = R.tables()
     lv = range(1, R.MAX_LEVEL + 1)
     prices = ", ".join(f"{g} {p}" for g, p in R.PRICE.items())
@@ -86,6 +145,8 @@ def manual():
     costs = "; ".join(f"{k}: " + ", ".join(f"L{n} {E._fmt(c)}" for n, c in zip(lv, v))
                       for k, v in t["costs"].items())
     basket = E._fmt(R.ORDER_BASKET)
+    auto = _manual_automation({**A.SWITCHES, **(switches or {})})
+    _auto_block = auto + "\n\n" if auto else ""
     return f"""# ERIDU: THE MANUAL
 
 You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
@@ -128,7 +189,7 @@ TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} byt
 {R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. One post per seat (up to {R.POST_BYTES} bytes),
 rewritten in place.
 
-REPLY with one JSON object. Every field is optional, and an empty object does nothing:
+{_auto_block}REPLY with one JSON object. Every field is optional, and an empty object does nothing:
 {{"actions": [["build", "kiln"]], "settings": {{"priority": ["b3"], "list": [["bread", 20, 10]], "subscribe": [],
 "note": "..."}}, "messages": [{{"to": "all", "text": "..."}}], "post": "..."}}
 """
@@ -359,7 +420,7 @@ def render(state, seat, history=()):
     sections.append(sec)
 
     prompt, spans, omitted = _assemble(sections)
-    system_tokens = _manual_tokens()
+    system_tokens = _manual_tokens(tuple(sorted(state.get("switches", {}).items())))
     for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
         sec = next((s for s in sections if s.title.startswith(title)), None)
         while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS:

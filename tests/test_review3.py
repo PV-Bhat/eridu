@@ -176,18 +176,28 @@ class TestTokensAndText(unittest.TestCase):
     def test_the_seats_own_post_is_trimmed_last(self):
         rng = random.Random(1)
         dense = lambda n: "".join(rng.choice("!#$%&()*+,-./:;<=>?@[]^_{|}~0123456789") for _ in range(n))
-        s = E.new_state(seats(20), seed=3)
+        s = E.new_state(seats(50), seed=3)
         replies = {}
         for seat in s["seats"]:
             st = s["seat"][seat]
             st["post"] = {"text": dense(R.POST_BYTES), "version": 1, "day": 0, "readers": {}}
+            st["note"] = dense(R.NOTE_BYTES)
+            st["listings"] = {g: {"remaining": 100, "keep": 0} for g in R.TRADABLE}
+            st["stock"].update({g: 500 for g in R.GOODS})
             others = [o for o in s["seats"] if o != seat]
             target = "S00" if seat != "S00" else "S01"
             replies[seat] = {"messages": [{"to": "all", "text": dense(400)}, {"to": target, "text": dense(400)},
-                                          {"to": target, "text": dense(400)}], "settings": {"subscribe": others[:4]}}
+                                          {"to": target, "text": dense(400)}],
+                             "settings": {"subscribe": others[:4]}, "actions": [["fly", dense(110)]] * 4}
+        for _ in range(200):
+            bid = E._new_building(s, "S00", "farm")
+            s["buildings"][bid].update(level=1, pending=None)
         s, events = E.play_day(s, replies)
-        w = W.render(E.open_day(s), "S00", events)
-        self.assertIn(["S00", 1], w.shown["posts"])
+        opened = E.open_day(s)
+        w = W.render(opened, "S00", events)
+        casts = sum(1 for m in w.shown["messages"] if opened["messages"][m]["broadcast"])
+        self.assertLess(casts, W.BROADCAST_MAX, "trimming must reach the broadcasts for this test to mean anything")
+        self.assertIn(["S00", 1], w.shown["posts"], "the seat's own post outlasts subscribed posts and broadcasts")
         self.assertLessEqual(W.count_tokens(W.manual() + w.prompt)[0], R.WAKE_TOKENS)
 
     def test_the_compact_order_line_does_not_depend_on_key_order(self):

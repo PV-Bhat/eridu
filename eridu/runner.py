@@ -30,7 +30,9 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import automation as A
 from . import engine as E
+from . import traders as T
 from . import rules as R
 from . import wake as W
 from .journal import Event, Journal, Source
@@ -45,7 +47,8 @@ RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limi
 REPLY_KEYS = {"actions", "settings", "messages", "post", "note"}
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
-_SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py")
+_SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
+            "traders.py")
 
 
 @dataclass(frozen=True)
@@ -67,11 +70,14 @@ class JournalBusy(RuntimeError):
     """Another runner holds this journal's writer lease."""
 
 
-def fingerprint():
-    """The rule tables, the exact manual, and the source of every module that shapes a prompt, an event or the
-    state. A run can never mix two versions of any of them: any change to the code starts a new journal."""
+def fingerprint(switches=None):
+    """The rule tables, the run's switches, the exact manual for them, and the source of every module that shapes a
+    prompt, an event or the state. A run can never mix two versions of any of them: any change to the code or the
+    switches starts a new journal."""
     here = Path(__file__).resolve().parent
-    parts = [R.fingerprint(), hashlib.sha256(W.manual().encode("utf-8")).hexdigest(), str(CONTRACT)]
+    sw = {**A.SWITCHES, **(switches or {})}
+    parts = [R.fingerprint(), hashlib.sha256(W.manual(sw).encode("utf-8")).hexdigest(), str(CONTRACT),
+             json.dumps({"auto": A.table(), "traders": T.table(), "switches": sw}, sort_keys=True)]
     parts += [hashlib.sha256((here / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for name in _SOURCES]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
@@ -267,8 +273,9 @@ def _streaks(path, committed_day):
     for day, seat, ok in rows:
         by_day[day][seat] = bool(ok)
     streak = defaultdict(int)
-    for day in sorted(by_day):
-        for seat, ok in by_day[day].items():
+    for day in range(1, committed_day + 1):
+        for seat in set(streak) | set(by_day[day]):
+            ok = by_day[day].get(seat, True)                 # no attempt that day: the seat slept, which is no failure
             streak[seat] = 0 if ok else streak[seat] + 1
     return streak
 
@@ -283,7 +290,7 @@ def _limits(per_provider):
 
 
 def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6, probe=None,
-         rate_limit_wait=RATE_LIMIT_WAIT):
+         rate_limit_wait=RATE_LIMIT_WAIT, switches=None):
     """Play the journal at `path` to its last day, or resume it. `backends` is {seat: backend}. Real backends need
     `probe`: every model is pinned before day 1 and checked on every accepted reply."""
     if not isinstance(backends, Mapping) or set(backends) != set(seats):
@@ -299,37 +306,45 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
             backend.internal_retries = False        # the runner makes every provider call its own attempt
         if backend_name(backend) != "mock":
             backend.keep_raw = True
-    config = {"seats": sorted(seats), "seed": str(seed), "days": days, "contract": CONTRACT,
+    sw = {**A.SWITCHES, **(switches or {})}
+    A.check_switches(sw)
+    config = {"seats": sorted(seats), "seed": str(seed), "days": days, "contract": CONTRACT, "switches": sw,
               "models": {s: model_key(b) for s, b in sorted(backends.items())}}
-    journal = Journal(path, config, fingerprint())
+    journal = Journal(path, config, fingerprint(sw))
     with _lease(path):
         stopped = stop_record(path)
         if stopped:
             raise RunStopped(f"this run stopped on day {stopped[0]}: {stopped[1]}")
         model_pins = pin_models(path, backends, probe) if probe else pins(path)
         head, state = journal.load()
-        state = state if head else E.new_state(seats, seed, days)
+        state = state if head else E.new_state(seats, seed, days, sw)
         lock_for = _limits(per_provider)
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             while state["day"] < state["days"]:
-                state = _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait)
+                state = _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait,
+                                  config["models"])
     return state
 
 
-def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait):
-    day, seats = state["day"] + 1, state["seats"]
+def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_limit_wait, models):
+    day = state["day"] + 1
     try_no = _close_interrupted(path, day)
     if try_no > MAX_TRIES:
         _stop(path, day, f"day {day} was tried {MAX_TRIES} times")
     opened = E.open_day(state)
+    seats = list(opened["today"]["awake"])                  # only awake seats are called; a sleeping seat is no failure
     history = _history(journal, day)
-    system = W.manual()
+    system = W.manual(state["switches"])
     wakes = {seat: W.render(opened, seat, history) for seat in seats}
     for seat in seats:
         observe = getattr(backends[seat], "observe", None)
         if observe:
             observe(opened, history)
-    keys = {seat: model_key(backends[seat]) for seat in seats}
+    keys = {seat: models[seat] for seat in seats}
+    efforts = opened["today"].get("effort") or {}
+    for seat in seats:                                      # the effort the seat's compute bought for this wake
+        if efforts.get(seat) and backend_name(backends[seat]) != "mock" and hasattr(backends[seat], "effort"):
+            backends[seat].effort = efforts[seat]
     write = threading.Lock()
     results = {seat: [] for seat in seats}
 
@@ -389,9 +404,10 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
             replies[seat] = decode(accepted[seat][2])
         else:
             replies[seat] = None
-    closed, events = E.resolve_day(opened, replies)
+    closed, events = E.resolve_day(opened, replies, failed=failed)
     attempt_rows = {seat: [(rec, proved, status) for rec, _, proved, status in results[seat]] for seat in seats}
-    events += runner_events(day, try_no, seats, wakes, attempt_rows, replies, system)
+    events += runner_events(day, try_no, seats, wakes, attempt_rows, replies, system,
+                            asleep=[s for s in state["seats"] if s not in seats])
     records = []
     for e in events:
         e.setdefault("provenance", "manual" if e["phase"] == "actions" and e["seat"] else "engine")
@@ -412,7 +428,7 @@ def _in_flight(seat, day, backend, system, prompt):
             "backend_retries": 0, "launched": True, "sent": ""}
 
 
-def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system):
+def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asleep=()):
     """The public system events of a committed try, from its wakes and attempt rows only. The audit rebuilds them
     the same way from the private attempts table and compares them with the journal."""
     out = []
@@ -445,5 +461,6 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system):
                    snippet_sha256=hashlib.sha256(w.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
         else:
             ev("wake_resolved", seat, status="failed", attempts=len(attempt_rows[seat]))
-    ev("day_tried", None, try_no=try_no, failed=[s for s in seats if not any(p for _, p, _ in attempt_rows[s])])
+    ev("day_tried", None, try_no=try_no, failed=[s for s in seats if not any(p for _, p, _ in attempt_rows[s])],
+       asleep=sorted(asleep))
     return out

@@ -37,7 +37,9 @@ PUBLIC_EVENTS = {
     "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid",
     "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed",
     "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved",
-    "channel_delivery_checked", "day_tried", "day_aborted",
+    "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
+    "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
+    "trader_announced", "trader_opened", "trader_closed", "trader_sale",
 }
 
 

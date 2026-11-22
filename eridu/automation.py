@@ -1,0 +1,519 @@
+"""Stages 3 and 4: signals, policies, tags, flags, sleep and compute (docs/mechanics-stage3-4.md, draft 2).
+
+Everything here is declarative data, evaluated deterministically by the engine. Inputs are frozen (the opening state
+and yesterday's committed facts), and every change a reply makes takes effect the next day. Each mechanism is behind a
+switch in `state["switches"]`; with every switch off, the stage 1 game is unchanged.
+
+The open of a day runs, in order: activation of yesterday's settings, the signal pass (every seat, asleep or not),
+the wake gate, then the compute ledger (fresh grants, routing of fresh grants only, inflow admission, wake charges).
+"""
+
+import re
+
+from . import rules as R
+
+SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
+            "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off"}
+
+ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
+FLAG_WORDS = ("busy", "help", "ready")
+FLAG_PREFIXES = ("need", "have", "supplier")
+OPS = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
+       "==": lambda a, b: a == b}
+KINDS = ("stock", "coin", "workers", "settlement", "shortage", "listing", "order", "inbox", "flag", "all", "any")
+TAGS = ("request", "offer", "status", "alert")
+MAX_SIGNALS, MAX_POLICIES, MAX_FLAGS, MAX_DEPTH, MAX_FANIN = 8, 6, 4, 3, 4
+POLICY_OUTFLOW = 40               # gross reference value a seat's automatic gifts may move in a day
+POLICY_MESSAGES = 2
+EFFORT_PRICE = {"low": 1, "medium": 2, "high": 4}
+GRANT = 2                         # medium every day is affordable; high needs saving or transfers
+BALANCE_CAP = 2 * EFFORT_PRICE["high"]
+INFLOW_CAP = 2 * GRANT
+
+
+class Invalid(Exception):
+    pass
+
+
+DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",), "flags": ("policies>=1",),
+           "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep")}
+
+
+def check_switches(sw):
+    """Refuse a switch set whose pieces depend on switches that are off, and unknown trader modes."""
+    if sw.get("traders") not in ("off", "flat", "waves"):
+        raise ValueError("traders is off, flat or waves")
+    if not isinstance(sw.get("policies"), int) or not 0 <= sw["policies"] <= 3:
+        raise ValueError("policies is 0 (off), 1 (signals), 2 (adoption) or 3 (actions)")
+    if isinstance(sw.get("bank_bonus"), bool) or not isinstance(sw.get("bank_bonus"), int) or sw["bank_bonus"] < 0:
+        raise ValueError("bank_bonus is a whole number of credits (0 = off)")
+    for name, needs in DEPENDS.items():
+        if not sw.get(name):
+            continue
+        for need in needs:
+            ok = sw.get("policies", 0) >= int(need[-1]) if need.startswith("policies>=") else bool(sw.get(need))
+            if not ok:
+                raise ValueError(f"switch {name} needs {need}")
+
+
+def flag_vocabulary():
+    """The finite public vocabulary of flags: a flag carries no free text (no covert channel)."""
+    return set(FLAG_WORDS) | {f"{p}-{g}" for p in FLAG_PREFIXES for g in R.TRADABLE}
+
+
+def switches(state):
+    return state.get("switches") or SWITCHES
+
+
+def on(state, name):
+    return bool(switches(state).get(name))
+
+
+def new_auto():
+    return {"signals": [], "signals_v": 0, "policies": [], "policies_v": 0, "pending": {}, "values": {},
+            "rose": [], "fresh": False, "flags": {}, "flag_pending": {}, "wake_rule": None, "sleep": None,
+            "sleep_pending": None, "awake": True, "fired": {}, "effort": "medium", "effort_next": None,
+            "balance": 0, "bonus": 0, "give_pending": {}, "plan": None, "ledger": []}
+
+
+def table():
+    """The stage 3 and 4 rule values, for the fingerprint."""
+    return {"kinds": list(KINDS), "tags": list(TAGS), "flags": sorted(flag_vocabulary()),
+            "max_signals": MAX_SIGNALS, "max_policies": MAX_POLICIES, "max_flags": MAX_FLAGS, "depth": MAX_DEPTH,
+            "fanin": MAX_FANIN, "outflow": POLICY_OUTFLOW, "policy_messages": POLICY_MESSAGES,
+            "effort_price": dict(EFFORT_PRICE), "grant": GRANT, "balance_cap": BALANCE_CAP, "inflow_cap": INFLOW_CAP,
+            "switches": dict(SWITCHES)}
+
+
+# ---------------------------------------------------------------- validation of settings
+
+def _int(v, low=0, high=R.MAX_QTY):
+    if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+        raise Invalid(f"expected a whole number from {low} to {high}")
+    return v
+
+
+def _good(v, coin=True):
+    if not isinstance(v, str) or v not in (R.TRADABLE if coin else R.GOODS):
+        raise Invalid(f"unknown good {v!r}")
+    return v
+
+
+def _op(v):
+    if v not in OPS:
+        raise Invalid(f"unknown operator {v!r}")
+    return v
+
+
+def _flag(name):
+    if not isinstance(name, str) or name not in flag_vocabulary():
+        raise Invalid(f"unknown flag {name!r}: flags are busy, help, ready, need-<good>, have-<good>, "
+                      "supplier-<good>")
+    return name
+
+
+def validate_signals(state, seat, raw, resolve_seat):
+    if not isinstance(raw, list) or len(raw) > MAX_SIGNALS:
+        raise Invalid(f"signals must be a list of at most {MAX_SIGNALS}")
+    out, ids = [], set()
+    for sig in raw:
+        if not isinstance(sig, dict):
+            raise Invalid("each signal is an object")
+        if "adopt" in sig:
+            sig = {**_adopt(state, sig["adopt"], "signals"), **({"id": sig["id"]} if "id" in sig else {})}
+        sid, kind = sig.get("id"), sig.get("kind")
+        if not isinstance(sid, str) or not ID.fullmatch(sid) or sid in ids:
+            raise Invalid(f"signal id {sid!r} is missing, malformed or repeated")
+        if kind not in KINDS:
+            raise Invalid(f"signal {sid}: unknown kind {kind!r}")
+        clean = {"id": sid, "kind": kind}
+        if kind in ("stock", "settlement", "order"):
+            clean.update(good=_good(sig.get("good"), coin=False), op=_op(sig.get("op")), n=_int(sig.get("n")))
+        elif kind in ("coin", "workers"):
+            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n")))
+        elif kind == "shortage":
+            clean.update(good=_good(sig.get("good"), coin=False))
+        elif kind == "listing":
+            who = resolve_seat(sig.get("seat"))
+            if who not in state["seat"][seat]["subscribe"]:
+                raise Invalid(f"signal {sid}: a listing signal reads only a seat you subscribe to")
+            clean.update(seat=who, good=_good(sig.get("good")), op=_op(sig.get("op")), n=_int(sig.get("n")))
+        elif kind == "inbox":
+            if not on(state, "tags"):
+                raise Invalid("inbox signals need tags, which are switched off")
+            if sig.get("tag") not in TAGS:
+                raise Invalid(f"signal {sid}: unknown tag {sig.get('tag')!r}")
+            frm = sig.get("from") or []
+            if not isinstance(frm, list) or len(frm) > MAX_FANIN:
+                raise Invalid(f"signal {sid}: 'from' lists at most {MAX_FANIN} seats")
+            clean.update(tag=sig["tag"], good=_good(sig["good"]) if sig.get("good") is not None else None,
+                         **{"from": sorted({resolve_seat(s) for s in frm})}, op=_op(sig.get("op")),
+                         n=_int(sig.get("n")))
+        elif kind == "flag":
+            if not on(state, "flags"):
+                raise Invalid("flag signals need flags, which are switched off")
+            clean.update(seat=resolve_seat(sig.get("seat")), flag=_flag(sig.get("flag")))
+        else:
+            of = sig.get("of")
+            if not isinstance(of, list) or not 2 <= len(of) <= MAX_FANIN or len(set(of)) != len(of):
+                raise Invalid(f"signal {sid}: 'of' lists 2 to {MAX_FANIN} different signal ids")
+            clean["of"] = list(of)
+        if "adopted" in sig:
+            clean["adopted"] = sig["adopted"]
+        ids.add(sid)
+        out.append(clean)
+    by_id = {s["id"]: s for s in out}
+
+    def depth(sid, seen):
+        if sid in seen:
+            raise Invalid(f"signals form a cycle through {sid}")
+        s = by_id.get(sid)
+        if s is None:
+            raise Invalid(f"unknown signal {sid!r} in a composite")
+        if s["kind"] not in ("all", "any"):
+            return 1
+        return 1 + max(depth(x, seen | {sid}) for x in s["of"])
+
+    for s in out:
+        if depth(s["id"], set()) > MAX_DEPTH:
+            raise Invalid(f"signal {s['id']} nests deeper than {MAX_DEPTH}")
+    return out
+
+
+def _adopt(state, ref, kind):
+    """'<seat>/<id>@<version>': a copy of that seat's committed item, only at its current version. Composite
+    signals cannot be adopted (their parts are another seat's ids)."""
+    if switches(state).get("policies", 0) < 2:
+        raise Invalid("adoption is switched off")
+    m = re.fullmatch(r"([A-Za-z0-9_-]{1,24})/([A-Za-z0-9_-]{1,24})@(\d{1,6})", ref) if isinstance(ref, str) else None
+    if not m:
+        raise Invalid("adopt with '<seat>/<id>@<version>'")
+    seat, item, version = m.group(1), m.group(2), int(m.group(3))
+    auto = state["seat"].get(seat, {}).get("auto")
+    if not auto or auto[f"{kind}_v"] != version:
+        raise Invalid(f"{ref} is not a current version")
+    found = [dict(x) for x in auto[kind] if x["id"] == item]
+    if not found:
+        raise Invalid(f"{ref} does not exist")
+    if kind == "signals" and found[0]["kind"] in ("all", "any"):
+        raise Invalid("composite signals cannot be adopted")
+    return {**found[0], "adopted": ref}
+
+
+def validate_policies(state, seat, raw, signals, resolve_seat):
+    if switches(state).get("policies", 0) < 3:
+        raise Invalid("policy actions are switched off")
+    if not isinstance(raw, list) or len(raw) > MAX_POLICIES:
+        raise Invalid(f"policies must be a list of at most {MAX_POLICIES}")
+    sids = {s["id"] for s in signals}
+    out, ids = [], set()
+    for pol in raw:
+        if not isinstance(pol, dict):
+            raise Invalid("each policy is an object")
+        if "adopt" in pol:
+            pol = {**_adopt(state, pol["adopt"], "policies"), **({"id": pol["id"]} if "id" in pol else {})}
+        pid = pol.get("id")
+        if not isinstance(pid, str) or not ID.fullmatch(pid) or pid in ids:
+            raise Invalid(f"policy id {pid!r} is missing, malformed or repeated")
+        if pol.get("when") not in sids:
+            raise Invalid(f"policy {pid}: 'when' must name one of your signals")
+        trigger = pol.get("trigger", "level")
+        if trigger not in ("level", "rise"):
+            raise Invalid(f"policy {pid}: trigger is 'level' or 'rise'")
+        do = pol.get("do")
+        if not isinstance(do, dict):
+            raise Invalid(f"policy {pid}: 'do' is one action object")
+        if "give" in do:
+            act = {"give": resolve_seat(do["give"]), "good": _good(do.get("good")), "qty": _int(do.get("qty"), 1)}
+            if act["give"] == seat:
+                raise Invalid(f"policy {pid}: cannot give to yourself")
+        elif do.get("fill") == "request":
+            if not on(state, "tags"):
+                raise Invalid("request filling needs tags, which are switched off")
+            act = {"fill": "request", "good": _good(do.get("good")), "max": _int(do.get("max"), 1)}
+        elif "send" in do:
+            if not on(state, "policy_messages"):
+                raise Invalid("policy messages are switched off")
+            if do.get("tag") not in TAGS:
+                raise Invalid(f"policy {pid}: unknown tag")
+            act = {"send": resolve_seat(do["send"]), "tag": do["tag"], "good": _good(do.get("good")),
+                   "number": _int(do.get("number"))}
+            if act["send"] == seat:
+                raise Invalid(f"policy {pid}: cannot message yourself")
+        else:
+            raise Invalid(f"policy {pid}: unknown action (give, fill request, or send)")
+        ids.add(pid)
+        out.append({"id": pid, "when": pol["when"], "trigger": trigger, "do": act,
+                    **({"adopted": pol["adopted"]} if "adopted" in pol else {})})
+    return out
+
+
+# ---------------------------------------------------------------- the open: activation, signals, wake gate, compute
+
+def activate(state, d):
+    """Apply what yesterday's replies set: signals, policies, flags, wake rules, sleep and effort."""
+    day = state["day"]
+    for seat in state["seats"]:
+        a = state["seat"][seat]["auto"]
+        for kind in ("signals", "policies"):
+            if kind in a["pending"]:
+                new = a["pending"].pop(kind)
+                if new != a[kind]:                             # a no-op edit keeps the version and the edge baseline
+                    a[kind] = new
+                    a[f"{kind}_v"] += 1
+                    if kind == "signals":
+                        a["fresh"] = True                       # the first sample of a new version never rises
+                    d.event("signals", "settings_changed", seat, which=kind, version=a[f"{kind}_v"], accepted=True,
+                            reason="")
+        if "wake_rule" in a["pending"]:
+            a["wake_rule"] = a["pending"].pop("wake_rule")
+        if "plan" in a["pending"]:
+            a["plan"] = a["pending"].pop("plan")
+        for name, raised in sorted(a["flag_pending"].items()):
+            f = a["flags"].setdefault(name, {"raised": False, "version": 0})
+            if f["raised"] != raised:
+                f.update(raised=raised, version=f["version"] + 1)
+                d.event("signals", "flag_changed", seat, flag=name, raised=raised, version=f["version"])
+        a["flag_pending"] = {}
+        if a["sleep_pending"] is not None:
+            a["sleep"] = {**a["sleep_pending"], "since": day}
+            a["sleep_pending"] = None
+            d.event("signals", "sleep_changed", seat, asleep=True, until=str(a["sleep"]["until"]))
+        if a["effort_next"]:
+            a["effort"], a["effort_next"] = a["effort_next"], None
+
+
+def _value(state, seat, sig, values):
+    s, k = state["seat"][seat], sig["kind"]
+    if k in ("all", "any"):
+        parts = [values[x]["value"] for x in sig["of"]]
+        return (all(parts) if k == "all" else any(parts)), None
+    if k == "shortage":                                        # the digest's shortage rule, stock only (no escrow)
+        need = sum(R.HOUSE_NEEDS[b["active"]].get(sig["good"], 0) for b in state["buildings"].values()
+                   if b["type"] == "house" and b["pending"] != "build")
+        total = sum(state["seat"][x]["stock"][sig["good"]] for x in state["seats"])
+        return total < need, total
+    if k == "flag":
+        f = state["seat"][sig["seat"]]["auto"]["flags"].get(sig["flag"])
+        return bool(f and f["raised"]), None
+    if k == "stock":
+        n = s["stock"][sig["good"]]
+    elif k == "coin":
+        n = s["coin"] - s["debt"]
+    elif k == "workers":
+        n = s["workers"]
+    elif k == "settlement":                                    # stock held by seats, not escrow
+        n = sum(state["seat"][x]["stock"][sig["good"]] for x in state["seats"])
+    elif k == "listing" and sig["seat"] not in s["subscribe"]:    # unsubscribed since: reads nothing
+        n = 0
+    elif k == "listing":                                       # an absent listing offers 0
+        other = state["seat"][sig["seat"]]
+        listing = other["listings"].get(sig["good"])
+        held = other["coin"] if sig["good"] == "coin" else other["stock"][sig["good"]]
+        n = min(listing["remaining"], max(0, held - listing["keep"])) if listing else 0
+    elif k == "order":                                         # no open order needs it: 0
+        n = max([o["basket"].get(sig["good"], 0) - o["delivered"].get(sig["good"], 0)
+                 for o in state["orders"].values() if o["status"] == "open"] or [0])
+    else:
+        n = len(shown_yesterday(state, seat, sig["tag"], sig.get("good"), sig.get("from")))
+    return OPS[sig["op"]](n, sig["n"]), n
+
+
+def shown_yesterday(state, seat, tag, good=None, senders=None, unfilled=False):
+    """Tagged direct messages shown to `seat` on day d−1, in message order. A day with no successful wake gives
+    none; a deferred message counts on the day it is finally shown."""
+    out = []
+    for mid in sorted(state["messages"], key=lambda m: int(m[1:])):
+        m = state["messages"][mid]
+        t = m.get("tag")
+        if (not m["broadcast"] and t and t["kind"] == tag and (good is None or t["good"] == good)
+                and (not senders or m["from"] in senders) and m.get("shown_day", {}).get(seat) == state["day"] - 1
+                and not (unfilled and m.get("filled"))):
+            out.append(m)
+    return out
+
+
+def signal_pass(state, d):
+    """Every seat, every day (asleep or not), so edges are tracked through sleep."""
+    if not switches(state).get("policies"):
+        return
+    for seat in state["seats"]:
+        a = state["seat"][seat]["auto"]
+        values, rose, fresh = {}, [], a["fresh"]
+        pending = list(a["signals"])
+        while pending:                                         # leaves first: composites read evaluated parts
+            ready = [s for s in pending if s["kind"] not in ("all", "any") or all(x in values for x in s["of"])]
+            for sig in ready:
+                value, n = _value(state, seat, sig, values)
+                values[sig["id"]] = {"value": value, "number": n}
+                was = a["values"].get(sig["id"], {}).get("value", False)
+                up = value and not was and not fresh
+                if up:
+                    rose.append(sig["id"])
+                d.event("signals", "signal_evaluated", seat, signal=sig["id"], version=a["signals_v"], value=value,
+                        number=n, rose=up)
+                pending.remove(sig)
+            if not ready:
+                break
+        a["values"], a["rose"], a["fresh"] = values, rose, False
+
+
+def wake_gate(state, d):
+    """Which seats wake today: at most once each. The gate reads only frozen inputs; the cause precedence is
+    scheduled, then a rising signal, then an arrival."""
+    day, awake = state["day"], []
+    for seat in state["seats"]:
+        a = state["seat"][seat]["auto"]
+        sleep = a["sleep"] if on(state, "sleep") else None
+        if not sleep:
+            awake.append(seat)
+            a["awake"] = True
+            continue
+        cause = None
+        if isinstance(sleep["until"], int) and sleep["until"] <= day:
+            cause = "scheduled"
+        rule = a["wake_rule"] or {}
+        if cause is None:
+            cause = next((f"rule:signal:{sid}" for sid in rule.get("signals", []) if sid in a["rose"]), None)
+        if cause is None and rule.get("from"):
+            for mid in sorted(state["messages"], key=lambda m: int(m[1:])):
+                m = state["messages"][mid]
+                if (not m["broadcast"] and seat in m["to"] and m["from"] in rule["from"]
+                        and m["day"] >= sleep["since"] and m["due"] <= day
+                        and (rule.get("source") == "any" or m.get("source", "manual") == "manual")):
+                    cause = f"rule:message:{m['from']}"        # an arrival sent after the sleep began
+                    break
+        if cause:
+            a["sleep"], a["awake"] = None, True
+            awake.append(seat)
+            d.event("signals", "wake_gate", seat, woke=True, cause=cause)
+        else:
+            a["awake"] = False
+            d.event("signals", "wake_gate", seat, woke=False, cause="asleep")
+    return awake
+
+
+def compute(state, d, awake):
+    """The day's compute ledger, after the wake gate and before any call: fresh grants, routing of fresh grants only,
+    inflow admission (the inflow cap and the receiver's bank room), and wake charges. Received, banked and bonus
+    credits are never sent on. Returns {seat: effort} for the awake seats."""
+    if not on(state, "compute"):
+        return {seat: None for seat in awake}
+    seats = state["seats"]
+    ledger = {s: {"grant": GRANT, "spent": 0, "effort": "", "saved": 0, "sent": 0, "received": 0, "returned": 0,
+                  "lost": 0, "bonus": 0, "opening": state["seat"][s]["auto"]["balance"]
+                  + state["seat"][s]["auto"]["bonus"]} for s in seats}
+    fresh = {s: GRANT for s in seats}
+    offers = []                                                # (sender, receiver, credits), in fixed seat order
+    for s in seats:
+        a = state["seat"][s]["auto"]
+        plan = a["plan"] if on(state, "routing") else None
+        if s not in awake and isinstance(plan, dict):
+            offers.append((s, plan["give"], fresh[s]))
+        elif a["give_pending"] and on(state, "transfers"):
+            keep = EFFORT_PRICE["low"] if s in awake else 0
+            budget = fresh[s] - keep
+            for to, n in sorted(a["give_pending"].items()):
+                n = min(n, budget)
+                if n > 0:
+                    offers.append((s, to, n))
+                    budget -= n
+        a["give_pending"] = {}
+    inflow = {s: 0 for s in seats}
+    for sender, to, n in offers:
+        room_bank = BALANCE_CAP - (state["seat"][to]["auto"]["balance"] + state["seat"][to]["auto"]["bonus"]
+                                   + fresh[to] - ledger[to]["sent"])
+        moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank - inflow[to]))
+        fresh[sender] -= moved
+        ledger[sender]["sent"] += moved
+        ledger[sender]["returned"] += n - moved
+        ledger[to]["received"] += moved
+        inflow[to] += moved
+        state["seat"][to]["auto"]["balance"] += moved
+        d.event("signals", "compute_transfer", sender, to=to, asked=n, moved=moved)
+    efforts = {}
+    for s in seats:
+        a, t = state["seat"][s]["auto"], ledger[s]
+        a["balance"] += fresh[s]
+        if s in awake:
+            affordable = [e for e in ("high", "medium", "low")
+                          if EFFORT_PRICE[e] <= EFFORT_PRICE[a["effort"]] and EFFORT_PRICE[e] <= a["balance"] + a["bonus"]]
+            effort = affordable[0] if affordable else "low"
+            cost = EFFORT_PRICE[effort]
+            from_bonus = min(a["bonus"], cost)
+            a["bonus"] -= from_bonus
+            a["balance"] -= cost - from_bonus
+            t.update(spent=cost, effort=effort)
+            efforts[s] = effort
+        else:
+            t["saved"] = fresh[s]
+            bonus = int(switches(state).get("bank_bonus") or 0) if fresh[s] == GRANT else 0
+            a["bonus"] += bonus
+            t["bonus"] = bonus
+        over = a["balance"] + a["bonus"] - BALANCE_CAP
+        if over > 0:                                           # only unused own issuance (and bonus) can spill
+            cut = min(a["bonus"], over)
+            a["bonus"] -= cut
+            a["balance"] -= over - cut
+            t["lost"] = over
+        t["closing"] = a["balance"] + a["bonus"]
+        d.event("signals", "compute_changed", s, **t)
+        a["ledger"] = (a["ledger"] + [{"day": state["day"], **t}])[-3:]
+    return efforts
+
+
+# ---------------------------------------------------------------- phase 4: policies
+
+def run_policies(d, used, sent_today, move, send_message):
+    """Seats in the day's seeded order, each seat's policies in their listed order. A firing attempt uses one of the
+    seat's remaining action slots (4 minus its manual attempts), applied or refused; a policy whose trigger is false
+    or that finds no slot left does not fire."""
+    state = d.state
+    if switches(state).get("policies", 0) < 3:
+        return
+    for seat in state["today"]["order"]:
+        a = state["seat"][seat]["auto"]
+        left = R.ACTIONS_PER_DAY - used.get(seat, 0)
+        outflow, pmsgs, dedup = 0, 0, set()
+        for pol in a["policies"]:
+            value = a["values"].get(pol["when"], {}).get("value", False)
+            if not (value if pol["trigger"] == "level" else pol["when"] in a["rose"]) or left <= 0:
+                continue
+            left -= 1
+            do = pol["do"]
+            base = {"policy": pol["id"], "version": a["policies_v"], "trigger": pol["trigger"],
+                    "do": next(iter(do))}
+            try:
+                if "give" in do:
+                    value_out = do["qty"] * R.PRICE[do["good"]]
+                    if outflow + value_out > POLICY_OUTFLOW:
+                        raise Invalid(f"over the daily automatic outflow of {POLICY_OUTFLOW}")
+                    move(seat, do["give"], do["good"], do["qty"])
+                    outflow += value_out
+                elif "fill" in do:                             # one exact, single-use gift: the oldest open request
+                    reqs = [m for m in shown_yesterday(state, seat, "request", do["good"], unfilled=True)
+                            if 0 < m["tag"]["number"] <= do["max"] and m["from"] != seat]
+                    if not reqs:
+                        raise Invalid("no eligible request")
+                    m = reqs[0]
+                    value_out = m["tag"]["number"] * R.PRICE[do["good"]]
+                    if outflow + value_out > POLICY_OUTFLOW:
+                        raise Invalid(f"over the daily automatic outflow of {POLICY_OUTFLOW}")
+                    move(seat, m["from"], do["good"], m["tag"]["number"])
+                    m["filled"] = True
+                    outflow += value_out
+                else:
+                    key = (do["send"], do["tag"], do["good"])
+                    if pmsgs >= POLICY_MESSAGES or key in dedup or sent_today.get(seat, 0) >= R.MESSAGES_PER_WAKE:
+                        raise Invalid("over the policy or daily message cap")
+                    pmsgs += 1                                 # quotas are reserved before delivery is tried
+                    dedup.add(key)
+                    sent_today[seat] = sent_today.get(seat, 0) + 1
+                    send_message(seat, {**do, "_pid": pol["id"]})
+                d.event("policies", "policy_fired", seat, **base, outcome="applied", reason="", allowance_left=left,
+                        outflow_value=outflow)
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied"}
+            except Invalid as why:
+                d.event("policies", "policy_fired", seat, **base, outcome="refused", reason=str(why)[:200],
+                        allowance_left=left, outflow_value=outflow)
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}"}

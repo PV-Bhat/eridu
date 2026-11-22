@@ -21,7 +21,7 @@ class Bot:
 
     def __call__(self, system, prompt, keys=None):
         expected = W.render(self.state, self.seat, self.history).prompt
-        if prompt != expected or system != W.manual():
+        if prompt != expected or system != W.manual(self.state["switches"]):
             raise AssertionError(f"{self.seat}: the runner sent a different wake than the engine renders")
         return self.decide(self.state), {"model_ids": ["bot"], "model_source": "requested"}
 

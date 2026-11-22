@@ -16,11 +16,12 @@ export interface PopulationChangedData {
 export interface ResourceFlowData {
   item: "grain" | "flax" | "timber" | "clay" | "bread" | "cloth" | "bricks" | "furniture" | "coin";
   qty: number;
-  cause: "tax" | "upkeep" | "production" | "processing" | "consumption" | "cost" | "refund" | "give" | "take" | "escrow_in" | "escrow_out" | "settled_escrow" | "payout";
+  cause: "tax" | "upkeep" | "production" | "processing" | "consumption" | "cost" | "refund" | "give" | "take" | "escrow_in" | "escrow_out" | "settled_escrow" | "payout" | "sale";
   building?: string;
   counterpart?: string;
   order?: string;
   repaid_debt?: number;
+  visit?: string;
 }
 
 export interface BuildingPlacedData {
@@ -161,6 +162,97 @@ export interface DayAbortedData {
 export interface DayTriedData {
   try_no: number;
   failed: Array<string>;
+  asleep?: Array<string>;
+}
+
+export interface SignalEvaluatedData {
+  signal: string;
+  version: number;
+  value: boolean;
+  number: number | null;
+  rose: boolean;
+}
+
+export interface PolicyFiredData {
+  policy: string;
+  version: number;
+  trigger: "level" | "rise";
+  do: "give" | "fill" | "send";
+  outcome: "applied" | "refused";
+  reason: string;
+  allowance_left: number;
+  outflow_value: number;
+}
+
+export interface FlagChangedData {
+  flag: string;
+  raised: boolean;
+  version: number;
+}
+
+export interface SleepChangedData {
+  asleep: boolean;
+  until: string;
+}
+
+export interface WakeGateData {
+  woke: boolean;
+  cause: string;
+}
+
+export interface ComputeTransferData {
+  to: string;
+  asked: number;
+  moved: number;
+}
+
+export interface ComputeChangedData {
+  grant: number;
+  spent: number;
+  saved: number;
+  sent: number;
+  received: number;
+  returned: number;
+  lost: number;
+  bonus: number;
+  opening: number;
+  closing: number;
+  effort: string;
+}
+
+export interface ComputeRefundData {
+  credits: number;
+}
+
+export interface SettingsChangedData {
+  which: string;
+  version: number;
+  accepted: boolean;
+  reason: string;
+}
+
+export interface TraderAnnouncedData {
+  visit: string;
+  open: number;
+  close: number;
+  price: Record<string, unknown>;
+  quota: Record<string, unknown>;
+}
+
+export interface TraderOpenedData {
+  visit: string;
+}
+
+export interface TraderClosedData {
+  visit: string;
+  sold: Record<string, unknown>;
+}
+
+export interface TraderSaleData {
+  visit: string;
+  good: string;
+  qty: number;
+  price: number;
 }
 
 export type ObserverEvent =
@@ -187,7 +279,20 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "wake_resolved"; seat: string | null; data: WakeResolvedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "channel_delivery_checked"; seat: string | null; data: ChannelDeliveryCheckedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "day_aborted"; seat: string | null; data: DayAbortedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "day_tried"; seat: string | null; data: DayTriedData; provenance: Provenance };
+  | { day: number; phase: Phase; type: "day_tried"; seat: string | null; data: DayTriedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "signal_evaluated"; seat: string | null; data: SignalEvaluatedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "policy_fired"; seat: string | null; data: PolicyFiredData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "flag_changed"; seat: string | null; data: FlagChangedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "sleep_changed"; seat: string | null; data: SleepChangedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "wake_gate"; seat: string | null; data: WakeGateData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "compute_transfer"; seat: string | null; data: ComputeTransferData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "compute_changed"; seat: string | null; data: ComputeChangedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "compute_refund"; seat: string | null; data: ComputeRefundData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "policy_fired", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

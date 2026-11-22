@@ -151,11 +151,11 @@ class TestExactlyOnce(Base):
         real = E.resolve_day
         calls = {"n": 0}
 
-        def crash_once(opened, replies):
+        def crash_once(opened, replies, **kw):
             calls["n"] += 1
             if opened["day"] == 3 and calls["n"] == 3:
                 raise KeyboardInterrupt("crash after the sends of day 3")
-            return real(opened, replies)
+            return real(opened, replies, **kw)
 
         with mock.patch.object(RN.E, "resolve_day", crash_once):
             with self.assertRaises(KeyboardInterrupt):

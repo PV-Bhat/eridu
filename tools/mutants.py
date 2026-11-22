@@ -75,19 +75,18 @@ MUTANTS = [
     ("any seat marks a dm", ENGINE, "        if msg and msg[\"delivery\"].get(seat) == \"queued\" and msg[\"due\"] <= day:\n            msg[\"delivery\"][seat] = \"shown\"",
      "        if msg and msg[\"due\"] <= day:\n            msg[\"delivery\"][next(iter(msg[\"delivery\"]))] = \"shown\""),
     ("post version not raised", ENGINE, "\"version\": s[\"post\"][\"version\"] + 1, \"day\": d.day,", "\"version\": max(1, s[\"post\"][\"version\"]), \"day\": d.day,"),
-    ("stale post receipt credited", ENGINE, "if post and post[\"version\"] == version >= 1 and post[\"day\"] < day:", "if post:"),
+    ("stale post receipt credited", ENGINE, "if post and allowed and post[\"version\"] == version >= 1 and post[\"day\"] < day:", "if post:"),
     ("subsistence floor removed", ENGINE, "s[\"workers\"] = max(R.SUBSISTENCE, ", "s[\"workers\"] = max(0, "),
     ("tax skips debt", ENGINE, "        repaid = receive_coin(s, tax)", "        s[\"coin\"] += tax\n        repaid = 0"),
     ("processors before extractors", ENGINE, "            if b[\"type\"] in R.EXTRACTORS:", "            if b[\"type\"] in R.PROCESSORS and False:"),
     ("wake shows phantom listing", WAKE, "offers = sorted((o for o in offers if o[1] > 0),", "offers = sorted((o for o in offers),"),
-    ("roster rotation stuck", WAKE, "start = (4 * day) % len(rotation) if rotation else 0", "start = 0"),
-    ("broadcasts crowd dms", WAKE, "if len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX[\"direct\"]:",
+    ("roster rotation stuck", WAKE, "start = (ROSTER_ROTATION * day) % len(others) if others else 0", "start = 0"),
+    ("broadcasts crowd dms", WAKE, "if not deferred and len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX[\"direct\"]:",
      "if len(shown_msgs) < DIRECT_MAX + 4 and used + _b(line) + 1 <= INBOX[\"direct\"] + 1800:"),
     ("streak counts accepted tries", RUNNER, "SELECT day, seat, MIN(ok) FROM", "SELECT day, seat, MAX(ok) FROM"),
     ("one failed seat aborts", RUNNER, "FAILED_SEATS_ABORT = 2", "FAILED_SEATS_ABORT = 1"),
     ("no retry", RUNNER, "MAX_ATTEMPTS = 2", "MAX_ATTEMPTS = 1"),
-    ("audit skips spans", AUDIT, "                checks += _check_spans(opened, seat, wake)", "                checks += 0"),
-    # from Sol's review of slices 2 to 4
+    ("audit skips spans", AUDIT, "                checks += _check_items(opened, seat, wake)", "                checks += 0"),
     ("blank sent hash", TRANSPORT, "        sent_sha = _sha(sent)\n", "        sent_sha = \"\"\n"),
     ("one dispatch id", TRANSPORT, "dispatch_ref=uuid.uuid4().hex,", "dispatch_ref=\"0\" * 32,"),
     ("audit skips post authorization", AUDIT, "            _need(author == seat or author in me[\"subscribe\"],",
@@ -108,7 +107,7 @@ MUTANTS = [
     ("no snapshot reconciliation", OBSERVER, "        reconcile(day, state, snap)\n", "        pass\n"),
     ("analyzer misses failed seats", OBSERVER, "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolved\"",
      "\"failed_seats\": [e[\"seat\"] for e in events if e[\"type\"] == \"wake_resolvedX\""),
-    ("audit skips replay compare", AUDIT, "_need(events == journal_events[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
+    ("audit skips replay compare", AUDIT, "_need(events == journal_engine[day], f\"day {day}: replayed events differ from the journal\")", "pass"),
 ]
 
 

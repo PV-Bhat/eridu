@@ -5,3 +5,4 @@ runs/
 *.sqlite
 .source_commit
 REVIEW_BRIEF.md
+PROPOSAL_BRIEF.md

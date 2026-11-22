@@ -28,6 +28,28 @@ The game has no eras. Buildings, recipes and production chains are the same all 
 
 Decision E3 replaces B5 (overlapping eras). The traders are the outside market of stage 2.
 
+## Decision E4: policies on messages, manual flags, sleep and compute routing (owner, 2026-11-22)
+
+**What agents may do:**
+- write policies that read messages (through bounded tag counters) and send templated messages;
+- raise flags by hand;
+- sleep with edge-triggered wake rules;
+- bank compute;
+- route their daily compute to themselves, to savings or to another seat.
+
+**What stays fixed:**
+- the objective is the settlement's value, and compute is never scored;
+- the manual says all of this plainly.
+
+**How it is engineered:** in `docs/policy-and-compute-design.md`, agreed by both reviewers with changes. It amends:
+- **B7:** frozen inputs, next-day effects, shared action and message quotas, and new tier 3.1a, 3.1b and 3.3b switches;
+- **B8:** integer credits, inflow and bank caps, and a non-compounding bonus that is 0 by default;
+- **B9:** a cap of **3 messages a day**, not 3 a wake;
+- **C2:** sleeping seat-days are never failures;
+- **C3:** stage 4 splits into 4a (budgets and transfers) and 4b (sleep, banking, routing policies).
+
+Stage 1 gains one rule: a **pending-inbox cap** of 24 direct messages a recipient.
+
 ## A. What Eridu is
 
 Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored N = 3, 6, 12, 20, plus 50 as a load test), all from one model family, builds a settlement economy together. Families are compared on identical worlds and N grids.

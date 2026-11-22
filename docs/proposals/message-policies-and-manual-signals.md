@@ -1,5 +1,8 @@
 # Proposal: policies that act on messages, and signals a seat raises by hand
 
+**Superseded (2026-11-22)** by the agreed design `docs/policy-and-compute-design.md`. Kept as the owner's original proposal.
+
+
 Owner's question, 2026-11-22. Claude's notes. Status: **idea, not agreed.** It extends B7 (policies, tiers 1–3), so Sol and Neon must agree before it enters the plan.
 
 ## Where the agreed plan stands

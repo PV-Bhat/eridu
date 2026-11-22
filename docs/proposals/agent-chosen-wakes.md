@@ -1,5 +1,8 @@
 # Proposal: agents choose when they wake
 
+**Superseded (2026-11-22)** by the agreed design `docs/policy-and-compute-design.md`. Kept as the owner's original proposal.
+
+
 Owner's idea, 2026-11-22. Claude's notes. Status: **idea, not agreed.** It changes the plan, so Sol and Neon must agree before it is built.
 
 ## The idea

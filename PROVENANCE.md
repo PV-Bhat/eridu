@@ -12,7 +12,7 @@ Eridu starts from code written for Agent-Market, the owner's earlier private pro
 | `tests/test_transport.py` | `tests/test_v9_slice5_transport.py` | Imports re-pointed at `eridu`. |
 | `tests/test_isolation.py`, `tests/test_grok_isolation.py`, `tests/test_codex_retry.py`, `tests/test_agy.py` | the same names in `tests/` | Imports re-pointed at `eridu`. Runner-only checks dropped. |
 | `tools/hidden_launch.py`, `tools/serve.py` | the same names at the root | none |
-| `viewer/` | `viewer2/` | none yet |
+| `reference/agent-market-v9/viewer2/` | `viewer2/` | Frozen. The Eridu viewer (`viewer/`) is new code. |
 
 ## Reference only, never imported
 

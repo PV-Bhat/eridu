@@ -1,0 +1,413 @@
+{
+ "buildings": {
+  "b1": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b1",
+   "level": 1,
+   "owner": "S00",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b10": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b10",
+   "level": 1,
+   "owner": "S02",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b11": {
+   "active": null,
+   "book_value": 6,
+   "id": "b11",
+   "level": 1,
+   "owner": "S02",
+   "pending": null,
+   "staffed": 0,
+   "type": "farm"
+  },
+  "b12": {
+   "active": null,
+   "book_value": 9,
+   "id": "b12",
+   "level": 1,
+   "owner": "S02",
+   "pending": null,
+   "staffed": 0,
+   "type": "bakery"
+  },
+  "b13": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b13",
+   "level": 1,
+   "owner": "S03",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b14": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b14",
+   "level": 1,
+   "owner": "S03",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b15": {
+   "active": null,
+   "book_value": 6,
+   "id": "b15",
+   "level": 1,
+   "owner": "S03",
+   "pending": null,
+   "staffed": 0,
+   "type": "farm"
+  },
+  "b16": {
+   "active": null,
+   "book_value": 9,
+   "id": "b16",
+   "level": 1,
+   "owner": "S03",
+   "pending": null,
+   "staffed": 0,
+   "type": "bakery"
+  },
+  "b17": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b17",
+   "level": 1,
+   "owner": "S04",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b18": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b18",
+   "level": 1,
+   "owner": "S04",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b19": {
+   "active": null,
+   "book_value": 6,
+   "id": "b19",
+   "level": 1,
+   "owner": "S04",
+   "pending": null,
+   "staffed": 0,
+   "type": "farm"
+  },
+  "b2": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b2",
+   "level": 1,
+   "owner": "S00",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b20": {
+   "active": null,
+   "book_value": 9,
+   "id": "b20",
+   "level": 1,
+   "owner": "S04",
+   "pending": null,
+   "staffed": 0,
+   "type": "bakery"
+  },
+  "b3": {
+   "active": null,
+   "book_value": 6,
+   "id": "b3",
+   "level": 1,
+   "owner": "S00",
+   "pending": null,
+   "staffed": 0,
+   "type": "farm"
+  },
+  "b4": {
+   "active": null,
+   "book_value": 9,
+   "id": "b4",
+   "level": 1,
+   "owner": "S00",
+   "pending": null,
+   "staffed": 0,
+   "type": "bakery"
+  },
+  "b5": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b5",
+   "level": 1,
+   "owner": "S01",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b6": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b6",
+   "level": 1,
+   "owner": "S01",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  },
+  "b7": {
+   "active": null,
+   "book_value": 6,
+   "id": "b7",
+   "level": 1,
+   "owner": "S01",
+   "pending": null,
+   "staffed": 0,
+   "type": "farm"
+  },
+  "b8": {
+   "active": null,
+   "book_value": 9,
+   "id": "b8",
+   "level": 1,
+   "owner": "S01",
+   "pending": null,
+   "staffed": 0,
+   "type": "bakery"
+  },
+  "b9": {
+   "active": 1,
+   "book_value": 8,
+   "id": "b9",
+   "level": 1,
+   "owner": "S02",
+   "pending": null,
+   "staffed": 0,
+   "type": "house"
+  }
+ },
+ "day": 0,
+ "messages": {},
+ "orders": {
+  "o1": {
+   "basket": {
+    "bread": 10,
+    "cloth": 6,
+    "furniture": 4
+   },
+   "deadline": 6,
+   "delivered": {},
+   "escrow": {},
+   "id": "o1",
+   "opened": 0,
+   "status": "open"
+  },
+  "o2": {
+   "basket": {
+    "bread": 10,
+    "cloth": 6,
+    "furniture": 4
+   },
+   "deadline": 6,
+   "delivered": {},
+   "escrow": {},
+   "id": "o2",
+   "opened": 0,
+   "status": "open"
+  }
+ },
+ "score": 0,
+ "seats": {
+  "S00": {
+   "coin": 30,
+   "debt": 0,
+   "escrow": {},
+   "ledger": {
+    "buildings": 31,
+    "coin": 30,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 86
+   },
+   "listings": {},
+   "post": {
+    "readers": {},
+    "text": "",
+    "version": 0
+   },
+   "priority": [
+    "b3",
+    "b4"
+   ],
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "clay": 0,
+    "cloth": 0,
+    "flax": 0,
+    "furniture": 0,
+    "grain": 0,
+    "timber": 20
+   },
+   "subscribe": [],
+   "wealth": 147,
+   "workers": 0
+  },
+  "S01": {
+   "coin": 30,
+   "debt": 0,
+   "escrow": {},
+   "ledger": {
+    "buildings": 31,
+    "coin": 30,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 86
+   },
+   "listings": {},
+   "post": {
+    "readers": {},
+    "text": "",
+    "version": 0
+   },
+   "priority": [
+    "b7",
+    "b8"
+   ],
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "clay": 0,
+    "cloth": 0,
+    "flax": 0,
+    "furniture": 0,
+    "grain": 0,
+    "timber": 20
+   },
+   "subscribe": [],
+   "wealth": 147,
+   "workers": 0
+  },
+  "S02": {
+   "coin": 30,
+   "debt": 0,
+   "escrow": {},
+   "ledger": {
+    "buildings": 31,
+    "coin": 30,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 86
+   },
+   "listings": {},
+   "post": {
+    "readers": {},
+    "text": "",
+    "version": 0
+   },
+   "priority": [
+    "b11",
+    "b12"
+   ],
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "clay": 0,
+    "cloth": 0,
+    "flax": 0,
+    "furniture": 0,
+    "grain": 0,
+    "timber": 20
+   },
+   "subscribe": [],
+   "wealth": 147,
+   "workers": 0
+  },
+  "S03": {
+   "coin": 30,
+   "debt": 0,
+   "escrow": {},
+   "ledger": {
+    "buildings": 31,
+    "coin": 30,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 86
+   },
+   "listings": {},
+   "post": {
+    "readers": {},
+    "text": "",
+    "version": 0
+   },
+   "priority": [
+    "b15",
+    "b16"
+   ],
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "clay": 0,
+    "cloth": 0,
+    "flax": 0,
+    "furniture": 0,
+    "grain": 0,
+    "timber": 20
+   },
+   "subscribe": [],
+   "wealth": 147,
+   "workers": 0
+  },
+  "S04": {
+   "coin": 30,
+   "debt": 0,
+   "escrow": {},
+   "ledger": {
+    "buildings": 31,
+    "coin": 30,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 86
+   },
+   "listings": {},
+   "post": {
+    "readers": {},
+    "text": "",
+    "version": 0
+   },
+   "priority": [
+    "b19",
+    "b20"
+   ],
+   "stock": {
+    "bread": 10,
+    "bricks": 12,
+    "clay": 0,
+    "cloth": 0,
+    "flax": 0,
+    "furniture": 0,
+    "grain": 0,
+    "timber": 20
+   },
+   "subscribe": [],
+   "wealth": 147,
+   "workers": 0
+  }
+ },
+ "wealth": 735
+}

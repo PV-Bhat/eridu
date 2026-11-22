@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { check, validate } from "../src/contract";
+import { health, viewWealth } from "../src/health";
+import { Run } from "../src/load";
+
+const files = import.meta.glob("../fixtures/bot-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
+  Record<string, string>;
+
+function fixture(overrides: Record<string, (text: string) => string> = {}) {
+  return new Run(async (path) => {
+    const text = files[`../fixtures/bot-run/${path}`];
+    if (text === undefined) return null;
+    const change = overrides[path];
+    return change ? change(text) : text;
+  });
+}
+
+describe("the bot-run fixture", () => {
+  it("loads and passes every check that ran", async () => {
+    const run = await fixture().open();
+    const h = await health(run);
+    expect(run.breaks).toEqual([]);
+    const by = Object.fromEntries(h.items.map((i) => [i.key, i.status]));
+    expect(by.contract).toBe("ok");
+    expect(by.reconcile).toBe("ok");
+    expect(by["channel:messages"]).toBe("ok");
+    expect(by.pins).toBe("warn");          // bots report only the requested name
+    expect(by.stop).toBe("warn");          // the fixture has an aborted try on day 3
+    expect(by.prompt).toBe("warn");        // no tokenizer installed: tokens are a byte bound
+    expect(h.status).toBe("warn");
+    expect(h.failedByDay[3]).toEqual([]);
+    expect(run.manifest.aborted_tries.map((a) => [a.day, a.try_no])).toEqual([[3, 1]]);
+  });
+
+  it("counts a failure on any try toward the streak", async () => {
+    const run = await fixture().open();
+    const h = await health(run);
+    expect(h.streaks.S00).toBe(0);
+  });
+
+  it("shows a contract break instead of skipping it", async () => {
+    const run = await fixture({
+      "observer/events/day-002.jsonl": (t) => t + JSON.stringify({ day: 2, phase: "close", type: "day_vanished",
+        seat: null, data: {}, provenance: "engine" }) + "\n",
+    }).open();
+    const h = await health(run);
+    expect(h.items.find((i) => i.key === "contract")!.status).toBe("fail");
+    expect(h.status).toBe("fail");
+  });
+
+  it("calls absence unproved when fewer checks ran than expected", async () => {
+    const run = await fixture({
+      "observer/aggregates/delivery_audit.json": (t) => {
+        const a = JSON.parse(t);
+        a.messages.absence_checks_run = a.messages.absence_checks_expected - 1;
+        return JSON.stringify(a);
+      },
+    }).open();
+    const item = (await health(run)).items.find((i) => i.key === "channel:messages")!;
+    expect(item.status).toBe("unproved");
+    expect(item.detail).toContain("not proved");
+  });
+
+  it("fails reconciliation when the aggregate disagrees with the view", async () => {
+    const run = await fixture({
+      "observer/aggregates/daily_summary.json": (t) => {
+        const s = JSON.parse(t);
+        s.days[2].components.coin += 1;
+        return JSON.stringify(s);
+      },
+    }).open();
+    expect((await health(run)).items.find((i) => i.key === "reconcile")!.status).toBe("fail");
+  });
+
+  it("recomputes the view's wealth from the snapshot", async () => {
+    const run = await fixture().open();
+    const snap = await run.snapshot(4);
+    expect(viewWealth(snap)).toBe(snap.wealth);
+  });
+});
+
+describe("the contract check matches the Python one", () => {
+  const good = { day: 1, phase: "close", type: "day_committed", seat: null, provenance: "engine",
+    data: { wealth: 1, score: 0 } };
+  it("accepts a good event and refuses each break", () => {
+    expect(validate(good)).toEqual([]);
+    for (const broken of [{ ...good, type: "day_vanished" }, { ...good, data: { wealth: 1 } },
+      { ...good, data: { wealth: 1, score: 0, extra: 1 } }, { ...good, phase: "dusk" },
+      { ...good, data: { wealth: true, score: 0 } }, { ...good, data: { wealth: 1.5, score: 0 } }])
+      expect(validate(broken).length).toBeGreaterThan(0);
+    expect(check(null, { type: ["object", "null"] }, "x")).toEqual([]);
+  });
+});

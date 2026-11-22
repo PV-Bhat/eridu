@@ -179,3 +179,12 @@ class TestContractSchema(Base):
                        {**good, "data": {"wealth": 1, "score": 0, "extra": 1}}, {**good, "phase": "dusk"},
                        {**good, "data": {"wealth": True, "score": 0}}):
             self.assertTrue(contract.validate(broken), broken)
+
+
+class TestGeneratedTypes(unittest.TestCase):
+    def test_the_viewer_types_match_the_schema(self):
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parent.parent
+        r = subprocess.run([sys.executable, str(root / "tools" / "schema_types.py"), "--check"])
+        self.assertEqual(r.returncode, 0, "run python tools/schema_types.py")

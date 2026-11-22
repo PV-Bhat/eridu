@@ -1,0 +1,59 @@
+{
+ "per_seat": {
+  "S00": {
+   "accepted": 6,
+   "attempts": 9,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 3,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S01": {
+   "accepted": 6,
+   "attempts": 8,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 2,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S02": {
+   "accepted": 7,
+   "attempts": 7,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S03": {
+   "accepted": 7,
+   "attempts": 7,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  },
+  "S04": {
+   "accepted": 7,
+   "attempts": 7,
+   "backend_retries": 0,
+   "cost_usd": 0.0,
+   "failed": 0,
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 0.0
+  }
+ }
+}

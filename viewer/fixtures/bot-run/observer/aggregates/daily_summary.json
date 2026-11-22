@@ -1,0 +1,371 @@
+{
+ "days": [
+  {
+   "components": {
+    "buildings": 253,
+    "coin": 140,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 372
+   },
+   "day": 1,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "1": 10
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 80,
+     "coin": 25,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 48
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 92
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 92
+    },
+    "S03": {
+     "buildings": 80,
+     "coin": 25,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 48
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 92
+    }
+   },
+   "messages": 3,
+   "orders_expired": 0,
+   "orders_settled": 0,
+   "posts": 3,
+   "refusals": 0,
+   "score": 30,
+   "takes": 0,
+   "wealth": 765,
+   "workers": 20
+  },
+  {
+   "components": {
+    "buildings": 269,
+    "coin": 138,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 386
+   },
+   "day": 2,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "0": 2,
+    "1": 10
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 88,
+     "coin": 24,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 46
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 98
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 98
+    },
+    "S03": {
+     "buildings": 88,
+     "coin": 24,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 46
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 98
+    }
+   },
+   "messages": 3,
+   "orders_expired": 0,
+   "orders_settled": 0,
+   "posts": 1,
+   "refusals": 4,
+   "score": 58,
+   "takes": 0,
+   "wealth": 793,
+   "workers": 20
+  },
+  {
+   "components": {
+    "buildings": 269,
+    "coin": 136,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 410
+   },
+   "day": 3,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "1": 12
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 49
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 104
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 104
+    },
+    "S03": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 49
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 104
+    }
+   },
+   "messages": 3,
+   "orders_expired": 0,
+   "orders_settled": 0,
+   "posts": 1,
+   "refusals": 6,
+   "score": 80,
+   "takes": 0,
+   "wealth": 815,
+   "workers": 20
+  },
+  {
+   "components": {
+    "buildings": 269,
+    "coin": 136,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 434
+   },
+   "day": 4,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "1": 12
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 52
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 110
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 110
+    },
+    "S03": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 52
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 110
+    }
+   },
+   "messages": 3,
+   "orders_expired": 0,
+   "orders_settled": 0,
+   "posts": 1,
+   "refusals": 6,
+   "score": 104,
+   "takes": 0,
+   "wealth": 839,
+   "workers": 24
+  },
+  {
+   "components": {
+    "buildings": 269,
+    "coin": 136,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 458
+   },
+   "day": 5,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "1": 12
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 55
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 116
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 116
+    },
+    "S03": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 55
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 116
+    }
+   },
+   "messages": 3,
+   "orders_expired": 0,
+   "orders_settled": 0,
+   "posts": 1,
+   "refusals": 6,
+   "score": 128,
+   "takes": 0,
+   "wealth": 863,
+   "workers": 24
+  },
+  {
+   "components": {
+    "buildings": 269,
+    "coin": 136,
+    "debt": 0,
+    "escrow": 0,
+    "stock": 518
+   },
+   "day": 6,
+   "failed_seats": [],
+   "gives": 0,
+   "houses_by_active_level": {
+    "1": 12
+   },
+   "ledger_checksum": {
+    "S00": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 67
+    },
+    "S01": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 128
+    },
+    "S02": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 128
+    },
+    "S03": {
+     "buildings": 88,
+     "coin": 23,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 67
+    },
+    "S04": {
+     "buildings": 31,
+     "coin": 30,
+     "debt": 0,
+     "escrow": 0,
+     "stock": 128
+    }
+   },
+   "messages": 3,
+   "orders_expired": 2,
+   "orders_settled": 0,
+   "posts": 1,
+   "refusals": 6,
+   "score": 188,
+   "takes": 0,
+   "wealth": 923,
+   "workers": 24
+  }
+ ]
+}

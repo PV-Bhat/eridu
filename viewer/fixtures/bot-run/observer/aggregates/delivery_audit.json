@@ -1,0 +1,40 @@
+{
+ "broadcasts": {
+  "absence_checks_expected": 0,
+  "absence_checks_run": 0,
+  "complete": true,
+  "leaks": 0,
+  "states": {
+   "game ended": 4,
+   "shown": 20
+  }
+ },
+ "messages": {
+  "absence_checks_expected": 90,
+  "absence_checks_run": 90,
+  "complete": true,
+  "leaks": 0,
+  "states": {
+   "game ended": 2,
+   "shown": 10
+  }
+ },
+ "notes": {
+  "absence_checks_expected": 40,
+  "absence_checks_run": 40,
+  "complete": true,
+  "leaks": 0,
+  "states": {}
+ },
+ "posts": {
+  "absence_checks_expected": 0,
+  "absence_checks_run": 0,
+  "complete": true,
+  "leaks": 0,
+  "states": {
+   "proved_reader_versions": 7
+  }
+ },
+ "proved_items": 145,
+ "span_checks": 145
+}

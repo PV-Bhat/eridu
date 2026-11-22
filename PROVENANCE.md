@@ -1,0 +1,19 @@
+# Provenance
+
+Eridu starts from code written for Agent-Market, the owner's earlier private project, at commit `c2bbee7` (its branch `claude/v9`).
+
+## Ported, now Eridu code
+
+| Eridu file | From | Changes |
+|---|---|---|
+| `eridu/llm.py` | `market/llm.py`, plus `preflight` and `previous_model_ids` from `run_llm.py` | No legacy prompt module. Structured CLI replies are refused. |
+| `eridu/transport.py` | `market/v9/transport.py` | It defines its own `Wake` and uses the local backends and pre-flight. |
+| `eridu/journal.py` | `market/v9/journal.py` | It takes a plain config and a rule-table fingerprint. One round is one day. |
+| `tests/test_transport.py` | `tests/test_v9_slice5_transport.py` | Imports re-pointed at `eridu`. |
+| `tests/test_isolation.py`, `tests/test_grok_isolation.py`, `tests/test_codex_retry.py`, `tests/test_agy.py` | the same names in `tests/` | Imports re-pointed at `eridu`. Runner-only checks dropped. |
+| `tools/hidden_launch.py`, `tools/serve.py` | the same names at the root | none |
+| `viewer/` | `viewer2/` | none yet |
+
+## Reference only, never imported
+
+`reference/agent-market-v9/` holds frozen copies of the v9 engine (`market/v9/`), its tests, its design documents (the spec, the review board and the findings) and its analysis scripts. Port from these deliberately, with tests. Do not import them.

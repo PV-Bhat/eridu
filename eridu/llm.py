@@ -1,0 +1,1040 @@
+"""Backends that turn a wake prompt into an action dict: the Claude, Codex, agy and Grok CLIs.
+
+Every call records the model it asked for (`model_requested`) and the model IDs the CLI says actually answered
+(`model_ids`, `model_id`): Claude from the stream's `result.modelUsage` keys (or the `system`/init event's `model`),
+Codex from any model field in `codex exec --json` events (else the requested name)."""
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+
+REPLY_KEYS = {"action_summary", "reasoning", "memory", "actions"}
+UNKNOWN_MODEL_MARKERS = ("unrecognized_model", "not_found_error", "invalid model", "model not found", "unknown model",
+                         "invalid_model", "model_not_found")
+
+
+def claude_stream_models(lines):
+    """(model IDs from result.modelUsage, the init event's model) found in `claude -p --output-format stream-json`
+    lines. modelUsage is keyed by the full model ID, e.g. claude-opus-5-5; its IDs are ordered by output tokens."""
+    usage_ids, init = [], None
+    for line in lines:
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if ev.get("type") == "system" and ev.get("subtype", "init") == "init" and isinstance(ev.get("model"), str):
+            init = ev["model"]
+        elif ev.get("type") == "result" and isinstance(ev.get("modelUsage"), dict):
+            mu = ev["modelUsage"]
+            usage_ids = sorted(mu, key=lambda k: -((mu[k] or {}).get("outputTokens", 0) if isinstance(mu[k], dict)
+                                                   else 0))
+    return usage_ids, init
+
+
+def model_meta(requested, usage_ids=(), init=None, found=()):
+    """The per-call model record stored in each wake's meta."""
+    ids = list(dict.fromkeys(list(usage_ids) + ([init] if init else []) + list(found)))
+    source = "modelUsage" if usage_ids else "init" if init else "cli" if found else "requested"
+    return {"model_requested": requested, "model_ids": ids or [requested], "model_id": (ids or [requested])[0],
+            "model_source": source}
+
+
+def find_model_fields(obj, out=None):
+    """Every string value under a key named model / model_id / model_slug anywhere in a JSON event."""
+    out = [] if out is None else out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("model", "model_id", "model_slug", "modelId") and isinstance(v, str) and v:
+                out.append(v)
+            else:
+                find_model_fields(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            find_model_fields(v, out)
+    return out
+
+
+# (ai-only-20) Errors that mean the provider is refusing this prompt or this organization, not that the model slipped:
+# the API's safeguard classifier ("Opus 5.5's safeguards flagged this message ... [reasoning_extraction]") and the
+# per-model suspension it escalates to ("403 model: \"claude-opus-5-5\" is suspended for this organization until ...").
+# Retrying such a call is what turns one bad prompt into an hour-long suspension, so the runner counts them per
+# provider and aborts the run after a short streak (see run_llm.ProviderGuard).
+BLOCKED_MARKERS = ("safeguards flagged", "is suspended for this organization", "failed to authenticate",
+                   "api error: 403", "permission_error", "authentication_error", "not logged in",
+                   "please run /login", "reasoning_extraction")
+
+
+def blocked_error(text):
+    """The marker of a provider-side refusal (a safeguard flag, a suspension, an auth failure) in an error text, or
+    None for any other failure (a parse error, a timeout, a 429, an unknown model)."""
+    low = (text or "").lower()
+    return next((m for m in BLOCKED_MARKERS if m in low), None)
+
+
+def unknown_model_error(text):
+    """The marker of a CLI error saying the model name isn't recognized, if the text has one."""
+    low = (text or "").lower()
+    return next((m for m in UNKNOWN_MODEL_MARKERS if m in low), None)
+
+
+def _repair(text, start, attempts=6):
+    """Fix the commonest model slip: a stray ']' or '}' where a ',' or closing brace belongs."""
+    decoder = json.JSONDecoder(strict=False)
+    s = text[start:]
+    for _ in range(attempts):
+        try:
+            return decoder.raw_decode(s)[0]
+        except json.JSONDecodeError as e:
+            if e.pos < len(s) and s[e.pos] in "]}":
+                s = s[:e.pos] + s[e.pos + 1:]
+                continue
+            return None
+    return None
+
+
+def extract_json(text, keys=None):
+    """Pull the reply object (the one with reasoning/memory/actions) out of a model reply."""
+    if isinstance(text, dict):
+        return text
+    decoder = json.JSONDecoder(strict=False)
+    starts = [m.start() for m in re.finditer(r"\{", text)]
+    for pos in starts:
+        try:
+            obj, _ = decoder.raw_decode(text, pos)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and (keys or REPLY_KEYS) & obj.keys():
+            return obj
+    for pos in starts[:1]:
+        obj = _repair(text, pos)
+        if isinstance(obj, dict) and (keys or REPLY_KEYS) & obj.keys():
+            return obj
+    if not starts:
+        raise ValueError("no JSON object in reply")
+    raise ValueError("reply was not valid JSON (check brackets and quotes)")
+
+
+class ClaudeCLI:
+    """One fresh `claude -p` call per wake, on the user's own Claude Code login.
+
+    structured=False (default): the model replies with JSON text that we parse; the engine
+    validates every action and reports problems on the next wake. structured=True adds the
+    CLI's --json-schema validator, which can loop on retries inside a single call.
+    """
+
+    keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
+
+    def __init__(self, model="sonnet", effort=None, timeout=300, structured=False):
+        self.model, self.effort, self.timeout, self.structured = model, effort, timeout, structured
+
+    def __call__(self, system, prompt, keys=None):
+        # The system prompt goes in a file: on Windows a command line is limited to 32,767 characters, and v7.9's
+        # visible-score priest prompt (about 32k characters) passed as an argument failed with WinError 206.
+        sp = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False)
+        try:
+            sp.write(system)
+        finally:
+            sp.close()
+        cmd = [_exe("claude"), "-p", "--model", self.model, "--output-format", "stream-json", "--verbose",
+               "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--system-prompt-file", sp.name,
+               *CLAUDE_ISOLATION]
+        if self.structured and not keys:
+            raise ValueError("structured CLI replies are not supported: Eridu validates replies itself")
+        else:
+            prompt += "\n\nOutput only the JSON object, with no other text."
+        if self.effort:
+            cmd += ["--effort", self.effort]
+        t0 = time.time()
+        work = _sandbox_dir()
+        try:
+            proc = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True, timeout=self.timeout,
+                                  cwd=work)        # isolated working directory for this call
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            try:
+                os.unlink(sp.name)
+            except OSError:
+                pass
+        meta = {"seconds": round(time.time() - t0, 1), "returncode": proc.returncode,
+                "stderr": proc.stderr.decode("utf-8", "replace")[-500:], "validator": []}
+        final = None
+        lines = proc.stdout.decode("utf-8", "replace").splitlines()
+        meta.update(model_meta(self.model, *claude_stream_models(lines)))
+        for line in lines:
+            if not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("type") == "assistant":                   # (review round 2) --tools "" should leave none
+                for c in (ev.get("message") or {}).get("content") or []:
+                    if isinstance(c, dict) and c.get("type") in ("tool_use", "server_tool_use") \
+                            and c.get("name") != "StructuredOutput":       # the --json-schema validator's tool
+                        meta.setdefault("tool_events", []).append(
+                            {"type": c["type"], "detail": f"{c.get('name')}: {json.dumps(c.get('input'))[:250]}"})
+            if ev.get("type") == "user":
+                for c in ev.get("message", {}).get("content", []):
+                    if isinstance(c, dict) and c.get("type") == "tool_result":
+                        text = str(c.get("content"))
+                        if "provided successfully" not in text:
+                            meta["validator"].append(text[:500])
+            elif ev.get("type") == "result":
+                final = ev
+        if final is None:
+            bad = unknown_model_error(meta["stderr"] + "\n" + "\n".join(lines[-20:]))
+            return None, {**meta, "error": f"model {self.model!r} rejected by the CLI ({bad})" if bad
+                          else "no result event from CLI", **({"unknown_model": True} if bad else {})}
+        meta.update(usage=final.get("usage"), cost_usd=final.get("total_cost_usd"),
+                    turns=final.get("num_turns"), retries=len(meta["validator"]))
+        if final.get("is_error"):
+            err = final.get("result") or final.get("terminal_reason") or "unknown CLI error"
+            bad = unknown_model_error(str(err) + meta["stderr"])
+            return None, {**meta, "error": err, **({"unknown_model": True} if bad else {})}
+        payload = final.get("structured_output") or final.get("result", "")
+        if self.keep_raw:
+            meta["raw_full"] = scrub(payload) if isinstance(payload, str) else json.dumps(payload)
+        try:
+            return extract_json(payload, keys), {**meta, "raw": payload if isinstance(payload, str) else None}
+        except (ValueError, json.JSONDecodeError) as e:
+            field = "decode_error" if self.keep_raw else "error"
+            return None, {**meta, field: f"unparseable reply: {e}", "raw": str(payload)[-2000:]}
+
+
+JSON_ONLY = "\n\nOutput only the JSON object, with no other text."
+NO_TOOLS = ("You are playing a game through this single reply. Do not run commands, read files or use "
+            "any tools; just reply with the JSON object.")
+
+# (review round 2) Tool isolation for the game-wake CLIs. A seat that could run a shell or read files could open
+# runs/<run>/*.jsonl or live.json (other traders' prompts, hidden prices), so asking nicely (NO_TOOLS) is not enough.
+# Codex CLI 0.157.1: --ignore-user-config drops ~/.codex/config.toml (the user's plugins, MCP servers, apps, memories;
+# auth still comes from CODEX_HOME), --ignore-rules drops execpolicy .rules files, and every tool-bearing feature is
+# switched off (`--disable X` = `-c features.X=false`; names from `codex features list`). What cannot be switched off
+# by config (e.g. apply_patch, whose type comes from the model catalogue) is covered by `-s read-only` and detection.
+CODEX_DISABLE = ("shell_tool", "unified_exec", "shell_snapshot", "view_image", "code_mode", "code_mode_host",
+                 "standalone_web_search", "tool_search", "tool_suggest",
+                 "memories", "hooks", "multi_agent", "multi_agent_v2", "apps", "plugins", "remote_plugin",
+                 "image_generation", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
+                 "request_permissions_tool", "goals", "skill_search", "skill_mcp_dependency_install", "sleep_tool")
+CODEX_CONFIG = ('web_search="disabled"',              # the native web_search tool (features.web_search_* are deprecated)
+                "project_doc_max_bytes=0",            # no AGENTS.md from the working directory's parents
+                'shell_environment_policy.inherit="none"')   # if a shell survives, it gets no environment (API keys)
+
+
+def codex_isolation():
+    """The `codex exec` flags that switch off its tools (see CODEX_DISABLE)."""
+    flags = ["--ignore-user-config", "--ignore-rules"]
+    for f in CODEX_DISABLE:
+        flags += ["--disable", f]
+    for c in CODEX_CONFIG:
+        flags += ["-c", c]
+    return flags
+
+
+# Grok CLI: every built-in tool is removed from the toolset (--disallowed-tools; both the display and the internal
+# IDs the docs use), deny rules block whatever might remain (deny always wins, also in dontAsk mode, whose "read-only"
+# tools and shell commands otherwise run without asking), no subagents, no web search, no memory, and one model turn:
+# a tool result can never reach the reply. Grok's OS sandbox is Linux/macOS only, so it is not relied on.
+GROK_DISALLOWED = ("run_terminal_cmd", "bash", "read_file", "grep", "grep_search", "list_dir", "search_replace",
+                   "web_search", "web_fetch", "todo_write", "task", "kill_task", "get_task_output", "memory_search",
+                   "memory_get", "search_tool", "use_tool", "lsp", "Agent")
+GROK_DENY = ("Bash", "Read", "Grep", "Edit", "Write", "WebFetch", "MCPTool")
+
+# codex exec --json item types that are the model talking, not acting; any other item is a tool event
+CODEX_QUIET_ITEMS = {"agent_message", "assistant_message", "reasoning", "error"}
+
+
+def codex_tool_events(lines):
+    """(review round 2) Every tool, command, file or web event in `codex exec --json` output: item.* events whose
+    item type isn't a message or reasoning (command_execution, file_change, mcp_tool_call, web_search, ...), and
+    older-style exec/patch/tool events. Each is {type, detail}; one per item id."""
+    out, seen = [], set()
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        item = ev.get("item")
+        if isinstance(item, dict) and item.get("type") and item["type"] not in CODEX_QUIET_ITEMS:
+            key = item.get("id") or json.dumps(item, sort_keys=True, default=str)[:200]
+            if key in seen:
+                continue
+            seen.add(key)
+            detail = next((item[k] for k in ("command", "query", "tool", "server", "path", "changes", "items")
+                           if item.get(k)), None)
+            out.append({"type": item["type"], "detail": str(detail)[:300] if detail is not None else None})
+            continue
+        msg = ev.get("msg") if isinstance(ev.get("msg"), dict) else {}
+        typ = str(msg.get("type") or ev.get("type") or "")
+        if re.search(r"exec_command|patch_apply|mcp_tool_call|web_search|tool_call|function_call", typ):
+            body = msg or ev
+            key = body.get("call_id") or typ + str(body.get("command"))
+            if key in seen:                        # begin / output deltas / end of one call: one event
+                continue
+            seen.add(key)
+            out.append({"type": typ, "detail": str(body.get("command") or body.get("call_id") or "")[:300] or None})
+    return out
+
+
+_CODEX_ROUTER_ERR = re.compile(r"codex_core::tools::router:.*\berror=(.*)$")
+_BLOCKED_TOOL = re.compile(r"code[ -]?mode|disabled|unavailable|not available|no such tool|unknown tool", re.I)
+
+
+def codex_tool_attempts(lines):
+    """(Codex CLI 0.159) Tool calls the model tried that the isolation flags blocked (the call failed closed, so no tool
+    ran): the tool router's stderr errors (`ERROR codex_core::tools::router: error=code-mode host is disabled`) and
+    `error` items that name a disabled tool or Code Mode ("Code Mode is unavailable..."). They are recorded as meta
+    `tool_attempts`, never as tool events: the wake is still applied. One attempt shows up as a router line and an error
+    item, so each kind is kept once per distinct message."""
+    out, seen = [], set()
+    for line in lines:
+        s = line.strip()
+        m = _CODEX_ROUTER_ERR.search(s)
+        if m and not s.startswith("{"):
+            detail = m.group(1).strip()[:300]
+            if ("router", detail) not in seen:
+                seen.add(("router", detail))
+                out.append({"type": "router_error", "detail": detail})
+            continue
+        if not s.startswith("{"):
+            continue
+        try:
+            ev = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        item = ev.get("item") if isinstance(ev, dict) else None
+        if isinstance(item, dict) and item.get("type") == "error":
+            text = str(item.get("message") or item.get("text") or item.get("error") or "")
+            if _BLOCKED_TOOL.search(text) and ("item", text[:300]) not in seen:
+                seen.add(("item", text[:300]))
+                out.append({"type": "error_item", "detail": text[:300]})
+    return out
+
+
+def tool_attempt_count(attempts):
+    """Blocked attempts in one call: the router errors, or the error items if the router logged none."""
+    router = sum(1 for x in attempts if x["type"] == "router_error")
+    return router or sum(1 for x in attempts if x["type"] == "error_item")
+
+
+def grok_tool_events(env):
+    """(review round 2) Signs in a `grok -p --output-format json` envelope that the model used a tool: more than
+    one model turn (a tool result needs a second one), a stop at the turn limit, a tool-use stop, or web searches."""
+    out = []
+    if not isinstance(env, dict):
+        return out
+    turns = env.get("num_turns")
+    if isinstance(turns, int) and turns > 1:
+        out.append({"type": "turns", "detail": f"num_turns={turns}"})
+    stop = str(env.get("stopReason") or env.get("stop_reason") or "")
+    if stop in ("max_turn_requests", "max_turns", "tool_use", "error_max_turns"):
+        out.append({"type": "stop", "detail": stop})
+    for k in ("tool_calls", "toolCalls", "tools_used"):
+        if env.get(k):
+            out.append({"type": k, "detail": str(env[k])[:300]})
+    searches = ((env.get("usage") or {}).get("server_tool_use") or {}).get("web_search_requests") \
+        if isinstance(env.get("usage"), dict) else None
+    if searches:
+        out.append({"type": "web_search", "detail": f"web_search_requests={searches}"})
+    return out
+
+
+def _exe(name):
+    return shutil.which(name) or name
+
+
+# (ai-only-22) No seat may see the operator's personal context. Left alone, `claude -p` adds the user's global CLAUDE.md
+# (setting source "user") and the auto-memory index of the project its working directory maps to, and `codex exec` adds
+# $CODEX_HOME/AGENTS.md (--ignore-user-config skips only config.toml). Runs 21 and 22 were contaminated this way. So:
+# - Claude calls run from an empty directory with --setting-sources local: no user or project settings, no CLAUDE.md,
+#   no memory. Measured on a minimal call: 1,732 input tokens before, 880 after (Claude Code's own environment section).
+#   The pre-flight call fails if a minimal call still carries more than CLAUDE_CONTEXT_LIMIT input tokens.
+# - Codex calls use a dedicated CODEX_HOME (ARMOR_CODEX_HOME, default ~/.armor-exchange/codex-home) with its own login and
+#   no AGENTS.md; the runner refuses to start a Codex seat otherwise (codex_home_problem).
+CLAUDE_ISOLATION = ("--setting-sources", "local")
+CLAUDE_CONTEXT_LIMIT = 1000
+# shortcut: the isolated Codex and Grok homes stay under ~/.armor-exchange, where their logins already live;
+# move them with a setup script before sharing Eridu.
+CODEX_HOME_ISOLATED = os.environ.get("ARMOR_CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".armor-exchange",
+                                                                          "codex-home")
+
+
+def codex_env():
+    """The environment for a `codex exec` call: the runner's own CODEX_HOME, never the operator's."""
+    return {**os.environ, "CODEX_HOME": CODEX_HOME_ISOLATED}
+
+
+def codex_home_problem(home=None):
+    """Why the isolated Codex home can't be used (None when it can): it must have a login and no AGENTS.md."""
+    home = home or CODEX_HOME_ISOLATED
+    if os.path.exists(os.path.join(home, "AGENTS.md")):
+        return (f"{home} holds an AGENTS.md: its instructions would reach every GPT seat. Remove it (the runner's "
+                f"Codex home must stay empty of personal instructions).")
+    if not os.path.exists(os.path.join(home, "auth.json")):
+        return (f"the runner's isolated Codex home {home} has no login. Log in there once (the operator does this): "
+                f'CODEX_HOME="{home}" codex login')
+    return None
+
+
+def _sandbox_dir():
+    """(review round 2) A fresh, empty working directory for one CLI call, so a CLI agent has nothing to explore and
+    never sees another seat's files (the old shared directory also held every Codex call's -o reply file)."""
+    return tempfile.mkdtemp(prefix="eridu-")
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def scrub(obj):
+    """(review round 3) Replace lone UTF-16 surrogates (a lone surrogate escape in a model reply, which json.loads accepts) with
+    U+FFFD in every string of a reply, so no UTF-8 write downstream (stream, chronicle, prayers, transcripts) can raise
+    UnicodeEncodeError. Paired surrogates are already combined into one character by json.loads."""
+    if isinstance(obj, str):
+        return _SURROGATE.sub("\ufffd", obj)
+    if isinstance(obj, dict):
+        return {scrub(k): scrub(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [scrub(v) for v in obj]
+    return obj
+
+
+def _parse(text, meta, keys=None):
+    text = scrub(text) if isinstance(text, str) else text
+    try:
+        return scrub(extract_json(text, keys)), {**meta, "raw": text[-4000:]}
+    except (ValueError, json.JSONDecodeError) as e:
+        field = "decode_error" if "raw_full" in meta else "error"
+        return None, {**meta, field: f"unparseable reply: {e}", "raw": text[-2000:]}
+
+
+class CodexCLI:
+    """One fresh `codex exec` call per wake (any gpt-* model: GPT-6 Sol, Luna, Astra, GPT-5.6 Sol), on the user's own Codex login."""
+
+    # (2026-11-18) Codex calls occasionally hang (four times in runs 55-59, all GPT-6.2 on CLI 0.169.0), while the
+    # slowest of ~3,000 successful GPT calls in runs 44-59 took 86 s. A hung call is cut at 150 s and retried once
+    # with a fresh call, so it costs ~2.5 minutes instead of ~6 and the seat keeps its wake.
+    TIMEOUT_RETRIES = 1
+    keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
+
+    def __init__(self, model="gpt-6-sol", timeout=150, effort=None):
+        self.model, self.timeout, self.effort = model, timeout, effort
+
+    def command(self, work, out_file):
+        """The `codex exec` command line: read-only sandbox, an empty working directory, and (review round 2) every
+        tool switched off (codex_isolation)."""
+        cmd = [_exe("codex"), "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", work,
+               *codex_isolation(), "-m", self.model, "-o", str(out_file), "--json"]
+        if self.effort:
+            cmd += ["-c", f"model_reasoning_effort={self.effort}"]
+        return cmd + ["-"]
+
+    # (ai-only-17) Codex gives up on an HTTP 429 after its own quick retries; this waits longer, with jitter, and calls
+    # again (a fresh call each time), so a rate-limited seat loses no wake unless the limit outlasts every wait
+    RATE_LIMIT_WAITS = (30, 60, 120, 240)
+    sleep = staticmethod(time.sleep)
+
+    def __call__(self, system, prompt, keys=None):
+        waited, t0, timeouts = [], time.time(), []
+        for wait in (*self.RATE_LIMIT_WAITS, None):
+            reply, meta = self._call_once(system, prompt, keys)
+            while meta.get("timed_out") and len(timeouts) < self.TIMEOUT_RETRIES:
+                timeouts.append(meta["seconds"])
+                reply, meta = self._call_once(system, prompt, keys)
+            if timeouts:
+                meta["timeout_retries"] = timeouts
+            if reply is not None or wait is None or not rate_limited(meta.get("raw", "")):
+                break
+            wait = round(wait * (1 + 0.25 * random.random()), 1)    # jitter, so the GPT seats don't retry together
+            waited.append(wait)
+            self.sleep(wait)
+        if waited:
+            meta.update(retries=len(waited), rate_limit_waits=waited, seconds=round(time.time() - t0, 1))
+        return reply, meta
+
+    def _call_once(self, system, prompt, keys=None):
+        work = _sandbox_dir()
+        outdir = tempfile.mkdtemp(prefix="eridu-out-")       # the reply file lives outside the cwd
+        out_file = Path(outdir) / f"codex-{os.getpid()}-{time.time_ns()}.txt"
+        full = f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+        t0 = time.time()
+        try:
+            try:
+                proc = run_cli(self.command(work, out_file), input=full.encode("utf-8"), timeout=self.timeout,
+                               env=codex_env())
+            except subprocess.TimeoutExpired:
+                return None, {"seconds": round(time.time() - t0, 1), "returncode": None, "retries": 0,
+                              "timed_out": True, "error": f"codex call timed out after {self.timeout} s"}
+            log = proc.stdout.decode("utf-8", "replace") + proc.stderr.decode("utf-8", "replace")
+            try:
+                text = out_file.read_text(encoding="utf-8")
+            except OSError:
+                text = None
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(outdir, ignore_errors=True)
+        return self.parse(log, text, proc.returncode, round(time.time() - t0, 1), keys)
+
+    def parse(self, log, text, returncode=0, seconds=0.0, keys=None):
+        """A finished call's console output (`--json` events) and -o file text (None if missing) -> (reply, meta).
+        (review round 2) Tool, command and file events are recorded as meta `tool_events` (the runner flags the wake
+        and counts `totals.tool_violations`)."""
+        meta = {"seconds": seconds, "returncode": returncode, "retries": 0}
+        lines = log.splitlines()
+        found, usage, last_msg = codex_events(lines)
+        meta.update(model_meta(self.model, found=found))
+        tools = codex_tool_events(lines)
+        if tools:
+            meta["tool_events"] = tools
+        raw_text = text if text is not None else last_msg
+        if self.keep_raw and returncode == 0 and raw_text and raw_text.strip():
+            meta["raw_full"] = scrub(raw_text)
+        attempts = codex_tool_attempts(lines)         # (0.159) blocked attempts: recorded, not violations
+        if attempts:
+            meta["tool_attempts"] = attempts
+        m = re.search(r"tokens used\s*[:\n]\s*([\d,]+)", log)
+        if usage:
+            meta["usage"] = usage
+        elif m:
+            meta["usage"] = {"total_tokens": int(m.group(1).replace(",", ""))}
+        if text is None:
+            # the -o file occasionally isn't written; the final message is also in the console output
+            reply, m2 = _parse(last_msg or log, meta, keys)
+            if reply is not None or "raw_full" in meta:
+                return reply, {**m2, "note": "reply taken from console output (-o file missing)"}
+            return None, {**meta, "error": "codex produced no reply", "raw": log[-1500:]}
+        return _parse(text, meta, keys)
+
+
+def run_cli(cmd, input=None, timeout=None, env=None):
+    """`subprocess.run(cmd, input=..., capture_output=True, timeout=...)`, except that a timeout kills the whole process
+    tree (on Windows `taskkill /T`) before raising TimeoutExpired. (2026-11-18) codex.CMD starts node, which starts
+    codex.exe: subprocess.run killed only the shell, then waited 35-75 s for the children to release the pipes."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.communicate(timeout=30)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def rate_limited(log):
+    """(ai-only-17) Whether a failed Codex call's output shows an HTTP 429 (rate limit)."""
+    return bool(re.search(r"status:? 429|\b429 Too Many Requests\b|rate.?limit", log, re.I))
+
+
+def codex_events(lines):
+    """(model names, token usage, the last agent message) from `codex exec --json` JSONL events. Codex may name no
+    model at all; then the caller records the requested one."""
+    found, usage, last = [], None, None
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{"):
+            m = re.match(r"^model:\s*(\S+)", line)       # the human-readable banner, if one is printed
+            if m:
+                found.append(m.group(1))
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        found += find_model_fields(ev)
+        if isinstance(ev.get("usage"), dict):
+            u = ev["usage"]
+            usage = {"input_tokens": u.get("input_tokens", 0), "cache_read_input_tokens": u.get("cached_input_tokens", 0),
+                     "output_tokens": u.get("output_tokens", 0)}
+        item = ev.get("item") or {}
+        if isinstance(item, dict) and item.get("type") in ("agent_message", "assistant_message") and item.get("text"):
+            last = item["text"]
+    return list(dict.fromkeys(found)), usage, last
+
+
+# (2026-11-14) Grok isolation. By default the Grok CLI loads ~/.claude/CLAUDE.md as a global instruction, every
+# ~/.claude skill, ~/.grok rules, memory, plugins and MCP servers (`grok inspect` listed the operator's CLAUDE.md and
+# skills). Each call therefore gets: a throwaway HOME/USERPROFILE (no ~/.claude or ~/.cursor to find), the runner's
+# own GROK_HOME holding only a copy of the login, every Claude/Cursor compatibility scan off, memory off, no
+# auto-update. grok_preflight checks the result with `grok inspect` and a minimal call before any game.
+GROK_HOME_ISOLATED = os.path.join(os.path.expanduser("~"), ".armor-exchange", "grok-home")
+_COMPAT_CELLS = ("skills", "rules", "agents", "mcps", "hooks", "sessions")
+GROK_COMPAT_OFF = {"compat": {"claude": dict.fromkeys(_COMPAT_CELLS, False),
+                              "cursor": dict.fromkeys(_COMPAT_CELLS, False), "codex": {"sessions": False}}}
+_GROK_BUSY = re.compile(r"\b429\b|rate.?limit|too many requests|quota|usage limit|capacity", re.I)
+GROK_CONTEXT_LIMIT = 9600     # a minimal isolated call carried 9,115-9,122 input tokens (Grok CLI 1.0.77, grok-4.7)
+
+
+def grok_env(home, grok_home=None):
+    """The environment for one grok call: a throwaway home, the runner's own GROK_HOME, compatibility scans off."""
+    return {**os.environ, "HOME": home, "USERPROFILE": home, "GROK_HOME": grok_home or GROK_HOME_ISOLATED,
+            "GROK_MEMORY": "0", "GROK_DISABLE_AUTOUPDATER": "1", "GROK_TELEMETRY_ENABLED": "0",
+            "GROK_CONFIG": json.dumps(GROK_COMPAT_OFF)}
+
+
+def grok_home_problem(home=None):
+    """Why the isolated Grok home can't be used (None when it can): it needs the login and nothing else personal."""
+    home = home or GROK_HOME_ISOLATED
+    if not os.path.exists(os.path.join(home, "auth.json")):
+        return (f"the runner's isolated Grok home {home} has no login. Copy it once (the operator does this): "
+                f'mkdir -p "{home}" && cp ~/.grok/auth.json "{home}/"')
+    # Grok writes its own defaults here (bundled agents, the official marketplace entry); what must never appear is
+    # anything that carries instructions or memory. Plugins and MCP servers are checked by grok_inspect_problem.
+    extra = [n for n in ("AGENTS.md", "GROK.md", "CLAUDE.md") if os.path.exists(os.path.join(home, n))]
+    extra += [n for n in ("rules", "skills", "memory-v2", "memory")
+              if os.path.isdir(os.path.join(home, n)) and os.listdir(os.path.join(home, n))]
+    if extra:
+        return f"the isolated Grok home {home} holds {', '.join(extra)}: remove them (instructions or memory)."
+    return None
+
+
+def grok_inspect_problem(timeout=120, grok_home=None):
+    """(None or a reason) What `grok inspect` finds under the isolated environment: any instruction file, skill, hook,
+    plugin or MCP server is personal context reaching a seat."""
+    work, home = _sandbox_dir(), tempfile.mkdtemp(prefix="eridu-grok-home-")
+    try:
+        p = subprocess.run([_exe("grok"), "inspect", "--json"], capture_output=True, timeout=timeout, cwd=work,
+                           stdin=subprocess.DEVNULL, env=grok_env(home, grok_home), creationflags=NO_WINDOW)
+        found = json.loads(p.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        return f"`grok inspect` failed under the isolated environment: {e}"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+    # Grok's own bundled skills (shipped with the CLI, unpacked into GROK_HOME) are its default agent, like agy's
+    # built-in prompt; any other skill (user, ~/.claude, a plugin) is personal context.
+    found["skills"] = [s for s in found.get("skills") or [] if (s.get("source") or {}).get("type") != "bundled"]
+    leaks = {k: len(found.get(k) or []) for k in ("projectInstructions", "skills", "hooks", "plugins", "mcpServers")}
+    leaks = {k: n for k, n in leaks.items() if n}
+    if leaks:
+        return f"Grok would load personal context under the isolated environment ({leaks}). Refusing to run."
+    return None
+
+
+class GrokCLI:
+    """One fresh `grok -p` call per wake (Grok 4.7), on the user's own grok.com login, isolated (grok_env)."""
+
+    keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
+
+    def __init__(self, model="grok-4.7", timeout=900, effort=None):
+        # (2026-11-14) 900 s: a full-size wake at medium effort took 260 s; late-game wakes in ai-only-37 reached 600 s
+        self.model, self.timeout, self.effort = model, timeout, effort
+
+    def command(self, system, prompt, work):
+        """The `grok` command line; (review round 2) with every tool removed and denied (GROK_DISALLOWED).
+        (2026-11-14, ai-only-35) The rulebook and the wake go in a prompt file in the call's own work directory:
+        on the command line they exceeded Windows' 32,767-character limit (WinError 206) and every Grok wake failed.
+        Only the short no-tools notice stays on the command line, as the system prompt, as agy does."""
+        path = os.path.join(work, "prompt.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}")
+        cmd = [_exe("grok"), "--prompt-file", path, "-m", self.model, "--output-format", "json",
+               "--disable-web-search", "--max-turns", "1", "--cwd", work,
+               "--permission-mode", "dontAsk", "--no-subagents", "--no-plan", "--no-auto-update",
+               "--disallowed-tools", ",".join(GROK_DISALLOWED)]
+        if self.effort:
+            cmd += ["--reasoning-effort", self.effort]
+        for rule in GROK_DENY:
+            cmd += ["--deny", rule]
+        return cmd + ["--system-prompt-override", NO_TOOLS]
+
+    RATE_LIMIT_WAITS = (30, 60, 120, 240)               # (2026-11-14) as AgyCLI: wait out a rate limit, then retry
+    sleep = staticmethod(time.sleep)
+
+    def _once(self, system, prompt, keys=None):
+        work, home = _sandbox_dir(), tempfile.mkdtemp(prefix="eridu-grok-home-")
+        t0 = time.time()
+        try:
+            proc = subprocess.run(self.command(system, prompt, work), capture_output=True, timeout=self.timeout,
+                                  stdin=subprocess.DEVNULL, env=grok_env(home), creationflags=NO_WINDOW)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(home, ignore_errors=True)
+        err = proc.stderr.decode("utf-8", "replace")
+        reply, meta = self.parse(proc.stdout.decode("utf-8", "replace"), err, proc.returncode,
+                                 round(time.time() - t0, 1), keys)
+        return reply, meta, err
+
+    def __call__(self, system, prompt, keys=None):
+        waited, t0 = [], time.time()
+        for wait in (*self.RATE_LIMIT_WAITS, None):
+            reply, meta, err = self._once(system, prompt, keys)
+            if reply is not None or wait is None or not _GROK_BUSY.search(str(meta.get("error", "")) + str(meta.get("raw", "")) + err):
+                break
+            wait = round(wait * (1 + 0.25 * random.random()), 1)
+            waited.append(wait)
+            self.sleep(wait)
+        if waited:
+            meta.update(retries=len(waited), rate_limit_waits=waited, seconds=round(time.time() - t0, 1))
+        return reply, meta
+
+    def parse(self, raw, err="", returncode=0, seconds=0.0, keys=None):
+        meta = {"seconds": seconds, "returncode": returncode, "retries": 0}
+        try:
+            env = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, {**meta, "error": "grok output was not JSON", "raw": (raw + err)[-1500:]}
+        if not isinstance(env, dict):
+            return None, {**meta, "error": "grok output was not a JSON object", "raw": raw[-1500:]}
+        if env.get("usage"):
+            meta["usage"] = env["usage"]
+        meta.update(model_meta(self.model, usage_ids=list(env.get("modelUsage") or {}),   # e.g. grok-4.7-build
+                               found=find_model_fields({k: v for k, v in env.items() if k != "text"})))
+        if env.get("total_cost_usd") is not None:      # (2026-11-14) Grok has no usage probe; its cost is the burn gauge
+            meta["cost_usd"] = env["total_cost_usd"]
+        if self.keep_raw and env.get("text"):
+            meta["raw_full"] = scrub(env["text"])
+        tools = grok_tool_events(env)                  # (review round 2) detection, in case a tool survives
+        if tools:
+            meta["tool_events"] = tools
+        return _parse(env.get("text") or "", meta, keys)
+
+
+# (Gemini, 2026-11-13) Google's Antigravity CLI (`agy`, 1.5.8) runs the Gemini seats. Left alone it is a full agent:
+# in print mode it listed its directory, read a file outside it and ran a shell command without asking. Measured fixes:
+# - AGY_SETTINGS (passed with --settings, never saved): every tool is denied. A denied tool ends the call with no reply
+#   (`denied_actions` in the result), so a seat that reaches for a tool loses that wake and nothing leaks. Checked on
+#   run_command, read_file inside and outside the workspace, and web search.
+# - A fresh home per call (USERPROFILE/HOME point at an empty temp directory, removed afterwards): no GEMINI.md, rules,
+#   memories, knowledge items or earlier conversations, and no wake can see another wake's conversation. Auth does not
+#   live in the home directory, so a fresh one still logs in.
+# - What remains is agy's own agent prompt (about 10,000 tokens: identity, artifact and subagent guidance, the built-in
+#   skills list, the OS and the empty working directory's path). agy_preflight fails above AGY_CONTEXT_LIMIT.
+# - The prompt goes in on stdin as one stream-json user event (Windows caps a command line at 32k characters), and the
+#   call runs with no console window (agy's helpers otherwise pop one up per call).
+# (agy 1.5.11, 2026-11-19) "*" alone no longer denies read_file: a Gemini seat read a file outside its workspace (a test
+# file, then the operator's CLAUDE.md). Naming each tool denies it. AGY_TOOLS is the 14 tools Gemini 4 Neon listed, plus
+# the file and search tools named in the agy binary. A denied tool now returns an error to the model and the call goes
+# on, instead of ending with no reply.
+AGY_TOOLS = ("read_file", "write_file", "edit_file", "run_command", "manage_task", "define_subagent", "invoke_subagent",
+             "manage_subagents", "send_message", "schedule", "swarm", "run_workflow", "search_web", "ask_question",
+             "view_file", "list_dir", "find_by_name", "grep_search", "codebase_search", "read_url_content",
+             "skill_search", "manage_inbox", "browser_subagent", "browser_action")
+AGY_SETTINGS = {"toolPermission": "strict",
+                "permissions": {"deny": ["*", *AGY_TOOLS, *(f"{t}(*)" for t in AGY_TOOLS)]},
+                "allowNonWorkspaceAccess": False, "enableTerminalSandbox": True}
+AGY_CONTEXT_LIMIT = 11000
+AGY_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# (2026-11-19, run 63) also Google's 503 "UNAVAILABLE ... No capacity available for model": three Neon wakes were lost
+# to it on day 14 with no retry
+_AGY_BUSY = re.compile(r"\b429\b|\b503\b|RESOURCE_EXHAUSTED|CAPACITY_EXHAUSTED|UNAVAILABLE|no capacity|rate.?limit|quota",
+                       re.I)
+
+
+def agy_model(model, effort=None):
+    """agy picks effort through the model name (gemini-4-hydrogen-medium): add --effort's level when it's missing."""
+    if re.search(r"-(%s)$" % "|".join(AGY_EFFORTS), model):
+        return model
+    return f"{model}-{effort or 'medium'}"
+
+
+def agy_env(home):
+    """The environment for one agy call: a throwaway home, no auto-update mid-run."""
+    return {**os.environ, "USERPROFILE": home, "HOME": home, "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
+
+
+def agy_command(model, timeout=300):
+    return [_exe("agy"), "--input-format", "stream-json", "--output-format", "stream-json", "--model", model,
+            "--settings", json.dumps(AGY_SETTINGS), "--print-timeout", f"{max(30, timeout - 15)}s", "-p="]
+
+
+def agy_stdin(text):
+    return (json.dumps({"event": "user", "message": {"role": "user", "content": text}}) + "\n").encode("utf-8")
+
+
+def agy_run(model, text, timeout=300):
+    """One isolated agy call: (stdout, stderr, returncode, seconds)."""
+    work, home = _sandbox_dir(), tempfile.mkdtemp(prefix="eridu-agy-home-")
+    t0 = time.time()
+    try:
+        proc = subprocess.run(agy_command(model, timeout), input=agy_stdin(text), capture_output=True, timeout=timeout,
+                              cwd=work, env=agy_env(home), creationflags=NO_WINDOW)
+        out, err, rc = proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"), proc.returncode
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+    return out, err, rc, round(time.time() - t0, 1)
+
+
+def agy_events(out):
+    """(init, result, tool steps) from agy's stream-json output."""
+    init, result, tools = {}, None, []
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line) if line.startswith("{") else None
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("event") == "init":
+            init = ev.get("init") or {}
+        elif ev.get("event") == "result":
+            result = ev.get("result") or {}
+        elif ev.get("event") == "step_update":
+            su = ev.get("step_update") or {}
+            # (agy 1.5.11) invoke_subagent reports as step_type "subagent", not "tool": count it, so a wake that
+            # starts a subagent is not applied (search_web and subagents still run; the deny rules keep files out)
+            if su.get("step_type") in ("tool", "subagent") and su.get("state") in ("DONE", "ERROR"):
+                info = su.get("tool_info") or {}
+                tools.append({"tool": su.get("tool_name"), "state": su.get("state"),
+                              "params": json.dumps(info.get("parameters"))[:200],
+                              "error": ((info.get("error") or {}).get("message") or "")[:200]})
+    return init, result, tools
+
+
+class AgyCLI:
+    """One fresh `agy` call per wake (Gemini 4 Hydrogen, Argon, 3.8 Flash), on the user's own Antigravity login."""
+
+    RATE_LIMIT_WAITS = (30, 60, 120, 240)
+    sleep = staticmethod(time.sleep)
+    keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
+
+    def __init__(self, model="gemini-4-hydrogen", timeout=300, effort=None):
+        self.model, self.timeout = agy_model(model, effort), timeout
+
+    def __call__(self, system, prompt, keys=None):
+        waited, t0 = [], time.time()
+        for wait in (*self.RATE_LIMIT_WAITS, None):
+            out, err, rc, seconds = agy_run(self.model, f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}"
+                                                        f"{JSON_ONLY}", self.timeout)
+            reply, meta = self.parse(out, err, rc, seconds, keys)
+            if reply is not None or wait is None or not _AGY_BUSY.search(meta.get("error", "") + err):
+                break
+            wait = round(wait * (1 + 0.25 * random.random()), 1)
+            waited.append(wait)
+            self.sleep(wait)
+        if waited:
+            meta.update(retries=len(waited), rate_limit_waits=waited, seconds=round(time.time() - t0, 1))
+        return reply, meta
+
+    def parse(self, out, err="", returncode=0, seconds=0.0, keys=None):
+        """agy's stream-json -> (reply, meta). A tool that ran is a violation (`tool_events`: the runner won't apply
+        the wake); a tool that was denied is an attempt (`tool_attempts`), and the call then has no reply."""
+        meta = {"seconds": seconds, "returncode": returncode, "retries": 0}
+        init, result, tools = agy_events(out)
+        meta.update(model_meta(self.model, found=[init["model"]] if init.get("model") else []))
+        ran = [t for t in tools if t["state"] == "DONE"]
+        denied = [t for t in tools if t["state"] == "ERROR"]
+        if ran:
+            meta["tool_events"] = [f"{t['tool']} {t['params']}" for t in ran]
+        if denied:
+            meta["tool_attempts"] = [{"type": "error_item", "tool": t["tool"], "detail": t["error"]} for t in denied]
+        if result is None:
+            return None, {**meta, "error": f"agy produced no result (exit {returncode})", "raw": (out + err)[-1500:]}
+        u = result.get("usage") or {}
+        meta["usage"] = {"input_tokens": u.get("input_tokens", 0), "cache_read_input_tokens": u.get("cache_read_tokens", 0),
+                         "output_tokens": u.get("output_tokens", 0), "thinking_tokens": u.get("thinking_tokens", 0)}
+        if result.get("denied_actions"):
+            meta["denied_actions"] = result["denied_actions"]
+        text = result.get("response") or ""
+        if result.get("status") != "SUCCESS" or not text.strip():
+            why = result.get("error") or ("a tool was denied, so agy gave no reply" if result.get("denied_actions")
+                                          else "empty reply")
+            return None, {**meta, "error": f"agy: {why}", "raw": (text + err)[-1500:]}
+        if self.keep_raw and returncode == 0:
+            meta["raw_full"] = scrub(text)
+        return _parse(text, meta, keys)
+
+
+def agy_preflight(model, timeout=120):
+    """One tiny agy call: (resolved model IDs, None) or ([], a readable error). Fails when the hidden context is larger
+    than AGY_CONTEXT_LIMIT (something new is being injected) or the model doesn't resolve."""
+    try:
+        out, err, rc, _ = agy_run(model, "Reply with the single word OK.", timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [], f"the agy CLI could not be run for model {model!r}: {e}"
+    init, result, tools = agy_events(out)
+    if result is None or result.get("status") != "SUCCESS":
+        why = (result or {}).get("error") or err.strip()[-300:] or f"exit {rc}"
+        return [], f"model {model!r} failed the agy pre-flight call: {why}"
+    tokens = int((result.get("usage") or {}).get("input_tokens") or 0)
+    if tokens > AGY_CONTEXT_LIMIT:
+        return [], (f"model {model!r}: a minimal agy call carried {tokens} input tokens (more than {AGY_CONTEXT_LIMIT}): "
+                    f"agy is adding context beyond its own agent prompt. Refusing to run.")
+    if tools:
+        return [], f"model {model!r}: the agy pre-flight call used a tool ({tools[0]['tool']}). Refusing to run."
+    return [init.get("model") or model], None
+
+
+def grok_preflight(model, effort=None, timeout=180):
+    """(2026-11-14) `grok inspect` under the isolated environment, then one tiny isolated call: (resolved model IDs,
+    None) or ([], a readable error). Fails on any personal context, on a hidden context above GROK_CONTEXT_LIMIT
+    (something new is being injected), on a tool event, or when the model doesn't answer."""
+    problem = grok_home_problem() or grok_inspect_problem()
+    if problem:
+        return [], problem
+    g = GrokCLI(model, timeout=timeout, effort=effort)
+    work, home = _sandbox_dir(), tempfile.mkdtemp(prefix="eridu-grok-home-")
+    try:
+        p = subprocess.run(g.command("Reply with the single word OK.", "Reply now.", work), capture_output=True,
+                           timeout=timeout, stdin=subprocess.DEVNULL, env=grok_env(home), creationflags=NO_WINDOW)
+        env = json.loads(p.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        return [], f"model {model!r} failed the grok pre-flight call: {e}"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+    if not isinstance(env, dict) or not (env.get("text") or "").strip():
+        return [], f"model {model!r} failed the grok pre-flight call: {str(env)[:300]}"
+    if grok_tool_events(env):
+        return [], f"model {model!r}: the grok pre-flight call used a tool. Refusing to run."
+    tokens = int((env.get("usage") or {}).get("input_tokens") or 0)
+    if tokens > GROK_CONTEXT_LIMIT:
+        return [], (f"model {model!r}: a minimal grok call carried {tokens} input tokens (more than "
+                    f"{GROK_CONTEXT_LIMIT}): Grok is adding context beyond its own agent prompt. Refusing to run.")
+    return list(env.get("modelUsage") or {}) or [model], None
+
+
+def split_effort(model):
+    """(2026-11-13) 'claude-fable-5-2@low' -> ('claude-fable-5-2', 'low'): a seat's own effort, overriding --effort, so
+    two teams can play at different efforts. A plain name -> (name, None)."""
+    base, _, eff = (model or "").partition("@")
+    return base, (eff or None)
+
+
+def make_backend(model, effort=None, structured=False):
+    """Pick the CLI from the model name: gpt-* -> Codex, grok-* -> Grok, gemini-* -> agy, anything else -> Claude.
+    A '@<effort>' suffix sets that seat's effort (see split_effort)."""
+    model, own = split_effort(model)
+    effort = own or effort
+    if model.startswith("gpt"):
+        return CodexCLI(model, effort=effort)
+    if model.startswith("grok"):
+        return GrokCLI(model, effort=effort)
+    if model.startswith("gemini"):
+        return AgyCLI(model, effort=effort)
+    return ClaudeCLI(model, effort, structured=structured)
+
+
+def provider_of(model):
+    return ("codex" if model.startswith("gpt") else "grok" if model.startswith("grok")
+            else "agy" if model.startswith("gemini") else "claude")
+
+
+def claude_preflight(model, timeout=120):
+    """One tiny `claude -p` call: returns (resolved model IDs, None) or ([], a readable error). The runner calls it
+    once per distinct Claude model before a game, so an unrecognized model fails fast instead of on every wake."""
+    cmd = [_exe("claude"), "-p", "--model", model, "--output-format", "stream-json", "--verbose", "--tools", "",
+           "--no-session-persistence", "--strict-mcp-config", "--system-prompt", "Reply with the single word OK.",
+           *CLAUDE_ISOLATION]
+    try:
+        with tempfile.TemporaryDirectory(prefix="eridu-") as work:
+            proc = subprocess.run(cmd, input=b"OK?", capture_output=True, timeout=timeout, cwd=work)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [], f"the claude CLI could not be run for model {model!r}: {e}"
+    return preflight_result(model, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
+
+
+def preflight_result(model, out, err=""):
+    """Read a pre-flight call's stream: (resolved IDs, None) or ([], a readable error)."""
+    lines = out.splitlines()
+    ids, init = claude_stream_models(lines)
+    final = None
+    for line in lines:
+        try:
+            ev = json.loads(line) if line.startswith("{") else None
+        except json.JSONDecodeError:
+            ev = None
+        if isinstance(ev, dict) and ev.get("type") == "result":
+            final = ev
+    bad = unknown_model_error(err + "\n" + "\n".join(lines[-20:]))
+    # (Fable 5.2, 2026-11-13) A model newer than the CLI's own list answers normally, but the CLI prints an
+    # `unrecognized_model` notice. Accept it only when the call succeeded and the requested model is the one that
+    # answered (modelUsage and the init event both name it): a CLI that swapped in another model still fails.
+    if bad and final and not final.get("is_error") and model in ids and init in (None, model):
+        bad = None
+    u = (final or {}).get("usage") or {}
+    tokens = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    if final and not final.get("is_error") and tokens > CLAUDE_CONTEXT_LIMIT:      # (ai-only-22) personal context leaked in
+        return [], (f"model {model!r}: a minimal call carried {tokens} input tokens (more than {CLAUDE_CONTEXT_LIMIT}), "
+                    f"so the CLI is still adding context of its own (CLAUDE.md, memory or settings). Refusing to run.")
+    if bad or (final and final.get("is_error")) or (not ids and not init):
+        why = (final or {}).get("result") or err.strip()[-300:] or "no result event"
+        hint = (" The installed Claude Code CLI does not recognize this model name: use an alias it knows (opus, "
+                "sonnet) or a full model ID it accepts (e.g. claude-opus-5-5), or update the CLI." if bad else "")
+        return [], f"model {model!r} failed the pre-flight call: {str(why)[:300]}{hint}"
+    return list(dict.fromkeys(ids + ([init] if init else []))), None
+
+
+# The pre-flight checks, moved here from Agent-Market's run_llm.py.
+def previous_model_ids(runs_dir="runs"):
+    """{requested name: resolved IDs} from the most recent earlier run that recorded them (config.json 'models')."""
+    out = {}
+    for cfg in sorted(Path(runs_dir).glob("*/config.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            rec = json.loads(cfg.read_text(encoding="utf-8")).get("models") or {}
+        except (OSError, json.JSONDecodeError):
+            continue
+        for seat, by_req in rec.items():
+            for req, ids in (by_req or {}).items():
+                out.setdefault(req, (ids, cfg.parent.name))
+    return out
+
+
+def preflight(models, runs_dir="runs", call=claude_preflight, codex_check=None, agy_call=agy_preflight, effort=None,
+              grok_call=grok_preflight):
+    """(v7.1) One tiny call per distinct Claude model: fail fast on a name the CLI rejects, print what each resolves
+    to, and warn when an alias now resolves to something other than the last recorded run's ID."""
+    resolved, errors = {}, []
+    before = previous_model_ids(runs_dir)
+    if any(provider_of(m) == "codex" for m in models):      # (ai-only-22) no personal AGENTS.md may reach a GPT seat
+        problem = (codex_check or codex_home_problem)()
+        if problem:
+            errors.append(problem)
+        else:
+            print(f"pre-flight: Codex seats use the isolated home {CODEX_HOME_ISOLATED} (no AGENTS.md)", flush=True)
+    for m in dict.fromkeys(models):
+        base, own = split_effort(m)                         # a '@<effort>' suffix is the seat's own effort
+        if provider_of(m) == "agy":                         # (Gemini) isolation and the hidden-context size, per model
+            ids, err = agy_call(agy_model(base, own or effort))
+            if err:
+                errors.append(err)
+            else:
+                resolved[m] = ids
+                print(f"pre-flight: {m} -> {', '.join(ids)} (agy: fresh home per call, every tool denied)", flush=True)
+            continue
+        if provider_of(m) == "grok":                        # (2026-11-14) isolation (`grok inspect`) and hidden context
+            ids, err = grok_call(base, own or effort)
+            if err:
+                errors.append(err)
+            else:
+                resolved[m] = ids
+                print(f"pre-flight: {m} -> {', '.join(ids)} (grok: isolated GROK_HOME, fresh home per call, compat "
+                      f"scans off, every tool removed)", flush=True)
+            continue
+        if provider_of(m) != "claude":
+            continue
+        ids, err = call(base)
+        if err:
+            errors.append(err)
+            continue
+        resolved[m] = ids
+        note = ""
+        if m in before and set(before[m][0]) != set(ids):
+            note = (f"  WARNING: {m!r} resolved to {', '.join(before[m][0])} in {before[m][1]}; it now resolves to "
+                    f"{', '.join(ids)}. Aliases move between CLI versions: pass an explicit ID to pin the model.")
+        print(f"pre-flight: {m} -> {', '.join(ids)}" + note, flush=True)
+    if errors:
+        raise SystemExit("pre-flight failed:\n- " + "\n- ".join(errors))
+    return resolved

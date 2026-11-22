@@ -1,0 +1,36 @@
+### 1. Does draft 2 take in your changes correctly? (Dropped, distorted, and code checks)
+
+Draft 2 ([build-plan.md](file:///C:/Users/astro/Desktop/Eridu/docs/build-plan.md)) incorporates most of both reviews ([draft1-gemini-4-neon-high.md](file:///C:/Users/astro/Desktop/Eridu/docs/reviews/draft1-gemini-4-neon-high.md) and [draft1-sol-6.2-high.md](file:///C:/Users/astro/Desktop/Eridu/docs/reviews/draft1-sol-6.2-high.md)): the reordered stages, frozen reference score, internal exchange, staged policy switches, Starlark metering spike, per-model compute calibration, Stage 1 minimal analyzer, and Terra run cap.
+
+**Code claims in C1 (verified, with minor notes):**
+- Verified: [test_journal.py](file:///C:/Users/astro/Desktop/Eridu/tests/test_journal.py) adds 8 tests (including rollback at [L43-L52](file:///C:/Users/astro/Desktop/Eridu/tests/test_journal.py#L43-L52) and stale-writer at [L34-L40](file:///C:/Users/astro/Desktop/Eridu/tests/test_journal.py#L34-L40)), [serve.py](file:///C:/Users/astro/Desktop/Eridu/tools/serve.py#L25) serves the repo root, [llm.py](file:///C:/Users/astro/Desktop/Eridu/eridu/llm.py#L214) drops `MockLLM` and `"trading game"` and marks `~/.armor-exchange` as a shortcut ([L370-L373](file:///C:/Users/astro/Desktop/Eridu/eridu/llm.py#L370-L373)), [test_boundaries.py](file:///C:/Users/astro/Desktop/Eridu/tests/test_boundaries.py) blocks `reference`/`market`/`run_llm` imports, and the 7 test files total **84 tests**.
+- Minor code discrepancies: [test_journal.py](file:///C:/Users/astro/Desktop/Eridu/tests/test_journal.py) has a stale-writer *test* (no automated mutant check in the suite) and does not test `Journal.publication()` ([journal.py](file:///C:/Users/astro/Desktop/Eridu/eridu/journal.py#L128-L135)); [transport.py](file:///C:/Users/astro/Desktop/Eridu/eridu/transport.py#L120-L153) still hashes reconstructed text and sets `wake_intact=True` on blocked sends (deferred to C2/Stage 1); small Agent-Market relics remain in [llm.py](file:///C:/Users/astro/Desktop/Eridu/eridu/llm.py#L1) (`"mock for offline tests"`), [transport.py](file:///C:/Users/astro/Desktop/Eridu/eridu/transport.py#L1-L95) (`v9` comments/marker/error), and [hidden_launch.py](file:///C:/Users/astro/Desktop/Eridu/tools/hidden_launch.py#L21) (`"armor-exchange-hidden"`).
+
+**Dropped or distorted items:**
+- **B2 / E1 (dropped flatness target):** My review required calibrating a *flat* solo-bot curve in value/agent across N = 3..20 (within a preregistered tolerance). Draft 2 drops the flatness requirement and merely plots the solo bot as an "expected curve."
+- **B3 + B7 (dropped policy snapshot & allowance parity):** B3 places explicit actions before action policies without stating that action policies evaluate on a frozen snapshot, validate against live free assets, and share one manual-plus-automatic daily action allowance (charging failed attempts, per Sol's Risk #4) so policies do not mechanically add extra actions per day.
+- **B9 + B10 (narrowed O(1) discovery):** Bounded summaries + subscriptions are specified only for per-seat posts (B9), dropping explicit O(1) bounding/discovery for the **seat roster, policy catalog, and available signals**, which otherwise grow as O(N) at N = 20–50.
+- **C2 (distorted/ambiguous stop rule & receipt schema):** `"if more than 10% of seats, or 2 seats, fail"` is ambiguous (`> 2` vs. `>= 2` vs. `max(10%, 2)`), halts on a single failed seat for all N <= 9 (1/9 > 10%), and drops the per-seat consecutive-failure stop rule. C2 also omits explicitly adding `effort`, `usage` (including reasoning tokens), and `cost_usd` to `DispatchReceipt` ([transport.py](file:///C:/Users/astro/Desktop/Eridu/eridu/transport.py#L31-L48)).
+- **B11 + C3.2 + C3.5 (dropped validation & protocol rules):** Drops **held-out seed validation** after calibration (to prevent overfitting) and preregistered run-inclusion rules (fixed horizon in days, outage/retry/identity-drift handling, and interleaved paired scheduling across families).
+- **C5 (minor):** Spike tests Python 3.12 only (not 3.14 if supported) and does not explicitly assert no loaders/host callbacks.
+
+---
+
+### 2. Decision E1 (relative benchmark with bot reference curves)
+
+**Challenge E1 as written.** I accept the relative-benchmark framing and keeping a full-grid independent-seat LLM control optional (to avoid doubling run costs), **but I challenge the premise that mechanical scaling effects cancel across model families.**
+
+- **Concrete harm:** Mechanical N-effects (thicker markets, easier commission matching, larger credit pools) cancel between models *only* when they are additive and independent of single-agent capability. In practice, individual optimization skill interacts **multiplicatively** with non-flat N-mechanics: a stronger solo model extracts disproportionately more value per seat from an easier N = 20 board or larger credit pool even with **zero coordination**. Without a flat solo-bot calibration target (or an endpoint solo LLM check), Model X can beat Model Y's scaling slope purely through a single-agent skill × mechanics interaction, falsely attributing solo strength to swarm coordination. A single scripted solo bot cannot rule that out for stronger LLMs.
+- **Cheap resolution:** Keep E1's relative design and skip the full-grid LLM control, but (1) keep a preregistered flat solo-bot tolerance in Stage 2 so mechanical N-drift is engineered near zero rather than just plotted, and (2) either scope headline claims strictly to "end-to-end scaling in this economy" or run one cheap endpoint independent-seat LLM check at N = 20 (comms/policies/transfers off) before claiming a coordination advantage.
+
+---
+
+### 3. Verdict
+
+FINAL: AGREE WITH CHANGES
+- Restore a preregistered flat solo-bot value-per-agent tolerance across N = 3..20 in Stage 2 (B2/B11), and either scope E1 claims to end-to-end scaling or run an N = 20 independent-seat LLM check before attributing cross-family slope gaps to coordination.
+- State in B3/B7 that automatic actions evaluate on a frozen snapshot, validate against live free assets at execution, and share a single manual-plus-automatic daily action allowance with failed attempts charged.
+- Extend B9/B10's bounded-summary and subscription/query design to the seat roster, policy catalog, and available signals (not only per-seat posts) so full wakes stay O(1) at N = 20 and 50.
+- Replace C2's ambiguous stop-rule wording with an exact inequality for small and large N (plus a per-seat consecutive-failure cap), and add `effort`, `usage` (including reasoning tokens), and `cost_usd` directly to `DispatchReceipt` in Stage 1.
+- Add held-out seed validation after Stage 2 calibration (B11) and preregister the fixed horizon, outage/retry/identity-drift inclusion rules, and interleaved paired scheduling before Stage 5 pilots.
+- Add a no-loader/no-host-callback check (and Python 3.14 if supported) to the C5 Starlark spike, add a `Journal.publication()` test in [test_journal.py](file:///C:/Users/astro/Desktop/Eridu/tests/test_journal.py), and scrub the remaining minor `v9`/`armor-exchange` wording relics in [llm.py](file:///C:/Users/astro/Desktop/Eridu/eridu/llm.py), [transport.py](file:///C:/Users/astro/Desktop/Eridu/eridu/transport.py), and [hidden_launch.py](file:///C:/Users/astro/Desktop/Eridu/tools/hidden_launch.py).

@@ -1,0 +1,11 @@
+Draft 2 carries over the frozen score, bounded prompts, early analyzer, and delayed compute budgets. C3 calls its sequence both reviewers’ order, but my review put one fixed commission in the first playable slice and kept era and market effects switchable. C1’s 84-case count checks out by inspection. The journal has rollback and stale-writer tests. The claimed mutant kill is unverified, and the import guard checks a short list of static import names. [Journal tests](C:/Users/astro/Desktop/Eridu/tests/test_journal.py:34) · [Import guard](C:/Users/astro/Desktop/Eridu/tests/test_boundaries.py:8)
+
+I accept E1 for comparing performance in Eridu’s specified economy, with bot curves at every scored N. I challenge the claim that mechanical effects cancel. A larger commission board can disproportionately reward a family that finds easy contracts, steepening its curve even with coordination disabled. Independent-seat LLM controls can stay optional for the relative benchmark. Require a same-N LLM ablation before attributing a gain to a coordination feature.
+
+FINAL: AGREE WITH CHANGES
+- Correct E1’s cancellation claim, reconcile “every N” with the four-point bot grid, and report resource access, travel, and commission difficulty by N.
+- Preregister the fixed-effort primary outcome, horizon, seed blocks, repeats, minimum worthwhile effect, failure rules, and same-N ablations. Keep credit pooling separate with equal credits issued per seat.
+- Put one fixed commission and an exactly-once job delivery test in Stage 1. Make eras and the outside market switchable.
+- Capture private payloads and telemetry per actual adapter attempt, including retries. Test that blocked or failed attempts never count as delivery. The current receipt hashes reconstructed text even when launch is blocked. [Transport](C:/Users/astro/Desktop/Eridu/eridu/transport.py:116) · [Retry test](C:/Users/astro/Desktop/Eridu/tests/test_codex_retry.py:38)
+- Spell out bounded discovery beyond posts and require owner-authorized automation on frozen inputs, checked against live free assets, with failed attempts charged against the shared action allowance.
+- Define the outage cutoff as more than 10% or at least two failed seats, cap Terra calls including retries, and verify the stale-writer mutant kill or correct C1.

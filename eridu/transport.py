@@ -1,0 +1,154 @@
+"""Send one wake through a backend and return a dispatch receipt.
+
+The receipt proves what was sent: the sha256 of the exact text the backend sent, and whether the wake sits intact at
+its byte offset in that text (so the message spans hold). `send` never raises for a transport failure. The runner calls
+`mark_shown` only when `transport == "ok"` and `wake_intact` (the dispatch receipt contract, reference/agent-market-v9/docs/BOARD.md).
+Real CLI backends must have `keep_raw = True`, so `send` can return the model's whole reply text.
+"""
+
+import hashlib
+import json
+import os
+import subprocess
+import time
+import uuid
+from dataclasses import dataclass
+
+from . import llm
+from .llm import JSON_ONLY, NO_TOOLS, AgyCLI, ClaudeCLI, CodexCLI, GrokCLI
+
+
+@dataclass(frozen=True)
+class Wake:
+    """One prompt for one seat in one round, with the byte span of each message body it shows."""
+    seat: str
+    round: int
+    prompt: str
+    spans: dict
+
+
+@dataclass(frozen=True)
+class DispatchReceipt:
+    dispatch_ref: str           # uuid4 hex, unique per send attempt
+    seat: str
+    round: int
+    backend: str                # "claude" | "codex" | "agy" | "grok" | "mock"
+    model_requested: str
+    model_ids: tuple[str, ...]  # resolved model ids reported by the backend
+    system_sha256: str
+    wake_sha256: str            # sha256 of wake.prompt (what the spans refer to)
+    sent_sha256: str            # sha256 of the exact text the backend sent (the wake plus any backend suffix)
+    wake_offset: int | None     # byte offset of the (transformed) wake in the exact sent bytes; None if absent
+    wake_intact: bool           # the sent bytes at wake_offset equal transform(wake.prompt) for that backend
+    transport: str              # "ok" | "failed" | "timeout" | "tool_use" | "isolation_failed"
+    returncode: int | None
+    seconds: float
+    error: str                  # last 500 characters, or ""
+    model_source: str = ""      # where model_ids came from: the provider's own report, or "requested" (a fallback)
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def backend_name(backend):
+    for cls, name in ((ClaudeCLI, "claude"), (CodexCLI, "codex"), (AgyCLI, "agy"), (GrokCLI, "grok")):
+        if isinstance(backend, cls):
+            return name
+    return "mock"
+
+
+def _transform(backend, prompt):
+    """How the backend changes the wake on its way out: the Grok prompt file is written in text mode."""
+    return prompt.replace("\n", os.linesep) if isinstance(backend, GrokCLI) else prompt
+
+
+def sent_text(backend, system, prompt, keys=None):
+    """The exact text each backend sends for this call. tests/test_transport.py pins each one against the
+    bytes a fake subprocess receives."""
+    if isinstance(backend, ClaudeCLI):                  # stdin
+        return prompt if backend.structured and not keys else prompt + JSON_ONLY
+    if isinstance(backend, (CodexCLI, AgyCLI)):         # stdin (agy wraps it in one stream-json user event)
+        return f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+    if isinstance(backend, GrokCLI):                    # the prompt file
+        return _transform(backend, f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}")
+    return prompt
+
+
+_MARK = "<<eridu-wake-mark>>"                              # no newline, so no transform changes it
+
+
+def wake_position(backend, system, prompt, sent, keys=None):
+    """(wake_offset, wake_intact): the wake must sit at the byte offset where this backend puts it."""
+    head = sent_text(backend, system, _MARK, keys).split(_MARK)[0]
+    wake = _transform(backend, prompt).encode("utf-8")
+    data, offset = sent.encode("utf-8"), len(head.encode("utf-8"))
+    if data[offset:offset + len(wake)] == wake:
+        return offset, True
+    found = data.find(wake)
+    return (None if found < 0 else found), False
+
+
+def _precheck(backend, name):
+    """The cheap local checks run before every send. The full model probes are in `preflight`."""
+    if name == "claude" and backend.structured:
+        return "failed", "structured replies require the Eridu reply schema"
+    if name != "mock" and not getattr(backend, "keep_raw", False):
+        return "failed", "the backend needs keep_raw = True, or its reply text is parsed and truncated"
+    if name == "codex":
+        return "isolation_failed", llm.codex_home_problem()
+    if name == "grok":
+        return "isolation_failed", llm.grok_home_problem()
+    return None, None
+
+
+def preflight(backend):
+    """Run the provider's existing pre-game isolation checks (llm.preflight): a reason, or None."""
+    if backend_name(backend) == "mock":
+        return None
+    try:
+        llm.preflight([backend.model], effort=getattr(backend, "effort", None))
+    except SystemExit as e:
+        return str(e)
+    return None
+
+
+def send(backend, system: str, wake: Wake, keys=None) -> tuple[DispatchReceipt, str | None]:
+    """Call the backend once, unchanged. Return (receipt, raw reply text or None). The text is returned only when
+    the transport is "ok"."""
+    name = backend_name(backend)
+    sent = sent_text(backend, system, wake.prompt, keys)
+    t0 = time.time()
+    blocked, problem = _precheck(backend, name)
+    reply, meta = None, {}
+    if not problem:
+        try:
+            reply, meta = backend(system, wake.prompt, keys)
+        except subprocess.TimeoutExpired as e:
+            meta = {"timed_out": True, "error": f"timed out: {e}"}
+        except Exception as e:                          # a failed launch or a backend bug is a failed send
+            meta = {"error": f"{type(e).__name__}: {e}"}
+    meta = meta if isinstance(meta, dict) else {}
+    rc = meta.get("returncode", 0 if name == "mock" and "error" not in meta else None)
+    text = meta.get("raw_full")
+    if text is None and name == "mock" and reply is not None:
+        text = json.dumps(reply, ensure_ascii=False)
+    if problem:
+        transport, error = blocked, problem
+    elif meta.get("timed_out"):
+        transport, error = "timeout", meta.get("error", "")
+    elif meta.get("tool_events"):
+        transport, error = "tool_use", json.dumps(meta["tool_events"], default=str)
+    elif rc == 0 and not meta.get("error") and isinstance(text, str) and text.strip():
+        transport, error = "ok", ""
+    else:
+        transport, error = "failed", meta.get("error") or meta.get("stderr") or f"exit {rc}"
+    offset, intact = wake_position(backend, system, wake.prompt, sent, keys)
+    receipt = DispatchReceipt(
+        dispatch_ref=uuid.uuid4().hex, seat=wake.seat, round=wake.round, backend=name,
+        model_requested=str(meta.get("model_requested") or getattr(backend, "model", name)),
+        model_ids=tuple(meta.get("model_ids") or ()), system_sha256=_sha(system), wake_sha256=_sha(wake.prompt),
+        sent_sha256=_sha(sent), wake_offset=offset, wake_intact=intact, transport=transport, returncode=rc,
+        seconds=float(meta.get("seconds", round(time.time() - t0, 1))), error=str(error)[-500:],
+        model_source=str(meta.get("model_source") or ""))
+    return receipt, text if transport == "ok" else None

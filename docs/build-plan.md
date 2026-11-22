@@ -1,14 +1,32 @@
 # Eridu: design decisions and build plan, draft 3 (agreed)
 
-**Status: agreed.** Draft 1 was reviewed by GPT-6.2 Sol (high) and Gemini 4 Neon (high), and draft 2 again by both (`docs/reviews/`). Both final verdicts were "agree with changes", and draft 3 adopts every change they listed. Nothing is open.
+**Status: agreed.** Draft 1 was reviewed by GPT-6.2 Sol (high) and Gemini 4 Neon (high), and draft 2 again by both (`docs/reviews/`). Both final verdicts were "agree with changes", and draft 3 adopts every change they listed. Nothing is open. Owner decisions E2 and E3 and the viewer amendment (`docs/viewer-design.md`, section H) were added later. Both reviewers agreed to them with changes (`docs/reviews/viewer-draft3-*.md`), and the text includes those changes.
 
 ## Decision E1: Eridu is a relative benchmark (the owner's ruling, as refined by both reviewers)
 
 - **What it measures:** how a model family's swarm behaves and performs at different population sizes. That is the benchmark in its own right. Every model family plays the same economy, the same seeds and the same N grid.
 - **Headline claims cover end-to-end scaling in this economy:** "model X's swarm scales differently from model Y's here". Mechanical effects of N are shared across families, but they do **not** fully cancel. Single-agent skill can interact with easier mechanics at large N; for example, a family good at spotting easy commissions gains more from a bigger board. So:
-  1. **Stage 2 engineers the economy so a solo bot's value per agent stays flat across N,** within a preregistered tolerance. Reports also give resource access, travel and commission difficulty by N.
+  1. **Stage 2 engineers the economy so a solo bot's value per agent stays flat across N,** within a preregistered tolerance. Reports also give resource access and commission difficulty by N.
   2. **Bot reference curves** (a solo bot with no coordination, and a competent coordinating bot) are computed at every N in the scored grid (3, 6, 12, 20).
   3. **A gain is attributed to a specific coordination feature only with a same-N ablation** of that feature. An independent-seat LLM control is optional.
+
+## Decision E2: no spatial mechanics (owner, 2026-11-22)
+
+The game has no space. Buildings and goods are owned assets with no coordinates: no adjacency, no distance, no travel time and no map size. Nothing in play depends on position. Any layout in the viewer is cosmetic, drawn deterministically from ownership, and it never feeds back into the game.
+
+## Decision E3: no eras; a stable economy with trader demand waves (owner, 2026-11-22)
+
+The game has no eras. Buildings, recipes and production chains are the same all game, and nothing expires, so no assets are stranded. Change comes only from **traders**:
+- **A preset wave schedule, fixed per seed.** A wave generator table and the notice lead are rule tables, so they are part of the rule fingerprint. The generator makes each seed's schedule, which is the same for every model family on that seed and is recorded in the run manifest.
+- **What a wave does.** For a window of days, a trader visit buys some goods. Each visit has, for each good, a total quantity cap and a buy price, and it can open commissions for those goods (B6).
+- **Traders only buy.** Nobody can buy from a trader, so there is no arbitrage against the reference prices.
+- **Quotas.** Sales on one day that exceed a visit's remaining quantity are filled in the seeded conflict order (B3). The last sale is filled partly. Overlapping visits for the same good fill in a stated order.
+- **Advance notice.** Each visit is announced a fixed number of days before trading opens. The lead comes from the phase table, so that two complete message round trips finish before trading opens. With next-day message delivery, that is 4 days. A test checks the lead against the actual delivery phases. An announced visit stays in every seat's compact state from its announcement to its end, so a seat that missed the announcement day still sees it.
+- **Scaling with N.** For each good, the quantity of each visit is proportional to N, with a stated constant, so the solo-bot curve stays flat (E1).
+- **A switch with a matched baseline.** With waves off, the traders buy the same total quantity of each good, at the same average premium over the reference price, spread evenly over the game. Waves-on minus waves-off then measures adaptation to timing, not a larger profit. The solo-bot flatness is validated on held-out seeds in both settings.
+- **The score is unchanged.** It stays at the frozen reference prices (B1). A settled trader sale changes the score by the quantity times (the trader price minus the reference price). A commission changes it by the payout minus the reference value of the goods given. Tests check both.
+
+Decision E3 replaces B5 (overlapping eras). The traders are the outside market of stage 2.
 
 ## A. What Eridu is
 
@@ -33,12 +51,12 @@ Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored
    - flows that create, transfer or consume goods and cash.
 
    A low-friction internal exchange primitive moves goods between owners. Tests cover housing spam, last-day construction and unrecoverable shortage spirals.
-5. **Overlapping eras,** with a transition table:
-   - accepted jobs and commissions settle under their original terms;
-   - foundational food, materials and core housing never expire;
-   - stranded buildings and stock have stated values.
+5. **Trader waves (E3),** with written rules:
+   - a commission that a wave opens stays open to its own deadline after the wave ends, and settles under its original terms;
+   - overlapping visits for the same good resolve in a stated order, and quotas fill in the seeded order (E3);
+   - trader announcements are a channel. Each one is proved in every seat's prompt, and absence is proved before its announcement day and in every run with waves off.
 
-   Eras are a switch.
+   Waves are a switch.
 6. **Commissions,** with:
    - stable IDs;
    - partial-fill rules;
@@ -84,7 +102,9 @@ Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored
 - (model, effort) pins with the identity source recorded. Private tables for wakes, receipts, stopped sends, pins and interviews. Interviews stay out of gameplay sessions.
 - Provenance tags on events, and byte-span proofs for signals, posts and policy errors.
 - **Stop rules:**
-  - a day is not committed when the number of failed seats is **at least 2, or more than 10% of N**, whichever comes first. At N ≤ 9 that means at least 2 failed seats;
+  - a day is not committed when **2 or more seats fail**, at every N. One failed seat commits, and two abort. Tests cover N = 3 and 20, and Health and Audit shows the threshold and each seat's failure streak. (This replaces "at least 2, or more than 10% of N, whichever comes first", which halted on one failed seat at N ≤ 9 and contradicted its own example.);
+  - an aborted day is retried at most twice. If its third try also aborts, the run stops;
+  - a seat's failure on any try of a day counts once toward its streak for that day;
   - a run stops when one seat fails 3 days in a row.
 
 **C3. Stage order.**
@@ -97,7 +117,7 @@ Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored
    - an **exactly-once job delivery test** that runs separately from the balance ledger;
    - a minimal analyzer, and a mock load test at N = 20.
 2. **The full economy and bot reference curves:**
-   - eras and the outside market, each a switch;
+   - the trader wave schedule (E3), a switch;
    - the scaling laws for N;
    - solo and coordinating bots at N = 3, 6, 12 and 20;
    - the flatness tolerance, and validation on held-out seeds.
@@ -110,7 +130,7 @@ Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored
    - schedules that interleave the families' paired runs.
 
    Then the N = 50 stress test, real-model cost and latency, and repeated same-model pilots to set the seeds per cell.
-6. **The 2.5D viewer.** The analyzer grows at every stage.
+6. **The City, Compare and export** (`docs/viewer-design.md`, section H). The data contract and the other views are built from stage 1, and the analyzer grows at every stage.
 
 **C4. Rules for every stage.**
 - Delivery is proved by the bytes in the recipient's prompt, and absence is tested for everyone else, on every channel.

@@ -17,3 +17,9 @@ Eridu starts from code written for Agent-Market, the owner's earlier private pro
 ## Reference only, never imported
 
 `reference/agent-market-v9/` holds frozen copies of the v9 engine (`market/v9/`), its tests, its design documents (the spec, the review board and the findings) and its analysis scripts. Port from these deliberately, with tests. Do not import them.
+
+## Third-party assets
+
+| Path | Source | Licence |
+|---|---|---|
+| `viewer/assets/kaykit-city-builder-bits/` | KayKit City Builder Bits 1.0 (free edition) by Kay Lousberg, www.kaylousberg.com | CC0 1.0 (`License.txt`). Only the GLTF models, their shared texture and the preview sheets are kept. The viewer credits the author. |

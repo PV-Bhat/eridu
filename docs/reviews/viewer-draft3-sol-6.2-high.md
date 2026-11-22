@@ -1,0 +1,11 @@
+**Draft 2 follow-through.** Both reviews’ requested changes are substantially adopted. Delivery proof is bound to the accepted attempt and item version. Absence coverage, retry and rollback records, phase playback, four-way reconciliation, privacy tests, pin auditing, Scaling diagnostics, and Stages 1–6 are covered. Two details remain. The post schema still says “proved readers,” which overstates delivery evidence. Compare checks compatibility, but the clip contract only requires the rule fingerprint, pin and identity details, and integrity status. [Viewer design](<C:/Users/astro/Desktop/Eridu/docs/viewer-design.md>)
+
+**New material.** C2 correctly uses two failed seats as the day-commit threshold at every N, with tests at N = 9 and 10. The fixed orthographic three.js approach is sound. The 60 fps target needs a Stage 6 acceptance check with both N = 50 cities and their overlays active. E3 preserves frozen scoring, but the notice guarantee needs to be checked against actual delivery phases, and the scaling law and waves-off baseline need precise definitions before the ablation can support an adaptation claim. [Build plan](<C:/Users/astro/Desktop/Eridu/docs/build-plan.md>)
+
+FINAL: AGREE WITH CHANGES
+- Replace “proved readers” with “recipients with proved delivery.”
+- Apply the Compare compatibility guard to headless export and stamp the seed, N, switches, and compatibility result on comparison clips.
+- Test the two-city N = 50 frame-rate target on named hardware with representative buildings and overlays.
+- Verify that the notice lead allows at least two completed message round trips before trading opens, and record missed or deferred notices as unproved.
+- Specify the per-good quantity scaling, overlap order, and constant-demand baseline. Match baseline market opportunity where possible and validate solo-bot flatness on held-out seeds in both settings.
+- Test that a settled sale changes score by quantity times the trader price minus the frozen reference price per unit, and that a commission contributes its payout net of the reference value surrendered.

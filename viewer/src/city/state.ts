@@ -18,6 +18,14 @@ export interface BuildingNow {
   starved: boolean; // has workers, but its last production phase made nothing
 }
 
+/** A building's state in one or two words. */
+export function buildingStatus(b: BuildingNow): "being built" | "being upgraded" | "starved" | "idle" | "working" | "lived in" | "empty" {
+  if (b.pending === "build") return "being built";
+  if (b.pending === "upgrade") return "being upgraded";
+  if (b.type === "house") return b.active === 0 ? "empty" : "lived in";
+  return b.starved ? "starved" : b.staffed === 0 ? "idle" : "working";
+}
+
 export interface OrderNow {
   id: string;
   deadline: number;

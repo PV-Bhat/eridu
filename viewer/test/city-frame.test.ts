@@ -3,7 +3,8 @@ import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
 import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
-import { emptyLayout, extendLayout, layoutThrough } from "../src/city/layout";
+import { addTrades, joinTile, landscape, pathTiles, seedOf } from "../src/city/land";
+import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, yardPosition } from "../src/city/layout";
 import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
@@ -35,6 +36,7 @@ const building = (id: string, type: string, more: Record<string, unknown> = {}) 
   ({ id, owner: "A", type, level: 1, pending: null, active: type === "house" ? 1 : null, staffed: 0, book_value: 0, ...more });
 const snap = (more: Record<string, unknown>) => ({ day: 0, seats: {}, buildings: {}, orders: {}, messages: {}, wealth: 0, score: 0, ...more }) as unknown as Snapshot;
 const PHASES = ["open", "actions", "production", "close"];
+const PHASES_7 = ["open", "signals", "actions", "policies", "production", "consumption", "close"];
 
 describe("the city's state inside a day", () => {
   it("ends every day of the fixtures at that day's snapshot", async () => {
@@ -472,5 +474,74 @@ describe("the main view and the advanced view", () => {
     expect(f.labels.find((l) => l.key === "district:B")!.asleep).toBe(false);
     expect(tintOf(f, "b1")).not.toBe(tintOf(awake, "b1"));
     expect(tintOf(f, "b3")).toBe(tintOf(awake, "b3"));
+  });
+});
+
+describe("the land, the paths and the dressing", () => {
+  const seats = Array.from({ length: 12 }, (_, i) => `S${String(i).padStart(2, "0")}`);
+  const buildings = Object.fromEntries(seats.flatMap((s, i) => ["house", "farm", "bakery", "flax field", "kiln"].map((t, k) =>
+    [`b${i * 5 + k + 1}`, building(`b${i * 5 + k + 1}`, t, { owner: s, staffed: 1 })])));
+  const layout = extendLayout(emptyLayout(seats), Object.values(buildings));
+  const give = (from: string, to: string, qty: number, phase = "actions") => [
+    flow(from, phase, { cause: "give", item: "bread", qty: -qty, counterpart: to }),
+    flow(to, phase, { cause: "give", item: "bread", qty, counterpart: from })];
+  const at = (list: { x: number; z: number }[]) => new Set(list.map((p) => `${p.x},${p.z}`));
+
+  it("draws the same landscape for the same run id, and another for another", () => {
+    const a = landscape(layout, seedOf("run-1")), again = landscape(extendLayout(emptyLayout(seats), Object.values(buildings)), seedOf("run-1"));
+    expect(again.pieces).toEqual(a.pieces);
+    expect(landscape(layout, seedOf("run-2")).pieces).not.toEqual(a.pieces);
+    expect(staticFrame(layout, seedOf("run-1"))).toEqual(staticFrame(layout, seedOf("run-1")));
+    // The land lies outside the settlement: no piece of it shares a hex with the settlement's ground.
+    const ground = at(groundTiles(layout));
+    expect(a.pieces.some((p) => ground.has(`${p.x},${p.z}`))).toBe(false);
+    // The river runs hex to hex, ends at the lake, and every one of its hexes has a river tile.
+    expect(a.river.length).toBeGreaterThan(8);
+    a.river.slice(1).forEach((h, i) => expect(hexDistance(h[0], h[1], a.river[i]![0], a.river[i]![1])).toBe(1));
+    const last = a.river[a.river.length - 1]!;
+    expect(a.lake.some((w) => hexDistance(w[0], w[1], last[0], last[1]) === 1)).toBe(true);
+    expect(a.pieces.filter((p) => p.model.startsWith("hex_river_"))).toHaveLength(a.river.length);
+    expect(a.pieces.some((p) => p.model.startsWith("cloud"))).toBe(false); // nothing that moves
+  });
+
+  it("wears a path between two places only once they have traded, and never takes one away", () => {
+    expect(pathTiles(layout, new Map())).toEqual([]);
+    const ground = new Map(groundTiles(layout).map((t) => [`${t.x},${t.z}`, t.kind]));
+    const events: ObserverEvent[] = [...give("S00", "S05", 4), ...give("S03", "S00", 30, "policies"),
+      flow("S02", "actions", { cause: "escrow_in", item: "bread", qty: -3, order: "o1" }),
+      flow("S04", "actions", { cause: "sale", item: "bread", qty: -6, visit: "t1" }), flow("S04", "actions", { cause: "sale", item: "coin", qty: 12, visit: "t1" }),
+      flow("S01", "production", { cause: "production", item: "grain", qty: 5, building: "b7" })];
+    const all = addTrades(new Map(), events);
+    expect([...all.keys()].sort()).toEqual(["S00|S03", "S00|S05", "S02|plaza", "S04|gate"]);
+    // Phase by phase: the gift of `policies` has no path while only `open` and `actions` have happened.
+    const early = addTrades(new Map(), events, PHASES_7, 3);
+    expect([...early.keys()].sort()).toEqual(["S00|S05", "S02|plaza", "S04|gate"]);
+    let before = new Set<string>();
+    for (const trades of [new Map([["S00|S05", 4]]), early, all, addTrades(new Map(all), give("S07", "S09", 500))]) {
+      const tiles = pathTiles(layout, trades), now = at(tiles);
+      for (const k of before) expect(now.has(k)).toBe(true); // more trade only adds road
+      expect(now.size).toBeGreaterThan(before.size);
+      // A path runs on lanes and meadow, and through yards and doors: never on a hex a building may stand on.
+      for (const t of tiles) expect(["lane", "meadow", "yard", "door", "plaza"]).toContain(ground.get(`${t.x},${t.z}`));
+      before = now;
+    }
+    const worn = pathTiles(layout, addTrades(new Map(all), give("S07", "S09", 500)));
+    expect(Math.max(...worn.map((t) => t.wear))).toBe(2);
+    expect(joinTile("road", 0b001001)).toEqual({ model: "hex_road_A", turn: 0 });
+    for (let mask = 1; mask < 64; mask++) expect(joinTile("road", mask)).not.toBeNull(); // the pack has a tile for every join
+  });
+
+  it("keeps the dressing off every hex a building or a yard may need", () => {
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, plain: true });
+    const mine = (i: { x: number; z: number }) => [...layout.plots.values()].find((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
+    const dressing = f.instances.filter((i) => /^(fence|sack|barrel|flag)/.test(i.model));
+    expect(dressing.filter((i) => i.model.startsWith("flag_"))).toHaveLength(seats.length);
+    expect(dressing.some((i) => i.model.startsWith("fence"))).toBe(true);
+    // Each piece stands on the hex of a building that is there: it claims no other hex.
+    for (const d of dressing) expect(mine(d)).toBeDefined();
+    const taken = at([...layout.plots.values()]), yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
+    const land = staticFrame(layout, 7).filter((i) => i.model !== "hex_grass" && i.model !== "building_dirt");
+    for (const i of land) expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`)).toBe(false);
   });
 });

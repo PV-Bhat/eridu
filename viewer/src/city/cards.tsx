@@ -1,0 +1,134 @@
+// The cards that open on the right of the stage when a place is clicked: a building, a commission or a trader. They
+// show exported facts only: the city's state at the shown moment, the run's rules from the manifest, and the day's
+// events.
+
+import type { ObserverEvent } from "../events.gen";
+import { GoodIcon } from "../icons";
+import { agentName } from "../names";
+import { seatRoof } from "./frame";
+import type { CityLayout } from "./layout";
+import { look, typeName } from "./looks";
+import { buildingStatus, type DayState } from "./state";
+
+/** The parts of the manifest's rules the cards read. Any may be missing in an older export. */
+export interface Rules {
+  extractors?: Record<string, string>;
+  processors?: Record<string, [string, string]>;
+  slots?: Record<string, number>;
+  house?: { needs?: Record<string, Record<string, number>>; workers?: Record<string, number> };
+}
+
+const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+const num = (v: number) => Math.round(v).toLocaleString();
+
+function Head({ title, sub, swatch, icon, onClose }: { title: string; sub?: string; swatch?: number; icon?: string; onClose: () => void }) {
+  return (
+    <header>
+      {swatch !== undefined && <i style={`background:${css(swatch)}`} title="roof colour" />}
+      {icon && <GoodIcon good={icon} size={20} title="" />}
+      <h3>{title}</h3>
+      {sub && <span>{sub}</span>}
+      <button type="button" aria-label="Close" onClick={onClose}>×</button>
+    </header>
+  );
+}
+
+const Goods = ({ goods }: { goods: Record<string, number> }) => (
+  <>{Object.entries(goods).map(([g, q]) => <span class="amount"><GoodIcon good={g} size={18} />{q !== 1 && <b>{num(q)}</b>}</span>)}</>
+);
+
+/** What a building made today, once today's production has happened; before that, what it made the day before. */
+function made(id: string, today: readonly ObserverEvent[], before: readonly ObserverEvent[] | undefined, phases: readonly string[],
+  applied: number): { when: string; goods: Record<string, number> } | null {
+  const sum = (events: readonly ObserverEvent[]) => {
+    const goods: Record<string, number> = {};
+    for (const e of events) {
+      if (e.type === "resource_flow" && e.data.cause === "production" && e.data.building === id && e.data.qty > 0) {
+        goods[e.data.item] = (goods[e.data.item] ?? 0) + e.data.qty;
+      }
+    }
+    return goods;
+  };
+  const done = phases.indexOf("production");
+  if (done >= 0 && applied > done) return { when: "made today", goods: sum(today) };
+  return before ? { when: "made the day before", goods: sum(before) } : null;
+}
+
+export function BuildingCard({ id, state, layout, rules, events, eventsBefore, phases, applied, onClose }: { id: string; state: DayState;
+  layout: CityLayout; rules: Rules; events: readonly ObserverEvent[]; eventsBefore?: readonly ObserverEvent[];
+  phases: readonly string[]; applied: number; onClose: () => void }) {
+  const b = state.buildings.get(id);
+  if (!b) return null;
+  const status = buildingStatus(b), kind = look(b.type).kind;
+  const recipe = rules.processors?.[b.type], raw = rules.extractors?.[b.type];
+  const slots = rules.slots?.[String(b.level)];
+  const out = kind === "house" ? null : made(id, events, eventsBefore, phases, applied);
+  const needs = kind === "house" && b.active !== null ? rules.house?.needs?.[String(b.active)] : undefined;
+  const homes = kind === "house" && b.active !== null ? rules.house?.workers?.[String(b.active)] : undefined;
+  return (
+    <aside class="city-card" aria-label={`${typeName(b.type)} of ${agentName(b.owner)}`}>
+      <Head title={typeName(b.type)} sub={`level ${b.level}`} swatch={seatRoof(layout, b.owner)?.swatch} onClose={onClose} />
+      <dl>
+        <dt>owner</dt><dd>{agentName(b.owner)}</dd>
+        <dt>state</dt>
+        <dd class={status === "starved" ? "bad" : ""}>
+          {status === "starved" && <GoodIcon good="starved" size={16} title="" />}
+          {(status === "being built" || status === "being upgraded") && <GoodIcon good="building" size={16} title="" />}
+          {status}
+        </dd>
+        {recipe && <><dt>makes</dt><dd><GoodIcon good={recipe[0]} size={18} /><span class="to">→</span><GoodIcon good={recipe[1]} size={18} /></dd></>}
+        {raw && <><dt>makes</dt><dd><GoodIcon good={raw} size={18} /></dd></>}
+        {kind !== "house" && <><dt>workers</dt><dd><b>{b.staffed}</b>{slots !== undefined && ` of ${slots}`}</dd></>}
+        {out && <><dt>{out.when}</dt><dd>{Object.keys(out.goods).length ? <Goods goods={out.goods} /> : "nothing"}</dd></>}
+        {kind === "house" && b.active !== null && <><dt>active level</dt><dd><b>{b.active}</b></dd></>}
+        {needs && Object.keys(needs).length > 0 && <><dt>needs a day</dt><dd><Goods goods={needs} /></dd></>}
+        {homes !== undefined && <><dt>houses</dt><dd><b>{homes}</b> workers</dd></>}
+      </dl>
+    </aside>
+  );
+}
+
+export function OrderCard({ id, state, onClose }: { id: string; state: DayState; onClose: () => void }) {
+  const o = state.orders.find((x) => x.id === id);
+  if (!o) return null;
+  return (
+    <aside class="city-card" aria-label={`Commission ${o.id}`}>
+      <Head title="Commission" sub={o.id} icon="commission" onClose={onClose} />
+      <dl>
+        <dt>state</dt><dd>{o.status}</dd>
+        <dt>due</dt><dd>day <b>{o.deadline}</b></dd>
+      </dl>
+      <ul class="rows">
+        {Object.entries(o.basket).map(([g, need]) => (
+          <li><GoodIcon good={g} size={18} /><b>{num(o.delivered[g] ?? 0)}</b><span>of {num(need)}</span></li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+export function TraderCard({ id, state, onClose }: { id: string; state: DayState; onClose: () => void }) {
+  const found = state.visits.find((x) => x.visit.id === id);
+  if (!found) return null;
+  const { visit: v, open } = found;
+  return (
+    <aside class="city-card" aria-label={`Trader ${v.id}`}>
+      <Head title="Trader" sub={v.id} icon="trader" onClose={onClose} />
+      <dl>
+        <dt>state</dt><dd>{open ? "open" : "announced"}</dd>
+        {!open && v.open !== null && <><dt>opens</dt><dd>day <b>{v.open}</b></dd></>}
+        {v.close !== null && <><dt>closes</dt><dd>day <b>{v.close}</b></dd></>}
+      </dl>
+      <ul class="rows">
+        {Object.entries(v.price).map(([g, price]) => {
+          const quota = v.quota[g], sold = v.sold?.[g] ?? 0;
+          return (
+            <li><GoodIcon good={g} size={18} /><span>pays</span><b>{num(price)}</b><GoodIcon good="coin" size={14} />
+              {quota !== undefined && <span>{v.sold ? `· ${num(Math.max(0, quota - sold))} of ${num(quota)} left` : `· quota ${num(quota)}`}</span>}</li>
+          );
+        })}
+        {!Object.keys(v.price).length && <li class="none">its announcement was not read</li>}
+      </ul>
+    </aside>
+  );
+}

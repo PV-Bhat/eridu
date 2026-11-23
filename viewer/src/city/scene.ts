@@ -45,7 +45,7 @@ const ATLAS_GOODS = [...Object.keys(GOOD_COLOR), "?"];
 const ATLAS_GRID = 4, ATLAS_CELL = 128;
 const ATLAS_INDEX = new Map(ATLAS_GOODS.map((g, i) => [g, i]));
 const UNKNOWN_GOOD = "#8c8073";
-const MOON = `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M9.6 8.4A4.7 4.7 0 0 1 4.6 1.5a5 5 0 1 0 5 6.9z" fill="currentColor"/></svg>`;
+const MOON = `<img src="${iconUrl("asleep")}" width="14" height="14" alt="asleep">`;
 
 interface Part { geometry: BufferGeometry; material: Material }
 interface Batch { meshes: InstancedMesh[]; capacity: number }
@@ -58,7 +58,7 @@ interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: 
 
 const FAR_BELOW = 16; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
-const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4 };
+const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5 };
 const MIN_ZOOM = 1.5, MAX_ZOOM = 110;
 const FIT = 0.85; // the share of the stage the city takes when framed
 const VIEW = new Vector3(1, 1, 1).normalize(); // from the ground towards the camera: the fixed angle
@@ -485,7 +485,7 @@ export class CityScene {
       }
       this.project(e.at, v);
       const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
-      const show = !off && (hot || (e.kind !== "order" && (e.kind !== "annex" || this.mode === "near")));
+      const show = !off && (hot || (e.kind !== "order" && e.kind !== "building" && (e.kind !== "annex" || this.mode === "near")));
       e.el.style.display = show ? "" : "none";
       if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }
@@ -515,7 +515,7 @@ export class CityScene {
     const v = new Vector3();
     let best: string | null = null, bestD = PICK_RADIUS;
     for (const [key, e] of this.labels) {
-      if (e.kind === "annex" || e.kind === "plaza") continue;
+      if (e.kind === "annex" || e.kind === "plaza" || (e.kind === "building" && this.mode === "far")) continue;
       this.project(e.at, v);
       const d = Math.hypot(v.x - px, v.y - py);
       if (d < bestD) [best, bestD] = [key, d];
@@ -609,7 +609,7 @@ export class CityScene {
     };
     let dragged = 0;
     on("pointerdown", (e) => {
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch { /* a pointer the browser no longer tracks: the drag still works */ }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       dragged = 0;
     });

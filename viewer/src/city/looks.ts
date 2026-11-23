@@ -97,6 +97,8 @@ export function buildingLook(type: string, levelTier: number, id: string): { pie
 }
 
 export const look = (type: string): Look => LOOKS[type] ?? UNKNOWN;
+/** A building type in plain words: "Clay pit". */
+export const typeName = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1);
 export const knownType = (type: string): boolean => type in LOOKS;
 
 /** Other pieces of the scene. */
@@ -107,7 +109,19 @@ export const SITE_MODEL = "building_stage_B"; // a building being built
 export const SCAFFOLD_MODEL = "building_scaffolding"; // around anything being built or upgraded
 export const CRATE_MODELS = ["crate_A_big", "crate_B_big"] as const; // a commission
 export const TRADER_MODELS = { tent: "tent", crate: "crate_long_A", barrow: "wheelbarrow" } as const;
-export const EDGE_MODELS = ["tree_single_A", "tree_single_B", "trees_A_small", "rock_single_C"] as const; // the outer meadow
+export const FLAG_MODEL = (roof: Roof) => `flag_${roof}`; // on a seat's home hex, in its roof colour
+export const FENCE_MODEL = "fence_wood_straight"; // along one side of a field's hex
+export const CART_MODEL = "wheelbarrow";
+/** Quiet dressing beside a workshop: decoration only. */
+export const DRESSING_MODELS = ["sack", "barrel"] as const;
+/** The land around the settlement (`land.ts`), and the path and river tiles in every shape. */
+const LETTERS = "ABCDEFGHIJKLM".split("");
+export const LAND_MODELS = [
+  "hex_water", "tree_single_A", "tree_single_B", "trees_A_small", "trees_B_small", "rock_single_C", "hill_single_A",
+  "hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees", "mountain_A", "mountain_C",
+  "mountain_A_grass", "mountain_B_grass", "mountain_C_grass", "waterlily_A", "waterplant_A",
+  ...LETTERS.map((l) => `hex_road_${l}`), ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
+] as const;
 
 /** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
 export interface PileLook { model: string; scale: number; lift?: number }
@@ -136,7 +150,8 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, MARKET_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS, ...Object.values(TRADER_MODELS), ...EDGE_MODELS,
+  TILE_MODEL, YARD_MODEL, MARKET_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS, ...Object.values(TRADER_MODELS),
+  ...ROOFS.map(FLAG_MODEL), FENCE_MODEL, CART_MODEL, ...DRESSING_MODELS, ...LAND_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];
 

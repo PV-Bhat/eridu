@@ -47,8 +47,18 @@ describe("the city layout", () => {
     const tiles = groundTiles(l);
     expect(new Set(tiles.map((t) => `${t.q},${t.r}`)).size).toBe(tiles.length);
     expect(new Set(tiles.map((t) => `${t.x},${t.z}`)).size).toBe(tiles.length);
-    expect(tiles.filter((t) => t.kind !== "meadow")).toHaveLength(51 * (PLOTS_PER_CELL + 1));
+    expect(tiles.filter((t) => t.kind !== "meadow" && t.kind !== "lane")).toHaveLength(51 * 19);
     expect(tiles.filter((t) => t.kind === "yard")).toHaveLength(50);
+    expect(tiles.filter((t) => t.kind === "door")).toHaveLength(50);
+    // A ring of lane hexes lies around every cluster: no two clusters touch.
+    const kind = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+    for (const t of tiles) {
+      if (t.kind === "lane" || t.kind === "meadow") continue;
+      for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const) {
+        const n = kind.get(`${t.q + dq},${t.r + dr}`)!;
+        expect(n.kind === "lane" || n.cell === t.cell).toBe(true);
+      }
+    }
     expect(tiles.filter((t) => t.kind === "meadow").every((t) => t.out === 1 || t.out === 2)).toBe(true);
   });
 
@@ -133,14 +143,13 @@ describe("the city layout", () => {
   it("fills the land: every hex of a district has grass, and the meadow wraps the settlement", () => {
     const { seats, snapshots } = synthetic(7, 3, 4);
     const l = layoutThrough(seats, snapshots);
-    const tiles = groundTiles(l, [[40, 0]]);
+    const tiles = groundTiles(l);
     const at = new Set(tiles.map((t) => `${t.q},${t.r}`));
     for (const t of tiles) {
       if (t.kind === "meadow") continue;
       for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const) expect(at.has(`${t.q + dq},${t.r + dr}`)).toBe(true);
     }
-    expect(at.has("40,0")).toBe(true); // an extra hex, such as the gate, gets ground too
-    expect(tiles.filter((t) => t.kind === "plaza")).toHaveLength(PLOTS_PER_CELL + 1);
+    expect(tiles.filter((t) => t.kind === "plaza")).toHaveLength(19);
   });
 
   it("lays out the bot-run fixture, each day extending the day before", async () => {

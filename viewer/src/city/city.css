@@ -12,7 +12,8 @@
   background: var(--raised); }
 .city-label i { width: 7px; height: 7px; flex: none; }
 .city-label b { font-weight: 600; }
-.city-label em { display: flex; color: var(--lapis); }
+.city-label em { display: flex; }
+.city-host[data-zoom="far"] .city-label em img { width: 10px; height: 10px; }
 .city-label em[hidden] { display: none; }
 .city-label span { color: var(--muted); }
 .city-label span:empty { display: none; }
@@ -22,7 +23,8 @@
 .city-label-annex { color: var(--muted); border-color: transparent; background: none; }
 /* A label is its title. A commission or a trader shows the rest when pointed at or selected. */
 .city-label span, .city-host[data-zoom="far"] .city-label-plaza b { display: none; }
-.city-host[data-zoom="far"] .city-label-plaza span, .city-label-order.hot span, .city-label-trader.hot span { display: inline; }
+.city-host[data-zoom="far"] .city-label-plaza span, .city-label-order.hot span, .city-label-trader.hot span,
+.city-label-building.hot span { display: inline; }
 .city-label.hot { z-index: 2; border-color: var(--ink); }
 /* Far zoom: the tags shrink, so fifty of them do not cover the city. */
 .city-host[data-zoom="far"] .city-label-district { font-size: 10px; padding: 0 3px; }
@@ -67,10 +69,8 @@
 .city-key .k-grow u { width: 4px; background: var(--muted); }
 .city-key .k-grow u:nth-child(1) { height: 5px; } .city-key .k-grow u:nth-child(2) { height: 9px; }
 .city-key .k-grow u:nth-child(3) { height: 14px; }
-.city-key .k-scaffold { border: 1.5px solid #8a5a33; background: linear-gradient(45deg, transparent 46%, #8a5a33 46% 54%, transparent 54%); }
-.city-key .k-moon { color: var(--lapis); align-items: center; }
-.city-key .k-starved { background: var(--fail); }
-.city-key .k-tent { width: 0; height: 0; border: 9px solid transparent; border-top-width: 0; border-bottom: 13px solid var(--muted); }
+.city-key .k-path { height: 5px; align-self: center; background: #d9b98c; border: 1px solid var(--line); }
+.city-key li > .good-icon { flex: none; }
 .city-key .k-pips { height: 4px; border-top: 4px dotted var(--ink); }
 .city-key .k-idle { background: #8d8d8d; }
 .city-key .k-ring { width: 14px; border: 3px solid var(--lapis); border-radius: 50%; }
@@ -95,6 +95,16 @@
 .city-card .types li { display: flex; justify-content: space-between; padding: 1px 0; }
 .city-card .types { padding-bottom: 0; }
 .city-card .none { color: var(--faint); font-style: italic; grid-column: 1 / -1; }
+.city-card dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 8px 0 2px; align-items: center; }
+.city-card dt { color: var(--muted); font-size: 12px; }
+.city-card dd { margin: 0; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; text-align: right; }
+.city-card dd.bad { color: var(--fail); font-weight: 600; }
+.city-card .to { color: var(--muted); }
+.city-card .amount { display: inline-flex; align-items: center; gap: 3px; }
+.city-card .rows { margin-top: 8px; display: grid; gap: 4px; }
+.city-card .rows li { display: flex; align-items: center; gap: 6px; }
+.city-card .rows span { color: var(--muted); font-size: 12px; }
+.city-card header .good-icon { align-self: center; }
 
 @media (max-width: 760px) {
   .city-card { width: 168px; }

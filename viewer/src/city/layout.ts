@@ -1,22 +1,24 @@
 // The city's cosmetic layout (docs/build-plan.md, decision E2: the game has no space). Positions are derived only
 // from the seat order, building ownership and building IDs. They never mean adjacency or distance.
 //
-// The land is a field of hexes. A district is a cluster of 19 hexes: a middle hex and two rings. The clusters tile
-// the plane and sit on a hex spiral. Cluster 0, the centre, is the plaza for commissions. The next N clusters are the
+// The land is a field of hexes. A district is a cluster of 19 hexes: a middle hex and two rings. The clusters sit on
+// a hex spiral, one hex apart: the hexes between them are lanes, where paths may run and nothing is ever built.
+// Cluster 0, the centre, is the plaza for commissions. The next N clusters are the
 // seats' home districts, in manifest order. A building stands on its own hex: the middle hex first, then the rings
-// outwards. One hex of the first ring, at the front, is the district's yard, where its stockpiles stand, so a
-// cluster holds 18 buildings. When a seat needs a 19th it gets the next free cluster on the spiral (an annex), so no
+// outwards. One hex of the first ring, at the front, is the district's yard, where its stockpiles stand, and the
+// hex in front of that is its door, where its paths leave, so a cluster holds 17 buildings. When a seat needs an
+// 18th it gets the next free cluster on the spiral (an annex), so no
 // district has a plot limit. Buildings take hexes in order of their numeric ID and a placed building never moves:
 // `extendLayout` only appends.
 
 export const HEX = 1; // world units from a hex's middle to the middle of a side: the KayKit hexes are 2 wide
 export const CELL_RINGS = 2; // rings of hexes around a cluster's middle hex
 export const CELL_HEXES = 1 + 3 * CELL_RINGS * (CELL_RINGS + 1); // 19
-export const PLOTS_PER_CELL = CELL_HEXES - 1; // one hex is the yard
+export const PLOTS_PER_CELL = CELL_HEXES - 2; // one hex is the yard, one is the door
 /** World distance from a cluster's middle to the middle of its farthest hex. */
 export const CELL_REACH = 2 * HEX * CELL_RINGS;
 /** World distance between the middles of two neighbouring clusters. */
-export const CELL_PITCH = 2 * HEX * Math.sqrt(3 * CELL_RINGS * (CELL_RINGS + 1) + 1);
+export const CELL_PITCH = 2 * HEX * Math.sqrt(28);
 
 export interface Cell {
   index: number; // position on the spiral
@@ -47,7 +49,8 @@ export interface CityLayout {
   unplaced: readonly string[]; // buildings whose owner is not a seat of the run: reported, never drawn
 }
 
-const DIRS: readonly (readonly [number, number])[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+/** The six neighbours of a hex. Seen from above, direction i points i sixths of a turn from +x towards +z. */
+export const DIRS: readonly (readonly [number, number])[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
 
 /** The i-th hex of a hex spiral around (0, 0): the middle, then ring 1 (six hexes), ring 2 (twelve), and so on. */
 export function spiral(i: number): [number, number] {
@@ -76,15 +79,18 @@ export function hexPosition(q: number, r: number): { x: number; z: number } {
 /** The yard: the hex of the first ring at the front of the cluster (towards the camera). */
 const YARD = 2;
 export const YARD_HEX = spiral(YARD);
+/** The door: the hex of the second ring in front of the yard. Paths leave the district here; nothing is built on it. */
+const DOOR = 9;
+export const DOOR_HEX = spiral(DOOR);
 
 /** The hexes of a cluster that take buildings, from the middle outwards, as offsets from the middle hex. */
 export const SLOT_ORDER: readonly (readonly [number, number])[] =
-  Array.from({ length: CELL_HEXES }, (_, i) => i).filter((i) => i !== YARD).map(spiral);
+  Array.from({ length: CELL_HEXES }, (_, i) => i).filter((i) => i !== YARD && i !== DOOR).map(spiral);
 
 function makeCell(index: number, owner: string | null, ordinal: number): Cell {
   const [gx, gz] = spiral(index);
-  // Clusters of this size tile the plane when their middles step by these two hex vectors.
-  const q = gx * (2 * CELL_RINGS + 1) + gz * CELL_RINGS, r = -gx * CELL_RINGS + gz * (CELL_RINGS + 1);
+  // The middles step by these two hex vectors: six hexes apart, so a ring of lane hexes lies between two clusters.
+  const q = 4 * gx - 2 * gz, r = 2 * gx + 6 * gz;
   return { index, gx, gz, q, r, owner, ordinal, ...hexPosition(q, r) };
 }
 
@@ -155,7 +161,7 @@ export function layoutThrough(seats: readonly string[],
   return layout;
 }
 
-export type GroundKind = "plaza" | "district" | "yard" | "meadow";
+export type GroundKind = "plaza" | "district" | "yard" | "door" | "lane" | "meadow";
 
 export interface GroundTile {
   q: number;
@@ -163,26 +169,30 @@ export interface GroundTile {
   x: number;
   z: number;
   kind: GroundKind;
-  /** The cluster the hex belongs to; -1 for the meadow. */
+  /** The cluster the hex belongs to; for a lane, a cluster it runs beside; -1 for the meadow. */
   cell: number;
-  /** Meadow only: hex steps to the nearest cluster hex (1 or 2). */
+  /** Meadow only: hex steps to the nearest cluster or lane hex (1 or 2). */
   out: number;
 }
 
 const MEADOW = 2; // rings of grass around the clusters
 
+const grounds = new WeakMap<CityLayout, GroundTile[]>();
+
 /**
- * Every hex of ground, once: the hexes of each cluster, and a meadow of grass around them (and around `extra`
- * hexes, such as the gate), so the settlement reads as one piece of land.
+ * Every hex of the settlement's ground, once: the hexes of each cluster, the lanes around them, and a meadow of
+ * grass around those, so the settlement reads as one piece of land.
  */
-export function groundTiles(layout: CityLayout, extra: readonly (readonly [number, number])[] = []): GroundTile[] {
+export function groundTiles(layout: CityLayout): GroundTile[] {
+  const cached = grounds.get(layout);
+  if (cached) return cached;
   const tiles = new Map<string, GroundTile>();
   const tile = (q: number, r: number, kind: GroundKind, cell: number, out: number) =>
     tiles.set(`${q},${r}`, { q, r, ...hexPosition(q, r), kind, cell, out });
   for (const c of layout.cells) {
     for (let i = 0; i < CELL_HEXES; i++) {
       const [dq, dr] = spiral(i);
-      tile(c.q + dq, c.r + dr, c.owner === null ? "plaza" : i === YARD ? "yard" : "district", c.index, 0);
+      tile(c.q + dq, c.r + dr, c.owner === null ? "plaza" : i === YARD ? "yard" : i === DOOR ? "door" : "district", c.index, 0);
     }
   }
   const around = (q: number, r: number, reach: number) => {
@@ -195,16 +205,23 @@ export function groundTiles(layout: CityLayout, extra: readonly (readonly [numbe
       }
     }
   };
+  for (const c of layout.cells) {
+    for (let i = CELL_HEXES; i < CELL_HEXES + 6 * (CELL_RINGS + 1); i++) {
+      const [dq, dr] = spiral(i);
+      if (!tiles.has(`${c.q + dq},${c.r + dr}`)) tile(c.q + dq, c.r + dr, "lane", c.index, 0);
+    }
+  }
   for (const t of [...tiles.values()]) around(t.q, t.r, MEADOW);
-  for (const [q, r] of extra) around(q, r, 1);
-  return [...tiles.values()];
+  const list = [...tiles.values()];
+  grounds.set(layout, list);
+  return list;
 }
 
 export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
 /** The world rectangle that holds every cluster. */
 export function bounds(layout: CityLayout): Bounds {
-  const half = CELL_REACH + 1.2 * HEX;
+  const half = CELL_REACH + 3.2 * HEX;
   const b = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
   for (const c of layout.cells) {
     b.minX = Math.min(b.minX, c.x - half);

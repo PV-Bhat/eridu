@@ -7,11 +7,14 @@ import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { GOOD_COLOR, GoodIcon } from "../icons";
+import { agentName, agentNames } from "../names";
+import { BuildingCard, OrderCard, TraderCard, type Rules } from "./cards";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
+import { addTrades, pathTiles, seedOf, type Trades } from "./land";
 import { emptyLayout, extendLayout, type CityLayout } from "./layout";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
@@ -23,7 +26,9 @@ type CityDay =
   | { status: "loading"; day: number }
   | { status: "missing"; day: number; message: string }
   | { status: "ok"; day: number; snapshot: Snapshot; prev: Snapshot | null; events: ObserverEvent[];
-      eventsBefore?: ObserverEvent[]; visits: Visit[]; layout: CityLayout; notes: string[] };
+      eventsBefore?: ObserverEvent[]; visits: Visit[]; layout: CityLayout; notes: string[];
+      /** Goods moved between places on the days before this one: the paths worn so far. */
+      tradesBefore: Trades };
 type OkDay = Extract<CityDay, { status: "ok" }>;
 
 const dayFile = (kind: "snapshots" | "events", day: number) =>
@@ -31,6 +36,16 @@ const dayFile = (kind: "snapshots" | "events", day: number) =>
 
 // Per run: the layout of each day (the layout of the day before, extended).
 const layouts = new WeakMap<Run, Map<number, CityLayout>>();
+// Per run: the trades of every day up to and including a day.
+const tradeTotals = new WeakMap<Run, Map<number, Trades>>();
+
+async function tradesThrough(run: Run, day: number): Promise<Trades> {
+  const cache = tradeTotals.get(run) ?? tradeTotals.set(run, new Map([[0, new Map()]])).get(run)!;
+  let from = Math.max(0, day);
+  while (!cache.has(from)) from--;
+  for (let d = from + 1; d <= day; d++) cache.set(d, addTrades(new Map(cache.get(d - 1)!), await run.dayEvents(d)));
+  return cache.get(Math.max(0, day))!;
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const usable = (s: unknown): s is Snapshot => isRecord(s) && isRecord(s.buildings) && isRecord(s.seats) && isRecord(s.orders);
@@ -80,7 +95,9 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
     const earlier = await Promise.all(Array.from({ length: day - 1 }, (_, i) => run.dayEvents(i + 1)));
     visits = earlier.flatMap(visitsIn);
   }
-  return { status: "ok", day, snapshot, prev, events: events.filter((e) => e.day === day), eventsBefore, visits, layout, notes };
+  const tradesBefore = await tradesThrough(run, day - 1);
+  return { status: "ok", day, snapshot, prev, events: events.filter((e) => e.day === day), eventsBefore, visits, layout, notes,
+    tradesBefore };
 }
 
 function useCityDay(run: Run, day: number): CityDay {
@@ -121,7 +138,10 @@ export function CityView(props: {
   const phases = useMemo(() => (Array.isArray(m.phases) ? m.phases : []), [m]);
   const [glError, setGlError] = useState<string | null>(null);
   const [sceneNote, setSceneNote] = useState<string | null>(null);
-  const [seat, setSeat] = useState<string | null>(null);
+  // What is selected: the key of a district, a building, a commission or a trader. Its card is open.
+  const [selected, setSelected] = useState<string | null>(null);
+  const part = (prefix: string) => (selected?.startsWith(prefix) ? selected.slice(prefix.length) : null);
+  const seat = part("district:"), building = part("building:"), order = part("order:"), trader = part("trader:");
   const [keyOpen, setKeyOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -142,23 +162,26 @@ export function CityView(props: {
   // the phase started from.
   const applied = appliedAt(at, phases.length);
   const layout = shown?.layout;
-  const fixed = useMemo(() => layout && staticFrame(layout), [layout]);
+  const fixed = useMemo(() => layout && staticFrame(layout, seedOf(String(m.run_id))), [layout, m]);
+  // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
+  const paths = useMemo(() => shown && pathTiles(shown.layout, addTrades(new Map(shown.tradesBefore), shown.events, phases, applied)),
+    [shown, phases, applied]);
   const asleep = useMemo(() => (shown ? sleepers(shown.snapshot) : new Set<string>()), [shown]);
   const state = useMemo(() => shown && stateAt(shown, phases, applied), [shown, phases, applied]);
   const anchors = useMemo(() => shown && cityAnchors(shown.layout, stateAt(shown, phases, 0), stateAt(shown, phases, phases.length)), [shown, phases]);
   // What each seat holds at this moment: its goods from the phase state, and its coin. The piles show it.
   const holdings = useMemo(() => shown && state && Object.fromEntries(shown.layout.seats.map((s) =>
     [s, { ...stockAt(shown, phases, applied, s), coin: state.seats[s]?.money ?? 0 }])), [shown, state, phases, applied]);
-  const frame = useMemo(() => shown && anchors && state && holdings
-    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings }),
-    [shown, anchors, state, holdings, asleep, advanced]);
+  const frame = useMemo(() => shown && anchors && state && holdings && paths
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths }),
+    [shown, anchors, state, holdings, paths, asleep, advanced]);
   const flows = useMemo(() => shown && anchors && dayFlows(shown.events, phases, anchors, m.reference_prices), [shown, anchors, phases, m]);
 
   useEffect(() => {
     if (!host.current) return;
     try {
       scene.current = new CityScene(host.current, { onError: setSceneNote,
-        onSelect: (key) => setSeat(key?.startsWith("district:") ? key.slice(9) : null) });
+        onSelect: setSelected });
       if (import.meta.env.DEV) (window as unknown as { cityScene?: CityScene }).cityScene = scene.current; // for performance checks
     } catch (err) {
       setGlError(`WebGL is not available in this browser, so the city cannot be drawn. (${String(err instanceof Error ? err.message : err)})`);
@@ -215,7 +238,7 @@ export function CityView(props: {
   }, [playing, speed, canPlay, skip, phases, day]);
 
   const pick = (s: string | null) => {
-    setSeat(s);
+    setSelected(s ? `district:${s}` : null);
     scene.current?.select(s ? `district:${s}` : null);
   };
   useEffect(() => {
@@ -229,11 +252,13 @@ export function CityView(props: {
     return () => removeEventListener("keydown", key);
   }, []);
 
+  const close = () => pick(null);
   const notes = [...(shown?.notes ?? []), ...(frame?.warnings ?? [])];
   if (flows?.unplaced) notes.push(`${flows.unplaced} flows of this day name a building, seat or phase that is not in the export's layout and are not drawn.`);
   if (sceneNote) notes.push(sceneNote);
   if (!phases.length) notes.push("The run manifest has no phase table: phases cannot be played.");
   const seats = layout?.seats ?? [];
+  const said = notes.map(agentNames); // the notes name seats as the main views do
 
   return (
     <div class="city" data-city-day={day} data-city-applied={applied}>
@@ -243,16 +268,16 @@ export function CityView(props: {
       {!glError && !ok && loaded.status === "loading" && <div class="city-loading" role="status">Day {loaded.day}</div>}
       {notes.length > 0 && (
         <div class={`city-notes${notesOpen ? " open" : ""}`} role="status">
-          <button type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)} title={notes.join("\n")}>
+          <button type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)} title={said.join("\n")}>
             <b>{notes.length === 1 ? "1 note" : `${notes.length} notes`}</b>
-            {!notesOpen && <span>{notes[0]}</span>}
+            {!notesOpen && <span>{said[0]}</span>}
           </button>
-          {notesOpen && <ul>{notes.map((n) => <li>{n}</li>)}</ul>}
+          {notesOpen && <ul>{said.map((n) => <li>{n}</li>)}</ul>}
         </div>
       )}
       {/* Every district, for the keyboard: focus opens its card. */}
       <nav class="city-seats" aria-label="Districts">
-        {seats.map((s) => <button type="button" onFocus={() => pick(s)} onClick={() => pick(s)}>{s}</button>)}
+        {seats.map((s) => <button type="button" data-seat={s} onFocus={() => pick(s)} onClick={() => pick(s)}>{agentName(s)}</button>)}
       </nav>
       {!glError && (
         <div class="city-tools">
@@ -269,6 +294,12 @@ export function CityView(props: {
         <SeatCard seat={seat} day={shown} state={state} stock={stockAt(shown, phases, applied, seat)} asleep={asleep.has(seat)}
           onClose={() => pick(null)} />
       )}
+      {building && shown && state && (
+        <BuildingCard id={building} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
+          eventsBefore={shown.eventsBefore} phases={phases} applied={applied} onClose={close} />
+      )}
+      {order && state && <OrderCard id={order} state={state} onClose={close} />}
+      {trader && state && <TraderCard id={trader} state={state} onClose={close} />}
     </div>
   );
 }
@@ -290,10 +321,11 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
   const hasAuto = !!day.snapshot.seats[seat]?.auto;
   const roof = seatRoof(day.layout, seat);
   return (
-    <aside class="city-card" aria-label={`District ${seat}`}>
+    <aside class="city-card" data-seat={seat} aria-label={`District of ${agentName(seat)}`}>
       <header>
         {roof && <i style={`background:#${roof.swatch.toString(16).padStart(6, "0")}`} title="roof colour" />}
-        <h3>{seat}</h3>
+        <h3>{agentName(seat)}</h3>
+        {hasAuto && asleep && <GoodIcon good="asleep" size={16} title="" />}
         {hasAuto && <span class={asleep ? "asleep" : ""}>{asleep ? "asleep" : "awake"}</span>}
         <button type="button" aria-label="Close" onClick={onClose}>×</button>
       </header>
@@ -314,23 +346,26 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
   );
 }
 
-/** The key: six cues in the main view, three more in the advanced one. */
+/** The key: the few cues of the main view, and three more in the advanced one. */
 function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void }) {
+  const mark = (name: string) => <GoodIcon good={name} size={18} title="" />;
   return (
     <div class="city-key" role="dialog" aria-label="Key">
       <button type="button" class="x" aria-label="Close key" onClick={onClose}>×</button>
       <ul>
         <li class="goods">{Object.keys(GOOD_COLOR).map((g) => <GoodIcon good={g} size={18} />)}<span>goods</span></li>
         <li><i class="k-grow"><u /><u /><u /></i>bigger: higher level; piles: stock</li>
-        <li><i class="k-scaffold" />scaffold: being built</li>
-        <li><i class="k-moon"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M9.6 8.4A4.7 4.7 0 0 1 4.6 1.5a5 5 0 1 0 5 6.9z" fill="currentColor" /></svg></i>asleep</li>
-        <li><i class="k-starved" />red: starved</li>
-        <li><i class="k-tent" />tent at the gate: trader</li>
+        <li>{mark("building")}scaffold: being built</li>
+        <li>{mark("asleep")}asleep</li>
+        <li>{mark("starved")}red: starved</li>
+        <li>{mark("trader")}tent at the gate: trader</li>
+        <li>{mark("commission")}crates at the market: commissions</li>
+        <li><i class="k-path" />path: these places have traded</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}
         {advanced && <li><i class="k-ring" />ring: policy gift</li>}
       </ul>
-      <p>Layout is decoration: the game has no space.</p>
+      <p>Layout and landscape are decoration: the game has no space.</p>
       <p>Models: KayKit Medieval Hexagon and Resource Bits by Kay Lousberg (CC0)</p>
     </div>
   );

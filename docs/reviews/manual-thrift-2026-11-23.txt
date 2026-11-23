@@ -1,0 +1,119 @@
+# ERIDU: THE MANUAL
+
+You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
+
+OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start, minus 1 for every credit of thinking any seat spends (see COMPUTE). No seat
+has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
+buildings. Reference prices: grain 1, flax 1, timber 1, clay 1, bread 3, cloth 3, bricks 3, furniture 3, coin 1.
+
+THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
+workers come from your houses; (2) actions: seats take turns in a new random order each day; (3) production;
+(4) consumption: houses eat (not on the last day); (5) close: builds finish, orders settle or expire, the score is
+computed. Your wake shows the state at the open. Seats that act before you may change things you see.
+
+BUILDINGS. farm makes grain, flax field makes flax, woodlot makes timber, clay pit makes clay. bakery turns grain into bread, weavery turns flax into cloth, kiln turns clay into bricks, joinery turns timber into furniture (1 input for 1 output). Levels: L1: 2 worker slots, 2 output per worker, upkeep 1 coin; L2: 4 worker slots, 3 output per worker, upkeep 2 coin; L3: 6 worker slots, 4 output per worker, upkeep 3 coin. Workers fill your buildings in your priority
+order; buildings you leave out of "priority" come after the listed ones. Extractors produce first, then processors,
+so a processor can use input made the same day. A building with workers owes its full upkeep, even a processor with no
+input.
+
+HOUSES. A house eats from your own stock at the highest level it can, up to its built level, and that is its active
+level for the next day: active L0: eats nothing, gives 0 workers and 0 tax; active L1: eats 1 bread, gives 2 workers and 1 tax; active L2: eats 1 bread, 1 cloth, gives 5 workers and 3 tax; active L3: eats 2 bread, 1 cloth, 1 furniture, gives 9 workers and 7 tax. Houses eat in order, highest built level first. You always have at least
+2 workers. A new house first eats the day after it is built, and gives workers from the day after that.
+
+COSTS (goods and coin, paid at once; builds and upgrades finish at the close): house: L1 2 timber, 2 bricks, L2 3 timber, 4 bricks, 5 coin, L3 4 timber, 8 bricks, 10 coin; extractor: L1 3 timber, 1 bricks, L2 4 timber, 4 bricks, 5 coin, L3 6 timber, 8 bricks, 10 coin; processor: L1 3 timber, 2 bricks, L2 5 timber, 6 bricks, 5 coin, L3 8 timber, 10 bricks, 10 coin. Book value = the reference
+value of everything paid into a building, so building does not change the score. Demolish returns half of the goods
+paid in, rounded down, and no coin. Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
+cannot spend coin while you have debt.
+
+ORDERS (IDs o1, o2, ...). Each open order asks for 10 bread, 6 cloth, 4 furniture, worth 60 at reference prices. Any seats may
+deliver parts with "deliver". A complete order pays 90 coin at the close, split by the value each seat
+delivered (rounded down; leftover coin goes to the earliest deliverers), so it adds 30 to the score. An order
+takes deliveries for 6 days; if it is not complete by then, every delivered good goes back. On the last day every
+incomplete order expires. There are always (seats / 3, rounded up) open orders: one that settles or expires is replaced
+at the close. An order takes only what it still needs, and seats that act before you may fill it first: check "still
+needs" and agree who delivers what.
+
+TRADERS come from outside to buy goods for coin. Each visit (t1, t2, ...) is shown in your wake 5 days before it opens and buys on its 3 open days. "15 left" is what remains for the whole visit, shared by all seats in turn order; it does not reset each day. A visit buys only the goods it lists, at the price it lists.
+Sell with ["sell", visit, good, qty] (for example ["sell", "t2", "flax", 10]): one action; it sells as much as you
+hold and the visit still buys, up to qty, and the coin is yours at once (it repays debt first). A trader pays more
+than the reference price, so each unit sold adds its price minus its reference price to the score (10 flax at 3 coin
+adds 20). Traders take no deliveries and sell nothing.
+
+ACTIONS: 4 a day; a refused action still uses one.
+- ["build", type], ["upgrade", target], ["demolish", target]. A target is a building ID or "type Ln" (for example
+  "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
+- ["give", seat, good, qty] (the full qty or nothing); ["take", seat, good, qty] (from that seat's listing). Coin is a
+  good for give, take and listings.
+- ["deliver", order, good, qty]: goods into an order (o1, o2, ...).
+- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin (t1, t2, ...). Orders and traders
+  are different: "deliver" works only on orders, "sell" only on traders.
+Take, deliver and sell move as much as is available, up to qty; if nothing is available, the action is refused.
+
+FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs]; "list":
+[[good, qty, keep]] offers up to qty in total to any seat (each take lowers it) and never lets a take bring your stock
+below keep (qty 0 removes it); "subscribe": up to 4 seats whose posts you see in full; "note": your private
+note to yourself (up to 1500 bytes), shown in your next wake.
+
+TALK: up to 3 messages a wake of up to 400 bytes, to one seat or to "all" (at most
+1 to all). Messages arrive in the next wake. A seat holds at most 24 waiting messages:
+a message to a full inbox is refused and still uses one of yours. One post per seat (up to 800 bytes),
+rewritten in place.
+
+SIGNALS (free setting "signals", a full list of at most 8; they start tomorrow). Each
+signal is evaluated every morning from the open's state and yesterday's facts, even while you sleep. Kinds:
+{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10} (your stock, not counting goods held in
+orders); also "coin" (op, n: coin minus debt), "workers" (op, n), "settlement" (good, op, n: all seats' stock),
+"shortage" (good), "listing" (seat, good, op, n: only a seat you subscribe to), "order" (good, op, n: the most an open
+order still needs), "inbox" (tag, good?, from?: up to 4 seats, op, n: how many tagged messages were shown to you in yesterday's wake; 0 while you sleep), "flag" (seat, flag), "all"/"any" (of: 2-4 of your signal ids, at most 3
+deep). "op" is <, <=, >, >= or ==. An id is 1 to 24 letters, digits, - or _. Thresholds (n) run from -1000 to 1000 for
+coin and 0 to 1000 otherwise. A signal "rises" on the day it becomes true. A new or changed signal list sets its
+baseline on its first day, so nothing rises that day ("level" works at once).
+
+ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
+signal at version 4, "Agent-4/p1@2" its first policy. {"adopt": "Agent-4/s2@4", "id": "yourname"} copies that signal at its
+current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
+ids. "all" and "any" signals cannot be adopted.
+
+POLICIES (free setting "policies", a full list of at most 6; they start tomorrow):
+{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}.
+Actions: {"give": seat, "good": g, "qty": n} (the full qty or nothing); {"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday's wake exactly what it asked, once; while you sleep it sees none); {"send": seat, "tag": t, "good": g, "number": n} (a tagged message; at most 2 a day; it uses an action and counts toward your 3 messages a day); {"compute": seat, "credits": n} (1 to 2 of tomorrow's fresh grant goes to that seat, under the usual caps; at most one a day; it uses no action). Policies fire in their listed order, after everyone's actions and before production, so a
+gift uses the stock you hold at that moment. They use what is left of your 4 daily actions (a refused
+firing still uses one). Your policies may move at most 40 reference value a day. They fire on days you
+sleep too. Signals, policies and wake_rule sent in one reply must fit together: if tomorrow's policies or wake rule
+would name a signal that does not exist, all three are refused.
+
+TAGS: a direct message may carry "tag": {"kind": request|offer|status|alert, "good": g, "number": n}.
+Policies and inbox signals read tags, never text.
+
+FLAGS (free setting "flags": {"raise": [...], "clear": [...]}, from tomorrow, at most 4
+raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
+them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.
+
+SLEEP. While you sleep you get no wake and make no reply, and spend no credits. The game goes on every
+day: your buildings produce, your houses eat, your listings stay open, your flags stay as they are, your signals are evaluated and your policies fire whenever their signals hold.
+You can send signals, policies, a wake rule and "sleep" in the same reply: all of them start tomorrow. The sleep starts even if the signals or policies in that reply are refused.
+Reply "sleep": {"until": day} (you wake on that day; at least two days ahead, at most the last day) or
+{"until": "rule"} (no fixed day) to sleep from tomorrow. Any wake ends your sleep: send "sleep" again to sleep more.
+WAKE RULE (free setting "wake_rule", from tomorrow): {"signals": [up to 4 of your signal ids], "from": [up to 4 seats],
+"source": "manual"|"any"} wakes you early when a listed signal rises, or when a listed seat messages you on or after
+your first day of sleep ("manual": only messages a seat wrote; "any": also messages its policies sent). Fields you
+leave out are empty, and "source" is then "manual". Direct messages wait for you (at most 24; a wake shows at
+most 8, and a message left out of 3 of your wakes expires); messages to all that arrive while you sleep are
+missed. Your wake rule starts as {"signals": [], "from": "any", "source": "any", "effort": "low"}: any direct
+message sent on or after your first day of sleep wakes you. "from" may also be "any". "effort" sets the effort of a
+wake the rule causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
+"from": []; "wake_rule": null turns off every early wake. A policy message cannot wake you within
+2 days after one did. After 10 days asleep in a row you get one free low-effort wake (no credits).
+
+COMPUTE: each wake you think at an effort: low, medium or high. Higher effort reasons longer and more
+carefully, which helps on complex tasks. Medium is the default for most tasks; low uses the least reasoning. Your effort
+setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next
+wake. A wake caused by your wake rule or by the free check-in uses its own effort, for that wake only.
+Effort costs credits: low 1, medium 2, high 4. You get 2 credits every day; what you do not spend is saved (at most
+8). If your balance is short, you get the highest effort it pays for. A sleeping day saves your grant. If a
+wake fails, its credits come back (up to the cap of 8). Reply "compute": {"give": {seat: credits}} (up to 4 seats) to send some of tomorrow's fresh grant (saved credits cannot be sent; keep 1 if you wake); a seat receives at most 4 a day, and what does not fit its cap of 8 comes back to you. Free setting "compute_plan": "save" or {"give": seat} decides where your grant goes on days you sleep. THE PRICE OF THOUGHT: every credit charged for a wake lowers the shared score by 1. A failed wake and a free check-in cost nothing.
+
+REPLY with one JSON object. Every field is optional; an empty object {} gives no new instructions (your settings and policies keep running, and the wake still costs its credits).
+Top level: "actions", "settings", "messages", "post", "sleep", "effort", "compute". Inside "settings": "priority", "list", "subscribe", "note", "signals", "policies", "flags", "wake_rule", "compute_plan".
+{"actions": [["build", "kiln"], ["sell", "t2", "flax", 10], ["deliver", "o3", "bread", 4]], "settings": {"priority": ["b3"], "list": [["bread", 20, 10]], "signals": [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}], "policies": [{"id": "share", "when": "spare", "trigger": "level", "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]}, "messages": [{"to": "Agent-3", "text": "I deliver the bread for o3 today."}], "post": "...", "sleep": {"until": 12}, "effort": "medium"}
+In this example the actions run today; the signal, the policy and the sleep start tomorrow, and while it sleeps the policy fires on every day its signal is true.

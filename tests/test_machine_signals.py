@@ -44,7 +44,7 @@ class TestSignalTypesAndPatching(unittest.TestCase):
         self.assertEqual(sig_of(s, "Agent-1", "ping_p")["id"], "s3")
         self.assertEqual(sig_of(s, "Agent-1", "cnt")["id"], "s4")
         self.assertTrue(sig_of(s, "Agent-1", "rich")["value"])
-        self.assertFalse(sig_of(s, "Agent-1", "rich")["rose"])            # fresh on first day -> no spurious rise
+        self.assertTrue(sig_of(s, "Agent-1", "rich")["rose"])
         self.assertEqual(sig_of(s, "Agent-1", "cnt")["value"], 2)
 
         # Remove s2 and add a new signal -> monotonic ID s5, never reuses s2; untouched cnt preserves value
@@ -103,13 +103,8 @@ class TestCrossAgentChainsAndCycles(unittest.TestCase):
         self.assertLess(sig_evs.index("Agent-4/s1"), sig_evs.index("Agent-2/s1"))
         self.assertLess(sig_evs.index("Agent-2/s1"), sig_evs.index("Agent-1/s1"))
 
-    def test_cycle_reads_previous_day_deterministically_for_all_links_in_scc(self):
+    def test_edit_closing_cross_seat_negative_cycle_is_refused(self):
         s = game()
-        # A1/s1 = not A2/s1 (initial False); A2/s1 = A1/s1 (initial False)
-        # Day 2 (both read prev=initial=False): A1=not False=True, A2=False
-        # Day 3 (both read day-2 values A1=True, A2=False): A1=not False=True, A2=True
-        # Day 4 (both read day-3 values A1=True, A2=True): A1=not True=False, A2=True
-        # Day 5 (both read day-4 values A1=False, A2=True): A1=not True=False, A2=False
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {"signals": {"set": [
                 {"name": "a", "kind": "computed", "expr": ["not", ["sig", "Agent-2/b"]], "initial": False},
@@ -118,14 +113,13 @@ class TestCrossAgentChainsAndCycles(unittest.TestCase):
                 {"name": "b", "kind": "computed", "expr": ["sig", "Agent-1/a"], "initial": False},
             ]}}}},
         })
-        trace = []
-        for _ in range(4):
-            s, _ = play_day(s)
-            sa, sb = sig_of(s, "Agent-1", "a"), sig_of(s, "Agent-2", "b")
-            self.assertTrue(sa["cycle_fallback"])
-            self.assertTrue(sb["cycle_fallback"])
-            trace.append((sa["value"], sb["value"]))
-        self.assertEqual(trace, [(True, False), (True, True), (False, True), (False, False)])
+        refusals = [row["text"] for logs in s["log"].values() for row in logs if "same-day loop" in row["text"]]
+        self.assertEqual(len(refusals), 1)
+        self.assertIn("Agent-1/a", refusals[0])
+        self.assertIn("Agent-2/b", refusals[0])
+        s, _ = play_day(s)
+        self.assertEqual(sum(sig_of(s, seat, name) is not None
+                             for seat, name in [("Agent-1", "a"), ("Agent-2", "b")]), 1)
 
     def test_explicit_prev_breaks_cycle_without_cycle_fallback(self):
         s = game()
@@ -169,27 +163,23 @@ class TestCrossAgentChainsAndCycles(unittest.TestCase):
 
 
 class TestWritableSignalsAndVisibility(unittest.TestCase):
-    def test_pulse_rises_every_day_it_fires_and_auto_clears(self):
+    def test_consecutive_pulses_rise_only_on_the_first_day(self):
         s = game()
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {"signals": {"set": [{"name": "ping", "kind": "pulse"}]}}}}
         })
         s, _ = play_day(s)
         self.assertFalse(sig_of(s, "Agent-1", "ping")["value"])
-        # Pulse two days in a row -> rises BOTH mornings!
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"write": [{"signal": "ping", "op": "pulse"}]}}}})
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"write": [{"signal": "ping", "op": "pulse"}]}}}})
-        self.assertTrue(sig_of(s, "Agent-1", "ping")["value"])
-        self.assertTrue(sig_of(s, "Agent-1", "ping")["rose"])
-        s, _ = play_day(s)
-        self.assertTrue(sig_of(s, "Agent-1", "ping")["value"])
-        self.assertTrue(sig_of(s, "Agent-1", "ping")["rose"])
-        # Next day without pulse -> auto-clears
+        for first in (True, False):
+            s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"write": [{"signal": "ping", "op": "pulse"}]}}}})
+            self.assertTrue(sig_of(s, "Agent-1", "ping")["value"])
+            self.assertIs(sig_of(s, "Agent-1", "ping")["rose"], first)
+        # A day without a pulse clears it.
         s, _ = play_day(s)
         self.assertFalse(sig_of(s, "Agent-1", "ping")["value"])
         self.assertFalse(sig_of(s, "Agent-1", "ping")["rose"])
 
-    def test_owner_only_writes_and_same_day_owner_vs_other_visibility(self):
+    def test_owner_only_writes_and_same_day_visibility_in_every_seat(self):
         s = game()
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {"signals": {"set": [
@@ -203,15 +193,15 @@ class TestWritableSignalsAndVisibility(unittest.TestCase):
         # Non-owner write is refused
         with self.assertRaises(M.InvalidWrite):
             M.write_signal(d, "Agent-2", "Agent-1", "L", "set", True)
-        # Owner write succeeds: owner sees live_value immediately, other seat sees committed morning value
-        M.write_signal(d, "Agent-1", "Agent-1", "L", "set", True)
-        M.write_signal(d, "Agent-1", "Agent-1", "C", "add", 4)
+        opened, _ = E.resolve_day(opened, {"Agent-1": {"settings": {"machine": {"write": [
+            {"signal": "L", "op": "set", "value": True}, {"signal": "C", "op": "add", "value": 4}
+        ]}}}})
         own_ctx = M.EvalContext(opened, "Agent-1", read_signal=M.make_live_signal_reader(opened, "Agent-1"))
         other_ctx = M.EvalContext(opened, "Agent-2", read_signal=M.make_live_signal_reader(opened, "Agent-2"))
         self.assertTrue(M.evaluate(["sig", "L"], own_ctx))
         self.assertEqual(M.evaluate(["sig", "C"], own_ctx), 5)
-        self.assertFalse(M.evaluate(["sig", "Agent-1/L"], other_ctx))
-        self.assertEqual(M.evaluate(["sig", "Agent-1/C"], other_ctx), 1)
+        self.assertTrue(M.evaluate(["sig", "Agent-1/L"], other_ctx))
+        self.assertEqual(M.evaluate(["sig", "Agent-1/C"], other_ctx), 5)
 
 
 if __name__ == "__main__":

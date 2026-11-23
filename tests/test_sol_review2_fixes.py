@@ -50,8 +50,10 @@ class TestBudgetAndContext(unittest.TestCase):
         s = game()
         budget = M.seat_node_budget(s)
         self.assertEqual(budget, 32_500)
+        from unittest.mock import patch
         big = big_sum(15_000)
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"signals": {"set": [
+        with patch.object(M, "NODE_BUDGET_PER_DAY", 3 * M.NODE_BUDGET_PER_DAY):
+            s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"signals": {"set": [
             {"name": "a", "kind": "computed", "expr": ["+", ["if", True, ["sig", "b"], ["sig", "b"]], big]},
             {"name": "b", "kind": "computed", "expr": ["+", ["if", True, ["sig", "c"], ["sig", "c"]], big]},
             {"name": "c", "kind": "computed", "expr": big},
@@ -110,19 +112,17 @@ class TestOneCycleRule(unittest.TestCase):
         }
         s = game()
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"signals": {"set": [defs[k] for k in order]}}}}})
-        s, _ = play_day(s)
-        first = (sig_of(s, "Agent-1", "a")["value"], sig_of(s, "Agent-1", "b")["value"])
-        s, _ = play_day(s)
-        second = (sig_of(s, "Agent-1", "a")["value"], sig_of(s, "Agent-1", "b")["value"])
-        return first, second
+        logs = [row["text"] for row in s["log"]["Agent-1"] if "same-day loop" in row["text"]]
+        self.assertEqual(len(logs), 1)
+        self.assertIn("Agent-1/a", logs[0])
+        self.assertIn("Agent-1/b", logs[0])
 
-    def test_new3_dynamic_cycle_follows_the_cycle_rule_in_any_definition_order(self):
-        """New #3a: a reads b and b reads a through `if`: (1, 10) then (11, 11), whatever the definition order."""
-        self.assertEqual(self._dynamic_cycle(["a", "b"]), ((1, 10), (11, 11)))
-        self.assertEqual(self._dynamic_cycle(["b", "a"]), ((1, 10), (11, 11)))
+    def test_number_loop_is_refused_in_both_definition_orders(self):
+        for order in (["a", "b"], ["b", "a"]):
+            self._dynamic_cycle(order)
 
-    def test_new3_rose_inside_a_cycle_reads_the_same_in_the_morning_and_in_policies(self):
-        """New #3b: a static cycle whose internal edge uses `rose`: policies read the morning's value every day."""
+    def test_new3_rose_inside_a_cycle_refused_at_save(self):
+        """A rose inside the loop makes the signal edit invalid."""
         s = game(days=12)
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {
             "signals": {"set": [
@@ -133,14 +133,9 @@ class TestOneCycleRule(unittest.TestCase):
             ]},
             "rules": {"set": [{"name": "watch", "when": True, "do": [["set_signal", "seen_a", ["sig", "a"]]]}]},
         }}}})
-        diverged = False
-        for _ in range(7):
-            s, ev = play_day(s)
-            morning_a = next(e["data"]["value"] for e in ev
-                             if e["type"] == "signal_evaluated" and e["data"]["name"] == "a")
-            self.assertEqual(written(ev, "Agent-1", "seen_a"), [morning_a])
-            diverged |= sig_of(s, "Agent-1", "b")["rose"] != morning_a
-        self.assertTrue(diverged)            # some day today's rose differs from the cycle value: the test bites
+        self.assertTrue(any("same-day loop" in row["text"] for row in s["log"]["Agent-1"]))
+        s, _ = play_day(s)
+        self.assertIsNone(sig_of(s, "Agent-1", "a"))
 
     def test_original5_this_seat_reference_is_same_day_without_a_cycle(self):
         """Original #5: a reference chosen through this_seat reads today's value (no lag)."""
@@ -340,10 +335,10 @@ class TestWakeNodeNumbers(unittest.TestCase):
         opened = E.open_day(s)
         m = opened["seat"]["Agent-1"]["auto"]["machine"]
         self.assertGreater(m["nodes_used_yesterday"], 41)                      # the signal plus the rule
-        self.assertEqual(m["nodes_used"], 42)                                  # expression plus its graph node
+        self.assertEqual(m["nodes_used"], 0)
         prompt = W.render(opened, "Agent-1", []).prompt
         self.assertIn(f"nodes used yesterday: {m['nodes_used_yesterday']}/{M.seat_node_budget(opened)}; "
-                      f"morning today: 42", prompt)
+                      "today settles after manual actions", prompt)
 
 
 if __name__ == "__main__":

@@ -182,7 +182,7 @@ class TestCrashesAndStops(Base):
                 with self.assertRaises(KeyboardInterrupt):
                     RN.play(self.path, names, 1, cast(names), days=2)
         with self.assertRaises(RN.RunStopped):
-            RN.play(self.path, names, 1, cast(names), days=2)
+            RN.play(self.path, names, 1, cast(names), days=2, probe=lambda _: self.fail("probed after final try"))
         self.assertEqual(len(self.sql("SELECT * FROM aborted WHERE day = 1")), 3)
 
     def test_a_streak_stop_survives_a_restart(self):

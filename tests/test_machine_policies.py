@@ -76,7 +76,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
     def test_computed_amounts_selectors_reserves_and_stop_at_first_refusal(self):
         s = game()
         # Deliver min(stock - reserve, order_needs) to first_order("bread"), then attempt an unaffordable give,
-        # then a pulse that MUST NOT fire because the rule stops at the first refusal!
+        # then a pulse that settles before the economic steps.
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {
                 "reserves": {"bread": 4},
@@ -89,7 +89,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
                          ["min", ["-", ["stock", "bread"], ["reserve", "bread"]],
                           ["order_needs", ["first_order", "bread"], "bread"]]],
                         ["give", "Agent-2", "bread", 1],       # must refuse because stock == reserve (4)!
-                        ["pulse", "after_refusal"],             # must NOT execute!
+                        ["pulse", "after_refusal"],
                     ],
                 }]},
             }}}
@@ -98,13 +98,13 @@ class TestMachineActionsAndControl(unittest.TestCase):
         s["seat"]["Agent-1"]["stock"]["bread"] = 9
         s, ev = play_day(s)
         f = fired(ev, "Agent-1")[0]["data"]
-        self.assertEqual((f["outcome"], f["steps_ok"], f["failed_step"]), ("partial", 1, 1))
+        self.assertEqual((f["outcome"], f["steps_ok"], f["failed_step"]), ("partial", 2, 1))
         self.assertIn("reserves", f["reason"])
         # Delivered 5 bread (9 - 4 reserve) to o1, leaving 4 (then house eats 2 bread at consumption -> 2, plus bakery made 4 -> 6)
         prog = [e for e in ev if e["type"] == "commission_progressed" and e["seat"] == "Agent-1"]
         self.assertEqual((prog[0]["phase"], prog[0]["data"]["qty"]), ("policies", 5))
-        # Pulse did NOT fire!
-        self.assertEqual(s["seat"]["Agent-1"]["auto"]["machine"]["signals"]["s1"]["pulse_day"], 0)
+        # The pulse settled before the gift was refused.
+        self.assertTrue(s["seat"]["Agent-1"]["auto"]["machine"]["signals"]["s1"]["value"])
 
     def test_take_and_sell_to_best_trader_with_live_reads(self):
         s = game(days=20)
@@ -224,11 +224,8 @@ class TestMachineActionsAndControl(unittest.TestCase):
         s, ev2 = play_day(s)
         self.assertEqual(s["seat"]["Agent-3"]["stock"]["cloth"], 4)
         self.assertFalse(s["seat"]["Agent-3"]["auto"]["awake"])
-        # Day 3: Agent-2/wake_a3 is True this morning -> A3's sleeping rule sees it and schedules wake!
-        s, ev3 = play_day(s)
-        self.assertTrue(any(e["type"] == "wake_scheduled" and e["seat"] == "Agent-3" for e in ev3))
-        # Day 4: A3 wakes!
-        s, ev4 = play_day(s)
+        self.assertTrue(any(e["type"] == "wake_scheduled" and e["seat"] == "Agent-3" for e in ev2))
+        s, _ = play_day(s)
         self.assertTrue(s["seat"]["Agent-3"]["auto"]["awake"])
 
     def test_seat_selector_action_and_unlimited_outflow(self):

@@ -169,18 +169,14 @@ class TestTracingAuditAndExport(unittest.TestCase):
                         by_eid[r["eid"]] = r
                 all_events.extend(rows)
 
-            # Day 4: Agent-3 woke via policy:Agent-3/r1 -> trace cause_eid back to day 3 wake_scheduled ->
-            # day 3 policy_fired (Agent-3/r1) -> reads Agent-2/s1 -> day 3 signal_evaluated (Agent-2/s1) ->
-            # day 2 signal_written (Agent-2/s1) -> day 2 policy_fired (Agent-2/r1)!
-            wg = next(e for e in all_events if e["day"] == 4 and e["type"] == "wake_gate"
+            # The day 2 pulse wakes Agent-3 on day 3.
+            wg = next(e for e in all_events if e["day"] == 3 and e["type"] == "wake_gate"
                       and e["seat"] == "Agent-3" and e["data"]["woke"])
             self.assertEqual(wg["data"]["cause"], "policy:Agent-3/r1")
             pf3 = by_eid[wg["cause_eid"]]
-            self.assertEqual((pf3["day"], pf3["type"], pf3["seat"]), (3, "policy_fired", "Agent-3"))
+            self.assertEqual((pf3["day"], pf3["type"], pf3["seat"]), (2, "policy_fired", "Agent-3"))
             sig_read = next(r for r in pf3["data"]["reads"] if r.get("ref") == "Agent-2/s1")
-            se3 = by_eid[sig_read["cause_eid"]]
-            self.assertEqual((se3["day"], se3["type"], se3["data"]["signal"]), (3, "signal_evaluated", "Agent-2/s1"))
-            sw2 = by_eid[se3["cause_eid"]]
+            sw2 = by_eid[sig_read["cause_eid"]]
             self.assertEqual((sw2["day"], sw2["type"], sw2["data"]["signal"]), (2, "signal_written", "Agent-2/s1"))
             pf2 = by_eid[sw2["cause_eid"]]
             self.assertEqual((pf2["day"], pf2["type"], pf2["seat"]), (2, "policy_fired", "Agent-2"))

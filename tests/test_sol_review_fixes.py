@@ -53,13 +53,13 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         self.assertEqual(f[0]["data"]["outcome"], "applied")
         self.assertEqual(s["seat"]["Agent-1"]["listings"]["bread"], {"remaining": 3, "keep": 2})
 
-    def test_4_policy_cycle_semantics_match_morning_pass_exactly(self):
-        """Sol #4: a = b + 1, b = a + 10 (initial 0) -> morning gives a=1, b=10; policy MUST also read a=1, not 11!"""
+    def test_4_policy_and_computed_signal_agree_after_explicit_prev(self):
+        """The delayed edge breaks the numeric loop. The policy reads the same result."""
         s = game()
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [
-                    {"name": "a", "kind": "computed", "expr": ["+", ["sig", "Agent-2/b"], 1], "initial": 0},
+                    {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                     {"name": "observed_a", "kind": "counter", "initial": -1},
                 ]},
                 "rules": {"set": [{
@@ -78,8 +78,8 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         _, sa = M.resolve_signal(s, "Agent-1", "a")
         _, sb = M.resolve_signal(s, "Agent-2", "b")
         _, obs = M.resolve_signal(s, "Agent-1", "observed_a")
-        self.assertEqual((sa["value"], sb["value"]), (1, 10))
-        self.assertEqual(obs["live_value"], 1)               # matched morning (1), NOT 11!
+        self.assertEqual((sa["value"], sb["value"]), (1, 11))
+        self.assertEqual(obs["live_value"], 1)
 
     def test_5_dynamic_signal_ref_via_if_or_this_seat_resolves_same_day_without_lag(self):
         """Sol #5: dynamic acyclic reference selected through `if` must read today's value (42), not yesterday's 0!"""
@@ -110,7 +110,9 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         # Exceeding step budget via many rules with zero-arg wakes
         n_rules = budget // 1000 + 2
         rules = [{"name": f"spam_{i}", "when": True, "do": [["wake"]] * 1000} for i in range(n_rules)]
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules}}}}})
+        from unittest.mock import patch
+        with patch.object(M, "NODE_BUDGET_PER_DAY", 2 * M.NODE_BUDGET_PER_DAY):
+            s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules}}}}})
         s, ev = play_day(s)
         wakes = [e for e in ev if e["type"] == "wake_scheduled" and e["seat"] == "Agent-1"]
         self.assertLess(len(wakes), budget)
@@ -130,7 +132,8 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         self.assertGreater(s5["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 10_000)
 
         s20 = E.new_state([f"Agent-{i}" for i in range(1, 21)], 1, days=5, switches=SW_M)
-        s20, _ = play_day(s20, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
+        with patch.object(M, "NODE_BUDGET_PER_DAY", 2 * M.NODE_BUDGET_PER_DAY):
+            s20, _ = play_day(s20, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
         s20, _ = play_day(s20)
         self.assertTrue(s20["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
         self.assertGreaterEqual(s20["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 6_500)
@@ -148,7 +151,11 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         s2, ev2 = play_day(s2)
         pe = [e for e in ev2 if e["type"] == "policy_evaluated" and e["seat"] == "Agent-1"]
         self.assertEqual(len(pe), 1)
-        self.assertGreater(pe[0]["data"]["eval_nodes"], 5)   # nested `boom` nodes charged even though it raised EvalError!
+        boom = next(e["data"] for e in ev2 if e["type"] == "signal_evaluated")
+        self.assertGreater(boom["eval_nodes"], 5)
+        self.assertTrue(boom["broken"] and boom["error"])
+        self.assertEqual(pe[0]["data"]["reads"][0]["cause_eid"], next(
+            e["eid"] for e in ev2 if e["type"] == "signal_evaluated"))
 
 
 class TestSolAccountingAndPolicies(unittest.TestCase):
@@ -277,7 +284,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         s = game()
         s, _ = play_day(s, {"Agent-1": {"read": ["Agent-2"]}})
         self.assertTrue(any("refused lookup" in x["text"] for x in s["log"]["Agent-1"]))
-        # Wake reports nodes_used_yesterday separately from today's morning nodes, and 3-day window with idle days
+        # Wake reports nodes_used_yesterday before the current day's settle, and 3-day window with idle days
         s = game()
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {"rules": {"set": [
@@ -289,7 +296,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         opened = E.open_day(s)
         w = W.render(opened, "Agent-1", [])
         self.assertIn("nodes used yesterday:", w.prompt)
-        self.assertIn("morning today:", w.prompt)
+        self.assertIn("today settles after manual actions", w.prompt)
         self.assertIn("d4 idle, d5 idle, d6 idle", w.prompt)
         self.assertNotIn("d2 applied", w.prompt)
 
@@ -313,7 +320,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
 
 class CombinedEndToEndBot(B.Bot):
     """Combined scenario requested by Sol before merge:
-    - Cross-seat signal cycle between Agent-1 and Agent-2 (`a = b + 1`, `b = a + 10`)
+    - Cross-seat signal cycle between Agent-1 and Agent-2 (`a = prev(b) + 1`, `b = a + 10`)
     - Repeated lookups by Agent-1 on day 4 (2 lookup steps -> 2 credits)
     - Failed lookup continuation by Agent-2 on day 5 (step 1 succeeds with lookup, step 2 fails all retries ->
       day commits with 1 failed seat, completed lookup is charged, wake refunded, step-1 delivery proved, streak recorded!)
@@ -335,7 +342,7 @@ class CombinedEndToEndBot(B.Bot):
                     "effort": "low",
                     "settings": {"machine": {
                         "signals": {"set": [
-                            {"name": "a", "kind": "computed", "expr": ["+", ["sig", "Agent-2/b"], 1], "initial": 0},
+                            {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                             {"name": "seen_a", "kind": "counter", "initial": -1},
                         ]},
                         "rules": {"set": [
@@ -450,7 +457,7 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                         if self.seat == "Agent-1":
                             reply["settings"]["machine"] = {
                                 "signals": {"set": [
-                                    {"name": "a", "kind": "computed", "expr": ["+", ["sig", "Agent-2/b"], 1], "initial": 0},
+                                    {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                                     {"name": "seen_a", "kind": "counter", "initial": -1},
                                 ]},
                                 "rules": {"set": [
@@ -563,7 +570,7 @@ class TestCombinedEndToEndGame(unittest.TestCase):
             self.assertGreater(len(proved_d5), 0)
             self.assertEqual(RN._streaks(path, 5)["Agent-2"], 1)
 
-            # (c) Cross-seat signal cycle agreed between morning pass and Agent-1's policy (`seen_a` == morning `a`)
+            # (c) The policy records the same settled number as the computed signal.
             se2_a = next(e["data"]["number"] for e in by_day[2]
                          if e["type"] == "signal_evaluated" and e["data"]["signal"] == "Agent-1/s1")
             sw2_obs = next(e["data"]["new_value"] for e in by_day[2]

@@ -166,6 +166,19 @@ describe("E10 review 3 regressions", () => {
     ]);
   });
 
+  it("traces a signal write to its firing rule", () => {
+    const ref = "Agent-1/s1";
+    const sum = summary1([fired("d1:e1", "Agent-1/r1", "applied"), {
+      day: 1, phase: "policies", type: "signal_written", seat: "Agent-1", eid: "d1:e2", cause_eid: "d1:e1",
+      provenance: "engine", data: { signal: ref, name: "ping", kind: "pulse", op: "pulse", old_value: false,
+        new_value: true, writer_seat: "Agent-1", writer_kind: "policy", writer_ref: "Agent-1/r1" },
+    }, fired("d1:e3", "Agent-1/r2", "applied", {
+      reads: [{ kind: "signal", ref, mode: "sig", value: true, cause_eid: "d1:e2" }],
+    })]);
+    const links = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r2", eid: "d1:e3" }], "up");
+    expect(links.map(l => [l.from.eid, l.to.eid])).toEqual([["d1:e2", "d1:e3"], ["d1:e1", "d1:e2"]]);
+  });
+
   it("follows computed-signal reads through the event IDs to the first signal", () => {
     for (const phase of ["signals", "policies"] as const) {
       const mode = phase === "signals" ? "sig" : "live_sig";

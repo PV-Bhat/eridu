@@ -712,6 +712,14 @@
         }
       }
     },
+    "machine_work": {
+      "required": ["stage", "eval_nodes"],
+      "properties": {"stage": {"type": "string"}, "eval_nodes": {"type": "integer"}}
+    },
+    "signal_conflict": {
+      "required": ["signal", "writers"],
+      "properties": {"signal": {"type": "string"}, "writers": {"type": "array", "items": {"type": "string"}}, "operations": {"type": "array"}}
+    },
     "signal_written": {
       "required": [
         "signal",
@@ -758,6 +766,7 @@
         "writer_seat": {
           "type": "string"
         },
+        "writers": {"type": "array", "items": {"type": "string"}},
         "writer_kind": {
           "type": "string"
         },
@@ -866,6 +875,7 @@
         "reads"
       ],
       "properties": {
+        "reason": {"type": "string"},
         "policy": {
           "type": "string"
         },

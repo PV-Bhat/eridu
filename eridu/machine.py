@@ -12,7 +12,8 @@ stays around 500 ms/day at any seat count and keeps audit replay fast.
 import json
 import re
 from dataclasses import dataclass, field
-from heapq import heapify, heappop, heappush
+from collections import deque
+from copy import deepcopy
 
 from . import automation as A
 from . import rules as R
@@ -302,7 +303,7 @@ def _building_types(switches=None):
     return types
 
 
-def validate_expr(expr, switches=None, max_nodes=None):
+def validate_expr(expr, switches=None, max_nodes=None, charge=None):
     """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
     limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
     btypes = _building_types(switches)
@@ -314,6 +315,8 @@ def validate_expr(expr, switches=None, max_nodes=None):
         if tag == "exit_loop":
             loop_depth -= 1
             continue
+        if charge:
+            charge(1)
         nodes += 1
         if nodes > limit:
             raise InvalidExpr(f"expression exceeds {limit} nodes")
@@ -416,8 +419,7 @@ class EvalContext:
     actions_left: int = 0
     hall_actions: int = 0
     reserves: dict = field(default_factory=dict)
-    read_signal: object = None          # optional callable for unit tests without full signal_env
-    signal_env: dict = None             # iterative morning/live signal environment (zero Python recursion)
+    read_signal: object = None
     reads: list = field(default_factory=list)
     trace_reads: bool = False
     _seat_map: dict = field(default_factory=dict, repr=False)
@@ -1008,6 +1010,7 @@ def _eval_eager(op, args, ctx, this_seat):
             owner, name = _check_str(args[0], op), _check_str(args[1], op)
         owner = ctx.resolve_seat_name(owner)
         if owner is None or ctx.read_signal is None:
+            ctx.record_read("signal", ref=name, mode=op, broken=True, error="unknown signal owner")
             return False if op == "rose" else MISSING
         val = ctx.read_signal(owner, name, op, ctx)
         if val is MISSING and op == "rose":
@@ -1017,430 +1020,139 @@ def _eval_eager(op, args, ctx, this_seat):
     raise EvalError(f"unknown operator {op!r}")
 
 
-def _finalize_morning_signal(env, tkey, val, err, budget_hit, reads_log, spent, cycle_used):
-    """Commit one computed signal's morning evaluation result and emit `signal_evaluated`."""
-    state, d, day = env["state"], env["d"], env["state"]["day"]
-    seat, sid = tkey
-    m = state["seat"][seat]["auto"]["machine"]
-    sig = m["signals"][sid]
-    prev_val = env["old_values"][tkey]
-    sig["prev_value"] = prev_val
-    sig["prev_eid"] = env["old_eids"][tkey]
-    if budget_hit:
-        m["budget_hit"] = True
-    if err is None:
-        if val is MISSING:
-            err = "referenced signal is missing or broken"
-        elif not (isinstance(val, bool) or _is_int(val)):
-            err = f"signal expression must evaluate to bool or int, got {type(val).__name__}"
-    if err is not None:
-        sig["value"] = None
-        sig["live_value"] = None
-        sig["broken"] = True
-        sig["error"] = str(err)[:200]
-        sig["cycle_fallback"] = bool(cycle_used)
-        sig["rose"] = False
-        sig["fresh"] = False
-        bval, num = False, None
-    else:
-        sig["value"] = val
-        sig["live_value"] = val
-        sig["broken"] = False
-        sig["error"] = ""
-        sig["cycle_fallback"] = bool(cycle_used)
-        sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
-        sig["fresh"] = False
-        bval = val if isinstance(val, bool) else (val > 0)
-        num = None if isinstance(val, bool) else val
-    m["nodes_used"] += spent
-    pub = public_signal_ref(seat, sid)
-    eid = d.event("signals", "signal_evaluated", seat,
-                  signal=pub, name=sig["name"], kind="computed", version=sig["version"],
-                  value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
-                  cycle_fallback=sig["cycle_fallback"], broken=sig["broken"], error=sig["error"],
-                  eval_nodes=spent, reads=reads_log)
-    sig["eval_eid"] = eid or ""
-    env["evaluated_today"].add(tkey)
-    return sig
-
-
 def evaluate(expr, ctx):
-    """Iteratively evaluate a validated expression under `ctx` (zero Python recursion, including across signal chains).
-
-    Charges 1 node per visited AST node against `ctx.budget` (raising `BudgetExceeded` on overflow).
-    Short-circuits `and`, `or`, `if`, and `default`. Supports `first_seat`, `count_seats`, and cross-agent
-    computed signal chains iteratively on the explicit `frames` stack.
-    """
+    """Evaluate with an explicit stack. Charge one node for each visited expression."""
     frames = [("eval", expr)]
     values = []
     this_seat = None
-    state = ctx.state
-    seats = state["seats"]
-    day = state["day"]
-    env = ctx.signal_env
-    cur_sig = env.get("root_sig") if env else None
-    active_sigs = {cur_sig} if cur_sig is not None else set()
-    cycle_used = False
-    orig = (ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions)
+    seats = ctx.state["seats"]
+    while frames:
+        frame = frames.pop()
+        tag = frame[0]
 
-    def finish_live_read(tkey, pub, val, read_start, error=""):
-        broken = val is MISSING or not (isinstance(val, bool) or _is_int(val))
-        ceid = ""
-        if ctx.trace_reads and env.get("d") is not None:
-            owner, sid = tkey
-            sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
-            reads = ctx.reads[read_start:]
-            del ctx.reads[read_start:]
-            ceid = env["d"].event("policies", "signal_evaluated", owner,
-                                  signal=pub, name=sig["name"], kind="computed", version=sig["version"],
-                                  value=False if broken else _truthy(val),
-                                  number=val if _is_int(val) else None, rose=False,
-                                  broken=broken, error=error[:200], reads=reads)
-        if broken:
-            ctx.record_read("signal", ref=pub, mode="live_sig", broken=True, cause_eid=ceid)
-            return MISSING
-        ctx.record_read("signal", ref=pub, mode="live_sig", value=val, value_day=day, cause_eid=ceid)
-        return val
+        if tag == "eval":
+            if ctx.nodes_used >= ctx.budget:                # charge before running: never above the budget
+                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+            ctx.nodes_used += 1
+            node = frame[1]
+            if not isinstance(node, list):
+                values.append(node)
+                continue
+            op = node[0]
+            args = node[1:]
+            if op == "and":
+                frames.append(("and", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "or":
+                frames.append(("or", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "if":
+                frames.append(("if", args[1], args[2]))
+                frames.append(("eval", args[0]))
+            elif op == "default":
+                frames.append(("default", args[1]))
+                frames.append(("eval", args[0]))
+            elif op in _SEAT_LOOPS:
+                if not seats:
+                    values.append(None if op == "first_seat" else 0)
+                else:
+                    saved = this_seat
+                    this_seat = seats[0]
+                    frames.append(("seat_loop", op, args[0], 0, 0, saved))
+                    frames.append(("eval", args[0]))
+            else:
+                frames.append(("apply", op, len(args)))
+                for arg in reversed(args):
+                    frames.append(("eval", arg))
 
-    def _unwind_to_signal_frame(err_msg, is_budget=False):
-        """Unwind `frames` and `values` to the nearest enclosing live signal call, restoring the selector binding and
-        the caller's seat context on every frame it pops. Returns True if the error was absorbed as MISSING."""
-        nonlocal cur_sig, this_seat
-        while frames:
-            f = frames.pop()
-            ftag = f[0]
-            if ftag == "seat_loop":
-                this_seat = f[5]                             # the binding outside this loop
-            elif ftag == "exit_live_sig":
-                (_, tkey, pub_t, saved_sig, saved_seat, saved_reserves, saved_this, saved_acts, saved_hall,
-                 val_depth, read_start) = f
-                active_sigs.discard(tkey)
-                cur_sig = saved_sig
-                this_seat = saved_this
-                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (
-                    saved_seat, saved_reserves, saved_acts, saved_hall)
-                del values[val_depth:]
-                finish_live_read(tkey, pub_t, MISSING, read_start, err_msg)
-                if is_budget:
+        elif tag == "apply":
+            _, op, argc = frame
+            if argc:
+                arg_vals = values[-argc:]
+                del values[-argc:]
+            else:
+                arg_vals = []
+
+            values.append(_eval_eager(op, arg_vals, ctx, this_seat))
+
+        elif tag == "and":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if not _check_bool(v, "and"):
+                    values.append(False)
                     continue
+            if idx < len(args):
+                frames.append(("and", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else True)
+
+        elif tag == "or":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if _check_bool(v, "or"):
+                    values.append(True)
+                    continue
+            if idx < len(args):
+                frames.append(("or", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else False)
+
+        elif tag == "if":
+            _, then_e, else_e = frame
+            cond = values.pop()
+            if cond is MISSING:
                 values.append(MISSING)
-                return True
-        return False
+            else:
+                frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
 
-    try:
-        while frames:
-            frame = frames.pop()
-            tag = frame[0]
+        elif tag == "default":
+            _, fallback = frame
+            v = values.pop()
+            if v is None or v is MISSING:
+                frames.append(("eval", fallback))
+            else:
+                values.append(v)
 
-            if tag == "eval":
-                if ctx.nodes_used >= ctx.budget:                # charge before running: never above the budget
-                    if not _unwind_to_signal_frame(f"exceeded evaluation budget of {ctx.budget} nodes", is_budget=True):
-                        raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+        elif tag == "seat_loop":
+            _, op, body, idx, count, saved = frame
+            v = values.pop()
+            if v is not MISSING:
+                _check_bool(v, op)
+            matched = (v is True)
+            if op == "first_seat":
+                if matched:
+                    this_seat = saved
+                    values.append(seats[idx])
                     continue
-                ctx.nodes_used += 1
-                node = frame[1]
-                if not isinstance(node, list):
-                    values.append(node)
-                    continue
-                op = node[0]
-                args = node[1:]
-                if op == "and":
-                    frames.append(("and", args, 1, False))
-                    frames.append(("eval", args[0]))
-                elif op == "or":
-                    frames.append(("or", args, 1, False))
-                    frames.append(("eval", args[0]))
-                elif op == "if":
-                    frames.append(("if", args[1], args[2]))
-                    frames.append(("eval", args[0]))
-                elif op == "default":
-                    frames.append(("default", args[1]))
-                    frames.append(("eval", args[0]))
-                elif op in _SEAT_LOOPS:
-                    if not seats:
-                        values.append(None if op == "first_seat" else 0)
-                    else:
-                        saved = this_seat
-                        this_seat = seats[0]
-                        frames.append(("seat_loop", op, args[0], 0, 0, saved))
-                        frames.append(("eval", args[0]))
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, 0, saved))
+                    frames.append(("eval", body))
                 else:
-                    frames.append(("apply", op, len(args)))
-                    for arg in reversed(args):
-                        frames.append(("eval", arg))
-
-            elif tag == "apply":
-                _, op, argc = frame
-                if argc:
-                    arg_vals = values[-argc:]
-                    del values[-argc:]
+                    this_seat = saved
+                    values.append(None)
+            else:                                        # count_seats
+                if matched:
+                    count += 1
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, count, saved))
+                    frames.append(("eval", body))
                 else:
-                    arg_vals = []
+                    this_seat = saved
+                    values.append(count)
 
-                if env is not None and op in ("sig", "prev", "rose", "sig_exists"):
-                    try:
-                        # Parse (owner, name)
-                        if any(a is MISSING for a in arg_vals):
-                            if op == "sig_exists":
-                                ctx.record_read("signal", ref="missing", mode="exists", value=False)
-                                values.append(False)
-                            elif op == "rose":
-                                values.append(False)
-                            else:
-                                values.append(MISSING)
-                            continue
-                        if len(arg_vals) == 1:
-                            if arg_vals[0] is None:
-                                if op == "sig_exists":
-                                    ctx.record_read("signal", ref="null", mode="exists", value=False)
-                                    values.append(False)
-                                elif op == "rose":
-                                    values.append(False)
-                                else:
-                                    values.append(MISSING)
-                                continue
-                            ref = _check_str(arg_vals[0], op)
-                            owner_raw, name = (ref.split("/", 1) if "/" in ref else (ctx.seat, ref))
-                        else:
-                            if arg_vals[0] is None or arg_vals[1] is None:
-                                if op == "sig_exists":
-                                    ctx.record_read("signal", ref="null", mode="exists", value=False)
-                                    values.append(False)
-                                elif op == "rose":
-                                    values.append(False)
-                                else:
-                                    values.append(MISSING)
-                                continue
-                            owner_raw, name = _check_str(arg_vals[0], op), _check_str(arg_vals[1], op)
-                        owner = ctx.resolve_seat_name(owner_raw)
-                        tsid, tsig = resolve_signal(state, owner, name) if owner is not None else (None, None)
-
-                        if op == "sig_exists":
-                            ref_str = public_signal_ref(owner, tsid) if tsig is not None else f"{owner or owner_raw}/{name}"
-                            ceid = tsig["eval_eid"] if tsig is not None and (
-                                env["mode"] == "live" or (owner, tsid) in env["evaluated_today"]) else ""
-                            ctx.record_read("signal", ref=ref_str, mode="exists", value=tsig is not None,
-                                            value_day=day, cause_eid=ceid)
-                            values.append(tsig is not None)
-                            continue
-                        if tsig is None:
-                            ctx.record_read("signal", ref=f"{owner or owner_raw}/{name}", mode=op, missing=True)
-                            values.append(False if op == "rose" else MISSING)
-                            continue
-
-                        tkey = (owner, tsid)
-                        pub_t = public_signal_ref(owner, tsid)
-                        is_morning = env["mode"] == "morning"
-
-                        if op == "prev":
-                            val = env["old_values"].get(tkey)
-                            if val is None:
-                                val = tsig.get("initial", False)
-                            ctx.record_read("signal", ref=pub_t, mode="prev", value=val, value_day=day - 1,
-                                            cause_eid=env["old_eids"].get(tkey, ""))
-                            values.append(val)
-                            continue
-
-                        # Both phases use yesterday's value on links inside a possible cycle.
-                        computed = tsig["kind"] == "computed"
-                        fallback = False
-                        if computed:
-                            if cur_sig is not None:
-                                n2s = env["node_to_scc"]
-                                same_cycle = (cur_sig in n2s and tkey in n2s and n2s[cur_sig] == n2s[tkey]
-                                              and n2s[tkey] in env["cyclic_sccs"])
-                                fallback = same_cycle or tkey in active_sigs
-                            elif tkey in active_sigs:
-                                fallback = True
-                            if is_morning and not fallback and tkey not in env["evaluated_today"]:
-                                fallback = True                  # defensive: the schedule runs every dependency first
-
-                        if op == "rose":
-                            if fallback:
-                                cycle_used = True
-                                rval = bool(env["old_rose"].get(tkey, False))
-                                ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day - 1,
-                                                cause_eid=env["old_eids"].get(tkey, ""))
-                            else:
-                                rval = bool(tsig["rose"])
-                                ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day,
-                                                cause_eid=tsig["eval_eid"])
-                            values.append(rval)
-                            continue
-
-                        # op == "sig"
-                        if not computed:
-                            if is_morning:
-                                val = tsig["value"]
-                                ceid = tsig["eval_eid"]
-                            elif owner == env["reader_seat"]:
-                                val = tsig["live_value"]
-                                ceid = tsig["last_write_eid"] if tsig["last_write_day"] == day else tsig["eval_eid"]
-                            else:
-                                val = tsig["value"]
-                                ceid = tsig["eval_eid"]
-                            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=ceid)
-                            values.append(val)
-                            continue
-
-                        if fallback:
-                            cycle_used = True
-                            val = env["old_values"].get(tkey)
-                            if val is None:
-                                val = tsig.get("initial", False)
-                            ctx.record_read("signal", ref=pub_t, mode="cycle_prev", value=val, value_day=day - 1,
-                                            cause_eid=env["old_eids"].get(tkey, ""))
-                            values.append(val)
-                            continue
-
-                        if is_morning:                           # a graph dependency: already evaluated today
-                            if tsig["broken"]:
-                                ctx.record_read("signal", ref=pub_t, mode="sig", broken=True,
-                                                cause_eid=tsig["eval_eid"])
-                                values.append(MISSING)
-                            else:
-                                ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"],
-                                                value_day=day, cause_eid=tsig["eval_eid"])
-                                values.append(tsig["value"])
-                            continue
-
-                        # Live policy evaluation of a computed signal: iterative, metered on the reader's shared
-                        # counter, and run in the OWNER's context (its stock, reserves and remaining actions).
-                        om = state["seat"][owner]["auto"]["machine"]
-                        frames.append(("exit_live_sig", tkey, pub_t, cur_sig, ctx.seat, ctx.reserves, this_seat,
-                                       ctx.actions_left, ctx.hall_actions, len(values), len(ctx.reads)))
-                        active_sigs.add(tkey)
-                        cur_sig = tkey
-                        this_seat = None
-                        ctx.seat = owner
-                        ctx.reserves = om["reserves"]
-                        acts = (env.get("seat_actions") or {}).get(owner)
-                        ctx.actions_left, ctx.hall_actions = acts if acts else (0, 0)
-                        frames.append(("eval", tsig["expr"]))
-                        continue
-                    except EvalError as why:
-                        if not _unwind_to_signal_frame(str(why), is_budget=False):
-                            raise
-                        continue
-
-                try:
-                    values.append(_eval_eager(op, arg_vals, ctx, this_seat))
-                except EvalError as why:
-                    if not _unwind_to_signal_frame(str(why), is_budget=False):
-                        raise
-
-            elif tag == "exit_live_sig":
-                (_, tkey, pub_t, saved_sig, saved_seat, saved_reserves, saved_this, saved_acts, saved_hall,
-                 _, read_start) = frame
-                active_sigs.discard(tkey)
-                cur_sig = saved_sig
-                this_seat = saved_this
-                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (
-                    saved_seat, saved_reserves, saved_acts, saved_hall)
-                values.append(finish_live_read(tkey, pub_t, values.pop(), read_start))
-
-            elif tag == "and":
-                _, args, idx, had_missing = frame
-                v = values.pop()
-                if v is MISSING:
-                    had_missing = True
-                else:
-                    try:
-                        if not _check_bool(v, "and"):
-                            values.append(False)
-                            continue
-                    except EvalError as why:
-                        if not _unwind_to_signal_frame(str(why), is_budget=False):
-                            raise
-                        continue
-                if idx < len(args):
-                    frames.append(("and", args, idx + 1, had_missing))
-                    frames.append(("eval", args[idx]))
-                else:
-                    values.append(MISSING if had_missing else True)
-
-            elif tag == "or":
-                _, args, idx, had_missing = frame
-                v = values.pop()
-                if v is MISSING:
-                    had_missing = True
-                else:
-                    try:
-                        if _check_bool(v, "or"):
-                            values.append(True)
-                            continue
-                    except EvalError as why:
-                        if not _unwind_to_signal_frame(str(why), is_budget=False):
-                            raise
-                        continue
-                if idx < len(args):
-                    frames.append(("or", args, idx + 1, had_missing))
-                    frames.append(("eval", args[idx]))
-                else:
-                    values.append(MISSING if had_missing else False)
-
-            elif tag == "if":
-                _, then_e, else_e = frame
-                cond = values.pop()
-                if cond is MISSING:
-                    values.append(MISSING)
-                else:
-                    try:
-                        frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
-                    except EvalError as why:
-                        if not _unwind_to_signal_frame(str(why), is_budget=False):
-                            raise
-
-            elif tag == "default":
-                _, fallback = frame
-                v = values.pop()
-                if v is None or v is MISSING:
-                    frames.append(("eval", fallback))
-                else:
-                    values.append(v)
-
-            elif tag == "seat_loop":
-                _, op, body, idx, count, saved = frame
-                v = values.pop()
-                if v is not MISSING:
-                    try:
-                        _check_bool(v, op)
-                    except EvalError as why:
-                        this_seat = saved
-                        if not _unwind_to_signal_frame(str(why), is_budget=False):
-                            raise
-                        continue
-                matched = (v is True)
-                if op == "first_seat":
-                    if matched:
-                        this_seat = saved
-                        values.append(seats[idx])
-                        continue
-                    nxt = idx + 1
-                    if nxt < len(seats):
-                        this_seat = seats[nxt]
-                        frames.append(("seat_loop", op, body, nxt, 0, saved))
-                        frames.append(("eval", body))
-                    else:
-                        this_seat = saved
-                        values.append(None)
-                else:                                        # count_seats
-                    if matched:
-                        count += 1
-                    nxt = idx + 1
-                    if nxt < len(seats):
-                        this_seat = seats[nxt]
-                        frames.append(("seat_loop", op, body, nxt, count, saved))
-                        frames.append(("eval", body))
-                    else:
-                        this_seat = saved
-                        values.append(count)
-
-        return values[0]
-    finally:
-        ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = orig
-        if env is not None and env["mode"] == "morning":
-            env["root_cycle_used"] = cycle_used
+    return values[0]
 
 
 # ---------------------------------------------------------------- M3: signal networks
@@ -1490,7 +1202,7 @@ def resolve_signal(state, owner, ref):
     return None, None
 
 
-def validate_signal_patch(state, seat, patch):
+def validate_signal_patch(state, seat, patch, charge=None):
     """Validate a signals patch `{"set": [...], "remove": [...]}` against `seat`'s current (or pending) machine.
 
     Returns a normalized copy of the patch or raises InvalidMachine.
@@ -1506,6 +1218,7 @@ def validate_signal_patch(state, seat, patch):
     sw = state.get("switches") or {}
     # Simulate current live signals to check name collisions accurately
     live = dict(m["signals"])
+    names = {v["name"]: sid for sid, v in live.items()}
     next_sig = m["next_sig"]
 
     raw_remove = patch.get("remove", [])
@@ -1517,10 +1230,10 @@ def validate_signal_patch(state, seat, patch):
     for ref in raw_remove:
         if not isinstance(ref, str) or not ref:
             raise InvalidMachine("signals.remove entries must be non-empty strings")
-        sid = ref if ref in live else next((k for k, v in live.items() if v["name"] == ref), None)
+        sid = ref if ref in live else names.get(ref)
         if sid is None:
             raise InvalidMachine(f"cannot remove unknown signal {ref!r}")
-        del live[sid]
+        del names[live.pop(sid)["name"]]
         removes.append(sid)
 
     raw_set = patch.get("set", [])
@@ -1548,7 +1261,7 @@ def validate_signal_patch(state, seat, patch):
                 raise InvalidMachine(f"unknown signal id {raw_id!r} (omit id to create a new signal)")
             target_sid = raw_id
         elif raw_name is not None:
-            target_sid = next((k for k, v in live.items() if v["name"] == raw_name), None)
+            target_sid = names.get(raw_name)
         if target_sid is None:
             target_sid = f"s{next_sig}"
             next_sig += 1
@@ -1557,17 +1270,18 @@ def validate_signal_patch(state, seat, patch):
             is_new = False
         name = raw_name if raw_name is not None else (live[target_sid]["name"] if not is_new else target_sid)
         # Check name uniqueness against other live signals (both names and IDs)
-        for other_sid, other in live.items():
-            if other_sid == target_sid:
-                continue
-            if other["name"] == name or other_sid == name:
-                raise InvalidMachine(f"signal name {name!r} collides with existing signal {other_sid} ({other['name']})")
+        collision = name if name in live else names.get(name)
+        if collision is not None and collision != target_sid:
+            raise InvalidMachine(f"signal name {name!r} collides with existing signal {collision}")
+        if not is_new:
+            names.pop(live[target_sid]["name"])
+        names[name] = target_sid
         norm = {"target": None if is_new else target_sid, "name": name, "kind": kind}
         if kind == "computed":
             if "expr" not in item:
                 raise InvalidMachine(f"computed signal {name!r} needs an 'expr'")
             try:
-                validate_expr(item["expr"], sw, max_nodes=seat_node_budget(state))
+                validate_expr(item["expr"], sw, max_nodes=seat_node_budget(state), charge=charge)
             except InvalidExpr as why:
                 raise InvalidMachine(f"computed signal {name!r}: {why}") from None
             norm["expr"] = item["expr"]
@@ -1605,161 +1319,68 @@ def apply_signal_patch(state, seat, patch):
     for sid in patch.get("remove", ()):
         sigs.pop(sid, None)
     for item in patch.get("set", ()):
-        target = item["target"]
-        kind = item["kind"]
-        if target is not None and target in sigs:
-            old = sigs[target]
-            same_kind = old["kind"] == kind
-            old["name"] = item["name"]
-            old["version"] += 1
-            if kind == "computed":
-                old["kind"] = "computed"
-                old["expr"] = item["expr"]
-                old["reads_today"] = _current_refs(item, seat)
-                if "initial" in item:
-                    old["initial"] = item["initial"]
-                else:
-                    old.pop("initial", None)
-                if not same_kind:
-                    old.update(value=None, prev_value=None, live_value=None, next_value=None,
-                               pulse_day=0, rose=False, fresh=True, cycle_fallback=False, broken=False, error="")
-            elif same_kind:
-                # Preserve runtime state of untouched/edited writable signals!
-                old["initial"] = item["initial"]
-            else:
-                init = item["initial"]
-                old.update(kind=kind, initial=init, value=init, prev_value=None, live_value=init,
-                           next_value=init, pulse_day=0, rose=False, fresh=True, cycle_fallback=False,
-                           broken=False, error="", last_write_day=0, last_write_eid="")
-                old.pop("expr", None)
-                old.pop("reads_today", None)
-        else:
+        sid = item["target"]
+        if sid is None:
             sid = f"s{m['next_sig']}"
             m["next_sig"] += 1
-            if kind == "computed":
-                rec = {
-                    "id": sid, "name": item["name"], "kind": "computed", "version": 1, "expr": item["expr"],
-                    "reads_today": _current_refs(item, seat),
-                    "value": None, "prev_value": None, "live_value": None, "next_value": None,
-                    "pulse_day": 0, "rose": False, "fresh": True, "cycle_fallback": False,
-                    "broken": False, "error": "", "last_write_day": 0, "last_write_eid": "",
-                    "eval_eid": "", "prev_eid": "",
-                }
-                if "initial" in item:
-                    rec["initial"] = item["initial"]
-            else:
-                init = item["initial"]
-                rec = {
-                    "id": sid, "name": item["name"], "kind": kind, "version": 1, "initial": init,
-                    "value": init, "prev_value": None, "live_value": init, "next_value": init,
-                    "pulse_day": 0, "rose": False, "fresh": True, "cycle_fallback": False,
-                    "broken": False, "error": "", "last_write_day": 0, "last_write_eid": "",
-                    "eval_eid": "", "prev_eid": "",
-                }
-            sigs[sid] = rec
+        old = sigs.get(sid, {})
+        kind = item["kind"]
+        if old.get("kind") == kind:
+            rec = dict(old)
+        else:
+            value = item.get("initial") if kind != "computed" else None
+            rec = dict(value=value, live_value=value, prev_value=None, next_value=value,
+                       fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
+                       eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0)
+        rec.update(id=sid, name=item["name"], kind=kind, version=old.get("version", 0) + 1)
+        if kind == "computed":
+            rec.update(expr=item["expr"], reads_today=_current_refs(item, seat))
+        if "initial" in item:
+            rec["initial"] = item["initial"]
+        else:
+            rec.pop("initial", None)
+        sigs[sid] = rec
+
+
+WRITE_OPS = {"set_signal": "set", "add_signal": "add", "pulse": "pulse", "clear_signal": "clear"}
 
 
 def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual", writer_ref="", cause_eid="",
-                 phase="actions"):
-    """Owner-only write to a latch, pulse, or counter. Visible immediately to owner's later rules; visible to other
-    seats next morning. Emits `signal_written` with causal fields and returns its eid."""
-    state = d.state
+                 phase="actions", step_index=None):
     if writer_seat != owner:
-        raise InvalidWrite(f"{writer_seat} cannot write {owner}'s signal {ref!r} (writes are owner-only)")
-    sid, sig = resolve_signal(state, owner, ref)
+        raise InvalidWrite("writes are owner-only")
+    sid, sig = resolve_signal(d.state, owner, ref)
     if sig is None:
         raise InvalidWrite(f"unknown signal {ref!r}")
     kind = sig["kind"]
+    if op in ("clear", "pulse") and value is not None:
+        raise InvalidWrite(f"{op} takes no value")
     if kind == "computed":
-        raise InvalidWrite(f"signal {owner}/{sid} ({sig['name']}) is computed and cannot be written")
-    old_val = sig["live_value"]
-    if kind == "latch":
-        if op == "set":
-            if not isinstance(value, bool):
-                raise InvalidWrite(f"latch {sig['name']}: set expects boolean")
-            new_val = value
-        elif op == "clear":
-            new_val = False
-        else:
-            raise InvalidWrite(f"latch {sig['name']}: unsupported write op {op!r} (use set or clear)")
-        sig["live_value"] = new_val
-        sig["next_value"] = new_val
-    elif kind == "pulse":
-        if op == "pulse":
-            new_val = True
-            sig["pulse_day"] = d.day + 1
-            sig["live_value"] = True
-            sig["next_value"] = True
-        elif op == "clear":
-            new_val = False
-            sig["pulse_day"] = 0
-            sig["live_value"] = False
-            sig["next_value"] = False
-        else:
-            raise InvalidWrite(f"pulse {sig['name']}: unsupported write op {op!r} (use pulse or clear)")
-    elif kind == "counter":
-        if op == "set":
-            if not _is_int(value) or not -INT_BOUND <= value <= INT_BOUND:
-                raise InvalidWrite(f"counter {sig['name']}: set expects integer within +/-{INT_BOUND}")
-            new_val = value
-        elif op == "add":
-            if not _is_int(value):
-                raise InvalidWrite(f"counter {sig['name']}: add expects integer")
-            new_val = int(old_val) + value
-            if not -INT_BOUND <= new_val <= INT_BOUND:
-                raise InvalidWrite(f"counter {sig['name']}: result {new_val} exceeds +/-{INT_BOUND}")
-        elif op == "clear":
-            new_val = 0
-        else:
-            raise InvalidWrite(f"counter {sig['name']}: unsupported write op {op!r} (use set, add or clear)")
-        sig["live_value"] = new_val
-        sig["next_value"] = new_val
+        raise InvalidWrite("computed signals cannot be written")
+    if op == "clear":
+        result = 0 if kind == "counter" else False
+    elif kind == "pulse" and op == "pulse":
+        result = True
+    elif kind == "latch" and op == "set" and isinstance(value, bool):
+        result = value
+    elif kind == "counter" and op in ("add", "set") and _is_int(value):
+        result = sig["start_value"] + value if op == "add" else value
+        if abs(result) > INT_BOUND:
+            raise InvalidWrite("counter exceeds safe integer bound")
     else:
-        raise InvalidWrite(f"unsupported signal kind {kind!r}")
-
-    pub = public_signal_ref(owner, sid)
-    eid = d.event(phase, "signal_written", owner, cause_eid=cause_eid or None,
-                  signal=pub, name=sig["name"], kind=kind, op=op,
-                  old_value=old_val, new_value=new_val,
-                  writer_seat=writer_seat, writer_kind=writer_kind, writer_ref=writer_ref)
-    sig["last_write_day"] = d.day
-    sig["last_write_eid"] = eid or ""
-    return eid
+        raise InvalidWrite(f"invalid {kind} write: {op!r}, {value!r}")
+    sig.setdefault("writes", []).append((op, value, result, writer_kind, writer_ref, cause_eid, step_index))
 
 
-def _signal_schedule(state, *, charge=False):
-    """Order computed signals by dependency. Every link inside a cycle reads yesterday."""
-    seats = state["seats"]
-    seat_map = {s.casefold(): s for s in seats}
-    nodes = []
-    seat_signals = {}
-    for seat in seats:
-        m = state["seat"][seat]["auto"].get("machine")
-        sigs = m["signals"] if m else {}
-        seat_signals[seat] = sigs
-        computed = (sid for sid, sig in sigs.items() if sig["kind"] == "computed")
-        nodes.extend((seat, sid) for sid in sorted(computed, key=_sig_num))
-    node_id = {node: i for i, node in enumerate(nodes)}
-    names = {}
-    for seat, sigs in seat_signals.items():
-        ids = {sid: node_id.get((seat, sid)) for sid in sigs}
-        names[seat] = {sig["name"]: ids[sid] for sid, sig in sigs.items()} | ids
-    deps = []
-    for seat, sid in nodes:
-        m = state["seat"][seat]["auto"]["machine"]
-        refs = _current_refs(m["signals"][sid], seat)
-        if charge:
-            m["nodes_used"] += _dependency_cost(refs, seats)
-        targets = {}
-        for raw_owner, name in refs:
-            owners = _candidate_owners(None, seats) if raw_owner is None else (
-                seat_map.get(raw_owner.strip().lstrip("@").casefold()),)
-            for owner in owners:
-                target = names[owner].get(name) if owner is not None else None
-                if target is not None:
-                    targets[target] = None
-        deps.append(list(targets))
+def _combined_value(sig):
+    writes = sig.get("writes", [])
+    if writes and all(w[:2] == writes[0][:2] for w in writes):
+        return writes[0][2]
+    return sig["start_value"]
 
+
+def components(nodes, deps):
+    """Iterative Tarjan. Walking input edges emits dependencies first."""
     # Iterative Tarjan's SCC algorithm
     index_counter = 0
     indices = [-1] * len(nodes)
@@ -1809,227 +1430,216 @@ def _signal_schedule(state, *, charge=False):
                     comp.sort()
                     sccs.append(comp)
 
-    # Map nodes -> scc id, determine cyclic SCCs, and run deterministic Kahn topo sort (deps before dependents)
-    node_to_scc = [-1] * len(nodes)
-    for ci, comp in enumerate(sccs):
-        for n in comp:
-            node_to_scc[n] = ci
-
-    cyclic = set()
-    for ci, comp in enumerate(sccs):
-        if len(comp) >= 2:
-            cyclic.add(ci)
-        elif len(comp) == 1 and comp[0] in deps[comp[0]]:
-            cyclic.add(ci)
-
-    # Condensed DAG: edge dep_scc -> user_scc (so dep_scc must be evaluated BEFORE user_scc)
-    out_edges = [set() for _ in sccs]
-    indeg = [0] * len(sccs)
-    for u, vs in enumerate(deps):
-        cu = node_to_scc[u]
-        for v in vs:
-            cv = node_to_scc[v]
-            if cu != cv and cu not in out_edges[cv]:
-                out_edges[cv].add(cu)
-                indeg[cu] += 1
-
-    scc_key = [comp[0] for comp in sccs]
-    ready = [(scc_key[ci], ci) for ci, deg in enumerate(indeg) if deg == 0]
-    heapify(ready)
-    ordered = []
-    while ready:
-        _, ci = heappop(ready)
-        ordered.append(ci)
-        for nxt in out_edges[ci]:
-            indeg[nxt] -= 1
-            if indeg[nxt] == 0:
-                heappush(ready, (scc_key[nxt], nxt))
-
-    return ([[nodes[i] for i in sccs[ci]] for ci in ordered], cyclic,
-            {node: node_to_scc[i] for i, node in enumerate(nodes)})
+    return [[nodes[i] for i in comp] for comp in sccs]
 
 
 def _truthy(val):
-    if isinstance(val, bool):
-        return val
-    if _is_int(val):
-        return val > 0
-    return False
+    return val is True or (_is_int(val) and val > 0)
 
 
-def signal_pass(state, d):
-    """Morning signal evaluation pass for E10 machines (phase 'signals').
-
-    1. Advances all writable signals (latch, pulse, counter) to their morning committed values.
-    2. Evaluates all computed signals across all seats in condensed SCC topological order:
-       - Acyclic chains resolve same-day across agents.
-       - Any edge inside a cyclic SCC reads yesterday's value (`cycle_fallback=True`).
-       - Explicit `prev` reads always read yesterday's value.
-       - Deleted/missing external signals return `MISSING` and mark the reader `broken=True`.
-    """
-    if not A.on(state, "machines"):
-        return
-    day = state["day"]
-    for seat in state["seats"]:
-        m = state["seat"][seat]["auto"].get("machine")
-        if m:
-            m["nodes_used_yesterday"] = m["nodes_used"]
-            m["budget_hit_yesterday"] = m["budget_hit"]
-            m["nodes_used"] = 0
-            m["budget_hit"] = False
-            m["paused"] = []
-
-    evaluated_today = set()
-    old_values = {}
-    old_rose = {}
-    old_eids = {}
-
-    # Snapshot previous committed values before advancing anything
-    for seat in state["seats"]:
-        m = state["seat"][seat]["auto"].get("machine")
-        if not m:
-            continue
-        for sid, sig in m["signals"].items():
-            old_values[(seat, sid)] = sig["value"]
-            old_rose[(seat, sid)] = sig["rose"]
-            old_eids[(seat, sid)] = sig["eval_eid"]
-
-    # Step A: Advance writable signals (latch, pulse, counter)
-    for seat in state["seats"]:
-        m = state["seat"][seat]["auto"].get("machine")
-        if not m:
-            continue
-        writable = (sid for sid, sig in m["signals"].items() if sig["kind"] != "computed")
-        for sid in sorted(writable, key=_sig_num):
-            sig = m["signals"][sid]
-            kind = sig["kind"]
-            prev_val = old_values[(seat, sid)]
-            sig["prev_value"] = prev_val
-            sig["prev_eid"] = old_eids[(seat, sid)]
-            sig["cycle_fallback"] = False
-            sig["broken"] = False
-            sig["error"] = ""
-            if kind == "pulse":
-                fired = sig["pulse_day"] == day
-                sig["value"] = fired
-                sig["live_value"] = fired
-                sig["next_value"] = False
-                sig["rose"] = fired                           # a pulse rises every day it fires
-                sig["fresh"] = False
-                bval, num = fired, None
-            elif kind == "latch":
-                val = bool(sig["next_value"])
-                sig["value"] = val
-                sig["live_value"] = val
-                sig["rose"] = False if sig["fresh"] else (val and not bool(prev_val))
-                sig["fresh"] = False
-                bval, num = val, None
-            else:                                             # counter
-                val = int(sig["next_value"])
-                sig["value"] = val
-                sig["live_value"] = val
-                sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
-                sig["fresh"] = False
-                bval, num = val > 0, val
-            pub = public_signal_ref(seat, sid)
-            cause = sig["last_write_eid"] if sig["last_write_day"] == day - 1 else None
-            eid = d.event("signals", "signal_evaluated", seat, cause_eid=cause,
-                          signal=pub, name=sig["name"], kind=kind, version=sig["version"],
-                          value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
-                          cycle_fallback=False, broken=False, error="", eval_nodes=0, reads=[])
-            sig["eval_eid"] = eid or ""
-            evaluated_today.add((seat, sid))
-
-    # Discover dependencies and evaluate signals against the same per-seat meter.
-    ordered_sccs, cyclic_sccs, node_to_scc = _signal_schedule(state, charge=True)
-    # Persist the morning graph on `today` so live policy reads apply the exact same read rule (#4)
-    if "today" in state:
-        state["today"]["signal_graph"] = {
-            "node_to_scc": {f"{s}/{sid}": ci for (s, sid), ci in node_to_scc.items()},
-            "cyclic_sccs": sorted(cyclic_sccs),
-            "old_values": {f"{s}/{sid}": v for (s, sid), v in old_values.items()},
-            "old_rose": {f"{s}/{sid}": v for (s, sid), v in old_rose.items()},
-            "old_eids": {f"{s}/{sid}": v for (s, sid), v in old_eids.items()},
-        }
-    morning_env = {
-        "mode": "morning", "state": state, "d": d,
-        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
-        "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
-        "evaluated_today": evaluated_today, "root_sig": None, "root_cycle_used": False,
-    }
-    seat_map = {s.casefold(): s for s in state["seats"]}
-    for comp in ordered_sccs:
-        for seat, sid in comp:
-            tkey = (seat, sid)
-            m = state["seat"][seat]["auto"]["machine"]
-            sig = m["signals"][sid]
-            morning_env["root_sig"] = tkey
-            morning_env["root_cycle_used"] = False
-            remaining = max(0, seat_node_budget(state) - m["nodes_used"])
-            ctx = EvalContext(state, seat, budget=remaining, reserves=m["reserves"],
-                              signal_env=morning_env, trace_reads=True, _seat_map=seat_map)
-            val, err, bhit = None, None, False
-            try:
-                val = evaluate(sig["expr"], ctx)
-            except BudgetExceeded as why:
-                err, bhit = str(why), True
-            except EvalError as why:
-                err = str(why)
-            _finalize_morning_signal(morning_env, tkey, val, err, bhit, ctx.reads,
-                                     ctx.nodes_used, morning_env["root_cycle_used"])
+def make_live_signal_reader(state, reader_seat, names=None):
+    def read(owner, name, mode, ctx):
+        if names is None:
+            sid, sig = resolve_signal(state, owner, name)
+        else:
+            sid = names.get(owner, {}).get(name)
+            sig = state["seat"][owner]["auto"]["machine"]["signals"].get(sid)
+        ref = f"{owner}/{sid or name}"
+        yesterday = mode == "prev"
+        if mode == "exists":
+            value = sig is not None
+        elif sig is None:
+            value = MISSING
+        elif yesterday:
+            value = sig["prev_value"]
+        elif mode == "rose":
+            value = sig["rose"]
+        else:
+            value = sig["value"]
+        cause = sig["prev_eid" if yesterday else "eval_eid"] if sig else ""
+        if value is None or value is MISSING:
+            ctx.record_read("signal", ref=ref, mode=mode, broken=True, error=(sig or {}).get("error") or "missing signal value", cause_eid=cause)
+            return MISSING
+        ctx.record_read("signal", ref=ref, mode=mode, value=value, value_day=state["day"] - yesterday, cause_eid=cause)
+        return value
+    return read
 
 
-def make_live_signal_env(state, reader_seat, seat_actions=None):
-    """Build the iterative live signal environment for `policies` phase, reusing the morning graph.
+def begin_day(state):
+    for owner in state["seats"]:
+        m = state["seat"][owner]["auto"]["machine"]
+        m["nodes_used_yesterday"], m["nodes_used"] = m["nodes_used"], 0
+        m["budget_hit_yesterday"], m["budget_hit"] = m["budget_hit"], False
+        m["paused"] = []
+        for rule in m["rules"].values():
+            if "writes" not in rule:
+                rule["writes"] = write_indices(rule)
+        for sig in m["signals"].values():
+            yesterday = sig["value"]
+            if sig["fresh"] and yesterday is None:
+                yesterday = sig.get("initial", False)
+            sig.update(prev_value=yesterday, prev_eid=sig["eval_eid"], rose=False,
+                       start_value=False if sig["kind"] == "pulse" else yesterday)
+            if sig["kind"] != "computed":
+                sig["value"] = sig["live_value"] = sig["start_value"]
 
-    `seat_actions` maps each seat to `(actions_left, hall_actions)` so a signal read live is evaluated with its
-    owner's remaining actions, never the reader's."""
-    sg = (state.get("today") or {}).get("signal_graph")
-    if sg is not None:
-        node_to_scc = {tuple(k.split("/", 1)): ci for k, ci in sg["node_to_scc"].items()}
-        cyclic_sccs = set(sg["cyclic_sccs"])
-        old_values = {tuple(k.split("/", 1)): v for k, v in sg["old_values"].items()}
-        old_rose = {tuple(k.split("/", 1)): v for k, v in sg["old_rose"].items()}
-        old_eids = {tuple(k.split("/", 1)): v for k, v in sg["old_eids"].items()}
-    else:
-        _, cyclic_sccs, node_to_scc = _signal_schedule(state)
-        old_values, old_rose, old_eids = {}, {}, {}
-        for s in state["seats"]:
-            m = state["seat"][s]["auto"].get("machine")
-            if not m:
+
+def write_indices(rule):
+    return {branch: [i for i, step in enumerate(rule[branch]) if step[0].strip().lower() in WRITE_OPS]
+            for branch in ("do", "else")}
+
+
+def graph(state, machines, charge):
+    """Static linking and stratified negation (Datalog/Esterel). prev has no edge today."""
+    owners = {s.casefold(): s for s in machines}
+    records = {(s, key): rec for s in sorted(machines) for table in ("signals", "rules")
+               for key, rec in sorted(machines[s][table].items(), key=lambda item: item[1]["name"])
+               if table == "signals" or any(rec["writes"].values())}
+    nodes = list(records)
+    ids = {node: i for i, node in enumerate(nodes)}
+    names = {(s, rec["name"]): key for (s, key), rec in records.items() if key.startswith("s")}
+    names.update({node: node[1] for node in nodes if node[1].startswith("s")})
+    deps = [dict() for node in nodes]
+    number_users = [[] for node in nodes]
+    numeric = {i for i, rec in enumerate(records.values()) if rec.get("kind") == "counter"
+               or (rec.get("kind") == "computed" and _is_int(rec.get("initial")))}
+    boolean_ops = {"and", "or", "not", "<", "<=", ">", ">=", "==", "!=", "exists", "can_afford",
+                   "flag", "has_request", "trader_open", "trader_announced", "sig_exists", "rose"}
+    text_ops = {"me", "this_seat", "first_seat", "first_order", "best_trader", "best_listing", "request_from"}
+    def edge(src, dst, negative):
+        incoming = deps[ids[dst]]
+        i = ids[src]
+        incoming[i] = negative or incoming.get(i, False)
+
+    for node, rec in records.items():
+        charge(1)
+        seat, key = node
+        todo = []
+        if key.startswith("r"):
+            todo.append((rec["when"], False, False))
+            for branch in ("do", "else"):
+                for idx in rec["writes"][branch]:
+                    step = rec[branch][idx]
+                    charge(1)
+                    verb = step[0].strip().lower()
+                    target = step[1]
+                    owner, name = target.split("/", 1) if "/" in target else (seat, target)
+                    sid = names.get((seat, name))
+                    if sid and owners.get(owner.strip().lstrip("@").casefold()) == seat:
+                        positive = verb == "pulse" or (verb == "set_signal" and step[2] is True)
+                        edge(node, (seat, sid), branch == "else" or not positive)
+                    todo.extend((arg, True, False) for arg in step[2:])
+        elif rec["kind"] == "computed":
+            todo.append((rec["expr"], False, True))
+        while todo:
+            expr, neg, result = todo.pop()
+            charge(1)
+            if not isinstance(expr, list):
+                if result and _is_int(expr):
+                    numeric.add(ids[node])
                 continue
-            for sid, sig in m["signals"].items():
-                old_values[(s, sid)] = sig["prev_value"]
-                old_rose[(s, sid)] = sig.get("prev_rose", False)
-                old_eids[(s, sid)] = sig["prev_eid"]
-    return {
-        "mode": "live", "state": state, "reader_seat": reader_seat,
-        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
-        "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
-        "evaluated_today": set(), "root_sig": None, "seat_actions": seat_actions,
-    }
+            op, args = expr[0], expr[1:]
+            if op in _SIGNAL_READS:
+                if op == "sig_exists":
+                    continue
+                owner, name = (args if len(args) == 2 else
+                               args[0].split("/", 1) if "/" in args[0] else (seat, args[0]))
+                candidates = machines if owner == ["this_seat"] else (owners.get(owner.strip().lstrip("@").casefold()),)
+                for candidate in candidates:
+                    charge(1)
+                    sid = names.get((candidate, name))
+                    if sid:
+                        if result and op in ("sig", "prev"):
+                            number_users[ids[candidate, sid]].append(ids[node])
+                        if op != "prev":
+                            edge((candidate, sid), node, neg or op == "rose")
+            else:
+                if result and op not in boolean_ops | text_ops | {"if", "default"}:
+                    numeric.add(ids[node])
+                for i, arg in enumerate(args):
+                    positive = op in ("and", "or") or (op == "if" and i > 0)
+                    todo.append((arg, neg or not positive, result and (op == "default" or (op == "if" and i > 0))))
+    # Lustre number feedback: aliases and value branches inherit the source type.
+    work = deque(sorted(numeric))
+    while work:
+        for target in number_users[work.popleft()]:
+            charge(1)
+            if target not in numeric:
+                numeric.add(target)
+                work.append(target)
+    charge(len(nodes) + sum(map(len, deps)))
+    ordered = components(nodes, [list(row) for row in deps])
+    plan = []
+    for comp in ordered:
+        members = {ids[node] for node in comp}
+        local = {i: [] for i in members}
+        for dst in comp:
+            incoming = deps[ids[dst]]
+            for src, negative in incoming.items():
+                if src in members:
+                    if negative or ids[dst] in numeric:
+                        labels = ", ".join(f"{s}/{records[s, k]['name']}" for s, k in comp)
+                        raise InvalidMachine(f"same-day loop through {labels}; use prev")
+                    local[src].append(list(dst))
+        plan.append([[list(node), local[ids[node]]] for node in comp])
+    links = {s: {} for s in machines}
+    for (s, name), sid in names.items():
+        links[s][name] = sid
+    return {"components": plan, "names": links}
 
 
-def make_live_signal_reader(state, reader_seat):
-    """Backward-compatible wrapper returning a live signal reader helper (iterative under the hood)."""
-    env = make_live_signal_env(state, reader_seat)
+def save_patch(d, seat, raw):
+    state = d.state
+    m = state["seat"][seat]["auto"]["machine"]
+    limit = seat_node_budget(state)
+    start = m["nodes_used"]
+    def charge(n):
+        m["nodes_used"] += n
+        if m["nodes_used"] > limit:
+            m["nodes_used"] = limit
+            m["budget_hit"] = True
+            raise InvalidMachine("save check exceeded daily evaluation budget")
+    try:
+        changes = {key: validate(state, seat, raw[key], charge) for key, validate in
+                   (("signals", validate_signal_patch), ("rules", validate_rules_patch)) if key in raw}
+        _link_patch(state, seat, changes, charge)
+    finally:
+        d.event("actions", "machine_work", seat, stage="save", eval_nodes=m["nodes_used"] - start)
 
-    def read_sig(owner, name, mode, ctx):
-        sub = EvalContext(state, reader_seat, budget=max(0, ctx.budget - ctx.nodes_used),
-                          reserves=ctx.reserves, signal_env=env, trace_reads=ctx.trace_reads)
-        val = evaluate([mode, owner, name], sub)
-        ctx.nodes_used += sub.nodes_used
-        if ctx.trace_reads:
-            ctx.reads.extend(sub.reads)
-        return val
 
-    return read_sig
+def _link_patch(state, seat, changes, charge):
+    m = state["seat"][seat]["auto"]["machine"]
+    pending = {**(m["pending_patch"] or {}), **changes}
+    norm = changes.get("rules")
+    if "signals" not in changes and not any(any(r["writes"].values()) for r in norm["set"]):
+        changed = set(norm["remove"]) | {r["target"] for r in norm["set"]}
+        if not any(any(m["rules"][rid]["writes"].values()) for rid in changed if rid in m["rules"]):
+            # Rules without outputs are sinks. They always form the last stratum.
+            m["pending_patch"] = pending
+            return
+    machines = {}
+    for owner in state["seats"]:
+        active = state["seat"][owner]["auto"]["machine"]
+        patch = pending if owner == seat else active["pending_patch"]
+        if patch:
+            active = {**active, "signals": dict(active["signals"]),
+                      "rules": dict(active["rules"]), "rule_order": list(active["rule_order"])}
+            view = {"seat": {owner: {"auto": {"machine": active}}}}
+            if "signals" in patch:
+                apply_signal_patch(view, owner, patch["signals"])
+            if "rules" in patch:
+                apply_rules_patch(view, owner, patch["rules"])
+        machines[owner] = active
+    state["pending_machine_plan"] = graph(state, machines, charge)
+    m["pending_patch"] = pending
 
 
 def activate(state, d):
     """Morning activation of pending machine patches (signals, rules, reserves) for every seat in fixed seat order."""
     if not A.on(state, "machines"):
         return
+    if "pending_machine_plan" in state:
+        state["machine_plan"] = state.pop("pending_machine_plan")
     for seat in state["seats"]:
         m = state["seat"][seat]["auto"].get("machine")
         if not m or not m["pending_patch"]:
@@ -2075,7 +1685,7 @@ def resolve_rule(state, owner, ref):
     return None, None
 
 
-def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None):
+def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None, charge=None):
     """Validate a `do` or `else` list of policy actions."""
     limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
     if not isinstance(steps, list):
@@ -2086,6 +1696,8 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
         raise InvalidMachine(f"action list exceeds {limit} steps")
     btypes = _building_types(switches)
     for i, step in enumerate(steps):
+        if charge:
+            charge(1)
         if not isinstance(step, list) or not step or not isinstance(step[0], str):
             raise InvalidMachine(f"step {i}: action must be a non-empty list starting with a verb")
         verb = step[0].strip().lower()
@@ -2106,11 +1718,11 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
                 raise InvalidMachine(f"step {i}: group_message takes a non-empty list of seat expressions and text")
             for j, rec_expr in enumerate(args[0]):
                 try:
-                    validate_expr(rec_expr, switches, max_nodes=limit)
+                    validate_expr(rec_expr, switches, max_nodes=limit, charge=charge)
                 except InvalidExpr as why:
                     raise InvalidMachine(f"step {i} recipient {j}: {why}") from None
             try:
-                validate_expr(args[1], switches, max_nodes=limit)
+                validate_expr(args[1], switches, max_nodes=limit, charge=charge)
             except InvalidExpr as why:
                 raise InvalidMachine(f"step {i} text: {why}") from None
             continue
@@ -2119,15 +1731,17 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
                 raise InvalidMachine(f"step {i}: unknown flag {args[0]!r}")
             if verb == "flag":
                 try:
-                    validate_expr(args[1], switches, max_nodes=limit)
+                    validate_expr(args[1], switches, max_nodes=limit, charge=charge)
                 except InvalidExpr as why:
                     raise InvalidMachine(f"step {i}: {why}") from None
             continue
         for j, arg in enumerate(args):
             try:
-                validate_expr(arg, switches, max_nodes=limit)
+                validate_expr(arg, switches, max_nodes=limit, charge=charge)
             except InvalidExpr as why:
                 raise InvalidMachine(f"step {i} arg {j}: {why}") from None
+        if verb in WRITE_OPS and not isinstance(args[0], str):
+            raise InvalidMachine(f"{verb} needs a literal signal name or ID")
         # Fast-fail literal checks
         if verb == "build" and isinstance(args[0], str) and args[0].strip().lower() not in btypes:
             raise InvalidMachine(f"step {i}: unknown building type {args[0]!r}")
@@ -2135,7 +1749,7 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
             raise InvalidMachine(f"step {i}: unknown tag {args[1]!r}")
 
 
-def validate_rules_patch(state, seat, patch):
+def validate_rules_patch(state, seat, patch, charge=None):
     """Validate `settings.machine.rules`: `{"set": [...], "remove": [...], "order": [...]}`."""
     if not isinstance(patch, dict):
         raise InvalidMachine('rules patch must be an object {"set": [...], "remove": [...], "order": [...]}')
@@ -2146,8 +1760,8 @@ def validate_rules_patch(state, seat, patch):
     if not m:
         raise InvalidMachine("machines are switched off")
     sw = state.get("switches") or {}
-    live = {rid: {"id": rid, "name": r["name"]} for rid, r in m["rules"].items()}
-    order = list(m["rule_order"])
+    live = dict(m["rules"])
+    names = {v["name"]: rid for rid, v in live.items()}
     next_rule = m["next_rule"]
 
     raw_remove = patch.get("remove", []) or []
@@ -2157,12 +1771,10 @@ def validate_rules_patch(state, seat, patch):
     for ref in raw_remove:
         if not isinstance(ref, str) or not ref:
             raise InvalidMachine("rules.remove entries must be non-empty strings")
-        rid = ref if ref in live else next((k for k, v in live.items() if v["name"] == ref), None)
+        rid = ref if ref in live else names.get(ref)
         if rid is None:
             raise InvalidMachine(f"cannot remove unknown rule {ref!r}")
-        del live[rid]
-        if rid in order:
-            order.remove(rid)
+        del names[live.pop(rid)["name"]]
         removes.append(rid)
 
     raw_set = patch.get("set", []) or []
@@ -2184,7 +1796,7 @@ def validate_rules_patch(state, seat, patch):
                 raise InvalidMachine(f"unknown rule id {raw_id!r} (omit id to create a new rule)")
             target_rid = raw_id
         elif raw_name is not None:
-            target_rid = next((k for k, v in live.items() if v["name"] == raw_name), None)
+            target_rid = names.get(raw_name)
         if target_rid is None:
             target_rid = f"r{next_rule}"
             next_rule += 1
@@ -2192,27 +1804,28 @@ def validate_rules_patch(state, seat, patch):
         else:
             is_new = False
         name = raw_name if raw_name is not None else (live[target_rid]["name"] if not is_new else target_rid)
-        for other_rid, other in live.items():
-            if other_rid == target_rid:
-                continue
-            if other["name"] == name or other_rid == name:
-                raise InvalidMachine(f"rule name {name!r} collides with existing rule {other_rid} ({other['name']})")
+        collision = name if name in live else names.get(name)
+        if collision is not None and collision != target_rid:
+            raise InvalidMachine(f"rule name {name!r} collides with existing rule {collision}")
+        if not is_new:
+            names.pop(live[target_rid]["name"])
+        names[name] = target_rid
         when = item.get("when", True)
         seat_limit = seat_node_budget(state)
         try:
-            validate_expr(when, sw, max_nodes=seat_limit)
+            validate_expr(when, sw, max_nodes=seat_limit, charge=charge)
         except InvalidExpr as why:
             raise InvalidMachine(f"rule {name!r} when: {why}") from None
         do = item.get("do")
-        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit)
+        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge)
         els = item.get("else", [])
         if els is None:
             els = []
-        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit)
+        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge)
         live[target_rid] = {"id": target_rid, "name": name}
-        if target_rid not in order:
-            order.append(target_rid)
-        sets.append({"target": None if is_new else target_rid, "name": name, "when": when, "do": do, "else": els})
+        record = {"target": None if is_new else target_rid, "name": name, "when": when, "do": do, "else": els}
+        record["writes"] = write_indices(record)
+        sets.append(record)
 
     raw_order = patch.get("order")
     norm_order = None
@@ -2221,7 +1834,7 @@ def validate_rules_patch(state, seat, patch):
             raise InvalidMachine("rules.order must be a list of rule ids or names")
         norm_order = []
         for ref in raw_order:
-            rid = ref if ref in live else next((k for k, v in live.items() if v["name"] == ref), None)
+            rid = ref if ref in live else names.get(ref)
             if rid is None:
                 raise InvalidMachine(f"rules.order names unknown rule {ref!r}")
             if rid not in norm_order:
@@ -2237,20 +1850,15 @@ def apply_rules_patch(state, seat, patch):
         if rid in order:
             order.remove(rid)
     for item in patch.get("set", ()):
-        target = item["target"]
-        if target is not None and target in rules:
-            r = rules[target]
-            r["name"] = item["name"]
-            r["version"] += 1
-            r["when"] = item["when"]
-            r["do"] = item["do"]
-            r["else"] = item["else"]
-        else:
+        rid = item["target"]
+        if rid is None:
             rid = f"r{m['next_rule']}"
             m["next_rule"] += 1
-            rules[rid] = {"id": rid, "name": item["name"], "version": 1,
-                          "when": item["when"], "do": item["do"], "else": item["else"]}
             order.append(rid)
+        record = {k: v for k, v in item.items() if k != "target"}
+        if "writes" not in record:
+            record["writes"] = write_indices(record)
+        rules[rid] = {**record, "id": rid, "version": rules.get(rid, {}).get("version", 0) + 1}
     if patch.get("order") is not None:
         listed = [rid for rid in patch["order"] if rid in rules]
         m["rule_order"] = listed + [rid for rid in order if rid not in listed]
@@ -2300,110 +1908,223 @@ def _record_rule_history(m, rid, day, entry):
     m["history"][rid] = [h for h in hist if h["day"] > day - 3][-6:]
 
 
+def _context(state, seat, m, allowances, reader):
+    left, halls = allowances[seat]
+    return EvalContext(state, seat, budget=seat_node_budget(state) - m["nodes_used"],
+                       actions_left=left, hall_actions=halls, reserves=m["reserves"],
+                       read_signal=reader, trace_reads=True)
+
+
+def _settle(d, allowances):
+    """Evaluate strata in order. Positive components use a least-fixed-point worklist."""
+    state = d.state
+    machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
+    plan = state.get("machine_plan", {})
+    reader = make_live_signal_reader(state, None, plan.get("names", {}))
+    queued = {}
+    decided = set()
+    parents = {}
+    def attempt(node, final):
+        seat, key = node
+        m = machines[seat]
+        ctx = _context(state, seat, m, allowances, reader)
+        is_rule = key.startswith("r")
+        rec = m["rules" if is_rule else "signals"][key]
+        if is_rule and key in m["paused"]:
+            _record_rule_history(m, key, d.day, {"outcome": "paused", "reason": "paused today"})
+            decided.add(node)
+            return False
+        err = ""
+        value = None
+        try:
+            if ctx.budget <= 0:
+                raise BudgetExceeded("daily evaluation budget exceeded")
+            ctx.nodes_used += 1
+            if is_rule:
+                value = evaluate(rec["when"], ctx)
+                if value is MISSING:
+                    raise EvalError("condition depends on a missing or broken signal")
+                _check_bool(value, "when")
+            elif rec["kind"] == "computed":
+                value = evaluate(rec["expr"], ctx)
+                if not isinstance(value, bool) and not _is_int(value):
+                    raise EvalError("computed signal needs a boolean or integer; value missing or invalid")
+            else:
+                value = _combined_value(rec)
+        except BudgetExceeded as why:
+            m["budget_hit"] = True
+            err = str(why)
+        except EvalError as why:
+            err = str(why)
+        m["nodes_used"] += ctx.nodes_used
+        if is_rule and m["budget_hit"] and err:
+            d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
+                    version=rec["version"], matched=False, reason=err, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            _record_rule_history(m, key, d.day, {"outcome": "skipped", "reason": err})
+            decided.add(node)
+            return False
+        if not is_rule:
+            before = rec["value"]
+            if err and rec["kind"] != "computed":
+                value = _combined_value(rec)
+            broken = bool(err and rec["kind"] == "computed")
+            value = None if broken else value
+            rec.update(value=value, live_value=value, next_value=value, broken=broken, error=err,
+                       rose=_truthy(value) and not _truthy(rec["prev_value"]), cycle_fallback=False)
+            writes = rec.get("writes")
+            cause = writes[0][5] if writes else rec["prev_eid"] if rec["kind"] != "computed" else None
+            rec["eval_eid"] = d.event("policies", "signal_evaluated", seat, signal=f"{seat}/{key}",
+                                      name=rec["name"], kind=rec["kind"], version=rec["version"],
+                                      value=_truthy(value), number=value if _is_int(value) else None,
+                                      rose=rec["rose"], prev_value=rec["prev_value"], broken=broken,
+                                      error=err, eval_nodes=ctx.nodes_used, reads=ctx.reads,
+                                      cause_eid=cause or None)
+            if broken and m["budget_hit"]:
+                decided.add(node)
+            return before != value
+        if (err or not value) and not final and not m["budget_hit"]:
+            d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
+                    version=rec["version"], matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            return False
+        decided.add(node)
+        branch = "do" if value or err else "else"
+        steps = rec[branch]
+        pub = f"{seat}/{key}"
+        if not steps and not err:
+            d.event("policies", "policy_evaluated", seat, policy=pub, name=rec["name"], version=rec["version"],
+                    matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            return False
+        eid = d.event("policies", "policy_fired", seat, policy=pub, name=rec["name"], version=rec["version"],
+                      trigger="expr", do=steps[0][0] if steps else "none", branch=branch,
+                      outcome="refused" if err else "applied", failed_step=None, reason=err,
+                      allowance_left=ctx.actions_left, outflow_value=0, steps_ok=0, steps_total=len(steps),
+                      eval_nodes=ctx.nodes_used, reads=ctx.reads)
+        parent = d.events[-1]
+        parents[eid] = parent["data"]
+        stop = 0 if err else len(steps)
+        prior = ctx.nodes_used
+        for idx in rec["writes"][branch]:
+            step = steps[idx]
+            if err:
+                break
+            verb = step[0].strip().lower()
+            try:
+                if ctx.nodes_used >= ctx.budget:
+                    raise BudgetExceeded("daily evaluation budget exceeded")
+                ctx.nodes_used += 1
+                ref = step[1]
+                owner, name = ref.split("/", 1) if "/" in ref else (seat, ref)
+                arg = evaluate(step[2], ctx) if len(step) > 2 else None
+                write_signal(d, seat, ctx.resolve_seat_name(owner), name, WRITE_OPS[verb], arg, "policy", pub, eid, step_index=idx)
+                parent["data"]["steps_ok"] += 1
+            except (EvalError, InvalidWrite, BudgetExceeded) as why:
+                err = str(why)
+                m["budget_hit"] |= isinstance(why, BudgetExceeded)
+                stop = idx
+                parent["data"].update(failed_step=idx, reason=err)
+        m["nodes_used"] += ctx.nodes_used - prior
+        parent["data"]["eval_nodes"] = ctx.nodes_used
+        queued[node] = parent, steps, stop
+        return True
+
+    for comp in plan.get("components", ()):
+        successors = {tuple(n): [tuple(child) for child in children] for n, children in comp}
+        loop = any(successors.values())
+        if loop:
+            for seat, key in successors:
+                sig = machines[seat]["signals"].get(key)
+                if sig:
+                    # Writable nodes include manual writes and writers from earlier strata.
+                    sig["value"] = False if sig["kind"] == "computed" else _combined_value(sig)
+        work = deque(successors)
+        pending = set(work)
+        while work:
+            node = work.popleft()
+            pending.remove(node)
+            if node not in decided and attempt(node, not loop):
+                for nxt in successors[node]:
+                    if nxt not in pending and nxt not in decided:
+                        pending.add(nxt)
+                        work.append(nxt)
+        for node in successors:
+            seat, key = node
+            if key.startswith("r"):
+                if node not in decided:
+                    attempt(node, True)
+                continue
+            sig = machines[seat]["signals"][key]
+            sig["fresh"] = False
+            writes = sig.pop("writes", [])
+            if not writes:
+                continue
+            op, arg, val, kind, ref, cause, _ = writes[0]
+            causes = list(dict.fromkeys(w[5] for w in writes if w[5]))
+            if any(w[:2] != (op, arg) for w in writes):
+                sig["eval_eid"] = d.event("policies", "signal_conflict", seat, signal=f"{seat}/{key}",
+                        writers=[w[5] or w[3] for w in writes], operations=[[w[0], w[1]] for w in writes])
+                for _, _, _, _, _, writer, idx in writes:
+                    if writer in parents:
+                        data = parents[writer]
+                        data["steps_ok"] -= 1
+                        if data["failed_step"] is None or idx < data["failed_step"]:
+                            data.update(failed_step=idx, reason=f"conflicting writes to {seat}/{key}")
+            else:
+                eid = d.event("policies", "signal_written", seat, cause_eid=cause or None,
+                              signal=f"{seat}/{key}", name=sig["name"], kind=sig["kind"], op=op, writers=causes,
+                              old_value=sig["start_value"], new_value=val, writer_seat=seat,
+                              writer_kind=kind, writer_ref=ref)
+                sig.update(eval_eid=eid, last_write_eid=eid, last_write_day=d.day)
+    for seat in sorted(machines):
+        rules = machines[seat]["rules"]
+        for key in sorted(rules, key=lambda k: rules[k]["name"]):
+            if not any(rules[key]["writes"].values()):
+                attempt((seat, key), True)
+    return queued, reader
+
+
 def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message, exec_post,
                  resolve_seat_fn):
-    """Execute E10 machine policies in seeded seat order (`state['today']['order']`) with live state reads.
-
-    Each rule evaluates `when` live; if True runs `do`, if False runs `else` (if non-empty).
-    Stops a rule at its first refusal (leaving the successful prefix intact).
-    """
+    """Settle against the post-manual economy before executing the seeded action queue."""
     state = d.state
     if not A.on(state, "machines"):
         return
-    day = state["day"]
-    # Every seat's (actions_left, hall_actions), kept current as rules run: a signal evaluated live for a reader
-    # sees its OWNER's remaining actions.
-    seat_actions = {}
-    for s in state["seats"]:
-        h = hall_actions_of(state, s)
-        seat_actions[s] = (max(0, R.ACTIONS_PER_DAY - used.get(s, 0)) + h, h)
-    live_env = None
+    day = d.day
+    allowances = {}
+    for seat in state["seats"]:
+        halls = hall_actions_of(state, seat)
+        allowances[seat] = max(0, R.ACTIONS_PER_DAY - used.get(seat, 0)) + halls, halls
+    queued, reader = _settle(d, allowances)
+    # No economic handler ran during settle. Keep its inputs for queued argument expressions.
+    snapshot = dict(state)
+    if any(stop for _, _, stop in queued.values()):
+        snapshot.update({k: deepcopy(state[k]) for k in ("orders", "traders", "buildings", "messages", "castle")
+                         if k in state})
+        snapshot["seat"] = {s: {**v, "stock": dict(v["stock"]), "listings": deepcopy(v["listings"]),
+                                "auto": {**v["auto"], "flags": deepcopy(v["auto"]["flags"])}}
+                            for s, v in state["seat"].items()}
     for turn, seat in enumerate(state["today"]["order"]):
         a = state["seat"][seat]["auto"]
-        m = a.get("machine")
-        if not m or not m["rule_order"]:
-            continue
-        hall_extra = hall_actions_of(state, seat)
-        actions_left = max(0, R.ACTIONS_PER_DAY - used.get(seat, 0)) + hall_extra
+        m = a["machine"]
+        actions_left, hall_extra = allowances[seat]
         reserves = m["reserves"]
-        if live_env is None:
-            live_env = make_live_signal_env(state, seat, seat_actions)
-            live_env["d"] = d
-        live_env["reader_seat"] = seat
-
-        for rid in list(m["rule_order"]):
-            rule = m["rules"].get(rid)
-            if rule is None:
+        for rid in m["rule_order"]:
+            if (seat, rid) not in queued:
                 continue
-            pub_rule = public_rule_ref(seat, rid)
-            if rid in m["paused"]:
-                _record_rule_history(m, rid, day, {"outcome": "paused", "reason": "paused today"})
-                continue
-            if m["budget_hit"]:
-                _record_rule_history(m, rid, day, {"outcome": "skipped", "reason": "evaluation budget exceeded"})
-                continue
-
-            remaining = max(0, seat_node_budget(state) - m["nodes_used"])
-            ctx = EvalContext(state, seat, budget=remaining, actions_left=actions_left, hall_actions=hall_extra,
-                              reserves=reserves, signal_env=live_env, trace_reads=True)
-            try:
-                cond = evaluate(rule["when"], ctx)
-                if cond is MISSING:
-                    raise EvalError("condition depends on a missing or broken signal")
-                if not isinstance(cond, bool):
-                    raise EvalError(f"when must evaluate to boolean, got {type(cond).__name__}")
-            except BudgetExceeded as why:
-                m["nodes_used"] += ctx.nodes_used
-                m["budget_hit"] = True
-                d.event("policies", "policy_fired", seat,
-                        policy=pub_rule, name=rule["name"], version=rule["version"], trigger="expr",
-                        do="none", branch="do", outcome="refused", failed_step=None, reason=str(why)[:200],
-                        allowance_left=actions_left, outflow_value=0, steps_ok=0, steps_total=len(rule["do"]),
-                        eval_nodes=ctx.nodes_used, reads=ctx.reads)
-                _record_rule_history(m, rid, day, {"outcome": "refused", "reason": str(why)[:200]})
-                continue
-            except EvalError as why:
-                m["nodes_used"] += ctx.nodes_used
-                d.event("policies", "policy_fired", seat,
-                        policy=pub_rule, name=rule["name"], version=rule["version"], trigger="expr",
-                        do="none", branch="do", outcome="refused", failed_step=None, reason=str(why)[:200],
-                        allowance_left=actions_left, outflow_value=0, steps_ok=0, steps_total=len(rule["do"]),
-                        eval_nodes=ctx.nodes_used, reads=ctx.reads)
-                _record_rule_history(m, rid, day, {"outcome": "refused", "reason": str(why)[:200]})
-                continue
-
-            branch = "do" if cond else "else"
-            steps = rule[branch]
-            if not steps:
-                m["nodes_used"] += ctx.nodes_used
-                if ctx.reads:
-                    d.event("policies", "policy_evaluated", seat,
-                            policy=pub_rule, name=rule["name"], version=rule["version"],
-                            matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
-                continue
-
-            # Emit parent `policy_fired` event before child events so chronological ordering has parent -> children,
-            # then finalize outcome/stats on that same event dict once all steps finish.
-            first_verb = steps[0][0].strip().lower()
-            rule_eid = d.event("policies", "policy_fired", seat,
-                               policy=pub_rule, name=rule["name"], version=rule["version"], trigger="expr",
-                               do=first_verb, branch=branch, outcome="applied", failed_step=None, reason="",
-                               allowance_left=actions_left, outflow_value=0, steps_ok=0, steps_total=len(steps),
-                               eval_nodes=0, reads=[])
-            parent_ev = d.events[-1]
-
-            steps_ok = 0
-            failed_step = None
-            reason = ""
+            parent_ev, steps, stop = queued[seat, rid]
+            data = parent_ev["data"]
+            pub_rule, rule_eid = data["policy"], parent_ev["eid"]
+            steps_ok, reason, failed_step = data["steps_ok"], data["reason"], data["failed_step"]
             outflow_val = 0
-
-            for idx, step in enumerate(steps):
+            ctx = _context(snapshot, seat, m, allowances, reader)
+            for idx in range(stop):
+                step = steps[idx]
                 verb = step[0].strip().lower()
+                if verb in WRITE_OPS:
+                    continue
                 is_econ = verb in ECON_VERBS
                 if is_econ and actions_left <= 0:
                     failed_step, reason = idx, "no actions left"
                     break
-                ctx.actions_left = actions_left
                 try:
                     # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
                     if ctx.nodes_used >= ctx.budget:
@@ -2412,7 +2133,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                     if is_econ:
                         # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
                         actions_left -= 1
-                    # All argument reads see the allowance before this step.
+                    # Arguments use the snapshot. The handlers below check the current economy.
                     if verb == "priority":
                         eval_args = [step[1]]
                     elif verb == "group_message":
@@ -2512,16 +2233,6 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             if not 1 <= credits <= hi:
                                 raise EvalError(f"compute credits must be 1..{hi}")
                             a["give_policy"][to] = a["give_policy"].get(to, 0) + credits
-                        elif verb in ("set_signal", "add_signal", "pulse", "clear_signal"):
-                            ref = _check_str(eval_args[0], verb)
-                            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
-                            owner = resolve_seat_fn(state, owner) if owner != seat else seat
-                            op_name = {"set_signal": "set", "add_signal": "add", "pulse": "pulse",
-                                       "clear_signal": "clear"}[verb]
-                            val = eval_args[1] if len(eval_args) == 2 else None
-                            write_signal(d, seat, owner, name, op_name, val,
-                                         writer_kind="policy", writer_ref=pub_rule, cause_eid=rule_eid,
-                                         phase="policies")
                         elif verb == "wake":
                             effort = None
                             if eval_args:
@@ -2551,18 +2262,16 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                     # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop rule at first refusal
                     failed_step, reason = idx, str(why)[:200]
                     break
-                finally:
-                    seat_actions[seat] = (actions_left, hall_extra)
 
             m["nodes_used"] += ctx.nodes_used
-            outcome = "applied" if failed_step is None else ("partial" if steps_ok > 0 else "refused")
+            outcome = "applied" if not reason else ("partial" if steps_ok > 0 else "refused")
             parent_ev["data"].update(
                 outcome=outcome, failed_step=failed_step, reason=reason,
                 allowance_left=actions_left, outflow_value=outflow_val,
-                steps_ok=steps_ok, eval_nodes=ctx.nodes_used, reads=ctx.reads,
+                steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
             )
-            _record_rule_history(m, rid, day, {"branch": branch, "outcome": outcome, "reason": reason,
-                                               "steps_ok": steps_ok, "steps_total": len(steps)})
+            _record_rule_history(m, rid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
+                                               "steps_ok": steps_ok, "steps_total": data["steps_total"]})
 
 
 # ---------------------------------------------------------------- M5: introspection helpers for wake & observer
@@ -2610,6 +2319,8 @@ def external_refs_of_seat(state, seat):
             if owner is None or owner == seat:
                 continue
             tsid, _ = resolve_signal(state, owner, raw_name)
+            if tsid is None and raw_owner is None:
+                continue
             key = (owner, tsid if tsid is not None else raw_name)
             if key not in seen:
                 seen.add(key)

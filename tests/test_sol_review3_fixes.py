@@ -38,17 +38,13 @@ def sql(path, statement, *args):
         return db.execute(statement, args).fetchall()
 
 
-def test_1_untaken_branch_closes_possible_cycle_in_both_phases():
+def test_1_untaken_branch_closes_possible_number_cycle_at_save():
     rule = {"name": "record", "when": True, "do": [["set_signal", "seen", ["sig", "a"]]]}
     signals = [computed("a", ["sig", "b"]), computed("b", ["if", True, ["sig", "d"], ["sig", "a"]]),
                computed("d", 4), {"name": "seen", "kind": "counter", "initial": -1}]
     state, _ = E.play_day(game(), {SEATS[0]: machine(signals, [rule])})
-    state, events = E.play_day(state, {})
-    a = next(e["data"] for e in events if e["type"] == "signal_evaluated" and e["data"]["name"] == "a")
-    b = M.resolve_signal(state, SEATS[0], "b")[1]
-    seen = M.resolve_signal(state, SEATS[0], "seen")[1]
-    assert (a["number"], b["value"], seen["live_value"]) == (0, 4, 0)
-    assert a["reads"][0]["mode"] == "cycle_prev"
+    refusal = next(row["text"] for row in state["log"][SEATS[0]] if "same-day loop" in row["text"])
+    assert "Agent-1/a" in refusal and "Agent-1/b" in refusal
     assert 'every branch and "this_seat" candidate counts' in W.manual(state["switches"])
 
 
@@ -74,6 +70,7 @@ def test_2_refuses_selector_returned_signal_names_on_save(op, selector):
     seat = SEATS[0]
     expr = [op, [selector, "bread"]]
     state, _ = E.play_day(game(), {seat: machine([computed("o1", 2)])})
+    state, _ = E.play_day(state, {})
     state = E.open_day(state)
     assert M.evaluate(["first_order", "bread"], M.EvalContext(state, seat)) == "o1"
     assert M.resolve_signal(state, seat, "o1")[1]["value"] == 2
@@ -93,17 +90,17 @@ def test_3_refuses_cross_product_and_meters_literal_dependencies(monkeypatch):
         M.validate_signal_patch(game(), seat, {"set": [computed("many", old_cross_product)]})
 
     share = 12
-    monkeypatch.setattr(M, "NODE_BUDGET_PER_DAY", share * len(SEATS))
     all_seats = ["count_seats", ["sig", ["this_seat"], "source"]]
     state, _ = E.play_day(game(), {
         s: machine([computed("source", True)] + ([computed("count", all_seats)] if s == seat else []))
         for s in SEATS
     })
-    opened = E.open_day(state)
+    monkeypatch.setattr(M, "NODE_BUDGET_PER_DAY", share * len(SEATS))
+    opened, ev = E.play_day(state, {})
     m = opened["seat"][seat]["auto"]["machine"]
     assert M.resolve_signal(opened, seat, "count")[1]["value"] is None
     assert m["budget_hit"]
-    assert m["nodes_used"] == share
+    assert m["nodes_used"] == share == sum(e["data"].get("eval_nodes", 0) for e in ev if e["seat"] == seat)
     additional = [computed("count2", all_seats), computed("count3", all_seats)]
     with pytest.raises(M.InvalidMachine, match="signal dependencies exceed"):
         M.validate_signal_patch(opened, seat, {"set": additional})
@@ -236,7 +233,7 @@ def test_6_action_arguments_see_one_pre_step_allowance():
     assert firing["outcome"] == "refused"
     assert firing["allowance_left"] == 3
     assert not any(e["type"] == "resource_flow" and e["data"]["cause"] == "give" for e in events)
-    assert M.resolve_signal(state, seat, "seen")[1]["live_value"] == 3
+    assert M.resolve_signal(state, seat, "seen")[1]["live_value"] == 4
 
 
 def test_7_policy_read_trace_links_through_live_computed_signals():
@@ -257,7 +254,7 @@ def test_7_policy_read_trace_links_through_live_computed_signals():
     latch = by_id[mid["data"]["reads"][0]["cause_eid"]]
     assert exists["cause_eid"] == value["cause_eid"] == latch["eid"]
     assert [e["data"]["name"] for e in (leaf, mid, latch)] == ["leaf", "mid", "off"]
-    assert [e["phase"] for e in (leaf, mid, latch)] == ["policies", "policies", "signals"]
+    assert [e["phase"] for e in (leaf, mid, latch)] == ["policies", "policies", "policies"]
 
 
 def test_8_fill_and_give_trace_their_own_verb_and_request():

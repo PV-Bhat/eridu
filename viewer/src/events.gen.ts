@@ -184,6 +184,17 @@ export interface SignalEvaluatedData {
   reads?: Array<Record<string, unknown>>;
 }
 
+export interface MachineWorkData {
+  stage: string;
+  eval_nodes: number;
+}
+
+export interface SignalConflictData {
+  signal: string;
+  writers: Array<string>;
+  operations?: Array<unknown>;
+}
+
 export interface SignalWrittenData {
   signal: string;
   name: string;
@@ -192,6 +203,7 @@ export interface SignalWrittenData {
   old_value: boolean | number | null;
   new_value: boolean | number | null;
   writer_seat: string;
+  writers?: Array<string>;
   writer_kind: string;
   writer_ref: string;
 }
@@ -220,6 +232,7 @@ export interface WakeScheduledData {
 }
 
 export interface PolicyEvaluatedData {
+  reason?: string;
   policy: string;
   name: string;
   version: number;
@@ -348,6 +361,8 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "day_aborted"; seat: string | null; data: DayAbortedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "day_tried"; seat: string | null; data: DayTriedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "signal_evaluated"; seat: string | null; data: SignalEvaluatedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "machine_work"; seat: string | null; data: MachineWorkData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "signal_conflict"; seat: string | null; data: SignalConflictData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "signal_written"; seat: string | null; data: SignalWrittenData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "policy_fired"; seat: string | null; data: PolicyFiredData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "wake_scheduled"; seat: string | null; data: WakeScheduledData; provenance: Provenance; eid?: string; cause_eid?: string }
@@ -368,5 +383,5 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance; eid?: string; cause_eid?: string };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

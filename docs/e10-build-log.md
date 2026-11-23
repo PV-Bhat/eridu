@@ -233,3 +233,45 @@ The earlier cycle tests use the new literal syntax and still check both definiti
 `python -m pytest -q tests` passed all 494 tests. The viewer type check and all 95 Vitest tests passed.
 All 13 selected mutations were killed. Two Python hash seeds produced identical engine output.
 Verification used mocks and bots.
+
+## Rebuild on the ninth-round model
+
+Manual actions finish before machines read the economy. The save check links literal signal names and IDs across seats. It includes pending edits that other seats have already saved. Signals and rules in one edit pass or fail together. Iterative Tarjan finds the strongly connected components. A negative edge or a numeric feedback path refuses the edit and names the signals and rules involved. A previous-day read adds no dependency to today's graph.
+
+The day uses the saved component order. A positive loop starts off and uses a worklist until its values stop changing. Rules with no signal outputs can wait until all signals settle. The queue then follows the seeded turns and each seat's explicit rule order. Guards, computed signals and action arguments see the post-manual economy. The action handlers check current holdings, reserves, allowance and quotas.
+
+Manual and policy writes count together. One counter add can have several identical writers and still increment only once. A conflict keeps the starting value and records the writers and operations. Writes survive later queue refusals. Pulse history now distinguishes consecutive on days from a new rise. The morning wake gate checks the previous settle before opening today's signals.
+
+The viewer follows recorded causes from a read through a writable signal to its writers. The wake omits missing candidates in a `this_seat` scan and still shows an explicit missing seat/name reference. Restart recovery closes interrupted tries and checks the saved failure streak and try count before probing a model.
+
+### Changed test expectations
+
+- The numeric, negative, `rose` and untaken-branch cycle tests in `test_machine_signals.py`, `test_sol_review2_fixes.py` and `test_sol_review3_fixes.py` now identify the refused edit. The combined journal, castle and lookup test in `test_sol_review_fixes.py` uses an explicit `prev` edge to keep its numeric feedback legal.
+- The pulse and owner-visibility tests now check the day of the write. The three-seat handoff in `test_machine_policies.py` and its export trace in `test_machine_tracing.py` schedule the wake on day 2 and observe it on day 3. The reserve-refusal test credits both the successful delivery and the pulse.
+- The wake node-count and selector-returned-name tests inspect computed values after settling. Opening the day spends zero expression nodes. The allowance regression expects another rule to read the same post-manual allowance. A refused gift still uses a queue slot.
+- The long-chain and zero-argument dispatch tests give installation a separate test allowance so they still reach the intended runtime exhaustion. The broken-expression test charges the failed computation to its signal and checks the rule's read links to that event.
+
+`tests/test_machine_settle.py` covers queue contention, conflicting writers, positive loops, budget exhaustion, restart recovery and filtered seat selectors. The randomized harness generates 2,508 seat machines across 19 games with 2 through 20 seats. Its slow evaluator computes transitive closure, then rescans every equation in a component until the values agree. The harness compares settled values and branches, reverses seat and rule listings, reconciles goods, money and credits, and replays journals under two Python hash seeds. Each generated seat has one rule that queues an economic transfer. Separate contention tests check cases where the specified queue order changes which gift succeeds.
+
+The full Python suite passed all 513 tests in 646.36 seconds. TypeScript passed its type check. Vitest passed all 96 tests in 10 files. All eight new settle mutations were killed. Verification used bots and mocks.
+
+### Benchmark
+
+Median milliseconds per day from `tools/bench_machines.py`. Timings include opening, resolving and serializing the engine day. The two journal rows also include runner or audit work.
+
+| Workload | Seats | ms/day |
+| --- | ---: | ---: |
+| Full 130,000 nodes | 20 | 389.7 |
+| Original 420 rules per seat, 61,671 nodes | 5 | 635.0 |
+| Full 130,000 nodes | 5 | 665.9 |
+| 10 signals and 12 rules per seat | 20 | 79.3 |
+| Dependency-heavy | 20 | 373.2 |
+| Dependency-heavy | 5 | 1,197.9 |
+| Mock runner with wakes and journal | 20 | 2,285.6 |
+| Audit replay | 20 | 3,800.2 |
+
+**The five-seat workloads missed the 500 ms target.** The shared budget remains 130,000 nodes. The benchmark checks that the policy workloads installed every requested rule. It preinstalls the dependency-heavy graphs for timing because a single save can exhaust its seat's graph-check allowance before installing them.
+
+### Open questions
+
+The remaining performance question is how to bring the five-seat day under 500 ms at the approved node count. No game limit changed for these measurements.

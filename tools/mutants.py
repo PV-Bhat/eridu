@@ -240,17 +240,8 @@ MUTANTS = [
      "if A.on(state, \"value_first\"):\n                back = cost                                                              # E10: no balance cap",
      "if False:\n                back = cost"),
     ("e10: budget check disabled", MACHINE,
-     "                if ctx.nodes_used >= ctx.budget:                # charge before running: never above the budget",
-     "                if False:"),
-    ("e10: owner-only write disabled", MACHINE,
-     "if writer_seat != owner:\n        raise InvalidWrite(f\"{writer_seat} cannot write {owner}'s signal {ref!r} (writes are owner-only)\")",
-     "if False:\n        raise InvalidWrite(\"off\")"),
-    ("e10: pulse does not rise", MACHINE,
-     "sig[\"rose\"] = fired                           # a pulse rises every day it fires",
-     "sig[\"rose\"] = False"),
-    ("e10: cycle fallback disabled", MACHINE,
-     "                                fallback = same_cycle or tkey in active_sigs",
-     "                                fallback = tkey in active_sigs"),
+     "if ctx.nodes_used >= ctx.budget:                # charge before running", "if False:                # charge before running"),
+    ("e10: owner-only write disabled", MACHINE, "if writer_seat != owner:", "if False:"),
     ("e10: policy reserves ignored on give", ENGINE,
      "if reserves and not _has_with_reserve(s, {good: qty}, reserves):\n                raise Refused(f\"giving {qty} {good} would cross your reserves\")",
      "if False:\n                raise Refused(\"off\")"),
@@ -282,24 +273,6 @@ MUTANTS = [
      "return max(1, NODE_BUDGET_PER_DAY // max(1, n))",
      "return 4_000"),
     # Sol's second review (tests/test_sol_review2_fixes.py)
-    ("e10: untaken branch left out of the graph", MACHINE,
-     "        stack.extend(arg for arg in reversed(args) if isinstance(arg, list))",
-     "        stack.extend(arg for arg in reversed(args[:2] if op == 'if' and args[0] is True else args) "
-     "if isinstance(arg, list))"),
-    ("e10: this_seat owners left out of the graph", MACHINE,
-     "    return seats if owner is None else (owner,)",
-     "    return () if owner is None else (owner,)"),
-    ("e10: rose cycle edges read today in policies", MACHINE,
-     "                        if op == \"rose\":\n                            if fallback:",
-     "                        if op == \"rose\":\n                            if fallback and is_morning:"),
-    ("e10: nested signal leaks its selector", MACHINE,
-     "                this_seat = saved_this\n                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (\n"
-     "                    saved_seat, saved_reserves, saved_acts, saved_hall)\n                del values[val_depth:]",
-     "                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (\n"
-     "                    saved_seat, saved_reserves, saved_acts, saved_hall)\n                del values[val_depth:]"),
-    ("e10: live signal sees the reader's actions", MACHINE,
-     "                        ctx.actions_left, ctx.hall_actions = acts if acts else (0, 0)",
-     "                        pass"),
     ("e10: lookup billed before its result is proved", RUNNER,
      "            if proved and pending is not None:", "            if pending is not None:"),
     ("e10: refund pays for a lookup", ENGINE,
@@ -324,9 +297,6 @@ MUTANTS = [
     ("e10: signal name expressions accepted", MACHINE,
      "        if op in _SIGNAL_READS and (not isinstance(args[-1], str)",
      "        if False and (not isinstance(args[-1], str)"),
-    ("e10: dependency work unmetered", MACHINE,
-     "        if charge:\n            m[\"nodes_used\"] += _dependency_cost(refs, seats)",
-     "        if False:\n            m[\"nodes_used\"] += _dependency_cost(refs, seats)"),
     ("e10: refused lookup outcome not saved", RUNNER,
      "            if outcome is not None:\n                db.execute(\"INSERT INTO outcomes",
      "            if outcome is not None and 'Nobody' not in (raw or ''):\n                db.execute(\"INSERT INTO outcomes"),
@@ -339,28 +309,37 @@ MUTANTS = [
     ("e10: mismatched call skips its proof spans", AUDIT,
      "            if \"spans\" in a and \"shown\" in a and hasattr(cur_wake, \"spans\")",
      "            if a[\"status\"] != \"mismatch\" and \"spans\" in a and \"shown\" in a and hasattr(cur_wake, \"spans\")"),
-    ("e10: live signal reads a spent step's allowance", MACHINE,
-     "                        actions_left -= 1",
-     "                        actions_left -= 1\n                        seat_actions[seat] = (actions_left, hall_extra)"),
-    ("e10: live signal reads lose their source event", MACHINE,
-     "mode=\"live_sig\", value=val, value_day=day, cause_eid=ceid",
-     "mode=\"live_sig\", value=val, value_day=day"),
     ("e10: gift child events drop their verb", ENGINE,
      "            details[\"verb\"] = \"fill\" if fill_msg_id is not None else verb",
      "            pass"),
     ("e10: malformed lookup accepts a known seat", MACHINE,
      "    if not valid_lookup_targets(targets):",
      "    if not isinstance(targets, list):"),
+    ("settle: read queue stock for arguments", MACHINE,
+     "ctx = _context(snapshot, seat, m, allowances, reader)", "ctx = _context(state, seat, m, allowances, reader)"),
+    ("settle: skip component node charge", MACHINE,
+     "ctx.nodes_used += 1\n            if is_rule:", "ctx.nodes_used += 0\n            if is_rule:"),
+    ("settle: allow negative feedback", MACHINE, "if negative or ids[dst] in numeric:", "if ids[dst] in numeric:"),
+    ("settle: allow numeric alias feedback", MACHINE, "if negative or ids[dst] in numeric:", "if negative:"),
+    ("settle: take first conflicting write", MACHINE, "if writes and all(w[:2] == writes[0][:2] for w in writes):",
+     "if writes:"),
+    ("settle: decide else early", MACHINE, "if (err or not value) and not final and not m[\"budget_hit\"]:",
+     "if False:"),
+    ("settle: drop worklist notification", MACHINE, "work.append(nxt)", "pass"),
+    ("settle: discard selector links", MACHINE, 'candidates = machines if owner == ["this_seat"]',
+     'candidates = () if owner == ["this_seat"]'),
+
 ]
 
 
 def run(only=None):
+    suite = ["tests/test_machine_settle.py"] if only == "settle:" else [*TESTS, "tests/test_machine_settle.py"]
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "repo"
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "runs", "__pycache__", "node_modules",
                                                                    "reference", "fixtures", "assets"))
-        base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *TESTS],
+        base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *suite],
                               cwd=copy, capture_output=True, text=True)
         if base.returncode != 0:
             print(base.stdout[-2000:], base.stderr[-2000:])
@@ -375,7 +354,7 @@ def run(only=None):
                 survived.append(name)
                 continue
             path.write_text(text.replace(old, new), encoding="utf-8")
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *TESTS],
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *suite],
                                cwd=copy, capture_output=True, text=True)
             path.write_text(text, encoding="utf-8")
             if r.returncode not in (0, 1):                  # pytest: 1 = tests failed; 2+ = could not run

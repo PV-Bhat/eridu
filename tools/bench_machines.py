@@ -60,6 +60,9 @@ def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
     sw = dict(PRESETS["guild_halls"])
     state = E.new_state(seats, 1, days=50, switches=sw)
     state, _ = E.play_day(state, machine_replies(seats, rules_per_seat, sigs_per_seat))
+    for seat in seats:
+        patch = state["seat"][seat]["auto"]["machine"]["pending_patch"]
+        assert len(patch["rules"]["set"]) == rules_per_seat and len(patch["signals"]["set"]) == sigs_per_seat
     return state
 
 
@@ -74,8 +77,12 @@ def build_dependency_world(n):
                         ["sig", ["this_seat"], name] for name in names
                     ]]]]})
     state = E.new_state(seats, 1, days=50, switches=dict(PRESETS["guild_halls"]))
-    replies = {seat: {"settings": {"machine": {"signals": {"set": signals}}}} for seat in seats}
-    state, _ = E.play_day(state, replies)
+    # Time a fully installed graph. One day's edit allowance cannot install this whole fixture.
+    machines = {seat: state["seat"][seat]["auto"]["machine"] for seat in seats}
+    for seat in seats:
+        patch = M.validate_signal_patch(state, seat, {"set": signals})
+        M.apply_signal_patch(state, seat, patch)
+    state["machine_plan"] = M.graph(state, machines, lambda n: None)
     return state
 
 
@@ -96,9 +103,10 @@ def bench_audit_replay(n=20, days=4, rules_per_seat=120, sigs_per_seat=15):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "run.sqlite"
         t0 = time.perf_counter()
-        RN.play(path, seats, 1, {s: MachineBot(s) for s in seats}, days=days, switches=dict(PRESETS["guild_halls"]))
+        final = RN.play(path, seats, 1, {s: MachineBot(s) for s in seats}, days=days, switches=dict(PRESETS["guild_halls"]))
         t1 = time.perf_counter()
         audit(path)
+        assert all(len(final["seat"][s]["auto"]["machine"]["rules"]) == rules_per_seat for s in seats)
         t2 = time.perf_counter()
     print(f"N={n:2d}  mock run {(t1 - t0) * 1000 / days:7.1f} ms/day (runner, wakes, journal)   "
           f"audit replay {(t2 - t1) * 1000 / days:7.1f} ms/day over {days} days")
@@ -141,6 +149,8 @@ def main():
     bench_full_day(heavy_20, trials=5)
     heavy_5 = build_saturated_world(n=5, rules_per_seat=420, sigs_per_seat=20)
     bench_full_day(heavy_5, trials=5)
+    print("\nN=5 saturation with cached signal reads:")
+    bench_full_day(build_saturated_world(n=5, rules_per_seat=960, sigs_per_seat=20), trials=5)
     print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
     realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
     bench_full_day(realistic, trials=7)

@@ -148,7 +148,7 @@ def _stop(path, day, reason, abort=None):
     raise RunStopped(f"day {day} not committed: {reason}. The run is stopped.")
 
 
-def _close_interrupted(path, day):
+def _close_interrupted(path, day, *, start=True):
     """Record every earlier try of `day` that neither committed nor aborted (the runner died in it) as aborted."""
     with closing(_db(path)) as db, db:
         tries = [t for (t,) in db.execute("SELECT try FROM tries WHERE day = ? UNION "
@@ -163,7 +163,7 @@ def _close_interrupted(path, day):
                          "SELECT try FROM aborted WHERE day = ? UNION SELECT try FROM tries WHERE day = ?)",
                          (day, day, day)).fetchone()
         nxt = (row[0] or 0) + 1
-        if nxt <= MAX_TRIES:
+        if start and nxt <= MAX_TRIES:
             db.execute("INSERT INTO tries VALUES (?, ?)", (day, nxt))
     return nxt
 
@@ -383,6 +383,21 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
             raise RunStopped(f"this run stopped on day {stopped[0]}: {stopped[1]}")
         head, state = journal.load()
         _recover_pin_stop(path, head + 1)
+        day = head + 1
+        with closing(_db(path)) as db:
+            failed = {s for (_, _, s), ok in _try_outcomes(db, "day = ?", (day,)).items() if not ok}
+            last = db.execute("SELECT MAX(t) FROM (SELECT try AS t FROM tries WHERE day = ? UNION "
+                              "SELECT try FROM attempts WHERE day = ? UNION SELECT try FROM aborted WHERE day = ?)",
+                              (day, day, day)).fetchone()[0]
+        if failed:
+            streaks = _streaks(path, head)
+            for seat in sorted(failed):
+                if streaks[seat] + 1 >= STREAK_LIMIT:
+                    _close_interrupted(path, day, start=False)
+                    _stop(path, day, f"{seat} would fail {streaks[seat] + 1} days in a row")
+        if last and last >= MAX_TRIES:
+            _close_interrupted(path, day, start=False)
+            _stop(path, day, f"day {day} was tried {MAX_TRIES} times")
         model_pins = pin_models(path, backends, probe) if probe else pins(path)
         state = state if head else E.new_state(seats, seed, days, sw)
         lock_for = _limits(per_provider)

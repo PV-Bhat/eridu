@@ -137,17 +137,19 @@ grows as needed to show your whole machine without crowding out your inbox or ro
 SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes start tomorrow).
 Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-120 chars).
 Four kinds:
-- "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. Evaluated every morning across
-  all seats in dependency order, so cross-agent chains resolve the same day.
-  A link in a possible cycle of "sig" or "rose" reads uses yesterday's value, and every branch and "this_seat" candidate counts.
-  Rules use the same cycle rule when they read a computed signal. Dependency checks use the daily evaluation budget.
-  Deleting a signal never blocks the owner; readers see it marked BROKEN until updated.
+- "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. All rules and computed signals
+  read the economy after manual actions. A deleted signal shows as BROKEN to its readers.
+  At save, every branch and "this_seat" candidate counts. A loop of positive boolean reads can settle:
+  it starts off and stays off until an input turns it on. The save fails if a loop can turn itself off,
+  tests a value under not, compares it, uses rose, or feeds back a number. Use prev to read yesterday
+  and break the loop. The check includes other seats and names the loop.
 - "latch": {{"name": "need_help", "kind": "latch", "initial"?: false}}. Held boolean; owner writes set/clear.
-- "pulse": {{"name": "ping_a3", "kind": "pulse"}}. One-day boolean; owner pulses it, it is true and RISES next morning
-  (every time it is pulsed), then auto-clears.
+- "pulse": {{"name": "ping_a3", "kind": "pulse"}}. A pulse turns on today and clears at the end of the day.
 - "counter": {{"name": "steps", "kind": "counter", "initial"?: 0}}. Integer; owner writes set/add/clear.
-Only the owner can write its writable signals (zero economic actions). Your own later rules see your write the same day;
-other seats see it the next morning. You may also write your own signals immediately in a reply via
+Only the owner can write its writable signals (zero economic actions). Every seat sees the settled value today.
+Manual and rule writes count together. Identical operations and values count once. If any differ, the signal
+keeps its starting value and the trace records a conflict. A rose means off at yesterday's close and on now.
+Include manual writes in your reply via
 "settings.machine.write": [{{"signal": name_or_id, "op": "set"|"add"|"pulse"|"clear", "value"?: ...}}].
 Editing a machine by patch preserves untouched signals and their values.
 
@@ -161,7 +163,7 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   ["reserve", good], ["count", type, level?], ["count_ge", type, level], ["pending", type], ["building_slots"],
   ["can_afford", type, level?].
 - Settlement & castle: ["settlement", good], ["shortage"], ["wealth"], ["score"], ["castle_level"], ["castle_needs", good].
-- Listings, orders & traders (live reads during policies):
+- Listings, orders & traders:
   ["listing", seat, good], ["best_listing", good], ["listing_avail", good],
   ["first_order", good], ["order_needs", order, good], ["order_needs", good], ["order_deadline", order],
   ["trader_open", good?], ["best_trader", good], ["trader_price", visit?, good], ["trader_avail", visit?, good],
@@ -177,8 +179,12 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
 
 RULES ("settings.machine.rules": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
 Each rule: {{"id"?: "r1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
-Rules run in the policies phase (after manual actions, before production) in seeded seat order with LIVE state reads.
-A rule stops at its first refused step (put set_signal, pulse or wake AFTER economic actions for durable handoffs).
+Manual actions run first. The machine takes one snapshot of the economy. Rules and signals then settle
+across all seats. A rule fires once at most. Its else runs only when no remaining writer can change the result.
+Signal writes take effect during settling. Other steps wait in a queue. Seats take their seeded turns, and each
+seat follows its rule order. The engine checks each queued step when it runs. A refusal stops that rule's
+remaining queued steps. Its signal write still counts even if its gift fails. Check next day with prev or your stock.
+Production follows the queue. A wake rule checks today's rises at tomorrow's open.
 - Economic actions (share your {R.ACTIONS_PER_DAY} daily actions plus guild hall actions; refused still uses one):
   ["build", type], ["upgrade", target], ["demolish", target], ["give", seat, good, qty], ["take", seat, good, qty],
   ["deliver", order|"castle", good, qty], ["sell", visit, good, qty], ["fill", good, max_qty].
@@ -201,7 +207,7 @@ Unknown names and your own seat are never charged.{castle}
 WORKED EXAMPLES:
 1. "If a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me":
 {owner_rule}
-2. A machine that sets priority, delivers to orders, sells to traders, builds a kiln, and does a durable cross-agent handoff:
+2. A machine that sets priority, delivers to orders, sells to traders, builds a kiln, and signals another seat:
 {worked_machine}"""
 
 
@@ -628,8 +634,6 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
         parts.append(f"prev={_fmt_val(sig['prev_value'])}")
     if sig["rose"]:
         parts.append("ROSE")
-    if sig["cycle_fallback"]:
-        parts.append("[cycle: prev day]")
     if sig["kind"] != "computed" and sig["last_write_day"]:
         parts.append(f"written d{sig['last_write_day']}")
     if sig["kind"] == "computed" and not external:
@@ -834,7 +838,7 @@ def render(state, seat, history=()):
         budget = M.seat_node_budget(state)
         sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{budget}"
                 + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
-                + f"; morning today: {m['nodes_used']}"
+                + "; today settles after manual actions"
                 + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
         if m["reserves"]:
             sec.add("reserves: " + E._fmt(m["reserves"]))

@@ -295,10 +295,11 @@ def open_day(state):
     A.activate(state, d)
     if A.on(state, "machines"):
         M.activate(state, d)
-    A.signal_pass(state, d)
-    if A.on(state, "machines"):
-        M.signal_pass(state, d)
+    else:
+        A.signal_pass(state, d)
     awake = A.wake_gate(state, d)
+    if A.on(state, "machines"):
+        M.begin_day(state)
     state["today"]["awake"] = awake
     state["today"]["effort"] = A.compute(state, d, awake)
     state["today"]["events"] = d.events
@@ -564,20 +565,12 @@ def _auto_settings(d, seat, settings):
         else:
             mp = settings["machine"]
             m = a["machine"]
-            if "signals" in mp:
+            if "signals" in mp or "rules" in mp:
                 try:
-                    norm = M.validate_signal_patch(state, seat, mp["signals"])
-                    m["pending_patch"] = {**(m["pending_patch"] or {}), "signals": norm}
-                    d.log(seat, "machine signals patch accepted; starts tomorrow")
+                    M.save_patch(d, seat, mp)
+                    d.log(seat, "machine patch accepted; starts tomorrow")
                 except M.InvalidMachine as why:
-                    refuse("machine_signals", why)
-            if "rules" in mp:
-                try:
-                    norm = M.validate_rules_patch(state, seat, mp["rules"])
-                    m["pending_patch"] = {**(m["pending_patch"] or {}), "rules": norm}
-                    d.log(seat, "machine rules patch accepted; starts tomorrow")
-                except M.InvalidMachine as why:
-                    refuse("machine_rules", why)
+                    refuse("machine", why)
             if "reserves" in mp:
                 try:
                     norm = M.validate_reserves(mp["reserves"])

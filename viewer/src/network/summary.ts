@@ -138,7 +138,7 @@ export { pointKey };
 
 const firingPoint = (f: Firing): Point => ({ day: f.day, seat: f.seat, what: `fire:${f.policy}`, eid: f.eid });
 
-function signalPoint(e: Extract<ObserverEvent, { type: "signal_evaluated" | "signal_written" }>): Point {
+function signalPoint(e: Extract<ObserverEvent, { type: "signal_evaluated" | "signal_written" | "signal_conflict" }>): Point {
   return { day: e.day, seat: e.seat!, what: `signal:${e.data.signal.split("/").at(-1)}`, eid: e.eid };
 }
 
@@ -252,8 +252,10 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   const signalSources = new Map<string, Point>();
   for (const day of events)
     for (const e of day)
-      if (e.eid && (e.type === "signal_evaluated" || e.type === "signal_written"))
+      if (e.eid && (e.type === "signal_evaluated" || e.type === "signal_written" || e.type === "signal_conflict"))
         signalSources.set(e.eid, signalPoint(e));
+      else if (e.eid && e.type === "policy_fired")
+        signalSources.set(e.eid, { day: e.day, seat: e.seat!, what: `fire:${e.data.policy}`, eid: e.eid });
   const act = new Map<string, Activity>();
   const add = (kind: ActivityKind, from: string, to: string, unit: Activity["unit"], day: number, n: number) => {
     const key = `${kind}:${from}->${to}`;
@@ -355,6 +357,13 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       l.closing += l.refunded - l.lookup;
     }
     for (const e of ev) {
+      if (e.type === "signal_written" || e.type === "signal_evaluated" || e.type === "signal_conflict") {
+        const causes = e.type === "signal_evaluated" ? [] : e.data.writers ?? [];
+        for (const id of new Set([...causes, e.cause_eid])) {
+          const cause = id && signalSources.get(id);
+          if (cause) links.push({ from: cause, to: signalPoint(e), proof: "proved", note: "Recorded signal cause" });
+        }
+      }
       if (e.type === "signal_evaluated") linkReads(links, e.data.reads ?? [], signalPoint(e), signalSources);
       if (e.type === "policy_evaluated")
         linkReads(links, e.data.reads, { day: d, seat: e.seat!, what: `evaluate:${e.data.policy}`, eid: e.eid }, signalSources);

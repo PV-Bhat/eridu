@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bounds, byId, CELL_PITCH, CELL_REACH, emptyLayout, extendLayout, groundTiles, hexDistance, HEX, homeCell,
-  layoutThrough, PLOTS_PER_CELL, spiral, yardPosition, type CityLayout } from "../src/city/layout";
+import { bounds, byId, CELL_PITCH, CELL_REACH, emptyLayout, extendLayout, groundTiles, hamletZone, hexDistance, HEX, homeCell,
+  homeSpiralIndices, layoutThrough, PLOTS_PER_CELL, spiral, yardPosition, type CityLayout } from "../src/city/layout";
 import { Run } from "../src/load";
 
 const files = import.meta.glob("../fixtures/bot-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
@@ -150,6 +150,46 @@ describe("the city layout", () => {
       for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const) expect(at.has(`${t.q + dq},${t.r + dr}`)).toBe(true);
     }
     expect(tiles.filter((t) => t.kind === "plaza")).toHaveLength(19);
+  });
+
+  it("distributes partial outer rings symmetrically around the plaza and places annexes near their home district", () => {
+    expect(homeSpiralIndices(3)).toEqual([1, 3, 5]); // equilateral triangle
+    expect(homeSpiralIndices(6)).toEqual([1, 2, 3, 4, 5, 6]); // full hexagon
+    expect(homeSpiralIndices(8)).toEqual([1, 2, 3, 4, 5, 6, 7, 13]); // full inner ring + balanced opposite pair
+    expect(homeSpiralIndices(12)).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15, 17]); // 6-pointed star
+    const seats = Array.from({ length: 8 }, (_, i) => `S${i}`);
+    const many = Array.from({ length: 18 }, (_, i) => ({ id: `b${i + 1}`, owner: "S1", type: "house" }));
+    const l = extendLayout(emptyLayout(seats), many);
+    const home = homeCell(l, "S1")!;
+    const annex = l.cells.find((c) => c.owner === "S1" && c.ordinal === 1)!;
+    expect(hexDistance(home.gx, home.gz, annex.gx, annex.gz)).toBe(1); // right beside its home hamlet
+  });
+
+  it("zones each hamlet deterministically: homes at the heart, workshops by the yard, fields at the outer edge", () => {
+    expect(hamletZone("house")).toBe("house");
+    expect(hamletZone("bakery")).toBe("processor");
+    expect(hamletZone("farm")).toBe("extractor");
+    const buildings = [
+      { id: "b1", owner: "A", type: "farm" },
+      { id: "b2", owner: "A", type: "bakery" },
+      { id: "b3", owner: "A", type: "house" },
+      { id: "b4", owner: "A", type: "flax field" },
+      { id: "b5", owner: "A", type: "kiln" },
+    ];
+    const l = extendLayout(emptyLayout(["A"]), buildings);
+    const home = homeCell(l, "A")!;
+    const yard = yardPosition(home);
+    const distCenter = (id: string) => { const p = l.plots.get(id)!; return Math.hypot(p.x - home.x, p.z - home.z); };
+    const distYard = (id: string) => { const p = l.plots.get(id)!; return Math.hypot(p.x - yard.x, p.z - yard.z); };
+    // The house takes the heart of the hamlet; fields sit at the outer edge; workshops stand nearest the yard.
+    expect(distCenter("b3")).toBe(0);
+    expect(distCenter("b1")).toBeGreaterThan(3);
+    expect(distCenter("b4")).toBeGreaterThan(3);
+    expect(distYard("b2")).toBeLessThan(distYard("b1"));
+    expect(distYard("b5")).toBeLessThan(distYard("b4"));
+    // Append-only: adding more buildings never moves existing ones.
+    const next = extendLayout(l, [...buildings, { id: "b6", owner: "A", type: "house" }, { id: "b7", owner: "A", type: "farm" }]);
+    for (const b of buildings) expect(next.plots.get(b.id)).toEqual(l.plots.get(b.id));
   });
 
   it("lays out the bot-run fixture, each day extending the day before", async () => {

@@ -1,15 +1,16 @@
 // The city's cosmetic layout (docs/build-plan.md, decision E2: the game has no space). Positions are derived only
-// from the seat order, building ownership and building IDs. They never mean adjacency or distance.
+// from the seat order, building ownership, building types and building IDs. They never mean adjacency or distance.
 //
 // The land is a field of hexes. A district is a cluster of 19 hexes: a middle hex and two rings. The clusters sit on
-// a hex spiral, one hex apart: the hexes between them are lanes, where paths may run and nothing is ever built.
-// Cluster 0, the centre, is the plaza for commissions. The next N clusters are the
-// seats' home districts, in manifest order. A building stands on its own hex: the middle hex first, then the rings
-// outwards. One hex of the first ring, at the front, is the district's yard, where its stockpiles stand, and the
-// hex in front of that is its door, where its paths leave. Beside the door stands the agent, alone on its own hex.
-// So a cluster holds 16 buildings. When a seat needs a 17th it gets the next free cluster on the spiral (an annex), so no
-// district has a plot limit. Buildings take hexes in order of their numeric ID and a placed building never moves:
-// `extendLayout` only appends.
+// a hexagonal lattice, one hex apart: the hexes between them are lanes, where paths may run and nothing is ever built.
+// Cluster 0, the centre, is the plaza for commissions. Home districts fill complete hexagonal rings around the plaza,
+// and any partial outermost ring is distributed evenly around the hexagon so the settlement reads as one balanced
+// hexagonal place. Inside each hamlet, homes cluster near the centre, workshops stand near the yard and road, and
+// fields/woodlots/pits sit along the outer edge. One hex of the first ring, at the front, is the district's yard,
+// where its stockpiles stand, and the hex in front of that is its door, where its paths leave. Beside the door stands
+// the agent, alone on its own hex. So a cluster holds 16 buildings. When a seat needs a 17th it gets the nearest free
+// cluster to its home district (an annex), so no district has a plot limit. Buildings take hexes in order of their
+// numeric ID and a placed building never moves: `extendLayout` only appends.
 
 export const HEX = 1; // world units from a hex's middle to the middle of a side: the KayKit hexes are 2 wide
 export const CELL_RINGS = 2; // rings of hexes around a cluster's middle hex
@@ -21,7 +22,7 @@ export const CELL_REACH = 2 * HEX * CELL_RINGS;
 export const CELL_PITCH = 2 * HEX * Math.sqrt(28);
 
 export interface Cell {
-  index: number; // position on the spiral
+  index: number; // position in layout.cells (0: plaza, 1..N: home districts, N+1..: annexes)
   gx: number; // the cluster's place among the clusters (hex coordinates)
   gz: number;
   q: number; // the middle hex (hex coordinates)
@@ -90,11 +91,76 @@ export const POST_HEX = spiral(POST);
 export const SLOT_ORDER: readonly (readonly [number, number])[] =
   Array.from({ length: CELL_HEXES }, (_, i) => i).filter((i) => i !== YARD && i !== DOOR && i !== POST).map(spiral);
 
-function makeCell(index: number, owner: string | null, ordinal: number): Cell {
-  const [gx, gz] = spiral(index);
+// Hamlet zoning: each building category prefers its own area of the 16-hex cluster (all 16 slots are listed as a
+// fallback so a district never wastes space).
+//   Heart (grouped homes):         0=(0,0), 3=(-1,0), 4=(0,-1), 5=(1,-1), 15=(2,-1), 8=(-2,2)
+//   Roadside (workshops by yard):  1=(1,0), 2=(-1,1), 6=(2,0), 7=(-1,2)
+//   Outer edge (fields/pits/wood): 11=(-1,-1), 12=(0,-2), 13=(1,-2), 10=(-2,0), 9=(-2,1), 14=(2,-2)
+const ZONE_SLOTS: Record<"house" | "processor" | "extractor" | "default", readonly number[]> = {
+  house: [0, 3, 4, 5, 15, 8, 1, 2, 6, 7, 11, 12, 13, 10, 9, 14],
+  processor: [1, 2, 6, 7, 0, 5, 3, 15, 8, 4, 14, 9, 13, 10, 12, 11],
+  extractor: [11, 12, 13, 10, 9, 14, 8, 15, 4, 3, 5, 2, 1, 7, 6, 0],
+  default: Array.from({ length: PLOTS_PER_CELL }, (_, i) => i),
+};
+
+const PROCESSORS: ReadonlySet<string> = new Set(["bakery", "weavery", "kiln", "joinery"]);
+const EXTRACTORS: ReadonlySet<string> = new Set(["farm", "flax field", "woodlot", "clay pit"]);
+
+/** Which hamlet zone a building type prefers. Decoration only. */
+export function hamletZone(type?: string): "house" | "processor" | "extractor" | "default" {
+  if (!type) return "default";
+  if (type === "house") return "house";
+  if (PROCESSORS.has(type)) return "processor";
+  if (EXTRACTORS.has(type)) return "extractor";
+  return "default";
+}
+
+function makeCellAt(index: number, gx: number, gz: number, owner: string | null, ordinal: number): Cell {
   // The middles step by these two hex vectors: six hexes apart, so a ring of lane hexes lies between two clusters.
   const q = 4 * gx - 2 * gz, r = 2 * gx + 6 * gz;
   return { index, gx, gz, q, r, owner, ordinal, ...hexPosition(q, r) };
+}
+
+/**
+ * Balanced spiral indices for `n` home districts around the plaza (index 0). Complete hexagonal rings fill in full;
+ * a partial outermost ring spreads its districts evenly around the hexagon instead of clumping on one side.
+ */
+export function homeSpiralIndices(n: number): number[] {
+  const out: number[] = [];
+  let left = n, ring = 1, first = 1;
+  while (left > 0) {
+    const size = 6 * ring;
+    const take = Math.min(left, size);
+    if (take === size) {
+      for (let j = 0; j < size; j++) out.push(first + j);
+    } else {
+      for (let j = 0; j < take; j++) out.push(first + Math.floor((j * size) / take));
+    }
+    left -= take;
+    first += size;
+    ring++;
+  }
+  return out;
+}
+
+/** Pick the unoccupied cluster slot nearest to `home`, keeping the settlement compact and hexagonal. */
+function nextAnnexCoords(cells: readonly Cell[], home: Cell): [number, number] {
+  const taken = new Set(cells.map((c) => `${c.gx},${c.gz}`));
+  let maxRing = 1;
+  for (const c of cells) maxRing = Math.max(maxRing, hexDistance(0, 0, c.gx, c.gz));
+  const limit = 1 + 3 * (maxRing + 1) * (maxRing + 2);
+  let best: [number, number] | null = null;
+  let bestScore = Infinity;
+  for (let i = 1; i < limit; i++) {
+    const [gx, gz] = spiral(i);
+    if (taken.has(`${gx},${gz}`)) continue;
+    const score = hexDistance(home.gx, home.gz, gx, gz) * 100 + hexDistance(0, 0, gx, gz) * 12 + i * 1e-4;
+    if (score < bestScore) {
+      bestScore = score;
+      best = [gx, gz];
+    }
+  }
+  return best ?? spiral(cells.length);
 }
 
 /** World position of one slot of a cell. */
@@ -114,7 +180,14 @@ export function yardPosition(cell: Cell): { x: number; z: number } {
 }
 
 export function emptyLayout(seats: readonly string[]): CityLayout {
-  const cells = [makeCell(0, null, 0), ...seats.map((s, i) => makeCell(i + 1, s, 0))];
+  const indices = homeSpiralIndices(seats.length);
+  const cells = [
+    makeCellAt(0, 0, 0, null, 0),
+    ...seats.map((s, i) => {
+      const [gx, gz] = spiral(indices[i]!);
+      return makeCellAt(i + 1, gx, gz, s, 0);
+    }),
+  ];
   return { seats: [...seats], cells, plots: new Map(), used: Object.fromEntries(seats.map((s) => [s, 0])), unplaced: [] };
 }
 
@@ -128,9 +201,10 @@ export const byId = (a: string, b: string) => idNumber(a) - idNumber(b) || (a < 
 
 /**
  * Place every building the layout has not seen, in order of numeric ID. Nothing already placed changes, so the
- * layout of day d extends the layout of day d - 1.
+ * layout of day d extends the layout of day d - 1. When `type` is provided, buildings pick the first free hex in
+ * their hamlet zone (houses in the core, workshops by the yard and road, fields and extractors at the outer edge).
  */
-export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: string; owner: string }>): CityLayout {
+export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: string; owner: string; type?: string }>): CityLayout {
   const fresh = [...buildings].filter((b) => !layout.plots.has(b.id) && !layout.unplaced.includes(b.id))
     .sort((a, b) => byId(a.id, b.id));
   if (!fresh.length) return layout;
@@ -140,6 +214,10 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: strin
   const unplaced = [...layout.unplaced];
   const owned = new Map<string, Cell[]>();
   for (const c of cells) if (c.owner !== null) (owned.get(c.owner) ?? owned.set(c.owner, []).get(c.owner)!)[c.ordinal] = c;
+  const takenSlots = new Map<number, Set<number>>();
+  for (const p of plots.values()) {
+    (takenSlots.get(p.cell) ?? takenSlots.set(p.cell, new Set()).get(p.cell)!).add(p.slot);
+  }
   for (const b of fresh) {
     const mine = owned.get(b.owner);
     if (!mine) {
@@ -150,11 +228,15 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: strin
     const ordinal = Math.floor(n / PLOTS_PER_CELL);
     let cell = mine[ordinal];
     if (!cell) {
-      cell = makeCell(cells.length, b.owner, ordinal);
+      const [gx, gz] = nextAnnexCoords(cells, mine[0]!);
+      cell = makeCellAt(cells.length, gx, gz, b.owner, ordinal);
       cells.push(cell);
       mine[ordinal] = cell;
     }
-    const slot = n % PLOTS_PER_CELL;
+    const taken = takenSlots.get(cell.index) ?? takenSlots.set(cell.index, new Set()).get(cell.index)!;
+    const prefs = ZONE_SLOTS[hamletZone(b.type)];
+    const slot = prefs.find((s) => !taken.has(s)) ?? (n % PLOTS_PER_CELL);
+    taken.add(slot);
     plots.set(b.id, { building: b.id, seat: b.owner, cell: cell.index, slot, ...slotPosition(cell, slot) });
     used[b.owner] = n + 1;
   }
@@ -163,7 +245,7 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: strin
 
 /** The layout after a run of days: the fold of `extendLayout` over each day's buildings, in day order. */
 export function layoutThrough(seats: readonly string[],
-  days: Iterable<Record<string, { id: string; owner: string }>>): CityLayout {
+  days: Iterable<Record<string, { id: string; owner: string; type?: string }>>): CityLayout {
   let layout = emptyLayout(seats);
   for (const buildings of days) layout = extendLayout(layout, Object.values(buildings));
   return layout;

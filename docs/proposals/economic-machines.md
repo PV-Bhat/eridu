@@ -76,8 +76,11 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 **Where the reviewers differ, and Claude's choice (the owner may overrule):**
 - **Cycles between signals.** Sol: authors must mark a feedback read as "previous day", and the engine refuses an unmarked cycle. Neon: the engine finds every cycle (strongly connected components); every link inside a cycle reads yesterday's value, every other link today's. **Claude's choice: Neon's,** because the owner wants networks no single agent understands: under Sol's rule, another agent's edit could close a cycle through your signals and get your machine refused. Sol's explicit "previous day" read is added as well, for deliberate feedback.
 
+**The owner's decision (2026-11-23, fourth round):** the castle keeps a limit (up to 5 rules and signals), because otherwise it would give unlimited signals and policies at no cost. The point of the castle is a **common treasury that does not depend on any agent.** Every other policy and signal is owned by an agent.
+
+**Is the castle machine worth building? (Claude, the owner asked.)** In a swarm that shares one score, most of it can be done by an ordinary agent's policies: an agent can hold deposits and run bounty and feeding rules as a "bank". What only the castle gives: **commitment** (its rules change only by majority, so other agents' machines can build on them; a bank agent can rewrite or delete its rules at any time), **independence** (the treasury is in no agent's stock, reserves or needs), and a bounded capacity of its own. So the castle machine tests institutions, a different question from the core one, and it is the costliest part of E10 to build. Claude's recommendation: build in stages, (1) agents' machines with full power, public signal networks with tracing, guild halls and castle level 1; (2) the castle machine (level 2) when runs show swarms appointing a bank or planner agent whose changing rules hurt the others. Level 2 stays designed here.
+
 **Open, for the owner:**
-- **The castle's rule count:** the owner set "up to 5"; Sol reads "no limits" as covering the castle too.
 - **The castle's own actions:** both want them bounded so a treasury-funded castle cannot replace guild halls as a free logistics hub. By what: a fixed share, the castle's level, or guild halls (staffed workers) as for agents?
 
 **Open, for the owner (no proposed numbers):**

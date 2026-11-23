@@ -82,13 +82,131 @@ class _Section:
 
 # ---------------------------------------------------------------- the manual
 
+def _manual_machines(sw):
+    """E10 manual section when `machines` is switched on: typed JSON expression grammar, public signal networks,
+    full policy actions, reserves, pause, in-turn machine lookups, optional castle L1 + guild halls, and worked examples."""
+    owner_rule = json.dumps({
+        "name": "cloth_trader_handoff",
+        "when": ["and", ["trader_open"], ["has_request", "Agent-4", "cloth"]],
+        "do": [["give", "Agent-4", "cloth", 6], ["wake", "medium"]],
+    }, separators=(",", ":"))
+    worked_machine = json.dumps({
+        "reserves": {"bread": 4, "coin": 5},
+        "signals": {"set": [
+            {"name": "can_build_kiln", "kind": "computed", "expr": ["can_afford", "kiln"]},
+            {"name": "sent_cloth", "kind": "pulse"},
+            {"name": "deliveries", "kind": "counter", "initial": 0},
+        ]},
+        "rules": {"set": [
+            {"name": "staff_order", "when": True,
+             "do": [["priority", ["farm", "bakery", "clay pit", "kiln", "woodlot", "flax field", "weavery", "joinery"]]]},
+            {"name": "deliver_bread", "when": ["and", ["exists", ["first_order", "bread"]],
+                                               [">", ["-", ["stock", "bread"], ["reserve", "bread"]], 0]],
+             "do": [["deliver", ["first_order", "bread"], "bread",
+                     ["min", ["-", ["stock", "bread"], ["reserve", "bread"]],
+                      ["order_needs", ["first_order", "bread"], "bread"]]],
+                    ["add_signal", "deliveries", 1]]},
+            {"name": "sell_cloth", "when": ["and", ["exists", ["best_trader", "cloth"]],
+                                            [">", ["trader_price", "cloth"], 3],
+                                            [">", ["stock", "cloth"], 2]],
+             "do": [["sell", ["best_trader", "cloth"], "cloth",
+                     ["min", ["-", ["stock", "cloth"], 2], ["trader_avail", "cloth"]]]]},
+            {"name": "build_kiln", "when": ["and", ["==", ["count_ge", "kiln", 1], 0], ["sig", "can_build_kiln"]],
+             "do": [["build", "kiln"]]},
+            {"name": "durable_handoff", "when": ["and", ["sig", "Agent-2/can_build_kiln"], [">=", ["stock", "cloth"], 4]],
+             "do": [["give", "Agent-2", "cloth", 4], ["pulse", "sent_cloth"]]},
+        ]},
+    }, separators=(",", ":"))
+    castle = ""
+    if sw.get("guild_halls"):
+        per_bill = E._fmt(R.castle_l1_bill(1))
+        castle = f"""
+
+CASTLE LEVEL 1 AND GUILD HALLS. Deliver goods or coin to the castle with ["deliver", "castle", good, qty] (by hand or
+by policy). Castle level 1 needs ({per_bill}) per agent in the settlement. Delivered goods and coin stay in escrow
+(counted in wealth; refunded on the last day if unfinished). When the bill is met, the castle reaches level 1 at the
+close and unlocks "guild hall" (same costs, slots and upkeep as a processor). Build with ["build", "guild hall"]. Each
+worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
+so a policy cannot move workers in and out the same day)."""
+    return f"""ECONOMIC MACHINES (free setting "machine" inside "settings"). You can transfer your intelligence into a
+machine of signals and rules that runs every day, even while you sleep. There is no cap on the number of signals or
+rules; each seat has a daily evaluation budget of {M.NODE_BUDGET_PER_SEAT:,} expression nodes. Your wake's "Your machine"
+section grows as needed to show your whole machine without crowding out your inbox or roster.
+
+SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes start tomorrow).
+Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-40 chars).
+Four kinds:
+- "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. Evaluated every morning across
+  all seats in dependency order, so cross-agent chains resolve the same day. Any link inside a dependency cycle reads
+  yesterday's value. Deleting a signal never blocks the owner; readers see it marked BROKEN until updated.
+- "latch": {{"name": "need_help", "kind": "latch", "initial"?: false}}. Held boolean; owner writes set/clear.
+- "pulse": {{"name": "ping_a3", "kind": "pulse"}}. One-day boolean; owner pulses it, it is true and RISES next morning
+  (every time it is pulsed), then auto-clears.
+- "counter": {{"name": "steps", "kind": "counter", "initial"?: 0}}. Integer; owner writes set/add/clear.
+Only the owner can write its writable signals (zero economic actions). Your own later rules see your write the same day;
+other seats see it the next morning. You may also write your own signals immediately in a reply via
+"settings.machine.write": [{{"signal": name_or_id, "op": "set"|"add"|"pulse"|"clear", "value"?: ...}}].
+Editing a machine by patch preserves untouched signals and their values.
+
+EXPRESSION GRAMMAR (typed prefix-list JSON):
+- Literals: integer, true, false, string, null.
+- Logic & control: ["and", e1, ...], ["or", e1, ...], ["not", e], ["if", cond, then, else], ["exists", e], ["default", e, fallback].
+- Comparisons: ["<", a, b], ["<=", a, b], [">", a, b], [">=", a, b], ["==", a, b], ["!=", a, b].
+- Arithmetic: ["+", a, b, ...], ["-", a, b], ["-", a], ["*", a, b, ...], ["//", a, b], ["%", a, b], ["min", ...], ["max", ...], ["abs", a], ["clamp", x, lo, hi].
+- Time & own state: ["day"], ["days"], ["days_left"], ["me"], ["seat_count"], ["stock", good], ["coin"], ["cash"],
+  ["debt"], ["workers"], ["free_workers"], ["actions_left"], ["hall_actions"], ["compute"], ["house_need", good],
+  ["reserve", good], ["count", type, level?], ["count_ge", type, level], ["pending", type], ["building_slots"],
+  ["can_afford", type, level?].
+- Settlement & castle: ["settlement", good], ["shortage"], ["wealth"], ["score"], ["castle_level"], ["castle_needs", good].
+- Listings, orders & traders (live reads during policies):
+  ["listing", seat, good], ["best_listing", good], ["listing_avail", good],
+  ["first_order", good], ["order_needs", order, good], ["order_needs", good], ["order_deadline", order],
+  ["trader_open", good?], ["best_trader", good], ["trader_price", visit?, good], ["trader_avail", visit?, good],
+  ["trader_announced", good], ["trader_opens_in", good].
+- Flags & messages (sleeping machines read arrived messages directly; filled requests leave the inbox cap):
+  ["flag", seat, flag], ["has_request", seat|"any", good], ["request_qty", seat|"any", good], ["request_from", good],
+  ["inbox", tag, good], ["inbox_from", seat|"any", tag, good].
+- Signals (own or any other seat, by "Seat/id", "Seat/name", or 2-arg [op, seat, name]):
+  ["sig", ref], ["prev", ref] (yesterday's value), ["rose", ref], ["sig_exists", ref].
+- Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
+
+RULES ("settings.machine.rules": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
+Each rule: {{"id"?: "r1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
+Rules run in the policies phase (after manual actions, before production) in seeded seat order with LIVE state reads.
+A rule stops at its first refused step (put set_signal, pulse or wake AFTER economic actions for durable handoffs).
+- Economic actions (share your {R.ACTIONS_PER_DAY} daily actions plus guild hall actions; refused still uses one):
+  ["build", type], ["upgrade", target], ["demolish", target], ["give", seat, good, qty], ["take", seat, good, qty],
+  ["deliver", order|"castle", good, qty], ["sell", visit, good, qty], ["fill", good, max_qty].
+- Free actions (use 0 economic actions):
+  ["list", good, qty, keep?], ["priority", [ids_or_types...]], ["flag", name, bool], ["raise_flag", name],
+  ["clear_flag", name], ["send", seat, tag, good, number], ["compute", seat, credits],
+  ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
+  ["wake", effort?], ["sleep", until?].
+- Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
+  would cross reserves, and clamp deliver/sell to stock above reserve.
+- Same-day pause ("settings.machine.pause": [rule_ids_or_names]): skips those rules today only (applies at once).
+
+READING OTHER MACHINES (in-turn lookup): to inspect another seat's full machine before deciding today, reply
+{{"read": ["Agent-2"]}} (one or more seat names). You receive their signals, rules, values and recent history in the
+same wake, and then send your final reply. Each lookup step costs {LOOKUP_COST} credit.{castle}
+
+WORKED EXAMPLES:
+1. "If a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me":
+{owner_rule}
+2. A machine that sets priority, delivers to orders, sells to traders, builds a kiln, and does a durable cross-agent handoff:
+{worked_machine}"""
+
+
 def _manual_automation(sw):
     """The manual's sections for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly). Every
     sentence states a rule; none advises a strategy (manual clarity pass, reviews by Sol and Neon, 2026-11-23)."""
     out = []
     policies = sw.get("policies", 0) >= 3
-    if sw.get("policies"):
-        out.append(f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
+    if sw.get("machines"):
+        out.append(_manual_machines(sw))
+    else:
+        if sw.get("policies"):
+            out.append(f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
 signal is evaluated every morning from the open's state and yesterday's facts, even while you sleep. Kinds:
 {{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}} (your stock, not counting goods held in
 orders); also "coin" (op, n: coin minus debt), "workers" (op, n), "settlement" (good, op, n: all seats' stock),
@@ -97,26 +215,26 @@ order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: how many
 deep). "op" is <, <=, >, >= or ==. An id is 1 to 24 letters, digits, - or _. Thresholds (n) run from -1000 to 1000 for
 coin and 0 to 1000 otherwise. A signal "rises" on the day it becomes true. A new or changed signal list sets its
 baseline on its first day, so nothing rises that day ("level" works at once).""")
-    if sw.get("policies", 0) >= 2:
-        out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
+        if sw.get("policies", 0) >= 2:
+            out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
 signal at version 4, "Agent-4/p1@2" its first policy. {"adopt": "Agent-4/s2@4", "id": "yourname"} copies that signal at its
 current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
 ids. "all" and "any" signals cannot be adopted.""")
-    if policies:
-        acts = ['{"give": seat, "good": g, "qty": n} (the full qty or nothing)']
-        if sw.get("tags"):
-            acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday\'s '
-                        'wake exactly what it asked, once; while you sleep it sees none)')
-        if sw.get("policy_messages"):
-            acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
-                        f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
-                        'messages a day)')
-        if sw.get("thrift"):
-            acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
-                        'one a day; it uses no action)' if sw.get("value_first") else
-                        f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
-                        'seat, under the usual caps; at most one a day; it uses no action)')
-        out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
+        if policies:
+            acts = ['{"give": seat, "good": g, "qty": n} (the full qty or nothing)']
+            if sw.get("tags"):
+                acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday\'s '
+                            'wake exactly what it asked, once; while you sleep it sees none)')
+            if sw.get("policy_messages"):
+                acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
+                            f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
+                            'messages a day)')
+            if sw.get("thrift"):
+                acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
+                            'one a day; it uses no action)' if sw.get("value_first") else
+                            f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
+                            'seat, under the usual caps; at most one a day; it uses no action)')
+            out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
 Actions: {"; ".join(acts)}. Policies fire in their listed order, after everyone's actions and before production, so a
 gift uses the stock you hold at that moment. They use what is left of your {R.ACTIONS_PER_DAY} daily actions (a refused
@@ -334,13 +452,23 @@ def _manual_reply(sw):
         actions.append(["sell", "t0" if traders == "flat" else "t2", "flax", 10])
     actions.append(["deliver", "o3", "bread", 4])
     policy = sw.get("policies", 0) >= 3
-    if sw.get("policies"):
-        inside.append("signals")
-    if policy:
-        inside.append("policies")
-        settings["signals"] = [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}]
-        settings["policies"] = [{"id": "share", "when": "spare", "trigger": "level",
-                                 "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]
+    if sw.get("machines"):
+        inside.append("machine")
+        top.append("read")
+        settings["machine"] = {
+            "reserves": {"bread": 4},
+            "signals": {"set": [{"name": "spare_cloth", "kind": "computed", "expr": [">", ["stock", "cloth"], 20]}]},
+            "rules": {"set": [{"name": "share", "when": ["sig", "spare_cloth"],
+                               "do": [["give", "Agent-3", "cloth", 2]]}]},
+        }
+    else:
+        if sw.get("policies"):
+            inside.append("signals")
+        if policy:
+            inside.append("policies")
+            settings["signals"] = [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}]
+            settings["policies"] = [{"id": "share", "when": "spare", "trigger": "level",
+                                     "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]
     if sw.get("flags"):
         inside.append("flags")
     if sw.get("sleep"):

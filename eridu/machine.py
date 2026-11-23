@@ -2088,10 +2088,6 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             qty = req["tag"]["number"]
                             exec_action(d, seat, ["give", req["from"], good, qty], turn,
                                         phase="policies", cause_eid=rule_eid, reserves=reserves)
-                            req["filled"] = True
-                            req["filled_day"] = day
-                            if req["delivery"].get(seat) == "queued":
-                                req["delivery"][seat] = "policy_filled"
                             outflow_val += qty * R.PRICE[good]
                         else:
                             if any(v is None for v in eval_args):

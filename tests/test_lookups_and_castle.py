@@ -99,6 +99,7 @@ class TestCastleAndGuildHalls(unittest.TestCase):
         s, ev3 = E.play_day(s, {"Agent-1": {"actions": [["deliver", "castle", g, q] for g, q in items[4:]]}})
         self.assertEqual(s["castle"]["level"], 1)
         self.assertEqual(s["castle"]["book_value"], sum(q * R.PRICE[g] for g, q in bill.items()))
+        self.assertEqual(E.wealth(s), sum(E.seat_wealth(s, x) for x in SEATS) + s["castle"]["book_value"])
         self.assertEqual(E.escrow_of(s, "Agent-1"), {})
         self.assertTrue(any(e["type"] == "castle_completed" and e["data"]["level"] == 1 for e in ev3))
 

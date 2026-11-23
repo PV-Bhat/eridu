@@ -11,16 +11,18 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
+TESTS = ["tests/test_value_first.py", "tests/test_machine.py", "tests/test_machine_signals.py",
+         "tests/test_machine_policies.py", "tests/test_machine_tracing.py", "tests/test_lookups_and_castle.py",
+         "tests/test_e10_milestone7.py",
+         "tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
          "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
          "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py", "tests/test_groups.py",
-         "tests/test_agent_names.py", "tests/test_thrift.py",
-         "tests/test_manual.py"]
+         "tests/test_agent_names.py", "tests/test_thrift.py", "tests/test_manual.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
 TRANSPORT, OBSERVER = "eridu/transport.py", "eridu/observer.py"
-AUTO, TRADERS = "eridu/automation.py", "eridu/traders.py"
+AUTO, TRADERS, MACHINE = "eridu/automation.py", "eridu/traders.py", "eridu/machine.py"
 AUTOFILE = "eridu/automation.py"
 MUTANTS = [
     ("constant fingerprint", RULES, "return hashlib.sha256(json.dumps(tables(), sort_keys=True).encode(\"utf-8\")).hexdigest()",
@@ -228,6 +230,37 @@ MUTANTS = [
      '    if sw.get("policies"):\n        inside += ["signals", "policies"]\n    if policy:\n        pass'),
     ("manual: group wakes without groups", WAKE, 'group = " or group" if sw.get("groups") else ""', 'group = " or group"'),
     ("manual: trader quota said per day", WAKE, '({T.available(visit, g, day)} left)', '(buys {T.available(visit, g, day)} today)'),
+    # E10: economic machines, value_first, signals, policies, sleeping reads, lookups, castle & guild halls
+    ("e10: value_first refund capped", ENGINE,
+     "if A.on(state, \"value_first\"):\n                back = cost                                                              # E10: no balance cap",
+     "if False:\n                back = cost"),
+    ("e10: budget check disabled", MACHINE,
+     "ctx.nodes_used += 1\n            if ctx.nodes_used > ctx.budget:\n                raise BudgetExceeded(f\"exceeded evaluation budget of {ctx.budget} nodes\")",
+     "ctx.nodes_used += 1\n            if False:\n                raise BudgetExceeded(\"off\")"),
+    ("e10: owner-only write disabled", MACHINE,
+     "if writer_seat != owner:\n        raise InvalidWrite(f\"{writer_seat} cannot write {owner}'s signal {ref!r} (writes are owner-only)\")",
+     "if False:\n        raise InvalidWrite(\"off\")"),
+    ("e10: pulse does not rise", MACHINE,
+     "sig[\"rose\"] = fired                           # a pulse rises every day it fires",
+     "sig[\"rose\"] = False"),
+    ("e10: cycle fallback disabled", MACHINE,
+     "use_prev = (mode == \"prev\") or in_cycle or (tkey not in evaluated_today)",
+     "use_prev = (mode == \"prev\")"),
+    ("e10: policy reserves ignored on give", ENGINE,
+     "if reserves and not _has_with_reserve(s, {good: qty}, reserves):\n                raise Refused(f\"giving {qty} {good} would cross your reserves\")",
+     "if False:\n                raise Refused(\"off\")"),
+    ("e10: sleeping fill leaves message queued", ENGINE,
+     "if req[\"delivery\"].get(seat) == \"queued\":\n                        req[\"delivery\"][seat] = \"policy_filled\"",
+     "if False:\n                        req[\"delivery\"][seat] = \"policy_filled\""),
+    ("e10: guild hall allowed at castle level 0", ENGINE,
+     "if kind == R.GUILD_HALL and (state.get(\"castle\") or {}).get(\"level\", 0) < 1:\n            raise Refused(\"guild halls unlock at castle level 1\")",
+     "if False:\n            raise Refused(\"off\")"),
+    ("e10: lookup costs 0 credits", ENGINE,
+     "cost = steps                                 # E10: 1 credit per in-turn lookup step",
+     "cost = 0"),
+    ("e10: castle book value omitted from wealth", ENGINE,
+     "if castle:\n        total += int(castle.get(\"book_value\", 0))",
+     "if False:\n        total += 0"),
 ]
 
 

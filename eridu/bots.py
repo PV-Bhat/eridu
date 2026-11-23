@@ -258,3 +258,102 @@ class Steward(Bot):
                                          key=rank)]
         return {"actions": acts, "settings": {"priority": order}}
 
+
+
+class StewardMachine(Bot):
+    """E10 reference bot: compiles Steward's entire economic plan (priority, castle order deliveries, trader sales,
+    and build/upgrade plan) into an E10 machine on day 1, then sleeps for the rest of the game (re-sleeping on any
+    free check-in wake). Measures the value + compute surplus upper bound of 'intelligence transferred into policies'."""
+
+    RESERVE_DAYS = Steward.RESERVE_DAYS
+
+    def __init__(self, seat, plan=None):
+        super().__init__(seat)
+        self.plan = tuple(plan) if plan is not None else Steward.PLAN
+
+    def compile_machine(self):
+        """Compile Steward's strategy faithfully into deterministic E10 machine rules:
+        - set chain worker priority every day;
+        - complete an open castle order only when all remaining basket goods are available above 2-day house reserves;
+        - sell spare goods to open traders paying above reference price;
+        - execute Steward.PLAN in strict step order (waiting on the first unmet step, matching Steward.decide)."""
+        rules = [
+            {"name": "set_priority", "when": True, "do": [["priority", list(CHAIN_ORDER)]]},
+        ]
+        # 1. Deliver all needed goods to an order only when we can finish it alone (matching Steward.decide)
+        def spare(g):
+            return ["-", ["stock", g], ["*", self.RESERVE_DAYS, ["house_need", g]]]
+
+        for g in ("bread", "cloth", "furniture"):
+            oid = ["first_order", g]
+            can_finish = [
+                "and",
+                ["exists", oid],
+                *[
+                    [">=", spare(bg), ["order_needs", oid, bg]]
+                    for bg in ("bread", "cloth", "furniture")
+                ],
+            ]
+            rules.append({
+                "name": f"deliver_{g}",
+                "when": ["and", can_finish, [">", ["order_needs", oid, g], 0]],
+                "do": [["deliver", oid, g, ["order_needs", oid, g]]],
+            })
+        # 2. Sell spare goods to open traders paying above reference price
+        for g in R.GOODS:
+            sp = spare(g)
+            rules.append({
+                "name": f"sell_{g}",
+                "when": ["and", ["exists", ["best_trader", g]],
+                         [">", ["trader_price", g], R.PRICE[g]],
+                         [">", sp, 0]],
+                "do": [["sell", ["best_trader", g], g, ["min", sp, ["trader_avail", g]]]],
+            })
+        # 3. Compile Steward's build/upgrade plan in strict order: a step fires only once every earlier buildable
+        # step is met (matching Steward's `break` on the first unaffordable step).
+        start = {}
+        for kind, _ in R.START_BUILDINGS:
+            start[kind] = start.get(kind, 0) + 1
+        need = {}
+        prior_done = []
+        for idx, step in enumerate(self.plan, 1):
+            key = step if step[0] == "upgrade" else ("build", step[1])
+            need[key] = need.get(key, 0) + 1
+            if step[0] == "build":
+                kind = step[1]
+                target_count = start.get(kind, 0) + need[key]
+                unmet = ["<", ["count_ge", kind, 1], target_count]
+                done_cond = [">=", ["count_ge", kind, 1], target_count]
+                cond = ["and", *prior_done, unmet, ["can_afford", kind, 1]] if prior_done else ["and", unmet, ["can_afford", kind, 1]]
+                rules.append({
+                    "name": f"plan_{idx:02d}_build_{kind.replace(' ', '_')}",
+                    "when": cond,
+                    "do": [["build", kind]],
+                })
+                prior_done.append(done_cond)
+            else:
+                kind, lvl = step[1], step[2]
+                target_count = need[key]
+                unmet = ["<", ["count_ge", kind, lvl], target_count]
+                has_lower = [">", ["count", kind, lvl - 1], 0]
+                # If no lower building exists yet (e.g. joinery before woodlot/joinery built), don't block later steps
+                done_or_skip = ["or", [">=", ["count_ge", kind, lvl], target_count], ["==", ["count", kind, lvl - 1], 0]]
+                cond = ["and", *prior_done, unmet, has_lower, ["can_afford", kind, lvl]] if prior_done else ["and", unmet, has_lower, ["can_afford", kind, lvl]]
+                rules.append({
+                    "name": f"plan_{idx:02d}_upg_{kind.replace(' ', '_')}_L{lvl}",
+                    "when": cond,
+                    "do": [["upgrade", f"{kind} L{lvl - 1}"]],
+                })
+                prior_done.append(done_or_skip)
+        return {"rules": {"set": rules}}
+
+    def decide(self, state):
+        if state["day"] == 1:
+            # Take day 1's own Steward actions immediately while installing the machine & going to sleep
+            day1 = Steward(self.seat, self.plan).decide(state)
+            settings = dict(day1.get("settings") or {})
+            settings["wake_rule"] = None
+            settings["machine"] = self.compile_machine()
+            return {"actions": day1.get("actions", []), "sleep": {"until": "rule"}, "settings": settings}
+        # On any free check-in wake, go right back to sleep
+        return {"sleep": {"until": "rule"}}

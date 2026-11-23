@@ -492,6 +492,13 @@ def _auto_settings(d, seat, settings):
             a["flag_pending"] = change                       # the whole change, or none of it
         except A.Invalid as why:
             refuse("flags", why)
+    mp = settings.get("machine")
+    if sw.get("machines") and isinstance(mp, dict) and ("signals" in mp or "rules" in mp):
+        try:
+            M.save_patch(d, seat, mp)
+            d.log(seat, "machine patch accepted; starts tomorrow")
+        except M.InvalidMachine as why:
+            refuse("machine", why)
     if "wake_rule" in settings:
         try:
             if not sw.get("sleep"):
@@ -503,8 +510,20 @@ def _auto_settings(d, seat, settings):
                 if not isinstance(r, dict):
                     raise A.Invalid("a wake rule is an object")
                 sigs = r.get("signals", []) or []
-                ids = {x["id"] for x in signals}
-                if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in ids for x in sigs)
+                if sw.get("machines"):
+                    m = a["machine"]
+                    active = m["signals"]
+                    refs = set(active) | {sig["name"] for sig in active.values()}
+                    pending = (m["pending_patch"] or {}).get("signals")
+                    if pending is not None:
+                        projected = {**m, "signals": dict(active)}
+                        view = {"seat": {seat: {"auto": {"machine": projected}}}}
+                        M.apply_signal_patch(view, seat, pending)
+                        refs.update(projected["signals"])
+                        refs.update(sig["name"] for sig in projected["signals"].values())
+                else:
+                    refs = {x["id"] for x in signals}
+                if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in refs for x in sigs)
                         or len(sigs) > A.MAX_FANIN):
                     raise A.Invalid("wake_rule.signals must list at most 4 of your signals")
                 frm = r.get("from", []) or []
@@ -529,9 +548,10 @@ def _auto_settings(d, seat, settings):
             refuse("wake_rule", why)
     if group:                                                # what will run tomorrow must name only real signals
         ids = {x["id"] for x in a["pending"].get("signals", a["signals"])}
-        rule = a["pending"]["wake_rule"] if "wake_rule" in a["pending"] else a["wake_rule"]
         orphan = [p["id"] for p in a["pending"].get("policies", a["policies"]) if p["when"] not in ids]
-        orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
+        if not sw.get("machines"):
+            rule = a["pending"]["wake_rule"] if "wake_rule" in a["pending"] else a["wake_rule"]
+            orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
         if orphan:
             for k in group:
                 if a["pending"].get(k, before) is before.get(k, before):
@@ -560,17 +580,10 @@ def _auto_settings(d, seat, settings):
     if "machine" in settings:
         if not sw.get("machines"):
             refuse("machine", "machines are switched off")
-        elif not isinstance(settings["machine"], dict):
+        elif not isinstance(mp, dict):
             refuse("machine", "settings.machine must be an object")
         else:
-            mp = settings["machine"]
             m = a["machine"]
-            if "signals" in mp or "rules" in mp:
-                try:
-                    M.save_patch(d, seat, mp)
-                    d.log(seat, "machine patch accepted; starts tomorrow")
-                except M.InvalidMachine as why:
-                    refuse("machine", why)
             if "reserves" in mp:
                 try:
                     norm = M.validate_reserves(mp["reserves"])

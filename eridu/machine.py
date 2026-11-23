@@ -1947,7 +1947,7 @@ def _settle(d, allowances):
     reader = make_live_signal_reader(state, None, plan.get("names", {}))
     queued = {}
     decided = set()
-    parents = {}
+    firing_nodes = {}
     def attempt(node, final):
         seat, key = node
         m = machines[seat]
@@ -2005,7 +2005,7 @@ def _settle(d, allowances):
                                       rose=rec["rose"], prev_value=rec["prev_value"], broken=broken,
                                       error=err, eval_nodes=ctx.nodes_used, reads=ctx.reads,
                                       cause_eid=cause or None)
-            if broken and m["budget_hit"]:
+            if (broken and m["budget_hit"]) or (not final and rec["kind"] == "computed" and value is True):
                 decided.add(node)
             return before != value
         if (err or not value) and not final and not m["budget_hit"]:
@@ -2026,7 +2026,7 @@ def _settle(d, allowances):
                       allowance_left=ctx.actions_left, outflow_value=0, steps_ok=0, steps_total=len(steps),
                       eval_nodes=ctx.nodes_used, reads=ctx.reads)
         parent = d.events[-1]
-        parents[eid] = parent["data"]
+        firing_nodes[eid] = node
         stop = 0 if err else len(steps)
         prior = ctx.nodes_used
         for idx in rec["writes"][branch]:
@@ -2094,8 +2094,11 @@ def _settle(d, allowances):
                 elif any(w[3] == "manual" for w in writes):
                     d.log(seat, f"refused machine write: {refusal}")
                 for _, _, _, _, _, writer, idx in writes:
-                    if writer in parents:
-                        data = parents[writer]
+                    if writer in firing_nodes:
+                        rule_node = firing_nodes[writer]
+                        parent, steps, stop = queued[rule_node]
+                        queued[rule_node] = parent, steps, min(stop, idx)
+                        data = parent["data"]
                         data["steps_ok"] -= 1
                         if data["failed_step"] is None or idx < data["failed_step"]:
                             data.update(failed_step=idx, reason=f"{refusal} to {seat}/{key}" if refusal == WRITE_CONFLICT else refusal)

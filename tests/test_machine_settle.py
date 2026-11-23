@@ -10,6 +10,35 @@ def rule(name, when, *steps, otherwise=()):
     return {"name": name, "when": when, "do": list(steps), "else": list(otherwise)}
 
 
+@pytest.mark.parametrize("ref", ["low_bread", "s1"])
+@pytest.mark.parametrize("pending", [True, False])
+def test_wake_rule_wakes_on_own_machine_signal_rise(ref, pending):
+    seat = SEATS[0]
+    state = game()
+    patch = machine([{"name": "low_bread", "kind": "computed", "expr": ["<", ["stock", "bread"], 5]}])
+    if not pending:
+        state, _ = E.play_day(state, {seat: patch})
+    reply = patch if pending else {"settings": {}}
+    reply["settings"]["wake_rule"] = {"signals": [ref], "from": []}
+    reply["sleep"] = {"until": "rule"}
+    state, _ = E.play_day(state, {seat: reply})
+
+    if pending:
+        state, _ = E.play_day(state, {})
+    state["seat"][seat]["stock"]["bread"] = 4
+    opened = E.open_day(state)
+    assert seat not in opened["today"]["awake"]
+    state, events = E.resolve_day(opened, {})
+    rise = next(e for e in events if e["type"] == "signal_evaluated" and e["seat"] == seat)
+    assert rise["data"]["rose"]
+
+    opened = E.open_day(state)
+    assert seat in opened["today"]["awake"]
+    wake_event = next(e for e in opened["today"]["events"] if e["type"] == "wake_gate" and e["seat"] == seat)
+    assert wake_event["data"] == {"woke": True, "cause": f"rule:signal:{seat}/s1"}
+    assert wake_event["cause_eid"] == rise["eid"]
+
+
 def test_positive_loop_uses_least_fixed_point_and_final_else():
     a, b = SEATS[:2]
     pulse = [{"kind": "pulse", "name": "on"}]
@@ -26,6 +55,47 @@ def test_positive_loop_uses_least_fixed_point_and_final_else():
     writes = {s: [e["data"] for e in second if e["type"] == "signal_written" and e["seat"] == s] for s in (a, b)}
     assert all(len(ws) == 1 and ws[0]["op"] == "pulse" and ws[0]["new_value"] is True for ws in writes.values())
     assert writes[b][0]["writer_kind"] == "manual" and len(writes[b][0]["writers"]) == 1
+
+
+def test_positive_loop_keeps_true_compute_at_its_budget_limit(monkeypatch):
+    a, b = SEATS[:2]
+    state, _ = E.play_day(game(), {
+        a: machine([{"name": "a", "kind": "computed", "expr": ["or", ["sig", f"{b}/b"], True]}]),
+        b: machine([{"name": "b", "kind": "computed", "expr": ["sig", f"{a}/a"]}]),
+    })
+    monkeypatch.setattr(M, "NODE_BUDGET_PER_DAY", 5 * len(SEATS))
+    state, events = E.play_day(state, {})
+
+    for seat, name in ((a, "a"), (b, "b")):
+        sig = M.resolve_signal(state, seat, name)[1]
+        assert sig["value"] is True and not sig["broken"]
+        assert not state["seat"][seat]["auto"]["machine"]["budget_hit"]
+    evaluated = [(e["seat"], e["data"]["eval_nodes"]) for e in events if e["type"] == "signal_evaluated"]
+    assert evaluated == [(a, 5), (b, 3)]
+
+
+@pytest.mark.parametrize("initial,verb,first,second,reason", [
+    (0, "set_signal", 5, 9, "conflicting writes"),
+    (M.INT_BOUND, "add_signal", 1, 1, "counter exceeds safe integer bound"),
+])
+@pytest.mark.parametrize("bread", [0, 5])
+def test_refused_signal_write_stops_queued_gift(initial, verb, first, second, reason, bread):
+    a, b = SEATS[:2]
+    state, _ = E.play_day(game(), {a: machine([{"name": "x", "kind": "counter", "initial": initial}], [
+        rule("first", True, [verb, "x", first]),
+        rule("second", True, [verb, "x", second], ["give", b, "bread", 5]),
+    ])})
+    state["seat"][a]["stock"]["bread"] = bread
+    state, events = E.play_day(state, {})
+
+    assert M.resolve_signal(state, a, "x")[1]["value"] == initial
+    assert not any(e["type"] == "resource_flow" and e["phase"] == "policies"
+                   and e["data"]["cause"] == "give" for e in events)
+    fired = {e["data"]["name"]: e["data"] for e in events if e["type"] == "policy_fired"}
+    assert set(fired) == {"first", "second"}
+    for data in fired.values():
+        assert (data["outcome"], data["failed_step"], data["steps_ok"]) == ("refused", 0, 0)
+        assert data["reason"].startswith(reason)
 
 
 @pytest.mark.parametrize("op,value,expected,conflict", [("add", 1, 6, False), ("add", 2, 7, False), ("set", 5, 3, True)])

@@ -287,3 +287,12 @@ All 517 Python tests and 96 viewer tests passed. The viewer type check passed. A
 ### Noticed, not fixed
 
 - When an earlier signal write conflicts and a later queued action fails, the policy event reports the later step and reason. The signal conflict still has its own event.
+
+## Fix loop 1
+
+- Wake rules accept names and IDs for the seat's active and pending machine signals. A rise wakes the seat the next morning.
+- A conflicting or overflowing signal write stops later queued steps. The policy event keeps the first refused step and reason.
+- A computed boolean in a positive loop stops evaluating once it reaches true.
+
+Regression tests cover the rising `low_bread` signal, the queued gift after a refused counter write, and the two-seat loop with a five-node budget per seat.
+`python -m pytest -q tests` passed all 526 tests.

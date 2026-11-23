@@ -615,6 +615,8 @@ def _action(d, seat, act, turn):
         vid = str(args[0]).strip().lower()
         visit = state.get("traders", {}).get(vid)
         good, qty = _good(args[1]), _qty(args[2])
+        if visit is None and vid in state["orders"]:
+            raise Refused(f'{vid} is an order, not a trader: deliver to it with ["deliver", "{vid}", good, qty]')
         if visit is None or not visit["open"] <= day <= visit["close"]:
             raise Refused(f"no trader {args[0]!r} is buying today")
         if good not in visit["quota"]:
@@ -656,6 +658,8 @@ def _action(d, seat, act, turn):
 
 def _order(state, ref):
     key = str(ref).strip().lower()
+    if key in state.get("traders", {}):
+        raise Refused(f'{key} is a trader, not an order: sell to it with ["sell", "{key}", good, qty]')
     key = key if key.startswith("o") else f"o{key}"
     order = state["orders"].get(key)
     if order is None or order["status"] != "open":

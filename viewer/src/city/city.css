@@ -17,7 +17,8 @@
 .city-label span { color: var(--muted); }
 .city-label span:empty { display: none; }
 .city-label-district, .city-label-annex { font-family: var(--serif); font-size: 13px; }
-.city-label-district i, .city-label-annex i { display: none; }
+.city-label-annex i { display: none; }
+.city-host[data-zoom="far"] .city-label-district i { width: 5px; height: 5px; }
 .city-label-annex { color: var(--muted); border-color: transparent; background: none; }
 /* A label is its title. A commission or a trader shows the rest when pointed at or selected. */
 .city-label span, .city-host[data-zoom="far"] .city-label-plaza b { display: none; }
@@ -81,6 +82,7 @@
   z-index: 4; background: var(--raised); border: 1px solid var(--ink); padding: 10px 12px 12px; }
 .city-card header { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .city-card h3 { margin: 0; font: 600 20px/1 var(--serif); }
+.city-card header i { width: 10px; height: 10px; flex: none; align-self: center; }
 .city-card header span { color: var(--muted); font-size: 12px; }
 .city-card header span.asleep { color: var(--lapis); }
 .city-card header button { margin-left: auto; }

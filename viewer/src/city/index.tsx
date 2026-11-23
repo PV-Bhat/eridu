@@ -11,7 +11,7 @@ import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows } from "./flows";
-import { cityAnchors, cityFrame, fitPoints, staticFrame, viewBounds } from "./frame";
+import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
 import { emptyLayout, extendLayout, type CityLayout } from "./layout";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
@@ -288,9 +288,11 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
   const goods = Object.entries(stock).filter(([, q]) => q > 0)
     .sort(([a], [b]) => (a in GOOD_COLOR ? 0 : 1) - (b in GOOD_COLOR ? 0 : 1) || (a < b ? -1 : 1));
   const hasAuto = !!day.snapshot.seats[seat]?.auto;
+  const roof = seatRoof(day.layout, seat);
   return (
     <aside class="city-card" aria-label={`District ${seat}`}>
       <header>
+        {roof && <i style={`background:#${roof.swatch.toString(16).padStart(6, "0")}`} title="roof colour" />}
         <h3>{seat}</h3>
         {hasAuto && <span class={asleep ? "asleep" : ""}>{asleep ? "asleep" : "awake"}</span>}
         <button type="button" aria-label="Close" onClick={onClose}>×</button>

@@ -8,15 +8,37 @@ export type Gain = readonly [number, number, number];
 /** One model of a building, placed on the building's hex. */
 export interface Piece { model: string; scale: number; dx?: number; dy?: number; dz?: number; rot?: number; gain?: Gain }
 
+/** The ways one level of a building may look. A building picks one from its ID and keeps it for the run. */
+export type Variants = readonly (readonly Piece[])[];
+
 export interface Look {
   kind: BuildingKind;
-  /** The pieces for levels 1, 2 and 3. A higher level is a bigger model, or one more prop beside it. */
-  levels: readonly [readonly Piece[], readonly Piece[], readonly Piece[]];
+  /** The looks for levels 1, 2 and 3. A higher level is a bigger model, or one more prop beside it. */
+  levels: readonly [Variants, Variants, Variants];
+  /** How many sixths of a turn the building may take (1: it always faces the front). */
+  turns: readonly number[];
   /** The height of each level's building, in world units: where its flows start and end. */
   height: readonly [number, number, number];
 }
 
-const RED = (name: string) => `building_${name}_red`; // terracotta roofs for every building: they suit the clay palette
+// The pack has each roofed building in four roof colours. A seat builds in one of them (`roofOf`). The tables name
+// the red model; `inRoof` gives the same model in a seat's colour.
+export const ROOFS = ["red", "blue", "yellow", "green"] as const;
+export type Roof = (typeof ROOFS)[number];
+/** The roof colours, for a swatch on a name tag. */
+export const ROOF_COLOR: Record<Roof, number> = { red: 0xd9483a, blue: 0x2f86cc, yellow: 0xf2a53c, green: 0x16966a };
+/** A light shade on top of the roof colour, so two seats with the same colour still differ a little. */
+export const SHADES = [0xffffff, 0xf6dcc4, 0xd4deee] as const;
+const RED = (name: string) => `building_${name}_red`;
+export const inRoof = (model: string, roof: Roof): string => (model.endsWith("_red") ? `${model.slice(0, -3)}${roof}` : model);
+
+/**
+ * The roof colour and shade of a district, from its place among the districts. Neighbouring districts never share a
+ * colour, and districts with the same colour and shade are far apart.
+ */
+export function roofOf(gx: number, gz: number): { roof: Roof; shade: number } {
+  return { roof: ROOFS[(((gx + 2 * gz) % 4) + 4) % 4]!, shade: SHADES[(((gx - gz) % 3) + 3) % 3]! };
+}
 const SPOTS: readonly (readonly [number, number])[] = [[0.72, 0.3], [0.3, 0.74], [-0.2, 0.82]]; // the front of a hex
 const props = (model: string, scale: number, n: number): Piece[] =>
   SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i }));
@@ -25,20 +47,25 @@ const props = (model: string, scale: number, n: number): Piece[] =>
 function workshop(model: string, tall: number, dy = 0): Look {
   const sizes = [1, 1.2, 1.4] as const;
   const level = (i: number): Piece[] => [{ model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.12 * i, dz: -0.12 * i }, ...props("crate_B_big", 1.7, i)];
-  return { kind: "processor", levels: [level(0), level(1), level(2)], height: [tall, tall * 1.2, tall * 1.4] };
+  return { kind: "processor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0, 1, 5], height: [tall, tall * 1.2, tall * 1.4] };
 }
 
 /** A field or a pit: a whole hex, with one more prop each level. */
 function ground(pieces: readonly Piece[], prop: string, propScale: number, tall: number): Look {
   const level = (i: number): Piece[] => [...pieces, ...props(prop, propScale, i)];
-  return { kind: "extractor", levels: [level(0), level(1), level(2)], height: [tall, tall, tall] };
+  return { kind: "extractor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0], height: [tall, tall, tall] };
 }
 
 const FLAX: Gain = [0.3, 0.95, 3.4]; // pulls the grain field's gold towards the blue-green of a flax field
 
 const LOOKS: Record<string, Look> = {
-  house: { kind: "house", levels: [[{ model: RED("home_A"), scale: 1.3 }], [{ model: RED("home_B"), scale: 1.3 }], [{ model: RED("tavern"), scale: 1.3 }]],
-    height: [1.2, 1.65, 1.7] },
+  // Houses vary, so a street is not a row of copies. A level still reads by size: each level's homes are bigger than
+  // the level below. One level-3 home in six is a church: decoration only, it is a level-3 house like the others.
+  house: { kind: "house", turns: [0, 1, 2, 3, 4, 5], height: [1.25, 1.65, 1.95], levels: [
+    [[{ model: RED("home_A"), scale: 1.3 }], [{ model: RED("home_B"), scale: 1.0 }]],
+    [[{ model: RED("home_B"), scale: 1.35 }], [{ model: RED("tavern"), scale: 1.1 }]],
+    [...Array.from({ length: 5 }, () => [{ model: RED("tavern"), scale: 1.4 }]), [{ model: RED("church"), scale: 1.15 }]],
+  ] },
   bakery: workshop(RED("windmill"), 1.9),
   weavery: workshop(RED("watermill"), 1.5, 0.3),
   kiln: workshop(RED("blacksmith"), 1.0),
@@ -46,15 +73,28 @@ const LOOKS: Record<string, Look> = {
   farm: ground([{ model: "building_grain", scale: 1 }], "barrel", 1.8, 0.4),
   "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.8, 0.4),
   "clay pit": ground([{ model: RED("mine"), scale: 0.95 }], "resource_stone", 1.2, 1.1),
-  woodlot: { kind: "extractor", height: [1.2, 1.0, 1.0], levels: [
-    [{ model: "trees_A_medium", scale: 1 }],
-    [{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 }],
-    [{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 },
-      { model: "resource_lumber", scale: 1.3, dx: -0.1, dz: 0.92, rot: 1 }],
+  woodlot: { kind: "extractor", turns: [0], height: [1.2, 1.0, 1.0], levels: [
+    [[{ model: "trees_A_medium", scale: 1 }]],
+    [[{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 }]],
+    [[{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 },
+      { model: "resource_lumber", scale: 1.3, dx: -0.1, dz: 0.92, rot: 1 }]],
   ] },
 };
 const WELL: Piece[] = [{ model: RED("well"), scale: 1.4 }];
-const UNKNOWN: Look = { kind: "unknown", levels: [WELL, WELL, WELL], height: [1.2, 1.2, 1.2] };
+const UNKNOWN: Look = { kind: "unknown", levels: [[WELL], [WELL], [WELL]], turns: [0], height: [1.2, 1.2, 1.2] };
+
+/** A stable number from a building's ID: it picks the building's variant and its turn. */
+export function idHash(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** The pieces of one building at a level, and its turn in sixths. The same ID always gives the same answer. */
+export function buildingLook(type: string, levelTier: number, id: string): { pieces: readonly Piece[]; turn: number } {
+  const lk = look(type), variants = lk.levels[levelTier]!, h = idHash(id);
+  return { pieces: variants[h % variants.length]!, turn: lk.turns[(h >>> 8) % lk.turns.length]! };
+}
 
 export const look = (type: string): Look => LOOKS[type] ?? UNKNOWN;
 export const knownType = (type: string): boolean => type in LOOKS;
@@ -95,7 +135,7 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
-  ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat().map((p) => p.model)),
+  ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
   TILE_MODEL, YARD_MODEL, MARKET_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS, ...Object.values(TRADER_MODELS), ...EDGE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];

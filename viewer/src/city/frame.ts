@@ -8,8 +8,8 @@
 
 import { bounds, byId, CELL_PITCH, CELL_REACH, groundTiles, HEX, hexPosition, homeCell, idNumber, yardPosition, type Bounds,
   type Cell, type CityLayout } from "./layout";
-import { BADGED, CRATE_MODELS, EDGE_MODELS, knownType, look, MARKET_MODEL, mix, PILES, pileStep, SCAFFOLD_MODEL, seatColor,
-  SITE_MODEL, TILE_MODEL, TRADER_MODELS, YARD_MODEL, type Gain } from "./looks";
+import { BADGED, buildingLook, CRATE_MODELS, EDGE_MODELS, inRoof, knownType, look, MARKET_MODEL, mix, PILES, pileStep,
+  ROOF_COLOR, roofOf, seatColor, SITE_MODEL, TILE_MODEL, TRADER_MODELS, YARD_MODEL, type Gain, type Roof } from "./looks";
 import type { DayState } from "./state";
 
 export type Layer = "always" | "near";
@@ -135,6 +135,15 @@ export function staticFrame(layout: CityLayout): Instance[] {
   return instances;
 }
 
+/** A seat's roof colour and shade: every roofed building it owns is built in them. Decoration, from its home district. */
+export function seatRoof(layout: CityLayout, seat: string): { roof: Roof; shade: number; swatch: number } | null {
+  const home = homeCell(layout, seat);
+  if (!home) return null;
+  const { roof, shade } = roofOf(home.gx, home.gz);
+  const part = (s: number) => Math.round((((ROOF_COLOR[roof] >> s) & 255) * ((shade >> s) & 255)) / 255);
+  return { roof, shade, swatch: (part(16) << 16) | (part(8) << 8) | part(0) };
+}
+
 function topOf(b: { type: string; level: number }): number {
   return look(b.type).height[tier(b.level)]!;
 }
@@ -234,6 +243,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
 
   // Buildings, each on its hex. The model says what the building does; its size and props say its level.
   const per: Record<string, { n: number; idle: number; starved: number }> = {};
+  const roofs = new Map(layout.seats.map((s) => [s, seatRoof(layout, s)]));
   const unknownTypes = new Set<string>();
   let noPlot = 0;
   for (const b of [...state.buildings.values()].sort((a, c) => byId(a.id, c.id))) {
@@ -258,14 +268,18 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       seat.starved++;
     }
     const sleeps = asleep?.has(b.owner) ?? false;
+    const mine = roofs.get(b.owner), shade = mine?.shade ?? 0xffffff;
     const tint = starved ? mix(0xffffff, STARVED, 0.75) : idle && !plain ? mix(0xffffff, GREY, 0.75)
-      : sleeps ? mix(0xffffff, SLEEPY, 0.4) : 0xffffff; // a tint multiplies: a light grey is a gentle wash
+      : sleeps ? mix(shade, SLEEPY, 0.4) : shade; // a tint multiplies: a light grey is a gentle wash
     const height = topOf(b);
     if (building) put(SITE_MODEL, plot.x, 0, plot.z, { scale: 1.25, tint, rot: idNumber(b.id) % 4 });
     else {
-      for (const p of lk.levels[tier(b.level)]!) {
-        put(p.model, plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0), { scale: p.scale, rot: p.rot ?? 0, tint, gain: p.gain });
-      }
+      // The building's variant and turn come from its ID, so it keeps its look. A sixth of a turn is 2/3 of a quarter.
+      const { pieces, turn } = buildingLook(b.type, tier(b.level), b.id);
+      pieces.forEach((p, i) => {
+        put(inRoof(p.model, mine?.roof ?? "red"), plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0),
+          { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain });
+      });
     }
     if (b.pending) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) });
     if (lk.kind !== "house" && !building && !plain) {
@@ -281,7 +295,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
 
   // Districts: the far-zoom blocks (height: workers) and the labels.
   layout.seats.forEach((seat, i) => {
-    const color = seatColor(i);
+    const color = roofs.get(seat)?.swatch ?? seatColor(i);
     const s = state.seats[seat];
     const mine = per[seat] ?? { n: 0, idle: 0, starved: 0 };
     const sleeps = asleep?.has(seat) ?? false;

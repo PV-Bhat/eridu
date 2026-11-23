@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE } from "../src/city/flows";
-import { cityAnchors, cityFrame, staticFrame } from "../src/city/frame";
+import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
+import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
 import { emptyLayout, extendLayout, layoutThrough } from "../src/city/layout";
 import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
@@ -195,12 +196,12 @@ describe("the city's state inside a day", () => {
       });
     };
     const [one, two, three] = [frameAt(1), frameAt(2), frameAt(3)];
-    const main = one.map((pieces) => pieces[0]!.model);
-    expect(main).toEqual(["building_home_A_red", "building_grain", "building_grain", "trees_A_medium", "building_mine_red",
-      "building_windmill_red", "building_watermill_red", "building_blacksmith_red", "building_lumbermill_red"]);
+    const plain = (model: string) => model.replace(/_(red|blue|yellow|green)$/, ""); // without the seat's roof colour
+    const main = one.map((pieces) => plain(pieces[0]!.model));
+    expect(main.slice(1)).toEqual(["building_grain", "building_grain", "trees_A_medium", "building_mine",
+      "building_windmill", "building_watermill", "building_blacksmith", "building_lumbermill"]);
     expect(one[1]![0]!.gain).toBeUndefined(); // grain is gold
     expect(one[2]![0]!.gain).toBeDefined(); // flax is the same field, pulled to blue-green
-    expect([one, two, three].map((f) => f[0]![0]!.model)).toEqual(["building_home_A_red", "building_home_B_red", "building_tavern_red"]);
     types.slice(1).forEach((_, k) => {
       const i = k + 1, size = (pieces: typeof one[number]) => pieces.length + pieces[0]!.scale;
       expect(size(two[i]!)).toBeGreaterThan(size(one[i]!));
@@ -410,6 +411,44 @@ describe("the main view and the advanced view", () => {
     expect(tintOf(plain, "b1")).not.toBe(tintOf(full, "b1")); // idle: grey only in the advanced view
     expect(tintOf(plain, "b3")).toBe(tintOf(full, "b3")); // starved: the same red
     expect(full.blocks.map((b) => b.seat)).toEqual(["A", "B"]);
+  });
+
+  it("varies the houses by their ID, keeps each one's look, and still shows the level by size", () => {
+    const ids = Array.from({ length: 300 }, (_, i) => `b${i + 1}`);
+    const bulk = (level: number, id: string) => {
+      const p = buildingLook("house", level - 1, id).pieces[0]!;
+      const size = { building_home_A_red: 0.9, building_home_B_red: 1.2, building_tavern_red: 1.5, building_church_red: 1.9 }[p.model]!;
+      return { model: p.model, bulk: size * p.scale };
+    };
+    for (const level of [1, 2, 3]) {
+      expect(new Set(ids.map((id) => bulk(level, id).model)).size).toBe(2); // two models at every level
+      expect(new Set(ids.map((id) => buildingLook("house", level - 1, id).turn)).size).toBe(6); // six turns
+    }
+    expect(ids.map((id) => bulk(1, id))).toEqual(ids.map((id) => bulk(1, id))); // the same ID, the same look
+    const range = (level: number) => ids.map((id) => bulk(level, id).bulk);
+    expect(Math.max(...range(1))).toBeLessThan(Math.min(...range(2))); // every level-2 house is bigger than every level-1 one
+    expect(Math.max(...range(2))).toBeLessThan(Math.min(...range(3)));
+    // A workshop faces the front, give or take a sixth of a turn, so its mill wheel or sails show.
+    expect(new Set(ids.map((id) => buildingLook("bakery", 0, id).turn))).toEqual(new Set([0, 1, 5]));
+  });
+
+  it("builds each seat's roofs in its own colour: neighbouring districts differ, and the name tag carries it", () => {
+    const seats = Array.from({ length: 50 }, (_, i) => `S${i}`);
+    const big = emptyLayout(seats);
+    const near: [number, number][] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+    for (const c of big.cells) {
+      for (const [dx, dz] of near) expect(roofOf(c.gx + dx, c.gz + dz).roof).not.toBe(roofOf(c.gx, c.gz).roof);
+    }
+    expect(new Set(seats.map((s) => seatRoof(big, s)!.roof))).toEqual(new Set(ROOFS)); // all four colours are used
+    expect(new Set(seats.map((s) => seatRoof(big, s)!.swatch)).size).toBeGreaterThan(8); // shades tell same-colour seats apart
+    const f = cityFrame({ layout, anchors, state, plain: true });
+    for (const [id, seat] of [["b1", "A"], ["b3", "B"]] as const) {
+      const plot = layout.plots.get(id)!, roof = seatRoof(layout, seat)!;
+      expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toBe(`building_blacksmith_${roof.roof}`);
+      expect(f.labels.find((l) => l.key === `district:${seat}`)!.color).toBe(roof.swatch);
+    }
+    expect(seatRoof(layout, "A")!.roof).not.toBe(seatRoof(layout, "B")!.roof);
+    expect(staticFrame(layout).filter((i) => i.model.startsWith("building_market"))).toHaveLength(1); // the market is no seat's
   });
 
   it("stands one pile per good a seat holds, stepping with the quantity, and none without holdings", () => {

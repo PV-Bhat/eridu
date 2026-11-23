@@ -335,7 +335,7 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
             backend.keep_raw = True
     sw = {**A.SWITCHES, **(switches or {})}
     A.check_switches(sw)
-    config = {"seats": sorted(seats), "seed": str(seed), "days": days, "contract": CONTRACT, "switches": sw,
+    config = {"seats": E.natural_order(seats), "seed": str(seed), "days": days, "contract": CONTRACT, "switches": sw,
               "models": {s: model_key(b) for s, b in sorted(backends.items())}}
     journal = Journal(path, config, fingerprint(sw))
     with _lease(path):

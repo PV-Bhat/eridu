@@ -54,7 +54,7 @@ def main():
         raise SystemExit("only GPT-6.1 Terra test runs are pre-approved; other models need the owner's yes")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    seats = [f"S{i:02d}" for i in range(args.seats)]
+    seats = [f"Agent-{i + 1}" for i in range(args.seats)]    # the owner's choice: agents call each other Agent-N
     backends = RN.real_backends({s: args.model for s in seats})
     problem = TR.preflight(next(iter(backends.values())))
     if problem:

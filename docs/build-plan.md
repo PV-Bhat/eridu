@@ -50,6 +50,10 @@ Decision E3 replaces B5 (overlapping eras). The traders are the outside market o
 
 Stage 1 gains one rule: a **pending-inbox cap** of 24 direct messages a recipient.
 
+## Decision E5: agents are named Agent-1, Agent-2, ... (owner, 2026-11-23)
+
+Real runs name their seats `Agent-1` to `Agent-N`, and the agents see and use these names in their prompts and replies ("easier to read"). The engine orders seat names naturally (Agent-2 before Agent-10). The manual's examples use the same form. Older runs and the viewer fixtures keep `S00`-style ids; the viewer shows those as Agent-N. The name is the same for every model, so it does not change the comparison between models.
+
 ## A. What Eridu is
 
 Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored N = 3, 6, 12, 20, plus 50 as a load test), all from one model family, builds a settlement economy together. Families are compared on identical worlds and N grids.

@@ -58,8 +58,13 @@ def _key(name):
     return name.casefold()
 
 
+def natural_order(names):
+    """Seat names in natural order: Agent-2 before Agent-10 (and S01 before S10, as plain text sorts them)."""
+    return sorted(names, key=lambda n: [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.split(r"(\d+)", n)])
+
+
 def new_state(seats, seed, days=R.DAYS, switches=None):
-    names = sorted(seats) if all(isinstance(n, str) for n in seats) else None
+    names = natural_order(seats) if all(isinstance(n, str) for n in seats) else None
     if not names or any(not _NAME.fullmatch(n) for n in names):
         raise ValueError("seat names must be 1 to 24 ASCII letters, digits, '-' or '_'")
     if len(names) != len({_key(n) for n in names}):

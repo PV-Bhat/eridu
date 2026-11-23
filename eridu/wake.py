@@ -91,8 +91,8 @@ signal is evaluated every morning from the open's state and yesterday's facts, e
 the most an open order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: tagged messages shown to you yesterday), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3 deep). A signal
 "rises" on the day it becomes true. Thresholds (n) run from -1000 to 1000 for coin and 0 to 1000 otherwise.""")
     if sw.get("policies", 0) >= 2:
-        out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "S03/s2@4" is S03's second
-signal at version 4, "S03/p1@2" its first policy. {"adopt": "S03/s2@4", "id": "yourname"} copies that signal at its
+        out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
+signal at version 4, "Agent-4/p1@2" its first policy. {"adopt": "Agent-4/s2@4", "id": "yourname"} copies that signal at its
 current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
 ids.""")
     if sw.get("policies", 0) >= 3:

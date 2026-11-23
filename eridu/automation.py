@@ -191,7 +191,7 @@ def validate_signals(state, seat, raw, resolve_seat):
 
 
 def public_ref(seat, kind, k, version):
-    """How other seats see and adopt an item: by its place in the list ('S03/s2@4', 'S03/p1@2'), never by its id.
+    """How other seats see and adopt an item: by its place in the list ('Agent-4/s2@4', 'Agent-4/p1@2'), never by its id.
     Ids are free text, so showing them to other seats would be a talk channel outside the message cap."""
     return f"{seat}/{'s' if kind == 'signals' else 'p'}{k + 1}@{version}"
 

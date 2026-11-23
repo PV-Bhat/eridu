@@ -84,10 +84,11 @@ def audit(path, keep_states=False, db=None):
     exts = X.extensions(db)
     first_days = exts[0]["from_days"] if exts else config["days"]
     _need(all(a["to_days"] == b["from_days"] for a, b in zip(exts, exts[1:]))
-          and all(e["at_day"] == e["from_days"] < e["to_days"] for e in exts)
+          and all(e["at_day"] <= e["from_days"] < e["to_days"] for e in exts)
           and (not exts or exts[-1]["to_days"] == config["days"]),
           "the extensions do not chain from the first game length to the journal's")
     seams = {e["at_day"]: e for e in exts}
+    seams_before = {}
     state = E.new_state(config["seats"], config["seed"], first_days, config.get("switches"))
     system = W.manual(state["switches"])
     history, proved_items, checks = [], 0, 0
@@ -103,7 +104,12 @@ def audit(path, keep_states=False, db=None):
             by_seat[a["seat"]].append(a)
         replies, wakes, attempt_rows = {}, {}, {}
         awake = list(opened["today"]["awake"])
-        _check_tries(day, pristine, attempts, hist, system, committed_try[day])   # every try, aborted ones too
+        early = seams_before.get(day)        # tries made before an extension: their wakes showed the old length
+        if early:
+            _check_tries(day, json.loads(json.dumps(E.open_day(early["state"]))), {k: v for k, v in attempts.items() if k[0] == day and k[1] <= early["tries"]},
+                         hist, system, committed_try[day])
+        _check_tries(day, pristine, {k: v for k, v in attempts.items() if not (early and k[0] == day and k[1] <= early["tries"])},
+                     hist, system, committed_try[day])   # every try, aborted ones too
         for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
@@ -146,6 +152,8 @@ def audit(path, keep_states=False, db=None):
             ext = seams[day]
             _need(ext["traders"] == X.extra_traders(state, ext["k"], ext["to_days"]),
                   f"day {day}: the extension's trader waves differ from the schedule rule")
+            if ext["tries_before"]:
+                seams_before[day + 1] = {"state": json.loads(json.dumps(state)), "tries": ext["tries_before"]}
             state = X.apply(state, ext)
         if keep_states:
             states.append(state)

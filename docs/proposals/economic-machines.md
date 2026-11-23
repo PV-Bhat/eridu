@@ -238,3 +238,9 @@ The owner also approved (same day):
 - (f) An awake agent's manual signal writes count in that day's settling. Manual actions come first.
 
 How it is built: the techniques are standard. Names resolve before running (static linking). The save check builds the graph of who can affect whom and refuses any loop that contains a negative edge (stratified negation, as in Datalog; causality analysis, as in Esterel) or a number loop without `prev` (as in Lustre). Each day evaluates the strata in order, and loops of positive edges iterate to their least fixed point (worklist evaluation). Then the actions run as one queue.
+
+## The owner's decision (tenth round, 2026-11-23): after the rebuild
+
+1. The 500 ms target stays as it is. Five-seat days with heavy machines take longer (up to about 1.2 s); the owner accepts that heavy code takes time.
+2. Counter adds sum. Several rules adding to one counter on the same day all count. Only writes of different kinds to one signal conflict (for example set against add, or set against clear), and those are refused as before. Identical latch sets, clears and pulses still merge into one write.
+3. Saving a machine must not fail for lack of budget when the machine itself fits the daily evaluation budget. The save check gets its own allowance, large enough that any machine whose daily evaluation fits the seat's share of `NODE_BUDGET_PER_DAY` can be saved in one edit (Claude's reading of "increase the budget"; no new number).

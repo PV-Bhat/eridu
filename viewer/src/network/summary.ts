@@ -19,8 +19,8 @@ export interface Firing {
   seat: string;
   policy: string;
   version: number;
-  do: "give" | "fill" | "send" | "compute";
-  outcome: "applied" | "refused";
+  do: string;
+  outcome: "applied" | "partial" | "refused";
   reason: string;
   to?: string;
   item?: string;

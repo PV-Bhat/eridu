@@ -28,7 +28,7 @@ export interface NetNode {
   flags?: string[];
   value?: boolean;
   rose?: boolean;
-  firedToday?: "applied" | "refused";
+  firedToday?: "applied" | "partial" | "refused";
   badge?: string;         // overview: signal and policy counts; detail: "*" for a signal that listens to anyone
   roles?: Role[];
 }

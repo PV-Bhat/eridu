@@ -1,0 +1,254 @@
+"""E10 M4: tests for machine policies (every agent action, action lists, else, computed amounts, selectors,
+reserves, same-day pause, wake/sleep actions, signal writes, stop-at-first-refusal, live reads, rule patches,
+and the owner's multi-agent handoff example)."""
+
+import unittest
+
+from eridu import automation as A
+from eridu import contract
+from eridu import engine as E
+from eridu import machine as M
+from eridu import rules as R
+from tools.run_game import PRESETS
+
+SEATS = [f"Agent-{i}" for i in range(1, 5)]
+SW = dict(PRESETS["machines"])
+
+
+def game(switches=SW, days=20, seed=5):
+    return E.new_state(SEATS, seed, days=days, switches=switches)
+
+
+def play_day(state, replies=None):
+    opened = E.open_day(state)
+    return E.resolve_day(opened, replies or {})
+
+
+def fired(events, seat=None):
+    return [e for e in events if e["type"] == "policy_fired" and (seat is None or e["seat"] == seat)]
+
+
+class TestMachineActionsAndControl(unittest.TestCase):
+    def test_build_upgrade_demolish_list_priority_by_type_and_else(self):
+        s = game()
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+                {"name": "grow", "when": ["==", ["count", "woodlot"], 0],
+                 "do": [["build", "woodlot"], ["list", "bread", 5, 4], ["priority", ["bakery", "farm"]]],
+                 "else": [["upgrade", "farm L1"]]},
+            ]}}}}
+        })
+        # Day 2: woodlot count is 0 -> runs `do` (build woodlot, list bread, reorder priority bakery before farm)
+        s, ev = play_day(s)
+        f = fired(ev, "Agent-1")
+        self.assertEqual(len(f), 1)
+        self.assertEqual((f[0]["data"]["branch"], f[0]["data"]["outcome"], f[0]["data"]["steps_ok"]),
+                         ("do", "applied", 3))
+        self.assertEqual(s["seat"]["Agent-1"]["listings"]["bread"], {"remaining": 5, "keep": 4})
+        prio_types = [s["buildings"][bid]["type"] for bid in s["seat"]["Agent-1"]["priority"]]
+        self.assertEqual(prio_types[0], "bakery")
+        self.assertIn("woodlot", prio_types)
+        # Verify child events carry policy phase and cause_eid == parent policy_fired eid!
+        peid = f[0]["eid"]
+        placed = [e for e in ev if e["type"] == "building_placed" and e["seat"] == "Agent-1"]
+        self.assertEqual(placed[0]["phase"], "policies")
+        self.assertEqual(placed[0]["cause_eid"], peid)
+
+        # Day 3: woodlot exists -> runs `else` (upgrade farm L1)
+        s, ev = play_day(s)
+        f = fired(ev, "Agent-1")
+        self.assertEqual((f[0]["data"]["branch"], f[0]["data"]["outcome"]), ("else", "applied"))
+        farms = [b for b in s["buildings"].values() if b["owner"] == "Agent-1" and b["type"] == "farm"]
+        self.assertEqual(farms[0]["level"], 2)
+
+        # Demolish by policy
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {"rules": {
+                "remove": ["grow"],
+                "set": [{"name": "tear", "when": True, "do": [["demolish", "woodlot L1"]]}],
+            }}}}
+        })
+        s, ev = play_day(s)
+        self.assertEqual(fired(ev, "Agent-1")[0]["data"]["outcome"], "applied")
+        self.assertEqual(sum(1 for b in s["buildings"].values()
+                             if b["owner"] == "Agent-1" and b["type"] == "woodlot"), 0)
+
+    def test_computed_amounts_selectors_reserves_and_stop_at_first_refusal(self):
+        s = game()
+        # Deliver min(stock - reserve, order_needs) to first_order("bread"), then attempt an unaffordable give,
+        # then a pulse that MUST NOT fire because the rule stops at the first refusal!
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {
+                "reserves": {"bread": 4},
+                "signals": {"set": [{"name": "after_refusal", "kind": "pulse"}]},
+                "rules": {"set": [{
+                    "name": "deliver_then_fail",
+                    "when": ["exists", ["first_order", "bread"]],
+                    "do": [
+                        ["deliver", ["first_order", "bread"], "bread",
+                         ["min", ["-", ["stock", "bread"], ["reserve", "bread"]],
+                          ["order_needs", ["first_order", "bread"], "bread"]]],
+                        ["give", "Agent-2", "bread", 1],       # must refuse because stock == reserve (4)!
+                        ["pulse", "after_refusal"],             # must NOT execute!
+                    ],
+                }]},
+            }}}
+        })
+        # Give Agent-1 known bread stock before day 2 resolves
+        s["seat"]["Agent-1"]["stock"]["bread"] = 9
+        s, ev = play_day(s)
+        f = fired(ev, "Agent-1")[0]["data"]
+        self.assertEqual((f["outcome"], f["steps_ok"], f["failed_step"]), ("partial", 1, 1))
+        self.assertIn("reserves", f["reason"])
+        # Delivered 5 bread (9 - 4 reserve) to o1, leaving 4 (then house eats 2 bread at consumption -> 2, plus bakery made 4 -> 6)
+        prog = [e for e in ev if e["type"] == "commission_progressed" and e["seat"] == "Agent-1"]
+        self.assertEqual((prog[0]["phase"], prog[0]["data"]["qty"]), ("policies", 5))
+        # Pulse did NOT fire!
+        self.assertEqual(s["seat"]["Agent-1"]["auto"]["machine"]["signals"]["s1"]["pulse_day"], 0)
+
+    def test_take_and_sell_to_best_trader_with_live_reads(self):
+        s = game(days=20)
+        # Advance until first trader visit opens
+        v = next(iter(s["traders"].values()))
+        good = next(iter(v["price"]))
+        s["seat"]["Agent-1"]["stock"][good] = 20
+        s["seat"]["Agent-2"]["listings"]["timber"] = {"remaining": 10, "keep": 2}
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+                {"name": "buy_timber", "when": ["exists", ["best_listing", "timber"]],
+                 "do": [["take", ["best_listing", "timber"], "timber", 3]]},
+                {"name": "sell_trader", "when": ["exists", ["best_trader", good]],
+                 "do": [["sell", ["best_trader", good], good, ["min", ["stock", good], ["trader_avail", good]]]]},
+            ]}}}}
+        })
+        while s["day"] < v["open"]:
+            s, ev = play_day(s)
+        sales = [e for e in ev if e["type"] == "trader_sale" and e["seat"] == "Agent-1"]
+        self.assertTrue(sales)
+        self.assertEqual(sales[0]["phase"], "policies")
+
+    def test_same_day_pause_stops_rule_immediately_for_today_only(self):
+        s = game()
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {
+                "signals": {"set": [{"name": "ticks", "kind": "counter", "initial": 0}]},
+                "rules": {"set": [{"name": "inc", "when": True, "do": [["add_signal", "ticks", 1]]}]},
+            }}}
+        })
+        # Day 2: pause `inc` today -> does not fire on day 2
+        s, ev2 = play_day(s, {"Agent-1": {"settings": {"machine": {"pause": ["inc"]}}}})
+        self.assertEqual(fired(ev2, "Agent-1"), [])
+        self.assertEqual(s["seat"]["Agent-1"]["auto"]["machine"]["signals"]["s1"]["live_value"], 0)
+        # Day 3: pause auto-clears -> fires on day 3!
+        s, ev3 = play_day(s)
+        self.assertEqual(len(fired(ev3, "Agent-1")), 1)
+        self.assertEqual(s["seat"]["Agent-1"]["auto"]["machine"]["signals"]["s1"]["live_value"], 1)
+
+    def test_owner_example_and_policy_wake_and_sleep(self):
+        """Owner's exact example: 'if a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me'."""
+        s = game(days=20)
+        v = next(iter(s["traders"].values()))
+        s["seat"]["Agent-1"]["stock"]["cloth"] = 12
+        # Set up rule on Agent-1, sleep Agent-1 until rule with wake_rule=None (so ONLY the policy wake can wake it!)
+        s, _ = play_day(s, {
+            "Agent-1": {
+                "sleep": {"until": "rule"},
+                "settings": {
+                    "wake_rule": None,
+                    "machine": {"rules": {"set": [{
+                        "name": "owner_example",
+                        "when": ["and", ["trader_open"], ["has_request", "Agent-4", "cloth"]],
+                        "do": [["give", "Agent-4", "cloth", 6], ["wake", "medium"]],
+                    }]}},
+                },
+            }
+        })
+        # Sleep until day before trader opens; Agent-4 sends tagged request for 6 cloth
+        while s["day"] < v["open"] - 1:
+            s, _ = play_day(s)
+        self.assertFalse(s["seat"]["Agent-1"]["auto"]["awake"])
+        s, _ = play_day(s, {
+            "Agent-4": {"messages": [{"to": "Agent-1", "text": "need 6 cloth",
+                                      "tag": {"kind": "request", "good": "cloth", "number": 6}}]}
+        })
+        # On v["open"]: Agent-1 is still asleep, trader opens, its sleeping policy sees Agent-4's arrived request,
+        # gives 6 cloth, marks the request filled, and schedules wake at medium effort for tomorrow!
+        s, ev = play_day(s)
+        self.assertFalse(s["seat"]["Agent-1"]["auto"]["awake"])
+        f = fired(ev, "Agent-1")
+        self.assertEqual(len(f), 1)
+        self.assertEqual((f[0]["data"]["outcome"], f[0]["data"]["steps_ok"]), ("applied", 2))
+        self.assertEqual(s["seat"]["Agent-4"]["stock"]["cloth"], 6)
+        self.assertTrue(any(e["type"] == "wake_scheduled" and e["seat"] == "Agent-1" for e in ev))
+        # Next morning: Agent-1 wakes via policy wake with causal link!
+        s, ev_wake = play_day(s)
+        self.assertTrue(s["seat"]["Agent-1"]["auto"]["awake"])
+        wg = next(e for e in ev_wake if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
+        self.assertTrue(wg["data"]["woke"])
+        self.assertEqual(wg["data"]["cause"], "policy:Agent-1/r1")
+        self.assertTrue(wg.get("cause_eid"))
+        # Verify every event validates against the contract
+        for seq, e in enumerate(ev + ev_wake, 1):
+            env = {**e, "provenance": "engine", "seq": seq, "try": 1, "phase_order": E.PHASES.index(e["phase"])}
+            self.assertEqual(contract.validate(env), [], msg=env)
+
+    def test_cross_agent_signal_chain_wakes_builder(self):
+        """Owner's third-round example: A1's signal -> A2 sends cloth & pulses wake_A3 -> A3 wakes."""
+        s = game(days=15)
+        s["seat"]["Agent-2"]["stock"]["cloth"] = 10
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {"signals": {"set": [
+                {"name": "can_build", "kind": "computed", "expr": ["can_afford", "kiln"]},
+            ]}}}},
+            "Agent-2": {"settings": {"machine": {
+                "signals": {"set": [{"name": "wake_a3", "kind": "pulse"}]},
+                "rules": {"set": [{
+                    "name": "supply_and_ping",
+                    "when": ["and", ["sig", "Agent-1/can_build"], [">=", ["stock", "cloth"], 4]],
+                    "do": [["give", "Agent-3", "cloth", 4], ["pulse", "wake_a3"]],
+                }]},
+            }}},
+            "Agent-3": {
+                "sleep": {"until": "rule"},
+                "settings": {
+                    "wake_rule": None,
+                    "machine": {"rules": {"set": [{
+                        "name": "wake_on_a2",
+                        "when": ["sig", "Agent-2/wake_a3"],
+                        "do": [["wake", "high"]],
+                    }]}},
+                },
+            },
+        })
+        # Day 2: A1/can_build is True -> A2 gives 4 cloth to A3 and pulses Agent-2/wake_a3
+        s, ev2 = play_day(s)
+        self.assertEqual(s["seat"]["Agent-3"]["stock"]["cloth"], 4)
+        self.assertFalse(s["seat"]["Agent-3"]["auto"]["awake"])
+        # Day 3: Agent-2/wake_a3 is True this morning -> A3's sleeping rule sees it and schedules wake!
+        s, ev3 = play_day(s)
+        self.assertTrue(any(e["type"] == "wake_scheduled" and e["seat"] == "Agent-3" for e in ev3))
+        # Day 4: A3 wakes!
+        s, ev4 = play_day(s)
+        self.assertTrue(s["seat"]["Agent-3"]["auto"]["awake"])
+
+    def test_seat_selector_action_and_unlimited_outflow(self):
+        s = game()
+        s["seat"]["Agent-1"]["stock"]["bread"] = 100
+        s["seat"]["Agent-3"]["auto"]["flags"]["need-bread"] = {"raised": True, "version": 1}
+        s, _ = play_day(s, {
+            "Agent-1": {"settings": {"machine": {"rules": {"set": [{
+                "name": "feed_needy",
+                "when": ["exists", ["first_seat", ["and", ["!=", ["this_seat"], ["me"]],
+                                                   ["flag", ["this_seat"], "need-bread"]]]],
+                "do": [["give", ["first_seat", ["and", ["!=", ["this_seat"], ["me"]],
+                                                ["flag", ["this_seat"], "need-bread"]]],
+                        "bread", 30]],                          # 90 value > old 40 cap!
+            }]}}}}
+        })
+        s, ev = play_day(s)
+        self.assertEqual(fired(ev, "Agent-1")[0]["data"]["outcome"], "applied")
+        self.assertGreaterEqual(s["seat"]["Agent-3"]["stock"]["bread"], 30)
+
+
+if __name__ == "__main__":
+    unittest.main()

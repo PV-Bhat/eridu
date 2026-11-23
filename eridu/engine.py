@@ -217,14 +217,19 @@ def _has(seat_state, goods):
     return all((seat_state["coin"] if g == "coin" else seat_state["stock"][g]) >= q for g, q in goods.items())
 
 
-def _pay(d, seat, goods, cause, phase="actions"):
+def _has_with_reserve(seat_state, goods, reserves):
+    return all((seat_state["coin"] if g == "coin" else seat_state["stock"][g]) - int(reserves.get(g, 0)) >= q
+               for g, q in goods.items())
+
+
+def _pay(d, seat, goods, cause, phase="actions", cause_eid=None):
     s = d.state["seat"][seat]
     for g, q in goods.items():
         if g == "coin":
             s["coin"] -= q
         else:
             s["stock"][g] -= q
-        d.flow(phase, seat, g, -q, cause)
+        d.flow(phase, seat, g, -q, cause, cause_eid=cause_eid)
 
 
 # ---------------------------------------------------------------- open
@@ -529,6 +534,25 @@ def _auto_settings(d, seat, settings):
                     d.log(seat, "machine signals patch accepted; starts tomorrow")
                 except M.InvalidMachine as why:
                     refuse("machine_signals", why)
+            if "rules" in mp:
+                try:
+                    norm = M.validate_rules_patch(state, seat, mp["rules"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "rules": norm}
+                    d.log(seat, "machine rules patch accepted; starts tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_rules", why)
+            if "reserves" in mp:
+                try:
+                    norm = M.validate_reserves(mp["reserves"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "reserves": norm}
+                    d.log(seat, "machine reserves accepted; start tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_reserves", why)
+            if "pause" in mp:
+                try:
+                    M.apply_pause(d, seat, mp["pause"])
+                except M.InvalidMachine as why:
+                    refuse("machine_pause", why)
             if "write" in mp:
                 writes = mp["write"]
                 if not isinstance(writes, list):
@@ -596,7 +620,7 @@ def _set_note(d, seat, note):
         d.state["seat"][seat]["note"] = note
 
 
-def _action(d, seat, act, turn):
+def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
     state, s, day = d.state, d.state["seat"][seat], d.day
     if not isinstance(act, (list, tuple)) or not act or not isinstance(act[0], str):
         raise Refused("an action is a list that starts with its name")
@@ -612,10 +636,12 @@ def _action(d, seat, act, turn):
         price = R.cost(kind, 1)
         if not _has(s, price):
             raise Refused(f"not enough to build a {kind}: it needs {_fmt(price)}")
-        _pay(d, seat, price, "cost")
+        if reserves and not _has_with_reserve(s, price, reserves):
+            raise Refused(f"building a {kind} would cross your reserves")
+        _pay(d, seat, price, "cost", phase=phase, cause_eid=cause_eid)
         bid = _new_building(state, seat, kind)
         state["buildings"][bid]["paid"] = dict(price)
-        d.event("actions", "building_placed", seat, building=bid, building_type=kind)
+        d.event(phase, "building_placed", seat, cause_eid=cause_eid, building=bid, building_type=kind)
         return f"build {kind} -> {bid}, ready tomorrow"
     if verb == "upgrade":
         need(1)
@@ -625,11 +651,14 @@ def _action(d, seat, act, turn):
         price = R.cost(b["type"], b["level"] + 1)
         if not _has(s, price):
             raise Refused(f"not enough to upgrade {b['id']}: it needs {_fmt(price)}")
-        _pay(d, seat, price, "cost")
+        if reserves and not _has_with_reserve(s, price, reserves):
+            raise Refused(f"upgrading {b['id']} would cross your reserves")
+        _pay(d, seat, price, "cost", phase=phase, cause_eid=cause_eid)
         for g, q in price.items():
             b["paid"][g] = b["paid"].get(g, 0) + q
         b["pending"] = "upgrade"
-        d.event("actions", "building_state_changed", seat, building=b["id"], state="upgrading", level=b["level"])
+        d.event(phase, "building_state_changed", seat, cause_eid=cause_eid, building=b["id"], state="upgrading",
+                level=b["level"])
         return f"upgrade {b['id']} to L{b['level'] + 1}, ready tomorrow"
     if verb == "demolish":
         need(1)
@@ -637,11 +666,11 @@ def _action(d, seat, act, turn):
         refund = {g: b["paid"][g] // 2 for g in R.GOODS if b["paid"].get(g, 0) // 2}
         for g, q in refund.items():
             s["stock"][g] += q
-            d.flow("actions", seat, g, q, "refund")
+            d.flow(phase, seat, g, q, "refund", cause_eid=cause_eid)
         del state["buildings"][b["id"]]
         if b["id"] in s["priority"]:
             s["priority"].remove(b["id"])
-        d.event("actions", "building_state_changed", seat, building=b["id"], state="demolished",
+        d.event(phase, "building_state_changed", seat, cause_eid=cause_eid, building=b["id"], state="demolished",
                 book_value=book_value(b))
         return f"demolish {b['id']}, got back {_fmt(refund) or 'nothing'}"
     if verb in ("give", "take"):
@@ -652,6 +681,8 @@ def _action(d, seat, act, turn):
             src, dst, fill = seat, other, qty
             if not _has(s, {good: qty}):
                 raise Refused(f"you have less than {qty} {good}")
+            if reserves and not _has_with_reserve(s, {good: qty}, reserves):
+                raise Refused(f"giving {qty} {good} would cross your reserves")
         else:
             listing = state["seat"][other]["listings"].get(good)
             if not listing:
@@ -664,10 +695,18 @@ def _action(d, seat, act, turn):
             listing["remaining"] -= fill
             if listing["remaining"] == 0:
                 del state["seat"][other]["listings"][good]
-        _move(d, src, dst, good, fill, verb)
+        _move(d, src, dst, good, fill, verb, phase=phase, cause_eid=cause_eid)
         if verb == "take":
             d.log(other, f"{seat} took {fill} {good} from your listing", kind="in")
             return f"take {fill} {good} from {other}" + (f" (asked {qty})" if fill < qty else "")
+        if phase == "policies" and A.on(state, "machines"):
+            # Mark oldest unfilled arrived request from dst for this good as answered
+            reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
+            for req in reqs:
+                if req["tag"]["number"] <= fill:
+                    req["filled"] = True
+                    req["filled_day"] = day
+                    break
         d.log(other, f"{seat} gave you {fill} {good}", kind="in")
         return f"give {fill} {good} to {other}"
     if verb == "sell":
@@ -681,18 +720,21 @@ def _action(d, seat, act, turn):
             raise Refused(f"no trader {args[0]!r} is buying today")
         if good not in visit["quota"]:
             raise Refused(f"{vid} does not buy {good}")
-        fill = min(qty, s["stock"][good] if good != "coin" else 0, T.available(visit, good, day))
+        held = s["stock"][good] if good != "coin" else 0
+        if reserves:
+            held = max(0, held - int(reserves.get(good, 0)))
+        fill = min(qty, held, T.available(visit, good, day))
         if fill == 0:
             raise Refused(f"{vid} buys no more {good} today" if T.available(visit, good, day) == 0
-                          else f"you have no {good}")
+                          else f"you have no spare {good}")
         price, coin = visit["price"][good], T.revenue(visit, good, fill)
         s["stock"][good] -= fill
         visit["sold"][good] += fill
         receive_coin(s, coin)
-        d.flow("actions", seat, good, -fill, "sale", visit=vid)
-        d.flow("actions", seat, "coin", coin, "sale", visit=vid)
-        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price, coin=coin,
-                premium=coin - fill * price)
+        d.flow(phase, seat, good, -fill, "sale", cause_eid=cause_eid, visit=vid)
+        d.flow(phase, seat, "coin", coin, "sale", cause_eid=cause_eid, visit=vid)
+        d.event(phase, "trader_sale", seat, cause_eid=cause_eid, visit=vid, good=good, qty=fill, price=price,
+                coin=coin, premium=coin - fill * price)
         return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
@@ -702,16 +744,18 @@ def _action(d, seat, act, turn):
             raise Refused(f"{order['id']} does not need {good}")
         still = order["basket"][good] - order["delivered"].get(good, 0)
         held = s["stock"][good] if good != "coin" else 0
+        if reserves:
+            held = max(0, held - int(reserves.get(good, 0)))
         fill = min(qty, held, still)
         if fill == 0:
             raise Refused(f"{order['id']} needs no more {good}" if still == 0 else f"you have no {good}")
         s["stock"][good] -= fill
-        d.flow("actions", seat, good, -fill, "escrow_in", order=order["id"])
+        d.flow(phase, seat, good, -fill, "escrow_in", cause_eid=cause_eid, order=order["id"])
         order["delivered"][good] = order["delivered"].get(good, 0) + fill
         mine = order["escrow"].setdefault(seat, {})
         mine[good] = mine.get(good, 0) + fill
         order["first"].setdefault(seat, [day, turn])
-        d.event("actions", "commission_progressed", seat, order=order["id"], good=good, qty=fill)
+        d.event(phase, "commission_progressed", seat, cause_eid=cause_eid, order=order["id"], good=good, qty=fill)
         return f"deliver {fill} {good} to {order['id']}" + (f" (asked {qty})" if fill < qty else "")
     raise Refused(f"unknown action {verb!r}")
 
@@ -729,7 +773,7 @@ def _order(state, ref):
     return order
 
 
-def _move(d, src, dst, good, qty, cause, phase="actions"):
+def _move(d, src, dst, good, qty, cause, phase="actions", cause_eid=None):
     state = d.state
     if good == "coin":
         state["seat"][src]["coin"] -= qty
@@ -737,8 +781,8 @@ def _move(d, src, dst, good, qty, cause, phase="actions"):
     else:
         state["seat"][src]["stock"][good] -= qty
         state["seat"][dst]["stock"][good] += qty
-    d.flow(phase, src, good, -qty, cause, counterpart=dst)
-    d.flow(phase, dst, good, qty, cause, counterpart=src)
+    d.flow(phase, src, good, -qty, cause, cause_eid=cause_eid, counterpart=dst)
+    d.flow(phase, dst, good, qty, cause, cause_eid=cause_eid, counterpart=src)
 
 
 def _fmt(goods):
@@ -1118,6 +1162,9 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
     A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
+    if A.on(state, "machines"):
+        M.run_policies(d, d.used, _action, _policy_list, _policy_priority, _policy_flag,
+                       _machine_policy_send, resolve_seat)
     state.pop("today")
     seen("policies", state)
     _production(d)
@@ -1155,6 +1202,64 @@ def _policy_send(d, seat, do):
                               "delivery": {to: "queued"}, "waits": {to: 0},
                               "tag": {"kind": do["tag"], "good": do["good"], "number": do["number"]}}
     d.event("policies", "message_queued", seat, message=mid, to=to, bytes=_bytes(text))
+
+
+def _policy_list(d, seat, good, qty, keep, phase="policies", cause_eid=None):
+    good, qty, keep = _good(good), _qty(qty, allow_zero=True), _qty(keep, allow_zero=True)
+    s = d.state["seat"][seat]
+    if qty == 0:
+        s["listings"].pop(good, None)
+    else:
+        s["listings"][good] = {"remaining": qty, "keep": keep}
+    d.event(phase, "listing_changed", seat, cause_eid=cause_eid, good=good, remaining=qty, keep=keep)
+
+
+def _policy_priority(d, seat, items, phase="policies", cause_eid=None):
+    """Priority by building ID or building type (expanding each type to owned non-house buildings, highest level first)."""
+    state, s = d.state, d.state["seat"][seat]
+    listed = []
+    for raw in items:
+        key = raw.strip().lower()
+        if key in s["priority"]:
+            if key not in listed:
+                listed.append(key)
+        else:
+            matches = sorted(
+                (bid for bid in s["priority"] if state["buildings"][bid]["type"] == key),
+                key=lambda bid: (-state["buildings"][bid]["level"], _bnum(bid)),
+            )
+            for bid in matches:
+                if bid not in listed:
+                    listed.append(bid)
+    s["priority"] = listed + [b for b in s["priority"] if b not in listed]
+
+
+def _policy_flag(d, seat, flag_name, up):
+    if not A.on(d.state, "flags"):
+        raise Refused("flags are switched off")
+    A._flag(flag_name)
+    a = d.state["seat"][seat]["auto"]
+    raised = {n for n, x in a["flags"].items() if x["raised"]}
+    change = dict(a["flag_pending"])
+    change[flag_name] = bool(up)
+    after = {n for n in raised | set(change) if change.get(n, n in raised)}
+    if len(after) > A.MAX_FLAGS:
+        raise Refused(f"at most {A.MAX_FLAGS} raised flags")
+    a["flag_pending"] = change
+
+
+def _machine_policy_send(d, seat, to, tag, good, number, pub_rule, cause_eid=None):
+    state = d.state
+    if _waiting(state, to) >= R.PENDING_INBOX:
+        raise Refused(f"{to}'s inbox is full ({R.PENDING_INBOX} waiting)")
+    mid = f"m{state['next_message']}"
+    state["next_message"] += 1
+    text = f"[policy] {tag} {good} {number}"
+    state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": False, "to": [to],
+                              "due": d.day + 1, "source": "policy", "policy": pub_rule,
+                              "delivery": {to: "queued"}, "waits": {to: 0},
+                              "tag": {"kind": tag, "good": good, "number": number}}
+    d.event("policies", "message_queued", seat, cause_eid=cause_eid, message=mid, to=to, bytes=_bytes(text))
 
 
 def mark_shown(state, seat, day, shown):

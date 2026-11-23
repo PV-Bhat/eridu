@@ -53,3 +53,22 @@
 
 **Open issues / questions:**
 - None for M3.
+
+## Milestone 4: Machine policies (`eridu/machine.py`, `eridu/engine.py`, `eridu/automation.py`)
+
+**Done:**
+- Implemented full E10 machine policies in `eridu/machine.py`:
+  - Patch editing by stable monotonic rule ID (`r1`, `r2`, ...) or name via `settings.machine.rules` (`set`, `remove`, `order`), reserves via `settings.machine.reserves`, and immediate same-day pause via `settings.machine.pause`.
+  - Every agent action as a policy action: economic (`build`, `upgrade`, `demolish`, `give`, `take`, `deliver`, `sell`, `fill`) and free/coordination (`list`, `priority` by building ID or building type, `flag`/`raise_flag`/`clear_flag`, `send`, `compute`, `set_signal`, `add_signal`, `pulse`, `clear_signal`, `wake`, `sleep`).
+  - Lists of actions, `else` branches, live expression evaluation for targets/amounts/selectors (`first_order`, `best_trader`, `best_listing`, `first_seat`), reserves enforcement (refuse `give`/`build`/`upgrade`, clamp `deliver`/`sell`), stop at first refusal (preserving successful prefix), and removal of legacy `POLICY_OUTFLOW = 40` and implicit `flag_fired` dedup under `machines`.
+  - Added `count_ge` expression read for building level-or-higher counting.
+- Parameterized `phase`, `cause_eid`, and `reserves` in `eridu/engine.py`'s `_action`, `_pay`, and `_move` so policy actions reuse manual validation and emit events in `phase="policies"` with `cause_eid` pointing to `policy_fired`.
+- Integrated policy `wake`/`sleep` actions and machine signals into `eridu/automation.py`'s `wake_gate` (removing `RULE_WAKE_COOLDOWN` under `machines`).
+- Updated `schemas/events.schema.json` (`policy_fired` widened + optional tracing fields; added `wake_scheduled`), `eridu/observer.py`, regenerated `viewer/src/events.gen.ts`, and enabled `"machines": True` in `PRESETS["machines"]` in `tools/run_game.py`.
+- Added `tests/test_machine_policies.py` (7 tests, including the owner's trader+request+give+wake example and cross-agent signal wake chain).
+
+**Tests:**
+- `tests/test_machine_policies.py`, `tests/test_value_first.py`, full Python suite, and viewer `tsc` + `vitest`.
+
+**Open issues / questions:**
+- None for M4.

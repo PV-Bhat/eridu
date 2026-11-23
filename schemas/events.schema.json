@@ -781,20 +781,17 @@
         "trigger": {
           "enum": [
             "level",
-            "rise"
+            "rise",
+            "expr"
           ]
         },
         "do": {
-          "enum": [
-            "give",
-            "fill",
-            "send",
-            "compute"
-          ]
+          "type": "string"
         },
         "outcome": {
           "enum": [
             "applied",
+            "partial",
             "refused"
           ]
         },
@@ -806,6 +803,50 @@
         },
         "outflow_value": {
           "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "branch": {
+          "enum": [
+            "do",
+            "else"
+          ]
+        },
+        "failed_step": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "steps_ok": {
+          "type": "integer"
+        },
+        "steps_total": {
+          "type": "integer"
+        },
+        "eval_nodes": {
+          "type": "integer"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "wake_scheduled": {
+      "required": [
+        "rule",
+        "effort"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
         }
       }
     },

@@ -40,7 +40,7 @@ PUBLIC_EVENTS = {
     "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved",
     "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
-    "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written",
+    "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "wake_scheduled",
 }
 
 

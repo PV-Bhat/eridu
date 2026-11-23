@@ -421,21 +421,38 @@ def wake_gate(state, d):
     the wake must show."""
     day, awake = state["day"], []
     thrift = on(state, "thrift")
+    machines = on(state, "machines")
     for seat in state["seats"]:
         a = state["seat"][seat]["auto"]
         a["wake_effort"], a["trigger"], a["free_wake"] = None, None, False
         sleep = a["sleep"] if on(state, "sleep") else None
+        wp = None
+        if machines and a.get("machine"):
+            wp = a["machine"].get("wake_pending")
+            a["machine"]["wake_pending"] = None
         if not sleep:
             awake.append(seat)
             a["awake"] = True
+            if wp and wp.get("effort"):
+                a["wake_effort"] = wp["effort"]
             continue
-        cause, effort, trigger = None, None, None
+        cause, effort, trigger, cause_eid = None, None, None, None
         if isinstance(sleep["until"], int) and sleep["until"] <= day:
             cause = "scheduled"
+        if cause is None and wp is not None:
+            cause, effort, cause_eid = f"policy:{wp['rule']}", wp.get("effort"), wp.get("cause_eid")
         rule = a["wake_rule"] or {}
         rule_effort = rule.get("effort", "low") if thrift else None
         if cause is None:
             cause = next((f"rule:signal:{sid}" for sid in rule.get("signals", []) if sid in a["rose"]), None)
+            if cause is None and machines and a.get("machine"):
+                msigs = a["machine"]["signals"]
+                for ref in rule.get("signals", []):
+                    sig = msigs.get(ref) or next((x for x in msigs.values() if x["name"] == ref), None)
+                    if sig and sig["rose"]:
+                        cause = f"rule:signal:{seat}/{sig['id']}"
+                        cause_eid = sig["eval_eid"] or None
+                        break
             effort = rule_effort if cause else None
         if cause is None and rule.get("from"):
             for mid in sorted(state["messages"], key=lambda m: int(m[1:])):
@@ -446,7 +463,8 @@ def wake_gate(state, d):
                         or (rule.get("source") != "any" and m.get("source", "manual") != "manual")):
                     continue
                 by_policy = m.get("source") == "policy"
-                if thrift and by_policy and a["policy_wake_day"] is not None                         and day - a["policy_wake_day"] <= RULE_WAKE_COOLDOWN:
+                if thrift and not machines and by_policy and a["policy_wake_day"] is not None \
+                        and day - a["policy_wake_day"] <= RULE_WAKE_COOLDOWN:
                     continue                                   # no daily ping-pong between policies
                 cause, effort, trigger = f"rule:message:{m['from']}", rule_effort, mid   # sent after the sleep began
                 if by_policy:
@@ -458,7 +476,7 @@ def wake_gate(state, d):
             a["sleep"], a["awake"] = None, True
             a["wake_effort"], a["trigger"], a["free_wake"] = effort, trigger, cause == "checkin"
             awake.append(seat)
-            d.event("signals", "wake_gate", seat, woke=True, cause=cause)
+            d.event("signals", "wake_gate", seat, cause_eid=cause_eid, woke=True, cause=cause)
         else:
             a["awake"] = False
             d.event("signals", "wake_gate", seat, woke=False, cause="asleep")

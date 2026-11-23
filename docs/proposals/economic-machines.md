@@ -27,14 +27,18 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
 12. **The castle:** levelled by deliveries to the target `"castle"`, held in escrow, a bill that grows linearly with N and includes a good no seat starts with (cloth or furniture), the castle's value counted in the settlement's wealth, unfinished works refunded at the final close. Level 2 waits for its own switch (both reviewers: the port or a shared depot, not monuments first).
 13. **Measuring:** today's policies, machines on 4 actions, and machines with halls, on matched seeds; a reference bot that compiles the Steward's plan into policies on day 1; the E7 price band measured again (price 0 and 1).
 
-**For the owner to decide (the reviewers disagree with the owner's "no small limits", or with each other):**
+**No number in this proposal is decided.** The owner, 2026-11-23: "Don't invent arbitrary numbers. We need to actually decide a design." The reviewers' figures (rule counts, hall counts, caps) are their suggestions, not the design. Each limit is settled by a principle the owner states, or measured; never picked.
 
-| question | Sol | Neon | Claude's recommendation |
-|---|---|---|---|
-| A. rules per seat and size | 256 rules, 32 actions per branch, 65,536 evaluation steps a day | 12 base slots (+3 per hall), 4 actions per rule, 300 nodes per seat | **Sol's** (owner: code-like, no small limits) |
-| B. guild halls | 1 per seat, +1 policy action | 2 per seat (3 at most), +2 policy actions each, with a real cost | **Neon's:** 2 per seat at first, +2 each, a real building cost; raise after the first runs if halls are clearly worth it |
-| C. demolish by policy | allow, with the same-day pause | forbid (a bad rule can destroy a district while its owner sleeps) | **allow** (owner: anything an agent can do), with reserves and the pause |
-| D. daily cap on what policies give other seats | 40 a day (and 48 for building) | 40 + 30 per hall, only for gifts and takes (not sales, deliveries or building) | **Neon's scope** (gifts and takes only), owner to set the number or remove it |
+**Settled by the owner's principles:**
+- **Machine size:** no design limit. The only bound is that a day must finish and the audit must replay it; that bound is measured (evaluation time at the largest N), not chosen.
+- **Demolish by policy:** allowed (policies can do anything an agent can do). Protection is the author's: its own reserves and the same-day pause.
+- **A daily cap on what policies move:** removed. Protection is the author's reserves.
+- **Extra daily actions come only from guild halls, and only for policies.**
+
+**Open, for the owner (no proposed numbers):**
+1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).
+2. **Guild halls as an investment:** what a hall costs, what it gives, and how many an agent may build. The owner's design; the values can be measured against a stated aim (for example, how long a hall should take to pay for itself).
+3. **The castle's levels:** what each level costs and unlocks after level 1.
 
 ## The owner's decisions after draft 1 (2026-11-23)
 

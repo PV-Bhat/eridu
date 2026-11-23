@@ -41,19 +41,13 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
 - **Measured on that machine** (16-core Intel, Python 3.12): the engine resolves a 20-agent day in about 4 ms (median, 50-day bot game); a simple typed-JSON rule interpreter evaluates about 6 million expression nodes a second. A model call takes 8 to 35 s. So the only real bound is an evaluation budget per day that keeps engine time small next to one model call, set from this measurement when the interpreter exists (and measured again then), and far above any machine a model writes by hand.
 - **No cap on the number of signals or rules** beyond that budget. (Today's cap of 8 signals and 6 policies is staging, and E10 removes it.)
 
-## Signal networks across agents (the owner, 2026-11-23)
-
-"Complex swarms may make emergent chains of signals and actions no single agent understands but that we can trace." The owner's example: Agent-1 has a signal that turns true when a building can be built; Agent-2 has a policy that reads that signal, sends cloth to the main builder, and raises a signal of its own that wakes Agent-3 next turn; Agent-3 wakes and builds.
-
-**Today this is impossible.** No policy can read another agent's signal. The only links between agents are flags (4 each, fixed words) and reading another agent's listing. Depth 3 and fan-in 4 stop chains growing. Against the measured compute (a 20-agent day in 4 ms; about 6 million rule steps a second), the old caps (8 signals, 6 policies, depth 3, fan-in 4, about 70 rules for a whole 5-agent swarm) are not a compute limit; they forbid the networks the study is about.
-
-**The design:**
-1. **Public signals.** An agent may publish any of its signals. Every other agent's rules can read it by name (`Agent-1.can_build`), as true or false, or as a number. A signal may depend on any number of other signals, its own or other agents' published ones, at any depth.
-2. **The network is evaluated each morning in dependency order,** so a chain of any length settles the same morning. Where signals form a loop, the edge that closes the loop reads that signal's value from the day before. So loops never deadlock; they become memory, oscillators and feedback, and the result is deterministic.
-3. **Each agent controls what wakes it.** Agent-3's own rule reads `Agent-2.call_builder` and wakes it. No agent can wake another against its rules; an agent opts in by writing the rule.
-4. **What agents see:** their own rules in full, every public signal that any of their rules reads (its value and when it last changed), and the list of public signals in the settlement, so networks can be discovered and joined.
-5. **What we see:** every signal's value and every rule's firing, each day, with the inputs that caused it. The viewer's Network view draws the signal network live: who reads whom, which chains fired today, and which value travelled down them. A chain no single agent understands is still traced end to end.
-6. **The only bound** is the owner's machine: the morning evaluation of the whole network, measured at 20 agents, must stay small next to one model call.
+**The owner's decisions (2026-11-23, third round): signal networks and the castle's own machine.**
+- **The old limits are not reasonable.** At N = 20 they allowed 160 signal evaluations and 120 policy firings a day, thousands of times below what the owner's machine evaluates in a second. They were staging and contradict the study.
+- **Signals are public and chain across agents.** Any agent's rule may read any other agent's signals (by agent and signal name), and policies may set signals (writable signals: latches and counters). Swarms can then build chains and networks of signals and actions that no single agent wrote or understands as a whole, and the record traces every link.
+  - The owner's example: A1's signal "a building is affordable" is true; A2's policy reads it, sends cloth to the builder and sets a signal that wakes A3 next day; A3 wakes and builds.
+- **Evaluation of chains** (to be agreed with the reviewers): within a day, signals evaluate in dependency order, so a chain resolves the same day; a cycle reads the previous day's value at the link that closes it, so feedback loops are well defined and run one turn per loop.
+- **Traceability:** every signal value change, read and firing is an event with its cause (which signal or policy, of which agent), so the audit and the viewer can draw the whole causal chain.
+- **Castle level 2 holds up to 5 policies and signals of its own:** a public machine of the settlement (design questions below).
 
 **Open, for the owner (no proposed numbers):**
 1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).

@@ -133,6 +133,7 @@ machine of signals and rules that runs every day, even while you sleep. There is
 rules; the settlement shares a daily evaluation budget of {M.NODE_BUDGET_PER_DAY:,} expression nodes, divided evenly among
 the seats in the game (your wake's "Your machine" section shows your seat's share). Your wake's "Your machine" section
 grows as needed to show your whole machine without crowding out your inbox or roster.
+The save check has its own allowance and uses none of your daily evaluation budget.
 
 SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes start tomorrow).
 Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-120 chars).
@@ -147,8 +148,10 @@ Four kinds:
 - "pulse": {{"name": "ping_a3", "kind": "pulse"}}. A pulse turns on today and clears at the end of the day.
 - "counter": {{"name": "steps", "kind": "counter", "initial"?: 0}}. Integer; owner writes set/add/clear.
 Only the owner can write its writable signals (zero economic actions). Every seat sees the settled value today.
-Manual and rule writes count together. Identical operations and values count once. If any differ, the signal
-keeps its starting value and the trace records a conflict. A rose means off at yesterday's close and on now.
+Manual and rule writes count together. Counter adds sum, including repeated adds of the same amount.
+Identical sets, clears and pulses count once. Different operations or sets with different values conflict.
+A conflict refuses all of today's writes to that signal, keeps its starting value and appears in the trace.
+A rose means off at yesterday's close and on now.
 Include manual writes in your reply via
 "settings.machine.write": [{{"signal": name_or_id, "op": "set"|"add"|"pulse"|"clear", "value"?: ...}}].
 Editing a machine by patch preserves untouched signals and their values.

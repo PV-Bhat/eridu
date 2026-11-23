@@ -79,14 +79,19 @@ def reference(opened, replies):
             return evaluate(s, signals[key]["expr"])
         writes = manual[key] + [(op, evaluate(s, arg)) for cond, branch, op, arg in writers[key]
                                 if evaluate(s, cond) == (branch == "do")]
-        if not writes or len(set(writes)) != 1:
+        if not writes:
+            return start[key]
+        if all(op == "add" for op, _ in writes):
+            total = start[key] + sum(delta for _, delta in writes)
+            return total if abs(total) <= M.INT_BOUND else start[key]
+        if len(set(writes)) != 1:
             return start[key]
         op, arg = writes[0]
         if op == "pulse":
             return True
         if op == "clear":
             return 0 if signals[key]["kind"] == "counter" else False
-        return start[key] + arg if op == "add" else arg
+        return arg
 
     # Members of one SCC have identical closures. Every input SCC has a smaller closure.
     groups = defaultdict(list)
@@ -115,11 +120,14 @@ def reply(seats, day, seat, reverse=False):
     rules = [{"name": "seed", "when": seed, "do": [["pulse", "ping"]]},
              {"name": "relay", "when": ["sig", "propagate"], "do": [["pulse", "ping"]]},
              {"name": "first", "when": ["sig", "ping"], "do": [["add_signal", "count", x]]},
-             {"name": "second", "when": ["sig", "ping"], "do": [["add_signal", "count", y]]},
+             {"name": "second", "when": ["sig", "ping"],
+              "do": [["add_signal" if y else "set_signal", "count", y]]},
              {"name": "send", "when": ["sig", "ping"],
               "do": [["clear_signal", "quiet"], ["give", dst, "bread" if x else "coin", 1], ["compute", dst, 1]],
               "else": [["set_signal", "quiet", True]]}]
     writes = [{"signal": "ping", "op": "pulse"}] if manual_pulse(seats, day, seat) else []
+    if day > 1 and seed:
+        writes.append({"signal": "count", "op": "add", "value": x})
     return {"settings": {"machine": {"write": writes, "rules": {"set": rules[::-1] if reverse else rules,
                                                "order": [r["name"] for r in (reversed(rules) if reverse else rules)]},
                                      "signals": {"set": signals[::-1] if reverse else signals}}}, "effort": "low"}

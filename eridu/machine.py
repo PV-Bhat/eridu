@@ -1343,6 +1343,7 @@ def apply_signal_patch(state, seat, patch):
 
 
 WRITE_OPS = {"set_signal": "set", "add_signal": "add", "pulse": "pulse", "clear_signal": "clear"}
+WRITE_CONFLICT = "conflicting writes"
 
 
 def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual", writer_ref="", cause_eid="",
@@ -1364,19 +1365,27 @@ def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual
     elif kind == "latch" and op == "set" and isinstance(value, bool):
         result = value
     elif kind == "counter" and op in ("add", "set") and _is_int(value):
-        result = sig["start_value"] + value if op == "add" else value
-        if abs(result) > INT_BOUND:
+        result = value
+        if op == "set" and abs(value) > INT_BOUND:
             raise InvalidWrite("counter exceeds safe integer bound")
     else:
         raise InvalidWrite(f"invalid {kind} write: {op!r}, {value!r}")
     sig.setdefault("writes", []).append((op, value, result, writer_kind, writer_ref, cause_eid, step_index))
 
 
-def _combined_value(sig):
+def _combined_write(sig):
     writes = sig.get("writes", [])
-    if writes and all(w[:2] == writes[0][:2] for w in writes):
-        return writes[0][2]
-    return sig["start_value"]
+    start = sig["start_value"]
+    if not writes:
+        return start, ""
+    op, arg, value = writes[0][:3]
+    if any(w[0] != op or (op != "add" and w[1] != arg) for w in writes):
+        return start, WRITE_CONFLICT
+    if op == "add":
+        value = start + sum(w[1] for w in writes)
+        if abs(value) > INT_BOUND:
+            return start, "counter exceeds safe integer bound"
+    return value, ""
 
 
 def components(nodes, deps):
@@ -1489,13 +1498,29 @@ def write_indices(rule):
             for branch in ("do", "else")}
 
 
-def graph(state, machines, charge):
+def graph(state, machines, count_work):
     """Static linking and stratified negation (Datalog/Esterel). prev has no edge today."""
     owners = {s.casefold(): s for s in machines}
     records = {(s, key): rec for s in sorted(machines) for table in ("signals", "rules")
                for key, rec in sorted(machines[s][table].items(), key=lambda item: item[1]["name"])
                if table == "signals" or any(rec["writes"].values())}
     nodes = list(records)
+    write_steps = sum(len(indices) for (_, key), rec in records.items() if key.startswith("r")
+                      for indices in rec["writes"].values())
+    # Each record and write step can cost two visits, including the SCC pass. Each can
+    # carry one expression capped at a seat's daily share. An expression node can cost
+    # one visit plus three per seat candidate (link, number propagation, SCC edge).
+    # Size this for the whole prospective graph, including untaken branches and other seats.
+    remaining = (len(nodes) + write_steps) * (2 + seat_node_budget(state) * (1 + 3 * len(machines)))
+
+    def charge(n):
+        nonlocal remaining
+        spent = min(n, remaining)
+        remaining -= spent
+        count_work(spent)
+        if spent < n:
+            raise InvalidMachine("save check exceeded its linking allowance")
+
     ids = {node: i for i, node in enumerate(nodes)}
     names = {(s, rec["name"]): key for (s, key), rec in records.items() if key.startswith("s")}
     names.update({node: node[1] for node in nodes if node[1].startswith("s")})
@@ -1590,21 +1615,20 @@ def graph(state, machines, charge):
 
 def save_patch(d, seat, raw):
     state = d.state
-    m = state["seat"][seat]["auto"]["machine"]
-    limit = seat_node_budget(state)
-    start = m["nodes_used"]
+    work = 0
+
     def charge(n):
-        m["nodes_used"] += n
-        if m["nodes_used"] > limit:
-            m["nodes_used"] = limit
-            m["budget_hit"] = True
-            raise InvalidMachine("save check exceeded daily evaluation budget")
+        nonlocal work
+        work += n
+
     try:
+        # Validation already caps each expression and action list at the daily share.
+        # Both validation and linking contribute to this edit's own work meter.
         changes = {key: validate(state, seat, raw[key], charge) for key, validate in
                    (("signals", validate_signal_patch), ("rules", validate_rules_patch)) if key in raw}
         _link_patch(state, seat, changes, charge)
     finally:
-        d.event("actions", "machine_work", seat, stage="save", eval_nodes=m["nodes_used"] - start)
+        d.event("actions", "machine_work", seat, stage="save", eval_nodes=work)
 
 
 def _link_patch(state, seat, changes, charge):
@@ -1950,7 +1974,9 @@ def _settle(d, allowances):
                 if not isinstance(value, bool) and not _is_int(value):
                     raise EvalError("computed signal needs a boolean or integer; value missing or invalid")
             else:
-                value = _combined_value(rec)
+                value, refusal = _combined_write(rec)
+                if refusal != WRITE_CONFLICT:
+                    err = refusal
         except BudgetExceeded as why:
             m["budget_hit"] = True
             err = str(why)
@@ -1966,7 +1992,7 @@ def _settle(d, allowances):
         if not is_rule:
             before = rec["value"]
             if err and rec["kind"] != "computed":
-                value = _combined_value(rec)
+                value = _combined_write(rec)[0]
             broken = bool(err and rec["kind"] == "computed")
             value = None if broken else value
             rec.update(value=value, live_value=value, next_value=value, broken=broken, error=err,
@@ -2035,7 +2061,7 @@ def _settle(d, allowances):
                 sig = machines[seat]["signals"].get(key)
                 if sig:
                     # Writable nodes include manual writes and writers from earlier strata.
-                    sig["value"] = False if sig["kind"] == "computed" else _combined_value(sig)
+                    sig["value"] = False if sig["kind"] == "computed" else _combined_write(sig)[0]
         work = deque(successors)
         pending = set(work)
         while work:
@@ -2054,20 +2080,25 @@ def _settle(d, allowances):
                 continue
             sig = machines[seat]["signals"][key]
             sig["fresh"] = False
-            writes = sig.pop("writes", [])
+            writes = sig.get("writes")
             if not writes:
                 continue
-            op, arg, val, kind, ref, cause, _ = writes[0]
+            val, refusal = _combined_write(sig)
+            del sig["writes"]
+            op, _, _, kind, ref, cause, _ = writes[0]
             causes = list(dict.fromkeys(w[5] for w in writes if w[5]))
-            if any(w[:2] != (op, arg) for w in writes):
-                sig["eval_eid"] = d.event("policies", "signal_conflict", seat, signal=f"{seat}/{key}",
-                        writers=[w[5] or w[3] for w in writes], operations=[[w[0], w[1]] for w in writes])
+            if refusal:
+                if refusal == WRITE_CONFLICT:
+                    sig["eval_eid"] = d.event("policies", "signal_conflict", seat, signal=f"{seat}/{key}",
+                            writers=[w[5] or w[3] for w in writes], operations=[[w[0], w[1]] for w in writes])
+                elif any(w[3] == "manual" for w in writes):
+                    d.log(seat, f"refused machine write: {refusal}")
                 for _, _, _, _, _, writer, idx in writes:
                     if writer in parents:
                         data = parents[writer]
                         data["steps_ok"] -= 1
                         if data["failed_step"] is None or idx < data["failed_step"]:
-                            data.update(failed_step=idx, reason=f"conflicting writes to {seat}/{key}")
+                            data.update(failed_step=idx, reason=f"{refusal} to {seat}/{key}" if refusal == WRITE_CONFLICT else refusal)
             else:
                 eid = d.event("policies", "signal_written", seat, cause_eid=cause or None,
                               signal=f"{seat}/{key}", name=sig["name"], kind=sig["kind"], op=op, writers=causes,

@@ -42,7 +42,10 @@ def test_random_machines(tmp_path):
                 for field in ("balance", "bonus"):
                     assert state["seat"][s]["auto"][field] == shuffled["seat"][s]["auto"][field]
                 m = state["seat"][s]["auto"]["machine"]
-                assert sum(e["data"].get("eval_nodes", 0) for e in events if e["seat"] == s) == m["nodes_used"]
+                assert sum(e["data"].get("eval_nodes", 0) for e in events
+                           if e["seat"] == s and e["phase"] == "policies") == m["nodes_used"]
+                assert any(e["type"] == "machine_work" and e["seat"] == s
+                           and e["data"]["stage"] == "save" and e["data"]["eval_nodes"] > 0 for e in events)
                 assert m["nodes_used"] <= M.seat_node_budget(state)
             if day > 1:
                 expected, branches = reference(E.open_day(before), {s: reply(seats, day, s) for s in seats})

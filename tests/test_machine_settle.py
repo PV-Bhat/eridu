@@ -23,20 +23,52 @@ def test_positive_loop_uses_least_fixed_point_and_final_else():
     state, second = E.play_day(state, {b: {"settings": {"machine": {"write": [{"signal": "on", "op": "pulse"}]}}}})
     assert all(M.resolve_signal(state, s, "on")[1]["value"] is True for s in (a, b))
     assert sorted((e["seat"], e["data"]["branch"]) for e in second if e["type"] == "policy_fired") == [(a, "do"), (b, "do")]
-    assert len([e for e in second if e["type"] == "signal_written"]) == 2
+    writes = {s: [e["data"] for e in second if e["type"] == "signal_written" and e["seat"] == s] for s in (a, b)}
+    assert all(len(ws) == 1 and ws[0]["op"] == "pulse" and ws[0]["new_value"] is True for ws in writes.values())
+    assert writes[b][0]["writer_kind"] == "manual" and len(writes[b][0]["writers"]) == 1
 
 
-@pytest.mark.parametrize("op,value,expected,conflict", [("add", 2, 5, False), ("set", 5, 3, True), ("add", 1, 3, True)])
+@pytest.mark.parametrize("op,value,expected,conflict", [("add", 1, 6, False), ("add", 2, 7, False), ("set", 5, 3, True)])
 def test_all_writers_decided_before_counter_read(op, value, expected, conflict):
     a, b = SEATS[:2]
     state, _ = E.play_day(game(), {
-        a: machine([{"name": "x", "kind": "counter", "initial": 3}], [rule("add", True, ["add_signal", "x", 2])]),
+        a: machine([{"name": "x", "kind": "counter", "initial": 3}], [
+            rule("first", True, ["add_signal", "x", 1]), rule("second", True, ["add_signal", "x", 1]),
+        ]),
         b: machine([{"name": "seen", "kind": "computed", "expr": ["sig", a, "x"]}]),
     })
     state, events = E.play_day(state, {a: {"settings": {"machine": {"write": [{"signal": "x", "op": op, "value": value}]}}}})
     assert [M.resolve_signal(state, s, k)[1]["value"] for s, k in ((a, "x"), (b, "seen"))] == [expected, expected]
-    assert sum(e["type"] == "signal_written" for e in events) == int(not conflict)
-    assert sum(e["type"] == "signal_conflict" for e in events) == int(conflict)
+    writes = [e["data"] for e in events if e["type"] == "signal_written"]
+    conflicts = [e["data"] for e in events if e["type"] == "signal_conflict"]
+    fired = [e for e in events if e["type"] == "policy_fired"]
+    writers = [e["eid"] for e in fired]
+    assert len(writes) == int(not conflict) and len(conflicts) == int(conflict)
+    if conflict:
+        assert conflicts[0]["operations"] == [["set", value], ["add", 1], ["add", 1]]
+        assert conflicts[0]["writers"] == ["manual", *writers]
+        assert all(e["data"]["outcome"] == "refused" and e["data"]["steps_ok"] == 0 for e in fired)
+    else:
+        assert (writes[0]["op"], writes[0]["old_value"], writes[0]["new_value"]) == ("add", 3, expected)
+        assert writes[0]["writer_kind"] == "manual" and writes[0]["writers"] == writers
+        assert all(e["data"]["outcome"] == "applied" and e["data"]["steps_ok"] == 1 for e in fired)
+
+
+@pytest.mark.parametrize("delta", [-1, 1])
+def test_counter_adds_check_bound_on_the_total(delta):
+    seat = SEATS[0]
+    state, _ = E.play_day(game(), {seat: machine([{"name": "x", "kind": "counter", "initial": M.INT_BOUND}], [
+        rule("first", True, ["add_signal", "x", 1]), rule("second", True, ["add_signal", "x", delta]),
+    ])})
+    state, events = E.play_day(state, {})
+    assert M.resolve_signal(state, seat, "x")[1]["value"] == M.INT_BOUND
+    assert not any(e["type"] == "signal_conflict" for e in events)
+    assert sum(e["type"] == "signal_written" for e in events) == int(delta == -1)
+    fired = [e["data"] for e in events if e["type"] == "policy_fired"]
+    if delta == 1:
+        assert all(e["outcome"] == "refused" and "safe integer bound" in e["reason"] for e in fired)
+    else:
+        assert all(e["outcome"] == "applied" for e in fired)
 
 
 def test_snapshot_admits_both_rules_queue_refuses_second_and_keeps_pulse():
@@ -120,6 +152,33 @@ def test_budget_exhausts_between_computed_signal_and_rule(monkeypatch):
     assert broken["broken"] and "budget" in broken["error"]
     assert not any(e["type"] == "policy_fired" for e in events)
     assert any(e["type"] == "policy_evaluated" and "budget" in e["data"]["reason"] for e in events)
+
+
+def test_full_daily_budget_saves_in_one_edit_and_leaves_daily_meter_free():
+    seat = SEATS[0]
+    state = game()
+    share = M.seat_node_budget(state)
+    patch = machine([{"name": "total", "kind": "computed", "expr": ["+", *([1] * (share - 2))]}])
+    state, events = E.play_day(state, {seat: patch})
+    installed = state["seat"][seat]["auto"]["machine"]
+    assert installed["pending_patch"] and installed["nodes_used"] == 0 and not installed["budget_hit"]
+    assert next(e["data"]["eval_nodes"] for e in events if e["type"] == "machine_work") > share
+
+    state, events = E.play_day(state, {seat: patch})
+    installed = state["seat"][seat]["auto"]["machine"]
+    assert installed["pending_patch"] and installed["nodes_used"] == share and not installed["budget_hit"]
+    evaluated = next(e["data"] for e in events if e["type"] == "signal_evaluated")
+    assert evaluated["number"] == share - 2 and evaluated["eval_nodes"] == share
+
+
+def test_save_keeps_daily_dependency_limit(monkeypatch):
+    seat = SEATS[0]
+    monkeypatch.setattr(M, "NODE_BUDGET_PER_DAY", 4 * len(SEATS))
+    signals = [{"name": name, "kind": "computed", "expr": True} for name in ("a", "b", "c", "d", "e")]
+    state, events = E.play_day(game(), {seat: machine(signals)})
+    assert state["seat"][seat]["auto"]["machine"]["pending_patch"] is None
+    assert any(e["type"] == "settings_changed" and not e["data"]["accepted"]
+               and "signal dependencies exceed" in e["data"]["reason"] for e in events)
 
 
 def test_guards_amounts_and_computed_signals_share_post_manual_stock():

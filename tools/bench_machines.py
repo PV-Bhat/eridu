@@ -77,12 +77,11 @@ def build_dependency_world(n):
                         ["sig", ["this_seat"], name] for name in names
                     ]]]]})
     state = E.new_state(seats, 1, days=50, switches=dict(PRESETS["guild_halls"]))
-    # Time a fully installed graph. One day's edit allowance cannot install this whole fixture.
-    machines = {seat: state["seat"][seat]["auto"]["machine"] for seat in seats}
+    reply = {"settings": {"machine": {"signals": {"set": signals}}}}
+    state, _ = E.play_day(state, {seat: reply for seat in seats})
     for seat in seats:
-        patch = M.validate_signal_patch(state, seat, {"set": signals})
-        M.apply_signal_patch(state, seat, patch)
-    state["machine_plan"] = M.graph(state, machines, lambda n: None)
+        patch = state["seat"][seat]["auto"]["machine"]["pending_patch"]
+        assert len(patch["signals"]["set"]) == len(signals)
     return state
 
 

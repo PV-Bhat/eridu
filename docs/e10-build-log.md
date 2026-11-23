@@ -275,3 +275,15 @@ Median milliseconds per day from `tools/bench_machines.py`. Timings include open
 ### Open questions
 
 The remaining performance question is how to bring the five-seat day under 500 ms at the approved node count. No game limit changed for these measurements.
+
+## Tenth-round changes
+
+- Counter adds sum across manual writes and rules. One write event records the final value and links the contributing rules. Identical sets, clears and pulses still merge. A conflict refuses the day's writes and keeps the starting value. A counter total outside the safe integer range is refused.
+- Save work has its own meter. Validation keeps the seat's daily share as the limit per expression or action list. Linking covers the whole proposed settlement graph, including pending edits and untaken branches. Each record and write step allows two charges for the walk and the component pass, plus one expression at the daily share. Each expression node allows one visit and up to three charges per seat candidate for linking, number propagation and the component edge. The daily meter and dependency limit still apply. The benchmark now installs both large graphs through normal edits.
+- The random mock games check the new totals against the reference evaluator and replay the journals under two hash seeds.
+
+All 517 Python tests and 96 viewer tests passed. The viewer type check passed. All eight settle mutations were killed.
+
+### Noticed, not fixed
+
+- When an earlier signal write conflicts and a later queued action fails, the policy event reports the later step and reason. The signal conflict still has its own event.

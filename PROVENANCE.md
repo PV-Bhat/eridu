@@ -22,4 +22,8 @@ Eridu starts from code written for Agent-Market, the owner's earlier private pro
 
 | Path | Source | Licence |
 |---|---|---|
-| `viewer/assets/kaykit-city-builder-bits/` | KayKit City Builder Bits 1.0 (free edition) by Kay Lousberg, www.kaylousberg.com | CC0 1.0 (`License.txt`). Only the GLTF models, their shared texture and the preview sheets are kept. The viewer credits the author. |
+| `viewer/assets/kaykit-medieval-hexagon/` | KayKit Medieval Hexagon Pack 1.0 (free edition) by Kay Lousberg, www.kaylousberg.com | CC0 1.0 (`License.txt`). Only the 31 GLTF models the City uses and their shared texture are kept. The viewer credits the author. |
+| `viewer/assets/kaykit-resource-bits/` | KayKit Resource Bits 1.0 (free edition) by Kay Lousberg | CC0 1.0 (`License.txt`). Only the 22 models used for stockpiles, their texture and the preview sheet are kept. |
+| `viewer/src/icons.tsx` | Drawn for Eridu (placeholder goods icons) | Project code. Replace with the owner's icons when they arrive. |
+
+KayKit City Builder Bits was used by the first City and was removed on 2026-11-23 when the City moved to the medieval pack. It is in the git history.

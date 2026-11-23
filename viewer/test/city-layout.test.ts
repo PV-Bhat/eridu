@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bounds, byId, emptyLayout, extendLayout, homeCell, layoutThrough, PITCH, PLOTS_PER_CELL, roadTiles, spiral, TILE,
-  type CityLayout } from "../src/city/layout";
+import { bounds, byId, CELL_PITCH, CELL_REACH, emptyLayout, extendLayout, groundTiles, hexDistance, HEX, homeCell,
+  layoutThrough, PLOTS_PER_CELL, spiral, yardPosition, type CityLayout } from "../src/city/layout";
 import { Run } from "../src/load";
 
 const files = import.meta.glob("../fixtures/bot-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
@@ -30,14 +30,26 @@ function synthetic(n: number, days: number, perDay: number): { seats: string[]; 
 }
 
 const positions = (l: CityLayout) => [...l.plots.values()].map((p) => `${p.x},${p.z}`);
-const roadNeighbours = (mask: number) => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
 
 describe("the city layout", () => {
-  it("walks a square spiral without repeating a cell", () => {
+  it("walks a hex spiral without repeating a hex, ring by ring", () => {
     const seen = new Set(Array.from({ length: 2000 }, (_, i) => spiral(i).join(",")));
     expect(seen.size).toBe(2000);
     expect(spiral(0)).toEqual([0, 0]);
-    expect(Array.from({ length: 9 }, (_, i) => spiral(i)).every(([x, z]) => Math.abs(x) <= 1 && Math.abs(z) <= 1)).toBe(true);
+    for (let i = 1; i <= 6; i++) expect(hexDistance(0, 0, ...spiral(i))).toBe(1);
+    for (let i = 7; i <= 18; i++) expect(hexDistance(0, 0, ...spiral(i))).toBe(2);
+    for (let i = 1; i < 200; i++) expect(hexDistance(...spiral(i), ...spiral(i + 1))).toBeLessThanOrEqual(2); // the walk has no jumps
+  });
+
+  it("packs the districts: neighbouring clusters are one pitch apart and share no hex", () => {
+    const l = emptyLayout(Array.from({ length: 50 }, (_, i) => `S${i}`));
+    for (let i = 1; i <= 6; i++) expect(Math.hypot(l.cells[i]!.x, l.cells[i]!.z)).toBeCloseTo(CELL_PITCH, 3);
+    const tiles = groundTiles(l);
+    expect(new Set(tiles.map((t) => `${t.q},${t.r}`)).size).toBe(tiles.length);
+    expect(new Set(tiles.map((t) => `${t.x},${t.z}`)).size).toBe(tiles.length);
+    expect(tiles.filter((t) => t.kind !== "meadow")).toHaveLength(51 * (PLOTS_PER_CELL + 1));
+    expect(tiles.filter((t) => t.kind === "yard")).toHaveLength(50);
+    expect(tiles.filter((t) => t.kind === "meadow").every((t) => t.out === 1 || t.out === 2)).toBe(true);
   });
 
   it("gives each seat a home district in seat order, around the plaza, for N from 3 to 50", () => {
@@ -60,22 +72,27 @@ describe("the city layout", () => {
     expect(a.cells).toEqual(b.cells);
   });
 
-  it("never puts two buildings on one plot, a building on a road, or a building on the plaza", () => {
+  it("never puts two buildings on one hex, a building on a yard or the meadow, or a building on the plaza", () => {
     const { seats, snapshots } = synthetic(50, 30, 25);
     const l = layoutThrough(seats, snapshots);
     expect(l.plots.size).toBeGreaterThan(700);
     const at = positions(l);
     expect(new Set(at).size).toBe(at.length);
-    const roads = roadTiles(l);
-    const roadAt = new Set(roads.map((r) => `${r.x},${r.z}`));
-    expect(roadAt.size).toBe(roads.length);
-    expect(at.some((p) => roadAt.has(p))).toBe(false);
-    const half = (PITCH * TILE) / 2 - TILE / 2;
+    const ground = new Map(groundTiles(l).map((t) => [`${t.x},${t.z}`, t]));
     for (const p of l.plots.values()) {
       const cell = l.cells[p.cell]!;
       expect(cell.owner).toBe(p.seat);
-      expect(Math.abs(p.x - cell.x)).toBeLessThan(half);
-      expect(Math.abs(p.z - cell.z)).toBeLessThan(half);
+      expect(Math.hypot(p.x - cell.x, p.z - cell.z)).toBeLessThanOrEqual(CELL_REACH + 1e-3);
+      const tile = ground.get(`${p.x},${p.z}`)!;
+      expect(tile.kind).toBe("district"); // its own hex of grass: not a yard, the meadow or the plaza
+      expect(tile.cell).toBe(p.cell);
+      const yard = yardPosition(cell);
+      expect(Math.hypot(p.x - yard.x, p.z - yard.z)).toBeGreaterThan(HEX);
+    }
+    // The first building of a seat stands on the middle hex of its home district.
+    for (const seat of seats) {
+      const first = [...l.plots.values()].find((p) => p.seat === seat)!;
+      expect([first.x, first.z]).toEqual([homeCell(l, seat)!.x, homeCell(l, seat)!.z]);
     }
     const b = bounds(l);
     for (const p of l.plots.values()) {
@@ -113,9 +130,17 @@ describe("the city layout", () => {
     expect(l.plots.has("b2")).toBe(false);
   });
 
-  it("joins the roads: every road tile has at least two road neighbours", () => {
+  it("fills the land: every hex of a district has grass, and the meadow wraps the settlement", () => {
     const { seats, snapshots } = synthetic(7, 3, 4);
-    for (const r of roadTiles(layoutThrough(seats, snapshots))) expect(roadNeighbours(r.mask)).toBeGreaterThanOrEqual(2);
+    const l = layoutThrough(seats, snapshots);
+    const tiles = groundTiles(l, [[40, 0]]);
+    const at = new Set(tiles.map((t) => `${t.q},${t.r}`));
+    for (const t of tiles) {
+      if (t.kind === "meadow") continue;
+      for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const) expect(at.has(`${t.q + dq},${t.r + dr}`)).toBe(true);
+    }
+    expect(at.has("40,0")).toBe(true); // an extra hex, such as the gate, gets ground too
+    expect(tiles.filter((t) => t.kind === "plaza")).toHaveLength(PLOTS_PER_CELL + 1);
   });
 
   it("lays out the bot-run fixture, each day extending the day before", async () => {

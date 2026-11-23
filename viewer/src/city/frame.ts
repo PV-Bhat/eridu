@@ -1,13 +1,15 @@
 // What the scene draws, as plain lists of model instances, labels and anchors. Pure functions of the layout and the
 // city's state (`state.ts`), so they are tested without a GPU. They apply no game rule.
 //
-//   staticFrame   roads, ground, plaza and gate: fixed while the layout is the same
+//   staticFrame   the land: grass hexes, the market, the yards and the gate; fixed while the layout is the same
 //   cityAnchors   where flows start and end on one day: fixed for the day
-//   cityFrame     buildings, commissions, trader stalls, district blocks and labels at one moment
+//   cityFrame     buildings, commissions, trader stalls, stockpiles, district blocks and labels at one moment
+//   fitPoints     the ground points the camera frames
 
-import { bounds, byId, homeCell, idNumber, PLOTS_PER_CELL, roadTiles, slotPosition, TILE, CELL_PLOTS, type Bounds,
-  type CityLayout, type RoadTile } from "./layout";
-import { FAMILY_COLOR, knownType, look, mix, MODEL_HEIGHT, seatColor } from "./looks";
+import { bounds, byId, CELL_PITCH, CELL_REACH, groundTiles, HEX, hexPosition, homeCell, idNumber, yardPosition, type Bounds,
+  type Cell, type CityLayout } from "./layout";
+import { BADGED, CRATE_MODELS, EDGE_MODELS, knownType, look, MARKET_MODEL, mix, PILES, pileStep, SCAFFOLD_MODEL, seatColor,
+  SITE_MODEL, TILE_MODEL, TRADER_MODELS, YARD_MODEL, type Gain } from "./looks";
 import type { DayState } from "./state";
 
 export type Layer = "always" | "near";
@@ -20,7 +22,8 @@ export interface Instance {
   rot: number; // quarter turns about the vertical axis
   scale: number;
   tint: number;
-  ghost: boolean; // translucent: under construction, or a trader who has not opened yet
+  gain?: Gain; // multiplies the tint; a part may be above 1
+  ghost: boolean; // translucent: a trader who has not opened yet
   layer: Layer; // "near": hidden when zoomed out to the district blocks
 }
 
@@ -33,11 +36,15 @@ export interface Label {
   color: number | null;
   title: string;
   detail: string;
+  asleep?: boolean; // districts: the seat sleeps on this day
 }
 
-export interface Block { x: number; z: number; size: number; height: number; tint: number }
+/** Far zoom: a district as one hexagonal block. `size` is the distance from its middle to a corner. */
+export interface Block { seat: string; x: number; z: number; size: number; height: number; tint: number }
 export interface Scaffold { x: number; z: number; height: number }
 export interface Pip { x: number; y: number; z: number }
+/** A goods icon that floats over a pile whose model does not show the good. */
+export interface Badge { x: number; y: number; z: number; item: string }
 export type Point = readonly [number, number, number];
 
 export interface Anchors {
@@ -55,95 +62,86 @@ export interface CityFrame {
   blocks: Block[];
   scaffolds: Scaffold[];
   pips: Pip[];
+  badges: Badge[];
   labels: Label[];
   warnings: string[];
   counts: { buildings: number; constructing: number; idle: number; starved: number };
 }
 
 const GREY = 0x8d8d8d;
-export const STARVED = 0xb5372b;
+export const STARVED = 0xb3261e; // the theme's --fail red: nothing else in the city is red
+const SLEEPY = 0xa9adb5; // a sleeping district is washed towards this
+const CLAY = 0xd6b088;
+/** A district's far-zoom block: mud brick, with a little of the seat's hue so neighbours differ. */
+const earth = (seatIndex: number) => mix(seatColor(seatIndex), CLAY, 0.68);
+
+// The pack's grass is a bright yellow-green. These pull it towards the warm, dry land of the clay palette.
+const MEADOW: Gain = [0.93, 0.82, 1.9];
+const DISTRICT: Gain = [1.0, 0.87, 2.3];
+const PLAZA: Gain = [1.08, 0.9, 3.2];
+
 export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
+const BLOCK_SIZE = 0.93 * (CELL_PITCH / 2) / Math.cos(Math.PI / 6);
 const tier = (level: number) => Math.max(0, Math.min(2, Math.round(level) - 1));
-const PROP_SPOTS: readonly (readonly [number, number])[] = [
-  [-0.55, -0.55], [0, -0.55], [0.55, -0.55], [-0.55, 0], [0, 0], [0.55, 0], [-0.55, 0.55], [0, 0.55], [0.55, 0.55],
-];
-
-// How the pack's road pieces must turn to join their neighbours (mask: 1 north, 2 east, 4 south, 8 west).
-const ROAD_ROT: Record<string, Record<number, number>> = {
-  straight: { 5: 0, 1: 0, 4: 0, 10: 1, 2: 1, 8: 1, 0: 0 },
-  corner: { 6: 0, 12: 3, 9: 2, 3: 1 },
-  tsplit: { 14: 0, 13: 3, 11: 2, 7: 1 },
-  junction: { 15: 0 },
-};
-
-function road(t: RoadTile): Instance {
-  return { model: `road_${t.kind}`, x: t.x, y: 0, z: t.z, rot: ROAD_ROT[t.kind]?.[t.mask] ?? 0, scale: 1,
-    tint: 0xffffff, ghost: false, layer: "always" };
-}
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
 const putter = (instances: Instance[]) => (model: string, x: number, y: number, z: number, more: Partial<Instance> = {}) =>
   instances.push({ model, x, y, z, rot: 0, scale: 1, tint: 0xffffff, ghost: false, layer: "near", ...more });
 
-/** The city gate, where traders stand: just outside the city, level with the plaza. Decoration, like every position. */
-export function gatePoint(layout: CityLayout): Point {
-  return [bounds(layout).maxX + 2 * TILE, 0.6, layout.cells[0]!.z];
+/** The hex of the city gate, where traders stand: east of every district, level with the plaza. Decoration. */
+function gateHex(layout: CityLayout): [number, number] {
+  return [Math.ceil((bounds(layout).maxX + 2 * HEX) / (2 * HEX)), 0];
 }
 
-/** The world rectangle the camera frames: the city and its gate. */
+export function gatePoint(layout: CityLayout): Point {
+  const at = hexPosition(...gateHex(layout));
+  return [at.x, 0.6, at.z + layout.cells[0]!.z];
+}
+
+/** The world rectangle the camera may pan over: the city and its gate. */
 export function viewBounds(layout: CityLayout): Bounds {
   const b = bounds(layout);
-  return { ...b, maxX: b.maxX + 4 * TILE };
+  return { ...b, maxX: gatePoint(layout)[0] + 3 * HEX };
+}
+
+/** Points around every district, the plaza and the gate: what the camera fits on the stage. */
+export function fitPoints(layout: CityLayout): [number, number][] {
+  const reach = CELL_REACH + 1.2 * HEX, out: [number, number][] = [];
+  for (const c of layout.cells) {
+    for (let i = 0; i < 12; i++) out.push([c.x + reach * Math.cos((i * Math.PI) / 6), c.z + reach * Math.sin((i * Math.PI) / 6)]);
+  }
+  const gate = gatePoint(layout);
+  out.push([gate[0] + HEX, gate[2] - 2 * HEX], [gate[0] + HEX, gate[2] + 2 * HEX]);
+  return out;
 }
 
 export function staticFrame(layout: CityLayout): Instance[] {
   const instances: Instance[] = [];
   const put = putter(instances);
-
-  // Roads, with a parked car now and then (decoration).
-  roadTiles(layout).forEach((t) => {
-    instances.push(road(t));
-    const pick = ((t.tx * 73856093) ^ (t.tz * 19349663)) >>> 0;
-    if (t.kind === "straight" && pick % 13 === 0) {
-      const along = t.mask === 5 || t.mask === 1 || t.mask === 4; // the road runs north to south
-      const flip = (pick >>> 4) % 2 === 1;
-      put(["car_sedan", "car_taxi", "car_hatchback"][(pick >>> 8) % 3]!, t.x + (along ? (flip ? 0.45 : -0.45) : 0), 0.1,
-        t.z + (along ? 0 : flip ? 0.45 : -0.45), { rot: (along ? 0 : 1) + (flip ? 2 : 0) });
-    }
-  });
-
-  // The ground of every plot. District plots sit a little low, so a building's own base covers them.
-  for (const c of layout.cells) {
-    const tint = c.owner === null ? 0xf3ead2 : mix(seatColor(layout.seats.indexOf(c.owner)), 0xffffff, 0.45);
-    for (let s = 0; s < PLOTS_PER_CELL; s++) {
-      const p = slotPosition(c, s);
-      if (c.owner === null) put("base", p.x, 0, p.z, { tint, layer: "always" });
-      else put("base", p.x, -0.03, p.z, { tint });
+  const [gq, gr] = gateHex(layout);
+  for (const t of groundTiles(layout, [[gq, gr], [gq - 1, gr + 2], [gq + 1, gr - 2]])) {
+    put(TILE_MODEL, t.x, 0, t.z, { layer: "always", gain: t.kind === "meadow" ? MEADOW : t.kind === "plaza" ? PLAZA : DISTRICT });
+    if (t.kind === "yard") put(YARD_MODEL, t.x, 0.01, t.z);
+    // A few trees and rocks on the outer edge of the meadow.
+    const pick = ((t.q * 73856093) ^ (t.r * 19349663)) >>> 0;
+    if (t.kind === "meadow" && t.out === 2 && pick % 3 === 0) {
+      put(EDGE_MODELS[(pick >>> 3) % EDGE_MODELS.length]!, t.x, 0, t.z, { rot: (pick >>> 6) % 4, layer: "always" });
     }
   }
-
-  // Plaza furniture and the gate.
   const plaza = layout.cells[0]!;
-  put("watertower", plaza.x, 0.1, plaza.z, { scale: 2.2 });
-  for (const [i, [dx, dz]] of ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).entries()) {
-    put("bench", plaza.x + dx * 1.3, 0.1, plaza.z + dz * 1.3, { rot: i, scale: 1.6 });
-    put("streetlight", plaza.x + dx * 3.6, 0.1, plaza.z + dz * 3.6, { rot: i, scale: 1.4 });
-    put("bush", plaza.x + dx * 0.7, 0.1, plaza.z + dz * 0.7, { scale: 1.6 });
-  }
+  put(MARKET_MODEL, plaza.x, 0, plaza.z, { scale: 1.3 });
   const gate = gatePoint(layout);
-  for (const dz of [-TILE, 0, TILE]) put("base", gate[0], 0, gate[2] + dz, { tint: 0xe2d3ad, layer: "always" });
-  for (const dz of [-1.5 * TILE, 1.5 * TILE]) put("streetlight", gate[0] - TILE / 2, 0, gate[2] + dz, { scale: 1.4 });
+  put(YARD_MODEL, gate[0], 0.01, gate[2], { layer: "always" });
   return instances;
 }
 
 function topOf(b: { type: string; level: number }): number {
-  const lk = look(b.type);
-  return lk.kind === "extractor" ? 0.1 + lk.prop!.scale * 0.38 : MODEL_HEIGHT[lk.models[tier(b.level)]!] ?? 2;
+  return look(b.type).height[tier(b.level)]!;
 }
 
 /**
  * The day's flow anchors, from the states at its start and its end: a building demolished today and one placed today
- * both have one. Commissions stand on a ring around the plaza, in order of ID.
+ * both have one. Commissions stand on a ring around the market, in order of ID.
  */
 export function cityAnchors(layout: CityLayout, start: DayState, end: DayState): Anchors {
   const building = new Map<string, Point>();
@@ -164,16 +162,36 @@ export function cityAnchors(layout: CityLayout, start: DayState, end: DayState):
     const inner = i >= 34;
     const n = inner ? Math.max(12, ids.length - 34) : Math.max(12, Math.min(34, ids.length));
     const a = (2 * Math.PI * (inner ? i - 34 : i)) / n, r = inner ? 2.3 : 3.3;
-    order.set(id, [plazaCell.x + r * Math.cos(a), 0.1, plazaCell.z + r * Math.sin(a)]);
+    order.set(id, [plazaCell.x + r * Math.cos(a), 0.02, plazaCell.z + r * Math.sin(a)]);
   });
   const gate = gatePoint(layout);
   const visits = [...new Set([...start.visits, ...end.visits].map((v) => v.visit.id))].sort(byId);
-  const stall = new Map<string, Point>(visits.map((id, i) => [id, [gate[0], 0.6, gate[2] + (i - (visits.length - 1) / 2) * 5]]));
+  const first = Math.floor((visits.length - 1) / 2);
+  const stall = new Map<string, Point>(visits.map((id, i) => [id, [gate[0], 0.6, gate[2] + (i - first) * 2 * Math.sqrt(3) * HEX]]));
   return { building, district, order, stall, plaza: [plazaCell.x, 0.4, plazaCell.z], gate, crate: ids.length > 16 ? 1.5 : 2.4 };
 }
 
-export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState }): CityFrame {
-  const { layout, anchors, state } = input;
+const PILE_ORDER = Object.keys(PILES);
+
+/**
+ * Where a district's piles stand, on its yard hex: [x, z, scale] for each. Up to four piles stand two by two; more
+ * stand three by three, smaller.
+ */
+function yardSpots(home: Cell, n: number): [number, number, number][] {
+  const at = yardPosition(home);
+  const side = n <= 4 ? 2 : 3, gap = n <= 4 ? 0.72 : 0.5, k = n <= 4 ? 0.75 : 0.52;
+  return Array.from({ length: n }, (_, i) => [at.x + ((i % side) - (side - 1) / 2) * gap, at.z + (Math.floor(i / side) - (side - 1) / 2) * gap, k]);
+}
+
+/**
+ * `asleep`: the seats that sleep on this day; their districts are washed out a little. `plain`: the main view, which
+ * leaves out the worker pips and the grey of idle buildings (the counts still have them). `holdings`: what each seat
+ * holds at this moment, by good (coin included); each good held is one pile in the district's yard.
+ */
+export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState; asleep?: ReadonlySet<string>;
+  plain?: boolean; holdings?: Readonly<Record<string, Readonly<Record<string, number>>>> }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings } = input;
+  const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
   const scaffolds: Scaffold[] = [];
@@ -183,38 +201,39 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const counts = { buildings: 0, constructing: 0, idle: 0, starved: 0 };
   const put = putter(instances);
 
-  // Commissions: crates on the plaza ring.
-  const k = anchors.crate / 2.4;
+  // Commissions: crates on a ring around the market.
+  const k = anchors.crate / 2.4, crate = anchors.crate * 0.9;
+  const bright: Gain = [1.7, 1.7, 1.7]; // the crates are dark wood: lift them so the state colour reads
   for (const o of state.orders) {
     const at = anchors.order.get(o.id);
     if (!at) continue;
     const tint = o.status === "open" ? 0xffd66b : o.status === "settled" ? 0x8fd08f : GREY;
-    put("box_A", at[0] - 0.2 * k, at[1], at[2], { scale: anchors.crate, tint });
-    put("box_B", at[0] + 0.35 * k, at[1], at[2] + 0.2 * k, { scale: anchors.crate, tint, rot: 1 });
+    put(CRATE_MODELS[0], at[0] - 0.14 * k, at[1], at[2], { scale: crate, tint, gain: bright });
+    put(CRATE_MODELS[1], at[0] + 0.2 * k, at[1], at[2] + 0.14 * k, { scale: crate, tint, gain: bright, rot: 1 });
     labels.push({ key: `order:${o.id}`, kind: "order", x: at[0], y: at[1] + 0.9, z: at[2], color: tint, title: `${o.id} ${o.status}`,
       detail: `due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
   }
   labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2, z: anchors.plaza[2], color: null, title: "Commissions",
     detail: `${state.orders.filter((o) => o.status === "open").length} open` });
 
-  // Traders: a wagon at the gate, translucent until the visit opens.
+  // Traders: a tent at the gate, translucent until the visit opens; then its crate and wheelbarrow stand beside it.
   for (const { visit: v, open } of state.visits) {
     const at = anchors.stall.get(v.id) ?? anchors.gate;
-    put("car_stationwagon", at[0], 0.1, at[2], { scale: 1.5, ghost: !open, layer: "always", rot: 1 });
+    put(TRADER_MODELS.tent, at[0], 0, at[2], { scale: 2.2, ghost: !open, layer: "always" });
     if (open) {
-      put("box_A", at[0] - 1.3, 0.1, at[2] - 0.4, { scale: 2.4, tint: 0xffd66b, layer: "always" });
-      put("box_B", at[0] - 1.3, 0.1, at[2] + 0.4, { scale: 2.4, tint: 0xffd66b, layer: "always" });
+      put(TRADER_MODELS.crate, at[0] - 0.75, 0, at[2] + 0.35, { scale: 2, layer: "always" });
+      put(TRADER_MODELS.barrow, at[0] - 0.2, 0, at[2] + 0.85, { scale: 1.8, layer: "always", rot: 1 });
     }
     const when = open ? `open${v.close === null ? "" : ` to day ${v.close}`}` : `opens day ${v.open ?? "?"}`;
     const left = (g: string) => (v.quota[g] === undefined ? "" : !v.sold ? ` (quota ${v.quota[g]})`
       : v.quota[g]! <= (v.sold[g] ?? 0) ? ` (sold out, quota ${v.quota[g]})` : ` (${v.quota[g]! - (v.sold[g] ?? 0)} of ${v.quota[g]} left)`);
     const buys = Object.entries(v.price).map(([g, p]) => `${g} at ${p}${left(g)}`);
-    labels.push({ key: `trader:${v.id}`, kind: "trader", x: at[0], y: 1.6, z: at[2], color: null, title: `Trader ${v.id} ${when}`,
-      detail: buys.length ? `buys ${buys.join(", ")}` : "its announcement was not read" });
+    labels.push({ key: `trader:${v.id}`, kind: "trader", x: at[0], y: 1.6, z: at[2], color: null, title: `Trader ${v.id}`,
+      detail: `${when} · ${buys.length ? `buys ${buys.join(", ")}` : "its announcement was not read"}` });
   }
 
-  // Buildings, on their plots.
-  const per: Record<string, { n: number; idle: number }> = {};
+  // Buildings, each on its hex. The model says what the building does; its size and props say its level.
+  const per: Record<string, { n: number; idle: number; starved: number }> = {};
   const unknownTypes = new Set<string>();
   let noPlot = 0;
   for (const b of [...state.buildings.values()].sort((a, c) => byId(a.id, c.id))) {
@@ -226,48 +245,52 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     counts.buildings++;
     const lk = look(b.type);
     if (!knownType(b.type)) unknownTypes.add(b.type);
-    const ghost = b.pending === "build";
-    const idle = !ghost && (lk.kind === "house" ? b.active === 0 : b.staffed === 0);
-    const starved = !ghost && b.starved;
-    const seat = per[b.owner] ??= { n: 0, idle: 0 };
+    const building = b.pending === "build";
+    const idle = !building && (lk.kind === "house" ? b.active === 0 : b.staffed === 0);
+    const starved = !building && b.starved;
+    const seat = per[b.owner] ??= { n: 0, idle: 0, starved: 0 };
     seat.n++;
-    if (ghost) counts.constructing++;
+    if (building) counts.constructing++;
     else if (idle || starved) seat.idle++;
     if (idle) counts.idle++;
-    if (starved) counts.starved++;
-    const dull = (c: number, t: number) => (starved ? mix(c, STARVED, 0.6) : idle ? mix(c, GREY, t) : c);
-    const height = topOf(b);
-    if (lk.kind === "extractor") {
-      put("base", plot.x, 0, plot.z, { tint: dull(mix(FAMILY_COLOR[lk.family], 0xffffff, 0.35), 0.6), ghost });
-      const prop = lk.prop!;
-      const n = Math.min(PROP_SPOTS.length, 3 * (tier(b.level) + 1));
-      for (let i = 0; i < n; i++) {
-        const [dx, dz] = PROP_SPOTS[i]!; // a row of three per level
-        put(prop.model, plot.x + dx, 0.1, plot.z + dz, { scale: prop.scale, tint: dull(prop.tint, 0.6), ghost, rot: (idNumber(b.id) + i) % 4 });
-      }
-    } else {
-      const base = lk.kind === "house" ? 0xffffff : mix(FAMILY_COLOR[lk.family], 0xffffff, 0.4);
-      put(lk.models[tier(b.level)]!, plot.x, 0, plot.z, { tint: dull(base, 0.7), ghost });
+    if (starved) {
+      counts.starved++;
+      seat.starved++;
     }
-    if (b.pending) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) + 0.4 });
-    if (lk.kind !== "house" && !ghost) {
+    const sleeps = asleep?.has(b.owner) ?? false;
+    const tint = starved ? mix(0xffffff, STARVED, 0.75) : idle && !plain ? mix(0xffffff, GREY, 0.75)
+      : sleeps ? mix(0xffffff, SLEEPY, 0.4) : 0xffffff; // a tint multiplies: a light grey is a gentle wash
+    const height = topOf(b);
+    if (building) put(SITE_MODEL, plot.x, 0, plot.z, { scale: 1.25, tint, rot: idNumber(b.id) % 4 });
+    else {
+      for (const p of lk.levels[tier(b.level)]!) {
+        put(p.model, plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0), { scale: p.scale, rot: p.rot ?? 0, tint, gain: p.gain });
+      }
+    }
+    if (b.pending) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) });
+    if (lk.kind !== "house" && !building && !plain) {
       for (let i = 0; i < b.staffed; i++) {
-        pips.push({ x: plot.x - 0.6 + (i % 6) * 0.24, y: height + 0.3 + Math.floor(i / 6) * 0.26, z: plot.z + 0.6 });
+        pips.push({ x: plot.x - 0.5 + (i % 6) * 0.2, y: height + 0.25 + Math.floor(i / 6) * 0.2, z: plot.z + 0.5 });
       }
     }
   }
   if (noPlot) warnings.push(`${noPlot} buildings have no plot and are not drawn (their owner is not a seat of this run).`);
   if (unknownTypes.size) {
-    warnings.push(`Building types this viewer does not know, drawn as a plain block: ${[...unknownTypes].sort().join(", ")}.`);
+    warnings.push(`Building types this viewer does not know, drawn as a well: ${[...unknownTypes].sort().join(", ")}.`);
   }
 
-  // Districts: the far-zoom blocks (height: workers; greyer: more of its buildings idle or starved) and the labels.
+  // Districts: the far-zoom blocks (height: workers) and the labels.
   layout.seats.forEach((seat, i) => {
     const color = seatColor(i);
     const s = state.seats[seat];
-    const mine = per[seat] ?? { n: 0, idle: 0 };
-    const block = { size: CELL_PLOTS * TILE, height: BLOCK_BASE + BLOCK_PER_WORKER * (s?.workers ?? 0),
-      tint: mix(color, GREY, mine.n ? (0.85 * mine.idle) / mine.n : 0) };
+    const mine = per[seat] ?? { n: 0, idle: 0, starved: 0 };
+    const sleeps = asleep?.has(seat) ?? false;
+    const off = plain ? mine.starved : mine.idle;
+    // Far zoom. Main view: the block turns red with the share of starved buildings. Advanced: grey with idle or starved.
+    const share = mine.n ? off / mine.n : 0;
+    const body = sleeps ? mix(earth(i), SLEEPY, 0.75) : earth(i);
+    const block = { seat, size: BLOCK_SIZE, height: BLOCK_BASE + BLOCK_PER_WORKER * (s?.workers ?? 0),
+      tint: plain ? mix(body, STARVED, 0.8 * share) : mix(body, GREY, 0.85 * share) };
     for (const c of layout.cells) {
       if (c.owner !== seat) continue;
       blocks.push({ x: c.x, z: c.z, ...block });
@@ -281,10 +304,28 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     if (s) parts.push(`${s.workers} workers`, `money ${s.money}`, `stock ${s.stock}`);
     else parts.push("no seat data");
     const home = anchors.district.get(seat)!;
-    labels.push({ key: `district:${seat}`, kind: "district", x: home[0], y: 1, z: home[2], color, title: seat, detail: parts.join(" · ") });
+    labels.push({ key: `district:${seat}`, kind: "district", x: home[0], y: 2.2, z: home[2], color, title: seat, detail: parts.join(" · "),
+      asleep: sleeps });
   });
+
+  // Stockpiles: a yard per district, one pile for each good the seat holds. The pile's model steps with the quantity.
+  if (holdings) {
+    for (const seat of layout.seats) {
+      const home = homeCell(layout, seat);
+      const held = PILE_ORDER.filter((g) => (holdings[seat]?.[g] ?? 0) >= 1);
+      if (!home || !held.length) continue;
+      const spots = yardSpots(home, held.length);
+      held.forEach((g, i) => {
+        const pile = PILES[g]![pileStep(holdings[seat]![g]!)];
+        const [x, z, size] = spots[i]!;
+        put(pile.model, x, 0.03 + (pile.lift ?? 0) * pile.scale * size, z, { scale: pile.scale * size, rot: g === "timber" ? 1 : 0 });
+        if (BADGED.has(g)) badges.push({ x, y: 0.03 + 0.7 * size, z, item: g });
+      });
+    }
+  }
+
   const strangers = Object.keys(state.seats).filter((s) => !layout.seats.includes(s));
   if (strangers.length) warnings.push(`Seats in the snapshot but not in the manifest, not drawn: ${strangers.sort().join(", ")}.`);
 
-  return { instances, blocks, scaffolds, pips, labels, warnings, counts };
+  return { instances, blocks, scaffolds, pips, badges, labels, warnings, counts };
 }

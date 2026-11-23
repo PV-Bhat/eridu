@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ObserverEvent } from "../events.gen";
 import type { Run } from "../load";
+import { loadAll, type RunData } from "../story";
 import type { Snapshot } from "../types";
 import { buildNetwork, cellText, layered, ownerOf, ROLE_TEXT, STRUCTURE, type EdgeKind, type Mode, type NetNode } from "./graph";
-import { pointsOf, summarize, trace, type Cell, type Link, type Summary } from "./summary";
+import { pointsOf, trace, type Cell, type Link, type Summary } from "./summary";
 import "./network.css";
 
 const EDGE_LABEL: Record<EdgeKind, string> = {
@@ -24,27 +24,7 @@ const GROUPS: { name: string; kinds: EdgeKind[] }[] = [
 ];
 const CELLS: Cell[] = ["awake", "asleep", "woke-scheduled", "woke-signal", "woke-policy-message", "woke-manual-message", "failed"];
 
-interface Data { snaps: Snapshot[]; summary: Summary }
-const cache = new WeakMap<Run, Promise<Data>>();
-
-/** Every snapshot and event file, fetched in parallel once per run, and the run summary built once from them. */
-function loadAll(run: Run): Promise<Data> {
-  let p = cache.get(run);
-  if (!p) {
-    const last = run.manifest.committed_days;
-    p = Promise.all([
-      Promise.all(Array.from({ length: last + 1 }, (_, d) => run.snapshot(d))),
-      Promise.all(Array.from({ length: last }, (_, d) => run.dayEvents(d + 1))),
-    ]).then(([snaps, ev]) => {
-      const events: ObserverEvent[][] = [[], ...ev];
-      const summary = summarize(run.manifest.seats, snaps, events, run.manifest.reference_prices);
-      run.dropEvents();                         // the summary holds what the network needs; other views refetch a day
-      return { snaps, summary };
-    });
-    cache.set(run, p);
-  }
-  return p;
-}
+type Data = RunData;
 
 /** A quadratic curve that bends to the left of its direction (so a reverse pair bends apart), ending at the node's rim. */
 function curve(a: NetNode, b: NetNode, bend: number) {

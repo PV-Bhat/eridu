@@ -1,26 +1,34 @@
 // The three.js scene of the city: a fixed-angle orthographic camera (pan and zoom only), every model loaded once
-// and drawn with instanced meshes, flow particles in one Points object, far-zoom ribbons in one mesh, and day-phase
-// lighting. The scene draws what `frame.ts` and `flows.ts` give it and knows nothing about the game. It renders
-// only when something changed. The pieces come in two sets: "fixed" (roads and ground, set once per layout) and
+// and drawn with instanced meshes, flows as goods icons in one Points object (one texture atlas), far-zoom ribbons in
+// one mesh, and daylight. The scene draws what `frame.ts` and `flows.ts` give it and knows nothing about the game. It renders
+// only when something changed. The pieces come in two sets: "fixed" (the land, set once per layout) and
 // "live" (buildings and the rest, set at every step of the day), so a step rebuilds only the live set.
 
 import {
-  AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, Group,
-  IcosahedronGeometry, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  OrthographicCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial, Vector3, WebGLRenderer,
+  AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, CylinderGeometry, DoubleSide,
+  DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial,
+  MeshLambertMaterial, OrthographicCamera, Points, Quaternion, Scene, ShaderMaterial, Vector3, WebGLRenderer,
   type Material, type Texture,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "./daylight";
 import { particleAt, particleSize, ribbonWidth, SETTLE, type DayFlows } from "./flows";
-import type { CityFrame, Instance, Label } from "./frame";
+import { GOOD_COLOR, iconUrl } from "../icons";
+import type { Block, CityFrame, Instance, Label } from "./frame";
 import type { Bounds } from "./layout";
-import { css, ITEM_COLOR, MODELS, UNKNOWN_ITEM_COLOR } from "./looks";
+import { css, MODELS, SCAFFOLD_MODEL } from "./looks";
 
-// The vendored pack, by file name. Vite gives each file its served URL, in the dev server and in the build.
-const packFiles = import.meta.glob("../../assets/kaykit-city-builder-bits/gltf/*.{gltf,bin,png}",
+// The vendored packs, by file name: the hex land and its buildings, and the resource piles. Vite gives each file its
+// served URL, in the dev server and in the build. Each pack has one texture, so each has one material.
+const cityFiles = {
+  ...import.meta.glob("../../assets/kaykit-medieval-hexagon/gltf/**/*.{gltf,bin}", { query: "?url&no-inline", import: "default", eager: true }),
+  ...import.meta.glob("../../assets/kaykit-medieval-hexagon/Textures/*.png", { query: "?url&no-inline", import: "default", eager: true }),
+} as Record<string, string>;
+const resourceFiles = import.meta.glob("../../assets/kaykit-resource-bits/gltf/*.{gltf,bin,png}",
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
-const PACK = new Map(Object.entries(packFiles).map(([path, url]) => [path.split("/").pop()!, url]));
+const byName = (files: Record<string, string>) => Object.entries(files).map(([path, url]) => [path.split("/").pop()!, url] as const);
+const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles)]);
+const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
 type Layer = "always" | "near" | "far";
@@ -28,7 +36,16 @@ type Layer = "always" | "near" | "far";
 export interface SceneOptions {
   onError: (message: string) => void;
   onMode?: (mode: ZoomMode) => void;
+  /** A click chose a label's key ("district:S03", "order:o2", "trader:t1"), or nothing. */
+  onSelect?: (key: string | null) => void;
 }
+
+// The goods icons, baked into one texture: a grid of cells, one per good, and a last one for a good with no icon.
+const ATLAS_GOODS = [...Object.keys(GOOD_COLOR), "?"];
+const ATLAS_GRID = 4, ATLAS_CELL = 128;
+const ATLAS_INDEX = new Map(ATLAS_GOODS.map((g, i) => [g, i]));
+const UNKNOWN_GOOD = "#8c8073";
+const MOON = `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M9.6 8.4A4.7 4.7 0 0 1 4.6 1.5a5 5 0 1 0 5 6.9z" fill="currentColor"/></svg>`;
 
 interface Part { geometry: BufferGeometry; material: Material }
 interface Batch { meshes: InstancedMesh[]; capacity: number }
@@ -36,13 +53,14 @@ type SetName = "fixed" | "live";
 interface Pieces { model: string; ghost: boolean; layer: Layer; items: Xform[] }
 interface LabelEntry { el: HTMLDivElement; at: Vector3; kind: Label["kind"]; w: number; h: number; hot: boolean }
 interface ViewRect { r0: number; r1: number; u0: number; u1: number }
-interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number }
+interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number;
+  gain?: readonly [number, number, number] }
 
-const FAR_BELOW = 12; // pixels per world unit: below this the districts are drawn as blocks
-const ORDER_LABELS_FROM = 25; // from this zoom every commission has its label; below it, only on hover or click
+const FAR_BELOW = 16; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
 const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4 };
 const MIN_ZOOM = 1.5, MAX_ZOOM = 110;
+const FIT = 0.85; // the share of the stage the city takes when framed
 const VIEW = new Vector3(1, 1, 1).normalize(); // from the ground towards the camera: the fixed angle
 const RIGHT = new Vector3(1, 0, -1).normalize(); // ground direction that is screen right
 const UP = new Vector3(-1, 0, -1).normalize(); // ground direction that is screen up
@@ -55,7 +73,6 @@ export class CityScene {
   private sun = new DirectionalLight(0xffffff, 2);
   private ambient = new AmbientLight(0xffffff, 1);
   private groups: Record<Layer, Group> = { always: new Group(), near: new Group(), far: new Group() };
-  private ground: Mesh<PlaneGeometry, MeshLambertMaterial>;
   private models = new Map<string, Part[]>();
   private batches = new Map<string, Batch>();
   private sets: Record<SetName, Map<string, Pieces>> = { fixed: new Map(), live: new Map() };
@@ -63,6 +80,8 @@ export class CityScene {
   private ribbonsOf: { flows: DayFlows | null; phase: number } = { flows: null, phase: -1 };
   private owned: { dispose(): void }[] = [];
   private solid = new MeshLambertMaterial();
+  private piles = new MeshLambertMaterial(); // the resource pack
+  private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
   private points: Points<BufferGeometry, ShaderMaterial>;
   private flows: DayFlows | null = null;
@@ -77,6 +96,11 @@ export class CityScene {
   private width = 1;
   private height = 1;
   private bounds: Bounds = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
+  private fit: readonly (readonly [number, number])[] = [];
+  private blocks: Block[] = [];
+  private touched = false; // the user moved the view: a resize keeps it
+  private rings = false; // advanced: a lapis ring marks a policy gift
+  private dark: MediaQueryList | null = null;
   private mode: ZoomMode = "near";
   private clock = 0;
   private phaseCount = 1;
@@ -101,27 +125,29 @@ export class CityScene {
     this.canvas.className = "city-canvas";
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "The city. Drag to pan, scroll to zoom, arrow keys to pan, plus and minus to zoom, 0 to reset.");
+    this.canvas.setAttribute("aria-label", "The city. Drag to pan, scroll to zoom, arrow keys to pan, plus and minus to zoom, 0 to reset. Click a district for its card.");
     this.labelLayer.className = "city-labels";
     host.append(this.canvas, this.labelLayer);
 
     this.scene.add(this.sun, this.sun.target, this.ambient, this.groups.always, this.groups.near, this.groups.far);
-    this.ground = new Mesh(new PlaneGeometry(1, 1), new MeshLambertMaterial({ color: 0x86ad6a }));
-    this.ground.rotation.x = -Math.PI / 2;
-    this.ground.position.y = -0.02;
-    this.scene.add(this.ground);
 
     const geometry = new BufferGeometry();
-    // `look`: x is the dot's size as a multiple of the base size, y is its shape (0 round, 1 diamond).
+    // One point per flow: a pale plate with the good's icon on it. `look`: x is the size as a multiple of the base
+    // size, y is 1 for a ringed plate, z is the icon's cell in the atlas, w is the opacity.
+    const atlas = this.atlas();
     const material = new ShaderMaterial({
-      transparent: true, depthTest: false, depthWrite: false, uniforms: { size: { value: 8 } },
-      vertexShader: `attribute vec4 tint; attribute vec2 look; uniform float size; varying vec4 vTint; varying float vShape;
-        void main() { vTint = tint; vShape = look.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = size * look.x * (1.0 + 0.25 * look.y); }`,
-      fragmentShader: `varying vec4 vTint; varying float vShape;
-        void main() { vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = vShape > 0.5 ? abs(p.x) + abs(p.y) : length(p);
-          if (r > 1.0) discard;
-          gl_FragColor = vec4(mix(vTint.rgb, vec3(0.07, 0.07, 0.14), smoothstep(0.6, 0.78, r)), vTint.a); }`,
+      transparent: true, depthTest: false, depthWrite: false, uniforms: { size: { value: 20 }, atlas: { value: atlas } },
+      vertexShader: `attribute vec4 look; uniform float size; varying vec4 vLook;
+        void main() { vLook = look; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * look.x; }`,
+      fragmentShader: `uniform sampler2D atlas; varying vec4 vLook;
+        void main() { vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = length(p); if (r > 1.0) discard;
+          vec2 q = p / 0.68 * 0.5 + 0.5; vec2 cell = vec2(mod(vLook.z, ${ATLAS_GRID}.0), floor(vLook.z / ${ATLAS_GRID}.0));
+          vec4 icon = max(abs(p.x), abs(p.y)) < 0.68 ? texture2D(atlas, vec2((cell.x + q.x) / ${ATLAS_GRID}.0, 1.0 - (cell.y + q.y) / ${ATLAS_GRID}.0)) : vec4(0.0);
+          vec3 c = mix(vec3(0.984, 0.973, 0.945), icon.rgb, icon.a);
+          bool ring = vLook.y > 0.5;
+          c = mix(c, ring ? vec3(0.176, 0.302, 0.549) : vec3(0.48, 0.42, 0.34), smoothstep(ring ? 0.72 : 0.86, ring ? 0.76 : 0.9, r));
+          gl_FragColor = vec4(c, vLook.w * (1.0 - smoothstep(0.94, 1.0, r))); }`,
     });
     this.points = new Points(geometry, material);
     this.points.frustumCulled = false;
@@ -130,9 +156,19 @@ export class CityScene {
       new MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide }));
     this.ribbons.frustumCulled = false;
     this.ribbons.renderOrder = 9;
-    this.scene.add(this.points, this.ribbons);
-    this.owned.push(this.ground.geometry, this.ground.material, geometry, material, this.solid, this.ghost,
-      this.ribbons.geometry, this.ribbons.material);
+    // Icons that stand over a pile: the same plates as the flows, fixed in place.
+    this.badges = new Points(new BufferGeometry(), material);
+    this.badges.frustumCulled = false;
+    this.badges.renderOrder = 8;
+    this.scene.add(this.points, this.ribbons, this.badges);
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.ghost, this.ribbons.geometry, this.ribbons.material,
+      this.badges.geometry);
+
+    // Dark mode draws a warm evening. The app's theme can force light.
+    this.dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+    const scheme = () => this.invalidate();
+    this.dark?.addEventListener("change", scheme);
+    this.cleanup.push(() => this.dark?.removeEventListener("change", scheme));
 
     this.procedural();
     this.listen();
@@ -144,16 +180,42 @@ export class CityScene {
 
   // ---------------------------------------------------------------- models
 
+  /** Every goods icon in one texture. A plain disc stands in for an icon until its drawing has loaded. */
+  private atlas(): CanvasTexture {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = ATLAS_GRID * ATLAS_CELL;
+    const ctx = canvas.getContext("2d")!;
+    const texture = new CanvasTexture(canvas);
+    ATLAS_GOODS.forEach((good, i) => {
+      const x = (i % ATLAS_GRID) * ATLAS_CELL, y = Math.floor(i / ATLAS_GRID) * ATLAS_CELL, pad = 8;
+      ctx.fillStyle = GOOD_COLOR[good] ?? UNKNOWN_GOOD;
+      ctx.beginPath();
+      ctx.arc(x + ATLAS_CELL / 2, y + ATLAS_CELL / 2, ATLAS_CELL * 0.3, 0, 2 * Math.PI);
+      ctx.fill();
+      // An SVG with no size of its own does not draw to a canvas in every browser: give the drawing one.
+      const [head, body] = iconUrl(good).split(",", 2) as [string, string];
+      const img = new Image();
+      img.onload = () => {
+        if (this.disposed) return;
+        ctx.clearRect(x, y, ATLAS_CELL, ATLAS_CELL);
+        ctx.drawImage(img, x + pad, y + pad, ATLAS_CELL - 2 * pad, ATLAS_CELL - 2 * pad);
+        texture.needsUpdate = true;
+        this.invalidate();
+      };
+      img.src = `${head},${encodeURIComponent(decodeURIComponent(body).replace("<svg ", `<svg width="${ATLAS_CELL}" height="${ATLAS_CELL}" `))}`;
+    });
+    return texture;
+  }
+
   private procedural() {
-    const block = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    // A district at far zoom: a six-sided block, turned so its sides face the neighbouring districts.
+    const block = new CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0).rotateY(0.4086);
     const pip = new IcosahedronGeometry(0.1, 0);
     const blockMaterial = new MeshLambertMaterial();
-    const pipMaterial = new MeshBasicMaterial({ color: 0xfff6d8 });
-    const wire = new MeshBasicMaterial({ color: 0xff9d2e, wireframe: true });
+    const pipMaterial = new MeshBasicMaterial({ color: 0x2b2219 });
     this.models.set("_block", [{ geometry: block, material: blockMaterial }]);
     this.models.set("_pip", [{ geometry: pip, material: pipMaterial }]);
-    this.models.set("_scaffold", [{ geometry: block, material: wire }]);
-    this.owned.push(block, pip, blockMaterial, pipMaterial, wire);
+    this.owned.push(block, pip, blockMaterial, pipMaterial);
   }
 
   private async load() {
@@ -161,10 +223,11 @@ export class CityScene {
     // A model names its buffer and its texture by file name: map each name to the URL Vite gave that file.
     manager.setURLModifier((url) => PACK.get(url.split(/[\\/]/).pop()!.split("?")[0]!) ?? url);
     const loader = new GLTFLoader(manager);
-    let shared: Texture | null = null;
+    const shared: { city: Texture | null; piles: Texture | null } = { city: null, piles: null };
     const results = await Promise.allSettled(MODELS.map(async (name) => {
       const url = PACK.get(`${name}.gltf`);
       if (!url) throw new Error("not in the bundle");
+      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : "city";
       const gltf = await loader.loadAsync(url);
       gltf.scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -175,25 +238,31 @@ export class CityScene {
         mesh.geometry.dispose();
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           const map = (m as MeshLambertMaterial).map;
-          if (map && !shared) shared = map; // every piece uses the one atlas: keep the first copy
-          else if (map && map !== shared) map.dispose();
+          if (map && !shared[pack]) shared[pack] = map; // every piece of a pack uses its one atlas: keep the first copy
+          else if (map && map !== shared[pack]) map.dispose();
           m.dispose();
         }
-        parts.push({ geometry, material: this.solid });
+        parts.push({ geometry, material: pack === "piles" ? this.piles : this.solid });
         this.owned.push(geometry);
       });
       if (!parts.length) throw new Error("no mesh");
       this.models.set(name, parts);
     }));
     if (this.disposed) {
-      (shared as Texture | null)?.dispose();
+      shared.city?.dispose();
+      shared.piles?.dispose();
       return;
     }
-    if (shared) {
-      this.solid.map = shared;
-      this.ghost.map = shared;
+    if (shared.city) {
+      this.solid.map = shared.city;
+      this.ghost.map = shared.city;
       this.solid.needsUpdate = this.ghost.needsUpdate = true;
-      this.owned.push(shared);
+      this.owned.push(shared.city);
+    }
+    if (shared.piles) {
+      this.piles.map = shared.piles;
+      this.piles.needsUpdate = true;
+      this.owned.push(shared.piles);
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;
@@ -212,31 +281,48 @@ export class CityScene {
   }
 
   private addInstances(add: ReturnType<CityScene["collect"]>, instances: Instance[]) {
-    for (const i of instances) add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint });
+    for (const i of instances) add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint, gain: i.gain });
   }
 
-  /** The pieces that stay while the layout stays: roads, ground, plaza. The first call, and any with `fit`, frames the city. */
-  setStatic(instances: Instance[], cityBounds: Bounds, fit = false) {
+  /**
+   * The pieces that stay while the layout stays: roads, plots, plaza. `fit` holds the ground points the camera
+   * frames. The first call, and any with `refit`, frames the city.
+   */
+  setStatic(instances: Instance[], cityBounds: Bounds, fit: readonly (readonly [number, number])[], refit = false) {
     this.bounds = cityBounds;
-    const b = cityBounds, margin = 16;
-    this.ground.scale.set(b.maxX - b.minX + margin, b.maxZ - b.minZ + margin, 1);
-    this.ground.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
+    this.fit = fit;
     this.addInstances(this.collect("fixed"), instances);
     this.hasCity = true;
-    if (fit || !this.fitted) this.resetView();
+    if (refit || !this.fitted) this.resetView();
     this.build("fixed");
     this.invalidate();
   }
 
   /** The pieces of one moment: buildings, crates, blocks, labels. */
   setFrame(frame: CityFrame) {
+    this.blocks = frame.blocks;
     const add = this.collect("live");
     this.addInstances(add, frame.instances);
     for (const b of frame.blocks) add("_block", false, "far", { x: b.x, y: 0, z: b.z, rot: 0, sx: b.size, sy: b.height, sz: b.size, tint: b.tint });
-    for (const s of frame.scaffolds) add("_scaffold", false, "near", { x: s.x, y: 0, z: s.z, rot: 0, sx: 1.9, sy: s.height, sz: 1.9, tint: 0xffffff });
+    for (const s of frame.scaffolds) add(SCAFFOLD_MODEL, false, "near", { x: s.x, y: 0, z: s.z, rot: 0, sx: 0.92, sy: Math.max(0.92, s.height / 1.3), sz: 0.92, tint: 0xffffff });
     for (const p of frame.pips) add("_pip", false, "near", { x: p.x, y: p.y, z: p.z, rot: 0, sx: 1, sy: 1, sz: 1, tint: 0xffffff });
+    const g = this.badges.geometry, n = frame.badges.length;
+    const xyz = new Float32Array(n * 3), looks = new Float32Array(n * 4);
+    frame.badges.forEach((b, i) => {
+      xyz.set([b.x, b.y, b.z], i * 3);
+      looks.set([0.8, 0, ATLAS_INDEX.get(b.item) ?? ATLAS_GOODS.length - 1, 1], i * 4);
+    });
+    g.dispose();
+    g.setAttribute("position", new BufferAttribute(xyz, 3));
+    g.setAttribute("look", new BufferAttribute(looks, 4));
     this.syncLabels(frame.labels);
     this.build("live");
+    this.invalidate();
+  }
+
+  /** Advanced view: a policy gift's plate has a lapis ring. */
+  setRings(on: boolean) {
+    this.rings = on;
     this.invalidate();
   }
 
@@ -247,7 +333,7 @@ export class CityScene {
     if (!g.getAttribute("position") || g.getAttribute("position").count < n) {
       const size = Math.max(64, 2 ** Math.ceil(Math.log2(Math.max(1, n))));
       g.dispose(); // frees the old buffers; the geometry is filled again on the next draw
-      for (const [name, width] of [["position", 3], ["tint", 4], ["look", 2]] as const) {
+      for (const [name, width] of [["position", 3], ["look", 4]] as const) {
         const attribute = new BufferAttribute(new Float32Array(size * width), width);
         attribute.setUsage(DynamicDrawUsage);
         g.setAttribute(name, attribute);
@@ -304,6 +390,7 @@ export class CityScene {
           }
           matrix.compose(position.set(it.x, it.y, it.z), turn.setFromAxisAngle(axis, (it.rot * Math.PI) / 2), scale.set(it.sx, it.sy, it.sz));
           color.setHex(it.tint);
+          if (it.gain) color.setRGB(color.r * it.gain[0], color.g * it.gain[1], color.b * it.gain[2]);
           for (const mesh of batch.meshes) {
             mesh.setMatrixAt(n, matrix);
             mesh.setColorAt(n, color);
@@ -345,13 +432,18 @@ export class CityScene {
       let entry = this.labels.get(l.key);
       if (!entry) {
         const el = document.createElement("div");
-        el.append(document.createElement("i"), document.createElement("b"), document.createElement("span"));
+        const moon = document.createElement("em");
+        moon.innerHTML = MOON;
+        el.append(document.createElement("i"), document.createElement("b"), moon, document.createElement("span"));
         this.labelLayer.append(el);
         entry = { el, at: new Vector3(), kind: l.kind, w: 0, h: 0, hot: false };
         this.labels.set(l.key, entry);
       }
       entry.at.set(l.x, l.y, l.z);
-      const [swatch, title, detail] = entry.el.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
+      const [swatch, title, moon, detail] = entry.el.children as unknown as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+      if (moon.hidden === !!l.asleep) entry.w = 0; // measure again
+      moon.hidden = !l.asleep;
+      moon.title = l.asleep ? "asleep" : "";
       entry.el.className = `city-label city-label-${l.kind}${entry.hot ? " hot" : ""}`;
       entry.el.dataset.key = l.key;
       swatch.style.background = l.color === null ? "transparent" : css(l.color);
@@ -376,8 +468,7 @@ export class CityScene {
   }
 
   /**
-   * Put the labels on the screen. A commission's label shows only at close zoom, or when it is pointed at or
-   * selected. Where two labels would overlap, the less important one is hidden.
+   * Put the labels on the screen. A commission's label shows only when it is pointed at or selected. Where two labels would overlap, the less important one is hidden.
    */
   private placeLabels() {
     const v = new Vector3();
@@ -391,7 +482,7 @@ export class CityScene {
       }
       this.project(e.at, v);
       const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
-      const show = !off && (hot || (e.kind === "order" ? this.zoom >= ORDER_LABELS_FROM : e.kind !== "annex" || this.mode === "near"));
+      const show = !off && (hot || (e.kind !== "order" && (e.kind !== "annex" || this.mode === "near")));
       e.el.style.display = show ? "" : "none";
       if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }
@@ -413,7 +504,10 @@ export class CityScene {
     }
   }
 
-  /** The label whose anchor is nearest to a point of the canvas, if one is close. Annexes and the plaza are not picked. */
+  /**
+   * What a point of the canvas is on: the label whose anchor is nearest, if one is close (annexes and the plaza are
+   * not picked), or else the district whose ground is under the point.
+   */
   private pick(px: number, py: number): string | null {
     const v = new Vector3();
     let best: string | null = null, bestD = PICK_RADIUS;
@@ -423,7 +517,28 @@ export class CityScene {
       const d = Math.hypot(v.x - px, v.y - py);
       if (d < bestD) [best, bestD] = [key, d];
     }
-    return best;
+    if (best) return best;
+    const g = v.copy(this.focus).addScaledVector(RIGHT, (px - this.width / 2) / this.zoom)
+      .addScaledVector(UP, (this.height / 2 - py) / (this.zoom * SIN_ELEVATION));
+    let on: Block | null = null, near = Infinity;
+    for (const b of this.blocks) {
+      const d = Math.hypot(g.x - b.x, g.z - b.z);
+      if (d <= b.size * 0.9 && d < near) [on, near] = [b, d];
+    }
+    return on ? `district:${on.seat}` : null;
+  }
+
+  /** Select a label from outside (a card closed, or a district chosen by keyboard). Brings it into the view. */
+  select(key: string | null) {
+    this.point("selected", key);
+    const e = key ? this.labels.get(key) : undefined;
+    if (!e) return;
+    const v = new Vector3();
+    this.project(e.at, v);
+    if (v.x < 20 || v.y < 20 || v.x > this.width - 20 || v.y > this.height - 20) {
+      this.focus.set(e.at.x, 0, e.at.z);
+      this.invalidate();
+    }
   }
 
   private point(which: "hover" | "selected", key: string | null) {
@@ -435,22 +550,23 @@ export class CityScene {
 
   // ---------------------------------------------------------------- camera
 
-  /** Frame the whole city. */
+  /** Frame the whole city: its districts take about 85% of the stage. */
   resetView() {
     const b = this.bounds;
+    const fit = this.fit.length ? this.fit : [[b.minX, b.minZ], [b.minX, b.maxZ], [b.maxX, b.minZ], [b.maxX, b.maxZ]] as const;
     let minR = Infinity, maxR = -Infinity, minU = Infinity, maxU = -Infinity;
-    const p = new Vector3();
-    for (const [x, z] of [[b.minX, b.minZ], [b.minX, b.maxZ], [b.maxX, b.minZ], [b.maxX, b.maxZ]] as const) {
-      p.set(x, 0, z);
-      minR = Math.min(minR, p.dot(RIGHT));
-      maxR = Math.max(maxR, p.dot(RIGHT));
-      minU = Math.min(minU, p.dot(UP));
-      maxU = Math.max(maxU, p.dot(UP));
+    for (const [x, z] of fit) {
+      const r = x * RIGHT.x + z * RIGHT.z, u = x * UP.x + z * UP.z;
+      minR = Math.min(minR, r);
+      maxR = Math.max(maxR, r);
+      minU = Math.min(minU, u);
+      maxU = Math.max(maxU, u);
     }
-    const wide = maxR - minR, tall = (maxU - minU) * SIN_ELEVATION + 4;
-    this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, 0.92 * Math.min(this.width / wide, this.height / tall)));
-    this.focus.set((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+    const wide = maxR - minR, tall = (maxU - minU) * SIN_ELEVATION + 3; // 3: the buildings stand above the ground
+    this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, FIT * Math.min(this.width / wide, this.height / tall)));
+    this.focus.set(0, 0, 0).addScaledVector(RIGHT, (minR + maxR) / 2).addScaledVector(UP, (minU + maxU) / 2 + 1 / SIN_ELEVATION);
     this.fitted = this.width > 1;
+    this.touched = false;
     this.invalidate();
   }
 
@@ -459,6 +575,7 @@ export class CityScene {
     const b = this.bounds;
     this.focus.x = Math.max(b.minX, Math.min(b.maxX, this.focus.x));
     this.focus.z = Math.max(b.minZ, Math.min(b.maxZ, this.focus.z));
+    this.touched = true;
     this.invalidate();
   }
 
@@ -496,7 +613,9 @@ export class CityScene {
     on("pointermove", (e) => {
       const p = pointers.get(e.pointerId);
       if (!p) {
-        this.point("hover", this.pick(...local(e)));
+        const over = this.pick(...local(e));
+        c.style.cursor = over ? "pointer" : "";
+        this.point("hover", over);
         return;
       }
       dragged += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
@@ -514,7 +633,11 @@ export class CityScene {
     });
     on("pointerup", (e) => {
       // A click without a drag selects the label under the pointer, or clears the selection.
-      if (pointers.delete(e.pointerId) && dragged < 4) this.point("selected", this.pick(...local(e)));
+      if (pointers.delete(e.pointerId) && dragged < 4) {
+        const key = this.pick(...local(e));
+        this.point("selected", key);
+        this.options.onSelect?.(key);
+      }
     });
     on("pointercancel", (e) => { pointers.delete(e.pointerId); });
     on("pointerleave", () => this.point("hover", null));
@@ -551,7 +674,7 @@ export class CityScene {
     this.height = h;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
-    if (!this.fitted && this.hasCity) this.resetView();
+    if (this.hasCity && (!this.fitted || !this.touched)) this.resetView(); // a view the user moved is kept
     this.invalidate();
   }
 
@@ -588,7 +711,7 @@ export class CityScene {
       this.options.onMode?.(mode);
     }
     if (mode === "near" && !this.covered()) this.build();
-    this.groups.near.visible = this.points.visible = mode === "near";
+    this.groups.near.visible = this.points.visible = this.badges.visible = mode === "near";
     this.groups.far.visible = this.ribbons.visible = mode === "far";
     const viewKey = `${this.focus.x},${this.focus.z},${this.zoom},${this.width},${this.height},${mode}`;
     if (viewKey !== this.viewKey) {
@@ -596,7 +719,7 @@ export class CityScene {
       this.labelsDirty = true;
     }
 
-    const light = daylight(this.clock, this.phaseCount);
+    const light = daylight(this.clock, this.phaseCount, !!this.dark?.matches && document.documentElement.dataset.theme !== "light");
     this.renderer.setClearColor(light.sky);
     this.sun.color.setHex(light.sun);
     this.sun.intensity = light.sunPower;
@@ -609,7 +732,7 @@ export class CityScene {
     const u = this.clock - phase;
     if (mode === "near") {
       this.stats.particles = this.fillParticles(phase, u);
-      this.points.material.uniforms.size!.value = Math.max(6, Math.min(18, this.zoom * 0.5)) * this.renderer.getPixelRatio();
+      this.points.material.uniforms.size!.value = Math.max(20, Math.min(32, this.zoom)) * this.renderer.getPixelRatio();
     } else {
       this.fillRibbons(phase);
       this.ribbons.material.opacity = 0.85 * Math.min(1, (1 - u) / (1 - SETTLE)); // fades once the phase has settled
@@ -627,34 +750,31 @@ export class CityScene {
     const g = this.points.geometry;
     const flows = this.flows;
     const position = g.getAttribute("position") as BufferAttribute | undefined;
-    const tint = g.getAttribute("tint") as BufferAttribute | undefined;
     const look = g.getAttribute("look") as BufferAttribute | undefined;
-    if (!flows || !position || !tint || !look) {
+    if (!flows || !position || !look) {
       g.setDrawRange(0, 0);
       return 0;
     }
     const [first, end] = flows.ranges[phase] ?? [0, 0];
-    const xyz = position.array as Float32Array, rgba = tint.array as Float32Array, looks = look.array as Float32Array;
+    const xyz = position.array as Float32Array, looks = look.array as Float32Array;
     const at = { x: 0, y: 0, z: 0 };
+    const unknown = ATLAS_GOODS.length - 1;
     let n = 0;
     for (let i = first; i < end; i++) {
       const p = flows.particles[i]!;
       const alpha = particleAt(p, u, at);
       if (alpha <= 0) continue;
-      const c = ITEM_COLOR[p.item] ?? UNKNOWN_ITEM_COLOR;
       xyz[n * 3] = at.x;
       xyz[n * 3 + 1] = at.y;
       xyz[n * 3 + 2] = at.z;
-      rgba[n * 4] = ((c >> 16) & 255) / 255;
-      rgba[n * 4 + 1] = ((c >> 8) & 255) / 255;
-      rgba[n * 4 + 2] = (c & 255) / 255;
-      rgba[n * 4 + 3] = alpha;
-      looks[n * 2] = particleSize(p.qty);
-      looks[n * 2 + 1] = p.kind === "auto_gift" ? 1 : 0;
+      looks[n * 4] = particleSize(p.qty);
+      looks[n * 4 + 1] = this.rings && p.kind === "auto_gift" ? 1 : 0;
+      looks[n * 4 + 2] = ATLAS_INDEX.get(p.item) ?? unknown;
+      looks[n * 4 + 3] = alpha;
       n++;
     }
     // Send only the particles in flight to the GPU, not the whole buffer.
-    for (const [attribute, width] of [[position, 3], [tint, 4], [look, 2]] as const) {
+    for (const [attribute, width] of [[position, 3], [look, 4]] as const) {
       attribute.clearUpdateRanges();
       if (n) attribute.addUpdateRange(0, n * width);
       attribute.needsUpdate = n > 0;
@@ -671,15 +791,15 @@ export class CityScene {
     if (this.ribbonsOf.flows === this.flows && this.ribbonsOf.phase === phase) return;
     this.ribbonsOf = { flows: this.flows, phase };
     const list = this.flows?.ribbons[phase] ?? [];
-    const xyz = new Float32Array(list.length * 9), rgb = new Float32Array(list.length * 9);
+    const xyz = new Float32Array(list.length * 9), rgb = new Float32Array(list.length * 9), color = new Color();
     list.forEach((r, i) => {
       const dx = r.to[0] - r.from[0], dz = r.to[2] - r.from[2], length = Math.hypot(dx, dz) || 1;
       const nx = -dz / length, nz = dx / length;
       const w = ribbonWidth(r.value, this.flows!.ribbonMax);
       xyz.set([r.from[0] + nx * 0.15, 1, r.from[2] + nz * 0.15, r.from[0] + nx * (w + 0.15), 1, r.from[2] + nz * (w + 0.15),
         r.to[0] + nx * 0.15, 1, r.to[2] + nz * 0.15], i * 9);
-      const c = ITEM_COLOR[r.item] ?? UNKNOWN_ITEM_COLOR;
-      for (let k = 0; k < 3; k++) rgb.set([((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255], i * 9 + k * 3);
+      color.set(GOOD_COLOR[r.item] ?? UNKNOWN_GOOD); // the goods colour, in the renderer's working colour space
+      for (let k = 0; k < 3; k++) rgb.set([color.r, color.g, color.b], i * 9 + k * 3);
     });
     const g = this.ribbons.geometry;
     g.dispose();

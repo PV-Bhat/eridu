@@ -83,7 +83,7 @@ describe("the city's state inside a day", () => {
     const upgrading = d.events.filter((e) => e.type === "building_state_changed" && e.data.state === "upgrading");
     const mid = d.frame(d.after("production"));
     expect(mid.counts.constructing).toBe(placed.length);
-    expect(mid.instances.some((i) => i.ghost)).toBe(true);
+    expect(mid.instances.filter((i) => i.model === "building_stage_B")).toHaveLength(placed.length); // a building site
     expect(mid.scaffolds).toHaveLength(placed.length + upgrading.length);
     expect(d.frame(0).counts.buildings).toBe(d.frame(d.phases.length).counts.buildings - placed.length);
     expect(d.anchors.building.has(id)).toBe(true);
@@ -174,11 +174,38 @@ describe("the city's state inside a day", () => {
     expect(cityFrame({ layout, anchors: cityAnchors(layout, state, state), state }).labels.filter((l) => l.kind === "order")).toHaveLength(34);
   });
 
-  it("keeps roads, ground and plaza out of the frame that changes with the phase", async () => {
+  it("keeps the land and the market out of the frame that changes with the phase", async () => {
     const d = await fixtureDay("bot-run", 2);
     const fixed = staticFrame(d.layout);
-    expect(fixed.filter((i) => i.model.startsWith("road_")).length).toBeGreaterThan(0);
-    expect(d.frame(0).instances.some((i) => i.model.startsWith("road_") || i.model === "watertower")).toBe(false);
+    expect(fixed.filter((i) => i.model === "hex_grass").length).toBeGreaterThan(19 * d.layout.cells.length);
+    expect(fixed.filter((i) => i.model === "building_market_red")).toHaveLength(1);
+    expect(d.frame(0).instances.some((i) => i.model === "hex_grass" || i.model === "building_market_red")).toBe(false);
+  });
+
+  it("shows a building's job by its model, and its level by a bigger model or one more prop", () => {
+    const types = ["house", "farm", "flax field", "woodlot", "clay pit", "bakery", "weavery", "kiln", "joinery"];
+    const frameAt = (level: number) => {
+      const snapshot = snap({ buildings: Object.fromEntries(types.map((t, i) => [`b${i + 1}`, building(`b${i + 1}`, t, { level, staffed: 1 })])) });
+      const layout = extendLayout(emptyLayout(["A"]), Object.values(snapshot.buildings));
+      const state = dayState({ day: 0, prev: null, snapshot, events: [], phases: PHASES, applied: 0 });
+      const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, plain: true });
+      return types.map((_, i) => {
+        const plot = layout.plots.get(`b${i + 1}`)!;
+        return f.instances.filter((p) => Math.hypot(p.x - plot.x, p.z - plot.z) < 1);
+      });
+    };
+    const [one, two, three] = [frameAt(1), frameAt(2), frameAt(3)];
+    const main = one.map((pieces) => pieces[0]!.model);
+    expect(main).toEqual(["building_home_A_red", "building_grain", "building_grain", "trees_A_medium", "building_mine_red",
+      "building_windmill_red", "building_watermill_red", "building_blacksmith_red", "building_lumbermill_red"]);
+    expect(one[1]![0]!.gain).toBeUndefined(); // grain is gold
+    expect(one[2]![0]!.gain).toBeDefined(); // flax is the same field, pulled to blue-green
+    expect([one, two, three].map((f) => f[0]![0]!.model)).toEqual(["building_home_A_red", "building_home_B_red", "building_tavern_red"]);
+    types.slice(1).forEach((_, k) => {
+      const i = k + 1, size = (pieces: typeof one[number]) => pieces.length + pieces[0]!.scale;
+      expect(size(two[i]!)).toBeGreaterThan(size(one[i]!));
+      expect(size(three[i]!)).toBeGreaterThan(size(two[i]!));
+    });
   });
 });
 
@@ -190,7 +217,7 @@ describe("traders", () => {
     // Announced on an earlier day: there before it opens, translucent. Open after today's open phase.
     expect(d.state(0).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", false], ["t3", false]]);
     expect(d.state(d.after("open")).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", true], ["t3", false]]);
-    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "car_stationwagon");
+    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "tent");
     expect(wagon(0).map((i) => i.ghost)).toEqual([true, true]);
     expect(wagon(d.after("actions")).map((i) => i.ghost)).toEqual([false, true]);
     expect(d.frame(d.after("actions")).labels.find((l) => l.key === "trader:t2")!.detail).toMatch(/buys bread at 7/);
@@ -347,12 +374,64 @@ describe("the flow particles", () => {
 });
 
 describe("day-phase lighting", () => {
-  it("runs from a bright day to a dark night, with the sun above the horizon", () => {
+  it("is always daylight: bright from the open to the close, also in dark mode, with the sun well up", () => {
     const lum = (c: number) => ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
-    const noon = daylight(3.5, 7), night = daylight(7, 7);
-    expect(lum(noon.sky)).toBeGreaterThan(lum(night.sky) * 2);
-    expect(noon.sunPower).toBeGreaterThan(night.sunPower);
-    for (let t = 0; t <= 7; t += 0.25) expect(daylight(t, 7).dir[1]).toBeGreaterThan(0);
+    for (let t = 0; t <= 7; t += 0.25) {
+      const d = daylight(t, 7);
+      expect(lum(d.sky)).toBeGreaterThan(560);
+      expect(d.sunPower).toBeGreaterThanOrEqual(2);
+      expect(d.dir[1]).toBeGreaterThan(0.5);
+      expect(lum(daylight(t, 7, true).sky)).toBeGreaterThan(150);
+    }
+    expect(daylight(3.5, 7).sunPower).toBeGreaterThan(daylight(7, 7).sunPower);
     expect(daylight(2, 0).sky).toBe(daylight(0, 7).sky);
+  });
+});
+
+describe("the main view and the advanced view", () => {
+  const snapshot = snap({ seats: { A: { workers: 2 }, B: { workers: 1 } }, buildings: {
+    b1: building("b1", "kiln", { staffed: 0 }), b2: building("b2", "farm", { staffed: 1 }),
+    b3: building("b3", "kiln", { owner: "B", staffed: 1 }) } });
+  const layout = extendLayout(emptyLayout(["A", "B"]), Object.values(snapshot.buildings));
+  const events = [flow("A", "production", { cause: "production", item: "grain", qty: 3, building: "b2" })];
+  const state = dayState({ day: 0, prev: null, snapshot, events, phases: PHASES, applied: PHASES.length });
+  const anchors = cityAnchors(layout, state, state);
+  const tintOf = (f: ReturnType<typeof cityFrame>, id: string) => {
+    const plot = layout.plots.get(id)!;
+    return f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.tint;
+  };
+
+  it("leaves worker pips and the grey of idle buildings to the advanced view, and keeps starved red in both", () => {
+    const full = cityFrame({ layout, anchors, state }), plain = cityFrame({ layout, anchors, state, plain: true });
+    expect(full.pips).toHaveLength(2);
+    expect(plain.pips).toHaveLength(0);
+    expect(plain.counts).toEqual(full.counts);
+    expect(full.counts).toMatchObject({ idle: 1, starved: 1 });
+    expect(tintOf(plain, "b1")).not.toBe(tintOf(full, "b1")); // idle: grey only in the advanced view
+    expect(tintOf(plain, "b3")).toBe(tintOf(full, "b3")); // starved: the same red
+    expect(full.blocks.map((b) => b.seat)).toEqual(["A", "B"]);
+  });
+
+  it("stands one pile per good a seat holds, stepping with the quantity, and none without holdings", () => {
+    expect(cityFrame({ layout, anchors, state }).instances.some((i) => /Pallet|Wood_|Gold_|Copper_|Textiles/.test(i.model))).toBe(false);
+    const piles = (holdings: Record<string, Record<string, number>>) =>
+      cityFrame({ layout, anchors, state, holdings }).instances.filter((i) => /Pallet|Wood_|Gold_|Copper_|Textiles/.test(i.model));
+    const f = cityFrame({ layout, anchors, state, holdings: { A: { timber: 4, bricks: 250, bread: 12, grain: 0, coin: -5 }, B: {} } });
+    const got = piles({ A: { timber: 4, bricks: 250, bread: 12, grain: 0, coin: -5 }, B: {} });
+    expect(got.map((i) => i.model).sort()).toEqual(["Copper_Bars_Stack_Large", "Pallet_Wood", "Wood_Log_A"]);
+    expect(got.every((i) => i.layer === "near")).toBe(true); // hidden at far zoom
+    expect(f.badges.map((b) => b.item)).toEqual(["bread"]);
+    expect(piles({ A: { timber: 40 }, B: { timber: 400 } }).map((i) => i.model)).toEqual(["Wood_Log_B", "Wood_Log_Stack"]);
+    // The yard is its own hex: no pile stands on a building's hex.
+    for (const p of got) for (const plot of layout.plots.values()) expect(Math.hypot(p.x - plot.x, p.z - plot.z)).toBeGreaterThan(0.9);
+  });
+
+  it("marks a sleeping seat on its name tag and washes its district out", () => {
+    const awake = cityFrame({ layout, anchors, state, plain: true });
+    const f = cityFrame({ layout, anchors, state, plain: true, asleep: new Set(["A"]) });
+    expect(f.labels.find((l) => l.key === "district:A")!.asleep).toBe(true);
+    expect(f.labels.find((l) => l.key === "district:B")!.asleep).toBe(false);
+    expect(tintOf(f, "b1")).not.toBe(tintOf(awake, "b1"));
+    expect(tintOf(f, "b3")).toBe(tintOf(awake, "b3"));
   });
 });

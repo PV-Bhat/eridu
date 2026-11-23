@@ -1,27 +1,86 @@
 import { useEffect, useState } from "preact/hooks";
-import { health, type Health } from "./health";
+import { health, type Health, type Status } from "./health";
 import type { FetchText, Run } from "./load";
 import { CityView } from "./city";
+import { endClock, phaseClock } from "./city/flows";
 import { NetworkView } from "./network";
+import { LiveNetwork } from "./network/live";
+import { loadAll, story, type Line, type RunData } from "./story";
 import { CommunicationView, ComputeView, EconomyView, HealthView, InspectorView } from "./views";
 
-const TABS = ["City", "Coordination network", "Health and Audit", "Economy", "Communication", "Compute",
-  "Agent Inspector"] as const;
-export type Tab = (typeof TABS)[number];
+const LENSES = ["City", "Network", "Advanced"] as const;
+type Lens = (typeof LENSES)[number];
+const ADVANCED = ["Network detail", "City detail", "Audit", "Economy", "Communication", "Compute", "Agents"] as const;
+type Advanced = (typeof ADVANCED)[number];
+const DAY_SECONDS = 1.6; // the Network lens plays one day in this time; the City plays a day's phases
+const SPEEDS = [0.5, 1, 2, 4];
 
 export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
   const m = run.manifest;
+  const phases = Array.isArray(m.phases) ? m.phases : [];
+  const end = endClock(phases.length);
+  const last = m.committed_days;
   const [h, setH] = useState<Health | null>(null);
-  const [tab, setTab] = useState<Tab>("City");
-  const [day, setDay] = useState(m.committed_days);
+  const [data, setData] = useState<RunData | null>(null);
+  const [lens, setLens] = useState<Lens>("City");
+  const [adv, setAdv] = useState<Advanced>("Network detail");
+  const [day, setDay] = useState(last);
+  const [clock, setClock] = useState(end);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   useEffect(() => { health(run).then(setH); }, [run]);
+  useEffect(() => { loadAll(run).then(setData, () => undefined); }, [run]);
+
+  const city = lens === "City" || (lens === "Advanced" && adv === "City detail");
+  // Without a City on screen, play moves a day at a time; the City moves on when its day's phases have played.
+  useEffect(() => {
+    if (!playing || city) return;
+    const t = setInterval(() => setDay((d) => {
+      if (d >= last) { setPlaying(false); return d; }
+      return d + 1;
+    }), (DAY_SECONDS * 1000) / speed);
+    return () => clearInterval(t);
+  }, [playing, city, speed, last]);
+  const dayDone = () => {
+    if (day >= last) { setPlaying(false); return; }
+    setDay(day + 1);
+    setClock(0);
+  };
+  const play = () => {
+    if (playing) { setPlaying(false); return; }
+    if (day >= last && (!city || clock >= end)) { setDay(Math.min(1, last)); setClock(0); }
+    else if (clock >= end) setClock(0);
+    setPlaying(true);
+  };
+  const pick = (d: number) => { setPlaying(false); setDay(d); setClock(end); };
+  const pickPhase = (i: number | null) => { setPlaying(false); setClock(i === null ? end : phaseClock(i)); };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : document.body;   // a key sent to the window has no element
+      if (t.closest("input, select, textarea")) return;
+      if (e.key === " " && !t.closest("button, [role=button]")) { e.preventDefault(); play(); }
+      if (e.key === "ArrowRight") pick(Math.min(last, day + 1));
+      if (e.key === "ArrowLeft") pick(Math.max(0, day - 1));
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
 
   return (
-    <>
-      <header>
-        <h1>Eridu</h1>
-        <span class="meta">run {m.run_id} · seed {m.seed} · N = {m.n} · {m.committed_days} of {m.days} days ·
-          score {m.score} · contract {m.contract}</span>
+    <div class="shell">
+      <header class="top">
+        <div class="brand">
+          <h1>Eridu</h1>
+          <span class="run">{m.run_id} · {m.n} seats{m.status !== "complete" ? ` · ${m.status}` : ""}</span>
+        </div>
+        <div class="lens" role="tablist" aria-label="View">
+          {LENSES.map((l) => (
+            <button role="tab" aria-selected={lens === l} class={l === "Advanced" ? "adv" : ""} onClick={() => setLens(l)}>{l}</button>
+          ))}
+        </div>
+        <div class="tools">
+          <AuditMark h={h} onOpen={() => { setLens("Advanced"); setAdv("Audit"); }} />
+        </div>
       </header>
       {run.breaks.length > 0 && (
         <div class="banner" role="alert">
@@ -30,33 +89,161 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
         </div>
       )}
       {m.status === "stopped" && <div class="banner" role="alert">The run stopped: {m.stop_reason}</div>}
-      <div class="strip" aria-label="Integrity strip">
-        {h ? h.items.map((i) => (
-          <button class="chip" title={i.detail} onClick={() => setTab("Health and Audit")}>
-            <span class={`dot s-${i.status}`} />{i.label}
-          </button>
-        )) : <span class="muted">checking…</span>}
+
+      {lens === "Advanced" ? (
+        <main class="advanced">
+          <nav class="adv-tabs" role="tablist">
+            {ADVANCED.map((a) => <button role="tab" aria-selected={adv === a} onClick={() => setAdv(a)}>{a}</button>)}
+          </nav>
+          {adv === "City detail" ? (
+            <div class="stage adv-stage">
+              <CityView run={run} day={day} clock={clock} setClock={setClock} playing={playing} speed={speed}
+                onDayDone={dayDone} advanced />
+            </div>
+          ) : (
+            <div class="adv-body">
+              {adv === "Network detail" && <NetworkView run={run} day={day} onDay={pick} />}
+              {adv === "Audit" && <HealthView run={run} h={h} />}
+              {adv === "Economy" && <EconomyView run={run} day={day} />}
+              {adv === "Communication" && <CommunicationView run={run} day={day} />}
+              {adv === "Compute" && <ComputeView run={run} day={day} />}
+              {adv === "Agents" && <InspectorView run={run} day={day} fetchText={fetchText} />}
+            </div>
+          )}
+        </main>
+      ) : (
+        <main class="stage">
+          {lens === "City" && <CityView run={run} day={day} clock={clock} setClock={setClock} playing={playing}
+            speed={speed} onDayDone={dayDone} />}
+          {lens === "Network" && <LiveNetwork run={run} day={day} />}
+          {data && <Story lines={story(data, day)} />}
+        </main>
+      )}
+
+      <Timeline run={run} day={day} playing={playing} onPlay={play} onDay={pick}
+        phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
+        speed={speed} onSpeed={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} />
+    </div>
+  );
+}
+
+/** The day in at most three sentences, over the picture. */
+function Story({ lines }: { lines: Line[] }) {
+  return (
+    <div class="story" aria-live="polite">
+      {lines.map((l) => (
+        <p class={l.tone}>{l.parts.map((p) => (typeof p === "string" ? p : <b>{p.seat}</b>))}</p>
+      ))}
+    </div>
+  );
+}
+
+/** The integrity checks in one mark: green only when nothing failed, nothing is unproved and nothing warns. */
+function AuditMark({ h, onOpen }: { h: Health | null; onOpen: () => void }) {
+  if (!h) return <button class="audit" onClick={onOpen}>Checking…</button>;
+  const count = (s: Status) => h.items.filter((i) => i.status === s).length;
+  const parts = ([["fail", "failed"], ["unproved", "unproved"], ["warn", "warning"]] as const)
+    .map(([s, word]) => [s, count(s), word] as const).filter(([, n]) => n > 0);
+  return (
+    <button class={`audit ${parts.length ? `bad s-${parts[0]![0]}` : "good"}`} onClick={onOpen}
+      title={h.items.map((i) => `${i.label}: ${i.status}. ${i.detail}`).join("\n")}>
+      {parts.length ? parts.map(([s, n, word]) => <span class={`n-${s}`}>{n} {word}{n > 1 && word === "warning" ? "s" : ""}</span>)
+        : "Verified"}
+    </button>
+  );
+}
+
+interface Mark { day: number; kind: "trader" | "commission" | "failed" | "aborted"; title: string }
+
+/** The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. */
+function Timeline({ run, day, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
+  run: Run; day: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
+  phases: readonly string[]; clock: number; onPhase: (i: number | null) => void; speed: number; onSpeed: () => void }) {
+  const m = run.manifest;
+  const days = m.committed_days;
+  const [traders, setTraders] = useState<Mark[]>([]);
+  useEffect(() => {
+    let live = true;
+    run.snapshot(days).then((s) => {
+      if (!live || !s.traders) return;
+      setTraders(Object.values(s.traders).filter((t) => t.open <= days)
+        .map((t) => ({ day: t.open, kind: "trader" as const, title: `a trader arrives (open to day ${t.close})` })));
+    }, () => undefined);
+    return () => { live = false; };
+  }, [run]);
+  const byDay = new Map(run.summary.map((s) => [s.day, s]));
+  const series = Array.from({ length: days + 1 }, (_, d) => byDay.get(d)?.wealth ?? null);
+  const known = series.filter((v): v is number => v !== null);
+  const lo = Math.min(...known), hi = Math.max(...known);
+  const W = 1000, H = 48, TOP = 12;
+  const x = (d: number) => (days ? (d / days) * W : 0);
+  const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 6 - TOP);
+  // a missing day breaks the line instead of being drawn as zero
+  const runs: string[] = [];
+  let cur: string[] = [];
+  series.forEach((v, d) => {
+    if (v === null) { if (cur.length) runs.push(cur.join(" ")); cur = []; return; }
+    cur.push(`${x(d).toFixed(1)},${y(v).toFixed(1)}`);
+  });
+  if (cur.length) runs.push(cur.join(" "));
+  const marks: Mark[] = [
+    ...traders,
+    ...run.summary.filter((s) => s.orders_settled > 0)
+      .map((s) => ({ day: s.day, kind: "commission" as const, title: `${s.orders_settled} commission${s.orders_settled > 1 ? "s" : ""} delivered` })),
+    ...run.summary.filter((s) => s.failed_seats.length)
+      .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.join(", ")}` })),
+    ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),
+  ];
+  const pick = (ev: MouseEvent) => {
+    const r = (ev.currentTarget as SVGSVGElement).getBoundingClientRect();
+    onDay(Math.max(0, Math.min(days, Math.round(((ev.clientX - r.left) / r.width) * days))));
+  };
+  const phase = Math.min(phases.length - 1, Math.floor(clock));
+  const ended = clock >= phases.length;
+  const value = series[day];
+  return (
+    <footer class="timeline-bar">
+      <button class="play" onClick={onPlay} aria-label={playing ? "Pause" : "Play"} aria-pressed={playing}>
+        {playing ? <svg viewBox="0 0 16 16"><rect x="3" y="2" width="3.5" height="12" /><rect x="9.5" y="2" width="3.5" height="12" /></svg>
+          : <svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z" /></svg>}
+      </button>
+      <div class="when">
+        <span class="day-num">Day {day}<span class="of"> / {days}</span></span>
+        {phases.length > 0 && (
+          <span class="phases" role="group" aria-label="Phase">
+            {phases.map((p, i) => (
+              <button class={!ended && i === phase ? "on" : i < phase || ended ? "past" : ""} title={p}
+                aria-label={p} onClick={() => onPhase(i)} />
+            ))}
+            <button class={`close-seg${ended ? " on" : ""}`} title="close" aria-label="close" onClick={() => onPhase(null)} />
+            <span class="phase-name">{ended ? "close" : phases[phase]}</span>
+            <button class="speed" onClick={onSpeed} title="Playback speed">{speed}×</button>
+          </span>
+        )}
       </div>
-      <nav role="tablist">
-        {TABS.map((t) => (
-          <button role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>
+      <svg class="spine" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="slider" aria-label="Day"
+        aria-valuemin={0} aria-valuemax={days} aria-valuenow={day} tabIndex={0} onClick={pick}
+        onMouseMove={(ev) => { if (ev.buttons & 1) pick(ev); }}>
+        {runs.map((pts) => {
+          const first = pts.split(" ")[0]!.split(",")[0], lastX = pts.split(" ").at(-1)!.split(",")[0];
+          return <polygon class="spine-fill" points={`${first},${H} ${pts} ${lastX},${H}`} />;
+        })}
+        {runs.map((pts) => <polyline class="spine-line" points={pts} vector-effect="non-scaling-stroke" />)}
+        {Array.from({ length: days + 1 }, (_, d) => (
+          <line class={`tick${d % 5 === 0 ? " major" : ""}`} x1={x(d)} x2={x(d)} y1={H - (d % 5 === 0 ? 6 : 3)} y2={H}
+            vector-effect="non-scaling-stroke" />
         ))}
-      </nav>
-      <div class="cursor">
-        <label for="day">Day {day}</label>
-        <input id="day" type="range" min={0} max={m.committed_days} value={day}
-          onInput={(e) => setDay(Number((e.target as HTMLInputElement).value))} />
-        <span class="muted">day 0 is the start</span>
+        {marks.map((k) => (
+          <line class={`mark m-${k.kind}`} x1={x(k.day)} x2={x(k.day)} y1={0} y2={TOP - 3} vector-effect="non-scaling-stroke">
+            <title>{`day ${k.day}: ${k.title}`}</title>
+          </line>
+        ))}
+        <line class="cursor-line" x1={x(day)} x2={x(day)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
+      </svg>
+      <div class="wealth">
+        <span class="label">city wealth</span>
+        <span class="value">{value === null || value === undefined ? "–" : Math.round(value).toLocaleString()}</span>
       </div>
-      <main>
-        {tab === "City" && <CityView run={run} day={day} />}
-        {tab === "Coordination network" && <NetworkView run={run} day={day} onDay={setDay} />}
-        {tab === "Health and Audit" && <HealthView run={run} h={h} />}
-        {tab === "Economy" && <EconomyView run={run} day={day} />}
-        {tab === "Communication" && <CommunicationView run={run} day={day} />}
-        {tab === "Compute" && <ComputeView run={run} day={day} />}
-        {tab === "Agent Inspector" && <InspectorView run={run} day={day} fetchText={fetchText} />}
-      </main>
-    </>
+    </footer>
   );
 }

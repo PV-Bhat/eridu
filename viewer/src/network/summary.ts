@@ -95,8 +95,12 @@ export interface Activity {
   cumulative: number[];   // prefix sums: cumulative[d] = total through day d
 }
 
+/** Goods that moved from one seat to another: by the seat's own action, or by one of its rules. */
+export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "rule"; policy?: string }
+
 export interface Summary {
   seats: string[];
+  flows: Flow[][];                               // index = day
   days: number;
   seatDays: Record<string, SeatDay[]>;          // index = day (0 unused)
   totals: DayTotals[];                           // index = day
@@ -160,6 +164,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   const totals: DayTotals[] = [{ talk: 0, manualGifts: 0, autoGifts: 0, policyMessages: 0, refused: 0, flags: 0,
     ruleWakes: 0, asleep: 0, awake: 0 }];
   const firings: Firing[][] = [[]];
+  const flows: Flow[][] = [[]];
   const links: Link[] = [];
   const act = new Map<string, Activity>();
   const add = (kind: ActivityKind, from: string, to: string, unit: Activity["unit"], day: number, n: number) => {
@@ -192,6 +197,9 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     sent.push(msgs);
     const fired = firingsOf(d, ev);
     firings.push(fired);
+    const moved: Flow[] = fired.filter((f) => f.outcome === "applied" && f.item && f.to && f.qty)
+      .map((f) => ({ from: f.seat, to: f.to!, item: f.item!, qty: f.qty!, by: "rule" as const, policy: f.policy }));
+    flows.push(moved);
     const failed = new Set<string>(), asleepTried = new Set<string>();
     let tried = false;
     const gate = new Map<string, { woke: boolean; cause: string }>();
@@ -222,6 +230,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       } else if (e.type === "resource_flow" && e.phase === "actions" && (e.data.cause === "give" || e.data.cause === "take")
         && e.data.qty < 0) {
         t.manualGifts++;
+        if (e.data.counterpart) moved.push({ from: e.seat!, to: e.data.counterpart, item: e.data.item, qty: -e.data.qty, by: "hand" });
       } else if (e.type === "flag_changed") {
         t.flags++;
       } else if (e.type === "compute_transfer") {
@@ -335,7 +344,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     let run = 0;
     a.cumulative = a.perDay.map((n) => (run += n));
   }
-  return { seats, days, seatDays, totals, firings, links, activity: [...act.values()], messages, broadcasts, computeLost };
+  return { seats, flows, days, seatDays, totals, firings, links, activity: [...act.values()], messages, broadcasts, computeLost };
 
   /** Direct messages shown to `seat` on `day` (proved by the snapshots), with their tag and the point that sent them. */
   function shownOn(day: number, seat: string): Shown[] {

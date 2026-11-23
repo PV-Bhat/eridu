@@ -1,0 +1,527 @@
+// The main Network view: a live, force-directed graph. Seats drift together when they work together. Toggles add
+// each seat's buildings and rules as small nodes, and today's goods, messages and wakes as moving arrows.
+// Everything else (signals, refusals, delivery proof, compute, cascades) is in Advanced.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { GOOD_COLOR, GoodIcon, iconUrl } from "../icons";
+import type { Run } from "../load";
+import { loadAll, type RunData } from "../story";
+import type { AutoSnapshot, Snapshot } from "../types";
+import { Sim, type FLink, type NodeSpec } from "./force";
+import "./simple.css";
+
+type Kind = "gift" | "hand-gift" | "rule-message" | "talk" | "wake";
+interface Arrow { from: string; to: string; kind: Kind; count: number; item?: string; qty: number; policy?: string }
+const LAYERS = ["Buildings", "Rules", "Goods", "Messages", "History"] as const;
+type Layer = (typeof LAYERS)[number];
+
+const seatOf = (id: string) => (id.includes(":") ? id.split(":")[1]! : id);
+const toList = (to: unknown): string[] => (Array.isArray(to) ? to.map(String) : typeof to === "string" ? [to] : []);
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Today's arrows, one per sender, receiver, kind and good. */
+function arrowsOf(data: RunData, day: number): Arrow[] {
+  const { summary } = data;
+  const out = new Map<string, Arrow>();
+  const add = (from: string, to: string, kind: Kind, item?: string, qty = 0, policy?: string) => {
+    if (from === to || !summary.seatDays[from] || !summary.seatDays[to]) return;
+    const k = `${kind}|${from}|${to}|${item ?? ""}`;
+    const a = out.get(k) ?? { from, to, kind, count: 0, item, qty: 0, policy };
+    a.count += 1;
+    a.qty += qty;
+    out.set(k, a);
+  };
+  for (const f of summary.flows[day] ?? []) add(f.from, f.to, f.by === "rule" ? "gift" : "hand-gift", f.item, f.qty, f.policy);
+  for (const f of summary.firings[day] ?? [])
+    if (f.outcome === "applied" && f.do === "send") for (const t of toList(f.to)) add(f.seat, t, "rule-message", undefined, 0, f.policy);
+  for (const m of summary.messages) if (m.day === day && m.kind === "talk") add(seatOf(m.from), seatOf(m.to), "talk");
+  for (const s of summary.seats) {
+    const c = summary.seatDays[s]?.[day];
+    if ((c?.cell === "woke-policy-message" || c?.cell === "woke-manual-message") && c.wake?.by) add(c.wake.by, s, "wake");
+  }
+  return [...out.values()];
+}
+
+/** Links used before today, per pair of seats (days used, messages sent): the network built so far. */
+function pastOf(data: RunData, day: number): Map<string, number> {
+  const pairs = new Map<string, number>();
+  const add = (a: string, b: string, n: number) => {
+    if (a === b || n <= 0) return;
+    const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+    pairs.set(k, (pairs.get(k) ?? 0) + n);
+  };
+  for (let d = 1; d < day; d++) for (const f of data.summary.flows[d] ?? []) add(f.from, f.to, 1);
+  for (const a of data.summary.activity) {
+    if (a.kind === "compute-returned" || a.kind === "auto-gift" || a.kind === "fill") continue;   // gifts: from flows
+    add(seatOf(a.from), seatOf(a.to), a.perDay.slice(1, day).filter(Boolean).length);
+  }
+  for (const m of data.summary.messages) if (m.day < day) add(seatOf(m.from), seatOf(m.to), 1);
+  return pairs;
+}
+
+const LAYER_OF: Record<Kind, Layer> = { gift: "Goods", "hand-gift": "Goods", "rule-message": "Messages", talk: "Messages", wake: "Messages" };
+
+interface Model {
+  specs: NodeSpec[];
+  links: FLink[];
+  arrows: Arrow[];
+  past: [string, string, number][];
+  most: number;
+  buildings: { id: string; seat: string; output: string | null; house: boolean; level: number; pending: boolean; type: string }[];
+  rules: { id: string; seat: string; title: string; target: string | null; fired: boolean }[];
+}
+
+function modelOf(run: Run, data: RunData, day: number, on: Set<Layer>): Model {
+  const snap = data.snaps[day];
+  const seats = run.manifest.seats;
+  const rulesTable = run.manifest.rules as { extractors?: Record<string, string>; processors?: Record<string, [string, string]> };
+  const specs: NodeSpec[] = [];
+  const links: FLink[] = [];
+  const seatR = (s: string) => Math.min(34, 15 + 4 * Math.sqrt(snap?.seats[s]?.auto?.policies.length ?? 0));
+  for (const s of seats) specs.push({ id: `seat:${s}`, kind: "seat", owner: s, r: seatR(s), charge: 900 });
+  const past = day >= 1 ? pastOf(data, day) : new Map<string, number>();
+  const most = Math.max(1, ...past.values());
+  for (const [k, v] of past) {
+    const [a, b] = k.split("|") as [string, string];
+    links.push({ a: `seat:${a}`, b: `seat:${b}`, length: 150, strength: 0.04 + 0.3 * Math.sqrt(v / most) });
+  }
+  const arrows = day >= 1 ? arrowsOf(data, day) : [];
+  for (const a of arrows) links.push({ a: `seat:${a.from}`, b: `seat:${a.to}`, length: 150, strength: 0.08 });
+
+  const buildings: Model["buildings"] = [];
+  if (on.has("Buildings") && snap) {
+    for (const b of Object.values(snap.buildings)) {
+      if (!seats.includes(b.owner)) continue;
+      const output = rulesTable.extractors?.[b.type] ?? rulesTable.processors?.[b.type]?.[1] ?? null;
+      const id = `bld:${b.id}`;
+      buildings.push({ id, seat: b.owner, output, house: b.type === "house", level: b.level, pending: !!b.pending, type: b.type });
+      specs.push({ id, kind: "building", owner: b.owner, r: 7 + 2 * Math.max(1, b.level), charge: 60 });
+      links.push({ a: `seat:${b.owner}`, b: id, length: seatR(b.owner) + 26, strength: 0.6 });
+    }
+  }
+  const rules: Model["rules"] = [];
+  if (on.has("Rules") && snap) {
+    const fired = new Set((data.summary.firings[day] ?? []).filter((f) => f.outcome === "applied").map((f) => `${f.seat}:${f.policy}`));
+    for (const s of seats) {
+      const auto = snap.seats[s]?.auto;
+      for (const p of auto?.policies ?? []) {
+        const id = `pol:${s}:${p.id}`;
+        const d = p.do as Record<string, unknown>;
+        const target = typeof d.give === "string" ? d.give : typeof d.send === "string" ? d.send : null;
+        const t = ruleText(p, auto!);
+        rules.push({ id, seat: s, title: `${s}: ${t.when}, ${t.act}.`, target: target && seats.includes(target) ? target : null,
+          fired: fired.has(`${s}:${p.id}`) });
+        specs.push({ id, kind: "policy", owner: s, r: 6, charge: 45 });
+        links.push({ a: `seat:${s}`, b: id, length: seatR(s) + 20, strength: 0.7 });
+        if (target && seats.includes(target)) links.push({ a: id, b: `seat:${target}`, length: 160, strength: 0.02 });
+      }
+    }
+  }
+  return { specs, links, arrows: arrows.filter((a) => on.has(LAYER_OF[a.kind])), past: [...past].map(([k, v]) => [...k.split("|"), v] as [string, string, number]),
+    most, buildings, rules };
+}
+
+export function LiveNetwork({ run, day }: { run: Run; day: number }) {
+  const [data, setData] = useState<RunData | null>(null);
+  const [on, setOn] = useState<Set<Layer>>(new Set(["Goods", "Messages", "History"]));
+  const [picked, setPicked] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const host = useRef<HTMLDivElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const sim = useRef(new Sim());
+  const view = useRef({ k: 1, x: 0, y: 0 });  // the camera; written straight to the DOM, never a render
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const fitted = useRef(false);
+  const touched = useRef(false);            // the reader panned or zoomed: stop following the graph for them
+  type View = { k: number; x: number; y: number };
+  const drag = useRef<{ id: string | null; x: number; y: number; moved: boolean; view: View } | null>(null);
+  useEffect(() => { let live = true; loadAll(run).then((d) => live && setData(d)); return () => { live = false; }; }, [run]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setPicked(null); };
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, []);
+  useEffect(() => {
+    if (!host.current) return;
+    const ro = new ResizeObserver(([e]) => e && setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(host.current);
+    return () => ro.disconnect();
+  }, []);
+
+  const seats = run.manifest.seats;
+  const n = seats.length;
+  const model = useMemo(() => (data ? modelOf(run, data, day, on) : null), [data, day, on, run]);
+
+  // the graph changes with the day and the layers; positions carry over
+  useLayoutEffect(() => {
+    if (!model) return;
+    sim.current.set(model.specs, model.links, seats);
+    if (!fitted.current) { sim.current.settle(); view.current = fitView(); fitted.current = true; }
+    draw(performance.now());
+  }, [model]);
+
+  /** The camera that shows the whole graph. */
+  const fitView = (): View => {
+    const b = sim.current.bounds(), s = sizeRef.current;
+    const k = Math.min(2.2, s.w / (b.x1 - b.x0 + 160), s.h / (b.y1 - b.y0 + 160));
+    return { k, x: -(b.x0 + b.x1) / 2, y: -(b.y0 + b.y1) / 2 };
+  };
+
+  /** Write positions straight into the DOM: the graph moves every frame without a render. */
+  const draw = (now: number) => {
+    const root = svg.current;
+    if (!root) return;
+    const N = sim.current.nodes;
+    const v = view.current, s = sizeRef.current;
+    root.querySelector("[data-world]")?.setAttribute("transform",
+      `translate(${s.w / 2} ${s.h / 2}) scale(${v.k.toFixed(4)}) translate(${v.x.toFixed(1)} ${v.y.toFixed(1)})`);
+    root.querySelectorAll<SVGGElement>("[data-node]").forEach((el) => {
+      const p = N.get(el.dataset.node!);
+      if (p) el.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+    });
+    const still = reduced();
+    root.querySelectorAll<SVGElement>("[data-a]").forEach((el) => {
+      const p = N.get(el.dataset.a!), q = N.get(el.dataset.b!);
+      if (!p || !q) return;
+      const bend = Number(el.dataset.bend ?? 0), trim = el.dataset.trim ? q.r + Number(el.dataset.trim) : 0;
+      if (el.tagName === "path") { el.setAttribute("d", curve(p, q, bend, trim)); return; }
+      // a moving cargo: a good or a letter travelling from sender to receiver
+      const period = 2200, t = still ? 0.5 : ((now / period + Number(el.dataset.phase ?? 0)) % 1);
+      const m = along(p, q, bend, t);
+      el.setAttribute("transform", `translate(${m.x.toFixed(1)} ${m.y.toFixed(1)})`);
+    });
+  };
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = (now: number) => {
+      if (sim.current.hot) sim.current.step();
+      if (!touched.current && fitted.current) {                 // follow the graph as it grows, smoothly
+        const f = fitView(), v = view.current, e = 0.08;
+        view.current = { k: v.k + (f.k - v.k) * e, x: v.x + (f.x - v.x) * e, y: v.y + (f.y - v.y) * e };
+      }
+      draw(now);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  if (!data || !model) return <div class="sn-empty" ref={host}>Reading the run…</div>;
+  const snap = data.snaps[day];
+  const focus = picked ?? hover;
+  // the neighbourhood of the focused seat: its own nodes and every seat it touched today or before
+  const near = new Set<string>();
+  if (focus) {
+    near.add(focus);
+    for (const a of model.arrows) if (a.from === focus || a.to === focus) { near.add(a.from); near.add(a.to); }
+    for (const [a, b] of model.past) if (a === focus || b === focus) { near.add(a); near.add(b); }
+    for (const r of model.rules) if (r.seat === focus && r.target) near.add(r.target);
+  }
+  const dim = (seat: string) => (focus && !near.has(seat) ? " dim" : "");
+  const toWorld = (ev: PointerEvent) => {
+    const r = svg.current!.getBoundingClientRect();
+    const v = view.current;
+    return { x: (ev.clientX - r.left - size.w / 2) / v.k - v.x, y: (ev.clientY - r.top - size.h / 2) / v.k - v.y };
+  };
+  const grab = (id: string | null) => (ev: PointerEvent) => {
+    ev.stopPropagation();
+    (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
+    drag.current = { id, x: ev.clientX, y: ev.clientY, moved: false, view: view.current };
+  };
+  const onMove = (ev: PointerEvent) => {
+    const g = drag.current;
+    if (!g) return;
+    if (Math.abs(ev.clientX - g.x) + Math.abs(ev.clientY - g.y) > 3) g.moved = true;
+    if (!g.moved) return;
+    if (g.id) {
+      const node = sim.current.nodes.get(g.id);
+      if (node) { node.pinned = toWorld(ev); sim.current.target = 0.25; }
+    } else {
+      touched.current = true;
+      view.current = { ...g.view, x: g.view.x + (ev.clientX - g.x) / g.view.k, y: g.view.y + (ev.clientY - g.y) / g.view.k };
+    }
+  };
+  const onUp = () => {
+    const g = drag.current;
+    drag.current = null;
+    if (!g) return;
+    if (g.id) {
+      const node = sim.current.nodes.get(g.id);
+      if (node) node.pinned = undefined;                       // like Obsidian: let go and it floats back
+      sim.current.target = 0;
+      if (!g.moved && g.id.startsWith("seat:")) { const s = g.id.slice(5); setPicked(picked === s ? null : s); }
+    } else if (!g.moved) setPicked(null);
+  };
+  const toggle = (l: Layer) => { const next = new Set(on); if (next.has(l)) next.delete(l); else next.add(l); setOn(next); };
+  const showNames = n <= 24;
+
+  return (
+    <div class="sn live" ref={host}>
+      <svg ref={svg} class="sn-ring" role="img" aria-label={`The network of seats on day ${day}`}
+        onPointerDown={grab(null)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        onWheel={(ev) => {
+          ev.preventDefault();
+          touched.current = true;
+          const r = svg.current!.getBoundingClientRect();
+          const v = view.current;
+          const k = Math.min(6, Math.max(0.15, v.k * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+          const cx = ev.clientX - r.left - size.w / 2, cy = ev.clientY - r.top - size.h / 2;
+          view.current = { k, x: v.x + cx / k - cx / v.k, y: v.y + cy / k - cy / v.k };
+        }}>
+        <defs>
+          {(["gift", "hand-gift", "rule-message", "talk", "wake"] as Kind[]).map((k) => (
+            <marker id={`sn-head-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M0 0L10 5L0 10z" class={`sn-head k-${k}`} />
+            </marker>
+          ))}
+        </defs>
+        <g data-world>
+          {on.has("History") && model.past.map(([a, b, v]) => (
+            <path class={`sn-past${focus && !(near.has(a) && near.has(b) && (a === focus || b === focus)) ? " dim" : ""}`}
+              data-a={`seat:${a}`} data-b={`seat:${b}`} stroke-width={1 + 5 * Math.sqrt(v / model.most)} />
+          ))}
+          {model.buildings.map((b) => <path class={`sn-own${dim(b.seat)}`} data-a={`seat:${b.seat}`} data-b={b.id} />)}
+          {model.rules.map((r) => <path class={`sn-own rule${dim(r.seat)}`} data-a={`seat:${r.seat}`} data-b={r.id} />)}
+          {model.rules.filter((r) => r.target).map((r) => (
+            <path class={`sn-aim${r.fired ? " fired" : ""}${dim(r.seat)}`} data-a={r.id} data-b={`seat:${r.target}`} data-trim="4" />
+          ))}
+          {model.arrows.map((a, i) => {
+            const from = on.has("Rules") && a.policy && model.rules.some((r) => r.id === `pol:${a.from}:${a.policy}`)
+              ? `pol:${a.from}:${a.policy}` : `seat:${a.from}`;
+            const twin = model.arrows.some((b) => b.from === a.to && b.to === a.from);
+            const bend = twin ? 28 : 14 + (i % 3) * 6;
+            const touch = !focus || a.from === focus || a.to === focus;
+            const loads = a.item ? Math.min(3, Math.max(1, Math.ceil(Math.log10(a.qty + 1)))) : 1;
+            return (
+              <g class={`sn-arrow k-${a.kind}${touch ? "" : " dim"}`}>
+                <path data-a={from} data-b={`seat:${a.to}`} data-bend={bend} data-trim={a.kind === "wake" ? "12" : "5"}
+                  marker-end={`url(#sn-head-${a.kind})`}><title>{label(a)}</title></path>
+                {a.kind !== "wake" && Array.from({ length: loads }, (_, j) => (
+                  <g class="load" data-a={from} data-b={`seat:${a.to}`} data-bend={bend} data-phase={j / loads}>
+                    {a.item ? <><circle r={13} class={a.kind === "gift" ? "plate rule" : "plate"} />
+                      <image href={iconUrl(a.item)} x={-10} y={-10} width={20} height={20} /></>
+                      : <Envelope x={0} y={0} small />}
+                  </g>
+                ))}
+              </g>
+            );
+          })}
+          {model.buildings.map((b) => (
+            <g data-node={b.id} class={`sn-bld${b.pending ? " pending" : ""}${dim(b.seat)}`}>
+              <title>{`${b.seat}'s ${b.type}, level ${b.level}${b.pending ? " (being built)" : ""}`}</title>
+              {b.house
+                ? <path class="house" d={`M${-6 - b.level} ${5 + b.level}V${-1}L0 ${-7 - b.level}L${6 + b.level} ${-1}V${5 + b.level}Z`} />
+                : <><rect x={-(7 + 2 * b.level)} y={-(7 + 2 * b.level)} width={2 * (7 + 2 * b.level)} height={2 * (7 + 2 * b.level)}
+                    rx={3} style={b.output ? `fill:${GOOD_COLOR[b.output]}` : ""} />
+                  {b.output && <image href={iconUrl(b.output)} x={-(5 + 1.5 * b.level)} y={-(5 + 1.5 * b.level)}
+                    width={2 * (5 + 1.5 * b.level)} height={2 * (5 + 1.5 * b.level)} />}</>}
+            </g>
+          ))}
+          {model.rules.map((r) => (
+            <g data-node={r.id} class={`sn-rule${r.fired ? " fired" : ""}${dim(r.seat)}`} onPointerDown={grab(r.id)}>
+              <title>{r.title}</title>
+              {r.fired && <circle r={11} class="glow" />}
+              <rect x={-5.5} y={-5.5} width={11} height={11} transform="rotate(45)" />
+            </g>
+          ))}
+          {seats.map((s) => {
+            const cell = data.summary.seatDays[s]?.[day]?.cell ?? "none";
+            const asleep = cell === "asleep", failed = cell === "failed";
+            const woke = cell.startsWith("woke-") && cell !== "woke-scheduled";
+            const k = snap?.seats[s]?.auto?.policies.length ?? 0;
+            const r = sim.current.nodes.get(`seat:${s}`)?.r ?? 16;
+            return (
+              <g data-node={`seat:${s}`} class={`sn-seat${asleep ? " asleep" : ""}${failed ? " failed" : ""}${picked === s ? " picked" : ""}${dim(s)}`}
+                tabIndex={0} role="button" aria-label={`${s}: ${asleep ? "asleep" : failed ? "failed" : "awake"}, ${k} rules`}
+                onPointerDown={grab(`seat:${s}`)} onKeyDown={(e) => { if (e.key === "Enter") setPicked(picked === s ? null : s); }}
+                onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
+                {woke && <Sun x={0} y={0} r={r} />}
+                <circle r={r} class="disc" />
+                {asleep && <Moon x={0} y={0} r={r} />}
+                {failed && <path class="cross" d={`M${-r * 0.45} ${-r * 0.45}L${r * 0.45} ${r * 0.45}M${r * 0.45} ${-r * 0.45}L${-r * 0.45} ${r * 0.45}`} />}
+                {!asleep && !failed && k > 0 && <text class="rules" y={6}>{k}</text>}
+                {(showNames || focus === s) && <text class="name" y={r + 20}>{s}</text>}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+      <div class="sn-layers" role="group" aria-label="Show">
+        {LAYERS.map((l) => (
+          <button aria-pressed={on.has(l)} onClick={() => toggle(l)}>{l}</button>
+        ))}
+        <button class="fit" aria-pressed={false} onClick={() => { touched.current = false; }} title="Follow the whole graph again">Fit</button>
+      </div>
+      <Key on={on} />
+      {day < 1 && <p class="sn-day0">Day 0: nothing has happened yet. Press play.</p>}
+      {picked && snap && <SeatCard seat={picked} snap={snap} data={data} day={day} arrows={arrowsOf(data, day)} onClose={() => setPicked(null)} />}
+    </div>
+  );
+}
+
+function curve(p: { x: number; y: number }, q: { x: number; y: number }, bend: number, trim = 0) {
+  const c = control(p, q, bend);
+  let ex = q.x, ey = q.y;
+  if (trim) {
+    const dx = q.x - c.x, dy = q.y - c.y, l = Math.hypot(dx, dy) || 1;
+    ex = q.x - (dx / l) * trim;
+    ey = q.y - (dy / l) * trim;
+  }
+  return `M${p.x.toFixed(1)} ${p.y.toFixed(1)}Q${c.x.toFixed(1)} ${c.y.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+}
+/** The control point: off the straight line by `bend`, to the left of the direction, so a two-way pair parts. */
+function control(p: { x: number; y: number }, q: { x: number; y: number }, bend: number) {
+  const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1;
+  return { x: (p.x + q.x) / 2 - (dy / l) * bend, y: (p.y + q.y) / 2 + (dx / l) * bend };
+}
+function along(p: { x: number; y: number }, q: { x: number; y: number }, bend: number, t: number) {
+  const c = control(p, q, bend);
+  return { x: (1 - t) ** 2 * p.x + 2 * (1 - t) * t * c.x + t * t * q.x, y: (1 - t) ** 2 * p.y + 2 * (1 - t) * t * c.y + t * t * q.y };
+}
+
+function label(a: Arrow) {
+  const n = a.count > 1 ? ` (${a.count} times)` : "";
+  if (a.kind === "gift") return `${a.from}'s rule sent ${a.to} ${a.qty} ${a.item}${n}`;
+  if (a.kind === "hand-gift") return `${a.from} gave ${a.to} ${a.qty} ${a.item}${n}`;
+  if (a.kind === "rule-message") return `${a.from}'s rule sent ${a.to} a message${n}`;
+  if (a.kind === "talk") return `${a.from} wrote to ${a.to}${n}`;
+  return `${a.from} woke ${a.to}`;
+}
+
+function Moon({ x, y, r }: { x: number; y: number; r: number }) {
+  const s = r * 0.5;   // a crescent: a disc with a disc of the sleeper's colour over its right side
+  return (
+    <g class="moon">
+      <circle cx={x - s * 0.1} cy={y} r={s} />
+      <circle class="bite" cx={x + s * 0.45} cy={y - s * 0.2} r={s * 0.85} />
+    </g>
+  );
+}
+function Sun({ x, y, r }: { x: number; y: number; r: number }) {
+  return (
+    <g class="sun">
+      <circle cx={x} cy={y} r={r + r * 0.18 + 3} />
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i / 12) * 2 * Math.PI, g = r * 0.3 + 5, len = r * 0.25 + 5;
+        return <line x1={x + (r + g) * Math.cos(a)} y1={y + (r + g) * Math.sin(a)} x2={x + (r + g + len) * Math.cos(a)} y2={y + (r + g + len) * Math.sin(a)} />;
+      })}
+    </g>
+  );
+}
+function Envelope({ x, y, small }: { x: number; y: number; small?: boolean }) {
+  const w = small ? 11 : 18, h = small ? 7.5 : 12;
+  return (
+    <g class="envelope">
+      <rect x={x - w} y={y - h} width={2 * w} height={2 * h} />
+      <path d={`M${x - w} ${y - h}L${x} ${y + h * 0.25}L${x + w} ${y - h}`} />
+    </g>
+  );
+}
+
+function Key({ on }: { on: Set<Layer> }) {
+  return (
+    <div class="sn-key" aria-label="Key">
+      <span><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r={8} class="key-awake" /></svg>awake · bigger = more rules</span>
+      <span><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r={8} class="key-asleep" />
+        <Moon x={11} y={11} r={8} /></svg>asleep</span>
+      <span><svg width="30" height="30" viewBox="0 0 30 30"><Sun x={15} y={15} r={6} /><circle cx="15" cy="15" r="6" class="key-awake" /></svg>woken early</span>
+      {on.has("Goods") && <span><i class="key-line k-gift" />goods sent by a rule</span>}
+      {on.has("Goods") && <span><i class="key-line k-hand-gift" />goods given by hand</span>}
+      {on.has("Messages") && <span><i class="key-line k-rule-message" />message sent by a rule</span>}
+      {on.has("Messages") && <span><i class="key-line k-talk" />message written by hand</span>}
+      {on.has("Messages") && <span><i class="key-line k-wake" />woke another seat</span>}
+      {on.has("Rules") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-4.5} y={-4.5} width={9} height={9} transform="rotate(45)" class="key-rule" /></svg>a rule (gold: fired today)</span>}
+      {on.has("Buildings") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-7} y={-7} width={14} height={14} rx={3} style={`fill:${GOOD_COLOR.grain}`} /></svg>a building, with what it makes</span>}
+      {on.has("History") && <span><i class="key-line past" />worked together before</span>}
+      <span class="hint">drag to move · scroll to zoom · click a seat</span>
+    </div>
+  );
+}
+
+// ---- the seat card: one seat in plain words ----
+
+const OP: Record<string, string> = { "<": "below", "<=": "at most", ">": "above", ">=": "at least", "==": "exactly" };
+type Sig = AutoSnapshot["signals"][number];
+
+function signalText(sig: Sig | undefined, all: Sig[], depth = 0): string {
+  if (!sig) return "an unknown signal";
+  const g = sig.good as string | undefined, op = OP[String(sig.op)] ?? String(sig.op ?? ""), num = sig.n as number | undefined;
+  switch (sig.kind) {
+    case "stock": return `its ${g} is ${op} ${num}`;
+    case "coin": return `its coin is ${op} ${num}`;
+    case "workers": return `its workers are ${op} ${num}`;
+    case "settlement": return `the settlement holds ${op} ${num} ${g}`;
+    case "shortage": return `the settlement runs short of ${g}`;
+    case "order": return `a commission still needs ${op} ${num} ${g}`;
+    case "listing": return `${sig.seat} offers ${op} ${num} ${g}`;
+    case "flag": return `${sig.seat} raises "${String(sig.flag).replace(/-/g, " ")}"`;
+    case "inbox": {
+      const from = (sig.from as string[] | undefined) ?? [];
+      return `it got ${op} ${num} "${sig.tag}"${g ? ` ${g}` : ""} messages${from.length ? ` from ${from.join(", ")}` : ""}`;
+    }
+    case "all": case "any": {
+      if (depth > 3) return sig.kind === "all" ? "all of several signals" : "one of several signals";
+      const parts = ((sig.of as string[]) ?? []).map((id) => signalText(all.find((x) => x.id === id), all, depth + 1));
+      return parts.join(sig.kind === "all" ? " and " : " or ");
+    }
+    default: return String(sig.id);
+  }
+}
+
+export function ruleText(pol: AutoSnapshot["policies"][number], auto: AutoSnapshot) {
+  const when = signalText(auto.signals.find((s) => s.id === pol.when), auto.signals);
+  const d = pol.do as Record<string, unknown>;
+  const act = typeof d.give === "string" ? `give ${d.give} ${d.qty} ${d.good}`
+    : d.fill !== undefined ? `fill requests for ${d.good}, up to ${d.max}`
+      : typeof d.send === "string" ? `tell ${d.send} "${d.tag}${d.good ? ` ${d.good}` : ""}"`
+        : JSON.stringify(d);
+  return { when: pol.trigger === "rise" ? `As soon as ${when}` : `Whenever ${when}`, act };
+}
+
+function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; snap: Snapshot; data: RunData; day: number;
+  arrows: Arrow[]; onClose: () => void }) {
+  const s = snap.seats[seat];
+  const auto = s?.auto;
+  const cell = data.summary.seatDays[seat]?.[day];
+  const fired = new Set((data.summary.firings[day] ?? []).filter((f) => f.seat === seat && f.outcome === "applied").map((f) => f.policy));
+  const status = !cell || cell.cell === "none" ? "" : cell.cell === "asleep" ? "Asleep"
+    : cell.cell === "failed" ? "Could not take its turn"
+      : cell.cell === "woke-scheduled" ? "Woke up as planned"
+        : cell.cell === "woke-signal" ? "Woke up early: one of its own signals rose"
+          : cell.cell.startsWith("woke-") ? `Woken early by ${cell.wake?.by ?? "a message"}` : "Awake";
+  const stock = Object.entries(s?.stock ?? {}).filter(([, v]) => v > 0);
+  const mine = arrows.filter((a) => a.from === seat || a.to === seat);
+  return (
+    <aside class="sn-card" onPointerDown={(e) => e.stopPropagation()} aria-label={`${seat} on day ${day}`}>
+      <header>
+        <h2>{seat}</h2>
+        <button class="icon-btn close" aria-label="Close" onClick={onClose}>×</button>
+      </header>
+      <p class={`status${cell?.cell === "failed" ? " bad" : ""}`}>{status}</p>
+      <div class="holdings">
+        <span><GoodIcon good="coin" size={18} /> {s?.coin ?? 0}</span>
+        {stock.map(([g, v]) => <span><GoodIcon good={g} size={18} /> {v}</span>)}
+      </div>
+      {mine.length > 0 && (
+        <>
+          <h3>Today</h3>
+          <ul class="today">{mine.map((a) => <li>{label(a)}</li>)}</ul>
+        </>
+      )}
+      <h3>Rules {auto?.policies.length ? <span class="muted">{auto.policies.length}</span> : null}</h3>
+      {auto?.policies.length ? (
+        <ul class="rules">
+          {auto.policies.map((p) => {
+            const t = ruleText(p, auto);
+            return <li class={fired.has(p.id) ? "fired" : ""}><span class="when">{t.when},</span> {t.act}.
+              {fired.has(p.id) && <b class="fired-tag">fired today</b>}</li>;
+          })}
+        </ul>
+      ) : <p class="muted">No rules yet: it acts only when awake.</p>}
+      {auto?.sleep && <p class="muted">Sleeping until {String(auto.sleep.until)}.</p>}
+    </aside>
+  );
+}

@@ -1,13 +1,9 @@
-.net { --sig: #2f7d4f; --pol: #3d5a80; --wake: #c98a12; --wake-policy: #d2691e; --compute: #8a5a9e; --talk: #8a8478;
-  --gift: #2a8a8a; --cascade: #d1364f; --adopt: #9a7b2f;
-  --c-awake: color-mix(in srgb, var(--accent) 55%, transparent); --c-asleep: color-mix(in srgb, var(--muted) 30%, transparent);
-  --c-woke-scheduled: color-mix(in srgb, var(--wake) 40%, var(--accent)); --c-woke-signal: #2f7d4f;
-  --c-woke-policy-message: #d2691e; --c-woke-manual-message: #c98a12; --c-failed: var(--fail); --c-none: transparent; }
-@media (prefers-color-scheme: dark) {
-  .net { --sig: #6cc08b; --pol: #8fb3e0; --wake: #f0b44c; --wake-policy: #ff9a5c; --compute: #c79be0; --talk: #9c958a;
-    --gift: #5cc6c6; --cascade: #ff6b81; --adopt: #d9b35c; --c-woke-signal: #6cc08b; --c-woke-policy-message: #ff9a5c;
-    --c-woke-manual-message: #f0b44c; }
-}
+.net { --sig: var(--reed); --pol: var(--lapis); --wake: var(--gold); --wake-policy: var(--gold); --compute: #7a5a8c;
+  --talk: var(--muted); --gift: var(--reed); --cascade: var(--ink); --adopt: #8a6d2a;
+  --c-awake: color-mix(in srgb, var(--lapis) 40%, var(--raised)); --c-asleep: color-mix(in srgb, var(--faint) 35%, transparent);
+  --c-woke-scheduled: color-mix(in srgb, var(--lapis) 70%, var(--raised)); --c-woke-signal: var(--reed);
+  --c-woke-policy-message: var(--gold); --c-woke-manual-message: #8a6d2a; --c-failed: var(--fail); --c-none: transparent; }
+@media (prefers-color-scheme: dark) { .net { --compute: #c79be0; --adopt: #d9b35c; --c-woke-manual-message: #d9b35c; } }
 .net-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
 .net-stats b { font-size: 16px; }
 .net-controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; margin-bottom: 6px; }
@@ -42,7 +38,7 @@
 .e-wake-signal { stroke: var(--sig); border-color: var(--sig); }
 .e-tether { stroke: var(--wake); stroke-dasharray: 1 4; border-color: var(--wake); border-top-style: dotted; }
 .e-compute { stroke: var(--compute); border-color: var(--compute); }
-.e-compute-returned { stroke: var(--fail); stroke-dasharray: 2 3; border-color: var(--fail); border-top-style: dashed; }
+.e-compute-returned { stroke: var(--compute); stroke-dasharray: 2 3; border-color: var(--compute); border-top-style: dashed; }
 .e-talk { stroke: var(--talk); border-color: var(--talk); opacity: 0.45; }
 .e-unproved { stroke: var(--fail); stroke-dasharray: 4 3; border-color: var(--fail); border-top-style: dashed; opacity: 0.6; }
 .net-canvas.calm .edge.live { animation: none; }

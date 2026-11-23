@@ -1,18 +1,20 @@
 // The City view (docs/viewer-design.md, sections C and F). It draws exported facts only: the previous day's
 // snapshot, this day's events and this day's snapshot. Positions are decoration (decision E2) and come from
-// `layout.ts`.
+// `layout.ts`. It fills the app's stage. The app owns the day, the clock and playback; this view owns the camera,
+// the key and the district card.
 
+import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
+import { GOOD_COLOR, GoodIcon } from "../icons";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
-import { appliedAt, dayFlows, endClock, FLOW_KINDS, particleSize, phaseClock } from "./flows";
-import { BLOCK_PER_WORKER, cityAnchors, cityFrame, STARVED, staticFrame, viewBounds } from "./frame";
+import { appliedAt, dayFlows } from "./flows";
+import { cityAnchors, cityFrame, fitPoints, staticFrame, viewBounds } from "./frame";
 import { emptyLayout, extendLayout, type CityLayout } from "./layout";
-import { css, FAMILY_COLOR, FAMILY_LABEL, ITEM_COLOR, type Family } from "./looks";
-import { CityScene, type ZoomMode } from "./scene";
-import { dayState, visitsIn, type Visit } from "./state";
+import { CityScene } from "./scene";
+import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
 const SECONDS_PER_PHASE = 2.5;
 const STEP = 1 / 60; // the playback clock moves in fixed steps, so a state is a function of the cursor only
@@ -96,47 +98,67 @@ function useCityDay(run: Run, day: number): CityDay {
 const stateAt = (d: OkDay, phases: readonly string[], applied: number) => dayState({ day: d.day, prev: phases.length ? d.prev : null,
   snapshot: d.snapshot, events: d.events, eventsBefore: d.eventsBefore, visits: d.visits, phases, applied });
 
-const list = (counts: Record<string, number>) =>
-  Object.entries(counts).sort().map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ");
+/** The seats that sleep on a day, from that day's snapshot. */
+function sleepers(snapshot: Snapshot): Set<string> {
+  const out = new Set<string>();
+  for (const [seat, s] of Object.entries(snapshot.seats)) if (s.auto && (s.auto.sleep !== null || s.auto.awake === false)) out.add(seat);
+  return out;
+}
 
-export function CityView({ run, day }: { run: Run; day: number }) {
+export function CityView(props: {
+  run: Run; day: number;
+  /** 0 to the number of phases; the number of phases is the end of the day (the close). */
+  clock: number;
+  setClock: (c: number) => void;
+  playing: boolean; speed: number;
+  /** Called once when playing reaches the end of the day's phases. */
+  onDayDone: () => void;
+  /** Show the cues the main view leaves out: worker pips, idle buildings in grey, a ring on policy gifts. */
+  advanced?: boolean;
+}): JSX.Element {
+  const { run, day, clock, playing, speed, advanced = false } = props;
   const m = run.manifest;
   const phases = useMemo(() => (Array.isArray(m.phases) ? m.phases : []), [m]);
-  const [follow, setFollow] = useState(true);
-  const [ownDay, setOwnDay] = useState(day);
-  const shown = follow ? day : ownDay;
-  const [clock, setClock] = useState(endClock(phases.length));
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
   const [glError, setGlError] = useState<string | null>(null);
   const [sceneNote, setSceneNote] = useState<string | null>(null);
-  const [mode, setMode] = useState<ZoomMode>("near");
+  const [seat, setSeat] = useState<string | null>(null);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<CityScene | null>(null);
   const lastBounds = useRef("");
-  const clockRef = useRef(clock);
-  clockRef.current = clock;
-  const data = useCityDay(run, shown);
+  const live = useRef(props);
+  live.current = props;
+  const loaded = useCityDay(run, day);
+  // While the next day loads, the day before stays on the stage; it is never drawn with the new day's clock.
+  const ok = loaded.status === "ok" && loaded.day === day ? loaded : null;
+  const kept = useRef<OkDay | null>(null);
+  if (ok) kept.current = ok;
+  else if (loaded.status === "missing") kept.current = null;
+  const shown = ok ?? kept.current;
+  const at = ok ? Math.max(0, Math.min(phases.length, clock)) : phases.length;
 
-  const phase = Math.max(0, Math.min(phases.length - 1, Math.floor(clock)));
   // The city shows a phase's results once its flows have landed, late in the phase. Before that it shows the state
   // the phase started from.
-  const applied = appliedAt(clock, phases.length);
-  const ended = clock >= phases.length;
-  // A day opened while paused shows its close, like every other view of that day.
-  useEffect(() => { if (!playing) setClock(endClock(phases.length)); }, [run, shown]);
-  const ok = data.status === "ok" ? data : null;
-  const layout = ok?.layout;
+  const applied = appliedAt(at, phases.length);
+  const layout = shown?.layout;
   const fixed = useMemo(() => layout && staticFrame(layout), [layout]);
-  const anchors = useMemo(() => ok && cityAnchors(ok.layout, stateAt(ok, phases, 0), stateAt(ok, phases, phases.length)), [ok, phases]);
-  const frame = useMemo(() => ok && anchors && cityFrame({ layout: ok.layout, anchors, state: stateAt(ok, phases, applied) }),
-    [ok, anchors, phases, applied]);
-  const flows = useMemo(() => ok && anchors && dayFlows(ok.events, phases, anchors, m.reference_prices), [ok, anchors, phases, m]);
+  const asleep = useMemo(() => (shown ? sleepers(shown.snapshot) : new Set<string>()), [shown]);
+  const state = useMemo(() => shown && stateAt(shown, phases, applied), [shown, phases, applied]);
+  const anchors = useMemo(() => shown && cityAnchors(shown.layout, stateAt(shown, phases, 0), stateAt(shown, phases, phases.length)), [shown, phases]);
+  // What each seat holds at this moment: its goods from the phase state, and its coin. The piles show it.
+  const holdings = useMemo(() => shown && state && Object.fromEntries(shown.layout.seats.map((s) =>
+    [s, { ...stockAt(shown, phases, applied, s), coin: state.seats[s]?.money ?? 0 }])), [shown, state, phases, applied]);
+  const frame = useMemo(() => shown && anchors && state && holdings
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings }),
+    [shown, anchors, state, holdings, asleep, advanced]);
+  const flows = useMemo(() => shown && anchors && dayFlows(shown.events, phases, anchors, m.reference_prices), [shown, anchors, phases, m]);
 
   useEffect(() => {
     if (!host.current) return;
     try {
-      scene.current = new CityScene(host.current, { onError: setSceneNote, onMode: setMode });
+      scene.current = new CityScene(host.current, { onError: setSceneNote,
+        onSelect: (key) => setSeat(key?.startsWith("district:") ? key.slice(9) : null) });
       if (import.meta.env.DEV) (window as unknown as { cityScene?: CityScene }).cityScene = scene.current; // for performance checks
     } catch (err) {
       setGlError(`WebGL is not available in this browser, so the city cannot be drawn. (${String(err instanceof Error ? err.message : err)})`);
@@ -152,168 +174,162 @@ export function CityView({ run, day }: { run: Run; day: number }) {
     if (!scene.current || !fixed || !layout) return;
     const b = viewBounds(layout);
     const key = `${m.run_id}:${b.minX},${b.maxX},${b.minZ},${b.maxZ}`;
-    scene.current.setStatic(fixed, b, key !== lastBounds.current);
+    scene.current.setStatic(fixed, b, fitPoints(layout), key !== lastBounds.current);
     lastBounds.current = key;
   }, [fixed]);
   useEffect(() => { if (frame) scene.current?.setFrame(frame); }, [frame]);
   useEffect(() => { scene.current?.setFlows(flows); }, [flows]);
-  useEffect(() => { scene.current?.setClock(clock, phases.length); }, [clock, phases]);
+  useEffect(() => { scene.current?.setRings(advanced); }, [advanced]);
+  useEffect(() => { scene.current?.setClock(at, phases.length); }, [at, phases]);
 
-  const canPlay = !!ok && shown >= 1 && phases.length > 0;
+  // Playback: a fixed-step clock, so a state is a function of the cursor only. The app owns the clock and the day.
+  const canPlay = !!ok && day >= 1 && phases.length > 0;
+  const skip = loaded.status === "missing" || (!!ok && !canPlay); // a day with nothing to play is passed over
   useEffect(() => {
     if (!playing) return;
-    if (!canPlay) {
-      setPlaying(false);
-      return;
+    if (skip) {
+      const t = setTimeout(() => live.current.onDayDone(), 600);
+      return () => clearTimeout(t);
     }
-    let raf = 0, last = performance.now(), owed = 0;
+    if (!canPlay) return; // the day is loading
+    let raf = 0, last = performance.now(), owed = 0, cursor = live.current.clock;
     const tick = (now: number) => {
       owed = Math.min(owed + (now - last) / 1000, 5 * STEP);
       last = now;
       const steps = Math.floor(owed / STEP);
       owed -= steps * STEP;
       if (steps) {
-        const next = Math.round((clockRef.current + (steps * STEP * speed) / SECONDS_PER_PHASE) * 1e6) / 1e6;
-        clockRef.current = Math.min(next, phases.length);
-        if (next < phases.length) setClock(next);
-        else {
-          setClock(phases.length);
-          setPlaying(false);
+        if (Math.abs(live.current.clock - cursor) > 1e-9) cursor = live.current.clock; // the app moved the clock
+        cursor = Math.round((cursor + (steps * STEP * speed) / SECONDS_PER_PHASE) * 1e6) / 1e6;
+        if (cursor >= phases.length) {
+          live.current.setClock(phases.length);
+          live.current.onDayDone();
           return;
         }
+        live.current.setClock(cursor);
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, canPlay, phases]);
+  }, [playing, speed, canPlay, skip, phases, day]);
 
-  const toggle = () => {
-    if (!playing && clock >= phases.length) setClock(0);
-    setPlaying(!playing);
+  const pick = (s: string | null) => {
+    setSeat(s);
+    scene.current?.select(s ? `district:${s}` : null);
   };
-  const notes = [...(ok?.notes ?? []), ...(frame?.warnings ?? [])];
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setKeyOpen(false);
+      setNotesOpen(false);
+      pick(null);
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+
+  const notes = [...(shown?.notes ?? []), ...(frame?.warnings ?? [])];
   if (flows?.unplaced) notes.push(`${flows.unplaced} flows of this day name a building, seat or phase that is not in the export's layout and are not drawn.`);
   if (sceneNote) notes.push(sceneNote);
   if (!phases.length) notes.push("The run manifest has no phase table: phases cannot be played.");
-  const drawnTotal = flows ? Object.values(flows.drawn).reduce((a, b) => a + b, 0) : 0;
+  const seats = layout?.seats ?? [];
 
   return (
-    <section class="city">
-      <h2>City · day {shown}{shown >= 1 && phases.length > 0 ? ` · ${ended ? "end of day" : phases[phase]}` : ""}</h2>
-      <div class="city-controls">
-        <button type="button" onClick={toggle} disabled={!canPlay} aria-pressed={playing}>{playing ? "Pause" : "Play phases"}</button>
-        <label class="city-scrub">
-          <span>Phase</span>
-          <input type="range" min={0} max={Math.max(1, phases.length)} step={0.01} value={clock} disabled={!canPlay}
-            aria-valuetext={ended ? "end of day" : phases[phase] ?? "none"}
-            onInput={(e) => { setPlaying(false); setClock(Number((e.target as HTMLInputElement).value)); }} />
-        </label>
-        <span class="city-phases" aria-hidden="true">
-          {phases.map((p, i) => (
-            <button type="button" class={i === phase && !ended && canPlay ? "on" : ""} disabled={!canPlay} tabIndex={-1}
-              title={`Early in ${p}: its flows in flight, the city as ${p} found it`}
-              onClick={() => { setPlaying(false); setClock(phaseClock(i)); }}>{p}</button>
-          ))}
-          <button type="button" class={ended && canPlay ? "on" : ""} disabled={!canPlay} tabIndex={-1} title="The day's close"
-            onClick={() => { setPlaying(false); setClock(endClock(phases.length)); }}>end</button>
-        </span>
-        <label>Speed{" "}
-          <select value={speed} onChange={(e) => setSpeed(Number((e.target as HTMLSelectElement).value))}>
-            {[0.5, 1, 2, 4].map((s) => <option value={s}>{s}×</option>)}
-          </select>
-        </label>
-        <label><input type="checkbox" checked={follow}
-          onChange={(e) => { setOwnDay(shown); setFollow((e.target as HTMLInputElement).checked); }} /> Follow day</label>
-        {!follow && (
-          <label>City day{" "}
-            <input type="number" min={0} max={m.committed_days} value={ownDay} style="width: 5em"
-              onInput={(e) => {
-                const v = Math.round(Number((e.target as HTMLInputElement).value));
-                if (Number.isFinite(v)) setOwnDay(Math.max(0, Math.min(m.committed_days, v)));
-              }} />
-            <span class="muted"> (the app's cursor is on day {day})</span>
-          </label>
-        )}
-        <button type="button" onClick={() => scene.current?.resetView()} disabled={!!glError}>Reset view</button>
-      </div>
-      {notes.map((n) => <p class="city-note" role="status">{n}</p>)}
-      <div class="city-stage">
-        <div class="city-host" ref={host} />
-        {glError && <div class="city-message" role="alert">{glError}</div>}
-        {!glError && data.status === "missing" && <div class="city-message" role="alert">{data.message}</div>}
-        {!glError && data.status === "loading" && <div class="city-badge" role="status">Loading day {data.day}…</div>}
-        {!glError && ok && (
-          <div class="city-badge">{mode === "far"
-            ? "Zoomed out: districts as blocks, flows as ribbons. Point at a district for its totals. Zoom in for the buildings."
-            : "Drag to pan, scroll to zoom. Point at a commission, or click it, for its label."}</div>
-        )}
-      </div>
-      {ok && frame && (
-        <p class="muted city-facts" data-city-day={shown} data-city-applied={applied}>
-          {frame.counts.buildings} buildings drawn
-          {frame.counts.constructing > 0 && `, ${frame.counts.constructing} under construction`}
-          {frame.counts.idle > 0 && `, ${frame.counts.idle} idle`}
-          {frame.counts.starved > 0 && `, ${frame.counts.starved} starved`}.{" "}
-          {shown >= 1 && phases.length > 0
-            && (ended ? `The city is as day ${shown} closed. `
-              : `${applied > phase ? "End" : "Start"} of ${phases[phase]}: the city is as ${applied === 0 ? `day ${shown - 1} closed` : `it was after ${phases[applied - 1]}`}. `)}
-          {shown < 1 ? "Day 0 is the start: it has no phases and no flows."
-            : flows && drawnTotal + Object.keys(flows.notAnimated).length === 0 ? "This day has no resource flows in the export."
-            : flows && <>Flows animated: {list(flows.drawn) || "none"}. Not animated: {list(flows.notAnimated) || "none"}.
-              {flows.ribbonMax > 0 && ` The widest ribbon of the day is worth ${flows.ribbonMax} at reference prices.`}</>}
-        </p>
+    <div class="city" data-city-day={day} data-city-applied={applied}>
+      <div class="city-host" ref={host} />
+      {glError && <div class="city-message" role="alert">{glError}</div>}
+      {!glError && loaded.status === "missing" && <div class="city-message" role="alert">{loaded.message}</div>}
+      {!glError && !ok && loaded.status === "loading" && <div class="city-loading" role="status">Day {loaded.day}</div>}
+      {notes.length > 0 && (
+        <div class={`city-notes${notesOpen ? " open" : ""}`} role="status">
+          <button type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)} title={notes.join("\n")}>
+            <b>{notes.length === 1 ? "1 note" : `${notes.length} notes`}</b>
+            {!notesOpen && <span>{notes[0]}</span>}
+          </button>
+          {notesOpen && <ul>{notes.map((n) => <li>{n}</li>)}</ul>}
+        </div>
       )}
-      <Legend />
-      <p class="muted">The game has no space: where a district, a building or the trader's gate stands is decoration, set by
-        seat order and build order. Roads, cars and plaza furniture are decoration too. A building keeps its plot for the
-        whole run.</p>
-      <p class="muted">Models: KayKit City Builder Bits by Kay Lousberg (CC0)</p>
-    </section>
+      {/* Every district, for the keyboard: focus opens its card. */}
+      <nav class="city-seats" aria-label="Districts">
+        {seats.map((s) => <button type="button" onFocus={() => pick(s)} onClick={() => pick(s)}>{s}</button>)}
+      </nav>
+      {!glError && (
+        <div class="city-tools">
+          <button type="button" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>Key</button>
+          <button type="button" class="icon" aria-label="Reset view" title="Reset view" onClick={() => scene.current?.resetView()}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+          {keyOpen && <CityKey advanced={advanced} onClose={() => setKeyOpen(false)} />}
+        </div>
+      )}
+      {seat && shown && state && (
+        <SeatCard seat={seat} day={shown} state={state} stock={stockAt(shown, phases, applied, seat)} asleep={asleep.has(seat)}
+          onClose={() => pick(null)} />
+      )}
+    </div>
   );
 }
 
-function Legend() {
-  const families = (Object.keys(FAMILY_COLOR) as Family[]).filter((f) => f !== "housing");
+/** A seat's goods after the first `applied` phases: the exported phase state, or the nearest snapshot without one. */
+function stockAt(d: OkDay, phases: readonly string[], applied: number, seat: string): Record<string, number> {
+  if (applied === 0 && d.prev && phases.length) return d.prev.seats[seat]?.stock ?? {};
+  const after = applied > 0 ? d.snapshot.phases?.[phases[Math.min(applied, phases.length) - 1] ?? ""]?.[seat] : undefined;
+  return after?.stock ?? d.snapshot.seats[seat]?.stock ?? {};
+}
+
+function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; day: OkDay; state: DayState;
+  stock: Record<string, number>; asleep: boolean; onClose: () => void }) {
+  const s = state.seats[seat];
+  const types = new Map<string, number>();
+  for (const b of state.buildings.values()) if (b.owner === seat) types.set(b.type, (types.get(b.type) ?? 0) + 1);
+  const goods = Object.entries(stock).filter(([, q]) => q > 0)
+    .sort(([a], [b]) => (a in GOOD_COLOR ? 0 : 1) - (b in GOOD_COLOR ? 0 : 1) || (a < b ? -1 : 1));
+  const hasAuto = !!day.snapshot.seats[seat]?.auto;
   return (
-    <div class="city-legend" aria-label="Legend">
-      <div>
-        <h3>Goods (colour of dots and ribbons)</h3>
-        <ul>{Object.entries(ITEM_COLOR).map(([item, c]) => <li><i class="dot" style={`background:${css(c)}`} />{item}</li>)}</ul>
-        <h3>Quantity (size of a dot)</h3>
-        <ul>
-          {[1, 10, 100, 1000].map((q) => <li><i class="dot" style={`width:${7 * particleSize(q)}px;height:${7 * particleSize(q)}px`} />{q}</li>)}
-          <li>one dot per flow; it grows by half a dot for each tenfold, with no upper limit</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Flow motion (zoomed in)</h3>
-        <ul class="col">
-          {FLOW_KINDS.map((k) => <li><i class={k.kind === "auto_gift" ? "dot diamond" : "dot"} />{k.label}</li>)}
-        </ul>
-        <h3>Zoomed out</h3>
-        <ul class="col">
-          <li>block height: the district's workers ({BLOCK_PER_WORKER * 10} units per 10 workers)</li>
-          <li>block colour: the seat's colour, greyer the more of its buildings are idle or starved</li>
-          <li>ribbon: all goods one place sent another in the phase; wide at the sender, a point at the receiver; its width
-            grows with the square root of its value at reference prices</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Buildings</h3>
-        <ul class="col">
-          <li><i class="sq" style="background:#d9d4c8" />houses (pack colours), taller by level</li>
-          {families.map((f) => <li><i class="sq" style={`background:${css(FAMILY_COLOR[f])}`} />{FAMILY_LABEL[f]}</li>)}
-          <li>shops with awnings process; planted or stacked lots extract (three pieces per level)</li>
-          <li><i class="sq ghost" />translucent with an orange frame: being built; orange frame alone: being upgraded</li>
-          <li><i class="sq" style="background:#8d8d8d" />greyed: a house at active level 0, or a building with no workers</li>
-          <li><i class="sq" style={`background:${css(STARVED)}`} />red: starved, it had workers but made nothing in its last
-            production phase</li>
-          <li><i class="dot" style="background:#fff6d8" />pale dots over a building: its workers</li>
-          <li><i class="sq" style="background:#ffd66b" />crates on the plaza: commissions (gold open, green settled, grey expired)</li>
-          <li>wagon at the gate: a trader visit (translucent: announced, not open yet)</li>
-        </ul>
-      </div>
+    <aside class="city-card" aria-label={`District ${seat}`}>
+      <header>
+        <h3>{seat}</h3>
+        {hasAuto && <span class={asleep ? "asleep" : ""}>{asleep ? "asleep" : "awake"}</span>}
+        <button type="button" aria-label="Close" onClick={onClose}>×</button>
+      </header>
+      {!s ? <p class="none">no seat data</p> : (
+        <>
+          <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString()}</b></div>
+          <ul class="stock">
+            {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{Math.round(q).toLocaleString()}</b></li>)}
+            {!goods.length && <li class="none">no stock</li>}
+          </ul>
+          <ul class="types">
+            {[...types].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, n]) => <li><span>{t}</span><b>{n}</b></li>)}
+            {!types.size && <li class="none">no buildings</li>}
+          </ul>
+        </>
+      )}
+    </aside>
+  );
+}
+
+/** The key: six cues in the main view, three more in the advanced one. */
+function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void }) {
+  return (
+    <div class="city-key" role="dialog" aria-label="Key">
+      <button type="button" class="x" aria-label="Close key" onClick={onClose}>×</button>
+      <ul>
+        <li class="goods">{Object.keys(GOOD_COLOR).map((g) => <GoodIcon good={g} size={18} />)}<span>goods</span></li>
+        <li><i class="k-grow"><u /><u /><u /></i>bigger: higher level; piles: stock</li>
+        <li><i class="k-scaffold" />scaffold: being built</li>
+        <li><i class="k-moon"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M9.6 8.4A4.7 4.7 0 0 1 4.6 1.5a5 5 0 1 0 5 6.9z" fill="currentColor" /></svg></i>asleep</li>
+        <li><i class="k-starved" />red: starved</li>
+        <li><i class="k-tent" />tent at the gate: trader</li>
+        {advanced && <li><i class="k-pips" />dots: workers</li>}
+        {advanced && <li><i class="k-idle" />grey: idle</li>}
+        {advanced && <li><i class="k-ring" />ring: policy gift</li>}
+      </ul>
+      <p>Layout is decoration: the game has no space.</p>
+      <p>Models: KayKit Medieval Hexagon and Resource Bits by Kay Lousberg (CC0)</p>
     </div>
   );
 }

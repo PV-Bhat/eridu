@@ -205,3 +205,18 @@ Neon's review is `docs/reviews/prototype-viewer-gemini-4-neon-high.md` ("agree w
 - The plaza is a ring for 34 commissions, with hover-only labels and culling in screen space.
 - Static and dynamic geometry are rendered separately, and instanced capacities only grow.
 - Difference from the review: no exported `observer/layout/`, for the same reason as above.
+
+## J. Main views and Advanced (owner decision, 2026-11-23)
+
+The owner found the prototype too complex, not visual enough and generic in its design. The owner decided: "The main viewers need to be intuitive to humans, and highly visual. The visuals must follow human psychology, not try to cram in everything." Sol and Neon reviewed the redesign direction before this decision ("agree with changes"). Their changes are kept, and the detail that they asked to keep is in Advanced.
+
+**Main views.** The window has three tabs: **City**, **Network** and **Advanced**. City and Network fill the window. Each main view shows few cues, and each cue is strong:
+- **City:** a hex village from the KayKit Medieval Hexagon pack. Each building shows its job by its shape: a grain field is a farm, a windmill a bakery, a mine a clay pit, a forge a kiln, a lumber mill a joinery, homes are houses, and scaffolding is a building under way. A seat's district is a cluster of hexes around a central market. Goods move as icons, each seat's holdings stand as stockpiles (KayKit Resource Bits), a moon marks a sleeping seat, and red shows only problems.
+- **Network:** a live, force-directed graph (like Obsidian's). Seats repel each other and are pulled together by the work they did together, so hubs and clusters form by themselves. A lit disc is awake, a dashed disc with a moon is asleep, and a gold sun marks a seat woken early by a signal or a message. A bigger disc runs more rules. Toggles add layers: **Buildings** (each seat's buildings, by what they make), **Rules** (each rule as a diamond, gold when it fired), **Goods** (moving goods icons: solid by a rule, dashed by hand), **Messages** (envelopes, and gold wake arrows) and **History** (links from earlier days). The layout is deterministic (seeded start, fixed step), and a node that stays from one day to the next keeps its place, so the network grows on screen. Drag, zoom, hover to see a seat's neighbourhood, click for its rules in plain words.
+- **Story:** over each main view, at most three plain sentences say what mattered that day. Failures come first, in red.
+- **Timeline:** play, the day, and the city's wealth across the run, with marks for traders, delivered commissions, failed turns and replayed days.
+- **Integrity:** one mark in the header. It says "Verified" only when no check failed, none is unproved and none warns. Otherwise it gives each count, and it opens Advanced, Audit. The red banners for contract breaks and stopped runs stay.
+
+**Advanced** keeps everything else, unchanged: Network detail (signals, policies, filters, refusals, delivery proof, compute, cascade tracing, the trend chart and the sleep raster), City detail (worker pips, idle state, policy provenance on flows, phase stepping and speed), Audit, Economy, Communication, Compute and Agents (the Inspector with its private opt-in).
+
+**Look.** Warm clay and parchment colours, a serif face for names and numbers, square corners and hairline rules. Red is kept for failures, refusals, starved buildings and unproved messages. Goods icons are in `viewer/src/icons.tsx`, the one place to replace them with drawn art. The asset packs and their licences are in `PROVENANCE.md`.

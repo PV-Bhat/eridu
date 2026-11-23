@@ -380,16 +380,19 @@ describe("the flow particles", () => {
 });
 
 describe("day-phase lighting", () => {
-  it("is always daylight: bright from the open to the close, also in dark mode, with the sun well up", () => {
+  it("runs from twilight to dusk and back, never fully dark, and a day ends exactly where the next begins", () => {
     const lum = (c: number) => ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
     for (let t = 0; t <= 7; t += 0.25) {
       const d = daylight(t, 7);
-      expect(lum(d.sky)).toBeGreaterThan(560);
-      expect(d.sunPower).toBeGreaterThanOrEqual(2);
+      expect(lum(d.sky)).toBeGreaterThan(480);
+      expect(d.sunPower).toBeGreaterThanOrEqual(1.4);
       expect(d.dir[1]).toBeGreaterThan(0.5);
       expect(lum(daylight(t, 7, true).sky)).toBeGreaterThan(150);
     }
-    expect(daylight(3.5, 7).sunPower).toBeGreaterThan(daylight(7, 7).sunPower);
+    expect(daylight(7, 7)).toEqual(daylight(0, 7));                  // dusk is the next day's twilight
+    expect(daylight(3.5, 7).sunPower).toBeGreaterThan(daylight(7, 7).sunPower + 1);
+    const step = (a: number, b: number) => Math.abs(daylight(a, 7).sunPower - daylight(b, 7).sunPower);
+    for (let t = 0; t < 7; t += 0.05) expect(step(t, t + 0.05)).toBeLessThan(0.12); // no jump inside a day
     expect(daylight(2, 0).sky).toBe(daylight(0, 7).sky);
   });
 });

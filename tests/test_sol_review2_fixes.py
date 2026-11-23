@@ -52,8 +52,8 @@ class TestBudgetAndContext(unittest.TestCase):
         self.assertEqual(budget, 32_500)
         big = big_sum(15_000)
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"signals": {"set": [
-            {"name": "a", "kind": "computed", "expr": ["+", ["sig", ["if", True, "b", "b"]], big]},
-            {"name": "b", "kind": "computed", "expr": ["+", ["sig", ["if", True, "c", "c"]], big]},
+            {"name": "a", "kind": "computed", "expr": ["+", ["if", True, ["sig", "b"], ["sig", "b"]], big]},
+            {"name": "b", "kind": "computed", "expr": ["+", ["if", True, ["sig", "c"], ["sig", "c"]], big]},
             {"name": "c", "kind": "computed", "expr": big},
         ]}}}}})
         s, ev = play_day(s)
@@ -104,9 +104,9 @@ class TestOneCycleRule(unittest.TestCase):
     def _dynamic_cycle(self, order):
         defs = {
             "a": {"name": "a", "kind": "computed", "initial": 0,
-                  "expr": ["+", ["sig", ["if", True, "b", "b"]], 1]},
+                  "expr": ["+", ["if", True, ["sig", "b"], ["sig", "b"]], 1]},
             "b": {"name": "b", "kind": "computed", "initial": 0,
-                  "expr": ["+", ["sig", ["if", True, "a", "a"]], 10]},
+                  "expr": ["+", ["if", True, ["sig", "a"], ["sig", "a"]], 10]},
         }
         s = game()
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"signals": {"set": [defs[k] for k in order]}}}}})
@@ -340,10 +340,10 @@ class TestWakeNodeNumbers(unittest.TestCase):
         opened = E.open_day(s)
         m = opened["seat"]["Agent-1"]["auto"]["machine"]
         self.assertGreater(m["nodes_used_yesterday"], 41)                      # the signal plus the rule
-        self.assertEqual(m["nodes_used"], 41)                                  # this morning: the signal only
+        self.assertEqual(m["nodes_used"], 42)                                  # expression plus its graph node
         prompt = W.render(opened, "Agent-1", []).prompt
         self.assertIn(f"nodes used yesterday: {m['nodes_used_yesterday']}/{M.seat_node_budget(opened)}; "
-                      f"morning today: 41", prompt)
+                      f"morning today: 42", prompt)
 
 
 if __name__ == "__main__":

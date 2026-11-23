@@ -89,7 +89,7 @@ class TestSolCriticalAndSignals(unittest.TestCase):
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [
                     {"name": "reader", "kind": "computed",
-                     "expr": ["sig", ["if", True, "Agent-4/source", "Agent-2/none"]], "initial": 0},
+                     "expr": ["if", True, ["sig", "Agent-4/source"], ["sig", "Agent-2/none"]], "initial": 0},
                 ]},
             }}},
             "Agent-4": {"settings": {"machine": {

@@ -142,6 +142,12 @@
         "counterpart": {
           "type": "string"
         },
+        "verb": {
+          "enum": ["give", "fill", "take"]
+        },
+        "request": {
+          "type": "string"
+        },
         "order": {
           "type": "string"
         },

@@ -129,8 +129,7 @@ function ledgerText(l: ComputeDay) {
 const PARTS = ["low", "medium", "high", "lookup", "kept", "saved", "sent", "lost"] as const;
 export type AllocationRow = Record<(typeof PARTS)[number], number>;
 
-/** Each day's credits, all agents together (index 0 = day 1). Effort spending leaves out a failed wake's refund;
- *  machine lookups are their own part, never effort spending. */
+/** Each day's credits, all agents together (index 0 = day 1). Failed effort is either refunded or lost to the cap. */
 export function allocationRows(ledger: Record<string, (ComputeDay | null)[]>, seats: string[], days: number): AllocationRow[] {
   return Array.from({ length: days }, (_, i) => {
     const r: AllocationRow = { low: 0, medium: 0, high: 0, lookup: 0, kept: 0, saved: 0, sent: 0, lost: 0 };
@@ -138,7 +137,7 @@ export function allocationRows(ledger: Record<string, (ComputeDay | null)[]>, se
       const l = ledger[s]?.[i + 1];
       if (!l) continue;
       const e = (["low", "medium", "high"] as const).find((x) => x === l.effort);
-      if (e) r[e] += Math.max(0, l.spent - l.refunded);
+      if (e) r[e] += Math.max(0, l.spent - l.refunded - l.refundLost);
       r.lookup += l.lookup;
       r.kept += Math.max(0, l.closing - l.opening);   // credits that stayed in the balance today
       r.saved += l.saved;

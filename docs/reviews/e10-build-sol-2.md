@@ -1,0 +1,47 @@
+## Original findings
+
+| # | Status | Fix and test coverage |
+|---|---|---|
+| 1. Signal-chain crash | Fixed | Signal reads use an explicit stack. The test runs a 400-signal chain through a policy and checks its effect. |
+| 2. Delivery proofs | Partly fixed | The mock checks proofs for every successful call in a committed wake. Audit checks ordinary aborted attempts privately, but the public aborted-try export still omits item proofs. |
+| 3. Double action allowance | Fixed | Machines use one policy dispatcher. The test rejects legacy settings and checks that only four gifts go through. |
+| 4. Signal cycles | Partly fixed | The test covers a static cycle with `sig`. It misses `rose` and dynamic cycles, where morning and policy reads can still differ. |
+| 5. Dynamic signal references | Fixed for the reported acyclic case | The `if` test checks that the reader gets today’s value. The test name also says `this_seat`, but the test never uses it. |
+| 6. Evaluation metering | Partly fixed | The test covers zero-argument steps and failed live reads. Nested morning evaluations can still reuse a seat’s budget. |
+| 7. Double request fill | Fixed | The test queues a zero-quantity request ahead of a real one and checks that only the selected request is filled. |
+| 8. Lookup charges and failure history | Partly fixed | The test checks the streak after a failed continuation. It also expects a charge for an unproved result and skips interrupted tries. |
+| 9. Lookup balance validation | Partly fixed | The test covers machines off, free lookups and insufficient funds. It skips failed wakes, where the engine checks affordability after the refund. |
+| 10. Action slot on refusal | Fixed | A missing signal in a gift argument uses a slot. The test verifies that only three of the next four gifts succeed. |
+| 11. Read traces and viewer links | Partly fixed | Tests cover false-branch `sig_exists` logging and one gift matched by `cause_eid`. The viewer still ignores recorded signal reads and can misattribute effects in a multi-step rule. |
+| 12. Public signal catalog | Owner decision | Excluded from re-review. |
+| 13. Policy messages and posts | Partly fixed | The test exercises all four new actions from a sleeping seat. It skips mixed manual and policy quotas. |
+| 14. Reply parsing and lookup refusal | Partly fixed | The parser test covers machines on and off. The refusal test calls the engine directly with a lookup that would be free in the runner. |
+| 15. Wake timing and history | Fixed | The test checks the three-day window and idle days. It checks the node labels without checking the numbers. |
+| 16. Viewer score and lookup spending | Partly fixed | The chart shows surplus. The ledger test covers a paid lookup, but skips refunds and the allocation chart. |
+| 17. Benchmark and daily budget | Partly fixed | The benchmark covers the engine day and event serialization. I measured medians of 459 ms at 20 seats and 349 ms at five. It skips audit replay. |
+| 18. Compute transfer limit | Fixed for transfers | The test moves more than the old goods limit by hand. It does not exercise the machine or legacy policy path. |
+| 19. Castle bill | Owner decision | Excluded from re-review. |
+
+## New findings
+
+1. **Major. Nested morning reads can exceed the daily node budget.** A child signal gets a fresh allowance based on finished work. The meter misses work already done by active ancestor frames. In a four-seat game, three dynamically chained signals used **51,011 nodes** on one seat with a **32,500-node** allowance and never set `budget_hit`. Debit a shared meter for each seat as nodes execute, including work in suspended frames. [eridu/machine.py:1269](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1269)
+
+2. **Major. Signal calls leak selector and action context.** When a nested signal fails inside `count_seats`, unwinding can leave the inner candidate in `this_seat`. I reproduced a rule that counted four seats instead of one after recovering with `default`. Live reads also inherit the caller’s action allowance. Agent-1 read four actions from Agent-2’s signal after Agent-2 used all four. Save and restore the selector binding on every exit. Bind action and hall reads to the signal owner. [eridu/machine.py:1037](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1037) · [eridu/machine.py:1278](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1278)
+
+3. **Major. The new on-demand scheduler resolves only the back edge of a dynamic cycle.** With both signals initially zero, let `a` read `b` through `if` and add one, and let `b` read `a` through `if` and add ten. I got `(11, 10)` or `(1, 11)` depending on definition order. The cycle rule calls for `(1, 10)`. A static cycle also diverges if an internal edge uses `rose`, because the policy path reads today’s edge. Use one cycle rule in both phases. Resolve dynamic dependencies before committing values, or reject dynamic references whose cycle membership cannot be determined. [eridu/machine.py:1181](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1181) · [eridu/machine.py:1195](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1195)
+
+4. **Major. A lookup is billed before its result is proved.** The runner adds targets to the bill when it accepts the request. If every attempt to deliver the result fails, the seat still pays on a committed day. Audit repeats the same calculation. Reserve the cost when accepting the request and charge it once when the result prompt is proved. Keep earlier proved lookups on the bill if a later step fails. [eridu/runner.py:421](C:/Users/astro/Desktop/Eridu-e10/eridu/runner.py:421) · [eridu/audit.py:229](C:/Users/astro/Desktop/Eridu-e10/eridu/audit.py:229)
+
+5. **Major. Refunding effort before settling lookups gives the wrong balance.** The engine accepts a paid lookup from a failed wake that had zero credits after effort, because the refund supplies the credit. With `value_first` off, I also reproduced a seat at the eight-credit cap losing its entire effort refund and ending at seven after a paid lookup. Check affordability against the post-effort balance, then settle paid lookups before computing refund room. Update the export check to match. [eridu/engine.py:1249](C:/Users/astro/Desktop/Eridu-e10/eridu/engine.py:1249) · [eridu/engine.py:1282](C:/Users/astro/Desktop/Eridu-e10/eridu/engine.py:1282)
+
+6. **Major. Tagged policy messages bypass the shared daily quota.** I sent three manual messages and six tagged `send` messages from the same seat on one day. `tell`, `broadcast` and `group_message` check the shared counter, but `send` never touches it. Route tagged sends through the same quota and inbox checks. [eridu/engine.py:1386](C:/Users/astro/Desktop/Eridu-e10/eridu/engine.py:1386) · [eridu/engine.py:1400](C:/Users/astro/Desktop/Eridu-e10/eridu/engine.py:1400)
+
+7. **Major. The viewer can show a proved gift to the wrong seat.** If a rule gives bread to Agent-2 and then tells Agent-3 about it, the message overwrites the gift’s recipient while leaving the bread and quantity in place. The network summary reports a proved gift to Agent-3. Build gift and message links from their individual child events, including successful steps of partial rules. [viewer/src/network/summary.ts:151](C:/Users/astro/Desktop/Eridu-e10/viewer/src/network/summary.ts:151) · [viewer/src/network/summary.ts:318](C:/Users/astro/Desktop/Eridu-e10/viewer/src/network/summary.ts:318)
+
+8. **Minor. Interrupted tries can disagree with the failure streak.** I reproduced an interrupted try with a proved lookup request followed by a failed continuation row. The abort record lists no failed seats, but the streak counts one. If the process stops before writing the continuation row, neither counts the unfinished wake. Record a terminal wake outcome and use it for both interruption recovery and streaks. [eridu/runner.py:126](C:/Users/astro/Desktop/Eridu-e10/eridu/runner.py:126) · [eridu/runner.py:295](C:/Users/astro/Desktop/Eridu-e10/eridu/runner.py:295)
+
+9. **Minor. Unknown seats use free lookups and can cost credits.** After two free inspections, a misspelled seat can cost one credit for a response that only says “unknown seat.” An empty `read` list also gets logged as insufficient credits. Resolve and validate targets before pricing, and report invalid targets and insufficient funds separately. [eridu/machine.py:42](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:42) · [eridu/wake.py:689](C:/Users/astro/Desktop/Eridu-e10/eridu/wake.py:689) · [eridu/engine.py:1023](C:/Users/astro/Desktop/Eridu-e10/eridu/engine.py:1023)
+
+10. **Minor. The compute view misstates spending and closing balances.** A one-credit lookup appears as an extra credit spent at the wake’s effort level. If that wake fails, the closing column subtracts the lookup but leaves out the refund it displays. Show lookup spending separately in the allocation chart and include refunds in closing balances. [viewer/src/compute.tsx:138](C:/Users/astro/Desktop/Eridu-e10/viewer/src/compute.tsx:138) · [viewer/src/network/summary.ts:268](C:/Users/astro/Desktop/Eridu-e10/viewer/src/network/summary.ts:268)
+
+**Verdict. Hold the merge.** All 462 Python tests passed, including the combined mock game, audit and export. The branch still exceeds its evaluation budget, can fire rules on wrong signal values, and can charge for an unproved lookup. Fix those paths and add regression tests that cover the cases above before merging. No files were edited and no real model games ran.

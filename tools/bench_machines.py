@@ -63,6 +63,22 @@ def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
     return state
 
 
+def build_dependency_world(n):
+    """Use most of each seat's budget on possible cross-seat dependencies in an untaken branch."""
+    seats = [f"Agent-{i}" for i in range(1, n + 1)]
+    count = (M.seat_node_budget(n) - 1) // (n + 2)
+    names = [f"input_{i}" for i in range(count)]
+    signals = [{"name": name, "kind": "computed", "expr": True} for name in names]
+    signals.append({"name": "reader", "kind": "computed",
+                    "expr": ["if", True, True, ["count_seats", ["or", *[
+                        ["sig", ["this_seat"], name] for name in names
+                    ]]]]})
+    state = E.new_state(seats, 1, days=50, switches=dict(PRESETS["guild_halls"]))
+    replies = {seat: {"settings": {"machine": {"signals": {"set": signals}}}} for seat in seats}
+    state, _ = E.play_day(state, replies)
+    return state
+
+
 def bench_audit_replay(n=20, days=4, rules_per_seat=120, sigs_per_seat=15):
     """A full mock run (runner, journal, wakes) with saturated machines, then the audit's replay of it."""
     from eridu import bots as B
@@ -128,6 +144,9 @@ def main():
     print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
     realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
     bench_full_day(realistic, trials=7)
+    print("\nDependency-heavy days (cross-seat reads in untaken branches):")
+    for n in (20, 5):
+        bench_full_day(build_dependency_world(n), trials=5)
     print("\nAudit replay of a saturated mock run (what every export and re-review repeats):")
     bench_audit_replay(n=20, days=4)
 

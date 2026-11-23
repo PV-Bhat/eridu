@@ -19,6 +19,8 @@ export interface ResourceFlowData {
   cause: "tax" | "upkeep" | "production" | "processing" | "consumption" | "cost" | "refund" | "give" | "take" | "escrow_in" | "escrow_out" | "settled_escrow" | "payout" | "sale";
   building?: string;
   counterpart?: string;
+  verb?: "give" | "fill" | "take";
+  request?: string;
   order?: string;
   repaid_debt?: number;
   visit?: string;

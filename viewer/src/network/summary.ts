@@ -15,7 +15,7 @@ export type Cell =
   | "failed" | "none";
 
 /** One step's effect, read from its own child event: goods given, or a message sent to one seat. */
-export type Effect = { kind: "gift"; to: string; item: string; qty: number }
+export type Effect = { kind: "gift"; to: string; item: string; qty: number; verb?: "give" | "fill"; request?: string; eid?: string }
   | { kind: "message"; to: string; message: string };
 
 export interface Firing {
@@ -26,6 +26,7 @@ export interface Firing {
   do: string;
   outcome: "applied" | "partial" | "refused";
   reason: string;
+  eid?: string;
   effects: Effect[];      // every step's own effect, in order (a rule can give and then tell)
   reads?: Record<string, unknown>[];   // E10: what the rule read, as the engine recorded it
   // the first gift (else the first message's recipient) and the first message, for simple readers
@@ -68,6 +69,7 @@ export interface DayTotals {
 export interface Point {
   day: number;
   seat: string;
+  eid?: string;
   what: string;           // "fire:<policy>", "rise:<signal>", "signal:<signal>", "wake", "flag:<flag>", "talk:<message>",
                           // "gift:<to>"
 }
@@ -77,6 +79,7 @@ export interface Link {
   to: Point;
   proof: "proved" | "inferred";
   note: string;
+  mode?: string;
 }
 
 export type ActivityKind = "auto-gift" | "fill" | "compute" | "compute-returned" | "wake-policy" | "wake-manual"
@@ -108,7 +111,7 @@ export interface Flow { from: string; to: string; item: string; qty: number; by:
 
 /** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake and lookup spending.
  *  `spent` is the wake's effort cost only; `closing` is the true close: the ledger's closing - lookup + refunded. */
-export type ComputeDay = ComputeChangedData & { refunded: number; lookup: number };
+export type ComputeDay = ComputeChangedData & { refunded: number; refundLost: number; lookup: number };
 /** One provider call: the model asked for and the one the provider reported, the effort, and what it cost. */
 export interface Call { requested: string; reported: string[]; pin: string; effort: string; seconds: number;
   input: number; output: number; reasoning: number; accepted: boolean; transport: string }
@@ -130,8 +133,32 @@ export interface Summary {
 }
 
 const seatNode = (s: string) => `seat:${s}`;
-const pointKey = (p: Point) => `${p.day}|${p.seat}|${p.what}`;
+const pointKey = (p: Point) => p.eid ?? `${p.day}|${p.seat}|${p.what}`;
 export { pointKey };
+
+const firingPoint = (f: Firing): Point => ({ day: f.day, seat: f.seat, what: `fire:${f.policy}`, eid: f.eid });
+
+function signalPoint(e: Extract<ObserverEvent, { type: "signal_evaluated" | "signal_written" }>): Point {
+  return { day: e.day, seat: e.seat!, what: `signal:${e.data.signal.split("/").at(-1)}`, eid: e.eid };
+}
+
+function linkReads(links: Link[], reads: Record<string, unknown>[], to: Point, sources: Map<string, Point>) {
+  const seen = new Set<string>();
+  for (const r of reads) {
+    const ref = typeof r.ref === "string" ? r.ref : "", cut = ref.indexOf("/");
+    if (r.kind !== "signal" || cut < 1 || r.missing) continue;
+    const day = typeof r.value_day === "number" ? r.value_day : to.day;
+    const mode = String(r.mode ?? "sig");
+    const fallback = { day, seat: ref.slice(0, cut), what: `signal:${ref.slice(cut + 1)}` };
+    const eid = typeof r.cause_eid === "string" ? r.cause_eid : "";
+    const from = sources.get(eid) ?? (eid ? { ...fallback, eid } : fallback);
+    const value = r.broken ? " (broken)" : "value" in r ? ` = ${String(r.value)}` : "";
+    const key = JSON.stringify([pointKey(from), mode, value]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ from, to, proof: "proved", mode, note: `${to.seat} read ${ref} (${mode})${value}` });
+  }
+}
 
 function messageNumber(id: string) {
   return Number(id.replace(/^\D+/, ""));
@@ -146,12 +173,16 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
   const out: Firing[] = [];
   const firing = (e: Extract<ObserverEvent, { type: "policy_fired" }>, children: ObserverEvent[]): Firing => {
     const f: Firing = { day, seat: e.seat!, policy: e.data.policy, version: e.data.version, do: e.data.do,
-      outcome: e.data.outcome, reason: e.data.reason, effects: [], reads: e.data.reads };
+      outcome: e.data.outcome, reason: e.data.reason, effects: [], reads: e.data.reads, eid: e.eid };
     // each child event is its own effect: a later message never changes an earlier gift's recipient
     for (const x of children) {
       if (x.seat !== e.seat) continue;
-      if (x.type === "resource_flow" && x.data.qty < 0 && x.data.counterpart)
-        f.effects.push({ kind: "gift", to: x.data.counterpart, item: x.data.item, qty: -x.data.qty });
+      if (x.type === "resource_flow" && x.data.cause === "give" && x.data.qty < 0 && x.data.counterpart) {
+        const gift: Effect = { kind: "gift", to: x.data.counterpart, item: x.data.item, qty: -x.data.qty, eid: x.eid };
+        if (x.data.verb === "give" || x.data.verb === "fill") gift.verb = x.data.verb;
+        if (x.data.request) gift.request = x.data.request;
+        f.effects.push(gift);
+      }
       else if (x.type === "message_queued")
         for (const to of Array.isArray(x.data.to) ? x.data.to : [x.data.to])
           f.effects.push({ kind: "message", to, message: x.data.message });
@@ -218,6 +249,11 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   const num = (u: Record<string, unknown> | null, ...keys: string[]) =>
     keys.reduce((x, k) => x + (typeof u?.[k] === "number" ? (u[k] as number) : 0), 0);
   const links: Link[] = [];
+  const signalSources = new Map<string, Point>();
+  for (const day of events)
+    for (const e of day)
+      if (e.eid && (e.type === "signal_evaluated" || e.type === "signal_written"))
+        signalSources.set(e.eid, signalPoint(e));
   const act = new Map<string, Activity>();
   const add = (kind: ActivityKind, from: string, to: string, unit: Activity["unit"], day: number, n: number) => {
     const key = `${kind}:${from}->${to}`;
@@ -233,6 +269,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     (snaps[day]?.seats[seat]?.auto?.policies ?? []).some((p) => p.id === pid);
   // messages of each day by id: sender, recipient, phase
   const sent: Map<string, { from: string; to: string[]; phase: string; day: number }>[] = [new Map()];
+  const sentById = new Map<string, { from: string; day: number }>();
   // the day each direct or group message was first shown to each recipient ("message|seat"), from the snapshots
   const shownDay = new Map<string, number>();
   for (let d = 1; d <= days; d++)
@@ -259,7 +296,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     let tried = false;
     const gate = new Map<string, { woke: boolean; cause: string }>();
     const effort = new Map<string, string>();
-    const refunds = new Map<string, number>(), lookups = new Map<string, number>();   // credits per seat today
+    const refunds = new Map<string, { credits: number; lost: number }>(), lookups = new Map<string, number>();
     for (const e of ev) {
       if (e.type === "day_tried") {
         tried = true;
@@ -269,11 +306,9 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         gate.set(e.seat!, e.data);
       } else if (e.type === "compute_changed") {
         effort.set(e.seat!, e.data.effort);
-        computeLost[e.seat!]![d] = e.data.lost;
-        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: 0, lookup: 0 };
+        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: 0, refundLost: 0, lookup: 0 };
       } else if (e.type === "compute_refund") {
-        computeLost[e.seat!]![d] = (computeLost[e.seat!]![d] ?? 0) + e.data.lost;
-        refunds.set(e.seat!, (refunds.get(e.seat!) ?? 0) + e.data.credits);
+        refunds.set(e.seat!, e.data);
       } else if (e.type === "compute_lookup") {
         lookups.set(e.seat!, (lookups.get(e.seat!) ?? 0) + e.data.credits);
       } else if (e.type === "attempt_recorded" && e.seat && calls[e.seat]) {
@@ -284,6 +319,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           transport: e.data.transport });
       } else if (e.type === "message_queued") {
         msgs.set(e.data.message, { from: e.seat!, to: recipientsOf(e.data.to), phase: e.phase, day: d });
+        sentById.set(e.data.message, { from: e.seat!, day: d });
         if (e.phase === "policies") t.policyMessages++;
         else {
           t.talk++;
@@ -309,24 +345,24 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     // the day's closing balance, in any event order: the ledger's closing, less lookups, plus a failed wake's refund
     for (const s of seats) {
       const l = ledger[s]?.[d];
+      const refund = refunds.get(s);
+      computeLost[s]![d] = (l?.lost ?? 0) + (refund?.lost ?? 0);
       if (!l) continue;
-      l.refunded = refunds.get(s) ?? 0;
+      l.refunded = refund?.credits ?? 0;
+      l.refundLost = refund?.lost ?? 0;
+      l.lost = computeLost[s]![d]!;
       l.lookup = lookups.get(s) ?? 0;
       l.closing += l.refunded - l.lookup;
     }
+    for (const e of ev) {
+      if (e.type === "signal_evaluated") linkReads(links, e.data.reads ?? [], signalPoint(e), signalSources);
+      if (e.type === "policy_evaluated")
+        linkReads(links, e.data.reads, { day: d, seat: e.seat!, what: `evaluate:${e.data.policy}`, eid: e.eid }, signalSources);
+    }
     for (const f of fired) {
       const from = hasPolicy(d, f.seat, f.policy) ? `pol:${f.seat}:${f.policy}` : seatNode(f.seat);
-      const fire: Point = { day: d, seat: f.seat, what: `fire:${f.policy}` };
-      // E10: the signals the rule read, as recorded on the firing (a read signal's day is the value's day)
-      const read = new Set<string>();
-      for (const r of f.reads ?? []) {
-        const ref = typeof r.ref === "string" ? r.ref : "", cut = ref.indexOf("/");
-        const on = typeof r.value_day === "number" ? r.value_day : d;
-        if (r.kind !== "signal" || cut < 1 || r.missing || read.has(`${ref}|${on}`)) continue;
-        read.add(`${ref}|${on}`);
-        links.push({ from: { day: on, seat: ref.slice(0, cut), what: `signal:${ref.slice(cut + 1)}` }, to: fire,
-          proof: "proved", note: `${f.seat}/${f.policy} read ${ref}${r.broken ? " (broken)" : "value" in r ? ` = ${String(r.value)}` : ""}` });
-      }
+      const fire = firingPoint(f);
+      linkReads(links, f.reads ?? [], fire, signalSources);
       if (f.outcome === "refused") {
         t.refused++;
         continue;
@@ -339,10 +375,17 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           continue;
         }
         t.autoGifts++;
-        add(f.do === "fill" ? "fill" : "auto-gift", from, seatNode(x.to), "reference value", d,
+        const isFill = x.verb === "fill" || (!x.verb && f.do === "fill" && f.effects[0] === x);
+        add(isFill ? "fill" : "auto-gift", from, seatNode(x.to), "reference value", d,
           x.qty * (prices[x.item] ?? 1));
-        links.push({ from: fire, to: { day: d, seat: x.to, what: `gift:${f.seat}` },
+        links.push({ from: fire, to: { day: d, seat: x.to, what: `gift:${f.seat}`, eid: x.eid },
           proof: "proved", note: `${f.seat}/${f.policy} gave ${x.qty} ${x.item} to ${x.to}` });
+        const req = x.request && sentById.get(x.request);
+        if (req) {
+          const sender = sentBy(firings[req.day], x.request);
+          links.push({ from: sender ? firingPoint(sender) : { day: req.day, seat: req.from, what: `talk:${x.request}` },
+            to: fire, proof: "proved", note: `${req.from}'s request ${x.request} was filled by ${f.policy}` });
+        }
       }
     }
 
@@ -381,7 +424,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
             firing && hasPolicy(d - 1, by, firing.policy) ? `pol:${by}:${firing.policy}` : seatNode(by), seatNode(s),
             "wakes", d, 1);
           links.push({
-            from: firing ? { day: d - 1, seat: by, what: `fire:${firing.policy}` }
+            from: firing ? firingPoint(firing)
               : { day: d - 1, seat: by, what: `talk:${mid ?? "?"}` },
             to: { day: d, seat: s, what: "wake" }, proof: mid ? "proved" : "inferred",
             note: firing ? `${by}/${firing.policy}'s message woke ${s}` : `${by}'s message woke ${s}`,
@@ -417,13 +460,13 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       const rose = val?.type === "signal_evaluated" && val.data.rose;
       const since = lastRise.get(`${f.seat}|${pol.when}`);
       const what = f.outcome === "refused" ? `fired but was refused (${f.reason})` : "fired";
-      const to: Point = { day: d, seat: f.seat, what: `fire:${f.policy}` };
+      const to = firingPoint(f);
       if (rose) links.push({ from: { day: d, seat: f.seat, what: `rise:${pol.when}` }, to, proof: "proved",
         note: `${pol.when} rose, so ${f.policy} ${what}` });
       else if (since !== undefined && val?.type === "signal_evaluated" && val.data.value)
         links.push({ from: { day: since, seat: f.seat, what: `rise:${pol.when}` }, to, proof: "proved",
           note: `${pol.when} has been true since it rose on day ${since} (level trigger), so ${f.policy} ${what}` });
-      if (f.do === "fill" && f.to && f.outcome === "applied") {      // the request it filled: shown the day before
+      if (!f.eid && f.do === "fill" && f.to && f.outcome === "applied") {
         const req = shownOn(d - 1, f.seat).filter((m) => m.from === f.to && m.tag?.kind === "request" && m.tag.good === f.item)
           .sort((a, b) => messageNumber(a.id) - messageNumber(b.id))[0];
         if (req) links.push({ from: req.point, to, proof: "proved",
@@ -447,7 +490,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       const m = snaps[day]!.messages[mid]!;
       const f = sentBy(firings[m.day], mid);
       out.push({ id: mid, from: m.from, tag: m.tag,
-        point: { day: m.day, seat: m.from, what: f ? `fire:${f.policy}` : `talk:${mid}` }, policy: f?.policy });
+        point: f ? firingPoint(f) : { day: m.day, seat: m.from, what: `talk:${mid}` }, policy: f?.policy });
     }
     return out;
   }
@@ -517,15 +560,14 @@ export function trace(links: Link[], start: Point[], dir: "up" | "down", hops = 
     const list = index.get(k);
     if (list) list.push(l); else index.set(k, [l]);
   }
-  const seen = new Set<string>(), out: Link[] = [];
+  const seen = new Set<Link>(), out: Link[] = [];
   let frontier = start.map(pointKey);
   for (let h = 0; h < hops && frontier.length; h++) {
     const next: string[] = [];
     for (const k of frontier) {
       for (const l of index.get(k) ?? []) {
-        const id = `${pointKey(l.from)}>${pointKey(l.to)}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
+        if (seen.has(l)) continue;
+        seen.add(l);
         out.push(l);
         next.push(pointKey(dir === "up" ? l.from : l.to));
       }

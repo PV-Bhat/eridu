@@ -138,11 +138,10 @@ SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes 
 Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-120 chars).
 Four kinds:
 - "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. Evaluated every morning across
-  all seats in dependency order, so cross-agent chains resolve the same day. Any link inside a dependency cycle reads
-  yesterday's value. A reference chosen at run time (through "if", "this_seat" and the like) counts as a link to every
-  signal its text could name, so it resolves the same day unless that makes a cycle; a target the text could not name
-  reads yesterday's value. Rules apply the same rule when they read a signal. Deleting a signal never blocks the owner;
-  readers see it marked BROKEN until updated.
+  all seats in dependency order, so cross-agent chains resolve the same day.
+  A link in a possible cycle of "sig" or "rose" reads uses yesterday's value, and every branch and "this_seat" candidate counts.
+  Rules use the same cycle rule when they read a computed signal. Dependency checks use the daily evaluation budget.
+  Deleting a signal never blocks the owner; readers see it marked BROKEN until updated.
 - "latch": {{"name": "need_help", "kind": "latch", "initial"?: false}}. Held boolean; owner writes set/clear.
 - "pulse": {{"name": "ping_a3", "kind": "pulse"}}. One-day boolean; owner pulses it, it is true and RISES next morning
   (every time it is pulsed), then auto-clears.
@@ -172,6 +171,8 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   ["inbox", tag, good], ["inbox_from", seat|"any", tag, good].
 - Signals (own or any other seat, by "Seat/id", "Seat/name", or 2-arg [op, seat, name]):
   ["sig", ref], ["prev", ref] (yesterday's value), ["rose", ref], ["sig_exists", ref].
+  Write the ID or name as literal text. In the two-argument form use literal seat text or ["this_seat"].
+  To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
 - Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
 
 RULES ("settings.machine.rules": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
@@ -680,10 +681,7 @@ lookup_step_cost = M.lookup_step_cost
 
 def is_lookup_request(reply):
     """Whether a decoded reply is an in-turn machine lookup request: {"read": ["Agent-2", ...]}."""
-    if not isinstance(reply, dict) or "read" not in reply:
-        return False
-    targets = reply["read"]
-    return isinstance(targets, list) and len(targets) > 0 and all(isinstance(x, str) and x.strip() for x in targets)
+    return isinstance(reply, dict) and M.valid_lookup_targets(reply.get("read"))
 
 
 def render_lookup(state, seat, targets, base_wake):

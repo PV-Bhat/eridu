@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allocationRows } from "../src/compute";
 import type { ObserverEvent } from "../src/events.gen";
-import { firingsOf, summarize } from "../src/network/summary";
+import { firingsOf, summarize, trace } from "../src/network/summary";
 import type { Snapshot } from "../src/types";
 
 const emptySeat = {
@@ -39,8 +39,8 @@ const lookup = (seat: string, credits: number): ObserverEvent => ({
   day: 1, phase: "actions", type: "compute_lookup", seat, provenance: "engine",
   data: { steps: 1, credits, targets: [["Agent-2"]] },
 });
-const refund = (seat: string, credits: number): ObserverEvent => ({
-  day: 1, phase: "open", type: "compute_refund", seat, provenance: "engine", data: { credits, lost: 0 },
+const refund = (seat: string, credits: number, lost = 0): ObserverEvent => ({
+  day: 1, phase: "open", type: "compute_refund", seat, provenance: "engine", data: { credits, lost },
 });
 
 describe("E10 viewer summary fixes (Sol #11 & #16)", () => {
@@ -89,7 +89,7 @@ describe("E10 multi-step rules (Sol-2 finding 7)", () => {
     expect(gifts.map((l) => [l.to.seat, l.note])).toEqual([["Agent-2", "Agent-1/Agent-1/r1 gave 2 bread to Agent-2"]]);
     expect(sum.flows[1]).toEqual([{ from: "Agent-1", to: "Agent-2", item: "bread", qty: 2, by: "rule", policy: "Agent-1/r1" }]);
     expect(sum.messages.map((m) => [m.id, m.kind, m.to])).toEqual([["m1", "policy-message", "seat:Agent-3"]]);
-    expect(sum.firings[1]![0]!.effects).toEqual([{ kind: "gift", to: "Agent-2", item: "bread", qty: 2 },
+    expect(sum.firings[1]![0]!.effects).toEqual([{ kind: "gift", to: "Agent-2", item: "bread", qty: 2, eid: "d1:e1.1" },
       { kind: "message", to: "Agent-3", message: "m1" }]);
     expect(sum.totals[1]!.autoGifts).toBe(1);
     expect(sum.activity.find((a) => a.kind === "auto-gift")?.to).toBe("seat:Agent-2");
@@ -144,5 +144,69 @@ describe("E10 compute ledger and allocation (Sol-2 finding 10, Sol #16)", () => 
     expect([l.spent, l.lookup, l.refunded, l.closing]).toEqual([2, 0, 0, 4]);
     expect(allocationRows(sum.ledger, SEATS, 1)[0]).toEqual({ low: 0, medium: 0, high: 2, lookup: 0, kept: 2, saved: 2,
       sent: 0, lost: 0 });
+  });
+});
+
+describe("E10 review 3 regressions", () => {
+  const evaluated = (eid: string, seat: string, signal: string, reads: Record<string, unknown>[] = [],
+    phase: "signals" | "policies" = "signals"): ObserverEvent => ({
+    day: 1, phase, type: "signal_evaluated", seat, provenance: "engine", eid,
+    data: { signal, version: 1, value: false, number: null, rose: false, reads },
+  });
+
+  it("keeps the true existence check and the false value read on the same day", () => {
+    const ref = "Agent-2/s1";
+    const sum = summary1([evaluated("d1:e1", "Agent-2", ref), fired("d1:e2", "Agent-1/r1", "applied", {
+      reads: [{ kind: "signal", ref, mode: "exists", value: true, value_day: 1, cause_eid: "d1:e1" },
+        { kind: "signal", ref, mode: "sig", value: false, value_day: 1, cause_eid: "d1:e1" }],
+    })]);
+    const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r1", eid: "d1:e2" }], "up");
+    expect(reads.map((l) => [l.mode, l.from.eid, l.note.endsWith("true"), l.note.endsWith("false")])).toEqual([
+      ["exists", "d1:e1", true, false], ["sig", "d1:e1", false, true],
+    ]);
+  });
+
+  it("follows computed-signal reads through the event IDs to the first signal", () => {
+    for (const phase of ["signals", "policies"] as const) {
+      const mode = phase === "signals" ? "sig" : "live_sig";
+      const read = (ref: string, cause_eid: string) => ({ kind: "signal", ref, mode, value: false, cause_eid });
+      const sum = summary1([evaluated("d1:e1", "Agent-3", "Agent-3/s2"),
+        evaluated("d1:e2", "Agent-2", "Agent-2/s1", [read("Agent-3/s2", "d1:e1")], phase),
+        evaluated("d1:e3", "Agent-1", "Agent-1/s1", [read("Agent-2/s1", "d1:e2")], phase),
+        fired("d1:e4", "Agent-1/r1", "applied", { reads: [read("Agent-1/s1", "d1:e3")] })]);
+      const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r1", eid: "d1:e4" }], "up");
+      expect(reads.map((l) => [l.from.eid, l.to.eid])).toEqual([["d1:e3", "d1:e4"], ["d1:e2", "d1:e3"], ["d1:e1", "d1:e2"]]);
+    }
+  });
+
+  it("labels a bread fill and a timber gift by their child events and links the selected request", () => {
+    const request = (message: string): ObserverEvent => ({
+      day: 1, phase: "actions", type: "message_queued", seat: "Agent-2", provenance: "manual",
+      data: { message, to: "Agent-1", bytes: 10 },
+    });
+    const effects: ObserverEvent[] = [
+      { day: 2, phase: "policies", type: "resource_flow", seat: "Agent-1", provenance: "engine", cause_eid: "d2:e1",
+        data: { item: "bread", qty: -2, cause: "give", counterpart: "Agent-2", verb: "fill", request: "m2" } },
+      { day: 2, phase: "policies", type: "resource_flow", seat: "Agent-1", provenance: "engine", cause_eid: "d2:e1",
+        data: { item: "timber", qty: -1, cause: "give", counterpart: "Agent-3", verb: "give" } },
+    ];
+    const sum = summarize(SEATS, [snap(0), snap(1), snap(2)],
+      [[], [request("m1"), request("m2")], [{ ...fired("d2:e1", "Agent-1/r1", "applied", { do: "fill" }), day: 2 }, ...effects]],
+      { bread: 3, timber: 2 });
+    expect(sum.activity.map((a) => [a.kind, a.to, a.perDay[2]])).toEqual([
+      ["fill", "seat:Agent-2", 6], ["auto-gift", "seat:Agent-3", 2],
+    ]);
+    expect(sum.links.filter((l) => l.from.what.startsWith("talk:")).map((l) => [l.from.what, l.to.eid]))
+      .toEqual([["talk:m2", "d2:e1"]]);
+  });
+
+  it("puts the lost credit from a failed medium wake in the cap loss bar", () => {
+    const open = changed("Agent-1", { opening: 7, grant: 2, spent: 2, effort: "medium", closing: 7 });
+    for (const order of [[open, refund("Agent-1", 1, 1)], [refund("Agent-1", 1, 1), open]]) {
+      const sum = summary1(order);
+      expect(sum.ledger["Agent-1"]![1]).toMatchObject({ refunded: 1, lost: 1, closing: 8 });
+      expect(sum.computeLost["Agent-1"]![1]).toBe(1);
+      expect(allocationRows(sum.ledger, SEATS, 1)[0]).toMatchObject({ medium: 0, lost: 1 });
+    }
   });
 });

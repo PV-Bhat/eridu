@@ -207,3 +207,29 @@ replay (120 rules and 15 signals on every seat). Measured on this machine:
 
 **Tests:** `tests/test_sol_review2_fixes.py` (14 tests) covers each new finding and each untested original case.
 `tools/mutants.py` has 11 new `e10:` mutants for these fixes. `viewer/test/e10-summary.test.ts` has 6 new tests.
+
+## Sol's fix round (review 3)
+
+- A possible cycle uses yesterday's values, including links in untaken branches. Signal reads take literal
+  names or IDs, with a literal seat or `this_seat`. The manual shows how to put the reads inside an `if`.
+- Saving a signal records its possible targets. The graph charges each computed signal and candidate
+  against the existing seat budget. A patch whose graph alone would exceed that budget is refused.
+  The graph uses indexed targets and the engine copies large machine snapshots without sharing mutable data.
+- A wake's last attempt and its outcome are saved together. A restart stops on a saved pin mismatch
+  before probing or sending again. Audit replays the outcomes, checks failures and streaks, and verifies
+  item spans on every proved call, including a mismatched continuation in an aborted try.
+- Direct and signal reads of remaining actions both see the count before the step. A refused economic
+  step still uses its slot. The runner, engine and audit share lookup validation and refusal text.
+- The viewer follows event IDs through morning and live computed reads and keeps distinct read modes.
+  Transfers use the child event's verb and request ID. Credits lost on a failed wake's refund go in the cap loss bar.
+
+The full engine benchmark includes opening the day, running policies and serializing events. Median
+times for saturated 20-seat and five-seat policy days were 447.1 ms and 431.7 ms. The dependency-heavy
+cases took 211.3 ms and 498.5 ms at those seat counts. The 20-seat saturated mock run took 1.98 s/day
+with wakes and journal writes. Audit replay took 3.71 s/day.
+
+Regression tests are in `tests/test_sol_review3_fixes.py` and `viewer/test/e10-summary.test.ts`.
+The earlier cycle tests use the new literal syntax and still check both definition orders.
+`python -m pytest -q tests` passed all 494 tests. The viewer type check and all 95 Vitest tests passed.
+All 13 selected mutations were killed. Two Python hash seeds produced identical engine output.
+Verification used mocks and bots.

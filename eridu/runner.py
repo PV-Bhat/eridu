@@ -101,8 +101,7 @@ def _db(path):
     db.execute("CREATE TABLE IF NOT EXISTS stopped (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER, reason TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS tries (day INTEGER, try INTEGER, PRIMARY KEY (day, try))")
     db.execute("CREATE TABLE IF NOT EXISTS model_pins (model TEXT PRIMARY KEY, ids TEXT NOT NULL, source TEXT)")
-    # E10: each seat's terminal wake outcome per try (1 = its wake finished with an accepted final reply). A seat with
-    # attempts but no outcome row never finished its wake (the runner stopped mid-wake).
+    # Terminal outcomes are saved with the attempt that ended the wake.
     db.execute("CREATE TABLE IF NOT EXISTS outcomes (day INTEGER, try INTEGER, seat TEXT, ok INTEGER, "
                "PRIMARY KEY (day, try, seat))")
     return db
@@ -115,12 +114,14 @@ def _try_outcomes(db, where, params):
     recorded = {(d, t, s): bool(ok) for d, t, s, ok in
                 db.execute(f"SELECT day, try, seat, ok FROM outcomes WHERE {where}", params)}
     last = {}
-    for d, t, s, k, acc, reply in db.execute(
-            f"SELECT day, try, seat, attempt, accepted, reply FROM attempts WHERE {where} ORDER BY attempt", params):
-        last[(d, t, s)] = (acc, reply)
+    for d, t, s, acc, reply, status in db.execute(
+            f"SELECT day, try, seat, accepted, reply, pin_status FROM attempts WHERE {where} ORDER BY attempt", params):
+        last[(d, t, s)] = (acc, reply, status)
     out = {}
-    for key, (acc, reply) in last.items():
-        if key in recorded:
+    for key, (acc, reply, status) in last.items():
+        if status == "mismatch":
+            out[key] = False
+        elif key in recorded:
             out[key] = recorded[key]
         else:
             out[key] = bool(acc) and not W.is_lookup_request(decode(reply, machines=True))
@@ -165,6 +166,19 @@ def _close_interrupted(path, day):
         if nxt <= MAX_TRIES:
             db.execute("INSERT INTO tries VALUES (?, ?)", (day, nxt))
     return nxt
+
+
+def _recover_pin_stop(path, day):
+    with closing(_db(path)) as db:
+        mismatch = db.execute("SELECT try, seat FROM attempts WHERE day = ? AND accepted = 1 AND pin_status = 'mismatch' "
+                              "ORDER BY try, seat LIMIT 1", (day,)).fetchone()
+        if mismatch is None:
+            return
+        try_no, seat = mismatch
+        outcomes = _try_outcomes(db, "day = ? AND try = ?", (day, try_no))
+    failed = E.natural_order([s for (_, _, s), ok in outcomes.items() if not ok])
+    reason = f"{seat} answered with a model pin mismatch"
+    _stop(path, day, reason, (day, try_no, reason, json.dumps(failed)))
 
 
 @contextmanager
@@ -367,8 +381,9 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
         stopped = stop_record(path)
         if stopped:
             raise RunStopped(f"this run stopped on day {stopped[0]}: {stopped[1]}")
-        model_pins = pin_models(path, backends, probe) if probe else pins(path)
         head, state = journal.load()
+        _recover_pin_stop(path, head + 1)
+        model_pins = pin_models(path, backends, probe) if probe else pins(path)
         state = state if head else E.new_state(seats, seed, days, sw)
         lock_for = _limits(per_provider)
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -399,15 +414,14 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
     results = {seat: [] for seat in seats}                   # [(rec, raw, proved, status, wake_obj), ...]
     lookups = {}                                             # seat -> {"steps": n, "targets": [[...], ...]}
 
-    def record(seat, k, receipt, raw, take, status, wake_obj):
+    def record(seat, k, receipt, raw, take, status, wake_obj, outcome=None):
         with write, closing(_db(path)) as db, db:
             db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (day, try_no, seat, k, json.dumps(receipt), wake_obj.prompt, json.dumps(wake_obj.spans),
                         json.dumps(wake_obj.shown), raw, int(take), status))
 
-    def record_outcome(seat, ok):
-        with write, closing(_db(path)) as db, db:
-            db.execute("INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?)", (day, try_no, seat, int(ok)))
+            if outcome is not None:
+                db.execute("INSERT INTO outcomes VALUES (?, ?, ?, ?)", (day, try_no, seat, int(outcome)))
 
     def attempts(seat):
         pin = model_pins.get(keys[seat])
@@ -419,68 +433,67 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
         seat_lookups = []                                    # billed: each result prompt was proved delivered
         pending = None                                       # requested: billed once its result prompt is proved
         reads_so_far = 0
+        retry = 0
         while True:
-            step_ok = False
-            step_raw = None
-            step_status = ""
-            for retry in range(1, MAX_ATTEMPTS + 1):
-                k += 1
-                record(seat, k, _in_flight(seat, day, callers[seat], system, cur_wake.prompt), None, False, "", cur_wake)
-                with lock_for(type(backends[seat]).__name__):
-                    receipt, raw = send(callers[seat], system, SendWake(seat, day, cur_wake.prompt, dict(cur_wake.spans)))
-                rec = asdict(receipt)
-                proved = rec["transport"] == "ok" and rec["wake_intact"]
-                status = pin_status(rec, pin) if proved else ""
-                if proved and status != "mismatch" and not effort_matches(rec, efforts.get(seat)):
-                    status = "mismatch"                           # a call at another effort than the one bought
-                record(seat, k, rec, raw, proved, status, cur_wake)
-                results[seat].append((rec, raw, proved, status, cur_wake))
-                if proved:
-                    step_ok, step_raw, step_status = True, raw, status
-                    break
-                if retry < MAX_ATTEMPTS and rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
-                    time.sleep(rate_limit_wait)
-            if step_ok and pending is not None:                  # the lookup result reached the agent: bill it
+            k += 1
+            retry += 1
+            record(seat, k, _in_flight(seat, day, callers[seat], system, cur_wake.prompt), None, False, "", cur_wake)
+            with lock_for(type(backends[seat]).__name__):
+                receipt, raw = send(callers[seat], system, SendWake(seat, day, cur_wake.prompt, dict(cur_wake.spans)))
+            rec = asdict(receipt)
+            proved = rec["transport"] == "ok" and rec["wake_intact"]
+            status = pin_status(rec, pin) if proved else ""
+            if proved and not effort_matches(rec, efforts.get(seat)):
+                status = "mismatch"
+            if proved and pending is not None:                   # the lookup result reached the agent: bill it
                 seat_lookups.append(pending)
                 reads_so_far += len(pending)
                 pending = None
-            if not step_ok or step_status == "mismatch":
-                if seat_lookups and step_status != "mismatch":
+
+            outcome = None
+            if proved and status != "mismatch":
+                outcome = True
+                decoded = decode(raw, machines=machines_on)
+                if machines_on and isinstance(decoded, dict) and "read" in decoded:
+                    step_targets, step_cost, refusal = M.check_lookup(opened, seat, decoded["read"],
+                                                                     reads_so_far, credits_left)
+                    if not refusal:
+                        outcome = None
+            elif status == "mismatch" or retry == MAX_ATTEMPTS:
+                outcome = False
+            record(seat, k, rec, raw, proved, status, cur_wake, outcome)
+            results[seat].append((rec, raw, proved, status, cur_wake))
+            if outcome is not None:
+                if seat_lookups and status != "mismatch":
                     lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
-                record_outcome(seat, False)
                 return
-            decoded = decode(step_raw, machines=machines_on)
-            if machines_on and W.is_lookup_request(decoded):
-                step_targets = M.lookup_targets(opened, seat, decoded["read"])
-                step_cost = W.lookup_step_cost(reads_so_far, step_targets)
-                if step_targets and credits_left >= step_cost:
-                    credits_left -= step_cost                    # reserved now, billed when the result is proved
-                    pending = step_targets
-                    cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
-                    continue
-            if seat_lookups:
-                lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
-            record_outcome(seat, True)
-            return
+            if proved:
+                credits_left -= step_cost                        # bill only when the result is proved
+                pending = step_targets
+                cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
+                retry = 0
+            elif rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
+                time.sleep(rate_limit_wait)
 
     for future in as_completed([pool.submit(attempts, seat) for seat in seats]):
         future.result()
 
-    # A seat succeeded only if its LAST recorded attempt was proved (i.e. final reply after any lookup steps).
+    # A finished wake ends with a proved reply that matches its pin.
     accepted = {}
     for seat in seats:
-        if results[seat] and results[seat][-1][2]:
+        if results[seat] and results[seat][-1][2] and results[seat][-1][3] != "mismatch":
             rec, raw, proved, status, wake_obj = results[seat][-1]
             accepted[seat] = (len(results[seat]), rec, raw, status)
-    drift = [f"{s} answered as {list(identity(a[1])[0])} at {a[1]['model_ids']}, not its pin {list(model_pins[keys[s]][0])} "
-             f"at effort {efforts.get(s)}"
-             for s, a in accepted.items() if a[3] == "mismatch"]
-    # Also catch drift on an earlier lookup step (which stopped the seat early with mismatch)
+    drift = []
     for seat in seats:
         for rec, raw, proved, status, _ in results[seat]:
             if proved and status == "mismatch" and seat not in accepted:
-                drift.append(f"{seat} answered as {list(identity(rec)[0])} at {rec['model_ids']}, not its pin "
-                             f"{list(model_pins[keys[seat]][0])} at effort {efforts.get(seat)}")
+                pin = model_pins.get(keys[seat])
+                reported, _ = identity(rec)
+                if pin and reported != pin[0]:
+                    drift.append(f"{seat} answered as {list(reported)}, not its pin {list(pin[0])}")
+                else:
+                    drift.append(f"{seat} answered as {rec['model_ids']} at a different effort than {efforts.get(seat)}")
                 break
     failed = [s for s in seats if s not in accepted]
     streak = _streaks(path, state["day"])

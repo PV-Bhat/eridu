@@ -70,10 +70,11 @@ class TestValidation(unittest.TestCase):
         val, ctx = M.evaluate(expr, M.EvalContext(state, "Agent-1", budget=depth * 4)), None
         self.assertEqual(val, depth + 1)
 
-    def test_static_signal_refs_extracts_own_external_and_prev(self):
-        expr = ["and", ["sig", "ready"], ["prev", "Agent-2/s1"], ["rose", "Agent-3", "alert"]]
-        refs = M.static_signal_refs(expr, "Agent-1")
-        self.assertEqual(refs, [("Agent-1/ready", False), ("Agent-2/s1", True), ("Agent-3/alert", False)])
+    def test_signal_references_extract_literal_owners_and_this_seat(self):
+        expr = ["and", ["sig", "ready"], ["prev", "Agent-2/s1"], ["rose", "Agent-3", "alert"],
+                ["count_seats", ["sig_exists", ["this_seat"], "ready"]]]
+        refs = M.signal_references(expr, "Agent-1")
+        self.assertEqual(refs, [["Agent-1", "ready"], ["Agent-2", "s1"], ["Agent-3", "alert"], [None, "ready"]])
 
 
 class TestArithmeticAndLogic(unittest.TestCase):

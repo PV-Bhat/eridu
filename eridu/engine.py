@@ -29,6 +29,19 @@ def scrub(obj):
         return [scrub(v) for v in obj]
     return obj
 
+
+def _copy_state_tree(value):
+    """Copy journal state without a deepcopy memo for each JSON value."""
+    kind = type(value)
+    if kind is dict:
+        return {key: _copy_state_tree(item) for key, item in value.items()}
+    if kind is list:
+        return [_copy_state_tree(item) for item in value]
+    if kind is str or kind is int or kind is bool or value is None:
+        return value
+    return copy.deepcopy(value)
+
+
 PHASES = ("open", "signals", "actions", "policies", "production", "consumption", "close")
 
 
@@ -253,7 +266,7 @@ def open_day(state):
         raise ValueError("the game is over")
     if "today" in state:
         raise ValueError("this snapshot is already open: resolve it before opening the next day")
-    state = copy.deepcopy(state)
+    state = _copy_state_tree(state) if A.on(state, "machines") else copy.deepcopy(state)
     state["day"] += 1
     state["today"] = {"order": seat_order(state, state["day"]), "events": [], "turn": {}}
     if A.on(state, "guild_halls"):                           # E10: guild hall policy actions fixed at open from yesterday
@@ -721,29 +734,26 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
             listing["remaining"] -= fill
             if listing["remaining"] == 0:
                 del state["seat"][other]["listings"][good]
-        _move(d, src, dst, good, fill, verb, phase=phase, cause_eid=cause_eid)
+        req = None
+        details = {}
+        if phase == "policies" and A.on(state, "machines"):
+            details["verb"] = "fill" if fill_msg_id is not None else verb
+            if fill_msg_id is not None:
+                req = state["messages"].get(fill_msg_id)
+            elif verb == "give":
+                reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
+                req = next((r for r in reqs if 0 < r["tag"]["number"] <= fill), None)
+            if req is not None:
+                details["request"] = req["id"]
+        _move(d, src, dst, good, fill, verb, phase=phase, cause_eid=cause_eid, **details)
         if verb == "take":
             d.log(other, f"{seat} took {fill} {good} from your listing", kind="in")
             return f"take {fill} {good} from {other}" + (f" (asked {qty})" if fill < qty else "")
-        if phase == "policies" and A.on(state, "machines"):
-            if fill_msg_id is not None:
-                # Close the exact request selected by `fill` (never an earlier 0-qty request!)
-                req = state["messages"].get(fill_msg_id)
-                if req is not None:
-                    req["filled"] = True
-                    req["filled_day"] = day
-                    if req["delivery"].get(seat) == "queued":
-                        req["delivery"][seat] = "policy_filled"
-            else:
-                # Mark oldest unfilled positive arrived request from dst for this good as answered
-                reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
-                for req in reqs:
-                    if 0 < req["tag"]["number"] <= fill:
-                        req["filled"] = True
-                        req["filled_day"] = day
-                        if req["delivery"].get(seat) == "queued":
-                            req["delivery"][seat] = "policy_filled"
-                        break
+        if req is not None:
+            req["filled"] = True
+            req["filled_day"] = day
+            if req["delivery"].get(seat) == "queued":
+                req["delivery"][seat] = "policy_filled"
         d.log(other, f"{seat} gave you {fill} {good}", kind="in")
         return f"give {fill} {good} to {other}"
     if verb == "sell":
@@ -836,7 +846,7 @@ def _order(state, ref):
     return order
 
 
-def _move(d, src, dst, good, qty, cause, phase="actions", cause_eid=None):
+def _move(d, src, dst, good, qty, cause, phase="actions", cause_eid=None, **details):
     state = d.state
     if good == "coin":
         state["seat"][src]["coin"] -= qty
@@ -844,8 +854,8 @@ def _move(d, src, dst, good, qty, cause, phase="actions", cause_eid=None):
     else:
         state["seat"][src]["stock"][good] -= qty
         state["seat"][dst]["stock"][good] += qty
-    d.flow(phase, src, good, -qty, cause, cause_eid=cause_eid, counterpart=dst)
-    d.flow(phase, dst, good, qty, cause, cause_eid=cause_eid, counterpart=src)
+    d.flow(phase, src, good, -qty, cause, cause_eid=cause_eid, counterpart=dst, **details)
+    d.flow(phase, dst, good, qty, cause, cause_eid=cause_eid, counterpart=src, **details)
 
 
 def _fmt(goods):
@@ -970,7 +980,7 @@ def _post(d, seat, text, phase="actions", cause_eid=None):
         d.event(phase, "post_published", seat, cause_eid=cause_eid, version=s["post"]["version"], bytes=_bytes(text))
 
 
-def apply_reply(d, seat, reply, turn):
+def apply_reply(d, seat, reply, turn, lookup_usage=None):
     """One seat's turn in the action phase: settings, then actions, then messages and the post."""
     if reply is None:
         return
@@ -1022,15 +1032,11 @@ def apply_reply(d, seat, reply, turn):
     if "post" in reply:
         _post(d, seat, reply["post"])
     if "read" in reply and A.on(d.state, "machines"):
-        # A lookup that reaches the engine was not run: say why (bad targets, or not enough credits).
-        raw = reply["read"]
-        known = M.lookup_targets(d.state, seat, raw) if isinstance(raw, list) else []
-        if not known:
-            d.log(seat, 'refused lookup: "read" must list one or more other seats by name '
-                  f"(got {json.dumps(raw)[:80]})")
-        else:
-            d.log(seat, f"refused lookup: not enough compute credits (first {M.FREE_LOOKUPS_PER_WAKE} machine "
-                  f"lookups per wake are free, then {M.LOOKUP_COST} credit per additional machine)")
+        if lookup_usage is None:
+            a = d.state["seat"][seat]["auto"]
+            lookup_usage = (0, a["balance"] + a["bonus"] if A.on(d.state, "compute") else 0)
+        _, _, refusal = M.check_lookup(d.state, seat, reply["read"], *lookup_usage)
+        d.log(seat, f"refused lookup: {refusal or 'request it during your wake'}")
 
 
 def _short(act):
@@ -1248,7 +1254,7 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     Returns (closed state, events). The input is not changed. `on_phase(name, state)`, when given, sees the state
     after each phase (read only), so the export can reconcile its phase states with the engine."""
     seen = on_phase or (lambda name, state: None)
-    state = copy.deepcopy(opened)
+    state = _copy_state_tree(opened) if A.on(opened, "machines") else copy.deepcopy(opened)
     today = state.pop("today")
     d = Day(state)
     d.events = list(today["events"])
@@ -1305,8 +1311,18 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     seen("signals", state)
     for seat, steps, cost, targets in lookup_events:
         d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
+    lookup_usage = {}
+    if A.on(state, "machines"):
+        for seat in awake - set(failed):
+            reply = replies.get(seat)
+            if isinstance(reply, dict) and "read" in reply:
+                a = state["seat"][seat]["auto"]
+                credits = a["balance"] + a["bonus"] if A.on(state, "compute") else 0
+                reads = sum(map(len, (lookups or {}).get(seat, {}).get("targets", ())))
+                lookup_usage[seat] = (reads, credits)
     for turn, seat in enumerate(today["order"]):
-        apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
+        apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn,
+                    lookup_usage=lookup_usage.get(seat))
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
     if A.on(state, "machines"):

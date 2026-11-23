@@ -426,7 +426,7 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("asleep")}asleep</li>
         <li>{mark("starved")}red: starved</li>
         <li>{mark("trader")}ship: a trader (out at sea: on its way)</li>
-        <li>{mark("commission")}crates at the market: commissions</li>
+        <li>{mark("commission")}crates in the castle: what it asks for</li>
         <li><i class="k-path" />path: these places have traded</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>

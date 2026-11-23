@@ -180,12 +180,12 @@ describe("the city's state inside a day", () => {
     expect(cityFrame({ layout, anchors: cityAnchors(layout, state, state), state }).labels.filter((l) => l.kind === "order")).toHaveLength(34);
   });
 
-  it("keeps the land and the market out of the frame that changes with the phase", async () => {
+  it("keeps the land and the castle out of the frame that changes with the phase", async () => {
     const d = await fixtureDay("bot-run", 2);
     const fixed = staticFrame(d.layout);
     expect(fixed.filter((i) => i.model === "hex_grass").length).toBeGreaterThan(19 * d.layout.cells.length);
-    expect(fixed.filter((i) => i.model === "building_market_red")).toHaveLength(1);
-    expect(d.frame(0).instances.some((i) => i.model === "hex_grass" || i.model === "building_market_red")).toBe(false);
+    expect(fixed.filter((i) => i.model === "building_castle_red")).toHaveLength(1);
+    expect(d.frame(0).instances.some((i) => i.model === "hex_grass" || i.model === "building_castle_red")).toBe(false);
   });
 
   it("shows a building's job by its model, and its level by a bigger model or one more prop", () => {
@@ -456,7 +456,7 @@ describe("the main view and the advanced view", () => {
       expect(f.labels.find((l) => l.key === `district:${seat}`)!.color).toBe(roof.swatch);
     }
     expect(seatRoof(layout, "A")!.roof).not.toBe(seatRoof(layout, "B")!.roof);
-    expect(staticFrame(layout).filter((i) => i.model.startsWith("building_market"))).toHaveLength(1); // the market is no seat's
+    expect(staticFrame(layout).filter((i) => i.model.startsWith("building_castle"))).toHaveLength(1); // the castle is no seat's
   });
 
   it("stands one pile per good a seat holds, stepping with the quantity, and none without holdings", () => {
@@ -654,7 +654,7 @@ describe("the harbour, the carts and the agents", () => {
     expect(flows.particles.map(showsIcon)).toEqual([false, false, true, false]);
     expect(dayFlows(events, PHASES, anchors).particles.every(showsIcon)).toBe(true);
     expect(flows.particles.map((p) => p.told?.text)).toEqual(["Agent-3 → Agent-1 · 5 bread", "Agent-2 → the docks · sells 2 bread", undefined,
-      "Agent-4 → the market · 1 cloth for commission o1"]);
+      "Agent-4 → the castle · 1 cloth for order o1"]);
     const ruled = dayFlows([flow("S00", "policies", { cause: "give", item: "bread", qty: -5, counterpart: "S01" })],
       ["open", "policies"], anchors, {}, { way: points, cart: () => "c" }).particles[0]!;
     expect(ruled.told).toMatchObject({ text: "Agent-1's rule → Agent-2 · 5 bread", by: "rule", phase: "policies", from: "S00", to: "S01" });

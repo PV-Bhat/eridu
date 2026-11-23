@@ -12,8 +12,8 @@ import { harbour, landscape, meadowGreenery, pairOf, type LandTone, type PathTil
 import { bounds, byId, CELL_REACH, DIRS, DOOR_HEX, groundTiles, HEX, hexDistance, hexPosition, homeCell, idNumber,
   postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile } from "./layout";
 import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL,
-  idHash, inRoof, knownType, look, MARKET_MODEL, mix, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
-  SHIP_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, TOWNHALL_MODEL, typeName, WELL_MODEL,
+  idHash, inRoof, knownType, look, mix, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
+  SHIP_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, typeName, WELL_MODEL, CASTLE_MODEL, CASTLE_TOWERS, CASTLE_BANNER,
   YARD_MODEL, type Gain, type Roof } from "./looks";
 import type { Bubble } from "./speech";
 import { buildingStatus, type DayState } from "./state";
@@ -180,20 +180,33 @@ export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
     });
   }
 
-  // Central hexagonal plaza: civic hall (always visible even at far zoom), market hall, town well, and stone curb.
+  // The castle's courtyard: the castle in the middle (always drawn, even far out), its well, a supply cart, and the
+  // crates of its orders on two rings (r = 2.3 and 3.3, kept clear of everything here). The curb is its wall, with a
+  // tower on each of the six corners and banners at the gate.
   const plaza = layout.cells[0]!;
-  put(TOWNHALL_MODEL, plaza.x, 0, plaza.z, { scale: 1.3, layer: "always" });
-  const marketHex = hexPosition(plaza.q - 1, plaza.r);
-  put(MARKET_MODEL, marketHex.x, 0, marketHex.z, { scale: 1.05, rot: 2 / 3 });
+  put(CASTLE_MODEL, plaza.x, 0, plaza.z, { scale: 1.05, layer: "always" });
+  const cartHex = hexPosition(plaza.q - 1, plaza.r);
+  put(CART_MODEL, cartHex.x + 0.55, 0, cartHex.z - 0.65, { scale: 1.9, rot: 1.4, layer: "detail" });
   const wellHex = hexPosition(plaza.q + 1, plaza.r - 1);
   put(WELL_MODEL, wellHex.x, 0, wellHex.z, { scale: 1.1, rot: 0 });
-  // Quiet plaza dressing, kept strictly clear of the commission rings (r = 2.3 and r = 3.3) and plaza yard/door.
-  put("flag_red", plaza.x + 0.72, 0, plaza.z + 0.52, { scale: 2.0, rot: 0, layer: "detail" });
-  put("flag_red", plaza.x - 0.72, 0, plaza.z + 0.52, { scale: 2.0, rot: 0, layer: "detail" });
-  put(CART_MODEL, marketHex.x + 0.55, 0, marketHex.z - 0.65, { scale: 1.9, rot: 1.4, layer: "detail" });
-  put("tent", wellHex.x + 0.35, 0, wellHex.z - 0.55, { scale: 1.35, rot: 2 / 3, layer: "detail" });
+  for (let d = 0; d < 6; d++) {
+    const cq = plaza.q + 2 * DIRS[d]![0], cr = plaza.r + 2 * DIRS[d]![1];
+    const gateway = (cq === plaza.q + DOOR_HEX[0] && cr === plaza.r + DOOR_HEX[1]) || (cq === plaza.q && cr === plaza.r - 2);
+    if (gateway) continue; // the gate and the north entry stay open
+    const c = hexPosition(cq, cr);
+    const len = Math.hypot(c.x - plaza.x, c.z - plaza.z);
+    put(CASTLE_TOWERS[d % 2]!, c.x + ((c.x - plaza.x) / len) * 0.55, 0, c.z + ((c.z - plaza.z) / len) * 0.55,
+      { scale: 0.82, rot: (d * 2) / 3, layer: "always" });
+  }
+  const gate = hexPosition(plaza.q + DOOR_HEX[0], plaza.r + DOOR_HEX[1]);
+  const out = { x: gate.x - plaza.x, z: gate.z - plaza.z }, olen = Math.hypot(out.x, out.z);
+  const side = { x: -out.z / olen, z: out.x / olen };
+  for (const s of [-1, 1]) {
+    put(CASTLE_BANNER, gate.x + (out.x / olen) * 0.7 + side.x * 0.62 * s, 0, gate.z + (out.z / olen) * 0.7 + side.z * 0.62 * s,
+      { scale: 2.2, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail" });
+  }
 
-  // Low stone curb framing the outer rim of the hexagonal plaza, with clean open gateways at the front door and north entry.
+  // The castle wall: a low stone curb along the outer rim of the courtyard, open at the gate (the door) and a north entry.
   const doorKey = `${plaza.q + DOOR_HEX[0]},${plaza.r + DOOR_HEX[1]}`;
   for (const t of tiles) {
     if (t.kind !== "plaza" || hexDistance(plaza.q, plaza.r, t.q, t.r) < 2) continue;
@@ -225,7 +238,7 @@ function topOf(b: { type: string; level: number }): number {
 
 /**
  * The day's flow anchors, from the states at its start and its end: a building demolished today and one placed today
- * both have one. Commissions stand on a ring around the market, in order of ID.
+ * both have one. The castle's orders stand on a ring in its courtyard, in order of ID.
  */
 export function cityAnchors(layout: CityLayout, start: DayState, end: DayState, seed = 0): Anchors {
   const building = new Map<string, Point>();
@@ -298,7 +311,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const put = putter(instances);
 
   // Paths: a road tile, just above the grass hex it lies on. It shows at every zoom.
-  const place = (name: string) => (name === "plaza" ? "the market" : name === "gate" ? "the docks" : agentName(name));
+  const place = (name: string) => (name === "plaza" ? "the castle" : name === "gate" ? "the docks" : agentName(name));
   // A yard answers for itself: the path's end on it is drawn, but a pointer there gets the yard.
   const yards = new Set(layout.cells.map((c) => { const y = yardPosition(c); return `${y.x},${y.z}`; }));
   // Grass on the city's meadow and lanes (and the odd bush on the meadow), off every hex a path has worn.
@@ -315,7 +328,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       title: `${place(a)} ↔ ${place(b)}`, detail: p.pairs.length > 1 ? `and ${p.pairs.length - 1} more · traded` : "traded" });
   }
 
-  // Commissions: crates on a ring around the market, resting on a wooden pallet when space allows.
+  // The castle's orders: crates on a ring in its courtyard, resting on a wooden pallet when space allows.
   const k = anchors.crate / 2.4, crate = anchors.crate * 0.9;
   const bright: Gain = [1.7, 1.7, 1.7]; // the crates are dark wood: lift them so the state colour reads
   for (const o of state.orders) {
@@ -325,10 +338,10 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     if (k >= 0.8) put("pallet", at[0], at[1], at[2], { scale: 1.6 * k, tint: 0xe6dcc8, layer: "detail" });
     put(o.status === "open" ? CRATE_MODELS[2] : CRATE_MODELS[0], at[0] - 0.14 * k, at[1], at[2], { scale: crate, tint, gain: bright });
     put(CRATE_MODELS[1], at[0] + 0.2 * k, at[1], at[2] + 0.14 * k, { scale: crate, tint, gain: bright, rot: 1 });
-    labels.push({ key: `order:${o.id}`, kind: "order", x: at[0], y: at[1] + 0.9, z: at[2], color: tint, title: "Commission",
+    labels.push({ key: `order:${o.id}`, kind: "order", x: at[0], y: at[1] + 0.9, z: at[2], color: tint, title: "Castle order",
       detail: `${o.status} · due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
   }
-  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2.1, z: anchors.plaza[2], color: null, title: "Commissions",
+  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2.1, z: anchors.plaza[2], color: null, title: "Castle",
     detail: `${state.orders.filter((o) => o.status === "open").length} open` });
 
   // Traders come by sea, one ship per visit: out at sea, small and pale, while the visit is announced; moored by the

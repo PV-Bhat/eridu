@@ -448,7 +448,7 @@ function signalText(sig: Sig | undefined, all: Sig[], depth = 0): string {
     case "workers": return `its workers are ${op} ${num}`;
     case "settlement": return `the settlement holds ${op} ${num} ${g}`;
     case "shortage": return `the settlement runs short of ${g}`;
-    case "order": return `a commission still needs ${op} ${num} ${g}`;
+    case "order": return `a castle order still needs ${op} ${num} ${g}`;
     case "listing": return `${A(String(sig.seat))} offers ${op} ${num} ${g}`;
     case "flag": return `${A(String(sig.seat))} raises "${String(sig.flag).replace(/-/g, " ")}"`;
     case "inbox": {

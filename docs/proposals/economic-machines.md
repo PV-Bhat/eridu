@@ -80,8 +80,24 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 
 **Is the castle machine worth building? (Claude, the owner asked.)** In a swarm that shares one score, most of it can be done by an ordinary agent's policies: an agent can hold deposits and run bounty and feeding rules as a "bank". What only the castle gives: **commitment** (its rules change only by majority, so other agents' machines can build on them; a bank agent can rewrite or delete its rules at any time), **independence** (the treasury is in no agent's stock, reserves or needs), and a bounded capacity of its own. So the castle machine tests institutions, a different question from the core one, and it is the costliest part of E10 to build. Claude's recommendation: build in stages, (1) agents' machines with full power, public signal networks with tracing, guild halls and castle level 1; (2) the castle machine (level 2) when runs show swarms appointing a bank or planner agent whose changing rules hurt the others. Level 2 stays designed here.
 
+**The owner's decision (2026-11-23, fifth round): castle level 2 is shelved.** "We are introducing structure. Let them make their own logic." The castle's machine, treasury and votes stay designed above and are not built.
+
+## Stage 1: what gets built
+
+1. **Agents' machines with full power** (switch `machines`): typed JSON rules with every agent action except none withheld, live evaluation, selectors, computed amounts, `wake` and `sleep` actions, reserves, a same-day pause, edits by rule ID, firing and refusal history in the wake.
+2. **Signal networks** (part of `machines`): public signals by engine ID, readable by any agent; owner-only latches, pulses and counters; same-day chains in dependency order, links inside a cycle read yesterday's value, explicit "previous day" reads; sleeping machines read messages that arrived.
+3. **Full causal tracing:** event IDs and causes for every read, write, action and wake, in the audit, the export and the viewer.
+4. **The wake grows as needed** for the agent's own machine; the world sections keep their budgets.
+5. **A per-agent evaluation budget measured on the owner's machine,** and nothing else limiting the size of a machine.
+6. **Guild halls and castle level 1** (switch `guild_halls`, depends on `machines`), if the owner adopts Claude's suggestions: halls staffed by workers like any building (one policy-only action per staffed worker, staffing fixed at the open); castle level 1 funded by deliveries, its bill per agent from the existing tables, unlocking the halls.
+7. **Measured before any real run:** a reference bot that compiles the Steward's plan into a machine on day 1, and the E7 price band again.
+
+**Not built in stage 1:** castle level 2 (shelved), the port (E9, parked).
+
 **Open, for the owner:**
-- **The castle's own actions:** both want them bounded so a treasury-funded castle cannot replace guild halls as a free logistics hub. By what: a fixed share, the castle's level, or guild halls (staffed workers) as for agents?
+- **Adopt Claude's guild-hall and castle-level-1 suggestions** (item 6), or design them differently.
+- **The castle's own actions:** shelved with level 2.
+- ~~**The castle's own actions:**~~ both want them bounded so a treasury-funded castle cannot replace guild halls as a free logistics hub. By what: a fixed share, the castle's level, or guild halls (staffed workers) as for agents?
 
 **Open, for the owner (no proposed numbers):**
 1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).

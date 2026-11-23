@@ -32,7 +32,14 @@ function follow(run: Run) {
   }, LIVE_SECONDS * 1000);
 }
 
-new Run(fetchText).open().then(
-  (run) => { show(run); follow(run); },
-  (err: unknown) => render(<p class="banner">Could not open the run at {base}: {String(err)}</p>, root),
-);
+// A live export appears only after the run's first day: until then, say so and look again.
+function start() {
+  new Run(fetchText).open().then(
+    (run) => { show(run); follow(run); },
+    (err: unknown) => {
+      render(<p class="banner">Could not open the run at {base} yet ({String(err)}). Trying again every {LIVE_SECONDS} s.</p>, root);
+      setTimeout(start, LIVE_SECONDS * 1000);
+    },
+  );
+}
+start();

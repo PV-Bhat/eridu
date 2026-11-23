@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
          "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
          "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py", "tests/test_groups.py",
-         "tests/test_agent_names.py", "tests/test_thrift.py"]
+         "tests/test_agent_names.py", "tests/test_thrift.py",
+         "tests/test_manual.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
@@ -219,6 +220,14 @@ MUTANTS = [
     ("no framing room", WAKE, "FRAMING_TOKENS = 120 ", "FRAMING_TOKENS = 0 "),
     ("settled messages not blinded", AUDIT, "        if own and msg[\"delivery\"].get(seat) == \"queued\" and due:", "        if own:"),
     ("sleep-only prose unread", RUNNER, "\"note\", \"sleep\", \"effort\", \"compute\"}", "\"note\"}"),
+    # the manual clarity pass (2026-11-23): the manual must say what the engine does
+    ("manual: no traders section", WAKE, 'if mode == "off":\n        return "", ""', 'if True:\n        return "", ""'),
+    ("manual: deliver to a trader unexplained", ENGINE, 'if key in state.get("traders", {}):', "if False:"),
+    ("manual: policies listed below level 3", WAKE,
+     '    if sw.get("policies"):\n        inside.append("signals")\n    if policy:\n        inside.append("policies")',
+     '    if sw.get("policies"):\n        inside += ["signals", "policies"]\n    if policy:\n        pass'),
+    ("manual: group wakes without groups", WAKE, 'group = " or group" if sw.get("groups") else ""', 'group = " or group"'),
+    ("manual: trader quota said per day", WAKE, '({T.available(visit, g, day)} left)', '(buys {T.available(visit, g, day)} today)'),
 ]
 
 

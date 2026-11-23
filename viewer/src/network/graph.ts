@@ -97,7 +97,7 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
         ? `${auto.signals.length}·${auto.policies.length}` : undefined,
       detail: auto ? [
         `today: ${cellText(sd?.cell)}${sd?.effort ? `, ran at ${sd.effort} effort` : ""}`,
-        `compute: balance ${auto.balance}${auto.bonus ? ` (+${auto.bonus} bonus)` : ""}, next effort ${auto.effort}`
+        `compute: balance ${auto.balance}${auto.bonus ? ` (+${auto.bonus} bonus)` : ""}, effort setting ${auto.effort}`
           + (auto.plan ? `, plan ${JSON.stringify(auto.plan)}` : "") + (sd?.lost ? `, ${sd.lost} credits lost today` : ""),
         auto.flags.length ? `flags: ${auto.flags.join(", ")}` : "no flags",
         ...(sleep ? [`sleep set until ${String(sleep.until)} (since day ${sleep.since})`] : []),

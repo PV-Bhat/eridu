@@ -83,8 +83,8 @@ export function story(data: RunData, day: number): Line[] {
     && snaps[day - 1]?.orders[o.id]?.status !== "settled");
   if (delivered.length && lines.length < 3) {
     const paid = Object.keys(delivered[0]!.payout ?? {});
-    lines.push({ parts: [delivered.length > 1 ? `${delivered.length} commissions were completed` : "A commission was completed",
-      ...(delivered.length === 1 && paid.length ? [" by ", ...names(paid)] : []), "."], tone: "event" });
+    lines.push({ parts: [delivered.length > 1 ? `The castle took ${delivered.length} orders` : "The castle took an order",
+      ...(delivered.length === 1 && paid.length ? [" from ", ...names(paid)] : []), "."], tone: "event" });
   }
   const byHand = (summary.flows[day] ?? []).filter((f) => f.by === "hand");
   if (byHand.length && lines.length < 3) {

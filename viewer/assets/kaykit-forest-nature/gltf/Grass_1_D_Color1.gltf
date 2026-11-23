@@ -15,24 +15,24 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "building_townhall_red"
+            "name" : "Grass_1_D_Color1"
         }
     ],
     "materials" : [
         {
-            "name" : "hexagons_medieval",
+            "name" : "forest",
             "pbrMetallicRoughness" : {
                 "baseColorTexture" : {
                     "index" : 0
                 },
                 "metallicFactor" : 0,
-                "roughnessFactor" : 0.5
+                "roughnessFactor" : 0.6000000238418579
             }
         }
     ],
     "meshes" : [
         {
-            "name" : "building_townhall_red",
+            "name" : "Grass_1_D_Color1",
             "primitives" : [
                 {
                     "attributes" : {
@@ -55,69 +55,69 @@
     "images" : [
         {
             "mimeType" : "image/png",
-            "name" : "hexagons_medieval",
-            "uri" : "hexagons_medieval.png"
+            "name" : "forest_texture",
+            "uri" : "forest_texture.png"
         }
     ],
     "accessors" : [
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 5287,
+            "count" : 672,
             "max" : [
-                0.7161754965782166,
-                1.8861004114151,
-                0.7799999117851257
+                0.5801786184310913,
+                0.5463452339172363,
+                0.5666427612304688
             ],
             "min" : [
-                -0.7187528014183044,
-                -2.8714537165797083e-06,
-                -0.7836517691612244
+                -0.5004293322563171,
+                -0.04217022657394409,
+                -0.6108884811401367
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 5287,
+            "count" : 672,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 5287,
+            "count" : 672,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 9966,
+            "count" : 1584,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 63444,
+            "byteLength" : 8064,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 42296,
-            "byteOffset" : 63444,
+            "byteLength" : 5376,
+            "byteOffset" : 8064,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 63444,
-            "byteOffset" : 105740,
+            "byteLength" : 8064,
+            "byteOffset" : 13440,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 19932,
-            "byteOffset" : 169184,
+            "byteLength" : 3168,
+            "byteOffset" : 21504,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 189116,
-            "uri" : "building_townhall_red.bin"
+            "byteLength" : 24672,
+            "uri" : "Grass_1_D_Color1.bin"
         }
     ]
 }

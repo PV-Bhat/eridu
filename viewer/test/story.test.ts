@@ -31,7 +31,7 @@ describe("the day's story", () => {
     expect(said).toContain(String(gift!.f.item));
   });
 
-  it("tells a day of manual play: a completed commission names who was paid, and quiet means nothing happened", async () => {
+  it("tells a day of manual play: a filled castle order names who was paid, and quiet means nothing happened", async () => {
     const run = await proto();
     const data = await loadAll(run);
     const day = 2;
@@ -44,7 +44,7 @@ describe("the day's story", () => {
       totals: data.summary.totals.map((t) => ({ ...t, talk: 0 })),
       seatDays: Object.fromEntries(Object.entries(data.summary.seatDays).map(([s, d]) => [s, d.map((c) => ({ ...c, cell: "awake" as const }))])) };
     const said = story({ snaps, summary: quiet }, day).map(text).join(" ");
-    expect(said).toContain("A commission was completed by");
+    expect(said).toContain("The castle took an order from");
     expect(said).toContain(data.summary.seats[1]!);
     const still = snaps.map((s, i) => (i === day ? { ...snaps[day - 1]!, day } : s));   // the day changed nothing
     const nothing = story({ snaps: still, summary: quiet }, day);

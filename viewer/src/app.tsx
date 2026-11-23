@@ -215,7 +215,7 @@ function Timeline({ run, day, pos, glide, playing, onPlay, onDay, phases, clock,
   const marks: Mark[] = [
     ...traders,
     ...run.summary.filter((s) => s.orders_settled > 0)
-      .map((s) => ({ day: s.day, kind: "commission" as const, title: `${s.orders_settled} commission${s.orders_settled > 1 ? "s" : ""} delivered` })),
+      .map((s) => ({ day: s.day, kind: "commission" as const, title: `the castle took ${s.orders_settled} order${s.orders_settled > 1 ? "s" : ""}` })),
     ...run.summary.filter((s) => s.failed_seats.length)
       .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.map(agentName).join(", ")}` })),
     ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),

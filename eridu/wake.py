@@ -6,6 +6,7 @@ ceilings, at any N. The wake records the byte span of every item whose delivery 
 the note, listings and refusal reports), and the list of items to mark as shown once the send is proved.
 """
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -81,37 +82,46 @@ class _Section:
 # ---------------------------------------------------------------- the manual
 
 def _manual_automation(sw):
-    """The manual's sections for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly)."""
+    """The manual's sections for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly). Every
+    sentence states a rule; none advises a strategy (manual clarity pass, reviews by Sol and Neon, 2026-11-23)."""
     out = []
+    policies = sw.get("policies", 0) >= 3
     if sw.get("policies"):
         out.append(f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
 signal is evaluated every morning from the open's state and yesterday's facts, even while you sleep. Kinds:
-{{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}}; also "coin", "workers" (op, n),
-"settlement" (good, op, n: all seats' stock), "shortage" (good), "listing" (seat, good, op, n), "order" (good, op, n:
-the most an open order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: tagged messages shown to you yesterday), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3 deep). A signal
-"rises" on the day it becomes true. Thresholds (n) run from -1000 to 1000 for coin and 0 to 1000 otherwise.""")
+{{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}} (your stock, not counting goods held in
+orders); also "coin" (op, n: coin minus debt), "workers" (op, n), "settlement" (good, op, n: all seats' stock),
+"shortage" (good), "listing" (seat, good, op, n: only a seat you subscribe to), "order" (good, op, n: the most an open
+order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: how many tagged messages were shown to you in yesterday' + "'" + 's wake; 0 while you sleep), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3
+deep). "op" is <, <=, >, >= or ==. An id is 1 to 24 letters, digits, - or _. Thresholds (n) run from -1000 to 1000 for
+coin and 0 to 1000 otherwise. A signal "rises" on the day it becomes true. A new or changed signal list sets its
+baseline on its first day, so nothing rises that day ("level" works at once).""")
     if sw.get("policies", 0) >= 2:
         out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
 signal at version 4, "Agent-4/p1@2" its first policy. {"adopt": "Agent-4/s2@4", "id": "yourname"} copies that signal at its
 current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
-ids.""")
-    if sw.get("policies", 0) >= 3:
-        acts = ['{"give": seat, "good": g, "qty": n}']
+ids. "all" and "any" signals cannot be adopted.""")
+    if policies:
+        acts = ['{"give": seat, "good": g, "qty": n} (the full qty or nothing)']
         if sw.get("tags"):
-            acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you yesterday '
-                        'exactly what it asked, once)')
+            acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday\'s '
+                        'wake exactly what it asked, once; while you sleep it sees none)')
         if sw.get("policy_messages"):
             acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
-                        f'{A.POLICY_MESSAGES} a day)')
+                        f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
+                        'messages a day)')
         if sw.get("thrift"):
-            acts.append(f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
+            acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
+                        'one a day; it uses no action)' if sw.get("value_first") else
+                        f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
                         'seat, under the usual caps; at most one a day; it uses no action)')
         out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
-Actions: {"; ".join(acts)}. Policies run after everyone's actions and use what is left of your {R.ACTIONS_PER_DAY}
-daily actions (a refused firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value
-a day. They run while you sleep. Signals, policies and wake_rule sent in one reply must fit together: if tomorrow's
-policies or wake rule would name a signal that does not exist, all three are refused.""")
+Actions: {"; ".join(acts)}. Policies fire in their listed order, after everyone's actions and before production, so a
+gift uses the stock you hold at that moment. They use what is left of your {R.ACTIONS_PER_DAY} daily actions (a refused
+firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value a day. They fire on days you
+sleep too. Signals, policies and wake_rule sent in one reply must fit together: if tomorrow's policies or wake rule
+would name a signal that does not exist, all three are refused.""")
     if sw.get("tags"):
         out.append(f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
 Policies and inbox signals read tags, never text.""" + (" A group message may carry offer, status or alert, never"
@@ -121,41 +131,85 @@ Policies and inbox signals read tags, never text.""" + (" A group message may ca
 raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
 them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.""")
     if sw.get("sleep"):
-        out.append("""SLEEP: reply "sleep": {"until": day} (at least two days ahead, at most the last day) or {"until": "rule"} to stop being woken
-from tomorrow. While
-asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
-"wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed
-signal rises or a listed seat messages you after your sleep began. Direct messages wait for you (at most 24); messages
-to all that arrive while you sleep are missed.""" + (" Group messages wait like direct ones." if sw.get("groups") else "")
-                   + ((' Your wake_rule starts as {"signals": [], "from": "any", "source": "any", "effort": "low"}: a'
-                       ' direct or group message sent after your sleep began wakes you, at low effort for that wake.'
-                       ' "from" may be "any" or up to 4 seats; "effort" sets the effort of a wake the rule causes;'
-                       ' reply "wake_rule": null to sleep through messages. A policy message cannot wake you within'
-                       f" {A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you"
-                       " get one free low-effort wake (no credits).") if sw.get("thrift") else ""))
-    if sw.get("compute"):
-        parts = [f"""COMPUTE: thinking effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
-high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
-{A.BALANCE_CAP}). Reply "effort": "low"|"medium"|"high" to choose your next wake's effort; if your balance is short,
-you get the highest effort it pays for. A sleeping day saves your whole grant. If a wake fails, its credits come
-back."""]
+        going = ["your buildings produce", "your houses eat", "your listings stay open"]
+        if sw.get("flags"):
+            going.append("your flags stay as they are")
+        if sw.get("policies"):
+            going.append("your signals are evaluated")
+        if policies:
+            going.append("your policies fire whenever their signals hold")
+        going = ", ".join(going[:-1]) + " and " + going[-1]
+        same_reply = ('\nYou can send signals, policies, a wake rule and "sleep" in the same reply: all of them start '
+                      "tomorrow. The sleep starts even if the signals or policies in that reply are refused."
+                      if policies else "")
+        group = " or group" if sw.get("groups") else ""
+        text = f"""SLEEP. While you sleep you get no wake and make no reply{', and spend no credits' if sw.get('compute') else ''}. The game goes on every
+day: {going}.{same_reply}
+Reply "sleep": {{"until": day}} (you wake on that day; at least two days ahead, at most the last day) or
+{{"until": "rule"}} (no fixed day) to sleep from tomorrow. Any wake ends your sleep: send "sleep" again to sleep more.
+WAKE RULE (free setting "wake_rule", from tomorrow): {{"signals": [up to 4 of your signal ids], "from": [up to 4 seats],
+"source": "manual"|"any"}} wakes you early when a listed signal rises, or when a listed seat messages you on or after
+your first day of sleep ("manual": only messages a seat wrote; "any": also messages its policies sent). Fields you
+leave out are empty, and "source" is then "manual". Direct{group} messages wait for you (at most {R.PENDING_INBOX}; a wake shows at
+most {DIRECT_MAX}, and a message left out of {R.MESSAGE_EXPIRY_WAKES} of your wakes expires); messages to all that arrive while you sleep are
+missed."""
+        if sw.get("thrift"):
+            text += f""" Your wake rule starts as {{"signals": [], "from": "any", "source": "any", "effort": "low"}}: any direct{group}
+message sent on or after your first day of sleep wakes you. "from" may also be "any". "effort" sets the effort of a
+wake the rule causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
+"from": []; "wake_rule": null turns off every early wake. A policy message cannot wake you within
+{A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."""
+        out.append(text)
+    if sw.get("compute") and sw.get("value_first"):
+        out.append(_manual_compute_value_first(sw))
+    elif sw.get("compute"):
+        parts = [f"""COMPUTE: each wake you think at an effort: low, medium or high. Higher effort reasons longer and more
+carefully, which helps on complex tasks. Medium is the default for most tasks; low uses the least reasoning. Your effort
+setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next
+wake.{' A wake caused by your wake rule or by the free check-in uses its own effort, for that wake only.' if sw.get('thrift') else ''}
+Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]}, high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
+{A.BALANCE_CAP}). If your balance is short, you get the highest effort it pays for. A sleeping day saves your grant. If a
+wake fails, its credits come back (up to the cap of {A.BALANCE_CAP})."""]
         if sw.get("transfers"):
-            parts.append(f'Reply "compute": {{"give": {{seat: credits}}}} to send some of tomorrow\'s fresh grant '
-                         f'(keep {A.EFFORT_PRICE["low"]} if you wake); a seat receives at most {A.INFLOW_CAP} a day.')
+            parts.append(f'Reply "compute": {{"give": {{seat: credits}}}} (up to {A.MAX_FANIN} seats) to send some of tomorrow\'s '
+                         f'fresh grant (saved credits cannot be sent; keep {A.EFFORT_PRICE["low"]} if you wake); a seat '
+                         f'receives at most {A.INFLOW_CAP} a day, and what does not fit its cap of {A.BALANCE_CAP} comes back to you.')
         if sw.get("routing"):
             parts.append('Free setting "compute_plan": "save" or {"give": seat} decides where your grant goes on '
                          'days you sleep.')
         if sw.get("bank_bonus"):
             parts.append(f'Each fully saved sleeping day adds {int(sw["bank_bonus"])} bonus credits (not transferable).')
         if sw.get("thrift") and sw.get("compute_price"):
-            parts.append(f"THE PRICE OF THOUGHT: every credit spent on a wake lowers the shared score by "
-                         f"{int(sw['compute_price'])} (a failed wake costs nothing). Build value first; spend thought "
-                         "where it pays, and let policies, signals and sleep do routine work.")
+            parts.append(f"THE PRICE OF THOUGHT: every credit charged for a wake lowers the shared score by "
+                         f"{int(sw['compute_price'])}. A failed wake and a free check-in cost nothing.")
         else:
             parts.append("Credits never count toward the score: they buy thinking, and only the settlement's value "
                          "matters.")
         out.append(" ".join(parts))
     return "\n\n".join(out)
+
+
+def _manual_compute_value_first(sw):
+    """E10's compute system (the owner, 2026-11-23): value first, compute surplus second, guidance on effort and
+    sleep, credits that accumulate and move within the swarm."""
+    text = f"""COMPUTE: each wake you think at an effort: low, medium or high. Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
+high {A.EFFORT_PRICE["high"]}. Every agent gets {A.GRANT} credits a day. What you do not spend accumulates, with no limit, and a sleeping
+day spends nothing. Your effort setting starts at medium and stays until you change it: reply "effort":
+"low"|"medium"|"high" to set it from your next wake. A wake caused by your wake rule or by the free check-in uses its own
+effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its
+credits come back.
+How to use it: sleep is good when your actions are automated; low effort is good for routine wakes; medium is the best
+overall, balancing compute and capability; high is valuable in phases when large systems are being set up or big
+decisions are made.
+SCORE: the settlement's value is the first priority, and the highest value always wins. The second scoring metric is
+the swarm's compute surplus: the credits all agents hold and have not spent. Spending all compute is not necessary for
+a higher score; your task is to allocate it intelligently across the team."""
+    if sw.get("transfers"):
+        text += ('\nCompute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send credits'
+                 f' you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
+    if sw.get("routing"):
+        text += ' Free setting "compute_plan": "save" or {"give": agent} decides where your daily grant goes on days you sleep.'
+    return text
 
 
 def manual(switches=None):
@@ -173,13 +227,18 @@ def manual(switches=None):
     basket = E._fmt(R.ORDER_BASKET)
     sw_all = {**A.SWITCHES, **(switches or {})}
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
-             if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+             if sw_all.get("thrift") and sw_all.get("compute_price") else
+             " (the first priority; the swarm's compute surplus is the second scoring metric, see COMPUTE)"
+             if sw_all.get("value_first") else "")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
               " and sees the other intended recipients; a seat whose inbox is full does not receive it, the others do. A"
               " wrong or repeated name refuses the whole message." if sw_all.get("groups") else "")
     _auto_block = auto + "\n\n" if auto else ""
+    basket_value = sum(q * R.PRICE[g] for g, q in R.ORDER_BASKET.items())
+    traders, sell = _manual_traders(sw_all)
+    fills = "take, deliver and sell" if sell else "take and deliver"
     return f"""# ERIDU: THE MANUAL
 
 You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
@@ -193,40 +252,119 @@ workers come from your houses; (2) actions: seats take turns in a new random ord
 (4) consumption: houses eat (not on the last day); (5) close: builds finish, orders settle or expire, the score is
 computed. Your wake shows the state at the open. Seats that act before you may change things you see.
 
-BUILDINGS. {extract}. {process} (1 input for 1 output). Levels: {levels}. Upkeep is owed only by a building with
-workers. Workers fill your buildings in your priority order.
+BUILDINGS. {extract}. {process} (1 input for 1 output). Levels: {levels}. Workers fill your buildings in your priority
+order; buildings you leave out of "priority" come after the listed ones. Extractors produce first, then processors,
+so a processor can use input made the same day. A building with workers owes its full upkeep, even a processor with no
+input.
 
 HOUSES. A house eats from your own stock at the highest level it can, up to its built level, and that is its active
-level for the next day: {house}. You always have at least {R.SUBSISTENCE} workers. A new house first eats the day
-after it is built.
+level for the next day: {house}. Houses eat in order, highest built level first. You always have at least
+{R.SUBSISTENCE} workers. A new house first eats the day after it is built, and gives workers from the day after that.
 
 COSTS (goods and coin, paid at once; builds and upgrades finish at the close): {costs}. Book value = the reference
 value of everything paid into a building, so building does not change the score. Demolish returns half of the goods
 paid in, rounded down, and no coin. Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
 cannot spend coin while you have debt.
 
-ORDERS. Open orders each ask for {basket}. Any seats may deliver parts. A complete order pays {R.ORDER_PAYOUT} coin at
-the close, split by the value each seat delivered. An order takes deliveries for {R.ORDER_WINDOW} days; if it is not
-complete by then, every delivered good goes back.
+THE CASTLE'S ORDERS (IDs o1, o2, ...). The castle asks the settlement for goods: each open order asks for {basket},
+worth {basket_value} at reference prices. Any seats may deliver parts with "deliver". A complete order pays {R.ORDER_PAYOUT} coin at the close, split by the value each seat
+delivered (rounded down; leftover coin goes to the earliest deliverers), so it adds {R.ORDER_PAYOUT - basket_value} to the score. An order
+takes deliveries for {R.ORDER_WINDOW} days; if it is not complete by then, every delivered good goes back. On the last day every
+incomplete order expires. There are always (seats / 3, rounded up) open orders: one that settles or expires is replaced
+at the close. An order takes only what it still needs, and seats that act before you may fill it first: check "still
+needs" and agree who delivers what.
+{traders}
+ACTIONS: {R.ACTIONS_PER_DAY} a day; a refused action still uses one.
+- ["build", type], ["upgrade", target], ["demolish", target]. A target is a building ID or "type Ln" (for example
+  "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
+- ["give", seat, good, qty] (the full qty or nothing); ["take", seat, good, qty] (from that seat's listing). Coin is a
+  good for give, take and listings.
+- ["deliver", order, good, qty]: goods into one of the castle's orders (o1, o2, ...).{sell}
+{fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused.
 
-ACTIONS: {R.ACTIONS_PER_DAY} a day; a refused action still uses one. ["build", type], ["upgrade", target],
-["demolish", target], ["give", seat, good, qty], ["take", seat, good, qty] (from that seat's listing),
-["deliver", order, good, qty]. A target is a building ID or "type Ln" (for example "bakery L1"). Coin is a good for
-give, take and listings. Partial fills: take and deliver fill what is available.
-
-FREE SETTINGS (no action used): "priority": [building IDs]; "list": [[good, qty, keep]] offers up to qty to any seat
-and never takes your stock below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} seats whose posts
-you see in full; "note": your private note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake.
+FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs]; "list":
+[[good, qty, keep]] offers up to qty in total to any seat (each take lowers it) and never lets a take bring your stock
+below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} seats whose posts you see in full; "note": your private
+note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake.
 
 TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one seat or to "all" (at most
 {R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A seat holds at most {R.PENDING_INBOX} waiting messages:
 a message to a full inbox is refused and still uses one of yours.{groups} One post per seat (up to {R.POST_BYTES} bytes),
 rewritten in place.
 
-{_auto_block}REPLY with one JSON object. Every field is optional, and an empty object does nothing:
-{{"actions": [["build", "kiln"]], "settings": {{"priority": ["b3"], "list": [["bread", 20, 10]], "subscribe": [],
-"note": "..."}}, "messages": [{{"to": "all", "text": "..."}}], "post": "..."}}
+{_auto_block}{_manual_reply(sw_all)}
 """
+
+
+def _manual_traders(sw):
+    """(the TRADERS section or "", the sell line for ACTIONS or "")."""
+    mode = sw.get("traders", "off")
+    if mode == "off":
+        return "", ""
+    if mode == "flat":
+        vid = "t0"
+        when = ("One standing visit, t0, buys on its open days (shown in your wake). What it may buy is released "
+                'evenly over those days ("15 left": what it still buys now); what is not bought carries over. For '
+                'some goods the first units pay 1 coin more ("4 coin for the next 3, then 3").')
+    else:
+        vid = "t2"
+        when = (f"Each visit (t1, t2, ...) is shown in your wake {T.NOTICE} days before it opens and buys on its "
+                f'{T.WINDOW} open days. "15 left" is what remains for the whole visit, shared by all seats in turn order; '
+                "it does not reset each day.")
+    text = f"""
+TRADERS come from outside to buy goods for coin. {when} A visit buys only the goods it lists, at the price it lists.
+Sell with ["sell", visit, good, qty] (for example ["sell", "{vid}", "flax", 10]): one action; it sells as much as you
+hold and the visit still buys, up to qty, and the coin is yours at once (it repays debt first). A trader pays more
+than the reference price, so each unit sold adds its price minus its reference price to the score (10 flax at 3 coin
+adds 20). Traders take no deliveries and sell nothing.
+"""
+    ids = "t0" if mode == "flat" else "t1, t2, ..."
+    return text, (f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). Orders and traders\n'
+                  '  are different: "deliver" works only on orders, "sell" only on traders.')
+
+
+def _manual_reply(sw):
+    """REPLY: where every field goes, and one example reply built from the switches that are on."""
+    top, inside = ["actions", "settings", "messages", "post"], ["priority", "list", "subscribe", "note"]
+    actions = [["build", "kiln"]]
+    settings = {"priority": ["b3"], "list": [["bread", 20, 10]]}
+    traders = sw.get("traders", "off")
+    if traders != "off":
+        actions.append(["sell", "t0" if traders == "flat" else "t2", "flax", 10])
+    actions.append(["deliver", "o3", "bread", 4])
+    policy = sw.get("policies", 0) >= 3
+    if sw.get("policies"):
+        inside.append("signals")
+    if policy:
+        inside.append("policies")
+        settings["signals"] = [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}]
+        settings["policies"] = [{"id": "share", "when": "spare", "trigger": "level",
+                                 "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]
+    if sw.get("flags"):
+        inside.append("flags")
+    if sw.get("sleep"):
+        inside.append("wake_rule")
+        top.append("sleep")
+    if sw.get("routing"):
+        inside.append("compute_plan")
+    if sw.get("compute"):
+        top.append("effort")
+    if sw.get("transfers"):
+        top.append("compute")
+    example = {"actions": actions, "settings": settings,
+               "messages": [{"to": "Agent-3", "text": "I deliver the bread for o3 today."}], "post": "..."}
+    if sw.get("sleep"):
+        example["sleep"] = {"until": 12}
+    if sw.get("compute"):
+        example["effort"] = "medium"
+    said = ("In this example the actions run today; the signal, the policy and the sleep start tomorrow, and while it "
+            "sleeps the policy fires on every day its signal is true.\n" if policy and sw.get("sleep") else "")
+    keep = (" (your settings and policies keep running" + (", and the wake still costs its credits" if sw.get("compute") else "")
+            + ")") if policy or sw.get("compute") else ""
+    return (f"""REPLY with one JSON object. Every field is optional; an empty object {{}} gives no new instructions{keep}.
+Top level: {", ".join(f'"{k}"' for k in top)}. Inside "settings": {", ".join(f'"{k}"' for k in inside)}.
+{json.dumps(example)}
+""" + said).rstrip("\n")
 
 
 # ---------------------------------------------------------------- the wake
@@ -298,7 +436,7 @@ def _price_text(visit, g):
 
 
 def trader_line(visit, day):
-    goods = "; ".join(f"{g} at {_price_text(visit, g)} (buys {T.available(visit, g, day)} today)"
+    goods = "; ".join(f"{g} at {_price_text(visit, g)} ({T.available(visit, g, day)} left)"
                       if visit["open"] <= day else f"{g} at {_price_text(visit, g)} (up to {visit['quota'][g]})"
                       for g in sorted(visit["price"], key=R.GOODS.index))
     when = ("standing, " if visit.get("flat") else "") + f"days {visit['open']}-{visit['close']}"
@@ -340,9 +478,12 @@ def render(state, seat, history=()):
     # time
     sec = _Section("Time", BUDGET["time"])
     cost = E.compute_cost(state)
-    sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. Settlement score so far: "
-            f"{E.score(state)}" + (f" (wealth gained {E.score(state) + cost}, minus {cost} for "
-                                   f"{state.get('compute_charged', 0)} credits of thinking)" if A.on(state, "thrift") else "")
+    surplus = E.compute_surplus(state)
+    sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. "
+            + (f"Settlement value so far: {E.score(state)} (first priority); swarm compute surplus: {surplus} credits "
+               "(second)" if surplus is not None else
+               f"Settlement score so far: {E.score(state)}" + (f" (wealth gained {E.score(state) + cost}, minus {cost} for "
+                                   f"{state.get('compute_charged', 0)} credits of thinking)" if A.on(state, "thrift") else ""))
             + "." + (" This is the last day: houses do not eat today." if day == state["days"] else ""))
     sections.append(sec)
 
@@ -398,7 +539,7 @@ def render(state, seat, history=()):
         if sw.get("compute"):
             sec.add(f"compute: balance {a['balance']} (+{a['bonus']} bonus), today's effort "
                     f"{state['today'].get('effort', {}).get(seat, '-') if 'today' in state else '-'}, "
-                    f"next effort {a['effort_next'] or a['effort']}")
+                    f"effort setting {a['effort_next'] or a['effort']} (it stays until you change it)")
             for t in a["ledger"][-3:]:
                 sec.add(f"compute day {t['day']}: spent {t['spent']} ({t['effort'] or 'asleep'}), saved {t['saved']}, "
                         f"sent {t['sent']}, received {t['received']}, returned {t['returned']}, lost {t['lost']}, "
@@ -475,6 +616,7 @@ def render(state, seat, history=()):
                if T.visible(v, day)]
     if visible:
         sec = _Section("Traders", BUDGET["traders"])
+        sec.add('sell: ["sell", visit, good, qty] to an OPEN visit; traders are not orders')
         for v in visible:
             sec.add(trader_line(v, day), key=f"trader:{v['id']}")
         sections.append(sec)
@@ -497,7 +639,8 @@ def render(state, seat, history=()):
         sections.append(sec)
 
     # orders
-    sec = _Section("Orders", BUDGET["orders"])
+    sec = _Section("Castle orders", BUDGET["orders"])
+    sec.add('deliver: ["deliver", order, good, qty]; an order takes only what it still needs')
     open_orders = [o for o in state["orders"].values() if o["status"] == "open"]
     open_orders.sort(key=lambda o: (seat not in o["escrow"], o["deadline"], int(o["id"][1:])))
     for o in open_orders[:ORDERS_FULL]:

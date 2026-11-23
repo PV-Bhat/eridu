@@ -95,8 +95,8 @@ export function OrderCard({ id, state, onClose }: { id: string; state: DayState;
   const o = state.orders.find((x) => x.id === id);
   if (!o) return null;
   return (
-    <aside class="city-card" aria-label={`Commission ${o.id}`}>
-      <Head title="Commission" sub={o.id} icon="commission" onClose={onClose} />
+    <aside class="city-card" aria-label={`The castle's order ${o.id}`}>
+      <Head title="Castle order" sub={o.id} icon="commission" onClose={onClose} />
       <dl>
         <dt>state</dt><dd>{o.status}</dd>
         <dt>due</dt><dd>day <b>{o.deadline}</b></dd>
@@ -156,8 +156,8 @@ export function StockCard({ seat, layout, stock, money, onClose }: { seat: strin
   );
 }
 
-const KIND: Record<string, string> = { give: "gift", take: "take", escrow_in: "commission delivery", sale: "trader sale" };
-const placeName = (name: string) => (name === "plaza" ? "the market" : name === "gate" ? "the docks" : agentName(name));
+const KIND: Record<string, string> = { give: "gift", take: "take", escrow_in: "delivery to the castle", sale: "trader sale" };
+const placeName = (name: string) => (name === "plaza" ? "the castle" : name === "gate" ? "the docks" : agentName(name));
 
 /** The trades behind a path hex: every pair of places whose path runs over it, and what moved between them. */
 export function PathCard({ pairs, trades, onClose }: { pairs: readonly string[]; trades: ReadonlyMap<string, Trade>; onClose: () => void }) {

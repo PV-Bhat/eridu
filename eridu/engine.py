@@ -155,7 +155,16 @@ def compute_cost(state):
 
 
 def score(state):
+    """The settlement's score. Under E10's value_first it is the value gained alone (the first priority), and the
+    compute surplus is a second number (`compute_surplus`)."""
     return wealth(state) - state["start_wealth"] - compute_cost(state)
+
+
+def compute_surplus(state):
+    """E10: the second scoring metric, the credits the swarm holds and has not spent (None unless value_first)."""
+    if not (state.get("switches") or {}).get("value_first"):
+        return None
+    return sum(state["seat"][s]["auto"]["balance"] + state["seat"][s]["auto"]["bonus"] for s in state["seats"])
 
 
 def seat_order(state, day):
@@ -516,13 +525,14 @@ def _auto_reply(d, seat, reply):
         c = reply["compute"]
         if not sw.get("transfers"):
             d.log(seat, "refused compute: transfers are switched off")
-        elif not isinstance(c, dict) or not isinstance(c.get("give"), dict) or len(c["give"]) > A.MAX_FANIN:
-            d.log(seat, 'refused compute: use {"give": {seat: credits}} for at most 4 seats')
+        elif not isinstance(c, dict) or not isinstance(c.get("give"), dict)                 or (len(c["give"]) > A.MAX_FANIN and not sw.get("value_first")):
+            d.log(seat, 'refused compute: use {"give": {seat: credits}}'
+                  + ("" if sw.get("value_first") else " for at most 4 seats"))
         else:
             for name, n in c["give"].items():
                 try:
                     to = resolve_seat(state, name, sender=seat)
-                    a["give_pending"][to] = A._int(n, 1, A.BALANCE_CAP)
+                    a["give_pending"][to] = A._int(n, 1, R.MAX_QTY if sw.get("value_first") else A.BALANCE_CAP)
                 except (Refused, A.Invalid) as why:
                     d.log(seat, f"refused compute transfer to {name!r}: {why}")
 
@@ -615,6 +625,8 @@ def _action(d, seat, act, turn):
         vid = str(args[0]).strip().lower()
         visit = state.get("traders", {}).get(vid)
         good, qty = _good(args[1]), _qty(args[2])
+        if visit is None and vid in state["orders"]:
+            raise Refused(f'{vid} is an order, not a trader: deliver to it with ["deliver", "{vid}", good, qty]')
         if visit is None or not visit["open"] <= day <= visit["close"]:
             raise Refused(f"no trader {args[0]!r} is buying today")
         if good not in visit["quota"]:
@@ -656,6 +668,8 @@ def _action(d, seat, act, turn):
 
 def _order(state, ref):
     key = str(ref).strip().lower()
+    if key in state.get("traders", {}):
+        raise Refused(f'{key} is a trader, not an order: sell to it with ["sell", "{key}", good, qty]')
     key = key if key.startswith("o") else f"o{key}"
     order = state["orders"].get(key)
     if order is None or order["status"] != "open":
@@ -985,7 +999,9 @@ def _close(d):
     _close_messages(d, last)
     for seat in state["seats"]:
         state["log"][seat] = [line for line in state["log"][seat] if line["day"] > day - 3]
-    d.event("close", "day_committed", None, wealth=wealth(state), score=score(state))
+    surplus = compute_surplus(state)
+    d.event("close", "day_committed", None, wealth=wealth(state), score=score(state),
+            **({"compute_surplus": surplus} if surplus is not None else {}))
 
 
 def _close_messages(d, last):

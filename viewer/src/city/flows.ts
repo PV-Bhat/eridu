@@ -28,8 +28,8 @@ export const FLOW_KINDS: readonly { kind: FlowKind; label: string }[] = [
   { kind: "consumption", label: "consumption: drops into the house" },
   { kind: "transfer", label: "manual give or take (actions): a round dot from the giver's district to the receiver's" },
   { kind: "auto_gift", label: "automatic policy gift (policies): a diamond from the giver's district to the receiver's" },
-  { kind: "escrow_in", label: "delivery to a commission: district to plaza" },
-  { kind: "escrow_out", label: "goods returned by an expired commission: plaza to district" },
+  { kind: "escrow_in", label: "delivery to the castle: district to castle" },
+  { kind: "escrow_out", label: "goods the castle returned (an order expired): castle to district" },
   { kind: "payout", label: "payout: plaza to each contributor" },
   { kind: "sale", label: "sale to a trader: goods from the district to the gate, coin back" },
 ];
@@ -154,7 +154,7 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     drawn[kind] = (drawn[kind] ?? 0) + 1;
     const [from, to] = ends;
     const lift = hub ? 2 + 0.18 * Math.hypot(from[0] - to[0], from[2] - to[2]) + wobble : 0;
-    // Goods a seat sends go by cart along the path: to another seat, to the market for a commission, to the docks
+    // Goods a seat sends go by cart along the path: to another seat, to the castle for an order, to the docks
     // for a trader. What comes back (coin, a payout, returned goods) is drawn as an icon in the air.
     const way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
       : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
@@ -163,7 +163,7 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`, by = e.phase === "policies" ? "rule" : "agent";
       const sender = `${agentName(e.seat)}${by === "rule" ? "'s rule" : ""}`;
       told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
-        : kind === "escrow_in" ? { text: `${sender} → the market · ${amount} for commission ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
+        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
         : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
     }
     perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift, way, told });

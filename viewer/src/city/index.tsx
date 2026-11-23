@@ -17,8 +17,8 @@ import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
-import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
-import { addTrades, copyTrades, pathTiles, route, seedOf, type Trades } from "./land";
+import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
+import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
 import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
@@ -52,6 +52,12 @@ async function tradesThrough(run: Run, day: number): Promise<Trades> {
   return cache.get(Math.max(0, day))!;
 }
 
+/** Hexes of the city's ground that carry no grass: the river's, the shipyard's and the trader market's. */
+function bareHexes(layout: CityLayout, seed: number): Set<string> {
+  const yard = shipyardHex(layout, seed), market = marketHex(layout, seed);
+  return new Set([...landscape(layout, seed).riverKeys, ...[yard, market].flatMap((h) => (h ? [`${h[0]},${h[1]}`] : []))]);
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const usable = (s: unknown): s is Snapshot => isRecord(s) && isRecord(s.buildings) && isRecord(s.seats) && isRecord(s.orders);
 
@@ -74,7 +80,7 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
     return { status: "missing", day, message: `The snapshot of day ${day} could not be read or is incomplete (${dayFile("snapshots", day)}; it needs seats, buildings and orders), so the city of this day cannot be drawn.` };
   }
   const notes: string[] = [];
-  let layout = from >= 0 ? cache.get(from)! : emptyLayout(seats);
+  let layout = from >= 0 ? cache.get(from)! : emptyLayout(seats, seaDirection(seedOf(String(run.manifest.run_id))));
   const gaps: number[] = [];
   for (let d = from + 1; d <= day; d++) {
     const s = await get(d);
@@ -108,9 +114,15 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
 function useCityDay(run: Run, day: number): CityDay {
   const [state, setState] = useState<CityDay>({ status: "loading", day });
   useEffect(() => {
-    let live = true;
+    let live = true, tries = 0;
+    // A run in progress is exported again every few seconds: a read that lands while its files are swapped fails, so
+    // a failed day of a live run is tried again a few times before the failure is shown.
+    const again = () => run.manifest.status === "in progress" && tries++ < 5 && (setTimeout(attempt, 3000), true);
+    const attempt = () => loadDay(run, day).then(
+      (s) => { if (live && !(s.status === "missing" && again())) setState(s); },
+      (err: unknown) => { if (live && !again()) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
     setState({ status: "loading", day });
-    loadDay(run, day).then((s) => { if (live) setState(s); }, (err: unknown) => { if (live) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
+    void attempt();
     return () => { live = false; };
   }, [run, day]);
   return state;
@@ -202,8 +214,9 @@ export function CityView(props: {
   const beat = ok ? Math.min(phases.length, Math.floor(at)) : phases.length;
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
-    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles }),
-    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles]);
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
+      bare: bareHexes(shown.layout, seed) }),
+    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
   const flows = useMemo(() => {
     if (!shown || !anchors) return null;
@@ -249,6 +262,13 @@ export function CityView(props: {
   }, [fixed]);
   useEffect(() => { if (frame) scene.current?.setFrame(frame); }, [frame]);
   useEffect(() => { scene.current?.setFlows(flows); }, [flows]);
+  // The day's trader ships: every visit announced or open at its start or its end.
+  const ships = useMemo(() => {
+    if (!shown || !anchors) return [];
+    const seen = new Map([...stateAt(shown, phases, 0).visits, ...stateAt(shown, phases, phases.length).visits].map((v) => [v.visit.id, v.visit]));
+    return shipTracks(anchors, [...seen.values()], shown.day, phases.length);
+  }, [shown, anchors, phases]);
+  useEffect(() => { scene.current?.setShips(ships); }, [ships]);
   useEffect(() => { scene.current?.setRings(advanced); }, [advanced]);
   useEffect(() => { scene.current?.setClock(at, phases.length); }, [at, phases]);
 
@@ -425,7 +445,7 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("asleep")}asleep</li>
         <li>{mark("starved")}red: starved</li>
         <li>{mark("trader")}ship: a trader (out at sea: on its way)</li>
-        <li>{mark("commission")}crates at the market: commissions</li>
+        <li>{mark("commission")}crates in the castle: what it asks for</li>
         <li><i class="k-path" />path: these places have traded</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>

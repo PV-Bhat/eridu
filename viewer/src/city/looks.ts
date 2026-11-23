@@ -155,8 +155,12 @@ export const knownType = (type: string): boolean => type in LOOKS;
 /** Other pieces of the scene. */
 export const TILE_MODEL = "hex_grass";
 export const YARD_MODEL = "building_dirt";
-export const MARKET_MODEL = RED("market");
-export const TOWNHALL_MODEL = RED("townhall"); // the middle of the plaza: no seat's colour means anything here
+// The plaza is the castle's courtyard: the castle asks for goods (the game's orders), and its crates stand inside its
+// wall. Red, like the harbour: no seat's colour means anything here.
+export const CASTLE_MODEL = "building_castle_red";
+export const CASTLE_TOWERS = ["building_tower_A_red", "building_tower_B_red"] as const;
+export const CASTLE_BANNER = "banner_red_full";
+export const STABLES_MODEL = "building_stables_red"; // the castle's stable, in its courtyard
 export const WELL_MODEL = RED("well");
 export const DOCKS_MODEL = RED("docks");
 export const SHIPYARD_MODEL = RED("shipyard");
@@ -180,6 +184,7 @@ export const FENCE_MODEL = "fence_wood_straight"; // along sides of a field's he
 export const STONE_FENCE_MODEL = "fence_stone_straight"; // plaza perimeter curb
 export const CART_MODEL = "wheelbarrow";
 export const PLAZA_PROPS = ["tent", "pallet", "flag_red"] as const;
+export const MARKET_TENT = "building_tent_blue"; // a docked trader's market on the shore: blue, a visitor's colour
 /** Quiet dressing beside a workshop: decoration only. */
 export const DRESSING_MODELS = ["sack", "barrel"] as const;
 
@@ -198,11 +203,55 @@ export const LAND_MODELS = [
   "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
   "waterplant_A", "waterplant_B", "waterplant_C", "waterlily_A", "waterlily_B",
   "boat", "boatrack", "anchor", "crate_long_A",
-  "hex_river_A_curvy",
+  "hex_river_A_curvy", "hex_river_crossing_A", "hex_river_crossing_B",
   ...COAST_LETTERS.map((l) => `hex_coast_${l}`),
   ...LETTERS.map((l) => `hex_road_${l}`),
   ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
 ] as const;
+
+/**
+ * Loose nature (KayKit Forest Nature Pack): trees, bushes, grass tufts and rocks scattered inside land hexes. Each
+ * model's scale brings it to the hex pack's size (its trees are about four times taller than the hex pack's).
+ */
+export interface NatureLook { model: string; scale: number }
+export const NATURE = {
+  // two kinds of stand: round broadleaf trees and tall narrow ones; a wood is mostly one kind
+  broadleaf: [
+    { model: "Tree_1_A_Color1", scale: 0.3 }, { model: "Tree_1_B_Color1", scale: 0.25 },
+    { model: "Tree_3_A_Color1", scale: 0.34 }, { model: "Tree_3_B_Color1", scale: 0.28 },
+  ],
+  tall: [
+    { model: "Tree_2_A_Color1", scale: 0.27 }, { model: "Tree_2_B_Color1", scale: 0.21 }, { model: "Tree_2_C_Color1", scale: 0.18 },
+    { model: "Tree_4_A_Color1", scale: 0.24 }, { model: "Tree_4_B_Color1", scale: 0.19 },
+  ],
+  bare: [{ model: "Tree_Bare_1_A_Color1", scale: 0.36 }, { model: "Tree_Bare_1_B_Color1", scale: 0.33 }, { model: "Tree_Bare_2_A_Color1", scale: 0.28 }],
+  bushes: [
+    { model: "Bush_1_B_Color1", scale: 0.5 }, { model: "Bush_1_C_Color1", scale: 0.38 }, { model: "Bush_2_A_Color1", scale: 0.5 },
+    { model: "Bush_2_B_Color1", scale: 0.36 }, { model: "Bush_2_C_Color1", scale: 0.24 }, { model: "Bush_3_A_Color1", scale: 0.48 },
+    { model: "Bush_3_B_Color1", scale: 0.4 }, { model: "Bush_4_A_Color1", scale: 0.55 }, { model: "Bush_4_B_Color1", scale: 0.42 },
+  ],
+  grass: [
+    { model: "Grass_1_A_Color1", scale: 0.42 }, { model: "Grass_1_B_Color1", scale: 0.4 }, { model: "Grass_1_C_Color1", scale: 0.36 },
+    { model: "Grass_1_D_Color1", scale: 0.34 },
+  ],
+  reeds: [{ model: "Grass_2_A_Color1", scale: 0.34 }, { model: "Grass_2_B_Color1", scale: 0.32 }, { model: "Grass_2_C_Color1", scale: 0.3 }],
+  // rocks by size: pebbles, stones and boulders, scaled by width
+  pebbles: [
+    { model: "Rock_1_A_Color1", scale: 0.33 }, { model: "Rock_1_B_Color1", scale: 0.34 }, { model: "Rock_1_C_Color1", scale: 0.33 },
+    { model: "Rock_2_A_Color1", scale: 0.9 }, { model: "Rock_2_B_Color1", scale: 0.32 },
+  ],
+  stones: [
+    { model: "Rock_1_D_Color1", scale: 0.36 }, { model: "Rock_1_E_Color1", scale: 0.38 }, { model: "Rock_1_F_Color1", scale: 0.42 },
+    { model: "Rock_2_C_Color1", scale: 0.32 }, { model: "Rock_3_A_Color1", scale: 0.45 }, { model: "Rock_3_B_Color1", scale: 0.5 },
+    { model: "Rock_3_C_Color1", scale: 0.5 }, { model: "Rock_3_D_Color1", scale: 0.46 }, { model: "Rock_3_E_Color1", scale: 0.36 },
+    { model: "Rock_3_F_Color1", scale: 0.36 },
+  ],
+  boulders: [
+    { model: "Rock_2_D_Color1", scale: 0.4 }, { model: "Rock_3_G_Color1", scale: 0.4 }, { model: "Rock_3_H_Color1", scale: 0.38 },
+    { model: "Rock_3_J_Color1", scale: 0.38 }, { model: "Rock_3_K_Color1", scale: 0.3 },
+  ],
+} satisfies Record<string, readonly NatureLook[]>;
+export const NATURE_MODELS = Object.values(NATURE).flat().map((n) => n.model);
 
 /** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
 export interface PileLook { model: string; scale: number; lift?: number }
@@ -231,11 +280,11 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, MARKET_MODEL, TOWNHALL_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
+  TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
-  ...LAND_MODELS,
+  ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];
 

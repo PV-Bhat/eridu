@@ -9,7 +9,9 @@
 // lanes between districts and on the meadow, from yard to yard, and never on a hex a building or pawn stands on.
 
 import type { ObserverEvent } from "../events.gen";
-import { DIRS, DOOR_HEX, groundTiles, hexDistance, hexPosition, homeCell, YARD_HEX, type Cell, type CityLayout } from "./layout";
+import { DIRS, DOOR_HEX, emptyLayout, groundTiles, hexDistance, hexPosition, homeCell, plannedLayout, YARD_HEX, type Cell,
+  type CityLayout } from "./layout";
+import { NATURE, type NatureLook } from "./looks";
 
 export type Hex = readonly [number, number];
 const key = (q: number, r: number) => `${q},${r}`;
@@ -83,7 +85,7 @@ const dirOf = (from: Hex, to: Hex) => DIRS.findIndex(([dq, dr]) => from[0] + dq 
  * The side the sea lies on, as a direction on the ground. Picked deterministically from the seed within the
  * camera-facing front arc (+45° ± 65°) so the harbour and sea sit cleanly in front while mountains frame the back.
  */
-function seaDirection(seed: number): { angle: number; x: number; z: number; riverSide: number } {
+export function seaDirection(seed: number): { angle: number; x: number; z: number; riverSide: number } {
   const angle = Math.PI / 4 + (chance(seed, 0, 0, 1) - 0.5) * 2.25;
   const riverSide = chance(seed, 0, 0, 2) < 0.5 ? -1 : 1;
   return { angle, x: Math.cos(angle), z: Math.sin(angle), riverSide };
@@ -91,6 +93,13 @@ function seaDirection(seed: number): { angle: number; x: number; z: number; rive
 
 export interface Harbour { gate: Hex; docks: Hex; side: number; shore: number }
 const harbours = new WeakMap<CityLayout, Map<number, Harbour>>();
+const starts = new Map<string, CityLayout>();
+
+/** The city of day 0 for any later layout of the same run: what the harbour, the routes and the land plan are made from. */
+export function startOf(layout: CityLayout): CityLayout {
+  const k = `${layout.seats.join("\u0001")}|${layout.away ? `${layout.away.x},${layout.away.z}` : ""}`;
+  return starts.get(k) ?? starts.set(k, emptyLayout(layout.seats, layout.away)).get(k)!;
+}
 
 /**
  * Where traders land: the hex of the meadow's outer ring nearest the sea is the gate, and the docks stand on the
@@ -98,6 +107,7 @@ const harbours = new WeakMap<CityLayout, Map<number, Harbour>>();
  * the water begins. Decoration, like every position.
  */
 export function harbour(layout: CityLayout, seed = 0): Harbour {
+  layout = startOf(layout); // the harbour stays where it was on day 0, however the city grows
   const cache = harbours.get(layout) ?? harbours.set(layout, new Map()).get(layout)!;
   const cached = cache.get(seed);
   if (cached) return cached;
@@ -126,7 +136,7 @@ export function harbour(layout: CityLayout, seed = 0): Harbour {
 
 // ---------------------------------------------------------------- the landscape
 
-export type LandTone = "meadow" | "forest" | "highland" | "coast" | "river" | "shallow" | "water" | "hill" | "tree" | "dressing" | "plain";
+export type LandTone = "meadow" | "forest" | "highland" | "coast" | "river" | "shallow" | "water" | "hill" | "tree" | "nature" | "dressing" | "plain";
 
 export interface LandPiece {
   model: string;
@@ -146,14 +156,88 @@ export interface Land {
   /** Where ships lie when their trader is open, nearest the docks first; and where they wait out at sea. */
   moorings: Hex[];
   offing: Hex[];
+  /** The river's hexes, as "q,r": the city draws no ground tile where its ground lies on the river. */
+  riverKeys: ReadonlySet<string>;
+}
+
+type TileKind = "sea" | "river" | "coast" | "land";
+interface Plan {
+  tiles: Map<string, { hex: Hex; kind: TileKind; pieces: LandPiece[] }>;
+  riverTile: Map<string, { model: string; turn: number }>;
+  river: Hex[];
+  sea: Hex[];
+  moorings: Hex[];
+  offing: Hex[];
 }
 
 const lands = new WeakMap<CityLayout, Map<number, Land>>();
+const plans = new WeakMap<CityLayout, Map<number, Plan>>();
+// The harbour's buildings and props: the clearing round the city never removes them.
+const HARBOUR_PIECES: ReadonlySet<string> = new Set(["building_docks_red", "building_shipyard_red", "building_watchtower_red", "boatrack", "anchor", "crate_long_A"]);
+// Where an annex lane crosses the river, the river tile with a crossing.
+const CROSSING: Record<string, string> = { hex_river_A: "hex_river_crossing_A", hex_river_A_curvy: "hex_river_crossing_A", hex_river_B: "hex_river_crossing_B" };
 const apart = (a: Hex, b: Hex) => hexDistance(a[0], a[1], b[0], b[1]);
 
-/** The land and the sea beyond the settlement's meadow. The same layout and seed always give the same land. */
+/**
+ * The land and the sea beyond the settlement's meadow. The land is planned once per run (`plan`); a growing city only
+ * clears it: nothing stands on the city's ground (an annex lane on the river gets a bridge), and a one-hex ring round
+ * the ground is flat grass. The same layout and seed always give the same land, and a city that grows never moves a
+ * tree, a rock, the river or the coast outside the ground it takes and that ring.
+ */
 export function landscape(layout: CityLayout, seed: number): Land {
   const cache = lands.get(layout) ?? lands.set(layout, new Map()).get(layout)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const planned = plan(startOf(layout), seed);
+  const ground = new Map(groundTiles(layout).map((t) => [key(t.q, t.r), t.kind]));
+  const ring = new Set<string>();
+  for (const k of ground.keys()) {
+    const [q, r] = k.split(",").map(Number) as [number, number];
+    for (const [dq, dr] of DIRS) if (!ground.has(key(q + dq, r + dr))) ring.add(key(q + dq, r + dr));
+  }
+  const pieces: LandPiece[] = [];
+  for (const [k, t] of planned.tiles) {
+    const at = hexPosition(t.hex[0], t.hex[1]);
+    if (ground.has(k)) {
+      const river = planned.riverTile.get(k);
+      if (river) {
+        const model = ground.get(k) === "lane" ? CROSSING[river.model] ?? river.model : river.model;
+        pieces.push({ model, ...at, y: 0, turn: river.turn, scale: 1, tone: "river", detail: false });
+      }
+      continue;
+    }
+    const harbourPieces = t.pieces.filter((p) => HARBOUR_PIECES.has(p.model)); // the harbour stays, cleared or not
+    if (ring.has(k) && harbourPieces.length) {
+      pieces.push(...t.pieces.filter((p) => p.model.startsWith("hex_") || HARBOUR_PIECES.has(p.model)));
+      continue;
+    }
+    if (ring.has(k) && t.kind === "land") {
+      // cleared and flat: grass, a couple of tufts
+      pieces.push({ model: "hex_grass", ...at, y: 0, turn: 0, scale: 1, tone: "meadow", detail: false });
+      for (const g of meadowGreenery(t.hex[0], t.hex[1], true)) {
+        pieces.push({ model: g.model, x: g.x, y: 0, z: g.z, turn: g.turn, scale: g.scale, tone: "nature", detail: true });
+      }
+      continue;
+    }
+    if (ring.has(k) && t.kind === "coast") {
+      pieces.push(t.pieces[0]!); // the shore tile, nothing on it
+      continue;
+    }
+    pieces.push(...t.pieces);
+  }
+  const land: Land = { pieces, river: planned.river, sea: planned.sea, moorings: planned.moorings, offing: planned.offing,
+    riverKeys: new Set(planned.riverTile.keys()) };
+  cache.set(seed, land);
+  return land;
+}
+
+/**
+ * The land of a run, planned around its day-0 city and the reserve ring of annex slots (`plannedLayout`): the reserve
+ * is kept flat and dry (the river may cross its lanes and meadow, never its districts), so the city grows outwards
+ * into it without the land changing. Each piece is filed under its hex, so the city can clear hex by hex.
+ */
+function plan(layout: CityLayout, seed: number): Plan {
+  const cache = plans.get(layout) ?? plans.set(layout, new Map()).get(layout)!;
   const cached = cache.get(seed);
   if (cached) return cached;
 
@@ -167,12 +251,16 @@ export function landscape(layout: CityLayout, seed: number): Land {
   const steps = new Map<string, number>();
   let maxSettlementR = 0;
   let bfsRim: Hex[] = [];
-  for (const t of groundTiles(layout)) {
+  for (const t of groundTiles(layout)) ground.add(key(t.q, t.r));
+  const reserve = new Set<string>(), reserveDistricts = new Set<string>();
+  for (const t of groundTiles(plannedLayout({ ...layout, away: layout.away ?? dir }))) { // never towards the sea
     const k = key(t.q, t.r);
-    ground.add(k);
     steps.set(k, t.out);
     maxSettlementR = Math.max(maxSettlementR, hexDistance(0, 0, t.q, t.r));
     if (t.kind === "meadow" && t.out === 2) bfsRim.push([t.q, t.r]);
+    if (ground.has(k)) continue;
+    reserve.add(k);
+    if (t.kind !== "lane" && t.kind !== "meadow") reserveDistricts.add(k);
   }
   const docksR = hexDistance(0, 0, port.docks[0], port.docks[1]);
   const border = layout.cells.length > 25 ? 6 : 8;
@@ -217,7 +305,7 @@ export function landscape(layout: CityLayout, seed: number): Land {
     // Gentle cove curve: quiet near the harbour, organic sweep along the flanks.
     const coveFactor = Math.min(1, Math.max(0, (nearDocks - 2) / 4));
     const wave = coveFactor * (2.2 * Math.sin(perp * 0.085 + phase1) + 1.3 * Math.cos(perp * 0.17 + phase2));
-    if (a >= port.shore + wave) sea.set(k, h);
+    if (a >= port.shore + wave && !reserve.has(k)) sea.set(k, h);
   }
 
   // Smooth the coastline so every coastal land hex cleanly matches one of `hex_coast_A..D` (no isolated spikes).
@@ -231,7 +319,7 @@ export function landscape(layout: CityLayout, seed: number): Land {
         if (sea.has(key(h[0] + DIRS[d]![0], h[1] + DIRS[d]![1]))) { mask |= 1 << d; wetN++; }
       }
       if (!sea.has(k)) {
-        if (wetN > 0 && !coastTile(mask)) toSea.push(h);
+        if (wetN > 0 && !coastTile(mask) && !reserve.has(k)) toSea.push(h);
       } else {
         // Fill tiny 1-hex inland puddles surrounded on 5+ sides by land.
         if (wetN <= 1 && apart(h, port.docks) > 2) toLand.push(k);
@@ -295,11 +383,11 @@ export function landscape(layout: CityLayout, seed: number): Land {
     if (mouthGoals.has(hk)) { mouthReached = here; break; }
     for (const [dq, dr] of DIRS) {
       const next: Hex = [here[0] + dq, here[1] + dr], nk = key(...next);
-      if (!hexes.has(nk) || sea.has(nk) || harbourArea.has(nk)) continue;
+      if (!hexes.has(nk) || sea.has(nk) || harbourArea.has(nk) || reserveDistricts.has(nk)) continue;
       if (!mouthGoals.has(nk) && apart(next, port.docks) < 3) continue;
       const d = distOut(next);
       // Stay cleanly clear of the meadow (prefer d >= 4) and gently away from the very edge once inside the valley.
-      const bandPenalty = d <= 3 ? 6 : d <= 6 ? 1.0 : 2.6;
+      const bandPenalty = reserve.has(nk) ? 2.4 : d <= 3 ? 6 : d <= 6 ? 1.0 : 2.6;
       const wobble = 0.65 * chance(seed, next[0], next[1], 19);
       const nextCost = bestVal + bandPenalty + wobble;
       if (nextCost < (rCost.get(nk) ?? Infinity)) {
@@ -337,7 +425,8 @@ export function landscape(layout: CityLayout, seed: number): Land {
       const nk = key(h[0] + dq, h[1] + dr);
       return sea.has(nk) || riverAt.has(nk);
     });
-    if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3) {
+    const besideReserve = reserve.has(k) || DIRS.some(([dq, dr]) => reserve.has(key(h[0] + dq, h[1] + dr)));
+    if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3 || besideReserve) {
       elev.set(k, 0);
       continue;
     }
@@ -345,26 +434,53 @@ export function landscape(layout: CityLayout, seed: number): Land {
     const d = distOut(h);
     const p = hexPosition(h[0], h[1]);
     const n = smoothNoise(seed, p.x, p.z, 9.5, 21);
+    const ridge = smoothNoise(seed, p.x, p.z, 13, 41); // where the ranges run: a few stretches of the rim, never all of it
     const inland = alongPos(p.x, p.z) < backThreshold;
-    if (inland && d >= 5 && (rHex >= worldR - 1 || (rHex === worldR - 2 && n > 0.62))) {
+    const rim = rHex >= worldR - 2;
+    if (inland && d >= 5 && rim && ridge > 0.6) {
       elev.set(k, 2);
-    } else if (inland && d >= 4 && (rHex >= worldR - 3 || (d >= 5 && n > 0.56))) {
+    } else if (inland && d >= 4 && ((rHex >= worldR - 3 && ridge > 0.47) || (d >= 5 && n > 0.66))) {
       elev.set(k, 1);
     } else {
       elev.set(k, 0);
     }
   }
 
-  const pieces: LandPiece[] = [];
+  const tiles: Plan["tiles"] = new Map();
+  const riverTile: Plan["riverTile"] = new Map();
+  let pieces: LandPiece[] = [];
+  const file = (h: Hex, kind: TileKind) => {
+    const k = key(...h);
+    const t = tiles.get(k) ?? tiles.set(k, { hex: h, kind, pieces: [] }).get(k)!;
+    pieces = t.pieces;
+  };
   const put = (model: string, h: Hex, more: Partial<LandPiece> = {}) =>
     pieces.push({ model, ...hexPosition(h[0], h[1]), y: 0, turn: 0, scale: 1, tone: "dressing", detail: false, ...more });
   const putAt = (model: string, x: number, z: number, more: Partial<LandPiece> = {}) =>
     pieces.push({ model, x, y: 0, z, turn: 0, scale: 1, tone: "dressing", detail: false, ...more });
   const pick = <T,>(list: readonly T[], p: number): T => list[Math.min(list.length - 1, Math.floor(p * list.length))]!;
+  // Loose nature (the Forest Nature pack): `count` pieces spread round the hex at stable spots, each a little turned and
+  // sized differently. The first piece of a "keep" scatter stays drawn when zoomed out.
+  const scatter = (h: Hex, list: readonly NatureLook[] | ((roll: number, i: number) => NatureLook), count: number, salt: number,
+    more: Partial<LandPiece> & { inner?: number; outer?: number; keep?: boolean; sizes?: readonly [number, number] } = {}) => {
+    const { inner = 0.15, outer = 0.72, keep = false, sizes = [0.8, 1.2], ...rest } = more;
+    const c = hexPosition(h[0], h[1]), [q, r] = h;
+    const start = chance(seed, q, r, salt) * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const a = start + (i * 2 * Math.PI) / count + (chance(seed, q, r, salt + 1 + i) - 0.5) * 0.9;
+      const rad = inner + (outer - inner) * Math.sqrt(chance(seed, q, r, salt + 11 + i));
+      const roll = chance(seed, q, r, salt + 21 + i);
+      const look = typeof list === "function" ? list(roll, i) : pick(list, roll);
+      const size = sizes[0] + (sizes[1] - sizes[0]) * chance(seed, q, r, salt + 31 + i);
+      putAt(look.model, c.x + Math.cos(a) * rad, c.z + Math.sin(a) * rad,
+        { tone: "nature", detail: !(keep && i === 0), turn: chance(seed, q, r, salt + 41 + i) * 6, scale: look.scale * size, ...rest });
+    }
+  };
 
   // 1. Sea hexes (shallow turquoise near land, deep sea blue further out), boats & coastal waterplants.
   for (const [k, h] of sea) {
     const [q, r] = h;
+    file(h, "sea");
     const isShallow = DIRS.some(([dq, dr]) => {
       const nk = key(q + dq, r + dr);
       return !sea.has(nk) && (hexes.has(nk) || ground.has(nk));
@@ -386,6 +502,7 @@ export function landscape(layout: CityLayout, seed: number): Land {
 
     // River tile (with curvy straight variants & bank reeds).
     const ri = riverAt.get(k);
+    file(h, ri !== undefined ? "river" : "land");
     if (ri !== undefined) {
       const before = river[ri - 1];
       const after = river[ri + 1] ?? DIRS.map(([dq, dr]) => [q + dq, r + dr] as const).find((w) => sea.has(key(...w)));
@@ -395,6 +512,7 @@ export function landscape(layout: CityLayout, seed: number): Land {
       let model = tile?.model ?? "hex_water";
       if (model === "hex_river_A" && chance(seed, q, r, 31) < 0.55) model = "hex_river_A_curvy";
       put(model, h, { tone: tile ? "river" : "water", turn: tile?.turn ?? 0 });
+      riverTile.set(k, { model, turn: tile?.turn ?? 0 });
       if (p < 0.25 && ri > 0 && ri < river.length - 1) {
         const pos = hexPosition(q, r);
         putAt(pick(["waterplant_A", "waterplant_B", "waterlily_A"], p / 0.25), pos.x + (p - 0.12) * 1.8, pos.z + 0.15,
@@ -403,16 +521,35 @@ export function landscape(layout: CityLayout, seed: number): Land {
       continue;
     }
 
+    // Regions, from low-frequency fields: woods, rocky ground, lush ground, and which kind of tree a wood grows.
+    const pos = hexPosition(q, r);
+    const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
+    const rocky = 0.7 * smoothNoise(seed, pos.x, pos.z, 7, 51) + 0.3 * smoothNoise(seed, pos.x, pos.z, 2.6, 52);
+    const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
+    const lush = smoothNoise(seed, pos.x, pos.z, 5.5, 61) + (nearRiver ? 0.25 : 0);
+    const kind = smoothNoise(seed, pos.x, pos.z, 6, 71);
+    const stand = (roll: number) => pick(roll < 0.8 ? (kind < 0.5 ? NATURE.broadleaf : NATURE.tall) : (kind < 0.5 ? NATURE.tall : NATURE.broadleaf), roll < 0.8 ? roll / 0.8 : (roll - 0.8) / 0.2);
+    // A rock cluster: mostly pebbles and stones round one or two larger rocks; boulders only on very rocky ground.
+    const rocks = (h: Hex, count: number, salt: number, more: Parameters<typeof scatter>[4] = {}) =>
+      scatter(h, (roll, i) => pick(i === 0 && rocky > 0.66 ? NATURE.boulders : i < 2 ? NATURE.stones : NATURE.pebbles, roll),
+        count, salt, { sizes: [0.65, 1.4], ...more });
+    const greenery = (h: Hex, salt: number, more: Parameters<typeof scatter>[4] = {}) => {
+      const tufts = lush > 0.6 ? 5 : lush > 0.4 ? 4 : 3;
+      scatter(h, NATURE.grass, tufts, salt, { sizes: [0.9, 1.6], ...more });
+      const g = chance(seed, q, r, salt + 90);
+      if (g < 0.45 + lush * 0.45) scatter(h, NATURE.bushes, g < 0.3 ? 2 : 1, salt + 50, { inner: 0.3, sizes: [0.8, 1.5], ...more });
+    };
+
     // Coastal transition tile (`hex_coast_A..E`) whenever a land hex meets the sea.
     let waterMask = 0;
     for (let d = 0; d < 6; d++) if (sea.has(key(q + DIRS[d]![0], r + DIRS[d]![1]))) waterMask |= 1 << d;
     const coast = coastTile(waterMask);
     if (coast) {
+      file(h, "coast");
       put(coast.model, h, { tone: "coast", turn: coast.turn });
-      if (!harbourArea.has(k) && p < 0.14 && (coast.model === "hex_coast_A" || coast.model === "hex_coast_B")) {
-        const rock = p < 0.11;
-        put(pick(["rock_single_A", "rock_single_B", "rock_single_C", "tree_single_B"], p / 0.14), h,
-          { y: 0, turn, scale: 0.9, tone: rock ? "hill" : "tree", detail: true });
+      if (!harbourArea.has(k)) {
+        if (rocky > 0.6 && p < 0.5) rocks(h, 2 + Math.floor(p * 4), 40, { inner: 0.2, outer: 0.5 });
+        else if (p < 0.55) scatter(h, NATURE.grass, 2, 40, { inner: 0.25, outer: 0.5, sizes: [0.7, 1.2] });
       }
       continue;
     }
@@ -430,35 +567,36 @@ export function landscape(layout: CityLayout, seed: number): Land {
       }
     }
     if (innerCornerTurn >= 0 && !harbourArea.has(k)) {
+      file(h, "coast");
       put("hex_coast_E", h, { tone: "coast", turn: innerCornerTurn });
       continue;
     }
 
     const tier = elev.get(k) ?? 0;
-    const pos = hexPosition(q, r);
-    const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
-    const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
     const d = distOut(h);
 
     if (tier === 2) {
+      // A range: grassy and wooded mountains, bare rock only on the highest ridge.
+      const ridge = smoothNoise(seed, pos.x, pos.z, 13, 41);
       put("hex_grass", h, { y: 0.9, tone: "highland" });
-      if (p < 0.88) {
-        put(pick([
-          "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
-          "mountain_A_grass", "mountain_B_grass", "mountain_C_grass",
-          "mountain_A", "mountain_B", "mountain_C",
-        ], p / 0.88), h, { y: 0.9, turn, tone: "hill" });
-      } else {
-        put(pick(["hills_A_trees", "hills_B_trees", "hills_C_trees"], (p - 0.88) / 0.12), h, { y: 0.9, turn, tone: "hill" });
-      }
+      const peaks = ridge > 0.72
+        ? ["mountain_A", "mountain_B", "mountain_C", "mountain_A_grass", "mountain_B_grass", "mountain_C_grass"]
+        : ["mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees", "mountain_A_grass", "mountain_B_grass",
+          "hills_A_trees", "hills_B_trees", "hills_C_trees"];
+      put(pick(peaks, p), h, { y: 0.9, turn, tone: "hill" });
     } else if (tier === 1) {
       put("hex_grass", h, { y: 0.45, tone: "highland" });
-      if (p < 0.52) {
-        put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p / 0.52), h, { y: 0.45, turn, tone: "hill" });
-      } else if (forest > 0.44) {
-        put(pick(["trees_A_large", "trees_B_large", "trees_A_medium", "trees_B_medium"], (p - 0.52) / 0.48), h, { y: 0.45, turn, tone: "tree", detail: true });
-      } else if (p < 0.78) {
-        put(pick(["rock_single_D", "rock_single_E", "hill_single_B", "hill_single_C"], (p - 0.52) / 0.26), h, { y: 0.45, turn, tone: "hill", detail: true });
+      if (p < 0.35) {
+        put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p / 0.35), h, { y: 0.45, turn, tone: "hill" });
+      } else if (forest > 0.48) {
+        scatter(h, stand, 2 + Math.floor(p * 3), 60, { y: 0.45, keep: true, sizes: [0.65, 1.35] });
+        greenery(h, 70, { y: 0.45 });
+      } else if (rocky > 0.5) {
+        rocks(h, 3 + Math.floor(p * 3), 80, { y: 0.45 });
+        if (p > 0.8) scatter(h, NATURE.bare, 1, 85, { y: 0.45, inner: 0.4, sizes: [0.7, 1.2] });
+        scatter(h, NATURE.grass, 2, 90, { y: 0.45, sizes: [0.7, 1.2] });
+      } else {
+        greenery(h, 95, { y: 0.45 });
       }
     } else {
       // Check if this lowland hex can form a smooth sloped ramp up to an adjacent tier-1 foothill.
@@ -480,45 +618,148 @@ export function landscape(layout: CityLayout, seed: number): Land {
         put("hex_grass_sloped_low", h, { y: 0, tone: "highland", turn: slopeTurn });
         continue;
       }
-      // Cohesive woodland groves vs sunlit meadow valley.
-      const groveBoost = nearRiver ? 0.1 : d <= 3 ? -0.1 : 0.04;
+      // Woods grow in patches of one kind of tree, old and young together; their edges thin out; open ground is
+      // grass and bushes, with rocks only where the ground is rocky and reeds along the river.
+      const groveBoost = nearRiver ? 0.08 : d <= 3 ? -0.12 : 0.04;
       const density = forest + groveBoost;
-      const isWoodland = density > 0.56 && !harbourArea.has(k);
+      const isWoodland = density > 0.58 && !harbourArea.has(k);
       put("hex_grass", h, { tone: isWoodland ? "forest" : "meadow" });
       if (harbourArea.has(k)) continue;
-      if (density > 0.66) {
-        put(pick(["trees_A_large", "trees_B_large", "trees_A_medium", "trees_B_medium"], p), h, { turn, tone: "tree", detail: d <= 4 });
-      } else if (density > 0.56) {
-        put(pick(["trees_A_medium", "trees_B_medium", "trees_A_small", "trees_B_small"], p), h, { turn, tone: "tree", detail: true });
-      } else if (density > 0.49 && p < 0.55) {
-        put(pick(["trees_A_small", "trees_B_small", "tree_single_A", "tree_single_B"], p / 0.55), h, { turn, tone: "tree", detail: true });
-      } else if (p < 0.13) {
-        const isTree = p < 0.05;
-        put(pick(["tree_single_A", "tree_single_B", "rock_single_A", "rock_single_B", "rock_single_C", "hill_single_A"], p / 0.13),
-          h, { turn, tone: isTree ? "tree" : "hill", detail: true });
+      if (density > 0.68) {
+        if (p < 0.3) put(pick(["trees_A_large", "trees_B_large"], p / 0.3), h, { turn, tone: "tree", detail: d <= 4 });
+        else scatter(h, stand, 3 + Math.floor(p * 3), 100, { keep: d > 4, sizes: [0.6, 1.4] });
+        scatter(h, NATURE.bushes, 1 + Math.floor(p * 2), 110, { inner: 0.5, outer: 0.82, sizes: [0.7, 1.3] });
+      } else if (density > 0.58) {
+        scatter(h, stand, 2 + Math.floor(p * 2), 120, { keep: true, sizes: [0.6, 1.35] });
+        greenery(h, 130);
+      } else if (density > 0.5 && p < 0.6) {
+        scatter(h, stand, 1, 150, { inner: 0.1, outer: 0.5, sizes: [0.6, 1.25] });
+        greenery(h, 160);
+      } else {
+        if (nearRiver) scatter(h, NATURE.reeds, 3, 190, { inner: 0.35, sizes: [0.7, 1.3] });
+        greenery(h, 200);
+        if (rocky > 0.64 && p < 0.55) rocks(h, 1 + Math.floor(p * 4), 220, { inner: 0.3 });
       }
     }
   }
 
   // 3. Harbour complex: the pier on the docks hex, plus a shipyard and coastal beacon tower nestled on the landward side of adjacent shore flanks.
+  file(port.docks, "sea");
   put("building_docks_red", port.docks, { turn: (6 - port.side) % 6, tone: "plain" });
   const shoreTurn = (6 - port.side) % 6;
   const insetX = -dir.x * 0.28, insetZ = -dir.z * 0.28;
   if (harbourFlanks[0]) {
     const f0 = harbourFlanks[0], pos = hexPosition(f0[0], f0[1]);
+    file(f0, "coast");
     putAt("building_shipyard_red", pos.x + insetX, pos.z + insetZ, { scale: 0.88, turn: shoreTurn, tone: "plain" });
     putAt("boatrack", pos.x + insetX + 0.52, pos.z + insetZ + 0.45, { scale: 1.9, turn: (shoreTurn + 1) % 6, tone: "plain", detail: true });
   }
   if (harbourFlanks[1]) {
     const f1 = harbourFlanks[1], pos = hexPosition(f1[0], f1[1]);
+    file(f1, "coast");
     putAt("building_watchtower_red", pos.x + insetX, pos.z + insetZ, { scale: 1.02, turn: shoreTurn, tone: "plain" });
     putAt("anchor", pos.x + insetX - 0.5, pos.z + insetZ + 0.42, { scale: 1.9, turn: shoreTurn, tone: "plain", detail: true });
     putAt("crate_long_A", pos.x + insetX + 0.48, pos.z + insetZ - 0.35, { scale: 1.6, turn: (shoreTurn + 2) % 6, tone: "plain", detail: true });
   }
 
-  const land: Land = { pieces, river, sea: [...sea.values()], moorings, offing };
-  cache.set(seed, land);
-  return land;
+  const made: Plan = { tiles, riverTile, river, sea: [...sea.values()], moorings, offing };
+  cache.set(seed, made);
+  return made;
+}
+
+/**
+ * Greenery on one of the city's own meadow hexes (not the land around it): 2 to 4 grass tufts and sometimes a bush,
+ * kept off the hex's centre (`grassOnly`: no bush). The city draws them only on hexes with no worn path.
+ */
+export function meadowGreenery(q: number, r: number, grassOnly = false): { model: string; x: number; z: number; turn: number; scale: number }[] {
+  const c = hexPosition(q, r), out: { model: string; x: number; z: number; turn: number; scale: number }[] = [];
+  const add = (list: readonly NatureLook[], i: number, salt: number, sizes: readonly [number, number]) => {
+    const a = chance(0, q, r, salt + i) * Math.PI * 2, rad = 0.35 + 0.4 * chance(0, q, r, salt + 10 + i);
+    const look = list[Math.floor(chance(0, q, r, salt + 20 + i) * list.length)]!;
+    out.push({ model: look.model, x: c.x + Math.cos(a) * rad, z: c.z + Math.sin(a) * rad, turn: chance(0, q, r, salt + 30 + i) * 6,
+      scale: look.scale * (sizes[0] + (sizes[1] - sizes[0]) * chance(0, q, r, salt + 40 + i)) });
+  };
+  const tufts = 2 + Math.floor(chance(0, q, r, 300) * 3);
+  for (let i = 0; i < tufts; i++) add(NATURE.grass, i, 310, [0.9, 1.5]);
+  if (!grassOnly && chance(0, q, r, 360) < 0.3) add(NATURE.bushes, 0, 370, [0.8, 1.3]);
+  return out;
+}
+
+/**
+ * Where the shipyard stands when the land has no dry shore beside the docks for it (the shore there is the city's own
+ * meadow): a meadow hex of the day-0 city on the shore beside the docks, not the gate. Null when the land placed it.
+ */
+export function shipyardHex(layout: CityLayout, seed: number): Hex | null {
+  const start = startOf(layout), port = harbour(start, seed), planned = plan(start, seed);
+  if ([...planned.tiles.values()].some((t) => t.pieces.some((p) => p.model.startsWith("building_shipyard")))) return null;
+  const sea = new Set(planned.sea.map((h) => key(...h)));
+  const shore = groundTiles(start).filter((t) => t.kind === "meadow" && apart([t.q, t.r], port.docks) === 1
+    && !(t.q === port.gate[0] && t.r === port.gate[1]) && DIRS.some(([dq, dr]) => sea.has(key(t.q + dq, t.r + dr))))
+    .sort((a, b) => a.q - b.q || a.r - b.r);
+  return shore[0] ? [shore[0].q, shore[0].r] : null;
+}
+
+/**
+ * Where a docked trader's market stands: a meadow hex of the day-0 city beside the gate, on the shore if one is,
+ * nearest the docks, and neither the gate (the road's end) nor the shipyard's hex. Null when there is none.
+ */
+export function marketHex(layout: CityLayout, seed: number): Hex | null {
+  const start = startOf(layout), port = harbour(start, seed), yard = shipyardHex(start, seed);
+  const sea = new Set(plan(start, seed).sea.map((h) => key(...h)));
+  const wet = (t: { q: number; r: number }) => DIRS.some(([dq, dr]) => sea.has(key(t.q + dq, t.r + dr)));
+  const spots = groundTiles(start).filter((t) => t.kind === "meadow" && apart([t.q, t.r], port.gate) === 1
+    && !(yard && t.q === yard[0] && t.r === yard[1]))
+    .sort((a, b) => Number(wet(b)) - Number(wet(a)) || apart([a.q, a.r], port.docks) - apart([b.q, b.r], port.docks) || a.q - b.q || a.r - b.r);
+  return spots[0] ? [spots[0].q, spots[0].r] : null;
+}
+
+/** Where a trader's ship ties up: alongside the pier, its bow to the shore. World position and heading (`yaw`: the
+ * bow's direction as an angle from +z towards +x). Also the water hex just off the pier's end, where ships turn in. */
+export interface Berth { x: number; z: number; yaw: number; approach: Hex }
+const berths = new WeakMap<CityLayout, Map<number, Berth>>();
+
+export function berth(layout: CityLayout, seed: number): Berth {
+  layout = startOf(layout);
+  const cache = berths.get(layout) ?? berths.set(layout, new Map()).get(layout)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const port = harbour(layout, seed), sea = new Set(plan(layout, seed).sea.map((h) => key(...h)));
+  const dock = hexPosition(port.docks[0], port.docks[1]);
+  const step = hexPosition(DIRS[port.side]![0], DIRS[port.side]![1]), len = Math.hypot(step.x, step.z);
+  const out = { x: step.x / len, z: step.z / len }; // along the pier, out to sea
+  // The pier's side that faces open water: the neighbour hex on that side is sea.
+  const left = sea.has(key(port.docks[0] + DIRS[(port.side + 1) % 6]![0], port.docks[1] + DIRS[(port.side + 1) % 6]![1]));
+  const across = left ? { x: -out.z, z: out.x } : { x: out.z, z: -out.x };
+  // keep the side whose neighbour is water; when neither or both are, the left side
+  const ahead: Hex = [port.docks[0] + DIRS[port.side]![0], port.docks[1] + DIRS[port.side]![1]];
+  const made: Berth = {
+    x: dock.x + out.x * 0.25 + across.x * 0.8, z: dock.z + out.z * 0.25 + across.z * 0.8,
+    yaw: Math.atan2(-out.x, -out.z),
+    approach: sea.has(key(...ahead)) ? ahead : port.docks,
+  };
+  cache.set(seed, made);
+  return made;
+}
+
+/** The shortest way by water between two sea hexes (both ends included), or just the two ends when there is none. */
+export function seaRoute(layout: CityLayout, seed: number, from: Hex, to: Hex): Hex[] {
+  const sea = new Set(plan(startOf(layout), seed).sea.map((h) => key(...h)));
+  const came = new Map<string, Hex | null>([[key(...from), null]]);
+  const queue: Hex[] = [from];
+  for (let i = 0; i < queue.length; i++) {
+    const h = queue[i]!;
+    if (h[0] === to[0] && h[1] === to[1]) break;
+    for (const [dq, dr] of DIRS) {
+      const n: Hex = [h[0] + dq, h[1] + dr], k = key(...n);
+      if (!sea.has(k) || came.has(k)) continue;
+      came.set(k, h);
+      queue.push(n);
+    }
+  }
+  if (!came.has(key(...to))) return [from, to];
+  const way: Hex[] = [];
+  for (let h: Hex | null = to; h; h = came.get(key(...h)) ?? null) way.unshift(h);
+  return way;
 }
 
 // ---------------------------------------------------------------- paths
@@ -573,6 +814,7 @@ const routes = new WeakMap<CityLayout, Map<string, Hex[] | null>>();
  * meadow (preferring the avenues between districts), into the other. The gate's end is the docks.
  */
 export function route(layout: CityLayout, a: string, b: string, seed = 0): Hex[] | null {
+  layout = startOf(layout); // paths join homes, the plaza and the docks: all of them stand on day-0 ground
   const cache = routes.get(layout) ?? routes.set(layout, new Map()).get(layout)!;
   const k = `${seed}:${pairKey(a, b)}`;
   if (cache.has(k)) return cache.get(k)!;

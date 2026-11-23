@@ -15,7 +15,7 @@ from . import rules as R
 
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
             "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
-            "groups": False, "thrift": False, "compute_price": 0}
+            "groups": False, "thrift": False, "compute_price": 0, "value_first": False}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 FLAG_WORDS = ("busy", "help", "ready")
@@ -44,7 +44,8 @@ class Invalid(Exception):
 
 DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",), "flags": ("policies>=1",),
            "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep"),
-           "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",)}
+           "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",),
+           "value_first": ("thrift",)}
 
 
 def check_switches(sw):
@@ -60,6 +61,10 @@ def check_switches(sw):
         raise ValueError("groups is true or false")
     if not isinstance(sw.get("thrift", False), bool):
         raise ValueError("thrift is true or false")
+    if not isinstance(sw.get("value_first", False), bool):
+        raise ValueError("value_first is true or false")
+    if sw.get("value_first") and sw.get("compute_price"):
+        raise ValueError("value_first scores compute as a second number, so compute_price must be 0")
     price = sw.get("compute_price", 0)
     if isinstance(price, bool) or not isinstance(price, int) or not 0 <= price <= MAX_COMPUTE_PRICE:
         raise ValueError(f"compute_price is a whole number of reference value from 0 to {MAX_COMPUTE_PRICE}")
@@ -281,7 +286,8 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
         elif "compute" in do:                               # E7: queues a transfer from tomorrow's fresh grant
             if not on(state, "thrift"):
                 raise Invalid("compute policies need thrift, which is switched off")
-            act = {"compute": resolve_seat(do["compute"]), "credits": _int(do.get("credits"), 1, GRANT)}
+            act = {"compute": resolve_seat(do["compute"]),
+                   "credits": _int(do.get("credits"), 1, R.MAX_QTY if on(state, "value_first") else GRANT)}
             if act["compute"] == seat:
                 raise Invalid(f"policy {pid}: cannot send compute to yourself")
         else:
@@ -466,20 +472,22 @@ def compute(state, d, awake):
     fresh = {s: GRANT for s in seats}
     offers = []                                                # (sender, receiver, credits), in fixed seat order
     thrift = on(state, "thrift")
+    value_first = on(state, "value_first")                     # E10: compute accumulates and moves without caps
     for s in seats:
         a = state["seat"][s]["auto"]
         plan = a["plan"] if on(state, "routing") else None
         if thrift:                                             # E7: a seat's own transfer, then its compute policy,
             free = s in awake and a["free_wake"]                                 # then its plan
-            budget = fresh[s] - (EFFORT_PRICE["low"] if s in awake and not free else 0)
+            held = fresh[s] + (a["balance"] if value_first else 0)              # E10: saved credits move too
+            budget = held - (EFFORT_PRICE["low"] if s in awake and not free else 0)
             for pending in (a["give_pending"] if on(state, "transfers") else {}, a["give_policy"]):
                 for to, n in sorted(pending.items()):
                     n = min(n, budget)
                     if n > 0:
                         offers.append((s, to, n))
                         budget -= n
-            if s not in awake and isinstance(plan, dict) and budget > 0:
-                offers.append((s, plan["give"], budget))
+            if s not in awake and isinstance(plan, dict) and min(budget, fresh[s]) > 0:
+                offers.append((s, plan["give"], min(budget, fresh[s])))     # a plan routes the day's grant only
         elif s not in awake and isinstance(plan, dict):
             offers.append((s, plan["give"], fresh[s]))
         elif a["give_pending"] and on(state, "transfers"):
@@ -496,9 +504,14 @@ def compute(state, d, awake):
         # bank room from what the receiver holds now: its balance already includes earlier receipts today, and its
         # fresh grant is already net of what it sent. Later sends by the receiver only add room (conservative).
         r = state["seat"][to]["auto"]
-        room_bank = BALANCE_CAP - (r["balance"] + r["bonus"] + fresh[to])
-        moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank))
-        fresh[sender] -= moved
+        if value_first:
+            moved = n
+        else:
+            room_bank = BALANCE_CAP - (r["balance"] + r["bonus"] + fresh[to])
+            moved = max(0, min(n, INFLOW_CAP - inflow[to], room_bank))
+        from_fresh = min(moved, fresh[sender])                 # E10: fresh grant first, then saved credits
+        fresh[sender] -= from_fresh
+        state["seat"][sender]["auto"]["balance"] -= moved - from_fresh
         ledger[sender]["sent"] += moved
         ledger[sender]["returned"] += n - moved
         ledger[to]["received"] += moved
@@ -530,7 +543,7 @@ def compute(state, d, awake):
             bonus = int(switches(state).get("bank_bonus") or 0) if fresh[s] == GRANT else 0
             a["bonus"] += bonus
             t["bonus"] = bonus
-        over = a["balance"] + a["bonus"] - BALANCE_CAP
+        over = 0 if value_first else a["balance"] + a["bonus"] - BALANCE_CAP
         if over > 0:                                           # only unused own issuance (and bonus) can spill
             cut = min(a["bonus"], over)
             a["bonus"] -= cut

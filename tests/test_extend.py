@@ -39,8 +39,6 @@ class TestExtend(unittest.TestCase):
         self.assertEqual((ext["at_day"], ext["from_days"], ext["to_days"]), (4, 4, 15))
         self.assertTrue(ext["traders"])                          # 11 more days hold trader waves
         self.assertTrue(all(v["announce"] >= 5 for v in ext["traders"].values()))
-        with self.assertRaisesRegex(ValueError, "only a finished game"):
-            X.extend(self.path, 20)                              # day 4 of 15: not finished
         state = play(self.path, 15)
         self.assertEqual((state["day"], state["days"]), (15, 15))
         report = audit(self.path)
@@ -51,6 +49,25 @@ class TestExtend(unittest.TestCase):
         X.extend(self.path, 18)                                  # a second extension chains
         play(self.path, 18)
         self.assertEqual(audit(self.path)["days"], 18)
+
+    def test_a_game_in_progress_is_lengthened_with_no_last_day_at_the_old_length(self):
+        class Killed(B.Steward):                                  # the runner's process dies during day 4
+            def decide(self, state):
+                if state["day"] > 3:
+                    raise KeyboardInterrupt
+                return super().decide(state)
+        with self.assertRaises(KeyboardInterrupt):
+            RN.play(self.path, SEATS, "ext-2", {s: Killed(s) for s in SEATS}, days=6, switches=PRESETS["thrift"])
+        ext = X.extend(self.path, 12)
+        self.assertEqual((ext["at_day"], ext["from_days"], ext["to_days"]), (3, 6, 12))
+        state = RN.play(self.path, SEATS, "ext-2", {s: B.Steward(s) for s in SEATS}, days=12, switches=PRESETS["thrift"])
+        self.assertEqual((state["day"], state["days"]), (12, 12))
+        self.assertEqual(audit(self.path)["days"], 12)
+        with closing(sqlite3.connect(self.path)) as db:
+            events = [json.loads(r)["outcome"]["data"] for (r,) in db.execute("SELECT record FROM events")]
+        # day 6 was an ordinary day: houses ate on it, as on any day but the last
+        self.assertTrue(any(e["type"] == "resource_flow" and e["day"] == 6 and e["data"].get("cause") == "consumption"
+                            for e in events))
 
     def test_it_refuses_a_shorter_game_a_game_in_progress_and_a_stopped_run(self):
         play(self.path, 3)

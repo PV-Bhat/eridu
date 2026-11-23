@@ -14,9 +14,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "./daylight";
 import { particleAt, particleSize, ribbonWidth, SETTLE, showsIcon, type DayFlows } from "./flows";
 import { GOOD_COLOR, iconUrl } from "../icons";
-import type { Block, CityFrame, Instance, Label } from "./frame";
+import type { Block, CityFrame, Instance, Label, ShipTrack } from "./frame";
 import type { Bounds } from "./layout";
-import { css, HORSES, MODELS, SCAFFOLD_MODEL } from "./looks";
+import { css, HORSES, idHash, MODELS, SCAFFOLD_MODEL, SHIP_MODEL } from "./looks";
 
 // The vendored packs, by file name: the hex land and its buildings, and the resource piles. Vite gives each file its
 // served URL, in the dev server and in the build. Each pack has one texture, so each has one material.
@@ -26,9 +26,12 @@ const cityFiles = {
 } as Record<string, string>;
 const resourceFiles = import.meta.glob("../../assets/kaykit-resource-bits/gltf/*.{gltf,bin,png}",
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
+const forestFiles = import.meta.glob("../../assets/kaykit-forest-nature/{gltf/*.{gltf,bin},Textures/*.png}",
+  { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const byName = (files: Record<string, string>) => Object.entries(files).map(([path, url]) => [path.split("/").pop()!, url] as const);
-const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles)]);
+const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles)]);
 const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
+const FOREST = new Set(byName(forestFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
 type Layer = "always" | "near" | "detail" | "far";
@@ -59,6 +62,25 @@ interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: 
 
 const DETAIL_FROM = 13.5; // pixels per world unit: from here trees, fences and other dressing are drawn
 const MAX_CARTS = 160; // carts drawn at once; flows past this count show as icons only
+const MAX_SHIPS = 24; // trader ships drawn at once
+
+/** The point a share `t` (0 to 1) of the way along a polyline of ground points, and the heading of its last leg. */
+function alongWay(points: readonly (readonly [number, number])[], t: number): { x: number; z: number; yaw: number } {
+  if (points.length < 2) return { x: points[0]?.[0] ?? 0, z: points[0]?.[1] ?? 0, yaw: 0 };
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  let left = t * total;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, leg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (left <= leg || i === points.length - 1) {
+      const f = leg > 0 ? Math.min(1, left / leg) : 1;
+      return { x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+    }
+    left -= leg;
+  }
+  const a = points[points.length - 2]!, b = points[points.length - 1]!;
+  return { x: b[0], z: b[1], yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+}
 const FAR_BELOW = 12.5; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
 const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8, bubble: 1.5 };
@@ -82,6 +104,8 @@ export class CityScene {
   private hemi = new HemisphereLight(0xfff6e5, 0x7a6a55, 1);
   private groups: Record<Layer, Group> = { always: new Group(), near: new Group(), detail: new Group(), far: new Group() };
   private carts = new Map<string, InstancedMesh[]>(); // carts and horses on the paths: written every frame
+  private ships: readonly ShipTrack[] = [];
+  private shipMeshes = new Map<string, InstancedMesh[]>(); // trader ships, solid and see-through: written every frame
   private models = new Map<string, Part[]>();
   private batches = new Map<string, Batch>();
   private sets: Record<SetName, Map<string, Pieces>> = { fixed: new Map(), live: new Map() };
@@ -90,6 +114,7 @@ export class CityScene {
   private owned: { dispose(): void }[] = [];
   private solid = new MeshLambertMaterial();
   private piles = new MeshLambertMaterial(); // the resource pack
+  private forest = new MeshLambertMaterial(); // the forest nature pack
   private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
   private asleep = new MeshLambertMaterial({ transparent: true, opacity: 0.6 });
@@ -185,7 +210,7 @@ export class CityScene {
     this.badges.frustumCulled = false;
     this.badges.renderOrder = 8;
     this.scene.add(this.points, this.ribbons, this.badges);
-    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
       this.badges.geometry);
 
     // Dark mode draws a warm evening. The app's theme can force light.
@@ -255,11 +280,12 @@ export class CityScene {
     // A model names its buffer and its texture by file name: map each name to the URL Vite gave that file.
     manager.setURLModifier((url) => PACK.get(url.split(/[\\/]/).pop()!.split("?")[0]!) ?? url);
     const loader = new GLTFLoader(manager);
-    const shared: { city: Texture | null; piles: Texture | null } = { city: null, piles: null };
+    const shared: { city: Texture | null; piles: Texture | null; forest: Texture | null } = { city: null, piles: null, forest: null };
+    const material = { city: this.solid, piles: this.piles, forest: this.forest };
     const results = await Promise.allSettled(MODELS.map(async (name) => {
       const url = PACK.get(`${name}.gltf`);
       if (!url) throw new Error("not in the bundle");
-      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : "city";
+      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : FOREST.has(`${name}.gltf`) ? "forest" : "city";
       const gltf = await loader.loadAsync(url);
       gltf.scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -274,7 +300,7 @@ export class CityScene {
           else if (map && map !== shared[pack]) map.dispose();
           m.dispose();
         }
-        parts.push({ geometry, material: pack === "piles" ? this.piles : this.solid });
+        parts.push({ geometry, material: material[pack] });
         this.owned.push(geometry);
       });
       if (!parts.length) throw new Error("no mesh");
@@ -283,6 +309,7 @@ export class CityScene {
     if (this.disposed) {
       shared.city?.dispose();
       shared.piles?.dispose();
+      shared.forest?.dispose();
       return;
     }
     if (shared.city) {
@@ -295,6 +322,11 @@ export class CityScene {
       this.piles.map = shared.piles;
       this.piles.needsUpdate = true;
       this.owned.push(shared.piles);
+    }
+    if (shared.forest) {
+      this.forest.map = shared.forest;
+      this.forest.needsUpdate = true;
+      this.owned.push(shared.forest);
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;
@@ -372,6 +404,12 @@ export class CityScene {
         g.setAttribute(name, attribute);
       }
     }
+    this.invalidate();
+  }
+
+  /** The trader ships of the day. They move with the day clock: still when the day is paused. */
+  setShips(ships: readonly ShipTrack[]) {
+    this.ships = ships;
     this.invalidate();
   }
 
@@ -823,6 +861,7 @@ export class CityScene {
       this.fillRibbons(phase);
       this.ribbons.material.opacity = 0.85 * Math.min(1, (1 - u) / (1 - SETTLE)); // fades once the phase has settled
     }
+    this.fillShips();
     this.renderer.render(this.scene, cam);
     this.placeCartLabel(mode);
     if (this.labelsDirty) {
@@ -858,6 +897,57 @@ export class CityScene {
       m.count = n + 1;
     }
   }
+  /** Every trader ship at this moment of the day: sailing along its way, or rocking where it lies. */
+  private fillShips() {
+    for (const meshes of this.shipMeshes.values()) for (const m of meshes) m.count = 0;
+    for (const t of this.ships) {
+      const span = t.to - t.from;
+      const raw = span > 0 ? (this.clock - t.from) / span : 1;
+      if (t.vanish && raw >= 1) continue;
+      const k = Math.max(0, Math.min(1, raw)), e = k * k * (3 - 2 * k);
+      const at = alongWay(t.points, e), ahead = alongWay(t.points, Math.min(1, e + 0.02));
+      let yaw = Math.hypot(ahead.x - at.x, ahead.z - at.z) > 1e-4 ? Math.atan2(ahead.x - at.x, ahead.z - at.z) : at.yaw;
+      if (t.yaw !== null) {
+        const w = t.points.length < 2 ? 1 : Math.max(0, Math.min(1, (e - 0.8) / 0.2)), d = Math.atan2(Math.sin(t.yaw - yaw), Math.cos(t.yaw - yaw));
+        yaw += d * w * w * (3 - 2 * w); // turn alongside the pier as it comes in
+      }
+      const moving = span > 0 && raw > 0 && raw < 1, seedA = (idHash(t.id) % 97) / 15;
+      const bob = 0.035 * Math.sin(this.clock * 5.2 + seedA), roll = (moving ? 0.02 : 0.05) * Math.sin(this.clock * 3.4 + seedA);
+      const size = t.size[0] + (t.size[1] - t.size[0]) * e;
+      this.ship(t.ghost, at.x, -0.2 + bob, at.z, yaw, roll, size);
+    }
+    for (const meshes of this.shipMeshes.values()) for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+  }
+
+  private ship(ghost: boolean, x: number, y: number, z: number, yaw: number, roll: number, size: number) {
+    const key = ghost ? "ghost" : "solid";
+    let meshes = this.shipMeshes.get(key);
+    if (!meshes) {
+      const parts = this.models.get(SHIP_MODEL);
+      if (!parts) return;
+      meshes = parts.map((p) => {
+        const mesh = new InstancedMesh(p.geometry, ghost ? this.ghost : p.material, MAX_SHIPS);
+        mesh.frustumCulled = false;
+        mesh.castShadow = !ghost;
+        mesh.receiveShadow = true;
+        mesh.count = 0;
+        this.groups.always.add(mesh);
+        return mesh;
+      });
+      this.shipMeshes.set(key, meshes);
+    }
+    const n = meshes[0]!.count;
+    if (n >= MAX_SHIPS) return;
+    this.cartTurn.setFromAxisAngle(this.cartUp, yaw).multiply(this.shipRoll.setFromAxisAngle(this.shipAxis, roll));
+    this.cartMatrix.compose(this.cartAt.set(x, y, z), this.cartTurn, this.cartSize.set(size, size, size));
+    for (const m of meshes) {
+      m.setMatrixAt(n, this.cartMatrix);
+      m.count = n + 1;
+    }
+  }
+  private shipRoll = new Quaternion();
+  private shipAxis = new Vector3(0, 0, 1);
+
   private cartMatrix = new Matrix4();
   private cartAt = new Vector3();
   private cartTurn = new Quaternion();
@@ -957,6 +1047,7 @@ export class CityScene {
     this.cleanup.forEach((fn) => fn());
     for (const batch of this.batches.values()) for (const m of batch.meshes) { m.removeFromParent(); m.dispose(); }
     for (const meshes of this.carts.values()) for (const m of meshes) { m.removeFromParent(); m.dispose(); }
+    for (const meshes of this.shipMeshes.values()) for (const m of meshes) { m.removeFromParent(); m.dispose(); }
     this.batches.clear();
     this.owned.forEach((o) => o.dispose());
     this.renderer.dispose();

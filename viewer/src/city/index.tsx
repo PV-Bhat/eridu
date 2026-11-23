@@ -17,8 +17,8 @@ import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
-import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
-import { addTrades, copyTrades, landscape, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
+import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
+import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
 import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
@@ -52,10 +52,10 @@ async function tradesThrough(run: Run, day: number): Promise<Trades> {
   return cache.get(Math.max(0, day))!;
 }
 
-/** Hexes of the city's ground that carry no grass: the river's and the shipyard's. */
+/** Hexes of the city's ground that carry no grass: the river's, the shipyard's and the trader market's. */
 function bareHexes(layout: CityLayout, seed: number): Set<string> {
-  const yard = shipyardHex(layout, seed);
-  return new Set([...landscape(layout, seed).riverKeys, ...(yard ? [`${yard[0]},${yard[1]}`] : [])]);
+  const yard = shipyardHex(layout, seed), market = marketHex(layout, seed);
+  return new Set([...landscape(layout, seed).riverKeys, ...[yard, market].flatMap((h) => (h ? [`${h[0]},${h[1]}`] : []))]);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -256,6 +256,13 @@ export function CityView(props: {
   }, [fixed]);
   useEffect(() => { if (frame) scene.current?.setFrame(frame); }, [frame]);
   useEffect(() => { scene.current?.setFlows(flows); }, [flows]);
+  // The day's trader ships: every visit announced or open at its start or its end.
+  const ships = useMemo(() => {
+    if (!shown || !anchors) return [];
+    const seen = new Map([...stateAt(shown, phases, 0).visits, ...stateAt(shown, phases, phases.length).visits].map((v) => [v.visit.id, v.visit]));
+    return shipTracks(anchors, [...seen.values()], shown.day, phases.length);
+  }, [shown, anchors, phases]);
+  useEffect(() => { scene.current?.setShips(ships); }, [ships]);
   useEffect(() => { scene.current?.setRings(advanced); }, [advanced]);
   useEffect(() => { scene.current?.setClock(at, phases.length); }, [at, phases]);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon } from "../src/city/flows";
-import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
+import { cityAnchors, cityFrame, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
 import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
 import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
@@ -223,9 +223,17 @@ describe("traders", () => {
     // Announced on an earlier day: there before it opens, translucent. Open after today's open phase.
     expect(d.state(0).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", false], ["t3", false]]);
     expect(d.state(d.after("open")).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", true], ["t3", false]]);
-    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "ship");
-    expect(wagon(0).map((i) => i.ghost)).toEqual([true, true]);
-    expect(wagon(d.after("actions")).map((i) => i.ghost)).toEqual([false, true]);
+    // t2 sails in to the pier in the open phase of the day it opens; t3 waits out at sea, see-through.
+    const visits = [...d.state(0).visits, ...d.state(d.phases.length).visits].map((v) => v.visit);
+    const ships = shipTracks(d.anchors, [...new Map(visits.map((v) => [v.id, v])).values()], 9, d.phases.length);
+    expect(ships.map((t) => [t.id, t.ghost, t.from, t.to])).toEqual([["t2", false, 0, 1], ["t3", true, 0, 0]]);
+    expect(ships[0]!.points.at(-1)).toEqual([d.anchors.stall.get("t2")![0], d.anchors.stall.get("t2")![2]]);
+    // While it is docked, its market stands on the shore: a tent, a cart and the goods it buys.
+    expect(d.frame(0).instances.some((i) => i.model === "building_tent_blue")).toBe(false);
+    const open = d.frame(d.after("actions"));
+    expect(open.instances.some((i) => i.model === "cart_merchant" && i.x === d.anchors.market.cart[0])).toBe(true);
+    expect(open.instances.some((i) => i.model === "building_tent_blue")).toBe(true);
+    expect(open.badges.some((b) => b.item === "bread" && b.x !== undefined)).toBe(true);
     expect(d.frame(d.after("actions")).labels.find((l) => l.key === "trader:t2")!.detail).toMatch(/buys bread at 7/);
 
     const flows = dayFlows(d.events, d.phases, d.anchors, d.run.manifest.reference_prices);
@@ -619,11 +627,18 @@ describe("the harbour, the carts and the agents", () => {
     const prev = snap({ buildings, traders }), snapshot = snap({ day: 1, buildings, traders });
     const state = dayState({ day: 1, prev, snapshot, events: [], phases: PHASES, applied: 0 });
     const anchors = cityAnchors(layout, state, state, seed);
-    const ships = cityFrame({ layout, anchors, state }).instances.filter((i) => i.model === "ship");
-    expect(ships.map((i) => i.ghost)).toEqual([false, true]);
-    expect([ships[0]!.x, ships[0]!.z]).toEqual([anchors.stall.get("t1")![0], anchors.stall.get("t1")![2]]);
-    expect([ships[1]!.x, ships[1]!.z]).toEqual([anchors.offing.get("t2")![0], anchors.offing.get("t2")![2]]);
+    const ships = shipTracks(anchors, state.visits.map((v) => v.visit), 1, PHASES.length);
+    expect(ships.map((t) => [t.id, t.ghost, t.points.length])).toEqual([["t1", false, 1], ["t2", true, 1]]);
+    expect(ships[0]!.points[0]).toEqual([anchors.stall.get("t1")![0], anchors.stall.get("t1")![2]]);
+    expect(ships[1]!.points[0]).toEqual([anchors.offing.get("t2")![0], anchors.offing.get("t2")![2]]);
     expect(anchors.stall.get("t1")).not.toEqual(anchors.stall.get("t2"));
+    // It really docks: it lies alongside the pier, inside the docks hex, its bow to the shore.
+    const port = harbour(layout, seed), dock = hexPosition(port.docks[0], port.docks[1]), at = anchors.stall.get("t1")!;
+    expect(Math.hypot(at[0] - dock.x, at[2] - dock.z)).toBeLessThan(1);
+    expect(ships[0]!.yaw).toBe(anchors.berthYaw);
+    // The voyage in goes by water: every point but the berth is the middle of a sea hex.
+    const sea = new Set(landscape(layout, seed).sea.map((h) => { const c = hexPosition(h[0], h[1]); return `${c.x},${c.z}`; }));
+    expect(anchors.voyage.get("t1")!.slice(0, -1).every(([x, z]) => sea.has(`${x},${z}`))).toBe(true);
   });
 
   it("sends goods by cart along the path, and what comes back as an icon in the air", () => {

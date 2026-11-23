@@ -699,6 +699,69 @@ export function shipyardHex(layout: CityLayout, seed: number): Hex | null {
   return shore[0] ? [shore[0].q, shore[0].r] : null;
 }
 
+/**
+ * Where a docked trader's market stands: a meadow hex of the day-0 city beside the gate, on the shore if one is,
+ * nearest the docks, and neither the gate (the road's end) nor the shipyard's hex. Null when there is none.
+ */
+export function marketHex(layout: CityLayout, seed: number): Hex | null {
+  const start = startOf(layout), port = harbour(start, seed), yard = shipyardHex(start, seed);
+  const sea = new Set(plan(start, seed).sea.map((h) => key(...h)));
+  const wet = (t: { q: number; r: number }) => DIRS.some(([dq, dr]) => sea.has(key(t.q + dq, t.r + dr)));
+  const spots = groundTiles(start).filter((t) => t.kind === "meadow" && apart([t.q, t.r], port.gate) === 1
+    && !(yard && t.q === yard[0] && t.r === yard[1]))
+    .sort((a, b) => Number(wet(b)) - Number(wet(a)) || apart([a.q, a.r], port.docks) - apart([b.q, b.r], port.docks) || a.q - b.q || a.r - b.r);
+  return spots[0] ? [spots[0].q, spots[0].r] : null;
+}
+
+/** Where a trader's ship ties up: alongside the pier, its bow to the shore. World position and heading (`yaw`: the
+ * bow's direction as an angle from +z towards +x). Also the water hex just off the pier's end, where ships turn in. */
+export interface Berth { x: number; z: number; yaw: number; approach: Hex }
+const berths = new WeakMap<CityLayout, Map<number, Berth>>();
+
+export function berth(layout: CityLayout, seed: number): Berth {
+  layout = startOf(layout);
+  const cache = berths.get(layout) ?? berths.set(layout, new Map()).get(layout)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const port = harbour(layout, seed), sea = new Set(plan(layout, seed).sea.map((h) => key(...h)));
+  const dock = hexPosition(port.docks[0], port.docks[1]);
+  const step = hexPosition(DIRS[port.side]![0], DIRS[port.side]![1]), len = Math.hypot(step.x, step.z);
+  const out = { x: step.x / len, z: step.z / len }; // along the pier, out to sea
+  // The pier's side that faces open water: the neighbour hex on that side is sea.
+  const left = sea.has(key(port.docks[0] + DIRS[(port.side + 1) % 6]![0], port.docks[1] + DIRS[(port.side + 1) % 6]![1]));
+  const across = left ? { x: -out.z, z: out.x } : { x: out.z, z: -out.x };
+  // keep the side whose neighbour is water; when neither or both are, the left side
+  const ahead: Hex = [port.docks[0] + DIRS[port.side]![0], port.docks[1] + DIRS[port.side]![1]];
+  const made: Berth = {
+    x: dock.x + out.x * 0.25 + across.x * 0.8, z: dock.z + out.z * 0.25 + across.z * 0.8,
+    yaw: Math.atan2(-out.x, -out.z),
+    approach: sea.has(key(...ahead)) ? ahead : port.docks,
+  };
+  cache.set(seed, made);
+  return made;
+}
+
+/** The shortest way by water between two sea hexes (both ends included), or just the two ends when there is none. */
+export function seaRoute(layout: CityLayout, seed: number, from: Hex, to: Hex): Hex[] {
+  const sea = new Set(plan(startOf(layout), seed).sea.map((h) => key(...h)));
+  const came = new Map<string, Hex | null>([[key(...from), null]]);
+  const queue: Hex[] = [from];
+  for (let i = 0; i < queue.length; i++) {
+    const h = queue[i]!;
+    if (h[0] === to[0] && h[1] === to[1]) break;
+    for (const [dq, dr] of DIRS) {
+      const n: Hex = [h[0] + dq, h[1] + dr], k = key(...n);
+      if (!sea.has(k) || came.has(k)) continue;
+      came.set(k, h);
+      queue.push(n);
+    }
+  }
+  if (!came.has(key(...to))) return [from, to];
+  const way: Hex[] = [];
+  for (let h: Hex | null = to; h; h = came.get(key(...h)) ?? null) way.unshift(h);
+  return way;
+}
+
 // ---------------------------------------------------------------- paths
 
 /** Goods moved so far between two places, by pair. A place is a seat, "plaza" or "gate". */

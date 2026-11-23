@@ -184,6 +184,7 @@ export const FENCE_MODEL = "fence_wood_straight"; // along sides of a field's he
 export const STONE_FENCE_MODEL = "fence_stone_straight"; // plaza perimeter curb
 export const CART_MODEL = "wheelbarrow";
 export const PLAZA_PROPS = ["tent", "pallet", "flag_red"] as const;
+export const MARKET_TENT = "building_tent_blue"; // a docked trader's market on the shore: blue, a visitor's colour
 /** Quiet dressing beside a workshop: decoration only. */
 export const DRESSING_MODELS = ["sack", "barrel"] as const;
 
@@ -279,7 +280,7 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
+  TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,

@@ -126,9 +126,11 @@ class TestNoFreeTextOutsideTalk(unittest.TestCase):
         s["messages"]["m9"] = {"id": "m9", "from": "Ash", "day": 0, "text": "t", "broadcast": False, "to": ["Birch"],
                                "due": 1, "delivery": {"Birch": "queued"}, "waits": {"Birch": 0}, "source": "policy",
                                "policy": "Ash/p1@1", "tag": {"kind": "status", "good": "bread", "number": 7}}
+        s["seat"]["Ash"]["auto"]["flags"]["busy"] = {"raised": True, "version": 3}
         blind, counts = AU._blinded(s, "Cedar")
         self.assertEqual(blind["messages"]["m9"]["tag"]["number"], -987654)
         self.assertNotIn("help", blind["seat"]["Ash"]["auto"]["flags"])
+        self.assertEqual(blind["seat"]["Ash"]["auto"]["flags"]["busy"], {"raised": True, "version": 987654})
         self.assertEqual(counts["flags"], 1)
 
 

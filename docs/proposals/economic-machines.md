@@ -84,6 +84,10 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 
 **The owner's decision (2026-11-23, sixth round): no "smuggling" rules.** "Messages were capped because of prompt limits, not a holy law." Signal and rule names are public and readable by any agent (with the engine ID beside them, which never changes); numbers in rules have no cap; agents may encode anything in names, values or timing. This replaces the reviewers' anti-channel items (private names, blinded names in the audit, the ±1,000 literal cap). What stays: everything a wake shows, names included, is covered by the audit's delivery proofs, and every signal read is traced, so signal traffic can be measured as a communication channel beside messages. A reader's wake shows only what its own machine reads or subscribes to, so names reach the agents that pull them, not everyone.
 
+**The owner's decision (2026-11-23, seventh round): reading other machines is a lookup inside the turn.** Any agent may read any other agent's whole machine (rules, signals, values, recent firings), only when it asks, within the same wake, like a tool call; nothing keeps showing in later wakes unless the agent reads again. Machines are read-only to others.
+- **How:** the reply may be a request (`{"read": ["Agent-2"]}`); the runner answers with the machine in the same wake; the agent then gives its final reply. The state is frozen for the whole wake, so it stays deterministic; each step's prompt and reply is recorded and proved like a wake. The engine provides the lookup (the models' own tools stay off, for isolation).
+- **Open, for the owner:** does a lookup step cost credits like a wake (self-limiting), or is it free in the score (each step is still a real model call)?
+
 ## Stage 1: what gets built
 
 1. **Agents' machines with full power** (switch `machines`): typed JSON rules with every agent action except none withheld, live evaluation, selectors, computed amounts, `wake` and `sleep` actions, reserves, a same-day pause, edits by rule ID, firing and refusal history in the wake.

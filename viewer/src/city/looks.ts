@@ -210,22 +210,40 @@ export const LAND_MODELS = [
  */
 export interface NatureLook { model: string; scale: number }
 export const NATURE = {
-  trees: [
-    { model: "Tree_1_A_Color1", scale: 0.3 }, { model: "Tree_2_A_Color1", scale: 0.27 }, { model: "Tree_3_A_Color1", scale: 0.34 },
-    { model: "Tree_4_A_Color1", scale: 0.24 }, { model: "Tree_2_B_Color1", scale: 0.21 }, { model: "Tree_4_B_Color1", scale: 0.19 },
+  // two kinds of stand: round broadleaf trees and tall narrow ones; a wood is mostly one kind
+  broadleaf: [
+    { model: "Tree_1_A_Color1", scale: 0.3 }, { model: "Tree_1_B_Color1", scale: 0.25 },
+    { model: "Tree_3_A_Color1", scale: 0.34 }, { model: "Tree_3_B_Color1", scale: 0.28 },
   ],
-  bare: [{ model: "Tree_Bare_1_A_Color1", scale: 0.36 }, { model: "Tree_Bare_2_A_Color1", scale: 0.28 }],
+  tall: [
+    { model: "Tree_2_A_Color1", scale: 0.27 }, { model: "Tree_2_B_Color1", scale: 0.21 }, { model: "Tree_2_C_Color1", scale: 0.18 },
+    { model: "Tree_4_A_Color1", scale: 0.24 }, { model: "Tree_4_B_Color1", scale: 0.19 },
+  ],
+  bare: [{ model: "Tree_Bare_1_A_Color1", scale: 0.36 }, { model: "Tree_Bare_1_B_Color1", scale: 0.33 }, { model: "Tree_Bare_2_A_Color1", scale: 0.28 }],
   bushes: [
-    { model: "Bush_1_B_Color1", scale: 0.5 }, { model: "Bush_2_A_Color1", scale: 0.5 }, { model: "Bush_2_B_Color1", scale: 0.36 },
-    { model: "Bush_4_A_Color1", scale: 0.55 }, { model: "Bush_3_A_Color1", scale: 0.48 },
+    { model: "Bush_1_B_Color1", scale: 0.5 }, { model: "Bush_1_C_Color1", scale: 0.38 }, { model: "Bush_2_A_Color1", scale: 0.5 },
+    { model: "Bush_2_B_Color1", scale: 0.36 }, { model: "Bush_2_C_Color1", scale: 0.24 }, { model: "Bush_3_A_Color1", scale: 0.48 },
+    { model: "Bush_3_B_Color1", scale: 0.4 }, { model: "Bush_4_A_Color1", scale: 0.55 }, { model: "Bush_4_B_Color1", scale: 0.42 },
   ],
   grass: [
     { model: "Grass_1_A_Color1", scale: 0.42 }, { model: "Grass_1_B_Color1", scale: 0.4 }, { model: "Grass_1_C_Color1", scale: 0.36 },
+    { model: "Grass_1_D_Color1", scale: 0.34 },
   ],
   reeds: [{ model: "Grass_2_A_Color1", scale: 0.34 }, { model: "Grass_2_B_Color1", scale: 0.32 }, { model: "Grass_2_C_Color1", scale: 0.3 }],
-  rocks: [
-    { model: "Rock_1_A_Color1", scale: 0.5 }, { model: "Rock_1_D_Color1", scale: 0.28 }, { model: "Rock_2_B_Color1", scale: 0.45 },
-    { model: "Rock_3_A_Color1", scale: 0.6 }, { model: "Rock_3_E_Color1", scale: 0.42 },
+  // rocks by size: pebbles, stones and boulders, scaled by width
+  pebbles: [
+    { model: "Rock_1_A_Color1", scale: 0.33 }, { model: "Rock_1_B_Color1", scale: 0.34 }, { model: "Rock_1_C_Color1", scale: 0.33 },
+    { model: "Rock_2_A_Color1", scale: 0.9 }, { model: "Rock_2_B_Color1", scale: 0.32 },
+  ],
+  stones: [
+    { model: "Rock_1_D_Color1", scale: 0.36 }, { model: "Rock_1_E_Color1", scale: 0.38 }, { model: "Rock_1_F_Color1", scale: 0.42 },
+    { model: "Rock_2_C_Color1", scale: 0.32 }, { model: "Rock_3_A_Color1", scale: 0.45 }, { model: "Rock_3_B_Color1", scale: 0.5 },
+    { model: "Rock_3_C_Color1", scale: 0.5 }, { model: "Rock_3_D_Color1", scale: 0.46 }, { model: "Rock_3_E_Color1", scale: 0.36 },
+    { model: "Rock_3_F_Color1", scale: 0.36 },
+  ],
+  boulders: [
+    { model: "Rock_2_D_Color1", scale: 0.4 }, { model: "Rock_3_G_Color1", scale: 0.4 }, { model: "Rock_3_H_Color1", scale: 0.38 },
+    { model: "Rock_3_J_Color1", scale: 0.38 }, { model: "Rock_3_K_Color1", scale: 0.3 },
   ],
 } satisfies Record<string, readonly NatureLook[]>;
 export const NATURE_MODELS = Object.values(NATURE).flat().map((n) => n.model);

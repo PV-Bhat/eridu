@@ -346,10 +346,12 @@ export function landscape(layout: CityLayout, seed: number): Land {
     const d = distOut(h);
     const p = hexPosition(h[0], h[1]);
     const n = smoothNoise(seed, p.x, p.z, 9.5, 21);
+    const ridge = smoothNoise(seed, p.x, p.z, 13, 41); // where the ranges run: a few stretches of the rim, never all of it
     const inland = alongPos(p.x, p.z) < backThreshold;
-    if (inland && d >= 5 && (rHex >= worldR - 1 || (rHex === worldR - 2 && n > 0.62))) {
+    const rim = rHex >= worldR - 2;
+    if (inland && d >= 5 && rim && ridge > 0.6) {
       elev.set(k, 2);
-    } else if (inland && d >= 4 && (rHex >= worldR - 3 || (d >= 5 && n > 0.56))) {
+    } else if (inland && d >= 4 && ((rHex >= worldR - 3 && ridge > 0.47) || (d >= 5 && n > 0.66))) {
       elev.set(k, 1);
     } else {
       elev.set(k, 0);
@@ -364,16 +366,17 @@ export function landscape(layout: CityLayout, seed: number): Land {
   const pick = <T,>(list: readonly T[], p: number): T => list[Math.min(list.length - 1, Math.floor(p * list.length))]!;
   // Loose nature (the Forest Nature pack): `count` pieces spread round the hex at stable spots, each a little turned and
   // sized differently. The first piece of a "keep" scatter stays drawn when zoomed out.
-  const scatter = (h: Hex, list: readonly NatureLook[], count: number, salt: number,
-    more: Partial<LandPiece> & { inner?: number; outer?: number; keep?: boolean } = {}) => {
-    const { inner = 0.15, outer = 0.72, keep = false, ...rest } = more;
+  const scatter = (h: Hex, list: readonly NatureLook[] | ((roll: number, i: number) => NatureLook), count: number, salt: number,
+    more: Partial<LandPiece> & { inner?: number; outer?: number; keep?: boolean; sizes?: readonly [number, number] } = {}) => {
+    const { inner = 0.15, outer = 0.72, keep = false, sizes = [0.8, 1.2], ...rest } = more;
     const c = hexPosition(h[0], h[1]), [q, r] = h;
     const start = chance(seed, q, r, salt) * Math.PI * 2;
     for (let i = 0; i < count; i++) {
       const a = start + (i * 2 * Math.PI) / count + (chance(seed, q, r, salt + 1 + i) - 0.5) * 0.9;
       const rad = inner + (outer - inner) * Math.sqrt(chance(seed, q, r, salt + 11 + i));
-      const look = pick(list, chance(seed, q, r, salt + 21 + i));
-      const size = 0.82 + 0.36 * chance(seed, q, r, salt + 31 + i);
+      const roll = chance(seed, q, r, salt + 21 + i);
+      const look = typeof list === "function" ? list(roll, i) : pick(list, roll);
+      const size = sizes[0] + (sizes[1] - sizes[0]) * chance(seed, q, r, salt + 31 + i);
       putAt(look.model, c.x + Math.cos(a) * rad, c.z + Math.sin(a) * rad,
         { tone: "nature", detail: !(keep && i === 0), turn: chance(seed, q, r, salt + 41 + i) * 6, scale: look.scale * size, ...rest });
     }
@@ -420,18 +423,34 @@ export function landscape(layout: CityLayout, seed: number): Land {
       continue;
     }
 
+    // Regions, from low-frequency fields: woods, rocky ground, lush ground, and which kind of tree a wood grows.
+    const pos = hexPosition(q, r);
+    const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
+    const rocky = 0.7 * smoothNoise(seed, pos.x, pos.z, 7, 51) + 0.3 * smoothNoise(seed, pos.x, pos.z, 2.6, 52);
+    const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
+    const lush = smoothNoise(seed, pos.x, pos.z, 5.5, 61) + (nearRiver ? 0.25 : 0);
+    const kind = smoothNoise(seed, pos.x, pos.z, 6, 71);
+    const stand = (roll: number) => pick(roll < 0.8 ? (kind < 0.5 ? NATURE.broadleaf : NATURE.tall) : (kind < 0.5 ? NATURE.tall : NATURE.broadleaf), roll < 0.8 ? roll / 0.8 : (roll - 0.8) / 0.2);
+    // A rock cluster: mostly pebbles and stones round one or two larger rocks; boulders only on very rocky ground.
+    const rocks = (h: Hex, count: number, salt: number, more: Parameters<typeof scatter>[4] = {}) =>
+      scatter(h, (roll, i) => pick(i === 0 && rocky > 0.66 ? NATURE.boulders : i < 2 ? NATURE.stones : NATURE.pebbles, roll),
+        count, salt, { sizes: [0.65, 1.4], ...more });
+    const greenery = (h: Hex, salt: number, more: Parameters<typeof scatter>[4] = {}) => {
+      const tufts = lush > 0.6 ? 5 : lush > 0.4 ? 4 : 3;
+      scatter(h, NATURE.grass, tufts, salt, { sizes: [0.9, 1.6], ...more });
+      const g = chance(seed, q, r, salt + 90);
+      if (g < 0.45 + lush * 0.45) scatter(h, NATURE.bushes, g < 0.3 ? 2 : 1, salt + 50, { inner: 0.3, sizes: [0.8, 1.5], ...more });
+    };
+
     // Coastal transition tile (`hex_coast_A..E`) whenever a land hex meets the sea.
     let waterMask = 0;
     for (let d = 0; d < 6; d++) if (sea.has(key(q + DIRS[d]![0], r + DIRS[d]![1]))) waterMask |= 1 << d;
     const coast = coastTile(waterMask);
     if (coast) {
       put(coast.model, h, { tone: "coast", turn: coast.turn });
-      if (!harbourArea.has(k) && p < 0.14 && (coast.model === "hex_coast_A" || coast.model === "hex_coast_B")) {
-        const rock = p < 0.11;
-        put(pick(["rock_single_A", "rock_single_B", "rock_single_C", "tree_single_B"], p / 0.14), h,
-          { y: 0, turn, scale: 0.9, tone: rock ? "hill" : "tree", detail: true });
-      } else if (!harbourArea.has(k) && p < 0.3) {
-        scatter(h, p < 0.22 ? NATURE.grass : NATURE.rocks, p < 0.22 ? 2 : 1, 50, { inner: 0.25, outer: 0.55 });
+      if (!harbourArea.has(k)) {
+        if (rocky > 0.6 && p < 0.5) rocks(h, 2 + Math.floor(p * 4), 40, { inner: 0.2, outer: 0.5 });
+        else if (p < 0.55) scatter(h, NATURE.grass, 2, 40, { inner: 0.25, outer: 0.5, sizes: [0.7, 1.2] });
       }
       continue;
     }
@@ -454,35 +473,30 @@ export function landscape(layout: CityLayout, seed: number): Land {
     }
 
     const tier = elev.get(k) ?? 0;
-    const pos = hexPosition(q, r);
-    const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
-    const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
     const d = distOut(h);
 
     if (tier === 2) {
+      // A range: grassy and wooded mountains, bare rock only on the highest ridge.
+      const ridge = smoothNoise(seed, pos.x, pos.z, 13, 41);
       put("hex_grass", h, { y: 0.9, tone: "highland" });
-      if (p < 0.88) {
-        put(pick([
-          "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
-          "mountain_A_grass", "mountain_B_grass", "mountain_C_grass",
-          "mountain_A", "mountain_B", "mountain_C",
-        ], p / 0.88), h, { y: 0.9, turn, tone: "hill" });
-      } else {
-        put(pick(["hills_A_trees", "hills_B_trees", "hills_C_trees"], (p - 0.88) / 0.12), h, { y: 0.9, turn, tone: "hill" });
-      }
+      const peaks = ridge > 0.72
+        ? ["mountain_A", "mountain_B", "mountain_C", "mountain_A_grass", "mountain_B_grass", "mountain_C_grass"]
+        : ["mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees", "mountain_A_grass", "mountain_B_grass",
+          "hills_A_trees", "hills_B_trees", "hills_C_trees"];
+      put(pick(peaks, p), h, { y: 0.9, turn, tone: "hill" });
     } else if (tier === 1) {
       put("hex_grass", h, { y: 0.45, tone: "highland" });
-      if (p < 0.52) {
-        put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p / 0.52), h, { y: 0.45, turn, tone: "hill" });
-      } else if (forest > 0.44) {
-        scatter(h, NATURE.trees, 3, 60, { y: 0.45, keep: true });
-        scatter(h, NATURE.bushes, 2, 70, { y: 0.45, inner: 0.4 });
-      } else if (p < 0.78) {
-        put(pick(["rock_single_D", "rock_single_E", "hill_single_B", "hill_single_C"], (p - 0.52) / 0.26), h, { y: 0.45, turn, tone: "hill", detail: true });
-        scatter(h, p < 0.62 ? NATURE.bare : NATURE.rocks, 1, 80, { y: 0.45, inner: 0.45 });
+      if (p < 0.35) {
+        put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p / 0.35), h, { y: 0.45, turn, tone: "hill" });
+      } else if (forest > 0.48) {
+        scatter(h, stand, 2 + Math.floor(p * 3), 60, { y: 0.45, keep: true, sizes: [0.65, 1.35] });
+        greenery(h, 70, { y: 0.45 });
+      } else if (rocky > 0.5) {
+        rocks(h, 3 + Math.floor(p * 3), 80, { y: 0.45 });
+        if (p > 0.8) scatter(h, NATURE.bare, 1, 85, { y: 0.45, inner: 0.4, sizes: [0.7, 1.2] });
+        scatter(h, NATURE.grass, 2, 90, { y: 0.45, sizes: [0.7, 1.2] });
       } else {
-        scatter(h, NATURE.rocks, 2, 80, { y: 0.45 });
-        scatter(h, NATURE.grass, 2, 90, { y: 0.45 });
+        greenery(h, 95, { y: 0.45 });
       }
     } else {
       // Check if this lowland hex can form a smooth sloped ramp up to an adjacent tier-1 foothill.
@@ -504,37 +518,27 @@ export function landscape(layout: CityLayout, seed: number): Land {
         put("hex_grass_sloped_low", h, { y: 0, tone: "highland", turn: slopeTurn });
         continue;
       }
-      // Cohesive woodland groves vs sunlit meadow valley.
-      const groveBoost = nearRiver ? 0.1 : d <= 3 ? -0.1 : 0.04;
+      // Woods grow in patches of one kind of tree, old and young together; their edges thin out; open ground is
+      // grass and bushes, with rocks only where the ground is rocky and reeds along the river.
+      const groveBoost = nearRiver ? 0.08 : d <= 3 ? -0.12 : 0.04;
       const density = forest + groveBoost;
-      const isWoodland = density > 0.56 && !harbourArea.has(k);
+      const isWoodland = density > 0.58 && !harbourArea.has(k);
       put("hex_grass", h, { tone: isWoodland ? "forest" : "meadow" });
       if (harbourArea.has(k)) continue;
-      // Deep wood mixes the hex pack's dense groves with stands of loose trees; its edge thins to single trees,
-      // bushes and grass; open meadow carries tufts, the odd bush or rock, and reeds by the river.
-      if (density > 0.66) {
-        if (p < 0.5) put(pick(["trees_A_large", "trees_B_large", "trees_A_medium", "trees_B_medium"], p / 0.5), h, { turn, tone: "tree", detail: d <= 4 });
-        else scatter(h, NATURE.trees, 4, 100, { keep: d > 4 });
-        scatter(h, NATURE.bushes, 2, 110, { inner: 0.55, outer: 0.8 });
-      } else if (density > 0.56) {
-        scatter(h, NATURE.trees, 3, 120, { keep: true });
-        scatter(h, NATURE.bushes, 2, 130, { inner: 0.35 });
-        scatter(h, NATURE.grass, 1, 140);
-      } else if (density > 0.49 && p < 0.55) {
-        scatter(h, NATURE.trees, p < 0.2 ? 2 : 1, 150, { inner: 0.1, outer: 0.5 });
-        scatter(h, NATURE.bushes, 1, 160, { inner: 0.4 });
-        scatter(h, NATURE.grass, 2, 170);
+      if (density > 0.68) {
+        if (p < 0.3) put(pick(["trees_A_large", "trees_B_large"], p / 0.3), h, { turn, tone: "tree", detail: d <= 4 });
+        else scatter(h, stand, 3 + Math.floor(p * 3), 100, { keep: d > 4, sizes: [0.6, 1.4] });
+        scatter(h, NATURE.bushes, 1 + Math.floor(p * 2), 110, { inner: 0.5, outer: 0.82, sizes: [0.7, 1.3] });
+      } else if (density > 0.58) {
+        scatter(h, stand, 2 + Math.floor(p * 2), 120, { keep: true, sizes: [0.6, 1.35] });
+        greenery(h, 130);
+      } else if (density > 0.5 && p < 0.6) {
+        scatter(h, stand, 1, 150, { inner: 0.1, outer: 0.5, sizes: [0.6, 1.25] });
+        greenery(h, 160);
       } else {
-        if (p < 0.13) {
-          const isTree = p < 0.05;
-          put(pick(["tree_single_A", "tree_single_B", "rock_single_A", "rock_single_B", "rock_single_C", "hill_single_A"], p / 0.13),
-            h, { turn, tone: isTree ? "tree" : "hill", detail: true });
-        }
-        const g = chance(seed, q, r, 180);
-        if (nearRiver) scatter(h, NATURE.reeds, 3, 190, { inner: 0.35 });
-        else if (g < 0.55) scatter(h, NATURE.grass, g < 0.25 ? 3 : 2, 200);
-        if (g > 0.78) scatter(h, NATURE.bushes, 1, 210, { inner: 0.35 });
-        else if (g > 0.7) scatter(h, NATURE.rocks, 1, 220, { inner: 0.35 });
+        if (nearRiver) scatter(h, NATURE.reeds, 3, 190, { inner: 0.35, sizes: [0.7, 1.3] });
+        greenery(h, 200);
+        if (rocky > 0.64 && p < 0.55) rocks(h, 1 + Math.floor(p * 4), 220, { inner: 0.3 });
       }
     }
   }
@@ -558,6 +562,24 @@ export function landscape(layout: CityLayout, seed: number): Land {
   const land: Land = { pieces, river, sea: [...sea.values()], moorings, offing };
   cache.set(seed, land);
   return land;
+}
+
+/**
+ * Greenery on one of the city's own meadow hexes (not the land around it): 2 to 4 grass tufts and sometimes a bush,
+ * kept off the hex's centre (`grassOnly`: no bush). The city draws them only on hexes with no worn path.
+ */
+export function meadowGreenery(q: number, r: number, grassOnly = false): { model: string; x: number; z: number; turn: number; scale: number }[] {
+  const c = hexPosition(q, r), out: { model: string; x: number; z: number; turn: number; scale: number }[] = [];
+  const add = (list: readonly NatureLook[], i: number, salt: number, sizes: readonly [number, number]) => {
+    const a = chance(0, q, r, salt + i) * Math.PI * 2, rad = 0.35 + 0.4 * chance(0, q, r, salt + 10 + i);
+    const look = list[Math.floor(chance(0, q, r, salt + 20 + i) * list.length)]!;
+    out.push({ model: look.model, x: c.x + Math.cos(a) * rad, z: c.z + Math.sin(a) * rad, turn: chance(0, q, r, salt + 30 + i) * 6,
+      scale: look.scale * (sizes[0] + (sizes[1] - sizes[0]) * chance(0, q, r, salt + 40 + i)) });
+  };
+  const tufts = 2 + Math.floor(chance(0, q, r, 300) * 3);
+  for (let i = 0; i < tufts; i++) add(NATURE.grass, i, 310, [0.9, 1.5]);
+  if (!grassOnly && chance(0, q, r, 360) < 0.3) add(NATURE.bushes, 0, 370, [0.8, 1.3]);
+  return out;
 }
 
 // ---------------------------------------------------------------- paths

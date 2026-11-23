@@ -8,7 +8,7 @@
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
-import { harbour, landscape, pairOf, type LandTone, type PathTile } from "./land";
+import { harbour, landscape, meadowGreenery, pairOf, type LandTone, type PathTile } from "./land";
 import { bounds, byId, CELL_REACH, DIRS, DOOR_HEX, groundTiles, HEX, hexDistance, hexPosition, homeCell, idNumber,
   postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile } from "./layout";
 import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL,
@@ -297,6 +297,12 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const place = (name: string) => (name === "plaza" ? "the market" : name === "gate" ? "the docks" : agentName(name));
   // A yard answers for itself: the path's end on it is drawn, but a pointer there gets the yard.
   const yards = new Set(layout.cells.map((c) => { const y = yardPosition(c); return `${y.x},${y.z}`; }));
+  // Grass on the city's meadow and lanes (and the odd bush on the meadow), off every hex a path has worn.
+  const worn = new Set((paths ?? []).map((p) => `${p.q},${p.r}`));
+  for (const t of groundTiles(layout)) {
+    if ((t.kind !== "meadow" && t.kind !== "lane") || worn.has(`${t.q},${t.r}`)) continue;
+    for (const g of meadowGreenery(t.q, t.r, t.kind === "lane")) put(g.model, g.x, 0, g.z, { rot: (g.turn * 2) / 3, scale: g.scale, layer: "detail", ...LAND_TONE.nature });
+  }
   for (const p of paths ?? []) {
     put(p.model, p.x, 0.04, p.z, { rot: (p.turn * 2) / 3, gain: WEAR[p.wear], layer: "always" });
     if (yards.has(`${p.x},${p.z}`)) continue;

@@ -1,5 +1,6 @@
 // Advanced, Compute: who ran on which model at which effort, how each agent's credits accumulated, and where each
-// day's grant went. From the engine's daily compute ledger (compute_changed, compute_refund) and every recorded call.
+// day's grant went. From the engine's daily compute ledger (compute_changed, compute_refund, compute_lookup) and every
+// recorded call.
 
 import { useEffect, useState } from "preact/hooks";
 import type { Run } from "./load";
@@ -76,7 +77,7 @@ export function ComputeView({ run, day }: { run: Run; day: number }) {
           <div class="scroll"><table>
             <thead><tr><th>Agent</th><th>Effort</th><th class="num">Opening</th><th class="num">+ grant</th>
               <th class="num">+ received</th><th class="num">+ bonus</th><th class="num">+ refunded</th><th class="num">− spent</th>
-              <th class="num">lookup</th><th class="num">− sent</th><th class="num">returned</th><th class="num">lost</th><th class="num">saved</th>
+              <th class="num">− lookup</th><th class="num">− sent</th><th class="num">returned</th><th class="num">lost</th><th class="num">saved</th>
               <th class="num">Closing</th></tr></thead>
             <tbody>
               {seats.map((s) => {
@@ -121,21 +122,24 @@ export function ComputeView({ run, day }: { run: Run; day: number }) {
 
 function ledgerText(l: ComputeDay) {
   return `effort ${l.effort || "none"} · opening ${l.opening} + grant ${l.grant} + received ${l.received} + bonus ${l.bonus}`
-    + ` + refunded ${l.refunded} − spent ${l.spent}${l.lookup ? ` (lookup ${l.lookup})` : ""} − sent ${l.sent}`
+    + ` + refunded ${l.refunded} − spent ${l.spent} − lookup ${l.lookup} − sent ${l.sent}`
     + ` · returned ${l.returned}, lost ${l.lost}, saved ${l.saved} → closing ${l.closing}`;
 }
 
-/** Each day's credits, all agents together: spent by effort, saved, sent to others, lost to the cap. */
-function Allocation({ ledger, seats, days, day }: { ledger: Record<string, (ComputeDay | null)[]>; seats: string[];
-  days: number; day: number }) {
-  const parts = ["low", "medium", "high", "kept", "saved", "sent", "lost"] as const;
-  const rows = Array.from({ length: days }, (_, i) => {
-    const r: Record<(typeof parts)[number], number> = { low: 0, medium: 0, high: 0, kept: 0, saved: 0, sent: 0, lost: 0 };
+const PARTS = ["low", "medium", "high", "lookup", "kept", "saved", "sent", "lost"] as const;
+export type AllocationRow = Record<(typeof PARTS)[number], number>;
+
+/** Each day's credits, all agents together (index 0 = day 1). Effort spending leaves out a failed wake's refund;
+ *  machine lookups are their own part, never effort spending. */
+export function allocationRows(ledger: Record<string, (ComputeDay | null)[]>, seats: string[], days: number): AllocationRow[] {
+  return Array.from({ length: days }, (_, i) => {
+    const r: AllocationRow = { low: 0, medium: 0, high: 0, lookup: 0, kept: 0, saved: 0, sent: 0, lost: 0 };
     for (const s of seats) {
       const l = ledger[s]?.[i + 1];
       if (!l) continue;
       const e = (["low", "medium", "high"] as const).find((x) => x === l.effort);
-      if (e) r[e] += l.spent;
+      if (e) r[e] += Math.max(0, l.spent - l.refunded);
+      r.lookup += l.lookup;
       r.kept += Math.max(0, l.closing - l.opening);   // credits that stayed in the balance today
       r.saved += l.saved;
       r.sent += l.sent;
@@ -143,6 +147,13 @@ function Allocation({ ledger, seats, days, day }: { ledger: Record<string, (Comp
     }
     return r;
   });
+}
+
+/** Each day's credits, all agents together: spent by effort, on lookups, saved, sent to others, lost to the cap. */
+function Allocation({ ledger, seats, days, day }: { ledger: Record<string, (ComputeDay | null)[]>; seats: string[];
+  days: number; day: number }) {
+  const parts = PARTS;
+  const rows = allocationRows(ledger, seats, days);
   const top = Math.max(1, ...rows.map((r) => parts.reduce((x, p) => x + r[p], 0)));
   const W = 34, H = 120;
   return (
@@ -167,7 +178,7 @@ function Allocation({ ledger, seats, days, day }: { ledger: Record<string, (Comp
       </svg>
       <div class="alloc-key">
         {parts.map((p) => <span><i class={`a-${p}`} />{p === "low" || p === "medium" || p === "high" ? `spent at ${p}`
-          : p === "kept" ? "kept in balance (it grew)" : p === "saved" ? "saved while asleep" : p}</span>)}
+          : p === "lookup" ? "machine lookups" : p === "kept" ? "kept in balance (it grew)" : p === "saved" ? "saved while asleep" : p}</span>)}
       </div>
     </div>
   );

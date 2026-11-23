@@ -53,6 +53,18 @@ def normalize_lookup_targets(targets):
     return out
 
 
+def lookup_targets(state, reader, targets):
+    """The machines one lookup step actually inspects: known seats other than the reader, in canonical spelling,
+    each once. Unknown names and the reader's own seat (already in its wake) are shown as such and never priced."""
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    out = []
+    for raw in normalize_lookup_targets(targets if isinstance(targets, list) else []):
+        seat = seat_map.get(raw.lstrip("@").casefold())
+        if seat is not None and seat != reader and seat not in out:
+            out.append(seat)
+    return out
+
+
 def lookup_step_cost(already_read, step_targets):
     """Compute credits owed for one lookup step given `already_read` machine reads already done in this wake."""
     n = len(normalize_lookup_targets(step_targets))
@@ -356,6 +368,69 @@ def static_signal_refs(expr, default_seat):
             if isinstance(arg, list):
                 stack.append(arg)
     return refs
+
+
+# Operators whose value can be a seat name: a dynamic owner built from one of them may be any seat.
+_SEAT_VALUED_OPS = {"me", "this_seat", "first_seat", "best_listing", "request_from"}
+
+
+def _string_literals(expr):
+    """Every string literal argument inside `expr` (operator names excluded), iteratively."""
+    if isinstance(expr, str):
+        return [expr]
+    out, stack = [], [expr]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list) and item:
+            for arg in item[1:]:
+                if isinstance(arg, str):
+                    out.append(arg)
+                elif isinstance(arg, list):
+                    stack.append(arg)
+    return out
+
+
+def _has_seat_valued_op(expr):
+    stack = [expr]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list) and item:
+            if item[0] in _SEAT_VALUED_OPS:
+                return True
+            stack.extend(a for a in item[1:] if isinstance(a, list))
+    return False
+
+
+def signal_read_candidates(expr, default_seat, seats):
+    """Every `(owner, name)` a computed expression may read today with `sig` or `rose` (not `prev`).
+
+    Static references give one candidate. A dynamic reference gives every target its text allows: the string
+    literals inside the reference (for example both branches of an `if`), and every seat when the owner comes from a
+    seat-valued operator such as `this_seat`. The day's dependency graph uses these candidates, so a dynamic read is
+    ordered (or classed as a cycle) before any value is computed. A target outside the candidates reads yesterday.
+    """
+    out, stack = [], [expr]
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, list) or not item:
+            continue
+        op, args = item[0], item[1:]
+        if op in ("sig", "rose"):
+            if len(args) == 1:
+                for ref in _string_literals(args[0]):
+                    out.append(tuple(ref.split("/", 1)) if "/" in ref else (default_seat, ref))
+            elif len(args) == 2:
+                o_arg, n_arg = args
+                owners = list(_string_literals(o_arg))
+                if isinstance(o_arg, list) and _has_seat_valued_op(o_arg):
+                    owners += list(seats)
+                for o in dict.fromkeys(owners):
+                    for n in dict.fromkeys(_string_literals(n_arg)):
+                        out.append((o, n))
+        for arg in args:
+            if isinstance(arg, list):
+                stack.append(arg)
+    return out
 
 
 @dataclass
@@ -1032,46 +1107,29 @@ def evaluate(expr, ctx):
     cur_sig = env.get("root_sig") if env else None
     active_sigs = {cur_sig} if cur_sig is not None else set()
     cycle_used = False
-    orig_seat, orig_reserves, orig_budget, orig_reads = ctx.seat, ctx.reserves, ctx.budget, ctx.reads
+    orig = (ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions)
 
     def _unwind_to_signal_frame(err_msg, is_budget=False):
-        """Unwind `frames` and `values` to the nearest enclosing signal-call frame. Returns True if handled."""
-        nonlocal cur_sig, cycle_used
+        """Unwind `frames` and `values` to the nearest enclosing live signal call, restoring the selector binding and
+        the caller's seat context on every frame it pops. Returns True if the error was absorbed as MISSING."""
+        nonlocal cur_sig, this_seat
         while frames:
             f = frames.pop()
             ftag = f[0]
             if ftag == "seat_loop":
-                pass
+                this_seat = f[5]                             # the binding outside this loop
             elif ftag == "exit_live_sig":
-                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, val_depth = f
+                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, saved_this, saved_acts, saved_hall, val_depth = f
                 active_sigs.discard(tkey)
                 cur_sig = saved_sig
-                ctx.seat, ctx.reserves = saved_seat, saved_reserves
+                this_seat = saved_this
+                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (
+                    saved_seat, saved_reserves, saved_acts, saved_hall)
                 del values[val_depth:]
                 if is_budget:
-                    return False                             # BudgetExceeded aborts caller's live evaluation
+                    return False                             # BudgetExceeded aborts the caller's evaluation
                 ctx.record_read("signal", ref=pub_t, mode="live_sig", broken=True)
                 values.append(MISSING)
-                return True
-            elif ftag == "finish_morning_sig":
-                _, tkey, mode_ret, pub_t, saved_sig, saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads, saved_cycle, val_depth = f
-                active_sigs.discard(tkey)
-                spent = ctx.nodes_used
-                child_reads = ctx.reads
-                _finalize_morning_signal(env, tkey, None, err_msg, is_budget, child_reads, spent, cycle_used)
-                cur_sig = saved_sig
-                ctx.seat, ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads = (
-                    saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads)
-                cycle_used = saved_cycle
-                del values[val_depth:]
-                tsig = state["seat"][tkey[0]]["auto"]["machine"]["signals"][tkey[1]]
-                if mode_ret == "rose":
-                    ctx.record_read("signal", ref=pub_t, mode="rose", value=False, value_day=day,
-                                    cause_eid=tsig["eval_eid"])
-                    values.append(False)
-                else:
-                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True, cause_eid=tsig["eval_eid"])
-                    values.append(MISSING)
                 return True
         return False
 
@@ -1081,11 +1139,11 @@ def evaluate(expr, ctx):
             tag = frame[0]
 
             if tag == "eval":
-                ctx.nodes_used += 1
-                if ctx.nodes_used > ctx.budget:
+                if ctx.nodes_used >= ctx.budget:                # charge before running: never above the budget
                     if not _unwind_to_signal_frame(f"exceeded evaluation budget of {ctx.budget} nodes", is_budget=True):
                         raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
                     continue
+                ctx.nodes_used += 1
                 node = frame[1]
                 if not isinstance(node, list):
                     values.append(node)
@@ -1176,12 +1234,6 @@ def evaluate(expr, ctx):
                         tkey = (owner, tsid)
                         pub_t = public_signal_ref(owner, tsid)
                         is_morning = env["mode"] == "morning"
-                        node_to_scc = env["node_to_scc"]
-                        cyclic_sccs = env["cyclic_sccs"]
-                        in_static_cycle = (cur_sig is not None and cur_sig in node_to_scc and tkey in node_to_scc
-                                           and node_to_scc[cur_sig] == node_to_scc[tkey]
-                                           and node_to_scc[tkey] in cyclic_sccs)
-                        in_cycle = in_static_cycle or (tkey in active_sigs)
 
                         if op == "prev":
                             val = env["old_values"].get(tkey)
@@ -1192,36 +1244,39 @@ def evaluate(expr, ctx):
                             values.append(val)
                             continue
 
+                        # One rule in both phases (morning pass and live policies): inside a computed signal's
+                        # expression, a computed target is read TODAY only along an edge of the day's dependency
+                        # graph that leaves the reader's cycle. A same-cycle edge, or a run-time target the graph
+                        # could not foresee, reads YESTERDAY's value. No nested morning evaluation ever runs.
+                        computed = tsig["kind"] == "computed"
+                        fallback = False
+                        if computed:
+                            if cur_sig is not None:
+                                n2s = env["node_to_scc"]
+                                same_cycle = (cur_sig in n2s and tkey in n2s and n2s[cur_sig] == n2s[tkey]
+                                              and n2s[tkey] in env["cyclic_sccs"])
+                                fallback = (same_cycle or tkey not in env["deps"].get(cur_sig, ())
+                                            or tkey in active_sigs)
+                            elif tkey in active_sigs:
+                                fallback = True
+                            if is_morning and not fallback and tkey not in env["evaluated_today"]:
+                                fallback = True                  # defensive: the schedule runs every dependency first
+
                         if op == "rose":
-                            if is_morning and tsig["kind"] == "computed" and in_cycle:
+                            if fallback:
                                 cycle_used = True
                                 rval = bool(env["old_rose"].get(tkey, False))
                                 ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day - 1,
                                                 cause_eid=env["old_eids"].get(tkey, ""))
-                                values.append(rval)
-                            elif is_morning and tsig["kind"] == "computed" and tkey not in env["evaluated_today"]:
-                                # Resolve dynamic acyclic dependency on demand iteratively!
-                                om = state["seat"][owner]["auto"]["machine"]
-                                frames.append(("finish_morning_sig", tkey, "rose", pub_t, cur_sig, ctx.seat,
-                                               ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads, cycle_used, len(values)))
-                                active_sigs.add(tkey)
-                                cur_sig = tkey
-                                ctx.seat = owner
-                                ctx.reserves = om["reserves"]
-                                ctx.budget = max(0, seat_node_budget(state) - om["nodes_used"])
-                                ctx.nodes_used = 0
-                                ctx.reads = []
-                                cycle_used = False
-                                frames.append(("eval", tsig["expr"]))
                             else:
                                 rval = bool(tsig["rose"])
                                 ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day,
                                                 cause_eid=tsig["eval_eid"])
-                                values.append(rval)
+                            values.append(rval)
                             continue
 
                         # op == "sig"
-                        if tsig["kind"] != "computed":
+                        if not computed:
                             if is_morning:
                                 val = tsig["value"]
                                 ceid = tsig["eval_eid"]
@@ -1235,10 +1290,8 @@ def evaluate(expr, ctx):
                             values.append(val)
                             continue
 
-                        # Computed signal read
-                        if in_cycle:
-                            if is_morning:
-                                cycle_used = True
+                        if fallback:
+                            cycle_used = True
                             val = env["old_values"].get(tkey)
                             if val is None:
                                 val = tsig.get("initial", False)
@@ -1247,39 +1300,29 @@ def evaluate(expr, ctx):
                             values.append(val)
                             continue
 
-                        if is_morning:
-                            if tkey in env["evaluated_today"]:
-                                if tsig["broken"]:
-                                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True,
-                                                    cause_eid=tsig["eval_eid"])
-                                    values.append(MISSING)
-                                else:
-                                    ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"],
-                                                    value_day=day, cause_eid=tsig["eval_eid"])
-                                    values.append(tsig["value"])
+                        if is_morning:                           # a graph dependency: already evaluated today
+                            if tsig["broken"]:
+                                ctx.record_read("signal", ref=pub_t, mode="sig", broken=True,
+                                                cause_eid=tsig["eval_eid"])
+                                values.append(MISSING)
                             else:
-                                # Dynamic acyclic dependency in morning pass: evaluate on demand iteratively!
-                                om = state["seat"][owner]["auto"]["machine"]
-                                frames.append(("finish_morning_sig", tkey, "sig", pub_t, cur_sig, ctx.seat,
-                                               ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads, cycle_used, len(values)))
-                                active_sigs.add(tkey)
-                                cur_sig = tkey
-                                ctx.seat = owner
-                                ctx.reserves = om["reserves"]
-                                ctx.budget = max(0, seat_node_budget(state) - om["nodes_used"])
-                                ctx.nodes_used = 0
-                                ctx.reads = []
-                                cycle_used = False
-                                frames.append(("eval", tsig["expr"]))
+                                ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"],
+                                                value_day=day, cause_eid=tsig["eval_eid"])
+                                values.append(tsig["value"])
                             continue
 
-                        # Live policy evaluation of computed signal (iterative, shared budget, SCC-consistent!)
+                        # Live policy evaluation of a computed signal: iterative, metered on the reader's shared
+                        # counter, and run in the OWNER's context (its stock, reserves and remaining actions).
                         om = state["seat"][owner]["auto"]["machine"]
-                        frames.append(("exit_live_sig", tkey, pub_t, cur_sig, ctx.seat, ctx.reserves, len(values)))
+                        frames.append(("exit_live_sig", tkey, pub_t, cur_sig, ctx.seat, ctx.reserves, this_seat,
+                                       ctx.actions_left, ctx.hall_actions, len(values)))
                         active_sigs.add(tkey)
                         cur_sig = tkey
+                        this_seat = None
                         ctx.seat = owner
                         ctx.reserves = om["reserves"]
+                        acts = (env.get("seat_actions") or {}).get(owner)
+                        ctx.actions_left, ctx.hall_actions = acts if acts else (0, 0)
                         frames.append(("eval", tsig["expr"]))
                         continue
                     except EvalError as why:
@@ -1294,10 +1337,12 @@ def evaluate(expr, ctx):
                         raise
 
             elif tag == "exit_live_sig":
-                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, _ = frame
+                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, saved_this, saved_acts, saved_hall, _ = frame
                 active_sigs.discard(tkey)
                 cur_sig = saved_sig
-                ctx.seat, ctx.reserves = saved_seat, saved_reserves
+                this_seat = saved_this
+                ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = (
+                    saved_seat, saved_reserves, saved_acts, saved_hall)
                 val = values.pop()
                 if val is MISSING or not (isinstance(val, bool) or _is_int(val)):
                     ctx.record_read("signal", ref=pub_t, mode="live_sig", broken=True)
@@ -1305,30 +1350,6 @@ def evaluate(expr, ctx):
                 else:
                     ctx.record_read("signal", ref=pub_t, mode="live_sig", value=val, value_day=day)
                     values.append(val)
-
-            elif tag == "finish_morning_sig":
-                _, tkey, mode_ret, pub_t, saved_sig, saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads, saved_cycle, _ = frame
-                active_sigs.discard(tkey)
-                val = values.pop()
-                spent = ctx.nodes_used
-                child_reads = ctx.reads
-                tsig = _finalize_morning_signal(env, tkey, val, None, False, child_reads, spent, cycle_used)
-                cur_sig = saved_sig
-                ctx.seat, ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads = (
-                    saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads)
-                cycle_used = saved_cycle
-                if mode_ret == "rose":
-                    rval = bool(tsig["rose"])
-                    ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day,
-                                    cause_eid=tsig["eval_eid"])
-                    values.append(rval)
-                elif tsig["broken"]:
-                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True, cause_eid=tsig["eval_eid"])
-                    values.append(MISSING)
-                else:
-                    ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"], value_day=day,
-                                    cause_eid=tsig["eval_eid"])
-                    values.append(tsig["value"])
 
             elif tag == "and":
                 _, args, idx, had_missing = frame
@@ -1427,13 +1448,11 @@ def evaluate(expr, ctx):
                         this_seat = saved
                         values.append(count)
 
-        if env is not None and env["mode"] == "morning":
-            env["root_cycle_used"] = cycle_used
         return values[0]
     finally:
-        ctx.seat, ctx.reserves = orig_seat, orig_reserves
+        ctx.seat, ctx.reserves, ctx.actions_left, ctx.hall_actions = orig
         if env is not None and env["mode"] == "morning":
-            ctx.budget, ctx.reads = orig_budget, orig_reads
+            env["root_cycle_used"] = cycle_used
 
 
 # ---------------------------------------------------------------- M3: signal networks
@@ -1715,7 +1734,8 @@ def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual
 def _signal_schedule(state):
     """Iterative Tarjan SCC + deterministic Kahn topological sort over all computed signals across all seats.
 
-    Returns (ordered_sccs, cyclic_sccs, node_to_scc) where each node is `(seat, sid)`.
+    Returns (ordered_sccs, cyclic_sccs, node_to_scc, deps) where each node is `(seat, sid)` and `deps[u]` lists every
+    computed node `u` may read today (static and dynamic candidates, see `signal_read_candidates`).
     Dependencies come BEFORE dependents. Every edge inside a cyclic SCC reads yesterday's value.
     """
     seat_idx = {s: i for i, s in enumerate(state["seats"])}
@@ -1741,10 +1761,7 @@ def _signal_schedule(state):
     for seat, sid in nodes:
         expr = state["seat"][seat]["auto"]["machine"]["signals"][sid]["expr"]
         seen_v = set()
-        for ref, is_prev in static_signal_refs(expr, seat):
-            if is_prev:
-                continue
-            raw_owner, raw_name = ref.split("/", 1)
+        for raw_owner, raw_name in signal_read_candidates(expr, seat, state["seats"]):
             owner = seat_map.get(raw_owner.strip().lstrip("@").casefold())
             if owner is None:
                 continue
@@ -1839,7 +1856,7 @@ def _signal_schedule(state):
                 ready.append(nxt)
                 ready.sort(key=lambda x: scc_key[x])
 
-    return [sccs[ci] for ci in ordered], {ci for ci in cyclic}, node_to_scc
+    return [sccs[ci] for ci in ordered], {ci for ci in cyclic}, node_to_scc, deps
 
 
 def _truthy(val):
@@ -1934,28 +1951,28 @@ def signal_pass(state, d):
             sig["eval_eid"] = eid or ""
             evaluated_today.add((seat, sid))
 
-    # Step B & C: Evaluate computed signals in SCC topological order (with iterative on-demand dynamic resolution)
-    ordered_sccs, cyclic_sccs, node_to_scc = _signal_schedule(state)
-    # Persist the morning SCC graph on `today` so live policy reads reuse the exact same cycle classification (#4)
+    # Step B & C: Evaluate computed signals in SCC topological order. Dynamic references are already edges of the
+    # graph, so no signal is ever evaluated on demand inside another one (one budget meter per seat).
+    ordered_sccs, cyclic_sccs, node_to_scc, deps = _signal_schedule(state)
+    # Persist the morning graph on `today` so live policy reads apply the exact same read rule (#4)
     if "today" in state:
         state["today"]["signal_graph"] = {
             "node_to_scc": {f"{s}/{sid}": ci for (s, sid), ci in node_to_scc.items()},
             "cyclic_sccs": sorted(cyclic_sccs),
+            "deps": {f"{s}/{sid}": [f"{o}/{t}" for o, t in vs] for (s, sid), vs in deps.items()},
             "old_values": {f"{s}/{sid}": v for (s, sid), v in old_values.items()},
             "old_rose": {f"{s}/{sid}": v for (s, sid), v in old_rose.items()},
             "old_eids": {f"{s}/{sid}": v for (s, sid), v in old_eids.items()},
         }
     morning_env = {
         "mode": "morning", "state": state, "d": d,
-        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
+        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs, "deps": deps,
         "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
         "evaluated_today": evaluated_today, "root_sig": None, "root_cycle_used": False,
     }
     for comp in ordered_sccs:
         for seat, sid in comp:
             tkey = (seat, sid)
-            if tkey in evaluated_today:
-                continue                                     # already evaluated on demand by a dynamic reader!
             m = state["seat"][seat]["auto"]["machine"]
             sig = m["signals"][sid]
             morning_env["root_sig"] = tkey
@@ -1974,17 +1991,22 @@ def signal_pass(state, d):
                                      ctx.nodes_used, morning_env["root_cycle_used"])
 
 
-def make_live_signal_env(state, reader_seat):
-    """Build the iterative live signal environment for `policies` phase, reusing the morning SCC graph."""
+def make_live_signal_env(state, reader_seat, seat_actions=None):
+    """Build the iterative live signal environment for `policies` phase, reusing the morning graph.
+
+    `seat_actions` maps each seat to `(actions_left, hall_actions)` so a signal read live is evaluated with its
+    owner's remaining actions, never the reader's."""
     sg = (state.get("today") or {}).get("signal_graph")
     if sg is not None:
         node_to_scc = {tuple(k.split("/", 1)): ci for k, ci in sg["node_to_scc"].items()}
         cyclic_sccs = set(sg["cyclic_sccs"])
+        deps = {tuple(k.split("/", 1)): {tuple(v.split("/", 1)) for v in vs} for k, vs in sg["deps"].items()}
         old_values = {tuple(k.split("/", 1)): v for k, v in sg["old_values"].items()}
         old_rose = {tuple(k.split("/", 1)): v for k, v in sg["old_rose"].items()}
         old_eids = {tuple(k.split("/", 1)): v for k, v in sg["old_eids"].items()}
     else:
-        _, cyclic_sccs, node_to_scc = _signal_schedule(state)
+        _, cyclic_sccs, node_to_scc, dep_lists = _signal_schedule(state)
+        deps = {k: set(vs) for k, vs in dep_lists.items()}
         old_values, old_rose, old_eids = {}, {}, {}
         for s in state["seats"]:
             m = state["seat"][s]["auto"].get("machine")
@@ -1992,13 +2014,13 @@ def make_live_signal_env(state, reader_seat):
                 continue
             for sid, sig in m["signals"].items():
                 old_values[(s, sid)] = sig["prev_value"]
-                old_rose[(s, sid)] = sig["rose"]
+                old_rose[(s, sid)] = sig.get("prev_rose", False)
                 old_eids[(s, sid)] = sig["prev_eid"]
     return {
         "mode": "live", "state": state, "reader_seat": reader_seat,
-        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
+        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs, "deps": deps,
         "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
-        "evaluated_today": set(), "root_sig": None,
+        "evaluated_today": set(), "root_sig": None, "seat_actions": seat_actions,
     }
 
 
@@ -2303,6 +2325,12 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
     if not A.on(state, "machines"):
         return
     day = state["day"]
+    # Every seat's (actions_left, hall_actions), kept current as rules run: a signal evaluated live for a reader
+    # sees its OWNER's remaining actions.
+    seat_actions = {}
+    for s in state["seats"]:
+        h = hall_actions_of(state, s)
+        seat_actions[s] = (max(0, R.ACTIONS_PER_DAY - used.get(s, 0)) + h, h)
     for turn, seat in enumerate(state["today"]["order"]):
         a = state["seat"][seat]["auto"]
         m = a.get("machine")
@@ -2311,7 +2339,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         hall_extra = hall_actions_of(state, seat)
         actions_left = max(0, R.ACTIONS_PER_DAY - used.get(seat, 0)) + hall_extra
         reserves = m["reserves"]
-        live_env = make_live_signal_env(state, seat)
+        live_env = make_live_signal_env(state, seat, seat_actions)
 
         for rid in list(m["rule_order"]):
             rule = m["rules"].get(rid)
@@ -2387,13 +2415,14 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                     break
                 ctx.actions_left = actions_left
                 try:
-                    # Meter every action step dispatch (prevents unmetered 0-arg step loops like 4,100 wakes!)
-                    ctx.nodes_used += 1
-                    if ctx.nodes_used > ctx.budget:
+                    # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
+                    if ctx.nodes_used >= ctx.budget:
                         raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+                    ctx.nodes_used += 1
                     if is_econ:
                         # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
                         actions_left -= 1
+                        seat_actions[seat] = (actions_left, hall_extra)
                     # Evaluate arguments (except priority list and flag name literal)
                     if verb == "priority":
                         eval_args = [step[1]]
@@ -2566,6 +2595,7 @@ def _rule_signal_refs(rule, seat):
     return refs
 
 
+
 def external_refs_of_seat(state, seat):
     """Return sorted unique `(owner, ref_name, resolved_sid_or_None)` referenced by `seat`'s machine on other seats."""
     m = state["seat"][seat]["auto"].get("machine")
@@ -2597,36 +2627,45 @@ def external_refs_of_seat(state, seat):
     return out
 
 
-def downstream_readers(state, owner, sid):
-    """Return sorted list of public refs (`Seat/sK` or `Seat/rK`) across all seats that statically read `owner/sid`."""
-    m_own = state["seat"][owner]["auto"].get("machine")
-    if not m_own or sid not in m_own["signals"]:
-        return []
-    sig_name = m_own["signals"][sid]["name"]
+def reader_index(state):
+    """{(owner, sid): [public refs of every computed signal and rule that statically reads it]}, built in one pass.
+
+    A wake shows "read by" for each of the seat's signals; building this once per wake keeps rendering linear in the
+    settlement's machine size instead of quadratic."""
     seat_map = {s.casefold(): s for s in state["seats"]}
-    readers = []
+    idx = {}
+
+    def add(refs, pub):
+        for ref, _ in refs:
+            ro, rn = ref.split("/", 1)
+            owner = seat_map.get(ro.strip().lstrip("@").casefold())
+            if owner is None:
+                continue
+            tsid, _ = resolve_signal(state, owner, rn)
+            if tsid is None:
+                continue
+            readers = idx.setdefault((owner, tsid), [])
+            if pub not in readers:
+                readers.append(pub)
+
     for s in state["seats"]:
         m = state["seat"][s]["auto"].get("machine")
         if not m:
             continue
         for other_sid in sorted(m["signals"], key=_sig_num):
             sig = m["signals"][other_sid]
-            if sig["kind"] != "computed":
-                continue
-            for ref, _ in static_signal_refs(sig["expr"], s):
-                ro, rn = ref.split("/", 1)
-                if seat_map.get(ro.strip().lstrip("@").casefold()) == owner and rn in (sid, sig_name):
-                    pub = f"{s}/{other_sid}"
-                    if pub not in readers:
-                        readers.append(pub)
+            if sig["kind"] == "computed":
+                add(static_signal_refs(sig["expr"], s), f"{s}/{other_sid}")
         for rid in m["rule_order"]:
             rule = m["rules"].get(rid)
-            if not rule:
-                continue
-            for ref, _ in _rule_signal_refs(rule, s):
-                ro, rn = ref.split("/", 1)
-                if seat_map.get(ro.strip().lstrip("@").casefold()) == owner and rn in (sid, sig_name):
-                    pub = f"{s}/{rid}"
-                    if pub not in readers:
-                        readers.append(pub)
-    return readers
+            if rule:
+                add(_rule_signal_refs(rule, s), f"{s}/{rid}")
+    return idx
+
+
+def downstream_readers(state, owner, sid, index=None):
+    """Return the public refs (`Seat/sK` or `Seat/rK`) across all seats that statically read `owner/sid`."""
+    m_own = state["seat"][owner]["auto"].get("machine")
+    if not m_own or sid not in m_own["signals"]:
+        return []
+    return list((index if index is not None else reader_index(state)).get((owner, sid), []))

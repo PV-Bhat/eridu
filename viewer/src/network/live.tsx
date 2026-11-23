@@ -19,7 +19,6 @@ const LAYERS = ["Buildings", "Rules", "Goods", "Messages", "History"] as const;
 type Layer = (typeof LAYERS)[number];
 
 const seatOf = (id: string) => (id.includes(":") ? id.split(":")[1]! : id);
-const toList = (to: unknown): string[] => (Array.isArray(to) ? to.map(String) : typeof to === "string" ? [to] : []);
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Today's arrows, one per sender, receiver, kind and good. */
@@ -35,8 +34,9 @@ function arrowsOf(data: RunData, day: number): Arrow[] {
     out.set(k, a);
   };
   for (const f of summary.flows[day] ?? []) add(f.from, f.to, f.by === "rule" ? "gift" : "hand-gift", f.item, f.qty, f.policy);
-  for (const f of summary.firings[day] ?? [])
-    if (f.outcome === "applied" && f.do === "send") for (const t of toList(f.to)) add(f.seat, t, "rule-message", undefined, 0, f.policy);
+  for (const f of summary.firings[day] ?? [])                   // each message step, also from a partial rule
+    if (f.outcome !== "refused") for (const x of f.effects)
+      if (x.kind === "message") add(f.seat, x.to, "rule-message", undefined, 0, f.policy);
   for (const m of summary.messages) if (m.day === day && m.kind === "talk") add(seatOf(m.from), seatOf(m.to), "talk");
   for (const s of summary.seats) {
     const c = summary.seatDays[s]?.[day];

@@ -139,7 +139,10 @@ Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delet
 Four kinds:
 - "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. Evaluated every morning across
   all seats in dependency order, so cross-agent chains resolve the same day. Any link inside a dependency cycle reads
-  yesterday's value. Deleting a signal never blocks the owner; readers see it marked BROKEN until updated.
+  yesterday's value. A reference chosen at run time (through "if", "this_seat" and the like) counts as a link to every
+  signal its text could name, so it resolves the same day unless that makes a cycle; a target the text could not name
+  reads yesterday's value. Rules apply the same rule when they read a signal. Deleting a signal never blocks the owner;
+  readers see it marked BROKEN until updated.
 - "latch": {{"name": "need_help", "kind": "latch", "initial"?: false}}. Held boolean; owner writes set/clear.
 - "pulse": {{"name": "ping_a3", "kind": "pulse"}}. One-day boolean; owner pulses it, it is true and RISES next morning
   (every time it is pulsed), then auto-clears.
@@ -191,7 +194,8 @@ A rule stops at its first refused step (put set_signal, pulse or wake AFTER econ
 READING OTHER MACHINES (in-turn lookup): to inspect other seats' full machines before deciding today, reply
 {{"read": ["Agent-2"]}} (one or more seat names). You receive their signals, rules, values and recent history in the
 same wake, and then send your final reply. The first {M.FREE_LOOKUPS_PER_WAKE} machine lookups in a wake are free; each
-additional agent machine inspected in that wake costs {M.LOOKUP_COST} credit.{castle}
+additional agent machine inspected in that wake costs {M.LOOKUP_COST} credit, charged only once the result reaches you.
+Unknown names and your own seat are never charged.{castle}
 
 WORKED EXAMPLES:
 1. "If a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me":
@@ -608,8 +612,9 @@ def _fmt_val(v):
     return str(v)
 
 
-def machine_signal_line(state, owner, sid, external=False):
-    """Deterministic single-line summary of one E10 machine signal (used in wake rendering and audit span proofs)."""
+def machine_signal_line(state, owner, sid, external=False, readers=None):
+    """Deterministic single-line summary of one E10 machine signal (used in wake rendering and audit span proofs).
+    `readers` is an optional `M.reader_index(state)` shared by every line of one wake."""
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
     pub = f"{owner}/{sid}" if external else sid
     head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
@@ -629,7 +634,7 @@ def machine_signal_line(state, owner, sid, external=False):
     if sig["kind"] == "computed" and not external:
         parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
     if not external:
-        readers = M.downstream_readers(state, owner, sid)
+        readers = M.downstream_readers(state, owner, sid, readers)
         if readers:
             parts.append("read by: " + ", ".join(readers))
     return "; ".join(parts)
@@ -686,6 +691,7 @@ def render_lookup(state, seat, targets, base_wake):
     sec = _Section("Machine lookup", None)
     seen = set()
     seat_map = {s.casefold(): s for s in state["seats"]}
+    ridx = None
     for raw in targets:
         target = seat_map.get(raw.strip().lstrip("@").casefold())
         if target is None:
@@ -694,6 +700,9 @@ def render_lookup(state, seat, targets, base_wake):
         if target in seen:
             continue
         seen.add(target)
+        if target == seat:
+            sec.add(f"{target}: your own machine is shown in your wake above (not counted as a lookup)")
+            continue
         m = state["seat"][target]["auto"].get("machine")
         if not m:
             sec.add(f"{target}: no machine")
@@ -702,8 +711,10 @@ def render_lookup(state, seat, targets, base_wake):
         sec.add(f"--- Machine of {target} (read-only; nodes yesterday {m.get('nodes_used_yesterday', 0)}/{budget}) ---")
         if m["reserves"]:
             sec.add(f"{target} reserves: " + E._fmt(m["reserves"]))
+        if ridx is None:
+            ridx = M.reader_index(state)
         for sid in sorted(m["signals"], key=M._sig_num):
-            line = machine_signal_line(state, target, sid, external=False)
+            line = machine_signal_line(state, target, sid, external=False, readers=ridx)
             sec.add(line, key=f"lookup_sig:{target}:{sid}", body=line)
         for rid in m["rule_order"]:
             if rid in m["rules"]:
@@ -831,8 +842,9 @@ def render(state, seat, history=()):
             sec.add("reserves: " + E._fmt(m["reserves"]))
         if m["pending_patch"]:
             sec.add("pending machine edits (start tomorrow): " + ", ".join(sorted(m["pending_patch"])))
+        ridx = M.reader_index(state)
         for sid in sorted(m["signals"], key=M._sig_num):
-            line = machine_signal_line(state, seat, sid, external=False)
+            line = machine_signal_line(state, seat, sid, external=False, readers=ridx)
             sec.add(line, key=f"msig:{seat}:{sid}", body=line)
         for owner, ref_name, tsid in M.external_refs_of_seat(state, seat):
             if tsid is None:

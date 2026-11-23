@@ -6,6 +6,7 @@ deterministic: the only randomness is the seeded seat order of each day, keyed b
 """
 
 import copy
+import json
 import random
 import re
 
@@ -1021,8 +1022,15 @@ def apply_reply(d, seat, reply, turn):
     if "post" in reply:
         _post(d, seat, reply["post"])
     if "read" in reply and A.on(d.state, "machines"):
-        d.log(seat, f"refused lookup: not enough compute credits (first {M.FREE_LOOKUPS_PER_WAKE} machine lookups per wake "
-              f"are free, then {M.LOOKUP_COST} credit per additional machine)")
+        # A lookup that reaches the engine was not run: say why (bad targets, or not enough credits).
+        raw = reply["read"]
+        known = M.lookup_targets(d.state, seat, raw) if isinstance(raw, list) else []
+        if not known:
+            d.log(seat, 'refused lookup: "read" must list one or more other seats by name '
+                  f"(got {json.dumps(raw)[:80]})")
+        else:
+            d.log(seat, f"refused lookup: not enough compute credits (first {M.FREE_LOOKUPS_PER_WAKE} machine "
+                  f"lookups per wake are free, then {M.LOOKUP_COST} credit per additional machine)")
 
 
 def _short(act):
@@ -1246,22 +1254,10 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     d.events = list(today["events"])
     d._next_eid = len(d.events) + 1
     failed = sorted(set(failed))
-    for seat in failed:                                      # a failed wake's compute comes back, with no bonus
-        t = state["seat"][seat]["auto"]
-        cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
-        if cost and not t.get("free_wake"):
-            state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged
-            if A.on(state, "value_first"):
-                back = cost                                                              # E10: no balance cap
-            else:
-                back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
-            t["balance"] += back
-            if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
-                t["ledger"][-1] = {**t["ledger"][-1], "refund": back, "closing": t["balance"] + t["bonus"]}
-            d.event("open", "compute_refund", seat, credits=back, lost=cost - back)
     awake = set(today.get("awake", today["order"]))
-    seen("open", state)
-    seen("signals", state)
+    # E10 lookups settle FIRST, against the balance after the effort charge (a failed wake's refund never pays for a
+    # lookup), so the refund's room under the cap is computed from the balance the lookup left (#9).
+    lookup_events = []
     if lookups:
         if not A.on(state, "machines"):
             raise ValueError("lookups require machines to be switched on")
@@ -1276,8 +1272,9 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
             if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
                 raise ValueError(f"lookup steps for {seat} must be a positive integer, got {steps!r}")
             if (not isinstance(targets, list) or len(targets) != steps
-                    or any(not isinstance(st, list) or not M.normalize_lookup_targets(st) for st in targets)):
-                raise ValueError(f"lookup targets for {seat} must contain {steps} non-empty target list(s)")
+                    or any(not isinstance(st, list) or not st or M.lookup_targets(state, seat, st) != st
+                           for st in targets)):
+                raise ValueError(f"lookup targets for {seat} must be {steps} list(s) of known other seats")
             t = state["seat"][seat]["auto"]
             cost = M.lookup_total_cost(targets)              # E10: 2 free machines/wake, then 1 credit per machine
             avail = t["balance"] + t["bonus"]
@@ -1290,7 +1287,24 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
                 state["compute_charged"] = state.get("compute_charged", 0) + cost
                 if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
                     t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
-            d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
+            lookup_events.append((seat, steps, cost, targets))
+    for seat in failed:                                      # a failed wake's compute comes back, with no bonus
+        t = state["seat"][seat]["auto"]
+        cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
+        if cost and not t.get("free_wake"):
+            state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged
+            if A.on(state, "value_first"):
+                back = cost                                                              # E10: no balance cap
+            else:
+                back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
+            t["balance"] += back
+            if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                t["ledger"][-1] = {**t["ledger"][-1], "refund": back, "closing": t["balance"] + t["bonus"]}
+            d.event("open", "compute_refund", seat, credits=back, lost=cost - back)
+    seen("open", state)
+    seen("signals", state)
+    for seat, steps, cost, targets in lookup_events:
+        d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
     for turn, seat in enumerate(today["order"]):
         apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
     seen("actions", state)
@@ -1384,9 +1398,14 @@ def _policy_flag(d, seat, flag_name, up):
 
 
 def _machine_policy_send(d, seat, to, tag, good, number, pub_rule, cause_eid=None):
+    """A tagged machine message: one of the seat's shared daily messages, like `tell` and the manual messages."""
     state = d.state
+    if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
+        raise Refused(f"at most {R.MESSAGES_PER_WAKE} messages a day")
     if _waiting(state, to) >= R.PENDING_INBOX:
+        d.sent[seat] = d.sent.get(seat, 0) + 1               # the attempt uses the quota (no free probing)
         raise Refused(f"{to}'s inbox is full ({R.PENDING_INBOX} waiting)")
+    d.sent[seat] = d.sent.get(seat, 0) + 1
     mid = f"m{state['next_message']}"
     state["next_message"] += 1
     text = f"[policy] {tag} {good} {number}"

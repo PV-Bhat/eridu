@@ -428,16 +428,20 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                     castle = self.state["castle"]
                     mine = [b for b in self.state["buildings"].values() if b["owner"] == self.seat]
 
-                    # Day 4: Agent-1 does repeated lookups (2 free + 2 paid = 2 credits across 2 steps)
+                    # Day 4: Agent-1 does repeated lookups across 2 steps: 3 other machines (2 free + 1 paid) and
+                    # its own seat, which is already in its wake and never counted
                     if self.seat == "Agent-1" and day == 4:
                         if c == 1:
                             return {"read": ["Agent-2", "Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
                         if c == 2:
                             return {"read": ["Agent-4", "Agent-1"]}, {"model_ids": ["bot"], "model_source": "requested"}
-                    # Day 5: Agent-2 does step-1 lookup of 3 machines (2 free + 1 paid = 1 credit), then fails step-2 continuation!
+                    # Day 5: Agent-2's first lookup (3 machines, 1 credit) is delivered and proved; its second lookup
+                    # is requested but every call carrying the result fails, so only the first is billed
                     if self.seat == "Agent-2" and day == 5:
                         if c == 1:
                             return {"read": ["Agent-1", "Agent-3", "Agent-4"]}, {"model_ids": ["bot"], "model_source": "requested"}
+                        if c == 2:
+                            return {"read": ["Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
                         return None, {"error": "injected continuation failure", "returncode": 1}
 
                     reply = {"effort": "low", "actions": [], "settings": {}}
@@ -537,19 +541,22 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                 by_day[d] = [json.loads(line) for line in
                              (out / "observer" / "events" / f"day-{d:03d}.jsonl").read_text(encoding="utf-8").splitlines()]
 
-            # (a) Day 4: Agent-1 completed 2 repeated lookups (2 credits), AND delivery proofs exist for ALL 3 proved calls!
+            # (a) Day 4: Agent-1 inspected 3 other machines (1 credit; its own seat is not counted), AND delivery
+            #     proofs exist for ALL 3 proved calls!
             lk4 = [e for e in by_day[4] if e["type"] == "compute_lookup" and e["seat"] == "Agent-1"]
-            self.assertEqual((len(lk4), lk4[0]["data"]["steps"], lk4[0]["data"]["credits"]), (1, 2, 2))
+            self.assertEqual((len(lk4), lk4[0]["data"]["steps"], lk4[0]["data"]["credits"], lk4[0]["data"]["targets"]),
+                             (1, 2, 1, [["Agent-2", "Agent-3"], ["Agent-4"]]))
             proved_attempts_d4 = {e["data"]["attempt"] for e in by_day[4]
                                   if e["type"] == "channel_delivery_checked" and e["seat"] == "Agent-1"}
             self.assertEqual(len(proved_attempts_d4), 3)     # step 1, step 2, AND final step 3 all proved!
 
-            # (b) Day 5: Agent-2 failed step 2 after completing 1 lookup -> wake failed + refunded, lookup charged (1 credit),
-            #     step 1 delivery STILL proved, and streak counted day 5 as a failure!
+            # (b) Day 5: Agent-2's second lookup result never reached it -> wake failed + refunded; only the proved
+            #     first lookup is billed (1 credit), step deliveries are still proved, and the streak counts day 5.
             wr5 = next(e for e in by_day[5] if e["type"] == "wake_resolved" and e["seat"] == "Agent-2")
             self.assertEqual(wr5["data"]["status"], "failed")
             lk5 = [e for e in by_day[5] if e["type"] == "compute_lookup" and e["seat"] == "Agent-2"]
-            self.assertEqual((len(lk5), lk5[0]["data"]["credits"]), (1, 1))
+            self.assertEqual((len(lk5), lk5[0]["data"]["steps"], lk5[0]["data"]["credits"], lk5[0]["data"]["targets"]),
+                             (1, 1, 1, [["Agent-1", "Agent-3", "Agent-4"]]))
             rf5 = [e for e in by_day[5] if e["type"] == "compute_refund" and e["seat"] == "Agent-2"]
             self.assertEqual(len(rf5), 1)
             proved_d5 = [e for e in by_day[5] if e["type"] == "channel_delivery_checked" and e["seat"] == "Agent-2"]

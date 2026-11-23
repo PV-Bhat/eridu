@@ -18,6 +18,7 @@ message and post text and the action arguments that refusals quote. What is priv
 captured payloads, and notes.
 """
 
+import hashlib
 import shutil
 
 import json
@@ -136,10 +137,14 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0,
         elif e["type"] == "compute_lookup":
             lookup_spent[e["seat"]] += e["data"]["credits"]
     failed = {e["seat"] for e in events if e["type"] == "wake_resolved" and e["data"]["status"] == "failed"}
+    for seat, spent_lookup in lookup_spent.items():        # E10: lookups settle first, from the post-effort balance
+        if spent_lookup > changed.get(seat, {}).get("closing", 0):
+            raise ExportError(f"day {day}, {seat}: lookups cost more than the balance after the effort charge")
     for e in refunds:
         t = changed.get(e["seat"], {})
         spent = t.get("spent", 0)
-        expected = spent if value_first else min(spent, max(0, A.BALANCE_CAP - t.get("closing", 0)))
+        room = A.BALANCE_CAP - (t.get("closing", 0) - lookup_spent[e["seat"]])
+        expected = spent if value_first else min(spent, max(0, room))
         if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent \
                 or e["data"]["credits"] != expected:
             raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what the cap allowed")
@@ -275,7 +280,7 @@ def export(path, out):
         report = audit(path, keep_states=True, db=db)
         tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         config = json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])
-        attempts = db.execute("SELECT day, try, seat, attempt, receipt, prompt, reply, accepted, pin_status "
+        attempts = db.execute("SELECT day, try, seat, attempt, receipt, prompt, reply, accepted, pin_status, spans "
                               "FROM attempts ORDER BY day, try, seat, attempt").fetchall() if "attempts" in tables else []
         aborted = db.execute("SELECT day, try, reason, failed FROM aborted ORDER BY day, try").fetchall() \
             if "aborted" in tables else []
@@ -326,7 +331,7 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)
 
     by_try = defaultdict(list)
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, spans in attempts:
         rec = json.loads(receipt)
         if committed.get(day) != try_no:                       # a try that never committed: the same contract
             ids = sorted(rec["model_ids"] or ())
@@ -338,6 +343,14 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
                 "seconds": rec["seconds"], "transport": rec["transport"], "launched": rec["launched"],
                 "backend_retries": rec["backend_retries"], "wake_intact": rec["wake_intact"],
                 "accepted": bool(accepted)}))
+            if accepted:                                       # every proved call of an aborted try: its item proofs
+                data = prompt.encode("utf-8")
+                for key, (a, b) in sorted(json.loads(spans or "{}").items()):
+                    by_try[(day, try_no)].append(_event(day, "channel_delivery_checked", seat, try_no=try_no,
+                                                        seq=len(by_try[(day, try_no)]) + 1, data={
+                        "item": key, "attempt": rec["dispatch_ref"],
+                        "prompt_sha256": hashlib.sha256(data).hexdigest(), "start": a, "end": b,
+                        "snippet_sha256": hashlib.sha256(data[a:b]).hexdigest(), "status": "proved"}))
         _jsonl(priv / "attempts" / f"day-{day:03d}-try-{try_no}-{seat}-{k}.jsonl",
                [{"prompt": prompt, "reply": reply, "receipt": rec}])
     for day, try_no, reason, failed in aborted:
@@ -365,7 +378,7 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
     _write(obs / "aggregates" / "daily_summary.json", {"days": days})
 
     seat_status = defaultdict(set)
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, _ in attempts:
         if status:
             seat_status[seat].add(status)
     final = states[-1]
@@ -418,7 +431,7 @@ def _compute(attempts):
     per_seat = defaultdict(lambda: {"attempts": 0, "accepted": 0, "failed": 0, "seconds": 0.0, "cost_usd": 0.0,
                                     "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
                                     "backend_retries": 0})
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, _ in attempts:
         rec, row = json.loads(receipt), per_seat[seat]
         row["attempts"] += 1
         row["accepted"] += int(accepted)

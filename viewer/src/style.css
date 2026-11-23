@@ -207,6 +207,7 @@ select, input { font: inherit; color: inherit; background: var(--raised); border
 .a-low { fill: color-mix(in srgb, var(--lapis) 40%, var(--raised)); background: color-mix(in srgb, var(--lapis) 40%, var(--raised)); }
 .a-medium { fill: color-mix(in srgb, var(--lapis) 70%, var(--raised)); background: color-mix(in srgb, var(--lapis) 70%, var(--raised)); }
 .a-high { fill: var(--lapis); background: var(--lapis); }
+.a-lookup { fill: color-mix(in srgb, var(--gold) 45%, var(--raised)); background: color-mix(in srgb, var(--gold) 45%, var(--raised)); }
 .a-kept { fill: color-mix(in srgb, var(--reed) 55%, var(--raised)); background: color-mix(in srgb, var(--reed) 55%, var(--raised)); }
 .a-saved { fill: var(--reed); background: var(--reed); }
 .a-sent { fill: var(--gold); background: var(--gold); }

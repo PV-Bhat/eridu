@@ -31,7 +31,6 @@ export function loadAll(run: Run): Promise<RunData> {
 export type Line = { parts: (string | { seat: string })[]; tone: "event" | "problem" };
 
 const policies = (s: Snapshot | undefined, seat: string) => s?.seats[seat]?.auto?.policies.length ?? 0;
-const toList = (to: unknown): string[] => (Array.isArray(to) ? to.map(String) : typeof to === "string" ? [to] : []);
 
 /** What mattered on a day, most telling first: failures, wakes by another seat, rules firing, new rules, sleep, growth. */
 export function story(data: RunData, day: number): Line[] {
@@ -59,10 +58,10 @@ export function story(data: RunData, day: number): Line[] {
     lines.push({ parts: [{ seat: g.seat }, "'s rule ", g.do === "fill" ? "filled a request from " : "gave ", { seat: g.to! },
       ` ${g.qty} ${g.item}`, more ? `, and ${more} more rule${more > 1 ? "s" : ""} moved goods.` : "."], tone: "event" });
   }
-  const sends = fired.filter((f) => f.do === "send");
+  const sends = fired.filter((f) => f.effects.some((x) => x.kind === "message"));
   if (sends.length && lines.length < 3) {
     const f = sends[0]!;
-    const to = toList(f.to);
+    const to = [...new Set(f.effects.flatMap((x) => (x.kind === "message" && x.to !== "all" ? [x.to] : [])))];
     lines.push({ parts: [{ seat: f.seat }, "'s rule sent a message", ...(to.length === 1 ? [" to ", { seat: to[0]! }] : []),
       sends.length > 1 ? `, ${sends.length - 1} more sent too.` : "."], tone: "event" });
   }

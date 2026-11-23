@@ -159,3 +159,51 @@ Fixed all 15 bugs from Sol's code review (`docs/reviews/e10-build-sol.md`, kept 
 - Added `tests/test_sol_review_fixes.py` (13 tests covering every review bug plus Sol's combined 15-day mock game with repeated lookups, a failed lookup continuation, a cross-seat signal cycle, castle L1 completion, and staffed guild halls verified across journal, `audit`, and `observer.export`).
 - Added `viewer/test/e10-summary.test.ts` (2 tests covering `cause_eid` rule pairing and `compute_lookup` ledger folding).
 - Updated `tools/mutants.py` (all mutant targets verified; 13 `e10:` mutants all killed).
+
+## Sol's second review fixes
+
+Sol's second review (`docs/reviews/e10-build-sol-2.md`, kept untracked) found 10 new defects and marked 9 original
+findings as only partly fixed. This round fixes all of them.
+
+**One read rule for signals (new #1, #2, #3; original #4, #5, #6):**
+- The morning pass no longer evaluates a signal inside another one. The earlier fix did that for dynamic references,
+  and it caused the budget overrun, the leaked context and the order-dependent loops.
+- Now every reference a computed signal could read goes into the day's dependency graph before any value is computed
+  (`signal_read_candidates`). That includes the string literals inside a dynamic reference, such as both branches of an
+  `if`, and every seat when the owner comes from a seat-valued operator such as `this_seat`.
+- The same rule applies in the morning and in policies. Inside a signal, a computed target is read today only along a
+  graph edge that leaves the reader's cycle. A same-cycle edge, `sig` or `rose`, or a target the text could not name,
+  reads yesterday's value. The graph's edges are saved on `today.signal_graph`, so policies use the morning's graph.
+- Each seat has one budget meter, charged before each node runs, so `nodes_used` never passes the allowance.
+- Unwinding a failed nested signal restores the `this_seat` binding of every loop it leaves. A signal read live runs
+  in its owner's context, including the owner's remaining actions and guild hall actions.
+
+**Lookups, refunds and messages (new #4, #5, #6, #8, #9; original #8, #9, #13, #14):**
+- A lookup is billed only when its result prompt is proved delivered. If every call carrying the result fails, the
+  lookup is not billed. Earlier proved lookups stay on the bill. The runner and audit use the same rule.
+- Lookups settle before a failed wake's refund, from the balance after the effort charge. The refund's room under the
+  cap comes after the lookup. The export check follows the same order.
+- Only known seats other than the reader are priced. A misspelled name shows "unknown seat" and costs nothing. The
+  reader's own seat is not counted. The log says whether a lookup was refused for its targets or for credits.
+- Tagged `send` uses the same daily message limit as manual messages and `tell`.
+- The runner records each seat's terminal wake outcome (`outcomes` table). Interrupted tries, earlier tries and
+  streaks all use it. A proved lookup request with no finished result call counts as an unfinished wake.
+
+**Proofs and viewer (new #7, #10; original #2, #11, #16):**
+- The public aborted-try export now carries item proofs for every proved call.
+- The viewer builds gift and message links from each child event, so a rule that gives to Agent-2 and then tells
+  Agent-3 shows the gift to Agent-2. Partial rules keep their successful steps. Recorded signal reads become cascade
+  links.
+- The compute view shows lookup spending as its own part and includes refunds in closing balances.
+
+**Benchmark (original #17):** `tools/bench_machines.py` now also times a saturated 20-seat mock run and its audit
+replay (120 rules and 15 signals on every seat). Measured on this machine:
+- Engine day at full saturation: 472-478 ms/day at 20 seats (6,500 nodes each), 529-694 ms/day at 5 seats (26,000
+  each; the spread is run-to-run noise). Realistic 20-seat machines: 169-181 ms/day.
+- The first audit measurement exposed a cost the node budget does not cover: each wake's "read by" lists rescanned
+  every rule in the settlement for every signal line. A saturated run took 6.3 s/day to play and 21 s/day to audit.
+  A reader index built once per wake (`M.reader_index`) brought that to 2.1 s/day and 3.3 s/day. What remains is
+  rendering and token-counting very large wakes, which grows with machine size, not with evaluation nodes.
+
+**Tests:** `tests/test_sol_review2_fixes.py` (14 tests) covers each new finding and each untested original case.
+`tools/mutants.py` has 11 new `e10:` mutants for these fixes. `viewer/test/e10-summary.test.ts` has 6 new tests.

@@ -11,6 +11,7 @@ N=20 and 26,000/seat at N=5).
 import json
 import statistics
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,11 +25,9 @@ from tools.run_game import PRESETS    # noqa: E402
 TARGET_MS_PER_DAY = 500.0
 
 
-def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
-    """Build an N-seat world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
-    seats = [f"Agent-{i}" for i in range(1, n + 1)]
-    sw = dict(PRESETS["guild_halls"])
-    state = E.new_state(seats, 1, days=50, switches=sw)
+def machine_replies(seats, rules_per_seat=12, sigs_per_seat=10):
+    """Day-1 replies that give every seat cross-agent signal chains (one N-seat cycle), selectors and policies."""
+    n = len(seats)
     replies = {}
     for i, seat in enumerate(seats):
         prev_seat = seats[(i - 1) % n]
@@ -52,8 +51,41 @@ def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
                 "else": [["list", "timber", 1, 15]],
             })
         replies[seat] = {"settings": {"machine": {"signals": {"set": sigs}, "rules": {"set": rules}}}}
-    state, _ = E.play_day(state, replies)
+    return replies
+
+
+def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
+    """Build an N-seat world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
+    seats = [f"Agent-{i}" for i in range(1, n + 1)]
+    sw = dict(PRESETS["guild_halls"])
+    state = E.new_state(seats, 1, days=50, switches=sw)
+    state, _ = E.play_day(state, machine_replies(seats, rules_per_seat, sigs_per_seat))
     return state
+
+
+def bench_audit_replay(n=20, days=4, rules_per_seat=120, sigs_per_seat=15):
+    """A full mock run (runner, journal, wakes) with saturated machines, then the audit's replay of it."""
+    from eridu import bots as B
+    from eridu import runner as RN
+    from eridu.audit import audit
+
+    seats = [f"Agent-{i}" for i in range(1, n + 1)]
+    day1 = machine_replies(seats, rules_per_seat, sigs_per_seat)
+
+    class MachineBot(B.Bot):
+        def __call__(self, system, prompt, keys=None):
+            reply = day1[self.seat] if self.state["day"] == 1 else {}
+            return reply, {"model_ids": ["bot"], "model_source": "requested"}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "run.sqlite"
+        t0 = time.perf_counter()
+        RN.play(path, seats, 1, {s: MachineBot(s) for s in seats}, days=days, switches=dict(PRESETS["guild_halls"]))
+        t1 = time.perf_counter()
+        audit(path)
+        t2 = time.perf_counter()
+    print(f"N={n:2d}  mock run {(t1 - t0) * 1000 / days:7.1f} ms/day (runner, wakes, journal)   "
+          f"audit replay {(t2 - t1) * 1000 / days:7.1f} ms/day over {days} days")
 
 
 def bench_full_day(state, total_budget=None, trials=7):
@@ -96,6 +128,8 @@ def main():
     print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
     realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
     bench_full_day(realistic, trials=7)
+    print("\nAudit replay of a saturated mock run (what every export and re-review repeats):")
+    bench_audit_replay(n=20, days=4)
 
 
 if __name__ == "__main__":

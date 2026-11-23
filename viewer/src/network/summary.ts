@@ -1,6 +1,6 @@
 // The run-wide coordination summary (pure), computed once per run from exported snapshots and events.
-// - Firings are version-true: each `policy_fired` owns the gift or message the engine emitted just before it, so a
-//   later edit of the policy never moves its history.
+// - Firings are version-true: each `policy_fired` owns the gifts and messages the engine emitted for it (E10: its
+//   children by `cause_eid`; before: the ones just before it), so a later edit of the policy never moves its history.
 // - Wake causes are split: scheduled, signal, a policy's message, or a manual message (the sender's message of the
 //   day before, the lowest id first, as the engine picks it).
 // - Cascade links join causes to effects across days. A link the events prove is "proved"; one read from a stock
@@ -14,6 +14,10 @@ export type Cell =
   | "awake" | "asleep" | "woke-scheduled" | "woke-signal" | "woke-policy-message" | "woke-manual-message" | "woke-checkin"
   | "failed" | "none";
 
+/** One step's effect, read from its own child event: goods given, or a message sent to one seat. */
+export type Effect = { kind: "gift"; to: string; item: string; qty: number }
+  | { kind: "message"; to: string; message: string };
+
 export interface Firing {
   day: number;
   seat: string;
@@ -22,6 +26,9 @@ export interface Firing {
   do: string;
   outcome: "applied" | "partial" | "refused";
   reason: string;
+  effects: Effect[];      // every step's own effect, in order (a rule can give and then tell)
+  reads?: Record<string, unknown>[];   // E10: what the rule read, as the engine recorded it
+  // the first gift (else the first message's recipient) and the first message, for simple readers
   to?: string;
   item?: string;
   qty?: number;
@@ -48,7 +55,7 @@ export interface SeatDay {
 export interface DayTotals {
   talk: number;           // manual messages (direct and to all) and posts
   manualGifts: number;    // manual give actions that moved goods or coin
-  autoGifts: number;      // applied give and fill firings
+  autoGifts: number;      // gifts made by give and fill steps of rules
   policyMessages: number;
   refused: number;        // refused firings
   flags: number;          // flag changes
@@ -61,7 +68,8 @@ export interface DayTotals {
 export interface Point {
   day: number;
   seat: string;
-  what: string;           // "fire:<policy>", "rise:<signal>", "wake", "flag:<flag>", "talk:<message>", "gift:<to>"
+  what: string;           // "fire:<policy>", "rise:<signal>", "signal:<signal>", "wake", "flag:<flag>", "talk:<message>",
+                          // "gift:<to>"
 }
 
 export interface Link {
@@ -98,7 +106,8 @@ export interface Activity {
 /** Goods that moved from one seat to another: by the seat's own action, or by one of its rules. */
 export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "rule"; policy?: string }
 
-/** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake and lookup spending. */
+/** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake and lookup spending.
+ *  `spent` is the wake's effort cost only; `closing` is the true close: the ledger's closing - lookup + refunded. */
 export type ComputeDay = ComputeChangedData & { refunded: number; lookup: number };
 /** One provider call: the model asked for and the one the provider reported, the effort, and what it cost. */
 export interface Call { requested: string; reported: string[]; pin: string; effort: string; seconds: number;
@@ -135,6 +144,25 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
   const polEvents = events.filter((e) => e.phase === "policies");
   const hasEids = polEvents.some((e) => e.type === "policy_fired" && e.eid);
   const out: Firing[] = [];
+  const firing = (e: Extract<ObserverEvent, { type: "policy_fired" }>, children: ObserverEvent[]): Firing => {
+    const f: Firing = { day, seat: e.seat!, policy: e.data.policy, version: e.data.version, do: e.data.do,
+      outcome: e.data.outcome, reason: e.data.reason, effects: [], reads: e.data.reads };
+    // each child event is its own effect: a later message never changes an earlier gift's recipient
+    for (const x of children) {
+      if (x.seat !== e.seat) continue;
+      if (x.type === "resource_flow" && x.data.qty < 0 && x.data.counterpart)
+        f.effects.push({ kind: "gift", to: x.data.counterpart, item: x.data.item, qty: -x.data.qty });
+      else if (x.type === "message_queued")
+        for (const to of Array.isArray(x.data.to) ? x.data.to : [x.data.to])
+          f.effects.push({ kind: "message", to, message: x.data.message });
+    }
+    for (const x of f.effects) {
+      if (x.kind === "gift" && f.item === undefined) Object.assign(f, { to: x.to, item: x.item, qty: x.qty });
+      if (x.kind === "message" && f.message === undefined) f.message = x.message;
+    }
+    if (f.to === undefined) f.to = f.effects.find((x) => x.kind === "message")?.to;
+    return f;
+  };
   if (hasEids) {
     const byParent = new Map<string, ObserverEvent[]>();
     for (const e of polEvents) {
@@ -144,23 +172,8 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
         byParent.set(e.cause_eid, list);
       }
     }
-    for (const e of polEvents) {
-      if (e.type !== "policy_fired") continue;
-      const f: Firing = { day, seat: e.seat!, policy: e.data.policy, version: e.data.version, do: e.data.do,
-        outcome: e.data.outcome, reason: e.data.reason };
-      for (const x of (e.eid ? byParent.get(e.eid) : undefined) ?? []) {
-        if (x.seat !== e.seat) continue;
-        if (x.type === "resource_flow" && x.data.qty < 0 && x.data.counterpart) {
-          f.to = x.data.counterpart;
-          f.item = x.data.item;
-          f.qty = -x.data.qty;
-        } else if (x.type === "message_queued") {
-          f.to = Array.isArray(x.data.to) ? x.data.to[0] : x.data.to;
-          f.message = x.data.message;
-        }
-      }
-      out.push(f);
-    }
+    for (const e of polEvents)
+      if (e.type === "policy_fired") out.push(firing(e, (e.eid ? byParent.get(e.eid) : undefined) ?? []));
     return out;
   }
   let effects: ObserverEvent[] = [];
@@ -170,23 +183,15 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
       continue;
     }
     if (e.type !== "policy_fired") continue;
-    const f: Firing = { day, seat: e.seat!, policy: e.data.policy, version: e.data.version, do: e.data.do,
-      outcome: e.data.outcome, reason: e.data.reason };
-    for (const x of effects) {
-      if (x.seat !== e.seat) continue;
-      if (x.type === "resource_flow" && x.data.qty < 0 && x.data.counterpart) {
-        f.to = x.data.counterpart;
-        f.item = x.data.item;
-        f.qty = -x.data.qty;
-      } else if (x.type === "message_queued") {
-        f.to = Array.isArray(x.data.to) ? x.data.to[0] : x.data.to;   // a rule's send names one seat
-        f.message = x.data.message;
-      }
-    }
-    out.push(f);
+    out.push(firing(e, effects));
     effects = [];
   }
   return out;
+}
+
+/** The firing that sent message `mid`, if a rule sent it. */
+function sentBy(fired: Firing[] | undefined, mid: string | undefined): Firing | undefined {
+  return fired?.find((f) => f.effects.some((x) => x.kind === "message" && x.message === mid));
 }
 
 export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEvent[][],
@@ -246,13 +251,15 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     sent.push(msgs);
     const fired = firingsOf(d, ev);
     firings.push(fired);
-    const moved: Flow[] = fired.filter((f) => f.outcome === "applied" && f.item && f.to && f.qty)
-      .map((f) => ({ from: f.seat, to: f.to!, item: f.item!, qty: f.qty!, by: "rule" as const, policy: f.policy }));
+    // every gift a rule made, one per step; a partial rule keeps the gifts of the steps that succeeded
+    const moved: Flow[] = fired.filter((f) => f.outcome !== "refused").flatMap((f) => f.effects.flatMap((x) =>
+      x.kind === "gift" && x.qty ? [{ from: f.seat, to: x.to, item: x.item, qty: x.qty, by: "rule" as const, policy: f.policy }] : []));
     flows.push(moved);
     const failed = new Set<string>(), asleepTried = new Set<string>();
     let tried = false;
     const gate = new Map<string, { woke: boolean; cause: string }>();
     const effort = new Map<string, string>();
+    const refunds = new Map<string, number>(), lookups = new Map<string, number>();   // credits per seat today
     for (const e of ev) {
       if (e.type === "day_tried") {
         tried = true;
@@ -263,19 +270,12 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       } else if (e.type === "compute_changed") {
         effort.set(e.seat!, e.data.effort);
         computeLost[e.seat!]![d] = e.data.lost;
-        const prev = ledger[e.seat!]?.[d];
-        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: prev?.refunded ?? 0, lookup: prev?.lookup ?? 0 };
+        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: 0, lookup: 0 };
       } else if (e.type === "compute_refund") {
         computeLost[e.seat!]![d] = (computeLost[e.seat!]![d] ?? 0) + e.data.lost;
-        const l = ledger[e.seat!]?.[d];
-        if (l) l.refunded += e.data.credits;
+        refunds.set(e.seat!, (refunds.get(e.seat!) ?? 0) + e.data.credits);
       } else if (e.type === "compute_lookup") {
-        const l = ledger[e.seat!]?.[d];
-        if (l) {
-          l.lookup += e.data.credits;
-          l.spent += e.data.credits;
-          l.closing -= e.data.credits;
-        }
+        lookups.set(e.seat!, (lookups.get(e.seat!) ?? 0) + e.data.credits);
       } else if (e.type === "attempt_recorded" && e.seat && calls[e.seat]) {
         const u = e.data.usage;
         calls[e.seat]![d]!.push({ requested: e.data.requested, reported: e.data.reported, pin: e.data.pin_status,
@@ -306,21 +306,43 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           add("compute-returned", seatNode(e.seat!), seatNode(e.data.to), "credits", d, e.data.asked - e.data.moved);
       }
     }
+    // the day's closing balance, in any event order: the ledger's closing, less lookups, plus a failed wake's refund
+    for (const s of seats) {
+      const l = ledger[s]?.[d];
+      if (!l) continue;
+      l.refunded = refunds.get(s) ?? 0;
+      l.lookup = lookups.get(s) ?? 0;
+      l.closing += l.refunded - l.lookup;
+    }
     for (const f of fired) {
       const from = hasPolicy(d, f.seat, f.policy) ? `pol:${f.seat}:${f.policy}` : seatNode(f.seat);
+      const fire: Point = { day: d, seat: f.seat, what: `fire:${f.policy}` };
+      // E10: the signals the rule read, as recorded on the firing (a read signal's day is the value's day)
+      const read = new Set<string>();
+      for (const r of f.reads ?? []) {
+        const ref = typeof r.ref === "string" ? r.ref : "", cut = ref.indexOf("/");
+        const on = typeof r.value_day === "number" ? r.value_day : d;
+        if (r.kind !== "signal" || cut < 1 || r.missing || read.has(`${ref}|${on}`)) continue;
+        read.add(`${ref}|${on}`);
+        links.push({ from: { day: on, seat: ref.slice(0, cut), what: `signal:${ref.slice(cut + 1)}` }, to: fire,
+          proof: "proved", note: `${f.seat}/${f.policy} read ${ref}${r.broken ? " (broken)" : "value" in r ? ` = ${String(r.value)}` : ""}` });
+      }
       if (f.outcome === "refused") {
         t.refused++;
         continue;
       }
-      if (f.do === "send" && f.to && f.message)
-        messages.push({ id: f.message, kind: "policy-message", from, to: seatNode(f.to), day: d,
-          shown: shownDay.get(`${f.message}|${f.to}`) ?? null });
-      if ((f.do === "give" || f.do === "fill") && f.to && f.item) {
+      // one link per step's effect, so a gift and a message of the same rule keep their own recipients
+      for (const x of f.effects) {
+        if (x.kind === "message") {
+          if (x.to !== "all") messages.push({ id: x.message, kind: "policy-message", from, to: seatNode(x.to), day: d,
+            shown: shownDay.get(`${x.message}|${x.to}`) ?? null });
+          continue;
+        }
         t.autoGifts++;
-        add(f.do === "fill" ? "fill" : "auto-gift", from, seatNode(f.to), "reference value", d,
-          (f.qty ?? 0) * (prices[f.item] ?? 1));
-        links.push({ from: { day: d, seat: f.seat, what: `fire:${f.policy}` }, to: { day: d, seat: f.to, what: `gift:${f.seat}` },
-          proof: "proved", note: `${f.seat}/${f.policy} gave ${f.qty} ${f.item} to ${f.to}` });
+        add(f.do === "fill" ? "fill" : "auto-gift", from, seatNode(x.to), "reference value", d,
+          x.qty * (prices[x.item] ?? 1));
+        links.push({ from: fire, to: { day: d, seat: x.to, what: `gift:${f.seat}` },
+          proof: "proved", note: `${f.seat}/${f.policy} gave ${x.qty} ${x.item} to ${x.to}` });
       }
     }
 
@@ -352,7 +374,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
             .sort((a, b) => messageNumber(a[0]) - messageNumber(b[0]));
           const [mid, m] = cands[0] ?? [undefined, undefined];
           const byPolicy = m?.phase === "policies";
-          const firing = byPolicy ? firings[d - 1]!.find((f) => f.message === mid) : undefined;
+          const firing = byPolicy ? sentBy(firings[d - 1], mid) : undefined;
           wake = { cause: byPolicy ? "policy-message" : "manual-message", by, message: mid, firing };
           cell = byPolicy ? "woke-policy-message" : "woke-manual-message";
           add(byPolicy ? "wake-policy" : "wake-manual",
@@ -423,7 +445,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       const [mid, to] = key.split("|") as [string, string];
       if (at !== day || to !== seat) continue;
       const m = snaps[day]!.messages[mid]!;
-      const f = firings[m.day]?.find((x) => x.message === mid);
+      const f = sentBy(firings[m.day], mid);
       out.push({ id: mid, from: m.from, tag: m.tag,
         point: { day: m.day, seat: m.from, what: f ? `fire:${f.policy}` : `talk:${mid}` }, policy: f?.policy });
     }
@@ -464,9 +486,10 @@ function riseCauses(sig: { id: string; kind: string } & Record<string, unknown>,
     // only flows that push the number toward the threshold: in for ">" and ">=", out for "<" and "<="
     const up = sig.op !== "<" && sig.op !== "<=", down = sig.op !== ">" && sig.op !== ">=";
     if (up) for (const f of firedYesterday)
-      if (f.outcome === "applied" && f.to === b && f.item === item)
-        out.push({ from: { day: d - 1, seat: f.seat, what: `fire:${f.policy}` }, proof: "inferred",
-          note: `${f.seat}/${f.policy} gave ${b} ${f.qty} ${item} the day before` });
+      for (const x of f.outcome === "refused" ? [] : f.effects)
+        if (x.kind === "gift" && x.to === b && x.item === item)
+          out.push({ from: { day: d - 1, seat: f.seat, what: `fire:${f.policy}` }, proof: "inferred",
+            note: `${f.seat}/${f.policy} gave ${b} ${x.qty} ${item} the day before` });
     if (up) for (const e of yesterday)
       if (e.type === "resource_flow" && e.phase === "actions" && e.seat === b && e.data.item === item && e.data.qty > 0
         && (e.data.cause === "give" || e.data.cause === "take") && e.data.counterpart)

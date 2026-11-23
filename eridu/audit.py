@@ -20,6 +20,7 @@ from contextlib import closing
 
 from . import engine as E
 from . import extend as X
+from . import machine as M
 from . import traders as T
 from . import wake as W
 from .runner import _EFFORT_SUFFIX, MAX_ATTEMPTS, MAX_TRIES, decode, effort_matches, fingerprint, runner_events
@@ -206,7 +207,8 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
     final_a = None
     accepted_wakes = []
     rows_out = []
-    targets = []
+    targets = []                                             # billed lookups: their result prompt was proved
+    pending = None                                           # a requested lookup whose result call is not proved yet
     reads_so_far = 0
     span_checks = 0
     for a in tries:
@@ -217,6 +219,10 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
         _check_receipt(a, seat, day, cur_wake, system)
         rows_out.append((a["receipt"], a["accepted"], a["status"], cur_wake))
         if a["accepted"]:
+            if pending is not None:                          # the lookup result reached the agent: billed
+                targets.append(pending)
+                reads_so_far += len(pending)
+                pending = None
             if a["status"] == "mismatch":
                 done = True
                 continue
@@ -228,13 +234,12 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
             accepted_wakes.append(cur_wake)
             decoded = decode(a.get("reply"), machines=machines_on)
             if machines_on and W.is_lookup_request(decoded):
-                step_targets = W.normalize_lookup_targets(decoded["read"])
+                step_targets = M.lookup_targets(opened, seat, decoded["read"])
                 step_cost = W.lookup_step_cost(reads_so_far, step_targets)
                 if step_targets and credits_left >= step_cost:
                     credits_left -= step_cost
-                    reads_so_far += len(step_targets)
-                    targets.append(step_targets)
-                    cur_wake = W.render_lookup(opened, seat, step_targets, cur_wake)
+                    pending = step_targets
+                    cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
                     step_retries = 0
                     continue
             final_a = a
@@ -319,6 +324,7 @@ def _check_items(opened, seat, wake):
     """Every span holds what it claims, and every item shown was allowed for this seat."""
     data, n = wake.prompt.encode("utf-8"), 0
     me = opened["seat"][seat]
+    ridx = None                                              # machine reader index, built once on first use
     for mid in wake.shown["messages"]:
         _need(f"message:{mid}" in wake.spans, f"{seat}: message {mid} is marked shown but has no span")
     for author, version in wake.shown["posts"]:
@@ -365,7 +371,8 @@ def _check_items(opened, seat, wake):
             owner, _, sid = rest.partition(":")
             m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
             _need(m_own is not None and sid in m_own["signals"], f"{seat}: machine signal {rest} does not exist")
-            body = W.machine_signal_line(opened, owner, sid, external=(owner != seat))
+            ridx = ridx if ridx is not None else M.reader_index(opened)
+            body = W.machine_signal_line(opened, owner, sid, external=(owner != seat), readers=ridx)
         elif kind == "msig_missing":
             owner, _, ref_name = rest.partition(":")
             body = W.machine_missing_line(owner, ref_name)
@@ -385,7 +392,8 @@ def _check_items(opened, seat, wake):
             owner, _, sid = rest.partition(":")
             m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
             _need(m_own is not None and sid in m_own["signals"], f"{seat}: lookup signal {rest} does not exist")
-            body = W.machine_signal_line(opened, owner, sid, external=False)
+            ridx = ridx if ridx is not None else M.reader_index(opened)
+            body = W.machine_signal_line(opened, owner, sid, external=False, readers=ridx)
         elif kind == "lookup_rule":
             owner, _, rid = rest.partition(":")
             m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")

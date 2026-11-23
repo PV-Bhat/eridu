@@ -3,8 +3,8 @@ import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
 import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
-import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
-import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
+import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
+import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
 import type { RunData } from "../src/story";
 import { conversationOf } from "../src/talk";
@@ -738,5 +738,43 @@ describe("what the agents say", () => {
     expect(f.labels.filter((l) => l.kind === "bubble").map((l) => [l.key, l.detail, !!l.rule])).toEqual([["bubble:S00", "→ Agent-2 · +1", false],
       ["bubble:S01", "→ Agent-1 · +1", true]]);
     expect([f.labels.find((l) => l.key === "bubble:S00")!.x, f.labels.find((l) => l.key === "bubble:S00")!.z]).toEqual([pawn.x, pawn.z]);
+  });
+});
+
+describe("a city that grows", () => {
+  const seats = ["Agent-1", "Agent-2", "Agent-3", "Agent-4", "Agent-5"];
+  const seed = seedOf("growth");
+  const build = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `b${i + 1}`, owner: seats[i % 5]!, type: "farm" }));
+  const at = (n: number) => extendLayout(emptyLayout(seats, seaDirection(seed)), build(n));
+
+  it("only clears the ground it takes and a one-hex ring round it; the river, the sea and the docks never move", () => {
+    const small = at(60), large = at(200);
+    expect(large.cells.length).toBeGreaterThan(small.cells.length); // annexes were added
+    const a = landscape(small, seed), b = landscape(large, seed);
+    expect(b.river).toEqual(a.river);
+    expect(b.sea).toEqual(a.sea);
+    expect(harbour(large, seed)).toEqual(harbour(small, seed));
+    const ground = new Set(groundTiles(large).map((t) => `${t.q},${t.r}`));
+    const cleared = new Set(ground);
+    for (const k of ground) {
+      const [q, r] = k.split(",").map(Number) as [number, number];
+      for (const [dq, dr] of DIRS) cleared.add(`${q + dq},${r + dr}`);
+    }
+    const near = (p: { x: number; z: number }) => [...cleared].some((k) => {
+      const [q, r] = k.split(",").map(Number) as [number, number];
+      const c = hexPosition(q, r);
+      return Math.hypot(c.x - p.x, c.z - p.z) < 1.2;
+    });
+    const kept = new Set(b.pieces.map((p) => `${p.model}@${p.x.toFixed(3)},${p.z.toFixed(3)}`));
+    const moved = a.pieces.filter((p) => !kept.has(`${p.model}@${p.x.toFixed(3)},${p.z.toFixed(3)}`) && !near(p));
+    expect(moved).toEqual([]);
+  });
+
+  it("keeps annexes off the sea side, and the land plans the river around the districts to come", () => {
+    const away = seaDirection(seed);
+    for (const c of at(400).cells.slice(1 + seats.length)) {
+      const len = Math.hypot(c.x, c.z);
+      expect((c.x * away.x + c.z * away.z) / len).toBeLessThanOrEqual(0.5);
+    }
   });
 });

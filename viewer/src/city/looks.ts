@@ -198,7 +198,7 @@ export const LAND_MODELS = [
   "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
   "waterplant_A", "waterplant_B", "waterplant_C", "waterlily_A", "waterlily_B",
   "boat", "boatrack", "anchor", "crate_long_A",
-  "hex_river_A_curvy",
+  "hex_river_A_curvy", "hex_river_crossing_A", "hex_river_crossing_B",
   ...COAST_LETTERS.map((l) => `hex_coast_${l}`),
   ...LETTERS.map((l) => `hex_road_${l}`),
   ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),

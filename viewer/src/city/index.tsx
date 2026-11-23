@@ -18,7 +18,7 @@ import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
-import { addTrades, copyTrades, pathTiles, route, seedOf, type Trades } from "./land";
+import { addTrades, copyTrades, landscape, pathTiles, route, seaDirection, seedOf, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
 import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
@@ -74,7 +74,7 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
     return { status: "missing", day, message: `The snapshot of day ${day} could not be read or is incomplete (${dayFile("snapshots", day)}; it needs seats, buildings and orders), so the city of this day cannot be drawn.` };
   }
   const notes: string[] = [];
-  let layout = from >= 0 ? cache.get(from)! : emptyLayout(seats);
+  let layout = from >= 0 ? cache.get(from)! : emptyLayout(seats, seaDirection(seedOf(String(run.manifest.run_id))));
   const gaps: number[] = [];
   for (let d = from + 1; d <= day; d++) {
     const s = await get(d);
@@ -202,8 +202,9 @@ export function CityView(props: {
   const beat = ok ? Math.min(phases.length, Math.floor(at)) : phases.length;
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
-    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles }),
-    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles]);
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
+      river: landscape(shown.layout, seed).riverKeys }),
+    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
   const flows = useMemo(() => {
     if (!shown || !anchors) return null;

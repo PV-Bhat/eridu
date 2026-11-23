@@ -163,8 +163,10 @@ export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
   const put = putter(instances);
   const tiles = groundTiles(layout);
   const plazaSet = new Set<string>();
+  const river = landscape(layout, seed).riverKeys; // where the city has grown over the river, the land draws the river
   for (const t of tiles) {
     if (t.kind === "plaza") plazaSet.add(`${t.q},${t.r}`);
+    if (river.has(`${t.q},${t.r}`)) continue;
     put(TILE_MODEL, t.x, 0, t.z, { layer: "always", gain: groundGain(t), tint: hexTint(t.q, t.r) });
     if (t.kind === "yard") put(YARD_MODEL, t.x, 0.01, t.z);
   }
@@ -281,8 +283,10 @@ function yardSpots(home: Cell, n: number): [number, number, number][] {
  */
 export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState; asleep?: ReadonlySet<string>;
   plain?: boolean; holdings?: Readonly<Record<string, Readonly<Record<string, number>>>>; paths?: readonly PathTile[];
-  woken?: ReadonlySet<string>; failed?: ReadonlySet<string>; bubbles?: readonly Bubble[] }): CityFrame {
-  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles } = input;
+  woken?: ReadonlySet<string>; failed?: ReadonlySet<string>; bubbles?: readonly Bubble[];
+  /** The river's hexes (`Land.riverKeys`): no grass is drawn on them. */
+  river?: ReadonlySet<string> }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, river } = input;
   const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
@@ -300,7 +304,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   // Grass on the city's meadow and lanes (and the odd bush on the meadow), off every hex a path has worn.
   const worn = new Set((paths ?? []).map((p) => `${p.q},${p.r}`));
   for (const t of groundTiles(layout)) {
-    if ((t.kind !== "meadow" && t.kind !== "lane") || worn.has(`${t.q},${t.r}`)) continue;
+    if ((t.kind !== "meadow" && t.kind !== "lane") || worn.has(`${t.q},${t.r}`) || river?.has(`${t.q},${t.r}`)) continue;
     for (const g of meadowGreenery(t.q, t.r, t.kind === "lane")) put(g.model, g.x, 0, g.z, { rot: (g.turn * 2) / 3, scale: g.scale, layer: "detail", ...LAND_TONE.nature });
   }
   for (const p of paths ?? []) {

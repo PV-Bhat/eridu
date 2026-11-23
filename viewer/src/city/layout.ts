@@ -48,6 +48,8 @@ export interface CityLayout {
   plots: ReadonlyMap<string, Plot>; // in placement order
   used: Readonly<Record<string, number>>; // plots taken per seat, including plots of demolished buildings
   unplaced: readonly string[]; // buildings whose owner is not a seat of the run: reported, never drawn
+  /** A ground direction (the sea's) that annexes keep away from, so the city never grows into the water. */
+  away?: { readonly x: number; readonly z: number };
 }
 
 /** The six neighbours of a hex. Seen from above, direction i points i sixths of a turn from +x towards +z. */
@@ -143,8 +145,15 @@ export function homeSpiralIndices(n: number): number[] {
   return out;
 }
 
-/** Pick the unoccupied cluster slot nearest to `home`, keeping the settlement compact and hexagonal. */
-function nextAnnexCoords(cells: readonly Cell[], home: Cell): [number, number] {
+/** Whether a cluster slot lies towards `away` (within 60 degrees of it, seen from the plaza). */
+export function towardAway(away: CityLayout["away"], gx: number, gz: number): boolean {
+  if (!away) return false;
+  const c = hexPosition(4 * gx - 2 * gz, 2 * gx + 6 * gz), len = Math.hypot(c.x, c.z) || 1;
+  return (c.x * away.x + c.z * away.z) / len > 0.5;
+}
+
+/** Pick the unoccupied cluster slot nearest to `home`, keeping the settlement compact and hexagonal, and away from the sea. */
+function nextAnnexCoords(cells: readonly Cell[], home: Cell, away?: CityLayout["away"]): [number, number] {
   const taken = new Set(cells.map((c) => `${c.gx},${c.gz}`));
   let maxRing = 1;
   for (const c of cells) maxRing = Math.max(maxRing, hexDistance(0, 0, c.gx, c.gz));
@@ -153,7 +162,7 @@ function nextAnnexCoords(cells: readonly Cell[], home: Cell): [number, number] {
   let bestScore = Infinity;
   for (let i = 1; i < limit; i++) {
     const [gx, gz] = spiral(i);
-    if (taken.has(`${gx},${gz}`)) continue;
+    if (taken.has(`${gx},${gz}`) || towardAway(away, gx, gz)) continue;
     const score = hexDistance(home.gx, home.gz, gx, gz) * 100 + hexDistance(0, 0, gx, gz) * 12 + i * 1e-4;
     if (score < bestScore) {
       bestScore = score;
@@ -179,7 +188,7 @@ export function yardPosition(cell: Cell): { x: number; z: number } {
   return hexPosition(cell.q + YARD_HEX[0], cell.r + YARD_HEX[1]);
 }
 
-export function emptyLayout(seats: readonly string[]): CityLayout {
+export function emptyLayout(seats: readonly string[], away?: CityLayout["away"]): CityLayout {
   const indices = homeSpiralIndices(seats.length);
   const cells = [
     makeCellAt(0, 0, 0, null, 0),
@@ -188,7 +197,28 @@ export function emptyLayout(seats: readonly string[]): CityLayout {
       return makeCellAt(i + 1, gx, gz, s, 0);
     }),
   ];
-  return { seats: [...seats], cells, plots: new Map(), used: Object.fromEntries(seats.map((s) => [s, 0])), unplaced: [] };
+  return { seats: [...seats], cells, plots: new Map(), used: Object.fromEntries(seats.map((s) => [s, 0])), unplaced: [],
+    ...(away ? { away } : {}) };
+}
+
+/**
+ * The layout the land is planned around: the districts of day 0 and every free cluster slot one ring further out
+ * (not towards `away`), where annexes will go. The land keeps these slots flat, the river runs only through their
+ * lanes, and the sea stays clear of them, so the city grows into land that is ready for it.
+ */
+export function plannedLayout(layout: CityLayout, rings = 1): CityLayout {
+  const start = emptyLayout(layout.seats, layout.away);
+  let maxRing = 1;
+  for (const c of start.cells) maxRing = Math.max(maxRing, hexDistance(0, 0, c.gx, c.gz));
+  const taken = new Set(start.cells.map((c) => `${c.gx},${c.gz}`));
+  const cells = [...start.cells];
+  const limit = 1 + 3 * (maxRing + rings) * (maxRing + rings + 1);
+  for (let i = 1; i < limit; i++) {
+    const [gx, gz] = spiral(i);
+    if (taken.has(`${gx},${gz}`) || towardAway(layout.away, gx, gz)) continue;
+    cells.push(makeCellAt(cells.length, gx, gz, "", 1));
+  }
+  return { ...start, cells };
 }
 
 /** The number in a building or order ID ("b12" is 12). IDs without one sort last. */
@@ -228,7 +258,7 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: strin
     const ordinal = Math.floor(n / PLOTS_PER_CELL);
     let cell = mine[ordinal];
     if (!cell) {
-      const [gx, gz] = nextAnnexCoords(cells, mine[0]!);
+      const [gx, gz] = nextAnnexCoords(cells, mine[0]!, layout.away);
       cell = makeCellAt(cells.length, gx, gz, b.owner, ordinal);
       cells.push(cell);
       mine[ordinal] = cell;
@@ -240,7 +270,7 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<{ id: strin
     plots.set(b.id, { building: b.id, seat: b.owner, cell: cell.index, slot, ...slotPosition(cell, slot) });
     used[b.owner] = n + 1;
   }
-  return { seats: layout.seats, cells, plots, used, unplaced };
+  return { seats: layout.seats, cells, plots, used, unplaced, ...(layout.away ? { away: layout.away } : {}) };
 }
 
 /** The layout after a run of days: the fold of `extendLayout` over each day's buildings, in day order. */

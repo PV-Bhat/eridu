@@ -72,3 +72,19 @@
 
 **Open issues / questions:**
 - None for M4.
+
+## Milestone 5: Tracing, sleeping message reads, and the growing wake
+
+**Done:**
+- Sleeping machines read arrived messages without faking wake delivery proofs: requests filled by policy while `delivery == "queued"` transition to `"policy_filled"`, so they immediately leave `PENDING_INBOX`, never clog a later wake's inbox, never falsely expire, and never claim a `"shown"` delivery proof.
+- Added introspection helpers in `eridu/machine.py` (`external_refs_of_seat`, `downstream_readers`).
+- Added the `"Your machine"` section in `eridu/wake.py` with unlimited growth (`budget=None`) outside the fixed world budgets, excluded from `TRIM_ORDER`'s token ceiling so large machines never trim inbox/posts/roster/log. Shows node budget usage, reserves, pending edits, own signals with downstream readers, referenced external signals (including `[BROKEN: missing]` and `[cycle: prev day]`), and own rules with 3-day execution summaries. Updated the settlement catalog under `machines` to show public machine signals and lookup hints.
+- Added delivery-proof span verification for `msig:`, `msig_missing:`, `mrule:`, and `msig_cat:` in `eridu/audit.py`.
+- Updated `complexity()` in `eridu/observer.py` to count E10 machine signals, rules, and active seats.
+- Added `tests/test_machine_tracing.py` (4 tests, including a 30-request sleeping-fill inbox test, a 60-rule growing-wake non-trimming test, external/broken/reader wake spans, and an end-to-end 5-day runner + audit + observer export test that walks a full cross-agent multi-day causal `cause_eid` chain from `wake_gate` back to upstream `policy_fired`).
+
+**Tests:**
+- `tests/test_machine_tracing.py` and the full Python suite.
+
+**Open issues / questions:**
+- None for M5.

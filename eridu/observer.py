@@ -220,7 +220,13 @@ def complexity(snap):
         out["signals"] += len(a["signals"])
         out["policies"] += len(a["policies"])
         out["adopted"] += sum("adopted" in x for x in a["signals"] + a["policies"])
-        out["seats"] += bool(a["signals"] or a["policies"])
+        m = a.get("machine")
+        if m:
+            out["signals"] += len(m.get("signals", {}))
+            out["policies"] += len(m.get("rules", {}))
+            out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("rules"))
+        else:
+            out["seats"] += bool(a["signals"] or a["policies"])
     return out
 
 

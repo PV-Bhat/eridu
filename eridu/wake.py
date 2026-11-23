@@ -13,6 +13,7 @@ from functools import lru_cache
 
 from . import automation as A
 from . import engine as E
+from . import machine as M
 from . import rules as R
 from . import traders as T
 
@@ -70,7 +71,7 @@ class _Section:
     def add(self, line, key=None, body=None):
         """`body` is the delivered text at the end of the line: its span is what proves delivery."""
         size = _b(line) + 1
-        if self.used + size > self.budget - MARK:
+        if self.budget is not None and self.used + size > self.budget - MARK:
             self.left_out += 1
             return False
         self.lines.append(line)
@@ -468,6 +469,71 @@ def _policy_text(pol, name=lambda x: x):
     return f"when {name(pol['when'])} ({pol['trigger']}) -> {act}"
 
 
+def _fmt_val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return "null"
+    return str(v)
+
+
+def machine_signal_line(state, owner, sid, external=False):
+    """Deterministic single-line summary of one E10 machine signal (used in wake rendering and audit span proofs)."""
+    sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
+    pub = f"{owner}/{sid}" if external else sid
+    head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
+    if sig["broken"]:
+        val_part = f"BROKEN ({sig['error']})"
+    else:
+        val_part = _fmt_val(sig["value"])
+    parts = [f"{head} = {val_part}"]
+    if sig["prev_value"] is not None:
+        parts.append(f"prev={_fmt_val(sig['prev_value'])}")
+    if sig["rose"]:
+        parts.append("ROSE")
+    if sig["cycle_fallback"]:
+        parts.append("[cycle: prev day]")
+    if sig["kind"] != "computed" and sig["last_write_day"]:
+        parts.append(f"written d{sig['last_write_day']}")
+    if sig["kind"] == "computed" and not external:
+        parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
+    if not external:
+        readers = M.downstream_readers(state, owner, sid)
+        if readers:
+            parts.append("read by: " + ", ".join(readers))
+    return "; ".join(parts)
+
+
+def machine_missing_line(owner, ref_name):
+    return f"external signal {owner}/{ref_name} [BROKEN: missing]"
+
+
+def machine_rule_line(state, seat, rid):
+    """Deterministic single-line summary of one E10 machine rule with its last 3 days of outcomes."""
+    m = state["seat"][seat]["auto"]["machine"]
+    r = m["rules"][rid]
+    when_s = json.dumps(r["when"], separators=(",", ":"))
+    do_s = json.dumps(r["do"], separators=(",", ":"))
+    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
+    hist = m["history"].get(rid, [])
+    if hist:
+        h_s = "; last 3d: " + ", ".join(
+            f"d{h['day']} {h['outcome']}"
+            + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
+            + (f": {h['reason']}" if h.get("reason") else "")
+            for h in hist[-3:]
+        )
+    else:
+        h_s = "; not fired yet"
+    return f"rule {rid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
+
+
+def machine_catalog_line(state, owner, sid):
+    sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
+    val = "BROKEN" if sig["broken"] else _fmt_val(sig["value"])
+    return f"{owner}/{sid} ({sig['name']}) [{sig['kind']} v{sig['version']}] = {val}" + (" ROSE" if sig["rose"] else "")
+
+
 def render(state, seat, history=()):
     """One seat's wake from the opening snapshot `state` (after `engine.open_day`). `history` holds the events of
     earlier days, for the digest and the roster."""
@@ -556,6 +622,36 @@ def render(state, seat, history=()):
                     + (f"; last fired day {last['day']}: {last['outcome']}" if last else "; not fired yet"))
         sections.append(sec)
 
+    # E10: "Your machine" grows as needed outside the fixed world budgets
+    if sw.get("machines") and me["auto"].get("machine"):
+        m = me["auto"]["machine"]
+        sec = _Section("Your machine", None)
+        hall_extra = M.hall_actions_of(state, seat)
+        sec.add(f"nodes used yesterday: {m['nodes_used']}/{M.NODE_BUDGET_PER_SEAT}"
+                + (" [BUDGET HIT]" if m["budget_hit"] else "")
+                + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
+        if m["reserves"]:
+            sec.add("reserves: " + E._fmt(m["reserves"]))
+        if m["pending_patch"]:
+            sec.add("pending machine edits (start tomorrow): " + ", ".join(sorted(m["pending_patch"])))
+        for sid in sorted(m["signals"], key=M._sig_num):
+            line = machine_signal_line(state, seat, sid, external=False)
+            sec.add(line, key=f"msig:{seat}:{sid}", body=line)
+        for owner, ref_name, tsid in M.external_refs_of_seat(state, seat):
+            if tsid is None:
+                line = machine_missing_line(owner, ref_name)
+                sec.add(line, key=f"msig_missing:{owner}:{ref_name}", body=line)
+            else:
+                line = machine_signal_line(state, owner, tsid, external=True)
+                sec.add(line, key=f"msig:{owner}:{tsid}", body=line)
+        for rid in m["rule_order"]:
+            if rid in m["rules"]:
+                line = machine_rule_line(state, seat, rid)
+                sec.add(line, key=f"mrule:{seat}:{rid}", body=line)
+        if not m["signals"] and not m["rule_order"]:
+            sec.add("no machine signals or rules yet")
+        sections.append(sec)
+
     # digest
     sec = _Section("Settlement", BUDGET["digest"])
     totals = {g: sum(state["seat"][s]["stock"][g] for s in state["seats"]) for g in R.GOODS}
@@ -624,18 +720,34 @@ def render(state, seat, history=()):
     # the settlement's automation, for discovery and adoption: a daily rotation through the other seats
     if sw.get("policies"):
         sec = _Section("Automation in the settlement", BUDGET["catalog"])
-        authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
-        if authors:
-            start = day % len(authors)
-            for s in authors[start:] + authors[:start]:
-                a = state["seat"][s]["auto"]
-                place = {x["id"]: f"s{k + 1}" for k, x in enumerate(a["signals"])}
-                for k, pol in enumerate(a["policies"]):
-                    sec.add(f"{A.public_ref(s, 'policies', k, a['policies_v'])}: {_policy_text(pol, place.get)}")
-                for k, sig in enumerate(a["signals"]):
-                    sec.add(f"{A.public_ref(s, 'signals', k, a['signals_v'])}: {_signal_text(sig, place.get)}")
+        if sw.get("machines"):
+            m_authors = [s for s in others if state["seat"][s]["auto"].get("machine")
+                         and (state["seat"][s]["auto"]["machine"]["signals"]
+                              or state["seat"][s]["auto"]["machine"]["rule_order"])]
+            if m_authors:
+                start = day % len(m_authors)
+                for s in m_authors[start:] + m_authors[:start]:
+                    mm = state["seat"][s]["auto"]["machine"]
+                    for sid in sorted(mm["signals"], key=M._sig_num):
+                        line = machine_catalog_line(state, s, sid)
+                        sec.add(line, key=f"msig_cat:{s}:{sid}", body=line)
+                    if mm["rule_order"]:
+                        sec.add(f"{s} has {len(mm['rule_order'])} rule(s) (use {{\"read\": [\"{s}\"]}} to inspect)")
+            else:
+                sec.add("no other seat has machine signals or rules yet")
         else:
-            sec.add("no seat has signals or policies yet")
+            authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
+            if authors:
+                start = day % len(authors)
+                for s in authors[start:] + authors[:start]:
+                    a = state["seat"][s]["auto"]
+                    place = {x["id"]: f"s{k + 1}" for k, x in enumerate(a["signals"])}
+                    for k, pol in enumerate(a["policies"]):
+                        sec.add(f"{A.public_ref(s, 'policies', k, a['policies_v'])}: {_policy_text(pol, place.get)}")
+                    for k, sig in enumerate(a["signals"]):
+                        sec.add(f"{A.public_ref(s, 'signals', k, a['signals_v'])}: {_signal_text(sig, place.get)}")
+            else:
+                sec.add("no seat has signals or policies yet")
         sections.append(sec)
 
     # orders
@@ -739,9 +851,17 @@ def render(state, seat, history=()):
 
     prompt, spans, omitted = _assemble(sections)
     system_tokens = _manual_tokens(tuple(sorted(state.get("switches", {}).items())))
+    machines_on = bool(sw.get("machines"))
+
+    def world_tokens():
+        if not machines_on:
+            return system_tokens + count_tokens(prompt)[0]
+        world_text = _assemble([s for s in sections if s.title != "Your machine"])[0]
+        return system_tokens + count_tokens(world_text)[0]
+
     for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
         sec = next((s for s in sections if s.title.startswith(title)), None)
-        while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS - FRAMING_TOKENS:
+        while sec is not None and world_tokens() > R.WAKE_TOKENS - FRAMING_TOKENS:
             order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
             idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0], seat)), None)
             if idx is None:

@@ -2088,6 +2088,8 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                                         phase="policies", cause_eid=rule_eid, reserves=reserves)
                             req["filled"] = True
                             req["filled_day"] = day
+                            if req["delivery"].get(seat) == "queued":
+                                req["delivery"][seat] = "policy_filled"
                             outflow_val += qty * R.PRICE[good]
                         else:
                             if any(v is None for v in eval_args):
@@ -2184,3 +2186,85 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             )
             _record_rule_history(m, rid, day, {"branch": branch, "outcome": outcome, "reason": reason,
                                                "steps_ok": steps_ok, "steps_total": len(steps)})
+
+
+# ---------------------------------------------------------------- M5: introspection helpers for wake & observer
+
+def _rule_signal_refs(rule, seat):
+    """Extract all static signal references from a rule's when, do, and else expressions."""
+    refs = list(static_signal_refs(rule["when"], seat))
+    for branch in ("do", "else"):
+        for step in rule.get(branch, ()):
+            verb = step[0].strip().lower()
+            if verb == "priority":
+                continue
+            start = 2 if verb == "flag" else (len(step) if verb in ("raise_flag", "clear_flag") else 1)
+            for arg in step[start:]:
+                refs.extend(static_signal_refs(arg, seat))
+    return refs
+
+
+def external_refs_of_seat(state, seat):
+    """Return sorted unique `(owner, ref_name, resolved_sid_or_None)` referenced by `seat`'s machine on other seats."""
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        return []
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    seen = set()
+    out = []
+    all_refs = []
+    for sid in sorted(m["signals"], key=_sig_num):
+        sig = m["signals"][sid]
+        if sig["kind"] == "computed":
+            all_refs.extend(static_signal_refs(sig["expr"], seat))
+    for rid in m["rule_order"]:
+        rule = m["rules"].get(rid)
+        if rule:
+            all_refs.extend(_rule_signal_refs(rule, seat))
+    for ref, _ in all_refs:
+        raw_owner, raw_name = ref.split("/", 1)
+        owner = seat_map.get(raw_owner.strip().lstrip("@").casefold())
+        if owner is None or owner == seat:
+            continue
+        tsid, _ = resolve_signal(state, owner, raw_name)
+        key = (owner, tsid if tsid is not None else raw_name)
+        if key not in seen:
+            seen.add(key)
+            out.append((owner, raw_name, tsid))
+    out.sort(key=lambda x: (state["seats"].index(x[0]), _sig_num(x[2]) if x[2] else 999999, x[1]))
+    return out
+
+
+def downstream_readers(state, owner, sid):
+    """Return sorted list of public refs (`Seat/sK` or `Seat/rK`) across all seats that statically read `owner/sid`."""
+    m_own = state["seat"][owner]["auto"].get("machine")
+    if not m_own or sid not in m_own["signals"]:
+        return []
+    sig_name = m_own["signals"][sid]["name"]
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    readers = []
+    for s in state["seats"]:
+        m = state["seat"][s]["auto"].get("machine")
+        if not m:
+            continue
+        for other_sid in sorted(m["signals"], key=_sig_num):
+            sig = m["signals"][other_sid]
+            if sig["kind"] != "computed":
+                continue
+            for ref, _ in static_signal_refs(sig["expr"], s):
+                ro, rn = ref.split("/", 1)
+                if seat_map.get(ro.strip().lstrip("@").casefold()) == owner and rn in (sid, sig_name):
+                    pub = f"{s}/{other_sid}"
+                    if pub not in readers:
+                        readers.append(pub)
+        for rid in m["rule_order"]:
+            rule = m["rules"].get(rid)
+            if not rule:
+                continue
+            for ref, _ in _rule_signal_refs(rule, s):
+                ro, rn = ref.split("/", 1)
+                if seat_map.get(ro.strip().lstrip("@").casefold()) == owner and rn in (sid, sig_name):
+                    pub = f"{s}/{rid}"
+                    if pub not in readers:
+                        readers.append(pub)
+    return readers

@@ -314,6 +314,26 @@ def _check_items(opened, seat, wake):
             visit = opened.get("traders", {}).get(rest)
             _need(visit is not None and T.visible(visit, opened["day"]), f"{seat}: trader {rest} is not announced")
             body = W.trader_line(visit, opened["day"])
+        elif kind == "msig":
+            owner, _, sid = rest.partition(":")
+            m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
+            _need(m_own is not None and sid in m_own["signals"], f"{seat}: machine signal {rest} does not exist")
+            body = W.machine_signal_line(opened, owner, sid, external=(owner != seat))
+        elif kind == "msig_missing":
+            owner, _, ref_name = rest.partition(":")
+            body = W.machine_missing_line(owner, ref_name)
+        elif kind == "mrule":
+            owner, _, rid = rest.partition(":")
+            _need(owner == seat, f"{seat}: shown another seat's rule span {rest}")
+            m_own = opened["seat"][owner]["auto"].get("machine")
+            _need(m_own is not None and rid in m_own["rules"], f"{seat}: machine rule {rest} does not exist")
+            body = W.machine_rule_line(opened, owner, rid)
+        elif kind == "msig_cat":
+            owner, _, sid = rest.partition(":")
+            _need(owner != seat, f"{seat}: catalog span {rest} names self")
+            m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
+            _need(m_own is not None and sid in m_own["signals"], f"{seat}: catalog signal {rest} does not exist")
+            body = W.machine_catalog_line(opened, owner, sid)
         else:
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")

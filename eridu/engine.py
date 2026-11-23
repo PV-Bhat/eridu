@@ -700,12 +700,14 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
             d.log(other, f"{seat} took {fill} {good} from your listing", kind="in")
             return f"take {fill} {good} from {other}" + (f" (asked {qty})" if fill < qty else "")
         if phase == "policies" and A.on(state, "machines"):
-            # Mark oldest unfilled arrived request from dst for this good as answered
+            # Mark oldest unfilled arrived request from dst for this good as answered (leaving inbox cap cleanly)
             reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
             for req in reqs:
                 if req["tag"]["number"] <= fill:
                     req["filled"] = True
                     req["filled_day"] = day
+                    if req["delivery"].get(seat) == "queued":
+                        req["delivery"][seat] = "policy_filled"
                     break
         d.log(other, f"{seat} gave you {fill} {good}", kind="in")
         return f"give {fill} {good} to {other}"

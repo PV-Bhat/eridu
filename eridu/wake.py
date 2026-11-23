@@ -111,7 +111,9 @@ ids. "all" and "any" signals cannot be adopted.""")
                         f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
                         'messages a day)')
         if sw.get("thrift"):
-            acts.append(f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
+            acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
+                        'one a day; it uses no action)' if sw.get("value_first") else
+                        f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
                         'seat, under the usual caps; at most one a day; it uses no action)')
         out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
@@ -158,7 +160,9 @@ wake the rule causes, for that wake only (low if left out). To sleep through mes
 "from": []; "wake_rule": null turns off every early wake. A policy message cannot wake you within
 {A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."""
         out.append(text)
-    if sw.get("compute"):
+    if sw.get("compute") and sw.get("value_first"):
+        out.append(_manual_compute_value_first(sw))
+    elif sw.get("compute"):
         parts = [f"""COMPUTE: each wake you think at an effort: low, medium or high. Higher effort reasons longer and more
 carefully, which helps on complex tasks. Medium is the default for most tasks; low uses the least reasoning. Your effort
 setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next
@@ -185,6 +189,29 @@ wake fails, its credits come back (up to the cap of {A.BALANCE_CAP})."""]
     return "\n\n".join(out)
 
 
+def _manual_compute_value_first(sw):
+    """E10's compute system (the owner, 2026-11-23): value first, compute surplus second, guidance on effort and
+    sleep, credits that accumulate and move within the swarm."""
+    text = f"""COMPUTE: each wake you think at an effort: low, medium or high. Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
+high {A.EFFORT_PRICE["high"]}. Every agent gets {A.GRANT} credits a day. What you do not spend accumulates, with no limit, and a sleeping
+day spends nothing. Your effort setting starts at medium and stays until you change it: reply "effort":
+"low"|"medium"|"high" to set it from your next wake. A wake caused by your wake rule or by the free check-in uses its own
+effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its
+credits come back.
+How to use it: sleep is good when your actions are automated; low effort is good for routine wakes; medium is the best
+overall, balancing compute and capability; high is valuable in phases when large systems are being set up or big
+decisions are made.
+SCORE: the settlement's value is the first priority, and the highest value always wins. The second scoring metric is
+the swarm's compute surplus: the credits all agents hold and have not spent. Spending all compute is not necessary for
+a higher score; your task is to allocate it intelligently across the team."""
+    if sw.get("transfers"):
+        text += ('\nCompute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send credits'
+                 f' you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
+    if sw.get("routing"):
+        text += ' Free setting "compute_plan": "save" or {"give": agent} decides where your daily grant goes on days you sleep.'
+    return text
+
+
 def manual(switches=None):
     t = R.tables()
     lv = range(1, R.MAX_LEVEL + 1)
@@ -200,7 +227,9 @@ def manual(switches=None):
     basket = E._fmt(R.ORDER_BASKET)
     sw_all = {**A.SWITCHES, **(switches or {})}
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
-             if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+             if sw_all.get("thrift") and sw_all.get("compute_price") else
+             " (the first priority; the swarm's compute surplus is the second scoring metric, see COMPUTE)"
+             if sw_all.get("value_first") else "")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -449,9 +478,12 @@ def render(state, seat, history=()):
     # time
     sec = _Section("Time", BUDGET["time"])
     cost = E.compute_cost(state)
-    sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. Settlement score so far: "
-            f"{E.score(state)}" + (f" (wealth gained {E.score(state) + cost}, minus {cost} for "
-                                   f"{state.get('compute_charged', 0)} credits of thinking)" if A.on(state, "thrift") else "")
+    surplus = E.compute_surplus(state)
+    sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. "
+            + (f"Settlement value so far: {E.score(state)} (first priority); swarm compute surplus: {surplus} credits "
+               "(second)" if surplus is not None else
+               f"Settlement score so far: {E.score(state)}" + (f" (wealth gained {E.score(state) + cost}, minus {cost} for "
+                                   f"{state.get('compute_charged', 0)} credits of thinking)" if A.on(state, "thrift") else ""))
             + "." + (" This is the last day: houses do not eat today." if day == state["days"] else ""))
     sections.append(sec)
 

@@ -130,11 +130,12 @@ worker staffed in your guild halls during production gives you +1 policy-only ac
 so a policy cannot move workers in and out the same day)."""
     return f"""ECONOMIC MACHINES (free setting "machine" inside "settings"). You can transfer your intelligence into a
 machine of signals and rules that runs every day, even while you sleep. There is no cap on the number of signals or
-rules; each seat has a daily evaluation budget of {M.NODE_BUDGET_PER_SEAT:,} expression nodes. Your wake's "Your machine"
-section grows as needed to show your whole machine without crowding out your inbox or roster.
+rules; the settlement shares a daily evaluation budget of {M.NODE_BUDGET_PER_DAY:,} expression nodes, divided evenly among
+the seats in the game (your wake's "Your machine" section shows your seat's share). Your wake's "Your machine" section
+grows as needed to show your whole machine without crowding out your inbox or roster.
 
 SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes start tomorrow).
-Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-40 chars).
+Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-120 chars).
 Four kinds:
 - "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. Evaluated every morning across
   all seats in dependency order, so cross-agent chains resolve the same day. Any link inside a dependency cycle reads
@@ -187,9 +188,10 @@ A rule stops at its first refused step (put set_signal, pulse or wake AFTER econ
   would cross reserves, and clamp deliver/sell to stock above reserve.
 - Same-day pause ("settings.machine.pause": [rule_ids_or_names]): skips those rules today only (applies at once).
 
-READING OTHER MACHINES (in-turn lookup): to inspect another seat's full machine before deciding today, reply
+READING OTHER MACHINES (in-turn lookup): to inspect other seats' full machines before deciding today, reply
 {{"read": ["Agent-2"]}} (one or more seat names). You receive their signals, rules, values and recent history in the
-same wake, and then send your final reply. Each lookup step costs {LOOKUP_COST} credit.{castle}
+same wake, and then send your final reply. The first {M.FREE_LOOKUPS_PER_WAKE} machine lookups in a wake are free; each
+additional agent machine inspected in that wake costs {M.LOOKUP_COST} credit.{castle}
 
 WORKED EXAMPLES:
 1. "If a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me":
@@ -665,7 +667,10 @@ def machine_rule_line(state, seat, rid):
     return f"rule {rid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
 
 
-LOOKUP_COST = 1                             # E10: each in-turn machine lookup step costs 1 credit
+FREE_LOOKUPS_PER_WAKE = M.FREE_LOOKUPS_PER_WAKE
+LOOKUP_COST = M.LOOKUP_COST
+normalize_lookup_targets = M.normalize_lookup_targets
+lookup_step_cost = M.lookup_step_cost
 
 
 def is_lookup_request(reply):
@@ -693,7 +698,8 @@ def render_lookup(state, seat, targets, base_wake):
         if not m:
             sec.add(f"{target}: no machine")
             continue
-        sec.add(f"--- Machine of {target} (read-only; nodes yesterday {m['nodes_used']}/{M.NODE_BUDGET_PER_SEAT}) ---")
+        budget = M.seat_node_budget(state)
+        sec.add(f"--- Machine of {target} (read-only; nodes yesterday {m.get('nodes_used_yesterday', 0)}/{budget}) ---")
         if m["reserves"]:
             sec.add(f"{target} reserves: " + E._fmt(m["reserves"]))
         for sid in sorted(m["signals"], key=M._sig_num):
@@ -705,7 +711,8 @@ def render_lookup(state, seat, targets, base_wake):
                 sec.add(line, key=f"lookup_rule:{target}:{rid}", body=line)
         if not m["signals"] and not m["rule_order"]:
             sec.add(f"{target}: no signals or rules yet")
-    sec.add('Send your final JSON reply for today (or another {"read": [...]} lookup if you have credits).')
+    sec.add(f'Send your final JSON reply for today (or another {{"read": [...]}} lookup; first {M.FREE_LOOKUPS_PER_WAKE} '
+            f'machines per wake are free, then {M.LOOKUP_COST} credit per additional machine).')
     prefix = base_wake.prompt
     offset = len(prefix.encode("utf-8"))
     add_text, add_spans, _ = _assemble([sec])
@@ -815,7 +822,8 @@ def render(state, seat, history=()):
         m = me["auto"]["machine"]
         sec = _Section("Your machine", None)
         hall_extra = M.hall_actions_of(state, seat)
-        sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{M.NODE_BUDGET_PER_SEAT}"
+        budget = M.seat_node_budget(state)
+        sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{budget}"
                 + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
                 + f"; morning today: {m['nodes_used']}"
                 + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))

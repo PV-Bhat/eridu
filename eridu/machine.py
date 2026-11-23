@@ -4,8 +4,9 @@ Everything here is pure and deterministic. Validation and evaluation use explici
 deeply nested replies can never trigger RecursionError. Arithmetic results are bounded to IEEE-754 safe integers
 (`INT_BOUND = 2^53 - 1`) to protect JSON/SQLite/viewer interchange against exponential counter blowup.
 
-The per-seat daily evaluation budget (`NODE_BUDGET_PER_SEAT`) is measured on this machine by `tools/bench_machines.py`
-so worst-case 20-agent rule evaluation stays small next to a single model call and keeps audit replay fast.
+The settlement's daily evaluation budget (`NODE_BUDGET_PER_DAY`, divided evenly among the seats in the game via
+`seat_node_budget`) is measured on this machine by `tools/bench_machines.py` so worst-case full-day rule evaluation
+stays around 500 ms/day at any seat count and keeps audit replay fast.
 """
 
 import re
@@ -19,11 +20,51 @@ from . import traders as T
 INT_BOUND = (1 << 53) - 1
 
 # Measured on this machine via `tools/bench_machines.py` on the FULL engine path (open_day + SCC signal graph +
-# resolve_day + policies + tracing + JSON serialization, N=20):
-#   - 4,000 nodes/seat/day: ~548 ms/day at 100% 20-agent worst-case saturation (~2-7% of an 8-35 s model call),
-#     and ~141 ms/day for realistic 20-agent machines (10 signals + 12 rules/seat).
-NODE_BUDGET_PER_SEAT = 4_000
-MAX_EXPR_NODES = NODE_BUDGET_PER_SEAT
+# resolve_day + policies + tracing + JSON serialization):
+#   - 500 ms/day target (~260k nodes/s full path) -> 130,000 total nodes/day divided evenly among the N seats:
+#     6,500 nodes/seat at N=20, 26,000 nodes/seat at N=5 (4x as much).
+NODE_BUDGET_PER_DAY = 130_000
+MAX_EXPR_NODES = NODE_BUDGET_PER_DAY
+
+
+def seat_node_budget(state_or_n):
+    """Per-seat daily evaluation node budget: `NODE_BUDGET_PER_DAY // N` (at least 1)."""
+    n = len(state_or_n["seats"]) if isinstance(state_or_n, dict) else int(state_or_n)
+    return max(1, NODE_BUDGET_PER_DAY // max(1, n))
+
+
+# E10 in-turn machine lookup pricing: first 2 agent machines inspected in a wake are free,
+# then 1 credit per additional agent machine inspected in that wake.
+FREE_LOOKUPS_PER_WAKE = 2
+LOOKUP_COST = 1
+
+
+def normalize_lookup_targets(targets):
+    """Deduplicate non-empty target seat names in one lookup step while preserving order."""
+    out, seen = [], set()
+    for raw in targets:
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.strip()
+        key = cleaned.lstrip("@").casefold()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(cleaned)
+    return out
+
+
+def lookup_step_cost(already_read, step_targets):
+    """Compute credits owed for one lookup step given `already_read` machine reads already done in this wake."""
+    n = len(normalize_lookup_targets(step_targets))
+    paid_before = max(0, already_read - FREE_LOOKUPS_PER_WAKE)
+    paid_after = max(0, already_read + n - FREE_LOOKUPS_PER_WAKE)
+    return (paid_after - paid_before) * LOOKUP_COST
+
+
+def lookup_total_cost(steps_targets):
+    """Total compute credits owed across all completed lookup steps in one wake."""
+    total_reads = sum(len(normalize_lookup_targets(step)) for step in steps_targets)
+    return max(0, total_reads - FREE_LOOKUPS_PER_WAKE) * LOOKUP_COST
 
 MISSING = object()            # sentinel for a missing/deleted signal reference (3-valued Kleene propagation)
 
@@ -226,8 +267,9 @@ def _building_types(switches=None):
     return types
 
 
-def validate_expr(expr, switches=None, max_nodes=MAX_EXPR_NODES):
+def validate_expr(expr, switches=None, max_nodes=None):
     """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
+    limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
     btypes = _building_types(switches)
     stack = [("node", expr)]
     nodes = 0
@@ -238,8 +280,8 @@ def validate_expr(expr, switches=None, max_nodes=MAX_EXPR_NODES):
             loop_depth -= 1
             continue
         nodes += 1
-        if nodes > max_nodes:
-            raise InvalidExpr(f"expression exceeds {max_nodes} nodes")
+        if nodes > limit:
+            raise InvalidExpr(f"expression exceeds {limit} nodes")
         if item is None or isinstance(item, bool):
             continue
         if _is_int(item):
@@ -321,7 +363,7 @@ class EvalContext:
     """Runtime state and metering context for evaluating expressions for one seat."""
     state: dict
     seat: str
-    budget: int = NODE_BUDGET_PER_SEAT
+    budget: int = None
     nodes_used: int = 0
     actions_left: int = 0
     hall_actions: int = 0
@@ -333,6 +375,8 @@ class EvalContext:
     _seat_map: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
+        if self.budget is None:
+            self.budget = seat_node_budget(self.state)
         self._seat_map = {s.casefold(): s for s in self.state["seats"]}
 
     def resolve_seat_name(self, name):
@@ -1164,7 +1208,7 @@ def evaluate(expr, ctx):
                                 cur_sig = tkey
                                 ctx.seat = owner
                                 ctx.reserves = om["reserves"]
-                                ctx.budget = max(0, NODE_BUDGET_PER_SEAT - om["nodes_used"])
+                                ctx.budget = max(0, seat_node_budget(state) - om["nodes_used"])
                                 ctx.nodes_used = 0
                                 ctx.reads = []
                                 cycle_used = False
@@ -1222,7 +1266,7 @@ def evaluate(expr, ctx):
                                 cur_sig = tkey
                                 ctx.seat = owner
                                 ctx.reserves = om["reserves"]
-                                ctx.budget = max(0, NODE_BUDGET_PER_SEAT - om["nodes_used"])
+                                ctx.budget = max(0, seat_node_budget(state) - om["nodes_used"])
                                 ctx.nodes_used = 0
                                 ctx.reads = []
                                 cycle_used = False
@@ -1516,7 +1560,7 @@ def validate_signal_patch(state, seat, patch):
             if "expr" not in item:
                 raise InvalidMachine(f"computed signal {name!r} needs an 'expr'")
             try:
-                validate_expr(item["expr"], sw)
+                validate_expr(item["expr"], sw, max_nodes=seat_node_budget(state))
             except InvalidExpr as why:
                 raise InvalidMachine(f"computed signal {name!r}: {why}") from None
             norm["expr"] = item["expr"]
@@ -1916,7 +1960,7 @@ def signal_pass(state, d):
             sig = m["signals"][sid]
             morning_env["root_sig"] = tkey
             morning_env["root_cycle_used"] = False
-            remaining = max(0, NODE_BUDGET_PER_SEAT - m["nodes_used"])
+            remaining = max(0, seat_node_budget(state) - m["nodes_used"])
             ctx = EvalContext(state, seat, budget=remaining, reserves=m["reserves"],
                               signal_env=morning_env, trace_reads=True)
             val, err, bhit = None, None, False
@@ -2023,14 +2067,15 @@ def resolve_rule(state, owner, ref):
     return None, None
 
 
-def validate_action_list(steps, switches=None, allow_empty=False):
+def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None):
     """Validate a `do` or `else` list of policy actions."""
+    limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
     if not isinstance(steps, list):
         raise InvalidMachine("action list must be a list")
     if not allow_empty and not steps:
         raise InvalidMachine("rule 'do' must contain at least one action")
-    if len(steps) > MAX_EXPR_NODES:
-        raise InvalidMachine(f"action list exceeds {MAX_EXPR_NODES} steps")
+    if len(steps) > limit:
+        raise InvalidMachine(f"action list exceeds {limit} steps")
     btypes = _building_types(switches)
     for i, step in enumerate(steps):
         if not isinstance(step, list) or not step or not isinstance(step[0], str):
@@ -2053,11 +2098,11 @@ def validate_action_list(steps, switches=None, allow_empty=False):
                 raise InvalidMachine(f"step {i}: group_message takes a non-empty list of seat expressions and text")
             for j, rec_expr in enumerate(args[0]):
                 try:
-                    validate_expr(rec_expr, switches)
+                    validate_expr(rec_expr, switches, max_nodes=limit)
                 except InvalidExpr as why:
                     raise InvalidMachine(f"step {i} recipient {j}: {why}") from None
             try:
-                validate_expr(args[1], switches)
+                validate_expr(args[1], switches, max_nodes=limit)
             except InvalidExpr as why:
                 raise InvalidMachine(f"step {i} text: {why}") from None
             continue
@@ -2066,13 +2111,13 @@ def validate_action_list(steps, switches=None, allow_empty=False):
                 raise InvalidMachine(f"step {i}: unknown flag {args[0]!r}")
             if verb == "flag":
                 try:
-                    validate_expr(args[1], switches)
+                    validate_expr(args[1], switches, max_nodes=limit)
                 except InvalidExpr as why:
                     raise InvalidMachine(f"step {i}: {why}") from None
             continue
         for j, arg in enumerate(args):
             try:
-                validate_expr(arg, switches)
+                validate_expr(arg, switches, max_nodes=limit)
             except InvalidExpr as why:
                 raise InvalidMachine(f"step {i} arg {j}: {why}") from None
         # Fast-fail literal checks
@@ -2145,16 +2190,17 @@ def validate_rules_patch(state, seat, patch):
             if other["name"] == name or other_rid == name:
                 raise InvalidMachine(f"rule name {name!r} collides with existing rule {other_rid} ({other['name']})")
         when = item.get("when", True)
+        seat_limit = seat_node_budget(state)
         try:
-            validate_expr(when, sw)
+            validate_expr(when, sw, max_nodes=seat_limit)
         except InvalidExpr as why:
             raise InvalidMachine(f"rule {name!r} when: {why}") from None
         do = item.get("do")
-        validate_action_list(do, sw, allow_empty=False)
+        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit)
         els = item.get("else", [])
         if els is None:
             els = []
-        validate_action_list(els, sw, allow_empty=True)
+        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit)
         live[target_rid] = {"id": target_rid, "name": name}
         if target_rid not in order:
             order.append(target_rid)
@@ -2279,7 +2325,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                 _record_rule_history(m, rid, day, {"outcome": "skipped", "reason": "evaluation budget exceeded"})
                 continue
 
-            remaining = max(0, NODE_BUDGET_PER_SEAT - m["nodes_used"])
+            remaining = max(0, seat_node_budget(state) - m["nodes_used"])
             ctx = EvalContext(state, seat, budget=remaining, actions_left=actions_left, hall_actions=hall_extra,
                               reserves=reserves, signal_env=live_env, trace_reads=True)
             try:

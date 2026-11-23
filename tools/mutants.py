@@ -259,8 +259,11 @@ MUTANTS = [
      "if kind == R.GUILD_HALL and (state.get(\"castle\") or {}).get(\"level\", 0) < 1:\n            raise Refused(\"guild halls unlock at castle level 1\")",
      "if False:\n            raise Refused(\"off\")"),
     ("e10: lookup costs 0 credits", ENGINE,
-     "cost = steps                                 # E10: 1 credit per in-turn lookup step",
+     "cost = M.lookup_total_cost(targets)              # E10: 2 free machines/wake, then 1 credit per machine",
      "cost = 0"),
+    ("e10: first two lookups not free", MACHINE,
+     "FREE_LOOKUPS_PER_WAKE = 2",
+     "FREE_LOOKUPS_PER_WAKE = 0"),
     ("e10: castle book value omitted from wealth", ENGINE,
      "if castle:\n        total += int(castle.get(\"book_value\", 0))",
      "if False:\n        total += 0"),
@@ -273,6 +276,9 @@ MUTANTS = [
     ("e10: read key accepted without machines", RUNNER,
      "keys = MACHINE_REPLY_KEYS if machines else REPLY_KEYS",
      "keys = MACHINE_REPLY_KEYS"),
+    ("e10: budget ignores seat count", MACHINE,
+     "return max(1, NODE_BUDGET_PER_DAY // max(1, n))",
+     "return 4_000"),
 ]
 
 

@@ -396,6 +396,7 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
         machines_on = A.on(opened, "machines")
         k = 0
         seat_lookups = []
+        reads_so_far = 0
         while True:
             step_ok = False
             step_raw = None
@@ -422,11 +423,15 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
                     lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
                 return
             decoded = decode(step_raw, machines=machines_on)
-            if machines_on and W.is_lookup_request(decoded) and credits_left >= W.LOOKUP_COST:
-                credits_left -= W.LOOKUP_COST
-                seat_lookups.append(list(decoded["read"]))
-                cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
-                continue
+            if machines_on and W.is_lookup_request(decoded):
+                step_targets = W.normalize_lookup_targets(decoded["read"])
+                step_cost = W.lookup_step_cost(reads_so_far, step_targets)
+                if step_targets and credits_left >= step_cost:
+                    credits_left -= step_cost
+                    reads_so_far += len(step_targets)
+                    seat_lookups.append(step_targets)
+                    cur_wake = W.render_lookup(opened, seat, step_targets, cur_wake)
+                    continue
             if seat_lookups:
                 lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
             return

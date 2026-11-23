@@ -1,11 +1,11 @@
-"""Full-path benchmark for E10 economic machines on this machine at N = 20.
+"""Full-path benchmark for E10 economic machines on this machine across seat counts (N = 20 and N = 5).
 
 Measures the ENTIRE deterministic day path — `open_day` (cross-agent SCC signal graph + tracing), `resolve_day`
 (policy execution + live cross-agent signal reads + tracing + production/consumption/close), and full JSON
-round-trip — so `NODE_BUDGET_PER_SEAT` reflects real end-to-end cost rather than expression evaluation alone.
+round-trip — so `NODE_BUDGET_PER_DAY` (divided evenly among the N seats in the game) reflects real end-to-end cost.
 
-Target: worst-case 20-agent saturation stays under 500 ms/day (~1.5-6% of an 8-35 s model call; typical non-saturated
-machines stay under 20 ms/day).
+Target: worst-case settlement saturation stays around 500 ms/day at any seat count (`130,000 // N` -> 6,500/seat at
+N=20 and 26,000/seat at N=5).
 """
 
 import json
@@ -25,7 +25,7 @@ TARGET_MS_PER_DAY = 500.0
 
 
 def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
-    """Build an N=20 world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
+    """Build an N-seat world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
     seats = [f"Agent-{i}" for i in range(1, n + 1)]
     sw = dict(PRESETS["guild_halls"])
     state = E.new_state(seats, 1, days=50, switches=sw)
@@ -35,7 +35,6 @@ def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
         sigs = [{"name": "base", "kind": "computed", "expr": [">=", ["stock", "bread"], 4], "initial": False}]
         for k in range(1, sigs_per_seat):
             if k == 1:
-                # Cross-agent chain (forms one 20-seat cycle on s2 to exercise SCC handling, stays True via `or`)
                 sigs.append({"name": f"c{k}", "kind": "computed",
                              "expr": ["or", ["sig", f"{prev_seat}/c1"], ["sig", "base"]], "initial": True})
             else:
@@ -57,11 +56,15 @@ def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
     return state
 
 
-def bench_full_day(state, budget, trials=7):
-    old_budget = M.NODE_BUDGET_PER_SEAT
-    M.NODE_BUDGET_PER_SEAT = budget
-    M.MAX_EXPR_NODES = budget
+def bench_full_day(state, total_budget=None, trials=7):
+    old_total = M.NODE_BUDGET_PER_DAY
+    old_max = M.MAX_EXPR_NODES
+    if total_budget is not None:
+        M.NODE_BUDGET_PER_DAY = total_budget
+        M.MAX_EXPR_NODES = total_budget
     try:
+        n = len(state["seats"])
+        per_seat = M.seat_node_budget(state)
         times = []
         nodes_total = 0
         events_count = 0
@@ -69,7 +72,6 @@ def bench_full_day(state, budget, trials=7):
             t0 = time.perf_counter()
             opened = E.open_day(state)
             closed, events = E.resolve_day(opened, {})
-            # Include JSON serialization cost (journal commit + replay)
             json.dumps(events)
             t1 = time.perf_counter()
             times.append((t1 - t0) * 1000.0)
@@ -77,24 +79,23 @@ def bench_full_day(state, budget, trials=7):
             events_count = len(events)
         med_ms = statistics.median(times)
         rate = (nodes_total / (med_ms / 1000.0)) if med_ms > 0 else 0.0
-        print(f"budget={budget:6,}/seat  nodes_used={nodes_total:7,}  events={events_count:5d}  "
+        print(f"N={n:2d}  per_seat={per_seat:6,}  nodes_used={nodes_total:7,}  events={events_count:5d}  "
               f"median={med_ms:6.1f} ms/day  eff_rate={rate:,.0f} nodes/s")
         return med_ms, nodes_total, rate
     finally:
-        M.NODE_BUDGET_PER_SEAT = old_budget
-        M.MAX_EXPR_NODES = old_budget
+        M.NODE_BUDGET_PER_DAY = old_total
+        M.MAX_EXPR_NODES = old_max
 
 
 def main():
-    # Build a heavy 20-agent world that truly saturates up to 12,000 nodes/seat across signals + policies + traces
-    heavy = build_saturated_world(n=20, rules_per_seat=120, sigs_per_seat=15)
-    print("Full-path N=20 saturation (open_day + SCC signal graph + resolve_day + policies + trace + JSON):")
-    for b in (2_000, 4_000, 8_000, 12_000):
-        bench_full_day(heavy, b, trials=5)
-    # Realistic 20-agent world (10 signals + 12 rules per seat)
-    realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
+    print(f"Full-path saturation at NODE_BUDGET_PER_DAY = {M.NODE_BUDGET_PER_DAY:,} (500 ms/day target):")
+    heavy_20 = build_saturated_world(n=20, rules_per_seat=120, sigs_per_seat=15)
+    bench_full_day(heavy_20, trials=5)
+    heavy_5 = build_saturated_world(n=5, rules_per_seat=420, sigs_per_seat=20)
+    bench_full_day(heavy_5, trials=5)
     print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
-    bench_full_day(realistic, M.NODE_BUDGET_PER_SEAT, trials=7)
+    realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
+    bench_full_day(realistic, trials=7)
 
 
 if __name__ == "__main__":

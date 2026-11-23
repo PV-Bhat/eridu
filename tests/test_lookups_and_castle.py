@@ -22,15 +22,20 @@ SW_GH = dict(PRESETS["guild_halls"])
 
 
 class LookupBot(B.Bot):
-    """Agent-2 builds a machine on day 1; Agent-1 performs an in-turn lookup of Agent-2 on day 3 (once it has
-    >= 1 credit remaining after a low-effort wake), inspects Agent-2's machine in step 2, then replies."""
+    """Agent-2 builds a machine on day 1.
+    - Day 2: Agent-1 inspects 2 machines (Agent-2, Agent-3) -> FREE (0 credits).
+    - Day 3: Agent-1 inspects 3 machines across 2 steps (["Agent-2", "Agent-3"], then ["Agent-4"]) -> 1 credit!
+    """
 
     def __init__(self, seat):
         super().__init__(seat)
         self.saw_lookup = False
+        self.calls = {}
 
     def __call__(self, system, prompt, keys=None):
         day = self.state["day"]
+        self.calls[day] = self.calls.get(day, 0) + 1
+        c = self.calls[day]
         if self.seat == "Agent-1" and day == 1:
             return {"effort": "low"}, {"model_ids": ["bot"], "model_source": "requested"}
         if self.seat == "Agent-2" and day == 1:
@@ -42,16 +47,22 @@ class LookupBot(B.Bot):
                                        "do": [["list", "bread", 3, 2]]}]},
                 }},
             }, {"model_ids": ["bot"], "model_source": "requested"}
-        if self.seat == "Agent-1" and day == 3:
-            if "## Machine lookup" not in prompt:
-                return {"read": ["Agent-2"]}, {"model_ids": ["bot"], "model_source": "requested"}
+        if self.seat == "Agent-1" and day == 2:
+            if c == 1:
+                return {"read": ["Agent-2", "Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
             self.saw_lookup = ("a2_secret_name" in prompt and "a2_rule" in prompt)
+            return {"actions": []}, {"model_ids": ["bot"], "model_source": "requested"}
+        if self.seat == "Agent-1" and day == 3:
+            if c == 1:
+                return {"read": ["Agent-2", "Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
+            if c == 2:
+                return {"read": ["Agent-4"]}, {"model_ids": ["bot"], "model_source": "requested"}
             return {"actions": []}, {"model_ids": ["bot"], "model_source": "requested"}
         return {"effort": "low"}, {"model_ids": ["bot"], "model_source": "requested"}
 
 
 class TestInTurnLookups(unittest.TestCase):
-    def test_lookup_multi_step_wake_charges_1_credit_and_passes_audit_and_export(self):
+    def test_lookup_multi_step_wake_2_free_then_1_credit_per_machine_passes_audit_and_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path, out = root / "game" / "run.sqlite", root / "export"
@@ -63,14 +74,21 @@ class TestInTurnLookups(unittest.TestCase):
             self.assertEqual(rep["days"], 4)
             exp = O.export(path, out)
             self.assertEqual(exp["days"], 4)
-            # Check day 3 events contain compute_lookup charging 1 credit to Agent-1
+            # Day 2: 2 machines inspected -> 0 credits (within 2 free per wake)
+            ev2 = [json.loads(line) for line in
+                   (out / "observer" / "events" / "day-002.jsonl").read_text(encoding="utf-8").splitlines()]
+            lk2 = [e for e in ev2 if e["type"] == "compute_lookup" and e["seat"] == "Agent-1"]
+            self.assertEqual(len(lk2), 1)
+            self.assertEqual((lk2[0]["data"]["steps"], lk2[0]["data"]["credits"], lk2[0]["data"]["targets"]),
+                             (1, 0, [["Agent-2", "Agent-3"]]))
+            # Day 3: 3 machines inspected across 2 steps -> 1 credit charged
             ev3 = [json.loads(line) for line in
                    (out / "observer" / "events" / "day-003.jsonl").read_text(encoding="utf-8").splitlines()]
-            lk = [e for e in ev3 if e["type"] == "compute_lookup" and e["seat"] == "Agent-1"]
-            self.assertEqual(len(lk), 1)
-            self.assertEqual((lk[0]["data"]["steps"], lk[0]["data"]["credits"], lk[0]["data"]["targets"]),
-                             (1, 1, [["Agent-2"]]))
-            # Agent-1 has 1 fewer credit than Agent-3/Agent-4 who made no lookup
+            lk3 = [e for e in ev3 if e["type"] == "compute_lookup" and e["seat"] == "Agent-1"]
+            self.assertEqual(len(lk3), 1)
+            self.assertEqual((lk3[0]["data"]["steps"], lk3[0]["data"]["credits"], lk3[0]["data"]["targets"]),
+                             (2, 1, [["Agent-2", "Agent-3"], ["Agent-4"]]))
+            # Agent-1 has 1 fewer credit than Agent-3/Agent-4 who made no paid lookups
             self.assertEqual(final["seat"]["Agent-1"]["auto"]["balance"],
                              final["seat"]["Agent-3"]["auto"]["balance"] - 1)
 

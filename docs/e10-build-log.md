@@ -149,10 +149,10 @@ Fixed all 15 bugs from Sol's code review (`docs/reviews/e10-build-sol.md`, kept 
   - Fixed `"Your machine"` wake reporting: `nodes_used_yesterday` / `budget_hit_yesterday` saved before morning reset, and true 3-day rule history window (`day - 3 .. day - 1`).
   - Viewer now displays `compute_surplus` (summary + dashed chart series in `views.tsx`) and `compute_lookup` spending (`lookup` column + tooltip in `compute.tsx`, folded into `spent`/`closing` in `network/summary.ts`).
 - **Owner decisions applied:**
-  - **Q1 (full-path benchmark & budget):** Rewrote `tools/bench_machines.py` to measure the full path (`open_day` + SCC signal graph + `resolve_day` + policies + tracing + JSON, N=20). Measured at `NODE_BUDGET_PER_SEAT = 4,000`: **548.4 ms/day** at 100% 20-agent saturation and **141.0 ms/day** for realistic 20-agent machines (10 signals + 12 rules/seat). Kept `4,000` nodes/seat/day against a ~500 ms/day full-path worst-case target.
+  - **Q1 (full-path benchmark & shared daily budget):** Rewrote `tools/bench_machines.py` to measure the full path (`open_day` + SCC signal graph + `resolve_day` + policies + tracing + JSON). Replaced the fixed 4,000/seat cap with a shared 500 ms/day settlement budget (`NODE_BUDGET_PER_DAY = 130_000`, divided evenly among the `N` seats via `seat_node_budget`): **6,500 nodes/seat at N=20** and **26,000 nodes/seat at N=5** (4× as much).
   - **Q2 (limits):** Raised signal/rule name cap from 40 to **120 chars**; removed `R.MAX_QTY` cap on compute transfers/policies under `value_first` (bounded naturally by balance up to `INT_BOUND`); kept `INT_BOUND = 2^53 - 1` (JavaScript `Number.MAX_SAFE_INTEGER`) so JSON and the viewer hold every integer exactly without precision loss or Python int-string blowup.
   - **Q3 (castle bill & guild hall tier):** Kept Option 1 (`L1->L2 processor upgrade + 1 order basket` = 88 value/agent) and `"processor"` cost tier for guild halls.
-  - **Q4 (lookup cost):** Kept `LOOKUP_COST = 1` credit per step.
+  - **Q4 (lookup cost):** **2 free agent machine lookups per wake, then 1 credit per additional agent machine** inspected in that wake (`FREE_LOOKUPS_PER_WAKE = 2`, `LOOKUP_COST = 1`). Prevents opening all other agents' machines on autopilot while keeping normal partner inspection free.
   - **#12 (public catalog):** Kept public signal names and values visible in the settlement catalog.
 
 **Tests:**

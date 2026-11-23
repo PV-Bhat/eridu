@@ -207,6 +207,7 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
     accepted_wakes = []
     rows_out = []
     targets = []
+    reads_so_far = 0
     span_checks = 0
     for a in tries:
         _need(not done, f"day {day}, {seat}: calls after the final accepted reply")
@@ -226,12 +227,16 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
                     span_checks += _check_items(opened, seat, cur_wake)
             accepted_wakes.append(cur_wake)
             decoded = decode(a.get("reply"), machines=machines_on)
-            if machines_on and W.is_lookup_request(decoded) and credits_left >= W.LOOKUP_COST:
-                credits_left -= W.LOOKUP_COST
-                targets.append(list(decoded["read"]))
-                cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
-                step_retries = 0
-                continue
+            if machines_on and W.is_lookup_request(decoded):
+                step_targets = W.normalize_lookup_targets(decoded["read"])
+                step_cost = W.lookup_step_cost(reads_so_far, step_targets)
+                if step_targets and credits_left >= step_cost:
+                    credits_left -= step_cost
+                    reads_so_far += len(step_targets)
+                    targets.append(step_targets)
+                    cur_wake = W.render_lookup(opened, seat, step_targets, cur_wake)
+                    step_retries = 0
+                    continue
             final_a = a
             done = True
     linfo = {"steps": len(targets), "targets": targets} if targets else None

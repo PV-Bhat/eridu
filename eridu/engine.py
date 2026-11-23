@@ -1021,7 +1021,8 @@ def apply_reply(d, seat, reply, turn):
     if "post" in reply:
         _post(d, seat, reply["post"])
     if "read" in reply and A.on(d.state, "machines"):
-        d.log(seat, "refused lookup: not enough compute credits (need 1 credit per lookup step)")
+        d.log(seat, f"refused lookup: not enough compute credits (first {M.FREE_LOOKUPS_PER_WAKE} machine lookups per wake "
+              f"are free, then {M.LOOKUP_COST} credit per additional machine)")
 
 
 def _short(act):
@@ -1268,21 +1269,27 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
             if seat not in awake:
                 raise ValueError(f"lookup supplied for sleeping or unknown seat {seat!r}")
             info = lookups[seat]
-            steps = info["steps"] if isinstance(info, dict) else info
-            targets = info.get("targets", []) if isinstance(info, dict) else []
+            if not isinstance(info, dict):
+                raise ValueError(f"lookup info for {seat} must be a dict with steps and targets")
+            steps = info.get("steps")
+            targets = info.get("targets")
             if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
                 raise ValueError(f"lookup steps for {seat} must be a positive integer, got {steps!r}")
+            if (not isinstance(targets, list) or len(targets) != steps
+                    or any(not isinstance(st, list) or not M.normalize_lookup_targets(st) for st in targets)):
+                raise ValueError(f"lookup targets for {seat} must contain {steps} non-empty target list(s)")
             t = state["seat"][seat]["auto"]
-            cost = steps                                 # E10: 1 credit per in-turn lookup step
+            cost = M.lookup_total_cost(targets)              # E10: 2 free machines/wake, then 1 credit per machine
             avail = t["balance"] + t["bonus"]
             if cost > avail:
                 raise ValueError(f"{seat} cannot afford {cost} lookup credit(s) (balance {avail})")
-            from_bonus = min(t["bonus"], cost)
-            t["bonus"] -= from_bonus
-            t["balance"] -= cost - from_bonus
-            state["compute_charged"] = state.get("compute_charged", 0) + cost
-            if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
-                t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
+            if cost > 0:
+                from_bonus = min(t["bonus"], cost)
+                t["bonus"] -= from_bonus
+                t["balance"] -= cost - from_bonus
+                state["compute_charged"] = state.get("compute_charged", 0) + cost
+                if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                    t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
             d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
     for turn, seat in enumerate(today["order"]):
         apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)

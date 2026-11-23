@@ -104,16 +104,37 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         self.assertFalse(r["cycle_fallback"])
 
     def test_6_evaluation_budget_meters_zero_arg_steps_and_failed_nested_signals(self):
-        """Sol #6: 4,100 zero-arg `wake` steps cannot bypass NODE_BUDGET_PER_SEAT, and failed nested signal reads keep their node charges."""
+        """Sol #6: zero-arg `wake` steps cannot bypass seat_node_budget(s), and failed nested signal reads keep their node charges."""
         s = game()
+        budget = M.seat_node_budget(s)
         # Exceeding step budget via many rules with zero-arg wakes
-        rules = [{"name": f"spam_{i}", "when": True, "do": [["wake"]] * 500} for i in range(10)]
+        n_rules = budget // 1000 + 2
+        rules = [{"name": f"spam_{i}", "when": True, "do": [["wake"]] * 1000} for i in range(n_rules)]
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules}}}}})
         s, ev = play_day(s)
         wakes = [e for e in ev if e["type"] == "wake_scheduled" and e["seat"] == "Agent-1"]
-        self.assertLess(len(wakes), M.NODE_BUDGET_PER_SEAT)
+        self.assertLess(len(wakes), budget)
         self.assertTrue(s["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
-        self.assertGreaterEqual(s["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], M.NODE_BUDGET_PER_SEAT)
+        self.assertGreaterEqual(s["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], budget)
+
+        # Verify shared 500 ms/day budget scales inversely with seat count: 6,500 at N=20, 26,000 at N=5 (4x)
+        self.assertEqual(M.seat_node_budget(20), 6_500)
+        self.assertEqual(M.seat_node_budget(5), 26_000)
+        self.assertEqual(M.seat_node_budget(5), 4 * M.seat_node_budget(20))
+        # A 5-seat game lets one seat run > 10,000 nodes; a 20-seat game caps it at 6,500
+        s5 = E.new_state([f"Agent-{i}" for i in range(1, 6)], 1, days=5, switches=SW_M)
+        rules10k = [{"name": f"w{i}", "when": True, "do": [["wake"]] * 1000} for i in range(10)]
+        s5, _ = play_day(s5, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
+        s5, _ = play_day(s5)
+        self.assertFalse(s5["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
+        self.assertGreater(s5["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 10_000)
+
+        s20 = E.new_state([f"Agent-{i}" for i in range(1, 21)], 1, days=5, switches=SW_M)
+        s20, _ = play_day(s20, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
+        s20, _ = play_day(s20)
+        self.assertTrue(s20["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
+        self.assertGreaterEqual(s20["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 6_500)
+        self.assertLess(s20["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 7_500)
 
         # Failed nested signal read keeps its node charges!
         s2 = game()
@@ -174,14 +195,19 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         self.assertTrue(s["messages"]["m2"].get("filled"))
 
     def test_9_resolve_day_validates_lookups_switch_and_balance(self):
-        """Sol #9: resolve_day rejects lookups when machines is off or credits are insufficient."""
+        """Sol #9: resolve_day rejects lookups when machines is off or credits beyond 2 free machines are insufficient."""
         s_off = E.open_day(E.new_state(SEATS, 1, days=5, switches=PRESETS["thrift"]))
         with self.assertRaises(ValueError):
             E.resolve_day(s_off, {}, lookups={"Agent-1": {"steps": 1, "targets": [["Agent-2"]]}})
         s_on = E.open_day(game())
         # Day 1 open spent 2 credits (medium) from 2 grant -> balance is 0!
+        # First 2 machines in a wake are free (0 credits), so 2 succeeds:
+        _, ev_free = E.resolve_day(s_on, {}, lookups={"Agent-1": {"steps": 1, "targets": [["Agent-2", "Agent-3"]]}})
+        lk = [e for e in ev_free if e["type"] == "compute_lookup" and e["seat"] == "Agent-1"]
+        self.assertEqual(lk[0]["data"]["credits"], 0)
+        # 3 machines requires 1 credit (> 0 balance) -> rejected!
         with self.assertRaises(ValueError):
-            E.resolve_day(s_on, {}, lookups={"Agent-1": {"steps": 1, "targets": [["Agent-2"]]}})
+            E.resolve_day(s_on, {}, lookups={"Agent-1": {"steps": 1, "targets": [["Agent-2", "Agent-3", "Agent-4"]]}})
 
     def test_10_refused_economic_action_on_deleted_signal_still_spends_action_slot(self):
         """Sol #10: an economic step whose argument hits a missing/deleted signal still consumes 1 action slot."""
@@ -402,16 +428,16 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                     castle = self.state["castle"]
                     mine = [b for b in self.state["buildings"].values() if b["owner"] == self.seat]
 
-                    # Day 4: Agent-1 does repeated lookups (2 steps -> 2 credits)
+                    # Day 4: Agent-1 does repeated lookups (2 free + 2 paid = 2 credits across 2 steps)
                     if self.seat == "Agent-1" and day == 4:
                         if c == 1:
-                            return {"read": ["Agent-2"]}, {"model_ids": ["bot"], "model_source": "requested"}
+                            return {"read": ["Agent-2", "Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
                         if c == 2:
-                            return {"read": ["Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
-                    # Day 5: Agent-2 does step-1 lookup, then fails step-2 continuation!
+                            return {"read": ["Agent-4", "Agent-1"]}, {"model_ids": ["bot"], "model_source": "requested"}
+                    # Day 5: Agent-2 does step-1 lookup of 3 machines (2 free + 1 paid = 1 credit), then fails step-2 continuation!
                     if self.seat == "Agent-2" and day == 5:
                         if c == 1:
-                            return {"read": ["Agent-1"]}, {"model_ids": ["bot"], "model_source": "requested"}
+                            return {"read": ["Agent-1", "Agent-3", "Agent-4"]}, {"model_ids": ["bot"], "model_source": "requested"}
                         return None, {"error": "injected continuation failure", "returncode": 1}
 
                     reply = {"effort": "low", "actions": [], "settings": {}}

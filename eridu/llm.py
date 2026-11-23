@@ -829,7 +829,7 @@ class AgyCLI:
         """A copy that runs at another effort: agy takes effort only through the model name."""
         import copy
         twin = copy.copy(self)
-        twin.model, twin.effort = agy_model(self.base, effort), effort
+        twin.model, twin.effort = f"{self.base}-{effort}", effort   # never two suffixes
         return twin
 
     internal_retries = True   # Eridu's runner sets False

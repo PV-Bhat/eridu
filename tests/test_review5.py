@@ -363,9 +363,83 @@ class TestRoundFour(unittest.TestCase):
         from eridu.transport import _usage
         self.assertEqual(_usage({"thinking_tokens": 20})["thinking_tokens"], 20)
 
+    def test_a_broadcast_is_marked_shown_for_its_reader_only(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"messages": [{"to": "all", "text": "hello all"}]}})
+        opened = E.open_day(s)
+        mid = next(iter(opened["messages"]))
+        E.mark_shown(opened, "Cedar", opened["day"], {"messages": [mid]})
+        self.assertEqual(opened["messages"][mid]["delivery"], {"Birch": "queued", "Cedar": "shown"})
+
     def test_the_catalog_shows_an_inbox_sender_filter(self):
         self.assertIn("from Cedar", W._signal_text({"id": "x", "kind": "inbox", "tag": "request", "from": ["Cedar"],
                                                     "op": ">=", "n": 0}))
+
+
+class TestRoundFive(unittest.TestCase):
+    def test_an_agy_copy_names_exactly_one_effort(self):
+        agy = llm.AgyCLI("gemini-4-neon-high-xhigh")
+        self.assertEqual(RN.at_effort(agy, "medium").model, "gemini-4-neon-high-medium")
+
+    def test_a_flagged_mismatch_needs_its_stop(self):
+        opened = {"today": {"awake": ["Ash"], "effort": {}}}
+        rows = {(1, 1): [{"seat": "Ash", "k": 1, "accepted": True, "status": "mismatch", "receipt": {"backend": "mock"}}]}
+        with mock.patch.object(AU, "_check_receipt"), mock.patch.object(AU.W, "render"):
+            with self.assertRaisesRegex(AU.AuditError, "without the stop"):
+                AU._check_tries(1, opened, rows, [], "")
+            AU._check_tries(1, opened, rows, [], "", stop_day=1)
+
+    def test_a_try_the_runner_never_plays_is_refused(self):
+        import sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            RN.play(path, ["S00", "S01"], 3, {s: B.Idle(s) for s in ["S00", "S01"]}, days=2, switches=FULL)
+            with closing(sqlite3.connect(path)) as db, db:
+                row = list(db.execute("SELECT * FROM attempts WHERE day = 1 LIMIT 1").fetchone())
+                rec = json.loads(row[4])
+                rec["dispatch_ref"] = "e" * 32
+                row[1], row[4] = RN.MAX_TRIES + 1, json.dumps(rec)
+                db.execute(f"INSERT INTO attempts VALUES ({', '.join('?' * len(row))})", row)
+            with self.assertRaisesRegex(AU.AuditError, "never plays"):
+                AU.audit(path)
+
+    def test_a_settled_messages_tag_is_blinded(self):
+        s = game()
+        s["messages"]["m9"] = {"id": "m9", "from": "Ash", "day": 0, "text": "old", "broadcast": False, "to": ["Cedar"],
+                               "due": 1, "delivery": {"Cedar": "shown"}, "waits": {"Cedar": 0}, "source": "policy",
+                               "policy": "Ash/p1@1", "tag": {"kind": "request", "good": "bread", "number": 739}}
+        blind, _ = AU._blinded(s, "Cedar")
+        self.assertEqual((blind["messages"]["m9"]["tag"]["number"], blind["messages"]["m9"]["policy"]), (-987654, AU.SENTINEL))
+
+    def test_bonus_and_refunds_follow_the_rules(self):
+        snap = lambda b: {"seats": {"Ash": {"auto": {"balance": b, "bonus": 0}}}}
+        row = {"opening": 0, "grant": 2, "received": 0, "bonus": 9, "spent": 2, "sent": 0, "lost": 0, "closing": 9,
+               "effort": "medium"}
+        with self.assertRaises(O.ExportError):                  # a bonus on an awake day
+            O.compute_conserved(1, snap(0), snap(9), [{"type": "compute_changed", "seat": "Ash", "data": row}])
+        ok = {**row, "bonus": 0, "closing": 0}
+        failed = {"type": "wake_resolved", "seat": "Ash", "data": {"status": "failed"}}
+        with self.assertRaises(O.ExportError):                  # a failed, paid wake with no refund
+            O.compute_conserved(1, snap(0), snap(0), [{"type": "compute_changed", "seat": "Ash", "data": ok}, failed])
+
+    def test_a_message_proof_is_a_whole_line(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"messages": [{"to": "Birch", "text": "hello"}]}})
+        opened = E.open_day(s)
+        w = W.render(opened, "Birch")
+        a, b = w.spans["message:m1"]
+        data = w.prompt.encode("utf-8")
+        w.prompt = (data[:a] + b"prefix " + data[a:]).decode("utf-8")
+        w.spans = {k: ((x + 7, y + 7) if x >= a else (x, y)) for k, (x, y) in w.spans.items()}
+        with self.assertRaisesRegex(AU.AuditError, "whole line"):
+            AU._check_items(opened, "Birch", w)
+
+    def test_trader_lines_do_not_depend_on_dict_order(self):
+        v = {"id": "t1", "announce": 1, "open": 6, "close": 8, "price": {"bread": 6, "timber": 3},
+             "quota": {"bread": 9, "timber": 9}, "sold": {"bread": 0, "timber": 0}}
+        flipped = {**v, "price": {"timber": 3, "bread": 6}}
+        self.assertEqual(W.trader_line(v, 2), W.trader_line(flipped, 2))
 
 
 if __name__ == "__main__":

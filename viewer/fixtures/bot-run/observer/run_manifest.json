@@ -9,7 +9,7 @@
  "committed_days": 6,
  "contract": 1,
  "days": 6,
- "fingerprint": "5dfd5181bcfee683625919d459bb2af7348bb5f82adc17f9b45b6f950c9670c4",
+ "fingerprint": "ed8de157d8ec6bdd6478f1f36bd261409adc5760ffd91e66cfe582bd6325bd53",
  "models": {
   "S00": {
    "pin_status": "unverified",
@@ -356,7 +356,7 @@
    "tokens": 8000
   }
  },
- "rules_sha256": "5dfd5181bcfee683625919d459bb2af7348bb5f82adc17f9b45b6f950c9670c4",
+ "rules_sha256": "ed8de157d8ec6bdd6478f1f36bd261409adc5760ffd91e66cfe582bd6325bd53",
  "run_id": "bot-run",
  "score": 188,
  "seats": [

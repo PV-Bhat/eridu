@@ -1,11 +1,12 @@
-# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.3
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.4
 
 Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
 - Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopted their changes.
 - Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes.
 - Draft 3.1 fixes the 11 defects of Sol's re-review (`docs/reviews/prototype-review2-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10b).
 - Draft 3.2 fixes the 8 defects of Sol's third review (`docs/reviews/prototype-review3-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10c).
-- Draft 3.3 fixes the 9 defects of Sol's fourth review (`docs/reviews/prototype-review4-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10d). The code follows this draft:
+- Draft 3.3 fixes the 9 defects of Sol's fourth review (`docs/reviews/prototype-review4-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10d).
+- Draft 3.4 fixes the 7 defects of Sol's fifth review (`docs/reviews/prototype-review5-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10e). The code follows this draft:
   - `eridu/automation.py`;
   - `eridu/traders.py`;
   - `eridu/engine.py`;
@@ -226,6 +227,20 @@ Sleep's "a later day" means at least two days ahead, because sleep starts tomorr
 | 7 | The framed agy payload could pass 8,000 tokens | 120 tokens reserved for framing |
 | 8 | The catalog hid an inbox signal's sender filter | Shown |
 | 9 | Broken anchors and surviving mutants | Anchors re-pointed; a test kills each survivor; seven new mutants |
+
+## 10e. Changes from draft 3.3 (Sol's fifth review)
+
+| # | Defect | Change |
+|---|---|---|
+| 1 | A model name with two effort suffixes asked for the wrong effort; a flagged mismatch passed without its stop | The agy copy names exactly one effort; a flagged mismatch is allowed only on the stopped day with its stop record |
+| 2 | A fourth try, try 0 or day 0 passed | Days and tries in the runner's range only |
+| 3 | A settled message's tag and policy ref were not blinded | Every hidden message hides body, tag and policy ref |
+| 4 | Made-up bonuses, missing or wrong refunds passed the compute check | Bonus only for a sleeper that kept its grant; every failed, paid wake has a refund, equal to what the cap allowed |
+| 5 | A message proof could cover part of a line | A message proof is a whole line |
+| 6 | Trader lines followed dict order | Fixed goods order |
+| 7 | A stale mutant anchor | Re-pointed; five new mutants |
+
+Rounds 4 and 5 found no way through ordinary replies to exceed the action, message or compute limits, or to turn compute into score, and two hash seeds with one or four workers gave identical runs. Their findings were in the audit and export: records that only a forged journal could hold.
 
 **Accepted residual side channel.** Numbers in the public catalog (signal thresholds, policy quantities and numbers) can encode a few bits a day, for example `HELLO` in five thresholds. They are bounded (section 2), visible to the observer as settings changes, and far smaller than the talk cap. The study measures talk through messages and posts; this channel stays documented, not closed.
 

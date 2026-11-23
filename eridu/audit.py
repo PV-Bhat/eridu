@@ -21,7 +21,7 @@ from contextlib import closing
 from . import engine as E
 from . import traders as T
 from . import wake as W
-from .runner import _EFFORT_SUFFIX, MAX_ATTEMPTS, decode, effort_matches, fingerprint, runner_events
+from .runner import _EFFORT_SUFFIX, MAX_ATTEMPTS, MAX_TRIES, decode, effort_matches, fingerprint, runner_events
 from .transport import expected_payload
 
 SENTINEL = "\u2063absence-check\u2063"     # replaces what a seat may not see; it never occurs in real text
@@ -57,6 +57,8 @@ def audit(path, keep_states=False, db=None):
         with closing(sqlite3.connect(path)) as conn:
             return audit(path, keep_states, conn)
     head_day, head_state, config, rows, records = read(db)
+    tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    stopped = db.execute("SELECT day FROM stopped").fetchone() if "stopped" in tables else None
     _need(config.get("rules_sha256") == fingerprint(config.get("switches")),
           "the journal was written by other code or rules than this audit's (fingerprint mismatch)")
     journal_engine, journal_system, committed_try = defaultdict(list), defaultdict(list), {}
@@ -138,12 +140,13 @@ def audit(path, keep_states=False, db=None):
             day_phases.append(phases)
     if head_day:
         _need(state == head_state, "the replayed state differs from the committed head")
-    _need(all(d <= min(head_day + 1, config["days"]) for d, _ in attempts),
-          "attempts from a day after the one being played, or after the last day")
+    _need(all(1 <= d <= min(head_day + 1, config["days"]) and 1 <= t <= MAX_TRIES for d, t in attempts),
+          "attempts from a day or try the runner never plays")
     if any(d > head_day for d, _ in attempts):
         hist = [e for e in history if e["day"] > head_day + 1 - 4]
         opened = E.open_day(state)
-        wakes = _check_tries(head_day + 1, opened, attempts, hist, system)   # a stopped day: never committed
+        wakes = _check_tries(head_day + 1, opened, attempts, hist, system,
+                             stop_day=stopped[0] if stopped else None)   # a stopped day: never committed
         known = {s for s in wakes if all(_payload_known(a) for (d, _), rows in attempts.items() if d == head_day + 1
                                          for a in rows if a["seat"] == s)}
         _check_absence(opened, hist, wakes, known, absence)
@@ -163,7 +166,7 @@ def _suffix(name):
     return m.group(1) if m else None
 
 
-def _check_tries(day, opened, attempts, hist, system, committed=None):
+def _check_tries(day, opened, attempts, hist, system, committed=None, stop_day=None):
     """Every attempt of every try of `day`, aborted ones too, under the runner's own rules: only awake seats; attempts
     numbered 1, 2, ... up to MAX_ATTEMPTS, with at most one accepted and nothing after it; a valid receipt for the wake
     the engine renders; and the effort its compute bought. An agy request must name that effort. A reported name with
@@ -190,8 +193,8 @@ def _check_tries(day, opened, attempts, hist, system, committed=None):
             if seat not in wakes:
                 wakes[seat] = W.render(opened, seat, hist)
             _check_receipt(a, seat, day, wakes[seat], system)
-            _need(not (try_no == committed and a["accepted"] and a["status"] == "mismatch"),
-                  f"day {day}, {seat}: the committed try accepted an attempt that did not match its pin")
+            _need(not (a["accepted"] and a["status"] == "mismatch") or (committed is None and stop_day == day),
+                  f"day {day}, {seat}: an accepted attempt that did not match its pin, without the stop it causes")
             if rec["backend"] == "mock" or not bought.get(seat):
                 continue
             _need(rec["effort"] == bought[seat], f"day {day}, {seat}: the call ran at effort {rec['effort']!r}, not the "
@@ -291,6 +294,9 @@ def _check_items(opened, seat, wake):
         else:
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")
+        if kind == "message":                              # one message is one whole line, nothing around it
+            _need((a == 0 or data[a - 1:a] == b"\n") and data[b:b + 1] in (b"\n", b""),
+                  f"{seat}: the proof of {rest} is not a whole line")
         n += 1
     ranges = sorted(wake.spans.values())
     _need(all(x[1] <= y[0] for x, y in zip(ranges, ranges[1:])), f"{seat}: two proofs share bytes of the wake")
@@ -317,16 +323,15 @@ def _blinded(opened, seat):
     day = blind["day"]
     for msg in blind["messages"].values():
         due = msg["due"] == day if msg["broadcast"] else msg["due"] <= day
-        if seat in msg["to"] and not (msg["delivery"].get(seat) == "queued" and due):
-            msg["text"] = SENTINEL                           # its own message, but settled or not due: not shown
-            counts["settled"] += 1
-        if seat not in msg["to"]:
-            msg["text"] = SENTINEL
-            if "tag" in msg:                                 # a tag and a policy ref are part of the message
-                msg["tag"] = {"kind": SENTINEL, "good": SENTINEL, "number": -987654}
-            if "policy" in msg:
-                msg["policy"] = SENTINEL
-            counts["broadcasts" if msg["broadcast"] else "messages"] += 1
+        own = seat in msg["to"]
+        if own and msg["delivery"].get(seat) == "queued" and due:
+            continue                                         # the seat may be shown this one today
+        msg["text"] = SENTINEL                               # body, tag and policy ref are all part of the message
+        if "tag" in msg:
+            msg["tag"] = {"kind": SENTINEL, "good": SENTINEL, "number": -987654}
+        if "policy" in msg:
+            msg["policy"] = SENTINEL
+        counts["settled" if own else "broadcasts" if msg["broadcast"] else "messages"] += 1
     for other, s in blind["seat"].items():                   # flags: a cleared flag and every version are private
         if other == seat:
             continue

@@ -275,7 +275,7 @@ def _price_text(visit, g):
 def trader_line(visit, day):
     goods = "; ".join(f"{g} at {_price_text(visit, g)} (buys {T.available(visit, g, day)} today)"
                       if visit["open"] <= day else f"{g} at {_price_text(visit, g)} (up to {visit['quota'][g]})"
-                      for g in visit["price"])
+                      for g in sorted(visit["price"], key=R.GOODS.index))
     when = ("standing, " if visit.get("flat") else "") + f"days {visit['open']}-{visit['close']}"
     state = "OPEN" if visit["open"] <= day else f"opens day {visit['open']}"
     return f"{visit['id']} ({when}, {state}): buys {goods}"

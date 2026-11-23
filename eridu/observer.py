@@ -110,7 +110,7 @@ def snapshot(state):
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state)}
 
 
-def compute_conserved(day, previous, snap, events, required=False):
+def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0):
     """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
     close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
     rows = [e for e in events if e["type"] == "compute_changed"]
@@ -130,11 +130,18 @@ def compute_conserved(day, previous, snap, events, required=False):
             moved_out[e["seat"]] += e["data"]["moved"]
     failed = {e["seat"] for e in events if e["type"] == "wake_resolved" and e["data"]["status"] == "failed"}
     for e in refunds:
-        spent = changed.get(e["seat"], {}).get("spent", 0)
-        if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent:
-            raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what it cost")
+        t = changed.get(e["seat"], {})
+        spent = t.get("spent", 0)
+        room = A.BALANCE_CAP - t.get("closing", 0)
+        if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent \
+                or e["data"]["credits"] != min(spent, max(0, room)):
+            raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what the cap allowed")
+    for seat in failed:
+        if changed.get(seat, {}).get("spent", 0) and seat not in refund:
+            raise ExportError(f"day {day}, {seat}: a failed wake that paid has no refund")
     for seat, t in changed.items():
-        if t["grant"] != A.GRANT or t["spent"] != (A.EFFORT_PRICE[t["effort"]] if t["effort"] else 0):
+        if t["grant"] != A.GRANT or t["spent"] != (A.EFFORT_PRICE[t["effort"]] if t["effort"] else 0) \
+                or t["bonus"] not in ({0, bank_bonus} if not t["effort"] and t["saved"] == A.GRANT else {0}):
             raise ExportError(f"day {day}, {seat}: the compute ledger's grant or price is not the rule's")
         if t["received"] != moved_in[seat] or t["sent"] != moved_out[seat]:
             raise ExportError(f"day {day}, {seat}: the compute ledger's transfers differ from the transfer events")
@@ -294,7 +301,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         reconcile(day, state, snap)
         if day:
             compute_conserved(day, snapshots[-1], snap, public.get(day, []),
-                              required=bool((config.get("switches") or {}).get("compute")))
+                              required=bool((config.get("switches") or {}).get("compute")),
+                              bank_bonus=int((config.get("switches") or {}).get("bank_bonus") or 0))
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)

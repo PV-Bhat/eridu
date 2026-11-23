@@ -40,7 +40,7 @@ PUBLIC_EVENTS = {
     "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved",
     "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
-    "trader_announced", "trader_opened", "trader_closed", "trader_sale",
+    "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written",
 }
 
 
@@ -80,7 +80,8 @@ def _auto_public(a):
             "policies_v": a["policies_v"], "values": a["values"], "rose": a["rose"],
             "flags": sorted(n for n, f in a["flags"].items() if f["raised"]), "sleep": a["sleep"],
             "wake_rule": a["wake_rule"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
-            "effort": a["effort"], "plan": a["plan"]}
+            "effort": a["effort"], "plan": a["plan"],
+            **({"machine": a["machine"]} if "machine" in a else {})}
 
 
 def snapshot(state):

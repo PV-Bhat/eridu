@@ -38,6 +38,19 @@ class EvalError(Exception):
     """Deterministic runtime evaluation error (e.g. division by zero, type mismatch, integer overflow)."""
 
 
+class InvalidMachine(Exception):
+    """Validation error in a signal or policy machine definition/patch."""
+
+
+class InvalidWrite(Exception):
+    """Refused write to a signal (not owner, not writable, bad type, or overflow)."""
+
+
+SIGNAL_KINDS = ("computed", "latch", "pulse", "counter")
+SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+SIG_ID_RE = re.compile(r"s([1-9][0-9]*)")
+
+
 # Operator arity table: op -> (min_args, max_args or None for variadic)
 OPS = {
     # logic & control
@@ -1001,3 +1014,677 @@ def evaluate(expr, ctx):
                     values.append(count)
 
     return values[0]
+
+
+# ---------------------------------------------------------------- M3: signal networks
+
+def new_machine():
+    """Fresh E10 machine state for one seat (only created when switch `machines` is on)."""
+    return {
+        "next_sig": 1,
+        "next_rule": 1,
+        "signals": {},
+        "rules": {},
+        "rule_order": [],
+        "reserves": {},
+        "paused": [],
+        "pending_patch": None,
+        "wake_pending": None,
+        "nodes_used": 0,
+        "budget_hit": False,
+        "history": {},
+    }
+
+
+def _sig_num(sid):
+    m = SIG_ID_RE.fullmatch(sid)
+    return int(m.group(1)) if m else 0
+
+
+def public_signal_ref(owner, sid):
+    return f"{owner}/{sid}"
+
+
+def resolve_signal(state, owner, ref):
+    """Resolve `ref` (stable engine ID like 's1' or public signal name) on `owner`. Returns (sid, sig) or (None, None)."""
+    if not isinstance(ref, str) or owner not in state["seat"]:
+        return None, None
+    m = state["seat"][owner]["auto"].get("machine")
+    if not m:
+        return None, None
+    sigs = m["signals"]
+    if ref in sigs:
+        return ref, sigs[ref]
+    for sid, sig in sigs.items():
+        if sig["name"] == ref:
+            return sid, sig
+    return None, None
+
+
+def validate_signal_patch(state, seat, patch):
+    """Validate a signals patch `{"set": [...], "remove": [...]}` against `seat`'s current (or pending) machine.
+
+    Returns a normalized copy of the patch or raises InvalidMachine.
+    """
+    if not isinstance(patch, dict):
+        raise InvalidMachine('signals patch must be an object {"set": [...], "remove": [...]}')
+    extra = set(patch) - {"set", "remove"}
+    if extra:
+        raise InvalidMachine(f"unknown keys in signals patch: {sorted(extra)}")
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        raise InvalidMachine("machines are switched off")
+    sw = state.get("switches") or {}
+    # Simulate current live signals to check name collisions accurately
+    live = {sid: {"id": sid, "name": sig["name"], "kind": sig["kind"]} for sid, sig in m["signals"].items()}
+    next_sig = m["next_sig"]
+
+    raw_remove = patch.get("remove", [])
+    if raw_remove is None:
+        raw_remove = []
+    if not isinstance(raw_remove, list):
+        raise InvalidMachine("signals.remove must be a list of signal ids or names")
+    removes = []
+    for ref in raw_remove:
+        if not isinstance(ref, str) or not ref:
+            raise InvalidMachine("signals.remove entries must be non-empty strings")
+        sid = ref if ref in live else next((k for k, v in live.items() if v["name"] == ref), None)
+        if sid is None:
+            raise InvalidMachine(f"cannot remove unknown signal {ref!r}")
+        del live[sid]
+        removes.append(sid)
+
+    raw_set = patch.get("set", [])
+    if raw_set is None:
+        raw_set = []
+    if not isinstance(raw_set, list):
+        raise InvalidMachine("signals.set must be a list of signal definitions")
+    sets = []
+    for item in raw_set:
+        if not isinstance(item, dict):
+            raise InvalidMachine("each entry in signals.set must be an object")
+        kind = item.get("kind")
+        if kind not in SIGNAL_KINDS:
+            raise InvalidMachine(f"signal kind must be one of {SIGNAL_KINDS}, got {kind!r}")
+        raw_id = item.get("id")
+        raw_name = item.get("name")
+        if raw_id is not None and (not isinstance(raw_id, str) or not SIG_ID_RE.fullmatch(raw_id)):
+            raise InvalidMachine(f"invalid signal id {raw_id!r}")
+        if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
+            raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-40 ASCII letters, digits, '-' or '_'")
+        # Find target existing signal by id, else by name
+        target_sid = None
+        if raw_id is not None:
+            if raw_id not in live:
+                raise InvalidMachine(f"unknown signal id {raw_id!r} (omit id to create a new signal)")
+            target_sid = raw_id
+        elif raw_name is not None:
+            target_sid = next((k for k, v in live.items() if v["name"] == raw_name), None)
+        if target_sid is None:
+            target_sid = f"s{next_sig}"
+            next_sig += 1
+            is_new = True
+        else:
+            is_new = False
+        name = raw_name if raw_name is not None else (live[target_sid]["name"] if not is_new else target_sid)
+        # Check name uniqueness against other live signals (both names and IDs)
+        for other_sid, other in live.items():
+            if other_sid == target_sid:
+                continue
+            if other["name"] == name or other_sid == name:
+                raise InvalidMachine(f"signal name {name!r} collides with existing signal {other_sid} ({other['name']})")
+        norm = {"target": None if is_new else target_sid, "name": name, "kind": kind}
+        if kind == "computed":
+            if "expr" not in item:
+                raise InvalidMachine(f"computed signal {name!r} needs an 'expr'")
+            try:
+                validate_expr(item["expr"], sw)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"computed signal {name!r}: {why}") from None
+            norm["expr"] = item["expr"]
+            if "initial" in item:
+                init = item["initial"]
+                if not (isinstance(init, bool) or (_is_int(init) and -INT_BOUND <= init <= INT_BOUND)):
+                    raise InvalidMachine(f"computed signal {name!r}: initial must be a boolean or integer")
+                norm["initial"] = init
+        elif kind == "latch":
+            init = item.get("initial", False)
+            if not isinstance(init, bool):
+                raise InvalidMachine(f"latch signal {name!r}: initial must be a boolean")
+            norm["initial"] = init
+        elif kind == "pulse":
+            norm["initial"] = False
+        elif kind == "counter":
+            init = item.get("initial", 0)
+            if not _is_int(init) or not -INT_BOUND <= init <= INT_BOUND:
+                raise InvalidMachine(f"counter signal {name!r}: initial must be an integer within +/-{INT_BOUND}")
+            norm["initial"] = init
+        live[target_sid] = {"id": target_sid, "name": name, "kind": kind}
+        sets.append(norm)
+    return {"remove": removes, "set": sets}
+
+
+def apply_signal_patch(state, seat, patch):
+    """Apply a validated signal patch to `seat`'s machine (at morning activation)."""
+    m = state["seat"][seat]["auto"]["machine"]
+    sigs = m["signals"]
+    for sid in patch.get("remove", ()):
+        sigs.pop(sid, None)
+    for item in patch.get("set", ()):
+        target = item["target"]
+        kind = item["kind"]
+        if target is not None and target in sigs:
+            old = sigs[target]
+            same_kind = old["kind"] == kind
+            old["name"] = item["name"]
+            old["version"] += 1
+            if kind == "computed":
+                old["kind"] = "computed"
+                old["expr"] = item["expr"]
+                if "initial" in item:
+                    old["initial"] = item["initial"]
+                else:
+                    old.pop("initial", None)
+                if not same_kind:
+                    old.update(value=None, prev_value=None, live_value=None, next_value=None,
+                               pulse_day=0, rose=False, fresh=True, cycle_fallback=False, broken=False, error="")
+            elif same_kind:
+                # Preserve runtime state of untouched/edited writable signals!
+                old["initial"] = item["initial"]
+            else:
+                init = item["initial"]
+                old.update(kind=kind, initial=init, value=init, prev_value=None, live_value=init,
+                           next_value=init, pulse_day=0, rose=False, fresh=True, cycle_fallback=False,
+                           broken=False, error="", last_write_day=0, last_write_eid="")
+                old.pop("expr", None)
+        else:
+            sid = f"s{m['next_sig']}"
+            m["next_sig"] += 1
+            if kind == "computed":
+                rec = {
+                    "id": sid, "name": item["name"], "kind": "computed", "version": 1, "expr": item["expr"],
+                    "value": None, "prev_value": None, "live_value": None, "next_value": None,
+                    "pulse_day": 0, "rose": False, "fresh": True, "cycle_fallback": False,
+                    "broken": False, "error": "", "last_write_day": 0, "last_write_eid": "",
+                    "eval_eid": "", "prev_eid": "",
+                }
+                if "initial" in item:
+                    rec["initial"] = item["initial"]
+            else:
+                init = item["initial"]
+                rec = {
+                    "id": sid, "name": item["name"], "kind": kind, "version": 1, "initial": init,
+                    "value": init, "prev_value": None, "live_value": init, "next_value": init,
+                    "pulse_day": 0, "rose": False, "fresh": True, "cycle_fallback": False,
+                    "broken": False, "error": "", "last_write_day": 0, "last_write_eid": "",
+                    "eval_eid": "", "prev_eid": "",
+                }
+            sigs[sid] = rec
+
+
+def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual", writer_ref="", cause_eid="",
+                 phase="actions"):
+    """Owner-only write to a latch, pulse, or counter. Visible immediately to owner's later rules; visible to other
+    seats next morning. Emits `signal_written` with causal fields and returns its eid."""
+    state = d.state
+    if writer_seat != owner:
+        raise InvalidWrite(f"{writer_seat} cannot write {owner}'s signal {ref!r} (writes are owner-only)")
+    sid, sig = resolve_signal(state, owner, ref)
+    if sig is None:
+        raise InvalidWrite(f"unknown signal {ref!r}")
+    kind = sig["kind"]
+    if kind == "computed":
+        raise InvalidWrite(f"signal {owner}/{sid} ({sig['name']}) is computed and cannot be written")
+    old_val = sig["live_value"]
+    if kind == "latch":
+        if op == "set":
+            if not isinstance(value, bool):
+                raise InvalidWrite(f"latch {sig['name']}: set expects boolean")
+            new_val = value
+        elif op == "clear":
+            new_val = False
+        else:
+            raise InvalidWrite(f"latch {sig['name']}: unsupported write op {op!r} (use set or clear)")
+        sig["live_value"] = new_val
+        sig["next_value"] = new_val
+    elif kind == "pulse":
+        if op == "pulse":
+            new_val = True
+            sig["pulse_day"] = d.day + 1
+            sig["live_value"] = True
+            sig["next_value"] = True
+        elif op == "clear":
+            new_val = False
+            sig["pulse_day"] = 0
+            sig["live_value"] = False
+            sig["next_value"] = False
+        else:
+            raise InvalidWrite(f"pulse {sig['name']}: unsupported write op {op!r} (use pulse or clear)")
+    elif kind == "counter":
+        if op == "set":
+            if not _is_int(value) or not -INT_BOUND <= value <= INT_BOUND:
+                raise InvalidWrite(f"counter {sig['name']}: set expects integer within +/-{INT_BOUND}")
+            new_val = value
+        elif op == "add":
+            if not _is_int(value):
+                raise InvalidWrite(f"counter {sig['name']}: add expects integer")
+            new_val = int(old_val) + value
+            if not -INT_BOUND <= new_val <= INT_BOUND:
+                raise InvalidWrite(f"counter {sig['name']}: result {new_val} exceeds +/-{INT_BOUND}")
+        elif op == "clear":
+            new_val = 0
+        else:
+            raise InvalidWrite(f"counter {sig['name']}: unsupported write op {op!r} (use set, add or clear)")
+        sig["live_value"] = new_val
+        sig["next_value"] = new_val
+    else:
+        raise InvalidWrite(f"unsupported signal kind {kind!r}")
+
+    pub = public_signal_ref(owner, sid)
+    eid = d.event(phase, "signal_written", owner, cause_eid=cause_eid or None,
+                  signal=pub, name=sig["name"], kind=kind, op=op,
+                  old_value=old_val, new_value=new_val,
+                  writer_seat=writer_seat, writer_kind=writer_kind, writer_ref=writer_ref)
+    sig["last_write_day"] = d.day
+    sig["last_write_eid"] = eid or ""
+    return eid
+
+
+def _signal_schedule(state):
+    """Iterative Tarjan SCC + deterministic Kahn topological sort over all computed signals across all seats.
+
+    Returns (ordered_sccs, cyclic_sccs, node_to_scc) where each node is `(seat, sid)`.
+    Dependencies come BEFORE dependents. Every edge inside a cyclic SCC reads yesterday's value.
+    """
+    seat_idx = {s: i for i, s in enumerate(state["seats"])}
+    nodes = []
+    node_set = set()
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m:
+            continue
+        for sid in sorted(m["signals"], key=_sig_num):
+            if m["signals"][sid]["kind"] == "computed":
+                key = (seat, sid)
+                nodes.append(key)
+                node_set.add(key)
+
+    def sort_key(n):
+        return (seat_idx[n[0]], _sig_num(n[1]))
+
+    nodes.sort(key=sort_key)
+    # deps[u] = sorted list of computed nodes v that u directly reads (non-prev)
+    deps = {u: [] for u in nodes}
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    for seat, sid in nodes:
+        expr = state["seat"][seat]["auto"]["machine"]["signals"][sid]["expr"]
+        seen_v = set()
+        for ref, is_prev in static_signal_refs(expr, seat):
+            if is_prev:
+                continue
+            raw_owner, raw_name = ref.split("/", 1)
+            owner = seat_map.get(raw_owner.strip().lstrip("@").casefold())
+            if owner is None:
+                continue
+            tsid, _ = resolve_signal(state, owner, raw_name)
+            if tsid is not None and (owner, tsid) in node_set and (owner, tsid) not in seen_v:
+                seen_v.add((owner, tsid))
+                deps[(seat, sid)].append((owner, tsid))
+        deps[(seat, sid)].sort(key=sort_key)
+
+    # Iterative Tarjan's SCC algorithm
+    index_counter = 0
+    indices = {}
+    lowlink = {}
+    on_stack = set()
+    tarjan_stack = []
+    sccs = []
+
+    for start in nodes:
+        if start in indices:
+            continue
+        call_stack = [(start, 0)]
+        indices[start] = lowlink[start] = index_counter
+        index_counter += 1
+        tarjan_stack.append(start)
+        on_stack.add(start)
+
+        while call_stack:
+            u, ni = call_stack[-1]
+            nbrs = deps[u]
+            if ni < len(nbrs):
+                call_stack[-1] = (u, ni + 1)
+                v = nbrs[ni]
+                if v not in indices:
+                    indices[v] = lowlink[v] = index_counter
+                    index_counter += 1
+                    tarjan_stack.append(v)
+                    on_stack.add(v)
+                    call_stack.append((v, 0))
+                elif v in on_stack:
+                    if indices[v] < lowlink[u]:
+                        lowlink[u] = indices[v]
+            else:
+                call_stack.pop()
+                if call_stack:
+                    parent = call_stack[-1][0]
+                    if lowlink[u] < lowlink[parent]:
+                        lowlink[parent] = lowlink[u]
+                if lowlink[u] == indices[u]:
+                    comp = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack.remove(w)
+                        comp.append(w)
+                        if w == u:
+                            break
+                    comp.sort(key=sort_key)
+                    sccs.append(comp)
+
+    # Map nodes -> scc id, determine cyclic SCCs, and run deterministic Kahn topo sort (deps before dependents)
+    node_to_scc = {}
+    for ci, comp in enumerate(sccs):
+        for n in comp:
+            node_to_scc[n] = ci
+
+    cyclic = set()
+    for ci, comp in enumerate(sccs):
+        if len(comp) >= 2:
+            cyclic.add(ci)
+        elif len(comp) == 1 and comp[0] in deps[comp[0]]:
+            cyclic.add(ci)
+
+    # Condensed DAG: edge dep_scc -> user_scc (so dep_scc must be evaluated BEFORE user_scc)
+    out_edges = {ci: set() for ci in range(len(sccs))}
+    indeg = {ci: 0 for ci in range(len(sccs))}
+    for u, vs in deps.items():
+        cu = node_to_scc[u]
+        for v in vs:
+            cv = node_to_scc[v]
+            if cu != cv and cu not in out_edges[cv]:
+                out_edges[cv].add(cu)
+                indeg[cu] += 1
+
+    scc_key = {ci: sort_key(sccs[ci][0]) for ci in range(len(sccs))}
+    ready = sorted((ci for ci, deg in indeg.items() if deg == 0), key=lambda ci: scc_key[ci])
+    ordered = []
+    while ready:
+        ci = ready.pop(0)
+        ordered.append(ci)
+        for nxt in sorted(out_edges[ci], key=lambda x: scc_key[x]):
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                ready.append(nxt)
+                ready.sort(key=lambda x: scc_key[x])
+
+    return [sccs[ci] for ci in ordered], {ci for ci in cyclic}, node_to_scc
+
+
+def _truthy(val):
+    if isinstance(val, bool):
+        return val
+    if _is_int(val):
+        return val > 0
+    return False
+
+
+def signal_pass(state, d):
+    """Morning signal evaluation pass for E10 machines (phase 'signals').
+
+    1. Advances all writable signals (latch, pulse, counter) to their morning committed values.
+    2. Evaluates all computed signals across all seats in condensed SCC topological order:
+       - Acyclic chains resolve same-day across agents.
+       - Any edge inside a cyclic SCC reads yesterday's value (`cycle_fallback=True`).
+       - Explicit `prev` reads always read yesterday's value.
+       - Deleted/missing external signals return `MISSING` and mark the reader `broken=True`.
+    """
+    if not A.on(state, "machines"):
+        return
+    day = state["day"]
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if m:
+            m["nodes_used"] = 0
+            m["budget_hit"] = False
+            m["paused"] = []
+
+    evaluated_today = set()
+    old_values = {}
+    old_rose = {}
+    old_eids = {}
+
+    # Snapshot previous committed values before advancing anything
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m:
+            continue
+        for sid, sig in m["signals"].items():
+            old_values[(seat, sid)] = sig["value"]
+            old_rose[(seat, sid)] = sig["rose"]
+            old_eids[(seat, sid)] = sig["eval_eid"]
+
+    # Step A: Advance writable signals (latch, pulse, counter)
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m:
+            continue
+        for sid in sorted(m["signals"], key=_sig_num):
+            sig = m["signals"][sid]
+            kind = sig["kind"]
+            if kind == "computed":
+                continue
+            prev_val = old_values[(seat, sid)]
+            sig["prev_value"] = prev_val
+            sig["prev_eid"] = old_eids[(seat, sid)]
+            sig["cycle_fallback"] = False
+            sig["broken"] = False
+            sig["error"] = ""
+            if kind == "pulse":
+                fired = sig["pulse_day"] == day
+                sig["value"] = fired
+                sig["live_value"] = fired
+                sig["next_value"] = False
+                sig["rose"] = fired                           # a pulse rises every day it fires
+                sig["fresh"] = False
+                bval, num = fired, None
+            elif kind == "latch":
+                val = bool(sig["next_value"])
+                sig["value"] = val
+                sig["live_value"] = val
+                sig["rose"] = False if sig["fresh"] else (val and not bool(prev_val))
+                sig["fresh"] = False
+                bval, num = val, None
+            else:                                             # counter
+                val = int(sig["next_value"])
+                sig["value"] = val
+                sig["live_value"] = val
+                sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
+                sig["fresh"] = False
+                bval, num = val > 0, val
+            pub = public_signal_ref(seat, sid)
+            cause = sig["last_write_eid"] if sig["last_write_day"] == day - 1 else None
+            eid = d.event("signals", "signal_evaluated", seat, cause_eid=cause,
+                          signal=pub, name=sig["name"], kind=kind, version=sig["version"],
+                          value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
+                          cycle_fallback=False, broken=False, error="", eval_nodes=0, reads=[])
+            sig["eval_eid"] = eid or ""
+            evaluated_today.add((seat, sid))
+
+    # Step B & C: Evaluate computed signals in SCC topological order
+    ordered_sccs, cyclic_sccs, node_to_scc = _signal_schedule(state)
+    for comp in ordered_sccs:
+        for seat, sid in comp:
+            m = state["seat"][seat]["auto"]["machine"]
+            sig = m["signals"][sid]
+            u_scc = node_to_scc[(seat, sid)]
+            prev_val = old_values[(seat, sid)]
+            sig["prev_value"] = prev_val
+            sig["prev_eid"] = old_eids[(seat, sid)]
+            cycle_used = [False]
+            reads_log = []
+
+            def read_sig(owner, name, mode, ctx, _u_scc=u_scc, _cycle=cycle_used, _rlog=reads_log):
+                tsid, tsig = resolve_signal(state, owner, name)
+                if mode == "exists":
+                    return tsig is not None
+                if tsig is None:
+                    _rlog.append({"ref": f"{owner}/{name}", "mode": mode, "missing": True})
+                    return MISSING
+                tkey = (owner, tsid)
+                pub_t = public_signal_ref(owner, tsid)
+                in_cycle = (tkey in node_to_scc and node_to_scc[tkey] == _u_scc and _u_scc in cyclic_sccs)
+                use_prev = (mode == "prev") or in_cycle or (tkey not in evaluated_today)
+                if in_cycle or (mode != "prev" and tkey not in evaluated_today):
+                    _cycle[0] = True
+                if mode == "rose":
+                    rval = bool(old_rose[tkey]) if use_prev else bool(tsig["rose"])
+                    _rlog.append({"ref": pub_t, "mode": "rose", "value": rval,
+                                  "value_day": day - 1 if use_prev else day,
+                                  "cause_eid": old_eids[tkey] if use_prev else tsig["eval_eid"]})
+                    return rval
+                if use_prev:
+                    val = old_values[tkey]
+                    if val is None:
+                        val = tsig.get("initial", False)
+                    _rlog.append({"ref": pub_t, "mode": "prev" if mode == "prev" else "cycle_prev",
+                                  "value": val, "value_day": day - 1, "cause_eid": old_eids[tkey]})
+                    return val
+                if tsig["broken"]:
+                    _rlog.append({"ref": pub_t, "mode": "sig", "broken": True, "cause_eid": tsig["eval_eid"]})
+                    return MISSING
+                _rlog.append({"ref": pub_t, "mode": "sig", "value": tsig["value"],
+                              "value_day": day, "cause_eid": tsig["eval_eid"]})
+                return tsig["value"]
+
+            remaining = max(0, NODE_BUDGET_PER_SEAT - m["nodes_used"])
+            ctx = EvalContext(state, seat, budget=remaining, reserves=m["reserves"],
+                              read_signal=read_sig, trace_reads=True)
+            before_nodes = ctx.nodes_used
+            try:
+                val = evaluate(sig["expr"], ctx)
+                if val is MISSING:
+                    raise EvalError("referenced signal is missing or broken")
+                if not (isinstance(val, bool) or _is_int(val)):
+                    raise EvalError(f"signal expression must evaluate to bool or int, got {type(val).__name__}")
+                sig["value"] = val
+                sig["live_value"] = val
+                sig["broken"] = False
+                sig["error"] = ""
+                sig["cycle_fallback"] = cycle_used[0]
+                sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
+                sig["fresh"] = False
+                bval = val if isinstance(val, bool) else (val > 0)
+                num = None if isinstance(val, bool) else val
+            except BudgetExceeded as why:
+                m["budget_hit"] = True
+                sig["value"] = None
+                sig["live_value"] = None
+                sig["broken"] = True
+                sig["error"] = str(why)[:200]
+                sig["cycle_fallback"] = cycle_used[0]
+                sig["rose"] = False
+                sig["fresh"] = False
+                bval, num = False, None
+            except EvalError as why:
+                sig["value"] = None
+                sig["live_value"] = None
+                sig["broken"] = True
+                sig["error"] = str(why)[:200]
+                sig["cycle_fallback"] = cycle_used[0]
+                sig["rose"] = False
+                sig["fresh"] = False
+                bval, num = False, None
+
+            spent = ctx.nodes_used - before_nodes
+            m["nodes_used"] += spent
+            pub = public_signal_ref(seat, sid)
+            eid = d.event("signals", "signal_evaluated", seat,
+                          signal=pub, name=sig["name"], kind="computed", version=sig["version"],
+                          value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
+                          cycle_fallback=sig["cycle_fallback"], broken=sig["broken"], error=sig["error"],
+                          eval_nodes=spent, reads=reads_log)
+            sig["eval_eid"] = eid or ""
+            evaluated_today.add((seat, sid))
+
+
+def make_live_signal_reader(state, reader_seat):
+    """Live signal reader for `policies` phase:
+    - Writable signals: owner sees `live_value` (same-day writes immediately); other seats see morning `value`.
+    - Computed signals: `sig` evaluates live against current state (falling back to prev_value on cycles);
+      `prev` returns previous-day value; `rose` returns morning `rose`.
+    """
+    active_computed = set()
+    day = state["day"]
+
+    def read_sig(owner, name, mode, ctx):
+        tsid, tsig = resolve_signal(state, owner, name)
+        if mode == "exists":
+            return tsig is not None
+        if tsig is None:
+            ctx.record_read("signal", ref=f"{owner}/{name}", mode=mode, missing=True)
+            return MISSING
+        pub_t = public_signal_ref(owner, tsid)
+        if mode == "rose":
+            val = bool(tsig["rose"])
+            ctx.record_read("signal", ref=pub_t, mode="rose", value=val, value_day=day, cause_eid=tsig["eval_eid"])
+            return val
+        if mode == "prev":
+            val = tsig["prev_value"] if tsig["prev_value"] is not None else tsig.get("initial", False)
+            ctx.record_read("signal", ref=pub_t, mode="prev", value=val, value_day=day - 1, cause_eid=tsig["prev_eid"])
+            return val
+        # mode == "sig"
+        if tsig["kind"] != "computed":
+            if owner == reader_seat:
+                val = tsig["live_value"]
+                ceid = tsig["last_write_eid"] if tsig["last_write_day"] == day else tsig["eval_eid"]
+            else:
+                val = tsig["value"]
+                ceid = tsig["eval_eid"]
+            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=ceid)
+            return val
+        # Computed signal: evaluate live, using active_computed to prevent cycles
+        tkey = (owner, tsid)
+        if tkey in active_computed:
+            val = tsig["prev_value"] if tsig["prev_value"] is not None else tsig.get("initial", False)
+            ctx.record_read("signal", ref=pub_t, mode="cycle_prev", value=val, value_day=day - 1,
+                            cause_eid=tsig["prev_eid"])
+            return val
+        active_computed.add(tkey)
+        try:
+            sub_ctx = EvalContext(state, owner, budget=max(0, ctx.budget - ctx.nodes_used),
+                                  reserves=state["seat"][owner]["auto"]["machine"]["reserves"],
+                                  read_signal=read_sig, trace_reads=ctx.trace_reads)
+            val = evaluate(tsig["expr"], sub_ctx)
+            ctx.nodes_used += sub_ctx.nodes_used
+            if ctx.nodes_used > ctx.budget:
+                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+            if ctx.trace_reads:
+                ctx.reads.extend(sub_ctx.reads)
+            if val is MISSING:
+                ctx.record_read("signal", ref=pub_t, mode="sig", broken=True)
+                return MISSING
+            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=tsig["eval_eid"])
+            return val
+        except EvalError:
+            ctx.record_read("signal", ref=pub_t, mode="sig", broken=True)
+            return MISSING
+        finally:
+            active_computed.discard(tkey)
+
+    return read_sig
+
+
+def activate(state, d):
+    """Morning activation of pending machine patches for every seat (in fixed seat order)."""
+    if not A.on(state, "machines"):
+        return
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m or not m["pending_patch"]:
+            continue
+        patch = m["pending_patch"]
+        m["pending_patch"] = None
+        if "signals" in patch:
+            apply_signal_patch(state, seat, patch["signals"])
+            d.event("open", "settings_changed", seat, which="machine_signals",
+                    version=m["next_sig"] - 1, accepted=True, reason="")

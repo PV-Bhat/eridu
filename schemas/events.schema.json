@@ -61,6 +61,12 @@
       "phase_order": {
         "type": "integer",
         "minimum": 0
+      },
+      "eid": {
+        "type": "string"
+      },
+      "cause_eid": {
+        "type": "string"
       }
     }
   },
@@ -661,6 +667,96 @@
         },
         "rose": {
           "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "computed",
+            "latch",
+            "pulse",
+            "counter"
+          ]
+        },
+        "prev_value": {
+          "type": [
+            "boolean",
+            "integer",
+            "null"
+          ]
+        },
+        "cycle_fallback": {
+          "type": "boolean"
+        },
+        "broken": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        },
+        "eval_nodes": {
+          "type": "integer"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "signal_written": {
+      "required": [
+        "signal",
+        "name",
+        "kind",
+        "op",
+        "old_value",
+        "new_value",
+        "writer_seat",
+        "writer_kind",
+        "writer_ref"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "latch",
+            "pulse",
+            "counter"
+          ]
+        },
+        "op": {
+          "type": "string"
+        },
+        "old_value": {
+          "type": [
+            "boolean",
+            "integer",
+            "null"
+          ]
+        },
+        "new_value": {
+          "type": [
+            "boolean",
+            "integer",
+            "null"
+          ]
+        },
+        "writer_seat": {
+          "type": "string"
+        },
+        "writer_kind": {
+          "type": "string"
+        },
+        "writer_ref": {
+          "type": "string"
         }
       }
     },

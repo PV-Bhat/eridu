@@ -15,7 +15,8 @@ from . import rules as R
 
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
             "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
-            "groups": False, "thrift": False, "compute_price": 0, "value_first": False}
+            "groups": False, "thrift": False, "compute_price": 0, "value_first": False,
+            "machines": False, "guild_halls": False}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 FLAG_WORDS = ("busy", "help", "ready")
@@ -45,7 +46,8 @@ class Invalid(Exception):
 DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",), "flags": ("policies>=1",),
            "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep"),
            "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",),
-           "value_first": ("thrift",)}
+           "value_first": ("thrift",), "machines": ("policies>=3", "sleep", "tags"),
+           "guild_halls": ("machines",)}
 
 
 def check_switches(sw):
@@ -63,6 +65,10 @@ def check_switches(sw):
         raise ValueError("thrift is true or false")
     if not isinstance(sw.get("value_first", False), bool):
         raise ValueError("value_first is true or false")
+    if not isinstance(sw.get("machines", False), bool):
+        raise ValueError("machines is true or false")
+    if not isinstance(sw.get("guild_halls", False), bool):
+        raise ValueError("guild_halls is true or false")
     if sw.get("value_first") and sw.get("compute_price"):
         raise ValueError("value_first scores compute as a second number, so compute_price must be 0")
     price = sw.get("compute_price", 0)

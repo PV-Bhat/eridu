@@ -32,3 +32,24 @@
 
 **Open issues / questions:**
 - Technical serialization bound `INT_BOUND = 2^53 - 1` (JavaScript `Number.MAX_SAFE_INTEGER`) is applied to arithmetic results to protect JSON/SQLite/viewer interchange; no small literal cap is imposed.
+
+## Milestone 3: Signal networks (`eridu/machine.py`, `eridu/engine.py`, `eridu/automation.py`)
+
+**Done:**
+- Added switches `machines` (depends on `policies>=3`, `sleep`, `tags`) and `guild_halls` (depends on `machines`) to `eridu/automation.py`, off by default.
+- Implemented E10 signal networks in `eridu/machine.py`:
+  - Four signal kinds: `computed` (arbitrary E10 expression), `latch` (held bool), `pulse` (one-day auto-clearing bool that rises every time it fires), and `counter` (bounded integer with `set`/`add`/`clear`).
+  - Stable monotonic public engine IDs (`Agent-N/s1`, never reused on deletion) alongside public human-readable names; `resolve_signal` resolves either ID or name.
+  - Incremental patch edits (`settings.machine.signals`: `set` and `remove`) that preserve untouched signals' runtime values, `prev_value`, and per-signal `fresh` flags.
+  - Owner-only writes (`write_signal`), visible immediately to the owner's own subsequent rules and to other seats at the next morning open.
+  - Iterative Tarjan SCC + deterministic Kahn condensed topological sort (`_signal_schedule`): acyclic cross-agent chains resolve same-day independent of seat order; intra-SCC cycle edges read previous-day values (`cycle_fallback=True`); explicit `prev` reads break cycles cleanly; deleted/missing external signals return `MISSING` and mark readers `broken=True` without blocking owner edits.
+  - Live signal reader (`make_live_signal_reader`) for policy-phase live reads with cycle protection.
+- Wired deterministic per-day event IDs (`eid`, `cause_eid`) in `eridu/engine.py` under `machines`, plus `M.activate` and `M.signal_pass` in `open_day` and `settings.machine` handling in `_auto_settings`.
+- Updated `schemas/events.schema.json` (optional `eid`/`cause_eid` on envelope, optional E10 fields on `signal_evaluated`, new `signal_written` event), `eridu/observer.py`, and regenerated `viewer/src/events.gen.ts`.
+- Added `tests/test_machine_signals.py` (8 tests).
+
+**Tests:**
+- `tests/test_machine_signals.py`, full Python suite, and viewer `tsc` + `vitest`.
+
+**Open issues / questions:**
+- None for M3.

@@ -10,6 +10,7 @@ import random
 import re
 
 from . import automation as A
+from . import machine as M
 from . import rules as R
 from . import traders as T
 
@@ -36,14 +37,26 @@ class Day:
     def __init__(self, state):
         self.state, self.day, self.events = state, state["day"], []
         self.used, self.sent = {}, {}            # actions charged and messages sent today, per seat
+        self._machines = bool((state.get("switches") or {}).get("machines"))
+        self._next_eid = 1
 
-    def event(self, phase, kind, seat=None, **data):
-        self.events.append({"day": self.day, "phase": phase, "type": kind, "seat": seat, "data": data})
+    def event(self, phase, kind, seat=None, /, *, cause_eid=None, **data):
+        ev = {"day": self.day, "phase": phase, "type": kind, "seat": seat, "data": data}
+        eid = None
+        if self._machines:
+            eid = f"d{self.day}:e{self._next_eid}"
+            self._next_eid += 1
+            ev["eid"] = eid
+            if cause_eid:
+                ev["cause_eid"] = cause_eid
+        self.events.append(ev)
+        return eid
 
-    def flow(self, phase, seat, item, qty, cause, **extra):
+    def flow(self, phase, seat, item, qty, cause, cause_eid=None, **extra):
         """A change to one seat's holdings (positive: in). Transfers are two flows with the same cause."""
         if qty:
-            self.event(phase, "resource_flow", seat, item=item, qty=qty, cause=cause, **extra)
+            return self.event(phase, "resource_flow", seat, cause_eid=cause_eid, item=item, qty=qty, cause=cause, **extra)
+        return None
 
     def log(self, seat, text, kind="own"):
         self.state["log"][seat].append({"day": self.day, "kind": kind, "text": text})
@@ -92,6 +105,8 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "workers": 0, "notices": [], "auto": A.new_auto()}
         if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
             state["seat"][name]["auto"]["wake_rule"] = dict(A.DEFAULT_WAKE_RULE)
+        if state["switches"].get("machines"):                # E10: per-seat economic machine state
+            state["seat"][name]["auto"]["machine"] = M.new_machine()
         for kind, level in R.START_BUILDINGS:
             bid = _new_building(state, name, kind)
             b = state["buildings"][bid]
@@ -241,7 +256,11 @@ def open_day(state):
         if v["open"] == state["day"]:
             d.event("open", "trader_opened", None, visit=vid)
     A.activate(state, d)
+    if A.on(state, "machines"):
+        M.activate(state, d)
     A.signal_pass(state, d)
+    if A.on(state, "machines"):
+        M.signal_pass(state, d)
     awake = A.wake_gate(state, d)
     state["today"]["awake"] = awake
     state["today"]["effort"] = A.compute(state, d, awake)
@@ -495,6 +514,37 @@ def _auto_settings(d, seat, settings):
                 raise A.Invalid('compute_plan is "save" or {"give": seat}')
         except (A.Invalid, Refused) as why:
             refuse("compute_plan", why)
+    if "machine" in settings:
+        if not sw.get("machines"):
+            refuse("machine", "machines are switched off")
+        elif not isinstance(settings["machine"], dict):
+            refuse("machine", "settings.machine must be an object")
+        else:
+            mp = settings["machine"]
+            m = a["machine"]
+            if "signals" in mp:
+                try:
+                    norm = M.validate_signal_patch(state, seat, mp["signals"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "signals": norm}
+                    d.log(seat, "machine signals patch accepted; starts tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_signals", why)
+            if "write" in mp:
+                writes = mp["write"]
+                if not isinstance(writes, list):
+                    refuse("machine", "machine.write must be a list of write objects")
+                else:
+                    for w in writes:
+                        try:
+                            if not isinstance(w, dict) or not isinstance(w.get("signal"), str):
+                                raise M.InvalidWrite('use {"signal": ref, "op": "set"|"add"|"pulse"|"clear", "value": ...}')
+                            ref = w["signal"]
+                            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+                            owner = resolve_seat(state, owner) if owner != seat else seat
+                            M.write_signal(d, seat, owner, name, w.get("op"), w.get("value"),
+                                           writer_kind="manual", writer_ref="manual", phase="actions")
+                        except (M.InvalidWrite, Refused) as why:
+                            d.log(seat, f"refused machine write: {why}")
 
 
 def _auto_reply(d, seat, reply):
@@ -1045,6 +1095,7 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     today = state.pop("today")
     d = Day(state)
     d.events = list(today["events"])
+    d._next_eid = len(d.events) + 1
     failed = sorted(set(failed))
     for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]

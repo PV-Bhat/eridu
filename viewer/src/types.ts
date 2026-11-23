@@ -23,6 +23,7 @@ export interface Manifest {
   committed_days: number;
   aborted_tries: { day: number; try_no: number; reason: string }[];
   score: number;
+  compute_surplus?: number;
 }
 
 export interface Ledger {
@@ -82,6 +83,7 @@ export interface Snapshot {
     quota: Record<string, number>; sold: Record<string, number>; premium?: Record<string, number>; flat?: boolean }>;
   wealth: number;
   score: number;
+  compute_surplus?: number;
   /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
   phases?: Record<string, Record<string, { money: number; stock: Record<string, number> }>>;
 }
@@ -90,6 +92,7 @@ export interface DaySummary {
   day: number;
   score: number;
   wealth: number;
+  compute_surplus?: number;
   components: Ledger;
   ledger_checksum: Record<string, Ledger>;
   workers: number;

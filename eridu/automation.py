@@ -293,7 +293,7 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
             if not on(state, "thrift"):
                 raise Invalid("compute policies need thrift, which is switched off")
             act = {"compute": resolve_seat(do["compute"]),
-                   "credits": _int(do.get("credits"), 1, R.MAX_QTY if on(state, "value_first") else GRANT)}
+                   "credits": _int(do.get("credits"), 1, ((1 << 53) - 1) if on(state, "value_first") else GRANT)}
             if act["compute"] == seat:
                 raise Invalid(f"policy {pid}: cannot send compute to yourself")
         else:

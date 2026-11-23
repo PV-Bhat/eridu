@@ -37,6 +37,7 @@ class Day:
     def __init__(self, state):
         self.state, self.day, self.events = state, state["day"], []
         self.used, self.sent = {}, {}            # actions charged and messages sent today, per seat
+        self.broadcasts, self.groups = {}, {}    # broadcasts and group messages sent today, per seat
         self._machines = bool((state.get("switches") or {}).get("machines"))
         self._next_eid = 1
 
@@ -438,6 +439,8 @@ def _auto_settings(d, seat, settings):
     signals = a["pending"].get("signals", a["signals"])
     if "signals" in settings:
         try:
+            if sw.get("machines"):
+                raise A.Invalid("use settings.machine.signals when machines is switched on")
             if not sw.get("policies"):
                 raise A.Invalid("signals are switched off")
             signals = A.validate_signals(state, seat, settings["signals"], who)
@@ -446,6 +449,8 @@ def _auto_settings(d, seat, settings):
             refuse("signals", why)
     if "policies" in settings:
         try:
+            if sw.get("machines"):
+                raise A.Invalid("use settings.machine.rules when machines is switched on")
             a["pending"]["policies"] = A.validate_policies(state, seat, settings["policies"], signals, who)
         except (A.Invalid, Refused) as why:
             refuse("policies", why)
@@ -624,7 +629,7 @@ def _auto_reply(d, seat, reply):
             for name, n in c["give"].items():
                 try:
                     to = resolve_seat(state, name, sender=seat)
-                    a["give_pending"][to] = A._int(n, 1, R.MAX_QTY if sw.get("value_first") else A.BALANCE_CAP)
+                    a["give_pending"][to] = A._int(n, 1, M.INT_BOUND if sw.get("value_first") else A.BALANCE_CAP)
                 except (Refused, A.Invalid) as why:
                     d.log(seat, f"refused compute transfer to {name!r}: {why}")
 
@@ -638,7 +643,7 @@ def _set_note(d, seat, note):
         d.state["seat"][seat]["note"] = note
 
 
-def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
+def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, fill_msg_id=None):
     state, s, day = d.state, d.state["seat"][seat], d.day
     if not isinstance(act, (list, tuple)) or not act or not isinstance(act[0], str):
         raise Refused("an action is a list that starts with its name")
@@ -720,15 +725,24 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
             d.log(other, f"{seat} took {fill} {good} from your listing", kind="in")
             return f"take {fill} {good} from {other}" + (f" (asked {qty})" if fill < qty else "")
         if phase == "policies" and A.on(state, "machines"):
-            # Mark oldest unfilled arrived request from dst for this good as answered (leaving inbox cap cleanly)
-            reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
-            for req in reqs:
-                if req["tag"]["number"] <= fill:
+            if fill_msg_id is not None:
+                # Close the exact request selected by `fill` (never an earlier 0-qty request!)
+                req = state["messages"].get(fill_msg_id)
+                if req is not None:
                     req["filled"] = True
                     req["filled_day"] = day
                     if req["delivery"].get(seat) == "queued":
                         req["delivery"][seat] = "policy_filled"
-                    break
+            else:
+                # Mark oldest unfilled positive arrived request from dst for this good as answered
+                reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
+                for req in reqs:
+                    if 0 < req["tag"]["number"] <= fill:
+                        req["filled"] = True
+                        req["filled_day"] = day
+                        if req["delivery"].get(seat) == "queued":
+                            req["delivery"][seat] = "policy_filled"
+                        break
         d.log(other, f"{seat} gave you {fill} {good}", kind="in")
         return f"give {fill} {good} to {other}"
     if verb == "sell":
@@ -920,8 +934,12 @@ def _messages(d, seat, messages):
             d.log(seat, f"refused message: {why}")
             continue
         charge()
-        broadcasts += kind == "all"
-        groups += kind == "group"
+        if kind == "all":
+            broadcasts += 1
+            d.broadcasts[seat] = d.broadcasts.get(seat, 0) + 1
+        if kind == "group":
+            groups += 1
+            d.groups[seat] = d.groups.get(seat, 0) + 1
         delivered = [r for r in recipients if r not in full]
         mid = f"m{state['next_message']}"
         state["next_message"] += 1
@@ -935,16 +953,20 @@ def _messages(d, seat, messages):
                 to="all" if kind == "all" else delivered if kind == "group" else delivered[0], bytes=_bytes(text))
 
 
-def _post(d, seat, text):
+def _post(d, seat, text, phase="actions", cause_eid=None):
     s = d.state["seat"][seat]
     if not isinstance(text, str) or not text.strip():
+        if phase == "policies":
+            raise Refused("a post must be non-empty text")
         d.log(seat, "refused post: it must be non-empty text")
     elif _bytes(text) > R.POST_BYTES:
+        if phase == "policies":
+            raise Refused(f"post is {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
         d.log(seat, f"refused post: {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
     elif text != s["post"]["text"]:                      # the same text again is not a rewrite
         s["post"] = {"text": text, "version": s["post"]["version"] + 1, "day": d.day,
                      "readers": s["post"].get("readers", {})}
-        d.event("actions", "post_published", seat, version=s["post"]["version"], bytes=_bytes(text))
+        d.event(phase, "post_published", seat, cause_eid=cause_eid, version=s["post"]["version"], bytes=_bytes(text))
 
 
 def apply_reply(d, seat, reply, turn):
@@ -998,6 +1020,8 @@ def apply_reply(d, seat, reply, turn):
         _messages(d, seat, reply["messages"])
     if "post" in reply:
         _post(d, seat, reply["post"])
+    if "read" in reply and A.on(d.state, "machines"):
+        d.log(seat, "refused lookup: not enough compute credits (need 1 credit per lookup step)")
 
 
 def _short(act):
@@ -1238,30 +1262,37 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     seen("open", state)
     seen("signals", state)
     if lookups:
-        for seat in state["seats"]:
-            info = lookups.get(seat)
-            if not info or seat not in awake or seat in failed:
-                continue
-            steps = info["steps"] if isinstance(info, dict) else int(info)
+        if not A.on(state, "machines"):
+            raise ValueError("lookups require machines to be switched on")
+        for seat in sorted(lookups):
+            if seat not in awake:
+                raise ValueError(f"lookup supplied for sleeping or unknown seat {seat!r}")
+            info = lookups[seat]
+            steps = info["steps"] if isinstance(info, dict) else info
             targets = info.get("targets", []) if isinstance(info, dict) else []
-            if steps > 0:
-                t = state["seat"][seat]["auto"]
-                cost = steps                                 # E10: 1 credit per in-turn lookup step
-                from_bonus = min(t["bonus"], cost)
-                t["bonus"] -= from_bonus
-                t["balance"] -= cost - from_bonus
-                state["compute_charged"] = state.get("compute_charged", 0) + cost
-                if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
-                    t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
-                d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
+            if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+                raise ValueError(f"lookup steps for {seat} must be a positive integer, got {steps!r}")
+            t = state["seat"][seat]["auto"]
+            cost = steps                                 # E10: 1 credit per in-turn lookup step
+            avail = t["balance"] + t["bonus"]
+            if cost > avail:
+                raise ValueError(f"{seat} cannot afford {cost} lookup credit(s) (balance {avail})")
+            from_bonus = min(t["bonus"], cost)
+            t["bonus"] -= from_bonus
+            t["balance"] -= cost - from_bonus
+            state["compute_charged"] = state.get("compute_charged", 0) + cost
+            if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
+            d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
     for turn, seat in enumerate(today["order"]):
         apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
-    A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
     if A.on(state, "machines"):
         M.run_policies(d, d.used, _action, _policy_list, _policy_priority, _policy_flag,
-                       _machine_policy_send, resolve_seat)
+                       _machine_policy_send, _policy_message, _post, resolve_seat)
+    else:
+        A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
     state.pop("today")
     seen("policies", state)
     _production(d)
@@ -1357,6 +1388,42 @@ def _machine_policy_send(d, seat, to, tag, good, number, pub_rule, cause_eid=Non
                               "delivery": {to: "queued"}, "waits": {to: 0},
                               "tag": {"kind": tag, "good": good, "number": number}}
     d.event("policies", "message_queued", seat, cause_eid=cause_eid, message=mid, to=to, bytes=_bytes(text))
+
+
+def _policy_message(d, seat, to, text, pub_rule, phase="policies", cause_eid=None):
+    """Send a free-text direct, group, or broadcast message from a machine policy using the shared quotas & checks."""
+    state = d.state
+    if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
+        raise Refused(f"at most {R.MESSAGES_PER_WAKE} messages a day")
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("a message needs text")
+    if _bytes(text) > R.MESSAGE_BYTES:
+        raise Refused(f"{_bytes(text)} bytes, the limit is {R.MESSAGE_BYTES}")
+    kind, recipients = _recipients(state, seat, to)
+    if kind == "all" and d.broadcasts.get(seat, 0) >= R.BROADCASTS_PER_WAKE:
+        raise Refused(f"at most {R.BROADCASTS_PER_WAKE} message to all a day")
+    if kind == "group" and d.groups.get(seat, 0) >= R.GROUPS_PER_DAY:
+        raise Refused(f"at most {R.GROUPS_PER_DAY} group message a day")
+    full = [] if kind == "all" else [r for r in recipients if _waiting(state, r) >= R.PENDING_INBOX]
+    if full and len(full) == len(recipients):
+        d.sent[seat] = d.sent.get(seat, 0) + 1
+        raise Refused(f"{', '.join(full)}'s inbox already holds {R.PENDING_INBOX} waiting messages")
+    d.sent[seat] = d.sent.get(seat, 0) + 1
+    if kind == "all":
+        d.broadcasts[seat] = d.broadcasts.get(seat, 0) + 1
+    if kind == "group":
+        d.groups[seat] = d.groups.get(seat, 0) + 1
+    delivered = [r for r in recipients if r not in full]
+    mid = f"m{state['next_message']}"
+    state["next_message"] += 1
+    state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": kind == "all",
+                              "to": delivered, "due": d.day + 1, "source": "policy", "policy": pub_rule,
+                              "delivery": {r: "queued" for r in delivered}, "waits": {r: 0 for r in delivered},
+                              **({"group": True} if kind == "group" else {})}
+    if full:
+        d.log(seat, f"message {mid}: {', '.join(full)} did not receive it (inbox full, {R.PENDING_INBOX} waiting)")
+    d.event(phase, "message_queued", seat, cause_eid=cause_eid, message=mid,
+            to="all" if kind == "all" else delivered if kind == "group" else delivered[0], bytes=_bytes(text))
 
 
 def mark_shown(state, seat, day, shown):

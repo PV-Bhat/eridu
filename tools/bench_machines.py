@@ -1,17 +1,14 @@
-"""Measure the real E10 expression evaluator on this machine to derive NODE_BUDGET_PER_SEAT.
+"""Full-path benchmark for E10 economic machines on this machine at N = 20.
 
-Usage:
-    python tools/bench_machines.py
+Measures the ENTIRE deterministic day path — `open_day` (cross-agent SCC signal graph + tracing), `resolve_day`
+(policy execution + live cross-agent signal reads + tracing + production/consumption/close), and full JSON
+round-trip — so `NODE_BUDGET_PER_SEAT` reflects real end-to-end cost rather than expression evaluation alone.
 
-Measures three realistic/worst-case workloads on a 20-agent settlement:
-1. Pure arithmetic/logic expression tree (deep & wide).
-2. State-read & selector-heavy expression (orders, traders, listings, messages, seat loops).
-3. Full 20-agent evaluation pass (simulating 20 seats each hitting the per-seat budget).
-
-Target: worst-case 20-agent evaluation for one day stays under 200 ms (~2.5% of an 8 s model call, ~0.6% of a 35 s
-call), while realistic 20-agent machines stay well under 25 ms/day.
+Target: worst-case 20-agent saturation stays under 500 ms/day (~1.5-6% of an 8-35 s model call; typical non-saturated
+machines stay under 20 ms/day).
 """
 
+import json
 import statistics
 import sys
 import time
@@ -20,88 +17,84 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from eridu import automation as A     # noqa: E402
 from eridu import engine as E         # noqa: E402
 from eridu import machine as M        # noqa: E402
+from tools.run_game import PRESETS    # noqa: E402
+
+TARGET_MS_PER_DAY = 500.0
 
 
-def make_state(n=20):
+def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
+    """Build an N=20 world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
     seats = [f"Agent-{i}" for i in range(1, n + 1)]
-    sw = {**A.SWITCHES, "policies": 3, "policy_messages": True, "tags": True, "flags": True, "sleep": True,
-          "compute": True, "transfers": True, "routing": True, "traders": "waves", "thrift": True,
-          "value_first": True}
-    s = E.new_state(seats, 1, days=50, switches=sw)
+    sw = dict(PRESETS["guild_halls"])
+    state = E.new_state(seats, 1, days=50, switches=sw)
+    replies = {}
     for i, seat in enumerate(seats):
-        s["seat"][seat]["listings"]["bread"] = {"remaining": 10 + i, "keep": 2}
-        s["seat"][seat]["auto"]["flags"]["need-cloth"] = {"raised": i % 3 == 0, "version": 1}
-    return E.open_day(s)
+        prev_seat = seats[(i - 1) % n]
+        sigs = [{"name": "base", "kind": "computed", "expr": [">=", ["stock", "bread"], 4], "initial": False}]
+        for k in range(1, sigs_per_seat):
+            if k == 1:
+                # Cross-agent chain (forms one 20-seat cycle on s2 to exercise SCC handling, stays True via `or`)
+                sigs.append({"name": f"c{k}", "kind": "computed",
+                             "expr": ["or", ["sig", f"{prev_seat}/c1"], ["sig", "base"]], "initial": True})
+            else:
+                sigs.append({"name": f"c{k}", "kind": "computed",
+                             "expr": ["and", ["sig", f"c{k - 1}"], [">=", ["listing_avail", "bread"], 0]],
+                             "initial": True})
+        rules = []
+        for r in range(rules_per_seat):
+            rules.append({
+                "name": f"rule_{r}",
+                "when": ["and", ["sig", f"c{sigs_per_seat - 1}"],
+                         ["exists", ["first_order", "bread"]],
+                         [">=", ["count_seats", ["flag", ["this_seat"], "need-bread"]], 0]],
+                "do": [["list", "bread", 2, 10]],
+                "else": [["list", "timber", 1, 15]],
+            })
+        replies[seat] = {"settings": {"machine": {"signals": {"set": sigs}, "rules": {"set": rules}}}}
+    state, _ = E.play_day(state, replies)
+    return state
 
 
-def build_arith_expr(depth=100):
-    expr = ["stock", "bread"]
-    for i in range(depth):
-        expr = ["+", expr, ["min", i, ["stock", "timber"]]]
-    return ["and", [">=", expr, 0], ["==", ["%", expr, 7], ["%", expr, 7]]]
-
-
-def build_selector_expr():
-    return [
-        "and",
-        ["exists", ["first_order", "bread"]],
-        ["or",
-         ["trader_open", "cloth"],
-         [">=", ["listing_avail", "bread"], 1]],
-        ["exists", ["first_seat", ["flag", ["this_seat"], "need-cloth"]]],
-        [">=", ["min", ["-", ["stock", "bread"], ["house_need", "bread"]],
-                ["order_needs", ["first_order", "bread"], "bread"]], 0],
-    ]
-
-
-def bench_expr(label, expr, state, rounds=500):
-    M.validate_expr(expr)
-    times, nodes_per = [], 0
-    for _ in range(rounds):
-        ctx = M.EvalContext(state, "Agent-1", budget=10_000_000)
-        t0 = time.perf_counter()
-        M.evaluate(expr, ctx)
-        t1 = time.perf_counter()
-        times.append(t1 - t0)
-        nodes_per = ctx.nodes_used
-    med = statistics.median(times)
-    rate = nodes_per / med
-    print(f"{label:28s}  nodes={nodes_per:5d}  median={med * 1e6:7.1f} us  rate={rate:,.0f} nodes/s")
-    return rate
-
-
-def bench_20_agents(state, expr, budget_per_seat, trials=15):
-    times = []
-    for _ in range(trials):
-        t0 = time.perf_counter()
-        for seat in state["seats"]:
-            ctx = M.EvalContext(state, seat, budget=budget_per_seat)
-            while True:
-                try:
-                    M.evaluate(expr, ctx)
-                except M.BudgetExceeded:
-                    break
-        times.append(time.perf_counter() - t0)
-    med_ms = statistics.median(times) * 1000
-    print(f"20-agent saturation (budget={budget_per_seat:,}/seat): median={med_ms:.2f} ms/day "
-          f"(50-day replay ~ {med_ms * 50 / 1000:.2f} s)")
-    return med_ms
+def bench_full_day(state, budget, trials=7):
+    old_budget = M.NODE_BUDGET_PER_SEAT
+    M.NODE_BUDGET_PER_SEAT = budget
+    M.MAX_EXPR_NODES = budget
+    try:
+        times = []
+        nodes_total = 0
+        events_count = 0
+        for _ in range(trials):
+            t0 = time.perf_counter()
+            opened = E.open_day(state)
+            closed, events = E.resolve_day(opened, {})
+            # Include JSON serialization cost (journal commit + replay)
+            json.dumps(events)
+            t1 = time.perf_counter()
+            times.append((t1 - t0) * 1000.0)
+            nodes_total = sum(closed["seat"][s]["auto"]["machine"]["nodes_used"] for s in closed["seats"])
+            events_count = len(events)
+        med_ms = statistics.median(times)
+        rate = (nodes_total / (med_ms / 1000.0)) if med_ms > 0 else 0.0
+        print(f"budget={budget:6,}/seat  nodes_used={nodes_total:7,}  events={events_count:5d}  "
+              f"median={med_ms:6.1f} ms/day  eff_rate={rate:,.0f} nodes/s")
+        return med_ms, nodes_total, rate
+    finally:
+        M.NODE_BUDGET_PER_SEAT = old_budget
+        M.MAX_EXPR_NODES = old_budget
 
 
 def main():
-    state = make_state(20)
-    r_arith = bench_expr("arithmetic/logic tree", build_arith_expr(80), state, rounds=300)
-    r_sel = bench_expr("state+selector+seat_loop", build_selector_expr(), state, rounds=300)
-    worst_rate = min(r_arith, r_sel)
-    # Target <= 200 ms per day across 20 agents at 100% saturation (= 10 ms/agent) -> round down to clean thousand
-    raw = int(worst_rate * 0.200 / 20)
-    suggested = max(1_000, (raw // 1_000) * 1_000)
-    print(f"\nWorst-case rate: {worst_rate:,.0f} nodes/s -> target <=200 ms/day @ N=20 => {suggested:,} nodes/seat/day")
-    bench_20_agents(state, build_selector_expr(), suggested)
-    bench_20_agents(state, build_arith_expr(80), suggested)
+    # Build a heavy 20-agent world that truly saturates up to 12,000 nodes/seat across signals + policies + traces
+    heavy = build_saturated_world(n=20, rules_per_seat=120, sigs_per_seat=15)
+    print("Full-path N=20 saturation (open_day + SCC signal graph + resolve_day + policies + trace + JSON):")
+    for b in (2_000, 4_000, 8_000, 12_000):
+        bench_full_day(heavy, b, trials=5)
+    # Realistic 20-agent world (10 signals + 12 rules per seat)
+    realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
+    print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
+    bench_full_day(realistic, M.NODE_BUDGET_PER_SEAT, trials=7)
 
 
 if __name__ == "__main__":

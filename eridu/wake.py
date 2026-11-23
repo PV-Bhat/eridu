@@ -179,7 +179,8 @@ A rule stops at its first refused step (put set_signal, pulse or wake AFTER econ
   ["deliver", order|"castle", good, qty], ["sell", visit, good, qty], ["fill", good, max_qty].
 - Free actions (use 0 economic actions):
   ["list", good, qty, keep?], ["priority", [ids_or_types...]], ["flag", name, bool], ["raise_flag", name],
-  ["clear_flag", name], ["send", seat, tag, good, number], ["compute", seat, credits],
+  ["clear_flag", name], ["send", seat, tag, good, number], ["tell", seat, text], ["broadcast", text],
+  ["group_message", [seats...], text], ["post", text], ["compute", seat, credits],
   ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
   ["wake", effort?], ["sleep", until?].
 - Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
@@ -637,20 +638,28 @@ def machine_missing_line(owner, ref_name):
 
 
 def machine_rule_line(state, seat, rid):
-    """Deterministic single-line summary of one E10 machine rule with its last 3 days of outcomes."""
+    """Deterministic single-line summary of one E10 machine rule with its true last-3-days window (including idle days)."""
     m = state["seat"][seat]["auto"]["machine"]
     r = m["rules"][rid]
+    day = state["day"]
     when_s = json.dumps(r["when"], separators=(",", ":"))
     do_s = json.dumps(r["do"], separators=(",", ":"))
     els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
-    hist = m["history"].get(rid, [])
-    if hist:
-        h_s = "; last 3d: " + ", ".join(
-            f"d{h['day']} {h['outcome']}"
-            + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
-            + (f": {h['reason']}" if h.get("reason") else "")
-            for h in hist[-3:]
-        )
+    hist_by_day = {h["day"]: h for h in m["history"].get(rid, []) if day - 3 <= h["day"] < day}
+    window = list(range(max(1, day - 3), day))
+    if window:
+        parts = []
+        for wd in window:
+            h = hist_by_day.get(wd)
+            if h is None:
+                parts.append(f"d{wd} idle")
+            else:
+                parts.append(
+                    f"d{wd} {h['outcome']}"
+                    + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
+                    + (f": {h['reason']}" if h.get("reason") else "")
+                )
+        h_s = "; last 3d: " + ", ".join(parts)
     else:
         h_s = "; not fired yet"
     return f"rule {rid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
@@ -806,8 +815,9 @@ def render(state, seat, history=()):
         m = me["auto"]["machine"]
         sec = _Section("Your machine", None)
         hall_extra = M.hall_actions_of(state, seat)
-        sec.add(f"nodes used yesterday: {m['nodes_used']}/{M.NODE_BUDGET_PER_SEAT}"
-                + (" [BUDGET HIT]" if m["budget_hit"] else "")
+        sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{M.NODE_BUDGET_PER_SEAT}"
+                + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
+                + f"; morning today: {m['nodes_used']}"
                 + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
         if m["reserves"]:
             sec.add("reserves: " + E._fmt(m["reserves"]))

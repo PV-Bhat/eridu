@@ -106,15 +106,29 @@ class TestValueFirstCompute(unittest.TestCase):
         self.assertEqual(len(from1), 5)
 
     def test_compute_policy_can_move_more_than_one_grant(self):
+        # Under E10 machines: machine compute rule moves 6 credits (> GRANT)
         s = game(days=10)
         s["seat"]["Agent-1"]["auto"]["balance"] = 10
-        sig = [{"id": "on", "kind": "coin", "op": ">=", "n": 0}]
-        pol = [{"id": "fund", "when": "on", "do": {"compute": "Agent-3", "credits": 6}}]
-        s, _ = day(s, {"Agent-1": {"settings": {"signals": sig, "policies": pol}}})
+        s, _ = day(s, {"Agent-1": {"settings": {"machine": {
+            "rules": {"set": [{"name": "fund", "when": True, "do": [["compute", "Agent-3", 6]]}]},
+        }}}})
         s, ev = day(s)
         fired = [e["data"] for e in ev if e["type"] == "policy_fired" and e["seat"] == "Agent-1"]
         self.assertEqual(fired[0]["outcome"], "applied")
         s, ev = day(s)
+        moves = [e["data"] for e in ev if e["type"] == "compute_transfer" and e["seat"] == "Agent-1"]
+        self.assertEqual((moves[0]["to"], moves[0]["moved"]), ("Agent-3", 6))
+
+        # And under value_first without machines: legacy compute policy also moves > GRANT
+        s2 = game({**VF, "machines": False}, days=10)
+        s2["seat"]["Agent-1"]["auto"]["balance"] = 10
+        sig = [{"id": "on", "kind": "coin", "op": ">=", "n": 0}]
+        pol = [{"id": "fund", "when": "on", "do": {"compute": "Agent-3", "credits": 6}}]
+        s2, _ = day(s2, {"Agent-1": {"settings": {"signals": sig, "policies": pol}}})
+        s2, ev = day(s2)
+        fired = [e["data"] for e in ev if e["type"] == "policy_fired" and e["seat"] == "Agent-1"]
+        self.assertEqual(fired[0]["outcome"], "applied")
+        s2, ev = day(s2)
         moves = [e["data"] for e in ev if e["type"] == "compute_transfer" and e["seat"] == "Agent-1"]
         self.assertEqual((moves[0]["to"], moves[0]["moved"]), ("Agent-3", 6))
 

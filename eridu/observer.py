@@ -41,7 +41,7 @@ PUBLIC_EVENTS = {
     "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
     "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "wake_scheduled",
-    "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
+    "policy_evaluated", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
 }
 
 

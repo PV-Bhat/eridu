@@ -76,16 +76,16 @@ export function ComputeView({ run, day }: { run: Run; day: number }) {
           <div class="scroll"><table>
             <thead><tr><th>Agent</th><th>Effort</th><th class="num">Opening</th><th class="num">+ grant</th>
               <th class="num">+ received</th><th class="num">+ bonus</th><th class="num">+ refunded</th><th class="num">− spent</th>
-              <th class="num">− sent</th><th class="num">returned</th><th class="num">lost</th><th class="num">saved</th>
+              <th class="num">lookup</th><th class="num">− sent</th><th class="num">returned</th><th class="num">lost</th><th class="num">saved</th>
               <th class="num">Closing</th></tr></thead>
             <tbody>
               {seats.map((s) => {
                 const l = ledger[s]?.[day];
-                if (!l) return <tr><td>{agentName(s)}</td><td colSpan={12} class="muted">no entry</td></tr>;
+                if (!l) return <tr><td>{agentName(s)}</td><td colSpan={13} class="muted">no entry</td></tr>;
                 return (
                   <tr><td>{agentName(s)}</td><td>{l.effort || "—"}</td><td class="num">{l.opening}</td><td class="num">{l.grant}</td>
                     <td class="num">{l.received}</td><td class="num">{l.bonus}</td><td class="num">{l.refunded}</td>
-                    <td class="num">{l.spent}</td><td class="num">{l.sent}</td><td class="num">{l.returned}</td>
+                    <td class="num">{l.spent}</td><td class="num">{l.lookup}</td><td class="num">{l.sent}</td><td class="num">{l.returned}</td>
                     <td class={`num${l.lost ? " t-warn" : ""}`}>{l.lost}</td><td class="num">{l.saved}</td>
                     <td class="num"><b>{l.closing}</b></td></tr>
                 );
@@ -121,8 +121,8 @@ export function ComputeView({ run, day }: { run: Run; day: number }) {
 
 function ledgerText(l: ComputeDay) {
   return `effort ${l.effort || "none"} · opening ${l.opening} + grant ${l.grant} + received ${l.received} + bonus ${l.bonus}`
-    + ` + refunded ${l.refunded} − spent ${l.spent} − sent ${l.sent} · returned ${l.returned}, lost ${l.lost}, saved ${l.saved}`
-    + ` → closing ${l.closing}`;
+    + ` + refunded ${l.refunded} − spent ${l.spent}${l.lookup ? ` (lookup ${l.lookup})` : ""} − sent ${l.sent}`
+    + ` · returned ${l.returned}, lost ${l.lost}, saved ${l.saved} → closing ${l.closing}`;
 }
 
 /** Each day's credits, all agents together: spent by effort, saved, sent to others, lost to the cap. */

@@ -45,7 +45,8 @@ MAX_TRIES = 3             # an aborted day is tried at most 3 times
 FAILED_SEATS_ABORT = 2    # this many failed seats abort a day, at every N
 STREAK_LIMIT = 3
 RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limited call (each call is an attempt)
-REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effort", "compute", "read"}
+REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effort", "compute"}
+MACHINE_REPLY_KEYS = REPLY_KEYS | {"read"}
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
 _SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
@@ -245,7 +246,7 @@ def real_backends(models):
 
 # ---------------------------------------------------------------- replies
 
-def decode(raw):
+def decode(raw, machines=False):
     """A reply object, or the string "unparseable". The reply must be one JSON object: a whole text that parses as
     something else (an array, a number) is unparseable, never searched for an inner object. Prose around a single
     object is accepted (lesson 10). An empty object is a valid reply."""
@@ -258,7 +259,7 @@ def decode(raw):
         try:
             obj = json.loads(text)
         except ValueError:
-            found = _objects(raw)
+            found = _objects(raw, machines=machines)
             if len(found) != 1:                       # none, or two candidates: which one is the reply is unclear
                 return "unparseable"
             obj = found[0]
@@ -267,8 +268,9 @@ def decode(raw):
         return "unparseable"
 
 
-def _objects(text):
+def _objects(text, machines=False):
     """Every top-level JSON object in prose that has a reply key, left to right, never one nested in another."""
+    keys = MACHINE_REPLY_KEYS if machines else REPLY_KEYS
     decoder, found, pos = json.JSONDecoder(strict=False), [], 0
     while True:
         start = text.find("{", pos)
@@ -279,7 +281,7 @@ def _objects(text):
         except ValueError:
             pos = start + 1
             continue
-        if isinstance(obj, dict) and REPLY_KEYS & obj.keys():
+        if isinstance(obj, dict) and keys & obj.keys():
             found.append(obj)
         pos = end
 
@@ -293,11 +295,17 @@ def _history(journal, day):
 
 def _streaks(path, committed_day):
     """Each seat's run of failed days at the committed head. A seat fails a day when it failed on any try of that day
-    (no attempt of that try was accepted); it counts once however many tries failed (C2)."""
+    (its terminal attempt of that try was not accepted); it counts once however many tries failed (C2)."""
     with closing(_db(path)) as db:
-        rows = db.execute("SELECT day, seat, MIN(ok) FROM (SELECT day, try, seat, MAX(accepted) AS ok FROM attempts "
-                          "WHERE day <= ? GROUP BY day, try, seat) GROUP BY day, seat ORDER BY day",
-                          (committed_day,)).fetchall()
+        rows = db.execute(
+            "SELECT a.day, a.seat, MIN(a.accepted) "
+            "FROM attempts a "
+            "JOIN (SELECT day, try, seat, MAX(attempt) AS last_k FROM attempts WHERE day <= ? "
+            "      GROUP BY day, try, seat) m "
+            "  ON a.day = m.day AND a.try = m.try AND a.seat = m.seat AND a.attempt = m.last_k "
+            "GROUP BY a.day, a.seat ORDER BY a.day",
+            (committed_day,),
+        ).fetchall()
     by_day = defaultdict(dict)
     for day, seat, ok in rows:
         by_day[day][seat] = bool(ok)
@@ -410,8 +418,10 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
                 if retry < MAX_ATTEMPTS and rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
                     time.sleep(rate_limit_wait)
             if not step_ok or step_status == "mismatch":
+                if seat_lookups and step_status != "mismatch":
+                    lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
                 return
-            decoded = decode(step_raw)
+            decoded = decode(step_raw, machines=machines_on)
             if machines_on and W.is_lookup_request(decoded) and credits_left >= W.LOOKUP_COST:
                 credits_left -= W.LOOKUP_COST
                 seat_lookups.append(list(decoded["read"]))
@@ -443,8 +453,14 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
     failed = [s for s in seats if s not in accepted]
     streak = _streaks(path, state["day"])
     with closing(_db(path)) as db:                   # a failure on any earlier try of today counts too (C2)
-        earlier = {s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try < ? GROUP BY try, seat "
-                                            "HAVING MAX(accepted) = 0", (day, try_no))}
+        earlier = {s for (s,) in db.execute(
+            "SELECT DISTINCT a.seat FROM attempts a "
+            "JOIN (SELECT day, try, seat, MAX(attempt) AS last_k FROM attempts WHERE day = ? AND try < ? "
+            "      GROUP BY day, try, seat) m "
+            "  ON a.day = m.day AND a.try = m.try AND a.seat = m.seat AND a.attempt = m.last_k "
+            "WHERE a.accepted = 0",
+            (day, try_no),
+        )}
     failed_today = sorted(set(failed) | earlier)
     streaks = [f"{s} would fail {streak[s] + 1} days in a row" for s in failed_today
                if streak[s] + 1 >= STREAK_LIMIT]
@@ -459,11 +475,13 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
             db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)", abort)
         return state
 
+    machines_on = A.on(opened, "machines")
     replies = {}
     for seat in seats:
-        if seat in accepted:
+        if any(proved for _, _, proved, _, _ in results[seat]):
             E.mark_shown(opened, seat, day, wakes[seat].shown)
-            replies[seat] = decode(accepted[seat][2])
+        if seat in accepted:
+            replies[seat] = decode(accepted[seat][2], machines=machines_on)
         else:
             replies[seat] = None
     closed, events = E.resolve_day(opened, replies, failed=failed, lookups=lookups or None)
@@ -518,16 +536,17 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
                 accepted_steps.append((rec, row_wake))
         final_ok = bool(attempt_rows[seat] and attempt_rows[seat][-1][1])
         if final_ok:
-            final_rec, final_wake = accepted_steps[-1]
+            final_rec, _ = accepted_steps[-1]
             ev("wake_resolved", seat, status="accepted", attempt=final_rec["dispatch_ref"],
                reply="unparseable" if replies[seat] == "unparseable" else "parsed")
-            # Prove spans of the final wake (which includes base wake + any lookup sections)
-            for key, (a, b) in sorted(final_wake.spans.items()):
-                ev("channel_delivery_checked", seat, item=key, attempt=final_rec["dispatch_ref"],
-                   prompt_sha256=_sha(final_wake.prompt), start=a, end=b,
-                   snippet_sha256=hashlib.sha256(final_wake.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
         else:
             ev("wake_resolved", seat, status="failed", attempts=len(attempt_rows[seat]))
+        # Emit item delivery proofs for EVERY proved call (including earlier lookup steps and failed continuations)
+        for step_rec, step_wake in accepted_steps:
+            for key, (a, b) in sorted(step_wake.spans.items()):
+                ev("channel_delivery_checked", seat, item=key, attempt=step_rec["dispatch_ref"],
+                   prompt_sha256=_sha(step_wake.prompt), start=a, end=b,
+                   snippet_sha256=hashlib.sha256(step_wake.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
     ev("day_tried", None, try_no=try_no,
        failed=[s for s in seats if not (attempt_rows[s] and attempt_rows[s][-1][1])],
        asleep=sorted(asleep))

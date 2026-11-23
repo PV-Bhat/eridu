@@ -101,17 +101,23 @@ function ScoreChart({ run }: { run: Run }) {
     const days = run.summary.map((d) => d.day);
     const series = (f: (d: (typeof run.summary)[number]) => number) => run.summary.map(f);
     const width = Math.max(300, ref.current.clientWidth);
+    const hasSurplus = run.summary.some((d) => d.compute_surplus !== undefined);
+    const plotSeries: uPlot.Series[] = [{ label: "day" },
+      { label: "score", stroke: "#3d5a80", width: 2 },
+      { label: "buildings", stroke: "#a86b12" },
+      { label: "goods", stroke: "#2f7d4f" },
+      { label: "coin − debt", stroke: "#8a5a9e" }];
+    const data: uPlot.AlignedData = [days, series((d) => d.score), series((d) => d.components.buildings),
+      series((d) => d.components.stock + d.components.escrow), series((d) => d.components.coin - d.components.debt)];
+    if (hasSurplus) {
+      plotSeries.push({ label: "compute surplus", stroke: "#d97706", dash: [4, 4] });
+      data.push(series((d) => d.compute_surplus ?? 0));
+    }
     const plot = new uPlot({
       width, height: 220,
-      series: [{ label: "day" },
-        { label: "score", stroke: "#3d5a80", width: 2 },
-        { label: "buildings", stroke: "#a86b12" },
-        { label: "goods", stroke: "#2f7d4f" },
-        { label: "coin − debt", stroke: "#8a5a9e" }],
+      series: plotSeries,
       axes: [{ label: "day" }, {}],
-    }, [days, series((d) => d.score), series((d) => d.components.buildings),
-      series((d) => d.components.stock + d.components.escrow), series((d) => d.components.coin - d.components.debt)],
-    ref.current);
+    }, data, ref.current);
     return () => plot.destroy();
   }, [run]);
   return <div ref={ref} />;
@@ -119,9 +125,17 @@ function ScoreChart({ run }: { run: Run }) {
 
 export function EconomyView({ run, day }: { run: Run; day: number }) {
   const snap = useAsync(() => run.snapshot(day), [run, day]);
+  const surplus = snap?.compute_surplus ?? run.manifest.compute_surplus;
   return (
     <>
-      <section><h2>Score and wealth over the run</h2><ScoreChart run={run} /></section>
+      <section>
+        <h2>Score and wealth over the run</h2>
+        {surplus !== undefined && (
+          <p class="muted small">Value: <b>{fmt(snap ? snap.score : run.manifest.score)}</b> (first priority) ·
+            Compute surplus: <b>{fmt(surplus)} credits</b> (second metric)</p>
+        )}
+        <ScoreChart run={run} />
+      </section>
       <section>
         <h2>Seats at day {day}</h2>
         {!snap ? <p class="muted">loading…</p> : (

@@ -98,8 +98,8 @@ export interface Activity {
 /** Goods that moved from one seat to another: by the seat's own action, or by one of its rules. */
 export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "rule"; policy?: string }
 
-/** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake. */
-export type ComputeDay = ComputeChangedData & { refunded: number };
+/** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake and lookup spending. */
+export type ComputeDay = ComputeChangedData & { refunded: number; lookup: number };
 /** One provider call: the model asked for and the one the provider reported, the effort, and what it cost. */
 export interface Call { requested: string; reported: string[]; pin: string; effort: string; seconds: number;
   input: number; output: number; reasoning: number; accepted: boolean; transport: string }
@@ -128,12 +128,43 @@ function messageNumber(id: string) {
   return Number(id.replace(/^\D+/, ""));
 }
 
-/** Pair each firing with the effects the engine emitted just before it, in the policies phase. */
+/** Pair each firing with its effects in the policies phase.
+ *  E10 emits `policy_fired` with an `eid` BEFORE child events carrying `cause_eid === parent.eid`;
+ *  legacy policies emit child events just BEFORE `policy_fired` without `eid`/`cause_eid`. */
 export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
+  const polEvents = events.filter((e) => e.phase === "policies");
+  const hasEids = polEvents.some((e) => e.type === "policy_fired" && e.eid);
   const out: Firing[] = [];
+  if (hasEids) {
+    const byParent = new Map<string, ObserverEvent[]>();
+    for (const e of polEvents) {
+      if (e.cause_eid && (e.type === "resource_flow" || e.type === "message_queued")) {
+        const list = byParent.get(e.cause_eid) ?? [];
+        list.push(e);
+        byParent.set(e.cause_eid, list);
+      }
+    }
+    for (const e of polEvents) {
+      if (e.type !== "policy_fired") continue;
+      const f: Firing = { day, seat: e.seat!, policy: e.data.policy, version: e.data.version, do: e.data.do,
+        outcome: e.data.outcome, reason: e.data.reason };
+      for (const x of (e.eid ? byParent.get(e.eid) : undefined) ?? []) {
+        if (x.seat !== e.seat) continue;
+        if (x.type === "resource_flow" && x.data.qty < 0 && x.data.counterpart) {
+          f.to = x.data.counterpart;
+          f.item = x.data.item;
+          f.qty = -x.data.qty;
+        } else if (x.type === "message_queued") {
+          f.to = Array.isArray(x.data.to) ? x.data.to[0] : x.data.to;
+          f.message = x.data.message;
+        }
+      }
+      out.push(f);
+    }
+    return out;
+  }
   let effects: ObserverEvent[] = [];
-  for (const e of events) {
-    if (e.phase !== "policies") continue;
+  for (const e of polEvents) {
     if (e.type === "resource_flow" || e.type === "message_queued") {
       effects.push(e);
       continue;
@@ -232,11 +263,19 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       } else if (e.type === "compute_changed") {
         effort.set(e.seat!, e.data.effort);
         computeLost[e.seat!]![d] = e.data.lost;
-        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: ledger[e.seat!]![d]?.refunded ?? 0 };
+        const prev = ledger[e.seat!]?.[d];
+        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: prev?.refunded ?? 0, lookup: prev?.lookup ?? 0 };
       } else if (e.type === "compute_refund") {
         computeLost[e.seat!]![d] = (computeLost[e.seat!]![d] ?? 0) + e.data.lost;
         const l = ledger[e.seat!]?.[d];
         if (l) l.refunded += e.data.credits;
+      } else if (e.type === "compute_lookup") {
+        const l = ledger[e.seat!]?.[d];
+        if (l) {
+          l.lookup += e.data.credits;
+          l.spent += e.data.credits;
+          l.closing -= e.data.credits;
+        }
       } else if (e.type === "attempt_recorded" && e.seat && calls[e.seat]) {
         const u = e.data.usage;
         calls[e.seat]![d]!.push({ requested: e.data.requested, reported: e.data.reported, pin: e.data.pin_status,

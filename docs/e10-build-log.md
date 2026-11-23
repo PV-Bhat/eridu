@@ -126,3 +126,36 @@
 
 **Open issues / questions:**
 - Stage 1 is complete. All 7 milestones committed and pushed on `e10-build`.
+
+## Sol Review Fixes (post-M7)
+
+Fixed all 15 bugs from Sol's code review (`docs/reviews/e10-build-sol.md`, kept untracked) and applied the owner's answers to all five review questions.
+
+**Done:**
+- **Iterative signal-chain evaluation (#1, Critical):** Moved signal reads (`sig`, `prev`, `rose`, `sig_exists`) directly onto `evaluate()`'s explicit `frames` stack in `eridu/machine.py` (`exit_live_sig` and `finish_morning_sig` frames with `val_depth` unwinding). 400+ cross-seat signal chains evaluate with zero Python recursion.
+- **Signal graph & cycle parity (#4, #5):** Morning `signal_pass` stores its SCC graph (`node_to_scc`, `cyclic_sccs`, `old_values`, `old_rose`, `old_eids`) on `state["today"]["signal_graph"]` so policy-phase live reads apply identical intra-SCC cycle fallback and trace actual live inputs. Dynamic acyclic references inside `if`/`this_seat` resolve iteratively on demand in the morning pass with no 1-day lag.
+- **Accounting & action caps (#3, #6, #7, #8, #9, #10):**
+  - Under `machines`, `eridu/engine.py` refuses legacy `settings.signals`/`settings.policies` and runs `M.run_policies` exclusively (no double action budget).
+  - Policy steps charge 1 node per step before execution (blocking unbounded `wake`/free-step loops) and preserve `ctx.nodes_used` across nested signal errors.
+  - Economic policy steps decrement `actions_left` before evaluating arguments so deleted-signal refusals still consume 1 action slot.
+  - `fill` passes `fill_msg_id` to `_action` so the exact selected request is marked filled; plain `give` only auto-closes positive arrived requests.
+  - `resolve_day` validates `lookups` (requires `machines`, positive `int` steps, `cost <= avail`), and charges completed lookups on committed days even when a later continuation step fails.
+  - `eridu/runner.py` `_streaks` and `earlier` SQL join against `MAX(attempt)` (the terminal attempt per `(day, try, seat)`), fixing failed-continuation streak tracking.
+- **Proofs, tracing & viewer parity (#2, #11, #13, #14, #15, #16):**
+  - `runner_events` emits `channel_delivery_checked` for every proved call (including earlier lookup steps and failed continuations), and `audit._walk_seat_steps` verifies `spans`, `shown`, and `_check_items` on every proved call.
+  - `sig_exists` records a read; false-with-no-`else` rules emit `policy_evaluated` when reads occurred; viewer `firingsOf` pairs E10 events by `cause_eid === parent.eid`.
+  - Added policy actions `tell`, `broadcast`, `group_message`, and `post` sharing the seat's daily message/broadcast/group quotas and updated the manual.
+  - Gated `"read"` behind `MACHINE_REPLY_KEYS` in `runner.py` (`decode`/`_objects`) when `machines` is on, and logged an explicit refusal if an unaffordable lookup arrives in `apply_reply`.
+  - Fixed `"Your machine"` wake reporting: `nodes_used_yesterday` / `budget_hit_yesterday` saved before morning reset, and true 3-day rule history window (`day - 3 .. day - 1`).
+  - Viewer now displays `compute_surplus` (summary + dashed chart series in `views.tsx`) and `compute_lookup` spending (`lookup` column + tooltip in `compute.tsx`, folded into `spent`/`closing` in `network/summary.ts`).
+- **Owner decisions applied:**
+  - **Q1 (full-path benchmark & budget):** Rewrote `tools/bench_machines.py` to measure the full path (`open_day` + SCC signal graph + `resolve_day` + policies + tracing + JSON, N=20). Measured at `NODE_BUDGET_PER_SEAT = 4,000`: **548.4 ms/day** at 100% 20-agent saturation and **141.0 ms/day** for realistic 20-agent machines (10 signals + 12 rules/seat). Kept `4,000` nodes/seat/day against a ~500 ms/day full-path worst-case target.
+  - **Q2 (limits):** Raised signal/rule name cap from 40 to **120 chars**; removed `R.MAX_QTY` cap on compute transfers/policies under `value_first` (bounded naturally by balance up to `INT_BOUND`); kept `INT_BOUND = 2^53 - 1` (JavaScript `Number.MAX_SAFE_INTEGER`) so JSON and the viewer hold every integer exactly without precision loss or Python int-string blowup.
+  - **Q3 (castle bill & guild hall tier):** Kept Option 1 (`L1->L2 processor upgrade + 1 order basket` = 88 value/agent) and `"processor"` cost tier for guild halls.
+  - **Q4 (lookup cost):** Kept `LOOKUP_COST = 1` credit per step.
+  - **#12 (public catalog):** Kept public signal names and values visible in the settlement catalog.
+
+**Tests:**
+- Added `tests/test_sol_review_fixes.py` (13 tests covering every review bug plus Sol's combined 15-day mock game with repeated lookups, a failed lookup continuation, a cross-seat signal cycle, castle L1 completion, and staffed guild halls verified across journal, `audit`, and `observer.export`).
+- Added `viewer/test/e10-summary.test.ts` (2 tests covering `cause_eid` rule pairing and `compute_lookup` ledger folding).
+- Updated `tools/mutants.py` (all mutant targets verified; 13 `e10:` mutants all killed).

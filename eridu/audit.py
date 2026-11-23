@@ -110,22 +110,24 @@ def audit(path, keep_states=False, db=None):
                          hist, system, committed_try[day])
         _check_tries(day, pristine, {k: v for k, v in attempts.items() if not (early and k[0] == day and k[1] <= early["tries"])},
                      hist, system, committed_try[day])   # every try, aborted ones too
+        machines_on = bool((opened.get("switches") or {}).get("machines"))
         for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
             tries = sorted(by_seat.get(seat, []), key=lambda a: a["k"])
             _need(tries, f"day {day}, {seat}: no attempt recorded")
-            final_a, final_wake, rows_with_wakes, linfo = _walk_seat_steps(day, pristine, seat, wake, tries, system)
+            final_a, accepted_wakes, rows_with_wakes, linfo, step_checks = _walk_seat_steps(
+                day, pristine, seat, wake, tries, system)
             attempt_rows[seat] = rows_with_wakes
+            checks += step_checks
+            for swake in accepted_wakes:
+                proved_items += len(swake.spans)
+            if accepted_wakes:
+                E.mark_shown(opened, seat, day, wake.shown)
+            if linfo:
+                lookups[seat] = linfo
             if final_a is not None:
-                _need(final_a["spans"] == final_wake.spans and final_a["shown"] == final_wake.shown,
-                      f"day {day}, {seat}: spans or shown items differ from the engine's")
-                checks += _check_items(opened, seat, final_wake)
-                proved_items += len(final_wake.spans)
-                E.mark_shown(opened, seat, day, final_wake.shown)
-                replies[seat] = decode(final_a["reply"])
-                if linfo:
-                    lookups[seat] = linfo
+                replies[seat] = decode(final_a["reply"], machines=machines_on)
             else:
                 replies[seat] = None
         checked = {s for s in awake if all(_payload_known(a) for a in by_seat.get(s, []))}
@@ -187,9 +189,10 @@ def _suffix(name):
 
 
 def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
-    """Verify one seat's attempts for a try (supporting E10 multi-step machine lookups).
+    """Verify one seat's attempts for a try (supporting E10 multi-step machine lookups), checking spans, shown items,
+    and item proofs on EVERY proved call (including earlier lookup steps and aborted/failed tries).
 
-    Returns (final_attempt_or_None, final_wake, attempt_rows_with_wakes, lookup_info_or_None).
+    Returns (final_attempt_or_None, accepted_wakes, attempt_rows_with_wakes, lookup_info_or_None, span_checks).
     """
     _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)),
           f"day {day}, {seat}: attempts are not numbered 1 to at most {MAX_ATTEMPTS}")
@@ -201,8 +204,10 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
     step_retries = 0
     done = False
     final_a = None
+    accepted_wakes = []
     rows_out = []
     targets = []
+    span_checks = 0
     for a in tries:
         _need(not done, f"day {day}, {seat}: calls after the final accepted reply")
         step_retries += 1
@@ -214,7 +219,13 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
             if a["status"] == "mismatch":
                 done = True
                 continue
-            decoded = decode(a["reply"])
+            if "spans" in a and "shown" in a and hasattr(cur_wake, "spans") and isinstance(cur_wake.spans, dict):
+                _need(a["spans"] == cur_wake.spans and a["shown"] == cur_wake.shown,
+                      f"day {day}, {seat}: spans or shown items differ from the engine's")
+                if "seat" in opened:
+                    span_checks += _check_items(opened, seat, cur_wake)
+            accepted_wakes.append(cur_wake)
+            decoded = decode(a.get("reply"), machines=machines_on)
             if machines_on and W.is_lookup_request(decoded) and credits_left >= W.LOOKUP_COST:
                 credits_left -= W.LOOKUP_COST
                 targets.append(list(decoded["read"]))
@@ -223,8 +234,8 @@ def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
                 continue
             final_a = a
             done = True
-    linfo = {"steps": len(targets), "targets": targets} if (final_a is not None and targets) else None
-    return final_a, cur_wake, rows_out, linfo
+    linfo = {"steps": len(targets), "targets": targets} if targets else None
+    return final_a, accepted_wakes, rows_out, linfo, span_checks
 
 
 def _check_tries(day, opened, attempts, hist, system, committed=None, stop_day=None):

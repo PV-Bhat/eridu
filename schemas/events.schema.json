@@ -850,6 +850,39 @@
         }
       }
     },
+    "policy_evaluated": {
+      "required": [
+        "policy",
+        "name",
+        "version",
+        "matched",
+        "eval_nodes",
+        "reads"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "eval_nodes": {
+          "type": "integer"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
     "flag_changed": {
       "required": [
         "flag",

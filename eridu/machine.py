@@ -18,8 +18,10 @@ from . import traders as T
 # Technical serialization bound (JavaScript Number.MAX_SAFE_INTEGER): protects JSON and viewer interchange.
 INT_BOUND = (1 << 53) - 1
 
-# Measured on this machine via `tools/bench_machines.py` (N=20 worst-case selector rate ~415k nodes/s;
-# 4,000 nodes/seat/day keeps 20-agent 100% saturation <= ~200 ms/day, ~2.5% of an 8 s model call).
+# Measured on this machine via `tools/bench_machines.py` on the FULL engine path (open_day + SCC signal graph +
+# resolve_day + policies + tracing + JSON serialization, N=20):
+#   - 4,000 nodes/seat/day: ~548 ms/day at 100% 20-agent worst-case saturation (~2-7% of an 8-35 s model call),
+#     and ~141 ms/day for realistic 20-agent machines (10 signals + 12 rules/seat).
 NODE_BUDGET_PER_SEAT = 4_000
 MAX_EXPR_NODES = NODE_BUDGET_PER_SEAT
 
@@ -47,7 +49,7 @@ class InvalidWrite(Exception):
 
 
 SIGNAL_KINDS = ("computed", "latch", "pulse", "counter")
-SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,120}")
 SIG_ID_RE = re.compile(r"s([1-9][0-9]*)")
 RULE_ID_RE = re.compile(r"r([1-9][0-9]*)")
 
@@ -69,6 +71,10 @@ POLICY_ACTION_ARITY = {
     "raise_flag": (1, 1),
     "clear_flag": (1, 1),
     "send": (4, 4),
+    "tell": (2, 2),
+    "broadcast": (1, 1),
+    "group_message": (2, 2),
+    "post": (1, 1),
     "compute": (2, 2),
     "set_signal": (2, 2),
     "add_signal": (2, 2),
@@ -320,7 +326,8 @@ class EvalContext:
     actions_left: int = 0
     hall_actions: int = 0
     reserves: dict = field(default_factory=dict)
-    read_signal: object = None          # callable(owner_or_ref, name_or_none, mode, ctx) -> value | MISSING
+    read_signal: object = None          # optional callable for unit tests without full signal_env
+    signal_env: dict = None             # iterative morning/live signal environment (zero Python recursion)
     reads: list = field(default_factory=list)
     trace_reads: bool = False
     _seat_map: dict = field(default_factory=dict, repr=False)
@@ -917,143 +924,472 @@ def _eval_eager(op, args, ctx, this_seat):
     raise EvalError(f"unknown operator {op!r}")
 
 
+def _finalize_morning_signal(env, tkey, val, err, budget_hit, reads_log, spent, cycle_used):
+    """Commit one computed signal's morning evaluation result and emit `signal_evaluated`."""
+    state, d, day = env["state"], env["d"], env["state"]["day"]
+    seat, sid = tkey
+    m = state["seat"][seat]["auto"]["machine"]
+    sig = m["signals"][sid]
+    prev_val = env["old_values"][tkey]
+    sig["prev_value"] = prev_val
+    sig["prev_eid"] = env["old_eids"][tkey]
+    if budget_hit:
+        m["budget_hit"] = True
+    if err is None:
+        if val is MISSING:
+            err = "referenced signal is missing or broken"
+        elif not (isinstance(val, bool) or _is_int(val)):
+            err = f"signal expression must evaluate to bool or int, got {type(val).__name__}"
+    if err is not None:
+        sig["value"] = None
+        sig["live_value"] = None
+        sig["broken"] = True
+        sig["error"] = str(err)[:200]
+        sig["cycle_fallback"] = bool(cycle_used)
+        sig["rose"] = False
+        sig["fresh"] = False
+        bval, num = False, None
+    else:
+        sig["value"] = val
+        sig["live_value"] = val
+        sig["broken"] = False
+        sig["error"] = ""
+        sig["cycle_fallback"] = bool(cycle_used)
+        sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
+        sig["fresh"] = False
+        bval = val if isinstance(val, bool) else (val > 0)
+        num = None if isinstance(val, bool) else val
+    m["nodes_used"] += spent
+    pub = public_signal_ref(seat, sid)
+    eid = d.event("signals", "signal_evaluated", seat,
+                  signal=pub, name=sig["name"], kind="computed", version=sig["version"],
+                  value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
+                  cycle_fallback=sig["cycle_fallback"], broken=sig["broken"], error=sig["error"],
+                  eval_nodes=spent, reads=reads_log)
+    sig["eval_eid"] = eid or ""
+    env["evaluated_today"].add(tkey)
+    return sig
+
+
 def evaluate(expr, ctx):
-    """Iteratively evaluate a validated expression under `ctx`.
+    """Iteratively evaluate a validated expression under `ctx` (zero Python recursion, including across signal chains).
 
     Charges 1 node per visited AST node against `ctx.budget` (raising `BudgetExceeded` on overflow).
-    Short-circuits `and`, `or`, `if`, and `default`. Supports `first_seat` and `count_seats` iteratively.
+    Short-circuits `and`, `or`, `if`, and `default`. Supports `first_seat`, `count_seats`, and cross-agent
+    computed signal chains iteratively on the explicit `frames` stack.
     """
     frames = [("eval", expr)]
     values = []
     this_seat = None
-    seats = ctx.state["seats"]
+    state = ctx.state
+    seats = state["seats"]
+    day = state["day"]
+    env = ctx.signal_env
+    cur_sig = env.get("root_sig") if env else None
+    active_sigs = {cur_sig} if cur_sig is not None else set()
+    cycle_used = False
+    orig_seat, orig_reserves, orig_budget, orig_reads = ctx.seat, ctx.reserves, ctx.budget, ctx.reads
 
-    while frames:
-        frame = frames.pop()
-        tag = frame[0]
-
-        if tag == "eval":
-            ctx.nodes_used += 1
-            if ctx.nodes_used > ctx.budget:
-                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
-            node = frame[1]
-            if not isinstance(node, list):
-                values.append(node)
-                continue
-            op = node[0]
-            args = node[1:]
-            if op == "and":
-                frames.append(("and", args, 1, False))
-                frames.append(("eval", args[0]))
-            elif op == "or":
-                frames.append(("or", args, 1, False))
-                frames.append(("eval", args[0]))
-            elif op == "if":
-                frames.append(("if", args[1], args[2]))
-                frames.append(("eval", args[0]))
-            elif op == "default":
-                frames.append(("default", args[1]))
-                frames.append(("eval", args[0]))
-            elif op in _SEAT_LOOPS:
-                if not seats:
-                    values.append(None if op == "first_seat" else 0)
-                else:
-                    saved = this_seat
-                    this_seat = seats[0]
-                    frames.append(("seat_loop", op, args[0], 0, 0, saved))
-                    frames.append(("eval", args[0]))
-            else:
-                frames.append(("apply", op, len(args)))
-                for arg in reversed(args):
-                    frames.append(("eval", arg))
-
-        elif tag == "apply":
-            _, op, argc = frame
-            if argc:
-                arg_vals = values[-argc:]
-                del values[-argc:]
-            else:
-                arg_vals = []
-            values.append(_eval_eager(op, arg_vals, ctx, this_seat))
-
-        elif tag == "and":
-            _, args, idx, had_missing = frame
-            v = values.pop()
-            if v is MISSING:
-                had_missing = True
-            else:
-                if not _check_bool(v, "and"):
-                    values.append(False)
-                    continue
-            if idx < len(args):
-                frames.append(("and", args, idx + 1, had_missing))
-                frames.append(("eval", args[idx]))
-            else:
-                values.append(MISSING if had_missing else True)
-
-        elif tag == "or":
-            _, args, idx, had_missing = frame
-            v = values.pop()
-            if v is MISSING:
-                had_missing = True
-            else:
-                if _check_bool(v, "or"):
-                    values.append(True)
-                    continue
-            if idx < len(args):
-                frames.append(("or", args, idx + 1, had_missing))
-                frames.append(("eval", args[idx]))
-            else:
-                values.append(MISSING if had_missing else False)
-
-        elif tag == "if":
-            _, then_e, else_e = frame
-            cond = values.pop()
-            if cond is MISSING:
+    def _unwind_to_signal_frame(err_msg, is_budget=False):
+        """Unwind `frames` and `values` to the nearest enclosing signal-call frame. Returns True if handled."""
+        nonlocal cur_sig, cycle_used
+        while frames:
+            f = frames.pop()
+            ftag = f[0]
+            if ftag == "seat_loop":
+                pass
+            elif ftag == "exit_live_sig":
+                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, val_depth = f
+                active_sigs.discard(tkey)
+                cur_sig = saved_sig
+                ctx.seat, ctx.reserves = saved_seat, saved_reserves
+                del values[val_depth:]
+                if is_budget:
+                    return False                             # BudgetExceeded aborts caller's live evaluation
+                ctx.record_read("signal", ref=pub_t, mode="live_sig", broken=True)
                 values.append(MISSING)
-            else:
-                frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
+                return True
+            elif ftag == "finish_morning_sig":
+                _, tkey, mode_ret, pub_t, saved_sig, saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads, saved_cycle, val_depth = f
+                active_sigs.discard(tkey)
+                spent = ctx.nodes_used
+                child_reads = ctx.reads
+                _finalize_morning_signal(env, tkey, None, err_msg, is_budget, child_reads, spent, cycle_used)
+                cur_sig = saved_sig
+                ctx.seat, ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads = (
+                    saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads)
+                cycle_used = saved_cycle
+                del values[val_depth:]
+                tsig = state["seat"][tkey[0]]["auto"]["machine"]["signals"][tkey[1]]
+                if mode_ret == "rose":
+                    ctx.record_read("signal", ref=pub_t, mode="rose", value=False, value_day=day,
+                                    cause_eid=tsig["eval_eid"])
+                    values.append(False)
+                else:
+                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True, cause_eid=tsig["eval_eid"])
+                    values.append(MISSING)
+                return True
+        return False
 
-        elif tag == "default":
-            _, fallback = frame
-            v = values.pop()
-            if v is None or v is MISSING:
-                frames.append(("eval", fallback))
-            else:
-                values.append(v)
+    try:
+        while frames:
+            frame = frames.pop()
+            tag = frame[0]
 
-        elif tag == "seat_loop":
-            _, op, body, idx, count, saved = frame
-            v = values.pop()
-            matched = (v is True) if v is not MISSING else False
-            if v is not MISSING:
-                _check_bool(v, op)
-            if op == "first_seat":
-                if matched:
-                    this_seat = saved
-                    values.append(seats[idx])
+            if tag == "eval":
+                ctx.nodes_used += 1
+                if ctx.nodes_used > ctx.budget:
+                    if not _unwind_to_signal_frame(f"exceeded evaluation budget of {ctx.budget} nodes", is_budget=True):
+                        raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
                     continue
-                nxt = idx + 1
-                if nxt < len(seats):
-                    this_seat = seats[nxt]
-                    frames.append(("seat_loop", op, body, nxt, 0, saved))
-                    frames.append(("eval", body))
+                node = frame[1]
+                if not isinstance(node, list):
+                    values.append(node)
+                    continue
+                op = node[0]
+                args = node[1:]
+                if op == "and":
+                    frames.append(("and", args, 1, False))
+                    frames.append(("eval", args[0]))
+                elif op == "or":
+                    frames.append(("or", args, 1, False))
+                    frames.append(("eval", args[0]))
+                elif op == "if":
+                    frames.append(("if", args[1], args[2]))
+                    frames.append(("eval", args[0]))
+                elif op == "default":
+                    frames.append(("default", args[1]))
+                    frames.append(("eval", args[0]))
+                elif op in _SEAT_LOOPS:
+                    if not seats:
+                        values.append(None if op == "first_seat" else 0)
+                    else:
+                        saved = this_seat
+                        this_seat = seats[0]
+                        frames.append(("seat_loop", op, args[0], 0, 0, saved))
+                        frames.append(("eval", args[0]))
                 else:
-                    this_seat = saved
-                    values.append(None)
-            else:                                            # count_seats
-                if matched:
-                    count += 1
-                nxt = idx + 1
-                if nxt < len(seats):
-                    this_seat = seats[nxt]
-                    frames.append(("seat_loop", op, body, nxt, count, saved))
-                    frames.append(("eval", body))
-                else:
-                    this_seat = saved
-                    values.append(count)
+                    frames.append(("apply", op, len(args)))
+                    for arg in reversed(args):
+                        frames.append(("eval", arg))
 
-    return values[0]
+            elif tag == "apply":
+                _, op, argc = frame
+                if argc:
+                    arg_vals = values[-argc:]
+                    del values[-argc:]
+                else:
+                    arg_vals = []
+
+                if env is not None and op in ("sig", "prev", "rose", "sig_exists"):
+                    try:
+                        # Parse (owner, name)
+                        if any(a is MISSING for a in arg_vals):
+                            if op == "sig_exists":
+                                ctx.record_read("signal", ref="missing", mode="exists", value=False)
+                                values.append(False)
+                            elif op == "rose":
+                                values.append(False)
+                            else:
+                                values.append(MISSING)
+                            continue
+                        if len(arg_vals) == 1:
+                            if arg_vals[0] is None:
+                                if op == "sig_exists":
+                                    ctx.record_read("signal", ref="null", mode="exists", value=False)
+                                    values.append(False)
+                                elif op == "rose":
+                                    values.append(False)
+                                else:
+                                    values.append(MISSING)
+                                continue
+                            ref = _check_str(arg_vals[0], op)
+                            owner_raw, name = (ref.split("/", 1) if "/" in ref else (ctx.seat, ref))
+                        else:
+                            if arg_vals[0] is None or arg_vals[1] is None:
+                                if op == "sig_exists":
+                                    ctx.record_read("signal", ref="null", mode="exists", value=False)
+                                    values.append(False)
+                                elif op == "rose":
+                                    values.append(False)
+                                else:
+                                    values.append(MISSING)
+                                continue
+                            owner_raw, name = _check_str(arg_vals[0], op), _check_str(arg_vals[1], op)
+                        owner = ctx.resolve_seat_name(owner_raw)
+                        tsid, tsig = resolve_signal(state, owner, name) if owner is not None else (None, None)
+
+                        if op == "sig_exists":
+                            ref_str = public_signal_ref(owner, tsid) if tsig is not None else f"{owner or owner_raw}/{name}"
+                            ctx.record_read("signal", ref=ref_str, mode="exists", value=tsig is not None)
+                            values.append(tsig is not None)
+                            continue
+                        if tsig is None:
+                            ctx.record_read("signal", ref=f"{owner or owner_raw}/{name}", mode=op, missing=True)
+                            values.append(False if op == "rose" else MISSING)
+                            continue
+
+                        tkey = (owner, tsid)
+                        pub_t = public_signal_ref(owner, tsid)
+                        is_morning = env["mode"] == "morning"
+                        node_to_scc = env["node_to_scc"]
+                        cyclic_sccs = env["cyclic_sccs"]
+                        in_static_cycle = (cur_sig is not None and cur_sig in node_to_scc and tkey in node_to_scc
+                                           and node_to_scc[cur_sig] == node_to_scc[tkey]
+                                           and node_to_scc[tkey] in cyclic_sccs)
+                        in_cycle = in_static_cycle or (tkey in active_sigs)
+
+                        if op == "prev":
+                            val = env["old_values"].get(tkey)
+                            if val is None:
+                                val = tsig.get("initial", False)
+                            ctx.record_read("signal", ref=pub_t, mode="prev", value=val, value_day=day - 1,
+                                            cause_eid=env["old_eids"].get(tkey, ""))
+                            values.append(val)
+                            continue
+
+                        if op == "rose":
+                            if is_morning and tsig["kind"] == "computed" and in_cycle:
+                                cycle_used = True
+                                rval = bool(env["old_rose"].get(tkey, False))
+                                ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day - 1,
+                                                cause_eid=env["old_eids"].get(tkey, ""))
+                                values.append(rval)
+                            elif is_morning and tsig["kind"] == "computed" and tkey not in env["evaluated_today"]:
+                                # Resolve dynamic acyclic dependency on demand iteratively!
+                                om = state["seat"][owner]["auto"]["machine"]
+                                frames.append(("finish_morning_sig", tkey, "rose", pub_t, cur_sig, ctx.seat,
+                                               ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads, cycle_used, len(values)))
+                                active_sigs.add(tkey)
+                                cur_sig = tkey
+                                ctx.seat = owner
+                                ctx.reserves = om["reserves"]
+                                ctx.budget = max(0, NODE_BUDGET_PER_SEAT - om["nodes_used"])
+                                ctx.nodes_used = 0
+                                ctx.reads = []
+                                cycle_used = False
+                                frames.append(("eval", tsig["expr"]))
+                            else:
+                                rval = bool(tsig["rose"])
+                                ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day,
+                                                cause_eid=tsig["eval_eid"])
+                                values.append(rval)
+                            continue
+
+                        # op == "sig"
+                        if tsig["kind"] != "computed":
+                            if is_morning:
+                                val = tsig["value"]
+                                ceid = tsig["eval_eid"]
+                            elif owner == env["reader_seat"]:
+                                val = tsig["live_value"]
+                                ceid = tsig["last_write_eid"] if tsig["last_write_day"] == day else tsig["eval_eid"]
+                            else:
+                                val = tsig["value"]
+                                ceid = tsig["eval_eid"]
+                            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=ceid)
+                            values.append(val)
+                            continue
+
+                        # Computed signal read
+                        if in_cycle:
+                            if is_morning:
+                                cycle_used = True
+                            val = env["old_values"].get(tkey)
+                            if val is None:
+                                val = tsig.get("initial", False)
+                            ctx.record_read("signal", ref=pub_t, mode="cycle_prev", value=val, value_day=day - 1,
+                                            cause_eid=env["old_eids"].get(tkey, ""))
+                            values.append(val)
+                            continue
+
+                        if is_morning:
+                            if tkey in env["evaluated_today"]:
+                                if tsig["broken"]:
+                                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True,
+                                                    cause_eid=tsig["eval_eid"])
+                                    values.append(MISSING)
+                                else:
+                                    ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"],
+                                                    value_day=day, cause_eid=tsig["eval_eid"])
+                                    values.append(tsig["value"])
+                            else:
+                                # Dynamic acyclic dependency in morning pass: evaluate on demand iteratively!
+                                om = state["seat"][owner]["auto"]["machine"]
+                                frames.append(("finish_morning_sig", tkey, "sig", pub_t, cur_sig, ctx.seat,
+                                               ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads, cycle_used, len(values)))
+                                active_sigs.add(tkey)
+                                cur_sig = tkey
+                                ctx.seat = owner
+                                ctx.reserves = om["reserves"]
+                                ctx.budget = max(0, NODE_BUDGET_PER_SEAT - om["nodes_used"])
+                                ctx.nodes_used = 0
+                                ctx.reads = []
+                                cycle_used = False
+                                frames.append(("eval", tsig["expr"]))
+                            continue
+
+                        # Live policy evaluation of computed signal (iterative, shared budget, SCC-consistent!)
+                        om = state["seat"][owner]["auto"]["machine"]
+                        frames.append(("exit_live_sig", tkey, pub_t, cur_sig, ctx.seat, ctx.reserves, len(values)))
+                        active_sigs.add(tkey)
+                        cur_sig = tkey
+                        ctx.seat = owner
+                        ctx.reserves = om["reserves"]
+                        frames.append(("eval", tsig["expr"]))
+                        continue
+                    except EvalError as why:
+                        if not _unwind_to_signal_frame(str(why), is_budget=False):
+                            raise
+                        continue
+
+                try:
+                    values.append(_eval_eager(op, arg_vals, ctx, this_seat))
+                except EvalError as why:
+                    if not _unwind_to_signal_frame(str(why), is_budget=False):
+                        raise
+
+            elif tag == "exit_live_sig":
+                _, tkey, pub_t, saved_sig, saved_seat, saved_reserves, _ = frame
+                active_sigs.discard(tkey)
+                cur_sig = saved_sig
+                ctx.seat, ctx.reserves = saved_seat, saved_reserves
+                val = values.pop()
+                if val is MISSING or not (isinstance(val, bool) or _is_int(val)):
+                    ctx.record_read("signal", ref=pub_t, mode="live_sig", broken=True)
+                    values.append(MISSING)
+                else:
+                    ctx.record_read("signal", ref=pub_t, mode="live_sig", value=val, value_day=day)
+                    values.append(val)
+
+            elif tag == "finish_morning_sig":
+                _, tkey, mode_ret, pub_t, saved_sig, saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads, saved_cycle, _ = frame
+                active_sigs.discard(tkey)
+                val = values.pop()
+                spent = ctx.nodes_used
+                child_reads = ctx.reads
+                tsig = _finalize_morning_signal(env, tkey, val, None, False, child_reads, spent, cycle_used)
+                cur_sig = saved_sig
+                ctx.seat, ctx.reserves, ctx.budget, ctx.nodes_used, ctx.reads = (
+                    saved_seat, saved_reserves, saved_budget, saved_nodes, saved_reads)
+                cycle_used = saved_cycle
+                if mode_ret == "rose":
+                    rval = bool(tsig["rose"])
+                    ctx.record_read("signal", ref=pub_t, mode="rose", value=rval, value_day=day,
+                                    cause_eid=tsig["eval_eid"])
+                    values.append(rval)
+                elif tsig["broken"]:
+                    ctx.record_read("signal", ref=pub_t, mode="sig", broken=True, cause_eid=tsig["eval_eid"])
+                    values.append(MISSING)
+                else:
+                    ctx.record_read("signal", ref=pub_t, mode="sig", value=tsig["value"], value_day=day,
+                                    cause_eid=tsig["eval_eid"])
+                    values.append(tsig["value"])
+
+            elif tag == "and":
+                _, args, idx, had_missing = frame
+                v = values.pop()
+                if v is MISSING:
+                    had_missing = True
+                else:
+                    try:
+                        if not _check_bool(v, "and"):
+                            values.append(False)
+                            continue
+                    except EvalError as why:
+                        if not _unwind_to_signal_frame(str(why), is_budget=False):
+                            raise
+                        continue
+                if idx < len(args):
+                    frames.append(("and", args, idx + 1, had_missing))
+                    frames.append(("eval", args[idx]))
+                else:
+                    values.append(MISSING if had_missing else True)
+
+            elif tag == "or":
+                _, args, idx, had_missing = frame
+                v = values.pop()
+                if v is MISSING:
+                    had_missing = True
+                else:
+                    try:
+                        if _check_bool(v, "or"):
+                            values.append(True)
+                            continue
+                    except EvalError as why:
+                        if not _unwind_to_signal_frame(str(why), is_budget=False):
+                            raise
+                        continue
+                if idx < len(args):
+                    frames.append(("or", args, idx + 1, had_missing))
+                    frames.append(("eval", args[idx]))
+                else:
+                    values.append(MISSING if had_missing else False)
+
+            elif tag == "if":
+                _, then_e, else_e = frame
+                cond = values.pop()
+                if cond is MISSING:
+                    values.append(MISSING)
+                else:
+                    try:
+                        frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
+                    except EvalError as why:
+                        if not _unwind_to_signal_frame(str(why), is_budget=False):
+                            raise
+
+            elif tag == "default":
+                _, fallback = frame
+                v = values.pop()
+                if v is None or v is MISSING:
+                    frames.append(("eval", fallback))
+                else:
+                    values.append(v)
+
+            elif tag == "seat_loop":
+                _, op, body, idx, count, saved = frame
+                v = values.pop()
+                if v is not MISSING:
+                    try:
+                        _check_bool(v, op)
+                    except EvalError as why:
+                        this_seat = saved
+                        if not _unwind_to_signal_frame(str(why), is_budget=False):
+                            raise
+                        continue
+                matched = (v is True)
+                if op == "first_seat":
+                    if matched:
+                        this_seat = saved
+                        values.append(seats[idx])
+                        continue
+                    nxt = idx + 1
+                    if nxt < len(seats):
+                        this_seat = seats[nxt]
+                        frames.append(("seat_loop", op, body, nxt, 0, saved))
+                        frames.append(("eval", body))
+                    else:
+                        this_seat = saved
+                        values.append(None)
+                else:                                        # count_seats
+                    if matched:
+                        count += 1
+                    nxt = idx + 1
+                    if nxt < len(seats):
+                        this_seat = seats[nxt]
+                        frames.append(("seat_loop", op, body, nxt, count, saved))
+                        frames.append(("eval", body))
+                    else:
+                        this_seat = saved
+                        values.append(count)
+
+        if env is not None and env["mode"] == "morning":
+            env["root_cycle_used"] = cycle_used
+        return values[0]
+    finally:
+        ctx.seat, ctx.reserves = orig_seat, orig_reserves
+        if env is not None and env["mode"] == "morning":
+            ctx.budget, ctx.reads = orig_budget, orig_reads
 
 
 # ---------------------------------------------------------------- M3: signal networks
@@ -1071,7 +1407,9 @@ def new_machine():
         "pending_patch": None,
         "wake_pending": None,
         "nodes_used": 0,
+        "nodes_used_yesterday": 0,
         "budget_hit": False,
+        "budget_hit_yesterday": False,
         "history": {},
     }
 
@@ -1151,7 +1489,7 @@ def validate_signal_patch(state, seat, patch):
         if raw_id is not None and (not isinstance(raw_id, str) or not SIG_ID_RE.fullmatch(raw_id)):
             raise InvalidMachine(f"invalid signal id {raw_id!r}")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
-            raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-40 ASCII letters, digits, '-' or '_'")
+            raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-120 ASCII letters, digits, '-' or '_'")
         # Find target existing signal by id, else by name
         target_sid = None
         if raw_id is not None:
@@ -1484,6 +1822,8 @@ def signal_pass(state, d):
     for seat in state["seats"]:
         m = state["seat"][seat]["auto"].get("machine")
         if m:
+            m["nodes_used_yesterday"] = m["nodes_used"]
+            m["budget_hit_yesterday"] = m["budget_hit"]
             m["nodes_used"] = 0
             m["budget_hit"] = False
             m["paused"] = []
@@ -1550,166 +1890,86 @@ def signal_pass(state, d):
             sig["eval_eid"] = eid or ""
             evaluated_today.add((seat, sid))
 
-    # Step B & C: Evaluate computed signals in SCC topological order
+    # Step B & C: Evaluate computed signals in SCC topological order (with iterative on-demand dynamic resolution)
     ordered_sccs, cyclic_sccs, node_to_scc = _signal_schedule(state)
+    # Persist the morning SCC graph on `today` so live policy reads reuse the exact same cycle classification (#4)
+    if "today" in state:
+        state["today"]["signal_graph"] = {
+            "node_to_scc": {f"{s}/{sid}": ci for (s, sid), ci in node_to_scc.items()},
+            "cyclic_sccs": sorted(cyclic_sccs),
+            "old_values": {f"{s}/{sid}": v for (s, sid), v in old_values.items()},
+            "old_rose": {f"{s}/{sid}": v for (s, sid), v in old_rose.items()},
+            "old_eids": {f"{s}/{sid}": v for (s, sid), v in old_eids.items()},
+        }
+    morning_env = {
+        "mode": "morning", "state": state, "d": d,
+        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
+        "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
+        "evaluated_today": evaluated_today, "root_sig": None, "root_cycle_used": False,
+    }
     for comp in ordered_sccs:
         for seat, sid in comp:
+            tkey = (seat, sid)
+            if tkey in evaluated_today:
+                continue                                     # already evaluated on demand by a dynamic reader!
             m = state["seat"][seat]["auto"]["machine"]
             sig = m["signals"][sid]
-            u_scc = node_to_scc[(seat, sid)]
-            prev_val = old_values[(seat, sid)]
-            sig["prev_value"] = prev_val
-            sig["prev_eid"] = old_eids[(seat, sid)]
-            cycle_used = [False]
-            reads_log = []
-
-            def read_sig(owner, name, mode, ctx, _u_scc=u_scc, _cycle=cycle_used, _rlog=reads_log):
-                tsid, tsig = resolve_signal(state, owner, name)
-                if mode == "exists":
-                    return tsig is not None
-                if tsig is None:
-                    _rlog.append({"ref": f"{owner}/{name}", "mode": mode, "missing": True})
-                    return MISSING
-                tkey = (owner, tsid)
-                pub_t = public_signal_ref(owner, tsid)
-                in_cycle = (tkey in node_to_scc and node_to_scc[tkey] == _u_scc and _u_scc in cyclic_sccs)
-                use_prev = (mode == "prev") or in_cycle or (tkey not in evaluated_today)
-                if in_cycle or (mode != "prev" and tkey not in evaluated_today):
-                    _cycle[0] = True
-                if mode == "rose":
-                    rval = bool(old_rose[tkey]) if use_prev else bool(tsig["rose"])
-                    _rlog.append({"ref": pub_t, "mode": "rose", "value": rval,
-                                  "value_day": day - 1 if use_prev else day,
-                                  "cause_eid": old_eids[tkey] if use_prev else tsig["eval_eid"]})
-                    return rval
-                if use_prev:
-                    val = old_values[tkey]
-                    if val is None:
-                        val = tsig.get("initial", False)
-                    _rlog.append({"ref": pub_t, "mode": "prev" if mode == "prev" else "cycle_prev",
-                                  "value": val, "value_day": day - 1, "cause_eid": old_eids[tkey]})
-                    return val
-                if tsig["broken"]:
-                    _rlog.append({"ref": pub_t, "mode": "sig", "broken": True, "cause_eid": tsig["eval_eid"]})
-                    return MISSING
-                _rlog.append({"ref": pub_t, "mode": "sig", "value": tsig["value"],
-                              "value_day": day, "cause_eid": tsig["eval_eid"]})
-                return tsig["value"]
-
+            morning_env["root_sig"] = tkey
+            morning_env["root_cycle_used"] = False
             remaining = max(0, NODE_BUDGET_PER_SEAT - m["nodes_used"])
             ctx = EvalContext(state, seat, budget=remaining, reserves=m["reserves"],
-                              read_signal=read_sig, trace_reads=True)
-            before_nodes = ctx.nodes_used
+                              signal_env=morning_env, trace_reads=True)
+            val, err, bhit = None, None, False
             try:
                 val = evaluate(sig["expr"], ctx)
-                if val is MISSING:
-                    raise EvalError("referenced signal is missing or broken")
-                if not (isinstance(val, bool) or _is_int(val)):
-                    raise EvalError(f"signal expression must evaluate to bool or int, got {type(val).__name__}")
-                sig["value"] = val
-                sig["live_value"] = val
-                sig["broken"] = False
-                sig["error"] = ""
-                sig["cycle_fallback"] = cycle_used[0]
-                sig["rose"] = False if sig["fresh"] else (_truthy(val) and not _truthy(prev_val))
-                sig["fresh"] = False
-                bval = val if isinstance(val, bool) else (val > 0)
-                num = None if isinstance(val, bool) else val
             except BudgetExceeded as why:
-                m["budget_hit"] = True
-                sig["value"] = None
-                sig["live_value"] = None
-                sig["broken"] = True
-                sig["error"] = str(why)[:200]
-                sig["cycle_fallback"] = cycle_used[0]
-                sig["rose"] = False
-                sig["fresh"] = False
-                bval, num = False, None
+                err, bhit = str(why), True
             except EvalError as why:
-                sig["value"] = None
-                sig["live_value"] = None
-                sig["broken"] = True
-                sig["error"] = str(why)[:200]
-                sig["cycle_fallback"] = cycle_used[0]
-                sig["rose"] = False
-                sig["fresh"] = False
-                bval, num = False, None
+                err = str(why)
+            _finalize_morning_signal(morning_env, tkey, val, err, bhit, ctx.reads,
+                                     ctx.nodes_used, morning_env["root_cycle_used"])
 
-            spent = ctx.nodes_used - before_nodes
-            m["nodes_used"] += spent
-            pub = public_signal_ref(seat, sid)
-            eid = d.event("signals", "signal_evaluated", seat,
-                          signal=pub, name=sig["name"], kind="computed", version=sig["version"],
-                          value=bval, number=num, rose=sig["rose"], prev_value=prev_val,
-                          cycle_fallback=sig["cycle_fallback"], broken=sig["broken"], error=sig["error"],
-                          eval_nodes=spent, reads=reads_log)
-            sig["eval_eid"] = eid or ""
-            evaluated_today.add((seat, sid))
+
+def make_live_signal_env(state, reader_seat):
+    """Build the iterative live signal environment for `policies` phase, reusing the morning SCC graph."""
+    sg = (state.get("today") or {}).get("signal_graph")
+    if sg is not None:
+        node_to_scc = {tuple(k.split("/", 1)): ci for k, ci in sg["node_to_scc"].items()}
+        cyclic_sccs = set(sg["cyclic_sccs"])
+        old_values = {tuple(k.split("/", 1)): v for k, v in sg["old_values"].items()}
+        old_rose = {tuple(k.split("/", 1)): v for k, v in sg["old_rose"].items()}
+        old_eids = {tuple(k.split("/", 1)): v for k, v in sg["old_eids"].items()}
+    else:
+        _, cyclic_sccs, node_to_scc = _signal_schedule(state)
+        old_values, old_rose, old_eids = {}, {}, {}
+        for s in state["seats"]:
+            m = state["seat"][s]["auto"].get("machine")
+            if not m:
+                continue
+            for sid, sig in m["signals"].items():
+                old_values[(s, sid)] = sig["prev_value"]
+                old_rose[(s, sid)] = sig["rose"]
+                old_eids[(s, sid)] = sig["prev_eid"]
+    return {
+        "mode": "live", "state": state, "reader_seat": reader_seat,
+        "node_to_scc": node_to_scc, "cyclic_sccs": cyclic_sccs,
+        "old_values": old_values, "old_rose": old_rose, "old_eids": old_eids,
+        "evaluated_today": set(), "root_sig": None,
+    }
 
 
 def make_live_signal_reader(state, reader_seat):
-    """Live signal reader for `policies` phase:
-    - Writable signals: owner sees `live_value` (same-day writes immediately); other seats see morning `value`.
-    - Computed signals: `sig` evaluates live against current state (falling back to prev_value on cycles);
-      `prev` returns previous-day value; `rose` returns morning `rose`.
-    """
-    active_computed = set()
-    day = state["day"]
+    """Backward-compatible wrapper returning a live signal reader helper (iterative under the hood)."""
+    env = make_live_signal_env(state, reader_seat)
 
     def read_sig(owner, name, mode, ctx):
-        tsid, tsig = resolve_signal(state, owner, name)
-        if mode == "exists":
-            return tsig is not None
-        if tsig is None:
-            ctx.record_read("signal", ref=f"{owner}/{name}", mode=mode, missing=True)
-            return MISSING
-        pub_t = public_signal_ref(owner, tsid)
-        if mode == "rose":
-            val = bool(tsig["rose"])
-            ctx.record_read("signal", ref=pub_t, mode="rose", value=val, value_day=day, cause_eid=tsig["eval_eid"])
-            return val
-        if mode == "prev":
-            val = tsig["prev_value"] if tsig["prev_value"] is not None else tsig.get("initial", False)
-            ctx.record_read("signal", ref=pub_t, mode="prev", value=val, value_day=day - 1, cause_eid=tsig["prev_eid"])
-            return val
-        # mode == "sig"
-        if tsig["kind"] != "computed":
-            if owner == reader_seat:
-                val = tsig["live_value"]
-                ceid = tsig["last_write_eid"] if tsig["last_write_day"] == day else tsig["eval_eid"]
-            else:
-                val = tsig["value"]
-                ceid = tsig["eval_eid"]
-            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=ceid)
-            return val
-        # Computed signal: evaluate live, using active_computed to prevent cycles
-        tkey = (owner, tsid)
-        if tkey in active_computed:
-            val = tsig["prev_value"] if tsig["prev_value"] is not None else tsig.get("initial", False)
-            ctx.record_read("signal", ref=pub_t, mode="cycle_prev", value=val, value_day=day - 1,
-                            cause_eid=tsig["prev_eid"])
-            return val
-        active_computed.add(tkey)
-        try:
-            sub_ctx = EvalContext(state, owner, budget=max(0, ctx.budget - ctx.nodes_used),
-                                  reserves=state["seat"][owner]["auto"]["machine"]["reserves"],
-                                  read_signal=read_sig, trace_reads=ctx.trace_reads)
-            val = evaluate(tsig["expr"], sub_ctx)
-            ctx.nodes_used += sub_ctx.nodes_used
-            if ctx.nodes_used > ctx.budget:
-                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
-            if ctx.trace_reads:
-                ctx.reads.extend(sub_ctx.reads)
-            if val is MISSING:
-                ctx.record_read("signal", ref=pub_t, mode="sig", broken=True)
-                return MISSING
-            ctx.record_read("signal", ref=pub_t, mode="sig", value=val, value_day=day, cause_eid=tsig["eval_eid"])
-            return val
-        except EvalError:
-            ctx.record_read("signal", ref=pub_t, mode="sig", broken=True)
-            return MISSING
-        finally:
-            active_computed.discard(tkey)
+        sub = EvalContext(state, reader_seat, budget=max(0, ctx.budget - ctx.nodes_used),
+                          reserves=ctx.reserves, signal_env=env, trace_reads=ctx.trace_reads)
+        val = evaluate([mode, owner, name], sub)
+        ctx.nodes_used += sub.nodes_used
+        if ctx.trace_reads:
+            ctx.reads.extend(sub.reads)
+        return val
 
     return read_sig
 
@@ -1769,6 +2029,8 @@ def validate_action_list(steps, switches=None, allow_empty=False):
         raise InvalidMachine("action list must be a list")
     if not allow_empty and not steps:
         raise InvalidMachine("rule 'do' must contain at least one action")
+    if len(steps) > MAX_EXPR_NODES:
+        raise InvalidMachine(f"action list exceeds {MAX_EXPR_NODES} steps")
     btypes = _building_types(switches)
     for i, step in enumerate(steps):
         if not isinstance(step, list) or not step or not isinstance(step[0], str):
@@ -1785,6 +2047,19 @@ def validate_action_list(steps, switches=None, allow_empty=False):
             items = args[0]
             if not isinstance(items, list) or not all(isinstance(x, str) and x.strip() for x in items):
                 raise InvalidMachine(f"step {i}: priority takes a list of building IDs or building types")
+            continue
+        if verb == "group_message":
+            if not isinstance(args[0], list) or not args[0]:
+                raise InvalidMachine(f"step {i}: group_message takes a non-empty list of seat expressions and text")
+            for j, rec_expr in enumerate(args[0]):
+                try:
+                    validate_expr(rec_expr, switches)
+                except InvalidExpr as why:
+                    raise InvalidMachine(f"step {i} recipient {j}: {why}") from None
+            try:
+                validate_expr(args[1], switches)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"step {i} text: {why}") from None
             continue
         if verb in ("flag", "raise_flag", "clear_flag"):
             if not isinstance(args[0], str) or args[0] not in _VALID_FLAGS:
@@ -1971,7 +2246,8 @@ def _record_rule_history(m, rid, day, entry):
     m["history"][rid] = [h for h in hist if h["day"] > day - 3][-6:]
 
 
-def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, resolve_seat_fn):
+def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message, exec_post,
+                 resolve_seat_fn):
     """Execute E10 machine policies in seeded seat order (`state['today']['order']`) with live state reads.
 
     Each rule evaluates `when` live; if True runs `do`, if False runs `else` (if non-empty).
@@ -1989,6 +2265,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         hall_extra = hall_actions_of(state, seat)
         actions_left = max(0, R.ACTIONS_PER_DAY - used.get(seat, 0)) + hall_extra
         reserves = m["reserves"]
+        live_env = make_live_signal_env(state, seat)
 
         for rid in list(m["rule_order"]):
             rule = m["rules"].get(rid)
@@ -2004,7 +2281,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
 
             remaining = max(0, NODE_BUDGET_PER_SEAT - m["nodes_used"])
             ctx = EvalContext(state, seat, budget=remaining, actions_left=actions_left, hall_actions=hall_extra,
-                              reserves=reserves, read_signal=make_live_signal_reader(state, seat), trace_reads=True)
+                              reserves=reserves, signal_env=live_env, trace_reads=True)
             try:
                 cond = evaluate(rule["when"], ctx)
                 if cond is MISSING:
@@ -2035,6 +2312,10 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             steps = rule[branch]
             if not steps:
                 m["nodes_used"] += ctx.nodes_used
+                if ctx.reads:
+                    d.event("policies", "policy_evaluated", seat,
+                            policy=pub_rule, name=rule["name"], version=rule["version"],
+                            matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
                 continue
 
             # Emit parent `policy_fired` event before child events so chronological ordering has parent -> children,
@@ -2060,9 +2341,22 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                     break
                 ctx.actions_left = actions_left
                 try:
+                    # Meter every action step dispatch (prevents unmetered 0-arg step loops like 4,100 wakes!)
+                    ctx.nodes_used += 1
+                    if ctx.nodes_used > ctx.budget:
+                        raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+                    if is_econ:
+                        # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
+                        actions_left -= 1
                     # Evaluate arguments (except priority list and flag name literal)
                     if verb == "priority":
                         eval_args = [step[1]]
+                    elif verb == "group_message":
+                        recs = [evaluate(r, ctx) for r in step[1]]
+                        txt = evaluate(step[2], ctx)
+                        if any(v is MISSING for v in recs) or txt is MISSING:
+                            raise EvalError("action argument depends on a missing or broken signal")
+                        eval_args = [recs, txt]
                     elif verb in ("raise_flag", "clear_flag"):
                         eval_args = [step[1]]
                     elif verb == "flag":
@@ -2073,7 +2367,6 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                         raise EvalError("action argument depends on a missing or broken signal")
 
                     if is_econ:
-                        actions_left -= 1
                         if verb == "fill":
                             good = _check_str(eval_args[0], "fill")
                             max_q = _check_int(eval_args[1], "fill")
@@ -2087,7 +2380,8 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             req = eligible[0]
                             qty = req["tag"]["number"]
                             exec_action(d, seat, ["give", req["from"], good, qty], turn,
-                                        phase="policies", cause_eid=rule_eid, reserves=reserves)
+                                        phase="policies", cause_eid=rule_eid, reserves=reserves,
+                                        fill_msg_id=req["id"])
                             outflow_val += qty * R.PRICE[good]
                         else:
                             if any(v is None for v in eval_args):
@@ -2123,6 +2417,25 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             if num < 0 or num > R.MAX_QTY:
                                 raise EvalError(f"send number must be 0..{R.MAX_QTY}")
                             exec_send(d, seat, to, tag, good, num, pub_rule, cause_eid=rule_eid)
+                        elif verb == "tell":
+                            if eval_args[0] is None or eval_args[1] is None:
+                                raise EvalError("tell: recipient and text must be strings")
+                            exec_message(d, seat, _check_str(eval_args[0], "tell"), _check_str(eval_args[1], "tell"),
+                                         pub_rule, phase="policies", cause_eid=rule_eid)
+                        elif verb == "broadcast":
+                            if eval_args[0] is None:
+                                raise EvalError("broadcast: text must be a string")
+                            exec_message(d, seat, "all", _check_str(eval_args[0], "broadcast"),
+                                         pub_rule, phase="policies", cause_eid=rule_eid)
+                        elif verb == "group_message":
+                            recs, txt = eval_args
+                            if any(not isinstance(r, str) for r in recs) or not isinstance(txt, str):
+                                raise EvalError("group_message: recipients and text must be strings")
+                            exec_message(d, seat, recs, txt, pub_rule, phase="policies", cause_eid=rule_eid)
+                        elif verb == "post":
+                            if eval_args[0] is None:
+                                raise EvalError("post: text must be a string")
+                            exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=rule_eid)
                         elif verb == "compute":
                             if not A.on(state, "thrift"):
                                 raise EvalError("compute policies need thrift, which is switched off")
@@ -2130,7 +2443,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             if to_raw is None:
                                 raise EvalError("compute: recipient evaluated to null")
                             to = resolve_seat_fn(state, _check_str(to_raw, "compute"), sender=seat)
-                            hi = R.MAX_QTY if A.on(state, "value_first") else A.GRANT
+                            hi = INT_BOUND if A.on(state, "value_first") else A.GRANT
                             credits = _check_int(eval_args[1], "compute")
                             if not 1 <= credits <= hi:
                                 raise EvalError(f"compute credits must be 1..{hi}")
@@ -2195,6 +2508,11 @@ def _rule_signal_refs(rule, seat):
         for step in rule.get(branch, ()):
             verb = step[0].strip().lower()
             if verb == "priority":
+                continue
+            if verb == "group_message":
+                for rec_expr in step[1]:
+                    refs.extend(static_signal_refs(rec_expr, seat))
+                refs.extend(static_signal_refs(step[2], seat))
                 continue
             start = 2 if verb == "flag" else (len(step) if verb in ("raise_flag", "clear_flag") else 1)
             for arg in step[start:]:

@@ -16,6 +16,7 @@
 // Other causes (tax, upkeep, cost, refund, settled_escrow) are counted and reported, not animated.
 
 import type { ObserverEvent } from "../events.gen";
+import { agentName } from "../names";
 import type { Anchors, Point } from "./frame";
 
 export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
@@ -45,7 +46,12 @@ export interface Particle {
   span: number;
   /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model. */
   way?: { points: Point[]; upTo: number[]; cart: string; horse: number };
+  /** For a cart: what the flow is, in words and as facts. A pointer on the cart shows it. */
+  told?: { text: string; from: string; to: string; phase: string; by: "rule" | "agent"; order?: string; visit?: string };
 }
+
+/** A carted flow is drawn as the cart alone: what it carries shows when the cart is pointed at. The rest are icons. */
+export const showsIcon = (p: Particle): boolean => !p.way;
 
 /** How goods travel on the ground: the points of the path between two places, and the cart a seat sends. */
 export interface Carts {
@@ -87,7 +93,7 @@ export const particleSize = (qty: number): number => 1 + 0.5 * Math.log10(Math.m
 export const ribbonWidth = (value: number, max: number): number => 0.5 + 3.5 * Math.sqrt(value / Math.max(1, max));
 
 const ARC = 0.38, PULSE = 0.3, WINDOW = 0.5, LEAD = 0.02;
-/** How high a cart's goods icon rides above the ground. */
+/** How high above the ground a cart is picked and its hover label rides (a cart draws no goods icon). */
 export const CART_ICON = 1.5;
 const CART_WINDOW = 0.22, CART_SPAN = 0.64; // LEAD + CART_WINDOW + CART_SPAN stays under SETTLE
 
@@ -152,7 +158,15 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     // for a trader. What comes back (coin, a payout, returned goods) is drawn as an icon in the air.
     const way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
       : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
-    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift, way });
+    let told: Particle["told"];
+    if (way && e.seat) {
+      const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`, by = e.phase === "policies" ? "rule" : "agent";
+      const sender = `${agentName(e.seat)}${by === "rule" ? "'s rule" : ""}`;
+      told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
+        : kind === "escrow_in" ? { text: `${sender} → the market · ${amount} for commission ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
+        : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
+    }
+    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift, way, told });
     if (hub && home) {
       const out = from === home;
       const key = out ? `${e.seat}>${hub.key}` : `${hub.key}>${e.seat}`;

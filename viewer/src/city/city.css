@@ -73,6 +73,8 @@
 .city-key .k-cart { height: 9px; align-self: center; background: var(--muted); border-bottom: 3px dotted var(--ink); }
 .city-key .k-pawn { width: 8px; margin: 0 5px; height: 14px; background: var(--muted); border-radius: 4px 4px 1px 1px; }
 .city-card.wide { width: 264px; }
+.city-card .what { color: var(--muted); font-size: 13px; }
+.city-label-cart { z-index: 3; }
 .city-card h4 { margin: 10px 0 0; font: 600 14px var(--serif); }
 .city-card section { margin: 0; padding: 0; border: 0; background: none; }
 .city-card .hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
-import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE } from "../src/city/flows";
+import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
 import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
 import { addTrades, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
@@ -612,6 +612,15 @@ describe("the harbour, the carts and the agents", () => {
     expect(way.some((p, i) => i > 0 && Math.min(p[0], way[i - 1]![0]) - 1e-6 <= at.x && at.x <= Math.max(p[0], way[i - 1]![0]) + 1e-6)).toBe(true);
     expect(particleAt(gift, gift.start + gift.span * 0.5, { x: 0, y: 0, z: 0 })).toBe(particleAt(gift, gift.start + gift.span * 0.5, at)); // the clock alone
     expect(dayFlows(events, PHASES, anchors).particles.every((p) => !p.way)).toBe(true); // without carts: icons, as before
+    // A carted flow draws no goods icon: the cart says what it carries when pointed at. The coin that comes back
+    // has no cart, so it keeps its floating icon.
+    expect(flows.particles.map(showsIcon)).toEqual([false, false, true, false]);
+    expect(dayFlows(events, PHASES, anchors).particles.every(showsIcon)).toBe(true);
+    expect(flows.particles.map((p) => p.told?.text)).toEqual(["Agent-3 → Agent-1 · 5 bread", "Agent-2 → the docks · sells 2 bread", undefined,
+      "Agent-4 → the market · 1 cloth for commission o1"]);
+    const ruled = dayFlows([flow("S00", "policies", { cause: "give", item: "bread", qty: -5, counterpart: "S01" })],
+      ["open", "policies"], anchors, {}, { way: points, cart: () => "c" }).particles[0]!;
+    expect(ruled.told).toMatchObject({ text: "Agent-1's rule → Agent-2 · 5 bread", by: "rule", phase: "policies", from: "S00", to: "S01" });
   });
 
   it("stands a pawn per agent on its own hex, lays it down see-through while the agent sleeps, and rings it when woken or failed", () => {

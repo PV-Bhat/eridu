@@ -12,7 +12,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "./daylight";
-import { particleAt, particleSize, ribbonWidth, SETTLE, type DayFlows } from "./flows";
+import { particleAt, particleSize, ribbonWidth, SETTLE, showsIcon, type DayFlows } from "./flows";
 import { GOOD_COLOR, iconUrl } from "../icons";
 import type { Block, CityFrame, Instance, Label } from "./frame";
 import type { Bounds } from "./layout";
@@ -99,6 +99,9 @@ export class CityScene {
   private labelsDirty = true; // labels are placed again only when the camera or the labels changed
   private viewKey = "";
   private hover: string | null = null;
+  /** The carts on the road in the last frame, by the index of their flow: what a pointer can pick. */
+  private cartsNow: { index: number; x: number; z: number }[] = [];
+  private cartLabel = document.createElement("div");
   private selected: string | null = null;
   private focus = new Vector3();
   private zoom = 20;
@@ -136,6 +139,9 @@ export class CityScene {
     this.canvas.setAttribute("role", "img");
     this.canvas.setAttribute("aria-label", "The city. Drag to pan, scroll to zoom, arrow keys to pan, plus and minus to zoom, 0 to reset. Click a district for its card.");
     this.labelLayer.className = "city-labels";
+    this.cartLabel.className = "city-label city-label-cart hot";
+    this.cartLabel.style.display = "none";
+    this.labelLayer.append(this.cartLabel);
     host.append(this.canvas, this.labelLayer);
 
     this.scene.add(this.sun, this.sun.target, this.ambient, this.groups.always, this.groups.near, this.groups.detail, this.groups.far);
@@ -534,6 +540,17 @@ export class CityScene {
    */
   private pick(px: number, py: number): string | null {
     const v = new Vector3();
+    // A cart on the road comes first: it is small, it moves, and it is what the eye follows.
+    if (this.mode === "near") {
+      const reach = Math.max(14, 1.1 * this.zoom);
+      let cart = -1, near = reach;
+      for (const c of this.cartsNow) {
+        this.project(v.set(c.x, 0.4, c.z), v);
+        const d = Math.hypot(v.x - px, v.y - py);
+        if (d < near) [cart, near] = [c.index, d];
+      }
+      if (cart >= 0) return `flow:${cart}`;
+    }
     let best: string | null = null, bestD = 1;
     for (const [key, e] of this.labels) {
       if (e.kind === "annex" || e.kind === "plaza" || (FINE.has(e.kind) && this.mode === "far")) continue;
@@ -564,6 +581,23 @@ export class CityScene {
       this.focus.set(e.at.x, 0, e.at.z);
       this.invalidate();
     }
+  }
+
+  /** The label of the cart under the pointer, or of the selected one: it rides with the cart while the cart is on the road. */
+  private placeCartLabel(mode: ZoomMode) {
+    const key = this.hover?.startsWith("flow:") ? this.hover : this.selected?.startsWith("flow:") ? this.selected : null;
+    const index = key ? Number(key.slice(5)) : -1;
+    const cart = mode === "near" ? this.cartsNow.find((c) => c.index === index) : undefined;
+    const text = cart ? this.flows?.particles[index]?.told?.text : undefined;
+    if (!cart || !text) {
+      this.cartLabel.style.display = "none";
+      return;
+    }
+    const v = new Vector3(cart.x, 1.5, cart.z);
+    this.project(v, v);
+    if (this.cartLabel.textContent !== text) this.cartLabel.textContent = text;
+    this.cartLabel.style.display = "";
+    this.cartLabel.style.transform = `translate(${v.x.toFixed(1)}px, ${v.y.toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   private point(which: "hover" | "selected", key: string | null) {
@@ -764,6 +798,7 @@ export class CityScene {
       this.ribbons.material.opacity = 0.85 * Math.min(1, (1 - u) / (1 - SETTLE)); // fades once the phase has settled
     }
     this.renderer.render(this.scene, cam);
+    this.placeCartLabel(mode);
     if (this.labelsDirty) {
       this.labelsDirty = false;
       this.placeLabels();
@@ -815,11 +850,11 @@ export class CityScene {
     const at: { x: number; y: number; z: number; yaw?: number } = { x: 0, y: 0, z: 0 };
     const unknown = ATLAS_GOODS.length - 1;
     let n = 0, carts = 0;
+    this.cartsNow.length = 0;
     for (const meshes of this.carts.values()) for (const m of meshes) m.count = 0;
     for (let i = first; i < end; i++) {
       const p = flows.particles[i]!;
       at.yaw = undefined;
-      let big = 1;
       const alpha = particleAt(p, u, at);
       if (alpha <= 0) continue;
       if (p.way && at.yaw !== undefined) {
@@ -828,14 +863,15 @@ export class CityScene {
           const size = 1.05 + 0.12 * Math.log10(Math.max(1, p.qty)), sin = Math.sin(at.yaw), cos = Math.cos(at.yaw);
           this.cart(p.way.cart, at.x - sin * 0.35 * size, at.z - cos * 0.35 * size, at.yaw, size);
           this.cart(HORSES[p.way.horse % HORSES.length]!, at.x + sin * 0.75 * size, at.z + cos * 0.75 * size, at.yaw, size);
-          big = 1.7; // the icon a cart carries is drawn larger: the icon, not the cart, says what moves
+          this.cartsNow.push({ index: i, x: at.x, z: at.z });
           carts++;
+          if (!showsIcon(p)) continue; // the cart alone: what it carries shows when it is pointed at
         } else at.y = 1.6; // no cart to carry it: the icon floats
       }
       xyz[n * 3] = at.x;
       xyz[n * 3 + 1] = at.y;
       xyz[n * 3 + 2] = at.z;
-      looks[n * 4] = particleSize(p.qty) * big;
+      looks[n * 4] = particleSize(p.qty);
       looks[n * 4 + 1] = this.rings && p.kind === "auto_gift" ? 1 : 0;
       looks[n * 4 + 2] = ATLAS_INDEX.get(p.item) ?? unknown;
       looks[n * 4 + 3] = alpha;

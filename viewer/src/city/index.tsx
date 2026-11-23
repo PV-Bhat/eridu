@@ -8,11 +8,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { GOOD_COLOR, GoodIcon } from "../icons";
 import { agentName, agentNames } from "../names";
-import { BuildingCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { BuildingCard, FlowCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
-import { appliedAt, dayFlows } from "./flows";
+import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, pathTiles, route, seedOf, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
@@ -143,6 +143,8 @@ export function CityView(props: {
   const [selected, setSelected] = useState<string | null>(null);
   const part = (prefix: string) => (selected?.startsWith(prefix) ? selected.slice(prefix.length) : null);
   const seat = part("district:") ?? part("pawn:"), building = part("building:"), order = part("order:"), trader = part("trader:");
+  const [carted, setCarted] = useState<Particle | null>(null);
+  const flowsRef = useRef<DayFlows | null>(null);
   const stockOf = part("yard:") ?? part("pile:")?.split(":")[0] ?? null; // a yard or one of its piles: that agent's stock
   const pathAt = part("path:");
   const [keyOpen, setKeyOpen] = useState(false);
@@ -203,7 +205,12 @@ export function CityView(props: {
     if (!host.current) return;
     try {
       scene.current = new CityScene(host.current, { onError: setSceneNote,
-        onSelect: setSelected });
+        onSelect: (key) => {
+          // A cart: keep the flow itself, so its card stays when the cart has arrived or the clock has moved on.
+          const flow = key?.startsWith("flow:") ? flowsRef.current?.particles[Number(key.slice(5))] : undefined;
+          setCarted(flow?.told ? flow : null);
+          setSelected(flow ? null : key);
+        } });
       if (import.meta.env.DEV) (window as unknown as { cityScene?: CityScene }).cityScene = scene.current; // for performance checks
     } catch (err) {
       setGlError(`WebGL is not available in this browser, so the city cannot be drawn. (${String(err instanceof Error ? err.message : err)})`);
@@ -268,13 +275,16 @@ export function CityView(props: {
       if (e.key !== "Escape") return;
       setKeyOpen(false);
       setNotesOpen(false);
+      setCarted(null);
       pick(null);
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
 
-  const close = () => pick(null);
+  const close = () => { setCarted(null); pick(null); };
+  flowsRef.current = flows;
+  useEffect(() => { setCarted(null); }, [run, day]); // a flow's card belongs to its day
   const notes = [...(shown?.notes ?? []), ...(frame?.warnings ?? [])];
   if (flows?.unplaced) notes.push(`${flows.unplaced} flows of this day name a building, seat or phase that is not in the export's layout and are not drawn.`);
   if (sceneNote) notes.push(sceneNote);
@@ -327,6 +337,7 @@ export function CityView(props: {
       {pathAt && trades && paths?.some((p) => `${p.q},${p.r}` === pathAt) && (
         <PathCard pairs={paths.find((p) => `${p.q},${p.r}` === pathAt)!.pairs} trades={trades} onClose={close} />
       )}
+      {carted?.told && <FlowCard item={carted.item} qty={carted.qty} told={carted.told} onClose={close} />}
       {order && state && <OrderCard id={order} state={state} onClose={close} />}
       {trader && state && <TraderCard id={trader} state={state} onClose={close} />}
     </div>
@@ -390,7 +401,7 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("trader")}ship: a trader (out at sea: on its way)</li>
         <li>{mark("commission")}crates at the market: commissions</li>
         <li><i class="k-path" />path: these places have traded</li>
-        <li><i class="k-cart" />cart: goods on the way</li>
+        <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}

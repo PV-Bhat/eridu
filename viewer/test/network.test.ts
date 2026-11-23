@@ -50,7 +50,9 @@ describe("the run summary", () => {
   });
 
   it("tells a policy's waking message from a manual one, and links the cascade across days", () => {
-    const snaps = [snap(0, {}), snap(1, {}), snap(2, {})];
+    const rules = { S00: { wake_rule: { signals: [], from: ["S02"], source: "any" } },
+      S01: { wake_rule: { signals: [], from: ["S00"], source: "manual" } } };
+    const snaps = [snap(0, {}), snap(1, rules), snap(2, {})];
     const events = [[], [tried(1),
       ev(1, "actions", "message_queued", "S00", { message: "m1", to: "S01", bytes: 3 }),
       ev(1, "policies", "message_queued", "S02", { message: "m2", to: "S01", bytes: 3 }),
@@ -68,6 +70,34 @@ describe("the run summary", () => {
     expect(up.map((l) => `${l.from.seat}:${l.from.what}@${l.from.day}`)).toContain("S02:fire:ping2@1");
     const kinds = new Set(sum.activity.map((a) => a.kind));
     expect(kinds.has("wake-policy") && kinds.has("wake-manual") && kinds.has("compute-returned")).toBe(true);
+  });
+});
+
+describe("proofs in the network", () => {
+  it("draws a message as shown only once a snapshot proves it, and unproved before", () => {
+    const shown = snap(2, {});
+    shown.messages = { m1: { id: "m1", from: "S00", day: 1, text: "x", broadcast: false, to: ["S01"], due: 2,
+      delivery: { S01: "shown" } } };
+    const queued = snap(1, {});
+    queued.messages = { m1: { ...shown.messages.m1!, delivery: { S01: "queued" } } };
+    const snaps = [snap(0, {}), queued, shown];
+    const events = [[], [tried(1), ev(1, "actions", "message_queued", "S00", { message: "m1", to: "S01", bytes: 1 })], [tried(2)]];
+    const sum = summarize(SEATS, snaps, events, {});
+    const kinds = (d: number) => buildNetwork(SEATS, snaps[d]!, sum, d, "overview").edges.map((e) => e.kind);
+    expect(kinds(1)).toEqual(["unproved"]);
+    expect(kinds(2)).toEqual(["talk"]);
+  });
+
+  it("links a stock rise only to flows that push toward its threshold", () => {
+    const lowSig = { id: "low", kind: "stock", good: "bread", op: "<", n: 5 };
+    const snaps = [snap(0, {}), snap(1, { S01: { signals: [lowSig] } }), snap(2, { S01: { signals: [lowSig] } })];
+    const events = [[], [tried(1),
+      ev(1, "actions", "resource_flow", "S01", { item: "bread", qty: 3, cause: "give", counterpart: "S00" }),
+      ev(1, "actions", "resource_flow", "S01", { item: "bread", qty: -6, cause: "give", counterpart: "S02" })],
+    [tried(2), ev(2, "signals", "signal_evaluated", "S01", { signal: "low", version: 1, value: true, number: 2, rose: true })]];
+    const sum = summarize(SEATS, snaps, events, {});
+    const into = sum.links.filter((l) => l.to.what === "rise:low").map((l) => l.from.seat);
+    expect(into).toEqual(["S01"]);                 // its own gift away, not S00's gift in
   });
 });
 

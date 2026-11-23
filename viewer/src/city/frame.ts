@@ -206,7 +206,9 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       put("box_B", at[0] - 1.3, 0.1, at[2] + 0.4, { scale: 2.4, tint: 0xffd66b, layer: "always" });
     }
     const when = open ? `open${v.close === null ? "" : ` to day ${v.close}`}` : `opens day ${v.open ?? "?"}`;
-    const buys = Object.entries(v.price).map(([g, p]) => `${g} at ${p}${v.quota[g] === undefined ? "" : ` (quota ${v.quota[g]})`}`);
+    const left = (g: string) => (v.quota[g] === undefined ? "" : !v.sold ? ` (quota ${v.quota[g]})`
+      : v.quota[g]! <= (v.sold[g] ?? 0) ? ` (sold out, quota ${v.quota[g]})` : ` (${v.quota[g]! - (v.sold[g] ?? 0)} of ${v.quota[g]} left)`);
+    const buys = Object.entries(v.price).map(([g, p]) => `${g} at ${p}${left(g)}`);
     labels.push({ key: `trader:${v.id}`, kind: "trader", x: at[0], y: 1.6, z: at[2], color: null, title: `Trader ${v.id} ${when}`,
       detail: buys.length ? `buys ${buys.join(", ")}` : "its announcement was not read" });
   }

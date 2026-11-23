@@ -65,6 +65,11 @@ export class Run {
     return p;
   }
 
+  /** Forget parsed event files (a view that keeps its own summary calls this); a later request fetches again. */
+  dropEvents() {
+    this.events.clear();
+  }
+
   async abortedEvents(day: number, tryNo: number): Promise<ObserverEvent[]> {
     const file = `observer/events/aborted/day-${String(day).padStart(3, "0")}-try-${tryNo}.jsonl`;
     const text = await this.fetchText(file);

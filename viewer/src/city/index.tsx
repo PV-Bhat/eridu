@@ -7,7 +7,7 @@ import type { ObserverEvent } from "../events.gen";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
-import { dayFlows, FLOW_KINDS, particleSize, SETTLE } from "./flows";
+import { appliedAt, dayFlows, endClock, FLOW_KINDS, particleSize, phaseClock } from "./flows";
 import { BLOCK_PER_WORKER, cityAnchors, cityFrame, STARVED, staticFrame, viewBounds } from "./frame";
 import { emptyLayout, extendLayout, type CityLayout } from "./layout";
 import { css, FAMILY_COLOR, FAMILY_LABEL, ITEM_COLOR, type Family } from "./looks";
@@ -27,9 +27,8 @@ type OkDay = Extract<CityDay, { status: "ok" }>;
 const dayFile = (kind: "snapshots" | "events", day: number) =>
   `observer/${kind}/day-${String(day).padStart(3, "0")}.${kind === "events" ? "jsonl" : "json"}`;
 
-// Per run: the layout of each day (the layout of the day before, extended) and the visits announced on each day.
+// Per run: the layout of each day (the layout of the day before, extended).
 const layouts = new WeakMap<Run, Map<number, CityLayout>>();
-const announced = new WeakMap<Run, Map<number, Promise<Visit[]>>>();
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const usable = (s: unknown): s is Snapshot => isRecord(s) && isRecord(s.buildings) && isRecord(s.seats) && isRecord(s.orders);
@@ -73,15 +72,13 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
     if (!prev) notes.push(`The snapshot of day ${day - 1} could not be read: the city shows this day's close in every phase.`);
     if (!snapshot.phases) notes.push("This snapshot has no phase state: after the first phase, the district totals are the day's close.");
   }
-  return { status: "ok", day, snapshot, prev, events: events.filter((e) => e.day === day), eventsBefore, visits: [], layout, notes };
-}
-
-/** The visits announced before a day. The export has no trader schedule, so this reads every earlier event file. */
-function visitsBefore(run: Run, day: number): Promise<Visit[]> {
-  const cache = announced.get(run) ?? announced.set(run, new Map()).get(run)!;
-  const days = Array.from({ length: day - 1 }, (_, i) => i + 1);
-  return Promise.all(days.map((d) => cache.get(d) ?? cache.set(d, run.dayEvents(d).then(visitsIn, () => [])).get(d)!))
-    .then((found) => found.flat());
+  // Exports from before draft 3 have no `traders` in their snapshots: the visits come from the earlier events.
+  let visits: Visit[] = [];
+  if (day > 1 && !(prev ?? snapshot).traders) {
+    const earlier = await Promise.all(Array.from({ length: day - 1 }, (_, i) => run.dayEvents(i + 1)));
+    visits = earlier.flatMap(visitsIn);
+  }
+  return { status: "ok", day, snapshot, prev, events: events.filter((e) => e.day === day), eventsBefore, visits, layout, notes };
 }
 
 function useCityDay(run: Run, day: number): CityDay {
@@ -89,14 +86,7 @@ function useCityDay(run: Run, day: number): CityDay {
   useEffect(() => {
     let live = true;
     setState({ status: "loading", day });
-    loadDay(run, day).then((s) => {
-      if (!live) return;
-      setState(s);
-      // The earlier event files can take a while: the city is drawn first, and the traders join it when they are known.
-      if (s.status === "ok" && day > 1) {
-        void visitsBefore(run, day).then((visits) => { if (live && visits.length) setState({ ...s, visits }); });
-      }
-    }, (err: unknown) => { if (live) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
+    loadDay(run, day).then((s) => { if (live) setState(s); }, (err: unknown) => { if (live) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
     return () => { live = false; };
   }, [run, day]);
   return state;
@@ -115,7 +105,7 @@ export function CityView({ run, day }: { run: Run; day: number }) {
   const [follow, setFollow] = useState(true);
   const [ownDay, setOwnDay] = useState(day);
   const shown = follow ? day : ownDay;
-  const [clock, setClock] = useState(0);
+  const [clock, setClock] = useState(endClock(phases.length));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [glError, setGlError] = useState<string | null>(null);
@@ -131,7 +121,10 @@ export function CityView({ run, day }: { run: Run; day: number }) {
   const phase = Math.max(0, Math.min(phases.length - 1, Math.floor(clock)));
   // The city shows a phase's results once its flows have landed, late in the phase. Before that it shows the state
   // the phase started from.
-  const applied = Math.min(phases.length, Math.floor(clock) + (clock - Math.floor(clock) >= SETTLE ? 1 : 0));
+  const applied = appliedAt(clock, phases.length);
+  const ended = clock >= phases.length;
+  // A day opened while paused shows its close, like every other view of that day.
+  useEffect(() => { if (!playing) setClock(endClock(phases.length)); }, [run, shown]);
   const ok = data.status === "ok" ? data : null;
   const layout = ok?.layout;
   const fixed = useMemo(() => layout && staticFrame(layout), [layout]);
@@ -207,20 +200,23 @@ export function CityView({ run, day }: { run: Run; day: number }) {
 
   return (
     <section class="city">
-      <h2>City · day {shown}{shown >= 1 && phases.length > 0 ? ` · ${phases[phase]}` : ""}</h2>
+      <h2>City · day {shown}{shown >= 1 && phases.length > 0 ? ` · ${ended ? "end of day" : phases[phase]}` : ""}</h2>
       <div class="city-controls">
         <button type="button" onClick={toggle} disabled={!canPlay} aria-pressed={playing}>{playing ? "Pause" : "Play phases"}</button>
         <label class="city-scrub">
           <span>Phase</span>
           <input type="range" min={0} max={Math.max(1, phases.length)} step={0.01} value={clock} disabled={!canPlay}
-            aria-valuetext={phases[phase] ?? "none"}
+            aria-valuetext={ended ? "end of day" : phases[phase] ?? "none"}
             onInput={(e) => { setPlaying(false); setClock(Number((e.target as HTMLInputElement).value)); }} />
         </label>
         <span class="city-phases" aria-hidden="true">
           {phases.map((p, i) => (
-            <button type="button" class={i === phase && canPlay ? "on" : ""} disabled={!canPlay} tabIndex={-1}
-              onClick={() => { setPlaying(false); setClock(i); }}>{p}</button>
+            <button type="button" class={i === phase && !ended && canPlay ? "on" : ""} disabled={!canPlay} tabIndex={-1}
+              title={`Early in ${p}: its flows in flight, the city as ${p} found it`}
+              onClick={() => { setPlaying(false); setClock(phaseClock(i)); }}>{p}</button>
           ))}
+          <button type="button" class={ended && canPlay ? "on" : ""} disabled={!canPlay} tabIndex={-1} title="The day's close"
+            onClick={() => { setPlaying(false); setClock(endClock(phases.length)); }}>end</button>
         </span>
         <label>Speed{" "}
           <select value={speed} onChange={(e) => setSpeed(Number((e.target as HTMLSelectElement).value))}>
@@ -260,7 +256,8 @@ export function CityView({ run, day }: { run: Run; day: number }) {
           {frame.counts.idle > 0 && `, ${frame.counts.idle} idle`}
           {frame.counts.starved > 0 && `, ${frame.counts.starved} starved`}.{" "}
           {shown >= 1 && phases.length > 0
-            && (applied === 0 ? `The city is as day ${shown - 1} closed. ` : `The city is as it was after ${phases[applied - 1]}. `)}
+            && (ended ? `The city is as day ${shown} closed. `
+              : `${applied > phase ? "End" : "Start"} of ${phases[phase]}: the city is as ${applied === 0 ? `day ${shown - 1} closed` : `it was after ${phases[applied - 1]}`}. `)}
           {shown < 1 ? "Day 0 is the start: it has no phases and no flows."
             : flows && drawnTotal + Object.keys(flows.notAnimated).length === 0 ? "This day has no resource flows in the export."
             : flows && <>Flows animated: {list(flows.drawn) || "none"}. Not animated: {list(flows.notAnimated) || "none"}.

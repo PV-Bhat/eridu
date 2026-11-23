@@ -50,7 +50,7 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
       </div>
       <main>
         {tab === "City" && <CityView run={run} day={day} />}
-        {tab === "Coordination network" && <NetworkView run={run} day={day} />}
+        {tab === "Coordination network" && <NetworkView run={run} day={day} onDay={setDay} />}
         {tab === "Health and Audit" && <HealthView run={run} h={h} />}
         {tab === "Economy" && <EconomyView run={run} day={day} />}
         {tab === "Communication" && <CommunicationView run={run} day={day} />}

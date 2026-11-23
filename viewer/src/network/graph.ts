@@ -8,7 +8,9 @@ import type { ActivityKind, Summary } from "./summary";
 
 export type NodeKind = "seat" | "signal" | "policy";
 export type StructureKind = "uses" | "composite" | "watches" | "listens" | "tether" | "adopted";
-export type EdgeKind = StructureKind | ActivityKind;
+/** Messages are edges only once a proved wake showed them; "unproved" ones (queued, expired, never shown) are apart. */
+export type MessageKind = "talk" | "policy-message" | "unproved";
+export type EdgeKind = StructureKind | ActivityKind | MessageKind;
 export type Mode = "detail" | "overview";
 export type Role = "supplier" | "watched" | "bank" | "waker";
 
@@ -98,7 +100,7 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
         `compute: balance ${auto.balance}${auto.bonus ? ` (+${auto.bonus} bonus)` : ""}, next effort ${auto.effort}`
           + (auto.plan ? `, plan ${JSON.stringify(auto.plan)}` : "") + (sd?.lost ? `, ${sd.lost} credits lost today` : ""),
         auto.flags.length ? `flags: ${auto.flags.join(", ")}` : "no flags",
-        sleep ? `asleep until ${String(sleep.until)} (since day ${sleep.since})` : "not sleeping tonight",
+        ...(sleep ? [`sleep set until ${String(sleep.until)} (since day ${sleep.since})`] : []),
         auto.wake_rule ? `wake rule: signals [${auto.wake_rule.signals.join(", ")}], messages from [${
           auto.wake_rule.from.join(", ")}] (${auto.wake_rule.source})` : "no wake rule",
         `${auto.signals.length} signals, ${auto.policies.length} policies`,
@@ -139,7 +141,7 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
     inactive = false) => {
     from = place(from);
     to = place(to);
-    if (!nodes.has(from) || !nodes.has(to) || (from === to && mode === "overview")) return;
+    if (!nodes.has(from) || !nodes.has(to) || from === to) return;   // a lifted id can meet its own seat
     const id = `${kind}:${from}->${to}`;
     const e = edges.get(id) ?? { id, from, to, kind, unit, total: 0, today: 0, armed: false };
     e.total += total;
@@ -180,6 +182,11 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
   for (const a of summary.activity) {                            // what happened, through today
     const total = a.cumulative[day] ?? 0;
     if (total > 0) edge(a.from, a.to, a.kind, a.unit, total, a.perDay[day] ?? 0);
+  }
+  for (const m of summary.messages) {                            // proved by the day's snapshot, or drawn as unproved
+    if (m.day > day) continue;
+    const proved = m.shown !== null && m.shown <= day;
+    edge(m.from, m.to, proved ? m.kind : "unproved", "messages", 1, m.day === day ? 1 : 0);
   }
 
   const t = summary.totals[day];
@@ -222,8 +229,9 @@ export function hubRoles(seats: string[], snap: Snapshot, summary: Summary, day:
   const bump = (r: Role, s: string, x: number) => val[r].set(s, (val[r].get(s) ?? 0) + x);
   for (const s of seats)
     for (const sig of snap.seats[s]?.auto?.signals ?? []) {
-      const read = sig.kind === "inbox" ? ((sig.from as string[]) ?? []) : sig.kind === "flag" || sig.kind === "listing"
-        ? [String(sig.seat)] : [];
+      const subscribed = snap.seats[s]?.subscribe ?? [];
+      const read = sig.kind === "inbox" ? ((sig.from as string[]) ?? []) : sig.kind === "flag"
+        || (sig.kind === "listing" && subscribed.includes(String(sig.seat))) ? [String(sig.seat)] : [];
       for (const r of read) if (r !== s) bump("watched", r, 1);
     }
   for (const a of summary.activity) {

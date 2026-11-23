@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
-import { dayFlows, particleAt, particleSize, ribbonWidth, SETTLE } from "../src/city/flows";
+import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE } from "../src/city/flows";
 import { cityAnchors, cityFrame, staticFrame } from "../src/city/frame";
 import { emptyLayout, extendLayout, layoutThrough } from "../src/city/layout";
-import { dayState, visitsIn, type Visit } from "../src/city/state";
+import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
 import type { Snapshot } from "../src/types";
@@ -18,11 +18,9 @@ async function fixtureDay(name: string, day: number) {
   const snaps: Snapshot[] = [];
   for (let d = 0; d <= day; d++) snaps.push(await run.snapshot(d));
   const layout = layoutThrough(run.manifest.seats, snaps.map((s) => s.buildings));
-  const visits: Visit[] = [];
-  for (let d = 1; d < day; d++) visits.push(...visitsIn(await run.dayEvents(d)));
   const phases = run.manifest.phases;
   const input = { day, prev: snaps[day - 1] ?? null, snapshot: snaps[day]!, events: day ? await run.dayEvents(day) : [],
-    eventsBefore: day > 1 ? await run.dayEvents(day - 1) : undefined, visits, phases };
+    eventsBefore: day > 1 ? await run.dayEvents(day - 1) : undefined, phases };
   const state = (applied: number) => dayState({ ...input, applied });
   const anchors = cityAnchors(layout, state(0), state(phases.length));
   const frame = (applied: number) => cityFrame({ layout, anchors, state: state(applied) });
@@ -213,6 +211,59 @@ describe("traders", () => {
     const last = await fixtureDay("proto-run", 11);
     expect(last.state(last.phases.length - 1).visits.some((v) => v.visit.id === "t2")).toBe(true);
     expect(last.state(last.phases.length).visits.some((v) => v.visit.id === "t2")).toBe(false);
+  });
+});
+
+describe("traders and the clock", () => {
+  it("shows the quota a trader has left, from the snapshot and the day's sales", async () => {
+    const d = await fixtureDay("proto-run", 9);
+    const t2 = (applied: number) => d.state(applied).visits.find((v) => v.visit.id === "t2")!.visit;
+    const sold = d.events.reduce((n, e) => n + (e.type === "trader_sale" && e.data.visit === "t2" && e.data.good === "bread" ? e.data.qty : 0), 0);
+    expect(sold).toBeGreaterThan(0);
+    expect(t2(d.after("actions") - 1).sold).toEqual(d.prev!.traders!.t2!.sold);
+    expect(t2(d.after("actions")).sold!.bread).toBe(d.prev!.traders!.t2!.sold.bread! + sold);
+    expect(t2(d.phases.length).sold).toEqual(d.snapshot.traders!.t2!.sold);
+    const label = (f: ReturnType<typeof d.frame>) => f.labels.find((l) => l.key === "trader:t2")!.detail;
+    expect(label(d.frame(0))).toContain("bread at 7 (24 of 24 left)");
+    // Day 10 starts with all of t2's bread sold.
+    const next = await fixtureDay("proto-run", 10);
+    expect(label(next.frame(0))).toContain("bread at 7 (sold out, quota 24)");
+    expect(label(next.frame(0))).toContain("clay at 2 (24 of 24 left)");
+  });
+
+  it("reads the visits of an export without `traders` from its earlier events, with the quota left unknown", async () => {
+    const d = await fixtureDay("proto-run", 10);
+    const bare = (s: Snapshot) => ({ ...s, traders: undefined });
+    const visits = [];
+    for (let day = 1; day < 10; day++) visits.push(...visitsIn(await d.run.dayEvents(day)));
+    const old = dayState({ ...d, prev: bare(d.prev!), snapshot: bare(d.snapshot), visits, applied: 0 });
+    expect(old.visits.map((v) => [v.visit.id, v.open, v.visit.sold])).toEqual([["t2", true, null], ["t3", false, null]]);
+    expect(d.state(0).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", true], ["t3", false]]);
+  });
+
+  it("opens a day on its close, and a phase button early in its phase", async () => {
+    const d = await fixtureDay("proto-run", 20);
+    const P = d.phases.length;
+    // The landing clock is the end of the day: the city is the day's snapshot, not the close of the day before.
+    expect(appliedAt(endClock(P), P)).toBe(P);
+    const landed = d.state(appliedAt(endClock(P), P));
+    for (const seat of d.run.manifest.seats) {
+      const s = d.snapshot.seats[seat]!;
+      expect(landed.seats[seat]!.money).toBe(s.coin - s.debt);
+    }
+    expect(landed.orders.filter((o) => o.status === "open").map((o) => o.id).sort())
+      .toEqual(Object.values(d.snapshot.orders).filter((o) => o.status === "open").map((o) => o.id).sort());
+    // A phase button lands inside its phase, before it settles: flows of the phase are in flight there.
+    d.phases.forEach((_, i) => {
+      expect(appliedAt(phaseClock(i), P)).toBe(i);
+      expect(phaseClock(i) - i).toBeLessThan(SETTLE);
+    });
+    const flows = dayFlows(d.events, d.phases, d.anchors);
+    const at = { x: 0, y: 0, z: 0 };
+    const [a, b] = flows.ranges[d.phases.indexOf("production")]!;
+    expect(flows.particles.slice(a, b).some((p) => particleAt(p, phaseClock(0), at) > 0)).toBe(true);
+    expect(appliedAt(0, P)).toBe(0);
+    expect(appliedAt(2 + SETTLE, P)).toBe(3);
   });
 });
 

@@ -71,8 +71,18 @@ export interface Link {
   note: string;
 }
 
-export type ActivityKind = "auto-gift" | "fill" | "policy-message" | "talk" | "compute" | "compute-returned"
-  | "wake-policy" | "wake-manual" | "wake-signal";
+export type ActivityKind = "auto-gift" | "fill" | "compute" | "compute-returned" | "wake-policy" | "wake-manual"
+  | "wake-signal";
+
+/** A direct message and its delivery proof: `shown` is the first day a proved wake showed it, null if never. */
+export interface Sent {
+  id: string;
+  kind: "talk" | "policy-message";
+  from: string;           // a node id: the sending policy, or the seat for manual talk
+  to: string;
+  day: number;
+  shown: number | null;
+}
 
 /** One activity edge with an amount per day (index = day); `unit` says what the amount counts. */
 export interface Activity {
@@ -93,6 +103,7 @@ export interface Summary {
   firings: Firing[][];                           // index = day
   links: Link[];
   activity: Activity[];
+  messages: Sent[];
   broadcasts: Record<string, number[]>;          // messages to all, per seat and day
   computeLost: Record<string, number[]>;
 }
@@ -165,6 +176,13 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     (snaps[day]?.seats[seat]?.auto?.policies ?? []).some((p) => p.id === pid);
   // messages of each day by id: sender, recipient, phase
   const sent: Map<string, { from: string; to: string; phase: string; day: number }>[] = [new Map()];
+  // the day each direct message was first shown to its recipient, from the snapshots' delivery proofs
+  const shownDay = new Map<string, number>();
+  for (let d = 1; d <= days; d++)
+    for (const [mid, m] of Object.entries(snaps[d]?.messages ?? {}))
+      if (!m.broadcast && !shownDay.has(mid) && m.delivery[m.to[0]!] === "shown") shownDay.set(mid, d);
+  const lastRise = new Map<string, number>();                    // "seat|signal" -> the latest day it rose
+  const messages: Sent[] = [];
 
   for (let d = 1; d <= days; d++) {
     const ev = events[d] ?? [];
@@ -196,11 +214,13 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         else {
           t.talk++;
           if (e.data.to === "all") broadcasts[e.seat!]![d] = (broadcasts[e.seat!]![d] ?? 0) + 1;
-          else add("talk", seatNode(e.seat!), seatNode(e.data.to), "messages", d, 1);
+          else messages.push({ id: e.data.message, kind: "talk", from: seatNode(e.seat!), to: seatNode(e.data.to), day: d,
+            shown: shownDay.get(e.data.message) ?? null });
         }
       } else if (e.type === "post_published") {
         t.talk++;
-      } else if (e.type === "resource_flow" && e.phase === "actions" && e.data.cause === "give" && e.data.qty < 0) {
+      } else if (e.type === "resource_flow" && e.phase === "actions" && (e.data.cause === "give" || e.data.cause === "take")
+        && e.data.qty < 0) {
         t.manualGifts++;
       } else if (e.type === "flag_changed") {
         t.flags++;
@@ -216,7 +236,9 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         t.refused++;
         continue;
       }
-      if (f.do === "send" && f.to) add("policy-message", from, seatNode(f.to), "messages", d, 1);
+      if (f.do === "send" && f.to && f.message)
+        messages.push({ id: f.message, kind: "policy-message", from, to: seatNode(f.to), day: d,
+          shown: shownDay.get(f.message) ?? null });
       if ((f.do === "give" || f.do === "fill") && f.to && f.item) {
         t.autoGifts++;
         add(f.do === "fill" ? "fill" : "auto-gift", from, seatNode(f.to), "reference value", d,
@@ -245,14 +267,18 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           const by = g.cause.slice("rule:message:".length);
           // the waking message: sent by `by` to this seat the day before (an earlier one would have woken it
           // earlier); the engine takes the lowest id, so manual messages (actions phase) come before policy ones
-          const cands = [...(sent[d - 1] ?? new Map()).entries()].filter(([, m]) => m.from === by && m.to === s)
+          const manualOnly = snaps[d - 1]?.seats[s]?.auto?.wake_rule?.source !== "any";
+          const cands = [...(sent[d - 1] ?? new Map()).entries()]
+            .filter(([, m]) => m.from === by && m.to === s && (!manualOnly || m.phase !== "policies"))
             .sort((a, b) => messageNumber(a[0]) - messageNumber(b[0]));
           const [mid, m] = cands[0] ?? [undefined, undefined];
           const byPolicy = m?.phase === "policies";
           const firing = byPolicy ? firings[d - 1]!.find((f) => f.message === mid) : undefined;
           wake = { cause: byPolicy ? "policy-message" : "manual-message", by, message: mid, firing };
           cell = byPolicy ? "woke-policy-message" : "woke-manual-message";
-          add(byPolicy ? "wake-policy" : "wake-manual", seatNode(by), seatNode(s), "wakes", d, 1);
+          add(byPolicy ? "wake-policy" : "wake-manual",
+            firing && hasPolicy(d - 1, by, firing.policy) ? `pol:${by}:${firing.policy}` : seatNode(by), seatNode(s),
+            "wakes", d, 1);
           links.push({
             from: firing ? { day: d - 1, seat: by, what: `fire:${firing.policy}` }
               : { day: d - 1, seat: by, what: `talk:${mid ?? "?"}` },
@@ -261,10 +287,10 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           });
         }
       }
-      if (failed.has(s)) cell = "failed";
+      if (failed.has(s)) cell = "failed";                       // the wake (and its cause) stays recorded
       if (cell === "asleep") t.asleep++;
       else if (cell !== "none") t.awake++;
-      if (cell === "woke-signal" || cell === "woke-policy-message" || cell === "woke-manual-message") t.ruleWakes++;
+      if (wake && wake.cause !== "scheduled") t.ruleWakes++;
       const own = fired.filter((f) => f.seat === s);
       seatDays[s]!.push({ cell, wake, effort: effort.get(s) ?? "", fired: own.filter((f) => f.outcome === "applied").length,
         refused: own.filter((f) => f.outcome === "refused").length, lost: computeLost[s]![d] ?? 0 });
@@ -278,19 +304,30 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       if (e.type !== "signal_evaluated" || !e.data.rose) continue;
       const b = e.seat!, sig = snap?.seats[b]?.auto?.signals.find((x) => x.id === e.data.signal);
       if (!sig) continue;
+      lastRise.set(`${b}|${sig.id}`, d);
       const to: Point = { day: d, seat: b, what: `rise:${sig.id}` };
-      for (const l of riseCauses(sig, b, d, ev, events[d - 1] ?? [], firings[d - 1] ?? [], sent[d - 2],
-        firings[d - 2] ?? []))
+      for (const l of riseCauses(sig, b, d, ev, events[d - 1] ?? [], firings[d - 1] ?? [], shownOn(d - 1, b)))
         links.push({ ...l, to });
     }
     for (const f of fired) {
       const pol = snap?.seats[f.seat]?.auto?.policies.find((p) => p.id === f.policy);
       if (!pol) continue;
-      const rose = ev.some((e) => e.type === "signal_evaluated" && e.seat === f.seat && e.data.signal === pol.when
-        && e.data.rose);
-      links.push({ from: { day: d, seat: f.seat, what: `rise:${pol.when}` }, to: { day: d, seat: f.seat, what: `fire:${f.policy}` },
-        proof: rose ? "proved" : "inferred", note: rose ? `${pol.when} rose, so ${f.policy} fired`
-          : `${pol.when} stayed true (level), so ${f.policy} fired` });
+      const val = ev.find((e) => e.type === "signal_evaluated" && e.seat === f.seat && e.data.signal === pol.when);
+      const rose = val?.type === "signal_evaluated" && val.data.rose;
+      const since = lastRise.get(`${f.seat}|${pol.when}`);
+      const what = f.outcome === "refused" ? `fired but was refused (${f.reason})` : "fired";
+      const to: Point = { day: d, seat: f.seat, what: `fire:${f.policy}` };
+      if (rose) links.push({ from: { day: d, seat: f.seat, what: `rise:${pol.when}` }, to, proof: "proved",
+        note: `${pol.when} rose, so ${f.policy} ${what}` });
+      else if (since !== undefined && val?.type === "signal_evaluated" && val.data.value)
+        links.push({ from: { day: since, seat: f.seat, what: `rise:${pol.when}` }, to, proof: "proved",
+          note: `${pol.when} has been true since it rose on day ${since} (level trigger), so ${f.policy} ${what}` });
+      if (f.do === "fill" && f.to && f.outcome === "applied") {      // the request it filled: shown the day before
+        const req = shownOn(d - 1, f.seat).filter((m) => m.from === f.to && m.tag?.kind === "request" && m.tag.good === f.item)
+          .sort((a, b) => messageNumber(a.id) - messageNumber(b.id))[0];
+        if (req) links.push({ from: req.point, to, proof: "proved",
+          note: `${f.to}'s request ${req.id} (shown to ${f.seat} on day ${d - 1}) was filled by ${f.policy}` });
+      }
     }
     totals.push(t);
   }
@@ -298,40 +335,65 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     let run = 0;
     a.cumulative = a.perDay.map((n) => (run += n));
   }
-  return { seats, days, seatDays, totals, firings, links, activity: [...act.values()], broadcasts, computeLost };
+  return { seats, days, seatDays, totals, firings, links, activity: [...act.values()], messages, broadcasts, computeLost };
+
+  /** Direct messages shown to `seat` on `day` (proved by the snapshots), with their tag and the point that sent them. */
+  function shownOn(day: number, seat: string): Shown[] {
+    const out: Shown[] = [];
+    for (const [mid, at] of shownDay) {
+      if (at !== day) continue;
+      const m = snaps[day]!.messages[mid]!;
+      if (m.to[0] !== seat) continue;
+      const f = firings[m.day]?.find((x) => x.message === mid);
+      out.push({ id: mid, from: m.from, tag: m.tag,
+        point: { day: m.day, seat: m.from, what: f ? `fire:${f.policy}` : `talk:${mid}` }, policy: f?.policy });
+    }
+    return out;
+  }
+}
+
+interface Shown {
+  id: string;
+  from: string;
+  tag?: { kind: string; good: string; number: number };
+  point: Point;
+  policy?: string;
 }
 
 /** What could have made signal `sig` of seat `b` rise on day `d`: a flag change, yesterday's tagged messages, or
  * yesterday's gifts into the seat (inferred). Composite signals inherit the causes of their rising parts. */
 function riseCauses(sig: { id: string; kind: string } & Record<string, unknown>, b: string, d: number,
-  today: ObserverEvent[], yesterday: ObserverEvent[], firedYesterday: Firing[],
-  sentTwoDaysAgo: Map<string, { from: string; to: string; phase: string; day: number }> | undefined,
-  firedTwoDaysAgo: Firing[]): Omit<Link, "to">[] {
+  today: ObserverEvent[], yesterday: ObserverEvent[], firedYesterday: Firing[], shownYesterday: Shown[]): Omit<Link, "to">[] {
   const out: Omit<Link, "to">[] = [];
   if (sig.kind === "flag") {
-    const flagged = today.find((e) => e.type === "flag_changed" && e.seat === sig.seat && e.data.flag === sig.flag);
+    const flagged = today.find((e) => e.type === "flag_changed" && e.seat === sig.seat && e.data.flag === sig.flag
+      && e.data.raised);
     if (flagged) out.push({ from: { day: d - 1, seat: String(sig.seat), what: `flag:${String(sig.flag)}` }, proof: "proved",
       note: `${String(sig.seat)} raised ${String(sig.flag)} (set the day before)` });
   } else if (sig.kind === "inbox") {
+    // the engine counts tagged direct messages shown to the seat on day d - 1: the snapshots prove which those are
     const from = (sig.from as string[] | undefined) ?? [];
-    for (const [mid, m] of sentTwoDaysAgo ?? new Map()) {
-      if (m.to !== b || (from.length && !from.includes(m.from))) continue;
-      const f = firedTwoDaysAgo.find((x) => x.message === mid);
-      out.push({ from: { day: d - 2, seat: m.from, what: f ? `fire:${f.policy}` : `talk:${mid}` }, proof: "inferred",
-        note: `${m.from}'s ${f ? `policy ${f.policy}` : "manual"} message ${mid}, shown to ${b} the day before` });
+    for (const m of shownYesterday) {
+      if (from.length && !from.includes(m.from)) continue;
+      if (m.tag && (m.tag.kind !== sig.tag || (sig.good != null && m.tag.good !== sig.good))) continue;
+      const tag = m.tag ? ` [${m.tag.kind} ${m.tag.good} ${m.tag.number}]` : "";
+      out.push({ from: m.point, proof: m.tag ? "proved" : "inferred",
+        note: `${m.from}'s ${m.policy ? `policy ${m.policy}` : "manual"} message ${m.id}${tag}, shown to ${b} on day ${d - 1}` });
     }
   } else if (sig.kind === "stock" || sig.kind === "coin") {
     const item = sig.kind === "coin" ? "coin" : String(sig.good);
-    for (const f of firedYesterday)
+    // only flows that push the number toward the threshold: in for ">" and ">=", out for "<" and "<="
+    const up = sig.op !== "<" && sig.op !== "<=", down = sig.op !== ">" && sig.op !== ">=";
+    if (up) for (const f of firedYesterday)
       if (f.outcome === "applied" && f.to === b && f.item === item)
         out.push({ from: { day: d - 1, seat: f.seat, what: `fire:${f.policy}` }, proof: "inferred",
           note: `${f.seat}/${f.policy} gave ${b} ${f.qty} ${item} the day before` });
-    for (const e of yesterday)
+    if (up) for (const e of yesterday)
       if (e.type === "resource_flow" && e.phase === "actions" && e.seat === b && e.data.item === item && e.data.qty > 0
         && (e.data.cause === "give" || e.data.cause === "take") && e.data.counterpart)
         out.push({ from: { day: d - 1, seat: e.data.counterpart, what: `act:${e.data.cause}` }, proof: "inferred",
           note: `${e.data.counterpart} moved ${e.data.qty} ${item} to ${b} by hand the day before` });
-    for (const e of yesterday)                    // or the seat's own act: it gave, sold or spent that item
+    if (down) for (const e of yesterday)          // or the seat's own act: it gave, sold or spent that item
       if (e.type === "resource_flow" && e.phase === "actions" && e.seat === b && e.data.item === item && e.data.qty < 0
         && ["give", "sale", "cost", "escrow_in"].includes(e.data.cause))
         out.push({ from: { day: d - 1, seat: b, what: `act:${e.data.cause}` }, proof: "inferred",

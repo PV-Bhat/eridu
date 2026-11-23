@@ -59,14 +59,25 @@ export interface DayFlows {
   unplaced: number; // flow events whose building, seat or phase is not in the layout: not drawn
 }
 
+/** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
+export const SETTLE = 0.9;
+
+/** How many phases have happened at a clock value (0 to the number of phases): a phase counts once it has settled. */
+export const appliedAt = (clock: number, phaseCount: number): number =>
+  Math.max(0, Math.min(phaseCount, Math.floor(clock + 1 - SETTLE + 1e-9)));
+
+/** Where the clock lands when a day is opened: its end, so the city is that day's close, like every other view. */
+export const endClock = (phaseCount: number): number => phaseCount;
+
+/** Where a phase button lands: early in the phase, with its first flows in flight and the city as the phase found it. */
+export const phaseClock = (phase: number): number => phase + 0.3;
+
 /** A particle's diameter, as a multiple of the diameter for one unit. It grows with the logarithm, without a cap. */
 export const particleSize = (qty: number): number => 1 + 0.5 * Math.log10(Math.max(1, Math.abs(qty)));
 
 /** A ribbon's width at its sender, in world units: it grows with the square root of its value. `max` is the day's largest. */
 export const ribbonWidth = (value: number, max: number): number => 0.5 + 3.5 * Math.sqrt(value / Math.max(1, max));
 
-/** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
-export const SETTLE = 0.9;
 const ARC = 0.38, PULSE = 0.3, WINDOW = 0.5, LEAD = 0.02;
 
 export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], anchors: Anchors,

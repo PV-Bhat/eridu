@@ -45,8 +45,9 @@ export async function health(run: Run): Promise<Health> {
   const m = run.manifest;
   const items: Item[] = [];
   const events: ObserverEvent[] = [];
-  for (let day = 1; day <= m.committed_days; day++) events.push(...(await run.dayEvents(day)));
-  for (const a of m.aborted_tries) events.push(...(await run.abortedEvents(a.day, a.try_no)));
+  const days = await Promise.all(Array.from({ length: m.committed_days }, (_, d) => run.dayEvents(d + 1)));
+  const aborted = await Promise.all(m.aborted_tries.map((a) => run.abortedEvents(a.day, a.try_no)));
+  for (const list of [...days, ...aborted]) events.push(...list);
   const count = (type: string) => events.filter((e) => e.type === type).length;
 
   items.push({

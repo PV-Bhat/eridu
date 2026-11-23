@@ -26,14 +26,15 @@ export interface OrderNow {
   delivered: Record<string, number>;
 }
 
-/** A trader visit, as announced. */
+/** A trader visit. */
 export interface Visit {
   id: string;
   announced: number | null; // day; null when the announcement was not read
   open: number | null;
   close: number | null;
   price: Record<string, number>;
-  quota: Record<string, number>;
+  quota: Record<string, number>; // for the whole visit
+  sold: Record<string, number> | null; // so far; null when the export does not say (before draft 3)
 }
 
 export interface SeatNow { workers: number | null; money: number | null; stock: number | null }
@@ -53,7 +54,8 @@ export function visitsIn(events: readonly ObserverEvent[]): Visit[] {
   for (const e of events) {
     if (e.type !== "trader_announced") continue;
     out.push({ id: e.data.visit, announced: e.day, open: e.data.open, close: e.data.close,
-      price: e.data.price as Record<string, number>, quota: e.data.quota as Record<string, number> });
+      price: e.data.price as Record<string, number>, quota: e.data.quota as Record<string, number>,
+      sold: null });
   }
   return out;
 }
@@ -76,7 +78,7 @@ export function dayState(input: {
   events: readonly ObserverEvent[];
   /** The previous day's events: they say which workshops were starved before today's production. */
   eventsBefore?: readonly ObserverEvent[];
-  /** Visits announced on earlier days. */
+  /** Old exports only (snapshots without `traders`): the visits announced on earlier days, from their events. */
   visits?: readonly Visit[];
   phases: readonly string[];
   applied: number;
@@ -94,10 +96,15 @@ export function dayState(input: {
   for (const o of Object.values(base.orders)) {
     if (o.status === "open") orders.set(o.id, { id: o.id, deadline: o.deadline, status: o.status, basket: o.basket, delivered: { ...o.delivered } });
   }
+  // Visits come from the snapshot the state starts from. From the previous close, a visit is there through its
+  // closing day and is open if it opened on an earlier day; from this day's close, it is gone once closed.
+  const known: Visit[] = base.traders
+    ? Object.values(base.traders).map((t) => ({ id: t.id, announced: t.announce, open: t.open, close: t.close, price: t.price,
+      quota: t.quota, sold: { ...t.sold } }))
+    : (input.visits ?? []).filter((v) => v.announced !== null && v.announced < day);
+  const last = prev ? day : day + 1; // the first day whose start still has the visit
   const visits = new Map<string, { visit: Visit; open: boolean }>();
-  for (const v of input.visits ?? []) {
-    if (v.announced !== null && v.announced < day && (v.close ?? Infinity) >= day) visits.set(v.id, { visit: v, open: (v.open ?? Infinity) < day });
-  }
+  for (const v of known) if ((v.close ?? Infinity) >= last) visits.set(v.id, { visit: v, open: (v.open ?? Infinity) < last });
   const workers: Record<string, number> = {};
   let staffedToday = false;
 
@@ -129,11 +136,14 @@ export function dayState(input: {
       const o = orders.get(e.data.order);
       if (o) o.status = e.data.status;
     } else if (e.type === "trader_announced") {
-      visits.set(e.data.visit, { visit: visitsIn([e])[0]!, open: false });
+      visits.set(e.data.visit, { visit: { ...visitsIn([e])[0]!, sold: {} }, open: false }); // announced today: nothing sold yet
     } else if (e.type === "trader_opened") {
       const v = visits.get(e.data.visit);
       if (v) v.open = true;
-      else visits.set(e.data.visit, { visit: { id: e.data.visit, announced: null, open: day, close: null, price: {}, quota: {} }, open: true });
+      else visits.set(e.data.visit, { visit: { id: e.data.visit, announced: null, open: day, close: null, price: {}, quota: {}, sold: null }, open: true });
+    } else if (e.type === "trader_sale") {
+      const sold = visits.get(e.data.visit)?.visit.sold;
+      if (sold) sold[e.data.good] = (sold[e.data.good] ?? 0) + e.data.qty;
     } else if (e.type === "trader_closed") {
       visits.delete(e.data.visit);
     }

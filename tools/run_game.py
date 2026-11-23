@@ -8,6 +8,7 @@ are pre-approved within the cap below.
 """
 
 import argparse
+import shutil
 import sys
 import time
 from dataclasses import asdict
@@ -16,6 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from eridu import extend as X          # noqa: E402
+from eridu.journal import Journal       # noqa: E402
 from eridu import observer as O        # noqa: E402
 from eridu import runner as RN         # noqa: E402
 from eridu import transport as TR      # noqa: E402
@@ -48,20 +51,32 @@ def main():
     ap.add_argument("--days", type=int, default=6)
     ap.add_argument("--seed", default="1")
     ap.add_argument("--preset", choices=sorted(PRESETS), default="full")
+    ap.add_argument("--owner-approved", default="", help="for a model other than Terra: the owner's yes, as a note")
+    ap.add_argument("--extend", action="store_true",
+                    help="continue the finished game at --out to --days days (eridu/extend.py); same model, seats, "
+                         "seed and preset, run from the commit that wrote it")
     args = ap.parse_args()
     if "terra" in args.model:
         worst = args.seats * args.days * RN.MAX_ATTEMPTS * RN.MAX_TRIES
         if args.seats > TERRA_CAP["seats"] or args.days > TERRA_CAP["days"] or worst > TERRA_CAP["calls"]:
             raise SystemExit(f"over the pre-approved Terra cap {TERRA_CAP} (worst case {worst} calls)")
-    else:
-        raise SystemExit("only GPT-6.1 Terra test runs are pre-approved; other models need the owner's yes")
+    elif not args.owner_approved.strip():
+        raise SystemExit("only GPT-6.1 Terra test runs are pre-approved; other models need the owner's yes "
+                         "(--owner-approved \"<who, when, what>\")")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.owner_approved.strip():
+        with open(out / "APPROVAL.txt", "a", encoding="utf-8") as f:     # a continuation adds its own yes
+            f.write(f"{args.owner_approved.strip()}\nmodel {args.model}, {args.seats} seats, {args.days} days, "
+                    f"preset {args.preset}, seed {args.seed}{', extended' if args.extend else ''}\n")
     seats = [f"Agent-{i + 1}" for i in range(args.seats)]    # the owner's choice: agents call each other Agent-N
     backends = RN.real_backends({s: args.model for s in seats})
     problem = TR.preflight(next(iter(backends.values())))
     if problem:
         raise SystemExit(f"pre-flight failed: {problem}")
+    if args.extend and Journal.read_config(out / "run.sqlite")["days"] < args.days:   # a rerun after a crash resumes
+        print("extended", X.extend(out / "run.sqlite", args.days)["k"], "time(s)", flush=True)
+        shutil.rmtree(out / "export", ignore_errors=True)     # the old final export would stop a live export at once
     t0 = time.time()
     try:
         RN.play(out / "run.sqlite", seats, args.seed, backends, days=args.days, workers=len(seats), probe=probe,

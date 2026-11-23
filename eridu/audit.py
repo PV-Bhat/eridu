@@ -19,6 +19,7 @@ from collections import defaultdict
 from contextlib import closing
 
 from . import engine as E
+from . import extend as X
 from . import traders as T
 from . import wake as W
 from .runner import _EFFORT_SUFFIX, MAX_ATTEMPTS, MAX_TRIES, decode, effort_matches, fingerprint, runner_events
@@ -80,7 +81,14 @@ def audit(path, keep_states=False, db=None):
                                         "shown": json.loads(shown), "reply": reply, "accepted": bool(accepted),
                                         "status": status})
 
-    state = E.new_state(config["seats"], config["seed"], config["days"], config.get("switches"))
+    exts = X.extensions(db)
+    first_days = exts[0]["from_days"] if exts else config["days"]
+    _need(all(a["to_days"] == b["from_days"] for a, b in zip(exts, exts[1:]))
+          and all(e["at_day"] == e["from_days"] < e["to_days"] for e in exts)
+          and (not exts or exts[-1]["to_days"] == config["days"]),
+          "the extensions do not chain from the first game length to the journal's")
+    seams = {e["at_day"]: e for e in exts}
+    state = E.new_state(config["seats"], config["seed"], first_days, config.get("switches"))
     system = W.manual(state["switches"])
     history, proved_items, checks = [], 0, 0
     absence = defaultdict(lambda: {"expected": 0, "run": 0, "leaks": 0})
@@ -134,6 +142,11 @@ def audit(path, keep_states=False, db=None):
         _need(json.loads(json.dumps(rebuilt)) == journal_system[day],
               f"day {day}: the public proof and attempt events differ from the private record")
         history = [e for e in history + events if e["type"] in ("resource_flow", "message_queued")]
+        if day in seams:                     # a finished game continued (eridu/extend.py): the seam's recorded waves
+            ext = seams[day]
+            _need(ext["traders"] == X.extra_traders(state, ext["k"], ext["to_days"]),
+                  f"day {day}: the extension's trader waves differ from the schedule rule")
+            state = X.apply(state, ext)
         if keep_states:
             states.append(state)
             day_events.append(events)

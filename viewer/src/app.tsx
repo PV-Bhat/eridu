@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { health, type Health, type Status } from "./health";
 import type { FetchText, Run } from "./load";
 import { CityView } from "./city";
@@ -32,6 +32,13 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   useEffect(() => { health(run).then(setH); }, [run]);
+  // A live run gained days: a viewer that waited on the old last day plays the new days.
+  const seen = useRef(last);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = last;
+    if (last > before && day === before && !playing) { setDay(before + 1); setClock(0); setPlaying(true); }
+  }, [last]);
   useEffect(() => { loadAll(run).then(setData, () => undefined); }, [run]);
 
   const city = lens === "City" || (lens === "Advanced" && adv === "City detail");

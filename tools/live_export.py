@@ -33,7 +33,8 @@ def main():
     while not (run / "export" / "observer" / "run_manifest.json").exists():
         if (run / "run.sqlite").exists():
             with tempfile.TemporaryDirectory() as tmp:
-                db = Path(tmp) / "run.sqlite"
+                db = Path(tmp) / run.name / "run.sqlite"       # the export names the run after this folder
+                db.parent.mkdir()
                 try:
                     snapshot(run / "run.sqlite", db)
                     O.export(db, Path(tmp) / "export")
@@ -43,7 +44,9 @@ def main():
                 except Exception as e:          # a snapshot between a day's writes can fail its audit: try again
                     print(f"{time.strftime('%H:%M:%S')} skipped: {type(e).__name__}: {e}", flush=True)
         time.sleep(every)
-    print("the run's final export exists: stopped", flush=True)
+    shutil.rmtree(out, ignore_errors=True)            # the viewer on ?run=.../live gets the last day too
+    shutil.copytree(run / "export" / "observer", out / "observer")
+    print("the run's final export exists: copied to live, stopped", flush=True)
 
 
 if __name__ == "__main__":

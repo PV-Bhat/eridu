@@ -49,7 +49,7 @@ REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effor
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
 _SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
-            "traders.py")
+            "traders.py", "machine.py")
 
 
 @dataclass(frozen=True)

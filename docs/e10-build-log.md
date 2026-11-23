@@ -14,3 +14,21 @@
 
 **Open issues / questions:**
 - None for M1.
+
+## Milestone 2: Rule language (`eridu/machine.py`)
+
+**Done:**
+- Created `eridu/machine.py`: typed prefix-list JSON expression language with purely iterative validation (`validate_expr`, `static_signal_refs`) and purely iterative short-circuiting evaluation (`evaluate`, `EvalContext`).
+- Covered arithmetic (`+`, `-`, `*`, `//`, `%`, `min`, `max`, `abs`, `clamp`), strict comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`), Kleene 3-valued logic (`and`, `or`, `not`, `if`, `exists`, `default`) with explicit `MISSING` propagation for broken signal reads, time/identity, own state/buildings/affordability, settlement totals, castle reads, listings, castle orders, traders (including flat-visit live premium pricing), flags, arrived messages/requests, signal hooks (`sig`, `prev`, `rose`, `sig_exists`), and iterative seat selectors (`first_seat`, `count_seats`, `this_seat`).
+- Added `tools/bench_machines.py` and measured the real evaluator on this machine at N = 20:
+  - Arithmetic/logic tree: ~761k nodes/s
+  - State + selector + seat-loop workload: ~422k nodes/s
+  - Derived `NODE_BUDGET_PER_SEAT = 4,000` nodes/seat/day (~254 ms/day at 100% 20-agent worst-case saturation, ~161 ms/day arithmetic; small next to an 8–35 s model call).
+- Added `machine.py` to `_SOURCES` in `eridu/runner.py` so the rule fingerprint covers it.
+- Added `tests/test_machine.py` (13 tests, including nesting deeper than `sys.getrecursionlimit()` without `RecursionError`).
+
+**Tests:**
+- `tests/test_machine.py` (13 passed) plus the full Python suite.
+
+**Open issues / questions:**
+- Technical serialization bound `INT_BOUND = 2^53 - 1` (JavaScript `Number.MAX_SAFE_INTEGER`) is applied to arithmetic results to protect JSON/SQLite/viewer interchange; no small literal cap is imposed.

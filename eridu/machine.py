@@ -1,0 +1,1003 @@
+"""E10 rule language: typed prefix-list JSON expressions, iterative validation, and deterministic metered evaluation.
+
+Everything here is pure and deterministic. Validation and evaluation use explicit stacks (no Python recursion), so
+deeply nested replies can never trigger RecursionError. Arithmetic results are bounded to IEEE-754 safe integers
+(`INT_BOUND = 2^53 - 1`) to protect JSON/SQLite/viewer interchange against exponential counter blowup.
+
+The per-seat daily evaluation budget (`NODE_BUDGET_PER_SEAT`) is measured on this machine by `tools/bench_machines.py`
+so worst-case 20-agent rule evaluation stays small next to a single model call and keeps audit replay fast.
+"""
+
+import re
+from dataclasses import dataclass, field
+
+from . import automation as A
+from . import rules as R
+from . import traders as T
+
+# Technical serialization bound (JavaScript Number.MAX_SAFE_INTEGER): protects JSON and viewer interchange.
+INT_BOUND = (1 << 53) - 1
+
+# Measured on this machine via `tools/bench_machines.py` (N=20 worst-case selector rate ~415k nodes/s;
+# 4,000 nodes/seat/day keeps 20-agent 100% saturation <= ~200 ms/day, ~2.5% of an 8 s model call).
+NODE_BUDGET_PER_SEAT = 4_000
+MAX_EXPR_NODES = NODE_BUDGET_PER_SEAT
+
+MISSING = object()            # sentinel for a missing/deleted signal reference (3-valued Kleene propagation)
+
+
+class InvalidExpr(Exception):
+    """Static validation error in an expression."""
+
+
+class BudgetExceeded(Exception):
+    """Seat exceeded its per-day evaluation node budget."""
+
+
+class EvalError(Exception):
+    """Deterministic runtime evaluation error (e.g. division by zero, type mismatch, integer overflow)."""
+
+
+# Operator arity table: op -> (min_args, max_args or None for variadic)
+OPS = {
+    # logic & control
+    "and": (1, None),
+    "or": (1, None),
+    "not": (1, 1),
+    "if": (3, 3),
+    "exists": (1, 1),
+    "default": (2, 2),
+    # comparisons
+    "<": (2, 2),
+    "<=": (2, 2),
+    ">": (2, 2),
+    ">=": (2, 2),
+    "==": (2, 2),
+    "!=": (2, 2),
+    # arithmetic
+    "+": (2, None),
+    "-": (1, 2),
+    "*": (2, None),
+    "//": (2, 2),
+    "%": (2, 2),
+    "min": (1, None),
+    "max": (1, None),
+    "abs": (1, 1),
+    "clamp": (3, 3),
+    # time & identity
+    "day": (0, 0),
+    "days": (0, 0),
+    "days_left": (0, 0),
+    "me": (0, 0),
+    "seat_count": (0, 0),
+    "this_seat": (0, 0),
+    # own state
+    "stock": (1, 1),
+    "coin": (0, 0),
+    "cash": (0, 0),
+    "debt": (0, 0),
+    "workers": (0, 0),
+    "free_workers": (0, 0),
+    "actions_left": (0, 0),
+    "hall_actions": (0, 0),
+    "compute": (0, 0),
+    "house_need": (1, 1),
+    "reserve": (1, 1),
+    "count": (1, 2),
+    "pending": (1, 1),
+    "building_slots": (0, 0),
+    "can_afford": (1, 2),
+    # settlement totals
+    "settlement": (1, 1),
+    "shortage": (0, 0),
+    "wealth": (0, 0),
+    "score": (0, 0),
+    # castle
+    "castle_level": (0, 0),
+    "castle_needs": (1, 1),
+    # listings
+    "listing": (2, 2),
+    "best_listing": (1, 1),
+    "listing_avail": (1, 1),
+    # castle orders
+    "first_order": (1, 1),
+    "order_needs": (1, 2),
+    "order_deadline": (1, 1),
+    # traders
+    "trader_open": (0, 1),
+    "best_trader": (1, 1),
+    "trader_price": (1, 2),
+    "trader_avail": (1, 2),
+    "trader_announced": (1, 1),
+    "trader_opens_in": (1, 1),
+    # flags
+    "flag": (2, 2),
+    # messages / inbox (private to evaluating seat)
+    "has_request": (2, 2),
+    "request_qty": (2, 2),
+    "request_from": (1, 1),
+    "inbox": (2, 2),
+    "inbox_from": (3, 3),
+    # signals (own or cross-agent)
+    "sig": (1, 2),
+    "prev": (1, 2),
+    "rose": (1, 2),
+    "sig_exists": (1, 2),
+    # seat selectors
+    "first_seat": (1, 1),
+    "count_seats": (1, 1),
+}
+
+_SHORT_CIRCUIT = {"and", "or", "if", "default"}
+_SEAT_LOOPS = {"first_seat", "count_seats"}
+_GOOD_ARG_POS = {
+    "stock": 0, "house_need": 0, "reserve": 0, "settlement": 0, "castle_needs": 0,
+    "listing": 1, "best_listing": 0, "listing_avail": 0,
+    "first_order": 0, "best_trader": 0, "trader_announced": 0, "trader_opens_in": 0,
+    "has_request": 1, "request_qty": 1, "request_from": 0, "inbox": 1, "inbox_from": 2,
+}
+_BTYPE_OPS = {"count", "pending", "can_afford"}
+_VALID_GOODS = set(R.TRADABLE)
+_VALID_TAGS = set(A.TAGS)
+_VALID_FLAGS = A.flag_vocabulary()
+_NUM_RE = re.compile(r"\d+")
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _check_int(v, op):
+    if not _is_int(v):
+        raise EvalError(f"{op}: expected integer, got {type(v).__name__}")
+    return v
+
+
+def _check_bool(v, op):
+    if not isinstance(v, bool):
+        raise EvalError(f"{op}: expected boolean, got {type(v).__name__}")
+    return v
+
+
+def _check_str(v, op):
+    if not isinstance(v, str):
+        raise EvalError(f"{op}: expected string, got {type(v).__name__}")
+    return v
+
+
+def _bound(v, op):
+    if v < -INT_BOUND or v > INT_BOUND:
+        raise EvalError(f"{op}: integer {v} exceeds serialization bound +/-{INT_BOUND}")
+    return v
+
+
+def _building_types(switches=None):
+    types = set(R.TYPES)
+    if (switches or {}).get("guild_halls"):
+        types.add("guild hall")
+    return types
+
+
+def validate_expr(expr, switches=None, max_nodes=MAX_EXPR_NODES):
+    """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
+    btypes = _building_types(switches)
+    stack = [("node", expr)]
+    nodes = 0
+    loop_depth = 0
+    while stack:
+        tag, item = stack.pop()
+        if tag == "exit_loop":
+            loop_depth -= 1
+            continue
+        nodes += 1
+        if nodes > max_nodes:
+            raise InvalidExpr(f"expression exceeds {max_nodes} nodes")
+        if item is None or isinstance(item, bool):
+            continue
+        if _is_int(item):
+            if item < -INT_BOUND or item > INT_BOUND:
+                raise InvalidExpr(f"integer literal {item} exceeds serialization bound +/-{INT_BOUND}")
+            continue
+        if isinstance(item, str):
+            continue
+        if not isinstance(item, list):
+            raise InvalidExpr(f"unsupported expression value of type {type(item).__name__}")
+        if not item or not isinstance(item[0], str):
+            raise InvalidExpr("expression list must start with an operator name")
+        op = item[0]
+        arity = OPS.get(op)
+        if arity is None:
+            raise InvalidExpr(f"unknown operator {op!r}")
+        args = item[1:]
+        lo, hi = arity
+        if len(args) < lo or (hi is not None and len(args) > hi):
+            span = f"{lo}" if hi == lo else f"at least {lo}" if hi is None else f"{lo} to {hi}"
+            raise InvalidExpr(f"{op} takes {span} argument(s), got {len(args)}")
+        if op == "this_seat" and loop_depth == 0:
+            raise InvalidExpr("this_seat can only be used inside first_seat or count_seats")
+        # Fast-fail checks on literal string arguments
+        gpos = _GOOD_ARG_POS.get(op)
+        if gpos is not None and isinstance(args[gpos], str) and args[gpos] not in _VALID_GOODS:
+            raise InvalidExpr(f"{op}: unknown good {args[gpos]!r}")
+        if op in ("order_needs", "trader_price", "trader_avail"):
+            garg = args[0] if len(args) == 1 else args[1]
+            if isinstance(garg, str) and garg not in _VALID_GOODS:
+                raise InvalidExpr(f"{op}: unknown good {garg!r}")
+        if op == "trader_open" and len(args) == 1 and isinstance(args[0], str) and args[0] not in _VALID_GOODS:
+            raise InvalidExpr(f"{op}: unknown good {args[0]!r}")
+        if op in _BTYPE_OPS and isinstance(args[0], str) and args[0] not in btypes:
+            raise InvalidExpr(f"{op}: unknown building type {args[0]!r}")
+        if op == "flag" and isinstance(args[1], str) and args[1] not in _VALID_FLAGS:
+            raise InvalidExpr(f"{op}: unknown flag {args[1]!r}")
+        if op == "inbox" and isinstance(args[0], str) and args[0] not in _VALID_TAGS:
+            raise InvalidExpr(f"{op}: unknown tag {args[0]!r}")
+        if op == "inbox_from" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
+            raise InvalidExpr(f"{op}: unknown tag {args[1]!r}")
+        if op in _SEAT_LOOPS:
+            loop_depth += 1
+            stack.append(("exit_loop", None))
+        for arg in reversed(args):
+            stack.append(("node", arg))
+    return nodes
+
+
+def static_signal_refs(expr, default_seat):
+    """Iteratively extract statically named signal references from an expression for dependency graphing.
+
+    Returns a list of tuples `(ref, explicit_prev)` where `ref` is either `"Seat/id_or_name"` or `"id_or_name"`.
+    Dynamic signal refs (where the argument is a computed subexpression) are skipped here and resolved at eval time.
+    """
+    refs = []
+    stack = [expr]
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, list) or not item:
+            continue
+        op = item[0]
+        args = item[1:]
+        if op in ("sig", "prev", "rose"):
+            explicit_prev = op == "prev"
+            if len(args) == 1 and isinstance(args[0], str):
+                ref = args[0] if "/" in args[0] else f"{default_seat}/{args[0]}"
+                refs.append((ref, explicit_prev))
+            elif len(args) == 2 and isinstance(args[0], str) and isinstance(args[1], str):
+                refs.append((f"{args[0]}/{args[1]}", explicit_prev))
+        for arg in reversed(args):
+            if isinstance(arg, list):
+                stack.append(arg)
+    return refs
+
+
+@dataclass
+class EvalContext:
+    """Runtime state and metering context for evaluating expressions for one seat."""
+    state: dict
+    seat: str
+    budget: int = NODE_BUDGET_PER_SEAT
+    nodes_used: int = 0
+    actions_left: int = 0
+    hall_actions: int = 0
+    reserves: dict = field(default_factory=dict)
+    read_signal: object = None          # callable(owner_or_ref, name_or_none, mode, ctx) -> value | MISSING
+    reads: list = field(default_factory=list)
+    trace_reads: bool = False
+    _seat_map: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self):
+        self._seat_map = {s.casefold(): s for s in self.state["seats"]}
+
+    def resolve_seat_name(self, name):
+        if not isinstance(name, str):
+            return None
+        key = name.strip().lstrip("@").casefold()
+        return self._seat_map.get(key)
+
+    def record_read(self, kind, **info):
+        if self.trace_reads:
+            self.reads.append({"kind": kind, **info})
+
+
+# ---------------------------------------------------------------- state read helpers
+
+def _order_num(oid):
+    m = _NUM_RE.search(oid)
+    return int(m.group(0)) if m else 0
+
+
+def _deliverable_orders(state):
+    day = state["day"]
+    return [o for o in state["orders"].values()
+            if o["status"] == "open" and o["opened"] < day <= o["deadline"]]
+
+
+def _first_order(state, good):
+    matches = [o for o in _deliverable_orders(state)
+               if o["basket"].get(good, 0) - o["delivered"].get(good, 0) > 0]
+    if not matches:
+        return None
+    matches.sort(key=lambda o: (o["deadline"], _order_num(o["id"])))
+    return matches[0]["id"]
+
+
+def _trader_effective_price(visit, good):
+    """Effective live price of the next unit (includes +1 premium on flat visits while premium units remain)."""
+    price = visit["price"][good]
+    premium = visit.get("premium", {}).get(good, 0)
+    sold = visit["sold"][good]
+    return price + (1 if sold < premium else 0)
+
+
+def _best_trader(state, good):
+    day = state["day"]
+    best = None
+    for vid, v in state.get("traders", {}).items():
+        if T.available(v, good, day) > 0:
+            eff = _trader_effective_price(v, good)
+            key = (-eff, v["close"], _order_num(vid), vid)
+            if best is None or key < best[0]:
+                best = (key, vid)
+    return best[1] if best else None
+
+
+def _listing_available(state, seller, good):
+    s = state["seat"].get(seller)
+    if s is None:
+        return 0
+    listing = s["listings"].get(good)
+    if not listing:
+        return 0
+    held = s["coin"] if good == "coin" else s["stock"].get(good, 0)
+    return min(listing["remaining"], max(0, held - listing["keep"]))
+
+
+def _arrived_messages(state, seat, tag=None, good=None, sender="any", unfilled_only=False):
+    """Messages addressed to `seat` that have arrived (`due <= day`) and are not expired.
+
+    Under E10, machines can inspect messages that arrived even while sleeping, independent of prompt display proofs.
+    """
+    day = state["day"]
+    out = []
+    for mid, m in state["messages"].items():
+        if seat not in m["to"] or m["due"] > day:
+            continue
+        if m["delivery"].get(seat) == "expired":
+            continue
+        if m["broadcast"] and m["due"] != day:
+            continue
+        t = m.get("tag")
+        if tag is not None:
+            if not t or t["kind"] != tag:
+                continue
+            if good is not None and t["good"] != good:
+                continue
+        if unfilled_only and m.get("filled"):
+            continue
+        if sender != "any":
+            if m["from"] != sender:
+                continue
+        else:
+            if tag == "request" and m["from"] == seat:
+                continue
+        out.append(m)
+    out.sort(key=lambda m: _order_num(m["id"]))
+    return out
+
+
+def _castle_level(state):
+    return int((state.get("castle") or {}).get("level", 0))
+
+
+def _castle_needs(state, good):
+    castle = state.get("castle")
+    if not castle or castle.get("level", 0) >= 1:
+        return 0
+    bill = castle.get("bill") or {}
+    delivered = castle.get("delivered") or {}
+    return max(0, bill.get(good, 0) - delivered.get(good, 0))
+
+
+def _seat_wealth(state, seat):
+    s = state["seat"][seat]
+    goods = sum(q * R.PRICE[g] for g, q in s["stock"].items())
+    escrow = sum(q * R.PRICE[g] for o in state["orders"].values() if o["status"] == "open"
+                 for g, q in o["escrow"].get(seat, {}).items())
+    buildings = sum(sum(q * R.PRICE[g] for g, q in b["paid"].items())
+                    for b in state["buildings"].values() if b["owner"] == seat)
+    return s["coin"] - s["debt"] + goods + escrow + buildings
+
+
+def _total_wealth(state):
+    total = sum(_seat_wealth(state, seat) for seat in state["seats"])
+    castle = state.get("castle")
+    if castle:
+        total += sum(q * R.PRICE[g] for g, q in (castle.get("delivered") or {}).items())
+        total += int(castle.get("book_value", 0))
+    return total
+
+
+def _score(state):
+    w = _total_wealth(state) - state["start_wealth"]
+    sw = state.get("switches") or {}
+    if sw.get("thrift") and sw.get("compute_price"):
+        w -= int(sw["compute_price"]) * state.get("compute_charged", 0)
+    return w
+
+
+def _eval_eager(op, args, ctx, this_seat):
+    """Evaluate a single eager operator given its already-evaluated argument values."""
+    state, seat = ctx.state, ctx.seat
+    s = state["seat"][seat]
+
+    # Missing propagation for most operators (except exists and explicit sig_exists)
+    if op == "exists":
+        v = args[0]
+        return v is not None and v is not MISSING
+
+    if op == "sig_exists":
+        if any(a is MISSING for a in args):
+            return False
+        if len(args) == 1:
+            if not isinstance(args[0], str):
+                return False
+            ref = args[0]
+            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+        else:
+            if not isinstance(args[0], str) or not isinstance(args[1], str):
+                return False
+            owner, name = args[0], args[1]
+        owner = ctx.resolve_seat_name(owner)
+        if owner is None or ctx.read_signal is None:
+            return False
+        val = ctx.read_signal(owner, name, "exists", ctx)
+        return bool(val)
+
+    if any(a is MISSING for a in args):
+        if op == "rose":
+            return False
+        return MISSING
+
+    # Logic
+    if op == "not":
+        return not _check_bool(args[0], op)
+
+    # Comparisons
+    if op in ("<", "<=", ">", ">="):
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if op == "<":
+            return a < b
+        if op == "<=":
+            return a <= b
+        if op == ">":
+            return a > b
+        return a >= b
+
+    if op in ("==", "!="):
+        a, b = args[0], args[1]
+        eq = (type(a) is type(b)) and (a == b)
+        return eq if op == "==" else not eq
+
+    # Arithmetic
+    if op == "+":
+        acc = 0
+        for a in args:
+            acc = _bound(acc + _check_int(a, op), op)
+        return acc
+    if op == "-":
+        if len(args) == 1:
+            return _bound(-_check_int(args[0], op), op)
+        return _bound(_check_int(args[0], op) - _check_int(args[1], op), op)
+    if op == "*":
+        acc = 1
+        for a in args:
+            acc = _bound(acc * _check_int(a, op), op)
+        return acc
+    if op == "//":
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if b == 0:
+            raise EvalError("//: division by zero")
+        return _bound(a // b, op)
+    if op == "%":
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if b == 0:
+            raise EvalError("%: modulo by zero")
+        return _bound(a % b, op)
+    if op == "min":
+        vals = [_check_int(a, op) for a in args]
+        return min(vals)
+    if op == "max":
+        vals = [_check_int(a, op) for a in args]
+        return max(vals)
+    if op == "abs":
+        return _bound(abs(_check_int(args[0], op)), op)
+    if op == "clamp":
+        x, lo, hi = _check_int(args[0], op), _check_int(args[1], op), _check_int(args[2], op)
+        if lo > hi:
+            raise EvalError("clamp: low bound exceeds high bound")
+        return min(hi, max(lo, x))
+
+    # Time & identity
+    if op == "day":
+        return state["day"]
+    if op == "days":
+        return state["days"]
+    if op == "days_left":
+        return state["days"] - state["day"]
+    if op == "me":
+        return seat
+    if op == "seat_count":
+        return len(state["seats"])
+    if op == "this_seat":
+        if this_seat is None:
+            raise EvalError("this_seat used outside seat selector")
+        return this_seat
+
+    # Own state
+    if op == "stock":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"stock: unknown good {g!r}")
+        return s["coin"] if g == "coin" else s["stock"][g]
+    if op == "coin":
+        return s["coin"] - s["debt"]
+    if op == "cash":
+        return s["coin"]
+    if op == "debt":
+        return s["debt"]
+    if op == "workers":
+        return s["workers"]
+    if op == "free_workers":
+        slots = sum(R.SLOTS[b["level"]] for b in state["buildings"].values()
+                    if b["owner"] == seat and b["type"] != "house" and b["level"] >= 1)
+        return max(0, s["workers"] - slots)
+    if op == "actions_left":
+        return ctx.actions_left
+    if op == "hall_actions":
+        return ctx.hall_actions
+    if op == "compute":
+        return s["auto"]["balance"] + s["auto"]["bonus"]
+    if op == "house_need":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"house_need: unknown good {g!r}")
+        return sum(R.HOUSE_NEEDS[b["level"]].get(g, 0) for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == "house" and b["level"] >= 1)
+    if op == "reserve":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"reserve: unknown good {g!r}")
+        return int(ctx.reserves.get(g, 0))
+    if op == "count":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"count: unknown building type {bt!r}")
+        if len(args) == 1:
+            return sum(1 for b in state["buildings"].values()
+                       if b["owner"] == seat and b["type"] == bt and b["level"] >= 1)
+        lvl = _check_int(args[1], op)
+        return sum(1 for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == bt and b["level"] == lvl)
+    if op == "pending":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"pending: unknown building type {bt!r}")
+        return sum(1 for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == bt and b["pending"] is not None)
+    if op == "building_slots":
+        return sum(R.SLOTS[b["level"]] for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] != "house" and b["level"] >= 1)
+    if op == "can_afford":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"can_afford: unknown building type {bt!r}")
+        lvl = _check_int(args[1], op) if len(args) == 2 else 1
+        if not 1 <= lvl <= R.MAX_LEVEL:
+            return False
+        price = R.cost("processor" if bt == "guild hall" else bt, lvl) if bt == "guild hall" else R.cost(bt, lvl)
+        for g, q in price.items():
+            held = s["coin"] if g == "coin" else s["stock"][g]
+            if held - int(ctx.reserves.get(g, 0)) < q:
+                return False
+        return True
+
+    # Settlement totals
+    if op == "settlement":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"settlement: unknown good {g!r}")
+        if g == "coin":
+            return sum(state["seat"][x]["coin"] - state["seat"][x]["debt"] for x in state["seats"])
+        return sum(state["seat"][x]["stock"][g] for x in state["seats"])
+    if op == "shortage":
+        return sum(1 for b in state["buildings"].values()
+                   if b["type"] == "house" and b["level"] > 0 and (b["active"] or 0) < b["level"])
+    if op == "wealth":
+        return _total_wealth(state)
+    if op == "score":
+        return _score(state)
+
+    # Castle
+    if op == "castle_level":
+        return _castle_level(state)
+    if op == "castle_needs":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"castle_needs: unknown good {g!r}")
+        return _castle_needs(state, g)
+
+    # Listings
+    if op == "listing":
+        target = ctx.resolve_seat_name(_check_str(args[0], op)) if args[0] is not None else None
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"listing: unknown good {g!r}")
+        if target is None:
+            return 0
+        avail = _listing_available(state, target, g)
+        ctx.record_read("listing", seat=target, good=g, value=avail)
+        return avail
+    if op == "best_listing":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"best_listing: unknown good {g!r}")
+        best_seat, best_qty = None, 0
+        for other in state["seats"]:
+            if other == seat:
+                continue
+            q = _listing_available(state, other, g)
+            if q > best_qty:
+                best_seat, best_qty = other, q
+        ctx.record_read("best_listing", good=g, seat=best_seat, value=best_qty)
+        return best_seat
+    if op == "listing_avail":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"listing_avail: unknown good {g!r}")
+        return sum(_listing_available(state, other, g) for other in state["seats"] if other != seat)
+
+    # Castle orders
+    if op == "first_order":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"first_order: unknown good {g!r}")
+        oid = _first_order(state, g)
+        ctx.record_read("first_order", good=g, order=oid)
+        return oid
+    if op == "order_needs":
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"order_needs: unknown good {g!r}")
+            return sum(max(0, o["basket"].get(g, 0) - o["delivered"].get(g, 0))
+                       for o in _deliverable_orders(state))
+        oid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"order_needs: unknown good {g!r}")
+        if oid is None:
+            return 0
+        oid = _check_str(oid, op).strip().lower()
+        o = state["orders"].get(oid)
+        if o is None or o["status"] != "open" or not o["opened"] < state["day"] <= o["deadline"]:
+            return 0
+        return max(0, o["basket"].get(g, 0) - o["delivered"].get(g, 0))
+    if op == "order_deadline":
+        if args[0] is None:
+            return 0
+        oid = _check_str(args[0], op).strip().lower()
+        o = state["orders"].get(oid)
+        if o is None or o["status"] != "open":
+            return 0
+        return o["deadline"]
+
+    # Traders
+    if op == "trader_open":
+        day = state["day"]
+        if len(args) == 0:
+            val = any(T.available(v, g, day) > 0
+                      for v in state.get("traders", {}).values() for g in v["quota"])
+            ctx.record_read("trader_open", value=val)
+            return val
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_open: unknown good {g!r}")
+        val = any(T.available(v, g, day) > 0 for v in state.get("traders", {}).values())
+        ctx.record_read("trader_open", good=g, value=val)
+        return val
+    if op == "best_trader":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"best_trader: unknown good {g!r}")
+        vid = _best_trader(state, g)
+        ctx.record_read("best_trader", good=g, visit=vid)
+        return vid
+    if op == "trader_price":
+        day = state["day"]
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"trader_price: unknown good {g!r}")
+            vid = _best_trader(state, g)
+            if vid is None:
+                return 0
+            return _trader_effective_price(state["traders"][vid], g)
+        vid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_price: unknown good {g!r}")
+        if vid is None:
+            return 0
+        v = state.get("traders", {}).get(_check_str(vid, op).strip().lower())
+        if v is None or T.available(v, g, day) <= 0:
+            return 0
+        return _trader_effective_price(v, g)
+    if op == "trader_avail":
+        day = state["day"]
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"trader_avail: unknown good {g!r}")
+            vid = _best_trader(state, g)
+            return T.available(state["traders"][vid], g, day) if vid else 0
+        vid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_avail: unknown good {g!r}")
+        if vid is None:
+            return 0
+        v = state.get("traders", {}).get(_check_str(vid, op).strip().lower())
+        return T.available(v, g, day) if v else 0
+    if op == "trader_announced":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_announced: unknown good {g!r}")
+        day = state["day"]
+        return any(T.visible(v, day) and g in v["quota"] and v["sold"][g] < v["quota"][g]
+                   for v in state.get("traders", {}).values())
+    if op == "trader_opens_in":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_opens_in: unknown good {g!r}")
+        day = state["day"]
+        if _best_trader(state, g) is not None:
+            return 0
+        waits = [v["open"] - day for v in state.get("traders", {}).values()
+                 if T.visible(v, day) and v["open"] > day and g in v["quota"]]
+        return min(waits) if waits else -1
+
+    # Flags
+    if op == "flag":
+        if args[0] is None:
+            return False
+        target = ctx.resolve_seat_name(_check_str(args[0], op))
+        fname = _check_str(args[1], op)
+        if fname not in _VALID_FLAGS:
+            raise EvalError(f"flag: unknown flag {fname!r}")
+        if target is None:
+            return False
+        f = state["seat"][target]["auto"]["flags"].get(fname)
+        val = bool(f and f["raised"])
+        ctx.record_read("flag", seat=target, flag=fname, value=val)
+        return val
+
+    # Messages / Inbox
+    if op == "has_request":
+        who_raw = args[0]
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"has_request: unknown good {g!r}")
+        if who_raw is None:
+            return False
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return False
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender=sender, unfilled_only=True)
+        ctx.record_read("request", sender=sender, good=g, message=msgs[0]["id"] if msgs else None, value=bool(msgs))
+        return bool(msgs)
+    if op == "request_qty":
+        who_raw = args[0]
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"request_qty: unknown good {g!r}")
+        if who_raw is None:
+            return 0
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return 0
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender=sender, unfilled_only=True)
+        qty = msgs[0]["tag"]["number"] if msgs else 0
+        ctx.record_read("request", sender=sender, good=g, message=msgs[0]["id"] if msgs else None, value=qty)
+        return qty
+    if op == "request_from":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"request_from: unknown good {g!r}")
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender="any", unfilled_only=True)
+        who = msgs[0]["from"] if msgs else None
+        ctx.record_read("request", good=g, message=msgs[0]["id"] if msgs else None, seat=who)
+        return who
+    if op == "inbox":
+        tag = _check_str(args[0], op)
+        g = _check_str(args[1], op)
+        if tag not in _VALID_TAGS:
+            raise EvalError(f"inbox: unknown tag {tag!r}")
+        if g not in _VALID_GOODS:
+            raise EvalError(f"inbox: unknown good {g!r}")
+        msgs = _arrived_messages(state, seat, tag=tag, good=g, sender="any", unfilled_only=(tag == "request"))
+        ctx.record_read("inbox", tag=tag, good=g, count=len(msgs))
+        return len(msgs)
+    if op == "inbox_from":
+        who_raw = args[0]
+        tag = _check_str(args[1], op)
+        g = _check_str(args[2], op)
+        if tag not in _VALID_TAGS:
+            raise EvalError(f"inbox_from: unknown tag {tag!r}")
+        if g not in _VALID_GOODS:
+            raise EvalError(f"inbox_from: unknown good {g!r}")
+        if who_raw is None:
+            return 0
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return 0
+        msgs = _arrived_messages(state, seat, tag=tag, good=g, sender=sender, unfilled_only=(tag == "request"))
+        ctx.record_read("inbox", sender=sender, tag=tag, good=g, count=len(msgs))
+        return len(msgs)
+
+    # Signals
+    if op in ("sig", "prev", "rose"):
+        if len(args) == 1:
+            if args[0] is None:
+                return False if op == "rose" else MISSING
+            ref = _check_str(args[0], op)
+            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+        else:
+            if args[0] is None or args[1] is None:
+                return False if op == "rose" else MISSING
+            owner, name = _check_str(args[0], op), _check_str(args[1], op)
+        owner = ctx.resolve_seat_name(owner)
+        if owner is None or ctx.read_signal is None:
+            return False if op == "rose" else MISSING
+        val = ctx.read_signal(owner, name, op, ctx)
+        if val is MISSING and op == "rose":
+            return False
+        return val
+
+    raise EvalError(f"unknown operator {op!r}")
+
+
+def evaluate(expr, ctx):
+    """Iteratively evaluate a validated expression under `ctx`.
+
+    Charges 1 node per visited AST node against `ctx.budget` (raising `BudgetExceeded` on overflow).
+    Short-circuits `and`, `or`, `if`, and `default`. Supports `first_seat` and `count_seats` iteratively.
+    """
+    frames = [("eval", expr)]
+    values = []
+    this_seat = None
+    seats = ctx.state["seats"]
+
+    while frames:
+        frame = frames.pop()
+        tag = frame[0]
+
+        if tag == "eval":
+            ctx.nodes_used += 1
+            if ctx.nodes_used > ctx.budget:
+                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+            node = frame[1]
+            if not isinstance(node, list):
+                values.append(node)
+                continue
+            op = node[0]
+            args = node[1:]
+            if op == "and":
+                frames.append(("and", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "or":
+                frames.append(("or", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "if":
+                frames.append(("if", args[1], args[2]))
+                frames.append(("eval", args[0]))
+            elif op == "default":
+                frames.append(("default", args[1]))
+                frames.append(("eval", args[0]))
+            elif op in _SEAT_LOOPS:
+                if not seats:
+                    values.append(None if op == "first_seat" else 0)
+                else:
+                    saved = this_seat
+                    this_seat = seats[0]
+                    frames.append(("seat_loop", op, args[0], 0, 0, saved))
+                    frames.append(("eval", args[0]))
+            else:
+                frames.append(("apply", op, len(args)))
+                for arg in reversed(args):
+                    frames.append(("eval", arg))
+
+        elif tag == "apply":
+            _, op, argc = frame
+            if argc:
+                arg_vals = values[-argc:]
+                del values[-argc:]
+            else:
+                arg_vals = []
+            values.append(_eval_eager(op, arg_vals, ctx, this_seat))
+
+        elif tag == "and":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if not _check_bool(v, "and"):
+                    values.append(False)
+                    continue
+            if idx < len(args):
+                frames.append(("and", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else True)
+
+        elif tag == "or":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if _check_bool(v, "or"):
+                    values.append(True)
+                    continue
+            if idx < len(args):
+                frames.append(("or", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else False)
+
+        elif tag == "if":
+            _, then_e, else_e = frame
+            cond = values.pop()
+            if cond is MISSING:
+                values.append(MISSING)
+            else:
+                frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
+
+        elif tag == "default":
+            _, fallback = frame
+            v = values.pop()
+            if v is None or v is MISSING:
+                frames.append(("eval", fallback))
+            else:
+                values.append(v)
+
+        elif tag == "seat_loop":
+            _, op, body, idx, count, saved = frame
+            v = values.pop()
+            matched = (v is True) if v is not MISSING else False
+            if v is not MISSING:
+                _check_bool(v, op)
+            if op == "first_seat":
+                if matched:
+                    this_seat = saved
+                    values.append(seats[idx])
+                    continue
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, 0, saved))
+                    frames.append(("eval", body))
+                else:
+                    this_seat = saved
+                    values.append(None)
+            else:                                            # count_seats
+                if matched:
+                    count += 1
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, count, saved))
+                    frames.append(("eval", body))
+                else:
+                    this_seat = saved
+                    values.append(count)
+
+    return values[0]

@@ -216,3 +216,25 @@ The language is typed JSON the engine evaluates, not code: deterministic, bounde
 6. The castle: is delivery-funded levelling the right mechanism, and what should level 2 unlock?
 
 Answer: agree, agree with changes (list them), or disagree.
+
+## The owner's decision (ninth round, 2026-11-23): the day's execution model
+
+This replaces the sequential, seat-by-seat policy run that the first build used.
+
+1. Manual actions settle first.
+2. Rule conditions read the economy (stock, coin, orders, traders and the rest) from one snapshot taken after the manual actions. Every rule sees the same economy.
+3. Signals are live within the day. When a rule fires and writes a signal, every rule and computed signal that reads it, in any seat, sees the new value the same day.
+4. A rule that waits on a signal is not decided early. The day runs to a settled point: rules that are true fire, their signal writes spread, waiting rules are checked again, and this repeats until nothing new fires. A rule is false only when no rule left in the day can still change what it reads. This is the semantics of the synchronous language Esterel.
+5. The actions of all fired rules go into one queue and execute together at the end. The seeded order decides conflicts; an action that no longer fits is refused.
+6. A machine that can contradict itself (for example "turn X on if X is off", directly or through a chain of agents) is refused when it is saved, with a message that shows the loop. The edit that would close such a loop is the one refused. `prev` (yesterday's value) breaks a loop.
+7. If two rules write different values to the same signal on the same day, both writes are refused and the conflict is traced.
+
+The owner also approved (same day):
+- (a) A loop that only feeds itself ("A turns X on if Y is on; B turns Y on if X is on") is allowed. Nothing starts it, so both stay off unless something else switches one on.
+- (b) A loop of number signals with no `prev` (`a = b + 1`, `b = a + 10`) is refused at save. `prev` turns it into a running total.
+- (c) A pulse is on from the moment it is written until the end of the day. `rose` means "off at the end of yesterday, on now".
+- (d) Each rule fires at most once a day.
+- (e) `else` runs only when the rule is finally false at the settled point, never early.
+- (f) An awake agent's manual signal writes count in that day's settling. Manual actions come first.
+
+How it is built: the techniques are standard. Names resolve before running (static linking). The save check builds the graph of who can affect whom and refuses any loop that contains a negative edge (stratified negation, as in Datalog; causality analysis, as in Esterel) or a number loop without `prev` (as in Lustre). Each day evaluates the strata in order, and loops of positive edges iterate to their least fixed point (worklist evaluation). Then the actions run as one queue.

@@ -93,7 +93,7 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 - **Scoring:** the settlement's value is the first priority, and the highest value always wins. **A surplus of compute is the second scoring metric.** Spending all compute is not necessary for a higher score; the swarm's task is to allocate compute intelligently. (This replaces E7's single score, wealth gained minus a price per credit.)
 - **Compute accumulates, and the manual says plainly that it can be moved within the swarm.**
 - **A lookup step inside a wake costs 1 credit.**
-- **What this changes in the code (Claude, for the owner to confirm):** the score becomes two numbers (value, then compute surplus) everywhere it is computed, shown and audited; the balance cap (8) goes, so compute can accumulate; the transfer limits (at most 4 received a day; only the day's fresh grant can be sent) go, so saved compute can be moved; the E7 price calibration no longer applies (the reference bots are measured again on the two numbers); effort prices and the daily grant stay as they are.
+- **What this changes in the code (confirmed by the owner, 2026-11-23):** the score becomes two numbers (value, then compute surplus) everywhere it is computed, shown and audited; the balance cap (8) goes, so compute can accumulate; the transfer limits (at most 4 received a day; only the day's fresh grant can be sent) go, so saved compute can be moved; the E7 price calibration no longer applies (the reference bots are measured again on the two numbers); effort prices and the daily grant stay as they are.
 
 ## Stage 1: what gets built
 

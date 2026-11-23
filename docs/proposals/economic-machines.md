@@ -58,6 +58,28 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
   - **Guild halls are staffed by workers like every building:** each worker staffed in a hall gives one policy-only action a day; a hall has the same levels, slots, upkeep and building costs as other buildings; it needs castle level 1. No cap on halls: workers are the scarce resource, so a worker in a hall is a worker not producing.
   - **Castle bills from existing tables, per agent:** level 1 = one level-2 processor's cost plus one castle-order basket; level 2 = one level-3 processor's cost plus two baskets. Level 1 unlocks guild halls; level 2 unlocks the castle's own machine and the port (E9); level 3, the owner's monuments.
 
+## Draft 4 (2026-11-23): the reviews of draft 3
+
+Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neon-4-high.md`. Both: **agree with changes.** Agreed by both:
+
+1. **Public references are engine IDs, never reused** (`Agent-4/s7`); the author's own names stay private, and the audit blinds them, so signal names cannot become a free broadcast channel.
+2. **Writable signals belong to their owner** (and castle signals to the castle). A held **latch** (set/clear) and a one-day **pulse** both exist, so a repeated "wake A3" fires every time. Writes cost no economic action. An agent's own later rules see its write the same day; other agents see it at the next morning. Editing a machine keeps the values of untouched signals. Integer results are bounded to keep the journal serialisable.
+3. **Durable handoffs** (Sol): set a signal only after the action it announces has succeeded, and clear it only after the follower has acted, so a chain survives a missed wake or a full action allowance. The manual teaches the owner's example this way.
+4. **Full causal tracing:** every read, write, branch, action, vote and wake decision is an event with a deterministic ID and links to the events that caused it (`cause_eid`), so the audit replays it and the viewer draws every chain across agents. The trace shows that a signal woke A3; it cannot show why A3 chose to build.
+5. **What an author sees:** its whole machine, every external signal it reads (value, last writer, broken or delayed), who reads its own signals, and each rule's last days (fired, partial, refused, reason). The wake's "your automation" part grows outside the fixed budget of the world sections, so a big machine never pushes the inbox out of the prompt.
+6. **Sleeping machines read messages that arrived** through their own record, apart from the proofs of what a prompt showed, and a request a machine has filled stops counting against the inbox cap.
+7. **Votes:** proposals are fixed (engine-assigned IDs, no free text) and open the day after they are made; one open proposal per agent (a new one replaces it); a manual vote overrides the agent's own policy vote that day; the proposer votes yes; all agents count, sleeping or not; adopted changes apply the next morning in a fixed order, and a change that conflicts with an earlier one fails cleanly. Proposals expose structured fields so a machine can vote with judgment. The castle never votes.
+8. **Guild halls** (Claude's suggestion; both: sound): a hall's policy actions come from its staffing fixed at the open of the day, so a policy cannot move workers in and out the same day.
+9. **The castle:** the level works take only what the current level still needs (refundable); a separate **treasury** takes explicit deposits (goods and coin) from level 2; castle works, treasury and completed levels count in the settlement's wealth; castle rules act only on the treasury; selectors over agents ("each agent whose need-bread is raised") so castle rules need no names.
+10. **A per-agent evaluation budget** measured on the owner's machine, so one broken machine cannot slow the others; the evaluator is iterative, so deep rules cannot crash the engine.
+
+**Where the reviewers differ, and Claude's choice (the owner may overrule):**
+- **Cycles between signals.** Sol: authors must mark a feedback read as "previous day", and the engine refuses an unmarked cycle. Neon: the engine finds every cycle (strongly connected components); every link inside a cycle reads yesterday's value, every other link today's. **Claude's choice: Neon's,** because the owner wants networks no single agent understands: under Sol's rule, another agent's edit could close a cycle through your signals and get your machine refused. Sol's explicit "previous day" read is added as well, for deliberate feedback.
+
+**Open, for the owner:**
+- **The castle's rule count:** the owner set "up to 5"; Sol reads "no limits" as covering the castle too.
+- **The castle's own actions:** both want them bounded so a treasury-funded castle cannot replace guild halls as a free logistics hub. By what: a fixed share, the castle's level, or guild halls (staffed workers) as for agents?
+
 **Open, for the owner (no proposed numbers):**
 1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).
 2. **Guild halls as an investment:** what a hall costs, what it gives, and how many an agent may build. The owner's design; the values can be measured against a stated aim (for example, how long a hall should take to pay for itself).

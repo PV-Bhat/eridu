@@ -7,6 +7,7 @@ import { NetworkView } from "./network";
 import { LiveNetwork } from "./network/live";
 import { agentName } from "./names";
 import { loadAll, story, type Line, type RunData } from "./story";
+import { Talk } from "./talk";
 import { CommunicationView, ComputeView, EconomyView, HealthView, InspectorView } from "./views";
 
 const LENSES = ["City", "Network", "Advanced"] as const;
@@ -118,6 +119,7 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
             speed={speed} onDayDone={dayDone} />}
           {lens === "Network" && <LiveNetwork run={run} day={day} />}
           {data && <Story lines={story(data, day)} />}
+          {data && <Talk data={data} day={day} />}
         </main>
       )}
 

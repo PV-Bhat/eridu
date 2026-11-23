@@ -7,6 +7,7 @@ import { GOOD_COLOR, GoodIcon, iconUrl } from "../icons";
 import type { Run } from "../load";
 import { agentName as A } from "../names";
 import { loadAll, type RunData } from "../story";
+import { Conversation } from "../talk";
 import type { AutoSnapshot, Snapshot } from "../types";
 import { Sim, type FLink, type NodeSpec } from "./force";
 import "./simple.css";
@@ -512,6 +513,7 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
         </ul>
       ) : <p class="muted">No rules yet: it acts only when awake.</p>}
       {auto?.sleep && <p class="muted">Sleeping until {String(auto.sleep.until)}.</p>}
+      <Conversation data={data} day={day} seat={seat} />
     </aside>
   );
 }

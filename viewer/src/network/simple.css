@@ -119,3 +119,8 @@
 .sn-rule .rule-bg { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
 .sn-rule.fired .rule-bg { stroke: var(--gold); stroke-width: 2.5; }
 .sn-key img { flex: none; margin: 0 4px 0 1px; }
+
+/* the messages part of an agent's card: it scrolls on its own */
+.sn-card { display: flex; flex-direction: column; }
+.sn-card .conversation { margin-top: 6px; min-height: 120px; overflow: auto; flex: 1; }
+.sn-card .conversation .talk-list { padding: 0; border-top: 0; }

@@ -19,6 +19,8 @@ PROCESSORS = _ro({"bakery": ("grain", "bread"), "weavery": ("flax", "cloth"), "k
                   "joinery": ("timber", "furniture")})
 BUILDING_TYPES = tuple(EXTRACTORS) + tuple(PROCESSORS)
 TYPES = BUILDING_TYPES + ("house",)
+GUILD_HALL = "guild hall"
+ALL_TYPES = TYPES + (GUILD_HALL,)
 MAX_LEVEL = 3
 
 SLOTS = _ro({1: 2, 2: 4, 3: 6})                 # worker slots by building level
@@ -42,9 +44,19 @@ _COSTS = _ro({
 
 
 def kind(building_type):
+    if building_type == GUILD_HALL:
+        return "processor"
     if building_type not in TYPES:
         raise ValueError(f"unknown building type {building_type!r}")
     return "house" if building_type == "house" else "extractor" if building_type in EXTRACTORS else "processor"
+
+
+def castle_l1_bill(n_seats):
+    """E10 castle level 1 bill derived from existing tables: per agent, one L2 processor cost plus one order basket."""
+    per = dict(ORDER_BASKET)
+    for g, q in cost("bakery", 2).items():
+        per[g] = per.get(g, 0) + q
+    return {g: per[g] * n_seats for g in TRADABLE if g in per}
 
 
 def cost(building_type, level):

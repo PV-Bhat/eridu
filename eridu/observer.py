@@ -41,6 +41,7 @@ PUBLIC_EVENTS = {
     "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
     "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "wake_scheduled",
+    "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
 }
 
 
@@ -110,6 +111,7 @@ def snapshot(state):
     surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
+            **({"castle": state["castle"]} if "castle" in state else {}),
             **({"compute_surplus": surplus} if surplus is not None else {})}
 
 
@@ -126,11 +128,13 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0,
         raise ExportError(f"day {day}: a compute event names an unknown seat")
     if (rows or required) and (len(rows) != len(changed) or set(changed) != seats or len(refunds) != len(refund)):
         raise ExportError(f"day {day}: every seat needs one compute ledger row and at most one refund")
-    moved_in, moved_out = defaultdict(int), defaultdict(int)
+    moved_in, moved_out, lookup_spent = defaultdict(int), defaultdict(int), defaultdict(int)
     for e in events:
         if e["type"] == "compute_transfer":
             moved_in[e["data"]["to"]] += e["data"]["moved"]
             moved_out[e["seat"]] += e["data"]["moved"]
+        elif e["type"] == "compute_lookup":
+            lookup_spent[e["seat"]] += e["data"]["credits"]
     failed = {e["seat"] for e in events if e["type"] == "wake_resolved" and e["data"]["status"] == "failed"}
     for e in refunds:
         t = changed.get(e["seat"], {})
@@ -152,7 +156,8 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0,
             raise ExportError(f"day {day}, {seat}: the compute ledger's transfers differ from the transfer events")
         held = lambda v: v["seats"][seat]["auto"]["balance"] + v["seats"][seat]["auto"]["bonus"]
         flow = t["opening"] + t["grant"] + t["received"] + t["bonus"] - t["spent"] - t["sent"] - t["lost"]
-        if flow != t["closing"] or t["opening"] != held(previous) or t["closing"] + refund.get(seat, 0) != held(snap):
+        if flow != t["closing"] or t["opening"] != held(previous) \
+                or t["closing"] + refund.get(seat, 0) - lookup_spent[seat] != held(snap):
             raise ExportError(f"day {day}, {seat}: the compute ledger does not balance against the snapshots")
 
 

@@ -114,6 +114,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
             if kind != "house":
                 state["seat"][name]["priority"].append(bid)
     state["traders"] = T.schedule(state["seed"], days, len(names), state["switches"]["traders"])
+    if state["switches"].get("guild_halls"):                 # E10: castle level 1 unlocks guild halls
+        state["castle"] = {"level": 0, "bill": R.castle_l1_bill(len(names)), "delivered": {},
+                           "escrow": {}, "book_value": 0}
     d = Day(state)
     _open_orders(state, d)
     state["start_wealth"] = wealth(state)
@@ -147,6 +150,10 @@ def escrow_of(state, seat):
         if order["status"] == "open":
             for good, qty in order["escrow"].get(seat, {}).items():
                 held[good] = held.get(good, 0) + qty
+    castle = state.get("castle")
+    if castle and castle.get("level", 0) == 0:
+        for good, qty in castle.get("escrow", {}).get(seat, {}).items():
+            held[good] = held.get(good, 0) + qty
     return held
 
 
@@ -159,7 +166,11 @@ def seat_wealth(state, seat):
 
 
 def wealth(state):
-    return sum(seat_wealth(state, seat) for seat in state["seats"])
+    total = sum(seat_wealth(state, seat) for seat in state["seats"])
+    castle = state.get("castle")
+    if castle:
+        total += int(castle.get("book_value", 0))
+    return total
 
 
 def compute_cost(state):
@@ -243,6 +254,12 @@ def open_day(state):
     state = copy.deepcopy(state)
     state["day"] += 1
     state["today"] = {"order": seat_order(state, state["day"]), "events": [], "turn": {}}
+    if A.on(state, "guild_halls"):                           # E10: guild hall policy actions fixed at open from yesterday
+        state["today"]["hall_actions"] = {
+            seat: sum(b["staffed"] for b in state["buildings"].values()
+                      if b["owner"] == seat and b["type"] == R.GUILD_HALL and b["level"] >= 1)
+            for seat in state["seats"]
+        }
     d = Day(state)
     d.event("open", "day_started", order=state["today"]["order"])
     for seat in state["seats"]:
@@ -310,8 +327,9 @@ def _good(name):
     return name.strip().lower()
 
 
-def _type(name):
-    if not isinstance(name, str) or name.strip().lower() not in R.TYPES:
+def _type(name, state=None):
+    allowed = R.ALL_TYPES if (state is not None and A.on(state, "guild_halls")) else R.TYPES
+    if not isinstance(name, str) or name.strip().lower() not in allowed:
         raise Refused(f"unknown building type {name!r}")
     return name.strip().lower()
 
@@ -632,7 +650,9 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
 
     if verb == "build":
         need(1)
-        kind = _type(args[0])
+        kind = _type(args[0], state)
+        if kind == R.GUILD_HALL and (state.get("castle") or {}).get("level", 0) < 1:
+            raise Refused("guild halls unlock at castle level 1")
         price = R.cost(kind, 1)
         if not _has(s, price):
             raise Refused(f"not enough to build a {kind}: it needs {_fmt(price)}")
@@ -740,6 +760,32 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None):
         return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
+        if isinstance(args[0], str) and args[0].strip().lower() == "castle":
+            if not A.on(state, "guild_halls") or not state.get("castle"):
+                raise Refused("castle works are switched off")
+            castle = state["castle"]
+            if castle["level"] >= 1:
+                raise Refused("castle level 1 is already complete")
+            good, qty = _good(args[1]), _qty(args[2])
+            if good not in castle["bill"]:
+                raise Refused(f"castle level 1 does not need {good}")
+            still = castle["bill"][good] - castle["delivered"].get(good, 0)
+            held = s["coin"] if good == "coin" else s["stock"][good]
+            if reserves:
+                held = max(0, held - int(reserves.get(good, 0)))
+            fill = min(qty, held, still)
+            if fill == 0:
+                raise Refused(f"castle level 1 needs no more {good}" if still == 0 else f"you have no {good}")
+            if good == "coin":
+                s["coin"] -= fill
+            else:
+                s["stock"][good] -= fill
+            d.flow(phase, seat, good, -fill, "escrow_in", cause_eid=cause_eid, order="castle")
+            castle["delivered"][good] = castle["delivered"].get(good, 0) + fill
+            mine = castle["escrow"].setdefault(seat, {})
+            mine[good] = mine.get(good, 0) + fill
+            d.event(phase, "castle_progressed", seat, cause_eid=cause_eid, good=good, qty=fill)
+            return f"deliver {fill} {good} to castle" + (f" (asked {qty})" if fill < qty else "")
         order = _order(state, args[0])
         good, qty = _good(args[1]), _qty(args[2])
         if good not in order["basket"]:
@@ -1092,12 +1138,44 @@ def _close(d):
             _expire(d, order)
     if not last:
         _open_orders(state, d)
+    _close_castle(d, last)
     _close_messages(d, last)
     for seat in state["seats"]:
         state["log"][seat] = [line for line in state["log"][seat] if line["day"] > day - 3]
     surplus = compute_surplus(state)
     d.event("close", "day_committed", None, wealth=wealth(state), score=score(state),
             **({"compute_surplus": surplus} if surplus is not None else {}))
+
+
+def _close_castle(d, last):
+    """Settle castle level 1 when its bill is met, or refund unfinished works on the last day."""
+    state = d.state
+    castle = state.get("castle")
+    if not castle or castle["level"] >= 1:
+        return
+    complete = all(castle["delivered"].get(g, 0) >= q for g, q in castle["bill"].items())
+    if complete:
+        for seat in state["seats"]:
+            for g in R.TRADABLE:
+                q = castle["escrow"].get(seat, {}).get(g, 0)
+                if q:
+                    d.flow("close", seat, g, -q, "settled_escrow", order="castle")
+        bv = sum(q * R.PRICE[g] for g, q in castle["bill"].items())
+        castle.update(level=1, book_value=bv, delivered={}, escrow={})
+        d.event("close", "castle_completed", None, level=1, book_value=bv)
+    elif last and castle["escrow"]:
+        for seat in state["seats"]:
+            for g in R.TRADABLE:
+                q = castle["escrow"].get(seat, {}).get(g, 0)
+                if not q:
+                    continue
+                if g == "coin":
+                    receive_coin(state["seat"][seat], q)
+                else:
+                    state["seat"][seat]["stock"][g] += q
+                d.flow("close", seat, g, q, "escrow_out", order="castle")
+        castle["delivered"], castle["escrow"] = {}, {}
+        d.event("close", "castle_refunded", None)
 
 
 def _close_messages(d, last):
@@ -1132,7 +1210,7 @@ def _close_messages(d, last):
         state["seat"][seat]["notices"] = [n for n in notices if n["day"] > day - 3]
 
 
-def resolve_day(opened, replies, on_phase=None, failed=()):
+def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     """Apply each seat's reply (None for a missed wake) to the opening snapshot, then finish the day.
     Returns (closed state, events). The input is not changed. `on_phase(name, state)`, when given, sees the state
     after each phase (read only), so the export can reconcile its phase states with the engine."""
@@ -1159,6 +1237,23 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     awake = set(today.get("awake", today["order"]))
     seen("open", state)
     seen("signals", state)
+    if lookups:
+        for seat in state["seats"]:
+            info = lookups.get(seat)
+            if not info or seat not in awake or seat in failed:
+                continue
+            steps = info["steps"] if isinstance(info, dict) else int(info)
+            targets = info.get("targets", []) if isinstance(info, dict) else []
+            if steps > 0:
+                t = state["seat"][seat]["auto"]
+                cost = steps                                 # E10: 1 credit per in-turn lookup step
+                from_bonus = min(t["bonus"], cost)
+                t["bonus"] -= from_bonus
+                t["balance"] -= cost - from_bonus
+                state["compute_charged"] = state.get("compute_charged", 0) + cost
+                if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                    t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
+                d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
     for turn, seat in enumerate(today["order"]):
         apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
     seen("actions", state)

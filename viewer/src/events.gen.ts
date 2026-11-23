@@ -258,6 +258,25 @@ export interface ComputeRefundData {
   lost: number;
 }
 
+export interface ComputeLookupData {
+  steps: number;
+  credits: number;
+  targets: Array<unknown>;
+}
+
+export interface CastleProgressedData {
+  good: string;
+  qty: number;
+}
+
+export interface CastleCompletedData {
+  level: number;
+  book_value: number;
+}
+
+export interface CastleRefundedData {
+}
+
 export interface SettingsChangedData {
   which: string;
   version: number;
@@ -327,11 +346,15 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "compute_transfer"; seat: string | null; data: ComputeTransferData; provenance: Provenance }
   | { day: number; phase: Phase; type: "compute_changed"; seat: string | null; data: ComputeChangedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "compute_refund"; seat: string | null; data: ComputeRefundData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "compute_lookup"; seat: string | null; data: ComputeLookupData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "castle_progressed"; seat: string | null; data: CastleProgressedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "castle_completed"; seat: string | null; data: CastleCompletedData; provenance: Provenance }
+  | { day: number; phase: Phase; type: "castle_refunded"; seat: string | null; data: CastleRefundedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance }
   | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "signal_written", "policy_fired", "wake_scheduled", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "signal_written", "policy_fired", "wake_scheduled", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

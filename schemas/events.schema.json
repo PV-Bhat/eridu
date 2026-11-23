@@ -978,6 +978,61 @@
         }
       }
     },
+    "compute_lookup": {
+      "required": [
+        "steps",
+        "credits",
+        "targets"
+      ],
+      "properties": {
+        "steps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "credits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "targets": {
+          "type": "array"
+        }
+      }
+    },
+    "castle_progressed": {
+      "required": [
+        "good",
+        "qty"
+      ],
+      "properties": {
+        "good": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "castle_completed": {
+      "required": [
+        "level",
+        "book_value"
+      ],
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "book_value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "castle_refunded": {
+      "required": [],
+      "properties": {}
+    },
     "settings_changed": {
       "required": [
         "which",

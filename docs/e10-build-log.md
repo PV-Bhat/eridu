@@ -88,3 +88,25 @@
 
 **Open issues / questions:**
 - None for M5.
+
+## Milestone 6: In-turn machine lookups, castle level 1, and guild halls
+
+**Done:**
+- Implemented in-turn read-only machine lookups (`{"read": ["Agent-2", ...]}`):
+  - `eridu/wake.py`: `LOOKUP_COST = 1`, `is_lookup_request`, `render_lookup` (appending a `## Machine lookup` section with `lookup_sig:` / `lookup_rule:` delivery-proof spans).
+  - `eridu/runner.py`: multi-step wake loop inside `_play_day` bounded naturally by available compute credits; every step recorded in `attempts` and proved in `runner_events`; `"read"` added to `REPLY_KEYS`.
+  - `eridu/engine.py`: `resolve_day(..., lookups=...)` deducts 1 credit per lookup step on committed non-failed wakes and emits `compute_lookup`.
+  - `eridu/audit.py`: deterministic multi-step replay (`_walk_seat_steps`) verifying every step's prompt, receipt, pin status, retries, lookup spans, and lookup charges.
+  - `eridu/observer.py`: `compute_conserved` accounts for `compute_lookup` charges.
+- Implemented castle level 1 and worker-staffed guild halls behind switch `guild_halls` (depends on `machines`):
+  - `eridu/rules.py`: `GUILD_HALL = "guild hall"` (processor cost tier), `castle_l1_bill(n)` derived directly from existing tables (`n * (cost("bakery", 2) + ORDER_BASKET)`).
+  - `eridu/engine.py`: `["deliver", "castle", good, qty]` accepts both goods and `coin`, tracks contributor escrow in `escrow_of` (wealth-neutral), completes castle level 1 at close (`castle_completed`, adding `book_value` to `wealth`), refunds unfinished works at final close (`castle_refunded`), unlocks `"guild hall"` at castle level 1, and fixes guild hall policy-only actions at `open_day` from yesterday's staffed workers.
+  - `eridu/wake.py`: shows castle level 0/1 status in `"Castle orders"`.
+  - `schemas/events.schema.json`, `eridu/observer.py`, `viewer/src/events.gen.ts`: added `compute_lookup`, `castle_progressed`, `castle_completed`, `castle_refunded`, and `guild_halls` preset in `tools/run_game.py`.
+- Added `tests/test_lookups_and_castle.py` (3 tests covering multi-step lookup audit/export, castle L1 + guild hall policy actions, and final-day refund audit/export).
+
+**Tests:**
+- `tests/test_lookups_and_castle.py`, full Python suite, and viewer `tsc` + `vitest`.
+
+**Open issues / questions:**
+- Castle level 1 bill uses the L2 processor upgrade step (`R.cost("bakery", 2)`) + 1 order basket per agent (88 value/agent); guild hall uses the `"processor"` cost tier. Both are derived directly from `eridu/rules.py` tables; confirm with the owner if cumulative L1+L2 processor cost or extractor tier is preferred.

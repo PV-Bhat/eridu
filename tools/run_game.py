@@ -32,6 +32,7 @@ PRESETS["groups"] = {**PRESETS["full"], "groups": True}   # E6: compare with "fu
 PRESETS["thrift"] = {**PRESETS["full"], "thrift": True, "compute_price": 1}     # E7: thought has a price
 PRESETS["thrift0"] = {**PRESETS["full"], "thrift": True, "compute_price": 0}    # E7's mechanics, price 0 (the control)
 PRESETS["machines"] = {**PRESETS["full"], "thrift": True, "value_first": True, "machines": True}  # E10: machines + value_first
+PRESETS["guild_halls"] = {**PRESETS["machines"], "guild_halls": True}           # E10: machines + castle L1 + guild halls
 TERRA_CAP = {"seats": 10, "days": 6, "calls": 400}
 PROBE_SYSTEM = 'Reply with the JSON object {"actions": []} and nothing else.'
 

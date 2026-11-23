@@ -443,6 +443,9 @@ def _seat_wealth(state, seat):
     goods = sum(q * R.PRICE[g] for g, q in s["stock"].items())
     escrow = sum(q * R.PRICE[g] for o in state["orders"].values() if o["status"] == "open"
                  for g, q in o["escrow"].get(seat, {}).items())
+    castle = state.get("castle")
+    if castle and castle.get("level", 0) == 0:
+        escrow += sum(q * R.PRICE[g] for g, q in castle.get("escrow", {}).get(seat, {}).items())
     buildings = sum(sum(q * R.PRICE[g] for g, q in b["paid"].items())
                     for b in state["buildings"].values() if b["owner"] == seat)
     return s["coin"] - s["debt"] + goods + escrow + buildings
@@ -452,7 +455,6 @@ def _total_wealth(state):
     total = sum(_seat_wealth(state, seat) for seat in state["seats"])
     castle = state.get("castle")
     if castle:
-        total += sum(q * R.PRICE[g] for g, q in (castle.get("delivered") or {}).items())
         total += int(castle.get("book_value", 0))
     return total
 

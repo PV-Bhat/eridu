@@ -102,7 +102,7 @@ def audit(path, keep_states=False, db=None):
         by_seat = defaultdict(list)
         for a in attempts[(day, committed_try[day])]:
             by_seat[a["seat"]].append(a)
-        replies, wakes, attempt_rows = {}, {}, {}
+        replies, wakes, attempt_rows, lookups = {}, {}, {}, {}
         awake = list(opened["today"]["awake"])
         early = seams_before.get(day)        # tries made before an extension: their wakes showed the old length
         if early:
@@ -115,21 +115,17 @@ def audit(path, keep_states=False, db=None):
             wakes[seat] = wake
             tries = sorted(by_seat.get(seat, []), key=lambda a: a["k"])
             _need(tries, f"day {day}, {seat}: no attempt recorded")
-            _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)), f"day {day}, {seat}: attempts missing")
-            for a in tries:
-                _check_receipt(a, seat, day, wake, system)
-            took = [a for a in tries if a["accepted"]]
-            _need(len(took) <= 1 and (not took or took[0] is tries[-1]),
-                  f"day {day}, {seat}: more than one accepted attempt, or calls after the accepted one")
-            attempt_rows[seat] = [(a["receipt"], a["accepted"], a["status"]) for a in tries]
-            if took:
-                a = took[0]
-                _need(a["spans"] == wake.spans and a["shown"] == wake.shown,
+            final_a, final_wake, rows_with_wakes, linfo = _walk_seat_steps(day, pristine, seat, wake, tries, system)
+            attempt_rows[seat] = rows_with_wakes
+            if final_a is not None:
+                _need(final_a["spans"] == final_wake.spans and final_a["shown"] == final_wake.shown,
                       f"day {day}, {seat}: spans or shown items differ from the engine's")
-                checks += _check_items(opened, seat, wake)
-                proved_items += len(wake.spans)
-                E.mark_shown(opened, seat, day, wake.shown)
-                replies[seat] = decode(a["reply"])
+                checks += _check_items(opened, seat, final_wake)
+                proved_items += len(final_wake.spans)
+                E.mark_shown(opened, seat, day, final_wake.shown)
+                replies[seat] = decode(final_a["reply"])
+                if linfo:
+                    lookups[seat] = linfo
             else:
                 replies[seat] = None
         checked = {s for s in awake if all(_payload_known(a) for a in by_seat.get(s, []))}
@@ -141,7 +137,8 @@ def audit(path, keep_states=False, db=None):
             phases[name] = {s: {"money": st["seat"][s]["coin"] - st["seat"][s]["debt"],
                                 "stock": dict(st["seat"][s]["stock"])} for s in st["seats"]}
 
-        state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None, failed=failed)
+        state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None, failed=failed,
+                                      lookups=lookups or None)
         _need(events == journal_engine[day], f"day {day}: replayed events differ from the journal")
         rebuilt = runner_events(day, committed_try[day], awake, wakes, attempt_rows, replies, system,
                                 asleep=[s for s in state["seats"] if s not in awake])
@@ -189,12 +186,51 @@ def _suffix(name):
     return m.group(1) if m else None
 
 
+def _walk_seat_steps(day, opened, seat, base_wake, tries, system):
+    """Verify one seat's attempts for a try (supporting E10 multi-step machine lookups).
+
+    Returns (final_attempt_or_None, final_wake, attempt_rows_with_wakes, lookup_info_or_None).
+    """
+    _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)),
+          f"day {day}, {seat}: attempts are not numbered 1 to at most {MAX_ATTEMPTS}")
+    sw = opened.get("switches") or {}
+    machines_on = bool(sw.get("machines"))
+    a_state = (opened.get("seat") or {}).get(seat, {}).get("auto") or {}
+    credits_left = (a_state.get("balance", 0) + a_state.get("bonus", 0)) if sw.get("compute") else 0
+    cur_wake = base_wake
+    step_retries = 0
+    done = False
+    final_a = None
+    rows_out = []
+    targets = []
+    for a in tries:
+        _need(not done, f"day {day}, {seat}: calls after the final accepted reply")
+        step_retries += 1
+        _need(step_retries <= MAX_ATTEMPTS,
+              f"day {day}, {seat}: attempts are not numbered 1 to at most {MAX_ATTEMPTS}")
+        _check_receipt(a, seat, day, cur_wake, system)
+        rows_out.append((a["receipt"], a["accepted"], a["status"], cur_wake))
+        if a["accepted"]:
+            if a["status"] == "mismatch":
+                done = True
+                continue
+            decoded = decode(a["reply"])
+            if machines_on and W.is_lookup_request(decoded) and credits_left >= W.LOOKUP_COST:
+                credits_left -= W.LOOKUP_COST
+                targets.append(list(decoded["read"]))
+                cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
+                step_retries = 0
+                continue
+            final_a = a
+            done = True
+    linfo = {"steps": len(targets), "targets": targets} if (final_a is not None and targets) else None
+    return final_a, cur_wake, rows_out, linfo
+
+
 def _check_tries(day, opened, attempts, hist, system, committed=None, stop_day=None):
     """Every attempt of every try of `day`, aborted ones too, under the runner's own rules: only awake seats; attempts
-    numbered 1, 2, ... up to MAX_ATTEMPTS, with at most one accepted and nothing after it; a valid receipt for the wake
-    the engine renders; and the effort its compute bought. An agy request must name that effort. A reported name with
-    another effort is allowed only on an attempt the runner flagged as a mismatch (which stops the run), never on the
-    committed try. Returns the rendered wakes."""
+    numbered 1, 2, ... up to MAX_ATTEMPTS per step, with at most one final accepted reply and nothing after it; a
+    valid receipt for the wake the engine renders; and the effort its compute bought."""
     awake, bought = set(opened["today"]["awake"]), opened["today"].get("effort") or {}
     wakes = {}
     for (dd, try_no), rows in attempts.items():
@@ -204,29 +240,24 @@ def _check_tries(day, opened, attempts, hist, system, committed=None, stop_day=N
         for a in rows:
             per_seat[a["seat"]].append(a)
         for seat, tries in per_seat.items():
-            tries.sort(key=lambda a: a["k"])
-            _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)) and len(tries) <= MAX_ATTEMPTS,
-                  f"day {day} try {try_no}, {seat}: attempts are not numbered 1 to at most {MAX_ATTEMPTS}")
-            took = [a for a in tries if a["accepted"]]
-            _need(len(took) <= 1 and (not took or took[0] is tries[-1]),
-                  f"day {day} try {try_no}, {seat}: more than one accepted attempt, or calls after the accepted one")
-        for a in rows:
-            seat, rec = a["seat"], a["receipt"]
             _need(seat in awake, f"day {day}: a sleeping seat has attempts")
+            tries.sort(key=lambda a: a["k"])
             if seat not in wakes:
                 wakes[seat] = W.render(opened, seat, hist)
-            _check_receipt(a, seat, day, wakes[seat], system)
-            _need(not (a["accepted"] and a["status"] == "mismatch") or (committed is None and stop_day == day),
-                  f"day {day}, {seat}: an accepted attempt that did not match its pin, without the stop it causes")
-            if rec["backend"] == "mock" or not bought.get(seat):
-                continue
-            _need(rec["effort"] == bought[seat], f"day {day}, {seat}: the call ran at effort {rec['effort']!r}, not the "
-                  f"{bought[seat]!r} its compute bought")
-            if rec["backend"] == "agy":
-                _need(_suffix(rec["model_requested"]) == bought[seat],
-                      f"day {day}, {seat}: the agy request {rec['model_requested']!r} does not ask for {bought[seat]!r}")
-                _need(effort_matches(rec, bought[seat]) or not a["accepted"] or a["status"] == "mismatch",
-                      f"day {day}, {seat}: an accepted agy reply at {rec['model_ids']} was not flagged as a mismatch")
+            _walk_seat_steps(day, opened, seat, wakes[seat], tries, system)
+            for a in tries:
+                rec = a["receipt"]
+                _need(not (a["accepted"] and a["status"] == "mismatch") or (committed is None and stop_day == day),
+                      f"day {day}, {seat}: an accepted attempt that did not match its pin, without the stop it causes")
+                if rec["backend"] == "mock" or not bought.get(seat):
+                    continue
+                _need(rec["effort"] == bought[seat], f"day {day}, {seat}: the call ran at effort {rec['effort']!r}, not the "
+                      f"{bought[seat]!r} its compute bought")
+                if rec["backend"] == "agy":
+                    _need(_suffix(rec["model_requested"]) == bought[seat],
+                          f"day {day}, {seat}: the agy request {rec['model_requested']!r} does not ask for {bought[seat]!r}")
+                    _need(effort_matches(rec, bought[seat]) or not a["accepted"] or a["status"] == "mismatch",
+                          f"day {day}, {seat}: an accepted agy reply at {rec['model_ids']} was not flagged as a mismatch")
     return wakes
 
 
@@ -334,6 +365,16 @@ def _check_items(opened, seat, wake):
             m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
             _need(m_own is not None and sid in m_own["signals"], f"{seat}: catalog signal {rest} does not exist")
             body = W.machine_catalog_line(opened, owner, sid)
+        elif kind == "lookup_sig":
+            owner, _, sid = rest.partition(":")
+            m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
+            _need(m_own is not None and sid in m_own["signals"], f"{seat}: lookup signal {rest} does not exist")
+            body = W.machine_signal_line(opened, owner, sid, external=False)
+        elif kind == "lookup_rule":
+            owner, _, rid = rest.partition(":")
+            m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
+            _need(m_own is not None and rid in m_own["rules"], f"{seat}: lookup rule {rest} does not exist")
+            body = W.machine_rule_line(opened, owner, rid)
         else:
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")

@@ -528,6 +528,57 @@ def machine_rule_line(state, seat, rid):
     return f"rule {rid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
 
 
+LOOKUP_COST = 1                             # E10: each in-turn machine lookup step costs 1 credit
+
+
+def is_lookup_request(reply):
+    """Whether a decoded reply is an in-turn machine lookup request: {"read": ["Agent-2", ...]}."""
+    if not isinstance(reply, dict) or "read" not in reply:
+        return False
+    targets = reply["read"]
+    return isinstance(targets, list) and len(targets) > 0 and all(isinstance(x, str) and x.strip() for x in targets)
+
+
+def render_lookup(state, seat, targets, base_wake):
+    """Append a read-only Machine lookup section for `targets` to `base_wake`, returning a new Wake with proved spans."""
+    sec = _Section("Machine lookup", None)
+    seen = set()
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    for raw in targets:
+        target = seat_map.get(raw.strip().lstrip("@").casefold())
+        if target is None:
+            sec.add(f"unknown seat {raw!r}")
+            continue
+        if target in seen:
+            continue
+        seen.add(target)
+        m = state["seat"][target]["auto"].get("machine")
+        if not m:
+            sec.add(f"{target}: no machine")
+            continue
+        sec.add(f"--- Machine of {target} (read-only; nodes yesterday {m['nodes_used']}/{M.NODE_BUDGET_PER_SEAT}) ---")
+        if m["reserves"]:
+            sec.add(f"{target} reserves: " + E._fmt(m["reserves"]))
+        for sid in sorted(m["signals"], key=M._sig_num):
+            line = machine_signal_line(state, target, sid, external=False)
+            sec.add(line, key=f"lookup_sig:{target}:{sid}", body=line)
+        for rid in m["rule_order"]:
+            if rid in m["rules"]:
+                line = machine_rule_line(state, target, rid)
+                sec.add(line, key=f"lookup_rule:{target}:{rid}", body=line)
+        if not m["signals"] and not m["rule_order"]:
+            sec.add(f"{target}: no signals or rules yet")
+    sec.add('Send your final JSON reply for today (or another {"read": [...]} lookup if you have credits).')
+    prefix = base_wake.prompt
+    offset = len(prefix.encode("utf-8"))
+    add_text, add_spans, _ = _assemble([sec])
+    new_spans = dict(base_wake.spans)
+    for k, (a, b) in add_spans.items():
+        if k not in new_spans:
+            new_spans[k] = (offset + a, offset + b)
+    return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted))
+
+
 def machine_catalog_line(state, owner, sid):
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
     val = "BROKEN" if sig["broken"] else _fmt_val(sig["value"])
@@ -753,6 +804,16 @@ def render(state, seat, history=()):
     # orders
     sec = _Section("Castle orders", BUDGET["orders"])
     sec.add('deliver: ["deliver", order, good, qty]; an order takes only what it still needs')
+    if sw.get("guild_halls") and state.get("castle"):
+        castle = state["castle"]
+        if castle["level"] >= 1:
+            sec.add("Castle level 1: COMPLETE (guild halls unlocked; build with [\"build\", \"guild hall\"])")
+        else:
+            need = {g: q - castle["delivered"].get(g, 0) for g, q in castle["bill"].items()
+                    if q - castle["delivered"].get(g, 0) > 0}
+            mine_c = castle["escrow"].get(seat, {})
+            sec.add(f'Castle level 0 -> 1: still needs {E._fmt(need) or "nothing"}; deliver with ["deliver", "castle", good, qty]'
+                    + (f" (you delivered {E._fmt(mine_c)})" if mine_c else ""))
     open_orders = [o for o in state["orders"].values() if o["status"] == "open"]
     open_orders.sort(key=lambda o: (seat not in o["escrow"], o["deadline"], int(o["id"][1:])))
     for o in open_orders[:ORDERS_FULL]:

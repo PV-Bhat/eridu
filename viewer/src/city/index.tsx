@@ -20,7 +20,7 @@ import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
-const SECONDS_PER_PHASE = 2.5;
+const SECONDS_PER_PHASE = 4; // the owner found carts too fast at 2.5
 const STEP = 1 / 60; // the playback clock moves in fixed steps, so a state is a function of the cursor only
 
 type CityDay =

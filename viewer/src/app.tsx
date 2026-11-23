@@ -210,17 +210,17 @@ function Timeline({ run, day, playing, onPlay, onDay, phases, clock, onPhase, sp
       </button>
       <div class="when">
         <span class="day-num">Day {day}<span class="of"> / {days}</span></span>
-        {phases.length > 0 && (
-          <span class="phases" role="group" aria-label="Phase">
-            {phases.map((p, i) => (
-              <button class={!ended && i === phase ? "on" : i < phase || ended ? "past" : ""} title={p}
-                aria-label={p} onClick={() => onPhase(i)} />
-            ))}
+        <span class="phases" role="group" aria-label="Phase">
+          {phases.map((p, i) => (
+            <button class={!ended && i === phase ? "on" : i < phase || ended ? "past" : ""} title={p}
+              aria-label={p} onClick={() => onPhase(i)} />
+          ))}
+          {phases.length > 0 && <>
             <button class={`close-seg${ended ? " on" : ""}`} title="close" aria-label="close" onClick={() => onPhase(null)} />
             <span class="phase-name">{ended ? "close" : phases[phase]}</span>
-            <button class="speed" onClick={onSpeed} title="Playback speed">{speed}×</button>
-          </span>
-        )}
+          </>}
+          <button class="speed" onClick={onSpeed} title="Playback speed">{speed}×</button>
+        </span>
       </div>
       <svg class="spine" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="slider" aria-label="Day"
         aria-valuemin={0} aria-valuemax={days} aria-valuenow={day} tabIndex={0} onClick={pick}

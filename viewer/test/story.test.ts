@@ -31,6 +31,26 @@ describe("the day's story", () => {
     expect(said).toContain(String(gift!.f.item));
   });
 
+  it("tells a day of manual play: a completed commission names who was paid, and quiet means nothing happened", async () => {
+    const run = await proto();
+    const data = await loadAll(run);
+    const day = 2;
+    const snaps = data.snaps.map((s) => structuredClone(s));
+    const id = "oX";
+    snaps[day - 1]!.orders[id] = { id, opened: 1, deadline: 6, basket: { bread: 1 }, delivered: {}, escrow: {}, status: "open" };
+    snaps[day]!.orders[id] = { id, opened: 1, deadline: 6, basket: { bread: 1 }, delivered: { bread: 1 }, escrow: {},
+      status: "settled", payout: { [data.summary.seats[1]!]: 90 } };
+    const quiet = { ...data.summary, firings: data.summary.firings.map(() => []), flows: data.summary.flows.map(() => []),
+      totals: data.summary.totals.map((t) => ({ ...t, talk: 0 })),
+      seatDays: Object.fromEntries(Object.entries(data.summary.seatDays).map(([s, d]) => [s, d.map((c) => ({ ...c, cell: "awake" as const }))])) };
+    const said = story({ snaps, summary: quiet }, day).map(text).join(" ");
+    expect(said).toContain("A commission was completed by");
+    expect(said).toContain(data.summary.seats[1]!);
+    const still = snaps.map((s, i) => (i === day ? { ...snaps[day - 1]!, day } : s));   // the day changed nothing
+    const nothing = story({ snaps: still, summary: quiet }, day);
+    expect(nothing.map(text).join(" ")).toContain("A quiet day");
+  });
+
   it("puts a seat that could not take its turn first, as a problem", async () => {
     const run = await proto();
     const data = await loadAll(run);

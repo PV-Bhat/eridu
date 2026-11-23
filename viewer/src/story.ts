@@ -78,11 +78,29 @@ export function story(data: RunData, day: number): Line[] {
     lines.push({ parts: [asleep ? `${asleep} of ${summary.seats.length} agents slept.` : "Every agent was awake."], tone: "event" });
   }
 
+  // what agents did by hand: commissions, gifts, building, talk
+  const delivered = Object.values(snaps[day]?.orders ?? {}).filter((o) => o.status === "settled"
+    && snaps[day - 1]?.orders[o.id]?.status !== "settled");
+  if (delivered.length && lines.length < 3) {
+    const paid = Object.keys(delivered[0]!.payout ?? {});
+    lines.push({ parts: [delivered.length > 1 ? `${delivered.length} commissions were completed` : "A commission was completed",
+      ...(delivered.length === 1 && paid.length ? [" by ", ...names(paid)] : []), "."], tone: "event" });
+  }
+  const byHand = (summary.flows[day] ?? []).filter((f) => f.by === "hand");
+  if (byHand.length && lines.length < 3) {
+    const g = byHand[0]!;
+    lines.push({ parts: [{ seat: g.from }, " gave ", { seat: g.to }, ` ${g.qty} ${g.item}`,
+      byHand.length > 1 ? `, and ${byHand.length - 1} more gift${byHand.length > 2 ? "s" : ""} changed hands.` : "."], tone: "event" });
+  }
+
   const built = snaps[day] && snaps[day - 1]
     ? Object.keys(snaps[day]!.buildings).length - Object.keys(snaps[day - 1]!.buildings).length : 0;
   if (built > 0 && lines.length < 3) lines.push({ parts: [`${built} new building${built > 1 ? "s" : ""} went up.`], tone: "event" });
 
-  if (!lines.length) lines.push({ parts: ["A quiet day: no rule fired and nobody was woken."], tone: "event" });
+  const talk = summary.totals[day]?.talk ?? 0;
+  if (talk && lines.length < 3) lines.push({ parts: [`Agents sent ${talk} message${talk > 1 ? "s" : ""} and posts.`], tone: "event" });
+
+  if (!lines.length) lines.push({ parts: ["A quiet day: nothing was traded, built or said."], tone: "event" });
   return lines.slice(0, 3);
 }
 

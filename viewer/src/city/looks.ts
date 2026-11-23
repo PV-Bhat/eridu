@@ -204,6 +204,32 @@ export const LAND_MODELS = [
   ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
 ] as const;
 
+/**
+ * Loose nature (KayKit Forest Nature Pack): trees, bushes, grass tufts and rocks scattered inside land hexes. Each
+ * model's scale brings it to the hex pack's size (its trees are about four times taller than the hex pack's).
+ */
+export interface NatureLook { model: string; scale: number }
+export const NATURE = {
+  trees: [
+    { model: "Tree_1_A_Color1", scale: 0.3 }, { model: "Tree_2_A_Color1", scale: 0.27 }, { model: "Tree_3_A_Color1", scale: 0.34 },
+    { model: "Tree_4_A_Color1", scale: 0.24 }, { model: "Tree_2_B_Color1", scale: 0.21 }, { model: "Tree_4_B_Color1", scale: 0.19 },
+  ],
+  bare: [{ model: "Tree_Bare_1_A_Color1", scale: 0.36 }, { model: "Tree_Bare_2_A_Color1", scale: 0.28 }],
+  bushes: [
+    { model: "Bush_1_B_Color1", scale: 0.5 }, { model: "Bush_2_A_Color1", scale: 0.5 }, { model: "Bush_2_B_Color1", scale: 0.36 },
+    { model: "Bush_4_A_Color1", scale: 0.55 }, { model: "Bush_3_A_Color1", scale: 0.48 },
+  ],
+  grass: [
+    { model: "Grass_1_A_Color1", scale: 0.42 }, { model: "Grass_1_B_Color1", scale: 0.4 }, { model: "Grass_1_C_Color1", scale: 0.36 },
+  ],
+  reeds: [{ model: "Grass_2_A_Color1", scale: 0.34 }, { model: "Grass_2_B_Color1", scale: 0.32 }, { model: "Grass_2_C_Color1", scale: 0.3 }],
+  rocks: [
+    { model: "Rock_1_A_Color1", scale: 0.5 }, { model: "Rock_1_D_Color1", scale: 0.28 }, { model: "Rock_2_B_Color1", scale: 0.45 },
+    { model: "Rock_3_A_Color1", scale: 0.6 }, { model: "Rock_3_E_Color1", scale: 0.42 },
+  ],
+} satisfies Record<string, readonly NatureLook[]>;
+export const NATURE_MODELS = Object.values(NATURE).flat().map((n) => n.model);
+
 /** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
 export interface PileLook { model: string; scale: number; lift?: number }
 
@@ -235,7 +261,7 @@ export const MODELS: readonly string[] = [...new Set([
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
-  ...LAND_MODELS,
+  ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];
 

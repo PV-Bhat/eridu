@@ -105,6 +105,7 @@ const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
   water: { gain: [1.05, 1.12, 1.02] },
   hill: { gain: [0.74, 0.89, 1.18] },
   tree: { tint: 0xdde9dd },
+  nature: { tint: 0xf1f4ea },
   dressing: { tint: 0xf4f1e6 },
   plain: {},
 };

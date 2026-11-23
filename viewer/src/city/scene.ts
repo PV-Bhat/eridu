@@ -26,9 +26,12 @@ const cityFiles = {
 } as Record<string, string>;
 const resourceFiles = import.meta.glob("../../assets/kaykit-resource-bits/gltf/*.{gltf,bin,png}",
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
+const forestFiles = import.meta.glob("../../assets/kaykit-forest-nature/{gltf/*.{gltf,bin},Textures/*.png}",
+  { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const byName = (files: Record<string, string>) => Object.entries(files).map(([path, url]) => [path.split("/").pop()!, url] as const);
-const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles)]);
+const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles)]);
 const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
+const FOREST = new Set(byName(forestFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
 type Layer = "always" | "near" | "detail" | "far";
@@ -90,6 +93,7 @@ export class CityScene {
   private owned: { dispose(): void }[] = [];
   private solid = new MeshLambertMaterial();
   private piles = new MeshLambertMaterial(); // the resource pack
+  private forest = new MeshLambertMaterial(); // the forest nature pack
   private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
   private asleep = new MeshLambertMaterial({ transparent: true, opacity: 0.6 });
@@ -185,7 +189,7 @@ export class CityScene {
     this.badges.frustumCulled = false;
     this.badges.renderOrder = 8;
     this.scene.add(this.points, this.ribbons, this.badges);
-    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
       this.badges.geometry);
 
     // Dark mode draws a warm evening. The app's theme can force light.
@@ -255,11 +259,12 @@ export class CityScene {
     // A model names its buffer and its texture by file name: map each name to the URL Vite gave that file.
     manager.setURLModifier((url) => PACK.get(url.split(/[\\/]/).pop()!.split("?")[0]!) ?? url);
     const loader = new GLTFLoader(manager);
-    const shared: { city: Texture | null; piles: Texture | null } = { city: null, piles: null };
+    const shared: { city: Texture | null; piles: Texture | null; forest: Texture | null } = { city: null, piles: null, forest: null };
+    const material = { city: this.solid, piles: this.piles, forest: this.forest };
     const results = await Promise.allSettled(MODELS.map(async (name) => {
       const url = PACK.get(`${name}.gltf`);
       if (!url) throw new Error("not in the bundle");
-      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : "city";
+      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : FOREST.has(`${name}.gltf`) ? "forest" : "city";
       const gltf = await loader.loadAsync(url);
       gltf.scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -274,7 +279,7 @@ export class CityScene {
           else if (map && map !== shared[pack]) map.dispose();
           m.dispose();
         }
-        parts.push({ geometry, material: pack === "piles" ? this.piles : this.solid });
+        parts.push({ geometry, material: material[pack] });
         this.owned.push(geometry);
       });
       if (!parts.length) throw new Error("no mesh");
@@ -283,6 +288,7 @@ export class CityScene {
     if (this.disposed) {
       shared.city?.dispose();
       shared.piles?.dispose();
+      shared.forest?.dispose();
       return;
     }
     if (shared.city) {
@@ -295,6 +301,11 @@ export class CityScene {
       this.piles.map = shared.piles;
       this.piles.needsUpdate = true;
       this.owned.push(shared.piles);
+    }
+    if (shared.forest) {
+      this.forest.map = shared.forest;
+      this.forest.needsUpdate = true;
+      this.owned.push(shared.forest);
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;

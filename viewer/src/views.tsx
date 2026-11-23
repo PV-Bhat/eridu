@@ -149,7 +149,7 @@ function Orders({ snap }: { snap: Snapshot }) {
   const orders = Object.values(snap.orders);
   return (
     <section>
-      <h2>Orders</h2>
+      <h2>Castle orders</h2>
       <div class="scroll"><table>
         <thead><tr><th>Order</th><th>Status</th><th>Deliveries</th><th class="num">Last day</th><th>Payout</th></tr></thead>
         <tbody>

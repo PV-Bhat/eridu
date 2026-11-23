@@ -172,6 +172,8 @@ interface Plan {
 
 const lands = new WeakMap<CityLayout, Map<number, Land>>();
 const plans = new WeakMap<CityLayout, Map<number, Plan>>();
+// The harbour's buildings and props: the clearing round the city never removes them.
+const HARBOUR_PIECES: ReadonlySet<string> = new Set(["building_docks_red", "building_shipyard_red", "building_watchtower_red", "boatrack", "anchor", "crate_long_A"]);
 // Where an annex lane crosses the river, the river tile with a crossing.
 const CROSSING: Record<string, string> = { hex_river_A: "hex_river_crossing_A", hex_river_A_curvy: "hex_river_crossing_A", hex_river_B: "hex_river_crossing_B" };
 const apart = (a: Hex, b: Hex) => hexDistance(a[0], a[1], b[0], b[1]);
@@ -202,6 +204,11 @@ export function landscape(layout: CityLayout, seed: number): Land {
         const model = ground.get(k) === "lane" ? CROSSING[river.model] ?? river.model : river.model;
         pieces.push({ model, ...at, y: 0, turn: river.turn, scale: 1, tone: "river", detail: false });
       }
+      continue;
+    }
+    const harbourPieces = t.pieces.filter((p) => HARBOUR_PIECES.has(p.model)); // the harbour stays, cleared or not
+    if (ring.has(k) && harbourPieces.length) {
+      pieces.push(...t.pieces.filter((p) => p.model.startsWith("hex_") || HARBOUR_PIECES.has(p.model)));
       continue;
     }
     if (ring.has(k) && t.kind === "land") {
@@ -676,6 +683,20 @@ export function meadowGreenery(q: number, r: number, grassOnly = false): { model
   for (let i = 0; i < tufts; i++) add(NATURE.grass, i, 310, [0.9, 1.5]);
   if (!grassOnly && chance(0, q, r, 360) < 0.3) add(NATURE.bushes, 0, 370, [0.8, 1.3]);
   return out;
+}
+
+/**
+ * Where the shipyard stands when the land has no dry shore beside the docks for it (the shore there is the city's own
+ * meadow): a meadow hex of the day-0 city on the shore beside the docks, not the gate. Null when the land placed it.
+ */
+export function shipyardHex(layout: CityLayout, seed: number): Hex | null {
+  const start = startOf(layout), port = harbour(start, seed), planned = plan(start, seed);
+  if ([...planned.tiles.values()].some((t) => t.pieces.some((p) => p.model.startsWith("building_shipyard")))) return null;
+  const sea = new Set(planned.sea.map((h) => key(...h)));
+  const shore = groundTiles(start).filter((t) => t.kind === "meadow" && apart([t.q, t.r], port.docks) === 1
+    && !(t.q === port.gate[0] && t.r === port.gate[1]) && DIRS.some(([dq, dr]) => sea.has(key(t.q + dq, t.r + dr))))
+    .sort((a, b) => a.q - b.q || a.r - b.r);
+  return shore[0] ? [shore[0].q, shore[0].r] : null;
 }
 
 // ---------------------------------------------------------------- paths

@@ -237,8 +237,8 @@ value of everything paid into a building, so building does not change the score.
 paid in, rounded down, and no coin. Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
 cannot spend coin while you have debt.
 
-ORDERS (IDs o1, o2, ...). Each open order asks for {basket}, worth {basket_value} at reference prices. Any seats may
-deliver parts with "deliver". A complete order pays {R.ORDER_PAYOUT} coin at the close, split by the value each seat
+THE CASTLE'S ORDERS (IDs o1, o2, ...). The castle asks the settlement for goods: each open order asks for {basket},
+worth {basket_value} at reference prices. Any seats may deliver parts with "deliver". A complete order pays {R.ORDER_PAYOUT} coin at the close, split by the value each seat
 delivered (rounded down; leftover coin goes to the earliest deliverers), so it adds {R.ORDER_PAYOUT - basket_value} to the score. An order
 takes deliveries for {R.ORDER_WINDOW} days; if it is not complete by then, every delivered good goes back. On the last day every
 incomplete order expires. There are always (seats / 3, rounded up) open orders: one that settles or expires is replaced
@@ -250,7 +250,7 @@ ACTIONS: {R.ACTIONS_PER_DAY} a day; a refused action still uses one.
   "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
 - ["give", seat, good, qty] (the full qty or nothing); ["take", seat, good, qty] (from that seat's listing). Coin is a
   good for give, take and listings.
-- ["deliver", order, good, qty]: goods into an order (o1, o2, ...).{sell}
+- ["deliver", order, good, qty]: goods into one of the castle's orders (o1, o2, ...).{sell}
 {fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused.
 
 FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs]; "list":
@@ -607,7 +607,7 @@ def render(state, seat, history=()):
         sections.append(sec)
 
     # orders
-    sec = _Section("Orders", BUDGET["orders"])
+    sec = _Section("Castle orders", BUDGET["orders"])
     sec.add('deliver: ["deliver", order, good, qty]; an order takes only what it still needs')
     open_orders = [o for o in state["orders"].values() if o["status"] == "open"]
     open_orders.sort(key=lambda o: (seat not in o["escrow"], o["deadline"], int(o["id"][1:])))

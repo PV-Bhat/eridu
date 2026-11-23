@@ -160,6 +160,7 @@ export const YARD_MODEL = "building_dirt";
 export const CASTLE_MODEL = "building_castle_red";
 export const CASTLE_TOWERS = ["building_tower_A_red", "building_tower_B_red"] as const;
 export const CASTLE_BANNER = "banner_red_full";
+export const STABLES_MODEL = "building_stables_red"; // the castle's stable, in its courtyard
 export const WELL_MODEL = RED("well");
 export const DOCKS_MODEL = RED("docks");
 export const SHIPYARD_MODEL = RED("shipyard");
@@ -278,7 +279,7 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
+  TILE_MODEL, YARD_MODEL, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,

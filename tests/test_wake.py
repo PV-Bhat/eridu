@@ -62,7 +62,7 @@ class TestCeilings(unittest.TestCase):
                 tokens, exact = W.count_tokens(total)
                 if exact:
                     self.assertLessEqual(tokens, R.WAKE_TOKENS, (n, seat))
-                for title, budget in (("Inbox", W.BUDGET["inbox"]), ("Orders", W.BUDGET["orders"])):
+                for title, budget in (("Inbox", W.BUDGET["inbox"]), ("Castle orders", W.BUDGET["orders"])):
                     part = w.prompt.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
                     self.assertLessEqual(W._b(part), budget)
 

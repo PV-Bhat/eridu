@@ -8,12 +8,12 @@
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
-import { harbour, landscape, meadowGreenery, pairOf, type LandTone, type PathTile } from "./land";
+import { harbour, landscape, meadowGreenery, pairOf, shipyardHex, type LandTone, type PathTile } from "./land";
 import { bounds, byId, CELL_REACH, DIRS, DOOR_HEX, groundTiles, HEX, hexDistance, hexPosition, homeCell, idNumber,
-  postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile } from "./layout";
+  postPosition, YARD_HEX, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile } from "./layout";
 import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL,
   idHash, inRoof, knownType, look, mix, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
-  SHIP_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, typeName, WELL_MODEL, CASTLE_MODEL, CASTLE_TOWERS, CASTLE_BANNER,
+  SHIP_MODEL, SHIPYARD_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, typeName, WELL_MODEL, CASTLE_MODEL, CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL,
   YARD_MODEL, type Gain, type Roof } from "./looks";
 import type { Bubble } from "./speech";
 import { buildingStatus, type DayState } from "./state";
@@ -94,6 +94,8 @@ const SETTLEMENT_LANE: Gain = [0.74, 0.93, 1.18];
 const SETTLEMENT_DISTRICT: Gain = [0.78, 0.96, 1.22];
 const PLAZA_CORE: Gain = [1.02, 0.94, 3.15]; // warm travertine courtyard
 const PLAZA_RIM: Gain = [0.97, 0.91, 2.55];
+
+const STABLES_TURN = 0.5; // quarter turns that bring the stable's open side to face the camera
 
 const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
   meadow: { gain: [0.68, 0.91, 1.15] },
@@ -189,6 +191,10 @@ export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
   put(CART_MODEL, cartHex.x + 0.55, 0, cartHex.z - 0.65, { scale: 1.9, rot: 1.4, layer: "detail" });
   const wellHex = hexPosition(plaza.q + 1, plaza.r - 1);
   put(WELL_MODEL, wellHex.x, 0, wellHex.z, { scale: 1.1, rot: 0 });
+  // The stable: on the inner ring to the castle's left as seen from the camera (the camera looks from +x and +z, so
+  // screen left is -x, +z), its open stalls turned to the viewer so the horses show. The yard, in front, stays clear.
+  const stallAt = hexPosition(plaza.q - 1, plaza.r + 1);
+  put(STABLES_MODEL, stallAt.x, 0, stallAt.z, { scale: 0.86, rot: STABLES_TURN });
   for (let d = 0; d < 6; d++) {
     const cq = plaza.q + 2 * DIRS[d]![0], cr = plaza.r + 2 * DIRS[d]![1];
     const gateway = (cq === plaza.q + DOOR_HEX[0] && cr === plaza.r + DOOR_HEX[1]) || (cq === plaza.q && cr === plaza.r - 2);
@@ -204,6 +210,14 @@ export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
   for (const s of [-1, 1]) {
     put(CASTLE_BANNER, gate.x + (out.x / olen) * 0.7 + side.x * 0.62 * s, 0, gate.z + (out.z / olen) * 0.7 + side.z * 0.62 * s,
       { scale: 2.2, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail" });
+  }
+
+  // The shipyard, when the shore beside the docks is the city's own meadow (the land places it otherwise).
+  const yard = shipyardHex(layout, seed);
+  if (yard) {
+    const port = harbour(layout, seed), at = hexPosition(yard[0], yard[1]), dock = hexPosition(port.docks[0], port.docks[1]);
+    const back = { x: at.x - dock.x, z: at.z - dock.z }, len = Math.hypot(back.x, back.z);
+    put(SHIPYARD_MODEL, at.x + (back.x / len) * 0.2, 0, at.z + (back.z / len) * 0.2, { scale: 0.88, rot: (((6 - port.side) % 6) * 2) / 3 });
   }
 
   // The castle wall: a low stone curb along the outer rim of the courtyard, open at the gate (the door) and a north entry.
@@ -297,9 +311,9 @@ function yardSpots(home: Cell, n: number): [number, number, number][] {
 export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState; asleep?: ReadonlySet<string>;
   plain?: boolean; holdings?: Readonly<Record<string, Readonly<Record<string, number>>>>; paths?: readonly PathTile[];
   woken?: ReadonlySet<string>; failed?: ReadonlySet<string>; bubbles?: readonly Bubble[];
-  /** The river's hexes (`Land.riverKeys`): no grass is drawn on them. */
-  river?: ReadonlySet<string> }): CityFrame {
-  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, river } = input;
+  /** Hexes with no grass: the river's (`Land.riverKeys`) and the shipyard's (`shipyardHex`). */
+  bare?: ReadonlySet<string> }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, bare } = input;
   const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
@@ -317,7 +331,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   // Grass on the city's meadow and lanes (and the odd bush on the meadow), off every hex a path has worn.
   const worn = new Set((paths ?? []).map((p) => `${p.q},${p.r}`));
   for (const t of groundTiles(layout)) {
-    if ((t.kind !== "meadow" && t.kind !== "lane") || worn.has(`${t.q},${t.r}`) || river?.has(`${t.q},${t.r}`)) continue;
+    if ((t.kind !== "meadow" && t.kind !== "lane") || worn.has(`${t.q},${t.r}`) || bare?.has(`${t.q},${t.r}`)) continue;
     for (const g of meadowGreenery(t.q, t.r, t.kind === "lane")) put(g.model, g.x, 0, g.z, { rot: (g.turn * 2) / 3, scale: g.scale, layer: "detail", ...LAND_TONE.nature });
   }
   for (const p of paths ?? []) {

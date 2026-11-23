@@ -18,7 +18,7 @@ import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
-import { addTrades, copyTrades, landscape, pathTiles, route, seaDirection, seedOf, type Trades } from "./land";
+import { addTrades, copyTrades, landscape, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
 import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
@@ -50,6 +50,12 @@ async function tradesThrough(run: Run, day: number): Promise<Trades> {
   while (!cache.has(from)) from--;
   for (let d = from + 1; d <= day; d++) cache.set(d, addTrades(copyTrades(cache.get(d - 1)!), await run.dayEvents(d)));
   return cache.get(Math.max(0, day))!;
+}
+
+/** Hexes of the city's ground that carry no grass: the river's and the shipyard's. */
+function bareHexes(layout: CityLayout, seed: number): Set<string> {
+  const yard = shipyardHex(layout, seed);
+  return new Set([...landscape(layout, seed).riverKeys, ...(yard ? [`${yard[0]},${yard[1]}`] : [])]);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -203,7 +209,7 @@ export function CityView(props: {
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
     && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
-      river: landscape(shown.layout, seed).riverKeys }),
+      bare: bareHexes(shown.layout, seed) }),
     [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
   const flows = useMemo(() => {

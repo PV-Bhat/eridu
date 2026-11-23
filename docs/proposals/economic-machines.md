@@ -35,6 +35,12 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
 - **A daily cap on what policies move:** removed. Protection is the author's reserves.
 - **Extra daily actions come only from guild halls, and only for policies.**
 
+**The owner's decisions (2026-11-23, second round):**
+- **The wake grows as needed.** An agent's own machine is shown in full; no fixed wake ceiling.
+- **Limits are the owner's machine's reasonable compute, nothing else.** Runs are at most 20 agents.
+- **Measured on that machine** (16-core Intel, Python 3.12): the engine resolves a 20-agent day in about 4 ms (median, 50-day bot game); a simple typed-JSON rule interpreter evaluates about 6 million expression nodes a second. A model call takes 8 to 35 s. So the only real bound is an evaluation budget per day that keeps engine time small next to one model call, set from this measurement when the interpreter exists (and measured again then), and far above any machine a model writes by hand.
+- **No cap on the number of signals or rules** beyond that budget. (Today's cap of 8 signals and 6 policies is staging, and E10 removes it.)
+
 **Open, for the owner (no proposed numbers):**
 1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).
 2. **Guild halls as an investment:** what a hall costs, what it gives, and how many an agent may build. The owner's design; the values can be measured against a stated aim (for example, how long a hall should take to pay for itself).

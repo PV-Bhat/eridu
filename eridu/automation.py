@@ -45,8 +45,9 @@ def check_switches(sw):
         raise ValueError("traders is off, flat or waves")
     if not isinstance(sw.get("policies"), int) or not 0 <= sw["policies"] <= 3:
         raise ValueError("policies is 0 (off), 1 (signals), 2 (adoption) or 3 (actions)")
-    if isinstance(sw.get("bank_bonus"), bool) or not isinstance(sw.get("bank_bonus"), int) or sw["bank_bonus"] < 0:
-        raise ValueError("bank_bonus is a whole number of credits (0 = off)")
+    if isinstance(sw.get("bank_bonus"), bool) or not isinstance(sw.get("bank_bonus"), int) \
+            or not 0 <= sw["bank_bonus"] <= GRANT:
+        raise ValueError(f"bank_bonus is a whole number of credits from 0 (off) to {GRANT}")
     for name, needs in DEPENDS.items():
         if not sw.get(name):
             continue
@@ -79,13 +80,16 @@ def new_auto():
 def table():
     """The stage 3 and 4 rule values, for the fingerprint."""
     return {"kinds": list(KINDS), "tags": list(TAGS), "flags": sorted(flag_vocabulary()),
-            "max_signals": MAX_SIGNALS, "max_policies": MAX_POLICIES, "max_flags": MAX_FLAGS, "depth": MAX_DEPTH,
+            "max_signals": MAX_SIGNALS, "threshold": THRESHOLD, "max_policies": MAX_POLICIES, "max_flags": MAX_FLAGS, "depth": MAX_DEPTH,
             "fanin": MAX_FANIN, "outflow": POLICY_OUTFLOW, "policy_messages": POLICY_MESSAGES,
             "effort_price": dict(EFFORT_PRICE), "grant": GRANT, "balance_cap": BALANCE_CAP, "inflow_cap": INFLOW_CAP,
             "switches": dict(SWITCHES)}
 
 
 # ---------------------------------------------------------------- validation of settings
+
+THRESHOLD = 1_000          # signal thresholds are at most this far from 0: the catalog shows them to every seat
+
 
 def _int(v, low=0, high=R.MAX_QTY):
     if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
@@ -121,7 +125,8 @@ def validate_signals(state, seat, raw, resolve_seat):
             raise Invalid("each signal is an object")
         adopted = None
         if "adopt" in sig:
-            sig, adopted = {**_adopt(state, sig["adopt"], "signals"), "id": sig.get("id")}, sig["adopt"]
+            found, adopted = _adopt(state, sig["adopt"], "signals")
+            sig = {**found, "id": sig.get("id")}
         sid, kind = sig.get("id"), sig.get("kind")
         if not isinstance(sid, str) or not ID.fullmatch(sid) or sid in ids:
             raise Invalid(f"signal id {sid!r} is missing, malformed or repeated")
@@ -129,18 +134,18 @@ def validate_signals(state, seat, raw, resolve_seat):
             raise Invalid(f"signal {sid}: unknown kind {kind!r}")
         clean = {"id": sid, "kind": kind}
         if kind in ("stock", "settlement", "order"):
-            clean.update(good=_good(sig.get("good"), coin=False), op=_op(sig.get("op")), n=_int(sig.get("n")))
+            clean.update(good=_good(sig.get("good"), coin=False), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "coin":                               # coin minus debt can be negative: a signed threshold
-            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), -R.MAX_QTY))
+            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), -THRESHOLD, THRESHOLD))
         elif kind == "workers":
-            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n")))
+            clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "shortage":
             clean.update(good=_good(sig.get("good"), coin=False))
         elif kind == "listing":
             who = resolve_seat(sig.get("seat"))
             if who not in state["seat"][seat]["subscribe"]:
                 raise Invalid(f"signal {sid}: a listing signal reads only a seat you subscribe to")
-            clean.update(seat=who, good=_good(sig.get("good")), op=_op(sig.get("op")), n=_int(sig.get("n")))
+            clean.update(seat=who, good=_good(sig.get("good")), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "inbox":
             if not on(state, "tags"):
                 raise Invalid("inbox signals need tags, which are switched off")
@@ -151,7 +156,7 @@ def validate_signals(state, seat, raw, resolve_seat):
                 raise Invalid(f"signal {sid}: 'from' lists at most {MAX_FANIN} seats")
             clean.update(tag=sig["tag"], good=_good(sig["good"]) if sig.get("good") is not None else None,
                          **{"from": sorted({resolve_seat(s) for s in frm})}, op=_op(sig.get("op")),
-                         n=_int(sig.get("n")))
+                         n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "flag":
             if not on(state, "flags"):
                 raise Invalid("flag signals need flags, which are switched off")
@@ -209,7 +214,7 @@ def _adopt(state, ref, kind):
     found = {key: v for key, v in auto[kind][k - 1].items() if key not in ("id", "adopted", "when")}
     if kind == "signals" and found["kind"] in ("all", "any"):
         raise Invalid("composite signals cannot be adopted")
-    return found
+    return found, public_ref(seat, kind, k - 1, version)          # one spelling per item: no free versions
 
 
 def validate_policies(state, seat, raw, signals, resolve_seat):
@@ -224,8 +229,8 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
             raise Invalid("each policy is an object")
         adopted = None
         if "adopt" in pol:
-            pol, adopted = {**_adopt(state, pol["adopt"], "policies"), "id": pol.get("id"),
-                            "when": pol.get("when")}, pol["adopt"]         # 'when' names one of your own signals
+            found, adopted = _adopt(state, pol["adopt"], "policies")
+            pol = {**found, "id": pol.get("id"), "when": pol.get("when")}    # 'when' names one of your own signals
         pid = pol.get("id")
         if not isinstance(pid, str) or not ID.fullmatch(pid) or pid in ids:
             raise Invalid(f"policy id {pid!r} is missing, malformed or repeated")
@@ -491,7 +496,8 @@ def flag_versions(state, signals, sid):
             return
         if s["kind"] == "flag":
             f = state["seat"][s["seat"]]["auto"]["flags"].get(s["flag"])
-            out.append([s["seat"], s["flag"], f["version"] if f else 0])
+            if [s["seat"], s["flag"], f["version"] if f else 0] not in out:
+                out.append([s["seat"], s["flag"], f["version"] if f else 0])
         for y in s.get("of", ()):
             walk(y)
 
@@ -515,8 +521,11 @@ def run_policies(d, used, sent_today, move, send_message):
             if not (value if pol["trigger"] == "level" else pol["when"] in a["rose"]) or left <= 0:
                 continue
             flags = flag_versions(state, a["signals"], pol["when"])
-            if flags and a["fired"].get(pol["id"], {}).get("flags") == flags:
+            seen = a["fired"].get(pol["id"], {}).get("flags", [])
+            if flags and all(f in seen for f in flags):
                 continue                                       # E4: at most one firing on each version of its flags
+            seen = sorted({tuple(x) for x in seen} | {tuple(f) for f in flags})
+            seen = [list(x) for x in seen]
             left -= 1
             do = pol["do"]
             base = {"policy": pol["id"], "version": a["policies_v"], "trigger": pol["trigger"],
@@ -550,8 +559,8 @@ def run_policies(d, used, sent_today, move, send_message):
                     send_message(seat, {**do, "_pid": pol["id"]})
                 d.event("policies", "policy_fired", seat, **base, outcome="applied", reason="", allowance_left=left,
                         outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied", "flags": flags}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied", "flags": seen}
             except Invalid as why:
                 d.event("policies", "policy_fired", seat, **base, outcome="refused", reason=str(why)[:200],
                         allowance_left=left, outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}", "flags": flags}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}", "flags": seen}

@@ -213,7 +213,7 @@ def open_day(state):
         v = state["traders"][vid]
         if v["announce"] == state["day"]:
             d.event("open", "trader_announced", None, visit=vid, open=v["open"], close=v["close"],
-                    price=dict(v["price"]), quota=dict(v["quota"]))
+                    price=dict(v["price"]), quota=dict(v["quota"]), premium=dict(v.get("premium", {})))
         if v["open"] == state["day"]:
             d.event("open", "trader_opened", None, visit=vid)
     A.activate(state, d)
@@ -376,13 +376,11 @@ def _auto_settings(d, seat, settings):
                 raise A.Invalid("signals are switched off")
             signals = A.validate_signals(state, seat, settings["signals"], who)
             a["pending"]["signals"] = signals
-            d.log(seat, f"signals accepted ({len(signals)}); they start tomorrow")
         except (A.Invalid, Refused) as why:
             refuse("signals", why)
     if "policies" in settings:
         try:
             a["pending"]["policies"] = A.validate_policies(state, seat, settings["policies"], signals, who)
-            d.log(seat, f"policies accepted ({len(a['pending']['policies'])}); they start tomorrow")
         except (A.Invalid, Refused) as why:
             refuse("policies", why)
     if "flags" in settings:
@@ -445,8 +443,11 @@ def _auto_settings(d, seat, settings):
                 a["pending"].pop(k, None)
                 if k in before:
                     a["pending"][k] = before[k]
-                refuse(k,f"tomorrow's policies or wake rule would use missing signals {orphan}, so signals, "
+                refuse(k, f"tomorrow's policies or wake rule would use missing signals {orphan}, so signals, "
                           "policies and wake_rule in this reply were all refused")
+        for k in group:                                      # what this reply set and the group check kept
+            if a["pending"].get(k, before) is not before.get(k, before) and k != "wake_rule":
+                d.log(seat, f"{k} accepted ({len(a['pending'][k])}); they start tomorrow")
     if "compute_plan" in settings:
         try:
             if not sw.get("routing"):
@@ -603,7 +604,8 @@ def _action(d, seat, act, turn):
         receive_coin(s, coin)
         d.flow("actions", seat, good, -fill, "sale", visit=vid)
         d.flow("actions", seat, "coin", coin, "sale", visit=vid)
-        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price, coin=coin)
+        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price, coin=coin,
+                premium=coin - fill * price)
         return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
@@ -962,7 +964,8 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     today = state.pop("today")
     d = Day(state)
     d.events = list(today["events"])
-    for seat in sorted(failed):                              # a failed wake's compute comes back, with no bonus
+    failed = sorted(set(failed))
+    for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost:
@@ -975,7 +978,7 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     seen("open", state)
     seen("signals", state)
     for turn, seat in enumerate(today["order"]):
-        apply_reply(d, seat, replies.get(seat) if seat in awake else None, turn)
+        apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
     A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
@@ -1011,7 +1014,8 @@ def _policy_send(d, seat, do):
     a = state["seat"][seat]["auto"]
     text = f"[policy] {do['tag']} {do['good']} {do['number']}"
     state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": False, "to": [to],
-                              "due": d.day + 1, "source": "policy", "policy": f"{do.get('_pid', '?')}@v{a['policies_v']}",
+                              "due": d.day + 1, "source": "policy", "policy": A.public_ref(seat, "policies", next((k for k, p in enumerate(a["policies"])
+                                                                      if p["id"] == do.get("_pid")), 0), a["policies_v"]),
                               "delivery": {to: "queued"}, "waits": {to: 0},
                               "tag": {"kind": do["tag"], "good": do["good"], "number": do["number"]}}
     d.event("policies", "message_queued", seat, message=mid, to=to, bytes=_bytes(text))

@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
          "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
-         "tests/test_automation.py", "tests/test_review4.py"]
+         "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
@@ -141,8 +141,8 @@ MUTANTS = [
      "        if adopted or \"adopted\" in sig:\n            clean[\"adopted\"] = adopted or sig[\"adopted\"]"),
     ("full inbox is free", ENGINE, "                    sent += 1                                    # the attempt uses the quota",
      "                    pass                                    # the attempt uses the quota"),
-    ("outflow cap off", AUTO, "                    if outflow + value_out > POLICY_OUTFLOW:\n                        raise Invalid(f\"over the daily automatic outflow of {POLICY_OUTFLOW}\")\n                    move(",
-     "                    move("),
+    ("outflow cap off", AUTO, "                    value_out = do[\"qty\"] * R.PRICE[do[\"good\"]]\n                    if outflow + value_out > POLICY_OUTFLOW:",
+     "                    value_out = do[\"qty\"] * R.PRICE[do[\"good\"]]\n                    if False:"),
     ("request filled twice", AUTO, "                    m[\"filled\"] = True", "                    pass"),
     ("policies ignore spent slots", AUTO, "        left = R.ACTIONS_PER_DAY - used.get(seat, 0)", "        left = R.ACTIONS_PER_DAY"),
     ("visits overlap", TRADERS, "    count = min(VISITS, span // WINDOW + 1)", "    count = VISITS"),
@@ -158,6 +158,17 @@ MUTANTS = [
      "            sec.add(line, key=f\"message:{m['id']}\", body=m[\"text\"])\n            shown_msgs.append(m[\"id\"])\n            used += _b(line) + 1\n        else:"),
     ("no compute conservation check", OBSERVER, "            compute_conserved(day, snapshots[-1], snap, report[\"events\"][day - 1])", "            pass"),
     ("tokenizer not fingerprinted", RUNNER, "str(CONTRACT), W.tokenizer_id(),", "str(CONTRACT),"),
+    # from Sol's prototype re-review (tests/test_review5.py)
+    ("flag firing remembers only the last signature", AUTO, "            if flags and all(f in seen for f in flags):",
+     "            if flags and a[\"fired\"].get(pol[\"id\"], {}).get(\"flags\") == flags:"),
+    ("thresholds unbounded", AUTO, "THRESHOLD = 1_000 ", "THRESHOLD = 1_000_000 "),
+    ("failed seats refunded twice", ENGINE, "    failed = sorted(set(failed))\n", "    failed = list(failed)\n"),
+    ("agy suffix unchecked", AUDIT, "            if rec[\"backend\"] == \"agy\":", "            if False:"),
+    ("tags not blinded", AUDIT, "            if \"tag\" in msg:", "            if False:"),
+    ("cleared flags not blinded", AUDIT, "        s[\"auto\"][\"flags\"] = {name: {\"raised\": True, \"version\": 987654}",
+     "        s[\"auto\"][\"flags\"] = {name: f"),
+    ("stopped day unchecked", AUDIT, "        _check_tries(head_day + 1, E.open_day(state), attempts)", "        pass"),
+    ("ledger rows not counted", OBSERVER, "    if rows and (len(rows) != len(changed)", "    if False and (len(rows) != len(changed)"),
     ("sleep-only prose unread", RUNNER, "\"note\", \"sleep\", \"effort\", \"compute\"}", "\"note\"}"),
 ]
 

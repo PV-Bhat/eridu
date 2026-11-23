@@ -282,9 +282,9 @@ class TestMessageProofsAndExport(unittest.TestCase):
         mid = next(m for m in opened["messages"].values() if m.get("source") == "policy")
         a, b = w.spans[f"message:{mid['id']}"]
         shown = w.prompt.encode("utf-8")[a:b].decode("utf-8")
-        self.assertIn("[status bread 7] [policy ping@v1]", shown)
+        self.assertIn("[status bread 7] [policy Ash/p1@1]", shown)
         exported = O.snapshot(s)["messages"][mid["id"]]
-        self.assertEqual((exported["source"], exported["policy"], exported["tag"]["number"]), ("policy", "ping@v1", 7))
+        self.assertEqual((exported["source"], exported["policy"], exported["tag"]["number"]), ("policy", "Ash/p1@1", 7))
 
 
 class TestFullInboxUsesTheQuota(unittest.TestCase):

@@ -238,6 +238,7 @@ export interface TraderAnnouncedData {
   close: number;
   price: Record<string, unknown>;
   quota: Record<string, unknown>;
+  premium?: Record<string, unknown>;
 }
 
 export interface TraderOpenedData {
@@ -255,6 +256,7 @@ export interface TraderSaleData {
   good: string;
   qty: number;
   price: number;
+  premium: number;
 }
 
 export type ObserverEvent =

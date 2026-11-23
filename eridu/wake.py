@@ -88,7 +88,7 @@ signal is evaluated every morning from the open's state and yesterday's facts, e
 {{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}}; also "coin", "workers" (op, n),
 "settlement" (good, op, n: all seats' stock), "shortage" (good), "listing" (seat, good, op, n), "order" (good, op, n:
 the most an open order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: tagged messages shown to you yesterday), ' if sw.get("tags") else ""}{'"flag" (seat, flag), ' if sw.get("flags") else ""}"all"/"any" (of: 2-4 of your signal ids, at most 3 deep). A signal
-"rises" on the day it becomes true.""")
+"rises" on the day it becomes true. Thresholds (n) run from -1000 to 1000 for coin and 0 to 1000 otherwise.""")
     if sw.get("policies", 0) >= 2:
         out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "S03/s2@4" is S03's second
 signal at version 4, "S03/p1@2" its first policy. {"adopt": "S03/s2@4", "id": "yourname"} copies that signal at its
@@ -116,7 +116,7 @@ Policies and inbox signals read tags, never text.""")
 raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
 them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.""")
     if sw.get("sleep"):
-        out.append("""SLEEP: reply "sleep": {"until": day} (a later day, at most the last day) or {"until": "rule"} to stop being woken
+        out.append("""SLEEP: reply "sleep": {"until": day} (at least two days ahead, at most the last day) or {"until": "rule"} to stop being woken
 from tomorrow. While
 asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
 "wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed

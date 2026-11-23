@@ -1,0 +1,195 @@
+"""Regression tests for Sol's prototype re-review (docs/reviews/prototype-review2-sol-6.2-high.md), and for the
+compute mutants that survived the first harness run."""
+
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from eridu import audit as AU
+from eridu import automation as A
+from eridu import bots as B
+from eridu import engine as E
+from eridu import observer as O
+from eridu import runner as RN
+from eridu import wake as W
+from tests.test_automation import FULL, day, events_of, game
+
+FIVE = ["Ash", "Birch", "Cedar", "Dune", "Elm"]
+
+
+def compute(s, awake):
+    s["day"] = 1
+    d = E.Day(s)
+    A.compute(s, d, awake)
+    return d.events
+
+
+class TestComputeMutants(unittest.TestCase):
+    def test_a_seat_receives_at_most_the_inflow_cap(self):
+        s = game(seats=FIVE)
+        for x in FIVE[1:]:
+            s["seat"][x]["auto"]["give_pending"] = {"Ash": 2}
+        ev = compute(s, ["Ash"])
+        self.assertEqual(sum(e["data"]["moved"] for e in events_of(ev, "compute_transfer")), A.INFLOW_CAP)
+
+    def test_credits_over_the_cap_spill(self):
+        s = game()
+        s["seat"]["Ash"]["auto"]["balance"] = A.BALANCE_CAP
+        ev = compute(s, [])                                       # asleep: the grant would pass the cap
+        t = [e["data"] for e in events_of(ev, "compute_changed") if e["seat"] == "Ash"][0]
+        self.assertEqual((t["closing"], t["lost"]), (A.BALANCE_CAP, A.GRANT))
+
+    def test_an_awake_sender_sends_only_fresh_credits_above_the_low_price(self):
+        s = game()
+        a = s["seat"]["Ash"]["auto"]
+        a["balance"], a["give_pending"] = 6, {"Birch": 4}
+        ev = compute(s, ["Ash"])
+        self.assertEqual([e["data"]["moved"] for e in events_of(ev, "compute_transfer")],
+                         [A.GRANT - A.EFFORT_PRICE["low"]])
+
+    def test_the_export_runs_the_conservation_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            RN.play(path, ["S00", "S01"], 3, {s: B.Idle(s) for s in ["S00", "S01"]}, days=2, switches=FULL)
+            with mock.patch.object(O, "compute_conserved", side_effect=O.ExportError("checked")):
+                with self.assertRaisesRegex(O.ExportError, "checked"):
+                    O.export(path, Path(tmp) / "export")
+
+    def test_the_conservation_check_wants_every_row_and_matching_transfers(self):
+        snap = {"seats": {s: {"auto": {"balance": 2, "bonus": 0}} for s in ("Ash", "Birch")}}
+        row = lambda s, **k: {"type": "compute_changed", "seat": s, "data": {"opening": 2, "grant": 2, "received": 0,
+                                                                             "bonus": 0, "spent": 2, "sent": 0, "lost": 0,
+                                                                             "closing": 2, **k}}
+        O.compute_conserved(1, snap, snap, [row("Ash"), row("Birch")])
+        with self.assertRaises(O.ExportError):
+            O.compute_conserved(1, snap, snap, [row("Ash")])                       # a missing row
+        forged = copy.deepcopy(snap)
+        forged["seats"]["Birch"]["auto"]["balance"] = 3
+        with self.assertRaises(O.ExportError):                                     # received with no sender
+            O.compute_conserved(1, snap, forged, [row("Ash"), row("Birch", received=1, closing=3)])
+
+
+class TestFlagFiringCannotBeReset(unittest.TestCase):
+    def test_retargeting_and_duplicate_references_do_not_fire_again(self):
+        s = game()
+        s, _ = day(s, {"Birch": {"settings": {"flags": {"raise": ["ready"]}}},
+                       "Cedar": {"settings": {"flags": {"raise": ["ready"]}}},
+                       "Ash": {"settings": {"signals": [
+                           {"id": "b", "kind": "flag", "seat": "Birch", "flag": "ready"},
+                           {"id": "c", "kind": "flag", "seat": "Cedar", "flag": "ready"},
+                           {"id": "bb", "kind": "all", "of": ["b", "b2"]},
+                           {"id": "b2", "kind": "flag", "seat": "Birch", "flag": "ready"}],
+                           "policies": [{"id": "p", "when": "b", "do": {"give": "Birch", "good": "bread", "qty": 1}}]}}})
+        fired = []
+        for when in ("b", "c", "b", "bb"):
+            s, ev = day(s, {"Ash": {"settings": {"policies": [
+                {"id": "p", "when": when, "do": {"give": "Birch", "good": "bread", "qty": 1}}]}}})
+            fired += [e["data"]["outcome"] for e in events_of(ev, "policy_fired")]
+        s, ev = day(s)
+        fired += [e["data"]["outcome"] for e in events_of(ev, "policy_fired")]
+        self.assertEqual(fired.count("applied") + fired.count("refused"), 2)     # once on Birch's flag, once on Cedar's
+
+
+class TestNoFreeTextOutsideTalk(unittest.TestCase):
+    def test_thresholds_are_bounded(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "x", "kind": "coin", "op": ">=", "n": 18501}]}}})
+        s, _ = day(s)
+        self.assertEqual(s["seat"]["Ash"]["auto"]["signals"], [])
+
+    def test_a_policy_message_names_its_policy_by_place(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"settings": {
+            "signals": [{"id": "on", "kind": "coin", "op": ">=", "n": -1000}],
+            "policies": [{"id": "EXTRA_FREE_TEXT", "when": "on", "do": {"send": "Birch", "tag": "status", "good": "bread",
+                                                                        "number": 1}}]}}})
+        s, _ = day(s)
+        s, _ = day(s)
+        self.assertNotIn("EXTRA_FREE_TEXT", W.render(E.open_day(s), "Birch").prompt)
+
+    def test_an_adoption_alias_is_the_same_version(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "on", "kind": "coin", "op": ">=", "n": 0}]}}})
+        s, _ = day(s, {"Birch": {"settings": {"signals": [{"adopt": "Ash/s1@1", "id": "m"}]}}})
+        s, _ = day(s, {"Birch": {"settings": {"signals": [{"adopt": "Ash/s01@000001", "id": "m"}]}}})
+        s, _ = day(s)
+        b = s["seat"]["Birch"]["auto"]
+        self.assertEqual((b["signals_v"], b["signals"][0]["adopted"]), (1, "Ash/s1@1"))
+
+    def test_absence_hides_tags_policy_refs_and_cleared_flags(self):
+        s = game()
+        s["seat"]["Ash"]["auto"]["flags"]["help"] = {"raised": False, "version": 2}
+        s["messages"]["m9"] = {"id": "m9", "from": "Ash", "day": 0, "text": "t", "broadcast": False, "to": ["Birch"],
+                               "due": 1, "delivery": {"Birch": "queued"}, "waits": {"Birch": 0}, "source": "policy",
+                               "policy": "Ash/p1@1", "tag": {"kind": "status", "good": "bread", "number": 7}}
+        blind, counts = AU._blinded(s, "Cedar")
+        self.assertEqual(blind["messages"]["m9"]["tag"]["number"], -987654)
+        self.assertNotIn("help", blind["seat"]["Ash"]["auto"]["flags"])
+        self.assertEqual(counts["flags"], 1)
+
+
+class TestAuditEveryTry(unittest.TestCase):
+    def rows(self, seat, effort, backend="claude", model="m"):
+        return {(1, 1): [{"seat": seat, "receipt": {"backend": backend, "effort": effort, "model_requested": model,
+                                                    "model_ids": []}}]}
+
+    def test_sleepers_efforts_and_agy_names(self):
+        opened = {"today": {"awake": ["Ash"], "effort": {"Ash": "low"}}}
+        AU._check_tries(1, opened, self.rows("Ash", "low"))
+        AU._check_tries(1, opened, self.rows("Ash", "low", "agy", "gemini-4-neon-low"))
+        for rows, why in [(self.rows("Birch", "low"), "sleeping seat"), (self.rows("Ash", "high"), "effort"),
+                          (self.rows("Ash", "low", "agy", "gemini-4-neon-xhigh"), "agy model name")]:
+            with self.assertRaisesRegex(AU.AuditError, why):
+                AU._check_tries(1, opened, rows)
+
+    def test_a_stopped_days_tries_are_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            names = ["S00", "S01", "S02"]
+            backends = {s: B.Flaky(s, {(1, "*")}, B.Idle) if s != "S02" else B.Idle(s) for s in names}
+            with self.assertRaises(RN.RunStopped):
+                RN.play(path, names, 3, backends, days=3, switches=FULL)
+            with mock.patch.object(AU, "_check_tries", wraps=AU._check_tries) as spy:
+                AU.audit(path)
+            self.assertIn(1, [c.args[0] for c in spy.call_args_list])
+
+
+class TestEngineEdges(unittest.TestCase):
+    def test_a_failed_seat_is_refunded_once_and_its_reply_is_not_applied(self):
+        opened = E.open_day(game())
+        before = opened["seat"]["Ash"]["auto"]["balance"]
+        after, ev = E.resolve_day(opened, {"Ash": {"actions": [["give", "Birch", "bread", 1]]}}, failed=["Ash", "Ash"])
+        self.assertEqual(len(events_of(ev, "compute_refund")), 1)
+        self.assertEqual(after["seat"]["Ash"]["auto"]["balance"] - before, A.EFFORT_PRICE["medium"])
+        self.assertFalse([e for e in ev if e["seat"] == "Ash" and e["phase"] == "actions"])
+
+    def test_a_refused_group_logs_no_acceptance(self):
+        s = game()
+        s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "on", "kind": "coin", "op": ">=", "n": 0}],
+                                            "wake_rule": {"signals": ["on"]}}}})
+        s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "new", "kind": "coin", "op": ">=", "n": 0}],
+                                            "policies": [], "wake_rule": {"signals": ["on"]}}}})
+        self.assertFalse([e for e in s["log"]["Ash"] if "accepted" in e["text"] and e["day"] == 2])
+
+    def test_bank_bonus_is_bounded(self):
+        with self.assertRaises(ValueError):
+            A.check_switches({**FULL, "bank_bonus": 10 ** 9})
+
+    def test_a_flat_sale_records_its_premium(self):
+        s = E.new_state(["Ash", "Birch", "Cedar"], 5, 20, {**FULL, "traders": "flat"})
+        v = s["traders"]["t0"]
+        good = next(g for g, n in v["premium"].items() if n > 0)
+        while s["day"] < v["open"] - 1:
+            s, _ = day(s)
+        s["seat"]["Ash"]["stock"][good] += 5
+        s, ev = day(s, {"Ash": {"actions": [["sell", "t0", good, 2]]}})
+        sale = events_of(ev, "trader_sale")[0]["data"]
+        self.assertEqual(sale["coin"], sale["qty"] * sale["price"] + sale["premium"])
+        self.assertGreater(sale["premium"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

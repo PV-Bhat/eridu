@@ -717,7 +717,7 @@
    "due": 6,
    "from": "S01",
    "id": "m2",
-   "policy": "ask@v1",
+   "policy": "S01/p1@1",
    "source": "policy",
    "tag": {
     "good": "bread",

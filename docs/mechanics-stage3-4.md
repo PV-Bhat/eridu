@@ -1,8 +1,9 @@
-# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.1
 
 Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
 - Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopted their changes.
-- Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes. The code follows this draft:
+- Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes.
+- Draft 3.1 fixes the 11 defects of Sol's re-review (`docs/reviews/prototype-review2-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10b). The code follows this draft:
   - `eridu/automation.py`;
   - `eridu/traders.py`;
   - `eridu/engine.py`;
@@ -45,7 +46,7 @@ A seat-day is `awake_ok`, `awake_failed` or `sleeping`. Sleeping is never a fail
 | `all` / `any` | `of`: 2 to 4 different signal ids | — |
 
 **Rules.**
-- **Limits:** depth at most 3, and a cycle refuses the list.
+- **Limits:** depth at most 3, and a cycle refuses the list. Thresholds are from 0 to 1,000 (coin: −1,000 to 1,000). Every seat sees them in the catalog, so the bound keeps that public side channel narrow: at most about 10 bits per signal per day, against 3 messages of 600 bytes.
 - **No orphans:** a signals list that drops a signal still used by a policy or the wake rule is refused.
 - **Rises:** a signal rises on the day it becomes true. Edges are tracked every day.
 - **Versions:** a changed list raises the version. Its first sample never rises, and an edit that changes nothing keeps the version and the edge baseline.
@@ -68,7 +69,7 @@ Automatic commission delivery is **not** allowed (B7.3).
 **Slots and caps.**
 - Each seat has **4 action slots a day**. Manual actions use them in reply order, refusals included. Its policies then get what is left: one slot per firing attempt, applied or refused.
 - A policy whose trigger is false, or that finds no slot left, does not fire. A sleeping seat or a seat with no manual actions has all 4.
-- **Flags:** a policy whose signal reads a flag (directly or through a composite) fires at most once on each version of those flags (E4). A firing attempt counts, applied or refused.
+- **Flags:** a policy whose signal reads a flag (directly or through a composite) fires at most once on each version of those flags (E4). A firing attempt counts, applied or refused. The policy remembers every flag version it has fired on, so pointing it at another signal and back, or naming a flag twice, does not fire it again.
 - **Outflow:** a seat's automatic gifts may move at most **40 reference value a day**, checked before anything moves. 13 bread (39) passes; 14 (42) is refused.
 - **Messages:** at most **2 policy messages a day**, and at most one a day for each (recipient, tag, good). They share the **3 a day** message cap with manual messages, and the quotas are reserved before delivery. A manual message to a full inbox (24 waiting) is refused and uses one of the 3, like a failed policy send.
 
@@ -178,6 +179,24 @@ A message's proof span covers its **whole line**: sender, day, tag and policy pr
 | 10 | Probing a full inbox was free | The attempt uses a message |
 | 11 | Visit count and flat value depended on the horizon and rounding | Floor spacing; exact two-tier flat price |
 | 12 | Reply and rule gaps | Prose with only `sleep` or `effort` decodes; flag-version firing; the manual states the sleep, broadcast and bonus rules |
+
+## 10b. Changes from draft 3 (Sol's re-review)
+
+| # | Defect | Change |
+|---|---|---|
+| 1 | A policy could fire again on an unchanged flag version (retarget, duplicate reference) | Every fired flag version is remembered per policy |
+| 2 | Thresholds and policy ids carried text | Thresholds bounded; a policy message names its policy by place (`Ash/p1@1`) |
+| 3 | Stopped-day and aborted-try attempts escaped the sleeper and effort checks | One check for every try of every day, and for the stopped day |
+| 4 | The agy model name could ask for another effort | The audit checks the name's effort suffix |
+| 5 | `resolve_day` refunded a seat twice and applied a failed seat's reply | Failed seats are unique, and their replies are not applied |
+| 6 | The export's compute check missed rows and unmatched transfers | One row per seat, at most one refund, transfers match the ledger; a test proves the export runs it |
+| 7 | Absence proofs ignored tags, policy refs and cleared flags; a message could be proved before it was due | Blinded too; the item check needs a due, queued message |
+| 8 | A refused group still logged "accepted" | Acceptance is logged after the group check |
+| 9 | Adoption aliases made new versions | Provenance is the canonical ref |
+| 10 | Sale and announcement events lost the premium | `premium` in both |
+| 11 | `bank_bonus` was unbounded | 0 to the daily grant |
+
+Sleep's "a later day" means at least two days ahead, because sleep starts tomorrow; the manual says so.
 
 ## 11. Not in this draft
 

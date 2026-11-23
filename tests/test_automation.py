@@ -86,7 +86,7 @@ class TestPolicies(unittest.TestCase):
         self.s["seat"]["Ash"]["stock"]["bread"] = 100
 
     def arm(self, policies, signals=None):
-        sig = signals or [{"id": "on", "kind": "coin", "op": ">=", "n": -1000000}]
+        sig = signals or [{"id": "on", "kind": "coin", "op": ">=", "n": -1000}]
         self.s, _ = day(self.s, {"Ash": {"settings": {"signals": sig, "policies": policies}}})
 
     def test_policies_use_what_manual_actions_leave(self):

@@ -112,9 +112,20 @@ def snapshot(state):
 def compute_conserved(day, previous, snap, events):
     """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
     close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
-    changed = {e["seat"]: e["data"] for e in events if e["type"] == "compute_changed"}
-    refund = {e["seat"]: e["data"]["credits"] for e in events if e["type"] == "compute_refund"}
+    rows = [e for e in events if e["type"] == "compute_changed"]
+    refunds = [e for e in events if e["type"] == "compute_refund"]
+    changed = {e["seat"]: e["data"] for e in rows}
+    refund = {e["seat"]: e["data"]["credits"] for e in refunds}
+    if rows and (len(rows) != len(changed) or set(changed) != set(snap["seats"]) or len(refunds) != len(refund)):
+        raise ExportError(f"day {day}: every seat needs one compute ledger row and at most one refund")
+    moved_in, moved_out = defaultdict(int), defaultdict(int)
+    for e in events:
+        if e["type"] == "compute_transfer":
+            moved_in[e["data"]["to"]] += e["data"]["moved"]
+            moved_out[e["seat"]] += e["data"]["moved"]
     for seat, t in changed.items():
+        if t["received"] != moved_in[seat] or t["sent"] != moved_out[seat]:
+            raise ExportError(f"day {day}, {seat}: the compute ledger's transfers differ from the transfer events")
         held = lambda v: v["seats"][seat]["auto"]["balance"] + v["seats"][seat]["auto"]["bonus"]
         flow = t["opening"] + t["grant"] + t["received"] + t["bonus"] - t["spent"] - t["sent"] - t["lost"]
         if flow != t["closing"] or t["opening"] != held(previous) or t["closing"] + refund.get(seat, 0) != held(snap):

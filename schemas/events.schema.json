@@ -876,6 +876,9 @@
         },
         "quota": {
           "type": "object"
+        },
+        "premium": {
+          "type": "object"
         }
       }
     },
@@ -909,7 +912,8 @@
         "good",
         "qty",
         "price",
-        "coin"
+        "coin",
+        "premium"
       ],
       "properties": {
         "coin": {
@@ -925,6 +929,9 @@
           "type": "integer"
         },
         "price": {
+          "type": "integer"
+        },
+        "premium": {
           "type": "integer"
         }
       }

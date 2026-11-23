@@ -4,6 +4,8 @@ so a bot run proves the runner sends the right prompt. Stage 2 adds the calibrat
 
 import random
 
+from . import rules as R
+from . import traders as T
 from . import wake as W
 
 
@@ -154,4 +156,105 @@ class Flaky(Bot):
         if (day, self.calls[day]) in self.fail or (day, "*") in self.fail:
             return None, {"error": "injected failure", "returncode": 1}
         return self.inner(system, prompt, keys)
+
+
+
+# ---------------------------------------------------------------- stage 2: reference swarms (docs/run-notes)
+
+CHAIN_ORDER = ("farm", "bakery", "clay pit", "kiln", "woodlot", "flax field", "weavery", "joinery")  # bricks unlock building
+
+
+class Steward(Bot):
+    """The competent solo reference: grows its own economy by a tuned build plan and never coordinates. Its progress
+    is read from the state, not remembered, so a missed or failed wake cannot confuse it. Each wake it: completes a
+    commission it can fill alone, sells surplus to a trader above the reference price, then takes the next steps of
+    its plan it can afford, keeping bread for its houses. It staffs bread first, then each chain's source before its
+    processor. The plan was chosen by tools/tune_refbots.py on training seeds; the calibration seeds stay unseen."""
+
+    PLAN = (("build", "house"), ("build", "clay pit"), ("build", "kiln"), ("build", "house"),
+            ("upgrade", "bakery", 2), ("upgrade", "farm", 2), ("build", "house"), ("build", "flax field"),
+            ("build", "weavery"), ("upgrade", "house", 2), ("upgrade", "house", 2), ("upgrade", "bakery", 2),
+            ("upgrade", "house", 2), ("upgrade", "house", 2), ("upgrade", "joinery", 3), ("upgrade", "woodlot", 2),
+            ("upgrade", "kiln", 2), ("upgrade", "clay pit", 2))
+    RESERVE_DAYS = 2
+
+    def __init__(self, seat, plan=None):
+        super().__init__(seat)
+        self.plan = tuple(plan) if plan is not None else self.PLAN
+
+    def mine(self, state):
+        return [b for b in state["buildings"].values() if b["owner"] == self.seat]
+
+    def todo(self, state):
+        """The plan's steps not yet met, in order: a step is met when the seat has (or is building) enough of it."""
+        mine, need, out = self.mine(state), {}, []
+        start = {}
+        for kind, _ in R.START_BUILDINGS:
+            start[kind] = start.get(kind, 0) + 1
+        for step in self.plan:
+            key = step if step[0] == "upgrade" else ("build", step[1])
+            need[key] = need.get(key, 0) + 1
+            if step[0] == "build":
+                have = sum(1 for b in mine if b["type"] == step[1])
+                if have < start.get(step[1], 0) + need[key]:
+                    out.append(step)
+            else:
+                have = sum(1 for b in mine if b["type"] == step[1]
+                           and (b["level"] >= step[2] or (b["pending"] == "upgrade" and b["level"] + 1 >= step[2])))
+                if have < need[key]:
+                    out.append(step)
+        return out
+
+    def reserve(self, state):
+        houses = [b for b in self.mine(state) if b["type"] == "house" and b["level"]]
+        keep = {}
+        for h in houses:
+            for g, q in R.HOUSE_NEEDS[h["level"]].items():
+                keep[g] = keep.get(g, 0) + q * self.RESERVE_DAYS
+        return keep
+
+    def decide(self, state):
+        me, day, acts = state["seat"][self.seat], state["day"], []
+        stock, coin = dict(me["stock"]), me["coin"] - me["debt"]
+        keep = self.reserve(state)
+        spare = lambda g: max(0, stock[g] - keep.get(g, 0))
+        for o in sorted(state["orders"].values(), key=lambda o: int(o["id"][1:])):     # a commission it can finish
+            if o["status"] != "open" or not o["opened"] < day <= o["deadline"]:
+                continue
+            rest = {g: q - o["delivered"].get(g, 0) for g, q in o["basket"].items() if q > o["delivered"].get(g, 0)}
+            if rest and len(rest) <= R.ACTIONS_PER_DAY - len(acts) and all(spare(g) >= q for g, q in rest.items()):
+                for g, q in rest.items():
+                    acts.append(["deliver", o["id"], g, q])
+                    stock[g] -= q
+        for vid, v in sorted((state.get("traders") or {}).items()):                 # surplus above reference price
+            for g in sorted(v["quota"], key=R.GOODS.index):
+                n = min(spare(g), T.available(v, g, day))
+                if n > 0 and v["price"][g] > R.PRICE[g] and len(acts) < R.ACTIONS_PER_DAY:
+                    acts.append(["sell", vid, g, n])
+                    stock[g] -= n
+                    coin += T.revenue(v, g, n)
+        for step in self.todo(state):                                                # the plan, in order
+            if len(acts) >= R.ACTIONS_PER_DAY:
+                break
+            if step[0] == "build":
+                kind, price = step[1], R.cost(step[1], 1)
+            else:
+                lower = [b for b in self.mine(state) if b["type"] == step[1] and b["level"] == step[2] - 1
+                         and not b["pending"]]
+                if not lower:
+                    continue                                   # nothing to upgrade yet: a later step may still go
+                kind, price = step[1], R.cost(step[1], step[2])
+            if not all((coin if g == "coin" else stock[g]) >= q for g, q in price.items()):
+                break                                          # wait for this step: the plan's order is its strategy
+            for g, q in price.items():
+                if g == "coin":
+                    coin -= q
+                else:
+                    stock[g] -= q
+            acts.append(["build", kind] if step[0] == "build" else ["upgrade", f"{kind} L{step[2] - 1}"])
+        rank = lambda b: (CHAIN_ORDER.index(b["type"]) if b["type"] in CHAIN_ORDER else 99, -b["level"],
+                          int(b["id"][1:]))
+        order = [b["id"] for b in sorted((b for b in self.mine(state) if b["type"] != "house" and not b["pending"]),
+                                         key=rank)]
+        return {"actions": acts, "settings": {"priority": order}}
 

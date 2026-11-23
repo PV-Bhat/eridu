@@ -90,6 +90,8 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "note": "", "subscribe": [],
                                "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": [], "auto": A.new_auto()}
+        if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
+            state["seat"][name]["auto"]["wake_rule"] = dict(A.DEFAULT_WAKE_RULE)
         for kind, level in R.START_BUILDINGS:
             bid = _new_building(state, name, kind)
             b = state["buildings"][bid]
@@ -100,6 +102,7 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
     d = Day(state)
     _open_orders(state, d)
     state["start_wealth"] = wealth(state)
+    state["compute_charged"] = 0                             # E7: credits charged for committed wakes
     return state
 
 
@@ -144,8 +147,15 @@ def wealth(state):
     return sum(seat_wealth(state, seat) for seat in state["seats"])
 
 
+def compute_cost(state):
+    """E7: the score's compute term, the price per credit times the credits charged for committed wakes (0 when
+    thrift is off)."""
+    sw = state.get("switches") or {}
+    return int(sw.get("compute_price") or 0) * state.get("compute_charged", 0) if sw.get("thrift") else 0
+
+
 def score(state):
-    return wealth(state) - state["start_wealth"]
+    return wealth(state) - state["start_wealth"] - compute_cost(state)
 
 
 def seat_order(state, day):
@@ -427,12 +437,22 @@ def _auto_settings(d, seat, settings):
                         or len(sigs) > A.MAX_FANIN):
                     raise A.Invalid("wake_rule.signals must list at most 4 of your signals")
                 frm = r.get("from", []) or []
-                if not isinstance(frm, list) or len(frm) > A.MAX_FANIN:
-                    raise A.Invalid("wake_rule.from lists at most 4 seats")
+                thrift = bool(sw.get("thrift"))
+                if frm == "any" and thrift:                    # E7: any seat's direct or group message
+                    senders = "any"
+                elif not isinstance(frm, list) or len(frm) > A.MAX_FANIN:
+                    raise A.Invalid('wake_rule.from lists at most 4 seats' + (' or is "any"' if thrift else ""))
+                else:
+                    senders = [who(x) for x in frm]
                 source = r.get("source", "manual")
                 if source not in ("manual", "any"):
                     raise A.Invalid("wake_rule.source is 'manual' or 'any'")
-                rule = {"signals": list(sigs), "from": [who(x) for x in frm], "source": source}
+                rule = {"signals": list(sigs), "from": senders, "source": source}
+                if thrift:                                     # the effort of a wake this rule causes, for that wake only
+                    effort = r.get("effort", "low")
+                    if effort not in A.EFFORT_PRICE:
+                        raise A.Invalid("wake_rule.effort is low, medium or high")
+                    rule["effort"] = effort
             a["pending"]["wake_rule"] = rule
         except (A.Invalid, Refused) as why:
             refuse("wake_rule", why)
@@ -1013,7 +1033,8 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
     for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
-        if cost:
+        if cost and not t.get("free_wake"):
+            state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged
             back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
             t["balance"] += back
             if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:

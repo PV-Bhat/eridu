@@ -67,6 +67,20 @@ In terra-01, 36 of 37 messages were broadcasts: agents had no way to talk to a s
 - **Audit:** each copy is proved whole-line in its recipient's wake; the absence check also hides who was in a group from every seat that is neither the sender nor a recipient. Tests: `tests/test_groups.py`, with mutants in `tools/mutants.py`.
 - **Comparison:** the `groups` preset in `tools/run_game.py` is `full` plus groups; a claim about groups needs a matched same-N run of each.
 
+## Decision E7: thrift, structures that make value with less thought (owner, 2026-11-23; Sol and Neon: "agree with changes")
+
+**The question it serves.** Do smarter swarms build coordination structures (signals, policies, wake chains, compute routing) that create more economic value with less compute? Coordination counts while agents sleep, not only when they are awake. City value stays the primary measure. Thrift is a **condition**, switched on and off at the same N and seed (E1); the presets are `thrift` (price 1) and `thrift0` (the same mechanics, price 0), against `full`.
+
+With the switch `thrift` on (off by default; it needs compute, sleep, transfers and policy actions; it, `compute_price`, the check-in interval, the cooldown and the default rule are in the rule fingerprint):
+
+1. **A price on thought.** Score = wealth gained − `compute_price` × credits charged for committed wakes. A failed wake is not charged; grants, transfers and saved credits add nothing. The price is a whole number from 0 to 4; it starts at 1 and stage 2 calibrates it on held-out bot seeds (an active solo bot must beat one that sleeps all game; a policy-and-sleep bot must beat an awake-only bot at matched wealth). The manual's OBJECTIVE and COMPUTE state the price; each wake shows the score with wealth gained and the compute deduction.
+2. **A default wake on messages.** Every seat starts with the wake rule `{"signals": [], "from": "any", "source": "any", "effort": "low"}`: a direct or group message (manual or by policy, never a broadcast) sent after its sleep began, still waiting in its inbox, wakes it at the rule's effort for that wake only. The seat may narrow the rule, set its effort, or clear it. The message that woke a seat comes first in its inbox, so it is always shown and proved. After a policy message wakes a seat, policy messages cannot wake it for 2 days (no ping-pong between policies); manual messages still can.
+3. **A free check-in.** A seat asleep for 10 days in a row wakes once at low effort, for no credits, and may sleep again. The export's compute check accepts a zero-cost low wake only when the wake gate recorded the cause `checkin`.
+4. **Compute by policy.** `{"compute": seat, "credits": 1..2}` queues a transfer from the seat's next fresh grant (never saved, received or bonus credits), at most one firing a day, using no action. Tomorrow's ledger admits it under the inflow cap (4) and the balance cap (8), after the seat's own manual transfer and before its sleep plan.
+5. **Limits unchanged for the first pilot:** 8 signals, 6 policies, depth 3, fan-in 4, the shared 4 actions and 3 messages a day, the 40-value daily outflow (B7).
+
+**Guarding the comparison** (both reviewers): doing nothing must not win. Reports give gross wealth, credits, provider tokens, value per credit, coordination acts by source (policy against hand), sleep days and wake causes, and structure size over time; an idle reference curve and the `thrift0` arm separate the price from the mechanics; a preregistered value-loss tolerance applies. Tests: `tests/test_thrift.py`; mutants named "thrift:" in `tools/mutants.py`.
+
 ## A. What Eridu is
 
 Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored N = 3, 6, 12, 20, plus 50 as a load test), all from one model family, builds a settlement economy together. Families are compared on identical worlds and N grids.

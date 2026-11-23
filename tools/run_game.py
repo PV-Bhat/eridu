@@ -26,6 +26,8 @@ PRESETS = {
              "transfers": True, "routing": True, "bank_bonus": 0, "traders": "waves"},
 }
 PRESETS["groups"] = {**PRESETS["full"], "groups": True}   # E6: compare with "full" at the same N and seed
+PRESETS["thrift"] = {**PRESETS["full"], "thrift": True, "compute_price": 1}     # E7: thought has a price
+PRESETS["thrift0"] = {**PRESETS["full"], "thrift": True, "compute_price": 0}    # E7's mechanics, price 0 (the control)
 TERRA_CAP = {"seats": 10, "days": 6, "calls": 400}
 PROBE_SYSTEM = 'Reply with the JSON object {"actions": []} and nothing else.'
 

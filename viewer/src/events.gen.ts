@@ -177,7 +177,7 @@ export interface PolicyFiredData {
   policy: string;
   version: number;
   trigger: "level" | "rise";
-  do: "give" | "fill" | "send";
+  do: "give" | "fill" | "send" | "compute";
   outcome: "applied" | "refused";
   reason: string;
   allowance_left: number;

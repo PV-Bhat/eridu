@@ -689,7 +689,8 @@
           "enum": [
             "give",
             "fill",
-            "send"
+            "send",
+            "compute"
           ]
         },
         "outcome": {

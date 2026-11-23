@@ -11,7 +11,7 @@ import type { ComputeChangedData, ObserverEvent } from "../events.gen";
 import type { Snapshot } from "../types";
 
 export type Cell =
-  | "awake" | "asleep" | "woke-scheduled" | "woke-signal" | "woke-policy-message" | "woke-manual-message"
+  | "awake" | "asleep" | "woke-scheduled" | "woke-signal" | "woke-policy-message" | "woke-manual-message" | "woke-checkin"
   | "failed" | "none";
 
 export interface Firing {
@@ -19,7 +19,7 @@ export interface Firing {
   seat: string;
   policy: string;
   version: number;
-  do: "give" | "fill" | "send";
+  do: "give" | "fill" | "send" | "compute";
   outcome: "applied" | "refused";
   reason: string;
   to?: string;
@@ -29,7 +29,7 @@ export interface Firing {
 }
 
 export interface Wake {
-  cause: "scheduled" | "signal" | "policy-message" | "manual-message";
+  cause: "scheduled" | "signal" | "policy-message" | "manual-message" | "checkin";
   by?: string;            // the sender of the waking message
   signal?: string;        // the rising signal
   message?: string;
@@ -294,6 +294,9 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         else if (g.cause === "scheduled") {
           cell = "woke-scheduled";
           wake = { cause: "scheduled" };
+        } else if (g.cause === "checkin") {                        // E7: the free look after ten days asleep
+          cell = "woke-checkin";
+          wake = { cause: "checkin" };
         } else if (g.cause.startsWith("rule:signal:")) {
           cell = "woke-signal";
           wake = { cause: "signal", signal: g.cause.slice("rule:signal:".length) };
@@ -327,7 +330,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       if (failed.has(s)) cell = "failed";                       // the wake (and its cause) stays recorded
       if (cell === "asleep") t.asleep++;
       else if (cell !== "none") t.awake++;
-      if (wake && wake.cause !== "scheduled") t.ruleWakes++;
+      if (wake && wake.cause !== "scheduled" && wake.cause !== "checkin") t.ruleWakes++;
       const own = fired.filter((f) => f.seat === s);
       seatDays[s]!.push({ cell, wake, effort: effort.get(s) ?? "", fired: own.filter((f) => f.outcome === "applied").length,
         refused: own.filter((f) => f.outcome === "refused").length, lost: computeLost[s]![d] ?? 0 });

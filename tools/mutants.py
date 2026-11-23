@@ -14,12 +14,13 @@ ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
          "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
          "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py", "tests/test_groups.py",
-         "tests/test_agent_names.py"]
+         "tests/test_agent_names.py", "tests/test_thrift.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
 TRANSPORT, OBSERVER = "eridu/transport.py", "eridu/observer.py"
 AUTO, TRADERS = "eridu/automation.py", "eridu/traders.py"
+AUTOFILE = "eridu/automation.py"
 MUTANTS = [
     ("constant fingerprint", RULES, "return hashlib.sha256(json.dumps(tables(), sort_keys=True).encode(\"utf-8\")).hexdigest()",
      "return \"x\""),
@@ -168,6 +169,27 @@ MUTANTS = [
     ("failed seats refunded twice", ENGINE, "    failed = sorted(set(failed))\n", "    failed = list(failed)\n"),
     ("agy suffix unchecked", AUDIT, "                _need(_suffix(rec[\"model_requested\"]) == bought[seat],",
      "                _need(True or _suffix(rec[\"model_requested\"]) == bought[seat],"),
+    ("thrift: price not charged", ENGINE, '    return int(sw.get("compute_price") or 0) * state.get("compute_charged", 0) if sw.get("thrift") else 0',
+     "    return 0"),
+    ("thrift: failed wakes charged", ENGINE,
+     '            state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged',
+     "            pass"),
+    ("thrift: check-in costs credits", AUTOFILE, '        if s in awake and a["free_wake"]:                      # E7: the free check-in costs nothing',
+     "        if False:"),
+    ("thrift: no check-in", AUTOFILE, '        if cause is None and thrift and day - sleep["since"] >= CHECKIN_DAYS:',
+     "        if False:"),
+    ("thrift: no cooldown", AUTOFILE, '                        and day - a["policy_wake_day"] <= RULE_WAKE_COOLDOWN:',
+     "                        and False:"),
+    ("thrift: rule effort persists", AUTOFILE, '            cap = a["wake_effort"] or a["effort"]              # a rule wake\'s effort holds for that wake only',
+     '            cap = a["effort"]'),
+    ("thrift: broadcasts wake", AUTOFILE, '                if (m["broadcast"] or m["delivery"].get(seat) != "queued" or m["from"] == seat',
+     '                if (m["delivery"].get(seat) != "queued" or m["from"] == seat'),
+    ("thrift: compute uses an action", AUTOFILE, "            if not routes:\n                left -= 1",
+     "            if True:\n                left -= 1"),
+    ("thrift: two compute firings", AUTOFILE, "                    if computed:\n                        raise Invalid",
+     "                    if False:\n                        raise Invalid"),
+    ("thrift: trigger not first", WAKE, '                    key=lambda m: (m["id"] != trigger, m["day"], int(m["id"][1:])))',
+     '                    key=lambda m: (m["day"], int(m["id"][1:])))'),
     ("group membership not blinded", AUDIT, '        if msg.get("group") and not own and msg["from"] != seat:',
      "        if False:"),
     ("groups as big as everyone", ENGINE, "    return min(R.GROUP_MAX, len(state[\"seats\"]) - 2)",

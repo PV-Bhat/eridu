@@ -139,8 +139,10 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0)
     for seat in failed:
         if changed.get(seat, {}).get("spent", 0) and seat not in refund:
             raise ExportError(f"day {day}, {seat}: a failed wake that paid has no refund")
+    checkin = {e["seat"] for e in events if e["type"] == "wake_gate" and e["data"]["cause"] == "checkin"}
     for seat, t in changed.items():
-        if t["grant"] != A.GRANT or t["spent"] != (A.EFFORT_PRICE[t["effort"]] if t["effort"] else 0) \
+        price = 0 if seat in checkin and t["effort"] == "low" else A.EFFORT_PRICE[t["effort"]] if t["effort"] else 0
+        if t["grant"] != A.GRANT or t["spent"] != price \
                 or t["bonus"] not in ({0, bank_bonus} if not t["effort"] and t["saved"] == A.GRANT else {0}):
             raise ExportError(f"day {day}, {seat}: the compute ledger's grant or price is not the rule's")
         if t["received"] != moved_in[seat] or t["sent"] != moved_out[seat]:

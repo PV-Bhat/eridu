@@ -101,8 +101,9 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
           + (auto.plan ? `, plan ${JSON.stringify(auto.plan)}` : "") + (sd?.lost ? `, ${sd.lost} credits lost today` : ""),
         auto.flags.length ? `flags: ${auto.flags.join(", ")}` : "no flags",
         ...(sleep ? [`sleep set until ${String(sleep.until)} (since day ${sleep.since})`] : []),
-        auto.wake_rule ? `wake rule: signals [${auto.wake_rule.signals.join(", ")}], messages from [${
-          auto.wake_rule.from.join(", ")}] (${auto.wake_rule.source})` : "no wake rule",
+        auto.wake_rule ? `wake rule: signals [${auto.wake_rule.signals.join(", ")}], messages from ${
+          auto.wake_rule.from === "any" ? "any seat" : `[${auto.wake_rule.from.join(", ")}]`} (${auto.wake_rule.source})${
+          auto.wake_rule.effort ? `, wakes at ${auto.wake_rule.effort} effort` : ""}` : "no wake rule",
         `${auto.signals.length} signals, ${auto.policies.length} policies`,
         ...(roles.of.get(s) ?? []).map((r) => `hub: ${ROLE_TEXT[r]}`),
       ] : [],
@@ -174,7 +175,8 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
       if (adopted) edge(seatId(adopted.split("/")[0]!), polId(s, pol.id), "adopted", "");
     }
     if (auto.sleep && auto.wake_rule) {                          // armed: who can wake this sleeper
-      for (const f of auto.wake_rule.from) edge(seatId(f), seatId(s), "tether", "");
+      // "any" (E7): every other seat can wake it; drawn only when a seat names senders, to keep the graph readable
+      if (auto.wake_rule.from !== "any") for (const f of auto.wake_rule.from) edge(seatId(f), seatId(s), "tether", "");
       for (const sid of auto.wake_rule.signals) edge(sigId(s, sid), seatId(s), "tether", "");
     }
     if (auto.plan && typeof auto.plan.give === "string") edge(seatId(s), seatId(auto.plan.give), "compute", "credits", 0, 0, true);
@@ -254,7 +256,7 @@ export function hubRoles(seats: string[], snap: Snapshot, summary: Summary, day:
 
 export function cellText(c: string | undefined) {
   return ({
-    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-signal": "woken by its own signal",
+    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-checkin": "free check-in after 10 days asleep", "woke-signal": "woken by its own signal",
     "woke-policy-message": "woken by another seat's policy message", "woke-manual-message": "woken by a manual message",
     failed: "failed wake", none: "no record",
   } as Record<string, string>)[c ?? "none"] ?? c ?? "";

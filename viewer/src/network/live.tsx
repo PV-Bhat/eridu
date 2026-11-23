@@ -110,7 +110,8 @@ function modelOf(run: Run, data: RunData, day: number, on: Set<Layer>): Model {
       for (const p of auto?.policies ?? []) {
         const id = `pol:${s}:${p.id}`;
         const d = p.do as Record<string, unknown>;
-        const target = typeof d.give === "string" ? d.give : typeof d.send === "string" ? d.send : null;
+        const target = typeof d.give === "string" ? d.give : typeof d.send === "string" ? d.send
+          : typeof d.compute === "string" ? d.compute : null;
         const t = ruleText(p, auto!);
         rules.push({ id, seat: s, title: `${A(s)}: ${t.when}, ${t.act}.`, target: target && seats.includes(target) ? target : null,
           fired: fired.has(`${s}:${p.id}`) });
@@ -334,7 +335,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
           {seats.map((s) => {
             const cell = data.summary.seatDays[s]?.[day]?.cell ?? "none";
             const asleep = cell === "asleep", failed = cell === "failed";
-            const woke = cell.startsWith("woke-") && cell !== "woke-scheduled";
+            const woke = cell.startsWith("woke-") && cell !== "woke-scheduled" && cell !== "woke-checkin";
             const k = snap?.seats[s]?.auto?.policies.length ?? 0;
             const r = sim.current.nodes.get(`seat:${s}`)?.r ?? 16;
             return (
@@ -469,6 +470,7 @@ export function ruleText(pol: AutoSnapshot["policies"][number], auto: AutoSnapsh
   const act = typeof d.give === "string" ? `give ${A(d.give)} ${d.qty} ${d.good}`
     : d.fill !== undefined ? `fill requests for ${d.good}, up to ${d.max}`
       : typeof d.send === "string" ? `tell ${A(d.send)} "${d.tag}${d.good ? ` ${d.good}` : ""}"`
+        : typeof d.compute === "string" ? `send ${A(d.compute)} ${d.credits} credits of tomorrow's grant`
         : JSON.stringify(d);
   return { when: pol.trigger === "rise" ? `As soon as ${when}` : `Whenever ${when}`, act };
 }
@@ -482,6 +484,7 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
   const status = !cell || cell.cell === "none" ? "" : cell.cell === "asleep" ? "Asleep"
     : cell.cell === "failed" ? "Could not take its turn"
       : cell.cell === "woke-scheduled" ? "Woke up as planned"
+      : cell.cell === "woke-checkin" ? "Free check-in after 10 days asleep"
         : cell.cell === "woke-signal" ? "Woke up early: one of its own signals rose"
           : cell.cell.startsWith("woke-") ? `Woken early by ${cell.wake?.by ? A(cell.wake.by) : "a message"}` : "Awake";
   const stock = Object.entries(s?.stock ?? {}).filter(([, v]) => v > 0);

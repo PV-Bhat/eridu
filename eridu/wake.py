@@ -15,9 +15,9 @@ from . import engine as E
 from . import rules as R
 from . import traders as T
 
-BUDGET = {"manual": 7_800, "time": 200, "state": 3_200, "digest": 2_600, "roster": 2_400, "orders": 1_400,
+BUDGET = {"manual": 7_800, "time": 300, "state": 3_200, "digest": 2_600, "roster": 2_400, "orders": 1_400,
           "traders": 700, "automation": 2_400, "catalog": 900,
-          "posts": 3_000, "inbox": 6_000, "log": 1_400}
+          "posts": 3_000, "inbox": 6_000, "log": 1_300}
 INBOX = {"direct": 3_800, "broadcast": 1_700, "notices": 500}
 DIRECT_MAX, BROADCAST_MAX, ROSTER_CONTACTS, ROSTER_ROTATION = 8, 4, 8, 4
 LOG_LINES, LOG_REFUSALS = 30, 10
@@ -103,6 +103,9 @@ ids.""")
         if sw.get("policy_messages"):
             acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
                         f'{A.POLICY_MESSAGES} a day)')
+        if sw.get("thrift"):
+            acts.append(f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
+                        'seat, under the usual caps; at most one a day; it uses no action)')
         out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
 Actions: {"; ".join(acts)}. Policies run after everyone's actions and use what is left of your {R.ACTIONS_PER_DAY}
@@ -123,7 +126,13 @@ from tomorrow. While
 asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
 "wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed
 signal rises or a listed seat messages you after your sleep began. Direct messages wait for you (at most 24); messages
-to all that arrive while you sleep are missed.""" + (" Group messages wait like direct ones." if sw.get("groups") else ""))
+to all that arrive while you sleep are missed.""" + (" Group messages wait like direct ones." if sw.get("groups") else "")
+                   + ((' Your wake_rule starts as {"signals": [], "from": "any", "source": "any", "effort": "low"}: a'
+                       ' direct or group message sent after your sleep began wakes you, at low effort for that wake.'
+                       ' "from" may be "any" or up to 4 seats; "effort" sets the effort of a wake the rule causes;'
+                       ' reply "wake_rule": null to sleep through messages. A policy message cannot wake you within'
+                       f" {A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you"
+                       " get one free low-effort wake (no credits).") if sw.get("thrift") else ""))
     if sw.get("compute"):
         parts = [f"""COMPUTE: thinking effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
 high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
@@ -138,8 +147,13 @@ back."""]
                          'days you sleep.')
         if sw.get("bank_bonus"):
             parts.append(f'Each fully saved sleeping day adds {int(sw["bank_bonus"])} bonus credits (not transferable).')
-        parts.append("Credits never count toward the score: they buy thinking, and only the settlement's value "
-                     "matters.")
+        if sw.get("thrift") and sw.get("compute_price"):
+            parts.append(f"THE PRICE OF THOUGHT: every credit spent on a wake lowers the shared score by "
+                         f"{int(sw['compute_price'])} (a failed wake costs nothing). Build value first; spend thought "
+                         "where it pays, and let policies, signals and sleep do routine work.")
+        else:
+            parts.append("Credits never count toward the score: they buy thinking, and only the settlement's value "
+                         "matters.")
         out.append(" ".join(parts))
     return "\n\n".join(out)
 
@@ -158,6 +172,8 @@ def manual(switches=None):
                       for k, v in t["costs"].items())
     basket = E._fmt(R.ORDER_BASKET)
     sw_all = {**A.SWITCHES, **(switches or {})}
+    price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
+             if sw_all.get("thrift") and sw_all.get("compute_price") else "")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -168,8 +184,8 @@ def manual(switches=None):
 
 You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
 
-OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start. No seat has a
-score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
+OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
+has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
 buildings. Reference prices: {prices}.
 
 THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
@@ -270,8 +286,8 @@ def roster_line(state, seat, viewer):
         line += " | flags: " + ", ".join(_flags_of(state, seat)[:A.MAX_FLAGS])
     if A.on(state, "sleep") and a["sleep"]:
         rule = a["wake_rule"] or {}
-        line += f" | asleep until {a['sleep']['until']}" + (" (your messages wake it)" if viewer in rule.get("from", [])
-                                                             else "")
+        wakes = rule.get("from") == "any" or viewer in (rule.get("from") or [])
+        line += f" | asleep until {a['sleep']['until']}" + (" (your messages wake it)" if wakes else "")
     return line
 
 
@@ -307,6 +323,8 @@ def _policy_text(pol, name=lambda x: x):
         act = f"give {do['give']} {do['qty']} {do['good']}"
     elif "fill" in do:
         act = f"fill a request for {do['good']} (up to {do['max']})"
+    elif "compute" in do:
+        act = f"send {do['compute']} {do['credits']} credits of tomorrow's grant"
     else:
         act = f"send {do['send']} [{do['tag']} {do['good']} {do['number']}]"
     return f"when {name(pol['when'])} ({pol['trigger']}) -> {act}"
@@ -321,8 +339,11 @@ def render(state, seat, history=()):
 
     # time
     sec = _Section("Time", BUDGET["time"])
+    cost = E.compute_cost(state)
     sec.add(f"Day {day} of {state['days']}; {state['days'] - day} days left after today. Settlement score so far: "
-            f"{E.score(state)}." + (" This is the last day: houses do not eat today." if day == state["days"] else ""))
+            f"{E.score(state)}" + (f" (wealth gained {E.score(state) + cost}, minus {cost} for "
+                                   f"{state.get('compute_charged', 0)} credits of thinking)" if A.on(state, "thrift") else "")
+            + "." + (" This is the last day: houses do not eat today." if day == state["days"] else ""))
     sections.append(sec)
 
     # own state
@@ -370,7 +391,9 @@ def render(state, seat, history=()):
             sec.add("changes that start tomorrow: " + ", ".join(pending))
         if sw.get("sleep"):
             rule = a["wake_rule"]
-            sec.add("wake rule: " + (f"signals {rule['signals']}, messages from {rule['from']} ({rule['source']})"
+            sec.add("wake rule: " + (f"signals {rule['signals']}, messages from "
+                                     f"{'any seat' if rule['from'] == 'any' else rule['from']} ({rule['source']})"
+                                     + (f", wakes at {rule['effort']} effort" if rule.get("effort") else "")
                                      if rule else "none"))
         if sw.get("compute"):
             sec.add(f"compute: balance {a['balance']} (+{a['bonus']} bonus), today's effort "
@@ -504,9 +527,10 @@ def render(state, seat, history=()):
     # inbox
     sec = _Section("Inbox", BUDGET["inbox"])
     shown_msgs = []
+    trigger = me["auto"].get("trigger")
     direct = sorted((m for m in state["messages"].values() if not m["broadcast"]
                      and m["delivery"].get(seat) == "queued" and m["due"] <= day),
-                    key=lambda m: (m["day"], int(m["id"][1:])))
+                    key=lambda m: (m["id"] != trigger, m["day"], int(m["id"][1:])))
     used, deferred = 0, 0
     for m in direct:
         line = message_line(m, seat)

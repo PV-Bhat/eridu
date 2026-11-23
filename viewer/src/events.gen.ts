@@ -104,6 +104,7 @@ export interface CommissionClosedData {
 export interface DayCommittedData {
   wealth: number;
   score: number;
+  compute_surplus?: number;
 }
 
 export interface WakeOpenedData {

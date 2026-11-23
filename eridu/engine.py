@@ -1051,7 +1051,10 @@ def resolve_day(opened, replies, on_phase=None, failed=()):
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost and not t.get("free_wake"):
             state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged
-            back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
+            if A.on(state, "value_first"):
+                back = cost                                                              # E10: no balance cap
+            else:
+                back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
             t["balance"] += back
             if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
                 t["ledger"][-1] = {**t["ledger"][-1], "refund": back, "closing": t["balance"] + t["bonus"]}

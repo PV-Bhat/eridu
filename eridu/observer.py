@@ -106,11 +106,13 @@ def snapshot(state):
     traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
                | {k: v[k] for k in ("premium", "flat") if k in v}
                for vid, v in state.get("traders", {}).items() if v["announce"] <= state["day"]}
+    surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
-            "traders": traders, "wealth": E.wealth(state), "score": E.score(state)}
+            "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
+            **({"compute_surplus": surplus} if surplus is not None else {})}
 
 
-def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0):
+def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0, value_first=False):
     """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
     close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
     rows = [e for e in events if e["type"] == "compute_changed"]
@@ -132,9 +134,9 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0)
     for e in refunds:
         t = changed.get(e["seat"], {})
         spent = t.get("spent", 0)
-        room = A.BALANCE_CAP - t.get("closing", 0)
+        expected = spent if value_first else min(spent, max(0, A.BALANCE_CAP - t.get("closing", 0)))
         if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent \
-                or e["data"]["credits"] != min(spent, max(0, room)):
+                or e["data"]["credits"] != expected:
             raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what the cap allowed")
     for seat in failed:
         if changed.get(seat, {}).get("spent", 0) and seat not in refund:
@@ -236,6 +238,7 @@ def analyze(snapshots, day_events):
         houses = Counter(b["active"] for b in snap["buildings"].values() if b["type"] == "house" and not
                          b["pending"] == "build")
         days.append({"day": snap["day"], "score": snap["score"], "wealth": snap["wealth"],
+                     **({"compute_surplus": snap["compute_surplus"]} if "compute_surplus" in snap else {}),
                      "components": dict(components),
                      "ledger_checksum": {seat: v["ledger"] for seat, v in snap["seats"].items()},
                      "workers": sum(s["workers"] for s in snap["seats"].values()),
@@ -304,7 +307,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         if day:
             compute_conserved(day, snapshots[-1], snap, public.get(day, []),
                               required=bool((config.get("switches") or {}).get("compute")),
-                              bank_bonus=int((config.get("switches") or {}).get("bank_bonus") or 0))
+                              bank_bonus=int((config.get("switches") or {}).get("bank_bonus") or 0),
+                              value_first=bool((config.get("switches") or {}).get("value_first")))
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)
@@ -344,7 +348,7 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         engine = {seat: ledger(state, seat) for seat in state["seats"]}
         totals = {k: sum(v[k] for v in engine.values()) for k in ("coin", "debt", "stock", "escrow", "buildings")}
         if d["components"] != totals or d["ledger_checksum"] != engine or d["score"] != E.score(state) \
-                or d["wealth"] != E.wealth(state):
+                or d["wealth"] != E.wealth(state) or d.get("compute_surplus") != E.compute_surplus(state):
             raise ExportError(f"day {d['day']}: the aggregate differs from the engine")
     _write(obs / "aggregates" / "daily_summary.json", {"days": days})
 
@@ -370,8 +374,12 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         "status": "complete" if report["days"] == config["days"] else "stopped" if stop else "in progress",
         "stop_reason": stop[1] if stop else None, "committed_days": report["days"],
         "aborted_tries": [{"day": d, "try_no": t, "reason": r} for d, t, r, _ in aborted],
-        "score": report["score"]})
-    return {"days": report["days"], "score": report["score"], "observer": str(obs), "private": str(priv)}
+        "score": report["score"],
+        **({"compute_surplus": report["compute_surplus"]} if "compute_surplus" in report else {})})
+    out_report = {"days": report["days"], "score": report["score"], "observer": str(obs), "private": str(priv)}
+    if "compute_surplus" in report:
+        out_report["compute_surplus"] = report["compute_surplus"]
+    return out_report
 
 
 def _delivery(final, report):

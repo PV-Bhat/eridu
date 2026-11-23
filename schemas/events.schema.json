@@ -395,6 +395,9 @@
         },
         "score": {
           "type": "integer"
+        },
+        "compute_surplus": {
+          "type": "integer"
         }
       }
     },

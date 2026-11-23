@@ -174,7 +174,9 @@ def audit(path, keep_states=False, db=None):
     for (day, try_no) in attempts:
         _need(day > head_day or day not in committed_try or try_no <= committed_try[day],
               f"day {day}: attempts from a try after the committed one")
+    surplus = E.compute_surplus(state)
     report = {"days": head_day, "proved_items": proved_items, "span_checks": checks, "score": E.score(state),
+              **({"compute_surplus": surplus} if surplus is not None else {}),
               "absence": {k: dict(v) for k, v in absence.items()}, "committed_try": committed_try,
               "fingerprint": config["rules_sha256"]}
     if keep_states:

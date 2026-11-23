@@ -21,7 +21,7 @@ from contextlib import closing
 from . import engine as E
 from . import traders as T
 from . import wake as W
-from .runner import decode, effort_matches, fingerprint, runner_events
+from .runner import _EFFORT_SUFFIX, MAX_ATTEMPTS, decode, effort_matches, fingerprint, runner_events
 from .transport import expected_payload
 
 SENTINEL = "\u2063absence-check\u2063"     # replaces what a seat may not see; it never occurs in real text
@@ -93,7 +93,7 @@ def audit(path, keep_states=False, db=None):
             by_seat[a["seat"]].append(a)
         replies, wakes, attempt_rows = {}, {}, {}
         awake = list(opened["today"]["awake"])
-        _check_tries(day, pristine, attempts, hist, system)  # every try of the day, aborted ones too
+        _check_tries(day, pristine, attempts, hist, system, committed_try[day])   # every try, aborted ones too
         for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
@@ -138,10 +138,15 @@ def audit(path, keep_states=False, db=None):
             day_phases.append(phases)
     if head_day:
         _need(state == head_state, "the replayed state differs from the committed head")
-    _need(all(d <= head_day + 1 for d, _ in attempts), "attempts from a day after the one being played")
-    if any(d > head_day for d, _ in attempts) and head_day < config["days"]:
+    _need(all(d <= min(head_day + 1, config["days"]) for d, _ in attempts),
+          "attempts from a day after the one being played, or after the last day")
+    if any(d > head_day for d, _ in attempts):
         hist = [e for e in history if e["day"] > head_day + 1 - 4]
-        _check_tries(head_day + 1, E.open_day(state), attempts, hist, system)   # a stopped day: never committed
+        opened = E.open_day(state)
+        wakes = _check_tries(head_day + 1, opened, attempts, hist, system)   # a stopped day: never committed
+        known = {s for s in wakes if all(_payload_known(a) for (d, _), rows in attempts.items() if d == head_day + 1
+                                         for a in rows if a["seat"] == s)}
+        _check_absence(opened, hist, wakes, known, absence)
     for (day, try_no) in attempts:
         _need(day > head_day or day not in committed_try or try_no <= committed_try[day],
               f"day {day}: attempts from a try after the committed one")
@@ -153,27 +158,50 @@ def audit(path, keep_states=False, db=None):
     return report
 
 
-def _check_tries(day, opened, attempts, hist, system):
-    """Every attempt of every try of `day`, aborted ones too: only awake seats, a valid receipt for the wake the
-    engine renders, and the effort its compute bought (for agy, in the model name too)."""
+def _suffix(name):
+    m = _EFFORT_SUFFIX.search(name or "")
+    return m.group(1) if m else None
+
+
+def _check_tries(day, opened, attempts, hist, system, committed=None):
+    """Every attempt of every try of `day`, aborted ones too, under the runner's own rules: only awake seats; attempts
+    numbered 1, 2, ... up to MAX_ATTEMPTS, with at most one accepted and nothing after it; a valid receipt for the wake
+    the engine renders; and the effort its compute bought. An agy request must name that effort. A reported name with
+    another effort is allowed only on an attempt the runner flagged as a mismatch (which stops the run), never on the
+    committed try. Returns the rendered wakes."""
     awake, bought = set(opened["today"]["awake"]), opened["today"].get("effort") or {}
     wakes = {}
-    for (dd, _), rows in attempts.items():
+    for (dd, try_no), rows in attempts.items():
         if dd != day:
             continue
+        per_seat = defaultdict(list)
+        for a in rows:
+            per_seat[a["seat"]].append(a)
+        for seat, tries in per_seat.items():
+            tries.sort(key=lambda a: a["k"])
+            _need([a["k"] for a in tries] == list(range(1, len(tries) + 1)) and len(tries) <= MAX_ATTEMPTS,
+                  f"day {day} try {try_no}, {seat}: attempts are not numbered 1 to at most {MAX_ATTEMPTS}")
+            took = [a for a in tries if a["accepted"]]
+            _need(len(took) <= 1 and (not took or took[0] is tries[-1]),
+                  f"day {day} try {try_no}, {seat}: more than one accepted attempt, or calls after the accepted one")
         for a in rows:
             seat, rec = a["seat"], a["receipt"]
             _need(seat in awake, f"day {day}: a sleeping seat has attempts")
             if seat not in wakes:
                 wakes[seat] = W.render(opened, seat, hist)
             _check_receipt(a, seat, day, wakes[seat], system)
+            _need(not (try_no == committed and a["accepted"] and a["status"] == "mismatch"),
+                  f"day {day}, {seat}: the committed try accepted an attempt that did not match its pin")
             if rec["backend"] == "mock" or not bought.get(seat):
                 continue
             _need(rec["effort"] == bought[seat], f"day {day}, {seat}: the call ran at effort {rec['effort']!r}, not the "
                   f"{bought[seat]!r} its compute bought")
-            _need(effort_matches(rec, bought[seat]),
-                  f"day {day}, {seat}: the agy model names {[rec['model_requested'], *rec['model_ids']]} do not all "
-                  f"carry the {bought[seat]!r} effort bought")
+            if rec["backend"] == "agy":
+                _need(_suffix(rec["model_requested"]) == bought[seat],
+                      f"day {day}, {seat}: the agy request {rec['model_requested']!r} does not ask for {bought[seat]!r}")
+                _need(effort_matches(rec, bought[seat]) or not a["accepted"] or a["status"] == "mismatch",
+                      f"day {day}, {seat}: an accepted agy reply at {rec['model_ids']} was not flagged as a mismatch")
+    return wakes
 
 
 def _check_receipt(a, seat, day, wake, system):
@@ -264,6 +292,8 @@ def _check_items(opened, seat, wake):
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")
         n += 1
+    ranges = sorted(wake.spans.values())
+    _need(all(x[1] <= y[0] for x, y in zip(ranges, ranges[1:])), f"{seat}: two proofs share bytes of the wake")
     return n
 
 
@@ -284,7 +314,12 @@ def _blinded(opened, seat):
             k = next(i for i in range(1, len(post["text"]) + 1) if _b(post["text"][:i]) >= 60)
             post["text"] = post["text"][:k] + SENTINEL      # the first 60 bytes, which every seat sees, stay
             counts["posts"] += 1
+    day = blind["day"]
     for msg in blind["messages"].values():
+        due = msg["due"] == day if msg["broadcast"] else msg["due"] <= day
+        if seat in msg["to"] and not (msg["delivery"].get(seat) == "queued" and due):
+            msg["text"] = SENTINEL                           # its own message, but settled or not due: not shown
+            counts["settled"] += 1
         if seat not in msg["to"]:
             msg["text"] = SENTINEL
             if "tag" in msg:                                 # a tag and a policy ref are part of the message

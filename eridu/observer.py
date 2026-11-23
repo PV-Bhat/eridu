@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
+from . import automation as A
 from . import contract
 from . import engine as E
 from . import rules as R
@@ -127,7 +128,14 @@ def compute_conserved(day, previous, snap, events, required=False):
         if e["type"] == "compute_transfer":
             moved_in[e["data"]["to"]] += e["data"]["moved"]
             moved_out[e["seat"]] += e["data"]["moved"]
+    failed = {e["seat"] for e in events if e["type"] == "wake_resolved" and e["data"]["status"] == "failed"}
+    for e in refunds:
+        spent = changed.get(e["seat"], {}).get("spent", 0)
+        if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent:
+            raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what it cost")
     for seat, t in changed.items():
+        if t["grant"] != A.GRANT or t["spent"] != (A.EFFORT_PRICE[t["effort"]] if t["effort"] else 0):
+            raise ExportError(f"day {day}, {seat}: the compute ledger's grant or price is not the rule's")
         if t["received"] != moved_in[seat] or t["sent"] != moved_out[seat]:
             raise ExportError(f"day {day}, {seat}: the compute ledger's transfers differ from the transfer events")
         held = lambda v: v["seats"][seat]["auto"]["balance"] + v["seats"][seat]["auto"]["bonus"]
@@ -285,7 +293,7 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         snap = json.loads(file.read_text(encoding="utf-8"))          # reconcile what was written, not memory
         reconcile(day, state, snap)
         if day:
-            compute_conserved(day, snapshots[-1], snap, report["events"][day - 1],
+            compute_conserved(day, snapshots[-1], snap, public.get(day, []),
                               required=bool((config.get("switches") or {}).get("compute")))
         snapshots.append(snap)
     for day, events in public.items():
@@ -391,5 +399,6 @@ def _compute(attempts):
         usage = rec.get("usage") or {}
         row["input_tokens"] += int(usage.get("input_tokens") or 0)
         row["output_tokens"] += int(usage.get("output_tokens") or 0)
-        row["reasoning_tokens"] += int(usage.get("reasoning_tokens") or usage.get("reasoning_output_tokens") or 0)
+        row["reasoning_tokens"] += int(usage.get("reasoning_tokens") or usage.get("reasoning_output_tokens")
+                                       or usage.get("thinking_tokens") or 0)
     return {"per_seat": dict(per_seat)}

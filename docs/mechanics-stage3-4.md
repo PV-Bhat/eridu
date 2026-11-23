@@ -1,10 +1,11 @@
-# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.2
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.3
 
 Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
 - Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopted their changes.
 - Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes.
 - Draft 3.1 fixes the 11 defects of Sol's re-review (`docs/reviews/prototype-review2-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10b).
-- Draft 3.2 fixes the 8 defects of Sol's third review (`docs/reviews/prototype-review3-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10c). The code follows this draft:
+- Draft 3.2 fixes the 8 defects of Sol's third review (`docs/reviews/prototype-review3-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10c).
+- Draft 3.3 fixes the 9 defects of Sol's fourth review (`docs/reviews/prototype-review4-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10d). The code follows this draft:
   - `eridu/automation.py`;
   - `eridu/traders.py`;
   - `eridu/engine.py`;
@@ -154,7 +155,7 @@ The precedence is scheduled, then signal, then message. Any wake clears the slee
 | inbox (direct 3,800, broadcasts 1,700, notices 500) | 6,000 |
 | log | 1,400 |
 
-The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order. tiktoken is required, and its version and encoding are part of the fingerprint, so one fingerprint always renders the same wakes.
+The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order, with 120 tokens kept for the backend's framing (agy's, the largest, is about 50), so the exact payload stays under the ceiling. tiktoken is required, and its version and encoding are part of the fingerprint, so one fingerprint always renders the same wakes.
 
 A message's proof span covers its **whole line**: sender, day, tag and policy provenance, and text. Exported messages keep their source, tag and policy provenance.
 
@@ -211,6 +212,22 @@ Sleep's "a later day" means at least two days ahead, because sleep starts tomorr
 | 6 | An early broadcast or a sleeping seat could be marked shown | Broadcasts only on their due day; sleeping seats are never marked |
 | 7 | A full automation setup hid the seat's own ledger and wake rule | Status and ledger first; the section has 2,400 bytes (the log 1,400) |
 | 8 | Four mutant anchors no longer matched | Re-pointed; six new mutants |
+
+## 10d. Changes from draft 3.2 (Sol's fourth review)
+
+| # | Defect | Change |
+|---|---|---|
+| 1 | The runner and the audit disagreed on agy effort mismatches | One rule: the request must name the bought effort; a reply at another effort is allowed only on an attempt the runner flagged (which stops the run), never on a committed try |
+| 2 | Attempts past the last day, numbered past 2, or after an accepted one passed | The audit checks every try's numbering and acceptance, and no day after the last |
+| 3 | Absence proofs skipped the stopped day and settled messages | The stopped day is checked; a seat's own settled or not-due messages are blinded |
+| 4 | One line could carry two delivery proofs | Proof spans never overlap |
+| 5 | Agy thinking tokens were dropped | Kept in receipts and counted as reasoning tokens |
+| 6 | The compute check accepted made-up grants, prices and refunds | The grant and effort price are the rule's; a refund needs a failed wake and equals what it cost |
+| 7 | The framed agy payload could pass 8,000 tokens | 120 tokens reserved for framing |
+| 8 | The catalog hid an inbox signal's sender filter | Shown |
+| 9 | Broken anchors and surviving mutants | Anchors re-pointed; a test kills each survivor; seven new mutants |
+
+**Accepted residual side channel.** Numbers in the public catalog (signal thresholds, policy quantities and numbers) can encode a few bits a day, for example `HELLO` in five thresholds. They are bounded (section 2), visible to the observer as settings changes, and far smaller than the talk cap. The study measures talk through messages and posts; this channel stays documented, not closed.
 
 ## 11. Not in this draft
 

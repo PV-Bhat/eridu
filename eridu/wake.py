@@ -23,6 +23,7 @@ DIRECT_MAX, BROADCAST_MAX, ROSTER_CONTACTS, ROSTER_ROTATION = 8, 4, 8, 4
 LOG_LINES, LOG_REFUSALS = 30, 10
 ORDERS_FULL, ORDER_IDS = 6, 20
 MARK = 60                                   # bytes kept back in each section for its omission marker
+FRAMING_TOKENS = 120                        # room for a backend's framing around manual and wake (agy's is the largest)
 assert sum(BUDGET.values()) == R.WAKE_BYTES
 
 
@@ -285,7 +286,8 @@ def _signal_text(sig, name=lambda x: x):
     k = sig["kind"]
     if k in ("all", "any"):
         return f"{k}({', '.join(name(x) for x in sig['of'])})"
-    bits = [sig.get("seat"), sig.get("good"), sig.get("tag"), sig.get("flag")]
+    bits = [sig.get("seat"), sig.get("good"), sig.get("tag"), sig.get("flag"),
+            "from " + ",".join(sig["from"]) if sig.get("from") else None]
     cmp = f" {sig['op']} {sig['n']}" if "op" in sig else ""
     return " ".join([k] + [str(b) for b in bits if b]) + cmp
 
@@ -563,7 +565,7 @@ def render(state, seat, history=()):
     system_tokens = _manual_tokens(tuple(sorted(state.get("switches", {}).items())))
     for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
         sec = next((s for s in sections if s.title.startswith(title)), None)
-        while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS:
+        while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS - FRAMING_TOKENS:
             order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
             idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0], seat)), None)
             if idx is None:

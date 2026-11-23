@@ -12,6 +12,7 @@ from eridu import audit as AU
 from eridu import automation as A
 from eridu import bots as B
 from eridu import engine as E
+from eridu import llm
 from eridu import observer as O
 from eridu import runner as RN
 from eridu import wake as W
@@ -62,7 +63,7 @@ class TestComputeMutants(unittest.TestCase):
         snap = {"seats": {s: {"auto": {"balance": 2, "bonus": 0}} for s in ("Ash", "Birch")}}
         row = lambda s, **k: {"type": "compute_changed", "seat": s, "data": {"opening": 2, "grant": 2, "received": 0,
                                                                              "bonus": 0, "spent": 2, "sent": 0, "lost": 0,
-                                                                             "closing": 2, **k}}
+                                                                             "closing": 2, "effort": "medium", **k}}
         O.compute_conserved(1, snap, snap, [row("Ash"), row("Birch")])
         with self.assertRaises(O.ExportError):
             O.compute_conserved(1, snap, snap, [row("Ash")])                       # a missing row
@@ -133,8 +134,8 @@ class TestNoFreeTextOutsideTalk(unittest.TestCase):
 
 class TestAuditEveryTry(unittest.TestCase):
     def rows(self, seat, effort, backend="claude", model="m"):
-        return {(1, 1): [{"seat": seat, "receipt": {"backend": backend, "effort": effort, "model_requested": model,
-                                                    "model_ids": []}}]}
+        return {(1, 1): [{"seat": seat, "k": 1, "accepted": False, "status": "",
+                          "receipt": {"backend": backend, "effort": effort, "model_requested": model, "model_ids": []}}]}
 
     def test_sleepers_efforts_and_agy_names(self):
         opened = {"today": {"awake": ["Ash"], "effort": {"Ash": "low"}}}
@@ -143,8 +144,8 @@ class TestAuditEveryTry(unittest.TestCase):
             check(self.rows("Ash", "low"))
             check(self.rows("Ash", "low", "agy", "gemini-4-neon-low"))
             for rows, why in [(self.rows("Birch", "low"), "sleeping seat"), (self.rows("Ash", "high"), "effort"),
-                              (self.rows("Ash", "low", "agy", "gemini-4-neon-xhigh"), "agy model names"),
-                              (self.rows("Ash", "low", "agy", "gemini-4-neon"), "agy model names")]:
+                              (self.rows("Ash", "low", "agy", "gemini-4-neon-xhigh"), "agy request"),
+                              (self.rows("Ash", "low", "agy", "gemini-4-neon"), "agy request")]:
                 with self.assertRaisesRegex(AU.AuditError, why):
                     check(rows)
 
@@ -256,6 +257,115 @@ class TestRoundThree(unittest.TestCase):
         prompt = W.render(E.open_day(s), "Ash").prompt
         self.assertIn("wake rule:", prompt)
         self.assertEqual(prompt.count("compute day "), 3)
+
+
+class FakeAgy(llm.AgyCLI):
+    """agy answering locally: it asks for the bought effort, and the provider answers at `answers`."""
+    keep_raw = True
+    answers = None
+
+    def __call__(self, system, prompt, keys=None):
+        from eridu.transport import expected_payload
+        got = FakeAgy.answers or self.model
+        return {}, {"returncode": 0, "raw_full": "{}", "sent": expected_payload("agy", system, prompt),
+                    "model_ids": [got], "model_source": "reported", "model_requested": self.model}
+
+
+class TestRoundFour(unittest.TestCase):
+    def test_the_runner_stops_on_an_agy_reply_at_another_effort_and_the_audit_accepts_that_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            FakeAgy.answers = "gemini-4-neon-xhigh"
+            try:
+                with self.assertRaises(RN.RunStopped):
+                    RN.play(path, ["Ash"], 3, {"Ash": FakeAgy("gemini-4-neon", effort="medium")}, days=3, switches=FULL,
+                            probe=lambda b: (("gemini-4-neon",), "reported"))
+            finally:
+                FakeAgy.answers = None
+            AU.audit(path)                                    # a genuine stop is a valid journal
+
+    def test_an_abandoned_attempt_is_a_checked_receipt(self):
+        import sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            names = ["S00", "S01", "S02"]
+            backends = {"S00": B.Flaky("S00", {(2, 1), (2, 2)}, B.Idle), "S01": B.Flaky("S01", {(2, 1), (2, 2)}, B.Idle),
+                        "S02": B.Idle("S02")}
+            RN.play(path, names, 3, backends, days=3, switches=FULL)
+            AU.audit(path)
+            with closing(sqlite3.connect(path)) as db, db:
+                d, t = db.execute("SELECT day, try FROM aborted").fetchone()
+                rowid, rec = db.execute("SELECT rowid, receipt FROM attempts WHERE day = ? AND try = ? AND seat = 'S02'",
+                                        (d, t)).fetchone()
+                rec = json.loads(rec)
+                rec["round"] = 99
+                db.execute("UPDATE attempts SET receipt = ? WHERE rowid = ?", (json.dumps(rec), rowid))
+            with self.assertRaisesRegex(AU.AuditError, "another seat or day"):
+                AU.audit(path)
+
+    def test_attempt_numbers_and_overlapping_proofs(self):
+        opened = {"today": {"awake": ["Ash"], "effort": {}}}
+        rows = {(1, 1): [{"seat": "Ash", "k": k, "accepted": False, "status": "", "receipt": {"backend": "mock"}}
+                         for k in (1, 2, 3)]}
+        with mock.patch.object(AU, "_check_receipt"), mock.patch.object(AU.W, "render"):
+            with self.assertRaisesRegex(AU.AuditError, "numbered"):
+                AU._check_tries(1, opened, rows, [], "")
+        s = game()
+        msg = {"to": "Birch", "text": "same"}
+        s, _ = day(s, {"Ash": {"messages": [msg, msg]}})
+        opened = E.open_day(s)
+        w = W.render(opened, "Birch")
+        w.spans["message:m2"] = w.spans["message:m1"]
+        with self.assertRaisesRegex(AU.AuditError, "share bytes"):
+            AU._check_items(opened, "Birch", w)
+
+    def test_a_cleared_flag_is_no_new_raise(self):
+        s = game()
+        sigs = [{"id": "b", "kind": "flag", "seat": "Birch", "flag": "ready"},
+                {"id": "c", "kind": "flag", "seat": "Cedar", "flag": "ready"}, {"id": "e", "kind": "any", "of": ["b", "c"]}]
+        s["seat"]["Ash"]["stock"]["bread"] += 20
+        s, _ = day(s, {"Birch": {"settings": {"flags": {"raise": ["ready"]}}},
+                       "Cedar": {"settings": {"flags": {"raise": ["ready"]}}},
+                       "Ash": {"settings": {"signals": sigs, "policies": [
+                           {"id": "p", "when": "e", "do": {"give": "Birch", "good": "bread", "qty": 1}}]}}})
+        s, _ = day(s)
+        s, _ = day(s, {"Cedar": {"settings": {"flags": {"clear": ["ready"]}}}})
+        s, ev = day(s)
+        self.assertEqual(events_of(ev, "policy_fired"), [])
+
+    def test_refunds_need_a_failed_wake_and_the_price(self):
+        snap = {"seats": {"Ash": {"auto": {"balance": 2, "bonus": 0}}}}
+        row = {"type": "compute_changed", "seat": "Ash", "data": {"opening": 2, "grant": 2, "received": 0, "bonus": 0,
+                                                                  "spent": 2, "sent": 0, "lost": 0, "closing": 2,
+                                                                  "effort": "medium"}}
+        bogus = {"type": "compute_refund", "seat": "Ash", "data": {"credits": 0, "lost": 999}}
+        with self.assertRaises(O.ExportError):
+            O.compute_conserved(1, snap, snap, [row, bogus])
+        with self.assertRaises(O.ExportError):
+            O.compute_conserved(1, snap, snap, [{**row, "data": {**row["data"], "grant": 102, "spent": 102}}])
+
+    def test_every_backends_framing_fits_the_reserve(self):
+        from eridu.transport import expected_payload
+        for name in ("claude", "codex", "agy", "grok"):
+            try:
+                framed = expected_payload(name, "", "")
+            except Exception:                                    # a backend without a fixed framing
+                continue
+            self.assertLessEqual(W.count_tokens(framed)[0], W.FRAMING_TOKENS, name)
+
+    def test_settled_messages_are_blinded_and_thinking_tokens_kept(self):
+        s = game()
+        s["messages"]["m9"] = {"id": "m9", "from": "Ash", "day": 0, "text": "old", "broadcast": False, "to": ["Cedar"],
+                               "due": 1, "delivery": {"Cedar": "shown"}, "waits": {"Cedar": 0}}
+        blind, _ = AU._blinded(s, "Cedar")
+        self.assertEqual(blind["messages"]["m9"]["text"], AU.SENTINEL)
+        from eridu.transport import _usage
+        self.assertEqual(_usage({"thinking_tokens": 20})["thinking_tokens"], 20)
+
+    def test_the_catalog_shows_an_inbox_sender_filter(self):
+        self.assertIn("from Cedar", W._signal_text({"id": "x", "kind": "inbox", "tag": "request", "from": ["Cedar"],
+                                                    "op": ">=", "n": 0}))
 
 
 if __name__ == "__main__":

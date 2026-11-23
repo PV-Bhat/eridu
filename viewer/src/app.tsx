@@ -122,6 +122,8 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
       )}
 
       <Timeline run={run} day={day} playing={playing} onPlay={play} onDay={pick}
+        pos={city && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
+        glide={playing && !city ? (DAY_SECONDS * 1000) / speed : 0}
         phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
         speed={speed} onSpeed={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} />
     </div>
@@ -157,12 +159,25 @@ function AuditMark({ h, onOpen }: { h: Health | null; onOpen: () => void }) {
 interface Mark { day: number; kind: "trader" | "commission" | "failed" | "aborted"; title: string }
 
 /** The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. */
-function Timeline({ run, day, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
-  run: Run; day: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
+function Timeline({ run, day, pos, glide, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
+  run: Run; day: number; pos: number; glide: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
   phases: readonly string[]; clock: number; onPhase: (i: number | null) => void; speed: number; onSpeed: () => void }) {
   const m = run.manifest;
   const days = m.committed_days;
   const [traders, setTraders] = useState<Mark[]>([]);
+  // The cursor moves continuously: in the City it follows the day's phases (pos); while play steps a day at a time
+  // (the Network), it glides from this day to the next over the step's length (glide, in ms).
+  const [frac, setFrac] = useState(0);
+  useEffect(() => {
+    setFrac(0);
+    if (!glide || day >= days) return;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => { setFrac(Math.min(1, (now - t0) / glide)); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [glide, day, days]);
+  const at = Math.min(days, glide ? day + frac : pos);
   useEffect(() => {
     let live = true;
     run.snapshot(days).then((s) => {
@@ -239,7 +254,7 @@ function Timeline({ run, day, playing, onPlay, onDay, phases, clock, onPhase, sp
             <title>{`day ${k.day}: ${k.title}`}</title>
           </line>
         ))}
-        <line class="cursor-line" x1={x(day)} x2={x(day)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
+        <line class="cursor-line" x1={x(at)} x2={x(at)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
       </svg>
       <div class="wealth">
         <span class="label">city wealth</span>

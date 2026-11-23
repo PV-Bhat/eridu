@@ -47,7 +47,16 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
   - The owner's example: A1's signal "a building is affordable" is true; A2's policy reads it, sends cloth to the builder and sets a signal that wakes A3 next day; A3 wakes and builds.
 - **Evaluation of chains** (to be agreed with the reviewers): within a day, signals evaluate in dependency order, so a chain resolves the same day; a cycle reads the previous day's value at the link that closes it, so feedback loops are well defined and run one turn per loop.
 - **Traceability:** every signal value change, read and firing is an event with its cause (which signal or policy, of which agent), so the audit and the viewer can draw the whole causal chain.
-- **Castle level 2 holds up to 5 policies and signals of its own:** a public machine of the settlement (design questions below).
+- **Castle level 2 holds up to 5 policies and signals of its own:** a public machine of the settlement.
+  - **Governance (owner, 2026-11-23): any agent proposes, a majority of agents adopts.** A proposal adds, replaces or removes one castle rule. Each agent votes yes or no, by hand or by its own policies (so a sleeping agent's machine can vote). A proposal is adopted when more than half of all agents vote yes; it takes effect the next day, like every setting. A tie, or no majority, changes nothing.
+  - **Claude's suggestions, not yet adopted by the owner:**
+    - **The castle's treasury:** goods delivered to the castle beyond its level bill. Castle rules act only on the treasury, never on an agent's stock, so a bad castle rule can waste public goods but cannot ruin an agent.
+    - **The castle's own actions,** separate from every agent's, so a public rule never spends a private agent's action.
+    - **Castle signals are public facts** every machine can read (for example a shortage, a trader week, the castle's funding).
+    - **What castle rules can do:** pay bounties from the treasury, feed agents that signal need, fund the next level.
+- **Guild halls and castle levels, Claude's suggestions, not yet adopted by the owner:**
+  - **Guild halls are staffed by workers like every building:** each worker staffed in a hall gives one policy-only action a day; a hall has the same levels, slots, upkeep and building costs as other buildings; it needs castle level 1. No cap on halls: workers are the scarce resource, so a worker in a hall is a worker not producing.
+  - **Castle bills from existing tables, per agent:** level 1 = one level-2 processor's cost plus one castle-order basket; level 2 = one level-3 processor's cost plus two baskets. Level 1 unlocks guild halls; level 2 unlocks the castle's own machine and the port (E9); level 3, the owner's monuments.
 
 **Open, for the owner (no proposed numbers):**
 1. **The wake's size.** The 8,000-token and 32,000-byte ceilings were set in the stage 1 economy spec (B10, agreed 2026-11-22 by Claude and the reviewers), not by the owner. A machine of many rules must be readable by its author. Options: a much larger fixed ceiling for every wake; or a wake whose size grows with what the agent itself has built (its own rules), with the rest of the wake constant. What decides it: the models' context windows, the cost of each wake in tokens, and fairness (every model sees the same).

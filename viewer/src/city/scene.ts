@@ -6,9 +6,9 @@
 
 import {
   AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, CylinderGeometry, DoubleSide,
-  DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, OrthographicCamera, Points, Quaternion, Scene, ShaderMaterial, Vector3, WebGLRenderer,
-  type Material, type Texture,
+  DynamicDrawUsage, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, LoadingManager, Matrix4, Mesh,
+  MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, PCFSoftShadowMap, Points, Quaternion, Scene,
+  ShaderMaterial, Vector3, WebGLRenderer, type Material, type Texture,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "./daylight";
@@ -57,9 +57,9 @@ interface ViewRect { r0: number; r1: number; u0: number; u1: number }
 interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number; lying?: boolean;
   gain?: readonly [number, number, number] }
 
-const DETAIL_FROM = 17; // pixels per world unit: from here trees, fences and other dressing are drawn
+const DETAIL_FROM = 13.5; // pixels per world unit: from here trees, fences and other dressing are drawn
 const MAX_CARTS = 160; // carts drawn at once; flows past this count show as icons only
-const FAR_BELOW = 16; // pixels per world unit: below this the districts are drawn as blocks
+const FAR_BELOW = 12.5; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
 const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8, bubble: 1.5 };
 /** Small things, picked only when zoomed in. */
@@ -79,6 +79,7 @@ export class CityScene {
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private sun = new DirectionalLight(0xffffff, 2);
   private ambient = new AmbientLight(0xffffff, 1);
+  private hemi = new HemisphereLight(0xfff6e5, 0x7a6a55, 1);
   private groups: Record<Layer, Group> = { always: new Group(), near: new Group(), detail: new Group(), far: new Group() };
   private carts = new Map<string, InstancedMesh[]>(); // carts and horses on the paths: written every frame
   private models = new Map<string, Part[]>();
@@ -133,6 +134,8 @@ export class CityScene {
   /** Throws when the browser cannot give a WebGL context. */
   constructor(private host: HTMLElement, private options: SceneOptions) {
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.className = "city-canvas";
     this.canvas.tabIndex = 0;
@@ -144,7 +147,13 @@ export class CityScene {
     this.labelLayer.append(this.cartLabel);
     host.append(this.canvas, this.labelLayer);
 
-    this.scene.add(this.sun, this.sun.target, this.ambient, this.groups.always, this.groups.near, this.groups.detail, this.groups.far);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.camera.near = 10;
+    this.sun.shadow.camera.far = 360;
+    this.scene.add(this.sun, this.sun.target, this.ambient, this.hemi, this.groups.always, this.groups.near, this.groups.detail, this.groups.far);
 
     const geometry = new BufferGeometry();
     // One point per flow: a pale plate with the good's icon on it. `look`: x is the size as a multiple of the base
@@ -226,8 +235,8 @@ export class CityScene {
   }
 
   private procedural() {
-    // A district at far zoom: a six-sided block, turned so its sides face the neighbouring districts.
-    const block = new CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0).rotateY(Math.PI / 6);
+    // A district at far zoom: a softly tapered six-sided plinth so its bevels catch the daylight cleanly.
+    const block = new CylinderGeometry(0.95, 1, 1, 6).translate(0, 0.5, 0).rotateY(Math.PI / 6);
     const pip = new IcosahedronGeometry(0.1, 0);
     const blockMaterial = new MeshLambertMaterial();
     const pipMaterial = new MeshBasicMaterial({ color: 0x2b2219 });
@@ -398,9 +407,12 @@ export class CityScene {
         if (!batch || batch.capacity < list.items.length) {
           batch?.meshes.forEach((m) => { m.removeFromParent(); m.dispose(); });
           const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(list.items.length)));
+          const flatGround = list.model.startsWith("hex_") || list.model === "building_dirt" || list.model === "building_grain" || list.model === "_ring";
           batch = { capacity, meshes: parts.map((p) => {
             const mesh = new InstancedMesh(p.geometry, list.look === 2 ? this.asleep : list.look ? this.ghost : p.material, capacity);
             mesh.frustumCulled = false;
+            mesh.receiveShadow = list.look === 0 && list.model !== "_ring";
+            mesh.castShadow = !flatGround && list.look === 0 && list.layer !== "far";
             if (list.look) mesh.renderOrder = 5;
             this.groups[list.layer].add(mesh);
             return mesh;
@@ -783,10 +795,24 @@ export class CityScene {
     this.renderer.setClearColor(light.sky);
     this.sun.color.setHex(light.sun);
     this.sun.intensity = light.sunPower;
-    this.sun.position.copy(this.focus).add(new Vector3(...light.dir).multiplyScalar(100));
+    this.sun.position.copy(this.focus).add(new Vector3(...light.dir).multiplyScalar(110));
     this.sun.target.position.copy(this.focus);
+    // Crisp shadows in near zoom (tracking the visible ground span); disabled in far zoom so N = 50 stays smooth.
+    const shadows = mode === "near";
+    this.sun.castShadow = shadows;
+    if (shadows) {
+      const span = Math.min(72, Math.max(24, Math.max(this.width, this.height / SIN_ELEVATION) / this.zoom * 0.65));
+      const sc = this.sun.shadow.camera;
+      if (Math.abs(sc.right - span) > 2) {
+        sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;
+        sc.updateProjectionMatrix();
+      }
+    }
     this.ambient.color.setHex(light.ambient);
     this.ambient.intensity = light.ambientPower;
+    this.hemi.color.setHex(light.hemiSky);
+    this.hemi.groundColor.setHex(light.hemiGround);
+    this.hemi.intensity = light.hemiPower;
 
     const phase = Math.min(this.phaseCount - 1, Math.floor(this.clock));
     const u = this.clock - phase;
@@ -816,6 +842,8 @@ export class CityScene {
       meshes = parts.map((p) => {
         const mesh = new InstancedMesh(p.geometry, p.material, MAX_CARTS);
         mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         mesh.count = 0;
         this.groups.near.add(mesh);
         return mesh;

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
-import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
-import { addTrades, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
-import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, yardPosition } from "../src/city/layout";
+import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
+import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
+import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
 import type { RunData } from "../src/story";
 import { conversationOf } from "../src/talk";
@@ -89,7 +89,7 @@ describe("the city's state inside a day", () => {
     const upgrading = d.events.filter((e) => e.type === "building_state_changed" && e.data.state === "upgrading");
     const mid = d.frame(d.after("production"));
     expect(mid.counts.constructing).toBe(placed.length);
-    expect(mid.instances.filter((i) => i.model === "building_stage_B")).toHaveLength(placed.length); // a building site
+    expect(mid.instances.filter((i) => i.model.startsWith("building_stage_"))).toHaveLength(placed.length); // building sites
     expect(mid.scaffolds).toHaveLength(placed.length + upgrading.length);
     expect(d.frame(0).counts.buildings).toBe(d.frame(d.phases.length).counts.buildings - placed.length);
     expect(d.anchors.building.has(id)).toBe(true);
@@ -203,7 +203,7 @@ describe("the city's state inside a day", () => {
     const [one, two, three] = [frameAt(1), frameAt(2), frameAt(3)];
     const plain = (model: string) => model.replace(/_(red|blue|yellow|green)$/, ""); // without the seat's roof colour
     const main = one.map((pieces) => plain(pieces[0]!.model));
-    expect(main.slice(1)).toEqual(["building_grain", "building_grain", "trees_A_medium", "building_mine",
+    expect(main.slice(1)).toEqual(["building_grain", "building_grain", "building_lumbermill", "building_mine",
       "building_windmill", "building_watermill", "building_blacksmith", "building_workshop"]);
     expect(one[1]![0]!.gain).toBeUndefined(); // grain is gold
     expect(one[2]![0]!.gain).toBeDefined(); // flax is the same field, pulled to blue-green
@@ -536,18 +536,49 @@ describe("the land, the paths and the dressing", () => {
     for (let mask = 1; mask < 64; mask++) expect(joinTile("road", mask)).not.toBeNull(); // the pack has a tile for every join
   });
 
-  it("keeps the dressing off every hex a building or a yard may need", () => {
+  it("keeps the dressing off every hex a building, yard, pawn or path may need", () => {
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
-    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, plain: true });
+    const trades = addTrades(new Map(), [...give("S00", "S05", 10), flow("S02", "actions", { cause: "sale", item: "bread", qty: -4, visit: "t1" })]);
+    const paths = pathTiles(layout, trades, 7);
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state, 7), state, plain: true, paths });
     const mine = (i: { x: number; z: number }) => [...layout.plots.values()].find((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
     const dressing = f.instances.filter((i) => /^(fence|sack|barrel)/.test(i.model));
     expect(f.instances.filter((i) => i.model.startsWith("unit_"))).toHaveLength(seats.length); // one pawn per agent
+    expect(f.instances.filter((i) => i.model.startsWith("banner_"))).toHaveLength(seats.length); // one banner per agent
     expect(dressing.some((i) => i.model.startsWith("fence"))).toBe(true);
     // Each piece stands on the hex of a building that is there: it claims no other hex.
     for (const d of dressing) expect(mine(d)).toBeDefined();
-    const taken = at([...layout.plots.values()]), yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
-    const land = staticFrame(layout, 7).filter((i) => i.model !== "hex_grass" && i.model !== "building_dirt");
-    for (const i of land) expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`)).toBe(false);
+    // Banners stand on their agent's own post hex, never on a building, yard or path hex.
+    const taken = at([...layout.plots.values()]);
+    const yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
+    const posts = at(seats.map((s) => postPosition(homeCell(layout, s)!)));
+    const roadHexes = at(paths);
+    for (const b of f.instances.filter((i) => i.model.startsWith("banner_"))) {
+      expect(seats.some((s) => { const p = postPosition(homeCell(layout, s)!); return Math.hypot(b.x - p.x, b.z - p.z) < 0.9; })).toBe(true);
+    }
+    const land = staticFrame(layout, 7).filter((i) => i.model !== "hex_grass" && i.model !== "building_dirt" && !i.model.startsWith("fence_stone"));
+    for (const i of land) {
+      expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`) || posts.has(`${i.x},${i.z}`) || roadHexes.has(`${i.x},${i.z}`)).toBe(false);
+    }
+    // Coast joins cover all contiguous 1- to 4-edge water masks and reject non-contiguous or empty ones.
+    expect(coastTile(0b000010)).toEqual({ model: "hex_coast_A", turn: 0 });
+    expect(coastTile(0b000110)).toEqual({ model: "hex_coast_B", turn: 0 });
+    expect(coastTile(0b000111)).toEqual({ model: "hex_coast_C", turn: 0 });
+    expect(coastTile(0b100111)).toEqual({ model: "hex_coast_D", turn: 0 });
+    expect(coastTile(0b001001)).toBeNull();
+    expect(coastTile(0)).toBeNull();
+    // Every coastal landscape has smooth coast tiles and elevated foothills/mountains.
+    const l = landscape(layout, 7);
+    expect(l.pieces.some((p) => p.model.startsWith("hex_coast_"))).toBe(true);
+    expect(l.pieces.some((p) => p.y > 0)).toBe(true);
+    // Every model emitted by staticFrame and cityFrame is registered in MODELS (no broken asset references).
+    const known = new Set([...MODELS, "_block", "_pip", "_ring"]);
+    for (const i of [...staticFrame(layout, 7), ...f.instances]) expect(known.has(i.model), `unregistered model ${i.model}`).toBe(true);
+    // Full determinism: rebuilding from scratch for the same seed produces byte-identical static and live frames.
+    const layout2 = extendLayout(emptyLayout(seats), Object.values(buildings));
+    const paths2 = pathTiles(layout2, trades, 7);
+    expect(staticFrame(layout2, 7)).toEqual(staticFrame(layout, 7));
+    expect(cityFrame({ layout: layout2, anchors: cityAnchors(layout2, state, state, 7), state, plain: true, paths: paths2 })).toEqual(f);
   });
 });
 

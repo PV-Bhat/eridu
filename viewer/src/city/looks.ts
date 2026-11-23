@@ -1,5 +1,5 @@
 // How things look: which KayKit model draws which building, and the colours of seats. A building's job reads from
-// its shape: a grain field, a windmill, a mine. These tables are decoration only. Nothing here is a game rule.
+// its shape: a grain field, a windmill, a lumbermill, a mine. These tables are decoration only. Nothing here is a game rule.
 
 export type BuildingKind = "house" | "processor" | "extractor" | "unknown";
 /** Multipliers on a model's colours; a part may go above 1, to pull a colour somewhere a plain tint cannot. */
@@ -39,47 +39,98 @@ export const inRoof = (model: string, roof: Roof): string => (model.endsWith("_r
 export function roofOf(gx: number, gz: number): { roof: Roof; shade: number } {
   return { roof: ROOFS[(((gx + 2 * gz) % 4) + 4) % 4]!, shade: SHADES[(((gx - gz) % 3) + 3) % 3]! };
 }
-const SPOTS: readonly (readonly [number, number])[] = [[0.72, 0.3], [0.3, 0.74], [-0.2, 0.82]]; // the front of a hex
-const props = (model: string, scale: number, n: number): Piece[] =>
-  SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i }));
 
-/** A workshop: the same model, bigger each level, with a crate beside it for each level above the first. */
-function workshop(model: string, tall: number, dy = 0, sizes: readonly [number, number, number] = [1, 1.2, 1.4]): Look {
-  const level = (i: number): Piece[] => [{ model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.12 * i, dz: -0.12 * i }, ...props("crate_B_big", 1.7, i)];
-  return { kind: "processor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0, 1, 5],
-    height: [tall * sizes[0], tall * sizes[1], tall * sizes[2]] };
+const SPOTS: readonly (readonly [number, number])[] = [[0.7, 0.32], [0.28, 0.72], [-0.25, 0.78]]; // the front of a hex
+const props = (model: string, scale: number, n: number, gain?: Gain): Piece[] =>
+  SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i, ...(gain ? { gain } : {}) }));
+
+/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels. */
+function workshop(
+  model: string,
+  tall: number,
+  prop: string,
+  propScale: number,
+  dy = 0,
+  sizes: readonly [number, number, number] = [0.98, 1.16, 1.35],
+  propGain?: Gain,
+): Look {
+  const level = (i: number): Piece[] => [
+    { model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.1 * i, dz: -0.1 * i },
+    ...props(prop, propScale, i, propGain),
+  ];
+  return {
+    kind: "processor",
+    levels: [[level(0)], [level(1)], [level(2)]],
+    turns: [0, 1, 5],
+    height: [tall * sizes[0], tall * sizes[1], tall * sizes[2]],
+  };
 }
 
-/** A field or a pit: a whole hex, with one more prop each level. */
-function ground(pieces: readonly Piece[], prop: string, propScale: number, tall: number): Look {
-  const level = (i: number): Piece[] => [...pieces, ...props(prop, propScale, i)];
+/** A field or a pit: a whole hex, with one more job-specific prop each level. */
+function ground(pieces: readonly Piece[], prop: string, propScale: number, tall: number, propGain?: Gain): Look {
+  const level = (i: number): Piece[] => [...pieces, ...props(prop, propScale, i, propGain)];
   return { kind: "extractor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0], height: [tall, tall, tall] };
 }
 
-const FLAX: Gain = [0.3, 0.95, 3.4]; // pulls the grain field's gold towards the blue-green of a flax field
+const FLAX: Gain = [0.28, 0.98, 3.2]; // pulls the grain field's gold towards rich cerulean-teal flax
+const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracotta clay
 
 const LOOKS: Record<string, Look> = {
-  // Houses vary, so a street is not a row of copies. A level still reads by size: each level's homes are bigger than
-  // the level below. One level-3 home in six is a church: decoration only, it is a level-3 house like the others.
-  house: { kind: "house", turns: [0, 1, 2, 3, 4, 5], height: [1.25, 1.65, 1.95], levels: [
-    [[{ model: RED("home_A"), scale: 1.3 }], [{ model: RED("home_B"), scale: 1.0 }]],
-    [[{ model: RED("home_B"), scale: 1.35 }], [{ model: RED("tavern"), scale: 1.1 }]],
-    [...Array.from({ length: 5 }, () => [{ model: RED("tavern"), scale: 1.4 }]), [{ model: RED("church"), scale: 1.15 }]],
-  ] },
-  bakery: workshop(RED("windmill"), 1.9),
-  weavery: workshop(RED("watermill"), 1.5, 0.3),
-  kiln: workshop(RED("blacksmith"), 1.0),
-  joinery: workshop(RED("workshop"), 1.15, 0, [0.8, 0.95, 1.1]),
-  farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.7, 0.4),
-  "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.8, 0.4),
-  "clay pit": ground([{ model: RED("mine"), scale: 0.95 }], "resource_stone", 1.2, 1.1),
-  woodlot: { kind: "extractor", turns: [0], height: [1.2, 1.0, 1.0], levels: [
-    [[{ model: "trees_A_medium", scale: 1 }]],
-    [[{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 }]],
-    [[{ model: "trees_A_large", scale: 1 }, { model: "resource_lumber", scale: 1.3, dx: 0.5, dz: 0.75 },
-      { model: "resource_lumber", scale: 1.3, dx: -0.1, dz: 0.92, rot: 1 }]],
-  ] },
+  // Houses vary so a street feels lived-in. Every level-2 house is clearly larger than every level-1 house,
+  // and every level-3 house is clearly larger than every level-2 house. One level-3 home in six is a church.
+  house: {
+    kind: "house",
+    turns: [0, 1, 2, 3, 4, 5],
+    height: [1.25, 1.65, 1.98],
+    levels: [
+      [[{ model: RED("home_A"), scale: 1.25 }], [{ model: RED("home_B"), scale: 0.98 }]],
+      [
+        [{ model: RED("home_B"), scale: 1.32 }, { model: "barrel", scale: 1.7, dx: 0.65, dz: 0.4 }],
+        [{ model: RED("tavern"), scale: 1.08 }],
+      ],
+      [
+        ...Array.from({ length: 5 }, () => [{ model: RED("tavern"), scale: 1.38 }, { model: "trough", scale: 1.9, dx: 0.68, dz: 0.35 }]),
+        [{ model: RED("church"), scale: 1.18 }],
+      ],
+    ],
+  },
+  bakery: workshop(RED("windmill"), 1.9, "sack", 2.1),
+  weavery: workshop(RED("watermill"), 1.5, "crate_long_A", 1.55, 0.3),
+  kiln: workshop(RED("blacksmith"), 1.05, "resource_stone", 1.15, 0, [0.98, 1.16, 1.35], TERRACOTTA),
+  joinery: workshop(RED("workshop"), 1.15, "resource_lumber", 1.3, 0, [0.82, 0.98, 1.14]),
+  farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.8, 0.4),
+  "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.85, 0.4),
+  "clay pit": {
+    kind: "extractor",
+    turns: [0, 1, 5],
+    height: [1.05, 1.18, 1.3],
+    levels: [
+      [[{ model: RED("mine"), scale: 0.92 }]],
+      [[{ model: RED("mine"), scale: 1.04 }, { model: "resource_stone", scale: 1.25, dx: 0.68, dz: 0.34, gain: TERRACOTTA }]],
+      [[
+        { model: RED("mine"), scale: 1.16 },
+        { model: "resource_stone", scale: 1.25, dx: 0.68, dz: 0.34, gain: TERRACOTTA },
+        { model: "bucket_empty", scale: 1.85, dx: 0.25, dz: 0.72 },
+      ]],
+    ],
+  },
+  // Woodlots use the coloured lumbermill so they read unmistakably as owned timber camps, never as decorative woodland.
+  woodlot: {
+    kind: "extractor",
+    turns: [0, 1, 5],
+    height: [1.0, 1.15, 1.3],
+    levels: [
+      [[{ model: RED("lumbermill"), scale: 0.85 }, { model: "trees_A_cut", scale: 0.62, dx: 0.35, dz: 0.48 }]],
+      [[{ model: RED("lumbermill"), scale: 1.02 }, { model: "resource_lumber", scale: 1.4, dx: 0.6, dz: 0.52 }]],
+      [[
+        { model: RED("lumbermill"), scale: 1.2 },
+        { model: "resource_lumber", scale: 1.4, dx: 0.6, dz: 0.52 },
+        { model: "resource_lumber", scale: 1.35, dx: -0.08, dz: 0.78, rot: 1 },
+      ]],
+    ],
+  },
 };
+
 const WELL: Piece[] = [{ model: RED("well"), scale: 1.4 }];
 const UNKNOWN: Look = { kind: "unknown", levels: [[WELL], [WELL], [WELL]], turns: [0], height: [1.2, 1.2, 1.2] };
 
@@ -106,26 +157,51 @@ export const TILE_MODEL = "hex_grass";
 export const YARD_MODEL = "building_dirt";
 export const MARKET_MODEL = RED("market");
 export const TOWNHALL_MODEL = RED("townhall"); // the middle of the plaza: no seat's colour means anything here
+export const WELL_MODEL = RED("well");
 export const DOCKS_MODEL = RED("docks");
+export const SHIPYARD_MODEL = RED("shipyard");
+export const WATCHTOWER_MODEL = RED("watchtower");
 export const SHIP_MODEL = "ship"; // every trader's ship is the plain one, so a ship never reads as a seat's
 export const PAWN_MODEL = (roof: Roof) => `unit_${roof}_full`; // the agent
+export const BANNER_MODEL = (roof: Roof) => `banner_${roof}_full`; // district heraldic banner behind the agent pawn
 export const CART_OF = (roof: Roof) => `cart_${roof}_accent`; // goods on the way, in the sender's colour
 export const MERCHANT_CART = "cart_merchant"; // goods on the way to a trader
 export const HORSES = ["horse_A", "horse_B", "horse_C"] as const;
-export const SITE_MODEL = "building_stage_B"; // a building being built
+export const SITE_MODEL = "building_stage_B"; // a building being built (house)
+export const SITE_MODELS: Record<BuildingKind, string> = {
+  extractor: "building_stage_A",
+  house: "building_stage_B",
+  processor: "building_stage_C",
+  unknown: "building_stage_B",
+};
 export const SCAFFOLD_MODEL = "building_scaffolding"; // around anything being built or upgraded
-export const CRATE_MODELS = ["crate_A_big", "crate_B_big"] as const; // a commission
-export const FENCE_MODEL = "fence_wood_straight"; // along one side of a field's hex
+export const CRATE_MODELS = ["crate_A_big", "crate_B_big", "crate_open"] as const; // commissions
+export const FENCE_MODEL = "fence_wood_straight"; // along sides of a field's hex
+export const STONE_FENCE_MODEL = "fence_stone_straight"; // plaza perimeter curb
 export const CART_MODEL = "wheelbarrow";
+export const PLAZA_PROPS = ["tent", "pallet", "flag_red"] as const;
 /** Quiet dressing beside a workshop: decoration only. */
 export const DRESSING_MODELS = ["sack", "barrel"] as const;
-/** The land around the settlement (`land.ts`), and the path and river tiles in every shape. */
+
+/** The land around the settlement (`land.ts`), and the coast, slope, road and river tiles in every shape. */
 const LETTERS = "ABCDEFGHIJKLM".split("");
+const COAST_LETTERS = "ABCDE".split("");
 export const LAND_MODELS = [
-  "hex_water", "tree_single_A", "tree_single_B", "trees_A_small", "trees_B_small", "rock_single_C", "hill_single_A",
-  "hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees", "mountain_A", "mountain_C",
-  "mountain_A_grass", "mountain_B_grass", "mountain_C_grass", "waterplant_A", "boat",
-  ...LETTERS.map((l) => `hex_road_${l}`), ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
+  "hex_water", "hex_grass_sloped_low",
+  "tree_single_A", "tree_single_B", "trees_A_cut",
+  "trees_A_small", "trees_B_small", "trees_A_medium", "trees_B_medium", "trees_A_large", "trees_B_large",
+  "rock_single_A", "rock_single_B", "rock_single_C", "rock_single_D", "rock_single_E",
+  "hill_single_A", "hill_single_B", "hill_single_C",
+  "hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_B_trees", "hills_C_trees",
+  "mountain_A", "mountain_B", "mountain_C",
+  "mountain_A_grass", "mountain_B_grass", "mountain_C_grass",
+  "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
+  "waterplant_A", "waterplant_B", "waterplant_C", "waterlily_A", "waterlily_B",
+  "boat", "boatrack", "anchor", "crate_long_A",
+  "hex_river_A_curvy",
+  ...COAST_LETTERS.map((l) => `hex_coast_${l}`),
+  ...LETTERS.map((l) => `hex_road_${l}`),
+  ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
 ] as const;
 
 /** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
@@ -155,8 +231,11 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, MARKET_MODEL, TOWNHALL_MODEL, DOCKS_MODEL, SHIP_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS,
-  ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES, FENCE_MODEL, CART_MODEL, ...DRESSING_MODELS, ...LAND_MODELS,
+  TILE_MODEL, YARD_MODEL, MARKET_MODEL, TOWNHALL_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
+  SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
+  ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
+  FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
+  ...LAND_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];
 

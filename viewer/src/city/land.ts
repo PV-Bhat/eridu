@@ -1,14 +1,15 @@
-// The land around the settlement, the gate, and the paths that wear in between places that have traded. Pure.
+// The land around the settlement, the harbour, and the paths that wear in between places that have traded. Pure.
 //
 // The landscape is decoration (decision E2): it comes from the layout and a seed (the run id) and says nothing about
-// the game. Beyond the settlement's meadow lie open woodland, then hills, then mountains at the far edge. A river
-// comes down from the mountains, runs through the outskirts and ends in a lake. Nothing in it moves.
+// the game. The world forms a grand regular hexagon: terraced mountains and forested foothills rise along the inland
+// rim, natural woodland groves soften the transition into the settlement's meadow, a sinuous river runs down from the
+// highlands to the sea, and a smooth sandy coastline frames the harbour and open sea in front. Nothing in it moves.
 //
 // A path is a fact: it joins two places once goods have moved between them in the exported events. Paths run on the
-// lanes between districts and on the meadow, from yard to yard, and never on a hex a building may stand on.
+// lanes between districts and on the meadow, from yard to yard, and never on a hex a building or pawn stands on.
 
 import type { ObserverEvent } from "../events.gen";
-import { DIRS, DOOR_HEX, groundTiles, hexPosition, homeCell, YARD_HEX, type Cell, type CityLayout } from "./layout";
+import { DIRS, DOOR_HEX, groundTiles, hexDistance, hexPosition, homeCell, YARD_HEX, type Cell, type CityLayout } from "./layout";
 
 export type Hex = readonly [number, number];
 const key = (q: number, r: number) => `${q},${r}`;
@@ -26,6 +27,17 @@ function chance(seed: number, q: number, r: number, salt = 0): number {
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
+}
+
+/** Smooth 2D value noise over world coordinates so forests and foothills form cohesive patches, not salt-and-pepper noise. */
+function smoothNoise(seed: number, x: number, z: number, scale: number, salt: number): number {
+  const sx = x / scale, sz = z / scale;
+  const x0 = Math.floor(sx), z0 = Math.floor(sz);
+  const fx = sx - x0, fz = sz - z0;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = chance(seed, x0, z0, salt), b = chance(seed, x0 + 1, z0, salt);
+  const c = chance(seed, x0, z0 + 1, salt), d = chance(seed, x0 + 1, z0 + 1, salt);
+  return (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz;
 }
 
 // ---------------------------------------------------------------- tiles that join
@@ -48,15 +60,33 @@ export function joinTile(kind: "road" | "river", mask: number): { model: string;
   return null;
 }
 
+// Coast tiles by their water-facing sides (read directly from the glTF surface geometry):
+//   A: 1 water edge (d1), B: 2 adjacent (d1,d2), C: 3 adjacent (d0,d1,d2), D: 4 adjacent (d0,d1,d2,d5).
+const COAST_JOINS: readonly (readonly [string, number])[] = [
+  ["A", 0b000010], ["B", 0b000110], ["C", 0b000111], ["D", 0b100111],
+];
+
+/** The coast tile whose water-facing sides are `waterMask`, and its sixths of a turn. Null when non-contiguous or empty. */
+export function coastTile(waterMask: number): { model: string; turn: number } | null {
+  if (waterMask === 0 || waterMask === 63) return null;
+  for (const [letter, sides] of COAST_JOINS) {
+    for (let k = 0; k < 6; k++) if (turnMask(waterMask, k) === sides) return { model: `hex_coast_${letter}`, turn: k };
+  }
+  return null;
+}
+
 const dirOf = (from: Hex, to: Hex) => DIRS.findIndex(([dq, dr]) => from[0] + dq === to[0] && from[1] + dr === to[1]);
 
 // ---------------------------------------------------------------- the harbour
 
-/** The side the sea lies on, as a direction on the ground. The seed picks it. */
-function seaDirection(seed: number): { angle: number; x: number; z: number; round: number } {
-  const from = chance(seed, 0, 0, 1) * 2 * Math.PI;
-  const round = (chance(seed, 0, 0, 2) < 0.5 ? -1 : 1) * (1.9 + chance(seed, 0, 0, 3) * 0.9);
-  return { angle: from + round, x: Math.cos(from + round), z: Math.sin(from + round), round };
+/**
+ * The side the sea lies on, as a direction on the ground. Picked deterministically from the seed within the
+ * camera-facing front arc (+45° ± 65°) so the harbour and sea sit cleanly in front while mountains frame the back.
+ */
+function seaDirection(seed: number): { angle: number; x: number; z: number; riverSide: number } {
+  const angle = Math.PI / 4 + (chance(seed, 0, 0, 1) - 0.5) * 2.25;
+  const riverSide = chance(seed, 0, 0, 2) < 0.5 ? -1 : 1;
+  return { angle, x: Math.cos(angle), z: Math.sin(angle), riverSide };
 }
 
 export interface Harbour { gate: Hex; docks: Hex; side: number; shore: number }
@@ -72,20 +102,31 @@ export function harbour(layout: CityLayout, seed = 0): Harbour {
   const cached = cache.get(seed);
   if (cached) return cached;
   const sea = seaDirection(seed), along = (t: { x: number; z: number }) => t.x * sea.x + t.z * sea.z;
-  const rim = groundTiles(layout).filter((t) => t.kind === "meadow" && t.out === 2);
+  const tiles = groundTiles(layout);
+  const occupied = new Set(tiles.map((t) => key(t.q, t.r)));
+  const rim = tiles.filter((t) => t.kind === "meadow" && t.out === 2);
   const gate = rim.reduce((a, b) => (along(b) > along(a) + 1e-6 ? b : a));
-  let side = 0;
-  for (let i = 1; i < 6; i++) {
-    const at = (k: number) => along(hexPosition(gate.q + DIRS[k]![0], gate.r + DIRS[k]![1]));
-    if (at(i) > at(side) + 1e-6) side = i;
+  let side = -1, bestAlong = -Infinity;
+  for (let i = 0; i < 6; i++) {
+    const nq = gate.q + DIRS[i]![0], nr = gate.r + DIRS[i]![1];
+    if (occupied.has(key(nq, nr))) continue;
+    const v = along(hexPosition(nq, nr));
+    if (v > bestAlong + 1e-6) { bestAlong = v; side = i; }
   }
-  const made = { gate: [gate.q, gate.r] as const, docks: [gate.q + DIRS[side]![0], gate.r + DIRS[side]![1]] as const, side,
-    shore: along(gate) + 1.2 };
+  if (side < 0) side = 0;
+  const made: Harbour = {
+    gate: [gate.q, gate.r] as const,
+    docks: [gate.q + DIRS[side]![0], gate.r + DIRS[side]![1]] as const,
+    side,
+    shore: along(gate) + 1.0,
+  };
   cache.set(seed, made);
   return made;
 }
 
 // ---------------------------------------------------------------- the landscape
+
+export type LandTone = "meadow" | "forest" | "highland" | "coast" | "river" | "shallow" | "water" | "hill" | "tree" | "dressing" | "plain";
 
 export interface LandPiece {
   model: string;
@@ -94,7 +135,7 @@ export interface LandPiece {
   z: number;
   turn: number; // sixths of a turn
   scale: number;
-  tone: "grass" | "water" | "dressing" | "plain";
+  tone: LandTone;
   detail: boolean; // drawn only when zoomed well in
 }
 
@@ -107,140 +148,375 @@ export interface Land {
   offing: Hex[];
 }
 
-const WOODS_FROM = 3, HILLS_AT = 7, EDGE = 8, SEA_TO = 12; // hex steps out from the settlement
 const lands = new WeakMap<CityLayout, Map<number, Land>>();
-const apart = (a: Hex, b: Hex) => (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[0] + a[1] - b[0] - b[1])) / 2;
+const apart = (a: Hex, b: Hex) => hexDistance(a[0], a[1], b[0], b[1]);
 
 /** The land and the sea beyond the settlement's meadow. The same layout and seed always give the same land. */
 export function landscape(layout: CityLayout, seed: number): Land {
   const cache = lands.get(layout) ?? lands.set(layout, new Map()).get(layout)!;
   const cached = cache.get(seed);
   if (cached) return cached;
-  const port = harbour(layout, seed), dir = seaDirection(seed);
-  const along = (h: Hex) => { const p = hexPosition(h[0], h[1]); return p.x * dir.x + p.z * dir.z; };
 
-  // How far each hex is from the settlement: the meadow's rings are 1 and 2; the land goes on to EDGE, the sea further.
+  const port = harbour(layout, seed), dir = seaDirection(seed);
+  const alongPos = (x: number, z: number) => x * dir.x + z * dir.z;
+  const perpPos = (x: number, z: number) => -x * dir.z + z * dir.x;
+  const along = (h: Hex) => { const p = hexPosition(h[0], h[1]); return alongPos(p.x, p.z); };
+
+  // Record every settlement hex and compute the grand regular hexagonal board radius.
+  const ground = new Set<string>();
   const steps = new Map<string, number>();
-  const hexes = new Map<string, Hex>();
-  let rim: Hex[] = [];
+  let maxSettlementR = 0;
+  let bfsRim: Hex[] = [];
   for (const t of groundTiles(layout)) {
-    steps.set(key(t.q, t.r), t.out);
-    if (t.kind === "meadow" && t.out === 2) rim.push([t.q, t.r]);
+    const k = key(t.q, t.r);
+    ground.add(k);
+    steps.set(k, t.out);
+    maxSettlementR = Math.max(maxSettlementR, hexDistance(0, 0, t.q, t.r));
+    if (t.kind === "meadow" && t.out === 2) bfsRim.push([t.q, t.r]);
   }
-  // The shore wanders a little, except by the docks.
-  const wet = (h: Hex) => along(h) >= port.shore + (apart(h, port.docks) <= 2 ? 0 : (chance(seed, h[0], h[1], 4) - 0.5) * 1.6);
-  const sea = new Map<string, Hex>();
-  for (let d = WOODS_FROM; d <= SEA_TO; d++) {
+  const docksR = hexDistance(0, 0, port.docks[0], port.docks[1]);
+  const border = layout.cells.length > 25 ? 6 : 8;
+  const worldR = Math.max(maxSettlementR + border, docksR + 9);
+
+  // Fill the entire regular hexagon of radius `worldR` centered at (0, 0), excluding settlement ground tiles.
+  const hexes = new Map<string, Hex>();
+  for (let q = -worldR; q <= worldR; q++) {
+    const rMin = Math.max(-worldR, -q - worldR);
+    const rMax = Math.min(worldR, -q + worldR);
+    for (let r = rMin; r <= rMax; r++) {
+      const k = key(q, r);
+      if (!ground.has(k)) hexes.set(k, [q, r]);
+    }
+  }
+
+  // BFS distance out from the settlement's meadow rim over the hexagonal board.
+  for (let d = 3; bfsRim.length > 0; d++) {
     const next: Hex[] = [];
-    for (const [q, r] of rim) {
+    for (const [q, r] of bfsRim) {
       for (const [dq, dr] of DIRS) {
-        const k = key(q + dq, r + dr), h: Hex = [q + dq, r + dr];
-        if (steps.has(k)) continue;
-        steps.set(k, d);
-        if (wet(h)) sea.set(k, h);
-        else if (d > EDGE) continue; // past the mountains there is only sea
-        hexes.set(k, h);
-        next.push(h);
+        const nk = key(q + dq, r + dr);
+        if (steps.has(nk) || !hexes.has(nk)) continue;
+        steps.set(nk, d);
+        next.push([q + dq, r + dr]);
       }
     }
-    rim = next;
+    bfsRim = next;
   }
-  const at = (h: Hex) => steps.get(key(h[0], h[1])) ?? Infinity;
-  const angle = (h: Hex) => { const p = hexPosition(h[0], h[1]); return Math.atan2(p.z, p.x); };
-  const turnTo = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-  const dry = [...hexes.values()].filter((h) => !sea.has(key(...h)));
-  const closest = (d: number, to: number) => dry.filter((h) => at(h) === d)
-    .reduce((a, b) => (turnTo(angle(b), to) < turnTo(angle(a), to) ? b : a));
+  const distOut = (h: Hex) => steps.get(key(h[0], h[1])) ?? worldR;
 
-  // The river: down from the mountains on one side, along the outskirts, to the sea a little way from the docks.
-  const from = dir.angle - dir.round, end = dir.angle - Math.sign(dir.round) * 0.6;
-  const head = closest(4, from), foot = closest(4, end);
-  const outwards = (start: Hex, towards: number) => {
-    const walk = [start];
-    while (at(walk[walk.length - 1]!) < EDGE && !sea.has(key(...walk[walk.length - 1]!))) {
-      const here = walk[walk.length - 1]!;
-      const up = DIRS.map(([dq, dr]) => [here[0] + dq, here[1] + dr] as const).filter((h) => at(h) === at(here) + 1 && hexes.has(key(...h)));
-      if (!up.length) break;
-      walk.push(up.reduce((a, b) => (turnTo(angle(b), towards) < turnTo(angle(a), towards) ? b : a)));
+  // Natural curving coastline along the front of the hexagon; always calm and open around the docks.
+  const phase1 = chance(seed, 1, 2, 11) * Math.PI * 2;
+  const phase2 = chance(seed, 3, 4, 12) * Math.PI * 2;
+  const sea = new Map<string, Hex>();
+  const docksKey = key(...port.docks);
+  for (const [k, h] of hexes) {
+    if (k === docksKey) { sea.set(k, h); continue; }
+    const p = hexPosition(h[0], h[1]);
+    const a = alongPos(p.x, p.z), perp = perpPos(p.x, p.z);
+    const nearDocks = apart(h, port.docks);
+    // Gentle cove curve: quiet near the harbour, organic sweep along the flanks.
+    const coveFactor = Math.min(1, Math.max(0, (nearDocks - 2) / 4));
+    const wave = coveFactor * (2.2 * Math.sin(perp * 0.085 + phase1) + 1.3 * Math.cos(perp * 0.17 + phase2));
+    if (a >= port.shore + wave) sea.set(k, h);
+  }
+
+  // Smooth the coastline so every coastal land hex cleanly matches one of `hex_coast_A..D` (no isolated spikes).
+  for (let pass = 0; pass < 3; pass++) {
+    const toSea: Hex[] = [];
+    const toLand: string[] = [];
+    for (const [k, h] of hexes) {
+      if (k === docksKey) continue;
+      let mask = 0, wetN = 0;
+      for (let d = 0; d < 6; d++) {
+        if (sea.has(key(h[0] + DIRS[d]![0], h[1] + DIRS[d]![1]))) { mask |= 1 << d; wetN++; }
+      }
+      if (!sea.has(k)) {
+        if (wetN > 0 && !coastTile(mask)) toSea.push(h);
+      } else {
+        // Fill tiny 1-hex inland puddles surrounded on 5+ sides by land.
+        if (wetN <= 1 && apart(h, port.docks) > 2) toLand.push(k);
+      }
     }
-    return walk;
-  };
-  // Along the outskirts: the cheapest way from head to foot that stays 3 to 5 steps out and likes 4 best.
-  const cost = new Map<string, number>([[key(...head), 0]]), came = new Map<string, Hex>();
-  const open: Hex[] = [head];
-  while (open.length) {
-    open.sort((a, b) => cost.get(key(...a))! - cost.get(key(...b))!);
-    const here = open.shift()!;
-    if (here[0] === foot[0] && here[1] === foot[1]) break;
-    for (const [dq, dr] of DIRS) {
-      const next: Hex = [here[0] + dq, here[1] + dr], d = at(next);
-      if (d < 3 || d > 5 || sea.has(key(...next))) continue;
-      const c = cost.get(key(...here))! + (d === 4 ? 1 : 4);
-      if (c >= (cost.get(key(...next)) ?? Infinity)) continue;
-      cost.set(key(...next), c);
-      came.set(key(...next), here);
-      open.push(next);
+    for (const h of toSea) sea.set(key(...h), h);
+    for (const k of toLand) sea.delete(k);
+    if (!toSea.length && !toLand.length) break;
+  }
+
+  // Identify up to 2 harbour flank hexes beside the gate/docks (dry outland hexes bordering the sea) so the river stays clear.
+  const harbourFlanks: Hex[] = [];
+  const flankCandidates = [...hexes.values()]
+    .filter((h) => !sea.has(key(...h)) && apart(h, port.docks) <= 2 && apart(h, port.gate) <= 2
+      && DIRS.some(([eq, er]) => sea.has(key(h[0] + eq, h[1] + er))))
+    .sort((a, b) => apart(a, port.gate) - apart(b, port.gate) || apart(a, port.docks) - apart(b, port.docks) || a[0] - b[0] || a[1] - b[1]);
+  for (const h of flankCandidates) {
+    if (harbourFlanks.length >= 2) break;
+    if (harbourFlanks.every((f) => apart(f, h) >= 2)) harbourFlanks.push(h);
+  }
+  const harbourArea = new Set<string>([docksKey, ...harbourFlanks.map((h) => key(...h))]);
+
+  // Scenic river: flows from a northern/flank rim spring, meanders through the wooded valley, and enters the sea away from the docks.
+  const angleOf = (h: Hex) => { const p = hexPosition(h[0], h[1]); return Math.atan2(p.z, p.x); };
+  const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const dryHexes = [...hexes.values()].filter((h) => !sea.has(key(...h)));
+  const springTarget = dir.angle + Math.PI - dir.riverSide * (0.45 + chance(seed, 5, 6, 13) * 0.45);
+  const rimDry = dryHexes.filter((h) => hexDistance(0, 0, h[0], h[1]) === worldR);
+  const spring = (rimDry.length ? rimDry : dryHexes).reduce((a, b) =>
+    angleDiff(angleOf(b), springTarget) < angleDiff(angleOf(a), springTarget) ? b : a);
+
+  // Mouth goals: dry hexes directly bordering the sea, on the river's side, at least 4 hexes clear of the docks.
+  const mouthGoals = new Set<string>();
+  const mouthTarget = dir.angle + dir.riverSide * (0.55 + chance(seed, 7, 8, 14) * 0.35);
+  const coastalDry = dryHexes.filter((h) =>
+    !harbourArea.has(key(...h)) && apart(h, port.docks) >= 4
+    && DIRS.some(([dq, dr]) => sea.has(key(h[0] + dq, h[1] + dr))));
+  if (coastalDry.length) {
+    const preferred = coastalDry.reduce((a, b) =>
+      angleDiff(angleOf(b), mouthTarget) < angleDiff(angleOf(a), mouthTarget) ? b : a);
+    mouthGoals.add(key(...preferred));
+  } else {
+    for (const h of dryHexes) {
+      if (DIRS.some(([dq, dr]) => sea.has(key(h[0] + dq, h[1] + dr)))) mouthGoals.add(key(...h));
     }
   }
-  const course: Hex[] = [foot];
-  while (came.has(key(...course[0]!))) course.unshift(came.get(key(...course[0]!))!);
-  const river = [...outwards(head, from).slice(1).reverse(), ...course, ...outwards(foot, dir.angle).slice(1)].filter((h) => !sea.has(key(...h)));
+
+  // Dijkstra from spring to mouth: prefers staying 4..6 steps outside the settlement with gentle organic meanders.
+  const rCost = new Map<string, number>([[key(...spring), 0]]);
+  const rCame = new Map<string, Hex>();
+  const rOpen: Hex[] = [spring];
+  let mouthReached: Hex | null = null;
+  while (rOpen.length) {
+    let bestIdx = 0, bestVal = rCost.get(key(...rOpen[0]!))!;
+    for (let i = 1; i < rOpen.length; i++) {
+      const v = rCost.get(key(...rOpen[i]!))!;
+      if (v < bestVal) { bestVal = v; bestIdx = i; }
+    }
+    const here = rOpen.splice(bestIdx, 1)[0]!;
+    const hk = key(...here);
+    if (mouthGoals.has(hk)) { mouthReached = here; break; }
+    for (const [dq, dr] of DIRS) {
+      const next: Hex = [here[0] + dq, here[1] + dr], nk = key(...next);
+      if (!hexes.has(nk) || sea.has(nk) || harbourArea.has(nk)) continue;
+      if (!mouthGoals.has(nk) && apart(next, port.docks) < 3) continue;
+      const d = distOut(next);
+      // Stay cleanly clear of the meadow (prefer d >= 4) and gently away from the very edge once inside the valley.
+      const bandPenalty = d <= 3 ? 6 : d <= 6 ? 1.0 : 2.6;
+      const wobble = 0.65 * chance(seed, next[0], next[1], 19);
+      const nextCost = bestVal + bandPenalty + wobble;
+      if (nextCost < (rCost.get(nk) ?? Infinity)) {
+        rCost.set(nk, nextCost);
+        rCame.set(nk, here);
+        rOpen.push(next);
+      }
+    }
+  }
+  const river: Hex[] = [];
+  if (mouthReached) {
+    let cur: Hex | undefined = mouthReached;
+    while (cur) { river.unshift(cur); cur = rCame.get(key(...cur)); }
+  }
   const riverAt = new Map(river.map((h, i) => [key(...h), i]));
 
-  // Ships: moored a little off the docks, each clear of the next; or waiting far out, where the sea meets the edge.
+  // Ships: moored near the docks in open water (each separated by >= 2 hexes); or waiting far out on the horizon.
   const spread = (list: Hex[], count: number) => {
     const taken: Hex[] = [];
     for (const h of list) if (taken.length < count && taken.every((t) => apart(t, h) >= 2)) taken.push(h);
     return taken;
   };
-  const water = [...sea.values()].filter((h) => apart(h, port.docks) >= 2 && DIRS.every(([dq, dr]) => sea.has(key(h[0] + dq, h[1] + dr))));
+  const openWater = [...sea.values()].filter((h) => apart(h, port.docks) >= 2 && DIRS.every(([dq, dr]) => sea.has(key(h[0] + dq, h[1] + dr))));
   const byDocks = (a: Hex, b: Hex) => apart(a, port.docks) - apart(b, port.docks) || along(b) - along(a) || a[0] - b[0] || a[1] - b[1];
-  const moorings = spread([...water].sort(byDocks), 8);
-  const offing = spread(water.filter((h) => apart(h, port.docks) >= 7).sort(byDocks), 8);
+  const moorings = spread([...openWater].sort(byDocks), 8);
+  const offing = spread(openWater.filter((h) => apart(h, port.docks) >= 7).sort(byDocks), 8);
+
+  // Elevation map for dry, non-river, non-coastal, non-harbour hexes:
+  //   0: valley & woodland, 1: rolling foothills terrace (y = 0.45), 2: back alpine ridge (y = 0.9).
+  const elev = new Map<string, 0 | 1 | 2>();
+  const backThreshold = port.shore - 5;
+  for (const h of dryHexes) {
+    const k = key(...h);
+    const touchesWet = DIRS.some(([dq, dr]) => {
+      const nk = key(h[0] + dq, h[1] + dr);
+      return sea.has(nk) || riverAt.has(nk);
+    });
+    if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3) {
+      elev.set(k, 0);
+      continue;
+    }
+    const rHex = hexDistance(0, 0, h[0], h[1]);
+    const d = distOut(h);
+    const p = hexPosition(h[0], h[1]);
+    const n = smoothNoise(seed, p.x, p.z, 9.5, 21);
+    const inland = alongPos(p.x, p.z) < backThreshold;
+    if (inland && d >= 5 && (rHex >= worldR - 1 || (rHex === worldR - 2 && n > 0.62))) {
+      elev.set(k, 2);
+    } else if (inland && d >= 4 && (rHex >= worldR - 3 || (d >= 5 && n > 0.56))) {
+      elev.set(k, 1);
+    } else {
+      elev.set(k, 0);
+    }
+  }
 
   const pieces: LandPiece[] = [];
   const put = (model: string, h: Hex, more: Partial<LandPiece> = {}) =>
     pieces.push({ model, ...hexPosition(h[0], h[1]), y: 0, turn: 0, scale: 1, tone: "dressing", detail: false, ...more });
+  const putAt = (model: string, x: number, z: number, more: Partial<LandPiece> = {}) =>
+    pieces.push({ model, x, y: 0, z, turn: 0, scale: 1, tone: "dressing", detail: false, ...more });
   const pick = <T,>(list: readonly T[], p: number): T => list[Math.min(list.length - 1, Math.floor(p * list.length))]!;
-  for (const h of hexes.values()) {
-    const k = key(...h), d = at(h), [q, r] = h;
-    if (sea.has(k)) {
-      put("hex_water", h, { tone: "water" });
-      const p = chance(seed, q, r, 5);
-      if (apart(h, port.docks) === 1 && apart(h, port.gate) > 1 && p < 0.6) put("boat", h, { y: -0.2, scale: 2.2, turn: Math.floor(p * 30) % 6, tone: "plain" });
-      else if (p < 0.12 && DIRS.some(([dq, dr]) => !sea.has(key(q + dq, r + dr)))) put("waterplant_A", h, { y: -0.2, scale: 3, detail: true });
-      continue;
+
+  // 1. Sea hexes (shallow turquoise near land, deep sea blue further out), boats & coastal waterplants.
+  for (const [k, h] of sea) {
+    const [q, r] = h;
+    const isShallow = DIRS.some(([dq, dr]) => {
+      const nk = key(q + dq, r + dr);
+      return !sea.has(nk) && (hexes.has(nk) || ground.has(nk));
+    }) || apart(h, port.docks) <= 2;
+    put("hex_water", h, { tone: isShallow ? "shallow" : "water" });
+    const p = chance(seed, q, r, 5);
+    if (apart(h, port.docks) === 1 && apart(h, port.gate) > 1 && p < 0.65) {
+      put("boat", h, { y: -0.2, scale: 2.2, turn: Math.floor(p * 30) % 6, tone: "plain" });
+    } else if (isShallow && k !== docksKey && apart(h, port.docks) > 1) {
+      if (p < 0.09) put(pick(["waterplant_A", "waterplant_B", "waterplant_C"], p / 0.09), h, { y: -0.2, scale: 2.8, turn: Math.floor(p * 60) % 6, detail: true });
+      else if (p < 0.14) put(pick(["waterlily_A", "waterlily_B"], (p - 0.09) / 0.05), h, { y: -0.19, scale: 2.6, turn: Math.floor(p * 60) % 6, detail: true });
     }
-    const i = riverAt.get(k);
-    if (i !== undefined) {
-      // The sides the water crosses: towards the hex before and the hex after. The first hex carries on off the edge
-      // of the land; the last one meets the sea.
-      const before = river[i - 1], after = river[i + 1] ?? [...sea.values()].find((w) => dirOf(h, w) >= 0);
+  }
+
+  // 2. Dry hexes: river, coastline, terraced foothills & mountains, cohesive woodland groves.
+  for (const h of dryHexes) {
+    const k = key(...h), [q, r] = h;
+    const p = chance(seed, q, r, 8), turn = Math.floor(chance(seed, q, r, 9) * 6);
+
+    // River tile (with curvy straight variants & bank reeds).
+    const ri = riverAt.get(k);
+    if (ri !== undefined) {
+      const before = river[ri - 1];
+      const after = river[ri + 1] ?? DIRS.map(([dq, dr]) => [q + dq, r + dr] as const).find((w) => sea.has(key(...w)));
       const sides = [before ? dirOf(h, before) : -1, after ? dirOf(h, after) : -1].filter((x) => x >= 0);
       if (sides.length === 1) sides.push((sides[0]! + 3) % 6);
       const tile = joinTile("river", sides.reduce((m, x) => m | (1 << x), 0));
-      put(tile?.model ?? "hex_water", h, { tone: tile ? "grass" : "water", turn: tile?.turn ?? 0 });
+      let model = tile?.model ?? "hex_water";
+      if (model === "hex_river_A" && chance(seed, q, r, 31) < 0.55) model = "hex_river_A_curvy";
+      put(model, h, { tone: tile ? "river" : "water", turn: tile?.turn ?? 0 });
+      if (p < 0.25 && ri > 0 && ri < river.length - 1) {
+        const pos = hexPosition(q, r);
+        putAt(pick(["waterplant_A", "waterplant_B", "waterlily_A"], p / 0.25), pos.x + (p - 0.12) * 1.8, pos.z + 0.15,
+          { y: -0.09, scale: 2.2, turn, detail: true });
+      }
       continue;
     }
-    put("hex_grass", h, { tone: "grass" });
-    // Patches, not noise: a hex shares its luck with the hexes around it.
-    const patch = 0.6 * chance(seed, Math.floor((q + r / 2) / 2.2), Math.floor(r / 2.2), 6) + 0.4 * chance(seed, q, r, 7);
-    const p = chance(seed, q, r, 8), turn = Math.floor(chance(seed, q, r, 9) * 6);
-    const damp = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)) || sea.has(key(q + dq, r + dr)));
-    if (d >= EDGE) {
-      if (p < 0.8 && !damp) put(pick(["mountain_A_grass", "mountain_B_grass", "mountain_C_grass", "mountain_A", "mountain_C", "hills_B"], p / 0.8), h, { turn });
-    } else if (d === HILLS_AT) {
-      if (patch > 0.5 && !damp) put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p), h, { turn });
-      else if (p < 0.4) put("trees_A_small", h, { turn, detail: true });
-    } else if (patch > 0.6 && !damp) {
-      put(pick(["trees_A_small", "trees_A_small", "trees_B_small"], p), h, { turn, detail: true });
-    } else if (p < 0.14) {
-      put(pick(["tree_single_A", "tree_single_B", "rock_single_C", "hill_single_A"], p / 0.14), h, { turn, detail: true });
+
+    // Coastal transition tile (`hex_coast_A..E`) whenever a land hex meets the sea.
+    let waterMask = 0;
+    for (let d = 0; d < 6; d++) if (sea.has(key(q + DIRS[d]![0], r + DIRS[d]![1]))) waterMask |= 1 << d;
+    const coast = coastTile(waterMask);
+    if (coast) {
+      put(coast.model, h, { tone: "coast", turn: coast.turn });
+      if (!harbourArea.has(k) && p < 0.14 && (coast.model === "hex_coast_A" || coast.model === "hex_coast_B")) {
+        const rock = p < 0.11;
+        put(pick(["rock_single_A", "rock_single_B", "rock_single_C", "tree_single_B"], p / 0.14), h,
+          { y: 0, turn, scale: 0.9, tone: rock ? "hill" : "tree", detail: true });
+      }
+      continue;
+    }
+
+    // Check inner concave bay corner (`hex_coast_E`: 0 full water edges, but 2 adjacent coastal neighbors share a diagonal sea hex).
+    let innerCornerTurn = -1;
+    for (let d = 0; d < 6; d++) {
+      const n1: Hex = [q + DIRS[d]![0], r + DIRS[d]![1]];
+      const n2: Hex = [q + DIRS[(d + 1) % 6]![0], r + DIRS[(d + 1) % 6]![1]];
+      const diag: Hex = [q + DIRS[d]![0] + DIRS[(d + 1) % 6]![0], r + DIRS[d]![1] + DIRS[(d + 1) % 6]![1]];
+      if (sea.has(key(...diag)) && !sea.has(key(...n1)) && !sea.has(key(...n2)) && hexes.has(key(...n1)) && hexes.has(key(...n2))) {
+        // hex_coast_E has its sandy notch between d1 and d2 -> turn so (1 - turn) === d
+        innerCornerTurn = (1 - d + 6) % 6;
+        break;
+      }
+    }
+    if (innerCornerTurn >= 0 && !harbourArea.has(k)) {
+      put("hex_coast_E", h, { tone: "coast", turn: innerCornerTurn });
+      continue;
+    }
+
+    const tier = elev.get(k) ?? 0;
+    const pos = hexPosition(q, r);
+    const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
+    const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
+    const d = distOut(h);
+
+    if (tier === 2) {
+      put("hex_grass", h, { y: 0.9, tone: "highland" });
+      if (p < 0.88) {
+        put(pick([
+          "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
+          "mountain_A_grass", "mountain_B_grass", "mountain_C_grass",
+          "mountain_A", "mountain_B", "mountain_C",
+        ], p / 0.88), h, { y: 0.9, turn, tone: "hill" });
+      } else {
+        put(pick(["hills_A_trees", "hills_B_trees", "hills_C_trees"], (p - 0.88) / 0.12), h, { y: 0.9, turn, tone: "hill" });
+      }
+    } else if (tier === 1) {
+      put("hex_grass", h, { y: 0.45, tone: "highland" });
+      if (p < 0.52) {
+        put(pick(["hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees"], p / 0.52), h, { y: 0.45, turn, tone: "hill" });
+      } else if (forest > 0.44) {
+        put(pick(["trees_A_large", "trees_B_large", "trees_A_medium", "trees_B_medium"], (p - 0.52) / 0.48), h, { y: 0.45, turn, tone: "tree", detail: true });
+      } else if (p < 0.78) {
+        put(pick(["rock_single_D", "rock_single_E", "hill_single_B", "hill_single_C"], (p - 0.52) / 0.26), h, { y: 0.45, turn, tone: "hill", detail: true });
+      }
+    } else {
+      // Check if this lowland hex can form a smooth sloped ramp up to an adjacent tier-1 foothill.
+      let slopeTurn = -1;
+      if (!nearRiver && !harbourArea.has(k) && d >= 4) {
+        for (let dirHigh = 0; dirHigh < 6; dirHigh++) {
+          const highN = elev.get(key(q + DIRS[dirHigh]![0], r + DIRS[dirHigh]![1])) ?? 0;
+          const lowN = elev.get(key(q + DIRS[(dirHigh + 3) % 6]![0], r + DIRS[(dirHigh + 3) % 6]![1])) ?? 0;
+          const side1 = elev.get(key(q + DIRS[(dirHigh + 1) % 6]![0], r + DIRS[(dirHigh + 1) % 6]![1])) ?? 0;
+          const side5 = elev.get(key(q + DIRS[(dirHigh + 5) % 6]![0], r + DIRS[(dirHigh + 5) % 6]![1])) ?? 0;
+          if (highN >= 1 && lowN === 0 && side1 >= 1 && side5 >= 1) {
+            // hex_grass_sloped_low is high on d0,d1,d5 and low on d3 -> turn so (0 - turn) === dirHigh
+            slopeTurn = (6 - dirHigh) % 6;
+            break;
+          }
+        }
+      }
+      if (slopeTurn >= 0) {
+        put("hex_grass_sloped_low", h, { y: 0, tone: "highland", turn: slopeTurn });
+        continue;
+      }
+      // Cohesive woodland groves vs sunlit meadow valley.
+      const groveBoost = nearRiver ? 0.1 : d <= 3 ? -0.1 : 0.04;
+      const density = forest + groveBoost;
+      const isWoodland = density > 0.56 && !harbourArea.has(k);
+      put("hex_grass", h, { tone: isWoodland ? "forest" : "meadow" });
+      if (harbourArea.has(k)) continue;
+      if (density > 0.66) {
+        put(pick(["trees_A_large", "trees_B_large", "trees_A_medium", "trees_B_medium"], p), h, { turn, tone: "tree", detail: d <= 4 });
+      } else if (density > 0.56) {
+        put(pick(["trees_A_medium", "trees_B_medium", "trees_A_small", "trees_B_small"], p), h, { turn, tone: "tree", detail: true });
+      } else if (density > 0.49 && p < 0.55) {
+        put(pick(["trees_A_small", "trees_B_small", "tree_single_A", "tree_single_B"], p / 0.55), h, { turn, tone: "tree", detail: true });
+      } else if (p < 0.13) {
+        const isTree = p < 0.05;
+        put(pick(["tree_single_A", "tree_single_B", "rock_single_A", "rock_single_B", "rock_single_C", "hill_single_A"], p / 0.13),
+          h, { turn, tone: isTree ? "tree" : "hill", detail: true });
+      }
     }
   }
-  // The docks: a pier out from the gate, and a boat rack on the shore beside it.
+
+  // 3. Harbour complex: the pier on the docks hex, plus a shipyard and coastal beacon tower nestled on the landward side of adjacent shore flanks.
   put("building_docks_red", port.docks, { turn: (6 - port.side) % 6, tone: "plain" });
-  const land = { pieces, river, sea: [...sea.values()], moorings, offing };
+  const shoreTurn = (6 - port.side) % 6;
+  const insetX = -dir.x * 0.28, insetZ = -dir.z * 0.28;
+  if (harbourFlanks[0]) {
+    const f0 = harbourFlanks[0], pos = hexPosition(f0[0], f0[1]);
+    putAt("building_shipyard_red", pos.x + insetX, pos.z + insetZ, { scale: 0.88, turn: shoreTurn, tone: "plain" });
+    putAt("boatrack", pos.x + insetX + 0.52, pos.z + insetZ + 0.45, { scale: 1.9, turn: (shoreTurn + 1) % 6, tone: "plain", detail: true });
+  }
+  if (harbourFlanks[1]) {
+    const f1 = harbourFlanks[1], pos = hexPosition(f1[0], f1[1]);
+    putAt("building_watchtower_red", pos.x + insetX, pos.z + insetZ, { scale: 1.02, turn: shoreTurn, tone: "plain" });
+    putAt("anchor", pos.x + insetX - 0.5, pos.z + insetZ + 0.42, { scale: 1.9, turn: shoreTurn, tone: "plain", detail: true });
+    putAt("crate_long_A", pos.x + insetX + 0.48, pos.z + insetZ - 0.35, { scale: 1.6, turn: (shoreTurn + 2) % 6, tone: "plain", detail: true });
+  }
+
+  const land: Land = { pieces, river, sea: [...sea.values()], moorings, offing };
   cache.set(seed, land);
   return land;
 }
@@ -294,14 +570,17 @@ const routes = new WeakMap<CityLayout, Map<string, Hex[] | null>>();
 
 /**
  * The hexes a path takes between two places, from the one whose name sorts first: out of one yard, along lanes and
- * meadow, into the other. The gate's end is the docks.
+ * meadow (preferring the avenues between districts), into the other. The gate's end is the docks.
  */
 export function route(layout: CityLayout, a: string, b: string, seed = 0): Hex[] | null {
   const cache = routes.get(layout) ?? routes.set(layout, new Map()).get(layout)!;
   const k = `${seed}:${pairKey(a, b)}`;
   if (cache.has(k)) return cache.get(k)!;
-  const open = new Set<string>();
-  for (const t of groundTiles(layout)) if (t.kind === "lane" || t.kind === "meadow") open.add(key(t.q, t.r));
+  const stepCost = new Map<string, number>();
+  for (const t of groundTiles(layout)) {
+    if (t.kind === "lane") stepCost.set(key(t.q, t.r), 1);
+    else if (t.kind === "meadow") stepCost.set(key(t.q, t.r), 1.35);
+  }
   const ends = (place: string): Hex[] | null => {
     if (place === "gate") return [harbour(layout, seed).docks, harbour(layout, seed).gate];
     const cell: Cell | undefined = place === "plaza" ? layout.cells[0] : homeCell(layout, place);
@@ -312,21 +591,30 @@ export function route(layout: CityLayout, a: string, b: string, seed = 0): Hex[]
   let found: Hex[] | null = null;
   if (start && goal) {
     const from = start[start.length - 1]!, to = goal[goal.length - 1]!;
-    open.add(key(...from));
-    open.add(key(...to));
+    stepCost.set(key(...from), 1);
+    stepCost.set(key(...to), 1);
+    const dist = new Map<string, number>([[key(...from), 0]]);
     const came = new Map<string, Hex | null>([[key(...from), null]]);
-    let rim: Hex[] = [from];
-    while (rim.length && !came.has(key(...to))) {
-      const next: Hex[] = [];
-      for (const h of rim) {
-        for (const [dq, dr] of DIRS) {
-          const n: Hex = [h[0] + dq, h[1] + dr], nk = key(...n);
-          if (!open.has(nk) || came.has(nk)) continue;
+    const open: Hex[] = [from];
+    while (open.length) {
+      let best = 0, bestD = dist.get(key(...open[0]!))!;
+      for (let i = 1; i < open.length; i++) {
+        const d = dist.get(key(...open[i]!))!;
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      const h = open.splice(best, 1)[0]!;
+      if (h[0] === to[0] && h[1] === to[1]) break;
+      for (const [dq, dr] of DIRS) {
+        const n: Hex = [h[0] + dq, h[1] + dr], nk = key(...n);
+        const w = stepCost.get(nk);
+        if (w === undefined) continue;
+        const nd = bestD + w;
+        if (nd < (dist.get(nk) ?? Infinity)) {
+          dist.set(nk, nd);
           came.set(nk, h);
-          next.push(n);
+          open.push(n);
         }
       }
-      rim = next;
     }
     if (came.has(key(...to))) {
       const walk: Hex[] = [to];

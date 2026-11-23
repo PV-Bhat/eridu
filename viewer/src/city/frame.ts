@@ -1,19 +1,20 @@
 // What the scene draws, as plain lists of model instances, labels and anchors. Pure functions of the layout and the
 // city's state (`state.ts`), so they are tested without a GPU. They apply no game rule.
 //
-//   staticFrame   the land: the settlement's hexes, the market, the yards, the gate, and the landscape around
-//                 them (`land.ts`); fixed while the layout is the same
+//   staticFrame   the land: the settlement's hexes, the plaza, the yards, the harbour, and the hexagonal landscape
+//                 around them (`land.ts`); fixed while the layout is the same
 //   cityAnchors   where flows start and end on one day: fixed for the day
-//   cityFrame     buildings, commissions, trader stalls, stockpiles, district blocks and labels at one moment
+//   cityFrame     buildings, commissions, trader ships, stockpiles, district blocks, pawns, banners and labels
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
-import { harbour, landscape, pairOf, type PathTile } from "./land";
-import { bounds, byId, CELL_REACH, groundTiles, HEX, hexPosition, homeCell, idNumber, postPosition, yardPosition, type Bounds,
-  type Cell, type CityLayout } from "./layout";
-import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL, idHash, inRoof, knownType,
-  look, MARKET_MODEL, mix, typeName, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor, SHIP_MODEL, SITE_MODEL, TILE_MODEL,
-  TOWNHALL_MODEL, YARD_MODEL, type Gain, type Roof } from "./looks";
+import { harbour, landscape, pairOf, type LandTone, type PathTile } from "./land";
+import { bounds, byId, CELL_REACH, DIRS, DOOR_HEX, groundTiles, HEX, hexDistance, hexPosition, homeCell, idNumber,
+  postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile } from "./layout";
+import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL,
+  idHash, inRoof, knownType, look, MARKET_MODEL, mix, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
+  SHIP_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, TOWNHALL_MODEL, typeName, WELL_MODEL,
+  YARD_MODEL, type Gain, type Roof } from "./looks";
 import type { Bubble } from "./speech";
 import { buildingStatus, type DayState } from "./state";
 
@@ -84,20 +85,36 @@ const GREY = 0x8d8d8d;
 export const STARVED = 0xb3261e; // the theme's --fail red: nothing else in the city is red
 const SLEEPY = 0xa9adb5; // a sleeping district is washed towards this
 const CLAY = 0xd6b088;
-/** A district's far-zoom block: mud brick, with a little of the seat's hue so neighbours differ. */
-const earth = (seatIndex: number) => mix(seatColor(seatIndex), CLAY, 0.68);
 
-// The pack's grass is a bright yellow-green. These pull it towards the warm, dry land of the clay palette.
-const MEADOW: Gain = [0.93, 0.82, 1.9];
-const DISTRICT: Gain = [1.0, 0.87, 2.3];
-const PLAZA: Gain = [1.08, 0.9, 3.2];
-// The land around the settlement is paler and greyer than the settlement, so the settlement stays the focus.
-const OUTLAND: Gain = [0.98, 0.9, 2.9];
-const WATER: Gain = [1.7, 1.35, 1.0];
-const DRESSING = 0xf2eee2;
-const RIVER: Gain = [0.98, 0.9, 1.25];
-// A path darkens with trade. A road tile has less blue than the grass around it, so its path is clay, not pink.
-const WEAR: readonly Gain[] = [[0.86, 0.86, 1.35], [0.8, 0.79, 1.25], [0.73, 0.71, 1.15]];
+// Biome colour gains calibrated against the KayKit atlas (`hex_grass` is warm yellow-green `#a8b028`,
+// `hex_water` is deep blue `#1c58a0`, `hex_road` dirt is `#d0b078`, `hex_coast` sand is `#dcb484`).
+// Pulling red down relative to green yields fresh sage/meadow grass while keeping clay, wood and stone warm.
+const SETTLEMENT_MEADOW: Gain = [0.70, 0.93, 1.14];
+const SETTLEMENT_LANE: Gain = [0.74, 0.93, 1.18];
+const SETTLEMENT_DISTRICT: Gain = [0.78, 0.96, 1.22];
+const PLAZA_CORE: Gain = [1.02, 0.94, 3.15]; // warm travertine courtyard
+const PLAZA_RIM: Gain = [0.97, 0.91, 2.55];
+
+const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
+  meadow: { gain: [0.68, 0.91, 1.15] },
+  forest: { gain: [0.54, 0.83, 1.10] },
+  highland: { gain: [0.68, 0.85, 1.38] },
+  coast: { gain: [0.80, 0.94, 1.04] },
+  river: { gain: [0.74, 0.93, 1.06] },
+  shallow: { gain: [1.46, 1.37, 1.04] },
+  water: { gain: [1.05, 1.12, 1.02] },
+  hill: { gain: [0.74, 0.89, 1.18] },
+  tree: { tint: 0xdde9dd },
+  dressing: { tint: 0xf4f1e6 },
+  plain: {},
+};
+
+// Roads: grass edge blends with the meadow/lanes while the sandy path stands out clearly and darkens with trade volume.
+const WEAR: readonly Gain[] = [[0.78, 0.92, 1.14], [0.71, 0.83, 1.02], [0.62, 0.72, 0.88]];
+
+// Subtle deterministic per-hex warmth variation so flat hex fields read as handcrafted terrain.
+const HEX_SHADES = [0xffffff, 0xfbfaf5, 0xf6f7f1, 0xfdfbf4, 0xf4f6f0] as const;
+const hexTint = (q: number, r: number): number => HEX_SHADES[(((q * 73 + r * 151) % HEX_SHADES.length) + HEX_SHADES.length) % HEX_SHADES.length]!;
 
 export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
 const BLOCK_SIZE = CELL_REACH + 0.7 * HEX;
@@ -120,7 +137,7 @@ export function viewBounds(layout: CityLayout): Bounds {
 
 /** Points around every district, the plaza, the docks and the nearest moorings: what the camera fits on the stage. */
 export function fitPoints(layout: CityLayout, seed = 0): [number, number][] {
-  const reach = CELL_REACH + 1.2 * HEX, out: [number, number][] = [];
+  const reach = CELL_REACH + 1.4 * HEX, out: [number, number][] = [];
   for (const c of layout.cells) {
     for (let i = 0; i < 12; i++) out.push([c.x + reach * Math.cos((i * Math.PI) / 6), c.z + reach * Math.sin((i * Math.PI) / 6)]);
   }
@@ -132,25 +149,61 @@ export function fitPoints(layout: CityLayout, seed = 0): [number, number][] {
   return out;
 }
 
-const groundGain = (kind: string): Gain => (kind === "meadow" || kind === "lane" ? MEADOW : kind === "plaza" ? PLAZA : DISTRICT);
+const groundGain = (t: GroundTile): Gain => {
+  if (t.kind === "plaza") return hexDistance(0, 0, t.q, t.r) <= 1 ? PLAZA_CORE : PLAZA_RIM;
+  if (t.kind === "meadow") return SETTLEMENT_MEADOW;
+  if (t.kind === "lane") return SETTLEMENT_LANE;
+  return SETTLEMENT_DISTRICT;
+};
 
 /** `seed` picks the landscape around the settlement: the same seed, the same land. */
 export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
   const instances: Instance[] = [];
   const put = putter(instances);
-  for (const t of groundTiles(layout)) {
-    put(TILE_MODEL, t.x, 0, t.z, { layer: "always", gain: groundGain(t.kind) });
+  const tiles = groundTiles(layout);
+  const plazaSet = new Set<string>();
+  for (const t of tiles) {
+    if (t.kind === "plaza") plazaSet.add(`${t.q},${t.r}`);
+    put(TILE_MODEL, t.x, 0, t.z, { layer: "always", gain: groundGain(t), tint: hexTint(t.q, t.r) });
     if (t.kind === "yard") put(YARD_MODEL, t.x, 0.01, t.z);
   }
   for (const p of landscape(layout, seed).pieces) {
-    put(p.model, p.x, p.y, p.z, { rot: (p.turn * 2) / 3, scale: p.scale, layer: p.detail ? "detail" : "always",
-      ...(p.model.startsWith("hex_river") ? { gain: RIVER } : p.tone === "grass" ? { gain: OUTLAND } : p.tone === "water" ? { gain: WATER }
-        : p.tone === "dressing" ? { tint: DRESSING } : {}) });
+    const style = LAND_TONE[p.tone];
+    put(p.model, p.x, p.y, p.z, {
+      rot: (p.turn * 2) / 3,
+      scale: p.scale,
+      layer: p.detail ? "detail" : "always",
+      ...style,
+    });
   }
+
+  // Central hexagonal plaza: civic hall (always visible even at far zoom), market hall, town well, and stone curb.
   const plaza = layout.cells[0]!;
-  put(TOWNHALL_MODEL, plaza.x, 0, plaza.z, { scale: 1.15 });
-  put(MARKET_MODEL, plaza.x - 2 * HEX, 0, plaza.z, { scale: 1.05, rot: 2 / 3 });
-  put(CART_MODEL, plaza.x - 0.9, 0, plaza.z - 1.5, { scale: 2, rot: 1.4, layer: "detail" }); // quiet dressing
+  put(TOWNHALL_MODEL, plaza.x, 0, plaza.z, { scale: 1.3, layer: "always" });
+  const marketHex = hexPosition(plaza.q - 1, plaza.r);
+  put(MARKET_MODEL, marketHex.x, 0, marketHex.z, { scale: 1.05, rot: 2 / 3 });
+  const wellHex = hexPosition(plaza.q + 1, plaza.r - 1);
+  put(WELL_MODEL, wellHex.x, 0, wellHex.z, { scale: 1.1, rot: 0 });
+  // Quiet plaza dressing, kept strictly clear of the commission rings (r = 2.3 and r = 3.3) and plaza yard/door.
+  put("flag_red", plaza.x + 0.72, 0, plaza.z + 0.52, { scale: 2.0, rot: 0, layer: "detail" });
+  put("flag_red", plaza.x - 0.72, 0, plaza.z + 0.52, { scale: 2.0, rot: 0, layer: "detail" });
+  put(CART_MODEL, marketHex.x + 0.55, 0, marketHex.z - 0.65, { scale: 1.9, rot: 1.4, layer: "detail" });
+  put("tent", wellHex.x + 0.35, 0, wellHex.z - 0.55, { scale: 1.35, rot: 2 / 3, layer: "detail" });
+
+  // Low stone curb framing the outer rim of the hexagonal plaza, with clean open gateways at the front door and north entry.
+  const doorKey = `${plaza.q + DOOR_HEX[0]},${plaza.r + DOOR_HEX[1]}`;
+  for (const t of tiles) {
+    if (t.kind !== "plaza" || hexDistance(plaza.q, plaza.r, t.q, t.r) < 2) continue;
+    const isDoor = `${t.q},${t.r}` === doorKey;
+    for (let dir = 0; dir < 6; dir++) {
+      const nq = t.q + DIRS[dir]![0], nr = t.r + DIRS[dir]![1];
+      if (plazaSet.has(`${nq},${nr}`)) continue;
+      const isNorthGate = t.q === plaza.q && t.r === plaza.r - 2 && dir === 4;
+      if (isDoor || isNorthGate) continue;
+      // Place low stone curb along the outward hex edge (`fence_stone_straight` sits on edge d3).
+      put(STONE_FENCE_MODEL, t.x, 0, t.z, { scale: 0.96, rot: (((3 - dir + 6) % 6) * 2) / 3, layer: "detail" });
+    }
+  }
   return instances;
 }
 
@@ -244,33 +297,34 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   // A yard answers for itself: the path's end on it is drawn, but a pointer there gets the yard.
   const yards = new Set(layout.cells.map((c) => { const y = yardPosition(c); return `${y.x},${y.z}`; }));
   for (const p of paths ?? []) {
-    put(p.model, p.x, 0.05, p.z, { rot: (p.turn * 2) / 3, gain: WEAR[p.wear], layer: "always" });
+    put(p.model, p.x, 0.04, p.z, { rot: (p.turn * 2) / 3, gain: WEAR[p.wear], layer: "always" });
     if (yards.has(`${p.x},${p.z}`)) continue;
     const [a, b] = pairOf(p.pairs[0]!);
     labels.push({ key: `path:${p.q},${p.r}`, kind: "path", x: p.x, y: 0.1, z: p.z, color: null, reach: 0.8,
       title: `${place(a)} ↔ ${place(b)}`, detail: p.pairs.length > 1 ? `and ${p.pairs.length - 1} more · traded` : "traded" });
   }
 
-  // Commissions: crates on a ring around the market.
+  // Commissions: crates on a ring around the market, resting on a wooden pallet when space allows.
   const k = anchors.crate / 2.4, crate = anchors.crate * 0.9;
   const bright: Gain = [1.7, 1.7, 1.7]; // the crates are dark wood: lift them so the state colour reads
   for (const o of state.orders) {
     const at = anchors.order.get(o.id);
     if (!at) continue;
     const tint = o.status === "open" ? 0xffd66b : o.status === "settled" ? 0x8fd08f : GREY;
-    put(CRATE_MODELS[0], at[0] - 0.14 * k, at[1], at[2], { scale: crate, tint, gain: bright });
+    if (k >= 0.8) put("pallet", at[0], at[1], at[2], { scale: 1.6 * k, tint: 0xe6dcc8, layer: "detail" });
+    put(o.status === "open" ? CRATE_MODELS[2] : CRATE_MODELS[0], at[0] - 0.14 * k, at[1], at[2], { scale: crate, tint, gain: bright });
     put(CRATE_MODELS[1], at[0] + 0.2 * k, at[1], at[2] + 0.14 * k, { scale: crate, tint, gain: bright, rot: 1 });
     labels.push({ key: `order:${o.id}`, kind: "order", x: at[0], y: at[1] + 0.9, z: at[2], color: tint, title: "Commission",
       detail: `${o.status} · due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
   }
-  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2, z: anchors.plaza[2], color: null, title: "Commissions",
+  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: 2.1, z: anchors.plaza[2], color: null, title: "Commissions",
     detail: `${state.orders.filter((o) => o.status === "open").length} open` });
 
   // Traders come by sea, one ship per visit: out at sea, small and pale, while the visit is announced; moored by the
   // docks while it is open; gone once it has closed.
   for (const { visit: v, open } of state.visits) {
     const at = (open ? anchors.stall.get(v.id) : anchors.offing.get(v.id)) ?? anchors.gate;
-    put(SHIP_MODEL, at[0], -0.2, at[2], { scale: open ? 1 : 0.7, ghost: !open, layer: "always", rot: ((idHash(v.id) % 6) * 2) / 3 });
+    put(SHIP_MODEL, at[0], -0.2, at[2], { scale: open ? 1.05 : 0.72, ghost: !open, layer: "always", rot: ((idHash(v.id) % 6) * 2) / 3 });
     const when = open ? `open${v.close === null ? "" : ` to day ${v.close}`}` : `on its way · opens day ${v.open ?? "?"}`;
     const left = (g: string) => (v.quota[g] === undefined ? "" : !v.sold ? ` (quota ${v.quota[g]})`
       : v.quota[g]! <= (v.sold[g] ?? 0) ? ` (sold out, quota ${v.quota[g]})` : ` (${v.quota[g]! - (v.sold[g] ?? 0)} of ${v.quota[g]} left)`);
@@ -310,21 +364,25 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const tint = starved ? mix(0xffffff, STARVED, 0.75) : idle && !plain ? mix(0xffffff, GREY, 0.75)
       : sleeps ? mix(shade, SLEEPY, 0.4) : shade; // a tint multiplies: a light grey is a gentle wash
     const height = topOf(b);
-    if (building) put(SITE_MODEL, plot.x, 0, plot.z, { scale: 1.25, tint, rot: idNumber(b.id) % 4 });
-    else {
+    if (building) {
+      put(SITE_MODELS[lk.kind], plot.x, 0, plot.z, { scale: 1.25, tint, rot: idNumber(b.id) % 4 });
+    } else {
       // The building's variant and turn come from its ID, so it keeps its look. A sixth of a turn is 2/3 of a quarter.
       const { pieces, turn } = buildingLook(b.type, tier(b.level), b.id);
       pieces.forEach((p, i) => {
         put(inRoof(p.model, mine?.roof ?? "red"), plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0),
           { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain });
       });
-      // Quiet dressing, picked by the building's ID: a fence on three sides of some fields, a sack or a barrel
-      // behind some workshops. Decoration only.
+      // Quiet dressing on the building's own hex, picked by ID: a wooden fence + gate on fields,
+      // a sack or barrel behind some workshops. Decoration only.
       const h = idHash(b.id);
-      if ((b.type === "farm" || b.type === "flax field") && (h >>> 16) % 2 === 0) {
-        for (let side = 0; side < 3; side++) put(FENCE_MODEL, plot.x, 0, plot.z, { scale: 0.93, rot: ((((h >>> 20) % 6) + side) * 2) / 3, layer: "detail" });
+      if (b.type === "farm" || b.type === "flax field") {
+        const startSide = (h >>> 20) % 6;
+        for (let side = 0; side < 3; side++) {
+          put(FENCE_MODEL, plot.x, 0, plot.z, { scale: 0.94, rot: (((startSide + side) % 6) * 2) / 3, layer: "detail" });
+        }
       } else if (lk.kind === "processor" && (h >>> 16) % 3 === 0) {
-        put(DRESSING_MODELS[(h >>> 20) % 2]!, plot.x - 0.72, 0, plot.z - 0.28, { scale: 2.6, rot: (h >>> 22) % 4, layer: "detail" });
+        put(DRESSING_MODELS[(h >>> 20) % 2]!, plot.x - 0.72, 0, plot.z - 0.28, { scale: 2.3, rot: (h >>> 22) % 4, layer: "detail" });
       }
     }
     if (b.pending) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) });
@@ -342,16 +400,18 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     warnings.push(`Building types this viewer does not know, drawn as a well: ${[...unknownTypes].sort().join(", ")}.`);
   }
 
-  // Districts: the far-zoom blocks (height: workers) and the labels.
+  // Districts: the far-zoom blocks (height: workers, tinted with the seat's roof colour + warm clay) and the labels.
   layout.seats.forEach((seat, i) => {
-    const color = roofs.get(seat)?.swatch ?? seatColor(i);
+    const roof = roofs.get(seat);
+    const color = roof?.swatch ?? seatColor(i);
     const s = state.seats[seat];
     const mine = per[seat] ?? { n: 0, idle: 0, starved: 0 };
     const sleeps = asleep?.has(seat) ?? false;
     const off = plain ? mine.starved : mine.idle;
     // Far zoom. Main view: the block turns red with the share of starved buildings. Advanced: grey with idle or starved.
     const share = mine.n ? off / mine.n : 0;
-    const body = sleeps ? mix(earth(i), SLEEPY, 0.75) : earth(i);
+    const baseHue = mix(color, CLAY, 0.45);
+    const body = sleeps ? mix(baseHue, SLEEPY, 0.72) : baseHue;
     const block = { seat, size: BLOCK_SIZE, height: BLOCK_BASE + BLOCK_PER_WORKER * (s?.workers ?? 0),
       tint: plain ? mix(body, STARVED, 0.8 * share) : mix(body, GREY, 0.85 * share) };
     for (const c of layout.cells) {
@@ -369,11 +429,13 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const home = anchors.district.get(seat)!;
     labels.push({ key: `district:${seat}`, kind: "district", x: home[0], y: 2.2, z: home[2], color, title: agentName(seat),
       detail: parts.join(" · "), asleep: sleeps });
-    // The agent: a pawn in the seat's colour, alone on its own hex by the district's door. Upright and solid while
-    // the agent is awake; on its side and a little see-through while it sleeps. A gold ring under it: woken today.
-    // A red ring: its turn failed today.
-    const roof = roofs.get(seat), post = postPosition(homeCell(layout, seat)!);
+    // The agent: a pawn in the seat's colour, alone on its own hex by the district's door, backed by a district banner.
+    // Upright and solid while the agent is awake; on its side and a little see-through while it sleeps.
+    // A gold ring under it: woken today. A red ring: its turn failed today.
+    const post = postPosition(homeCell(layout, seat)!);
+    const bannerTint = sleeps ? mix(roof?.shade ?? 0xffffff, SLEEPY, 0.55) : roof?.shade ?? 0xffffff;
     put(PAWN_MODEL(roof?.roof ?? "red"), post.x, sleeps ? 0.4 : 0, post.z, { scale: 4.2, tint: roof?.shade ?? 0xffffff, lying: sleeps });
+    put(BANNER_MODEL(roof?.roof ?? "red"), post.x - 0.52, 0, post.z - 0.46, { scale: 2.1, rot: 0.5, tint: bannerTint, layer: "detail" });
     // What the agent is saying, over its head: the first words, who it is for, and how many more it said.
     const says = bubbles?.find((b) => b.seat === seat);
     if (says) {

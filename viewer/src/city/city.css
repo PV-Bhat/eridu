@@ -74,7 +74,34 @@
 .city-key .k-pawn { width: 8px; margin: 0 5px; height: 14px; background: var(--muted); border-radius: 4px 4px 1px 1px; }
 .city-card.wide { width: 264px; }
 .city-card .what { color: var(--muted); font-size: 13px; }
+.city-card p.mind { color: var(--muted); font-size: 12px; margin: 5px 0 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
 .city-label-cart { z-index: 3; }
+/* speech bubbles: what an agent is saying, over its pawn */
+.city-label-bubble { border-color: var(--ink); font-size: 11px; max-width: 220px; z-index: 1; }
+.city-label-bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 7px; height: 7px; margin-left: -4px;
+  background: var(--raised); border: solid var(--ink); border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.city-label-bubble b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.city-label-bubble span { display: inline; font-size: 10px; }
+.city-label-bubble.rule, .city-label-bubble.rule::after { border-color: var(--lapis); }
+.city-label-bubble.rule { border-width: 2px; }
+/* The Talk panel moves left of an open card, so the two never overlap. */
+.stage:has(.city-card) .talk { right: 292px; }
+@media (max-width: 900px) { .stage:has(.city-card) .talk { display: none; } }
+/* the messages of a card: they scroll on their own, under the card's facts */
+.city-card.talks { display: flex; flex-direction: column; width: 248px; overflow: hidden; }
+.city-card .said { overflow: auto; min-height: 90px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px; }
+.city-card .said ul, .city-card .said ol { border: 0; padding: 0; margin: 0; list-style: none; }
+.city-card .said li { cursor: pointer; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.city-card .said li p { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.city-card .said li.full p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.city-card .said h3 { margin: 6px 0 2px; font-size: 13px; }
+.city-card .said h4 { position: sticky; top: 0; background: var(--raised); margin: 0; padding: 6px 0 3px; }
+.city-card .said details { padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.city-card .said summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.city-card .said summary span { color: var(--muted); }
+.city-card .said summary em { flex-basis: 100%; font-style: normal; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.city-card .said details[open] summary em { display: none; }
+.city-card .said p { margin: 3px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .city-card h4 { margin: 10px 0 0; font: 600 14px var(--serif); }
 .city-card section { margin: 0; padding: 0; border: 0; background: none; }
 .city-card .hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; }

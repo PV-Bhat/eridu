@@ -14,6 +14,7 @@ import { bounds, byId, CELL_REACH, groundTiles, HEX, hexPosition, homeCell, idNu
 import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DRESSING_MODELS, FENCE_MODEL, idHash, inRoof, knownType,
   look, MARKET_MODEL, mix, typeName, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor, SHIP_MODEL, SITE_MODEL, TILE_MODEL,
   TOWNHALL_MODEL, YARD_MODEL, type Gain, type Roof } from "./looks";
+import type { Bubble } from "./speech";
 import { buildingStatus, type DayState } from "./state";
 
 /** "near": hidden when zoomed out to the district blocks. "detail": shown only when zoomed well in. */
@@ -35,7 +36,8 @@ export interface Instance {
 
 export interface Label {
   key: string;
-  kind: "district" | "annex" | "order" | "plaza" | "trader" | "building" | "pile" | "path" | "pawn";
+  kind: "district" | "annex" | "order" | "plaza" | "trader" | "building" | "pile" | "path" | "pawn" | "bubble";
+  rule?: boolean; // a speech bubble: the message was sent by a rule
   /** Where a pointer picks it, when that is not where the label stands, and how far around, in world units. */
   hit?: Point;
   reach?: number;
@@ -225,8 +227,8 @@ function yardSpots(home: Cell, n: number): [number, number, number][] {
  */
 export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState; asleep?: ReadonlySet<string>;
   plain?: boolean; holdings?: Readonly<Record<string, Readonly<Record<string, number>>>>; paths?: readonly PathTile[];
-  woken?: ReadonlySet<string>; failed?: ReadonlySet<string> }): CityFrame {
-  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed } = input;
+  woken?: ReadonlySet<string>; failed?: ReadonlySet<string>; bubbles?: readonly Bubble[] }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles } = input;
   const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
@@ -372,6 +374,12 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     // A red ring: its turn failed today.
     const roof = roofs.get(seat), post = postPosition(homeCell(layout, seat)!);
     put(PAWN_MODEL(roof?.roof ?? "red"), post.x, sleeps ? 0.4 : 0, post.z, { scale: 4.2, tint: roof?.shade ?? 0xffffff, lying: sleeps });
+    // What the agent is saying, over its head: the first words, who it is for, and how many more it said.
+    const says = bubbles?.find((b) => b.seat === seat);
+    if (says) {
+      labels.push({ key: `bubble:${seat}`, kind: "bubble", x: post.x, y: 2.3, z: post.z, color: null, title: says.text,
+        detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, rule: says.byRule });
+    }
     labels.push({ key: `pawn:${seat}`, kind: "pawn", x: post.x, y: 0.8, z: post.z, color: roof?.swatch ?? null, title: agentName(seat),
       detail: sleeps ? "asleep" : "awake", reach: 0.9 });
     const ring = failed?.has(seat) ? STARVED : woken?.has(seat) ? 0xe2b739 : null;

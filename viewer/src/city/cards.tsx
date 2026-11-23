@@ -9,6 +9,7 @@ import { seatRoof } from "./frame";
 import { pairOf, type Trade } from "./land";
 import type { CityLayout } from "./layout";
 import { look, typeName } from "./looks";
+import { toWhom, type Speech } from "./speech";
 import { buildingStatus, type DayState } from "./state";
 
 /** The parts of the manifest's rules the cards read. Any may be missing in an older export. */
@@ -198,6 +199,29 @@ export function FlowCard({ item, qty, told, onClose }: { item: string; qty: numb
         <dt>phase</dt><dd>{told.phase}</dd>
         <dt>sent by</dt><dd>{told.by === "rule" ? "a rule" : "the agent"}</dd>
       </dl>
+    </aside>
+  );
+}
+
+/** What an agent said in the phases its speech bubble covers, in full: opened from the bubble. */
+export function MessageCard({ seat, layout, said, day, onClose }: { seat: string; layout: CityLayout; said: readonly Speech[]; day: number;
+  onClose: () => void }) {
+  return (
+    <aside class="city-card talks" data-seat={seat} aria-label={`What ${agentName(seat)} said`}>
+      <Head title={agentName(seat)} sub={`said · day ${day}`} swatch={seatRoof(layout, seat)?.swatch} onClose={onClose} />
+      <div class="said">
+        {said.map((m) => (
+          <details open data-message={m.id}>
+            <summary>
+              <GoodIcon good={m.byRule ? "message-rule" : "message-hand"} size={14} title="" />
+              <b>{m.kind === "post" ? "post on its board" : `→ ${toWhom(m)}`}</b>
+              <span>{m.byRule ? "by a rule" : "by hand"}{m.phase ? ` · ${m.phase}` : ""}</span>
+            </summary>
+            <p>{m.text}</p>
+          </details>
+        ))}
+        {said.length === 0 && <p class="none">nothing</p>}
+      </div>
     </aside>
   );
 }

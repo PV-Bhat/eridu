@@ -8,7 +8,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { GOOD_COLOR, GoodIcon } from "../icons";
 import { agentName, agentNames } from "../names";
-import { BuildingCard, FlowCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { loadAll, type RunData } from "../story";
+import { AgentMind } from "../compute";
+import { Conversation } from "../talk";
+import { BuildingCard, FlowCard, MessageCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
@@ -142,8 +146,16 @@ export function CityView(props: {
   // What is selected: the key of a district, a building, a commission or a trader. Its card is open.
   const [selected, setSelected] = useState<string | null>(null);
   const part = (prefix: string) => (selected?.startsWith(prefix) ? selected.slice(prefix.length) : null);
-  const seat = part("district:") ?? part("pawn:"), building = part("building:"), order = part("order:"), trader = part("trader:");
+  const seat = part("district:") ?? part("pawn:"), speaker = part("bubble:"), building = part("building:"), order = part("order:"), trader = part("trader:");
   const [carted, setCarted] = useState<Particle | null>(null);
+  // Every snapshot of the run, for the messages on a seat's card (loaded once per run, shared with the other lenses).
+  const [talk, setTalk] = useState<RunData | null>(null);
+  useEffect(() => {
+    let live = true;
+    setTalk(null);
+    loadAll(run).then((d) => { if (live) setTalk(d); }, () => undefined);
+    return () => { live = false; };
+  }, [run]);
   const flowsRef = useRef<DayFlows | null>(null);
   const stockOf = part("yard:") ?? part("pile:")?.split(":")[0] ?? null; // a yard or one of its piles: that agent's stock
   const pathAt = part("path:");
@@ -154,6 +166,8 @@ export function CityView(props: {
   const lastBounds = useRef("");
   const live = useRef(props);
   live.current = props;
+  // For checks from the console: move the app's clock without playing.
+  if (import.meta.env.DEV) (window as unknown as { cityClock?: (c: number) => void }).cityClock = (c) => live.current.setClock(c);
   const loaded = useCityDay(run, day);
   // While the next day loads, the day before stays on the stage; it is never drawn with the new day's clock.
   const ok = loaded.status === "ok" && loaded.day === day ? loaded : null;
@@ -183,9 +197,13 @@ export function CityView(props: {
   // What each seat holds at this moment: its goods from the phase state, and its coin. The piles show it.
   const holdings = useMemo(() => shown && state && Object.fromEntries(shown.layout.seats.map((s) =>
     [s, { ...stockAt(shown, phases, applied, s), coin: state.seats[s]?.money ?? 0 }])), [shown, state, phases, applied]);
+  // What was said today, and the speech bubbles of the phase now running and the one before it.
+  const said = useMemo(() => (shown ? saidOn(shown.snapshot, shown.prev, shown.events) : []), [shown]);
+  const beat = ok ? Math.min(phases.length, Math.floor(at)) : phases.length;
+  const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
-    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed }),
-    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed]);
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles }),
+    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
   const flows = useMemo(() => {
     if (!shown || !anchors) return null;
@@ -290,7 +308,7 @@ export function CityView(props: {
   if (sceneNote) notes.push(sceneNote);
   if (!phases.length) notes.push("The run manifest has no phase table: phases cannot be played.");
   const seats = layout?.seats ?? [];
-  const said = notes.map(agentNames); // the notes name seats as the main views do
+  const noted = notes.map(agentNames); // the notes name seats as the main views do
 
   return (
     <div class="city" data-city-day={day} data-city-applied={applied}>
@@ -302,9 +320,9 @@ export function CityView(props: {
         <div class={`city-notes${notesOpen ? " open" : ""}`} role="status">
           <button type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)} title={said.join("\n")}>
             <b>{notes.length === 1 ? "1 note" : `${notes.length} notes`}</b>
-            {!notesOpen && <span>{said[0]}</span>}
+            {!notesOpen && <span>{noted[0]}</span>}
           </button>
-          {notesOpen && <ul>{said.map((n) => <li>{n}</li>)}</ul>}
+          {notesOpen && <ul>{noted.map((n) => <li>{n}</li>)}</ul>}
         </div>
       )}
       {/* Every district, for the keyboard: focus opens its card. */}
@@ -324,7 +342,11 @@ export function CityView(props: {
       )}
       {seat && shown && state && (
         <SeatCard seat={seat} day={shown} state={state} stock={stockAt(shown, phases, applied, seat)} asleep={asleep.has(seat)}
-          onClose={() => pick(null)} />
+          talk={talk} onClose={() => pick(null)} />
+      )}
+      {speaker && shown && (
+        <MessageCard seat={speaker} layout={shown.layout} day={shown.day} onClose={close}
+          said={said.filter((m) => m.from === speaker && (m.phase === null || Math.abs(phases.indexOf(m.phase) - Math.floor(at) + 0.5) <= 1))} />
       )}
       {building && shown && state && (
         <BuildingCard id={building} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
@@ -351,8 +373,8 @@ function stockAt(d: OkDay, phases: readonly string[], applied: number, seat: str
   return after?.stock ?? d.snapshot.seats[seat]?.stock ?? {};
 }
 
-function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; day: OkDay; state: DayState;
-  stock: Record<string, number>; asleep: boolean; onClose: () => void }) {
+function SeatCard({ seat, day, state, stock, asleep, talk, onClose }: { seat: string; day: OkDay; state: DayState;
+  stock: Record<string, number>; asleep: boolean; talk: RunData | null; onClose: () => void }) {
   const s = state.seats[seat];
   const types = new Map<string, number>();
   for (const b of state.buildings.values()) if (b.owner === seat) types.set(b.type, (types.get(b.type) ?? 0) + 1);
@@ -361,7 +383,7 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
   const hasAuto = !!day.snapshot.seats[seat]?.auto;
   const roof = seatRoof(day.layout, seat);
   return (
-    <aside class="city-card" data-seat={seat} aria-label={`District of ${agentName(seat)}`}>
+    <aside class="city-card talks" data-seat={seat} aria-label={`District of ${agentName(seat)}`}>
       <header>
         {roof && <i style={`background:#${roof.swatch.toString(16).padStart(6, "0")}`} title="roof colour" />}
         <h3>{agentName(seat)}</h3>
@@ -369,6 +391,8 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
         {hasAuto && <span class={asleep ? "asleep" : ""}>{asleep ? "asleep" : "awake"}</span>}
         <button type="button" aria-label="Close" onClick={onClose}>×</button>
       </header>
+      {/* The agent's model, effort and compute, as the Network's card shows them. */}
+      {talk && <AgentMind data={talk} day={day.day} seat={seat} />}
       {!s ? <p class="none">no seat data</p> : (
         <>
           <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString()}</b></div>
@@ -380,6 +404,8 @@ function SeatCard({ seat, day, state, stock, asleep, onClose }: { seat: string; 
             {[...types].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, n]) => <li><span>{t}</span><b>{n}</b></li>)}
             {!types.size && <li class="none">no buildings</li>}
           </ul>
+          {/* What it said and heard today: the same list the Network's card shows. It scrolls on its own. */}
+          {talk && <div class="said"><Conversation data={talk} day={day.day} seat={seat} /></div>}
         </>
       )}
     </aside>

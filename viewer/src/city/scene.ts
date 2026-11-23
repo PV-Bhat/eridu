@@ -61,9 +61,9 @@ const DETAIL_FROM = 17; // pixels per world unit: from here trees, fences and ot
 const MAX_CARTS = 160; // carts drawn at once; flows past this count show as icons only
 const FAR_BELOW = 16; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
-const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8 };
+const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8, bubble: 1.5 };
 /** Small things, picked only when zoomed in. */
-const FINE: ReadonlySet<Label["kind"]> = new Set(["building", "pile", "pawn"]);
+const FINE: ReadonlySet<Label["kind"]> = new Set(["building", "pile", "pawn", "bubble"]);
 /** Labels that show only while they are pointed at or selected. */
 const QUIET: ReadonlySet<Label["kind"]> = new Set(["order", "building", "pile", "path", "pawn"]);
 const MIN_ZOOM = 1.5, MAX_ZOOM = 110;
@@ -474,7 +474,7 @@ export class CityScene {
       if (moon.hidden === !!l.asleep) entry.w = 0; // measure again
       moon.hidden = !l.asleep;
       moon.title = l.asleep ? "asleep" : "";
-      entry.el.className = `city-label city-label-${l.kind}${entry.hot ? " hot" : ""}`;
+      entry.el.className = `city-label city-label-${l.kind}${l.rule ? " rule" : ""}${entry.hot ? " hot" : ""}`;
       entry.el.dataset.key = l.key;
       swatch.style.background = l.color === null ? "transparent" : css(l.color);
       swatch.hidden = l.color === null;
@@ -512,7 +512,7 @@ export class CityScene {
       }
       this.project(e.at, v);
       const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
-      const show = !off && (hot || (!QUIET.has(e.kind) && (e.kind !== "annex" || this.mode === "near")));
+      const show = !off && (hot || (!QUIET.has(e.kind) && ((e.kind !== "annex" && e.kind !== "bubble") || this.mode === "near")));
       e.el.style.display = show ? "" : "none";
       if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }

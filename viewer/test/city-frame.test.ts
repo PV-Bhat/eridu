@@ -5,6 +5,9 @@ import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame
 import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
 import { addTrades, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
 import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, yardPosition } from "../src/city/layout";
+import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
+import type { RunData } from "../src/story";
+import { conversationOf } from "../src/talk";
 import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
@@ -645,5 +648,61 @@ describe("the harbour, the carts and the agents", () => {
     expect(f.labels.find((l) => l.key === "pile:S00:grain")!.detail).toBe("3 grain");
     expect(f.labels.some((l) => l.key === "yard:S00")).toBe(true);
     expect(f.labels.some((l) => l.key.startsWith("pile:S01"))).toBe(false);
+  });
+});
+
+describe("what the agents say", () => {
+  const message = (id: string, from: string, to: string[], more: Record<string, unknown> = {}) =>
+    ({ id, from, day: 1, text: `${id} says a good many words about bread and timber today`, broadcast: false, to, due: 2,
+      delivery: Object.fromEntries(to.map((t) => [t, "queued"])), source: "manual", ...more });
+  const seatsOf = (posts: Record<string, number>) => Object.fromEntries(["S00", "S01", "S02"].map((s) =>
+    [s, { post: { text: posts[s] ? `board of ${s}` : "", version: posts[s] ?? 0, readers: {} } }]));
+  const prev = snap({ day: 0, seats: seatsOf({}), messages: { m1: message("m1", "S02", ["S00"], { day: 0 }) } });
+  const snapshot = snap({ day: 1, seats: seatsOf({ S01: 1 }), messages: {
+    m1: message("m1", "S02", ["S00"], { day: 0, delivery: { S00: "shown" } }),
+    m2: message("m2", "S00", ["S01"]), m3: message("m3", "S00", ["S01", "S02"], { broadcast: true }),
+    m4: message("m4", "S01", ["S00"], { source: "policy" }),
+    m5: message("m5", "S02", ["S00", "S01"], { broadcast: true, day: 0, delivery: { S00: "queued", S01: "shown" } }) } });
+  const events = [event("message_queued", "actions", "S00", { message: "m2", to: "S01", bytes: 9 }),
+    event("message_queued", "actions", "S00", { message: "m3", to: "all", bytes: 9 }),
+    event("message_queued", "policies", "S01", { message: "m4", to: "S00", bytes: 9 }),
+    event("post_published", "actions", "S01", { version: 1, bytes: 9 })];
+  const said = saidOn(snapshot, prev, events);
+
+  it("splits what a seat said today from what it heard today", () => {
+    expect(said.map((s) => [s.id, s.from, s.phase, s.byRule])).toEqual([["m2", "S00", "actions", false], ["m3", "S00", "actions", false],
+      ["m4", "S01", "policies", true], ["post:S01", "S01", "actions", false]]);
+    // Heard: shown to the seat on this day, and not before. A message still queued for it is not heard yet.
+    // The seat card shows `conversationOf`, as the Network's card does.
+    const data = (snaps: Snapshot[]) => ({ snaps, summary: {} }) as unknown as RunData;
+    const talk = (seat: string) => conversationOf(data([prev, snapshot]), 1, seat);
+    expect(talk("S00").heard.map((s) => s.id)).toEqual(["m1"]);
+    expect(talk("S01").heard.map((s) => s.id)).toEqual(["m5"]);
+    expect(talk("S02").heard).toEqual([]);
+    expect(conversationOf(data([snapshot, snapshot]), 1, "S00").heard).toEqual([]); // shown on an earlier day: not heard again
+    expect(talk("S00").said.map((s) => s.id).sort()).toEqual(said.filter((s) => s.from === "S00").map((s) => s.id).sort()); // the bubbles and the card agree
+    expect(said.map(toWhom)).toEqual(["Agent-2", "all", "Agent-1", "its board"]);
+  });
+
+  it("shows a speech bubble from the phase it was sent in to the end of the next phase, one per agent", () => {
+    const P = PHASES_7, at = (clock: number) => bubblesAt(said, P, clock);
+    expect(at(0)).toEqual([]);
+    expect(at(1.99)).toEqual([]); // `signals`: nothing sent yet
+    expect(at(2).map((b) => b.seat)).toEqual(["S00", "S01"]); // `actions` starts: S00's messages and S01's post
+    expect(at(2)[0]).toMatchObject({ seat: "S00", to: "Agent-2", more: 1, byRule: false, ids: ["m2", "m3"] }); // the direct one leads
+    expect(at(2)[0]!.text).toBe("m2 says a good many words…");
+    expect(at(3.5).find((b) => b.seat === "S01")).toMatchObject({ byRule: true, to: "Agent-1", more: 1 }); // the rule's message, and the post
+    expect(at(3.9).map((b) => b.seat)).toEqual(["S00", "S01"]);
+    expect(at(4).map((b) => b.seat)).toEqual(["S01"]); // S00's bubble is gone two phases after it spoke
+    expect(at(5)).toEqual([]);
+    expect(at(P.length)).toEqual([]); // the day's close: no bubbles
+    // On the stage: a bubble label over the speaker's pawn, marked when a rule sent it.
+    const layout = emptyLayout(["S00", "S01", "S02"]);
+    const state = dayState({ day: 1, prev, snapshot, events, phases: P, applied: 4 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, bubbles: at(3.5) });
+    const pawn = f.instances.find((i) => i.model.startsWith("unit_"))!;
+    expect(f.labels.filter((l) => l.kind === "bubble").map((l) => [l.key, l.detail, !!l.rule])).toEqual([["bubble:S00", "→ Agent-2 · +1", false],
+      ["bubble:S01", "→ Agent-1 · +1", true]]);
+    expect([f.labels.find((l) => l.key === "bubble:S00")!.x, f.labels.find((l) => l.key === "bubble:S00")!.z]).toEqual([pawn.x, pawn.z]);
   });
 });

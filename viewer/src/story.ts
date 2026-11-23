@@ -75,7 +75,7 @@ export function story(data: RunData, day: number): Line[] {
   const asleep = cells.filter(([, c]) => c?.cell === "asleep").length;
   const before = summary.seats.filter((s) => summary.seatDays[s]?.[day - 1]?.cell === "asleep").length;
   if (asleep !== before && lines.length < 3) {
-    lines.push({ parts: [asleep ? `${asleep} of ${summary.seats.length} seats slept.` : "Every seat was awake."], tone: "event" });
+    lines.push({ parts: [asleep ? `${asleep} of ${summary.seats.length} agents slept.` : "Every agent was awake."], tone: "event" });
   }
 
   const built = snaps[day] && snaps[day - 1]

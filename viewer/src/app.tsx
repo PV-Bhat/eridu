@@ -5,6 +5,7 @@ import { CityView } from "./city";
 import { endClock, phaseClock } from "./city/flows";
 import { NetworkView } from "./network";
 import { LiveNetwork } from "./network/live";
+import { agentName } from "./names";
 import { loadAll, story, type Line, type RunData } from "./story";
 import { CommunicationView, ComputeView, EconomyView, HealthView, InspectorView } from "./views";
 
@@ -71,7 +72,7 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
       <header class="top">
         <div class="brand">
           <h1>Eridu</h1>
-          <span class="run">{m.run_id} · {m.n} seats{m.status !== "complete" ? ` · ${m.status}` : ""}</span>
+          <span class="run">{m.run_id} · {m.n} agents{m.status !== "complete" ? ` · ${m.status}` : ""}</span>
         </div>
         <div class="lens" role="tablist" aria-label="View">
           {LENSES.map((l) => (
@@ -132,7 +133,7 @@ function Story({ lines }: { lines: Line[] }) {
   return (
     <div class="story" aria-live="polite">
       {lines.map((l) => (
-        <p class={l.tone}>{l.parts.map((p) => (typeof p === "string" ? p : <b>{p.seat}</b>))}</p>
+        <p class={l.tone}>{l.parts.map((p) => (typeof p === "string" ? p : <b>{agentName(p.seat)}</b>))}</p>
       ))}
     </div>
   );
@@ -191,7 +192,7 @@ function Timeline({ run, day, playing, onPlay, onDay, phases, clock, onPhase, sp
     ...run.summary.filter((s) => s.orders_settled > 0)
       .map((s) => ({ day: s.day, kind: "commission" as const, title: `${s.orders_settled} commission${s.orders_settled > 1 ? "s" : ""} delivered` })),
     ...run.summary.filter((s) => s.failed_seats.length)
-      .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.join(", ")}` })),
+      .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.map(agentName).join(", ")}` })),
     ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),
   ];
   const pick = (ev: MouseEvent) => {

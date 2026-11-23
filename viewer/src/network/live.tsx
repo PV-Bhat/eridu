@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR, GoodIcon, iconUrl } from "../icons";
 import type { Run } from "../load";
+import { agentName as A } from "../names";
 import { loadAll, type RunData } from "../story";
 import type { AutoSnapshot, Snapshot } from "../types";
 import { Sim, type FLink, type NodeSpec } from "./force";
@@ -109,7 +110,7 @@ function modelOf(run: Run, data: RunData, day: number, on: Set<Layer>): Model {
         const d = p.do as Record<string, unknown>;
         const target = typeof d.give === "string" ? d.give : typeof d.send === "string" ? d.send : null;
         const t = ruleText(p, auto!);
-        rules.push({ id, seat: s, title: `${s}: ${t.when}, ${t.act}.`, target: target && seats.includes(target) ? target : null,
+        rules.push({ id, seat: s, title: `${A(s)}: ${t.when}, ${t.act}.`, target: target && seats.includes(target) ? target : null,
           fired: fired.has(`${s}:${p.id}`) });
         specs.push({ id, kind: "policy", owner: s, r: 6, charge: 45 });
         links.push({ a: `seat:${s}`, b: id, length: seatR(s) + 20, strength: 0.7 });
@@ -165,7 +166,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
   /** The camera that shows the whole graph. */
   const fitView = (): View => {
     const b = sim.current.bounds(), s = sizeRef.current;
-    const k = Math.min(2.2, s.w / (b.x1 - b.x0 + 160), s.h / (b.y1 - b.y0 + 160));
+    const k = Math.min(1.3, s.w / (b.x1 - b.x0 + 160), s.h / (b.y1 - b.y0 + 160));
     return { k, x: -(b.x0 + b.x1) / 2, y: -(b.y0 + b.y1) / 2 };
   };
 
@@ -260,7 +261,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
 
   return (
     <div class="sn live" ref={host}>
-      <svg ref={svg} class="sn-ring" role="img" aria-label={`The network of seats on day ${day}`}
+      <svg ref={svg} class="sn-ring" role="img" aria-label={`The network of agents on day ${day}`}
         onPointerDown={grab(null)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onWheel={(ev) => {
           ev.preventDefault();
@@ -311,7 +312,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
           })}
           {model.buildings.map((b) => (
             <g data-node={b.id} class={`sn-bld${b.pending ? " pending" : ""}${dim(b.seat)}`}>
-              <title>{`${b.seat}'s ${b.type}, level ${b.level}${b.pending ? " (being built)" : ""}`}</title>
+              <title>{`${A(b.seat)}'s ${b.type}, level ${b.level}${b.pending ? " (being built)" : ""}`}</title>
               {b.house
                 ? <path class="house" d={`M${-6 - b.level} ${5 + b.level}V${-1}L0 ${-7 - b.level}L${6 + b.level} ${-1}V${5 + b.level}Z`} />
                 : <><rect x={-(7 + 2 * b.level)} y={-(7 + 2 * b.level)} width={2 * (7 + 2 * b.level)} height={2 * (7 + 2 * b.level)}
@@ -335,7 +336,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
             const r = sim.current.nodes.get(`seat:${s}`)?.r ?? 16;
             return (
               <g data-node={`seat:${s}`} class={`sn-seat${asleep ? " asleep" : ""}${failed ? " failed" : ""}${picked === s ? " picked" : ""}${dim(s)}`}
-                tabIndex={0} role="button" aria-label={`${s}: ${asleep ? "asleep" : failed ? "failed" : "awake"}, ${k} rules`}
+                tabIndex={0} role="button" aria-label={`${A(s)}: ${asleep ? "asleep" : failed ? "failed" : "awake"}, ${k} rules`}
                 onPointerDown={grab(`seat:${s}`)} onKeyDown={(e) => { if (e.key === "Enter") setPicked(picked === s ? null : s); }}
                 onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
                 {woke && <Sun x={0} y={0} r={r} />}
@@ -343,7 +344,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
                 {asleep && <Moon x={0} y={0} r={r} />}
                 {failed && <path class="cross" d={`M${-r * 0.45} ${-r * 0.45}L${r * 0.45} ${r * 0.45}M${r * 0.45} ${-r * 0.45}L${-r * 0.45} ${r * 0.45}`} />}
                 {!asleep && !failed && k > 0 && <text class="rules" y={6}>{k}</text>}
-                {(showNames || focus === s) && <text class="name" y={r + 20}>{s}</text>}
+                {(showNames || focus === s) && <text class="name" y={r + 20}>{A(s)}</text>}
               </g>
             );
           })}
@@ -384,11 +385,12 @@ function along(p: { x: number; y: number }, q: { x: number; y: number }, bend: n
 
 function label(a: Arrow) {
   const n = a.count > 1 ? ` (${a.count} times)` : "";
-  if (a.kind === "gift") return `${a.from}'s rule sent ${a.to} ${a.qty} ${a.item}${n}`;
-  if (a.kind === "hand-gift") return `${a.from} gave ${a.to} ${a.qty} ${a.item}${n}`;
-  if (a.kind === "rule-message") return `${a.from}'s rule sent ${a.to} a message${n}`;
-  if (a.kind === "talk") return `${a.from} wrote to ${a.to}${n}`;
-  return `${a.from} woke ${a.to}`;
+  const from = A(a.from), to = A(a.to);
+  if (a.kind === "gift") return `${from}'s rule sent ${to} ${a.qty} ${a.item}${n}`;
+  if (a.kind === "hand-gift") return `${from} gave ${to} ${a.qty} ${a.item}${n}`;
+  if (a.kind === "rule-message") return `${from}'s rule sent ${to} a message${n}`;
+  if (a.kind === "talk") return `${from} wrote to ${to}${n}`;
+  return `${from} woke ${to}`;
 }
 
 function Moon({ x, y, r }: { x: number; y: number; r: number }) {
@@ -432,11 +434,11 @@ function Key({ on }: { on: Set<Layer> }) {
       {on.has("Goods") && <span><i class="key-line k-hand-gift" />goods given by hand</span>}
       {on.has("Messages") && <span><i class="key-line k-rule-message" />message sent by a rule</span>}
       {on.has("Messages") && <span><i class="key-line k-talk" />message written by hand</span>}
-      {on.has("Messages") && <span><i class="key-line k-wake" />woke another seat</span>}
+      {on.has("Messages") && <span><i class="key-line k-wake" />woke another agent</span>}
       {on.has("Rules") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-4.5} y={-4.5} width={9} height={9} transform="rotate(45)" class="key-rule" /></svg>a rule (gold: fired today)</span>}
       {on.has("Buildings") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-7} y={-7} width={14} height={14} rx={3} style={`fill:${GOOD_COLOR.grain}`} /></svg>a building, with what it makes</span>}
       {on.has("History") && <span><i class="key-line past" />worked together before</span>}
-      <span class="hint">drag to move · scroll to zoom · click a seat</span>
+      <span class="hint">drag to move · scroll to zoom · click an agent</span>
     </div>
   );
 }
@@ -456,11 +458,11 @@ function signalText(sig: Sig | undefined, all: Sig[], depth = 0): string {
     case "settlement": return `the settlement holds ${op} ${num} ${g}`;
     case "shortage": return `the settlement runs short of ${g}`;
     case "order": return `a commission still needs ${op} ${num} ${g}`;
-    case "listing": return `${sig.seat} offers ${op} ${num} ${g}`;
-    case "flag": return `${sig.seat} raises "${String(sig.flag).replace(/-/g, " ")}"`;
+    case "listing": return `${A(String(sig.seat))} offers ${op} ${num} ${g}`;
+    case "flag": return `${A(String(sig.seat))} raises "${String(sig.flag).replace(/-/g, " ")}"`;
     case "inbox": {
       const from = (sig.from as string[] | undefined) ?? [];
-      return `it got ${op} ${num} "${sig.tag}"${g ? ` ${g}` : ""} messages${from.length ? ` from ${from.join(", ")}` : ""}`;
+      return `it got ${op} ${num} "${sig.tag}"${g ? ` ${g}` : ""} messages${from.length ? ` from ${from.map(A).join(", ")}` : ""}`;
     }
     case "all": case "any": {
       if (depth > 3) return sig.kind === "all" ? "all of several signals" : "one of several signals";
@@ -474,9 +476,9 @@ function signalText(sig: Sig | undefined, all: Sig[], depth = 0): string {
 export function ruleText(pol: AutoSnapshot["policies"][number], auto: AutoSnapshot) {
   const when = signalText(auto.signals.find((s) => s.id === pol.when), auto.signals);
   const d = pol.do as Record<string, unknown>;
-  const act = typeof d.give === "string" ? `give ${d.give} ${d.qty} ${d.good}`
+  const act = typeof d.give === "string" ? `give ${A(d.give)} ${d.qty} ${d.good}`
     : d.fill !== undefined ? `fill requests for ${d.good}, up to ${d.max}`
-      : typeof d.send === "string" ? `tell ${d.send} "${d.tag}${d.good ? ` ${d.good}` : ""}"`
+      : typeof d.send === "string" ? `tell ${A(d.send)} "${d.tag}${d.good ? ` ${d.good}` : ""}"`
         : JSON.stringify(d);
   return { when: pol.trigger === "rise" ? `As soon as ${when}` : `Whenever ${when}`, act };
 }
@@ -491,13 +493,13 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
     : cell.cell === "failed" ? "Could not take its turn"
       : cell.cell === "woke-scheduled" ? "Woke up as planned"
         : cell.cell === "woke-signal" ? "Woke up early: one of its own signals rose"
-          : cell.cell.startsWith("woke-") ? `Woken early by ${cell.wake?.by ?? "a message"}` : "Awake";
+          : cell.cell.startsWith("woke-") ? `Woken early by ${cell.wake?.by ? A(cell.wake.by) : "a message"}` : "Awake";
   const stock = Object.entries(s?.stock ?? {}).filter(([, v]) => v > 0);
   const mine = arrows.filter((a) => a.from === seat || a.to === seat);
   return (
-    <aside class="sn-card" onPointerDown={(e) => e.stopPropagation()} aria-label={`${seat} on day ${day}`}>
+    <aside class="sn-card" onPointerDown={(e) => e.stopPropagation()} aria-label={`${A(seat)} on day ${day}`}>
       <header>
-        <h2>{seat}</h2>
+        <h2>{A(seat)}</h2>
         <button class="icon-btn close" aria-label="Close" onClick={onClose}>×</button>
       </header>
       <p class={`status${cell?.cell === "failed" ? " bad" : ""}`}>{status}</p>

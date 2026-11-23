@@ -192,8 +192,7 @@ export class CityScene {
       ctx.beginPath();
       ctx.arc(x + ATLAS_CELL / 2, y + ATLAS_CELL / 2, ATLAS_CELL * 0.3, 0, 2 * Math.PI);
       ctx.fill();
-      // An SVG with no size of its own does not draw to a canvas in every browser: give the drawing one.
-      const [head, body] = iconUrl(good).split(",", 2) as [string, string];
+      const url = iconUrl(good);
       const img = new Image();
       img.onload = () => {
         if (this.disposed) return;
@@ -202,14 +201,18 @@ export class CityScene {
         texture.needsUpdate = true;
         this.invalidate();
       };
-      img.src = `${head},${encodeURIComponent(decodeURIComponent(body).replace("<svg ", `<svg width="${ATLAS_CELL}" height="${ATLAS_CELL}" `))}`;
+      // An SVG with no size of its own does not draw to a canvas in every browser: give the drawing one.
+      if (url.startsWith("data:image/svg")) {
+        const [head, body] = url.split(",", 2) as [string, string];
+        img.src = `${head},${encodeURIComponent(decodeURIComponent(body).replace("<svg ", `<svg width="${ATLAS_CELL}" height="${ATLAS_CELL}" `))}`;
+      } else img.src = url;                                   // the drawn icons: a PNG from viewer/assets/icons
     });
     return texture;
   }
 
   private procedural() {
     // A district at far zoom: a six-sided block, turned so its sides face the neighbouring districts.
-    const block = new CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0).rotateY(0.4086);
+    const block = new CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0).rotateY(Math.PI / 6);
     const pip = new IcosahedronGeometry(0.1, 0);
     const blockMaterial = new MeshLambertMaterial();
     const pipMaterial = new MeshBasicMaterial({ color: 0x2b2219 });

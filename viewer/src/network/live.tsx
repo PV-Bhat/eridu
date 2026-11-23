@@ -304,7 +304,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
                   <g class="load" data-a={from} data-b={`seat:${a.to}`} data-bend={bend} data-phase={j / loads}>
                     {a.item ? <><circle r={13} class={a.kind === "gift" ? "plate rule" : "plate"} />
                       <image href={iconUrl(a.item)} x={-10} y={-10} width={20} height={20} /></>
-                      : <Envelope x={0} y={0} small />}
+                      : <Letter byRule={a.kind === "rule-message"} />}
                   </g>
                 ))}
               </g>
@@ -324,8 +324,9 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
           {model.rules.map((r) => (
             <g data-node={r.id} class={`sn-rule${r.fired ? " fired" : ""}${dim(r.seat)}`} onPointerDown={grab(r.id)}>
               <title>{r.title}</title>
-              {r.fired && <circle r={11} class="glow" />}
-              <rect x={-5.5} y={-5.5} width={11} height={11} transform="rotate(45)" />
+              {r.fired && <circle r={12} class="glow" />}
+              <circle r={9} class="rule-bg" />
+              <image href={iconUrl("rule")} x={-8} y={-8} width={16} height={16} />
             </g>
           ))}
           {seats.map((s) => {
@@ -394,48 +395,35 @@ function label(a: Arrow) {
 }
 
 function Moon({ x, y, r }: { x: number; y: number; r: number }) {
-  const s = r * 0.5;   // a crescent: a disc with a disc of the sleeper's colour over its right side
-  return (
-    <g class="moon">
-      <circle cx={x - s * 0.1} cy={y} r={s} />
-      <circle class="bite" cx={x + s * 0.45} cy={y - s * 0.2} r={s * 0.85} />
-    </g>
-  );
+  const s = r * 1.2;
+  return <image class="moon" href={iconUrl("asleep")} x={x - s / 2} y={y - s / 2} width={s} height={s} />;
 }
+/** Woken early: a gold ring, and the rising sun over the disc. */
 function Sun({ x, y, r }: { x: number; y: number; r: number }) {
+  const s = Math.max(14, r * 1.1);
   return (
     <g class="sun">
-      <circle cx={x} cy={y} r={r + r * 0.18 + 3} />
-      {Array.from({ length: 12 }, (_, i) => {
-        const a = (i / 12) * 2 * Math.PI, g = r * 0.3 + 5, len = r * 0.25 + 5;
-        return <line x1={x + (r + g) * Math.cos(a)} y1={y + (r + g) * Math.sin(a)} x2={x + (r + g + len) * Math.cos(a)} y2={y + (r + g + len) * Math.sin(a)} />;
-      })}
+      <circle cx={x} cy={y} r={r + r * 0.15 + 3} />
+      <image href={iconUrl("woken")} x={x - s / 2} y={y - r - s * 0.85} width={s} height={s} />
     </g>
   );
 }
-function Envelope({ x, y, small }: { x: number; y: number; small?: boolean }) {
-  const w = small ? 11 : 18, h = small ? 7.5 : 12;
-  return (
-    <g class="envelope">
-      <rect x={x - w} y={y - h} width={2 * w} height={2 * h} />
-      <path d={`M${x - w} ${y - h}L${x} ${y + h * 0.25}L${x + w} ${y - h}`} />
-    </g>
-  );
+function Letter({ byRule }: { byRule: boolean }) {
+  return <image href={iconUrl(byRule ? "message-rule" : "message-hand")} x={-14} y={-14} width={28} height={28} />;
 }
 
 function Key({ on }: { on: Set<Layer> }) {
   return (
     <div class="sn-key" aria-label="Key">
       <span><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r={8} class="key-awake" /></svg>awake · bigger = more rules</span>
-      <span><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r={8} class="key-asleep" />
-        <Moon x={11} y={11} r={8} /></svg>asleep</span>
-      <span><svg width="30" height="30" viewBox="0 0 30 30"><Sun x={15} y={15} r={6} /><circle cx="15" cy="15" r="6" class="key-awake" /></svg>woken early</span>
+      <span><img src={iconUrl("asleep")} width={20} height={20} alt="" />asleep</span>
+      <span><img src={iconUrl("woken")} width={20} height={20} alt="" />woken early</span>
       {on.has("Goods") && <span><i class="key-line k-gift" />goods sent by a rule</span>}
       {on.has("Goods") && <span><i class="key-line k-hand-gift" />goods given by hand</span>}
-      {on.has("Messages") && <span><i class="key-line k-rule-message" />message sent by a rule</span>}
-      {on.has("Messages") && <span><i class="key-line k-talk" />message written by hand</span>}
+      {on.has("Messages") && <span><img src={iconUrl("message-rule")} width={20} height={20} alt="" />message sent by a rule</span>}
+      {on.has("Messages") && <span><img src={iconUrl("message-hand")} width={20} height={20} alt="" />message written by hand</span>}
       {on.has("Messages") && <span><i class="key-line k-wake" />woke another agent</span>}
-      {on.has("Rules") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-4.5} y={-4.5} width={9} height={9} transform="rotate(45)" class="key-rule" /></svg>a rule (gold: fired today)</span>}
+      {on.has("Rules") && <span><img src={iconUrl("rule")} width={20} height={20} alt="" />a rule (gold ring: fired today)</span>}
       {on.has("Buildings") && <span><svg width="22" height="16" viewBox="-11 -8 22 16"><rect x={-7} y={-7} width={14} height={14} rx={3} style={`fill:${GOOD_COLOR.grain}`} /></svg>a building, with what it makes</span>}
       {on.has("History") && <span><i class="key-line past" />worked together before</span>}
       <span class="hint">drag to move · scroll to zoom · click an agent</span>

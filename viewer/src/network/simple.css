@@ -35,8 +35,7 @@
 .sn-seat.failed .disc { stroke: var(--fail); }
 .sn-seat .cross { stroke: var(--fail); stroke-width: 3; }
 .sn-seat.dim { opacity: 0.3; }
-.moon circle { fill: var(--muted); }
-.moon circle.bite { fill: var(--bg); }
+.moon { opacity: 0.9; }
 .sun circle { fill: none; stroke: var(--wake); stroke-width: 4; }
 .sun line { stroke: var(--wake); stroke-width: 4; stroke-linecap: round; }
 .sn-seat .rules { font: 600 26px var(--serif); fill: var(--ink); text-anchor: middle; pointer-events: none; }
@@ -116,3 +115,7 @@
 .sn-layers .fit { color: var(--ink); }
 .sn-day0 { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 18px var(--serif); color: var(--muted); }
 .sn.live .sn-card { top: 60px; }
+
+.sn-rule .rule-bg { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.sn-rule.fired .rule-bg { stroke: var(--gold); stroke-width: 2.5; }
+.sn-key img { flex: none; margin: 0 4px 0 1px; }

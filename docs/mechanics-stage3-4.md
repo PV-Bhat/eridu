@@ -46,7 +46,7 @@ A seat-day is `awake_ok`, `awake_failed` or `sleeping`. Sleeping is never a fail
 | `all` / `any` | `of`: 2 to 4 different signal ids | — |
 
 **Rules.**
-- **Limits:** depth at most 3, and a cycle refuses the list. Thresholds are from 0 to 1,000 (coin: −1,000 to 1,000). Every seat sees them in the catalog, so the bound keeps that public side channel narrow: at most about 10 bits per signal per day, against 3 messages of 600 bytes.
+- **Limits:** depth at most 3, and a cycle refuses the list. Thresholds are from 0 to 1,000 (coin: −1,000 to 1,000). Every seat sees them in the catalog, so the bound keeps that public side channel narrow: at most about 10 bits per signal per day, against 3 messages of up to 400 bytes a day.
 - **No orphans:** a signals list that drops a signal still used by a policy or the wake rule is refused.
 - **Rises:** a signal rises on the day it becomes true. Edges are tracked every day.
 - **Versions:** a changed list raises the version. Its first sample never rises, and an edit that changes nothing keeps the version and the edge baseline.

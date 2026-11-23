@@ -114,9 +114,15 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
 function useCityDay(run: Run, day: number): CityDay {
   const [state, setState] = useState<CityDay>({ status: "loading", day });
   useEffect(() => {
-    let live = true;
+    let live = true, tries = 0;
+    // A run in progress is exported again every few seconds: a read that lands while its files are swapped fails, so
+    // a failed day of a live run is tried again a few times before the failure is shown.
+    const again = () => run.manifest.status === "in progress" && tries++ < 5 && (setTimeout(attempt, 3000), true);
+    const attempt = () => loadDay(run, day).then(
+      (s) => { if (live && !(s.status === "missing" && again())) setState(s); },
+      (err: unknown) => { if (live && !again()) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
     setState({ status: "loading", day });
-    loadDay(run, day).then((s) => { if (live) setState(s); }, (err: unknown) => { if (live) setState({ status: "missing", day, message: `Day ${day} could not be loaded: ${String(err)}` }); });
+    void attempt();
     return () => { live = false; };
   }, [run, day]);
   return state;

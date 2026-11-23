@@ -26,6 +26,19 @@ def snapshot(src, dst):
         live.backup(copy)
 
 
+def swap(observer, out):
+    """Put a new export in place in one step: copy it beside the live folder, then rename. A viewer reading at that
+    moment sees the old files or the new ones, never a folder half deleted (deleting and copying took seconds)."""
+    fresh, old = out.with_name(out.name + ".new"), out.with_name(out.name + ".old")
+    shutil.rmtree(fresh, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    shutil.copytree(observer, fresh / "observer")
+    if out.exists():
+        out.rename(old)
+    fresh.rename(out)
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def main():
     run = Path(sys.argv[1])
     every = float(sys.argv[2]) if len(sys.argv) > 2 else 20
@@ -38,14 +51,12 @@ def main():
                 try:
                     snapshot(run / "run.sqlite", db)
                     O.export(db, Path(tmp) / "export")
-                    shutil.rmtree(out, ignore_errors=True)
-                    shutil.copytree(Path(tmp) / "export" / "observer", out / "observer")
+                    swap(Path(tmp) / "export" / "observer", out)
                     print(f"{time.strftime('%H:%M:%S')} exported", flush=True)
                 except Exception as e:          # a snapshot between a day's writes can fail its audit: try again
                     print(f"{time.strftime('%H:%M:%S')} skipped: {type(e).__name__}: {e}", flush=True)
         time.sleep(every)
-    shutil.rmtree(out, ignore_errors=True)            # the viewer on ?run=.../live gets the last day too
-    shutil.copytree(run / "export" / "observer", out / "observer")
+    swap(run / "export" / "observer", out)            # the viewer on ?run=.../live gets the last day too
     print("the run's final export exists: copied to live, stopped", flush=True)
 
 

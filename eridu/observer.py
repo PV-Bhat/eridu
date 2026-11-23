@@ -109,14 +109,18 @@ def snapshot(state):
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state)}
 
 
-def compute_conserved(day, previous, snap, events):
+def compute_conserved(day, previous, snap, events, required=False):
     """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
     close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
     rows = [e for e in events if e["type"] == "compute_changed"]
     refunds = [e for e in events if e["type"] == "compute_refund"]
     changed = {e["seat"]: e["data"] for e in rows}
     refund = {e["seat"]: e["data"]["credits"] for e in refunds}
-    if rows and (len(rows) != len(changed) or set(changed) != set(snap["seats"]) or len(refunds) != len(refund)):
+    seats = set(snap["seats"])
+    if any(e["seat"] not in seats or e["data"].get("to", e["seat"]) not in seats
+           for e in events if e["type"] in ("compute_changed", "compute_refund", "compute_transfer")):
+        raise ExportError(f"day {day}: a compute event names an unknown seat")
+    if (rows or required) and (len(rows) != len(changed) or set(changed) != seats or len(refunds) != len(refund)):
         raise ExportError(f"day {day}: every seat needs one compute ledger row and at most one refund")
     moved_in, moved_out = defaultdict(int), defaultdict(int)
     for e in events:
@@ -281,7 +285,8 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         snap = json.loads(file.read_text(encoding="utf-8"))          # reconcile what was written, not memory
         reconcile(day, state, snap)
         if day:
-            compute_conserved(day, snapshots[-1], snap, report["events"][day - 1])
+            compute_conserved(day, snapshots[-1], snap, report["events"][day - 1],
+                              required=bool((config.get("switches") or {}).get("compute")))
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)

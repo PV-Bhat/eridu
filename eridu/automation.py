@@ -8,6 +8,7 @@ The open of a day runs, in order: activation of yesterday's settings, the signal
 the wake gate, then the compute ledger (fresh grants, routing of fresh grants only, inflow admission, wake charges).
 """
 
+import json
 import re
 
 from . import rules as R
@@ -74,7 +75,7 @@ def new_auto():
     return {"signals": [], "signals_v": 0, "policies": [], "policies_v": 0, "pending": {}, "values": {},
             "rose": [], "fresh": False, "flags": {}, "flag_pending": {}, "wake_rule": None, "sleep": None,
             "sleep_pending": None, "awake": True, "fired": {}, "effort": "medium", "effort_next": None,
-            "balance": 0, "bonus": 0, "give_pending": {}, "plan": None, "ledger": []}
+            "balance": 0, "bonus": 0, "give_pending": {}, "plan": None, "ledger": [], "flag_fired": []}
 
 
 def table():
@@ -243,20 +244,21 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
         if not isinstance(do, dict):
             raise Invalid(f"policy {pid}: 'do' is one action object")
         if "give" in do:
-            act = {"give": resolve_seat(do["give"]), "good": _good(do.get("good")), "qty": _int(do.get("qty"), 1)}
+            act = {"give": resolve_seat(do["give"]), "good": _good(do.get("good")),
+                   "qty": _int(do.get("qty"), 1, POLICY_OUTFLOW)}
             if act["give"] == seat:
                 raise Invalid(f"policy {pid}: cannot give to yourself")
         elif do.get("fill") == "request":
             if not on(state, "tags"):
                 raise Invalid("request filling needs tags, which are switched off")
-            act = {"fill": "request", "good": _good(do.get("good")), "max": _int(do.get("max"), 1)}
+            act = {"fill": "request", "good": _good(do.get("good")), "max": _int(do.get("max"), 1, POLICY_OUTFLOW)}
         elif "send" in do:
             if not on(state, "policy_messages"):
                 raise Invalid("policy messages are switched off")
             if do.get("tag") not in TAGS:
                 raise Invalid(f"policy {pid}: unknown tag")
             act = {"send": resolve_seat(do["send"]), "tag": do["tag"], "good": _good(do.get("good")),
-                   "number": _int(do.get("number"))}
+                   "number": _int(do.get("number"), 0, THRESHOLD)}
             if act["send"] == seat:
                 raise Invalid(f"policy {pid}: cannot message yourself")
         else:
@@ -486,8 +488,8 @@ def compute(state, d, awake):
 # ---------------------------------------------------------------- phase 4: policies
 
 def flag_versions(state, signals, sid):
-    """The versions of every flag that signal `sid` reads, through its composites: [[seat, flag, version], ...].
-    Empty when it reads no flag."""
+    """The raised flags that signal `sid` reads, through its composites, with their versions: [[seat, flag, version],
+    ...]. Empty when none of them is raised."""
     by_id, out = {s["id"]: s for s in signals}, []
 
     def walk(x):
@@ -496,13 +498,19 @@ def flag_versions(state, signals, sid):
             return
         if s["kind"] == "flag":
             f = state["seat"][s["seat"]]["auto"]["flags"].get(s["flag"])
-            if [s["seat"], s["flag"], f["version"] if f else 0] not in out:
-                out.append([s["seat"], s["flag"], f["version"] if f else 0])
+            if f and f["raised"] and [s["seat"], s["flag"], f["version"]] not in out:
+                out.append([s["seat"], s["flag"], f["version"]])
         for y in s.get("of", ()):
             walk(y)
 
     walk(sid)
     return sorted(out)
+
+
+def _current(state, entry):
+    """A remembered firing still matters only while its flag version is the flag's current raised version."""
+    f = state["seat"][entry[0]]["auto"]["flags"].get(entry[1])
+    return bool(f and f["raised"] and f["version"] == entry[2])
 
 
 def run_policies(d, used, sent_today, move, send_message):
@@ -521,11 +529,11 @@ def run_policies(d, used, sent_today, move, send_message):
             if not (value if pol["trigger"] == "level" else pol["when"] in a["rose"]) or left <= 0:
                 continue
             flags = flag_versions(state, a["signals"], pol["when"])
-            seen = a["fired"].get(pol["id"], {}).get("flags", [])
-            if flags and all(f in seen for f in flags):
-                continue                                       # E4: at most one firing on each version of its flags
-            seen = sorted({tuple(x) for x in seen} | {tuple(f) for f in flags})
-            seen = [list(x) for x in seen]
+            action = json.dumps(pol["do"], sort_keys=True)
+            if flags and all([*f, action] in a["flag_fired"] for f in flags):
+                continue                                       # E4: one firing of an action on each raise of a flag
+            a["flag_fired"] = [x for x in a["flag_fired"] if _current(state, x)] + [[*f, action] for f in flags
+                                                                                    if [*f, action] not in a["flag_fired"]]
             left -= 1
             do = pol["do"]
             base = {"policy": pol["id"], "version": a["policies_v"], "trigger": pol["trigger"],
@@ -559,8 +567,8 @@ def run_policies(d, used, sent_today, move, send_message):
                     send_message(seat, {**do, "_pid": pol["id"]})
                 d.event("policies", "policy_fired", seat, **base, outcome="applied", reason="", allowance_left=left,
                         outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied", "flags": seen}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": "applied"}
             except Invalid as why:
                 d.event("policies", "policy_fired", seat, **base, outcome="refused", reason=str(why)[:200],
                         allowance_left=left, outflow_value=outflow)
-                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}", "flags": seen}
+                a["fired"][pol["id"]] = {"day": state["day"], "outcome": f"refused: {why}"}

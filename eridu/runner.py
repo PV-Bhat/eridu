@@ -187,6 +187,16 @@ def identity(receipt):
     return tuple(sorted(ids)), receipt.get("model_source") or ""
 
 
+def effort_matches(receipt, bought):
+    """An agy call names its effort in the model: the requested name must carry the bought effort, and every reported
+    name that carries an effort must carry the same one. Other backends report effort in the receipt only."""
+    if receipt.get("backend") != "agy" or not bought:
+        return True
+    suffix = lambda x: _EFFORT_SUFFIX.search(x).group(1) if _EFFORT_SUFFIX.search(x) else None
+    return suffix(receipt.get("model_requested") or "") == bought and all(
+        suffix(x) in (None, bought) for x in receipt.get("model_ids") or ())
+
+
 def pin_status(receipt, pin):
     """verified, unverified (the provider reports only the requested name), or mismatch."""
     if pin is None:
@@ -379,6 +389,8 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
             rec = asdict(receipt)
             proved = rec["transport"] == "ok" and rec["wake_intact"]
             status = pin_status(rec, pin) if proved else ""
+            if proved and status != "mismatch" and not effort_matches(rec, efforts.get(seat)):
+                status = "mismatch"                           # a call at another effort than the one bought
             record(seat, k, rec, raw, proved, status)
             results[seat].append((rec, raw, proved, status))
             if proved:
@@ -391,7 +403,8 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
 
     accepted = {seat: (k, rec, raw, status) for seat in seats
                 for k, (rec, raw, proved, status) in enumerate(results[seat], 1) if proved}
-    drift = [f"{s} answered as {list(identity(a[1])[0])}, not its pin {list(model_pins[keys[s]][0])}"
+    drift = [f"{s} answered as {list(identity(a[1])[0])} at {a[1]['model_ids']}, not its pin {list(model_pins[keys[s]][0])} "
+             f"at effort {efforts.get(s)}"
              for s, a in accepted.items() if a[3] == "mismatch"]
     failed = [s for s in seats if s not in accepted]
     streak = _streaks(path, state["day"])

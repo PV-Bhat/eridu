@@ -1027,9 +1027,11 @@ def mark_shown(state, seat, day, shown):
     so a stale or wrong receipt can never create a delivery."""
     if seat not in state["seat"] or "today" not in state or day != state["day"]:
         return
+    if seat not in state["today"].get("awake", state["seats"]):
+        return                                                 # a sleeping seat was shown nothing
     for mid in shown.get("messages", ()):
         msg = state["messages"].get(mid)
-        if msg and msg["delivery"].get(seat) == "queued" and msg["due"] <= day:
+        if msg and msg["delivery"].get(seat) == "queued" and (msg["due"] == day if msg["broadcast"] else msg["due"] <= day):
             msg["delivery"][seat] = "shown"
             msg.setdefault("shown_day", {})[seat] = day
     for author, version in shown.get("posts", ()):

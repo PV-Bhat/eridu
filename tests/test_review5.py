@@ -138,12 +138,21 @@ class TestAuditEveryTry(unittest.TestCase):
 
     def test_sleepers_efforts_and_agy_names(self):
         opened = {"today": {"awake": ["Ash"], "effort": {"Ash": "low"}}}
-        AU._check_tries(1, opened, self.rows("Ash", "low"))
-        AU._check_tries(1, opened, self.rows("Ash", "low", "agy", "gemini-4-neon-low"))
-        for rows, why in [(self.rows("Birch", "low"), "sleeping seat"), (self.rows("Ash", "high"), "effort"),
-                          (self.rows("Ash", "low", "agy", "gemini-4-neon-xhigh"), "agy model name")]:
-            with self.assertRaisesRegex(AU.AuditError, why):
-                AU._check_tries(1, opened, rows)
+        with mock.patch.object(AU, "_check_receipt"), mock.patch.object(AU.W, "render"):
+            check = lambda rows: AU._check_tries(1, opened, rows, [], "")
+            check(self.rows("Ash", "low"))
+            check(self.rows("Ash", "low", "agy", "gemini-4-neon-low"))
+            for rows, why in [(self.rows("Birch", "low"), "sleeping seat"), (self.rows("Ash", "high"), "effort"),
+                              (self.rows("Ash", "low", "agy", "gemini-4-neon-xhigh"), "agy model names"),
+                              (self.rows("Ash", "low", "agy", "gemini-4-neon"), "agy model names")]:
+                with self.assertRaisesRegex(AU.AuditError, why):
+                    check(rows)
+
+    def test_the_runner_refuses_a_reported_agy_effort_it_did_not_buy(self):
+        rec = {"backend": "agy", "model_requested": "gemini-4-neon-low", "model_ids": ["gemini-4-neon-xhigh"]}
+        self.assertFalse(RN.effort_matches(rec, "low"))
+        self.assertTrue(RN.effort_matches({**rec, "model_ids": ["gemini-4-neon-low"]}, "low"))
+        self.assertTrue(RN.effort_matches({**rec, "model_ids": ["gemini-4-neon"]}, "low"))
 
     def test_a_stopped_days_tries_are_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -189,6 +198,64 @@ class TestEngineEdges(unittest.TestCase):
         sale = events_of(ev, "trader_sale")[0]["data"]
         self.assertEqual(sale["coin"], sale["qty"] * sale["price"] + sale["premium"])
         self.assertGreater(sale["premium"], 0)
+
+
+class TestRoundThree(unittest.TestCase):
+    def test_policy_numbers_are_bounded(self):
+        s = game()
+        sig = [{"id": "on", "kind": "coin", "op": ">=", "n": -1000}]
+        s, _ = day(s, {"Ash": {"settings": {"signals": sig, "policies": [
+            {"id": "p", "when": "on", "do": {"send": "Birch", "tag": "status", "good": "bread", "number": 18501}}]}}})
+        s, _ = day(s)
+        self.assertEqual(s["seat"]["Ash"]["auto"]["policies"], [])
+
+    def test_unraised_flags_and_renamed_policies_do_not_fire_again(self):
+        s = game()
+        sigs = [{"id": "b", "kind": "flag", "seat": "Birch", "flag": "ready"},
+                {"id": "c", "kind": "flag", "seat": "Cedar", "flag": "ready"}, {"id": "e", "kind": "any", "of": ["b", "c"]}]
+        give = {"give": "Birch", "good": "bread", "qty": 1}
+        s["seat"]["Ash"]["stock"]["bread"] += 20
+        s, _ = day(s, {"Birch": {"settings": {"flags": {"raise": ["ready"]}}},
+                       "Ash": {"settings": {"signals": sigs, "policies": [{"id": "p", "when": "b", "do": give}]}}})
+        fired = []
+        for reply in [{"settings": {"policies": [{"id": "p", "when": "e", "do": give}]}},
+                      {"settings": {"policies": [{"id": "q", "when": "e", "do": give}]}}, {}]:
+            s, ev = day(s, {"Ash": reply})
+            fired += events_of(ev, "policy_fired")
+        self.assertEqual(len(fired), 1)                       # Birch raised once; Cedar never did; a new name is no raise
+        s, _ = day(s, {"Cedar": {"settings": {"flags": {"raise": ["ready"]}}}})
+        s, ev = day(s)
+        self.assertEqual(len(events_of(ev, "policy_fired")), 1)   # Cedar's raise is a new raise: one firing
+
+    def test_a_sleeping_seat_and_an_early_broadcast_are_never_marked_shown(self):
+        s = game()
+        s, _ = day(s, {"Birch": {"sleep": {"until": 6}}, "Ash": {"messages": [{"to": "Birch", "text": "hi"},
+                                                                             {"to": "all", "text": "all"}]}})
+        opened = E.open_day(s)
+        E.mark_shown(opened, "Birch", opened["day"], {"messages": ["m1"]})
+        self.assertEqual(opened["messages"]["m1"]["delivery"]["Birch"], "queued")
+        opened["messages"]["m2"]["due"] = opened["day"] - 1
+        E.mark_shown(opened, "Cedar", opened["day"], {"messages": ["m2"]})
+        self.assertEqual(opened["messages"]["m2"]["delivery"]["Cedar"], "queued")
+
+    def test_a_compute_day_needs_its_ledger_and_known_seats(self):
+        snap = {"seats": {"Ash": {"auto": {"balance": 2, "bonus": 0}}}}
+        with self.assertRaises(O.ExportError):
+            O.compute_conserved(1, snap, snap, [], required=True)
+        with self.assertRaises(O.ExportError):
+            O.compute_conserved(1, snap, snap, [{"type": "compute_refund", "seat": "Zed", "data": {"credits": 1, "lost": 0}}])
+
+    def test_the_seats_own_ledger_is_shown_before_its_definitions(self):
+        s = game()
+        long = lambda k: f"{'x' * 22}{k:02d}"
+        sigs = [{"id": long(k), "kind": "coin", "op": ">=", "n": -1000} for k in range(8)]
+        pols = [{"id": long(20 + k), "when": long(k), "do": {"give": "Birch", "good": "bread", "qty": 1}} for k in range(6)]
+        s, _ = day(s, {"Ash": {"settings": {"signals": sigs, "policies": pols, "wake_rule": {"signals": [long(0)]}}}})
+        for _ in range(3):
+            s, _ = day(s)
+        prompt = W.render(E.open_day(s), "Ash").prompt
+        self.assertIn("wake rule:", prompt)
+        self.assertEqual(prompt.count("compute day "), 3)
 
 
 if __name__ == "__main__":

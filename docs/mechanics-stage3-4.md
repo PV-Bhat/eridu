@@ -1,9 +1,10 @@
-# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.1
+# Eridu mechanics for policies, signals, flags, sleep, compute and traders: draft 3.2
 
 Claude, 2026-11-23. Status: **built and tested; under adversarial review.**
 - Draft 1 was reviewed by GPT-6.2 Sol and Gemini 4 Neon (`docs/reviews/mechanics-draft1-*`). Both answered "agree with changes". Draft 2 adopted their changes.
 - Draft 3 fixes the 12 defects of Sol's prototype review (`docs/reviews/prototype-review-sol-6.2-high.md`). Each has a regression test in `tests/test_review4.py`. Section 10 lists the changes.
-- Draft 3.1 fixes the 11 defects of Sol's re-review (`docs/reviews/prototype-review2-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10b). The code follows this draft:
+- Draft 3.1 fixes the 11 defects of Sol's re-review (`docs/reviews/prototype-review2-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10b).
+- Draft 3.2 fixes the 8 defects of Sol's third review (`docs/reviews/prototype-review3-sol-6.2-high.md`), with tests in `tests/test_review5.py` (section 10c). The code follows this draft:
   - `eridu/automation.py`;
   - `eridu/traders.py`;
   - `eridu/engine.py`;
@@ -46,7 +47,7 @@ A seat-day is `awake_ok`, `awake_failed` or `sleeping`. Sleeping is never a fail
 | `all` / `any` | `of`: 2 to 4 different signal ids | — |
 
 **Rules.**
-- **Limits:** depth at most 3, and a cycle refuses the list. Thresholds are from 0 to 1,000 (coin: −1,000 to 1,000). Every seat sees them in the catalog, so the bound keeps that public side channel narrow: at most about 10 bits per signal per day, against 3 messages of up to 400 bytes a day.
+- **Limits:** depth at most 3, and a cycle refuses the list. Thresholds are from 0 to 1,000 (coin: −1,000 to 1,000). Policy numbers are bounded too: a gift's `qty` and a fill's `max` by 40, a sent `number` by 1,000. Every seat sees all of these in the catalog, so the bounds keep that public side channel narrow: at most about 10 bits per signal per day, against 3 messages of up to 400 bytes a day.
 - **No orphans:** a signals list that drops a signal still used by a policy or the wake rule is refused.
 - **Rises:** a signal rises on the day it becomes true. Edges are tracked every day.
 - **Versions:** a changed list raises the version. Its first sample never rises, and an edit that changes nothing keeps the version and the edge baseline.
@@ -69,7 +70,7 @@ Automatic commission delivery is **not** allowed (B7.3).
 **Slots and caps.**
 - Each seat has **4 action slots a day**. Manual actions use them in reply order, refusals included. Its policies then get what is left: one slot per firing attempt, applied or refused.
 - A policy whose trigger is false, or that finds no slot left, does not fire. A sleeping seat or a seat with no manual actions has all 4.
-- **Flags:** a policy whose signal reads a flag (directly or through a composite) fires at most once on each version of those flags (E4). A firing attempt counts, applied or refused. The policy remembers every flag version it has fired on, so pointing it at another signal and back, or naming a flag twice, does not fire it again.
+- **Flags:** a policy whose signal reads a flag (directly or through a composite) fires at most once on each version of those flags (E4). A firing attempt counts, applied or refused. Only raised flags count. The seat remembers each (raised flag version, action) it has fired on, so pointing a policy at another signal and back, naming a flag twice, or renaming the policy does not fire it again. A new raise of any flag it reads is a new firing.
 - **Outflow:** a seat's automatic gifts may move at most **40 reference value a day**, checked before anything moves. 13 bread (39) passes; 14 (42) is refused.
 - **Messages:** at most **2 policy messages a day**, and at most one a day for each (recipient, tag, good). They share the **3 a day** message cap with manual messages, and the quotas are reserved before delivery. A manual message to a full inbox (24 waiting) is refused and uses one of the 3, like a failed policy send.
 
@@ -147,11 +148,11 @@ The precedence is scheduled, then signal, then message. Any wake clears the slee
 | roster | 2,400 |
 | orders | 1,400 |
 | traders | 700 |
-| own automation | 1,800 |
+| own automation | 2,400 |
 | settlement catalog (rotating) | 900 |
 | posts | 3,000 |
 | inbox (direct 3,800, broadcasts 1,700, notices 500) | 6,000 |
-| log | 2,000 |
+| log | 1,400 |
 
 The total is 32,000 bytes. The 8,000-token ceiling is enforced in a fixed trim order. tiktoken is required, and its version and encoding are part of the fingerprint, so one fingerprint always renders the same wakes.
 
@@ -197,6 +198,19 @@ A message's proof span covers its **whole line**: sender, day, tag and policy pr
 | 11 | `bank_bonus` was unbounded | 0 to the daily grant |
 
 Sleep's "a later day" means at least two days ahead, because sleep starts tomorrow; the manual says so.
+
+## 10c. Changes from draft 3.1 (Sol's third review)
+
+| # | Defect | Change |
+|---|---|---|
+| 1 | Policy numbers carried text through the catalog | Bounded (section 3 limits) |
+| 2 | Unraised flags and renamed policies reset the flag guard | Raised flags only; memory per seat by flag version and action |
+| 3 | The runner committed a wake whose agy name reported another effort | The runner treats it as a pin mismatch; the audit checks the requested name on its own |
+| 4 | Abandoned attempts skipped receipt checks; attempts two days past the head passed | Every attempt of every try is a checked receipt; nothing past the day being played |
+| 5 | The compute check accepted a day with no ledger and unknown seats | Rows are required when compute is on; every compute event names a known seat |
+| 6 | An early broadcast or a sleeping seat could be marked shown | Broadcasts only on their due day; sleeping seats are never marked |
+| 7 | A full automation setup hid the seat's own ledger and wake rule | Status and ledger first; the section has 2,400 bytes (the log 1,400) |
+| 8 | Four mutant anchors no longer matched | Re-pointed; six new mutants |
 
 ## 11. Not in this draft
 

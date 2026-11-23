@@ -16,8 +16,8 @@ from . import rules as R
 from . import traders as T
 
 BUDGET = {"manual": 7_800, "time": 200, "state": 3_200, "digest": 2_600, "roster": 2_400, "orders": 1_400,
-          "traders": 700, "automation": 1_800, "catalog": 900,
-          "posts": 3_000, "inbox": 6_000, "log": 2_000}
+          "traders": 700, "automation": 2_400, "catalog": 900,
+          "posts": 3_000, "inbox": 6_000, "log": 1_400}
 INBOX = {"direct": 3_800, "broadcast": 1_700, "notices": 500}
 DIRECT_MAX, BROADCAST_MAX, ROSTER_CONTACTS, ROSTER_ROTATION = 8, 4, 8, 4
 LOG_LINES, LOG_REFUSALS = 30, 10
@@ -352,16 +352,6 @@ def render(state, seat, history=()):
     if any(sw.get(k) for k in ("policies", "flags", "sleep", "compute", "tags")):
         a = me["auto"]
         sec = _Section("Your automation", BUDGET["automation"])
-        for sig in a["signals"]:
-            v = a["values"].get(sig["id"], {})
-            sec.add(f"signal {sig['id']} v{a['signals_v']} ({_signal_text(sig)}): "
-                    f"{'true' if v.get('value') else 'false'}" + (f" (n={v['number']})" if v.get("number") is not None
-                                                                  else "")
-                    + (" ROSE today" if sig["id"] in a["rose"] else ""))
-        for pol in a["policies"]:
-            last = a["fired"].get(pol["id"])
-            sec.add(f"policy {pol['id']} v{a['policies_v']}: {_policy_text(pol)}"
-                    + (f"; last fired day {last['day']}: {last['outcome']}" if last else "; not fired yet"))
         if sw.get("flags"):
             sec.add("your flags: " + (", ".join(_flags_of(state, seat)) or "none raised"))
         pending = sorted(set(a["pending"]) | ({"flags"} if a["flag_pending"] else set()))
@@ -379,6 +369,16 @@ def render(state, seat, history=()):
                 sec.add(f"compute day {t['day']}: spent {t['spent']} ({t['effort'] or 'asleep'}), saved {t['saved']}, "
                         f"sent {t['sent']}, received {t['received']}, returned {t['returned']}, lost {t['lost']}, "
                         f"bonus {t['bonus']}" + (f", refunded {t['refund']} (failed wake)" if t.get("refund") is not None else ""))
+        for sig in a["signals"]:                              # after the seat's status and ledger, which always fit
+            v = a["values"].get(sig["id"], {})
+            sec.add(f"signal {sig['id']} v{a['signals_v']} ({_signal_text(sig)}): "
+                    f"{'true' if v.get('value') else 'false'}" + (f" (n={v['number']})" if v.get("number") is not None
+                                                                  else "")
+                    + (" ROSE today" if sig["id"] in a["rose"] else ""))
+        for pol in a["policies"]:
+            last = a["fired"].get(pol["id"])
+            sec.add(f"policy {pol['id']} v{a['policies_v']}: {_policy_text(pol)}"
+                    + (f"; last fired day {last['day']}: {last['outcome']}" if last else "; not fired yet"))
         sections.append(sec)
 
     # digest

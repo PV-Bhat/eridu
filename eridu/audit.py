@@ -21,7 +21,7 @@ from contextlib import closing
 from . import engine as E
 from . import traders as T
 from . import wake as W
-from .runner import decode, fingerprint, runner_events
+from .runner import decode, effort_matches, fingerprint, runner_events
 from .transport import expected_payload
 
 SENTINEL = "\u2063absence-check\u2063"     # replaces what a seat may not see; it never occurs in real text
@@ -93,7 +93,7 @@ def audit(path, keep_states=False, db=None):
             by_seat[a["seat"]].append(a)
         replies, wakes, attempt_rows = {}, {}, {}
         awake = list(opened["today"]["awake"])
-        _check_tries(day, opened, attempts)                   # every try of the day, aborted ones too
+        _check_tries(day, pristine, attempts, hist, system)  # every try of the day, aborted ones too
         for seat in awake:
             wake = W.render(opened, seat, hist)
             wakes[seat] = wake
@@ -138,8 +138,10 @@ def audit(path, keep_states=False, db=None):
             day_phases.append(phases)
     if head_day:
         _need(state == head_state, "the replayed state differs from the committed head")
+    _need(all(d <= head_day + 1 for d, _ in attempts), "attempts from a day after the one being played")
     if any(d > head_day for d, _ in attempts) and head_day < config["days"]:
-        _check_tries(head_day + 1, E.open_day(state), attempts)   # a stopped day's tries: never committed, still checked
+        hist = [e for e in history if e["day"] > head_day + 1 - 4]
+        _check_tries(head_day + 1, E.open_day(state), attempts, hist, system)   # a stopped day: never committed
     for (day, try_no) in attempts:
         _need(day > head_day or day not in committed_try or try_no <= committed_try[day],
               f"day {day}: attempts from a try after the committed one")
@@ -151,28 +153,27 @@ def audit(path, keep_states=False, db=None):
     return report
 
 
-_EFFORT_SUFFIX = ("low", "medium", "high", "xhigh", "max")
-
-
-def _check_tries(day, opened, attempts):
-    """Every attempt of every try of `day`: only awake seats, and each at the effort its compute bought (for agy, the
-    model name's effort suffix too, since agy takes effort only through the name)."""
+def _check_tries(day, opened, attempts, hist, system):
+    """Every attempt of every try of `day`, aborted ones too: only awake seats, a valid receipt for the wake the
+    engine renders, and the effort its compute bought (for agy, in the model name too)."""
     awake, bought = set(opened["today"]["awake"]), opened["today"].get("effort") or {}
+    wakes = {}
     for (dd, _), rows in attempts.items():
         if dd != day:
             continue
         for a in rows:
             seat, rec = a["seat"], a["receipt"]
             _need(seat in awake, f"day {day}: a sleeping seat has attempts")
+            if seat not in wakes:
+                wakes[seat] = W.render(opened, seat, hist)
+            _check_receipt(a, seat, day, wakes[seat], system)
             if rec["backend"] == "mock" or not bought.get(seat):
                 continue
             _need(rec["effort"] == bought[seat], f"day {day}, {seat}: the call ran at effort {rec['effort']!r}, not the "
                   f"{bought[seat]!r} its compute bought")
-            if rec["backend"] == "agy":
-                named = [x.rsplit("-", 1)[1] for x in [rec["model_requested"], *rec["model_ids"]]
-                         if "-" in x and x.rsplit("-", 1)[1] in _EFFORT_SUFFIX]
-                _need(named and all(x == bought[seat] for x in named),
-                      f"day {day}, {seat}: the agy model name asks for effort {named}, not the {bought[seat]!r} bought")
+            _need(effort_matches(rec, bought[seat]),
+                  f"day {day}, {seat}: the agy model names {[rec['model_requested'], *rec['model_ids']]} do not all "
+                  f"carry the {bought[seat]!r} effort bought")
 
 
 def _check_receipt(a, seat, day, wake, system):
@@ -229,7 +230,8 @@ def _check_items(opened, seat, wake):
             msg = opened["messages"].get(rest)
             _need(msg is not None and seat in msg["to"] and rest in wake.shown["messages"],
                   f"{seat} was shown {rest}, which was not for it")
-            _need(msg["due"] <= opened["day"] and msg["delivery"].get(seat) == "queued",
+            _need((msg["due"] == opened["day"] if msg["broadcast"] else msg["due"] <= opened["day"])
+                  and msg["delivery"].get(seat) == "queued",
                   f"{seat} was shown {rest} before it was due, or after it was settled")
             body = W.message_line(msg)                     # the header too: sender, day, tag and provenance
         elif kind == "post":

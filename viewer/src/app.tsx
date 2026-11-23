@@ -8,7 +8,8 @@ import { LiveNetwork } from "./network/live";
 import { agentName } from "./names";
 import { loadAll, story, type Line, type RunData } from "./story";
 import { Talk } from "./talk";
-import { CommunicationView, ComputeView, EconomyView, HealthView, InspectorView } from "./views";
+import { ComputeView } from "./compute";
+import { CommunicationView, EconomyView, HealthView, InspectorView } from "./views";
 
 const LENSES = ["City", "Network", "Advanced"] as const;
 type Lens = (typeof LENSES)[number];

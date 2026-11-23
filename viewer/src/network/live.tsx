@@ -7,6 +7,7 @@ import { GOOD_COLOR, GoodIcon, iconUrl } from "../icons";
 import type { Run } from "../load";
 import { agentName as A } from "../names";
 import { loadAll, type RunData } from "../story";
+import { AgentMind } from "../compute";
 import { Conversation } from "../talk";
 import type { AutoSnapshot, Snapshot } from "../types";
 import { Sim, type FLink, type NodeSpec } from "./force";
@@ -492,6 +493,7 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
         <button class="icon-btn close" aria-label="Close" onClick={onClose}>×</button>
       </header>
       <p class={`status${cell?.cell === "failed" ? " bad" : ""}`}>{status}</p>
+      <AgentMind data={data} day={day} seat={seat} />
       <div class="holdings">
         <span><GoodIcon good="coin" size={18} /> {s?.coin ?? 0}</span>
         {stock.map(([g, v]) => <span><GoodIcon good={g} size={18} /> {v}</span>)}
@@ -517,3 +519,4 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
     </aside>
   );
 }
+

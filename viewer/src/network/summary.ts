@@ -7,7 +7,7 @@
 //   threshold that a gift could have crossed is "inferred".
 // The browser computes no game rules: every value here is read or counted from the export.
 
-import type { ObserverEvent } from "../events.gen";
+import type { ComputeChangedData, ObserverEvent } from "../events.gen";
 import type { Snapshot } from "../types";
 
 export type Cell =
@@ -98,8 +98,16 @@ export interface Activity {
 /** Goods that moved from one seat to another: by the seat's own action, or by one of its rules. */
 export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "rule"; policy?: string }
 
+/** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake. */
+export type ComputeDay = ComputeChangedData & { refunded: number };
+/** One provider call: the model asked for and the one the provider reported, the effort, and what it cost. */
+export interface Call { requested: string; reported: string[]; pin: string; effort: string; seconds: number;
+  input: number; output: number; reasoning: number; accepted: boolean; transport: string }
+
 export interface Summary {
   seats: string[];
+  ledger: Record<string, (ComputeDay | null)[]>;   // index = day; null when compute was off or the seat had no entry
+  calls: Record<string, Call[][]>;                 // index = day; every attempt, in order
   flows: Flow[][];                               // index = day
   days: number;
   seatDays: Record<string, SeatDay[]>;          // index = day (0 unused)
@@ -165,6 +173,14 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     ruleWakes: 0, asleep: 0, awake: 0 }];
   const firings: Firing[][] = [[]];
   const flows: Flow[][] = [[]];
+  const ledger: Record<string, (ComputeDay | null)[]> = {};
+  const calls: Record<string, Call[][]> = {};
+  for (const s of seats) {
+    ledger[s] = new Array(days + 1).fill(null);
+    calls[s] = Array.from({ length: days + 1 }, () => []);
+  }
+  const num = (u: Record<string, unknown> | null, ...keys: string[]) =>
+    keys.reduce((x, k) => x + (typeof u?.[k] === "number" ? (u[k] as number) : 0), 0);
   const links: Link[] = [];
   const act = new Map<string, Activity>();
   const add = (kind: ActivityKind, from: string, to: string, unit: Activity["unit"], day: number, n: number) => {
@@ -214,8 +230,17 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       } else if (e.type === "compute_changed") {
         effort.set(e.seat!, e.data.effort);
         computeLost[e.seat!]![d] = e.data.lost;
+        if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: ledger[e.seat!]![d]?.refunded ?? 0 };
       } else if (e.type === "compute_refund") {
         computeLost[e.seat!]![d] = (computeLost[e.seat!]![d] ?? 0) + e.data.lost;
+        const l = ledger[e.seat!]?.[d];
+        if (l) l.refunded += e.data.credits;
+      } else if (e.type === "attempt_recorded" && e.seat && calls[e.seat]) {
+        const u = e.data.usage;
+        calls[e.seat]![d]!.push({ requested: e.data.requested, reported: e.data.reported, pin: e.data.pin_status,
+          effort: e.data.effort, seconds: e.data.seconds, input: num(u, "input_tokens"), output: num(u, "output_tokens"),
+          reasoning: num(u, "reasoning_tokens", "reasoning_output_tokens", "thinking_tokens"), accepted: e.data.accepted,
+          transport: e.data.transport });
       } else if (e.type === "message_queued") {
         msgs.set(e.data.message, { from: e.seat!, to: e.data.to, phase: e.phase, day: d });
         if (e.phase === "policies") t.policyMessages++;
@@ -344,7 +369,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     let run = 0;
     a.cumulative = a.perDay.map((n) => (run += n));
   }
-  return { seats, flows, days, seatDays, totals, firings, links, activity: [...act.values()], messages, broadcasts, computeLost };
+  return { seats, flows, ledger, calls, days, seatDays, totals, firings, links, activity: [...act.values()], messages, broadcasts, computeLost };
 
   /** Direct messages shown to `seat` on `day` (proved by the snapshots), with their tag and the point that sent them. */
   function shownOn(day: number, seat: string): Shown[] {

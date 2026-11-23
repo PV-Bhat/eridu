@@ -222,48 +222,6 @@ export function CommunicationView({ run, day }: { run: Run; day: number }) {
 
 // ---------------------------------------------------------------- Compute
 
-export function ComputeView({ run, day }: { run: Run; day: number }) {
-  const events = useAsync(() => (day ? run.dayEvents(day) : Promise.resolve([] as ObserverEvent[])), [run, day]);
-  const per = run.compute.per_seat;
-  return (
-    <>
-      <section>
-        <h2>Per seat, whole run</h2>
-        <div class="scroll"><table>
-          <thead><tr><th>Seat</th><th class="num">Attempts</th><th class="num">Accepted</th><th class="num">Failed</th>
-            <th class="num">Retries</th><th class="num">Seconds</th><th class="num">Input tokens</th>
-            <th class="num">Output tokens</th><th class="num">Reasoning tokens</th><th class="num">Cost (USD)</th></tr></thead>
-          <tbody>
-            {Object.entries(per).map(([s, v]) => (
-              <tr><td>{s}</td><td class="num">{v.attempts}</td><td class="num">{v.accepted}</td><td class="num">{v.failed}</td>
-                <td class="num">{v.backend_retries}</td><td class="num">{v.seconds.toFixed(1)}</td>
-                <td class="num">{fmt(v.input_tokens)}</td><td class="num">{fmt(v.output_tokens)}</td>
-                <td class="num">{fmt(v.reasoning_tokens)}</td><td class="num">{v.cost_usd.toFixed(4)}</td></tr>
-            ))}
-          </tbody>
-        </table></div>
-      </section>
-      <section>
-        <h2>Attempts on day {day}</h2>
-        {!events ? <p class="muted">loading…</p> : day === 0 ? <p class="empty">Day 0 has no wakes.</p> : (
-          <div class="scroll"><table>
-            <thead><tr><th>Seat</th><th class="num">#</th><th>Transport</th><th>Accepted</th><th>Effort</th><th>Pin</th>
-              <th class="num">Seconds</th></tr></thead>
-            <tbody>
-              {events.filter((e) => e.type === "attempt_recorded").map((e) => e.type === "attempt_recorded" && (
-                <tr><td>{e.seat}</td><td class="num">{e.data.number}</td>
-                  <td class={e.data.transport === "ok" ? "" : "t-fail"}>{e.data.transport}</td>
-                  <td>{e.data.accepted ? "yes" : "no"}</td><td>{e.data.effort || "—"}</td><td>{e.data.pin_status || "—"}</td>
-                  <td class="num">{e.data.seconds.toFixed(1)}</td></tr>
-              ))}
-            </tbody>
-          </table></div>
-        )}
-      </section>
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- Agent Inspector
 
 export function InspectorView({ run, day, fetchText }: { run: Run; day: number; fetchText: FetchText }) {

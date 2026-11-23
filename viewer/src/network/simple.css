@@ -124,3 +124,5 @@
 .sn-card { display: flex; flex-direction: column; }
 .sn-card .conversation { margin-top: 6px; min-height: 120px; overflow: auto; flex: 1; }
 .sn-card .conversation .talk-list { padding: 0; border-top: 0; }
+.sn-card .mind { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
+.sn-card .mind b { color: var(--ink); font-weight: 600; }

@@ -188,3 +188,28 @@ select, input { font: inherit; color: inherit; background: var(--raised); border
 /* an open agent card takes the right edge: the Talk panel moves to its left */
 .stage:has(.sn-card) .talk { right: calc(min(360px, 100% - 32px) + 28px); }
 @media (max-width: 900px) { .stage:has(.sn-card) .talk { display: none; } }
+
+/* Advanced, Compute */
+.small { font-size: 12px; }
+.compute-grid td.cell { text-align: center; min-width: 34px; padding: 3px 4px; }
+.compute-grid th.today, .compute-grid td.today { background: color-mix(in srgb, var(--lapis) 9%, transparent); }
+.compute-grid .model { font-size: 12px; white-space: nowrap; }
+.effort { display: block; width: 22px; margin: 0 auto 1px; font: 600 11px/18px var(--sans); color: var(--panel); }
+.effort.e-0 { background: color-mix(in srgb, var(--lapis) 45%, var(--raised)); }
+.effort.e-1 { background: color-mix(in srgb, var(--lapis) 75%, var(--raised)); }
+.effort.e-2, .effort.e-3, .effort.e-4 { background: var(--lapis); }
+.effort.none { color: var(--faint); background: none; }
+.bal { font: 12px var(--serif); font-variant-numeric: tabular-nums; color: var(--muted); }
+.alloc { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-end; }
+.alloc .axis { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+.alloc .axis.left { text-anchor: start; }
+.alloc .axis.today { fill: var(--ink); font-weight: 600; }
+.a-low { fill: color-mix(in srgb, var(--lapis) 40%, var(--raised)); background: color-mix(in srgb, var(--lapis) 40%, var(--raised)); }
+.a-medium { fill: color-mix(in srgb, var(--lapis) 70%, var(--raised)); background: color-mix(in srgb, var(--lapis) 70%, var(--raised)); }
+.a-high { fill: var(--lapis); background: var(--lapis); }
+.a-kept { fill: color-mix(in srgb, var(--reed) 55%, var(--raised)); background: color-mix(in srgb, var(--reed) 55%, var(--raised)); }
+.a-saved { fill: var(--reed); background: var(--reed); }
+.a-sent { fill: var(--gold); background: var(--gold); }
+.a-lost { fill: var(--fail); background: var(--fail); }
+.alloc-key { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.alloc-key i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }

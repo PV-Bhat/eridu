@@ -69,7 +69,7 @@ export interface ReplyInvalidData {
 
 export interface MessageQueuedData {
   message: string;
-  to: string;
+  to: string | Array<string>;
   bytes: number;
 }
 

@@ -286,7 +286,13 @@
           "type": "string"
         },
         "to": {
-          "type": "string"
+          "type": [
+            "string",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "bytes": {
           "type": "integer"

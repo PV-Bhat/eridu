@@ -662,12 +662,50 @@ def _fmt(goods):
     return ", ".join(f"{goods[g]} {g}" for g in R.TRADABLE if g in goods)
 
 
+def group_size_max(state):
+    """E6: a group names 2 to min(GROUP_MAX, N - 2) agents, so it is never everyone but the sender (a broadcast)."""
+    return min(R.GROUP_MAX, len(state["seats"]) - 2)
+
+
+def _waiting(state, seat):
+    """Direct and group messages waiting in a seat's inbox (broadcasts never wait)."""
+    return sum(1 for m in state["messages"].values() if not m["broadcast"] and m["delivery"].get(seat) == "queued")
+
+
+def _recipients(state, seat, to):
+    """The recipients a message names, checked whole before any inbox is looked at: ("all", seats), ("direct",
+    [seat]) or ("group", seats in seat order). A bad or repeated name refuses the whole message."""
+    if isinstance(to, str) and to.strip().lstrip("@").lower() == "all":
+        return "all", [s for s in state["seats"] if s != seat]
+    if isinstance(to, list):
+        if not A.on(state, "groups"):
+            raise Refused("group messages are switched off: send to one seat or to \"all\"")
+        if not all(isinstance(x, str) for x in to):
+            raise Refused("a group lists seat names")
+        names = [resolve_seat(state, x, sender=seat) for x in to]
+        if len(set(names)) != len(names):
+            raise Refused("a group names each seat once")
+        top = group_size_max(state)
+        if top < 2:
+            raise Refused(f"group messages need at least 4 seats in the game; there are {len(state['seats'])}")
+        if not 2 <= len(names) <= top:
+            raise Refused(f"a group names 2 to {top} seats")
+        return "group", [s for s in state["seats"] if s in names]
+    return "direct", [resolve_seat(state, to)]
+
+
 def _messages(d, seat, messages):
     state = d.state
     if not isinstance(messages, list):
         d.log(seat, "refused messages: they must be a list")
         return
-    sent = broadcasts = 0
+    sent = broadcasts = groups = 0
+
+    def charge():                                            # a valid attempt uses one of the day's messages
+        nonlocal sent
+        sent += 1
+        d.sent[seat] = d.sent.get(seat, 0) + 1
+
     for msg in messages:
         try:
             if sent >= R.MESSAGES_PER_WAKE:
@@ -679,44 +717,46 @@ def _messages(d, seat, messages):
                 raise Refused("a message needs text")
             if _bytes(text) > R.MESSAGE_BYTES:
                 raise Refused(f"{_bytes(text)} bytes, the limit is {R.MESSAGE_BYTES}")
-            if isinstance(to, str) and to.strip().lstrip("@").lower() == "all":
-                if broadcasts >= R.BROADCASTS_PER_WAKE:
-                    raise Refused(f"at most {R.BROADCASTS_PER_WAKE} message to all a wake")
-                recipients, broadcast = [s for s in state["seats"] if s != seat], True
-                broadcasts += 1
-            else:
-                recipients, broadcast = [resolve_seat(state, to)], False
-                waiting = sum(1 for m in state["messages"].values()
-                              if not m["broadcast"] and m["delivery"].get(recipients[0]) == "queued")
-                if waiting >= R.PENDING_INBOX:
-                    sent += 1                                    # the attempt uses the quota (no free probing)
-                    d.sent[seat] = d.sent.get(seat, 0) + 1
-                    raise Refused(f"{recipients[0]}'s inbox already holds {R.PENDING_INBOX} waiting messages; "
-                                  "the attempt used one of your messages")
+            kind, recipients = _recipients(state, seat, to)
+            if kind == "all" and broadcasts >= R.BROADCASTS_PER_WAKE:
+                raise Refused(f"at most {R.BROADCASTS_PER_WAKE} message to all a day")
+            if kind == "group" and groups >= R.GROUPS_PER_DAY:
+                raise Refused(f"at most {R.GROUPS_PER_DAY} group message a day")
             tag = msg.get("tag")
-            if tag is not None:
+            if tag is not None:                              # checked before any inbox: a bad tag costs nothing
                 if not A.on(state, "tags"):
                     raise Refused("tags are switched off")
-                if broadcast or not isinstance(tag, dict) or tag.get("kind") not in A.TAGS:
-                    raise Refused('a tag goes on a direct message: {"kind": request|offer|status|alert, '
+                if kind == "all" or not isinstance(tag, dict) or tag.get("kind") not in A.TAGS:
+                    raise Refused('a tag goes on a direct or group message: {"kind": request|offer|status|alert, '
                                   '"good": good, "number": n}')
+                if kind == "group" and tag["kind"] == "request":
+                    raise Refused("a request goes to one seat: a group message may carry offer, status or alert")
                 try:
                     tag = {"kind": tag["kind"], "good": A._good(tag.get("good")), "number": A._int(tag.get("number"))}
                 except A.Invalid as why:
                     raise Refused(f"bad tag: {why}") from None
+            full = [] if kind == "all" else [r for r in recipients if _waiting(state, r) >= R.PENDING_INBOX]
+            if full and len(full) == len(recipients):
+                charge()                                     # the attempt uses the quota (no free probing)
+                raise Refused(f"{', '.join(full)}'s inbox already holds {R.PENDING_INBOX} waiting messages; "
+                              "the attempt used one of your messages")
         except Refused as why:
             d.log(seat, f"refused message: {why}")
             continue
-        sent += 1
+        charge()
+        broadcasts += kind == "all"
+        groups += kind == "group"
+        delivered = [r for r in recipients if r not in full]
         mid = f"m{state['next_message']}"
         state["next_message"] += 1
-        state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": broadcast,
-                                  "to": recipients, "due": d.day + 1, "source": "manual",
-                                  "delivery": {r: "queued" for r in recipients}, "waits": {r: 0 for r in recipients},
-                                  **({"tag": tag} if tag else {})}
-        d.sent[seat] = d.sent.get(seat, 0) + 1
-        d.event("actions", "message_queued", seat, message=mid, to="all" if broadcast else recipients[0],
-                bytes=_bytes(text))
+        state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": kind == "all",
+                                  "to": delivered, "due": d.day + 1, "source": "manual",
+                                  "delivery": {r: "queued" for r in delivered}, "waits": {r: 0 for r in delivered},
+                                  **({"group": True} if kind == "group" else {}), **({"tag": tag} if tag else {})}
+        if full:
+            d.log(seat, f"message {mid}: {', '.join(full)} did not receive it (inbox full, {R.PENDING_INBOX} waiting)")
+        d.event("actions", "message_queued", seat, message=mid,
+                to="all" if kind == "all" else delivered if kind == "group" else delivered[0], bytes=_bytes(text))
 
 
 def _post(d, seat, text):

@@ -54,6 +54,19 @@ Stage 1 gains one rule: a **pending-inbox cap** of 24 direct messages a recipien
 
 Real runs name their seats `Agent-1` to `Agent-N`, and the agents see and use these names in their prompts and replies ("easier to read"). The engine orders seat names naturally (Agent-2 before Agent-10). The manual's examples use the same form. Older runs and the viewer fixtures keep `S00`-style ids; the viewer shows those as Agent-N. The name is the same for every model, so it does not change the comparison between models.
 
+## Decision E6: group messages (owner, 2026-11-23; Sol and Neon: "agree with changes")
+
+In terra-01, 36 of 37 messages were broadcasts: agents had no way to talk to a subgroup. With the switch `groups` on (off by default, part of the rule fingerprint), a message's `to` may list 2 to min(4, N - 2) seats; with 3 seats there are no groups, because two peers would be everyone.
+
+- **Cost:** at most 1 group message a day, and it is one of the day's 3 messages. A valid group costs its slot even when every named inbox is full (no free probing).
+- **Validation first:** text, size, tag and every name are checked before any inbox. A wrong, repeated (ignoring case and `@`) or self-naming entry refuses the whole message and costs nothing.
+- **Delivery:** each named seat with room receives it like a direct message (inbox cap of 24, sleep, expiry after 3 due wakes, tags read by inbox signals the day after it is shown). A seat whose inbox is full does not receive it and is named in the sender's private log; it is not stored as a recipient, so it gets no roster contact and no wake trigger.
+- **Header:** `from Agent-1 (day 3) to you, Agent-5 [status bread 4]: ...` names the other recipients, never the reader; with one recipient left it reads as a direct message.
+- **Tags:** offer, status and alert; never request (a request goes to one seat, so no two fill policies can pay it).
+- **Policies:** `send` stays one seat.
+- **Audit:** each copy is proved whole-line in its recipient's wake; the absence check also hides who was in a group from every seat that is neither the sender nor a recipient. Tests: `tests/test_groups.py`, with mutants in `tools/mutants.py`.
+- **Comparison:** the `groups` preset in `tools/run_game.py` is `full` plus groups; a claim about groups needs a matched same-N run of each.
+
 ## A. What Eridu is
 
 Eridu is a relative benchmark of swarm intelligence. A swarm of N agents (scored N = 3, 6, 12, 20, plus 50 as a load test), all from one model family, builds a settlement economy together. Families are compared on identical worlds and N grids.

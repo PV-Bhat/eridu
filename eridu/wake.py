@@ -111,7 +111,8 @@ a day. They run while you sleep. Signals, policies and wake_rule sent in one rep
 policies or wake rule would name a signal that does not exist, all three are refused.""")
     if sw.get("tags"):
         out.append(f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
-Policies and inbox signals read tags, never text.""")
+Policies and inbox signals read tags, never text.""" + (" A group message may carry offer, status or alert, never"
+                   " request: a request goes to one seat." if sw.get("groups") else ""))
     if sw.get("flags"):
         out.append(f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
 raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
@@ -122,7 +123,7 @@ from tomorrow. While
 asleep you make no reply, but your settings, listings, flags, signals and policies keep working. Free setting
 "wake_rule": {"signals": [your signal ids], "from": [seats], "source": "manual"|"any"} wakes you early when a listed
 signal rises or a listed seat messages you after your sleep began. Direct messages wait for you (at most 24); messages
-to all that arrive while you sleep are missed.""")
+to all that arrive while you sleep are missed.""" + (" Group messages wait like direct ones." if sw.get("groups") else ""))
     if sw.get("compute"):
         parts = [f"""COMPUTE: thinking effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
 high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
@@ -156,7 +157,12 @@ def manual(switches=None):
     costs = "; ".join(f"{k}: " + ", ".join(f"L{n} {E._fmt(c)}" for n, c in zip(lv, v))
                       for k, v in t["costs"].items())
     basket = E._fmt(R.ORDER_BASKET)
-    auto = _manual_automation({**A.SWITCHES, **(switches or {})})
+    sw_all = {**A.SWITCHES, **(switches or {})}
+    auto = _manual_automation(sw_all)
+    groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
+              f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
+              " and sees the other intended recipients; a seat whose inbox is full does not receive it, the others do. A"
+              " wrong or repeated name refuses the whole message." if sw_all.get("groups") else "")
     _auto_block = auto + "\n\n" if auto else ""
     return f"""# ERIDU: THE MANUAL
 
@@ -198,7 +204,7 @@ you see in full; "note": your private note to yourself (up to {R.NOTE_BYTES} byt
 
 TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one seat or to "all" (at most
 {R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A seat holds at most {R.PENDING_INBOX} waiting messages:
-a message to a full inbox is refused and still uses one of yours. One post per seat (up to {R.POST_BYTES} bytes),
+a message to a full inbox is refused and still uses one of yours.{groups} One post per seat (up to {R.POST_BYTES} bytes),
 rewritten in place.
 
 {_auto_block}REPLY with one JSON object. Every field is optional, and an empty object does nothing:
@@ -236,11 +242,14 @@ def _tag_header(m):
     return out + (f" [policy {m['policy']}]" if m.get("source") == "policy" else "")
 
 
-def message_line(m):
-    """A message as a wake shows it. Its proof span covers the whole line, header included."""
+def message_line(m, viewer=None):
+    """A message as `viewer`'s wake shows it. Its proof span covers the whole line, header included. A group
+    message names the other seats that received it (E6), never the viewer itself."""
     if m["broadcast"]:
         return f"to all from {m['from']}: {m['text']}"
-    return f"from {m['from']} (day {m['day']})" + _tag_header(m) + f": {m['text']}"
+    others = [s for s in m["to"] if s != viewer] if m.get("group") else []
+    return (f"from {m['from']} (day {m['day']})" + (f" to you, {', '.join(others)}" if others else "")
+            + _tag_header(m) + f": {m['text']}")
 
 
 def _flags_of(state, seat):
@@ -500,7 +509,7 @@ def render(state, seat, history=()):
                     key=lambda m: (m["day"], int(m["id"][1:])))
     used, deferred = 0, 0
     for m in direct:
-        line = message_line(m)
+        line = message_line(m, seat)
         if not deferred and len(shown_msgs) < DIRECT_MAX and used + _b(line) + 1 <= INBOX["direct"]:
             sec.add(line, key=f"message:{m['id']}", body=line)
             shown_msgs.append(m["id"])

@@ -64,6 +64,8 @@ NOTE_BYTES = 1_500
 MAX_SUBSCRIPTIONS = 4
 MESSAGE_EXPIRY_WAKES = 3
 PENDING_INBOX = 24                              # E4: waiting direct messages a recipient can hold
+GROUP_MAX = 4                                   # E6: a group message names 2 to min(4, N - 2) agents
+GROUPS_PER_DAY = 1                              # E6: at most one group message a day (one of the day's messages)
 
 ORDER_BASKET = _ro({"bread": 10, "cloth": 6, "furniture": 4})
 ORDER_PAYOUT = 90
@@ -98,7 +100,8 @@ def tables():
         "limits": {"actions": ACTIONS_PER_DAY, "max_qty": MAX_QTY, "messages": MESSAGES_PER_WAKE,
                    "broadcasts": BROADCASTS_PER_WAKE, "message_bytes": MESSAGE_BYTES, "post_bytes": POST_BYTES,
                    "note_bytes": NOTE_BYTES, "subscriptions": MAX_SUBSCRIPTIONS,
-                   "message_expiry_wakes": MESSAGE_EXPIRY_WAKES, "pending_inbox": PENDING_INBOX},
+                   "message_expiry_wakes": MESSAGE_EXPIRY_WAKES, "pending_inbox": PENDING_INBOX,
+                   "group_max": GROUP_MAX, "groups_per_day": GROUPS_PER_DAY},
         "orders": {"basket": dict(ORDER_BASKET), "payout": ORDER_PAYOUT, "window": ORDER_WINDOW,
                    "open_by_n": {n: open_orders(n) for n in range(1, 101)}},
         "start": {"buildings": [list(b) for b in START_BUILDINGS], "stock": dict(START_STOCK),

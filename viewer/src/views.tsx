@@ -197,7 +197,7 @@ export function CommunicationView({ run, day }: { run: Run; day: number }) {
             <thead><tr><th>From</th><th>To</th><th>Text</th><th>Delivery</th></tr></thead>
             <tbody>
               {today.map((msg) => (
-                <tr><td>{msg.from}</td><td>{msg.broadcast ? "all" : msg.to[0]}</td><td>{msg.text}</td>
+                <tr><td>{msg.from}</td><td>{msg.broadcast ? "all" : msg.to.join(", ")}</td><td>{msg.text}</td>
                   <td>{Object.entries(msg.delivery).map(([r, st]) => `${r}: ${st}`).join(", ")}</td></tr>
               ))}
             </tbody>

@@ -101,7 +101,7 @@ def snapshot(state):
     orders = {oid: {k: o[k] for k in ("id", "opened", "deadline", "basket", "delivered", "escrow", "status")}
               | ({"payout": o["payout"]} if "payout" in o else {}) for oid, o in state["orders"].items()}
     messages = {mid: {k: m[k] for k in ("id", "from", "day", "text", "broadcast", "to", "due", "delivery")}
-                | {"source": m.get("source", "manual")} | {k: m[k] for k in ("policy", "tag") if k in m}
+                | {"source": m.get("source", "manual")} | {k: m[k] for k in ("policy", "tag", "group") if k in m}
                 for mid, m in state["messages"].items()}
     traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
                | {k: v[k] for k in ("premium", "flat") if k in v}

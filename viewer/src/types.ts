@@ -75,7 +75,7 @@ export interface Snapshot {
     delivered: Record<string, number>; escrow: Record<string, Record<string, number>>; status: string;
     payout?: Record<string, number> }>;
   messages: Record<string, { id: string; from: string; day: number; text: string; broadcast: boolean; to: string[];
-    due: number; delivery: Record<string, string>; source?: "manual" | "policy"; policy?: string;
+    due: number; delivery: Record<string, string>; source?: "manual" | "policy"; policy?: string; group?: boolean;
     tag?: { kind: string; good: string; number: number } }>;
   /** Every announced trader visit (draft 3 exports). */
   traders?: Record<string, { id: string; announce: number; open: number; close: number; price: Record<string, number>;

@@ -14,7 +14,8 @@ import re
 from . import rules as R
 
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
-            "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off"}
+            "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
+            "groups": False}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 FLAG_WORDS = ("busy", "help", "ready")
@@ -49,6 +50,8 @@ def check_switches(sw):
     if isinstance(sw.get("bank_bonus"), bool) or not isinstance(sw.get("bank_bonus"), int) \
             or not 0 <= sw["bank_bonus"] <= GRANT:
         raise ValueError(f"bank_bonus is a whole number of credits from 0 (off) to {GRANT}")
+    if not isinstance(sw.get("groups", False), bool):
+        raise ValueError("groups is true or false")
     for name, needs in DEPENDS.items():
         if not sw.get(name):
             continue

@@ -3,14 +3,18 @@
 import type { ObserverEvent } from "./events.gen";
 import type { Snapshot } from "./types";
 
-/** Direct-message counts sent by `from` to `to`, up to and including the snapshot's day. */
+/** Direct-message counts sent by `from` to `to`, up to and including the snapshot's day. A group message counts
+ *  once for each seat it reached. */
 export function messageMatrix(snap: Snapshot, seats: string[]): number[][] {
   const index = new Map(seats.map((s, i) => [s, i]));
   const m = seats.map(() => seats.map(() => 0));
   for (const msg of Object.values(snap.messages)) {
     if (msg.broadcast) continue;
-    const i = index.get(msg.from), j = index.get(msg.to[0] ?? "");
-    if (i !== undefined && j !== undefined) m[i]![j]! += 1;
+    const i = index.get(msg.from);
+    for (const to of msg.to) {
+      const j = index.get(to);
+      if (i !== undefined && j !== undefined) m[i]![j]! += 1;
+    }
   }
   return m;
 }

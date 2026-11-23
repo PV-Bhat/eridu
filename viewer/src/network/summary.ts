@@ -148,7 +148,7 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
         f.item = x.data.item;
         f.qty = -x.data.qty;
       } else if (x.type === "message_queued") {
-        f.to = x.data.to;
+        f.to = Array.isArray(x.data.to) ? x.data.to[0] : x.data.to;   // a rule's send names one seat
         f.message = x.data.message;
       }
     }
@@ -196,12 +196,14 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   const hasPolicy = (day: number, seat: string, pid: string) =>
     (snaps[day]?.seats[seat]?.auto?.policies ?? []).some((p) => p.id === pid);
   // messages of each day by id: sender, recipient, phase
-  const sent: Map<string, { from: string; to: string; phase: string; day: number }>[] = [new Map()];
-  // the day each direct message was first shown to its recipient, from the snapshots' delivery proofs
+  const sent: Map<string, { from: string; to: string[]; phase: string; day: number }>[] = [new Map()];
+  // the day each direct or group message was first shown to each recipient ("message|seat"), from the snapshots
   const shownDay = new Map<string, number>();
   for (let d = 1; d <= days; d++)
     for (const [mid, m] of Object.entries(snaps[d]?.messages ?? {}))
-      if (!m.broadcast && !shownDay.has(mid) && m.delivery[m.to[0]!] === "shown") shownDay.set(mid, d);
+      if (!m.broadcast)
+        for (const r of m.to) if (!shownDay.has(`${mid}|${r}`) && m.delivery[r] === "shown") shownDay.set(`${mid}|${r}`, d);
+  const recipientsOf = (to: string | string[]) => (Array.isArray(to) ? to : [to]);
   const lastRise = new Map<string, number>();                    // "seat|signal" -> the latest day it rose
   const messages: Sent[] = [];
 
@@ -209,7 +211,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     const ev = events[d] ?? [];
     const t: DayTotals = { talk: 0, manualGifts: 0, autoGifts: 0, policyMessages: 0, refused: 0, flags: 0,
       ruleWakes: 0, asleep: 0, awake: 0 };
-    const msgs = new Map<string, { from: string; to: string; phase: string; day: number }>();
+    const msgs = new Map<string, { from: string; to: string[]; phase: string; day: number }>();
     sent.push(msgs);
     const fired = firingsOf(d, ev);
     firings.push(fired);
@@ -242,13 +244,14 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           reasoning: num(u, "reasoning_tokens", "reasoning_output_tokens", "thinking_tokens"), accepted: e.data.accepted,
           transport: e.data.transport });
       } else if (e.type === "message_queued") {
-        msgs.set(e.data.message, { from: e.seat!, to: e.data.to, phase: e.phase, day: d });
+        msgs.set(e.data.message, { from: e.seat!, to: recipientsOf(e.data.to), phase: e.phase, day: d });
         if (e.phase === "policies") t.policyMessages++;
         else {
           t.talk++;
           if (e.data.to === "all") broadcasts[e.seat!]![d] = (broadcasts[e.seat!]![d] ?? 0) + 1;
-          else messages.push({ id: e.data.message, kind: "talk", from: seatNode(e.seat!), to: seatNode(e.data.to), day: d,
-            shown: shownDay.get(e.data.message) ?? null });
+          else for (const r of recipientsOf(e.data.to))                  // a group message: one edge per recipient
+            messages.push({ id: e.data.message, kind: "talk", from: seatNode(e.seat!), to: seatNode(r), day: d,
+              shown: shownDay.get(`${e.data.message}|${r}`) ?? null });
         }
       } else if (e.type === "post_published") {
         t.talk++;
@@ -272,7 +275,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       }
       if (f.do === "send" && f.to && f.message)
         messages.push({ id: f.message, kind: "policy-message", from, to: seatNode(f.to), day: d,
-          shown: shownDay.get(f.message) ?? null });
+          shown: shownDay.get(`${f.message}|${f.to}`) ?? null });
       if ((f.do === "give" || f.do === "fill") && f.to && f.item) {
         t.autoGifts++;
         add(f.do === "fill" ? "fill" : "auto-gift", from, seatNode(f.to), "reference value", d,
@@ -303,7 +306,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
           // earlier); the engine takes the lowest id, so manual messages (actions phase) come before policy ones
           const manualOnly = snaps[d - 1]?.seats[s]?.auto?.wake_rule?.source !== "any";
           const cands = [...(sent[d - 1] ?? new Map()).entries()]
-            .filter(([, m]) => m.from === by && m.to === s && (!manualOnly || m.phase !== "policies"))
+            .filter(([, m]) => m.from === by && m.to.includes(s) && (!manualOnly || m.phase !== "policies"))
             .sort((a, b) => messageNumber(a[0]) - messageNumber(b[0]));
           const [mid, m] = cands[0] ?? [undefined, undefined];
           const byPolicy = m?.phase === "policies";
@@ -374,10 +377,10 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   /** Direct messages shown to `seat` on `day` (proved by the snapshots), with their tag and the point that sent them. */
   function shownOn(day: number, seat: string): Shown[] {
     const out: Shown[] = [];
-    for (const [mid, at] of shownDay) {
-      if (at !== day) continue;
+    for (const [key, at] of shownDay) {
+      const [mid, to] = key.split("|") as [string, string];
+      if (at !== day || to !== seat) continue;
       const m = snaps[day]!.messages[mid]!;
-      if (m.to[0] !== seat) continue;
       const f = firings[m.day]?.find((x) => x.message === mid);
       out.push({ id: mid, from: m.from, tag: m.tag,
         point: { day: m.day, seat: m.from, what: f ? `fire:${f.policy}` : `talk:${mid}` }, policy: f?.policy });

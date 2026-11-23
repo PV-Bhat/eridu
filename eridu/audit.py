@@ -264,7 +264,7 @@ def _check_items(opened, seat, wake):
             _need((msg["due"] == opened["day"] if msg["broadcast"] else msg["due"] <= opened["day"])
                   and msg["delivery"].get(seat) == "queued",
                   f"{seat} was shown {rest} before it was due, or after it was settled")
-            body = W.message_line(msg)                     # the header too: sender, day, tag and provenance
+            body = W.message_line(msg, seat)               # the header too: sender, day, group, tag and provenance
         elif kind == "post":
             author, _, version = rest.rpartition(":")
             _need(author == seat or author in me["subscribe"],
@@ -327,6 +327,13 @@ def _blinded(opened, seat):
         if own and msg["delivery"].get(seat) == "queued" and due:
             continue                                         # the seat may be shown this one today
         msg["text"] = SENTINEL                               # body, tag and policy ref are all part of the message
+        if msg.get("group") and not own and msg["from"] != seat:   # E6: who else is in a group is the group's
+            hidden = {r: f"{SENTINEL}{i}" for i, r in enumerate(msg["to"])}
+            msg["to"] = list(hidden.values())
+            msg["delivery"] = {hidden[r]: v for r, v in msg["delivery"].items()}
+            msg["waits"] = {hidden[r]: v for r, v in msg["waits"].items()}
+            if "shown_day" in msg:
+                msg["shown_day"] = {hidden.get(r, r): v for r, v in msg["shown_day"].items()}
         if "tag" in msg:
             msg["tag"] = {"kind": SENTINEL, "good": SENTINEL, "number": -987654}
         if "policy" in msg:

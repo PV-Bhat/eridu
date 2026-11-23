@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ["tests/test_engine.py", "tests/test_engine_rules.py", "tests/test_wake.py", "tests/test_runner.py",
          "tests/test_review2.py", "tests/test_review3.py", "tests/test_observer.py", "tests/test_transport.py",
-         "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py"]
+         "tests/test_automation.py", "tests/test_review4.py", "tests/test_review5.py", "tests/test_groups.py",
+         "tests/test_agent_names.py"]
 
 ENGINE, RULES, WAKE, RUNNER, AUDIT = ("eridu/engine.py", "eridu/rules.py", "eridu/wake.py", "eridu/runner.py",
                                       "eridu/audit.py")
@@ -167,6 +168,19 @@ MUTANTS = [
     ("failed seats refunded twice", ENGINE, "    failed = sorted(set(failed))\n", "    failed = list(failed)\n"),
     ("agy suffix unchecked", AUDIT, "                _need(_suffix(rec[\"model_requested\"]) == bought[seat],",
      "                _need(True or _suffix(rec[\"model_requested\"]) == bought[seat],"),
+    ("group membership not blinded", AUDIT, '        if msg.get("group") and not own and msg["from"] != seat:',
+     "        if False:"),
+    ("groups as big as everyone", ENGINE, "    return min(R.GROUP_MAX, len(state[\"seats\"]) - 2)",
+     "    return min(R.GROUP_MAX, len(state[\"seats\"]) - 1)"),
+    ("two groups a day", ENGINE, "            if kind == \"group\" and groups >= R.GROUPS_PER_DAY:",
+     "            if kind == \"group\" and groups >= R.GROUPS_PER_DAY + 1:"),
+    ("requests on groups", ENGINE, "                if kind == \"group\" and tag[\"kind\"] == \"request\":",
+     "                if False:"),
+    ("full inboxes receive groups", ENGINE, "        delivered = [r for r in recipients if r not in full]",
+     "        delivered = list(recipients)"),
+    ("group header names the reader", WAKE, "    others = [s for s in m[\"to\"] if s != viewer] if m.get(\"group\") else []",
+     "    others = list(m[\"to\"]) if m.get(\"group\") else []"),
+    ("seat names sorted as text", ENGINE, "    names = natural_order(seats) if all(", "    names = sorted(seats) if all("),
     ("try numbers unchecked", AUDIT, "and 1 <= t <= MAX_TRIES for d, t in attempts", "for d, t in attempts"),
     ("partial-line proofs", AUDIT, "            _need((a == 0 or data[a - 1:a] == b\"\\n\")", "            _need(True or (a == 0 or data[a - 1:a] == b\"\\n\")"),
     ("missing refunds allowed", OBSERVER, "        if changed.get(seat, {}).get(\"spent\", 0) and seat not in refund:", "        if False:"),

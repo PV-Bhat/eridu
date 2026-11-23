@@ -25,6 +25,7 @@ PRESETS = {
     "full": {"policies": 3, "policy_messages": True, "tags": True, "flags": True, "sleep": True, "compute": True,
              "transfers": True, "routing": True, "bank_bonus": 0, "traders": "waves"},
 }
+PRESETS["groups"] = {**PRESETS["full"], "groups": True}   # E6: compare with "full" at the same N and seed
 TERRA_CAP = {"seats": 10, "days": 6, "calls": 400}
 PROBE_SYSTEM = 'Reply with the JSON object {"actions": []} and nothing else.'
 

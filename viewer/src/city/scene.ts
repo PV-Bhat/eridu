@@ -16,7 +16,7 @@ import { particleAt, particleSize, ribbonWidth, SETTLE, type DayFlows } from "./
 import { GOOD_COLOR, iconUrl } from "../icons";
 import type { Block, CityFrame, Instance, Label } from "./frame";
 import type { Bounds } from "./layout";
-import { css, MODELS, SCAFFOLD_MODEL } from "./looks";
+import { css, HORSES, MODELS, SCAFFOLD_MODEL } from "./looks";
 
 // The vendored packs, by file name: the hex land and its buildings, and the resource piles. Vite gives each file its
 // served URL, in the dev server and in the build. Each pack has one texture, so each has one material.
@@ -31,7 +31,7 @@ const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles)]);
 const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
-type Layer = "always" | "near" | "far";
+type Layer = "always" | "near" | "detail" | "far";
 
 export interface SceneOptions {
   onError: (message: string) => void;
@@ -50,15 +50,22 @@ const MOON = `<img src="${iconUrl("asleep")}" width="14" height="14" alt="asleep
 interface Part { geometry: BufferGeometry; material: Material }
 interface Batch { meshes: InstancedMesh[]; capacity: number }
 type SetName = "fixed" | "live";
-interface Pieces { model: string; ghost: boolean; layer: Layer; items: Xform[] }
-interface LabelEntry { el: HTMLDivElement; at: Vector3; kind: Label["kind"]; w: number; h: number; hot: boolean }
+/** `look`: 0 solid, 1 translucent (a ship on its way), 2 a little see-through (an agent asleep). */
+interface Pieces { model: string; look: 0 | 1 | 2; layer: Layer; items: Xform[] }
+interface LabelEntry { el: HTMLDivElement; at: Vector3; hit: Vector3; reach: number; kind: Label["kind"]; w: number; h: number; hot: boolean }
 interface ViewRect { r0: number; r1: number; u0: number; u1: number }
-interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number;
+interface Xform { x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tint: number; lying?: boolean;
   gain?: readonly [number, number, number] }
 
+const DETAIL_FROM = 17; // pixels per world unit: from here trees, fences and other dressing are drawn
+const MAX_CARTS = 160; // carts drawn at once; flows past this count show as icons only
 const FAR_BELOW = 16; // pixels per world unit: below this the districts are drawn as blocks
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
-const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5 };
+const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8 };
+/** Small things, picked only when zoomed in. */
+const FINE: ReadonlySet<Label["kind"]> = new Set(["building", "pile", "pawn"]);
+/** Labels that show only while they are pointed at or selected. */
+const QUIET: ReadonlySet<Label["kind"]> = new Set(["order", "building", "pile", "path", "pawn"]);
 const MIN_ZOOM = 1.5, MAX_ZOOM = 110;
 const FIT = 0.85; // the share of the stage the city takes when framed
 const VIEW = new Vector3(1, 1, 1).normalize(); // from the ground towards the camera: the fixed angle
@@ -72,7 +79,8 @@ export class CityScene {
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private sun = new DirectionalLight(0xffffff, 2);
   private ambient = new AmbientLight(0xffffff, 1);
-  private groups: Record<Layer, Group> = { always: new Group(), near: new Group(), far: new Group() };
+  private groups: Record<Layer, Group> = { always: new Group(), near: new Group(), detail: new Group(), far: new Group() };
+  private carts = new Map<string, InstancedMesh[]>(); // carts and horses on the paths: written every frame
   private models = new Map<string, Part[]>();
   private batches = new Map<string, Batch>();
   private sets: Record<SetName, Map<string, Pieces>> = { fixed: new Map(), live: new Map() };
@@ -83,6 +91,7 @@ export class CityScene {
   private piles = new MeshLambertMaterial(); // the resource pack
   private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
+  private asleep = new MeshLambertMaterial({ transparent: true, opacity: 0.6 });
   private points: Points<BufferGeometry, ShaderMaterial>;
   private flows: DayFlows | null = null;
   private labelLayer = document.createElement("div");
@@ -129,7 +138,7 @@ export class CityScene {
     this.labelLayer.className = "city-labels";
     host.append(this.canvas, this.labelLayer);
 
-    this.scene.add(this.sun, this.sun.target, this.ambient, this.groups.always, this.groups.near, this.groups.far);
+    this.scene.add(this.sun, this.sun.target, this.ambient, this.groups.always, this.groups.near, this.groups.detail, this.groups.far);
 
     const geometry = new BufferGeometry();
     // One point per flow: a pale plate with the good's icon on it. `look`: x is the size as a multiple of the base
@@ -161,7 +170,7 @@ export class CityScene {
     this.badges.frustumCulled = false;
     this.badges.renderOrder = 8;
     this.scene.add(this.points, this.ribbons, this.badges);
-    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.ghost, this.ribbons.geometry, this.ribbons.material,
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
       this.badges.geometry);
 
     // Dark mode draws a warm evening. The app's theme can force light.
@@ -218,6 +227,11 @@ export class CityScene {
     const pipMaterial = new MeshBasicMaterial({ color: 0x2b2219 });
     this.models.set("_block", [{ geometry: block, material: blockMaterial }]);
     this.models.set("_pip", [{ geometry: pip, material: pipMaterial }]);
+    // A flat ring on the ground, under an agent's pawn.
+    const ring = new CylinderGeometry(0.5, 0.5, 0.05, 20).translate(0, 0.025, 0);
+    const ringMaterial = new MeshBasicMaterial();
+    this.models.set("_ring", [{ geometry: ring, material: ringMaterial }]);
+    this.owned.push(ring, ringMaterial);
     this.owned.push(block, pip, blockMaterial, pipMaterial);
   }
 
@@ -258,8 +272,8 @@ export class CityScene {
     }
     if (shared.city) {
       this.solid.map = shared.city;
-      this.ghost.map = shared.city;
-      this.solid.needsUpdate = this.ghost.needsUpdate = true;
+      this.ghost.map = this.asleep.map = shared.city;
+      this.solid.needsUpdate = this.ghost.needsUpdate = this.asleep.needsUpdate = true;
       this.owned.push(shared.city);
     }
     if (shared.piles) {
@@ -278,13 +292,14 @@ export class CityScene {
   private collect(name: SetName) {
     const set = this.sets[name] = new Map<string, Pieces>();
     return (model: string, ghost: boolean, layer: Layer, item: Xform) => {
-      const key = `${name}|${model}|${ghost ? 1 : 0}|${layer}`;
-      (set.get(key) ?? set.set(key, { model, ghost, layer, items: [] }).get(key)!).items.push(item);
+      const look = item.lying ? 2 : ghost ? 1 : 0;
+      const key = `${name}|${model}|${look}|${layer}`;
+      (set.get(key) ?? set.set(key, { model, look, layer, items: [] }).get(key)!).items.push(item);
     };
   }
 
   private addInstances(add: ReturnType<CityScene["collect"]>, instances: Instance[]) {
-    for (const i of instances) add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint, gain: i.gain });
+    for (const i of instances) add(i.model, i.ghost, i.layer, { x: i.x, y: i.y, z: i.z, rot: i.rot, sx: i.scale, sy: i.scale, sz: i.scale, tint: i.tint, gain: i.gain, lying: i.lying });
   }
 
   /**
@@ -366,6 +381,7 @@ export class CityScene {
     const view = this.built;
     const matrix = new Matrix4(), position = new Vector3(), scale = new Vector3(), turn = new Quaternion();
     const axis = new Vector3(0, 1, 0), color = new Color();
+    const tip = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2); // on its side
     for (const name of only ? [only] : (["fixed", "live"] as const)) {
       const set = this.sets[name];
       for (const [key, batch] of this.batches) if (key.startsWith(name) && !set.has(key)) for (const m of batch.meshes) m.count = 0;
@@ -377,9 +393,9 @@ export class CityScene {
           batch?.meshes.forEach((m) => { m.removeFromParent(); m.dispose(); });
           const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(list.items.length)));
           batch = { capacity, meshes: parts.map((p) => {
-            const mesh = new InstancedMesh(p.geometry, list.ghost ? this.ghost : p.material, capacity);
+            const mesh = new InstancedMesh(p.geometry, list.look === 2 ? this.asleep : list.look ? this.ghost : p.material, capacity);
             mesh.frustumCulled = false;
-            if (list.ghost) mesh.renderOrder = 5;
+            if (list.look) mesh.renderOrder = 5;
             this.groups[list.layer].add(mesh);
             return mesh;
           }) };
@@ -387,11 +403,13 @@ export class CityScene {
         }
         let n = 0;
         for (const it of list.items) {
-          if (list.layer === "near") {
+          if (list.layer === "near" || list.layer === "detail") {
             const r = it.x * RIGHT.x + it.z * RIGHT.z, u = it.x * UP.x + it.z * UP.z;
             if (r < view.r0 || r > view.r1 || u < view.u0 || u > view.u1) continue;
           }
-          matrix.compose(position.set(it.x, it.y, it.z), turn.setFromAxisAngle(axis, (it.rot * Math.PI) / 2), scale.set(it.sx, it.sy, it.sz));
+          turn.setFromAxisAngle(axis, (it.rot * Math.PI) / 2);
+          if (it.lying) turn.multiply(tip);
+          matrix.compose(position.set(it.x, it.y, it.z), turn, scale.set(it.sx, it.sy, it.sz));
           color.setHex(it.tint);
           if (it.gain) color.setRGB(color.r * it.gain[0], color.g * it.gain[1], color.b * it.gain[2]);
           for (const mesh of batch.meshes) {
@@ -439,10 +457,13 @@ export class CityScene {
         moon.innerHTML = MOON;
         el.append(document.createElement("i"), document.createElement("b"), moon, document.createElement("span"));
         this.labelLayer.append(el);
-        entry = { el, at: new Vector3(), kind: l.kind, w: 0, h: 0, hot: false };
+        entry = { el, at: new Vector3(), hit: new Vector3(), reach: 0, kind: l.kind, w: 0, h: 0, hot: false };
         this.labels.set(l.key, entry);
       }
       entry.at.set(l.x, l.y, l.z);
+      if (l.hit) entry.hit.set(l.hit[0], l.hit[1], l.hit[2]);
+      else entry.hit.copy(entry.at);
+      entry.reach = l.reach ?? 0;
       const [swatch, title, moon, detail] = entry.el.children as unknown as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
       if (moon.hidden === !!l.asleep) entry.w = 0; // measure again
       moon.hidden = !l.asleep;
@@ -485,7 +506,7 @@ export class CityScene {
       }
       this.project(e.at, v);
       const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
-      const show = !off && (hot || (e.kind !== "order" && e.kind !== "building" && (e.kind !== "annex" || this.mode === "near")));
+      const show = !off && (hot || (!QUIET.has(e.kind) && (e.kind !== "annex" || this.mode === "near")));
       e.el.style.display = show ? "" : "none";
       if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }
@@ -513,11 +534,12 @@ export class CityScene {
    */
   private pick(px: number, py: number): string | null {
     const v = new Vector3();
-    let best: string | null = null, bestD = PICK_RADIUS;
+    let best: string | null = null, bestD = 1;
     for (const [key, e] of this.labels) {
-      if (e.kind === "annex" || e.kind === "plaza" || (e.kind === "building" && this.mode === "far")) continue;
-      this.project(e.at, v);
-      const d = Math.hypot(v.x - px, v.y - py);
+      if (e.kind === "annex" || e.kind === "plaza" || (FINE.has(e.kind) && this.mode === "far")) continue;
+      this.project(e.hit, v);
+      // The distance to the label's pick point, as a share of its reach: a ship or a path hex is wide, a pawn small.
+      const d = Math.hypot(v.x - px, v.y - py) / Math.max(e.reach ? 10 : PICK_RADIUS, e.reach * this.zoom);
       if (d < bestD) [best, bestD] = [key, d];
     }
     if (best) return best;
@@ -715,6 +737,7 @@ export class CityScene {
     }
     if (mode === "near" && !this.covered()) this.build();
     this.groups.near.visible = this.points.visible = this.badges.visible = mode === "near";
+    this.groups.detail.visible = this.zoom >= DETAIL_FROM;
     this.groups.far.visible = this.ribbons.visible = mode === "far";
     const viewKey = `${this.focus.x},${this.focus.z},${this.zoom},${this.width},${this.height},${mode}`;
     if (viewKey !== this.viewKey) {
@@ -749,6 +772,35 @@ export class CityScene {
     return this.stats.cpuMs;
   }
 
+  /** Put one more cart or horse on the ground this frame. Its meshes are made the first time the model is used. */
+  private cart(model: string, x: number, z: number, yaw: number, size: number) {
+    let meshes = this.carts.get(model);
+    if (!meshes) {
+      const parts = this.models.get(model);
+      if (!parts) return;
+      meshes = parts.map((p) => {
+        const mesh = new InstancedMesh(p.geometry, p.material, MAX_CARTS);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        this.groups.near.add(mesh);
+        return mesh;
+      });
+      this.carts.set(model, meshes);
+    }
+    const n = meshes[0]!.count;
+    if (n >= MAX_CARTS) return;
+    this.cartMatrix.compose(this.cartAt.set(x, 0.05, z), this.cartTurn.setFromAxisAngle(this.cartUp, yaw), this.cartSize.set(size, size, size));
+    for (const m of meshes) {
+      m.setMatrixAt(n, this.cartMatrix);
+      m.count = n + 1;
+    }
+  }
+  private cartMatrix = new Matrix4();
+  private cartAt = new Vector3();
+  private cartTurn = new Quaternion();
+  private cartUp = new Vector3(0, 1, 0);
+  private cartSize = new Vector3();
+
   private fillParticles(phase: number, u: number): number {
     const g = this.points.geometry;
     const flows = this.flows;
@@ -760,17 +812,30 @@ export class CityScene {
     }
     const [first, end] = flows.ranges[phase] ?? [0, 0];
     const xyz = position.array as Float32Array, looks = look.array as Float32Array;
-    const at = { x: 0, y: 0, z: 0 };
+    const at: { x: number; y: number; z: number; yaw?: number } = { x: 0, y: 0, z: 0 };
     const unknown = ATLAS_GOODS.length - 1;
-    let n = 0;
+    let n = 0, carts = 0;
+    for (const meshes of this.carts.values()) for (const m of meshes) m.count = 0;
     for (let i = first; i < end; i++) {
       const p = flows.particles[i]!;
+      at.yaw = undefined;
+      let big = 1;
       const alpha = particleAt(p, u, at);
       if (alpha <= 0) continue;
+      if (p.way && at.yaw !== undefined) {
+        if (carts < MAX_CARTS) {
+          // A horse and the cart behind it, facing the way they go. The cart's size steps with the quantity.
+          const size = 1.05 + 0.12 * Math.log10(Math.max(1, p.qty)), sin = Math.sin(at.yaw), cos = Math.cos(at.yaw);
+          this.cart(p.way.cart, at.x - sin * 0.35 * size, at.z - cos * 0.35 * size, at.yaw, size);
+          this.cart(HORSES[p.way.horse % HORSES.length]!, at.x + sin * 0.75 * size, at.z + cos * 0.75 * size, at.yaw, size);
+          big = 1.7; // the icon a cart carries is drawn larger: the icon, not the cart, says what moves
+          carts++;
+        } else at.y = 1.6; // no cart to carry it: the icon floats
+      }
       xyz[n * 3] = at.x;
       xyz[n * 3 + 1] = at.y;
       xyz[n * 3 + 2] = at.z;
-      looks[n * 4] = particleSize(p.qty);
+      looks[n * 4] = particleSize(p.qty) * big;
       looks[n * 4 + 1] = this.rings && p.kind === "auto_gift" ? 1 : 0;
       looks[n * 4 + 2] = ATLAS_INDEX.get(p.item) ?? unknown;
       looks[n * 4 + 3] = alpha;
@@ -782,6 +847,7 @@ export class CityScene {
       if (n) attribute.addUpdateRange(0, n * width);
       attribute.needsUpdate = n > 0;
     }
+    for (const meshes of this.carts.values()) for (const m of meshes) m.instanceMatrix.needsUpdate = true;
     g.setDrawRange(0, n);
     return n;
   }
@@ -826,6 +892,7 @@ export class CityScene {
     this.resize.disconnect();
     this.cleanup.forEach((fn) => fn());
     for (const batch of this.batches.values()) for (const m of batch.meshes) { m.removeFromParent(); m.dispose(); }
+    for (const meshes of this.carts.values()) for (const m of meshes) { m.removeFromParent(); m.dispose(); }
     this.batches.clear();
     this.owned.forEach((o) => o.dispose());
     this.renderer.dispose();

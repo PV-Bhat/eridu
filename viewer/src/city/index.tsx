@@ -8,14 +8,15 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { GOOD_COLOR, GoodIcon } from "../icons";
 import { agentName, agentNames } from "../names";
-import { BuildingCard, OrderCard, TraderCard, type Rules } from "./cards";
+import { BuildingCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
 import { appliedAt, dayFlows } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, staticFrame, viewBounds } from "./frame";
-import { addTrades, pathTiles, seedOf, type Trades } from "./land";
-import { emptyLayout, extendLayout, type CityLayout } from "./layout";
+import { addTrades, copyTrades, pathTiles, route, seedOf, type Trades } from "./land";
+import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
+import { CART_OF, MERCHANT_CART } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
@@ -43,7 +44,7 @@ async function tradesThrough(run: Run, day: number): Promise<Trades> {
   const cache = tradeTotals.get(run) ?? tradeTotals.set(run, new Map([[0, new Map()]])).get(run)!;
   let from = Math.max(0, day);
   while (!cache.has(from)) from--;
-  for (let d = from + 1; d <= day; d++) cache.set(d, addTrades(new Map(cache.get(d - 1)!), await run.dayEvents(d)));
+  for (let d = from + 1; d <= day; d++) cache.set(d, addTrades(copyTrades(cache.get(d - 1)!), await run.dayEvents(d)));
   return cache.get(Math.max(0, day))!;
 }
 
@@ -141,7 +142,9 @@ export function CityView(props: {
   // What is selected: the key of a district, a building, a commission or a trader. Its card is open.
   const [selected, setSelected] = useState<string | null>(null);
   const part = (prefix: string) => (selected?.startsWith(prefix) ? selected.slice(prefix.length) : null);
-  const seat = part("district:"), building = part("building:"), order = part("order:"), trader = part("trader:");
+  const seat = part("district:") ?? part("pawn:"), building = part("building:"), order = part("order:"), trader = part("trader:");
+  const stockOf = part("yard:") ?? part("pile:")?.split(":")[0] ?? null; // a yard or one of its piles: that agent's stock
+  const pathAt = part("path:");
   const [keyOpen, setKeyOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -162,20 +165,39 @@ export function CityView(props: {
   // the phase started from.
   const applied = appliedAt(at, phases.length);
   const layout = shown?.layout;
-  const fixed = useMemo(() => layout && staticFrame(layout, seedOf(String(m.run_id))), [layout, m]);
+  const seed = useMemo(() => seedOf(String(m.run_id)), [m]);
+  const fixed = useMemo(() => layout && staticFrame(layout, seed), [layout, seed]);
   // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
-  const paths = useMemo(() => shown && pathTiles(shown.layout, addTrades(new Map(shown.tradesBefore), shown.events, phases, applied)),
-    [shown, phases, applied]);
+  const trades = useMemo(() => shown && addTrades(copyTrades(shown.tradesBefore), shown.events, phases, applied), [shown, phases, applied]);
+  const paths = useMemo(() => shown && trades && pathTiles(shown.layout, trades, seed), [shown, trades, seed]);
+  // Who a rule or a message woke today, and whose turn failed today, once the phase it happened in has passed.
+  const woken = useMemo(() => new Set((shown?.events ?? []).filter((e) => e.type === "wake_gate" && e.data.woke && e.seat
+    && phases.indexOf(e.phase) < applied).map((e) => e.seat!)), [shown, phases, applied]);
+  const failed = useMemo(() => new Set(applied > phases.indexOf("actions") ? run.summary.find((d) => d.day === shown?.day)?.failed_seats ?? [] : []),
+    [run, shown, phases, applied]);
   const asleep = useMemo(() => (shown ? sleepers(shown.snapshot) : new Set<string>()), [shown]);
   const state = useMemo(() => shown && stateAt(shown, phases, applied), [shown, phases, applied]);
-  const anchors = useMemo(() => shown && cityAnchors(shown.layout, stateAt(shown, phases, 0), stateAt(shown, phases, phases.length)), [shown, phases]);
+  const anchors = useMemo(() => shown && cityAnchors(shown.layout, stateAt(shown, phases, 0), stateAt(shown, phases, phases.length), seed), [shown, phases, seed]);
   // What each seat holds at this moment: its goods from the phase state, and its coin. The piles show it.
   const holdings = useMemo(() => shown && state && Object.fromEntries(shown.layout.seats.map((s) =>
     [s, { ...stockAt(shown, phases, applied, s), coin: state.seats[s]?.money ?? 0 }])), [shown, state, phases, applied]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
-    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths }),
-    [shown, anchors, state, holdings, paths, asleep, advanced]);
-  const flows = useMemo(() => shown && anchors && dayFlows(shown.events, phases, anchors, m.reference_prices), [shown, anchors, phases, m]);
+    && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed }),
+    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed]);
+  // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
+  const flows = useMemo(() => {
+    if (!shown || !anchors) return null;
+    const lay = shown.layout;
+    return dayFlows(shown.events, phases, anchors, m.reference_prices, {
+      way: (from, to) => {
+        const hexes = route(lay, from, to, seed);
+        if (!hexes) return null;
+        const points = hexes.map((h) => { const p = hexPosition(h[0], h[1]); return [p.x, 0, p.z] as const; });
+        return from < to ? points : points.reverse(); // a route starts at the place whose name sorts first
+      },
+      cart: (from, to) => (to === "gate" ? MERCHANT_CART : CART_OF(seatRoof(lay, from)?.roof ?? "red")),
+    });
+  }, [shown, anchors, phases, m, seed]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -197,7 +219,7 @@ export function CityView(props: {
     if (!scene.current || !fixed || !layout) return;
     const b = viewBounds(layout);
     const key = `${m.run_id}:${b.minX},${b.maxX},${b.minZ},${b.maxZ}`;
-    scene.current.setStatic(fixed, b, fitPoints(layout), key !== lastBounds.current);
+    scene.current.setStatic(fixed, b, fitPoints(layout, seed), key !== lastBounds.current);
     lastBounds.current = key;
   }, [fixed]);
   useEffect(() => { if (frame) scene.current?.setFrame(frame); }, [frame]);
@@ -298,6 +320,13 @@ export function CityView(props: {
         <BuildingCard id={building} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
           eventsBefore={shown.eventsBefore} phases={phases} applied={applied} onClose={close} />
       )}
+      {stockOf && shown && state && (
+        <StockCard seat={stockOf} layout={shown.layout} stock={stockAt(shown, phases, applied, stockOf)} money={state.seats[stockOf]?.money ?? null}
+          onClose={close} />
+      )}
+      {pathAt && trades && paths?.some((p) => `${p.q},${p.r}` === pathAt) && (
+        <PathCard pairs={paths.find((p) => `${p.q},${p.r}` === pathAt)!.pairs} trades={trades} onClose={close} />
+      )}
       {order && state && <OrderCard id={order} state={state} onClose={close} />}
       {trader && state && <TraderCard id={trader} state={state} onClose={close} />}
     </div>
@@ -358,9 +387,11 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("building")}scaffold: being built</li>
         <li>{mark("asleep")}asleep</li>
         <li>{mark("starved")}red: starved</li>
-        <li>{mark("trader")}tent at the gate: trader</li>
+        <li>{mark("trader")}ship: a trader (out at sea: on its way)</li>
         <li>{mark("commission")}crates at the market: commissions</li>
         <li><i class="k-path" />path: these places have traded</li>
+        <li><i class="k-cart" />cart: goods on the way</li>
+        <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}
         {advanced && <li><i class="k-ring" />ring: policy gift</li>}

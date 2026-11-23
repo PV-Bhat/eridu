@@ -43,6 +43,14 @@ export interface Particle {
   lift: number; // height of the arc at its middle
   start: number; // within the phase, 0..1
   span: number;
+  /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model. */
+  way?: { points: Point[]; upTo: number[]; cart: string; horse: number };
+}
+
+/** How goods travel on the ground: the points of the path between two places, and the cart a seat sends. */
+export interface Carts {
+  way(from: string, to: string): Point[] | null; // `to`: a seat, "plaza" or "gate"
+  cart(seat: string, to: string): string;
 }
 
 /** Far zoom: everything one place sent to another in one phase, as one wedge. */
@@ -79,13 +87,23 @@ export const particleSize = (qty: number): number => 1 + 0.5 * Math.log10(Math.m
 export const ribbonWidth = (value: number, max: number): number => 0.5 + 3.5 * Math.sqrt(value / Math.max(1, max));
 
 const ARC = 0.38, PULSE = 0.3, WINDOW = 0.5, LEAD = 0.02;
+/** How high a cart's goods icon rides above the ground. */
+export const CART_ICON = 1.5;
+const CART_WINDOW = 0.22, CART_SPAN = 0.64; // LEAD + CART_WINDOW + CART_SPAN stays under SETTLE
 
 export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], anchors: Anchors,
-  prices: Readonly<Record<string, number>> = {}): DayFlows {
+  prices: Readonly<Record<string, number>> = {}, carts?: Carts): DayFlows {
   const drawn: Record<string, number> = {};
   const notAnimated: Record<string, number> = {};
   let unplaced = 0;
   const perPhase: Omit<Particle, "phase" | "start" | "span">[][] = phases.map(() => []);
+  const wayTo = (seat: string | null, to: string | undefined | null): Particle["way"] => {
+    const points = seat && to ? carts?.way(seat, to) : null;
+    if (!points || points.length < 2) return undefined;
+    const upTo = [0];
+    for (let i = 1; i < points.length; i++) upTo.push(upTo[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![2] - points[i - 1]![2]));
+    return { points, upTo, cart: carts!.cart(seat!, to!), horse: n };
+  };
   const bundles: Map<string, Ribbon & { byItem: Record<string, number> }>[] = phases.map(() => new Map());
   let n = 0;
   for (const e of events) {
@@ -130,7 +148,11 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     drawn[kind] = (drawn[kind] ?? 0) + 1;
     const [from, to] = ends;
     const lift = hub ? 2 + 0.18 * Math.hypot(from[0] - to[0], from[2] - to[2]) + wobble : 0;
-    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift });
+    // Goods a seat sends go by cart along the path: to another seat, to the market for a commission, to the docks
+    // for a trader. What comes back (coin, a payout, returned goods) is drawn as an icon in the air.
+    const way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
+      : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
+    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift, way });
     if (hub && home) {
       const out = from === home;
       const key = out ? `${e.seat}>${hub.key}` : `${hub.key}>${e.seat}`;
@@ -146,7 +168,9 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
   const ranges: [number, number][] = [];
   perPhase.forEach((list, phase) => {
     const first = particles.length;
-    list.forEach((f, i) => particles.push({ ...f, phase, start: LEAD + WINDOW * (i / list.length), span: f.lift ? ARC : PULSE }));
+    // A cart is on the road for most of its phase, so it can be seen and followed; the carts leave close together.
+    list.forEach((f, i) => particles.push(f.way ? { ...f, phase, start: LEAD + CART_WINDOW * (i / list.length), span: CART_SPAN }
+      : { ...f, phase, start: LEAD + WINDOW * (i / list.length), span: f.lift ? ARC : PULSE }));
     ranges.push([first, particles.length]);
   });
   const ribbons = bundles.map((m) => [...m.values()].map(({ from, to, value, item }) => ({ from, to, value, item })));
@@ -158,10 +182,22 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
  * Where a particle is at `u`, the fraction of its phase that has passed. Writes x, y, z into `out` and returns the
  * particle's opacity, or 0 when it is not in flight.
  */
-export function particleAt(p: Particle, u: number, out: { x: number; y: number; z: number }): number {
+export function particleAt(p: Particle, u: number, out: { x: number; y: number; z: number; yaw?: number }): number {
   const s = (u - p.start) / p.span;
   if (!(s > 0 && s < 1)) return 0;
   const e = s * s * (3 - 2 * s);
+  if (p.way) {
+    // On a cart: along the path at an even pace. `yaw` is the way the cart faces; the icon rides above it.
+    const { points, upTo } = p.way, far = s * upTo[upTo.length - 1]!;
+    let i = 1;
+    while (i < points.length - 1 && upTo[i]! < far) i++;
+    const a = points[i - 1]!, b = points[i]!, t = (far - upTo[i - 1]!) / Math.max(1e-9, upTo[i]! - upTo[i - 1]!);
+    out.x = a[0] + (b[0] - a[0]) * t;
+    out.y = CART_ICON;
+    out.z = a[2] + (b[2] - a[2]) * t;
+    out.yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+    return Math.min(1, s * 10, (1 - s) * 10);
+  }
   out.x = p.from[0] + (p.to[0] - p.from[0]) * e;
   out.y = p.from[1] + (p.to[1] - p.from[1]) * e + p.lift * 4 * e * (1 - e);
   out.z = p.from[2] + (p.to[2] - p.from[2]) * e;

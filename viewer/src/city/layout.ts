@@ -6,15 +6,15 @@
 // Cluster 0, the centre, is the plaza for commissions. The next N clusters are the
 // seats' home districts, in manifest order. A building stands on its own hex: the middle hex first, then the rings
 // outwards. One hex of the first ring, at the front, is the district's yard, where its stockpiles stand, and the
-// hex in front of that is its door, where its paths leave, so a cluster holds 17 buildings. When a seat needs an
-// 18th it gets the next free cluster on the spiral (an annex), so no
+// hex in front of that is its door, where its paths leave. Beside the door stands the agent, alone on its own hex.
+// So a cluster holds 16 buildings. When a seat needs a 17th it gets the next free cluster on the spiral (an annex), so no
 // district has a plot limit. Buildings take hexes in order of their numeric ID and a placed building never moves:
 // `extendLayout` only appends.
 
 export const HEX = 1; // world units from a hex's middle to the middle of a side: the KayKit hexes are 2 wide
 export const CELL_RINGS = 2; // rings of hexes around a cluster's middle hex
 export const CELL_HEXES = 1 + 3 * CELL_RINGS * (CELL_RINGS + 1); // 19
-export const PLOTS_PER_CELL = CELL_HEXES - 2; // one hex is the yard, one is the door
+export const PLOTS_PER_CELL = CELL_HEXES - 3; // one hex is the yard, one the door, one the agent's
 /** World distance from a cluster's middle to the middle of its farthest hex. */
 export const CELL_REACH = 2 * HEX * CELL_RINGS;
 /** World distance between the middles of two neighbouring clusters. */
@@ -82,10 +82,13 @@ export const YARD_HEX = spiral(YARD);
 /** The door: the hex of the second ring in front of the yard. Paths leave the district here; nothing is built on it. */
 const DOOR = 9;
 export const DOOR_HEX = spiral(DOOR);
+/** The agent's hex: beside the door. Only the agent's pawn stands there. */
+const POST = 8;
+export const POST_HEX = spiral(POST);
 
 /** The hexes of a cluster that take buildings, from the middle outwards, as offsets from the middle hex. */
 export const SLOT_ORDER: readonly (readonly [number, number])[] =
-  Array.from({ length: CELL_HEXES }, (_, i) => i).filter((i) => i !== YARD && i !== DOOR).map(spiral);
+  Array.from({ length: CELL_HEXES }, (_, i) => i).filter((i) => i !== YARD && i !== DOOR && i !== POST).map(spiral);
 
 function makeCell(index: number, owner: string | null, ordinal: number): Cell {
   const [gx, gz] = spiral(index);
@@ -98,6 +101,11 @@ function makeCell(index: number, owner: string | null, ordinal: number): Cell {
 export function slotPosition(cell: Cell, slot: number): { x: number; z: number } {
   const [dq, dr] = SLOT_ORDER[slot % PLOTS_PER_CELL]!;
   return hexPosition(cell.q + dq, cell.r + dr);
+}
+
+/** World position of a cell's agent hex. */
+export function postPosition(cell: Cell): { x: number; z: number } {
+  return hexPosition(cell.q + POST_HEX[0], cell.r + POST_HEX[1]);
 }
 
 /** World position of a cell's yard hex. */
@@ -161,7 +169,7 @@ export function layoutThrough(seats: readonly string[],
   return layout;
 }
 
-export type GroundKind = "plaza" | "district" | "yard" | "door" | "lane" | "meadow";
+export type GroundKind = "plaza" | "district" | "yard" | "door" | "post" | "lane" | "meadow";
 
 export interface GroundTile {
   q: number;
@@ -192,7 +200,7 @@ export function groundTiles(layout: CityLayout): GroundTile[] {
   for (const c of layout.cells) {
     for (let i = 0; i < CELL_HEXES; i++) {
       const [dq, dr] = spiral(i);
-      tile(c.q + dq, c.r + dr, c.owner === null ? "plaza" : i === YARD ? "yard" : i === DOOR ? "door" : "district", c.index, 0);
+      tile(c.q + dq, c.r + dr, c.owner === null ? "plaza" : i === YARD ? "yard" : i === DOOR ? "door" : i === POST && c.ordinal === 0 ? "post" : "district", c.index, 0);
     }
   }
   const around = (q: number, r: number, reach: number) => {

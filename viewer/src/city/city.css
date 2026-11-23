@@ -24,7 +24,7 @@
 /* A label is its title. A commission or a trader shows the rest when pointed at or selected. */
 .city-label span, .city-host[data-zoom="far"] .city-label-plaza b { display: none; }
 .city-host[data-zoom="far"] .city-label-plaza span, .city-label-order.hot span, .city-label-trader.hot span,
-.city-label-building.hot span { display: inline; }
+.city-label-building.hot span, .city-label-pile.hot span, .city-label-path.hot span, .city-label-pawn.hot span { display: inline; }
 .city-label.hot { z-index: 2; border-color: var(--ink); }
 /* Far zoom: the tags shrink, so fifty of them do not cover the city. */
 .city-host[data-zoom="far"] .city-label-district { font-size: 10px; padding: 0 3px; }
@@ -70,6 +70,13 @@
 .city-key .k-grow u:nth-child(1) { height: 5px; } .city-key .k-grow u:nth-child(2) { height: 9px; }
 .city-key .k-grow u:nth-child(3) { height: 14px; }
 .city-key .k-path { height: 5px; align-self: center; background: #d9b98c; border: 1px solid var(--line); }
+.city-key .k-cart { height: 9px; align-self: center; background: var(--muted); border-bottom: 3px dotted var(--ink); }
+.city-key .k-pawn { width: 8px; margin: 0 5px; height: 14px; background: var(--muted); border-radius: 4px 4px 1px 1px; }
+.city-card.wide { width: 264px; }
+.city-card h4 { margin: 10px 0 0; font: 600 14px var(--serif); }
+.city-card section { margin: 0; padding: 0; border: 0; background: none; }
+.city-card .hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.city-card .rows li { flex-wrap: wrap; }
 .city-key li > .good-icon { flex: none; }
 .city-key .k-pips { height: 4px; border-top: 4px dotted var(--ink); }
 .city-key .k-idle { background: #8d8d8d; }

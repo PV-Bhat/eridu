@@ -6,6 +6,7 @@ import type { ObserverEvent } from "../events.gen";
 import { GoodIcon } from "../icons";
 import { agentName } from "../names";
 import { seatRoof } from "./frame";
+import { pairOf, type Trade } from "./land";
 import type { CityLayout } from "./layout";
 import { look, typeName } from "./looks";
 import { buildingStatus, type DayState } from "./state";
@@ -33,8 +34,9 @@ function Head({ title, sub, swatch, icon, onClose }: { title: string; sub?: stri
   );
 }
 
-const Goods = ({ goods }: { goods: Record<string, number> }) => (
-  <>{Object.entries(goods).map(([g, q]) => <span class="amount"><GoodIcon good={g} size={18} />{q !== 1 && <b>{num(q)}</b>}</span>)}</>
+/** Goods with their counts. A count of one is left out, unless `all`. */
+const Goods = ({ goods, all }: { goods: Record<string, number>; all?: boolean }) => (
+  <>{Object.entries(goods).map(([g, q]) => <span class="amount"><GoodIcon good={g} size={18} />{(all || q !== 1) && <b>{num(q)}</b>}</span>)}</>
 );
 
 /** What a building made today, once today's production has happened; before that, what it made the day before. */
@@ -129,6 +131,54 @@ export function TraderCard({ id, state, onClose }: { id: string; state: DayState
         })}
         {!Object.keys(v.price).length && <li class="none">its announcement was not read</li>}
       </ul>
+    </aside>
+  );
+}
+
+const RAW = ["grain", "flax", "timber", "clay"]; // raw goods first, then made goods
+
+/** What an agent holds at the shown moment: opened from its yard or one of its piles. */
+export function StockCard({ seat, layout, stock, money, onClose }: { seat: string; layout: CityLayout; stock: Record<string, number>;
+  money: number | null; onClose: () => void }) {
+  const goods = Object.entries(stock).filter(([, q]) => q > 0)
+    .sort(([a], [b]) => (RAW.includes(a) ? 0 : 1) - (RAW.includes(b) ? 0 : 1) || (a < b ? -1 : 1));
+  return (
+    <aside class="city-card" data-seat={seat} aria-label={`Stock of ${agentName(seat)}`}>
+      <Head title={agentName(seat)} sub="stock" swatch={seatRoof(layout, seat)?.swatch} onClose={onClose} />
+      <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{money === null ? "?" : num(money)}</b></div>
+      <ul class="rows">
+        {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{num(q)}</b><span>{g}</span></li>)}
+        {!goods.length && <li class="none">no goods</li>}
+      </ul>
+      <p class="hint">pile size: under 10 / under 100 / 100 and more</p>
+    </aside>
+  );
+}
+
+const KIND: Record<string, string> = { give: "gift", take: "take", escrow_in: "commission delivery", sale: "trader sale" };
+const placeName = (name: string) => (name === "plaza" ? "the market" : name === "gate" ? "the docks" : agentName(name));
+
+/** The trades behind a path hex: every pair of places whose path runs over it, and what moved between them. */
+export function PathCard({ pairs, trades, onClose }: { pairs: readonly string[]; trades: ReadonlyMap<string, Trade>; onClose: () => void }) {
+  return (
+    <aside class="city-card wide" aria-label="Path">
+      <Head title="Path" sub={pairs.length === 1 ? "1 pair" : `${pairs.length} pairs`} onClose={onClose} />
+      {pairs.map((pair) => {
+        const t = trades.get(pair), [a, b] = pairOf(pair);
+        if (!t) return null;
+        return (
+          <section>
+            <h4>{placeName(a)} ↔ {placeName(b)}</h4>
+            <p class="hint">first traded day {t.first} · {t.kinds.map((k) => KIND[k] ?? k).join(", ")}</p>
+            <ul class="rows">
+              {Object.entries(t.moved).sort(([x], [y]) => (x < y ? -1 : 1)).map(([way, goods]) => {
+                const [from, to] = way.split(">") as [string, string];
+                return <li><span>{placeName(from)} → {placeName(to)}</span><Goods goods={goods} all /></li>;
+              })}
+            </ul>
+          </section>
+        );
+      })}
     </aside>
   );
 }

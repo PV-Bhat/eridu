@@ -43,11 +43,11 @@ const SPOTS: readonly (readonly [number, number])[] = [[0.72, 0.3], [0.3, 0.74],
 const props = (model: string, scale: number, n: number): Piece[] =>
   SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i }));
 
-/** A workshop: the same model, a fifth bigger each level, with a crate beside it for each level above the first. */
-function workshop(model: string, tall: number, dy = 0): Look {
-  const sizes = [1, 1.2, 1.4] as const;
+/** A workshop: the same model, bigger each level, with a crate beside it for each level above the first. */
+function workshop(model: string, tall: number, dy = 0, sizes: readonly [number, number, number] = [1, 1.2, 1.4]): Look {
   const level = (i: number): Piece[] => [{ model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.12 * i, dz: -0.12 * i }, ...props("crate_B_big", 1.7, i)];
-  return { kind: "processor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0, 1, 5], height: [tall, tall * 1.2, tall * 1.4] };
+  return { kind: "processor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0, 1, 5],
+    height: [tall * sizes[0], tall * sizes[1], tall * sizes[2]] };
 }
 
 /** A field or a pit: a whole hex, with one more prop each level. */
@@ -69,8 +69,8 @@ const LOOKS: Record<string, Look> = {
   bakery: workshop(RED("windmill"), 1.9),
   weavery: workshop(RED("watermill"), 1.5, 0.3),
   kiln: workshop(RED("blacksmith"), 1.0),
-  joinery: workshop(RED("lumbermill"), 1.6),
-  farm: ground([{ model: "building_grain", scale: 1 }], "barrel", 1.8, 0.4),
+  joinery: workshop(RED("workshop"), 1.15, 0, [0.8, 0.95, 1.1]),
+  farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.7, 0.4),
   "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.8, 0.4),
   "clay pit": ground([{ model: RED("mine"), scale: 0.95 }], "resource_stone", 1.2, 1.1),
   woodlot: { kind: "extractor", turns: [0], height: [1.2, 1.0, 1.0], levels: [
@@ -105,11 +105,16 @@ export const knownType = (type: string): boolean => type in LOOKS;
 export const TILE_MODEL = "hex_grass";
 export const YARD_MODEL = "building_dirt";
 export const MARKET_MODEL = RED("market");
+export const TOWNHALL_MODEL = RED("townhall"); // the middle of the plaza: no seat's colour means anything here
+export const DOCKS_MODEL = RED("docks");
+export const SHIP_MODEL = "ship"; // every trader's ship is the plain one, so a ship never reads as a seat's
+export const PAWN_MODEL = (roof: Roof) => `unit_${roof}_full`; // the agent
+export const CART_OF = (roof: Roof) => `cart_${roof}_accent`; // goods on the way, in the sender's colour
+export const MERCHANT_CART = "cart_merchant"; // goods on the way to a trader
+export const HORSES = ["horse_A", "horse_B", "horse_C"] as const;
 export const SITE_MODEL = "building_stage_B"; // a building being built
 export const SCAFFOLD_MODEL = "building_scaffolding"; // around anything being built or upgraded
 export const CRATE_MODELS = ["crate_A_big", "crate_B_big"] as const; // a commission
-export const TRADER_MODELS = { tent: "tent", crate: "crate_long_A", barrow: "wheelbarrow" } as const;
-export const FLAG_MODEL = (roof: Roof) => `flag_${roof}`; // on a seat's home hex, in its roof colour
 export const FENCE_MODEL = "fence_wood_straight"; // along one side of a field's hex
 export const CART_MODEL = "wheelbarrow";
 /** Quiet dressing beside a workshop: decoration only. */
@@ -119,7 +124,7 @@ const LETTERS = "ABCDEFGHIJKLM".split("");
 export const LAND_MODELS = [
   "hex_water", "tree_single_A", "tree_single_B", "trees_A_small", "trees_B_small", "rock_single_C", "hill_single_A",
   "hills_A", "hills_B", "hills_C", "hills_A_trees", "hills_C_trees", "mountain_A", "mountain_C",
-  "mountain_A_grass", "mountain_B_grass", "mountain_C_grass", "waterlily_A", "waterplant_A",
+  "mountain_A_grass", "mountain_B_grass", "mountain_C_grass", "waterplant_A", "boat",
   ...LETTERS.map((l) => `hex_road_${l}`), ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
 ] as const;
 
@@ -150,8 +155,8 @@ export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 
 /** Every model the scene may draw. They are loaded once. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
-  TILE_MODEL, YARD_MODEL, MARKET_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS, ...Object.values(TRADER_MODELS),
-  ...ROOFS.map(FLAG_MODEL), FENCE_MODEL, CART_MODEL, ...DRESSING_MODELS, ...LAND_MODELS,
+  TILE_MODEL, YARD_MODEL, MARKET_MODEL, TOWNHALL_MODEL, DOCKS_MODEL, SHIP_MODEL, SITE_MODEL, SCAFFOLD_MODEL, ...CRATE_MODELS,
+  ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES, FENCE_MODEL, CART_MODEL, ...DRESSING_MODELS, ...LAND_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];
 

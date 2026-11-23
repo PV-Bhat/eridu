@@ -3,7 +3,7 @@ import { daylight } from "../src/city/daylight";
 import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, staticFrame } from "../src/city/frame";
 import { buildingLook, ROOFS, roofOf } from "../src/city/looks";
-import { addTrades, joinTile, landscape, pathTiles, seedOf } from "../src/city/land";
+import { addTrades, copyTrades, harbour, joinTile, landscape, pathTiles, route, seedOf } from "../src/city/land";
 import { emptyLayout, extendLayout, groundTiles, hexDistance, homeCell, layoutThrough, yardPosition } from "../src/city/layout";
 import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
@@ -201,7 +201,7 @@ describe("the city's state inside a day", () => {
     const plain = (model: string) => model.replace(/_(red|blue|yellow|green)$/, ""); // without the seat's roof colour
     const main = one.map((pieces) => plain(pieces[0]!.model));
     expect(main.slice(1)).toEqual(["building_grain", "building_grain", "trees_A_medium", "building_mine",
-      "building_windmill", "building_watermill", "building_blacksmith", "building_lumbermill"]);
+      "building_windmill", "building_watermill", "building_blacksmith", "building_workshop"]);
     expect(one[1]![0]!.gain).toBeUndefined(); // grain is gold
     expect(one[2]![0]!.gain).toBeDefined(); // flax is the same field, pulled to blue-green
     types.slice(1).forEach((_, k) => {
@@ -220,7 +220,7 @@ describe("traders", () => {
     // Announced on an earlier day: there before it opens, translucent. Open after today's open phase.
     expect(d.state(0).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", false], ["t3", false]]);
     expect(d.state(d.after("open")).visits.map((v) => [v.visit.id, v.open])).toEqual([["t2", true], ["t3", false]]);
-    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "tent");
+    const wagon = (applied: number) => d.frame(applied).instances.filter((i) => i.model === "ship");
     expect(wagon(0).map((i) => i.ghost)).toEqual([true, true]);
     expect(wagon(d.after("actions")).map((i) => i.ghost)).toEqual([false, true]);
     expect(d.frame(d.after("actions")).labels.find((l) => l.key === "trader:t2")!.detail).toMatch(/buys bread at 7/);
@@ -495,11 +495,11 @@ describe("the land, the paths and the dressing", () => {
     // The land lies outside the settlement: no piece of it shares a hex with the settlement's ground.
     const ground = at(groundTiles(layout));
     expect(a.pieces.some((p) => ground.has(`${p.x},${p.z}`))).toBe(false);
-    // The river runs hex to hex, ends at the lake, and every one of its hexes has a river tile.
+    // The river runs hex to hex, ends at the sea, and every one of its hexes has a river tile.
     expect(a.river.length).toBeGreaterThan(8);
     a.river.slice(1).forEach((h, i) => expect(hexDistance(h[0], h[1], a.river[i]![0], a.river[i]![1])).toBe(1));
     const last = a.river[a.river.length - 1]!;
-    expect(a.lake.some((w) => hexDistance(w[0], w[1], last[0], last[1]) === 1)).toBe(true);
+    expect(a.sea.some((w) => hexDistance(w[0], w[1], last[0], last[1]) === 1)).toBe(true);
     expect(a.pieces.filter((p) => p.model.startsWith("hex_river_"))).toHaveLength(a.river.length);
     expect(a.pieces.some((p) => p.model.startsWith("cloud"))).toBe(false); // nothing that moves
   });
@@ -517,7 +517,7 @@ describe("the land, the paths and the dressing", () => {
     const early = addTrades(new Map(), events, PHASES_7, 3);
     expect([...early.keys()].sort()).toEqual(["S00|S05", "S02|plaza", "S04|gate"]);
     let before = new Set<string>();
-    for (const trades of [new Map([["S00|S05", 4]]), early, all, addTrades(new Map(all), give("S07", "S09", 500))]) {
+    for (const trades of [addTrades(new Map(), give("S00", "S05", 4)), early, all, addTrades(copyTrades(all), give("S07", "S09", 500))]) {
       const tiles = pathTiles(layout, trades), now = at(tiles);
       for (const k of before) expect(now.has(k)).toBe(true); // more trade only adds road
       expect(now.size).toBeGreaterThan(before.size);
@@ -525,7 +525,9 @@ describe("the land, the paths and the dressing", () => {
       for (const t of tiles) expect(["lane", "meadow", "yard", "door", "plaza"]).toContain(ground.get(`${t.x},${t.z}`));
       before = now;
     }
-    const worn = pathTiles(layout, addTrades(new Map(all), give("S07", "S09", 500)));
+    const worn = pathTiles(layout, addTrades(copyTrades(all), give("S07", "S09", 500)));
+    expect(all.get("S00|S03")).toMatchObject({ qty: 30, first: 1, kinds: ["give"], moved: { "S03>S00": { bread: 30 } } });
+    expect(all.get("S00|S03")!.qty).toBe(30); // adding to a copy leaves the original alone
     expect(Math.max(...worn.map((t) => t.wear))).toBe(2);
     expect(joinTile("road", 0b001001)).toEqual({ model: "hex_road_A", turn: 0 });
     for (let mask = 1; mask < 64; mask++) expect(joinTile("road", mask)).not.toBeNull(); // the pack has a tile for every join
@@ -535,13 +537,104 @@ describe("the land, the paths and the dressing", () => {
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
     const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, plain: true });
     const mine = (i: { x: number; z: number }) => [...layout.plots.values()].find((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
-    const dressing = f.instances.filter((i) => /^(fence|sack|barrel|flag)/.test(i.model));
-    expect(dressing.filter((i) => i.model.startsWith("flag_"))).toHaveLength(seats.length);
+    const dressing = f.instances.filter((i) => /^(fence|sack|barrel)/.test(i.model));
+    expect(f.instances.filter((i) => i.model.startsWith("unit_"))).toHaveLength(seats.length); // one pawn per agent
     expect(dressing.some((i) => i.model.startsWith("fence"))).toBe(true);
     // Each piece stands on the hex of a building that is there: it claims no other hex.
     for (const d of dressing) expect(mine(d)).toBeDefined();
     const taken = at([...layout.plots.values()]), yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
     const land = staticFrame(layout, 7).filter((i) => i.model !== "hex_grass" && i.model !== "building_dirt");
     for (const i of land) expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`)).toBe(false);
+  });
+});
+
+describe("the harbour, the carts and the agents", () => {
+  const seats = ["S00", "S01", "S02", "S03"];
+  const buildings = Object.fromEntries(seats.map((s, i) => [`b${i + 1}`, building(`b${i + 1}`, "house", { owner: s })]));
+  const layout = extendLayout(emptyLayout(seats), Object.values(buildings));
+  const seed = seedOf("a run");
+
+  it("puts the docks on the sea beside the meadow, with moorings near them and an offing far out", () => {
+    const land = landscape(layout, seed), port = harbour(layout, seed);
+    const sea = new Set(land.sea.map((h) => `${h[0]},${h[1]}`));
+    const ground = new Map(groundTiles(layout).map((t) => [`${t.q},${t.r}`, t.kind]));
+    expect(ground.get(`${port.gate[0]},${port.gate[1]}`)).toBe("meadow");
+    expect(sea.has(`${port.docks[0]},${port.docks[1]}`)).toBe(true);
+    expect(hexDistance(...port.gate, ...port.docks)).toBe(1);
+    expect(land.pieces.filter((p) => p.model === "building_docks_red")).toHaveLength(1);
+    expect(land.moorings.length).toBeGreaterThanOrEqual(3);
+    expect(land.offing.length).toBeGreaterThanOrEqual(2);
+    for (const h of [...land.moorings, ...land.offing]) expect(sea.has(`${h[0]},${h[1]}`)).toBe(true);
+    const far = (h: readonly [number, number]) => hexDistance(h[0], h[1], ...port.docks);
+    expect(Math.max(...land.moorings.slice(0, 3).map(far))).toBeLessThan(Math.min(...land.offing.map(far)));
+    expect(harbour(layout, seedOf("another run")).docks).not.toEqual(port.docks); // the seed picks the side
+    // A path to the gate ends at the docks, and its road stops on the shore.
+    const walk = route(layout, "S01", "gate", seed)!;
+    expect(walk[walk.length - 1]).toEqual(port.docks);
+    const road = pathTiles(layout, addTrades(new Map(), [flow("S01", "actions", { cause: "sale", item: "bread", qty: -2, visit: "t1" })]), seed);
+    expect(road.some((t) => sea.has(`${t.q},${t.r}`))).toBe(false);
+    expect(road.some((t) => t.q === port.gate[0] && t.r === port.gate[1])).toBe(true);
+  });
+
+  it("keeps a trader's ship out at sea until the visit opens, then moors it, one ship per visit", () => {
+    const traders = { t1: { id: "t1", announce: 0, open: 0, close: 3, price: { bread: 7 }, quota: { bread: 10 }, sold: {} },
+      t2: { id: "t2", announce: 0, open: 2, close: 4, price: { cloth: 9 }, quota: {}, sold: {} } };
+    const prev = snap({ buildings, traders }), snapshot = snap({ day: 1, buildings, traders });
+    const state = dayState({ day: 1, prev, snapshot, events: [], phases: PHASES, applied: 0 });
+    const anchors = cityAnchors(layout, state, state, seed);
+    const ships = cityFrame({ layout, anchors, state }).instances.filter((i) => i.model === "ship");
+    expect(ships.map((i) => i.ghost)).toEqual([false, true]);
+    expect([ships[0]!.x, ships[0]!.z]).toEqual([anchors.stall.get("t1")![0], anchors.stall.get("t1")![2]]);
+    expect([ships[1]!.x, ships[1]!.z]).toEqual([anchors.offing.get("t2")![0], anchors.offing.get("t2")![2]]);
+    expect(anchors.stall.get("t1")).not.toEqual(anchors.stall.get("t2"));
+  });
+
+  it("sends goods by cart along the path, and what comes back as an icon in the air", () => {
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const anchors = cityAnchors(layout, state, state, seed);
+    const points = (a: string, b: string) => {
+      const list = route(layout, a, b, seed)!.map((h) => [h[0] * 2 + h[1], 0, h[1]] as const);
+      return a < b ? list : list.reverse();
+    };
+    const events = [flow("S02", "actions", { cause: "give", item: "bread", qty: -5, counterpart: "S00" }),
+      flow("S00", "actions", { cause: "give", item: "bread", qty: 5, counterpart: "S02" }),
+      flow("S01", "actions", { cause: "sale", item: "bread", qty: -2, visit: "t1" }), flow("S01", "actions", { cause: "sale", item: "coin", qty: 14, visit: "t1" }),
+      flow("S03", "actions", { cause: "escrow_in", item: "cloth", qty: -1, order: "o1" })];
+    const flows = dayFlows(events, PHASES, anchors, {}, { way: points, cart: (from, to) => `${from}>${to}` });
+    expect(flows.particles.map((p) => p.way?.cart)).toEqual(["S02>S00", "S01>gate", undefined, "S03>plaza"]);
+    const gift = flows.particles[0]!, at: { x: number; y: number; z: number; yaw?: number } = { x: 0, y: 0, z: 0 };
+    // The cart starts at the sender's yard and ends at the receiver's: the path, walked the sender's way.
+    const way = gift.way!.points;
+    expect(way[0]).toEqual(points("S02", "S00")[0]);
+    expect(way).toEqual([...points("S00", "S02")].reverse());
+    expect(particleAt(gift, gift.start + gift.span * 0.5, at)).toBeGreaterThan(0);
+    expect(at.yaw).toBeDefined();
+    expect(way.some((p, i) => i > 0 && Math.min(p[0], way[i - 1]![0]) - 1e-6 <= at.x && at.x <= Math.max(p[0], way[i - 1]![0]) + 1e-6)).toBe(true);
+    expect(particleAt(gift, gift.start + gift.span * 0.5, { x: 0, y: 0, z: 0 })).toBe(particleAt(gift, gift.start + gift.span * 0.5, at)); // the clock alone
+    expect(dayFlows(events, PHASES, anchors).particles.every((p) => !p.way)).toBe(true); // without carts: icons, as before
+  });
+
+  it("stands a pawn per agent on its own hex, lays it down see-through while the agent sleeps, and rings it when woken or failed", () => {
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const anchors = cityAnchors(layout, state, state, seed);
+    const f = cityFrame({ layout, anchors, state, asleep: new Set(["S01"]), woken: new Set(["S02"]), failed: new Set(["S03"]),
+      holdings: { S00: { bread: 12, grain: 3 } } });
+    const pawns = f.instances.filter((i) => i.model.startsWith("unit_"));
+    expect(pawns.map((p) => !!p.lying)).toEqual([false, true, false, false]); // asleep: on its side and see-through
+    expect(pawns.every((p) => !p.ghost)).toBe(true); // awake: upright and solid
+    // The pawn stands alone: its hex is the district's agent hex, and no building is ever placed there.
+    const full = extendLayout(emptyLayout(seats), Array.from({ length: 200 }, (_, i) => ({ id: `x${i + 1}`, owner: seats[i % 4]! })));
+    const posts = new Set(groundTiles(full).filter((t) => t.kind === "post").map((t) => `${t.x},${t.z}`));
+    expect(posts.size).toBe(seats.length);
+    for (const p of pawns) expect(posts.has(`${p.x},${p.z}`)).toBe(true);
+    for (const plot of full.plots.values()) expect(posts.has(`${plot.x},${plot.z}`)).toBe(false);
+    expect(f.labels.find((l) => l.key === "pawn:S01")).toMatchObject({ title: "Agent-2", detail: "asleep" });
+    expect(pawns.map((p) => p.model)).toEqual(seats.map((s) => `unit_${seatRoof(layout, s)!.roof}_full`));
+    expect(f.instances.filter((i) => i.model === "_ring").map((r) => r.tint)).toEqual([0xe2b739, 0xb3261e]);
+    // A pile says its exact quantity, and the yard opens the agent's stock.
+    expect(f.labels.find((l) => l.key === "pile:S00:bread")).toMatchObject({ title: "Agent-1", detail: "12 bread" });
+    expect(f.labels.find((l) => l.key === "pile:S00:grain")!.detail).toBe("3 grain");
+    expect(f.labels.some((l) => l.key === "yard:S00")).toBe(true);
+    expect(f.labels.some((l) => l.key.startsWith("pile:S01"))).toBe(false);
   });
 });

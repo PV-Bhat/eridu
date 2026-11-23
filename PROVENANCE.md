@@ -22,7 +22,7 @@ Eridu starts from code written for Agent-Market, the owner's earlier private pro
 
 | Path | Source | Licence |
 |---|---|---|
-| `viewer/assets/kaykit-medieval-hexagon/` | KayKit Medieval Hexagon Pack 1.0 (free edition) by Kay Lousberg, www.kaylousberg.com | CC0 1.0 (`License.txt`). Only the 31 GLTF models the City uses and their shared texture are kept. The viewer credits the author. |
+| `viewer/assets/kaykit-medieval-hexagon/` | KayKit Medieval Hexagon Pack 1.0 by Kay Lousberg, www.kaylousberg.com: the free edition, and the EXTRA edition bought by the owner (ship, merchant cart, horses A to C, coloured carts and pawns, workshops, town hall, docks, haybale, boat) | CC0 1.0 (`License.txt`, the same in both editions). Only the models the City loads (116) and the shared texture are kept. Kay Lousberg asks buyers not to resell unmodified copies; the repository is private. The viewer credits the author. |
 | `viewer/assets/kaykit-resource-bits/` | KayKit Resource Bits 1.0 (free edition) by Kay Lousberg | CC0 1.0 (`License.txt`). Only the 22 models used for stockpiles, their texture and the preview sheet are kept. |
 | `viewer/assets/icons/` | Drawn for Eridu by the owner with GPT image generation (19 icons: 9 goods, 10 status) | The owner's. Scaled from 1024 px to 128 px; `viewer/src/icons.tsx` serves them. |
 

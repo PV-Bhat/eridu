@@ -118,7 +118,7 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "note": "", "subscribe": [],
                                "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": [], "auto": A.new_auto()}
-        if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
+        if state["switches"].get("thrift") and state["switches"].get("sleep"):  # E7: a direct or group message wakes a sleeper, at low effort
             state["seat"][name]["auto"]["wake_policy"] = dict(A.DEFAULT_WAKE_POLICY)
         if state["switches"].get("machines"):                # E10: per-seat economic machine state
             state["seat"][name]["auto"]["machine"] = M.new_machine()
@@ -1311,6 +1311,8 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
             lookup_events.append((seat, steps, cost, targets))
     for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]
+        if A.on(state, "machines") and seat in awake:
+            M.restore_wake(state, seat)
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost and not t.get("free_wake"):
             state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged

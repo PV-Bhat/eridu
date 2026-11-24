@@ -159,13 +159,83 @@ def test_policy_type_errors_are_refused_with_the_step_and_types(policy, reason):
     assert refusals(state, A1) == ([f"refused machine: {reason}"] if reason else [])
 
 
-def test_another_agents_signal_is_typed_by_its_definition():
-    state = save({A2: machine([{"name": "n", "kind": "computed", "expr": ["stock", "bread"]}])})
-    state = save({A1: machine([{"name": "y", "kind": "computed", "expr": ["not", ["sig", "Agent-2/n"]]}])}, state)
-    assert refusals(state, A1) == ['refused machine: computed signal \'y\': not: argument 1 must be a boolean, but '
-                                   '["sig","Agent-2/n"] gives an integer']
-    state = save({A1: machine([{"name": "y", "kind": "computed", "expr": [">", ["sig", A2, "n"], 3]}])}, state)
-    assert refusals(state, A1)[1:] == []
+def test_check_types_handles_renaming_a_signal_or_policy_twice_in_one_patch():
+    # Create then rename in one signals.set, and create then rename in one policies.set.
+    state = save({A1: machine(
+        [{"name": "tmp", "kind": "latch"}, {"id": "tmp", "name": "ready", "kind": "counter"}],
+        [{"name": "p_tmp", "when": True, "do": [["post", "a"]]},
+         {"id": "p_tmp", "name": "p_ready", "when": True, "do": [["post", "b"]]}],
+    )})
+    assert refusals(state, A1) == []
+    state = E.resolve_day(E.open_day(state), {})[0]
+    assert M.resolve_signal(state, A1, "ready")[0] == "s1"
+    assert M.resolve_policy(state, A1, "p_ready")[0] == "p1"
+    # Edit existing s1/p1 twice under different names in one patch; type checking still catches errors cleanly.
+    bad = save({A1: machine(
+        [{"id": "s1", "name": "bread_low", "kind": "latch"},
+         {"id": "s1", "name": "low_bread", "kind": "counter"}],
+        [{"id": "p1", "name": "p_old", "when": True, "do": [["post", "a"]]},
+         {"id": "p1", "name": "p_new", "when": ["sig", "low_bread"], "do": [["post", "b"]]}],
+    )}, state)
+    assert refusals(bad, A1) == ["refused machine: policy 'p_new' when: the condition must be a boolean, but "
+                                 '["sig","low_bread"] gives an integer']
+
+
+def test_cross_agent_signal_reads_are_bool_or_int_and_order_independent():
+    state = save({A2: machine([{"name": "need_bread", "kind": "latch"}])})
+    state, _ = E.resolve_day(E.open_day(state), {})
+    # Same-day kind migration succeeds regardless of whether the reader or the signal owner acts first.
+    for order in ([A1, A2, A3, A4], [A2, A1, A3, A4]):
+        opened = E.open_day(state)
+        opened["today"]["order"] = list(order)
+        closed, _ = E.resolve_day(opened, {
+            A2: machine([{"name": "need_bread", "kind": "counter"}]),
+            A1: machine([{"name": "want_int", "kind": "computed", "expr": [">", ["sig", A2, "need_bread"], 0]},
+                         {"name": "want_bool", "kind": "computed", "expr": ["not", ["sig", "Agent-2/need_bread"]]}]),
+        })
+        assert refusals(closed) == [], order
+    # String mistakes on another agent's signal are still refused.
+    bad = save({A1: machine([{"name": "bad", "kind": "computed", "expr": ["stock", ["sig", "Agent-2/need_bread"]]}])},
+               state)
+    assert refusals(bad, A1) == ['refused machine: computed signal \'bad\': stock: argument 1 must be a string, '
+                                 'but ["sig","Agent-2/need_bread"] gives a boolean or an integer']
+
+
+@pytest.mark.parametrize("step,substr", [
+    (["pulse", "duty"], "is a latch, not a pulse"),
+    (["add_signal", "duty", 1], "is a latch, not a counter"),
+    (["set_signal", "ping", True], "is a pulse, not a latch or counter"),
+    (["add_signal", "ping", 1], "is a pulse, not a counter"),
+    (["pulse", "steps"], "is a counter, not a pulse"),
+    (["clear_signal", "calc"], "computed signal 'calc' cannot be written"),
+    (["set_signal", "calc", 1], "computed signal 'calc' cannot be written"),
+    (["pulse", "calc"], "computed signal 'calc' cannot be written"),
+    (["set_signal", "Agent-2/duty", True], "cannot write another agent's signal"),
+    (["pulse", "Agent-2/ping"], "cannot write another agent's signal"),
+    (["clear_signal", "Agent-2/steps"], "cannot write another agent's signal"),
+])
+def test_check_step_enforces_write_rules_and_owner_only(step, substr):
+    sigs = [{"name": "duty", "kind": "latch"}, {"name": "ping", "kind": "pulse"},
+            {"name": "steps", "kind": "counter"},
+            {"name": "calc", "kind": "computed", "expr": ["stock", "bread"]}]
+    state = save({A1: machine(sigs, [{"name": "p", "when": True, "do": [step]}])})
+    got = refusals(state, A1)
+    assert len(got) == 1 and substr in got[0], got
+
+
+def test_changing_a_signal_kind_rechecks_policies_that_only_write_it():
+    state = save({A1: machine([{"name": "x", "kind": "latch"}],
+                              [{"name": "w", "when": True, "do": [["set_signal", "x", True]]}])})
+    assert refusals(state) == []
+    state = E.resolve_day(E.open_day(state), {})[0]
+    bad = save({A1: {"settings": {"machine": {"signals": {"set": [{"name": "x", "kind": "counter"}]}}}}}, state)
+    assert refusals(bad, A1) == [
+        "refused machine: policy 'w' do step 0: set_signal: argument 2 must be an integer, "
+        "but true gives a boolean (it writes a signal this save changes)"
+    ]
+    bad2 = save({A1: {"settings": {"machine": {"signals": {"set": [
+        {"name": "x", "kind": "computed", "expr": [">", ["stock", "bread"], 0]}]}}}}}, state)
+    assert len(refusals(bad2, A1)) == 1 and "computed signal 'x' cannot be written" in refusals(bad2, A1)[0]
 
 
 def test_changing_a_signal_rechecks_the_agents_own_readers():
@@ -247,6 +317,30 @@ def test_the_type_check_is_charged_to_the_save(monkeypatch):
     monkeypatch.setattr(M, "check_types", lambda *a, **k: None)
     _, without = E.play_day(game(), plan)
     assert work(with_check)[0] - work(without)[0] == 4         # +, ["stock", "bread"], "bread", 1
+
+
+def test_type_check_charges_reference_extraction_and_enforces_work_ceiling(monkeypatch):
+    sigs = [{"name": "s_0", "kind": "latch"}] + [
+        {"name": f"s_{i}", "kind": "computed", "expr": ["sig", f"s_{i - 1}"]} for i in range(1, 16)
+    ]
+    state = E.resolve_day(E.open_day(save({A1: machine(sigs)})), {})[0]
+    edit = {A1: machine([{"name": "other", "kind": "latch"}])}
+    _, ev_full = E.play_day(state, edit)
+    work_full = [e["data"]["eval_nodes"] for e in ev_full if e["type"] == "machine_work"][0]
+    monkeypatch.setattr(M, "check_types", lambda *a, **k: None)
+    _, ev_skip = E.play_day(state, edit)
+    work_skip = [e["data"]["eval_nodes"] for e in ev_skip if e["type"] == "machine_work"][0]
+    # Each of the 15 unsaved computed signals has a 2-node expr ["sig", ...]; ref extraction charges them all.
+    assert work_full - work_skip >= 30
+    monkeypatch.undo()
+    # The allowance is derived from program size (records x (2 + 2 x the seat's daily share)); with a share of 0
+    # it is 2 per record, which this edit's reference extraction alone exceeds.
+    # Changing s_0's kind re-checks the whole chain of 15 computed signals that read it (references, then types).
+    # Validate with the real share, then check types with a share of 0, so only the type check's own allowance binds.
+    changes = {"signals": M.validate_signal_patch(state, A1, {"set": [{"name": "s_0", "kind": "counter"}]})}
+    monkeypatch.setattr(M, "seat_node_budget", lambda state_or_n: 0)
+    with pytest.raises(M.InvalidMachine, match="type-check allowance"):
+        M.check_types(state, A1, changes)
 
 
 # ---------------------------------------------------------------- 3. runtime breaks wake the owner
@@ -379,6 +473,36 @@ def test_refused_operators_are_checked():
     assert sig["broken"] and sig["error"] == "refused: no policy 'nope' in your program"
 
 
+def test_refused_operators_use_binary_search_on_sorted_day_lists():
+    class CountingDays:
+        def __init__(self, items):
+            self._items = items
+            self.reads = 0
+
+        def __len__(self):
+            return len(self._items)
+
+        def __getitem__(self, i):
+            self.reads += 1
+            return self._items[i]
+
+        def __iter__(self):
+            for x in self._items:
+                self.reads += 1
+                yield x
+
+    state = E.open_day(machines_game(days=200))
+    state["day"] = 100
+    m = state["seat"][A1]["auto"]["machine"]
+    days = CountingDays(list(range(1, 101)))                      # 100 refused days, including today (day 100)
+    m["refused"] = {"p1": days}
+    ctx = M.EvalContext(state, A1)
+    assert M.evaluate(["refused", "p1", 1], ctx) == 1             # day 99 only (not today)
+    assert M.evaluate(["refused_all", 10], ctx) == 10             # days 90..99
+    assert days.reads < 40                                        # O(log D), not O(D) linear scans (would be 200)
+    assert M.evaluate(["refused", "p1", 200], ctx) == 99          # days 1..99 (excludes today)
+
+
 def problems(wake):
     """The problem lines: the top of "Your machine", before its nodes line."""
     return wake.prompt.split("## Your machine\n", 1)[1].split("\nnodes used yesterday", 1)[0].splitlines()
@@ -395,11 +519,41 @@ def test_problems_since_the_last_wake_are_grouped_with_counts_and_days():
     opened = E.open_day(state)                                    # day 5: awake again
     lines = problems(W.render(opened, A1))
     assert lines[:2] == ["Problems since your last wake (day 1):",
-                         "g1 (p1): refused 3 times (d2-d4): you have less than 50 furniture"]
+                         "g1 (p1): refused 3 times (d2-d4): step 0: you have less than 50 furniture"]
     state = E.resolve_day(opened, {A1: {}})[0]
     lines = problems(W.render(E.open_day(state), A1))             # day 6: only day 5's refusal
     assert lines[:2] == ["Problems since your last wake (day 5):",
-                         "g1 (p1): refused once (d5): you have less than 50 furniture"]
+                         "g1 (p1): refused once (d5): step 0: you have less than 50 furniture"]
+
+
+def test_step_zero_problem_keeps_its_prefix_and_does_not_merge_with_when_failure():
+    m = M.new_machine()
+    M._note_problem(m, "p1", "rule", 10, {"outcome": "refused", "failed_step": None,
+                                          "reason": "daily evaluation budget exceeded"}, None)
+    M._note_problem(m, "p1", "rule", 11, {"outcome": "refused", "failed_step": 0,
+                                          "reason": "daily evaluation budget exceeded"}, None)
+    groups = m["problems"]["groups"]
+    assert len(groups) == 2
+    assert [g["reason"] for g in groups] == [
+        "daily evaluation budget exceeded",
+        "step 0: daily evaluation budget exceeded",
+    ]
+
+
+def test_problems_and_woke_day_survive_a_failed_wake():
+    plan = machine([], [{"name": "g1", "when": True, "do": GIVE_TOO_MUCH}])
+    plan["sleep"] = {"until": 5}
+    state = E.play_day(machines_game(), {A1: plan})[0]
+    for _ in (2, 3, 4):
+        state = E.resolve_day(E.open_day(state), {})[0]
+    opened = E.open_day(state)                                    # day 5: wake fails, day still commits
+    assert A1 in opened["today"]["awake"]
+    state = E.resolve_day(opened, {s: {} for s in opened["today"]["awake"] if s != A1}, failed=[A1])[0]
+    lines = problems(W.render(E.open_day(state), A1))             # day 6: must still show d2-d5 since day 1
+    assert lines[:2] == [
+        "Problems since your last wake (day 1):",
+        "g1 (p1): refused 4 times (d2-d5): step 0: you have less than 50 furniture",
+    ]
 
 
 def test_a_quiet_program_says_none_and_the_list_is_never_cut():
@@ -426,6 +580,39 @@ def test_the_agent_that_got_there_first_is_named():
     assert "needs no more bread" in texts[loser][0] and f"{winner} got there first" in texts[loser][0]
 
 
+def test_got_there_first_names_the_last_deliverer_and_normalizes_numeric_order_refs():
+    # Order o1 needs 10 bread: A2 delivers 2, A3 takes the remaining 8; A1's policy uses bare numeric ref "1".
+    state = machines_game()
+    for s in (A1, A2, A3):
+        state["seat"][s]["stock"]["bread"] = 30
+    state = E.play_day(state, {A1: machine([], [{"name": "deliver_one", "when": True,
+                                                 "do": [["deliver", "1", "bread", 5]]}])})[0]
+    opened = E.open_day(state)
+    opened["today"]["order"] = [A2, A3, A1, A4]
+    state = E.resolve_day(opened, {
+        A2: {"actions": [["deliver", "o1", "bread", 2]]},
+        A3: {"actions": [["deliver", "o1", "bread", 8]]},
+    })[0]
+    lines = problems(W.render(E.open_day(state), A1))
+    assert any("o1 needs no more bread; Agent-3 got there first" in l for l in lines), lines
+
+    # When A2 delivers 2 and A1 itself fills the remaining 8 on o2, A1's later policy must not blame A2.
+    state2 = machines_game()
+    for s in (A1, A2):
+        state2["seat"][s]["stock"]["bread"] = 30
+    state2 = E.play_day(state2, {A1: machine([], [{"name": "deliver_two", "when": True,
+                                                   "do": [["deliver", "o2", "bread", 5]]}])})[0]
+    opened2 = E.open_day(state2)
+    opened2["today"]["order"] = [A2, A1, A3, A4]
+    state2 = E.resolve_day(opened2, {
+        A2: {"actions": [["deliver", "o2", "bread", 2]]},
+        A1: {"actions": [["deliver", "o2", "bread", 8]]},
+    })[0]
+    lines2 = problems(W.render(E.open_day(state2), A1))
+    hit = [l for l in lines2 if l.startswith("deliver_two")]
+    assert hit and "o2 needs no more bread" in hit[0] and "got there first" not in hit[0]
+
+
 def test_the_action_budget_line_reports_the_ask():
     gives = [{"name": f"give_{i}", "when": True, "do": [["give", A2, "timber", 1]]} for i in range(7)]
     state = E.play_day(machines_game(), {A1: machine([], gives)})[0]
@@ -434,7 +621,7 @@ def test_the_action_budget_line_reports_the_ask():
     assert lines[-1] == ("2 policies found no actions left on 1 day (d2); on those days your program asked for 7 "
                          "economic actions a day and had 5 left for policies; you have 3 shared + 2 policy-only "
                          "actions a day")
-    assert "give_5 (p6): refused once (d2): no actions left" in lines
+    assert "give_5 (p6): refused once (d2): step 0: no actions left" in lines
 
 
 # ---------------------------------------------------------------- 5. the no-sleep arm (machines_awake)
@@ -449,6 +636,14 @@ def test_the_no_sleep_preset_differs_from_machines_only_in_sleep():
     W.A.check_switches({**W.A.SWITCHES, **AWAKE})
     with pytest.raises(ValueError, match="thrift needs sleep"):           # without machines, thrift still needs sleep
         W.A.check_switches({**W.A.SWITCHES, **PRESETS["thrift"], "sleep": False, "routing": False})
+
+
+def test_no_sleep_preset_leaves_wake_policy_unset_while_older_presets_keep_it():
+    awake_state = E.new_state(SEATS, 5, days=5, switches=AWAKE)
+    assert all(awake_state["seat"][s]["auto"]["wake_policy"] is None for s in SEATS)
+    for preset in ("thrift", "machines"):
+        st = E.new_state(SEATS, 5, days=5, switches=PRESETS[preset])
+        assert all(st["seat"][s]["auto"]["wake_policy"] == W.A.DEFAULT_WAKE_POLICY for s in SEATS)
 
 
 def test_the_no_sleep_manual_never_mentions_sleeping():

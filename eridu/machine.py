@@ -9,6 +9,7 @@ The settlement's daily evaluation budget (`NODE_BUDGET_PER_DAY`, divided evenly 
 stays around 500 ms/day at any seat count and keeps audit replay fast.
 """
 
+from bisect import bisect_left
 import json
 import re
 from dataclasses import dataclass, field
@@ -483,24 +484,15 @@ def infer_type(expr, read, charge=None):
 
 class _TypeEnv:
     """Signal read types for one agent's save: its own signals as they will be tomorrow, and other agents' signals
-    as they are now and as their saved edits will make them tomorrow (either may run, so a read gives both)."""
+    as boolean-or-integer so cross-agent checks never depend on random turn order while still catching string errors."""
 
     MAX_DEPTH = 40           # computed signals read through computed signals; deeper reads count as boolean/integer
 
-    def __init__(self, state, seat, own_signals, charge=None):
+    def __init__(self, state, seat, own_signals, own_ids=None, charge=None):
         self.state, self.seat, self.charge = state, seat, charge
         self.seat_map = {s.casefold(): s for s in state["seats"]}
-        self.tables = {}
-        for owner in state["seats"]:
-            m = state["seat"][owner]["auto"].get("machine")
-            if owner == seat:
-                self.tables[owner] = [own_signals]
-            elif m:
-                tables = [m["signals"]]
-                patch = (m["pending_patch"] or {}).get("signals")
-                if patch:
-                    tables.append(_signals_after(state, owner, patch))
-                self.tables[owner] = tables
+        self.own_signals = own_signals
+        self.own_ids = own_ids if own_ids is not None else {sig["name"]: sid for sid, sig in own_signals.items()}
         self.memo, self.active, self.depth = {}, set(), 0
 
     def reader(self, default_seat):
@@ -509,7 +501,7 @@ class _TypeEnv:
                 return _TB
             if len(args) == 2:
                 if not isinstance(args[0], str):
-                    return ANY_TYPE                 # ["this_seat"]: any agent's signal of that name
+                    return _TBI                     # ["this_seat"]: any agent's signal holds a boolean or integer
                 owner, name = args
             else:
                 owner, name = args[0].split("/", 1) if "/" in args[0] else (default_seat, args[0])
@@ -518,48 +510,39 @@ class _TypeEnv:
 
     def signal(self, owner_raw, name, op):
         owner = self.seat_map.get(owner_raw.strip().lstrip("@").casefold())
-        found = frozenset()
-        for k, table in enumerate(self.tables.get(owner, ())):
-            sid = name if name in table else next((x for x, sig in table.items() if sig["name"] == name), None)
-            if sid is None:
-                return ANY_TYPE                     # missing in one version: it reads as missing, never a type error
-            sig = table[sid]
-            kind = sig["kind"]
-            if kind in ("latch", "pulse"):
-                found |= _TB
-            elif kind == "counter":
-                found |= _TI
-            elif op == "prev":
-                found |= _TBI                       # a new computed signal's first prev is false
-            else:
-                found |= self.computed(owner, k, sid, sig)
-        return found or ANY_TYPE
+        if owner is None:
+            return ANY_TYPE                         # unknown seat: reads as missing, never a type error
+        if owner != self.seat:
+            return _TBI                             # another agent's signal: bool or int, independent of turn order
+        sid = name if name in self.own_signals else self.own_ids.get(name)
+        if sid is None:
+            return ANY_TYPE                         # missing signal: reads as missing, never a type error
+        sig = self.own_signals[sid]
+        kind = sig["kind"]
+        if kind in ("latch", "pulse"):
+            return _TB
+        if kind == "counter":
+            return _TI
+        if op == "prev":
+            return _TBI                             # a new computed signal's first prev is false
+        return self.computed(sid, sig)
 
-    def computed(self, owner, k, sid, sig):
-        key = (owner, k, sid)
-        if key in self.memo:
-            return self.memo[key]
-        if key in self.active or self.depth >= self.MAX_DEPTH:
+    def computed(self, sid, sig):
+        if sid in self.memo:
+            return self.memo[sid]
+        if sid in self.active or self.depth >= self.MAX_DEPTH:
             return _TBI
-        self.active.add(key)
+        self.active.add(sid)
         self.depth += 1
         try:
-            types = infer_type(sig["expr"], self.reader(owner), self.charge) & _TBI
+            types = infer_type(sig["expr"], self.reader(self.seat), self.charge) & _TBI
         except InvalidExpr:
             types = frozenset()
         finally:
-            self.active.discard(key)
+            self.active.discard(sid)
             self.depth -= 1
-        self.memo[key] = types or ANY_TYPE          # an always-broken signal reads as missing
-        return self.memo[key]
-
-
-def _signals_after(state, owner, patch):
-    """`owner`'s signals once a validated signals patch applies (a copy; nothing in the state changes)."""
-    m = state["seat"][owner]["auto"]["machine"]
-    view_m = {**m, "signals": dict(m["signals"])}
-    apply_signal_patch({"seat": {owner: {"auto": {"machine": view_m}}}}, owner, patch)
-    return view_m["signals"]
+        self.memo[sid] = types or ANY_TYPE          # an always-broken signal reads as missing
+        return self.memo[sid]
 
 
 def _own_ref(raw_owner, seat):
@@ -567,10 +550,26 @@ def _own_ref(raw_owner, seat):
 
 
 def check_types(state, seat, changes, charge=None):
-    """Refuse a save whose new or changed signals and policies, or own ones that read a signal this save changes
-    (directly or through other own computed signals), hold a step that can never get a value of the type it needs.
-    Raises InvalidMachine with the first reason and the count of the others."""
+    """Refuse a save whose new or changed signals and policies, or own ones that read or write a signal this save
+    changes (directly or through other own computed signals), hold a step that can never get a value of the type it
+    needs or writes a signal incompatibly. Raises InvalidMachine with the first reason and the count of the others."""
+    used = 0
     m = state["seat"][seat]["auto"]["machine"]
+    # Derived like the linking allowance in graph(): each own signal and policy (after this save) carries at most one
+    # expression capped at the seat's daily share, and the check visits each node at most twice (references, then
+    # types). In the two 100-day runs (sol-machines-02, neon-machines-01) the largest save took 5,791 nodes.
+    records = (len(m["signals"]) + len(m["policies"])
+               + sum(len((changes.get(k) or {}).get("set") or ()) for k in ("signals", "policies")))
+    limit = records * (2 + 2 * seat_node_budget(state))
+
+    def bill(n):
+        nonlocal used
+        if charge:
+            charge(n)
+        used += n
+        if used > limit:
+            raise InvalidMachine(f"save check exceeded its type-check allowance of {limit:,} nodes")
+
     pending = {**(m["pending_patch"] or {}), **changes}
     view_m = {**m, "signals": dict(m["signals"]), "policies": dict(m["policies"]),
               "policy_order": list(m["policy_order"])}
@@ -580,38 +579,68 @@ def check_types(state, seat, changes, charge=None):
     if pending.get("policies"):
         apply_policies_patch(view, seat, pending["policies"])
     signals, policies = view_m["signals"], view_m["policies"]
-    env = _TypeEnv(state, seat, signals, charge)
-    read = env.reader(seat)
     sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
     pol_ids = {p["name"]: pid for pid, p in policies.items()}
-    saved_sigs = {sig_ids[item["name"]] for item in (changes.get("signals") or {}).get("set", ())}
-    saved_pols = {pol_ids[item["name"]] for item in (changes.get("policies") or {}).get("set", ())}
+    sig_sets = (changes.get("signals") or {}).get("set", ())
+    pol_sets = (changes.get("policies") or {}).get("set", ())
+    saved_sigs = ({sig_ids[item["name"]] for item in sig_sets if item["name"] in sig_ids}
+                  | {item["target"] for item in sig_sets if item["target"] in signals})
+    saved_pols = ({pol_ids[item["name"]] for item in pol_sets if item["name"] in pol_ids}
+                  | {item["target"] for item in pol_sets if item["target"] in policies})
 
-    def reads(exprs, refs):
-        return any(_own_ref(o, seat) and n in refs
-                   for e in exprs for o, n in signal_references(e, seat, {"sig", "prev"}))
+    def own_target(raw_owner, name):
+        if not _own_ref(raw_owner, seat):
+            return None
+        return name if name in signals else sig_ids.get(name)
 
-    # The signals whose type this save may change: the saved ones, then own computed signals that read them.
-    changed, grew = {ref for sid in saved_sigs for ref in (sid, signals[sid]["name"])}, True
-    while grew:
-        grew = False
+    def own_reads(exprs):
+        out = set()
+        for e in exprs:
+            for o, n in signal_references(e, seat, {"sig", "prev"}, charge=bill):
+                sid = own_target(o, n)
+                if sid is not None:
+                    out.add(sid)
+        return out
+
+    # The signals whose type this save may change: the saved ones, then own computed signals that read them
+    # (extracted once and propagated over a reverse adjacency list in O(V + E)).
+    changed = set(saved_sigs)
+    if changed:
+        dependents = {}
         for sid, sig in signals.items():
-            if sig["kind"] == "computed" and sid not in changed and reads([sig["expr"]], changed):
-                changed |= {sid, sig["name"]}
-                grew = True
+            if sig["kind"] == "computed" and sid not in changed:
+                for dep in own_reads([sig["expr"]]):
+                    dependents.setdefault(dep, []).append(sid)
+        if dependents:
+            work = deque(sorted(changed, key=_sig_num))
+            while work:
+                src = work.popleft()
+                bill(1)
+                for dst in dependents.get(src, ()):
+                    bill(1)
+                    if dst not in changed:
+                        changed.add(dst)
+                        work.append(dst)
 
+    env = _TypeEnv(state, seat, signals, sig_ids, bill)
+    read = env.reader(seat)
     errors = []
-    later = " (it reads a signal this save changes)"
+    read_note = " (it reads a signal this save changes)"
+    write_note = " (it writes a signal this save changes)"
     for sid in sorted(signals, key=_sig_num):
-        sig = signals[sid]
-        if sig["kind"] != "computed" or not (sid in saved_sigs or reads([sig["expr"]], changed)):
+        if sid not in changed:
             continue
-        note = "" if sid in saved_sigs else later
+        sig = signals[sid]
+        if sig["kind"] != "computed":
+            continue
+        note = "" if sid in saved_sigs else read_note
         try:
-            types = infer_type(sig["expr"], read, charge)
+            types = infer_type(sig["expr"], read, bill)
         except InvalidExpr as why:
+            env.memo.setdefault(sid, ANY_TYPE)
             errors.append(f"computed signal {sig['name']!r}: {why}{note}")
             continue
+        env.memo.setdefault(sid, (types & _TBI) or ANY_TYPE)
         if not types & _TBI:
             errors.append(f"computed signal {sig['name']!r}: its expression gives {type_words(types)}, "
                           f"never a boolean or an integer{note}")
@@ -619,12 +648,31 @@ def check_types(state, seat, changes, charge=None):
         pol = policies.get(pid)
         if pol is None:
             continue
-        exprs = [pol["when"]] + [e for b in ("do", "else") for step in pol[b] for e in _step_exprs(step)]
-        if not (pid in saved_pols or reads(exprs, changed)):
+        if pid in saved_pols:
+            note = ""
+        elif not changed:
             continue
-        note = "" if pid in saved_pols else later
+        else:
+            exprs = [pol["when"]] + [e for b in ("do", "else") for step in pol[b] for e in _step_exprs(step)]
+            reads_changed = bool(own_reads(exprs) & changed)
+            writes_changed = False
+            if not reads_changed:
+                for b in ("do", "else"):
+                    for step in pol[b]:
+                        if step[0].strip().lower() in WRITE_OPS:
+                            bill(1)
+                            ref = step[1]
+                            o, n = ref.split("/", 1) if "/" in ref else (seat, ref)
+                            if own_target(o, n) in changed:
+                                writes_changed = True
+                                break
+                    if writes_changed:
+                        break
+            if not (reads_changed or writes_changed):
+                continue
+            note = read_note if reads_changed else write_note
         try:
-            types = infer_type(pol["when"], read, charge)
+            types = infer_type(pol["when"], read, bill)
             if not types & _TB:
                 raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
                                   f"{type_words(types)}")
@@ -635,7 +683,7 @@ def check_types(state, seat, changes, charge=None):
             for branch in ("do", "else"):
                 for i, step in enumerate(pol[branch]):
                     where = f"{branch} step {i}"
-                    _check_step(step, read, signals, seat, charge)
+                    _check_step(step, read, signals, sig_ids, seat, bill)
         except InvalidExpr as why:
             errors.append(f"policy {pol['name']!r} {where}: {why}{note}")
     if errors:
@@ -654,7 +702,7 @@ def _step_exprs(step):
     return args[1:] if verb in ("flag", *WRITE_OPS) else args
 
 
-def _check_step(step, read, signals, seat, charge):
+def _check_step(step, read, signals, sig_ids, seat, charge):
     verb, args = step[0].strip().lower(), step[1:]
     if verb in ("priority", "raise_flag", "clear_flag"):
         return
@@ -667,33 +715,52 @@ def _check_step(step, read, signals, seat, charge):
         _check_arg(verb, 1, args[1], infer_type(args[1], read, charge), _TB)
         return
     if verb in WRITE_OPS:
-        if len(args) < 2:
-            return
-        found = infer_type(args[1], read, charge)
         owner, name = args[0].split("/", 1) if "/" in args[0] else (seat, args[0])
-        sid = name if name in signals else next((x for x, s in signals.items() if s["name"] == name), None)
-        if sid is None or not _own_ref(owner, seat):
+        if not _own_ref(owner, seat):
+            raise InvalidExpr(f"{verb}: cannot write another agent's signal {args[0]!r} (writes are owner-only)")
+        found = infer_type(args[1], read, charge) if len(args) >= 2 else None
+        sid = name if name in signals else sig_ids.get(name)
+        if sid is None:
             return
         kind = signals[sid]["kind"]
-        if kind == "latch" and verb == "set_signal":
-            _check_arg(verb, 1, args[1], found, _TB)
-        elif kind == "counter" and verb in ("set_signal", "add_signal"):
+        if kind == "computed":
+            raise InvalidExpr(f"{verb}: computed signal {args[0]!r} cannot be written")
+        if verb == "clear_signal":
+            return
+        if verb == "pulse":
+            if kind != "pulse":
+                raise InvalidExpr(f"pulse: signal {args[0]!r} is a {kind}, not a pulse")
+            return
+        if verb == "add_signal":
+            if kind != "counter":
+                raise InvalidExpr(f"add_signal: signal {args[0]!r} is a {kind}, not a counter")
             _check_arg(verb, 1, args[1], found, _TI)
+            return
+        if kind == "latch":
+            _check_arg(verb, 1, args[1], found, _TB)
+        elif kind == "counter":
+            _check_arg(verb, 1, args[1], found, _TI)
+        else:
+            raise InvalidExpr(f"set_signal: signal {args[0]!r} is a {kind}, not a latch or counter")
         return
     accepted = _ACTION_TYPES[verb]
     for i, arg in enumerate(args):
         _check_arg(verb, i, arg, infer_type(arg, read, charge), accepted[i])
 
 
-def signal_references(expr, default_seat, ops=_SIGNAL_READS):
+def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None):
     """Collect literal references from every branch. A null owner stands for this_seat."""
     refs = {}
     stack = [expr]
     while stack:
         item = stack.pop()
         if not isinstance(item, list) or not item:
+            if charge:
+                charge(1)
             continue
         op, args = item[0], item[1:]
+        if charge:
+            charge(1 + sum(1 for arg in args if not isinstance(arg, list)))
         if op in ops and args and isinstance(args[-1], str):
             name = args[-1]
             if len(args) == 1:
@@ -1325,7 +1392,8 @@ def _eval_eager(op, args, ctx, this_seat):
         else:
             lists = fails.values()
         day = state["day"]
-        return sum(1 for days in lists for x in days if day - n <= x < day)
+        start = day - n
+        return sum(bisect_left(days, day) - bisect_left(days, start) for days in lists)
 
     # Signals
     if op in ("sig", "prev", "rose"):
@@ -2301,7 +2369,7 @@ def _note_problem(m, pid, name, day, entry, first):
     if not days or days[-1] != day:
         days.append(day)
     step = entry.get("failed_step")
-    reason = (f"step {step}: " if step else "") + (entry.get("reason") or entry["outcome"])
+    reason = (f"step {step}: " if step is not None else "") + (entry.get("reason") or entry["outcome"])
     key = _DIGITS.sub("#", reason)
     problems = m.setdefault("problems", {"groups": [], "budget": []})
     group = next((g for g in problems["groups"] if g["pid"] == pid and g["key"] == key), None)
@@ -2322,17 +2390,18 @@ def _got_there_first(d, seat, verb, args, reason):
         return None
     target, good = args[0].strip().lower(), args[1].strip().lower()
     if verb == "deliver" and "needs no more" in reason:
-        kind, where = ("castle_progressed", None) if target == "castle" else ("commission_progressed", target)
+        kind, where = (("castle_progressed", None) if target == "castle"
+                       else ("commission_progressed", target if target.startswith("o") else f"o{target}"))
     elif verb == "sell" and "buys no more" in reason:
         kind, where = "trader_sale", target
     else:
         return None
-    for e in d.events:
+    for e in reversed(d.events):
         x = e["data"]
-        if e["seat"] in (None, seat) or e["type"] != kind or x.get("good") != good:
+        if e["type"] != kind or x.get("good") != good:
             continue
         if where is None or x.get("order", x.get("visit")) == where:
-            return e["seat"]
+            return None if e["seat"] in (None, seat) else e["seat"]
     return None
 
 
@@ -2345,6 +2414,20 @@ def note_wake(state):
             m["problems_shown"] = {"since": m.get("woke_day"),
                                    **(m.pop("problems", None) or {"groups": [], "budget": []})}
             m["woke_day"] = state["day"]
+
+
+def restore_wake(state, seat):
+    """Undo note_wake when `seat`'s wake failed so problems gathered before today are not lost."""
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m or "problems_shown" not in m:
+        return
+    shown = m.pop("problems_shown")
+    if shown.get("since") is None:
+        m.pop("woke_day", None)
+    else:
+        m["woke_day"] = shown["since"]
+    if shown.get("groups") or shown.get("budget"):
+        m["problems"] = {"groups": shown.get("groups", []), "budget": shown.get("budget", [])}
 
 
 def _context(state, seat, m, allowances, reader):

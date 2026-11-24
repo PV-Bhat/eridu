@@ -246,11 +246,14 @@ def _manual_machines(sw):
     castle_ops = ', ["castle_level"], ["castle_needs", good]' if halls_on else ""
     halls = " plus guild hall actions" if halls_on else ""
     castle_target = '|"castle"' if halls_on else ""
+    taken = ["the order"] + (["the castle's need"] if halls_on else []) \
+        + (["the trader's quota"] if sw.get("traders", "off") != "off" else [])   # only what this game has
+    taken_what = taken[0] if len(taken) == 1 else ", ".join(taken[:-1]) + " or " + taken[-1]
     failing = (f'\n7. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
                f' than 3 of your policy firings were refused yesterday. The wake policy {j["wake_failing"]} wakes you'
                ' at the next open after it turns on. To wake on lost races only, count one reason:'
-               f' {j["lost_races"]} turns on when more than 2 firings were refused yesterday because the order, the'
-               f" castle's need or the trader's quota was already taken, and {j['wake_races']} wakes you for it."
+               f' {j["lost_races"]} turns on when more than 2 firings were refused yesterday because {taken_what}'
+               f" was already taken, and {j['wake_races']} wakes you for it."
                if sw.get("sleep") else "")
     effort = " That wake runs at your wake policy's effort\n(low if it sets none)." if sw.get("thrift") else ""
     broke_wake = ("\nIf you are asleep when a signal of yours breaks, you are woken at the next open: once for that break, not"

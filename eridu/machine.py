@@ -2385,11 +2385,12 @@ _DIGITS = re.compile(r"\d+")
 # "other": everything else (evaluation budget, bad arguments, closed orders and traders, write errors, ...).
 REFUSAL_REASONS = ("taken", "no_actions", "cannot_afford", "listing", "broken", "other")
 _REASON_TEXTS = (
-    ("taken", re.compile(r" needs no more | buys no more |^castle level 1 is already complete$")),
+    ("taken", re.compile(r"^(?:o\d+|castle level 1) needs no more \S+$|^t\d+ buys no more \S+ today$"
+                         r"|^castle level 1 is already complete$")),
     ("no_actions", re.compile(r"^no actions left$")),
     ("cannot_afford", re.compile(r"^not enough to (build|upgrade) |^you have less than |^you have no "
                                  r"|would cross your reserves$")),
-    ("listing", re.compile(r" has no listing for |'s \S+ listing has nothing available$")),
+    ("listing", re.compile(r"^\S+ has no listing for \S+$|^\S+'s \S+ listing has nothing available$")),
     ("broken", re.compile(r"depends on a missing or broken signal$")),
 )
 

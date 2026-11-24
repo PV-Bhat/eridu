@@ -118,7 +118,7 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "note": "", "subscribe": [],
                                "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": [], "auto": A.new_auto()}
-        if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
+        if state["switches"].get("thrift") and state["switches"].get("sleep"):  # E7: a direct or group message wakes a sleeper, at low effort
             state["seat"][name]["auto"]["wake_policy"] = dict(A.DEFAULT_WAKE_POLICY)
         if state["switches"].get("machines"):                # E10: per-seat economic machine state
             state["seat"][name]["auto"]["machine"] = M.new_machine()
@@ -506,7 +506,7 @@ def _auto_settings(d, seat, settings):
     if "wake_policy" in settings:
         try:
             if not sw.get("sleep"):
-                raise A.Invalid("sleep is switched off")
+                raise A.Invalid("sleep is switched off" + ("; every agent wakes every day" if sw.get("machines") else ""))
             r = settings["wake_policy"]
             if r is None:
                 wake_pol = None
@@ -628,7 +628,8 @@ def _auto_reply(d, seat, reply):
     if "sleep" in reply:
         sl = reply["sleep"]
         if not sw.get("sleep"):
-            d.log(seat, "refused sleep: sleep is switched off")
+            d.log(seat, "refused sleep: sleep is switched off"
+                  + ("; every agent wakes every day" if sw.get("machines") else ""))
         elif sl is None:
             a["sleep_pending"] = None
         elif isinstance(sl, dict) and (sl.get("until") == "wake_policy" or (isinstance(sl.get("until"), int)
@@ -1310,6 +1311,8 @@ def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
             lookup_events.append((seat, steps, cost, targets))
     for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]
+        if A.on(state, "machines") and seat in awake:
+            M.restore_wake(state, seat)
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost and not t.get("free_wake"):
             state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged

@@ -717,6 +717,7 @@ function SeatCard({ seat, snap, data, day, arrows, onClose }: { seat: string; sn
       : cell.cell === "woke-checkin" ? "Free check-in after 10 days asleep"
         : cell.cell === "woke-signal" ? "Woke up early: one of its own signals rose"
         : cell.cell === "woke-policy" ? "Woke up early: one of its own policies asked to wake"
+        : cell.cell === "woke-error" ? `Woken early: its signal ${cell.wake?.signal ?? ""} broke the day before`
           : cell.cell.startsWith("woke-") ? `Woken early by ${cell.wake?.by ? A(cell.wake.by) : "a message"}` : "Awake";
   const stock = Object.entries(s?.stock ?? {}).filter(([, v]) => v > 0);
   const prog = programOf(snap, seat);

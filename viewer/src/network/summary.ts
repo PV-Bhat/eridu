@@ -12,7 +12,7 @@ import type { MachinePolicy, MachineSignal, Snapshot } from "../types";
 
 export type Cell =
   | "awake" | "asleep" | "woke-scheduled" | "woke-signal" | "woke-policy-message" | "woke-manual-message" | "woke-checkin"
-  | "woke-policy" | "failed" | "none";
+  | "woke-policy" | "woke-error" | "failed" | "none";
 
 /** One step's effect, read from its own child event: goods given, or a message sent to one seat. */
 export type Effect = { kind: "gift"; to: string; item: string; qty: number; verb?: "give" | "fill"; request?: string; eid?: string }
@@ -45,10 +45,10 @@ export interface Firing {
 }
 
 export interface Wake {
-  cause: "scheduled" | "signal" | "policy-message" | "manual-message" | "checkin" | "policy-action";
+  cause: "scheduled" | "signal" | "policy-message" | "manual-message" | "checkin" | "policy-action" | "program-error";
   policy?: string;        // the policy whose wake action woke the agent (E10)
   by?: string;            // the sender of the waking message
-  signal?: string;        // the rising signal
+  signal?: string;        // the rising signal, or (program-error) the signal that broke the day before
   message?: string;
   firing?: Firing;        // the sender's policy firing that sent the waking message
 }
@@ -431,6 +431,9 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         } else if (g.cause.startsWith("policy:")) {                // E10: a policy's wake action, the day before
           cell = "woke-policy";
           wake = { cause: "policy-action", policy: g.cause.slice("policy:".length) };
+        } else if (g.cause.startsWith("program_error:")) {         // E10: one of its signals broke the day before
+          cell = "woke-error";
+          wake = { cause: "program-error", signal: g.cause.slice("program_error:".length) };
         } else if (g.cause.startsWith("wake_policy:signal:")) {
           cell = "woke-signal";
           wake = { cause: "signal", signal: g.cause.slice("wake_policy:signal:".length) };
@@ -464,7 +467,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       if (failed.has(s)) cell = "failed";                       // the wake (and its cause) stays recorded
       if (cell === "asleep") t.asleep++;
       else if (cell !== "none") t.awake++;
-      if (wake && wake.cause !== "scheduled" && wake.cause !== "checkin") t.policyWakes++;
+      if (wake && wake.cause !== "scheduled" && wake.cause !== "checkin" && wake.cause !== "program-error") t.policyWakes++;
       const own = fired.filter((f) => f.seat === s);
       seatDays[s]!.push({ cell, wake, effort: effort.get(s) ?? "", fired: own.filter((f) => f.outcome === "applied").length,
         refused: own.filter((f) => f.outcome === "refused").length, lost: computeLost[s]![d] ?? 0 });

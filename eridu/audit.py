@@ -413,6 +413,13 @@ def _check_items(opened, seat, wake):
             m_own = opened["seat"][owner]["auto"].get("machine")
             _need(m_own is not None and pid in m_own["policies"], f"{seat}: machine policy {rest} does not exist")
             body = W.machine_policy_line(opened, owner, pid)
+        elif kind == "mbroke":                         # E10: a signal of the seat's that broke the day before
+            owner, _, sid = rest.partition(":")
+            _need(owner == seat, f"{seat}: shown another seat's broken signal {rest}")
+            m_own = opened["seat"][owner]["auto"].get("machine") or {}
+            brk = next((x for x in m_own.get("broke", ()) if x["signal"] == sid and x["day"] == opened["day"] - 1), None)
+            _need(brk is not None, f"{seat}: signal {rest} did not break the day before")
+            body = W.machine_broke_line(brk)
         elif kind == "msig_cat":
             owner, _, sid = rest.partition(":")
             _need(owner != seat, f"{seat}: catalog span {rest} names self")

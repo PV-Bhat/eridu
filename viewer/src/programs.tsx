@@ -393,6 +393,7 @@ function Wakes({ data, day, shown, onDay }: { data: RunData; day: number; shown:
         : w.cause === "policy-message" ? `a message from ${A(w.by ?? "?")}'s policy${w.firing ? ` ${w.firing.name ?? tailOf(w.firing.policy)}` : ""}`
           : w.cause === "manual-message" ? `a message by hand from ${A(w.by ?? "?")}`
             : w.cause === "policy-action" ? `its policy ${policyWord(data, d - 1, s, w.policy ?? "")}'s wake action (the day before)`
+            : w.cause === "program-error" ? `its signal ${signalWord(data, d - 1, s, w.signal ?? "")} broke (the day before)`
               : "the free check-in after ten days asleep";
       rows.push({ d, s, what });
     }

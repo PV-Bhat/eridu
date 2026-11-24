@@ -34,6 +34,9 @@ PRESETS["thrift0"] = {**PRESETS["full"], "thrift": True, "compute_price": 0}    
 PRESETS["machines"] = {**PRESETS["full"], "thrift": True, "value_first": True, "machines": True,   # E10: machines + value_first
                        "shared_actions": 3, "policy_actions": 2}       # the owner, 2026-11-24: 3 shared + 2 policy-only
 PRESETS["guild_halls"] = {**PRESETS["machines"], "guild_halls": True}           # E10: machines + castle L1 + guild halls
+# E10 (the owner, 2026-11-24): the no-sleep arm. Every agent wakes every day and still chooses its effort; routing
+# (where a sleeping day's grant goes) has no sleeping day to act on, so it is off too.
+PRESETS["machines_awake"] = {**PRESETS["machines"], "sleep": False, "routing": False}
 TERRA_CAP = {"seats": 10, "days": 6, "calls": 400}
 PROBE_SYSTEM = 'Reply with the JSON object {"actions": []} and nothing else.'
 

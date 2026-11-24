@@ -1,11 +1,14 @@
 import { render } from "preact";
-import { App } from "./app";
+import { App, type RunEntry } from "./app";
 import { Run } from "./load";
 import "./style.css";
 
-// ?run=<path under the repository> picks the export folder, for example ?run=runs/my-game/export
+// ?run=<path under the repository> picks the export folder, for example ?run=runs/my-game/export. With no ?run, or
+// ?run=latest, the viewer opens the newest run (a run in progress first), so one bookmark always shows the latest.
 const params = new URLSearchParams(location.search);
-const base = (params.get("run") ?? "viewer/fixtures/bot-run").replace(/^\/+|\/+$/g, "");
+const asked = (params.get("run") ?? "latest").replace(/^\/+|\/+$/g, "");
+let base = asked;
+let runs: RunEntry[] = [];
 const LIVE_SECONDS = 15; // a run in progress: look for newly committed days this often
 
 async function fetchText(path: string): Promise<string | null> {
@@ -13,8 +16,15 @@ async function fetchText(path: string): Promise<string | null> {
   return res.ok ? await res.text() : null;
 }
 
+async function listRuns(): Promise<RunEntry[]> {
+  try {
+    const res = await fetch("/runs.json", { cache: "no-store" });
+    return res.ok ? ((await res.json()) as RunEntry[]) : [];
+  } catch { return []; }
+}
+
 const root = document.getElementById("app")!;
-const show = (run: Run) => render(<App run={run} fetchText={fetchText} />, root);
+const show = (run: Run) => render(<App run={run} fetchText={fetchText} runs={runs} base={base} />, root);
 
 // A run in progress is opened again when its export has more committed days. A failed open (the live export
 // rewrites its folder) keeps the run on screen and tries again later.
@@ -33,7 +43,9 @@ function follow(run: Run) {
 }
 
 // A live export appears only after the run's first day: until then, say so and look again.
-function start() {
+async function start() {
+  runs = await listRuns();
+  if (asked === "latest") base = runs[0]?.base ?? "viewer/fixtures/bot-run";
   new Run(fetchText).open().then(
     (run) => { show(run); follow(run); },
     (err: unknown) => {

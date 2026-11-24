@@ -18,7 +18,10 @@ type Advanced = (typeof ADVANCED)[number];
 const DAY_SECONDS = 1.6; // the Network lens plays one day in this time; the City plays a day's phases
 const SPEEDS = [0.5, 1, 2, 4];
 
-export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
+/** One openable run, from the dev server's /runs.json (newest first, a run in progress first). */
+export interface RunEntry { base: string; name: string; live: boolean; status: string; committed_days: number; days: number }
+
+export function App({ run, fetchText, runs, base }: { run: Run; fetchText: FetchText; runs?: RunEntry[]; base?: string }) {
   const m = run.manifest;
   const phases = Array.isArray(m.phases) ? m.phases : [];
   const end = endClock(phases.length);
@@ -81,7 +84,17 @@ export function App({ run, fetchText }: { run: Run; fetchText: FetchText }) {
       <header class="top">
         <div class="brand">
           <h1>Eridu</h1>
-          <span class="run">{m.run_id} · {m.n} agents{m.status !== "complete" ? ` · ${m.status}` : ""}</span>
+          {runs && runs.length > 1 ? (
+            <select class="run" aria-label="Run" value={base}
+              onChange={(e) => { location.search = `?run=${(e.currentTarget as HTMLSelectElement).value}`; }}>
+              {!runs.some((r) => r.base === base) && <option value={base}>{m.run_id}</option>}
+              {runs.map((r) => (
+                <option value={r.base}>
+                  {r.name} · {r.status === "in progress" ? `live, day ${r.committed_days} of ${r.days}` : `${r.days} days`}
+                </option>
+              ))}
+            </select>
+          ) : <span class="run">{m.run_id} · {m.n} agents{m.status !== "complete" ? ` · ${m.status}` : ""}</span>}
         </div>
         <div class="lens" role="tablist" aria-label="View">
           {LENSES.map((l) => (

@@ -747,7 +747,7 @@ def _eval_eager(op, args, ctx, this_seat):
         lvl = _check_int(args[1], op) if len(args) == 2 else 1
         if not 1 <= lvl <= R.MAX_LEVEL:
             return False
-        price = R.cost("processor" if bt == "guild hall" else bt, lvl) if bt == "guild hall" else R.cost(bt, lvl)
+        price = R.cost(bt, lvl)
         for g, q in price.items():
             held = s["coin"] if g == "coin" else s["stock"][g]
             if held - int(ctx.reserves.get(g, 0)) < q:

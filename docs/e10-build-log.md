@@ -296,3 +296,15 @@ All 517 Python tests and 96 viewer tests passed. The viewer type check passed. A
 
 Regression tests cover the rising `low_bread` signal, the queued gift after a refused counter write, and the two-seat loop with a five-node budget per seat.
 `python -m pytest -q tests` passed all 526 tests.
+
+## Fix loop 2
+
+`can_afford` passes the guild hall name to `R.cost`, which already looks up the processor price. Four regression cases check both results at levels 1 and 2 in a computed signal and a rule's `when` condition. The day closes in each case.
+
+`python -m pytest -q tests` passed all 530 tests.
+
+### Noticed, not fixed
+
+- A wake rule can still accept a signal name removed or renamed in the same reply.
+- A later signal write can still take effect when an earlier write in the same rule conflicts or overflows.
+- With a game duration of `10**4300 - 1`, `["-", ["days"], -1]` crashes settle. Formatting the out-of-range result hits Python's 4,300-digit limit and raises `ValueError`.

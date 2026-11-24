@@ -4,10 +4,34 @@ import pytest
 
 from eridu import engine as E, machine as M, wake
 from tests.test_sol_review3_fixes import SEATS, game, machine
+from tools.run_game import PRESETS
 
 
 def rule(name, when, *steps, otherwise=()):
     return {"name": name, "when": when, "do": list(steps), "else": list(otherwise)}
+
+
+@pytest.mark.parametrize("level_args,bricks,expected", [
+    ([], 1, False), ([], 2, True), ([2], 5, False), ([2], 6, True),
+])
+def test_guild_hall_affordability_settles(level_args, bricks, expected):
+    seat = SEATS[0]
+    state = E.new_state(SEATS, 5, days=5, switches=PRESETS["guild_halls"])
+    expr = ["can_afford", "guild hall", *level_args]
+    state, _ = E.play_day(state, {seat: machine(
+        [{"name": "hall_affordable", "kind": "computed", "expr": expr}],
+        [rule("check_hall", expr, ["post", "affordable"], otherwise=[["post", "unaffordable"]])],
+    )})
+    state["seat"][seat]["stock"]["bricks"] = bricks
+    state, events = E.play_day(state, {})
+
+    assert state["day"] == 2 and "today" not in state
+    signal = M.resolve_signal(state, seat, "hall_affordable")[1]
+    assert signal["value"] is expected and not signal["broken"]
+    fired, = [e["data"] for e in events if e["type"] == "policy_fired" and e["seat"] == seat]
+    assert fired["name"] == "check_hall"
+    assert fired["branch"] == ("do" if expected else "else")
+    assert fired["outcome"] == "applied"
 
 
 @pytest.mark.parametrize("ref", ["low_bread", "s1"])

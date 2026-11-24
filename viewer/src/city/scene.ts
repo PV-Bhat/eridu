@@ -985,7 +985,7 @@ export class CityScene {
       at.yaw = undefined;
       // Gold a treasury wagon has left in a yard stays there until the phase settles and the yard's own pile shows it.
       const gone = (u - p.start) / p.span;
-      if (p.way?.drops && gone > 0 && u < SETTLE)
+      if (p.way?.drops && !p.carried && gone > 0 && u < SETTLE)
         for (const d of p.way.drops) if (d.at <= gone) this.cart(d.model, d.point[0], d.point[2], 0.6, GOLD_IN_YARD[d.model] ?? 0.55, 0.03);
       const alpha = particleAt(p, u, at);
       if (alpha <= 0) continue;

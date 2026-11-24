@@ -16,7 +16,7 @@ import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
-import { appliedAt, dayFlows, goldStep, type DayFlows, type Particle } from "./flows";
+import { appliedAt, dayFlows, goldStep, type Carts, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
@@ -198,7 +198,7 @@ export function CityView(props: {
   // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
   const trades = useMemo(() => shown && addTrades(copyTrades(shown.tradesBefore), shown.events, phases, applied), [shown, phases, applied]);
   const paths = useMemo(() => shown && trades && pathTiles(shown.layout, trades, seed), [shown, trades, seed]);
-  if (import.meta.env.DEV) (window as unknown as { cityPaths?: unknown }).cityPaths = paths; // for checks from the console
+  if (import.meta.env.DEV) Object.assign(window, { cityPaths: paths, cityLayout: shown?.layout, citySeed: seed }); // console checks
   // Who a policy or a message woke today, and whose turn failed today, once the phase it happened in has passed.
   const woken = useMemo(() => new Set((shown?.events ?? []).filter((e) => e.type === "wake_gate" && e.data.woke && e.seat
     && phases.indexOf(e.phase) < applied).map((e) => e.seat!)), [shown, phases, applied]);
@@ -224,26 +224,33 @@ export function CityView(props: {
   const coin = talk?.summary.coin;
   const flows = useMemo(() => {
     if (!shown || !anchors) return null;
+    const carts = cartsFor(shown, coin);
+    // Trips still on the road at the end of the day before (a payout wagon in its close) finish in this day's first phases.
+    const before = shown.eventsBefore ? dayFlows(shown.eventsBefore, phases, anchors, m.reference_prices, carts).carriedOut : [];
+    return dayFlows(shown.events, phases, anchors, m.reference_prices, carts, before);
+  }, [shown, anchors, phases, m, coin, seed]);
+  /** The roads, carts, horses and gold of a day. */
+  function cartsFor(shown: OkDay, coin: RunData["summary"]["coin"] | undefined) {
     const lay = shown.layout;
     const roof = (seat: string) => seatRoof(lay, seat)?.roof ?? "red";
     const today = { sale: [] as number[], payout: [] as number[], order: [] as number[] };
     if (!coin) for (const e of shown.events)        // until the whole run is read: the day's own amounts
       if (e.type === "resource_flow" && e.data.item === "coin" && e.data.qty > 0 && (e.data.cause === "sale" || e.data.cause === "payout"))
         today[e.data.cause].push(e.data.qty);
-    return dayFlows(shown.events, phases, anchors, m.reference_prices, {
-      way: (from, to) => {
+    return {
+      way: (from: string, to: string) => {
         const hexes = route(lay, from, to, seed);
         if (!hexes) return null;
         const points = hexes.map((h) => { const p = hexPosition(h[0], h[1]); return [p.x, 0, p.z] as const; });
         return from < to ? points : points.reverse(); // a route starts at the place whose name sorts first
       },
-      cart: (from) => CART_OF(roof(from)),
-      horse: (seat) => HORSE_OF(roof(seat)),
-      pawn: (seat) => PAWN_MODEL(roof(seat)),
-      gold: (kind, amount) => GOLD[goldStep(amount, (coin ?? today)[kind])]!,
+      cart: (from: string) => CART_OF(roof(from)),
+      horse: (seat: string) => HORSE_OF(roof(seat)),
+      pawn: (seat: string) => PAWN_MODEL(roof(seat)),
+      gold: (kind: "sale" | "payout" | "order", amount: number) => GOLD[goldStep(amount, (coin ?? today)[kind])]!,
       wagon: TREASURY_WAGON,
-    });
-  }, [shown, anchors, phases, m, seed, coin]);
+    } satisfies Carts;
+  }
 
   useEffect(() => {
     if (!host.current) return;

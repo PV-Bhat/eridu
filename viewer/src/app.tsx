@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { health, type Health, type Status } from "./health";
 import type { FetchText, Run } from "./load";
 import { CityView } from "./city";
@@ -62,16 +62,19 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
   };
   const play = () => {
     if (playing) { setPlaying(false); return; }
+    if (!city) setClock(end);                 // the Network plays whole days: the playhead steps from day end to day end
     if (day >= last && (!city || clock >= end)) { setDay(Math.min(1, last)); setClock(0); }
     else if (clock >= end) setClock(0);
     setPlaying(true);
   };
   const pick = (d: number) => { setPlaying(false); setDay(d); setClock(end); };
   const pickPhase = (i: number | null) => { setPlaying(false); setClock(i === null ? end : phaseClock(i)); };
+  /** The scrubber: a day and a time in it (0 to the number of phases; the number of phases is the day's close). */
+  const scrub = (d: number, c: number) => { setPlaying(false); setDay(d); setClock(d < 1 ? end : c); };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : document.body;   // a key sent to the window has no element
-      if (t.closest("input, select, textarea")) return;
+      if (t.closest("input, select, textarea, .spine")) return; // the timeline has its own keys when it has focus
       if (e.key === " " && !t.closest("button, [role=button]")) { e.preventDefault(); play(); }
       if (e.key === "ArrowRight") pick(Math.min(last, day + 1));
       if (e.key === "ArrowLeft") pick(Math.max(0, day - 1));
@@ -146,8 +149,8 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
         </main>
       )}
 
-      <Timeline run={run} data={data} day={day} playing={playing} onPlay={play} onDay={pick}
-        pos={city && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
+      <Timeline run={run} data={data} day={day} playing={playing} onPlay={play} onDay={pick} onScrub={scrub} allPhases={phases}
+        pos={(city || !playing) && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
         glide={playing && !city ? (DAY_SECONDS * 1000) / speed : 0}
         phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
         speed={speed} onSpeed={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} />
@@ -204,7 +207,7 @@ function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W
     <svg class="act-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Actions by hand and by policies, per day">
       {per.map((p, d) => {
         if (!d || p.hand + p.pol + p.only === 0) return null;
-        const x0 = x(d) - w / 2;
+        const x0 = x(d - 0.5) - w / 2;          // day d is the stretch from d - 1 to d, as the playhead crosses it
         return (
           <g onClick={() => onDay(d)}>
             <title>{`day ${d}: ${p.hand} actions by hand, ${p.pol + p.only} by policies${p.only ? ` (${p.only} of them policy-only)` : ""}`}</title>
@@ -221,8 +224,16 @@ function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W
 interface Mark { day: number; kind: "trader" | "commission" | "failed" | "aborted"; title: string }
 
 /** The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. */
-function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
+/**
+ * The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. It is a
+ * scrubber: day d is the stretch from d - 1 to d, and each day is its phases in turn, so dragging the playhead moves
+ * through the phases and the time in each (the City's carts move with it). Click to jump, drag to move live (one
+ * update a frame). With focus: Left and Right step a phase, Shift a day, Home and End the first and last day, Space
+ * plays.
+ */
+function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub, allPhases, phases, clock, onPhase, speed, onSpeed }: {
   run: Run; data: RunData | null; day: number; pos: number; glide: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
+  onScrub: (day: number, clock: number) => void; allPhases: readonly string[];
   phases: readonly string[]; clock: number; onPhase: (i: number | null) => void; speed: number; onSpeed: () => void }) {
   const m = run.manifest;
   const days = m.committed_days;
@@ -239,7 +250,66 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [glide, day, days]);
-  const at = Math.min(days, glide ? day + frac : pos);
+  // the scrubber: a time T from 0 to `days`; day d covers (d - 1, d], its phases in order
+  const end = Math.max(1, allPhases.length);
+  const toTime = (d: number, c: number) => (d < 1 ? 0 : d - 1 + Math.min(end, Math.max(0, c)) / end);
+  const fromTime = (t: number): [number, number] => {
+    const T = Math.max(0, Math.min(days, t));
+    if (T <= 1e-6) return [0, end];
+    const d = Math.ceil(T - 1e-9);
+    const c = (T - (d - 1)) * end;
+    return [d, c > end - 1e-3 ? end : c];
+  };
+  const phaseName = (c: number) => (c >= end ? "close of day" : allPhases[Math.min(end - 1, Math.floor(c))] ?? "");
+  const [drag, setDrag] = useState<number | null>(null);      // the time under the pointer while dragging
+  const [hover, setHover] = useState<number | null>(null);
+  const pending = useRef<number | null>(null), frame = useRef(0);
+  const spine = useRef<SVGSVGElement>(null);
+  const [px, setPx] = useState(600);                          // the spine's width on screen: phase ticks when there is room
+  useLayoutEffect(() => {
+    if (!spine.current) return;
+    const ro = new ResizeObserver(([e]) => e && setPx(e.contentRect.width));
+    ro.observe(spine.current);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const timeAt = (ev: PointerEvent) => {
+    const r = spine.current!.getBoundingClientRect();
+    return ((ev.clientX - r.left) / Math.max(1, r.width)) * days;
+  };
+  const apply = (t: number) => {                              // at most one update of the view a frame
+    pending.current = t;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      if (pending.current !== null) onScrub(...fromTime(pending.current));
+    });
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    const stops = allPhases.map((_, i) => phaseClock(i)).concat(end); // early in each phase, and the day's close
+    let next: [number, number] | null = null;
+    if (ev.key === "ArrowRight" && ev.shiftKey) next = [Math.min(days, day + 1), clock];
+    else if (ev.key === "ArrowLeft" && ev.shiftKey) next = [Math.max(0, day - 1), clock];
+    else if (ev.key === "ArrowRight") {
+      const s = day < 1 ? undefined : stops.find((x) => x > clock + 1e-6);
+      next = s !== undefined ? [day, s] : day < days ? [day + 1, stops[0]!] : null;
+    } else if (ev.key === "ArrowLeft") {
+      const s = [...stops].reverse().find((x) => x < clock - 1e-6);
+      next = s !== undefined && day >= 1 ? [day, s] : day > 0 ? [day - 1, end] : null;
+    } else if (ev.key === "Home") next = [Math.min(1, days), stops[0]!];
+    else if (ev.key === "End") next = [days, end];
+    else if (ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); onPlay(); return; }
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (next) onScrub(next[0], next[0] < 1 ? end : next[1]);
+  };
+  const at = drag ?? Math.min(days, glide ? day + frac : pos);
+  const shownAt = drag ?? hover;
+  const label = shownAt === null ? null : (() => {
+    const [d, c] = fromTime(shownAt);
+    return d < 1 ? "Day 0 · the start" : `Day ${d} · ${phaseName(c)}`;
+  })();
   useEffect(() => {
     let live = true;
     run.snapshot(days).then((s) => {
@@ -272,10 +342,6 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, 
       .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.map(agentName).join(", ")}` })),
     ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),
   ];
-  const pick = (ev: MouseEvent) => {
-    const r = (ev.currentTarget as SVGSVGElement).getBoundingClientRect();
-    onDay(Math.max(0, Math.min(days, Math.round(((ev.clientX - r.left) / r.width) * days))));
-  };
   const phase = Math.min(phases.length - 1, Math.floor(clock));
   const ended = clock >= phases.length;
   const value = series[day];
@@ -300,9 +366,26 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, 
         </span>
       </div>
       <div class="spine-wrap">
-      <svg class="spine" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="slider" aria-label="Day"
-        aria-valuemin={0} aria-valuemax={days} aria-valuenow={day} tabIndex={0} onClick={pick}
-        onMouseMove={(ev) => { if (ev.buttons & 1) pick(ev); }}>
+      {label && <span class="scrub-label" style={`left:${((shownAt ?? 0) / Math.max(1, days)) * 100}%`}>{label}</span>}
+      <svg ref={spine} class={`spine${drag !== null ? " dragging" : ""}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
+        role="slider" aria-label="Day and phase" aria-valuemin={0} aria-valuemax={days} aria-valuenow={+toTime(day, clock).toFixed(3)}
+        aria-valuetext={day < 1 ? "Day 0" : `Day ${day}, ${phaseName(clock)}`} tabIndex={0} onKeyDown={onKey}
+        onPointerDown={(ev) => {
+          if (ev.button !== 0) return;
+          (ev.currentTarget as SVGSVGElement).setPointerCapture(ev.pointerId);
+          (ev.currentTarget as SVGSVGElement).focus();
+          const t = timeAt(ev);
+          setDrag(t);
+          apply(t);
+        }}
+        onPointerMove={(ev) => {
+          const t = Math.max(0, Math.min(days, timeAt(ev)));
+          setHover(t);
+          if (drag !== null) { setDrag(t); apply(t); }
+        }}
+        onPointerUp={(ev) => { if (drag !== null) { apply(Math.max(0, Math.min(days, timeAt(ev)))); setDrag(null); } }}
+        onPointerCancel={() => setDrag(null)}
+        onPointerLeave={() => setHover(null)}>
         {runs.map((pts) => {
           const first = pts.split(" ")[0]!.split(",")[0], lastX = pts.split(" ").at(-1)!.split(",")[0];
           return <polygon class="spine-fill" points={`${first},${H} ${pts} ${lastX},${H}`} />;
@@ -312,6 +395,9 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, 
           <line class={`tick${d % 5 === 0 ? " major" : ""}`} x1={x(d)} x2={x(d)} y1={H - (d % 5 === 0 ? 6 : 3)} y2={H}
             vector-effect="non-scaling-stroke" />
         ))}
+        {px / Math.max(1, days) >= end * 4.5 && Array.from({ length: days }, (_, i) => Array.from({ length: end - 1 }, (_, k) => (
+          <line class="ptick" x1={x(i + (k + 1) / end)} x2={x(i + (k + 1) / end)} y1={H - 3} y2={H} vector-effect="non-scaling-stroke" />
+        )))}
         {marks.map((k) => (
           <line class={`mark m-${k.kind}`} x1={x(k.day)} x2={x(k.day)} y1={0} y2={TOP - 3} vector-effect="non-scaling-stroke">
             <title>{`day ${k.day}: ${k.title}`}</title>

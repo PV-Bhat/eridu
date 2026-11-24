@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
-import { appliedAt, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon } from "../src/city/flows";
+import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
 import { cityAnchors, cityFrame, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
 import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
@@ -653,14 +653,22 @@ describe("the harbour, the carts and the agents", () => {
       flow("S01", "actions", { cause: "sale", item: "bread", qty: -2, visit: "t1" }), flow("S01", "actions", { cause: "sale", item: "coin", qty: 14, visit: "t1" }),
       flow("S03", "actions", { cause: "escrow_in", item: "cloth", qty: -1, order: "o1" })];
     const flows = dayFlows(events, PHASES, anchors, {}, { way: points, cart: (from, to) => `${from}>${to}` });
-    // The sale's coin rides back on the cart that took the goods, along the same road, once it has reached the docks,
-    // at the same pace as every cart, running on into the next phase.
-    expect(flows.particles.map((p) => p.way?.cart)).toEqual(["S02>S00", "S01>gate", "S01>gate", "S03>plaza", "S01>gate"]);
-    const [out, home, , carried] = [flows.particles[1]!, flows.particles[2]!, flows.particles[3]!, flows.particles[4]!];
+    // The sale's coin rides back on the cart that took the goods, along the same road, once it has reached the docks.
+    // Every cart drives at one speed: its trip takes its road's length over CART_SPEED, in phases; a trip longer than
+    // what is left of its phase carries on into the next phases, as a copy in each.
+    const own = flows.particles.filter((p) => !p.carried);
+    expect(own.map((p) => p.way?.cart)).toEqual(["S02>S00", "S01>gate", "S01>gate", "S03>plaza"]);
+    for (const p of own) expect(p.span).toBeCloseTo(tripSpan(p.way!.upTo.at(-1)!));
+    expect(tripSpan(CART_SPEED * 2)).toBe(2);
+    const [out, home] = [own[1]!, own[2]!];
     expect(home.way!.points).toEqual([...out.way!.points].reverse());
     expect(home.way!.loads).toEqual([{ from: 0, model: "Gold_Nuggets" }]);
     expect([home.start, home.span]).toEqual([out.start + out.span, out.span]);
-    expect([carried.phase, carried.start, carried.span]).toEqual([home.phase + 1, home.start - 1, home.span]);
+    for (const p of own) {
+      const copies = flows.particles.filter((c) => c.carried && c.told === p.told && c.way === p.way);
+      expect(copies.map((c) => [c.phase, c.start])).toEqual(Array.from({ length: Math.min(PHASES.length - 1 - p.phase,
+        Math.ceil(p.start + p.span) - 1) }, (_, k) => [p.phase + k + 1, p.start - k - 1]));
+    }
     const gift = flows.particles[0]!, at: { x: number; y: number; z: number; yaw?: number } = { x: 0, y: 0, z: 0 };
     // The cart starts at the sender's yard and ends at the receiver's: the path, walked the sender's way.
     const way = gift.way!.points;
@@ -672,10 +680,10 @@ describe("the harbour, the carts and the agents", () => {
     expect(particleAt(gift, gift.start + gift.span * 0.5, { x: 0, y: 0, z: 0 })).toBe(particleAt(gift, gift.start + gift.span * 0.5, at)); // the clock alone
     expect(dayFlows(events, PHASES, anchors).particles.every((p) => !p.way)).toBe(true); // without carts: icons, as before
     // A carted flow draws no goods icon: the cart says what it carries when pointed at.
-    expect(flows.particles.map(showsIcon)).toEqual([false, false, false, false, false]);
+    expect(flows.particles.every((p) => !showsIcon(p))).toBe(true);
     expect(dayFlows(events, PHASES, anchors).particles.every(showsIcon)).toBe(true);
-    expect(flows.particles.map((p) => p.told?.text)).toEqual(["Agent-3 → Agent-1 · 5 bread", "Agent-2 → the docks · sells 2 bread",
-      "the docks → Agent-2 · 14 coin for 2 bread", "Agent-4 → the castle · 1 cloth for order o1", "the docks → Agent-2 · 14 coin for 2 bread"]);
+    expect(own.map((p) => p.told?.text)).toEqual(["Agent-3 → Agent-1 · 5 bread", "Agent-2 → the docks · sells 2 bread",
+      "the docks → Agent-2 · 14 coin for 2 bread", "Agent-4 → the castle · 1 cloth for order o1"]);
     // An order's payout: one wagon from the castle to each contributor in turn, leaving gold at each; a coin gift
     // goes by a rider; goods an expired order returns ride the agent's own cart home from the castle.
     const back = [flow("S00", "close", { cause: "payout", item: "coin", qty: 30, order: "o1" }),

@@ -50,8 +50,10 @@ export interface Particle {
   from: Point;
   to: Point;
   lift: number; // height of the arc at its middle
-  start: number; // within the phase, 0..1
-  span: number;
+  start: number; // within the phase, 0..1 (below 0 for a trip carried on from an earlier phase)
+  span: number; // in phases: a cart's can be more than 1, and the trip carries on into the next phases
+  /** A copy of a trip that began in an earlier phase (or on the day before): it only drives on. */
+  carried?: boolean;
   /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model.
    *  `rider`: coin on a horse of that model (no cart). `loads`: what rides on the bed from a share (0 to 1) of the way
    *  on ("" for nothing). `drops`: gold left at each stop, from the share of the way where the stop is. */
@@ -98,6 +100,8 @@ export interface DayFlows {
   drawn: Record<string, number>; // flow events animated, by kind
   notAnimated: Record<string, number>; // flow events of causes this view does not animate, by cause
   unplaced: number; // flow events whose building, seat or phase is not in the layout: not drawn
+  /** Trips still on the road when the day ends: they finish in the next day's first phases (`dayFlows`' `carriedIn`). */
+  carriedOut: Particle[];
 }
 
 /** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
@@ -122,16 +126,25 @@ export const ribbonWidth = (value: number, max: number): number => 0.5 + 3.5 * M
 const ARC = 0.38, PULSE = 0.3, WINDOW = 0.5, LEAD = 0.02;
 /** How high above the ground a cart is picked and its hover label rides (a cart draws no goods icon). */
 export const CART_ICON = 1.5;
-const CART_WINDOW = 0.22, CART_SPAN = 0.64; // LEAD + CART_WINDOW + CART_SPAN stays under SETTLE
+const CART_WINDOW = 0.22;
+/**
+ * Every cart, wagon and rider drives at one speed, in world units per phase, so a longer road takes longer. It is set
+ * so that a typical short trip, a district to its nearest neighbour (16 units, eight hexes: the median in the demo and
+ * Sol runs), takes 0.64 of a phase, as every cart did before. A trip that does not fit in its phase drives on into the
+ * next ones, and past the close into the next day's first phases.
+ */
+export const CART_SPEED = 25;
+const MIN_TRIP = 0.12; // a very short trip still shows for a moment
+/** How long a cart takes for a way of this length, in phases. */
+export const tripSpan = (length: number): number => Math.max(MIN_TRIP, length / CART_SPEED);
 
 export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], anchors: Anchors,
-  prices: Readonly<Record<string, number>> = {}, carts?: Carts): DayFlows {
+  prices: Readonly<Record<string, number>> = {}, carts?: Carts, carriedIn: readonly Particle[] = []): DayFlows {
   const drawn: Record<string, number> = {};
   const notAnimated: Record<string, number> = {};
   let unplaced = 0;
-  // A flow before its timing. `back`: a sale's cart coming back with the gold, after its outbound leg; `legs`: the
-  // number of legs a treasury wagon drives, each at a cart's pace.
-  type Pending = Omit<Particle, "phase" | "start" | "span"> & { back?: Omit<Particle, "phase" | "start" | "span">; legs?: number };
+  // A flow before its timing. `back`: a sale's cart coming back with the gold, after its outbound leg.
+  type Pending = Omit<Particle, "phase" | "start" | "span"> & { back?: Omit<Particle, "phase" | "start" | "span"> };
   const perPhase: Pending[][] = phases.map(() => []);
   const along = (points: Point[]) => {
     const upTo = [0];
@@ -281,7 +294,7 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       perPhase[phase]!.push({ kind: "payout", item: "coin", qty: coin, from: anchors.plaza,
         to: anchors.district.get(w.stops.at(-1)!.seat) ?? anchors.plaza, lift: 0,
         way: { points, upTo, cart: carts!.wagon!, horse: n + idHash(w.order), drops,
-          loads: [{ from: 0, model: gold("order", coin) }, { from: drops.at(-1)!.at, model: "" }] }, legs: stops.length,
+          loads: [{ from: 0, model: gold("order", coin) }, { from: drops.at(-1)!.at, model: "" }] },
         told: { text: `the castle → ${w.stops.map((s) => agentName(s.seat)).join(", ")} · pays ${coin.toLocaleString("en")} coin for order ${
           w.order} (${w.stops.map((s) => s.qty.toLocaleString("en")).join(", ")})`, from: "plaza", to: w.stops.at(-1)!.seat,
         phase: phases[phase]!, by: "agent", order: w.order } });
@@ -289,30 +302,36 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
   });
   const particles: Particle[] = [];
   const ranges: [number, number][] = [];
-  const carried: Particle[][] = phases.map(() => []); // return legs that run on from the phase before
+  // Trips that run on from an earlier phase, or from the day before (`carriedIn`), are drawn in each phase they cross.
+  const carried: Particle[][] = phases.map((_, i) => carriedIn.filter((p) => p.phase === i));
+  const carriedOut: Particle[] = [];
+  const drive = (p: Particle) => {
+    particles.push(p);
+    for (let k = 1; p.start - k + p.span > 0; k++) {
+      const copy = { ...p, phase: p.phase + k, start: p.start - k, carried: true };
+      if (copy.phase < phases.length) carried[copy.phase]!.push(copy);
+      else if (copy.phase - phases.length < phases.length) carriedOut.push({ ...copy, phase: copy.phase - phases.length, start: copy.start });
+    }
+  };
   perPhase.forEach((list, phase) => {
     const first = particles.length;
     particles.push(...carried[phase]!);
-    // A cart is on the road for most of its phase, so it can be seen and followed; the carts leave close together.
-    // Every leg drives at the same pace: one leg in CART_SPAN of a phase. A sale's cart comes back after it reaches
-    // the docks, and runs on into the next phase when this one ends. A wagon's legs share what is left of its phase.
-    list.forEach(({ back, legs, ...f }, i) => {
+    // Carts leave close together early in their phase and drive at one speed (`tripSpan`). A sale's cart comes back
+    // with the gold as soon as it reaches the docks.
+    list.forEach(({ back, ...f }, i) => {
       if (!f.way) {
         particles.push({ ...f, phase, start: LEAD + WINDOW * (i / list.length), span: f.lift ? ARC : PULSE });
         return;
       }
-      const start = LEAD + CART_WINDOW * (i / list.length);
-      particles.push({ ...f, phase, start, span: legs ? Math.max(CART_SPAN, Math.min(CART_SPAN * legs, 0.97 - start)) : CART_SPAN });
-      if (!back) return;
-      const again = start + CART_SPAN;
-      particles.push({ ...back, phase, start: again, span: CART_SPAN });
-      if (again + CART_SPAN > 1 && phase + 1 < phases.length) carried[phase + 1]!.push({ ...back, phase: phase + 1, start: again - 1, span: CART_SPAN });
+      const start = LEAD + CART_WINDOW * (i / list.length), span = tripSpan(f.way.upTo.at(-1)!);
+      drive({ ...f, phase, start, span });
+      if (back?.way) drive({ ...back, phase, start: start + span, span: tripSpan(back.way.upTo.at(-1)!) });
     });
     ranges.push([first, particles.length]);
   });
   const ribbons = bundles.map((m) => [...m.values()].map(({ from, to, value, item }) => ({ from, to, value, item })));
   const ribbonMax = Math.max(0, ...ribbons.flat().map((r) => r.value));
-  return { particles, ranges, ribbons, ribbonMax, drawn, notAnimated, unplaced };
+  return { particles, ranges, ribbons, ribbonMax, drawn, notAnimated, unplaced, carriedOut };
 }
 
 /**

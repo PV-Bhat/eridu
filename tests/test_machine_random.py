@@ -1,5 +1,6 @@
 """2,508 generated seat machines over 19 audited mock games."""
 
+import pytest
 import os
 from pathlib import Path
 import subprocess
@@ -21,6 +22,7 @@ def projection(state):
             for s in state["seats"]}
 
 
+@pytest.mark.slow
 def test_random_machines(tmp_path):
     for n in range(2, 21):
         seats = [f"Agent-{i + 1}" for i in range(n)]

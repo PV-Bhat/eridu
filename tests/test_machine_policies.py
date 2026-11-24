@@ -1,5 +1,5 @@
 """E10 M4: tests for machine policies (every agent action, action lists, else, computed amounts, selectors,
-reserves, same-day pause, wake/sleep actions, signal writes, stop-at-first-refusal, live reads, rule patches,
+reserves, same-day pause, wake/sleep actions, signal writes, stop-at-first-refusal, live reads, policy patches,
 and the owner's multi-agent handoff example)."""
 
 import unittest
@@ -29,37 +29,37 @@ def fired(events, seat=None):
 
 
 class TestRepeatingSleep(unittest.TestCase):
-    def start_sleep_rule(self, *steps, until=None):
-        reply = {"settings": {"machine": {"rules": {"set": [
-            {"name": "auto_sleep", "when": True, "do": list(steps) or [["sleep", "rule"]]},
+    def start_sleep_policy(self, *steps, until=None):
+        reply = {"settings": {"machine": {"policies": {"set": [
+            {"name": "auto_sleep", "when": True, "do": list(steps) or [["sleep", "wake_policy"]]},
         ]}}}}
         if until is not None:
             reply["sleep"] = {"until": until}
         state, _ = play_day(game(), {"Agent-1": reply})
         return state
 
-    def test_daily_sleep_rule_preserves_default_message_wake(self):
-        state, _ = play_day(self.start_sleep_rule())  # Rule starts sleep on day 3.
+    def test_daily_sleep_policy_preserves_default_message_wake(self):
+        state, _ = play_day(self.start_sleep_policy())  # Policy starts sleep on day 3.
         state, events = play_day(state, {
             "Agent-2": {"messages": [{"to": "Agent-1", "text": "wake up"}]},
         })
         auto = state["seat"]["Agent-1"]["auto"]
-        self.assertEqual(auto["sleep"], {"until": "rule", "since": 3})
+        self.assertEqual(auto["sleep"], {"until": "wake_policy", "since": 3})
         self.assertEqual(fired(events, "Agent-1")[0]["data"]["outcome"], "applied")
 
         state, events = play_day(state)
         gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
-        self.assertEqual(gate, {"woke": True, "cause": "rule:message:Agent-2"})
+        self.assertEqual(gate, {"woke": True, "cause": "wake_policy:message:Agent-2"})
         self.assertIsNone(state["seat"]["Agent-1"]["auto"]["sleep"])
         self.assertFalse(any(e["type"] == "sleep_changed" for e in events))
 
-    def test_daily_sleep_rule_preserves_free_checkin(self):
-        state, _ = play_day(self.start_sleep_rule())
+    def test_daily_sleep_policy_preserves_free_checkin(self):
+        state, _ = play_day(self.start_sleep_policy())
         since = state["day"] + 1
         for day in range(since, since + A.CHECKIN_DAYS):
             state, events = play_day(state)
             auto = state["seat"]["Agent-1"]["auto"]
-            self.assertEqual(auto["sleep"], {"until": "rule", "since": since})
+            self.assertEqual(auto["sleep"], {"until": "wake_policy", "since": since})
             self.assertFalse(auto["awake"])
             self.assertEqual(fired(events, "Agent-1")[0]["data"]["outcome"], "applied")
             self.assertEqual(sum(e["type"] == "sleep_changed" for e in events), int(day == since))
@@ -70,8 +70,8 @@ class TestRepeatingSleep(unittest.TestCase):
         ledger = state["seat"]["Agent-1"]["auto"]["ledger"][-1]
         self.assertEqual((ledger["effort"], ledger["spent"]), ("low", 0))
 
-    def test_scheduled_wake_survives_daily_sleep_rule(self):
-        state = self.start_sleep_rule(until=5)
+    def test_scheduled_wake_survives_daily_sleep_policy(self):
+        state = self.start_sleep_policy(until=5)
         for _ in range(3):
             state, events = play_day(state)
             self.assertEqual(state["seat"]["Agent-1"]["auto"]["sleep"], {"until": 5, "since": 2})
@@ -82,8 +82,8 @@ class TestRepeatingSleep(unittest.TestCase):
         gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
         self.assertEqual(gate, {"woke": True, "cause": "scheduled"})
 
-    def test_sleep_rule_can_add_a_wake_day_without_restarting_sleep(self):
-        state = self.start_sleep_rule(["sleep", 5], ["sleep"], until="rule")
+    def test_sleep_policy_can_add_a_wake_day_without_restarting_sleep(self):
+        state = self.start_sleep_policy(["sleep", 5], ["sleep"], until="wake_policy")
         state, _ = play_day(state)
         state, events = play_day(state)
         self.assertEqual(state["seat"]["Agent-1"]["auto"]["sleep"], {"until": 5, "since": 2})
@@ -91,33 +91,33 @@ class TestRepeatingSleep(unittest.TestCase):
         self.assertEqual(changed, {"asleep": True, "until": "5"})
 
     def test_repeated_sleep_keeps_a_policy_wake_queued_for_the_sleeper(self):
-        state = self.start_sleep_rule(["wake"], ["sleep", "rule"], until="rule")
+        state = self.start_sleep_policy(["wake"], ["sleep", "wake_policy"], until="wake_policy")
         state, _ = play_day(state)
         _, events = play_day(state)
         gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
-        self.assertEqual(gate, {"woke": True, "cause": "policy:Agent-1/r1"})
+        self.assertEqual(gate, {"woke": True, "cause": "policy:Agent-1/p1"})
 
-    def test_later_sleep_rule_keeps_a_policy_wake_queued_while_awake(self):
+    def test_later_sleep_policy_keeps_a_policy_wake_queued_while_awake(self):
         seat = "Agent-1"
-        rules = [
+        policies = [
             {"name": "wake_next", "do": [["wake", "high"]]},
-            {"name": "sleep_next", "do": [["sleep", "rule"]]},
+            {"name": "sleep_next", "do": [["sleep", "wake_policy"]]},
         ]
-        state, _ = play_day(game(), {seat: {"settings": {"machine": {"rules": {"set": rules}}}}})
+        state, _ = play_day(game(), {seat: {"settings": {"machine": {"policies": {"set": policies}}}}})
         state, events = play_day(state)
         self.assertTrue(state["seat"][seat]["auto"]["awake"])
         scheduled, = [e for e in events if e["type"] == "wake_scheduled"]
         opened = E.open_day(state)
         self.assertIn(seat, opened["today"]["awake"])
         self.assertEqual(opened["seat"][seat]["auto"]["wake_effort"], "high")
-        self.assertEqual(scheduled["data"]["rule"], f"{seat}/r1")
+        self.assertEqual(scheduled["data"]["policy"], f"{seat}/p1")
 
 
 class TestMachineActionsAndControl(unittest.TestCase):
     def test_build_upgrade_demolish_list_priority_by_type_and_else(self):
         s = game()
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "grow", "when": ["==", ["count", "woodlot"], 0],
                  "do": [["build", "woodlot"], ["list", "bread", 5, 4], ["priority", ["bakery", "farm"]]],
                  "else": [["upgrade", "farm L1"]]},
@@ -148,7 +148,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
 
         # Demolish by policy
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {
+            "Agent-1": {"settings": {"machine": {"policies": {
                 "remove": ["grow"],
                 "set": [{"name": "tear", "when": True, "do": [["demolish", "woodlot L1"]]}],
             }}}}
@@ -166,7 +166,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
             "Agent-1": {"settings": {"machine": {
                 "reserves": {"bread": 4},
                 "signals": {"set": [{"name": "after_refusal", "kind": "pulse"}]},
-                "rules": {"set": [{
+                "policies": {"set": [{
                     "name": "deliver_then_fail",
                     "when": ["exists", ["first_order", "bread"]],
                     "do": [
@@ -199,7 +199,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
         s["seat"]["Agent-1"]["stock"][good] = 20
         s["seat"]["Agent-2"]["listings"]["timber"] = {"remaining": 10, "keep": 2}
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "buy_timber", "when": ["exists", ["best_listing", "timber"]],
                  "do": [["take", ["best_listing", "timber"], "timber", 3]]},
                 {"name": "sell_trader", "when": ["exists", ["best_trader", good]],
@@ -212,12 +212,12 @@ class TestMachineActionsAndControl(unittest.TestCase):
         self.assertTrue(sales)
         self.assertEqual(sales[0]["phase"], "policies")
 
-    def test_same_day_pause_stops_rule_immediately_for_today_only(self):
+    def test_same_day_pause_stops_policy_immediately_for_today_only(self):
         s = game()
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [{"name": "ticks", "kind": "counter", "initial": 0}]},
-                "rules": {"set": [{"name": "inc", "when": True, "do": [["add_signal", "ticks", 1]]}]},
+                "policies": {"set": [{"name": "inc", "when": True, "do": [["add_signal", "ticks", 1]]}]},
             }}}
         })
         # Day 2: pause `inc` today -> does not fire on day 2
@@ -234,13 +234,13 @@ class TestMachineActionsAndControl(unittest.TestCase):
         s = game(days=20)
         v = next(iter(s["traders"].values()))
         s["seat"]["Agent-1"]["stock"]["cloth"] = 12
-        # Set up rule on Agent-1, sleep Agent-1 until rule with wake_rule=None (so ONLY the policy wake can wake it!)
+        # Set up policy on Agent-1, sleep Agent-1 until wake_policy with wake_policy=None (so ONLY the policy wake can wake it!)
         s, _ = play_day(s, {
             "Agent-1": {
-                "sleep": {"until": "rule"},
+                "sleep": {"until": "wake_policy"},
                 "settings": {
-                    "wake_rule": None,
-                    "machine": {"rules": {"set": [{
+                    "wake_policy": None,
+                    "machine": {"policies": {"set": [{
                         "name": "owner_example",
                         "when": ["and", ["trader_open"], ["has_request", "Agent-4", "cloth"]],
                         "do": [["give", "Agent-4", "cloth", 6], ["wake", "medium"]],
@@ -270,7 +270,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
         self.assertTrue(s["seat"]["Agent-1"]["auto"]["awake"])
         wg = next(e for e in ev_wake if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
         self.assertTrue(wg["data"]["woke"])
-        self.assertEqual(wg["data"]["cause"], "policy:Agent-1/r1")
+        self.assertEqual(wg["data"]["cause"], "policy:Agent-1/p1")
         self.assertTrue(wg.get("cause_eid"))
         # Verify every event validates against the contract
         for seq, e in enumerate(ev + ev_wake, 1):
@@ -287,17 +287,17 @@ class TestMachineActionsAndControl(unittest.TestCase):
             ]}}}},
             "Agent-2": {"settings": {"machine": {
                 "signals": {"set": [{"name": "wake_a3", "kind": "pulse"}]},
-                "rules": {"set": [{
+                "policies": {"set": [{
                     "name": "supply_and_ping",
                     "when": ["and", ["sig", "Agent-1/can_build"], [">=", ["stock", "cloth"], 4]],
                     "do": [["give", "Agent-3", "cloth", 4], ["pulse", "wake_a3"]],
                 }]},
             }}},
             "Agent-3": {
-                "sleep": {"until": "rule"},
+                "sleep": {"until": "wake_policy"},
                 "settings": {
-                    "wake_rule": None,
-                    "machine": {"rules": {"set": [{
+                    "wake_policy": None,
+                    "machine": {"policies": {"set": [{
                         "name": "wake_on_a2",
                         "when": ["sig", "Agent-2/wake_a3"],
                         "do": [["wake", "high"]],
@@ -318,7 +318,7 @@ class TestMachineActionsAndControl(unittest.TestCase):
         s["seat"]["Agent-1"]["stock"]["bread"] = 100
         s["seat"]["Agent-3"]["auto"]["flags"]["need-bread"] = {"raised": True, "version": 1}
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [{
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [{
                 "name": "feed_needy",
                 "when": ["exists", ["first_seat", ["and", ["!=", ["this_seat"], ["me"]],
                                                    ["flag", ["this_seat"], "need-bread"]]]],

@@ -1,11 +1,11 @@
-"""E10 rule language: typed prefix-list JSON expressions, iterative validation, and deterministic metered evaluation.
+"""E10 policy language: typed prefix-list JSON expressions, iterative validation, and deterministic metered evaluation.
 
 Everything here is pure and deterministic. Validation and evaluation use explicit stacks (no Python recursion), so
 deeply nested replies can never trigger RecursionError. Arithmetic results are bounded to IEEE-754 safe integers
 (`INT_BOUND = 2^53 - 1`) to protect JSON/SQLite/viewer interchange against exponential counter blowup.
 
 The settlement's daily evaluation budget (`NODE_BUDGET_PER_DAY`, divided evenly among the seats in the game via
-`seat_node_budget`) is measured on this machine by `tools/bench_machines.py` so worst-case full-day rule evaluation
+`seat_node_budget`) is measured on this machine by `tools/bench_machines.py` so worst-case full-day policy evaluation
 stays around 500 ms/day at any seat count and keeps audit replay fast.
 """
 
@@ -87,7 +87,7 @@ def check_lookup(state, seat, raw, reads, credits):
     """Return the step's targets, cost and refusal, if any."""
     targets = lookup_targets(state, seat, raw)
     if not targets:
-        return targets, 0, ('"read" must list one or more other seats by name '
+        return targets, 0, ('"read" must list one or more other agents by name '
                             f'(got {json.dumps(raw)[:80]})')
     cost = lookup_step_cost(reads, targets)
     refusal = (f"not enough compute credits (first {FREE_LOOKUPS_PER_WAKE} machine lookups per wake are free, "
@@ -126,7 +126,7 @@ class InvalidWrite(Exception):
 SIGNAL_KINDS = ("computed", "latch", "pulse", "counter")
 SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,120}")
 SIG_ID_RE = re.compile(r"s([1-9][0-9]*)")
-RULE_ID_RE = re.compile(r"r([1-9][0-9]*)")
+POLICY_ID_RE = re.compile(r"p([1-9][0-9]*)")
 
 ECON_VERBS = {"build", "upgrade", "demolish", "give", "take", "deliver", "sell", "fill"}
 POLICY_ACTION_ARITY = {
@@ -1161,10 +1161,10 @@ def new_machine():
     """Fresh E10 machine state for one seat (only created when switch `machines` is on)."""
     return {
         "next_sig": 1,
-        "next_rule": 1,
+        "next_policy": 1,
         "signals": {},
-        "rules": {},
-        "rule_order": [],
+        "policies": {},
+        "policy_order": [],
         "reserves": {},
         "paused": [],
         "pending_patch": None,
@@ -1210,7 +1210,7 @@ def _patch_identity(item, active, live, names, kind):
         raise InvalidMachine(f"invalid {kind} id {raw_id!r}")
     if raw_id in active and raw_id in live:
         return raw_id, name
-    id_re = SIG_ID_RE if kind == "signal" else RULE_ID_RE
+    id_re = SIG_ID_RE if kind == "signal" else POLICY_ID_RE
     if id_re.fullmatch(raw_id):
         return None, name
     if raw_id in names:
@@ -1491,9 +1491,9 @@ def begin_day(state):
         m["nodes_used_yesterday"], m["nodes_used"] = m["nodes_used"], 0
         m["budget_hit_yesterday"], m["budget_hit"] = m["budget_hit"], False
         m["paused"] = []
-        for rule in m["rules"].values():
-            if "writes" not in rule:
-                rule["writes"] = write_indices(rule)
+        for policy in m["policies"].values():
+            if "writes" not in policy:
+                policy["writes"] = write_indices(policy)
         for sig in m["signals"].values():
             yesterday = sig["value"]
             sig["yesterday"] = {"value": yesterday, "prev_value": sig["prev_value"], "rose": sig["rose"]}
@@ -1505,19 +1505,19 @@ def begin_day(state):
                 sig["value"] = sig["live_value"] = sig["start_value"]
 
 
-def write_indices(rule):
-    return {branch: [i for i, step in enumerate(rule[branch]) if step[0].strip().lower() in WRITE_OPS]
+def write_indices(policy):
+    return {branch: [i for i, step in enumerate(policy[branch]) if step[0].strip().lower() in WRITE_OPS]
             for branch in ("do", "else")}
 
 
 def graph(state, machines, count_work):
     """Static linking and stratified negation (Datalog/Esterel). prev has no edge today."""
     owners = {s.casefold(): s for s in machines}
-    records = {(s, key): rec for s in sorted(machines) for table in ("signals", "rules")
+    records = {(s, key): rec for s in sorted(machines) for table in ("signals", "policies")
                for key, rec in sorted(machines[s][table].items(), key=lambda item: item[1]["name"])
                if table == "signals" or any(rec["writes"].values())}
     nodes = list(records)
-    write_steps = sum(len(indices) for (_, key), rec in records.items() if key.startswith("r")
+    write_steps = sum(len(indices) for (_, key), rec in records.items() if key.startswith("p")
                       for indices in rec["writes"].values())
     # Each record and write step can cost two visits, including the SCC pass. Each can
     # carry one expression capped at a seat's daily share. An expression node can cost
@@ -1552,7 +1552,7 @@ def graph(state, machines, count_work):
         charge(1)
         seat, key = node
         todo = []
-        if key.startswith("r"):
+        if key.startswith("p"):
             todo.append((rec["when"], False, False))
             for branch in ("do", "else"):
                 for idx in rec["writes"][branch]:
@@ -1637,11 +1637,11 @@ def save_patch(d, seat, raw):
         # Validation already caps each expression and action list at the daily share.
         # Both validation and linking contribute to this edit's own work meter.
         changes = {key: validate(state, seat, raw[key], charge) for key, validate in
-                   (("signals", validate_signal_patch), ("rules", validate_rules_patch)) if key in raw}
+                   (("signals", validate_signal_patch), ("policies", validate_policies_patch)) if key in raw}
         _link_patch(state, seat, changes, charge)
         m = state["seat"][seat]["auto"]["machine"]
         for key, kind, prefix, next_id in (("signals", "signal", "s", m["next_sig"]),
-                                           ("rules", "rule", "r", m["next_rule"])):
+                                           ("policies", "policy", "p", m["next_policy"])):
             if key not in changes:
                 continue
             for given, item in zip(raw[key].get("set") or (), changes[key]["set"]):
@@ -1658,11 +1658,11 @@ def save_patch(d, seat, raw):
 def _link_patch(state, seat, changes, charge):
     m = state["seat"][seat]["auto"]["machine"]
     pending = {**(m["pending_patch"] or {}), **changes}
-    norm = changes.get("rules")
+    norm = changes.get("policies")
     if "signals" not in changes and not any(any(r["writes"].values()) for r in norm["set"]):
         changed = set(norm["remove"]) | {r["target"] for r in norm["set"]}
-        if not any(any(m["rules"][rid]["writes"].values()) for rid in changed if rid in m["rules"]):
-            # Rules without outputs are sinks. They always form the last stratum.
+        if not any(any(m["policies"][pid]["writes"].values()) for pid in changed if pid in m["policies"]):
+            # Policies without outputs are sinks. They always form the last stratum.
             m["pending_patch"] = pending
             return
     machines = {}
@@ -1671,19 +1671,19 @@ def _link_patch(state, seat, changes, charge):
         patch = pending if owner == seat else active["pending_patch"]
         if patch:
             active = {**active, "signals": dict(active["signals"]),
-                      "rules": dict(active["rules"]), "rule_order": list(active["rule_order"])}
+                      "policies": dict(active["policies"]), "policy_order": list(active["policy_order"])}
             view = {"seat": {owner: {"auto": {"machine": active}}}}
             if "signals" in patch:
                 apply_signal_patch(view, owner, patch["signals"])
-            if "rules" in patch:
-                apply_rules_patch(view, owner, patch["rules"])
+            if "policies" in patch:
+                apply_policies_patch(view, owner, patch["policies"])
         machines[owner] = active
     state["pending_machine_plan"] = graph(state, machines, charge)
     m["pending_patch"] = pending
 
 
 def activate(state, d):
-    """Morning activation of pending machine patches (signals, rules, reserves) for every seat in fixed seat order."""
+    """Morning activation of pending machine patches (signals, policies, reserves) for every seat in fixed seat order."""
     if not A.on(state, "machines"):
         return
     if "pending_machine_plan" in state:
@@ -1698,10 +1698,10 @@ def activate(state, d):
             apply_signal_patch(state, seat, patch["signals"])
             d.event("open", "settings_changed", seat, which="machine_signals",
                     version=m["next_sig"] - 1, accepted=True, reason="")
-        if "rules" in patch:
-            apply_rules_patch(state, seat, patch["rules"])
-            d.event("open", "settings_changed", seat, which="machine_rules",
-                    version=m["next_rule"] - 1, accepted=True, reason="")
+        if "policies" in patch:
+            apply_policies_patch(state, seat, patch["policies"])
+            d.event("open", "settings_changed", seat, which="machine_policies",
+                    version=m["next_policy"] - 1, accepted=True, reason="")
         if "reserves" in patch:
             for g, q in patch["reserves"].items():
                 if q == 0:
@@ -1714,22 +1714,22 @@ def activate(state, d):
 
 # ---------------------------------------------------------------- M4: machine policies
 
-def public_rule_ref(owner, rid):
-    return f"{owner}/{rid}"
+def public_policy_ref(owner, pid):
+    return f"{owner}/{pid}"
 
 
-def resolve_rule(state, owner, ref):
+def resolve_policy(state, owner, ref):
     if not isinstance(ref, str) or owner not in state["seat"]:
         return None, None
     m = state["seat"][owner]["auto"].get("machine")
     if not m:
         return None, None
-    rules = m["rules"]
-    if ref in rules:
-        return ref, rules[ref]
-    for rid, rule in rules.items():
-        if rule["name"] == ref:
-            return rid, rule
+    policies = m["policies"]
+    if ref in policies:
+        return ref, policies[ref]
+    for pid, policy in policies.items():
+        if policy["name"] == ref:
+            return pid, policy
     return None, None
 
 
@@ -1739,7 +1739,7 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
     if not isinstance(steps, list):
         raise InvalidMachine("action list must be a list")
     if not allow_empty and not steps:
-        raise InvalidMachine("rule 'do' must contain at least one action")
+        raise InvalidMachine("policy 'do' must contain at least one action")
     if len(steps) > limit:
         raise InvalidMachine(f"action list exceeds {limit} steps")
     btypes = _building_types(switches)
@@ -1763,7 +1763,7 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
             continue
         if verb == "group_message":
             if not isinstance(args[0], list) or not args[0]:
-                raise InvalidMachine(f"step {i}: group_message takes a non-empty list of seat expressions and text")
+                raise InvalidMachine(f"step {i}: group_message takes a non-empty list of agent expressions and text")
             for j, rec_expr in enumerate(args[0]):
                 try:
                     validate_expr(rec_expr, switches, max_nodes=limit, charge=charge)
@@ -1797,76 +1797,76 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
             raise InvalidMachine(f"step {i}: unknown tag {args[1]!r}")
 
 
-def validate_rules_patch(state, seat, patch, charge=None):
-    """Validate `settings.machine.rules`: `{"set": [...], "remove": [...], "order": [...]}`."""
+def validate_policies_patch(state, seat, patch, charge=None):
+    """Validate `settings.machine.policies`: `{"set": [...], "remove": [...], "order": [...]}`."""
     if not isinstance(patch, dict):
-        raise InvalidMachine('rules patch must be an object {"set": [...], "remove": [...], "order": [...]}')
+        raise InvalidMachine('policies patch must be an object {"set": [...], "remove": [...], "order": [...]}')
     extra = set(patch) - {"set", "remove", "order"}
     if extra:
-        raise InvalidMachine(f"unknown keys in rules patch: {sorted(extra)}")
+        raise InvalidMachine(f"unknown keys in policies patch: {sorted(extra)}")
     m = state["seat"][seat]["auto"].get("machine")
     if not m:
         raise InvalidMachine("machines are switched off")
     sw = state.get("switches") or {}
-    live = dict(m["rules"])
-    names = {v["name"]: rid for rid, v in live.items()}
-    next_rule = m["next_rule"]
+    live = dict(m["policies"])
+    names = {v["name"]: pid for pid, v in live.items()}
+    next_policy = m["next_policy"]
 
     raw_remove = patch.get("remove", []) or []
     if not isinstance(raw_remove, list):
-        raise InvalidMachine("rules.remove must be a list of rule ids or names")
+        raise InvalidMachine("policies.remove must be a list of policy ids or names")
     removes = []
     for ref in raw_remove:
         if not isinstance(ref, str) or not ref:
-            raise InvalidMachine("rules.remove entries must be non-empty strings")
-        rid = ref if ref in live else names.get(ref)
-        if rid is None:
-            raise InvalidMachine(f"cannot remove unknown rule {ref!r}")
-        del names[live.pop(rid)["name"]]
-        removes.append(rid)
+            raise InvalidMachine("policies.remove entries must be non-empty strings")
+        pid = ref if ref in live else names.get(ref)
+        if pid is None:
+            raise InvalidMachine(f"cannot remove unknown policy {ref!r}")
+        del names[live.pop(pid)["name"]]
+        removes.append(pid)
 
     raw_set = patch.get("set", []) or []
     if not isinstance(raw_set, list):
-        raise InvalidMachine("rules.set must be a list of rule definitions")
+        raise InvalidMachine("policies.set must be a list of policy definitions")
     sets = []
     for item in raw_set:
         if not isinstance(item, dict):
-            raise InvalidMachine("each entry in rules.set must be an object")
-        raw_id, raw_name = _patch_identity(item, m["rules"], live, names, "rule")
+            raise InvalidMachine("each entry in policies.set must be an object")
+        raw_id, raw_name = _patch_identity(item, m["policies"], live, names, "policy")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
-            raise InvalidMachine(f"invalid rule name {raw_name!r}")
-        target_rid = raw_id if raw_id is not None else names.get(raw_name)
-        if target_rid is None:
-            target_rid = f"r{next_rule}"
-            next_rule += 1
-            if target_rid in names:
-                raise InvalidMachine(f"rule id {target_rid!r} collides with existing rule {names[target_rid]}")
+            raise InvalidMachine(f"invalid policy name {raw_name!r}")
+        target_pid = raw_id if raw_id is not None else names.get(raw_name)
+        if target_pid is None:
+            target_pid = f"p{next_policy}"
+            next_policy += 1
+            if target_pid in names:
+                raise InvalidMachine(f"policy id {target_pid!r} collides with existing policy {names[target_pid]}")
             is_new = True
         else:
             is_new = False
-        if raw_name is not None and RULE_ID_RE.fullmatch(raw_name) and (is_new or live[target_rid]["name"] != raw_name):
-            raise InvalidMachine(f"rule name {raw_name!r} is reserved for engine IDs")
-        name = raw_name if raw_name is not None else (live[target_rid]["name"] if not is_new else target_rid)
+        if raw_name is not None and POLICY_ID_RE.fullmatch(raw_name) and (is_new or live[target_pid]["name"] != raw_name):
+            raise InvalidMachine(f"policy name {raw_name!r} is reserved for engine IDs")
+        name = raw_name if raw_name is not None else (live[target_pid]["name"] if not is_new else target_pid)
         collision = name if name in live else names.get(name)
-        if collision is not None and collision != target_rid:
-            raise InvalidMachine(f"rule name {name!r} collides with existing rule {collision}")
+        if collision is not None and collision != target_pid:
+            raise InvalidMachine(f"policy name {name!r} collides with existing policy {collision}")
         if not is_new:
-            names.pop(live[target_rid]["name"])
-        names[name] = target_rid
+            names.pop(live[target_pid]["name"])
+        names[name] = target_pid
         when = item.get("when", True)
         seat_limit = seat_node_budget(state)
         try:
             validate_expr(when, sw, max_nodes=seat_limit, charge=charge)
         except InvalidExpr as why:
-            raise InvalidMachine(f"rule {name!r} when: {why}") from None
+            raise InvalidMachine(f"policy {name!r} when: {why}") from None
         do = item.get("do")
         validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge)
         els = item.get("else", [])
         if els is None:
             els = []
         validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge)
-        live[target_rid] = {"id": target_rid, "name": name}
-        record = {"target": None if is_new else target_rid, "name": name, "when": when, "do": do, "else": els}
+        live[target_pid] = {"id": target_pid, "name": name}
+        record = {"target": None if is_new else target_pid, "name": name, "when": when, "do": do, "else": els}
         record["writes"] = write_indices(record)
         sets.append(record)
 
@@ -1874,37 +1874,37 @@ def validate_rules_patch(state, seat, patch, charge=None):
     norm_order = None
     if raw_order is not None:
         if not isinstance(raw_order, list) or not all(isinstance(x, str) for x in raw_order):
-            raise InvalidMachine("rules.order must be a list of rule ids or names")
+            raise InvalidMachine("policies.order must be a list of policy ids or names")
         norm_order = []
         for ref in raw_order:
-            rid = ref if ref in live else names.get(ref)
-            if rid is None:
-                raise InvalidMachine(f"rules.order names unknown rule {ref!r}")
-            if rid not in norm_order:
-                norm_order.append(rid)
+            pid = ref if ref in live else names.get(ref)
+            if pid is None:
+                raise InvalidMachine(f"policies.order names unknown policy {ref!r}")
+            if pid not in norm_order:
+                norm_order.append(pid)
     return {"remove": removes, "set": sets, "order": norm_order}
 
 
-def apply_rules_patch(state, seat, patch):
+def apply_policies_patch(state, seat, patch):
     m = state["seat"][seat]["auto"]["machine"]
-    rules, order = m["rules"], m["rule_order"]
-    for rid in patch.get("remove", ()):
-        rules.pop(rid, None)
-        if rid in order:
-            order.remove(rid)
+    policies, order = m["policies"], m["policy_order"]
+    for pid in patch.get("remove", ()):
+        policies.pop(pid, None)
+        if pid in order:
+            order.remove(pid)
     for item in patch.get("set", ()):
-        rid = item["target"]
-        if rid is None:
-            rid = f"r{m['next_rule']}"
-            m["next_rule"] += 1
-            order.append(rid)
+        pid = item["target"]
+        if pid is None:
+            pid = f"p{m['next_policy']}"
+            m["next_policy"] += 1
+            order.append(pid)
         record = {k: v for k, v in item.items() if k != "target"}
         if "writes" not in record:
             record["writes"] = write_indices(record)
-        rules[rid] = {**record, "id": rid, "version": rules.get(rid, {}).get("version", 0) + 1}
+        policies[pid] = {**record, "id": pid, "version": policies.get(pid, {}).get("version", 0) + 1}
     if patch.get("order") is not None:
-        listed = [rid for rid in patch["order"] if rid in rules]
-        m["rule_order"] = listed + [rid for rid in order if rid not in listed]
+        listed = [pid for pid in patch["order"] if pid in policies]
+        m["policy_order"] = listed + [pid for pid in order if pid not in listed]
 
 
 def validate_reserves(raw):
@@ -1925,14 +1925,14 @@ def apply_pause(d, seat, raw):
     state = d.state
     m = state["seat"][seat]["auto"]["machine"]
     if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
-        raise InvalidMachine("pause must be a list of rule ids or names")
+        raise InvalidMachine("pause must be a list of policy ids or names")
     paused = list(m["paused"])
     for ref in raw:
-        rid, _ = resolve_rule(state, seat, ref)
-        if rid is None:
-            raise InvalidMachine(f"pause names unknown rule {ref!r}")
-        if rid not in paused:
-            paused.append(rid)
+        pid, _ = resolve_policy(state, seat, ref)
+        if pid is None:
+            raise InvalidMachine(f"pause names unknown policy {ref!r}")
+        if pid not in paused:
+            paused.append(pid)
     m["paused"] = paused
     d.event("actions", "settings_changed", seat, which="machine_pause", version=d.day, accepted=True,
             reason=",".join(paused)[:200])
@@ -1945,10 +1945,10 @@ def hall_actions_of(state, seat):
     return int(state.get("today", {}).get("hall_actions", {}).get(seat, 0))
 
 
-def _record_rule_history(m, rid, day, entry):
-    hist = m["history"].setdefault(rid, [])
+def _record_policy_history(m, pid, day, entry):
+    hist = m["history"].setdefault(pid, [])
     hist.append({"day": day, **entry})
-    m["history"][rid] = [h for h in hist if h["day"] > day - 3][-6:]
+    m["history"][pid] = [h for h in hist if h["day"] > day - 3][-6:]
 
 
 def _context(state, seat, m, allowances, reader):
@@ -2000,10 +2000,10 @@ def _settle(d, allowances):
         seat, key = node
         m = machines[seat]
         ctx = _context(state, seat, m, allowances, reader)
-        is_rule = key.startswith("r")
-        rec = m["rules" if is_rule else "signals"][key]
-        if is_rule and key in m["paused"]:
-            _record_rule_history(m, key, d.day, {"outcome": "paused", "reason": "paused today"})
+        is_policy = key.startswith("p")
+        rec = m["policies" if is_policy else "signals"][key]
+        if is_policy and key in m["paused"]:
+            _record_policy_history(m, key, d.day, {"outcome": "paused", "reason": "paused today"})
             decided.add(node)
             return False
         err = ""
@@ -2012,7 +2012,7 @@ def _settle(d, allowances):
             if ctx.budget <= 0:
                 raise BudgetExceeded("daily evaluation budget exceeded")
             ctx.nodes_used += 1
-            if is_rule:
+            if is_policy:
                 value = evaluate(rec["when"], ctx)
                 if value is MISSING:
                     raise EvalError("condition depends on a missing or broken signal")
@@ -2031,13 +2031,13 @@ def _settle(d, allowances):
         except EvalError as why:
             err = str(why)
         m["nodes_used"] += ctx.nodes_used
-        if is_rule and m["budget_hit"] and err:
+        if is_policy and m["budget_hit"] and err:
             d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
                     version=rec["version"], matched=False, reason=err, eval_nodes=ctx.nodes_used, reads=ctx.reads)
-            _record_rule_history(m, key, d.day, {"outcome": "skipped", "reason": err})
+            _record_policy_history(m, key, d.day, {"outcome": "skipped", "reason": err})
             decided.add(node)
             return False
-        if not is_rule:
+        if not is_policy:
             before = rec["value"]
             if err and rec["kind"] != "computed":
                 value = _combined_write(rec)[0]
@@ -2104,7 +2104,7 @@ def _settle(d, allowances):
                         work.append(nxt)
         for node in successors:
             seat, key = node
-            if key.startswith("r"):
+            if key.startswith("p"):
                 if node not in decided:
                     attempt(node, True)
                 continue
@@ -2125,9 +2125,9 @@ def _settle(d, allowances):
                     d.log(seat, f"refused machine write: {refusal}")
                 for _, _, _, _, _, writer, idx in writes:
                     if writer in firing_nodes:
-                        rule_node = firing_nodes[writer]
-                        parent, steps, stop = queued[rule_node]
-                        queued[rule_node] = parent, steps, min(stop, idx)
+                        policy_node = firing_nodes[writer]
+                        parent, steps, stop = queued[policy_node]
+                        queued[policy_node] = parent, steps, min(stop, idx)
                         data = parent["data"]
                         data["steps_ok"] -= 1
                         if data["failed_step"] is None or idx < data["failed_step"]:
@@ -2139,9 +2139,9 @@ def _settle(d, allowances):
                               writer_kind=kind, writer_ref=ref)
                 sig.update(eval_eid=eid, last_write_eid=eid, last_write_day=d.day)
     for seat in sorted(machines):
-        rules = machines[seat]["rules"]
-        for key in sorted(rules, key=lambda k: rules[k]["name"]):
-            if not any(rules[key]["writes"].values()):
+        policies = machines[seat]["policies"]
+        for key in sorted(policies, key=lambda k: policies[k]["name"]):
+            if not any(policies[key]["writes"].values()):
                 attempt((seat, key), True)
     return queued, reader
 
@@ -2156,7 +2156,8 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
     allowances = {}
     for seat in state["seats"]:
         halls = hall_actions_of(state, seat)
-        allowances[seat] = max(0, R.ACTIONS_PER_DAY - used.get(seat, 0)) + halls, halls
+        allowances[seat] = (max(0, A.shared_actions(state) - used.get(seat, 0)) + A.policy_actions(state) + halls,
+                            halls)
     queued, reader = _settle(d, allowances)
     # No economic handler ran during settle. Keep its inputs for queued argument expressions.
     snapshot = dict(state)
@@ -2171,12 +2172,12 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         m = a["machine"]
         actions_left, hall_extra = allowances[seat]
         reserves = m["reserves"]
-        for rid in m["rule_order"]:
-            if (seat, rid) not in queued:
+        for pid in m["policy_order"]:
+            if (seat, pid) not in queued:
                 continue
-            parent_ev, steps, stop = queued[seat, rid]
+            parent_ev, steps, stop = queued[seat, pid]
             data = parent_ev["data"]
-            pub_rule, rule_eid = data["policy"], parent_ev["eid"]
+            pub_policy, policy_eid = data["policy"], parent_ev["eid"]
             steps_ok, reason, failed_step = data["steps_ok"], data["reason"], data["failed_step"]
             outflow_val = 0
             ctx = _context(snapshot, seat, m, allowances, reader)
@@ -2229,14 +2230,14 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             req = eligible[0]
                             qty = req["tag"]["number"]
                             exec_action(d, seat, ["give", req["from"], good, qty], turn,
-                                        phase="policies", cause_eid=rule_eid, reserves=reserves,
+                                        phase="policies", cause_eid=policy_eid, reserves=reserves,
                                         fill_msg_id=req["id"])
                             outflow_val += qty * R.PRICE[good]
                         else:
                             if any(v is None for v in eval_args):
                                 raise EvalError(f"{verb}: target or argument evaluated to null")
                             exec_action(d, seat, [verb, *eval_args], turn,
-                                        phase="policies", cause_eid=rule_eid, reserves=reserves)
+                                        phase="policies", cause_eid=policy_eid, reserves=reserves)
                             if verb == "give" and isinstance(eval_args[1], str) and _is_int(eval_args[2]):
                                 outflow_val += eval_args[2] * R.PRICE.get(eval_args[1], 0)
                     else:
@@ -2245,9 +2246,9 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                             good = _check_str(eval_args[0], "list")
                             qty = _check_int(eval_args[1], "list")
                             keep = _check_int(eval_args[2], "list") if len(eval_args) == 3 else 0
-                            exec_list(d, seat, good, qty, keep, phase="policies", cause_eid=rule_eid)
+                            exec_list(d, seat, good, qty, keep, phase="policies", cause_eid=policy_eid)
                         elif verb == "priority":
-                            exec_priority(d, seat, eval_args[0], phase="policies", cause_eid=rule_eid)
+                            exec_priority(d, seat, eval_args[0], phase="policies", cause_eid=policy_eid)
                         elif verb in ("flag", "raise_flag", "clear_flag"):
                             up = True if verb == "raise_flag" else False if verb == "clear_flag" else _check_bool(eval_args[1], "flag")
                             exec_flag(d, seat, eval_args[0], up)
@@ -2265,26 +2266,26 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                                 raise EvalError(f"unknown good {good!r}")
                             if num < 0 or num > R.MAX_QTY:
                                 raise EvalError(f"send number must be 0..{R.MAX_QTY}")
-                            exec_send(d, seat, to, tag, good, num, pub_rule, cause_eid=rule_eid)
+                            exec_send(d, seat, to, tag, good, num, pub_policy, cause_eid=policy_eid)
                         elif verb == "tell":
                             if eval_args[0] is None or eval_args[1] is None:
                                 raise EvalError("tell: recipient and text must be strings")
                             exec_message(d, seat, _check_str(eval_args[0], "tell"), _check_str(eval_args[1], "tell"),
-                                         pub_rule, phase="policies", cause_eid=rule_eid)
+                                         pub_policy, phase="policies", cause_eid=policy_eid)
                         elif verb == "broadcast":
                             if eval_args[0] is None:
                                 raise EvalError("broadcast: text must be a string")
                             exec_message(d, seat, "all", _check_str(eval_args[0], "broadcast"),
-                                         pub_rule, phase="policies", cause_eid=rule_eid)
+                                         pub_policy, phase="policies", cause_eid=policy_eid)
                         elif verb == "group_message":
                             recs, txt = eval_args
                             if any(not isinstance(r, str) for r in recs) or not isinstance(txt, str):
                                 raise EvalError("group_message: recipients and text must be strings")
-                            exec_message(d, seat, recs, txt, pub_rule, phase="policies", cause_eid=rule_eid)
+                            exec_message(d, seat, recs, txt, pub_policy, phase="policies", cause_eid=policy_eid)
                         elif verb == "post":
                             if eval_args[0] is None:
                                 raise EvalError("post: text must be a string")
-                            exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=rule_eid)
+                            exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=policy_eid)
                         elif verb == "compute":
                             if not A.on(state, "thrift"):
                                 raise EvalError("compute policies need thrift, which is switched off")
@@ -2304,19 +2305,19 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                                 if effort not in A.EFFORT_PRICE:
                                     raise EvalError(f"wake effort must be one of {list(A.EFFORT_PRICE)}")
                             a["sleep_pending"] = None
-                            m["wake_pending"] = {"effort": effort, "cause_eid": rule_eid, "rule": pub_rule}
-                            d.event("policies", "wake_scheduled", seat, cause_eid=rule_eid,
-                                    rule=pub_rule, effort=effort or "")
+                            m["wake_pending"] = {"effort": effort, "cause_eid": policy_eid, "policy": pub_policy}
+                            d.event("policies", "wake_scheduled", seat, cause_eid=policy_eid,
+                                    policy=pub_policy, effort=effort or "")
                         elif verb == "sleep":
-                            until = eval_args[0] if eval_args else "rule"
-                            if until == "rule":
+                            until = eval_args[0] if eval_args else "wake_policy"
+                            if until == "wake_policy":
                                 pass
                             elif _is_int(until) and day + 1 < until <= state["days"]:
                                 pass
                             else:
-                                raise EvalError('sleep expects "rule" or a day from day+2 to days')
+                                raise EvalError('sleep expects "wake_policy" or a day from day+2 to days')
                             sleep = a["sleep_pending"] or a["sleep"]
-                            if m["wake_pending"] is None and (sleep is None or (sleep["until"] == "rule" and until != "rule")):
+                            if m["wake_pending"] is None and (sleep is None or (sleep["until"] == "wake_policy" and until != "wake_policy")):
                                 a["sleep_pending"] = {"until": until}
                     steps_ok += 1
                 except BudgetExceeded as why:
@@ -2324,7 +2325,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                     failed_step, reason = idx, str(why)[:200]
                     break
                 except Exception as why:
-                    # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop rule at first refusal
+                    # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop policy at first refusal
                     failed_step, reason = idx, str(why)[:200]
                     break
 
@@ -2335,17 +2336,17 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                 allowance_left=actions_left, outflow_value=outflow_val,
                 steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
             )
-            _record_rule_history(m, rid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
+            _record_policy_history(m, pid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
                                                "steps_ok": steps_ok, "steps_total": data["steps_total"]})
 
 
 # ---------------------------------------------------------------- M5: introspection helpers for wake & observer
 
-def _rule_signal_refs(rule, seat):
-    """Collect signal references from a rule's conditions and actions."""
-    refs = signal_references(rule["when"], seat)
+def _policy_signal_refs(policy, seat):
+    """Collect signal references from a policy's conditions and actions."""
+    refs = signal_references(policy["when"], seat)
     for branch in ("do", "else"):
-        for step in rule.get(branch, ()):
+        for step in policy.get(branch, ()):
             verb = step[0].strip().lower()
             if verb == "priority":
                 continue
@@ -2374,10 +2375,10 @@ def external_refs_of_seat(state, seat):
         sig = m["signals"][sid]
         if sig["kind"] == "computed":
             all_refs.extend(signal_references(sig["expr"], seat))
-    for rid in m["rule_order"]:
-        rule = m["rules"].get(rid)
-        if rule:
-            all_refs.extend(_rule_signal_refs(rule, seat))
+    for pid in m["policy_order"]:
+        policy = m["policies"].get(pid)
+        if policy:
+            all_refs.extend(_policy_signal_refs(policy, seat))
     for raw_owner, raw_name in all_refs:
         for candidate in _candidate_owners(raw_owner, state["seats"]):
             owner = seat_map.get(candidate.strip().lstrip("@").casefold())
@@ -2395,7 +2396,7 @@ def external_refs_of_seat(state, seat):
 
 
 def reader_index(state):
-    """{(owner, sid): [public refs of every computed signal and rule that statically reads it]}, built in one pass.
+    """{(owner, sid): [public refs of every computed signal and policy that statically reads it]}, built in one pass.
 
     A wake shows "read by" for each of the seat's signals; building this once per wake keeps rendering linear in the
     settlement's machine size instead of quadratic."""
@@ -2420,10 +2421,10 @@ def reader_index(state):
             sig = m["signals"][other_sid]
             if sig["kind"] == "computed":
                 add(signal_references(sig["expr"], s), f"{s}/{other_sid}")
-        for rid in m["rule_order"]:
-            rule = m["rules"].get(rid)
-            if rule:
-                add(_rule_signal_refs(rule, s), f"{s}/{rid}")
+        for pid in m["policy_order"]:
+            policy = m["policies"].get(pid)
+            if policy:
+                add(_policy_signal_refs(policy, s), f"{s}/{pid}")
     return {key: list(readers) for key, readers in idx.items()}
 
 

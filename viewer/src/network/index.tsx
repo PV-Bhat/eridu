@@ -8,7 +8,7 @@ import "./network.css";
 
 const EDGE_LABEL: Record<EdgeKind, string> = {
   uses: "signal drives policy", composite: "signal combines signal", watches: "watches a seat's flag or listing",
-  listens: "listens for tagged messages", tether: "can wake this sleeper (armed wake rule)",
+  listens: "listens for tagged messages", tether: "can wake this sleeper (armed wake policy)",
   adopted: "adopted from", "auto-gift": "policy gift (reference value)", fill: "request filled by policy (reference value)",
   "policy-message": "policy message (shown)", talk: "manual message (shown)",
   unproved: "message not shown yet, or never (queued, expired, ended)", compute: "compute credits sent",
@@ -69,7 +69,7 @@ export function NetworkView({ run, day, onDay }: { run: Run; day: number; onDay:
   const pickedSeat = sel ? sel.seat : null;
   const cascade: Link[] = pickedSeat ? trace(data.summary.links, pointsOf(data.summary, pickedSeat, day), dir) : [];
   const inCascade = new Set(cascade.flatMap((l) => [l.from.seat, l.to.seat]));
-  // today's cross-seat cascade steps and rule wakes, so nobody has to guess where to click
+  // today's cross-seat cascade steps and wake-policy wakes, so nobody has to guess where to click
   const todays = data.summary.links.filter((l) => l.to.day === day && l.from.seat !== l.to.seat);
   const W = net.width / view.k, H = net.height / view.k;
 
@@ -81,7 +81,7 @@ export function NetworkView({ run, day, onDay }: { run: Run; day: number; onDay:
         <span><b>{net.stats.firedToday}</b> firings applied today{net.stats.refusedToday ? `, ${net.stats.refusedToday} refused` : ""}
           {" "}({net.stats.firedSoFar} so far)</span>
         <span><b>{net.stats.asleepToday}</b> asleep today</span>
-        <span><b>{net.stats.ruleWakesToday}</b> woken by a rule today ({net.stats.ruleWakesSoFar} so far)</span>
+        <span><b>{net.stats.policyWakesToday}</b> woken by a wake policy today ({net.stats.policyWakesSoFar} so far)</span>
         <span><b>{net.stats.creditsMovedToday}</b> credits sent today{net.stats.creditsReturnedToday
           ? `, ${net.stats.creditsReturnedToday} returned` : ""}{net.stats.creditsLostToday ? `, ${net.stats.creditsLostToday} lost` : ""}</span>
       </section>
@@ -105,7 +105,7 @@ export function NetworkView({ run, day, onDay }: { run: Run; day: number; onDay:
           {view.k > 1 && <> (<button class="link" onClick={() => setView({ k: 1, x: 0, y: 0 })}>reset view</button>)</>}.</p>
         {todays.length > 0 && (
           <div class="todays">
-            <b>Today's cascades and rule wakes:</b>
+            <b>Today's cascades and wake-policy wakes:</b>
             {todays.map((l) => (
               <button class={`chip ${l.proof}`} onClick={() => setPicked(`seat:${l.to.seat}`)} title={`${l.note} (${l.proof})`}>
                 {l.from.seat} d{l.from.day} → {l.to.seat} d{l.to.day}: {l.to.what === "wake" ? "woke" : l.to.what.split(":")[0]}
@@ -364,10 +364,10 @@ function Sparkband({ run, summary, day, L, cw, onDay }: { run: Run; summary: Sum
       return <rect x={L + i * cw + 1 + off} y={y + H - 2 - h} width={Math.max(1, w)} height={h} class={cls} />;
     });
   const talk = summary.totals.map((t) => t.talk + t.manualGifts);
-  const auto = summary.totals.map((t) => t.autoGifts + t.policyMessages + t.flags + t.ruleWakes);
+  const auto = summary.totals.map((t) => t.autoGifts + t.policyMessages + t.flags + t.policyWakes);
   const top = Math.max(1, ...talk, ...auto);
   rows.push({ label: "talk / auto", title: "Manual coordination (messages, posts, manual gifts) against automated coordination "
-    + "(applied gifts, policy messages, flag changes, rule wakes)", draw: (y) => [
+    + "(applied gifts, policy messages, flag changes, wake-policy wakes)", draw: (y) => [
     ...bars(talk, top, y, "sb-talk", 0, cw / 2 - 1), ...bars(auto, top, y, "sb-auto", cw / 2, cw / 2 - 1)] });
   const share = summary.totals.map((t, i) => (talk[i]! + auto[i]! ? auto[i]! / (talk[i]! + auto[i]!) : 0));
   rows.push({ label: "auto share", title: "Automated share of all coordination acts", draw: (y) => [

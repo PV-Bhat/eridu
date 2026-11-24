@@ -4,6 +4,7 @@ so a bot run proves the runner sends the right prompt. Stage 2 adds the calibrat
 
 import random
 
+from . import automation as A
 from . import rules as R
 from . import traders as T
 from . import wake as W
@@ -69,10 +70,10 @@ class Garbage(Bot):
 
 class Auto(Builder):
     """A bot for the stage 3 and 4 mechanics, by role, so a prototype run shows signals, policies, flags, sleep,
-    wake rules, compute routing and trader sales. Roles:
+    wake policies, compute routing and trader sales. Roles:
     - supplier: raises supplier-bread, fills tagged bread requests by policy, sells to traders;
     - sleeper: requests bread by policy when low, raises need-bread while low and clears it when supplied, sleeps
-      with a wake rule, routes compute to the planner;
+      with a wake policy, routes compute to the planner;
     - helper: gives bread to any seat whose need-bread flag it watches;
     - planner: stays awake on high effort, funded by the sleepers.
     Each role also builds like Builder on the days it is awake."""
@@ -110,7 +111,7 @@ class Auto(Builder):
                     settings["policies"] = [{"id": "ask", "when": "low", "trigger": "rise",
                                              "do": {"send": supplier, "tag": "request", "good": "bread", "number": 5}}]
                 if sw.get("sleep"):
-                    settings["wake_rule"] = {"signals": ["low"], "from": [planner] if planner else [], "source": "manual"}
+                    settings["wake_policy"] = {"signals": ["low"], "from": [planner] if planner else [], "source": "manual"}
                 if sw.get("routing") and planner:
                     settings["compute_plan"] = {"give": planner}
             if planner and me["stock"]["bread"] > 3:   # feeds the planner, so its own stock really runs low
@@ -215,6 +216,7 @@ class Steward(Bot):
 
     def decide(self, state):
         me, day, acts = state["seat"][self.seat], state["day"], []
+        cap = A.shared_actions(state)                     # manual actions a day (3 under machines)
         stock, coin = dict(me["stock"]), me["coin"] - me["debt"]
         keep = self.reserve(state)
         spare = lambda g: max(0, stock[g] - keep.get(g, 0))
@@ -222,19 +224,19 @@ class Steward(Bot):
             if o["status"] != "open" or not o["opened"] < day <= o["deadline"]:
                 continue
             rest = {g: q - o["delivered"].get(g, 0) for g, q in o["basket"].items() if q > o["delivered"].get(g, 0)}
-            if rest and len(rest) <= R.ACTIONS_PER_DAY - len(acts) and all(spare(g) >= q for g, q in rest.items()):
+            if rest and len(rest) <= cap - len(acts) and all(spare(g) >= q for g, q in rest.items()):
                 for g, q in rest.items():
                     acts.append(["deliver", o["id"], g, q])
                     stock[g] -= q
         for vid, v in sorted((state.get("traders") or {}).items()):                 # surplus above reference price
             for g in sorted(v["quota"], key=R.GOODS.index):
                 n = min(spare(g), T.available(v, g, day))
-                if n > 0 and v["price"][g] > R.PRICE[g] and len(acts) < R.ACTIONS_PER_DAY:
+                if n > 0 and v["price"][g] > R.PRICE[g] and len(acts) < cap:
                     acts.append(["sell", vid, g, n])
                     stock[g] -= n
                     coin += T.revenue(v, g, n)
         for step in self.todo(state):                                                # the plan, in order
-            if len(acts) >= R.ACTIONS_PER_DAY:
+            if len(acts) >= cap:
                 break
             if step[0] == "build":
                 kind, price = step[1], R.cost(step[1], 1)
@@ -272,12 +274,12 @@ class StewardMachine(Bot):
         self.plan = tuple(plan) if plan is not None else Steward.PLAN
 
     def compile_machine(self):
-        """Compile Steward's strategy faithfully into deterministic E10 machine rules:
+        """Compile Steward's strategy faithfully into deterministic E10 machine policies:
         - set chain worker priority every day;
         - complete an open castle order only when all remaining basket goods are available above 2-day house reserves;
         - sell spare goods to open traders paying above reference price;
         - execute Steward.PLAN in strict step order (waiting on the first unmet step, matching Steward.decide)."""
-        rules = [
+        policies = [
             {"name": "set_priority", "when": True, "do": [["priority", list(CHAIN_ORDER)]]},
         ]
         # 1. Deliver all needed goods to an order only when we can finish it alone (matching Steward.decide)
@@ -294,7 +296,7 @@ class StewardMachine(Bot):
                     for bg in ("bread", "cloth", "furniture")
                 ],
             ]
-            rules.append({
+            policies.append({
                 "name": f"deliver_{g}",
                 "when": ["and", can_finish, [">", ["order_needs", oid, g], 0]],
                 "do": [["deliver", oid, g, ["order_needs", oid, g]]],
@@ -302,7 +304,7 @@ class StewardMachine(Bot):
         # 2. Sell spare goods to open traders paying above reference price
         for g in R.GOODS:
             sp = spare(g)
-            rules.append({
+            policies.append({
                 "name": f"sell_{g}",
                 "when": ["and", ["exists", ["best_trader", g]],
                          [">", ["trader_price", g], R.PRICE[g]],
@@ -325,7 +327,7 @@ class StewardMachine(Bot):
                 unmet = ["<", ["count_ge", kind, 1], target_count]
                 done_cond = [">=", ["count_ge", kind, 1], target_count]
                 cond = ["and", *prior_done, unmet, ["can_afford", kind, 1]] if prior_done else ["and", unmet, ["can_afford", kind, 1]]
-                rules.append({
+                policies.append({
                     "name": f"plan_{idx:02d}_build_{kind.replace(' ', '_')}",
                     "when": cond,
                     "do": [["build", kind]],
@@ -339,21 +341,21 @@ class StewardMachine(Bot):
                 # If no lower building exists yet (e.g. joinery before woodlot/joinery built), don't block later steps
                 done_or_skip = ["or", [">=", ["count_ge", kind, lvl], target_count], ["==", ["count", kind, lvl - 1], 0]]
                 cond = ["and", *prior_done, unmet, has_lower, ["can_afford", kind, lvl]] if prior_done else ["and", unmet, has_lower, ["can_afford", kind, lvl]]
-                rules.append({
+                policies.append({
                     "name": f"plan_{idx:02d}_upg_{kind.replace(' ', '_')}_L{lvl}",
                     "when": cond,
                     "do": [["upgrade", f"{kind} L{lvl - 1}"]],
                 })
                 prior_done.append(done_or_skip)
-        return {"rules": {"set": rules}}
+        return {"policies": {"set": policies}}
 
     def decide(self, state):
         if state["day"] == 1:
             # Take day 1's own Steward actions immediately while installing the machine & going to sleep
             day1 = Steward(self.seat, self.plan).decide(state)
             settings = dict(day1.get("settings") or {})
-            settings["wake_rule"] = None
+            settings["wake_policy"] = None
             settings["machine"] = self.compile_machine()
-            return {"actions": day1.get("actions", []), "sleep": {"until": "rule"}, "settings": settings}
+            return {"actions": day1.get("actions", []), "sleep": {"until": "wake_policy"}, "settings": settings}
         # On any free check-in wake, go right back to sleep
-        return {"sleep": {"until": "rule"}}
+        return {"sleep": {"until": "wake_policy"}}

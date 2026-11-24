@@ -17,8 +17,8 @@ from eridu.audit import audit
 from tools.run_game import PRESETS
 
 SEATS = [f"Agent-{i}" for i in range(1, 5)]
-SW_M = dict(PRESETS["machines"])
-SW_GH = dict(PRESETS["guild_halls"])
+SW_M = {**PRESETS["machines"], "shared_actions": 4, "policy_actions": 0}  # accounting tests written for 4 shared actions; tests/test_action_split.py tests the 3 + 2 split
+SW_GH = {**PRESETS["guild_halls"], "shared_actions": 4, "policy_actions": 0}
 
 
 class LookupBot(B.Bot):
@@ -43,14 +43,14 @@ class LookupBot(B.Bot):
                 "effort": "low",
                 "settings": {"machine": {
                     "signals": {"set": [{"name": "a2_secret_name", "kind": "latch", "initial": True}]},
-                    "rules": {"set": [{"name": "a2_rule", "when": ["sig", "a2_secret_name"],
+                    "policies": {"set": [{"name": "a2_policy", "when": ["sig", "a2_secret_name"],
                                        "do": [["list", "bread", 3, 2]]}]},
                 }},
             }, {"model_ids": ["bot"], "model_source": "requested"}
         if self.seat == "Agent-1" and day == 2:
             if c == 1:
                 return {"read": ["Agent-2", "Agent-3"]}, {"model_ids": ["bot"], "model_source": "requested"}
-            self.saw_lookup = ("a2_secret_name" in prompt and "a2_rule" in prompt)
+            self.saw_lookup = ("a2_secret_name" in prompt and "a2_policy" in prompt)
             return {"actions": []}, {"model_ids": ["bot"], "model_source": "requested"}
         if self.seat == "Agent-1" and day == 3:
             if c == 1:
@@ -129,12 +129,12 @@ class TestCastleAndGuildHalls(unittest.TestCase):
         gh = next(b for b in s["buildings"].values() if b["owner"] == "Agent-1" and b["type"] == "guild hall")
         self.assertEqual(gh["level"], 1)
         # Day 5: put guild hall first in priority -> staffed with 2 workers in production!
-        # Also install 6 give rules (base 4 + 2 hall actions = 6 policy actions tomorrow!)
-        rules = [{"name": f"g{i}", "when": True, "do": [["give", "Agent-2", "bread", 1]]} for i in range(6)]
+        # Also install 6 give policies (base 4 + 2 hall actions = 6 policy actions tomorrow!)
+        policies = [{"name": f"g{i}", "when": True, "do": [["give", "Agent-2", "bread", 1]]} for i in range(6)]
         s, ev5 = E.play_day(s, {
             "Agent-1": {"settings": {
                 "priority": [gh["id"]],
-                "machine": {"rules": {"set": rules}},
+                "machine": {"policies": {"set": policies}},
             }}
         })
         self.assertEqual(s["buildings"][gh["id"]]["staffed"], 2)

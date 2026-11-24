@@ -81,7 +81,7 @@ def _auto_public(a):
     return {"signals": a["signals"], "signals_v": a["signals_v"], "policies": a["policies"],
             "policies_v": a["policies_v"], "values": a["values"], "rose": a["rose"],
             "flags": sorted(n for n, f in a["flags"].items() if f["raised"]), "sleep": a["sleep"],
-            "wake_rule": a["wake_rule"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
+            "wake_policy": a["wake_policy"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
             "effort": a["effort"], "plan": a["plan"],
             **({"machine": a["machine"]} if "machine" in a else {})}
 
@@ -233,8 +233,8 @@ def complexity(snap):
         m = a.get("machine")
         if m:
             out["signals"] += len(m.get("signals", {}))
-            out["policies"] += len(m.get("rules", {}))
-            out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("rules"))
+            out["policies"] += len(m.get("policies", {}))
+            out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("policies"))
         else:
             out["seats"] += bool(a["signals"] or a["policies"])
     return out

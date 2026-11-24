@@ -47,7 +47,7 @@ export interface Particle {
   /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model. */
   way?: { points: Point[]; upTo: number[]; cart: string; horse: number };
   /** For a cart: what the flow is, in words and as facts. A pointer on the cart shows it. */
-  told?: { text: string; from: string; to: string; phase: string; by: "rule" | "agent"; order?: string; visit?: string };
+  told?: { text: string; from: string; to: string; phase: string; by: "policy" | "agent"; order?: string; visit?: string };
 }
 
 /** A carted flow is drawn as the cart alone: what it carries shows when the cart is pointed at. The rest are icons. */
@@ -160,8 +160,8 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
     let told: Particle["told"];
     if (way && e.seat) {
-      const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`, by = e.phase === "policies" ? "rule" : "agent";
-      const sender = `${agentName(e.seat)}${by === "rule" ? "'s rule" : ""}`;
+      const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`, by = e.phase === "policies" ? "policy" : "agent";
+      const sender = `${agentName(e.seat)}${by === "policy" ? "'s policy" : ""}`;
       told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
         : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
         : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };

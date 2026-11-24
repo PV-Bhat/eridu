@@ -1,4 +1,4 @@
-"""E10 M2: tests for the typed prefix-list JSON rule language (eridu/machine.py)."""
+"""E10 M2: tests for the typed prefix-list JSON policy language (eridu/machine.py)."""
 
 import sys
 import unittest

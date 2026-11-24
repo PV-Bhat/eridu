@@ -25,7 +25,7 @@ from tools.run_game import PRESETS    # noqa: E402
 TARGET_MS_PER_DAY = 500.0
 
 
-def machine_replies(seats, rules_per_seat=12, sigs_per_seat=10):
+def machine_replies(seats, policies_per_seat=12, sigs_per_seat=10):
     """Day-1 replies that give every seat cross-agent signal chains (one N-seat cycle), selectors and policies."""
     n = len(seats)
     replies = {}
@@ -40,29 +40,29 @@ def machine_replies(seats, rules_per_seat=12, sigs_per_seat=10):
                 sigs.append({"name": f"c{k}", "kind": "computed",
                              "expr": ["and", ["sig", f"c{k - 1}"], [">=", ["listing_avail", "bread"], 0]],
                              "initial": True})
-        rules = []
-        for r in range(rules_per_seat):
-            rules.append({
-                "name": f"rule_{r}",
+        policies = []
+        for r in range(policies_per_seat):
+            policies.append({
+                "name": f"policy_{r}",
                 "when": ["and", ["sig", f"c{sigs_per_seat - 1}"],
                          ["exists", ["first_order", "bread"]],
                          [">=", ["count_seats", ["flag", ["this_seat"], "need-bread"]], 0]],
                 "do": [["list", "bread", 2, 10]],
                 "else": [["list", "timber", 1, 15]],
             })
-        replies[seat] = {"settings": {"machine": {"signals": {"set": sigs}, "rules": {"set": rules}}}}
+        replies[seat] = {"settings": {"machine": {"signals": {"set": sigs}, "policies": {"set": policies}}}}
     return replies
 
 
-def build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10):
+def build_saturated_world(n=20, policies_per_seat=12, sigs_per_seat=10):
     """Build an N-seat world with cross-agent signal chains, a cycle, selectors, and policies on every seat."""
     seats = [f"Agent-{i}" for i in range(1, n + 1)]
     sw = dict(PRESETS["guild_halls"])
     state = E.new_state(seats, 1, days=50, switches=sw)
-    state, _ = E.play_day(state, machine_replies(seats, rules_per_seat, sigs_per_seat))
+    state, _ = E.play_day(state, machine_replies(seats, policies_per_seat, sigs_per_seat))
     for seat in seats:
         patch = state["seat"][seat]["auto"]["machine"]["pending_patch"]
-        assert len(patch["rules"]["set"]) == rules_per_seat and len(patch["signals"]["set"]) == sigs_per_seat
+        assert len(patch["policies"]["set"]) == policies_per_seat and len(patch["signals"]["set"]) == sigs_per_seat
     return state
 
 
@@ -85,14 +85,14 @@ def build_dependency_world(n):
     return state
 
 
-def bench_audit_replay(n=20, days=4, rules_per_seat=120, sigs_per_seat=15):
+def bench_audit_replay(n=20, days=4, policies_per_seat=120, sigs_per_seat=15):
     """A full mock run (runner, journal, wakes) with saturated machines, then the audit's replay of it."""
     from eridu import bots as B
     from eridu import runner as RN
     from eridu.audit import audit
 
     seats = [f"Agent-{i}" for i in range(1, n + 1)]
-    day1 = machine_replies(seats, rules_per_seat, sigs_per_seat)
+    day1 = machine_replies(seats, policies_per_seat, sigs_per_seat)
 
     class MachineBot(B.Bot):
         def __call__(self, system, prompt, keys=None):
@@ -105,7 +105,7 @@ def bench_audit_replay(n=20, days=4, rules_per_seat=120, sigs_per_seat=15):
         final = RN.play(path, seats, 1, {s: MachineBot(s) for s in seats}, days=days, switches=dict(PRESETS["guild_halls"]))
         t1 = time.perf_counter()
         audit(path)
-        assert all(len(final["seat"][s]["auto"]["machine"]["rules"]) == rules_per_seat for s in seats)
+        assert all(len(final["seat"][s]["auto"]["machine"]["policies"]) == policies_per_seat for s in seats)
         t2 = time.perf_counter()
     print(f"N={n:2d}  mock run {(t1 - t0) * 1000 / days:7.1f} ms/day (runner, wakes, journal)   "
           f"audit replay {(t2 - t1) * 1000 / days:7.1f} ms/day over {days} days")
@@ -144,14 +144,14 @@ def bench_full_day(state, total_budget=None, trials=7):
 
 def main():
     print(f"Full-path saturation at NODE_BUDGET_PER_DAY = {M.NODE_BUDGET_PER_DAY:,} (500 ms/day target):")
-    heavy_20 = build_saturated_world(n=20, rules_per_seat=120, sigs_per_seat=15)
+    heavy_20 = build_saturated_world(n=20, policies_per_seat=120, sigs_per_seat=15)
     bench_full_day(heavy_20, trials=5)
-    heavy_5 = build_saturated_world(n=5, rules_per_seat=420, sigs_per_seat=20)
+    heavy_5 = build_saturated_world(n=5, policies_per_seat=420, sigs_per_seat=20)
     bench_full_day(heavy_5, trials=5)
     print("\nN=5 saturation with cached signal reads:")
-    bench_full_day(build_saturated_world(n=5, rules_per_seat=960, sigs_per_seat=20), trials=5)
-    print("\nRealistic N=20 machine (10 signals + 12 rules per seat, all 20 seats active):")
-    realistic = build_saturated_world(n=20, rules_per_seat=12, sigs_per_seat=10)
+    bench_full_day(build_saturated_world(n=5, policies_per_seat=960, sigs_per_seat=20), trials=5)
+    print("\nRealistic N=20 machine (10 signals + 12 policies per seat, all 20 seats active):")
+    realistic = build_saturated_world(n=20, policies_per_seat=12, sigs_per_seat=10)
     bench_full_day(realistic, trials=7)
     print("\nDependency-heavy days (cross-seat reads in untaken branches):")
     for n in (20, 5):

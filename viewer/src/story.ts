@@ -32,7 +32,7 @@ export type Line = { parts: (string | { seat: string })[]; tone: "event" | "prob
 
 const policies = (s: Snapshot | undefined, seat: string) => s?.seats[seat]?.auto?.policies.length ?? 0;
 
-/** What mattered on a day, most telling first: failures, wakes by another seat, rules firing, new rules, sleep, growth. */
+/** What mattered on a day, most telling first: failures, wakes by another seat, policies firing, new policies, sleep, growth. */
 export function story(data: RunData, day: number): Line[] {
   const { summary, snaps } = data;
   if (day < 1) return [{ parts: ["The settlement before its first day."], tone: "event" }];
@@ -45,7 +45,7 @@ export function story(data: RunData, day: number): Line[] {
   for (const [s, c] of cells) {
     if (lines.length >= 3) break;
     if ((c?.cell === "woke-policy-message" || c?.cell === "woke-manual-message") && c.wake?.by) {
-      lines.push({ parts: [{ seat: c.wake.by }, c.cell === "woke-policy-message" ? "'s rule woke " : " woke ", { seat: s },
+      lines.push({ parts: [{ seat: c.wake.by }, c.cell === "woke-policy-message" ? "'s policy woke " : " woke ", { seat: s },
         c.cell === "woke-policy-message" ? " with a message." : " with a message."], tone: "event" });
     }
   }
@@ -55,20 +55,20 @@ export function story(data: RunData, day: number): Line[] {
   if (gifts.length && lines.length < 3) {
     const g = gifts[0]!;
     const more = gifts.length - 1;
-    lines.push({ parts: [{ seat: g.seat }, "'s rule ", g.do === "fill" ? "filled a request from " : "gave ", { seat: g.to! },
-      ` ${g.qty} ${g.item}`, more ? `, and ${more} more rule${more > 1 ? "s" : ""} moved goods.` : "."], tone: "event" });
+    lines.push({ parts: [{ seat: g.seat }, "'s policy ", g.do === "fill" ? "filled a request from " : "gave ", { seat: g.to! },
+      ` ${g.qty} ${g.item}`, more ? `, and ${more} more ${more > 1 ? "policies" : "policy"} moved goods.` : "."], tone: "event" });
   }
   const sends = fired.filter((f) => f.effects.some((x) => x.kind === "message"));
   if (sends.length && lines.length < 3) {
     const f = sends[0]!;
     const to = [...new Set(f.effects.flatMap((x) => (x.kind === "message" && x.to !== "all" ? [x.to] : [])))];
-    lines.push({ parts: [{ seat: f.seat }, "'s rule sent a message", ...(to.length === 1 ? [" to ", { seat: to[0]! }] : []),
+    lines.push({ parts: [{ seat: f.seat }, "'s policy sent a message", ...(to.length === 1 ? [" to ", { seat: to[0]! }] : []),
       sends.length > 1 ? `, ${sends.length - 1} more sent too.` : "."], tone: "event" });
   }
 
   const wrote = summary.seats.filter((s) => policies(snaps[day], s) > policies(snaps[day - 1], s));
   if (wrote.length && lines.length < 3) {
-    lines.push({ parts: [...names(wrote), ` wrote new rule${wrote.length > 1 || policies(snaps[day], wrote[0]!) - policies(snaps[day - 1], wrote[0]!) > 1 ? "s" : ""}.`], tone: "event" });
+    lines.push({ parts: [...names(wrote), ` wrote new ${wrote.length > 1 || policies(snaps[day], wrote[0]!) - policies(snaps[day - 1], wrote[0]!) > 1 ? "policies" : "policy"}.`], tone: "event" });
   }
 
   const asleep = cells.filter(([, c]) => c?.cell === "asleep").length;

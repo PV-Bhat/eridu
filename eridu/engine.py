@@ -119,7 +119,7 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": [], "auto": A.new_auto()}
         if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
-            state["seat"][name]["auto"]["wake_rule"] = dict(A.DEFAULT_WAKE_RULE)
+            state["seat"][name]["auto"]["wake_policy"] = dict(A.DEFAULT_WAKE_POLICY)
         if state["switches"].get("machines"):                # E10: per-seat economic machine state
             state["seat"][name]["auto"]["machine"] = M.new_machine()
         for kind, level in R.START_BUILDINGS:
@@ -327,13 +327,13 @@ def _qty(value, allow_zero=False):
 
 def resolve_seat(state, name, sender=None):
     if not isinstance(name, str):
-        raise Refused("unknown seat")
+        raise Refused("unknown agent")
     key = _key(name.strip().removeprefix("@").strip())
     found = [s for s in state["seats"] if _key(s) == key]
     if len(found) != 1:
-        raise Refused(f"unknown seat {name!r}")
+        raise Refused(f"unknown agent {name!r}")
     if found[0] == sender:
-        raise Refused("a seat cannot do this with itself")
+        raise Refused("an agent cannot do this with itself")
     return found[0]
 
 
@@ -382,6 +382,10 @@ def _apply_settings(d, seat, settings):
     if not isinstance(settings, dict):
         d.log(seat, "refused settings: they must be an object")
         return
+    unknown = sorted(set(settings) - {"priority", "list", "subscribe", "note", "machine", "flags", "wake_policy",
+                                      "compute_plan", "signals", "policies"})
+    if unknown:
+        d.log(seat, f"refused settings {unknown}: unknown keys")
     if "priority" in settings:
         ids = settings["priority"]
         if not isinstance(ids, list):
@@ -412,7 +416,7 @@ def _apply_settings(d, seat, settings):
                 s["listings"][good] = {"remaining": qty, "keep": keep}
             d.event("actions", "listing_changed", seat, good=good, remaining=qty, keep=keep)
     if "subscribe" in settings and not isinstance(settings["subscribe"], list):
-        d.log(seat, "refused subscribe: it must be a list of seat names; your subscriptions did not change")
+        d.log(seat, "refused subscribe: it must be a list of agent names; your subscriptions did not change")
     elif "subscribe" in settings:
         chosen = []
         for raw in settings["subscribe"]:
@@ -449,7 +453,7 @@ def _auto_settings(d, seat, settings):
         d.event("actions", "settings_changed", seat, which=which, version=a.get(f"{which}_v", 0), accepted=False,
                 reason=str(why)[:200])
 
-    group = [k for k in ("signals", "policies", "wake_rule") if k in settings]
+    group = [k for k in ("signals", "policies", "wake_policy") if k in settings]
     before = {k: a["pending"][k] for k in group if k in a["pending"]}      # to undo the group as one
     signals = a["pending"].get("signals", a["signals"])
     if "signals" in settings:
@@ -465,7 +469,7 @@ def _auto_settings(d, seat, settings):
     if "policies" in settings:
         try:
             if sw.get("machines"):
-                raise A.Invalid("use settings.machine.rules when machines is switched on")
+                raise A.Invalid("use settings.machine.policies when machines is switched on")
             a["pending"]["policies"] = A.validate_policies(state, seat, settings["policies"], signals, who)
         except (A.Invalid, Refused) as why:
             refuse("policies", why)
@@ -493,22 +497,22 @@ def _auto_settings(d, seat, settings):
         except A.Invalid as why:
             refuse("flags", why)
     mp = settings.get("machine")
-    if sw.get("machines") and isinstance(mp, dict) and ("signals" in mp or "rules" in mp):
+    if sw.get("machines") and isinstance(mp, dict) and ("signals" in mp or "policies" in mp):
         try:
             M.save_patch(d, seat, mp)
             d.log(seat, "machine patch accepted; starts tomorrow")
         except M.InvalidMachine as why:
             refuse("machine", why)
-    if "wake_rule" in settings:
+    if "wake_policy" in settings:
         try:
             if not sw.get("sleep"):
                 raise A.Invalid("sleep is switched off")
-            r = settings["wake_rule"]
+            r = settings["wake_policy"]
             if r is None:
-                rule = None
+                wake_pol = None
             else:
                 if not isinstance(r, dict):
-                    raise A.Invalid("a wake rule is an object")
+                    raise A.Invalid("a wake policy is an object")
                 sigs = r.get("signals", []) or []
                 if sw.get("machines"):
                     m = a["machine"]
@@ -524,33 +528,33 @@ def _auto_settings(d, seat, settings):
                     refs = {x["id"] for x in signals}
                 if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in refs for x in sigs)
                         or len(sigs) > A.MAX_FANIN):
-                    raise A.Invalid("wake_rule.signals must list at most 4 of your signals")
+                    raise A.Invalid("wake_policy.signals must list at most 4 of your signals")
                 frm = r.get("from", []) or []
                 thrift = bool(sw.get("thrift"))
                 if frm == "any" and thrift:                    # E7: any seat's direct or group message
                     senders = "any"
                 elif not isinstance(frm, list) or len(frm) > A.MAX_FANIN:
-                    raise A.Invalid('wake_rule.from lists at most 4 seats' + (' or is "any"' if thrift else ""))
+                    raise A.Invalid('wake_policy.from lists at most 4 seats' + (' or is "any"' if thrift else ""))
                 else:
                     senders = [who(x) for x in frm]
                 source = r.get("source", "manual")
                 if source not in ("manual", "any"):
-                    raise A.Invalid("wake_rule.source is 'manual' or 'any'")
-                rule = {"signals": list(sigs), "from": senders, "source": source}
-                if thrift:                                     # the effort of a wake this rule causes, for that wake only
+                    raise A.Invalid("wake_policy.source is 'manual' or 'any'")
+                wake_pol = {"signals": list(sigs), "from": senders, "source": source}
+                if thrift:                                     # the effort of a wake this policy causes, for that wake only
                     effort = r.get("effort", "low")
                     if effort not in A.EFFORT_PRICE:
-                        raise A.Invalid("wake_rule.effort is low, medium or high")
-                    rule["effort"] = effort
-            a["pending"]["wake_rule"] = rule
+                        raise A.Invalid("wake_policy.effort is low, medium or high")
+                    wake_pol["effort"] = effort
+            a["pending"]["wake_policy"] = wake_pol
         except (A.Invalid, Refused) as why:
-            refuse("wake_rule", why)
+            refuse("wake_policy", why)
     if group:                                                # what will run tomorrow must name only real signals
         ids = {x["id"] for x in a["pending"].get("signals", a["signals"])}
         orphan = [p["id"] for p in a["pending"].get("policies", a["policies"]) if p["when"] not in ids]
         if not sw.get("machines"):
-            rule = a["pending"]["wake_rule"] if "wake_rule" in a["pending"] else a["wake_rule"]
-            orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
+            wake_pol = a["pending"]["wake_policy"] if "wake_policy" in a["pending"] else a["wake_policy"]
+            orphan += [x for x in (wake_pol or {}).get("signals", []) if x not in ids]
         if orphan:
             for k in group:
                 if a["pending"].get(k, before) is before.get(k, before):
@@ -558,10 +562,10 @@ def _auto_settings(d, seat, settings):
                 a["pending"].pop(k, None)
                 if k in before:
                     a["pending"][k] = before[k]
-                refuse(k, f"tomorrow's policies or wake rule would use missing signals {orphan}, so signals, "
-                          "policies and wake_rule in this reply were all refused")
+                refuse(k, f"tomorrow's policies or wake policy would use missing signals {orphan}, so signals, "
+                          "policies and wake_policy in this reply were all refused")
         for k in group:                                      # what this reply set and the group check kept
-            if a["pending"].get(k, before) is not before.get(k, before) and k != "wake_rule":
+            if a["pending"].get(k, before) is not before.get(k, before) and k != "wake_policy":
                 d.log(seat, f"{k} accepted ({len(a['pending'][k])}); they start tomorrow")
     if "compute_plan" in settings:
         try:
@@ -583,6 +587,10 @@ def _auto_settings(d, seat, settings):
             refuse("machine", "settings.machine must be an object")
         else:
             m = a["machine"]
+            unknown = sorted(set(mp) - {"signals", "policies", "reserves", "pause", "write"})
+            if unknown:
+                refuse("machine", f"unknown keys {unknown}; settings.machine takes signals, policies, reserves, "
+                                  "pause and write")
             if "reserves" in mp:
                 try:
                     norm = M.validate_reserves(mp["reserves"])
@@ -623,13 +631,13 @@ def _auto_reply(d, seat, reply):
             d.log(seat, "refused sleep: sleep is switched off")
         elif sl is None:
             a["sleep_pending"] = None
-        elif isinstance(sl, dict) and (sl.get("until") == "rule" or (isinstance(sl.get("until"), int)
+        elif isinstance(sl, dict) and (sl.get("until") == "wake_policy" or (isinstance(sl.get("until"), int)
                                                                        and not isinstance(sl.get("until"), bool)
                                                                        and d.day + 1 < sl["until"] <= state["days"])):
             a["sleep_pending"] = {"until": sl["until"]}
             d.log(seat, f"you will sleep from tomorrow until {sl['until']}")
         else:
-            d.log(seat, 'refused sleep: use {"until": a later day} or {"until": "rule"}')
+            d.log(seat, 'refused sleep: use {"until": a later day} or {"until": "wake_policy"}')
     if "effort" in reply:
         if not sw.get("compute"):
             d.log(seat, "refused effort: compute is switched off")
@@ -1018,11 +1026,12 @@ def apply_reply(d, seat, reply, turn, lookup_usage=None):
     if not isinstance(actions, list):
         d.log(seat, "refused actions: they must be a list")
         actions = []
-    d.used[seat] = min(len(actions), R.ACTIONS_PER_DAY)
+    shared = A.shared_actions(d.state)
+    d.used[seat] = min(len(actions), shared)
     _auto_reply(d, seat, reply)
     for i, act in enumerate(actions):
-        if i >= R.ACTIONS_PER_DAY:
-            d.log(seat, f"refused {act!r}: no actions left (the allowance is {R.ACTIONS_PER_DAY} a day)")
+        if i >= shared:
+            d.log(seat, f"refused {act!r}: no actions left (the allowance is {shared} a day)")
             d.event("actions", "action_refused", seat, action=_short(act), reason="no allowance", charged=False)
             continue
         try:
@@ -1418,7 +1427,7 @@ def _policy_flag(d, seat, flag_name, up):
     a["flag_pending"] = change
 
 
-def _machine_policy_send(d, seat, to, tag, good, number, pub_rule, cause_eid=None):
+def _machine_policy_send(d, seat, to, tag, good, number, pub_policy, cause_eid=None):
     """A tagged machine message: one of the seat's shared daily messages, like `tell` and the manual messages."""
     state = d.state
     if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
@@ -1431,13 +1440,13 @@ def _machine_policy_send(d, seat, to, tag, good, number, pub_rule, cause_eid=Non
     state["next_message"] += 1
     text = f"[policy] {tag} {good} {number}"
     state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": False, "to": [to],
-                              "due": d.day + 1, "source": "policy", "policy": pub_rule,
+                              "due": d.day + 1, "source": "policy", "policy": pub_policy,
                               "delivery": {to: "queued"}, "waits": {to: 0},
                               "tag": {"kind": tag, "good": good, "number": number}}
     d.event("policies", "message_queued", seat, cause_eid=cause_eid, message=mid, to=to, bytes=_bytes(text))
 
 
-def _policy_message(d, seat, to, text, pub_rule, phase="policies", cause_eid=None):
+def _policy_message(d, seat, to, text, pub_policy, phase="policies", cause_eid=None):
     """Send a free-text direct, group, or broadcast message from a machine policy using the shared quotas & checks."""
     state = d.state
     if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
@@ -1464,7 +1473,7 @@ def _policy_message(d, seat, to, text, pub_rule, phase="policies", cause_eid=Non
     mid = f"m{state['next_message']}"
     state["next_message"] += 1
     state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": kind == "all",
-                              "to": delivered, "due": d.day + 1, "source": "policy", "policy": pub_rule,
+                              "to": delivered, "due": d.day + 1, "source": "policy", "policy": pub_policy,
                               "delivery": {r: "queued" for r in delivered}, "waits": {r: 0 for r in delivered},
                               **({"group": True} if kind == "group" else {})}
     if full:

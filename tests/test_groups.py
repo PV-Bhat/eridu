@@ -125,12 +125,12 @@ class TestDelivery(unittest.TestCase):
         self.assertIn("from Agent-1 (day 1) to you, Agent-3: secret plan", W.render(o, "Agent-2").prompt)
         self.assertNotIn("secret plan", W.render(o, "Agent-4").prompt)
 
-    def test_a_sleeper_keeps_it_and_its_wake_rule_counts_only_a_delivered_copy(self):
+    def test_a_sleeper_keeps_it_and_its_wake_policy_counts_only_a_delivered_copy(self):
         s = game()
-        s, _ = E.play_day(s, {"Agent-2": {"sleep": {"until": "rule"}, "settings": {
-            "wake_rule": {"signals": [], "from": ["Agent-1"], "source": "manual"}}},
-            "Agent-3": {"sleep": {"until": "rule"}, "settings": {
-                "wake_rule": {"signals": [], "from": ["Agent-1"], "source": "manual"}}}})
+        s, _ = E.play_day(s, {"Agent-2": {"sleep": {"until": "wake_policy"}, "settings": {
+            "wake_policy": {"signals": [], "from": ["Agent-1"], "source": "manual"}}},
+            "Agent-3": {"sleep": {"until": "wake_policy"}, "settings": {
+                "wake_policy": {"signals": [], "from": ["Agent-1"], "source": "manual"}}}})
         s, _ = E.play_day(s, {})
         self.assertFalse(s["seat"]["Agent-2"]["auto"]["awake"])
         fill_inbox(s, "Agent-3", "Agent-6")

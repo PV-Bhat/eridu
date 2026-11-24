@@ -44,11 +44,11 @@ const refund = (seat: string, credits: number, lost = 0): ObserverEvent => ({
 });
 
 describe("E10 viewer summary fixes (Sol #11 & #16)", () => {
-  it("attaches E10 policy resource flows to the matching rule via cause_eid, not the following rule", () => {
+  it("attaches E10 policy resource flows to the matching policy via cause_eid, not the following policy", () => {
     const events: ObserverEvent[] = [
       {
         day: 2, phase: "policies", type: "policy_fired", seat: "Agent-1", provenance: "engine", eid: "d2:e10",
-        data: { policy: "Agent-1/r1", version: 1, trigger: "expr", do: "give", outcome: "applied", reason: "",
+        data: { policy: "Agent-1/p1", version: 1, trigger: "expr", do: "give", outcome: "applied", reason: "",
           allowance_left: 3, outflow_value: 3 },
       },
       {
@@ -58,17 +58,17 @@ describe("E10 viewer summary fixes (Sol #11 & #16)", () => {
       },
       {
         day: 2, phase: "policies", type: "policy_fired", seat: "Agent-1", provenance: "engine", eid: "d2:e12",
-        data: { policy: "Agent-1/r2", version: 1, trigger: "expr", do: "list", outcome: "applied", reason: "",
+        data: { policy: "Agent-1/p2", version: 1, trigger: "expr", do: "list", outcome: "applied", reason: "",
           allowance_left: 3, outflow_value: 0 },
       },
     ];
     const fired = firingsOf(2, events);
     expect(fired).toHaveLength(2);
-    expect(fired[0]!.policy).toBe("Agent-1/r1");
+    expect(fired[0]!.policy).toBe("Agent-1/p1");
     expect(fired[0]!.to).toBe("Agent-2");
     expect(fired[0]!.item).toBe("bread");
     expect(fired[0]!.qty).toBe(2);
-    expect(fired[1]!.policy).toBe("Agent-1/r2");
+    expect(fired[1]!.policy).toBe("Agent-1/p2");
     expect(fired[1]!.to).toBeUndefined();
   });
 
@@ -81,13 +81,13 @@ describe("E10 viewer summary fixes (Sol #11 & #16)", () => {
   });
 });
 
-describe("E10 multi-step rules (Sol-2 finding 7)", () => {
-  it("gives the gift to Agent-2 and the message to Agent-3 when a rule gives and then tells", () => {
-    const sum = summary1([fired("d1:e1", "Agent-1/r1", "applied"), ...give("d1:e1", 1, "Agent-2", 2),
+describe("E10 multi-step policies (Sol-2 finding 7)", () => {
+  it("gives the gift to Agent-2 and the message to Agent-3 when a policy gives and then tells", () => {
+    const sum = summary1([fired("d1:e1", "Agent-1/p1", "applied"), ...give("d1:e1", 1, "Agent-2", 2),
       tell("d1:e1", 3, "Agent-3", "m1")]);
     const gifts = sum.links.filter((l) => l.to.what === "gift:Agent-1");
-    expect(gifts.map((l) => [l.to.seat, l.note])).toEqual([["Agent-2", "Agent-1/Agent-1/r1 gave 2 bread to Agent-2"]]);
-    expect(sum.flows[1]).toEqual([{ from: "Agent-1", to: "Agent-2", item: "bread", qty: 2, by: "rule", policy: "Agent-1/r1" }]);
+    expect(gifts.map((l) => [l.to.seat, l.note])).toEqual([["Agent-2", "Agent-1/Agent-1/p1 gave 2 bread to Agent-2"]]);
+    expect(sum.flows[1]).toEqual([{ from: "Agent-1", to: "Agent-2", item: "bread", qty: 2, by: "policy", policy: "Agent-1/p1" }]);
     expect(sum.messages.map((m) => [m.id, m.kind, m.to])).toEqual([["m1", "policy-message", "seat:Agent-3"]]);
     expect(sum.firings[1]![0]!.effects).toEqual([{ kind: "gift", to: "Agent-2", item: "bread", qty: 2, eid: "d1:e1.1" },
       { kind: "message", to: "Agent-3", message: "m1" }]);
@@ -95,23 +95,23 @@ describe("E10 multi-step rules (Sol-2 finding 7)", () => {
     expect(sum.activity.find((a) => a.kind === "auto-gift")?.to).toBe("seat:Agent-2");
   });
 
-  it("keeps each gift of a rule that gives twice", () => {
-    const sum = summary1([fired("d1:e1", "Agent-1/r1", "applied"), ...give("d1:e1", 1, "Agent-2", 2),
+  it("keeps each gift of a policy that gives twice", () => {
+    const sum = summary1([fired("d1:e1", "Agent-1/p1", "applied"), ...give("d1:e1", 1, "Agent-2", 2),
       ...give("d1:e1", 3, "Agent-3", 1)]);
     expect(sum.flows[1]!.map((f) => [f.to, f.qty])).toEqual([["Agent-2", 2], ["Agent-3", 1]]);
     expect(sum.links.filter((l) => l.to.what === "gift:Agent-1").map((l) => l.to.seat)).toEqual(["Agent-2", "Agent-3"]);
   });
 
-  it("keeps the successful first step of a partial rule", () => {
-    const sum = summary1([fired("d1:e1", "Agent-1/r1", "partial"), ...give("d1:e1", 1, "Agent-2", 2)]);
-    expect(sum.flows[1]!.map((f) => [f.from, f.to, f.item, f.qty, f.by])).toEqual([["Agent-1", "Agent-2", "bread", 2, "rule"]]);
+  it("keeps the successful first step of a partial policy", () => {
+    const sum = summary1([fired("d1:e1", "Agent-1/p1", "partial"), ...give("d1:e1", 1, "Agent-2", 2)]);
+    expect(sum.flows[1]!.map((f) => [f.from, f.to, f.item, f.qty, f.by])).toEqual([["Agent-1", "Agent-2", "bread", 2, "policy"]]);
     expect(sum.links.some((l) => l.to.seat === "Agent-2" && l.to.what === "gift:Agent-1" && l.proof === "proved")).toBe(true);
     expect(sum.totals[1]!.autoGifts).toBe(1);
     expect(sum.totals[1]!.refused).toBe(0);
   });
 
-  it("links a rule to the signals it recorded reading", () => {
-    const sum = summary1([fired("d1:e1", "Agent-1/r1", "applied", {
+  it("links a policy to the signals it recorded reading", () => {
+    const sum = summary1([fired("d1:e1", "Agent-1/p1", "applied", {
       reads: [{ kind: "signal", ref: "Agent-2/s1", mode: "sig", value: true, value_day: 1 },
         { kind: "signal", ref: "Agent-2/s1", mode: "sig", value: true, value_day: 1 },
         { kind: "signal", ref: "Agent-3/s2", mode: "prev", value: 4, value_day: 0 },
@@ -120,7 +120,7 @@ describe("E10 multi-step rules (Sol-2 finding 7)", () => {
     })]);
     const reads = sum.links.filter((l) => l.from.what.startsWith("signal:"));
     expect(reads.map((l) => [l.from.day, l.from.seat, l.from.what, l.to.what])).toEqual([
-      [1, "Agent-2", "signal:s1", "fire:Agent-1/r1"], [0, "Agent-3", "signal:s2", "fire:Agent-1/r1"]]);
+      [1, "Agent-2", "signal:s1", "fire:Agent-1/p1"], [0, "Agent-3", "signal:s2", "fire:Agent-1/p1"]]);
     expect(reads.every((l) => l.proof === "proved")).toBe(true);
   });
 });
@@ -156,26 +156,26 @@ describe("E10 review 3 regressions", () => {
 
   it("keeps the true existence check and the false value read on the same day", () => {
     const ref = "Agent-2/s1";
-    const sum = summary1([evaluated("d1:e1", "Agent-2", ref), fired("d1:e2", "Agent-1/r1", "applied", {
+    const sum = summary1([evaluated("d1:e1", "Agent-2", ref), fired("d1:e2", "Agent-1/p1", "applied", {
       reads: [{ kind: "signal", ref, mode: "exists", value: true, value_day: 1, cause_eid: "d1:e1" },
         { kind: "signal", ref, mode: "sig", value: false, value_day: 1, cause_eid: "d1:e1" }],
     })]);
-    const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r1", eid: "d1:e2" }], "up");
+    const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/p1", eid: "d1:e2" }], "up");
     expect(reads.map((l) => [l.mode, l.from.eid, l.note.endsWith("true"), l.note.endsWith("false")])).toEqual([
       ["exists", "d1:e1", true, false], ["sig", "d1:e1", false, true],
     ]);
   });
 
-  it("traces a signal write to its firing rule", () => {
+  it("traces a signal write to its firing policy", () => {
     const ref = "Agent-1/s1";
-    const sum = summary1([fired("d1:e1", "Agent-1/r1", "applied"), {
+    const sum = summary1([fired("d1:e1", "Agent-1/p1", "applied"), {
       day: 1, phase: "policies", type: "signal_written", seat: "Agent-1", eid: "d1:e2", cause_eid: "d1:e1",
       provenance: "engine", data: { signal: ref, name: "ping", kind: "pulse", op: "pulse", old_value: false,
-        new_value: true, writer_seat: "Agent-1", writer_kind: "policy", writer_ref: "Agent-1/r1" },
-    }, fired("d1:e3", "Agent-1/r2", "applied", {
+        new_value: true, writer_seat: "Agent-1", writer_kind: "policy", writer_ref: "Agent-1/p1" },
+    }, fired("d1:e3", "Agent-1/p2", "applied", {
       reads: [{ kind: "signal", ref, mode: "sig", value: true, cause_eid: "d1:e2" }],
     })]);
-    const links = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r2", eid: "d1:e3" }], "up");
+    const links = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/p2", eid: "d1:e3" }], "up");
     expect(links.map(l => [l.from.eid, l.to.eid])).toEqual([["d1:e2", "d1:e3"], ["d1:e1", "d1:e2"]]);
   });
 
@@ -186,8 +186,8 @@ describe("E10 review 3 regressions", () => {
       const sum = summary1([evaluated("d1:e1", "Agent-3", "Agent-3/s2"),
         evaluated("d1:e2", "Agent-2", "Agent-2/s1", [read("Agent-3/s2", "d1:e1")], phase),
         evaluated("d1:e3", "Agent-1", "Agent-1/s1", [read("Agent-2/s1", "d1:e2")], phase),
-        fired("d1:e4", "Agent-1/r1", "applied", { reads: [read("Agent-1/s1", "d1:e3")] })]);
-      const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/r1", eid: "d1:e4" }], "up");
+        fired("d1:e4", "Agent-1/p1", "applied", { reads: [read("Agent-1/s1", "d1:e3")] })]);
+      const reads = trace(sum.links, [{ day: 1, seat: "Agent-1", what: "fire:Agent-1/p1", eid: "d1:e4" }], "up");
       expect(reads.map((l) => [l.from.eid, l.to.eid])).toEqual([["d1:e3", "d1:e4"], ["d1:e2", "d1:e3"], ["d1:e1", "d1:e2"]]);
     }
   });
@@ -204,7 +204,7 @@ describe("E10 review 3 regressions", () => {
         data: { item: "timber", qty: -1, cause: "give", counterpart: "Agent-3", verb: "give" } },
     ];
     const sum = summarize(SEATS, [snap(0), snap(1), snap(2)],
-      [[], [request("m1"), request("m2")], [{ ...fired("d2:e1", "Agent-1/r1", "applied", { do: "fill" }), day: 2 }, ...effects]],
+      [[], [request("m1"), request("m2")], [{ ...fired("d2:e1", "Agent-1/p1", "applied", { do: "fill" }), day: 2 }, ...effects]],
       { bread: 3, timber: 2 });
     expect(sum.activity.map((a) => [a.kind, a.to, a.perDay[2]])).toEqual([
       ["fill", "seat:Agent-2", 6], ["auto-gift", "seat:Agent-3", 2],

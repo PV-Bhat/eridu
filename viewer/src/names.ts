@@ -6,7 +6,7 @@ export function agentName(seat: string): string {
   return m ? `Agent-${Number(m[1]) + 1}` : seat;
 }
 
-/** Seat ids inside a sentence (an agent's message, a rule's target), named as the main views name them. */
+/** Seat ids inside a sentence (an agent's message, a policy's target), named as the main views name them. */
 export function agentNames(text: string): string {
   return text.replace(/\bS(\d+)\b/g, (_, n: string) => `Agent-${Number(n) + 1}`);
 }

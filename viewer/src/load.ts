@@ -44,7 +44,7 @@ export class Run {
   snapshot(day: number): Promise<Snapshot> {
     let p = this.snapshots.get(day);
     if (!p) {
-      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`);
+      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`).then(renamedWakePolicy);
       p.catch(() => this.snapshots.delete(day));            // a failed fetch can be tried again
       this.snapshots.set(day, p);
     }
@@ -94,4 +94,13 @@ export class Run {
     });
     return out;
   }
+}
+
+/** Exports from before the wake policy rename keep a seat's wake policy under `wake_rule`. */
+function renamedWakePolicy(snap: Snapshot): Snapshot {
+  for (const seat of Object.values(snap.seats)) {
+    const auto = seat.auto as (Record<string, unknown> & { wake_policy?: unknown }) | undefined;
+    if (auto && !("wake_policy" in auto) && "wake_rule" in auto) auto.wake_policy = auto.wake_rule;
+  }
+  return snap;
 }

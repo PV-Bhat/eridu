@@ -1,6 +1,7 @@
 """Regression tests for every defect in Sol's review (docs/reviews/e10-build-sol.md) plus the combined end-to-end
 mock game (repeated lookups + failed continuation + cross-seat signal cycle + staffed guild halls)."""
 
+import pytest
 import json
 import tempfile
 import unittest
@@ -18,8 +19,8 @@ from eridu.audit import audit
 from tools.run_game import PRESETS
 
 SEATS = [f"Agent-{i}" for i in range(1, 5)]
-SW_M = dict(PRESETS["machines"])
-SW_GH = dict(PRESETS["guild_halls"])
+SW_M = {**PRESETS["machines"], "shared_actions": 4, "policy_actions": 0}  # accounting tests written for 4 shared actions; tests/test_action_split.py tests the 3 + 2 split
+SW_GH = {**PRESETS["guild_halls"], "shared_actions": 4, "policy_actions": 0}
 
 
 def game(switches=SW_M, days=15, seed=3):
@@ -40,7 +41,7 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         s, _ = play_day(s, {
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": sigs},
-                "rules": {"set": [{
+                "policies": {"set": [{
                     "name": "read_chain",
                     "when": ["==", ["sig", "chain_399"], 42],
                     "do": [["list", "bread", 3, 2]],
@@ -62,7 +63,7 @@ class TestSolCriticalAndSignals(unittest.TestCase):
                     {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                     {"name": "observed_a", "kind": "counter", "initial": -1},
                 ]},
-                "rules": {"set": [{
+                "policies": {"set": [{
                     "name": "record_a",
                     "when": True,
                     "do": [["set_signal", "observed_a", ["sig", "a"]]],
@@ -107,12 +108,12 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         """Sol #6: zero-arg `wake` steps cannot bypass seat_node_budget(s), and failed nested signal reads keep their node charges."""
         s = game()
         budget = M.seat_node_budget(s)
-        # Exceeding step budget via many rules with zero-arg wakes
-        n_rules = budget // 1000 + 2
-        rules = [{"name": f"spam_{i}", "when": True, "do": [["wake"]] * 1000} for i in range(n_rules)]
+        # Exceeding step budget via many policies with zero-arg wakes
+        n_policies = budget // 1000 + 2
+        policies = [{"name": f"spam_{i}", "when": True, "do": [["wake"]] * 1000} for i in range(n_policies)]
         from unittest.mock import patch
         with patch.object(M, "NODE_BUDGET_PER_DAY", 2 * M.NODE_BUDGET_PER_DAY):
-            s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules}}}}})
+            s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"policies": {"set": policies}}}}})
         s, ev = play_day(s)
         wakes = [e for e in ev if e["type"] == "wake_scheduled" and e["seat"] == "Agent-1"]
         self.assertLess(len(wakes), budget)
@@ -125,15 +126,15 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         self.assertEqual(M.seat_node_budget(5), 4 * M.seat_node_budget(20))
         # A 5-seat game lets one seat run > 10,000 nodes; a 20-seat game caps it at 6,500
         s5 = E.new_state([f"Agent-{i}" for i in range(1, 6)], 1, days=5, switches=SW_M)
-        rules10k = [{"name": f"w{i}", "when": True, "do": [["wake"]] * 1000} for i in range(10)]
-        s5, _ = play_day(s5, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
+        policies10k = [{"name": f"w{i}", "when": True, "do": [["wake"]] * 1000} for i in range(10)]
+        s5, _ = play_day(s5, {"Agent-1": {"settings": {"machine": {"policies": {"set": policies10k}}}}})
         s5, _ = play_day(s5)
         self.assertFalse(s5["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
         self.assertGreater(s5["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 10_000)
 
         s20 = E.new_state([f"Agent-{i}" for i in range(1, 21)], 1, days=5, switches=SW_M)
         with patch.object(M, "NODE_BUDGET_PER_DAY", 2 * M.NODE_BUDGET_PER_DAY):
-            s20, _ = play_day(s20, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules10k}}}}})
+            s20, _ = play_day(s20, {"Agent-1": {"settings": {"machine": {"policies": {"set": policies10k}}}}})
         s20, _ = play_day(s20)
         self.assertTrue(s20["seat"]["Agent-1"]["auto"]["machine"]["budget_hit"])
         self.assertGreaterEqual(s20["seat"]["Agent-1"]["auto"]["machine"]["nodes_used"], 6_500)
@@ -145,7 +146,7 @@ class TestSolCriticalAndSignals(unittest.TestCase):
         s2, _ = play_day(s2, {
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [{"name": "boom", "kind": "computed", "expr": expr_fail}]},
-                "rules": {"set": [{"name": "call_boom", "when": ["exists", ["sig", "boom"]], "do": [["wake"]]}]},
+                "policies": {"set": [{"name": "call_boom", "when": ["exists", ["sig", "boom"]], "do": [["wake"]]}]},
             }}}
         })
         s2, ev2 = play_day(s2)
@@ -167,7 +168,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
             "Agent-1": {"settings": {
                 "signals": [{"id": "on", "kind": "coin", "op": ">=", "n": 0}],
                 "policies": [{"id": "old", "when": "on", "do": {"give": "Agent-2", "good": "bread", "qty": 1}}],
-                "machine": {"rules": {"set": [
+                "machine": {"policies": {"set": [
                     {"name": f"m{i}", "when": True, "do": [["give", "Agent-2", "bread", 1]]} for i in range(5)
                 ]}},
             }}
@@ -190,7 +191,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
                 {"to": "Agent-1", "text": "zero", "tag": {"kind": "request", "good": "bread", "number": 0}},
                 {"to": "Agent-1", "text": "three", "tag": {"kind": "request", "good": "bread", "number": 3}},
             ]},
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "f1", "when": True, "do": [["fill", "bread", 5]]},
                 {"name": "f2", "when": True, "do": [["fill", "bread", 5]]},
             ]}}}},
@@ -221,7 +222,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         s = game()
         s["seat"]["Agent-1"]["stock"]["bread"] = 30
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "bad_give", "when": True, "do": [["give", "Agent-2", "bread", ["sig", "Agent-2/gone"]]]},
                 *[{"name": f"g{i}", "when": True, "do": [["give", "Agent-2", "bread", 1]]} for i in range(4)],
             ]}}}}
@@ -233,10 +234,10 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         self.assertEqual(len(gifts), 3)
 
     def test_11_sig_exists_and_false_branch_reads_are_recorded_in_trace(self):
-        """Sol #11: sig_exists and false-with-no-else rules emit their signal reads into the trace."""
+        """Sol #11: sig_exists and false-with-no-else policies emit their signal reads into the trace."""
         s = game()
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "check_missing", "when": ["sig_exists", "Agent-2/nope"], "do": [["wake"]]},
             ]}}}}
         })
@@ -253,8 +254,8 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         s = game(switches=sw)
         s, _ = play_day(s, {
             "Agent-1": {
-                "sleep": {"until": "rule"},
-                "settings": {"wake_rule": None, "machine": {"rules": {"set": [{
+                "sleep": {"until": "wake_policy"},
+                "settings": {"wake_policy": None, "machine": {"policies": {"set": [{
                     "name": "coord",
                     "when": True,
                     "do": [
@@ -287,7 +288,7 @@ class TestSolAccountingAndPolicies(unittest.TestCase):
         # Wake reports nodes_used_yesterday before the current day's settle, and 3-day window with idle days
         s = game()
         s, _ = play_day(s, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [
                 {"name": "day2_only", "when": ["==", ["day"], 2], "do": [["list", "bread", 2, 5]]},
             ]}}}}
         })
@@ -345,7 +346,7 @@ class CombinedEndToEndBot(B.Bot):
                             {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                             {"name": "seen_a", "kind": "counter", "initial": -1},
                         ]},
-                        "rules": {"set": [
+                        "policies": {"set": [
                             {"name": "r_obs", "when": True, "do": [["set_signal", "seen_a", ["sig", "a"]]]},
                             {"name": "r_gift", "when": ["==", ["day"], 4], "do": [["give", "Agent-4", "bread", 1]]},
                         ]},
@@ -393,11 +394,11 @@ class CombinedEndToEndBot(B.Bot):
             if not halls:
                 return {"actions": [["build", "guild hall"]], "effort": "low"}, {"model_ids": ["bot"], "model_source": "requested"}
             gh = halls[0]
-            if gh["level"] >= 1 and not self.state["seat"][self.seat]["auto"]["machine"]["rules"]:
-                rules = [{"name": f"gh_gift_{i}", "when": True, "do": [["give", "Agent-4", "bread", 1]]} for i in range(6)]
+            if gh["level"] >= 1 and not self.state["seat"][self.seat]["auto"]["machine"]["policies"]:
+                policies = [{"name": f"gh_gift_{i}", "when": True, "do": [["give", "Agent-4", "bread", 1]]} for i in range(6)]
                 return {
                     "effort": "low",
-                    "settings": {"priority": [gh["id"]], "machine": {"rules": {"set": rules}}},
+                    "settings": {"priority": [gh["id"]], "machine": {"policies": {"set": policies}}},
                 }, {"model_ids": ["bot"], "model_source": "requested"}
             return {"effort": "low"}, {"model_ids": ["bot"], "model_source": "requested"}
 
@@ -415,6 +416,7 @@ class CombinedEndToEndBot(B.Bot):
 
 
 class TestCombinedEndToEndGame(unittest.TestCase):
+    @pytest.mark.slow
     def test_repeated_lookups_failed_continuation_signal_cycle_and_guild_halls_agree_across_journal_audit_and_export(self):
         """Sol's pre-merge gate: one mock game combining all four hard features; journal, audit, and export agree."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -460,7 +462,7 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                                     {"name": "a", "kind": "computed", "expr": ["+", ["prev", "Agent-2/b"], 1], "initial": 0},
                                     {"name": "seen_a", "kind": "counter", "initial": -1},
                                 ]},
-                                "rules": {"set": [
+                                "policies": {"set": [
                                     {"name": "obs_a", "when": True, "do": [["set_signal", "seen_a", ["sig", "a"]]]},
                                 ]},
                             }
@@ -524,8 +526,8 @@ class TestCombinedEndToEndGame(unittest.TestCase):
                             gh = halls[0]
                             if gh["level"] >= 1:
                                 reply["settings"]["priority"] = [gh["id"]]
-                                if not me["auto"]["machine"]["rules"]:
-                                    reply["settings"]["machine"] = {"rules": {"set": [
+                                if not me["auto"]["machine"]["policies"]:
+                                    reply["settings"]["machine"] = {"policies": {"set": [
                                         {"name": f"gh_g{i}", "when": True, "do": [["give", "Agent-4", "coin", 1]]}
                                         for i in range(6)
                                     ]}}

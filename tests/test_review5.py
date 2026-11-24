@@ -181,9 +181,9 @@ class TestEngineEdges(unittest.TestCase):
     def test_a_refused_group_logs_no_acceptance(self):
         s = game()
         s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "on", "kind": "coin", "op": ">=", "n": 0}],
-                                            "wake_rule": {"signals": ["on"]}}}})
+                                            "wake_policy": {"signals": ["on"]}}}})
         s, _ = day(s, {"Ash": {"settings": {"signals": [{"id": "new", "kind": "coin", "op": ">=", "n": 0}],
-                                            "policies": [], "wake_rule": {"signals": ["on"]}}}})
+                                            "policies": [], "wake_policy": {"signals": ["on"]}}}})
         self.assertFalse([e for e in s["log"]["Ash"] if "accepted" in e["text"] and e["day"] == 2])
 
     def test_bank_bonus_is_bounded(self):
@@ -253,11 +253,11 @@ class TestRoundThree(unittest.TestCase):
         long = lambda k: f"{'x' * 22}{k:02d}"
         sigs = [{"id": long(k), "kind": "coin", "op": ">=", "n": -1000} for k in range(8)]
         pols = [{"id": long(20 + k), "when": long(k), "do": {"give": "Birch", "good": "bread", "qty": 1}} for k in range(6)]
-        s, _ = day(s, {"Ash": {"settings": {"signals": sigs, "policies": pols, "wake_rule": {"signals": [long(0)]}}}})
+        s, _ = day(s, {"Ash": {"settings": {"signals": sigs, "policies": pols, "wake_policy": {"signals": [long(0)]}}}})
         for _ in range(3):
             s, _ = day(s)
         prompt = W.render(E.open_day(s), "Ash").prompt
-        self.assertIn("wake rule:", prompt)
+        self.assertIn("wake policy:", prompt)
         self.assertEqual(prompt.count("compute day "), 3)
 
 

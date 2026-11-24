@@ -1,5 +1,6 @@
 """E10 M1 (value_first): value first, compute surplus second, uncapped compute accumulation and transfers."""
 
+import pytest
 import json
 import tempfile
 import unittest
@@ -70,7 +71,7 @@ class TestValueFirstScore(unittest.TestCase):
 class TestValueFirstCompute(unittest.TestCase):
     def test_credits_accumulate_past_balance_cap(self):
         s = game(days=20)
-        s, _ = day(s, {"Agent-2": {"sleep": {"until": "rule"}, "settings": {"wake_rule": None}}})
+        s, _ = day(s, {"Agent-2": {"sleep": {"until": "wake_policy"}, "settings": {"wake_policy": None}}})
         for _ in range(7):
             s, ev = day(s)
         row = ledger(ev, "Agent-2")
@@ -81,7 +82,7 @@ class TestValueFirstCompute(unittest.TestCase):
     def test_saved_credits_move_without_inflow_balance_or_fanin_caps(self):
         s = game(days=20)
         # accumulate 10 credits on Agent-1, Agent-2, Agent-3 by sleeping
-        s, _ = day(s, {seat: {"sleep": {"until": "rule"}, "settings": {"wake_rule": None}}
+        s, _ = day(s, {seat: {"sleep": {"until": "wake_policy"}, "settings": {"wake_policy": None}}
                        for seat in ("Agent-1", "Agent-2", "Agent-3")})
         for _ in range(5):
             s, _ = day(s)
@@ -106,11 +107,11 @@ class TestValueFirstCompute(unittest.TestCase):
         self.assertEqual(len(from1), 5)
 
     def test_compute_policy_can_move_more_than_one_grant(self):
-        # Under E10 machines: machine compute rule moves 6 credits (> GRANT)
+        # Under E10 machines: machine compute policy moves 6 credits (> GRANT)
         s = game(days=10)
         s["seat"]["Agent-1"]["auto"]["balance"] = 10
         s, _ = day(s, {"Agent-1": {"settings": {"machine": {
-            "rules": {"set": [{"name": "fund", "when": True, "do": [["compute", "Agent-3", 6]]}]},
+            "policies": {"set": [{"name": "fund", "when": True, "do": [["compute", "Agent-3", 6]]}]},
         }}}})
         s, ev = day(s)
         fired = [e["data"] for e in ev if e["type"] == "policy_fired" and e["seat"] == "Agent-1"]
@@ -120,7 +121,7 @@ class TestValueFirstCompute(unittest.TestCase):
         self.assertEqual((moves[0]["to"], moves[0]["moved"]), ("Agent-3", 6))
 
         # And under value_first without machines: legacy compute policy also moves > GRANT
-        s2 = game({**VF, "machines": False}, days=10)
+        s2 = game({**VF, "machines": False, "shared_actions": 4, "policy_actions": 0}, days=10)
         s2["seat"]["Agent-1"]["auto"]["balance"] = 10
         sig = [{"id": "on", "kind": "coin", "op": ">=", "n": 0}]
         pol = [{"id": "fund", "when": "on", "do": {"compute": "Agent-3", "credits": 6}}]
@@ -170,7 +171,7 @@ class ValueFirstBot(B.Bot):
     def decide(self, state):
         d, me = state["day"], self.seat
         if me == "Agent-2":
-            return {"sleep": {"until": "rule"}, "settings": {"wake_rule": None}}
+            return {"sleep": {"until": "wake_policy"}, "settings": {"wake_policy": None}}
         if me == "Agent-1" and d == 2:
             return {"compute": {"give": {"Agent-3": 1}}, "effort": "low"}
         if me == "Agent-3":
@@ -179,6 +180,7 @@ class ValueFirstBot(B.Bot):
 
 
 class TestValueFirstExport(unittest.TestCase):
+    @pytest.mark.slow
     def test_full_game_with_failed_wake_past_cap_audits_and_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -192,7 +194,7 @@ class TestValueFirstExport(unittest.TestCase):
                 def decide(self, state):
                     d = state["day"]
                     if self.seat == "Agent-2":
-                        return {"sleep": {"until": "rule"}, "settings": {"wake_rule": None}}
+                        return {"sleep": {"until": "wake_policy"}, "settings": {"wake_policy": None}}
                     if self.seat in ("Agent-1", "Agent-4", "Agent-5") and d in (2, 4):
                         return {"compute": {"give": {"Agent-3": 2}}, "effort": "low"}
                     return {"effort": "low"}

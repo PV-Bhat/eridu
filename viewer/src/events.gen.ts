@@ -227,7 +227,7 @@ export interface PolicyFiredData {
 }
 
 export interface WakeScheduledData {
-  rule: string;
+  policy: string;
   effort: string;
 }
 

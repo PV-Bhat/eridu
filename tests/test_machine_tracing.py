@@ -27,10 +27,10 @@ class TestSleepingReadsAndInboxCap(unittest.TestCase):
         s["seat"]["Agent-1"]["stock"]["bread"] = 200
         s, _ = E.play_day(s, {
             "Agent-1": {
-                "sleep": {"until": "rule"},
+                "sleep": {"until": "wake_policy"},
                 "settings": {
-                    "wake_rule": None,
-                    "machine": {"rules": {"set": [
+                    "wake_policy": None,
+                    "machine": {"policies": {"set": [
                         {"name": "fill1", "when": ["has_request", "any", "bread"], "do": [["fill", "bread", 5]]},
                         {"name": "fill2", "when": ["has_request", "any", "bread"], "do": [["fill", "bread", 5]]},
                         {"name": "fill3", "when": ["has_request", "any", "bread"], "do": [["fill", "bread", 5]]},
@@ -60,9 +60,9 @@ class TestSleepingReadsAndInboxCap(unittest.TestCase):
 class TestGrowingMachineWake(unittest.TestCase):
     def test_large_machine_grows_outside_world_budgets_without_trimming_inbox(self):
         s = E.new_state(SEATS, 1, days=10, switches=SW)
-        # Build a giant machine of 60 rules (> 10 KB on its own) + send direct messages to Agent-1
-        big_rules = [
-            {"name": f"rule_{i:02d}",
+        # Build a giant machine of 60 policies (> 10 KB on its own) + send direct messages to Agent-1
+        big_policies = [
+            {"name": f"policy_{i:02d}",
              "when": ["and", [">=", ["stock", "bread"], i], ["<", ["day"], 99]],
              "do": [["give", "Agent-2", "bread", 1], ["list", "timber", 5, 2]]}
             for i in range(60)
@@ -70,18 +70,18 @@ class TestGrowingMachineWake(unittest.TestCase):
         s, _ = E.play_day(s, {
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [{"name": "ok", "kind": "computed", "expr": [">", ["stock", "bread"], 0]}]},
-                "rules": {"set": big_rules},
+                "policies": {"set": big_policies},
             }}},
             "Agent-2": {"messages": [{"to": "Agent-1", "text": "IMPORTANT_INBOX_MSG"}]},
         })
         opened = E.open_day(s)
         w = W.render(opened, "Agent-1", [])
-        # Every single one of the 60 rules is shown in full AND the inbox message is intact!
+        # Every single one of the 60 policies is shown in full AND the inbox message is intact!
         self.assertIn("## Your machine\n", w.prompt)
-        self.assertIn("rule_59", w.prompt)
+        self.assertIn("policy_59", w.prompt)
         self.assertIn("IMPORTANT_INBOX_MSG", w.prompt)
         self.assertEqual(w.omitted.get("Your machine", 0), 0)
-        self.assertIn("mrule:Agent-1:r60", w.spans)
+        self.assertIn("mpolicy:Agent-1:p60", w.spans)
         self.assertIn("msig:Agent-1:s1", w.spans)
 
     def test_wake_shows_external_signals_downstream_readers_and_broken_refs(self):
@@ -117,12 +117,12 @@ class ChainBot(B.Bot):
             ]}}}}
         if self.seat == "Agent-2" and d == 1:
             return {
-                "sleep": {"until": "rule"},
+                "sleep": {"until": "wake_policy"},
                 "settings": {
-                    "wake_rule": None,
+                    "wake_policy": None,
                     "machine": {
                         "signals": {"set": [{"name": "wake_a3", "kind": "pulse"}]},
-                        "rules": {"set": [{
+                        "policies": {"set": [{
                             "name": "send_and_pulse",
                             "when": ["and", ["sig", "Agent-1/can_build"], [">=", ["stock", "bread"], 4]],
                             "do": [["give", "Agent-3", "bread", 2], ["pulse", "wake_a3"]],
@@ -132,10 +132,10 @@ class ChainBot(B.Bot):
             }
         if self.seat == "Agent-3" and d == 1:
             return {
-                "sleep": {"until": "rule"},
+                "sleep": {"until": "wake_policy"},
                 "settings": {
-                    "wake_rule": None,
-                    "machine": {"rules": {"set": [{
+                    "wake_policy": None,
+                    "machine": {"policies": {"set": [{
                         "name": "wake_on_a2",
                         "when": ["sig", "Agent-2/wake_a3"],
                         "do": [["wake", "low"]],
@@ -172,7 +172,7 @@ class TestTracingAuditAndExport(unittest.TestCase):
             # The day 2 pulse wakes Agent-3 on day 3.
             wg = next(e for e in all_events if e["day"] == 3 and e["type"] == "wake_gate"
                       and e["seat"] == "Agent-3" and e["data"]["woke"])
-            self.assertEqual(wg["data"]["cause"], "policy:Agent-3/r1")
+            self.assertEqual(wg["data"]["cause"], "policy:Agent-3/p1")
             pf3 = by_eid[wg["cause_eid"]]
             self.assertEqual((pf3["day"], pf3["type"], pf3["seat"]), (2, "policy_fired", "Agent-3"))
             sig_read = next(r for r in pf3["data"]["reads"] if r.get("ref") == "Agent-2/s1")
@@ -181,7 +181,7 @@ class TestTracingAuditAndExport(unittest.TestCase):
             pf2 = by_eid[sw2["cause_eid"]]
             self.assertEqual((pf2["day"], pf2["type"], pf2["seat"]), (2, "policy_fired", "Agent-2"))
 
-            # Verify complexity counts E10 machine signals & rules in daily_summary
+            # Verify complexity counts E10 machine signals & policies in daily_summary
             summary = json.loads((out / "observer" / "aggregates" / "daily_summary.json").read_text(encoding="utf-8"))
             self.assertGreaterEqual(summary["days"][-1]["automation"]["signals"], 2)
             self.assertGreaterEqual(summary["days"][-1]["automation"]["policies"], 2)

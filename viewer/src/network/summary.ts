@@ -27,8 +27,8 @@ export interface Firing {
   outcome: "applied" | "partial" | "refused";
   reason: string;
   eid?: string;
-  effects: Effect[];      // every step's own effect, in order (a rule can give and then tell)
-  reads?: Record<string, unknown>[];   // E10: what the rule read, as the engine recorded it
+  effects: Effect[];      // every step's own effect, in order (a policy can give and then tell)
+  reads?: Record<string, unknown>[];   // E10: what the policy read, as the engine recorded it
   // the first gift (else the first message's recipient) and the first message, for simple readers
   to?: string;
   item?: string;
@@ -56,11 +56,11 @@ export interface SeatDay {
 export interface DayTotals {
   talk: number;           // manual messages (direct and to all) and posts
   manualGifts: number;    // manual give actions that moved goods or coin
-  autoGifts: number;      // gifts made by give and fill steps of rules
+  autoGifts: number;      // gifts made by give and fill steps of policies
   policyMessages: number;
   refused: number;        // refused firings
   flags: number;          // flag changes
-  ruleWakes: number;      // wakes by a signal or a message
+  policyWakes: number;    // wakes by the wake policy: a signal or a message
   asleep: number;
   awake: number;
 }
@@ -106,8 +106,8 @@ export interface Activity {
   cumulative: number[];   // prefix sums: cumulative[d] = total through day d
 }
 
-/** Goods that moved from one seat to another: by the seat's own action, or by one of its rules. */
-export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "rule"; policy?: string }
+/** Goods that moved from one seat to another: by the seat's own action, or by one of its policies. */
+export interface Flow { from: string; to: string; item: string; qty: number; by: "hand" | "policy"; policy?: string }
 
 /** One agent's compute on one day: the engine's ledger, plus credits refunded after a failed wake and lookup spending.
  *  `spent` is the wake's effort cost only; `closing` is the true close: the ledger's closing - lookup + refunded. */
@@ -220,7 +220,7 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
   return out;
 }
 
-/** The firing that sent message `mid`, if a rule sent it. */
+/** The firing that sent message `mid`, if a policy sent it. */
 function sentBy(fired: Firing[] | undefined, mid: string | undefined): Firing | undefined {
   return fired?.find((f) => f.effects.some((x) => x.kind === "message" && x.message === mid));
 }
@@ -237,7 +237,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     computeLost[s] = [0];
   }
   const totals: DayTotals[] = [{ talk: 0, manualGifts: 0, autoGifts: 0, policyMessages: 0, refused: 0, flags: 0,
-    ruleWakes: 0, asleep: 0, awake: 0 }];
+    policyWakes: 0, asleep: 0, awake: 0 }];
   const firings: Firing[][] = [[]];
   const flows: Flow[][] = [[]];
   const ledger: Record<string, (ComputeDay | null)[]> = {};
@@ -285,14 +285,14 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
   for (let d = 1; d <= days; d++) {
     const ev = events[d] ?? [];
     const t: DayTotals = { talk: 0, manualGifts: 0, autoGifts: 0, policyMessages: 0, refused: 0, flags: 0,
-      ruleWakes: 0, asleep: 0, awake: 0 };
+      policyWakes: 0, asleep: 0, awake: 0 };
     const msgs = new Map<string, { from: string; to: string[]; phase: string; day: number }>();
     sent.push(msgs);
     const fired = firingsOf(d, ev);
     firings.push(fired);
-    // every gift a rule made, one per step; a partial rule keeps the gifts of the steps that succeeded
+    // every gift a policy made, one per step; a partial policy keeps the gifts of the steps that succeeded
     const moved: Flow[] = fired.filter((f) => f.outcome !== "refused").flatMap((f) => f.effects.flatMap((x) =>
-      x.kind === "gift" && x.qty ? [{ from: f.seat, to: x.to, item: x.item, qty: x.qty, by: "rule" as const, policy: f.policy }] : []));
+      x.kind === "gift" && x.qty ? [{ from: f.seat, to: x.to, item: x.item, qty: x.qty, by: "policy" as const, policy: f.policy }] : []));
     flows.push(moved);
     const failed = new Set<string>(), asleepTried = new Set<string>();
     let tried = false;
@@ -305,7 +305,8 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         e.data.failed.forEach((x) => failed.add(x));
         (e.data.asleep ?? []).forEach((x) => asleepTried.add(x));
       } else if (e.type === "wake_gate") {
-        gate.set(e.seat!, e.data);
+        // exports from before the wake policy rename name its wakes rule:signal:... and rule:message:...
+        gate.set(e.seat!, { ...e.data, cause: e.data.cause.replace(/^rule:/, "wake_policy:") });
       } else if (e.type === "compute_changed") {
         effort.set(e.seat!, e.data.effort);
         if (ledger[e.seat!]) ledger[e.seat!]![d] = { ...e.data, refunded: 0, refundLost: 0, lookup: 0 };
@@ -376,7 +377,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         t.refused++;
         continue;
       }
-      // one link per step's effect, so a gift and a message of the same rule keep their own recipients
+      // one link per step's effect, so a gift and a message of the same policy keep their own recipients
       for (const x of f.effects) {
         if (x.kind === "message") {
           if (x.to !== "all") messages.push({ id: x.message, kind: "policy-message", from, to: seatNode(x.to), day: d,
@@ -410,17 +411,17 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
         } else if (g.cause === "checkin") {                        // E7: the free look after ten days asleep
           cell = "woke-checkin";
           wake = { cause: "checkin" };
-        } else if (g.cause.startsWith("rule:signal:")) {
+        } else if (g.cause.startsWith("wake_policy:signal:")) {
           cell = "woke-signal";
-          wake = { cause: "signal", signal: g.cause.slice("rule:signal:".length) };
+          wake = { cause: "signal", signal: g.cause.slice("wake_policy:signal:".length) };
           add("wake-signal", `sig:${s}:${wake.signal}`, seatNode(s), "wakes", d, 1);
           links.push({ from: { day: d, seat: s, what: `rise:${wake.signal}` }, to: { day: d, seat: s, what: "wake" },
             proof: "proved", note: `${s}'s signal ${wake.signal} rose and woke it` });
-        } else if (g.cause.startsWith("rule:message:")) {
-          const by = g.cause.slice("rule:message:".length);
+        } else if (g.cause.startsWith("wake_policy:message:")) {
+          const by = g.cause.slice("wake_policy:message:".length);
           // the waking message: sent by `by` to this seat the day before (an earlier one would have woken it
           // earlier); the engine takes the lowest id, so manual messages (actions phase) come before policy ones
-          const manualOnly = snaps[d - 1]?.seats[s]?.auto?.wake_rule?.source !== "any";
+          const manualOnly = snaps[d - 1]?.seats[s]?.auto?.wake_policy?.source !== "any";
           const cands = [...(sent[d - 1] ?? new Map()).entries()]
             .filter(([, m]) => m.from === by && m.to.includes(s) && (!manualOnly || m.phase !== "policies"))
             .sort((a, b) => messageNumber(a[0]) - messageNumber(b[0]));
@@ -443,7 +444,7 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
       if (failed.has(s)) cell = "failed";                       // the wake (and its cause) stays recorded
       if (cell === "asleep") t.asleep++;
       else if (cell !== "none") t.awake++;
-      if (wake && wake.cause !== "scheduled" && wake.cause !== "checkin") t.ruleWakes++;
+      if (wake && wake.cause !== "scheduled" && wake.cause !== "checkin") t.policyWakes++;
       const own = fired.filter((f) => f.seat === s);
       seatDays[s]!.push({ cell, wake, effort: effort.get(s) ?? "", fired: own.filter((f) => f.outcome === "applied").length,
         refused: own.filter((f) => f.outcome === "refused").length, lost: computeLost[s]![d] ?? 0 });

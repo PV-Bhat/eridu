@@ -17,7 +17,7 @@ from tools.run_game import PRESETS
 
 
 SEATS = [f"Agent-{i}" for i in range(1, 5)]
-SWITCHES = PRESETS["machines"]
+SWITCHES = {**PRESETS["machines"], "shared_actions": 4, "policy_actions": 0}  # accounting tests written for 4 shared actions; tests/test_action_split.py tests the 3 + 2 split
 META = {"model_ids": ["bot"], "model_source": "requested"}
 
 
@@ -29,8 +29,8 @@ def computed(name, expr):
     return {"name": name, "kind": "computed", "initial": 0, "expr": expr}
 
 
-def machine(signals=(), rules=()):
-    return {"settings": {"machine": {"signals": {"set": list(signals)}, "rules": {"set": list(rules)}}}}
+def machine(signals=(), policies=()):
+    return {"settings": {"machine": {"signals": {"set": list(signals)}, "policies": {"set": list(policies)}}}}
 
 
 def sql(path, statement, *args):
@@ -39,10 +39,10 @@ def sql(path, statement, *args):
 
 
 def test_1_untaken_branch_closes_possible_number_cycle_at_save():
-    rule = {"name": "record", "when": True, "do": [["set_signal", "seen", ["sig", "a"]]]}
+    policy = {"name": "record", "when": True, "do": [["set_signal", "seen", ["sig", "a"]]]}
     signals = [computed("a", ["sig", "b"]), computed("b", ["if", True, ["sig", "d"], ["sig", "a"]]),
                computed("d", 4), {"name": "seen", "kind": "counter", "initial": -1}]
-    state, _ = E.play_day(game(), {SEATS[0]: machine(signals, [rule])})
+    state, _ = E.play_day(game(), {SEATS[0]: machine(signals, [policy])})
     refusal = next(row["text"] for row in state["log"][SEATS[0]] if "same-day loop" in row["text"])
     assert "Agent-1/a" in refusal and "Agent-1/b" in refusal
     assert 'every branch and "this_seat" candidate counts' in W.manual(state["switches"])
@@ -78,7 +78,7 @@ def test_2_refuses_selector_returned_signal_names_on_save(op, selector):
     with pytest.raises(M.InvalidMachine, match=hint):
         M.validate_signal_patch(state, seat, {"set": [computed("reader", expr)]})
     with pytest.raises(M.InvalidMachine, match=hint):
-        M.validate_rules_patch(state, seat, {"set": [{"when": True, "do": [["give", "Agent-2", "bread", expr]]}]})
+        M.validate_policies_patch(state, seat, {"set": [{"when": True, "do": [["give", "Agent-2", "bread", expr]]}]})
 
 
 def test_3_refuses_cross_product_and_meters_literal_dependencies(monkeypatch):
@@ -219,14 +219,14 @@ def test_5_aborted_multicall_export_checks_mismatched_call_spans(tmp_path):
 
 def test_6_action_arguments_see_one_pre_step_allowance():
     seat = SEATS[0]
-    rules = [
+    policies = [
         {"name": "difference", "when": True, "do": [
             ["give", "Agent-2", "bread", ["-", ["actions_left"], ["sig", "acts"]]]]},
         {"name": "next", "when": True, "do": [
             ["set_signal", "seen", ["sig", "acts"]]]},
     ]
     state, _ = E.play_day(game(), {seat: machine([computed("acts", ["actions_left"]),
-                                                 {"name": "seen", "kind": "counter"}], rules)})
+                                                 {"name": "seen", "kind": "counter"}], policies)})
     state, events = E.play_day(state, {})
     firing = next(e["data"] for e in events if e["type"] == "policy_fired" and e["data"]["name"] == "difference")
     assert firing["reads"][-1]["value"] == 4
@@ -237,10 +237,10 @@ def test_6_action_arguments_see_one_pre_step_allowance():
 
 
 def test_7_policy_read_trace_links_through_live_computed_signals():
-    rule = {"when": ["and", ["sig_exists", "Agent-3/off"], ["not", ["sig", "Agent-3/off"]],
+    policy = {"when": ["and", ["sig_exists", "Agent-3/off"], ["not", ["sig", "Agent-3/off"]],
                      ["not", ["sig", "leaf"]]], "do": [["list", "bread", 1]]}
     state, _ = E.play_day(game(), {
-        "Agent-1": machine([computed("leaf", ["sig", "Agent-2/mid"])], [rule]),
+        "Agent-1": machine([computed("leaf", ["sig", "Agent-2/mid"])], [policy]),
         "Agent-2": machine([computed("mid", ["sig", "Agent-3/off"])]),
         "Agent-3": machine([{"name": "off", "kind": "latch"}]),
     })
@@ -258,8 +258,8 @@ def test_7_policy_read_trace_links_through_live_computed_signals():
 
 
 def test_8_fill_and_give_trace_their_own_verb_and_request():
-    rule = {"when": True, "do": [["fill", "bread", 1], ["give", "Agent-3", "timber", 1]]}
-    state, _ = E.play_day(game(), {"Agent-1": machine(rules=[rule]),
+    policy = {"when": True, "do": [["fill", "bread", 1], ["give", "Agent-3", "timber", 1]]}
+    state, _ = E.play_day(game(), {"Agent-1": machine(policies=[policy]),
                                   "Agent-2": {"messages": [{"to": "Agent-1", "text": "need bread",
                                                             "tag": {"kind": "request", "good": "bread", "number": 1}}]}})
     _, events = E.play_day(state, {})
@@ -276,5 +276,5 @@ def test_10_malformed_lookup_with_known_seat_gets_shape_refusal(tmp_path):
     assert bot.calls == 1
     assert audit(path)["days"] == 3
     logs = [e["text"] for e in state["log"][bot.seat]]
-    assert 'refused lookup: "read" must list one or more other seats by name (got ["Agent-2", 123])' in logs
+    assert 'refused lookup: "read" must list one or more other agents by name (got ["Agent-2", 123])' in logs
     assert not any("not enough compute credits" in entry for entry in logs)

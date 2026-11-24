@@ -6,7 +6,7 @@ import { iconUrl } from "./icons";
 import { agentName } from "./names";
 import type { RunData } from "./story";
 
-interface Said { id: string; from: string; to: string; text: string; byRule: boolean; kind: "message" | "post" }
+interface Said { id: string; from: string; to: string; text: string; byPolicy: boolean; kind: "message" | "post" }
 
 /** Messages sent and posts published on `day`, in the order they were sent. */
 export function talkOf(data: RunData, day: number): Said[] {
@@ -15,12 +15,12 @@ export function talkOf(data: RunData, day: number): Said[] {
   const out: Said[] = Object.values(snap.messages)
     .filter((m) => m.day === day)
     .sort((a, b) => Number(a.id.replace(/\D+/g, "")) - Number(b.id.replace(/\D+/g, "")))
-    .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byRule: m.source === "policy",
+    .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byPolicy: m.source === "policy",
       to: m.broadcast ? "everyone" : m.to.map(agentName).join(", ") }));
   for (const [seat, s] of Object.entries(snap.seats)) {
     const before = prev?.seats[seat]?.post;
     if (s.post?.text && s.post.version !== before?.version)
-      out.push({ id: `post:${seat}`, from: seat, to: "its board", text: s.post.text, byRule: false, kind: "post" });
+      out.push({ id: `post:${seat}`, from: seat, to: "its board", text: s.post.text, byPolicy: false, kind: "post" });
   }
   return out;
 }
@@ -44,8 +44,8 @@ export function Talk({ data, day }: { data: RunData; day: number }) {
             <li class={full === m.id ? "full" : ""} onClick={() => setFull(full === m.id ? null : m.id)}
               title={full === m.id ? "" : "Click for the whole message"}>
               <div class="who">
-                <img src={iconUrl(m.byRule ? "message-rule" : "message-hand")} width={14} height={14}
-                  alt={m.kind === "post" ? "post" : m.byRule ? "sent by a rule" : "written by hand"} />
+                <img src={iconUrl(m.byPolicy ? "message-policy" : "message-hand")} width={14} height={14}
+                  alt={m.kind === "post" ? "post" : m.byPolicy ? "sent by a policy" : "written by hand"} />
                 <b>{agentName(m.from)}</b>
                 <span class="to">{m.kind === "post" ? "posted on its board" : `→ ${m.to}`}</span>
               </div>
@@ -66,7 +66,7 @@ export function conversationOf(data: RunData, day: number, seat: string): { said
   const heard: Said[] = Object.values(snap.messages)
     .filter((m) => m.from !== seat && m.delivery[seat] === "shown" && prev?.messages[m.id]?.delivery[seat] !== "shown")
     .sort((a, b) => Number(b.id.replace(/\D+/g, "")) - Number(a.id.replace(/\D+/g, "")))
-    .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byRule: m.source === "policy",
+    .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byPolicy: m.source === "policy",
       to: m.broadcast ? "everyone" : m.to.map(agentName).join(", ") }));
   return { said: said.reverse(), heard };
 }
@@ -78,8 +78,8 @@ export function Conversation({ data, day, seat }: { data: RunData; day: number; 
   const entry = (m: Said, mine: boolean) => (
     <li class={full === m.id ? "full" : ""} onClick={() => setFull(full === m.id ? null : m.id)}>
       <div class="who">
-        <img src={iconUrl(m.byRule ? "message-rule" : "message-hand")} width={14} height={14}
-          alt={m.byRule ? "sent by a rule" : "written by hand"} />
+        <img src={iconUrl(m.byPolicy ? "message-policy" : "message-hand")} width={14} height={14}
+          alt={m.byPolicy ? "sent by a policy" : "written by hand"} />
         {mine ? <span class="to">{m.kind === "post" ? "on its board" : `→ ${m.to}`}</span>
           : <><b>{agentName(m.from)}</b><span class="to">{m.to === "everyone" ? "→ everyone" : "→ to it"}</span></>}
       </div>

@@ -18,7 +18,7 @@ from eridu.audit import audit
 from tools.run_game import PRESETS
 
 SEATS = [f"Agent-{i}" for i in range(1, 5)]
-SW_M = dict(PRESETS["machines"])
+SW_M = {**PRESETS["machines"], "shared_actions": 4, "policy_actions": 0}  # accounting tests written for 4 shared actions; tests/test_action_split.py tests the 3 + 2 split
 META = {"model_ids": ["bot"], "model_source": "requested"}
 
 
@@ -79,7 +79,7 @@ class TestBudgetAndContext(unittest.TestCase):
             }]}}}},
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [{"name": "seen", "kind": "counter", "initial": -1}]},
-                "rules": {"set": [{"name": "count", "when": True, "do": [["set_signal", "seen", [
+                "policies": {"set": [{"name": "count", "when": True, "do": [["set_signal", "seen", [
                     "count_seats", ["default", ["sig", "Agent-2/bad"], ["==", ["this_seat"], "Agent-4"]]]]]}]},
             }}},
         })
@@ -94,7 +94,7 @@ class TestBudgetAndContext(unittest.TestCase):
                 {"name": "acts", "kind": "computed", "expr": ["actions_left"]}]}}}},
             "Agent-1": {"settings": {"machine": {
                 "signals": {"set": [{"name": "seen_acts", "kind": "counter", "initial": -1}]},
-                "rules": {"set": [{"name": "peek", "when": True,
+                "policies": {"set": [{"name": "peek", "when": True,
                                    "do": [["set_signal", "seen_acts", ["sig", "Agent-2/acts"]]]}]},
             }}},
         })
@@ -102,7 +102,7 @@ class TestBudgetAndContext(unittest.TestCase):
         self.assertEqual(written(ev, "Agent-1", "seen_acts"), [0])
 
 
-class TestOneCycleRule(unittest.TestCase):
+class TestOneCyclePolicy(unittest.TestCase):
     def _dynamic_cycle(self, order):
         defs = {
             "a": {"name": "a", "kind": "computed", "initial": 0,
@@ -131,7 +131,7 @@ class TestOneCycleRule(unittest.TestCase):
                  "expr": ["and", ["not", ["prev", "b"]], ["or", ["sig", "a"], True]]},
                 {"name": "seen_a", "kind": "latch"},
             ]},
-            "rules": {"set": [{"name": "watch", "when": True, "do": [["set_signal", "seen_a", ["sig", "a"]]]}]},
+            "policies": {"set": [{"name": "watch", "when": True, "do": [["set_signal", "seen_a", ["sig", "a"]]]}]},
         }}}})
         self.assertTrue(any("same-day loop" in row["text"] for row in s["log"]["Agent-1"]))
         s, _ = play_day(s)
@@ -159,9 +159,9 @@ class TestMessagesAndCompute(unittest.TestCase):
     def test_new6_tagged_sends_share_the_daily_message_quota(self):
         """New #6 / original #13: manual messages, tagged sends and tells share one daily quota of 3."""
         s = game()
-        rules = [{"name": f"send{i}", "when": True, "do": [["send", "Agent-3", "offer", "bread", 1]]} for i in range(6)]
-        rules.append({"name": "tell", "when": True, "do": [["tell", "Agent-3", "hello"]]})
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": rules}}}}})
+        policies = [{"name": f"send{i}", "when": True, "do": [["send", "Agent-3", "offer", "bread", 1]]} for i in range(6)]
+        policies.append({"name": "tell", "when": True, "do": [["tell", "Agent-3", "hello"]]})
+        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"policies": {"set": policies}}}}})
         s, _ = play_day(s, {"Agent-1": {"messages": [{"to": "Agent-2", "text": f"hi {i}"} for i in range(3)]}})
         self.assertEqual(sum(1 for m in s["messages"].values() if m["from"] == "Agent-1" and m["day"] == 2), 3)
         s, ev = play_day(s)                                    # no manual messages: policies get the 3
@@ -172,7 +172,7 @@ class TestMessagesAndCompute(unittest.TestCase):
         big = R.MAX_QTY + 10
         s = game()
         s["seat"]["Agent-1"]["auto"]["balance"] = big + 50
-        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"rules": {"set": [
+        s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {"policies": {"set": [
             {"name": "fund", "when": True, "do": [["compute", "Agent-3", big]]}]}}}}})
         s, _ = play_day(s)
         s, ev = play_day(s)
@@ -259,13 +259,13 @@ class TestLookupEdges(unittest.TestCase):
                         .read_text(encoding="utf-8").splitlines()]
             lk2 = [e["data"] for e in events(2) if e["type"] == "compute_lookup"]
             self.assertEqual(lk2, [{"steps": 1, "credits": 0, "targets": [["Agent-2", "Agent-3"]]}])
-            self.assertIn("unknown seat 'Agnet-9'", backends["Agent-1"].prompts[2][1])
+            self.assertIn("unknown agent 'Agnet-9'", backends["Agent-1"].prompts[2][1])
             self.assertFalse([e for e in events(6) if e["type"] == "compute_lookup"])
             logs = [x["text"] for x in final["log"]["Agent-1"]]
             self.assertTrue(any(x.startswith("refused lookup: not enough compute credits") for x in logs))
             bad = [x for x in logs if x.startswith('refused lookup: "read" must list')]
-            self.assertEqual(bad, ['refused lookup: "read" must list one or more other seats by name (got [])',
-                                   'refused lookup: "read" must list one or more other seats by name (got ["Nobody"])'])
+            self.assertEqual(bad, ['refused lookup: "read" must list one or more other agents by name (got [])',
+                                   'refused lookup: "read" must list one or more other agents by name (got ["Nobody"])'])
 
 
 class TestRunnerOutcomes(unittest.TestCase):
@@ -329,12 +329,12 @@ class TestWakeNodeNumbers(unittest.TestCase):
         s = game()
         s, _ = play_day(s, {"Agent-1": {"settings": {"machine": {
             "signals": {"set": [{"name": "x", "kind": "computed", "expr": big_sum(40)}]},
-            "rules": {"set": [{"name": "r", "when": [">", ["sig", "x"], 0], "do": [["list", "bread", 1, 5]]}]},
+            "policies": {"set": [{"name": "r", "when": [">", ["sig", "x"], 0], "do": [["list", "bread", 1, 5]]}]},
         }}}})
         s, _ = play_day(s)
         opened = E.open_day(s)
         m = opened["seat"]["Agent-1"]["auto"]["machine"]
-        self.assertGreater(m["nodes_used_yesterday"], 41)                      # the signal plus the rule
+        self.assertGreater(m["nodes_used_yesterday"], 41)                      # the signal plus the policy
         self.assertEqual(m["nodes_used"], 0)
         prompt = W.render(opened, "Agent-1", []).prompt
         self.assertIn(f"nodes used yesterday: {m['nodes_used_yesterday']}/{M.seat_node_budget(opened)}; "

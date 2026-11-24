@@ -198,7 +198,7 @@ export function CityView(props: {
   // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
   const trades = useMemo(() => shown && addTrades(copyTrades(shown.tradesBefore), shown.events, phases, applied), [shown, phases, applied]);
   const paths = useMemo(() => shown && trades && pathTiles(shown.layout, trades, seed), [shown, trades, seed]);
-  // Who a rule or a message woke today, and whose turn failed today, once the phase it happened in has passed.
+  // Who a policy or a message woke today, and whose turn failed today, once the phase it happened in has passed.
   const woken = useMemo(() => new Set((shown?.events ?? []).filter((e) => e.type === "wake_gate" && e.data.woke && e.seat
     && phases.indexOf(e.phase) < applied).map((e) => e.seat!)), [shown, phases, applied]);
   const failed = useMemo(() => new Set(applied > phases.indexOf("actions") ? run.summary.find((d) => d.day === shown?.day)?.failed_seats ?? [] : []),

@@ -524,7 +524,7 @@ export class CityScene {
       if (moon.hidden === !!l.asleep) entry.w = 0; // measure again
       moon.hidden = !l.asleep;
       moon.title = l.asleep ? "asleep" : "";
-      entry.el.className = `city-label city-label-${l.kind}${l.rule ? " rule" : ""}${entry.hot ? " hot" : ""}`;
+      entry.el.className = `city-label city-label-${l.kind}${l.policy ? " policy" : ""}${entry.hot ? " hot" : ""}`;
       entry.el.dataset.key = l.key;
       swatch.style.background = l.color === null ? "transparent" : css(l.color);
       swatch.hidden = l.color === null;

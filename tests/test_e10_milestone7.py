@@ -1,6 +1,7 @@
 """E10 M7: tests for the rewritten machines manual (including worked examples & owner's example),
 the StewardMachine reference bot (day-1 compile + sleep, audit + export), and E10 switch isolation."""
 
+import pytest
 import json
 import tempfile
 import unittest
@@ -28,8 +29,8 @@ def manual_example(sw):
 class TestE10Manual(unittest.TestCase):
     def test_machines_manual_documents_grammar_signals_lookups_castle_and_worked_examples(self):
         m = W.manual(SW_M)
-        for phrase in ("ECONOMIC MACHINES", "EXPRESSION GRAMMAR", "READING OTHER MACHINES",
-                       "WORKED EXAMPLES", "cloth_trader_handoff", "durable_handoff",
+        for phrase in ("HOW TO PLAY", "THE LANGUAGE", "EXPRESSION GRAMMAR", "READING OTHER PROGRAMS",
+                       "EXAMPLES", "cloth_trader_handoff", "durable_handoff",
                        '{"read": ["Agent-2"]}', '"machine"', '"read"'):
             self.assertIn(phrase, m)
         self.assertNotIn("CASTLE LEVEL 1 AND GUILD HALLS", m)
@@ -66,7 +67,7 @@ class TestE10Manual(unittest.TestCase):
         worked_json = json.loads(next(l for l in lines if '"durable_handoff"' in l))
         s2 = E.new_state(SEATS, 4, 20, SW_M)
         s2, _ = E.play_day(s2, {
-            "Agent-1": {"settings": {"machine": {"rules": {"set": [owner_json]}}}},
+            "Agent-1": {"settings": {"machine": {"policies": {"set": [owner_json]}}}},
             "Agent-2": {"settings": {"machine": worked_json}},
         })
         for seat in ("Agent-1", "Agent-2"):
@@ -75,6 +76,7 @@ class TestE10Manual(unittest.TestCase):
 
 
 class TestStewardMachineBot(unittest.TestCase):
+    @pytest.mark.slow
     def test_steward_machine_compiles_on_day_1_sleeps_builds_wealth_and_passes_audit_and_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -100,7 +102,7 @@ class TestStewardMachineBot(unittest.TestCase):
             # Every seat expanded well beyond its starting 4 buildings
             for seat in SEATS:
                 self.assertEqual(mach_final["seat"][seat]["auto"]["sleep"],
-                                 {"until": "rule", "since": 3 + A.CHECKIN_DAYS})
+                                 {"until": "wake_policy", "since": 3 + A.CHECKIN_DAYS})
                 owned = sum(1 for b in mach_final["buildings"].values() if b["owner"] == seat)
                 self.assertGreater(owned, 4)
 

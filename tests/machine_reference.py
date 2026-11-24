@@ -58,15 +58,15 @@ def reference(opened, replies):
     for s, m in machines.items():
         for w in replies[s]["settings"]["machine"]["write"]:
             manual[target(s, w["signal"])].append((w["op"], w.get("value")))
-        for rule in m["rules"].values():
+        for policy in m["policies"].values():
             for branch in ("do", "else"):
-                for step in rule[branch]:
+                for step in policy[branch]:
                     if step[0] not in ops:
                         continue
                     out = target(s, step[1])
                     arg = step[2] if len(step) > 2 else None
-                    writers[out].append((rule["when"], branch, ops[step[0]], arg))
-                    reach[out].update(inputs(s, rule["when"]) | inputs(s, arg))
+                    writers[out].append((policy["when"], branch, ops[step[0]], arg))
+                    reach[out].update(inputs(s, policy["when"]) | inputs(s, arg))
     while True:
         closure = {k: set.union(*(reach[p] for p in deps)) for k, deps in reach.items()}
         if closure == reach:
@@ -105,7 +105,7 @@ def reference(opened, replies):
                 break
             values.update(updated)
     result = {s: {sig["name"]: values[s, k] for k, sig in m["signals"].items()} for s, m in machines.items()}
-    fired = {(s, r["name"], branch) for s, m in machines.items() for r in m["rules"].values()
+    fired = {(s, r["name"], branch) for s, m in machines.items() for r in m["policies"].values()
              for branch in ["do" if evaluate(s, r["when"]) else "else"] if r[branch]}
     return result, fired
 
@@ -117,7 +117,7 @@ def reply(seats, day, seat, reverse=False):
                {"name": "prior", "kind": "computed", "expr": ["prev", "count"]},
                {"name": "propagate", "kind": "computed",
                 "expr": ["or", ["sig", a, "ping"], ["sig", b, "ping"]]}]
-    rules = [{"name": "seed", "when": seed, "do": [["pulse", "ping"]]},
+    policies = [{"name": "seed", "when": seed, "do": [["pulse", "ping"]]},
              {"name": "relay", "when": ["sig", "propagate"], "do": [["pulse", "ping"]]},
              {"name": "first", "when": ["sig", "ping"], "do": [["add_signal", "count", x]]},
              {"name": "second", "when": ["sig", "ping"],
@@ -128,6 +128,6 @@ def reply(seats, day, seat, reverse=False):
     writes = [{"signal": "ping", "op": "pulse"}] if manual_pulse(seats, day, seat) else []
     if day > 1 and seed:
         writes.append({"signal": "count", "op": "add", "value": x})
-    return {"settings": {"machine": {"write": writes, "rules": {"set": rules[::-1] if reverse else rules,
-                                               "order": [r["name"] for r in (reversed(rules) if reverse else rules)]},
+    return {"settings": {"machine": {"write": writes, "policies": {"set": policies[::-1] if reverse else policies,
+                                               "order": [r["name"] for r in (reversed(policies) if reverse else policies)]},
                                      "signals": {"set": signals[::-1] if reverse else signals}}}, "effort": "low"}

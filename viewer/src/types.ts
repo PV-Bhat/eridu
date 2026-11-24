@@ -59,7 +59,7 @@ export interface AutoSnapshot {
   rose: string[];
   flags: string[];
   sleep: { since: number; until: number | string } | null;
-  wake_rule: { signals: string[]; from: string[] | "any"; source: string; effort?: string } | null;
+  wake_policy: { signals: string[]; from: string[] | "any"; source: string; effort?: string } | null;
   awake: boolean;
   balance: number;
   bonus: number;

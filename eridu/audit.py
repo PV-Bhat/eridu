@@ -407,12 +407,12 @@ def _check_items(opened, seat, wake):
         elif kind == "msig_missing":
             owner, _, ref_name = rest.partition(":")
             body = W.machine_missing_line(owner, ref_name)
-        elif kind == "mrule":
-            owner, _, rid = rest.partition(":")
-            _need(owner == seat, f"{seat}: shown another seat's rule span {rest}")
+        elif kind == "mpolicy":
+            owner, _, pid = rest.partition(":")
+            _need(owner == seat, f"{seat}: shown another seat's policy span {rest}")
             m_own = opened["seat"][owner]["auto"].get("machine")
-            _need(m_own is not None and rid in m_own["rules"], f"{seat}: machine rule {rest} does not exist")
-            body = W.machine_rule_line(opened, owner, rid)
+            _need(m_own is not None and pid in m_own["policies"], f"{seat}: machine policy {rest} does not exist")
+            body = W.machine_policy_line(opened, owner, pid)
         elif kind == "msig_cat":
             owner, _, sid = rest.partition(":")
             _need(owner != seat, f"{seat}: catalog span {rest} names self")
@@ -425,11 +425,11 @@ def _check_items(opened, seat, wake):
             _need(m_own is not None and sid in m_own["signals"], f"{seat}: lookup signal {rest} does not exist")
             ridx = ridx if ridx is not None else M.reader_index(opened)
             body = W.machine_signal_line(opened, owner, sid, external=False, readers=ridx)
-        elif kind == "lookup_rule":
-            owner, _, rid = rest.partition(":")
+        elif kind == "lookup_policy":
+            owner, _, pid = rest.partition(":")
             m_own = opened["seat"].get(owner, {}).get("auto", {}).get("machine")
-            _need(m_own is not None and rid in m_own["rules"], f"{seat}: lookup rule {rest} does not exist")
-            body = W.machine_rule_line(opened, owner, rid)
+            _need(m_own is not None and pid in m_own["policies"], f"{seat}: lookup policy {rest} does not exist")
+            body = W.machine_policy_line(opened, owner, pid)
         else:
             raise AuditError(f"{seat}: span {key} is of an unknown kind")
         _need(data[a:b] == body.encode("utf-8"), f"{seat}: span {key} does not hold the delivered text")

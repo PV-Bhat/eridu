@@ -181,8 +181,9 @@ export class CityScene {
     this.scene.add(this.sun, this.sun.target, this.ambient, this.hemi, this.groups.always, this.groups.near, this.groups.detail, this.groups.far);
 
     const geometry = new BufferGeometry();
-    // One point per flow: a pale plate with the good's icon on it. `look`: x is the size as a multiple of the base
-    // size, y is 1 for a ringed plate, z is the icon's cell in the atlas, w is the opacity.
+    // One point per flow: a clay plate with the good's icon on it (lit from the top left, a warm rim, a soft shadow
+    // to the bottom right). `look`: x is the size as a multiple of the base size, y is 1 for a ringed plate (lapis
+    // rim), z is the icon's cell in the atlas, w is the opacity.
     const atlas = this.atlas();
     const material = new ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, uniforms: { size: { value: 20 }, atlas: { value: atlas } },
@@ -193,10 +194,19 @@ export class CityScene {
         void main() { vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = length(p); if (r > 1.0) discard;
           vec2 q = p / 0.68 * 0.5 + 0.5; vec2 cell = vec2(mod(vLook.z, ${ATLAS_GRID}.0), floor(vLook.z / ${ATLAS_GRID}.0));
           vec4 icon = max(abs(p.x), abs(p.y)) < 0.68 ? texture2D(atlas, vec2((cell.x + q.x) / ${ATLAS_GRID}.0, 1.0 - (cell.y + q.y) / ${ATLAS_GRID}.0)) : vec4(0.0);
-          vec3 c = mix(vec3(0.984, 0.973, 0.945), icon.rgb, icon.a);
+          // clay: light parchment at the top left, warm terracotta at the bottom right, a soft highlight
+          float g = clamp((p.x + p.y) * 0.32 + 0.5, 0.0, 1.0);
+          vec3 clay = mix(vec3(0.957, 0.882, 0.745), vec3(0.792, 0.596, 0.427), g);
+          clay = mix(clay, vec3(0.988, 0.937, 0.839), 0.35 * (1.0 - smoothstep(0.0, 0.6, length(p + vec2(0.35, 0.4)))));
+          vec3 c = mix(clay, icon.rgb, icon.a);
           bool ring = vLook.y > 0.5;
-          c = mix(c, ring ? vec3(0.176, 0.302, 0.549) : vec3(0.48, 0.42, 0.34), smoothstep(ring ? 0.72 : 0.86, ring ? 0.76 : 0.9, r));
-          gl_FragColor = vec4(c, vLook.w * (1.0 - smoothstep(0.94, 1.0, r))); }`,
+          vec3 rim = ring ? vec3(0.176, 0.302, 0.549) : mix(vec3(0.659, 0.443, 0.278), vec3(0.478, 0.298, 0.173), g);
+          c = mix(c, rim, smoothstep(ring ? 0.66 : 0.74, ring ? 0.70 : 0.78, r));
+          float plate = 1.0 - smoothstep(0.84, 0.88, r);
+          float shadow = 0.38 * (1.0 - smoothstep(0.72, 0.98, length(p - vec2(0.07, 0.1))));
+          float a = plate + shadow * (1.0 - plate);
+          vec3 col = (c * plate + vec3(0.29, 0.18, 0.1) * shadow * (1.0 - plate)) / max(a, 0.001);
+          gl_FragColor = vec4(col, vLook.w * a); }`,
     });
     this.points = new Points(geometry, material);
     this.points.frustumCulled = false;

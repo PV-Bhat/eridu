@@ -164,8 +164,8 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
 
 function Edits({ data, day, shown, onDay }: { data: RunData; day: number; shown: string[]; onDay: (d: number) => void }) {
   const rows = data.summary.programs.edits.slice(1, day + 1).flat().filter((e) => shown.includes(e.seat)).reverse();
-  const icon: Record<string, string> = { conflict: "conflict", broken: "broken-signal", write: "manual-action", saved: "program",
-    accepted: "program", refused: "program" };
+  const icon: Record<string, string> = { conflict: "conflict", broken: "broken-signal", write: "manual-action",
+    saved: "program-edit", accepted: "program-edit", refused: "refused" };
   return (
     <section>
       <h2>Edits, through day {day}</h2>
@@ -314,13 +314,14 @@ function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: numbe
       <p class="muted small">
         <img src={iconUrl("manual-action")} width={14} height={14} alt="" /> by hand ·{" "}
         <img src={iconUrl("policy")} width={14} height={14} alt="" /> shared actions used by policies ·{" "}
-        <img src={iconUrl("policy-only-action")} width={14} height={14} alt="" /> policy-only actions used
+        <img src={iconUrl("policy-only-action")} width={14} height={14} alt="" /> policy-only actions used ·{" "}
+        <img src={iconUrl("effort-medium")} width={14} height={14} alt="" /> the effort the agent thought at
         {first ? ` (each agent has ${first.shared} shared and ${first.only} policy-only actions a day${first.halls ? ", plus guild hall actions" : ""})` : ""}.
         Policy use is read from the actions each policy left; policy-only is what the policies used beyond the shared actions the
         hand left.</p>
       <div class="scroll"><table class="acts-table">
         <thead>
-          {one ? <tr><th class="num">Day</th><th class="num">By hand</th><th class="num">Shared, by policies</th>
+          {one ? <tr><th class="num">Day</th><th>Effort</th><th class="num">By hand</th><th class="num">Shared, by policies</th>
             <th class="num">Policy-only</th><th class="num">Guild hall</th><th class="num">Refused</th></tr>
             : <tr><th class="num">Day</th>{shown.map((s) => <th class="num" title="by hand / by policies (shared) / policy-only">{A(s)}</th>)}</tr>}
         </thead>
@@ -330,17 +331,20 @@ function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: numbe
               <td class="num"><a class="day-link" onClick={() => onDay(d)}>{d}</a></td>
               {one ? (() => {
                 const a = acts[one]?.[d];
+                const e = data.summary.seatDays[one]?.[d]?.effort ?? "";
                 return a ? <>
+                  <td>{e ? <><EffortIcon effort={e} /> {e}</> : <span class="muted">asleep</span>}</td>
                   <td class="num">{a.manual}</td><td class="num">{a.sharedByPolicy}</td><td class="num">{a.onlyUsed}</td>
                   <td class="num">{a.halls ? `${a.hallUsed} of ${a.halls}` : "–"}</td>
                   <td class={`num${a.refusedManual + a.refusedPolicy ? " t-fail" : ""}`}>{a.refusedManual + a.refusedPolicy
-                    ? `${a.refusedManual} by hand, ${a.refusedPolicy} by policies` : "0"}</td></> : <td colSpan={5} />;
+                    ? `${a.refusedManual} by hand, ${a.refusedPolicy} by policies` : "0"}</td></> : <td colSpan={6} />;
               })() : shown.map((s) => {
                 const a = acts[s]?.[d];
                 if (!a) return <td />;
                 const refused = a.refusedManual + a.refusedPolicy;
-                return <td class="num" title={`${a.manual} by hand, ${a.sharedByPolicy} shared by policies, ${a.onlyUsed + a.hallUsed} policy-only${refused ? `, ${refused} refused` : ""}`}>
-                  {a.manual} / {a.sharedByPolicy} / {a.onlyUsed + a.hallUsed}{refused ? <sup class="t-fail"> {refused}</sup> : null}</td>;
+                const e = data.summary.seatDays[s]?.[d]?.effort ?? "";
+                return <td class="num" title={`${e ? `${e} effort; ` : ""}${a.manual} by hand, ${a.sharedByPolicy} shared by policies, ${a.onlyUsed + a.hallUsed} policy-only${refused ? `, ${refused} refused` : ""}`}>
+                  {e && <EffortIcon effort={e} />} {a.manual} / {a.sharedByPolicy} / {a.onlyUsed + a.hallUsed}{refused ? <sup class="t-fail"> {refused}</sup> : null}</td>;
               })}
             </tr>
           ))}
@@ -348,6 +352,12 @@ function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: numbe
       </table></div>
     </section>
   );
+}
+
+/** The effort an agent thought at: one candle (low), two (medium), a candelabra (high and above). */
+function EffortIcon({ effort }: { effort: string }) {
+  const name = effort === "low" ? "effort-low" : effort === "medium" ? "effort-medium" : "effort-high";
+  return <img src={iconUrl(name)} width={16} height={16} alt={effort} title={`${effort} effort`} />;
 }
 
 // ---------------------------------------------------------------- 5. lookups

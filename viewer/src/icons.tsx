@@ -16,6 +16,8 @@ const fallback = (name: string) => `data:image/svg+xml;charset=utf-8,${encodeURI
 /** A good's, a status's or a program part's icon URL, by file name. The programming language's icons
  *  (docs/proposals/viewer-programs.md): program, signal-computed, signal-latch, signal-pulse, signal-counter,
  *  signal-link, cascade, policy-only-action, manual-action, lookup, claim, wake-policy, conflict, broken-signal, vote.
+ *  Agent states and badges: awake, checkin, failed-turn, effort-low, effort-medium, effort-high, program-edit, refused,
+ *  compute-gift, busy-hub (and the older asleep and woken).
  *  An unknown name gets a plain disc in the good's colour. */
 export function iconUrl(name: string): string {
   return BY_NAME.get(name) ?? fallback(name);

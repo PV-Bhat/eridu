@@ -15,7 +15,7 @@ import { Sim, type FLink, type NodeSpec } from "./force";
 import { programOf, programSize, type ActionUse, type Chain, type Claim } from "./summary";
 import "./simple.css";
 
-type Kind = "gift" | "hand-gift" | "policy-message" | "talk" | "wake";
+type Kind = "gift" | "hand-gift" | "policy-message" | "talk" | "wake" | "compute";
 interface Arrow { from: string; to: string; kind: Kind; count: number; item?: string; qty: number; policy?: string }
 const LAYERS = ["Buildings", "Policies", "Programs", "Goods", "Messages", "History"] as const;
 type Layer = (typeof LAYERS)[number];
@@ -44,6 +44,8 @@ function arrowsOf(data: RunData, day: number): Arrow[] {
     const c = summary.seatDays[s]?.[day];
     if ((c?.cell === "woke-policy-message" || c?.cell === "woke-manual-message") && c.wake?.by) add(c.wake.by, s, "wake");
   }
+  for (const a of summary.activity)                              // compute credits that moved today (compute_transfer)
+    if (a.kind === "compute" && (a.perDay[day] ?? 0) > 0) add(seatOf(a.from), seatOf(a.to), "compute", "compute-gift", a.perDay[day]);
   return [...out.values()];
 }
 
@@ -64,7 +66,8 @@ function pastOf(data: RunData, day: number): Map<string, number> {
   return pairs;
 }
 
-const LAYER_OF: Record<Kind, Layer> = { gift: "Goods", "hand-gift": "Goods", "policy-message": "Messages", talk: "Messages", wake: "Messages" };
+const LAYER_OF: Record<Kind, Layer> = { gift: "Goods", "hand-gift": "Goods", "policy-message": "Messages", talk: "Messages", wake: "Messages",
+  compute: "Goods" };
 
 interface Model {
   specs: NodeSpec[];
@@ -314,6 +317,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
   const toggle = (l: Layer) => { const next = new Set(on); if (next.has(l)) next.delete(l); else next.add(l); setOn(next); };
   const showNames = n <= 24;
   const rings = !!(run.manifest.switches?.machines || run.manifest.switches?.policies);
+  const hubs = day >= 1 ? hubsOf(data, day) : new Set<string>();
 
   return (
     <div class="sn live" ref={host}>
@@ -329,7 +333,17 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
           view.current = { k, x: v.x + cx / k - cx / v.k, y: v.y + cy / k - cy / v.k };
         }}>
         <defs>
-          {(["gift", "hand-gift", "policy-message", "talk", "wake", "lookup"] as const).map((k) => (
+          {/* clay, lit from the top left like the icons: discs (awake, asleep) and the small plates */}
+          <radialGradient id="sn-clay" cx="0.42" cy="0.38" r="0.7" fx="0.3" fy="0.24">
+            <stop offset="0" stop-color="#f8ead3" /><stop offset="0.55" stop-color="#e6c49b" /><stop offset="1" stop-color="#bf8a5c" />
+          </radialGradient>
+          <radialGradient id="sn-clay-dim" cx="0.42" cy="0.38" r="0.7" fx="0.3" fy="0.24">
+            <stop offset="0" stop-color="#ddd2c0" /><stop offset="0.6" stop-color="#c2b096" /><stop offset="1" stop-color="#998670" />
+          </radialGradient>
+          <radialGradient id="sn-clay-plate" cx="0.42" cy="0.38" r="0.72" fx="0.3" fy="0.25">
+            <stop offset="0" stop-color="#fbf1e0" /><stop offset="0.6" stop-color="#ecd3b0" /><stop offset="1" stop-color="#c99a6c" />
+          </radialGradient>
+          {(["gift", "hand-gift", "policy-message", "talk", "wake", "compute", "lookup"] as const).map((k) => (
             <marker id={`sn-head-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
               <path d="M0 0L10 5L0 10z" class={`sn-head k-${k}`} />
             </marker>
@@ -389,7 +403,8 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
                   marker-end={`url(#sn-head-${a.kind})`}><title>{label(a)}</title></path>
                 {a.kind !== "wake" && Array.from({ length: loads }, (_, j) => (
                   <g class="load" data-a={from} data-b={`seat:${a.to}`} data-bend={bend} data-phase={j / loads}>
-                    {a.item ? <><circle r={13} class={a.kind === "gift" ? "plate policy" : "plate"} />
+                    {a.kind === "compute" ? <image href={iconUrl("compute-gift")} x={-12} y={-12} width={24} height={24} />
+                      : a.item ? <><circle r={13} class={a.kind === "gift" ? "plate policy" : "plate"} />
                       <image href={iconUrl(a.item)} x={-10} y={-10} width={20} height={20} /></>
                       : <Letter byPolicy={a.kind === "policy-message"} />}
                   </g>
@@ -425,24 +440,29 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
             const acts = day >= 1 && rings ? data.summary.programs?.actions[s]?.[day] : undefined;
             const claims = model.claims.get(s) ?? [];
             const ends = model.chains.filter((c) => c.hops.at(-1)?.[1] === s);
+            const cue = day >= 1 ? cuesOf(data, day, s, hubs) : { badges: [], effort: "" };
+            const badges: Badge[] = [...cue.badges.slice(0, 1), ...(cue.effort ? [effortBadge(cue.effort)] : []), ...cue.badges.slice(1)];
+            if (ends.length) badges.splice(Math.min(badges.length, 2), 0, { icon: "cascade", title: `the end of a same-day chain: ${chainTitle(ends[0]!.chain)}` });
+            if (claims.length) badges.splice(Math.min(badges.length, 3), 0, { icon: "claim", title: claims.map((c) =>
+              `holds a claim: ${c.name} is on, and ${c.readers.map(A).join(", ")} hold${c.readers.length > 1 ? "" : "s"} back`).join("; ") });
+            const state = failed ? "failed-turn" : asleep ? "asleep" : woke ? "woken" : cell === "woke-checkin" ? "checkin"
+              : cell === "none" ? "" : "awake";
             return (
               <g data-node={`seat:${s}`} class={`sn-seat${asleep ? " asleep" : ""}${failed ? " failed" : ""}${picked === s ? " picked" : ""}${dim(s)}`}
                 tabIndex={0} role="button" aria-label={`${A(s)}: ${asleep ? "asleep" : failed ? "failed" : "awake"}, ${k} policies`}
                 onPointerDown={grab(`seat:${s}`)} onKeyDown={(e) => { if (e.key === "Enter") setPicked(picked === s ? null : s); }}
                 onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
                 <title>{[`${A(s)}: ${asleep ? "asleep" : failed ? "could not take its turn" : "awake"}, ${k} ${k === 1 ? "policy" : "policies"}`,
-                  ...(acts ? [actionsText(acts)] : []),
-                  ...claims.map((c) => `holds a claim: ${c.name} is on, and ${c.readers.map(A).join(", ")} hold${c.readers.length > 1 ? "" : "s"} back`),
-                  ...ends.map((c) => `the end of a same-day chain: ${chainTitle(c.chain)}`)].join("\n")}</title>
-                {woke && <Sun x={0} y={0} r={r} />}
+                  ...(acts ? [actionsText(acts)] : []), ...badges.map((b) => b.title)].join("\n")}</title>
+                {woke && <circle class="sun-ring" r={r + r * 0.15 + 3} />}
                 {acts && <ActionsRing r={r} a={acts} />}
                 <circle r={r} class="disc" />
-                {asleep && <Moon x={0} y={0} r={r} />}
-                {failed && <path class="cross" d={`M${-r * 0.45} ${-r * 0.45}L${r * 0.45} ${r * 0.45}M${r * 0.45} ${-r * 0.45}L${-r * 0.45} ${r * 0.45}`} />}
-                {!asleep && !failed && k > 0 && <text class="policies" y={6}>{k}</text>}
+                {state ? <image class={`state s-${state}`} href={iconUrl(state)} x={-r * 0.6} y={-r * 0.6} width={r * 1.2} height={r * 1.2} />
+                  : k > 0 && <text class="policies" y={6}>{k}</text>}
                 {(showNames || focus === s) && <text class="name" y={r + 20}>{A(s)}</text>}
-                {claims.length > 0 && <image class="pennant" href={iconUrl("claim")} x={r * 0.45} y={-r - 16} width={20} height={20} />}
-                {ends.length > 0 && <image class="cascade" href={iconUrl("cascade")} x={-r - 14} y={-r - 12} width={20} height={20} />}
+                {badges.slice(0, 2).map((b, i) => (
+                  <image class="badge" href={iconUrl(b.icon)} x={i ? -r - 12 : r * 0.5 - 4} y={-r - 10} width={20} height={20} />
+                ))}
               </g>
             );
           })}
@@ -488,6 +508,7 @@ function label(a: Arrow) {
   if (a.kind === "hand-gift") return `${from} gave ${to} ${a.qty} ${a.item}${n}`;
   if (a.kind === "policy-message") return `${from}'s policy sent ${to} a message${n}`;
   if (a.kind === "talk") return `${from} wrote to ${to}${n}`;
+  if (a.kind === "compute") return `${from} sent ${to} ${a.qty} compute credit${a.qty === 1 ? "" : "s"}`;
   return `${from} woke ${to}`;
 }
 
@@ -495,15 +516,39 @@ function Moon({ x, y, r }: { x: number; y: number; r: number }) {
   const s = r * 1.2;
   return <image class="moon" href={iconUrl("asleep")} x={x - s / 2} y={y - s / 2} width={s} height={s} />;
 }
-/** Woken early: a gold ring, and the rising sun over the disc. */
-function Sun({ x, y, r }: { x: number; y: number; r: number }) {
-  const s = Math.max(14, r * 1.1);
-  return (
-    <g class="sun">
-      <circle cx={x} cy={y} r={r + r * 0.15 + 3} />
-      <image href={iconUrl("woken")} x={x - s / 2} y={y - r - s * 0.85} width={s} height={s} />
-    </g>
-  );
+/** A small icon beside an agent's disc; every badge also goes in the disc's tooltip. */
+interface Badge { icon: string; title: string }
+
+const effortBadge = (effort: string): Badge => ({ icon: effort === "low" ? "effort-low" : effort === "medium" ? "effort-medium"
+  : "effort-high", title: `thought at ${effort} effort today` });
+
+/** The agents whose signals the most other agents' programs read today (when that is more than one), ties included. */
+function hubsOf(data: RunData, day: number): Set<string> {
+  const readers = data.summary.programs?.readers[day] ?? {};
+  const most = Math.max(0, ...Object.values(readers).map((r) => r.length));
+  return new Set(most > 1 ? Object.entries(readers).filter(([, r]) => r.length === most).map(([s]) => s) : []);
+}
+
+/** An agent's day as badges, most telling first: refused, program edited, compute sent, busy hub; and its effort. */
+function cuesOf(data: RunData, day: number, s: string, hubs: Set<string>): { badges: Badge[]; effort: string } {
+  const { summary } = data;
+  const badges: Badge[] = [];
+  const edits = summary.programs?.edits[day]?.filter((e) => e.seat === s) ?? [];
+  const acts = summary.programs?.actions[s]?.[day];
+  const firings = (summary.firings[day] ?? []).filter((f) => f.seat === s && f.outcome !== "applied");
+  const refusedEdits = edits.filter((e) => e.kind === "refused" || e.kind === "conflict");
+  const refused = (acts?.refusedManual ?? 0) + firings.length + refusedEdits.length;
+  if (refused) badges.push({ icon: "refused", title: `refused today: ${[
+    acts?.refusedManual ? `${acts.refusedManual} action${acts.refusedManual > 1 ? "s" : ""} by hand` : "",
+    ...firings.map((f) => `policy ${f.name ?? f.policy} (${f.reason})`), ...refusedEdits.map((e) => e.text)].filter(Boolean).join("; ")}` });
+  const saved = edits.filter((e) => e.kind === "accepted");
+  if (saved.length) badges.push({ icon: "program-edit", title: `changed its program today: ${saved.map((e) => e.text).join("; ")}` });
+  const sent = summary.activity.filter((a) => a.kind === "compute" && a.from === `seat:${s}` && (a.perDay[day] ?? 0) > 0);
+  if (sent.length) badges.push({ icon: "compute-gift", title: `sent compute credits today to ${sent.map((a) => `${A(a.to.slice(5))} (${a.perDay[day]})`).join(", ")}` });
+  if (hubs.has(s)) badges.push({ icon: "busy-hub", title: `busy hub: ${summary.programs.readers[day]![s]!.map(A).join(", ")} read its signals today` });
+  const cell = summary.seatDays[s]?.[day];
+  const awake = cell && cell.cell !== "asleep" && cell.cell !== "none" && cell.cell !== "failed";
+  return { badges, effort: awake ? cell.effort : "" };
 }
 function Letter({ byPolicy }: { byPolicy: boolean }) {
   return <image href={iconUrl(byPolicy ? "message-policy" : "message-hand")} x={-14} y={-14} width={28} height={28} />;
@@ -512,9 +557,17 @@ function Letter({ byPolicy }: { byPolicy: boolean }) {
 function Key({ on, rings }: { on: Set<Layer>; rings: boolean }) {
   return (
     <div class="sn-key" aria-label="Key">
-      <span><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r={8} class="key-awake" /></svg>awake · bigger = more policies</span>
+      <span><img src={iconUrl("awake")} width={20} height={20} alt="" />awake · bigger disc = more policies</span>
       <span><img src={iconUrl("asleep")} width={20} height={20} alt="" />asleep</span>
-      <span><img src={iconUrl("woken")} width={20} height={20} alt="" />woken early</span>
+      <span><img src={iconUrl("woken")} width={20} height={20} alt="" />woken early (gold ring)</span>
+      <span><img src={iconUrl("checkin")} width={20} height={20} alt="" />free check-in after a long sleep</span>
+      <span><img src={iconUrl("failed-turn")} width={20} height={20} alt="" />its turn failed</span>
+      <span><img src={iconUrl("effort-low")} width={20} height={20} alt="" /><img src={iconUrl("effort-medium")} width={20} height={20} alt="" />
+        <img src={iconUrl("effort-high")} width={20} height={20} alt="" />thought at low · medium · high effort</span>
+      <span><img src={iconUrl("program-edit")} width={20} height={20} alt="" />changed its program today</span>
+      <span><img src={iconUrl("refused")} width={20} height={20} alt="" />an action or edit was refused</span>
+      <span><img src={iconUrl("compute-gift")} width={20} height={20} alt="" />sent compute credits</span>
+      <span><img src={iconUrl("busy-hub")} width={20} height={20} alt="" />busy hub: most agents read its signals</span>
       {on.has("Goods") && <span><i class="key-line k-gift" />goods sent by a policy</span>}
       {on.has("Goods") && <span><i class="key-line k-hand-gift" />goods given by hand</span>}
       {on.has("Messages") && <span><img src={iconUrl("message-policy")} width={20} height={20} alt="" />message sent by a policy</span>}

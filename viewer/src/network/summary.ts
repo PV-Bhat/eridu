@@ -780,6 +780,7 @@ export interface Programs {
   claims: Claim[][];                             // index = day
   settle: Record<string, number>[];              // index = day: "Agent-1/s2" or "Agent-1/p3" -> the engine's settle order
   sizes: Record<string, { signals: number; policies: number }[]>;   // index = day
+  readers: Record<string, string[]>[];           // index = day: owner -> the other agents whose programs read its signals
 }
 
 const SETTINGS: Record<string, string> = {
@@ -793,7 +794,7 @@ export function programsOf(seats: string[], snaps: Snapshot[], events: ObserverE
   const shared = typeof switches.shared_actions === "number" ? switches.shared_actions : 4;
   const only = typeof switches.policy_actions === "number" ? switches.policy_actions : 0;
   const out: Programs = { machines: snaps.some((s) => seats.some((x) => !!s?.seats[x]?.auto?.machine)), reads: [],
-    lit: [], chains: [], actions: {}, edits: [], lookups: [], claims: [], settle: [], sizes: {} };
+    lit: [], chains: [], actions: {}, edits: [], lookups: [], claims: [], settle: [], sizes: {}, readers: [] };
   for (const s of seats) { out.actions[s] = []; out.sizes[s] = []; }
   for (let d = 0; d <= days; d++) {
     const snap = snaps[d], ev = d ? events[d] ?? [] : [];
@@ -816,6 +817,20 @@ export function programsOf(seats: string[], snaps: Snapshot[], events: ObserverE
     out.chains.push(day.chains);
     out.settle.push(day.order);
     out.edits.push(editsOf(d, ev));
+    // who actually read whose signals today: every recorded signal read of a policy or a computed signal
+    const readers: Record<string, string[]> = {};
+    for (const e of ev) {
+      if ((e.type !== "policy_fired" && e.type !== "policy_evaluated" && e.type !== "signal_evaluated") || !e.seat) continue;
+      for (const r of e.data.reads ?? []) {
+        const ref = typeof r.ref === "string" ? r.ref : "", cut = ref.indexOf("/");
+        if (r.kind !== "signal" || cut < 1) continue;
+        const owner = ref.slice(0, cut);
+        if (owner === e.seat || !seats.includes(owner)) continue;
+        const list: string[] = readers[owner] ??= [];
+        if (!list.includes(e.seat)) list.push(e.seat);
+      }
+    }
+    out.readers.push(readers);
     for (const e of ev) if (e.type === "compute_lookup" && e.seat)
       out.lookups.push({ day: d, seat: e.seat, credits: e.data.credits, steps: e.data.steps,
         targets: [...new Set((e.data.targets as unknown[]).flat(2).map((t) => (typeof t === "string" ? t

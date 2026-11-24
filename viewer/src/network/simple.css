@@ -153,3 +153,28 @@
 .sn-card .signals li { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .sn-card .signals .val { font-family: var(--serif); font-variant-numeric: tabular-nums; }
 .sn-card .signals .val.bad { color: var(--fail); }
+.sn-seat .sun-ring { fill: none; stroke: var(--wake); stroke-width: 4; }
+.sn-seat .state, .sn-seat .badge { pointer-events: none; }
+.sn-seat.asleep .state { opacity: 0.9; }
+.sn-arrow.k-compute path { stroke: color-mix(in srgb, var(--lapis) 55%, var(--terra)); stroke-dasharray: 2 6; }
+.sn-head.k-compute { fill: color-mix(in srgb, var(--lapis) 55%, var(--terra)); }
+
+/* clay: every round marker of the Network is a fired-clay token like the icons (lit top left, a warm darker rim, a
+   soft shadow). Awake is the bright clay, asleep a dim clay with a dashed rim; gold stays gold, red only for a failure. */
+.sn.live .sn-seat .disc { fill: url(#sn-clay); stroke: #8a5634; stroke-width: 2.6;
+  filter: drop-shadow(1.5px 2.5px 2px rgba(58, 34, 16, 0.38)); }
+.sn.live .sn-seat:hover .disc, .sn.live .sn-seat:focus-visible .disc { stroke-width: 3.6; }
+.sn.live .sn-seat.picked .disc { stroke: var(--lapis); stroke-width: 4; }
+.sn.live .sn-seat.asleep .disc { fill: url(#sn-clay-dim); stroke: #85725c; stroke-dasharray: 5 4; stroke-width: 2.2;
+  filter: drop-shadow(1px 1.5px 1.5px rgba(58, 34, 16, 0.25)); }
+.sn.live .sn-seat.failed .disc { stroke: var(--fail); }
+.sn.live .sn-seat .badge, .sn.live .sn-seat .state, .sn.live .load image, .sn-lookup image {
+  filter: drop-shadow(1px 1.5px 1px rgba(58, 34, 16, 0.35)); }
+.load .plate { fill: url(#sn-clay-plate); stroke: #9a6a45; stroke-width: 1.8; filter: drop-shadow(1px 2px 1.5px rgba(58, 34, 16, 0.3)); }
+.load .plate.policy { stroke: var(--give); stroke-width: 2.4; }
+.sn-policy .policy-bg { fill: url(#sn-clay-plate); stroke: #9a6a45; stroke-width: 1.4;
+  filter: drop-shadow(1px 1.5px 1px rgba(58, 34, 16, 0.3)); }
+.sn-policy.fired .policy-bg { stroke: var(--gold); stroke-width: 2.6; }
+.sn-sig .sig-dot { stroke: #7a4f2c; stroke-width: 1; }
+.key-awake { fill: url(#sn-clay); stroke: #8a5634; stroke-width: 1.6; }
+.key-asleep { fill: url(#sn-clay-dim); stroke: #85725c; stroke-width: 1.4; stroke-dasharray: 3 3; }

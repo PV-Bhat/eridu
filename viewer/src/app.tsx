@@ -10,10 +10,11 @@ import { loadAll, story, type Line, type RunData } from "./story";
 import { Talk } from "./talk";
 import { ComputeView } from "./compute";
 import { CommunicationView, EconomyView, HealthView, InspectorView } from "./views";
+import { ProgramsView } from "./programs";
 
 const LENSES = ["City", "Network", "Advanced"] as const;
 type Lens = (typeof LENSES)[number];
-const ADVANCED = ["Network detail", "City detail", "Audit", "Economy", "Communication", "Compute", "Agents"] as const;
+const ADVANCED = ["Network detail", "City detail", "Programs", "Audit", "Economy", "Communication", "Compute", "Agents"] as const;
 type Advanced = (typeof ADVANCED)[number];
 const DAY_SECONDS = 1.6; // the Network lens plays one day in this time; the City plays a day's phases
 const SPEEDS = [0.5, 1, 2, 4];
@@ -126,6 +127,7 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
           ) : (
             <div class="adv-body">
               {adv === "Network detail" && <NetworkView run={run} day={day} onDay={pick} />}
+              {adv === "Programs" && <ProgramsView run={run} day={day} onDay={pick} />}
               {adv === "Audit" && <HealthView run={run} h={h} />}
               {adv === "Economy" && <EconomyView run={run} day={day} />}
               {adv === "Communication" && <CommunicationView run={run} day={day} />}
@@ -144,7 +146,7 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
         </main>
       )}
 
-      <Timeline run={run} day={day} playing={playing} onPlay={play} onDay={pick}
+      <Timeline run={run} data={data} day={day} playing={playing} onPlay={play} onDay={pick}
         pos={city && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
         glide={playing && !city ? (DAY_SECONDS * 1000) / speed : 0}
         phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
@@ -179,11 +181,48 @@ function AuditMark({ h, onOpen }: { h: Health | null; onOpen: () => void }) {
   );
 }
 
+/** Under the wealth line: each day's economic actions, by hand (dark) and by policies (lapis; policy-only lighter). */
+function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W: number; x: (d: number) => number;
+  onDay: (d: number) => void }) {
+  const acts = data.summary.programs?.actions ?? {};
+  const per = Array.from({ length: days + 1 }, (_, d) => {
+    let hand = 0, pol = 0, only = 0;
+    for (const a of Object.values(acts)) {
+      const u = a[d];
+      if (!u) continue;
+      hand += u.manual;
+      pol += u.sharedByPolicy;
+      only += u.onlyUsed + u.hallUsed;
+    }
+    return { hand, pol, only };
+  });
+  const most = Math.max(...per.slice(1).map((p) => p.hand + p.pol + p.only), 0);
+  if (!most) return null;
+  const H = 12, w = Math.max(2, (W / Math.max(1, days)) * 0.55);
+  const h = (n: number) => (n / most) * H;
+  return (
+    <svg class="act-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Actions by hand and by policies, per day">
+      {per.map((p, d) => {
+        if (!d || p.hand + p.pol + p.only === 0) return null;
+        const x0 = x(d) - w / 2;
+        return (
+          <g onClick={() => onDay(d)}>
+            <title>{`day ${d}: ${p.hand} actions by hand, ${p.pol + p.only} by policies${p.only ? ` (${p.only} of them policy-only)` : ""}`}</title>
+            <rect class="b-hand" x={x0} width={w} y={H - h(p.hand)} height={h(p.hand)} />
+            <rect class="b-pol" x={x0} width={w} y={H - h(p.hand + p.pol)} height={h(p.pol)} />
+            <rect class="b-only" x={x0} width={w} y={H - h(p.hand + p.pol + p.only)} height={h(p.only)} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 interface Mark { day: number; kind: "trader" | "commission" | "failed" | "aborted"; title: string }
 
 /** The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. */
-function Timeline({ run, day, pos, glide, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
-  run: Run; day: number; pos: number; glide: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
+function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, phases, clock, onPhase, speed, onSpeed }: {
+  run: Run; data: RunData | null; day: number; pos: number; glide: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
   phases: readonly string[]; clock: number; onPhase: (i: number | null) => void; speed: number; onSpeed: () => void }) {
   const m = run.manifest;
   const days = m.committed_days;
@@ -260,6 +299,7 @@ function Timeline({ run, day, pos, glide, playing, onPlay, onDay, phases, clock,
           <button class="speed" onClick={onSpeed} title="Playback speed">{speed}×</button>
         </span>
       </div>
+      <div class="spine-wrap">
       <svg class="spine" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="slider" aria-label="Day"
         aria-valuemin={0} aria-valuemax={days} aria-valuenow={day} tabIndex={0} onClick={pick}
         onMouseMove={(ev) => { if (ev.buttons & 1) pick(ev); }}>
@@ -279,6 +319,8 @@ function Timeline({ run, day, pos, glide, playing, onPlay, onDay, phases, clock,
         ))}
         <line class="cursor-line" x1={x(at)} x2={x(at)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
       </svg>
+      {data && <ActionBar data={data} days={days} W={W} x={x} onDay={onDay} />}
+      </div>
       <div class="wealth">
         <span class="label">city wealth</span>
         <span class="value">{value === null || value === undefined ? "–" : Math.round(value).toLocaleString()}</span>

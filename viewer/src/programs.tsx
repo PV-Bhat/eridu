@@ -1,0 +1,449 @@
+// Advanced, Programs: the agents' programs in full (docs/proposals/viewer-programs.md). Programs by agent, edits, the
+// signal graph with the engine's settle order, actions, lookups, wakes and program growth. Everything comes from the
+// run summary (network/summary.ts): the snapshots' programs and the day's events. Nothing here evaluates an expression.
+
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { iconUrl, signalIcon } from "./icons";
+import type { Run } from "./load";
+import { agentName as A } from "./names";
+import { isOn, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
+import { policyWords, valueText } from "./program-words";
+import { loadAll, type RunData } from "./story";
+
+const ALL = "";
+const tailOf = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
+const usesVote = (expr: unknown): boolean => Array.isArray(expr)
+  && (expr[0] === "count_seats" || expr.some((x) => usesVote(x)));
+
+export function ProgramsView({ run, day, onDay }: { run: Run; day: number; onDay: (d: number) => void }) {
+  const [data, setData] = useState<RunData | null>(null);
+  const [agent, setAgent] = useState<string>(ALL);
+  useEffect(() => { let live = true; loadAll(run).then((d) => live && setData(d)); return () => { live = false; }; }, [run]);
+  // every firing of each policy, by "Agent-1/p3", oldest first
+  const history = useMemo(() => {
+    const out = new Map<string, Firing[]>();
+    for (const day of data?.summary.firings ?? [])
+      for (const f of day) {
+        const k = f.policy.includes("/") ? f.policy : `${f.seat}/${f.policy}`;
+        (out.get(k) ?? out.set(k, []).get(k)!).push(f);
+      }
+    return out;
+  }, [data]);
+  if (!data) return <p class="muted">Reading the run…</p>;
+  const P = data.summary.programs;
+  const seats = run.manifest.seats;
+  if (!P?.machines) {
+    return <section><p class="empty">No agent has a program in this run (the machines switch is off, or the export is from
+      before programs). The Network detail tab shows the older policies and signals.</p></section>;
+  }
+  const shown = agent === ALL ? seats : [agent];
+  return (
+    <div class="programs">
+      <section class="prog-head">
+        <label>Agent <select value={agent} onChange={(e) => setAgent((e.target as HTMLSelectElement).value)}>
+          <option value={ALL}>All agents</option>
+          {seats.map((s) => <option value={s}>{A(s)}</option>)}
+        </select></label>
+        <span class="muted">day {day}: the programs as they ran that day</span>
+      </section>
+      <section>
+        <h2><img src={iconUrl("program")} width={22} height={22} alt="" /> Programs by agent</h2>
+        {day < 1 ? <p class="empty">Day 0 has no programs yet.</p>
+          : shown.map((s) => <AgentProgram seat={s} data={data} day={day} history={history} onDay={onDay} />)}
+      </section>
+      <SignalGraph data={data} day={day} seats={seats} agent={agent} onDay={onDay} last={run.manifest.committed_days} />
+      <Edits data={data} day={day} shown={shown} onDay={onDay} />
+      <Actions data={data} day={day} shown={shown} seats={seats} onDay={onDay} />
+      <Lookups data={data} shown={shown} onDay={onDay} />
+      <Wakes data={data} day={day} shown={shown} onDay={onDay} />
+      <Growth data={data} day={day} shown={shown} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 1. programs by agent
+
+/** Signals and policies the agent had on an earlier day and no longer has today, with the last day each was there. */
+function deletedOf(data: RunData, seat: string, day: number, now: ProgramView | null) {
+  const sigs = new Map<string, { name: string; kind: string; last: number }>();
+  const pols = new Map<string, { name: string; last: number }>();
+  for (let d = 1; d < day; d++) {
+    const p = programOf(data.snaps[d], seat);
+    for (const g of p?.signals ?? []) sigs.set(g.id, { name: g.name, kind: g.kind, last: d });
+    for (const x of p?.policies ?? []) pols.set(x.id, { name: x.name, last: d });
+  }
+  for (const g of now?.signals ?? []) sigs.delete(g.id);
+  for (const x of now?.policies ?? []) pols.delete(x.id);
+  return { sigs: [...sigs.entries()], pols: [...pols.entries()] };
+}
+
+function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data: RunData; day: number;
+  history: Map<string, Firing[]>; onDay: (d: number) => void }) {
+  const snap = data.snaps[day];
+  const prog = programOf(snap, seat);
+  const before = programOf(data.snaps[day - 1], seat);
+  const reads = data.summary.programs.reads[day] ?? [];
+  const claims = new Set((data.summary.programs.claims[day] ?? []).filter((c) => c.seat === seat).map((c) => c.sid));
+  const gone = deletedOf(data, seat, day, prog);
+  const auto = snap?.seats[seat]?.auto;
+  const wake = auto?.wake_policy;
+  const readers = (sid: string) => reads.filter((r) => r.owner === seat && r.sid === sid && !(r.reader === seat && r.by === "signal" && r.id === sid));
+  const word = (r: SignalRead) => `${r.reader === seat ? "its own" : `${A(r.reader)}'s`} ${r.by === "policy" ? "policy" : "signal"} ${r.label}${r.negated ? " (under not)" : ""}`;
+  return (
+    <div class="prog-agent">
+      <h3>{A(seat)} <span class="muted">{prog ? `${prog.signals.length} signals · ${prog.policies.length} policies` : "no program"}
+        {wake && (wake.signals.length || (Array.isArray(wake.from) ? wake.from.length : true))
+          ? ` · wake policy: ${[...wake.signals.map((x) => `signal ${x}`), ...(wake.from === "any" ? ["messages from anyone"]
+            : wake.from.length ? [`messages from ${wake.from.map(A).join(", ")}`] : [])].join(", ")}${wake.effort ? ` (${wake.effort} effort)` : ""}`
+          : ""}
+        {prog && Object.keys(prog.reserves).length ? ` · reserves: ${Object.entries(prog.reserves).map(([g, n]) => `${n} ${g}`).join(", ")}` : ""}
+      </span></h3>
+      {prog?.signals.length || gone.sigs.length ? (
+        <div class="scroll"><table class="prog-signals">
+          <thead><tr><th>Signal</th><th>ID</th><th class="num">Today</th><th class="num">Yesterday</th>
+            <th><img src={iconUrl("signal-link")} width={14} height={14} alt="" /> Read by</th></tr></thead>
+          <tbody>
+            {(prog?.signals ?? []).map((g) => {
+              const y = g.yesterday?.value ?? signalNamed(before, g.id)?.value;
+              const rs = readers(g.id);
+              return (
+                <tr>
+                  <td><img src={signalIcon(g.kind)} width={16} height={16} alt="" title={g.kind} />
+                    {g.kind === "computed" && usesVote(g.expr) && <img src={iconUrl("vote")} width={16} height={16} alt="" title="counts agents" />}
+                    {claims.has(g.id) && <img src={iconUrl("claim")} width={16} height={16} alt="" title="a claim: another agent's policy holds back while it is on" />}
+                    {" "}<b>{g.name}</b> <span class="muted small">{g.kind}{g.kind === "computed" && g.expr !== undefined ? `: ${policyWords({ when: g.expr, do: [], else: [] }).when}` : ""}</span>
+                    {g.broken && <span class="t-fail"> <img src={iconUrl("broken-signal")} width={14} height={14} alt="" /> broken{g.error ? `: ${g.error}` : ""}</span>}</td>
+                  <td class="mono">{g.id}</td>
+                  <td class={`num${isOn(g.value) ? " on" : ""}`}>{valueText(g.value)}</td>
+                  <td class="num muted">{valueText(y)}</td>
+                  <td>{rs.length ? rs.map(word).join("; ") : <span class="muted">nobody</span>}</td>
+                </tr>
+              );
+            })}
+            {gone.sigs.map(([id, g]) => (
+              <tr class="deleted"><td><img src={signalIcon(g.kind)} width={16} height={16} alt="" /> <s>{g.name}</s></td>
+                <td class="mono"><s>{id}</s></td><td colSpan={3} class="muted">deleted (last there on day {g.last})</td></tr>
+            ))}
+          </tbody>
+        </table></div>
+      ) : null}
+      {prog || gone.pols.length ? (
+        <div class="scroll"><table class="prog-policies">
+          <thead><tr><th class="num">#</th><th>Policy</th><th>When</th><th>Do</th><th>Else</th><th>Last firings</th></tr></thead>
+          <tbody>
+            {(prog?.policies ?? []).map((p, i) => {
+              const w = policyWords(p);
+              const past = (history.get(`${seat}/${p.id}`) ?? []).filter((f) => f.day <= day).slice(-3).reverse();
+              const today = past[0]?.day === day;
+              return (
+                <tr class={`${p.paused ? "paused" : ""}${today ? " fired" : ""}`}>
+                  <td class="num muted">{i + 1}</td>
+                  <td><b>{p.name}</b> <span class="mono muted">{p.id} v{p.version}</span>{p.paused && <span class="muted"> (paused)</span>}</td>
+                  <td>{w.when}</td><td>{w.do}</td><td>{w.else || <span class="muted">–</span>}</td>
+                  <td>{past.length ? past.map((f) => (
+                    <div class={f.outcome === "refused" ? "t-fail" : ""}>
+                      <a class="day-link" onClick={() => onDay(f.day)}>day {f.day}</a> {f.outcome}
+                      {f.stepsTotal !== undefined ? `, ${f.stepsOk ?? 0} of ${f.stepsTotal} steps` : ""}{f.branch === "else" ? " (else)" : ""}
+                      {f.reason ? `: ${f.reason}` : ""}</div>
+                  )) : <span class="muted">never</span>}</td>
+                </tr>
+              );
+            })}
+            {gone.pols.map(([id, p]) => (
+              <tr class="deleted"><td /><td><s>{p.name}</s> <span class="mono muted"><s>{id}</s></span></td>
+                <td colSpan={4} class="muted">deleted (last there on day {p.last})</td></tr>
+            ))}
+          </tbody>
+        </table></div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 2. edits
+
+function Edits({ data, day, shown, onDay }: { data: RunData; day: number; shown: string[]; onDay: (d: number) => void }) {
+  const rows = data.summary.programs.edits.slice(1, day + 1).flat().filter((e) => shown.includes(e.seat)).reverse();
+  const icon: Record<string, string> = { conflict: "conflict", broken: "broken-signal", write: "manual-action", saved: "program",
+    accepted: "program", refused: "program" };
+  return (
+    <section>
+      <h2>Edits, through day {day}</h2>
+      {rows.length === 0 ? <p class="empty">No program edits yet.</p> : (
+        <div class="scroll"><table>
+          <thead><tr><th class="num">Day</th><th>Agent</th><th>Edit</th></tr></thead>
+          <tbody>{rows.map((e) => (
+            <tr class={e.day === day ? "today" : ""}>
+              <td class="num"><a class="day-link" onClick={() => onDay(e.day)}>{e.day}</a></td><td>{A(e.seat)}</td>
+              <td class={e.kind === "refused" || e.kind === "conflict" || e.kind === "broken" ? "t-fail" : ""}>
+                <img src={iconUrl(icon[e.kind]!)} width={14} height={14} alt="" /> {e.text}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 3. the signal graph
+
+interface GNode { id: string; seat: string; kind: "signal" | "policy" | "wake"; label: string; sub: string; icon: string;
+  on?: boolean; fired?: "applied" | "partial" | "refused"; rank: number; row: number }
+interface GEdge { from: string; to: string; not?: boolean; cross: boolean }
+
+function graphOf(data: RunData, day: number, seats: string[]) {
+  const snap = data.snaps[day];
+  const nodes = new Map<string, GNode>();
+  const edges: GEdge[] = [];
+  const fired = new Map<string, Firing["outcome"]>();
+  for (const f of data.summary.firings[day] ?? []) fired.set(f.policy.includes("/") ? f.policy : `${f.seat}/${f.policy}`, f.outcome);
+  const reads = data.summary.programs.reads[day] ?? [];
+  const progs = new Map(seats.map((s) => [s, programOf(snap, s)] as const));
+  for (const [s, p] of progs) for (const g of p?.signals ?? [])
+    nodes.set(`${s}/${g.id}`, { id: `${s}/${g.id}`, seat: s, kind: "signal", label: g.name, sub: `${g.id} · ${valueText(g.value)}`,
+      icon: `signal-${g.kind}`, on: isOn(g.value), rank: 0, row: 0 });
+  const policy = (s: string, id: string, name: string) => {
+    const k = `${s}/${id}`;
+    if (!nodes.has(k)) nodes.set(k, { id: k, seat: s, kind: "policy", label: name, sub: id, icon: "policy", fired: fired.get(k),
+      rank: 0, row: 0 });
+    return k;
+  };
+  for (const r of reads) {
+    const to = r.by === "policy" ? policy(r.reader, r.id, r.label) : `${r.reader}/${r.id}`;
+    edges.push({ from: `${r.owner}/${r.sid}`, to, not: r.negated, cross: r.owner !== r.reader });
+  }
+  for (const [s, p] of progs) {
+    for (const pol of p?.policies ?? []) {
+      for (const step of [...(pol.do ?? []), ...(pol.else ?? [])]) {
+        if (!Array.isArray(step) || !["set_signal", "add_signal", "pulse", "clear_signal"].includes(String(step[0]))) continue;
+        const g = typeof step[1] === "string" ? signalNamed(p, step[1]) : null;
+        if (g) edges.push({ from: policy(s, pol.id, pol.name), to: `${s}/${g.id}`, cross: false });
+      }
+    }
+    const wake = snap?.seats[s]?.auto?.wake_policy;
+    for (const ref of wake?.signals ?? []) {
+      const g = signalNamed(p, tailOf(ref));
+      if (!g) continue;
+      const k = `${s}/wake`;
+      nodes.set(k, { id: k, seat: s, kind: "wake", label: "wake policy", sub: wake?.effort ? `${wake.effort} effort` : "",
+        icon: "wake-policy", rank: 0, row: 0 });
+      edges.push({ from: `${s}/${g.id}`, to: k, cross: false });
+    }
+  }
+  const live = edges.filter((e) => nodes.has(e.from) && nodes.has(e.to) && e.from !== e.to);
+  // columns by the longest path from a source (a cycle stops after as many passes as there are nodes)
+  for (let pass = 0; pass < nodes.size; pass++) {
+    let moved = false;
+    for (const e of live) {
+      const a = nodes.get(e.from)!, b = nodes.get(e.to)!;
+      if (b.rank < a.rank + 1) { b.rank = a.rank + 1; moved = true; }
+    }
+    if (!moved) break;
+  }
+  const order = (n: GNode) => seats.indexOf(n.seat) * 1e6 + (Number(n.id.replace(/^.*\/\D*/, "")) || 999999);
+  const cols = new Map<number, GNode[]>();
+  for (const n of nodes.values()) (cols.get(n.rank) ?? cols.set(n.rank, []).get(n.rank)!).push(n);
+  for (const col of cols.values()) col.sort((a, b) => order(a) - order(b)).forEach((n, i) => { n.row = i; });
+  return { nodes: [...nodes.values()], edges: live, cols: cols.size, rows: Math.max(1, ...[...cols.values()].map((c) => c.length)) };
+}
+
+function SignalGraph({ data, day, seats, agent, onDay, last }: { data: RunData; day: number; seats: string[]; agent: string;
+  onDay: (d: number) => void; last: number }) {
+  const g = useMemo(() => (day >= 1 ? graphOf(data, day, seats) : null), [data, day, seats]);
+  const settle = data.summary.programs.settle[day] ?? {};
+  const COL = 220, ROW = 44, PAD = 26;
+  const pos = (n: GNode) => ({ x: PAD + n.rank * COL, y: PAD + n.row * ROW });
+  const byId = new Map(g?.nodes.map((n) => [n.id, n]) ?? []);
+  const touched = (seat: string) => agent === ALL || seat === agent;
+  return (
+    <section>
+      <h2>Signal graph <span class="day-step">
+        <button class="icon-btn" disabled={day <= 1} onClick={() => onDay(day - 1)} aria-label="Day before">‹</button>
+        day {day}
+        <button class="icon-btn" disabled={day >= last} onClick={() => onDay(day + 1)} aria-label="Next day">›</button></span></h2>
+      <p class="muted small">Every agent's signals and the policies that read or write them: signal → policy that reads it →
+        signal it writes, across agents. Gold: fired on this day; red: refused. A number is the order the engine settled the
+        node that day. Dashed: read under "not". Lapis: read across agents.</p>
+      {!g || !g.nodes.length ? <p class="empty">No signals on this day.</p> : (
+        <div class="scroll graph-scroll">
+          <svg class="sig-graph" width={PAD * 2 + g.cols * COL} height={PAD * 2 + g.rows * ROW}>
+            {g.edges.map((e) => {
+              const a = byId.get(e.from)!, b = byId.get(e.to)!;
+              const p = pos(a), q = pos(b);
+              const x1 = p.x + 10, x2 = q.x - 10, mid = (x1 + x2) / 2;
+              const lit = b.fired === "applied" || b.fired === "partial" || (a.fired && a.fired !== "refused");
+              return <path class={`g-edge${e.cross ? " cross" : ""}${e.not ? " not" : ""}${lit ? " lit" : ""}${touched(a.seat) || touched(b.seat) ? "" : " dim"}`}
+                d={`M${x1} ${p.y}C${mid} ${p.y} ${mid} ${q.y} ${x2} ${q.y}`} />;
+            })}
+            {g.nodes.map((n) => {
+              const p = pos(n);
+              const k = n.kind === "wake" ? undefined : settle[n.id];
+              return (
+                <g class={`g-node k-${n.kind}${n.on ? " on" : ""}${n.fired ? ` f-${n.fired}` : ""}${touched(n.seat) ? "" : " dim"}`}
+                  transform={`translate(${p.x} ${p.y})`}>
+                  <title>{`${A(n.seat)}'s ${n.kind === "signal" ? "signal" : n.kind === "wake" ? "wake policy" : "policy"} ${n.label} (${n.sub})${
+                    n.fired ? `: ${n.fired} today` : ""}${k ? `; settled ${ordinal(k)}` : ""}`}</title>
+                  {n.kind === "signal" ? <circle r={10} class="bg" /> : <rect x={-10} y={-10} width={20} height={20} class="bg" transform="rotate(45)" />}
+                  <image href={iconUrl(n.icon)} x={-8} y={-8} width={16} height={16} />
+                  {k !== undefined && <text class="order" x={-14} y={-9}>{k}</text>}
+                  <text class="lbl" x={15} y={-1}>{n.label}</text>
+                  <text class="sub" x={15} y={11}>{A(n.seat)} · {n.sub}</text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
+
+// ---------------------------------------------------------------- 4. actions
+
+function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: number; shown: string[]; seats: string[];
+  onDay: (d: number) => void }) {
+  const acts = data.summary.programs.actions;
+  const days = data.summary.days;
+  const one = shown.length === 1 ? shown[0]! : null;
+  const first = acts[seats[0]!]?.[1];
+  return (
+    <section>
+      <h2>Actions</h2>
+      <p class="muted small">
+        <img src={iconUrl("manual-action")} width={14} height={14} alt="" /> by hand ·{" "}
+        <img src={iconUrl("policy")} width={14} height={14} alt="" /> shared actions used by policies ·{" "}
+        <img src={iconUrl("policy-only-action")} width={14} height={14} alt="" /> policy-only actions used
+        {first ? ` (each agent has ${first.shared} shared and ${first.only} policy-only actions a day${first.halls ? ", plus guild hall actions" : ""})` : ""}.
+        Policy use is read from the actions each policy left; policy-only is what the policies used beyond the shared actions the
+        hand left.</p>
+      <div class="scroll"><table class="acts-table">
+        <thead>
+          {one ? <tr><th class="num">Day</th><th class="num">By hand</th><th class="num">Shared, by policies</th>
+            <th class="num">Policy-only</th><th class="num">Guild hall</th><th class="num">Refused</th></tr>
+            : <tr><th class="num">Day</th>{shown.map((s) => <th class="num" title="by hand / by policies (shared) / policy-only">{A(s)}</th>)}</tr>}
+        </thead>
+        <tbody>
+          {Array.from({ length: days }, (_, i) => i + 1).map((d) => (
+            <tr class={d === day ? "today" : ""}>
+              <td class="num"><a class="day-link" onClick={() => onDay(d)}>{d}</a></td>
+              {one ? (() => {
+                const a = acts[one]?.[d];
+                return a ? <>
+                  <td class="num">{a.manual}</td><td class="num">{a.sharedByPolicy}</td><td class="num">{a.onlyUsed}</td>
+                  <td class="num">{a.halls ? `${a.hallUsed} of ${a.halls}` : "–"}</td>
+                  <td class={`num${a.refusedManual + a.refusedPolicy ? " t-fail" : ""}`}>{a.refusedManual + a.refusedPolicy
+                    ? `${a.refusedManual} by hand, ${a.refusedPolicy} by policies` : "0"}</td></> : <td colSpan={5} />;
+              })() : shown.map((s) => {
+                const a = acts[s]?.[d];
+                if (!a) return <td />;
+                const refused = a.refusedManual + a.refusedPolicy;
+                return <td class="num" title={`${a.manual} by hand, ${a.sharedByPolicy} shared by policies, ${a.onlyUsed + a.hallUsed} policy-only${refused ? `, ${refused} refused` : ""}`}>
+                  {a.manual} / {a.sharedByPolicy} / {a.onlyUsed + a.hallUsed}{refused ? <sup class="t-fail"> {refused}</sup> : null}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 5. lookups
+
+function Lookups({ data, shown, onDay }: { data: RunData; shown: string[]; onDay: (d: number) => void }) {
+  const rows = data.summary.programs.lookups.filter((l) => shown.includes(l.seat) || l.targets.some((t) => shown.includes(t)));
+  return (
+    <section>
+      <h2><img src={iconUrl("lookup")} width={22} height={22} alt="" /> Lookups</h2>
+      {rows.length === 0 ? <p class="empty">No agent read another agent's program in this run.</p> : (
+        <div class="scroll"><table>
+          <thead><tr><th class="num">Day</th><th>Agent</th><th>Read the programs of</th><th class="num">Steps</th><th class="num">Credits</th></tr></thead>
+          <tbody>{rows.map((l) => (
+            <tr><td class="num"><a class="day-link" onClick={() => onDay(l.day)}>{l.day}</a></td><td>{A(l.seat)}</td>
+              <td>{l.targets.map(A).join(", ")}</td><td class="num">{l.steps}</td><td class="num">{l.credits}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 6. wakes
+
+function Wakes({ data, day, shown, onDay }: { data: RunData; day: number; shown: string[]; onDay: (d: number) => void }) {
+  const rows: { d: number; s: string; what: string }[] = [];
+  for (let d = 1; d <= data.summary.days; d++)
+    for (const s of shown) {
+      const c = data.summary.seatDays[s]?.[d];
+      const w = c?.wake;
+      if (!w || w.cause === "scheduled") continue;
+      const what = w.cause === "signal" ? `its wake policy: signal ${signalWord(data, d, s, w.signal ?? "")} turned on`
+        : w.cause === "policy-message" ? `a message from ${A(w.by ?? "?")}'s policy${w.firing ? ` ${w.firing.name ?? tailOf(w.firing.policy)}` : ""}`
+          : w.cause === "manual-message" ? `a message by hand from ${A(w.by ?? "?")}`
+            : w.cause === "policy-action" ? `its policy ${policyWord(data, d - 1, s, w.policy ?? "")}'s wake action (the day before)`
+              : "the free check-in after ten days asleep";
+      rows.push({ d, s, what });
+    }
+  return (
+    <section>
+      <h2><img src={iconUrl("wake-policy")} width={22} height={22} alt="" /> Wakes</h2>
+      <p class="muted small">What woke each agent before its planned day. Planned wakes are left out.</p>
+      {rows.length === 0 ? <p class="empty">No agent was woken early.</p> : (
+        <div class="scroll"><table>
+          <thead><tr><th class="num">Day</th><th>Agent</th><th>Woken by</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr class={r.d === day ? "today" : ""}><td class="num"><a class="day-link" onClick={() => onDay(r.d)}>{r.d}</a></td>
+              <td>{A(r.s)}</td><td>{r.what}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+function signalWord(data: RunData, d: number, seat: string, ref: string) {
+  const g = signalNamed(programOf(data.snaps[d], seat), tailOf(ref));
+  return g ? `${g.name} (${g.id})` : ref;
+}
+function policyWord(data: RunData, d: number, seat: string, ref: string) {
+  const p = programOf(data.snaps[d], seat)?.policies.find((x) => x.id === tailOf(ref));
+  return p ? `${p.name} (${p.id})` : ref;
+}
+
+// ---------------------------------------------------------------- 7. program growth
+
+function Growth({ data, day, shown }: { data: RunData; day: number; shown: string[] }) {
+  const sizes = data.summary.programs.sizes;
+  const days = data.summary.days;
+  const W = 220, H = 64;
+  const most = Math.max(1, ...shown.flatMap((s) => (sizes[s] ?? []).flatMap((z) => [z.signals, z.policies])));
+  const x = (d: number) => 4 + (d / Math.max(1, days)) * (W - 8);
+  const y = (v: number) => H - 6 - (v / most) * (H - 14);
+  const line = (vals: number[]) => vals.map((v, d) => `${x(d).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <section>
+      <h2>Program growth</h2>
+      <p class="muted small"><i class="g-key pol" /> policies · <i class="g-key sig" /> signals, by day (one scale for all agents,
+        up to {most}).</p>
+      <div class="growth">
+        {shown.map((s) => {
+          const z = sizes[s] ?? [];
+          const now = z[day];
+          return (
+            <figure>
+              <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+                <line class="axis" x1={4} x2={W - 4} y1={H - 6} y2={H - 6} />
+                <line class="cursor" x1={x(day)} x2={x(day)} y1={4} y2={H - 6} />
+                <polyline class="pol" points={line(z.map((v) => v.policies))} />
+                <polyline class="sig" points={line(z.map((v) => v.signals))} />
+              </svg>
+              <figcaption><b>{A(s)}</b> <span class="muted">{now ? `${now.policies} policies · ${now.signals} signals` : ""}</span></figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

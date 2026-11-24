@@ -44,7 +44,7 @@ export class Run {
   snapshot(day: number): Promise<Snapshot> {
     let p = this.snapshots.get(day);
     if (!p) {
-      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`).then(renamedWakePolicy);
+      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`).then(renamedKeys);
       p.catch(() => this.snapshots.delete(day));            // a failed fetch can be tried again
       this.snapshots.set(day, p);
     }
@@ -96,11 +96,15 @@ export class Run {
   }
 }
 
-/** Exports from before the wake policy rename keep a seat's wake policy under `wake_rule`. */
-function renamedWakePolicy(snap: Snapshot): Snapshot {
+/** Exports from before the wake policy rename keep a seat's wake policy under `wake_rule`, and a program's policies
+ *  under `rules` and `rule_order`. */
+function renamedKeys(snap: Snapshot): Snapshot {
   for (const seat of Object.values(snap.seats)) {
     const auto = seat.auto as (Record<string, unknown> & { wake_policy?: unknown }) | undefined;
     if (auto && !("wake_policy" in auto) && "wake_rule" in auto) auto.wake_policy = auto.wake_rule;
+    const m = auto?.machine as Record<string, unknown> | undefined;
+    if (m && !("policies" in m) && "rules" in m) m.policies = m.rules;
+    if (m && !("policy_order" in m) && "rule_order" in m) m.policy_order = m.rule_order;
   }
   return snap;
 }

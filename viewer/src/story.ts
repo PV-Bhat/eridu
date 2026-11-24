@@ -2,7 +2,7 @@
 
 import type { ObserverEvent } from "./events.gen";
 import type { Run } from "./load";
-import { summarize, type Summary } from "./network/summary";
+import { isOn, programSize, summarize, type Chain, type ChainStep, type Summary } from "./network/summary";
 import type { Snapshot } from "./types";
 
 export interface RunData { snaps: Snapshot[]; summary: Summary }
@@ -18,7 +18,7 @@ export function loadAll(run: Run): Promise<RunData> {
       Promise.all(Array.from({ length: last }, (_, d) => run.dayEvents(d + 1))),
     ]).then(([snaps, ev]) => {
       const events: ObserverEvent[][] = [[], ...ev];
-      const summary = summarize(run.manifest.seats, snaps, events, run.manifest.reference_prices);
+      const summary = summarize(run.manifest.seats, snaps, events, run.manifest.reference_prices, run.manifest.switches);
       run.dropEvents();                         // the summary holds what the lenses need; other views refetch a day
       return { snaps, summary };
     });
@@ -30,7 +30,7 @@ export function loadAll(run: Run): Promise<RunData> {
 /** A sentence: plain text with seat names marked, so the view can set them apart. */
 export type Line = { parts: (string | { seat: string })[]; tone: "event" | "problem" };
 
-const policies = (s: Snapshot | undefined, seat: string) => s?.seats[seat]?.auto?.policies.length ?? 0;
+const policies = (s: Snapshot | undefined, seat: string) => programSize(s, seat).policies;
 
 /** What mattered on a day, most telling first: failures, wakes by another seat, policies firing, new policies, sleep, growth. */
 export function story(data: RunData, day: number): Line[] {
@@ -50,8 +50,13 @@ export function story(data: RunData, day: number): Line[] {
     }
   }
 
+  // the day's longest same-day chain across agents, in plain words (at most one such sentence)
+  const chain = summary.programs?.chains[day]?.[0];
+  if (chain && lines.length < 3) lines.push(chainLine(chain));
+  const told = new Set(chain?.steps.map((s) => s.eid) ?? []);
+
   const fired = (summary.firings[day] ?? []).filter((f) => f.outcome === "applied");
-  const gifts = fired.filter((f) => f.item && f.to);
+  const gifts = fired.filter((f) => f.item && f.to && !(f.eid && told.has(f.eid)));
   if (gifts.length && lines.length < 3) {
     const g = gifts[0]!;
     const more = gifts.length - 1;
@@ -101,6 +106,39 @@ export function story(data: RunData, day: number): Line[] {
 
   if (!lines.length) lines.push({ parts: ["A quiet day: nothing was traded, built or said."], tone: "event" });
   return lines.slice(0, 3);
+}
+
+/** A same-day chain in one sentence: "Agent-1's need_bread turned on and Agent-3's policy gave it 3 bread the same day." */
+export function chainLine(c: Chain): Line {
+  const first = c.steps[0]!;
+  const clauses: (string | { seat: string })[][] = [];
+  if (first.kind === "hand") clauses.push([{ seat: first.seat }, ` ${first.op === "clear" ? "cleared" : first.op === "pulse"
+    ? "pulsed" : first.op === "add" ? "added to" : "set"} its ${first.name} by hand`]);
+  else if (first.kind === "signal") clauses.push([{ seat: first.seat },
+    `'s ${first.name} ${first.rose ? "turned on" : isOn(first.value) ? "was on" : "was off"}`]);
+  for (const s of c.steps) if (s.kind === "firing") clauses.push([{ seat: s.seat }, "'s policy ", ...effectOf(s, first.seat)]);
+  const parts: (string | { seat: string })[] = [];
+  clauses.forEach((cl, i) => {
+    if (i) parts.push(i === clauses.length - 1 ? " and " : ", ");
+    parts.push(...cl);
+  });
+  parts.push(" the same day.");
+  return { parts, tone: "event" };
+}
+
+/** What a firing did, in a few words; the chain's first agent is "it". */
+function effectOf(s: ChainStep, first: string): (string | { seat: string })[] {
+  const f = s.firing;
+  const gift = f?.effects.find((x) => x.kind === "gift");
+  if (gift?.kind === "gift") return ["gave ", gift.to === first ? "it" : { seat: gift.to }, ` ${gift.qty} ${gift.item}`];
+  const out = f?.outflows?.[0];
+  if (out?.cause === "escrow_in") return [`delivered ${out.qty} ${out.item} to the castle`];
+  if (out?.cause === "sale") return [`sold ${out.qty} ${out.item}`];
+  if (f?.effects.some((x) => x.kind === "message")) return ["sent a message"];
+  const what: Record<string, string> = { post: "posted a notice", compute: "sent compute credits", build: "started a building",
+    upgrade: "started an upgrade", priority: "changed its work order", list: "listed goods", wake: "asked to wake",
+    sleep: "went to sleep", flag: "raised a flag", raise_flag: "raised a flag", clear_flag: "cleared a flag" };
+  return [what[f?.do ?? ""] ?? `ran ${s.name}`];
 }
 
 function names(seats: string[]): (string | { seat: string })[] {

@@ -65,6 +65,47 @@ export interface AutoSnapshot {
   bonus: number;
   effort: string;
   plan: Record<string, string> | null;
+  /** E10: the agent's program (machines switch). Older exports name policies `rules`; load.ts renames them. */
+  machine?: MachineSnapshot;
+}
+
+/** One signal of a program: computed (from `expr`), latch, pulse or counter. `value` is the day's settled value. */
+export interface MachineSignal {
+  id: string;
+  name: string;
+  kind: string;
+  value: unknown;
+  version?: number;
+  expr?: unknown;
+  initial?: unknown;
+  rose?: boolean;
+  broken?: boolean;
+  error?: string;
+  last_write_day?: number;
+  yesterday?: { value: unknown; prev_value?: unknown; rose?: boolean };
+}
+
+/** One policy: when `when` holds, run the `do` steps, else the `else` steps. */
+export interface MachinePolicy {
+  id: string;
+  name: string;
+  version: number;
+  when: unknown;
+  do: unknown[];
+  else: unknown[];
+  writes?: { do: number[]; else: number[] };
+}
+
+export interface MachineSnapshot {
+  signals: Record<string, MachineSignal>;
+  policies: Record<string, MachinePolicy>;
+  policy_order: string[];
+  reserves?: Record<string, number>;
+  paused?: string[];
+  history?: Record<string, { day: number; branch: string; outcome: string; reason: string; steps_ok: number;
+    steps_total: number }[]>;
+  nodes_used?: number;
+  pending_patch?: unknown;
 }
 
 export interface Snapshot {

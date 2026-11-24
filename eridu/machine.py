@@ -126,6 +126,7 @@ class InvalidWrite(Exception):
 SIGNAL_KINDS = ("computed", "latch", "pulse", "counter")
 SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,120}")
 SIG_ID_RE = re.compile(r"s([1-9][0-9]*)")
+RULE_ID_RE = re.compile(r"r([1-9][0-9]*)")
 
 ECON_VERBS = {"build", "upgrade", "demolish", "give", "take", "deliver", "sell", "fill"}
 POLICY_ACTION_ARITY = {
@@ -1201,7 +1202,7 @@ def resolve_signal(state, owner, ref):
     return None, None
 
 
-def _patch_identity(item, active, live, kind):
+def _patch_identity(item, active, live, names, kind):
     raw_id, name = item.get("id"), item.get("name")
     if raw_id is None:
         return None, name
@@ -1209,6 +1210,11 @@ def _patch_identity(item, active, live, kind):
         raise InvalidMachine(f"invalid {kind} id {raw_id!r}")
     if raw_id in active and raw_id in live:
         return raw_id, name
+    id_re = SIG_ID_RE if kind == "signal" else RULE_ID_RE
+    if id_re.fullmatch(raw_id):
+        return None, name
+    if raw_id in names:
+        return names[raw_id], name
     return None, raw_id if name is None else name
 
 
@@ -1258,7 +1264,7 @@ def validate_signal_patch(state, seat, patch, charge=None):
         kind = item.get("kind")
         if kind not in SIGNAL_KINDS:
             raise InvalidMachine(f"signal kind must be one of {SIGNAL_KINDS}, got {kind!r}")
-        raw_id, raw_name = _patch_identity(item, m["signals"], live, "signal")
+        raw_id, raw_name = _patch_identity(item, m["signals"], live, names, "signal")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
             raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-120 ASCII letters, digits, '-' or '_'")
         # Find target existing signal by id, else by name
@@ -1266,9 +1272,13 @@ def validate_signal_patch(state, seat, patch, charge=None):
         if target_sid is None:
             target_sid = f"s{next_sig}"
             next_sig += 1
+            if target_sid in names:
+                raise InvalidMachine(f"signal id {target_sid!r} collides with existing signal {names[target_sid]}")
             is_new = True
         else:
             is_new = False
+        if raw_name is not None and SIG_ID_RE.fullmatch(raw_name) and (is_new or live[target_sid]["name"] != raw_name):
+            raise InvalidMachine(f"signal name {raw_name!r} is reserved for engine IDs")
         name = raw_name if raw_name is not None else (live[target_sid]["name"] if not is_new else target_sid)
         # Check name uniqueness against other live signals (both names and IDs)
         collision = name if name in live else names.get(name)
@@ -1545,7 +1555,6 @@ def graph(state, machines, count_work):
         if key.startswith("r"):
             todo.append((rec["when"], False, False))
             for branch in ("do", "else"):
-                prior_target = None
                 for idx in rec["writes"][branch]:
                     step = rec[branch][idx]
                     charge(1)
@@ -1555,14 +1564,7 @@ def graph(state, machines, count_work):
                     sid = names.get((seat, name))
                     if sid and owners.get(owner.strip().lstrip("@").casefold()) == seat:
                         positive = verb == "pulse" or (verb == "set_signal" and step[2] is True)
-                        target_node = (seat, sid)
-                        edge(node, target_node, branch == "else" or not positive)
-                        if records[target_node]["kind"] != "computed":
-                            # A later target can receive this write only after the earlier one settles.
-                            # Refusal can suppress a write, so this dependency is not monotone.
-                            if prior_target is not None and prior_target != target_node:
-                                edge(prior_target, target_node, True)
-                            prior_target = target_node
+                        edge(node, (seat, sid), branch == "else" or not positive)
                     todo.extend((arg, True, False) for arg in step[2:])
         elif rec["kind"] == "computed":
             todo.append((rec["expr"], False, True))
@@ -1830,16 +1832,20 @@ def validate_rules_patch(state, seat, patch, charge=None):
     for item in raw_set:
         if not isinstance(item, dict):
             raise InvalidMachine("each entry in rules.set must be an object")
-        raw_id, raw_name = _patch_identity(item, m["rules"], live, "rule")
+        raw_id, raw_name = _patch_identity(item, m["rules"], live, names, "rule")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
             raise InvalidMachine(f"invalid rule name {raw_name!r}")
         target_rid = raw_id if raw_id is not None else names.get(raw_name)
         if target_rid is None:
             target_rid = f"r{next_rule}"
             next_rule += 1
+            if target_rid in names:
+                raise InvalidMachine(f"rule id {target_rid!r} collides with existing rule {names[target_rid]}")
             is_new = True
         else:
             is_new = False
+        if raw_name is not None and RULE_ID_RE.fullmatch(raw_name) and (is_new or live[target_rid]["name"] != raw_name):
+            raise InvalidMachine(f"rule name {raw_name!r} is reserved for engine IDs")
         name = raw_name if raw_name is not None else (live[target_rid]["name"] if not is_new else target_rid)
         collision = name if name in live else names.get(name)
         if collision is not None and collision != target_rid:
@@ -1961,25 +1967,17 @@ def _settle(d, allowances):
     queued = {}
     decided = set()
     firing_nodes = {}
-    continuations = {}
 
-    def stage_writes(node, indices, offset, ctx):
+    def stage_writes(node, indices, ctx):
         seat, _ = node
         parent, steps, _ = queued[node]
         data = parent["data"]
         prior = ctx.nodes_used
-        target = None
-        for pos in range(offset, len(indices)):
-            idx = indices[pos]
+        for idx in indices:
             step = steps[idx]
             verb = step[0].strip().lower()
             ref = step[1]
             owner, name = ref.split("/", 1) if "/" in ref else (seat, ref)
-            sid = (plan["names"][seat].get(name)
-                   if owner.strip().lstrip("@").casefold() == seat.casefold() else None)
-            if target is not None and sid != target:
-                continuations.setdefault((seat, target), []).append((node, indices, pos))
-                break
             try:
                 if ctx.nodes_used >= ctx.budget:
                     raise BudgetExceeded("daily evaluation budget exceeded")
@@ -1988,7 +1986,6 @@ def _settle(d, allowances):
                 write_signal(d, seat, ctx.resolve_seat_name(owner), name, WRITE_OPS[verb], arg,
                              "policy", data["policy"], parent["eid"], step_index=idx)
                 data["steps_ok"] += 1
-                target = sid
             except (EvalError, InvalidWrite, BudgetExceeded) as why:
                 machines[seat]["budget_hit"] |= isinstance(why, BudgetExceeded)
                 queued[node] = parent, steps, idx
@@ -2083,7 +2080,7 @@ def _settle(d, allowances):
         if err:
             parent["data"]["reads"].extend(ctx.reads)
         else:
-            stage_writes(node, rec["writes"][branch], 0, ctx)
+            stage_writes(node, rec["writes"][branch], ctx)
         return True
 
     for comp in plan.get("components", ()):
@@ -2118,7 +2115,6 @@ def _settle(d, allowances):
                 continue
             val, refusal = _combined_write(sig)
             del sig["writes"]
-            next_writes = continuations.pop(node, ())
             op, _, _, kind, ref, cause, _ = writes[0]
             causes = list(dict.fromkeys(w[5] for w in writes if w[5]))
             if refusal:
@@ -2142,9 +2138,6 @@ def _settle(d, allowances):
                               old_value=sig["start_value"], new_value=val, writer_seat=seat,
                               writer_kind=kind, writer_ref=ref)
                 sig.update(eval_eid=eid, last_write_eid=eid, last_write_day=d.day)
-                for rule_node, indices, offset in next_writes:
-                    ctx = _context(state, seat, machines[seat], allowances, reader)
-                    stage_writes(rule_node, indices, offset, ctx)
     for seat in sorted(machines):
         rules = machines[seat]["rules"]
         for key in sorted(rules, key=lambda k: rules[k]["name"]):

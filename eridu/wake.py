@@ -185,8 +185,9 @@ Each rule: {{"id"?: "r1", "name"?: "...", "when": bool_expr, "do": [action, ...]
 The engine assigns rule IDs. Refer to a rule by its name or ID.
 Manual actions run first. The machine takes one snapshot of the economy. Rules and signals then settle
 across all seats. A rule fires once at most. Its else runs only when no remaining writer can change the result.
-Signal writes take effect during settling. A refused write stops later writes from that rule. Other steps wait in a
-queue. Seats take their seeded turns, and each
+A fired rule's valid signal writes take effect together during settling. A local write error stops its later writes and
+queued steps; a write conflict or counter overflow refuses only that signal and stops later queued steps. Other steps
+wait in a queue. Seats take their seeded turns, and each
 seat follows its rule order. The engine checks each queued step when it runs. A refusal stops that rule's
 remaining queued steps. Its signal write still counts even if its gift fails. Check next day with prev or your stock.
 Production follows the queue. A wake rule checks today's rises at tomorrow's open.

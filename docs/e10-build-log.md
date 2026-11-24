@@ -334,3 +334,10 @@ Regression tests cover all six fixes. `python -m pytest -q tests` passed all 549
 
 - A read in a positive signal loop can still point to yesterday's event.
 - The viewer still omits policy-triggered wakes from its rule-wake count and misses trace links for machine signal wakes.
+
+## Final loop round B (Neon)
+
+- Removed the circular-write-order edge from `graph()` and made a fired rule's valid signal writes simultaneous during settle (`_settle()`). Local write errors (unknown or computed signal, type/evaluation error, budget) still stop later writes and queued steps in step order. Multi-writer conflicts and counter-total overflows refuse all writes to that one signal and stop that rule's later queued steps, without cancelling its other valid signal writes. Updated the manual text in `eridu/wake.py` and the round A conflict test in `tests/test_machine_settle.py`.
+- Reserved engine-ID-shaped names (`s1`, `s2`, ... for signals; `r1`, `r2`, ... for rules). An inactive engine-ID-shaped `id` is not copied into `name`, so the item receives its assigned engine ID as usual. Creating an item whose assigned ID already appears as another live item's name is refused.
+- Updating by an agent-supplied name in `id` now resolves against live item names and updates (and optionally renames, with normal collision checks) the existing item in place instead of creating a second one.
+- Added regression tests in `tests/test_machine_settle.py` for opposite write orders and helper pulses in loops, simultaneous writes on conflict/overflow, local write errors, engine-ID-shaped names and assigned-ID collisions, and updating/renaming signals and rules by agent-supplied name in `id`.

@@ -205,7 +205,9 @@ def test_refused_signal_write_stops_queued_gift(initial, verb, first, second, re
     (M.INT_BOUND, "add_signal", 1, 1, "counter exceeds safe integer bound"),
 ])
 @pytest.mark.parametrize("pulse", ["aaa_done", "zzz_done"])
-def test_refused_signal_write_does_not_pulse_or_trigger_readers(initial, verb, first, second, reason, pulse):
+def test_conflicting_or_overflowing_write_keeps_other_valid_writes_and_stops_later_queue(
+    initial, verb, first, second, reason, pulse,
+):
     a, b = SEATS[:2]
     state, _ = E.play_day(game(), {
         a: machine([
@@ -213,24 +215,202 @@ def test_refused_signal_write_does_not_pulse_or_trigger_readers(initial, verb, f
         ], [
             rule("first", True, [verb, "counter", first]),
             rule("second", False, ["post", "unused"],
-                 otherwise=[[verb, "counter", second], ["pulse", pulse]]),
+                 otherwise=[[verb, "counter", second], ["pulse", pulse], ["post", "should not post"]]),
         ]),
         b: machine([{"name": "seen", "kind": "computed", "expr": ["sig", a, pulse]}],
-                   [rule("follow", ["sig", "seen"], ["post", "unexpected pulse"])]),
+                   [rule("follow", ["sig", "seen"], ["post", "saw pulse"])]),
     })
     state, events = E.play_day(state, {})
 
-    assert M.resolve_signal(state, a, pulse)[1]["value"] is False
-    assert M.resolve_signal(state, b, "seen")[1]["value"] is False
-    assert not any(e["type"] == "signal_written" or
-                   (e["type"] == "policy_fired" and e["seat"] == b) for e in events)
+    assert M.resolve_signal(state, a, "counter")[1]["value"] == initial
+    assert M.resolve_signal(state, a, pulse)[1]["value"] is True
+    assert M.resolve_signal(state, b, "seen")[1]["value"] is True
+    assert state["seat"][a]["post"]["text"] == ""
+    assert state["seat"][b]["post"]["text"] == "saw pulse"
     fired = {e["data"]["name"]: e["data"] for e in events if e["type"] == "policy_fired"}
-    assert set(fired) == {"first", "second"}
-    assert (fired["second"]["outcome"], fired["second"]["failed_step"], fired["second"]["steps_ok"]) == (
-        "refused", 0, 0,
-    )
+    assert set(fired) == {"first", "second", "follow"}
+    assert (fired["first"]["outcome"], fired["first"]["failed_step"], fired["first"]["steps_ok"]) == ("refused", 0, 0)
+    assert (fired["second"]["outcome"], fired["second"]["failed_step"], fired["second"]["steps_ok"]) == ("partial", 0, 1)
     assert fired["second"]["reason"].startswith(reason)
-    assert fired["second"]["eval_nodes"] == 4
+    assert fired["second"]["eval_nodes"] == 5
+
+
+def test_opposite_write_orders_and_helper_pulse_loop_save_and_settle():
+    a, b = SEATS[:2]
+    # (a) Single rule whose do/else flip two latches in opposite orders (review example 1).
+    state, _ = E.play_day(game(), {a: machine(
+        [{"name": "surplus", "kind": "latch"}, {"name": "deficit", "kind": "latch"}],
+        [rule("balance", [">=", ["stock", "bread"], 10],
+              ["set_signal", "surplus", True], ["set_signal", "deficit", False],
+              otherwise=[["set_signal", "deficit", True], ["set_signal", "surplus", False]])],
+    )})
+    assert not any("same-day loop" in r["text"] for r in state["log"][a])
+    state["seat"][a]["stock"]["bread"] = 12
+    state, _ = E.play_day(state, {})
+    assert (M.resolve_signal(state, a, "surplus")[1]["value"],
+            M.resolve_signal(state, a, "deficit")[1]["value"]) == (True, False)
+    state["seat"][a]["stock"]["bread"] = 4
+    state, _ = E.play_day(state, {})
+    assert (M.resolve_signal(state, a, "surplus")[1]["value"],
+            M.resolve_signal(state, a, "deficit")[1]["value"]) == (False, True)
+
+    # (b) Two rules writing A, B and B, A; (c) single rule writing A, B, A.
+    state, _ = E.play_day(game(), {
+        a: machine(
+            [{"name": "x", "kind": "counter"}, {"name": "y", "kind": "counter"}],
+            [rule("first", True, ["set_signal", "x", 1], ["set_signal", "y", 2]),
+             rule("second", True, ["set_signal", "y", 3], ["set_signal", "x", 4])],
+        ),
+        b: machine(
+            [{"name": "c", "kind": "counter"}, {"name": "p", "kind": "pulse"}],
+            [rule("aba", True, ["add_signal", "c", 1], ["pulse", "p"], ["add_signal", "c", 2])],
+        ),
+    })
+    assert not any("same-day loop" in r["text"] or "refused machine" in r["text"]
+                   for s in (a, b) for r in state["log"][s])
+    state, events = E.play_day(state, {})
+    assert (M.resolve_signal(state, a, "x")[1]["value"], M.resolve_signal(state, a, "y")[1]["value"]) == (0, 0)
+    assert (M.resolve_signal(state, b, "c")[1]["value"], M.resolve_signal(state, b, "p")[1]["value"]) == (3, True)
+    fired_a = {e["data"]["name"]: e["data"] for e in events if e["type"] == "policy_fired" and e["seat"] == a}
+    assert set(fired_a) == {"first", "second"}
+    assert all((d["outcome"], d["failed_step"], d["steps_ok"]) == ("refused", 0, 0) for d in fired_a.values())
+
+    # (d) Positive pulse loop with a helper pulse listed before the loop pulse.
+    state, _ = E.play_day(game(), {
+        a: machine([{"name": "loop", "kind": "pulse"}, {"name": "helper", "kind": "pulse"}],
+                   [rule("echo", ["sig", b, "loop"], ["pulse", "helper"], ["pulse", "loop"])]),
+        b: machine([{"name": "loop", "kind": "pulse"}],
+                   [rule("echo", ["sig", a, "loop"], ["pulse", "loop"])]),
+    })
+    assert not any("same-day loop" in r["text"] for s in (a, b) for r in state["log"][s])
+    state, _ = E.play_day(state, {})
+    assert (M.resolve_signal(state, a, "loop")[1]["value"], M.resolve_signal(state, a, "helper")[1]["value"]) == (False, False)
+    state, _ = E.play_day(state, {b: {"settings": {"machine": {"write": [{"signal": "loop", "op": "pulse"}]}}}})
+    assert (M.resolve_signal(state, a, "loop")[1]["value"], M.resolve_signal(state, a, "helper")[1]["value"]) == (True, True)
+
+
+@pytest.mark.parametrize("bad_step,expected_reason", [
+    (["set_signal", "missing", True], "unknown signal"),
+    (["set_signal", "comp", True], "computed signals cannot be written"),
+    (["set_signal", "flag", 123], "invalid latch write"),
+    (["add_signal", "cnt", ["//", 1, 0]], "division by zero"),
+])
+def test_local_write_error_stops_later_writes_and_queued_steps(bad_step, expected_reason):
+    a = SEATS[0]
+    state, _ = E.play_day(game(), {a: machine(
+        [{"name": "before", "kind": "pulse"}, {"name": "after", "kind": "pulse"},
+         {"name": "flag", "kind": "latch"}, {"name": "cnt", "kind": "counter"},
+         {"name": "comp", "kind": "computed", "expr": True}],
+        [rule("mixed", True, ["pulse", "before"], bad_step, ["pulse", "after"], ["post", "should not post"])],
+    )})
+    state, events = E.play_day(state, {})
+    assert M.resolve_signal(state, a, "before")[1]["value"] is True
+    assert M.resolve_signal(state, a, "after")[1]["value"] is False
+    assert state["seat"][a]["post"]["text"] == ""
+    fired, = [e["data"] for e in events if e["type"] == "policy_fired" and e["seat"] == a]
+    assert (fired["outcome"], fired["failed_step"], fired["steps_ok"]) == ("partial", 1, 1)
+    assert expected_reason in fired["reason"]
+
+
+def test_engine_id_shaped_names_rejected_and_unused_engine_ids_not_copied():
+    a, b = SEATS[:2]
+    # Review example 2: Agent-1 sends {"id": "s2"} -> gets s1 with name "s1", not "s2".
+    state = E.new_state(SEATS, 5, days=8, switches=PRESETS["machines"])
+    state, _ = E.play_day(state, {a: machine([{"id": "s2", "kind": "latch", "initial": True}])})
+    opened = E.open_day(state)
+    assert M.resolve_signal(opened, a, "s1")[1]["name"] == "s1"
+    assert M.resolve_signal(opened, a, "s2")[0] is None
+
+    state, _ = E.resolve_day(opened, {b: machine([{"name": "watch", "kind": "computed", "expr": ["sig", a, "s1"]}])})
+    state, _ = E.play_day(state, {a: machine([{"name": "need_bread", "kind": "latch"}])})
+    # Editing s1 afterwards succeeds with no collision, and b's watch keeps reading s1 after s2 activates.
+    state, _ = E.play_day(state, {a: machine([{"id": "s1", "kind": "latch", "initial": False}])})
+    assert M.resolve_signal(state, a, "s2")[1]["name"] == "need_bread"
+    assert M.resolve_signal(state, b, "watch")[1]["value"] is True
+    assert not any("refused machine" in r["text"] for r in state["log"][a])
+
+    opened = E.open_day(state)
+    assert M.resolve_signal(opened, a, "s1")[1]["version"] == 2
+
+    # Sending [{"id": "r2"}, {"id": "r1"}] in one patch creates r1 and r2 cleanly without collision.
+    state, _ = E.resolve_day(opened, {a: machine(rules=[
+        {"id": "r2", "do": [["post", "first"]]},
+        {"id": "r1", "do": [["post", "second"]]},
+    ])})
+    assert not any("refused machine" in r["text"] for r in state["log"][a])
+    opened = E.open_day(state)
+    assert set(opened["seat"][a]["auto"]["machine"]["rules"]) == {"r1", "r2"}
+    assert opened["seat"][a]["auto"]["machine"]["rules"]["r1"]["name"] == "r1"
+    assert opened["seat"][a]["auto"]["machine"]["rules"]["r2"]["name"] == "r2"
+
+    # Explicit engine-ID-shaped names are refused for both signals and rules (create and rename).
+    # ({"name": "s1"} and {"name": "r1"} are not here: s1 and r1 are named "s1" and "r1", so those are edits.)
+    for bad in ({"name": "s9", "kind": "latch"}, {"id": "s1", "name": "s2", "kind": "latch"}):
+        with pytest.raises(M.InvalidMachine, match="reserved for engine IDs"):
+            M.validate_signal_patch(opened, a, {"set": [bad]})
+    for bad in ({"name": "r9", "do": [["post", "x"]]}, {"id": "r1", "name": "r2", "do": [["post", "x"]]}):
+        with pytest.raises(M.InvalidMachine, match="reserved for engine IDs"):
+            M.validate_rules_patch(opened, a, {"set": [bad]})
+
+    # Creating a new item whose assigned ID already appears as another item's name is refused.
+    opened["seat"][a]["auto"]["machine"]["signals"]["s1"]["name"] = "s3"
+    with pytest.raises(M.InvalidMachine, match="collides with existing signal s1"):
+        M.validate_signal_patch(opened, a, {"set": [{"name": "fresh_sig", "kind": "latch"}]})
+    opened["seat"][a]["auto"]["machine"]["rules"]["r1"]["name"] = "r3"
+    with pytest.raises(M.InvalidMachine, match="collides with existing rule r1"):
+        M.validate_rules_patch(opened, a, {"set": [{"name": "fresh_rule", "do": [["post", "x"]]}]})
+
+
+def test_updating_and_renaming_by_agent_supplied_name_in_id():
+    a = SEATS[0]
+    # Review example 3: create deliver_bread via id, then update and rename via id -> updates r1 in place.
+    state = E.new_state(SEATS, 5, days=7, switches=PRESETS["machines"])
+    state, _ = E.play_day(state, {a: machine(
+        [{"id": "low_bread", "kind": "latch", "initial": True}, {"name": "other_sig", "kind": "latch"}],
+        [{"id": "deliver_bread", "do": [["deliver", ["first_order", "bread"], "bread", 2]]},
+         {"name": "other_rule", "do": [["post", "other"]]}],
+    )})
+    state, _ = E.play_day(state, {})
+    assert M.resolve_rule(state, a, "deliver_bread")[0] == "r1"
+    assert M.resolve_signal(state, a, "low_bread")[0] == "s1"
+
+    # Update and rename both rule and signal using their agent-supplied names in "id".
+    state, _ = E.play_day(state, {a: machine(
+        [{"id": "low_bread", "name": "low_bread_v2", "kind": "latch", "initial": False}],
+        [{"id": "deliver_bread", "name": "deliver_bread_v2",
+          "do": [["deliver", ["first_order", "bread"], "bread", 4]]}],
+    )})
+    state["seat"][a]["stock"]["bread"] = 10
+    state, events = E.play_day(state, {})
+    m = state["seat"][a]["auto"]["machine"]
+    assert list(m["rules"]) == ["r1", "r2"]
+    assert m["rule_order"] == ["r1", "r2"]
+    assert (m["rules"]["r1"]["name"], m["rules"]["r1"]["version"]) == ("deliver_bread_v2", 2)
+    assert list(m["signals"]) == ["s1", "s2"]
+    assert (m["signals"]["s1"]["name"], m["signals"]["s1"]["version"], m["signals"]["s1"]["value"]) == (
+        "low_bread_v2", 2, True,
+    )
+    deliveries = [e["data"]["qty"] for e in events if e["type"] == "commission_progressed" and e["seat"] == a]
+    assert deliveries == [4]
+
+    # Updating in place without a new "name" keeps the existing name and does not create a second item.
+    state, _ = E.play_day(state, {a: machine(
+        rules=[{"id": "deliver_bread_v2", "do": [["deliver", ["first_order", "bread"], "bread", 3]]}],
+    )})
+    opened = E.open_day(state)
+    m = opened["seat"][a]["auto"]["machine"]
+    assert list(m["rules"]) == ["r1", "r2"]
+    assert (m["rules"]["r1"]["name"], m["rules"]["r1"]["version"]) == ("deliver_bread_v2", 3)
+
+    # Renaming onto another live item's name still hits the normal collision check.
+    with pytest.raises(M.InvalidMachine, match="collides with existing rule r2"):
+        M.validate_rules_patch(opened, a, {"set": [
+            {"id": "deliver_bread_v2", "name": "other_rule", "do": [["post", "x"]]},
+        ]})
+    with pytest.raises(M.InvalidMachine, match="collides with existing signal s2"):
+        M.validate_signal_patch(opened, a, {"set": [
+            {"id": "low_bread_v2", "name": "other_sig", "kind": "latch"},
+        ]})
 
 
 def test_successful_signal_write_allows_the_next_write():

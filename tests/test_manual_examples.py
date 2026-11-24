@@ -73,3 +73,11 @@ def test_a_compute_request_is_answered():
     assert refused(state) == []
     state, events = E.resolve_day(E.open_day(state), {})
     assert [(f["do"], f["outcome"]) for f in fired(events, "fund_a2")] == [("compute", "applied")]
+
+
+def test_group_messages_are_refused_at_save_when_groups_are_off():
+    """Neon, review of fd0dc7a: the manual hides group_message when groups are off, and the save refuses it."""
+    assert "group_message" not in W.manual(game()["switches"])
+    state, _ = E.play_day(game(), {A1: machine([], [{"name": "g", "when": True,
+                                                     "do": [["group_message", [A2, A3], "hi"]]}])})
+    assert any("group messages are switched off" in r["text"] for r in state["log"][A1])

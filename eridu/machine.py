@@ -1762,6 +1762,8 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
                 raise InvalidMachine(f"step {i}: priority takes a list of building IDs or building types")
             continue
         if verb == "group_message":
+            if not (switches or {}).get("groups"):
+                raise InvalidMachine(f"step {i}: group messages are switched off in this game")
             if not isinstance(args[0], list) or not args[0]:
                 raise InvalidMachine(f"step {i}: group_message takes a non-empty list of agent expressions and text")
             for j, rec_expr in enumerate(args[0]):
@@ -2429,7 +2431,7 @@ def reader_index(state):
 
 
 def downstream_readers(state, owner, sid, index=None):
-    """Return the public refs (`Seat/sK` or `Seat/rK`) across all seats that statically read `owner/sid`."""
+    """Return the public refs (`Seat/sK` or `Seat/pK`) across all seats that statically read `owner/sid`."""
     m_own = state["seat"][owner]["auto"].get("machine")
     if not m_own or sid not in m_own["signals"]:
         return []

@@ -637,7 +637,7 @@ def run_policies(d, used, sent_today, move, send_message):
         return
     for seat in state["today"]["order"]:
         a = state["seat"][seat]["auto"]
-        left = R.ACTIONS_PER_DAY - used.get(seat, 0)
+        left = max(0, shared_actions(state) - used.get(seat, 0))
         outflow, pmsgs, dedup, computed = 0, 0, set(), False
         for pol in a["policies"]:
             value = a["values"].get(pol["when"], {}).get("value", False)

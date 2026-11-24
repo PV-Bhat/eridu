@@ -45,6 +45,7 @@ class Builder(Bot):
                 acts.append(["build", kind])
                 have.add(kind)
         acts.append(["upgrade", "bakery L1"])
+        acts = acts[:A.shared_actions(state)]
         return {"actions": acts, "settings": {"list": [["bread", 5, 20]]},
                 "post": f"{self.seat} builds its own chains.", "note": f"day {state['day']}"}
 
@@ -103,7 +104,7 @@ class Auto(Builder):
                     for g in v["price"]:
                         if me["stock"][g] > 4:
                             sells.append(["sell", v["id"], g, me["stock"][g] - 4])
-            reply["actions"] = (sells + reply["actions"])[:4]
+            reply["actions"] = (sells + reply["actions"])[:A.shared_actions(state)]
         elif self.role == "sleeper":
             if day == 1:
                 settings["signals"] = [{"id": "low", "kind": "stock", "good": "bread", "op": "<", "n": 8}]
@@ -115,7 +116,8 @@ class Auto(Builder):
                 if sw.get("routing") and planner:
                     settings["compute_plan"] = {"give": planner}
             if planner and me["stock"]["bread"] > 3:   # feeds the planner, so its own stock really runs low
-                reply["actions"] = ([["give", planner, "bread", me["stock"]["bread"] - 2]] + reply["actions"])[:4]
+                reply["actions"] = ([["give", planner, "bread", me["stock"]["bread"] - 2]]
+                                    + reply["actions"])[:A.shared_actions(state)]
             if sw.get("flags"):                         # a helper's policy fires once per raise (E4): ask again
                 raised = me["auto"]["flags"].get("need-bread", {}).get("raised", False)
                 low = me["stock"]["bread"] < 8

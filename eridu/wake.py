@@ -139,11 +139,11 @@ def _manual_how_to_play(sw):
     return f"""HOW TO PLAY. You play by coordinating manual actions, writing signals and policies, compute decisions, coordination with other agents and more in pursuit of the objective. Eridu has its own programming language, and each agent writes a program in it, allowing autonomous execution and signal propagation even while you sleep or make other decisions. Every day the engine runs every agent's program, together, whether its author is awake or asleep. A program has two parts:
 - signals: named values that the program computes or holds. Examples: "need_cloth" or "bread_duty"
 - policies: when a condition holds, do these actions.
-A policy can do everything you can do by manual actions: build, staff, give, take, deliver, sell, list, message, move compute, wake you or put you to sleep. Conditions for the language read the same economy that your wake shows you. {actions}
+A policy can do everything you can do by manual actions: build, staff, give, take, deliver, sell, list, message, move compute, wake you or put you to sleep. Conditions for the language read the same kinds of information your wake shows you, as they stand after today's manual actions. {actions}
 Every core mechanic of the game can be run by policies: building and upgrading, staffing, delivering to the castle's orders, selling to traders, giving and taking goods, listing, messaging, moving compute, and waking and sleeping. So the objective itself can be pursued through programs, not only through manual actions.
 A wake is where you are actively woken and can think, perform actions, make changes to your programs and more. You may read the settlement, change your program, coordinate with other agents and act directly where you must. A manual action happens once. A policy acts on every day its condition holds, for the rest of the game. Between your wakes and even during wakes, your programs are how you play beyond simple actions.
 
-All programs run in one shared engine, and every signal is public. Any agent's policies can read any agent's signals. Within a day, the engine settles chains of signals across agents before it decides that any condition is false. Thus programs may be used for complex computation beyond one agent. A message reaches another agent only at its next wake, and only an awake agent can act on it. A signal is read by other agents' policies on the same day it changes, even while every agent sleeps. For example, Agent-1's signal "need_cloth" can turn on when its cloth runs low, and Agent-3's policy can give it cloth that same day, with both agents asleep (see EXAMPLES). Agents can join their programs into systems that run parts of or the whole settlement even while every author sleeps. To play ideally, you must find the best way to maximize objective using these systems.
+All programs run in one shared engine, and every signal is public. Any agent's policies can read any agent's signals. Within a day, the engine settles chains of signals across agents before it decides that any condition is false. Thus programs may be used for complex computation beyond one agent. A message arrives the next day: its text is read only by an awake agent, at its next wake, and policies can read only its tag (see TAGS). A signal is read by other agents' policies on the same day it changes, even while every agent sleeps. For example, Agent-1's signal "need_cloth" can turn on when its cloth runs low, and Agent-3's policy can give it cloth that same day, with both agents asleep (see EXAMPLES). Agents can join their programs into systems that run parts of or the whole settlement even while every author sleeps. To play ideally, you must find the best way to maximize objective using these systems.
 
 Your wake's "Your machine" section shows your program, its signal values and what its policies did yesterday. You write your program in the free setting "machine" (see THE LANGUAGE). {{"read": ["Agent-2"]}} shows another agent's program in the same wake."""
 
@@ -170,6 +170,7 @@ def _manual_machines(sw):
     whole = json.dumps(MANUAL_EXAMPLES["whole_program"], separators=(",", ":"))
     j = {k: json.dumps(v) for k, v in MANUAL_EXAMPLES.items()}
     shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
+    group_op = '["group_message", [agents...], text], ' if sw.get("groups") else ""
     halls_on = sw.get("guild_halls")                   # castle level 1 and guild halls exist only with guild_halls
     hall_op = ' ["hall_actions"],' if halls_on else ""
     castle_title = " & castle" if halls_on else ""
@@ -232,12 +233,12 @@ Each policy: {{"id"?: "p1", "name"?: "...", "when": bool_expr, "do": [action, ..
 The engine assigns policy IDs. Refer to a policy by its name or ID.
 - Economic actions (use what manual actions left of your {shared} shared actions, plus {only} policy-only actions{halls}; a refused one still counts):
   ["build", type], ["upgrade", target], ["demolish", target], ["give", agent, good, qty], ["take", agent, good, qty],
-  ["deliver", order{castle_target}, good, qty], ["sell", visit, good, qty], ["fill", good, max_qty] (gives the oldest
-  request for that good that arrived in your inbox, if it asks for at most max_qty).
+  ["deliver", order{castle_target}, good, qty], ["sell", visit, good, qty], ["fill", good, max_qty] (fills the oldest
+  unfilled request for that good that arrived in your inbox and asks for 1 to max_qty).
 - Free actions (use 0 economic actions):
   ["list", good, qty, keep?], ["priority", [ids_or_types...]], ["flag", name, bool], ["raise_flag", name],
   ["clear_flag", name], ["send", agent, tag, good, number], ["tell", agent, text], ["broadcast", text],
-  ["group_message", [agents...], text], ["post", text], ["compute", agent, credits],
+  {group_op}["post", text], ["compute", agent, credits],
   ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
   ["wake", effort?], ["sleep", until?].
 - Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
@@ -322,7 +323,7 @@ ids. "all" and "any" signals cannot be adopted.""")
             out["policies"] = (f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
 Actions: {"; ".join(acts)}. Policies fire in their listed order, after everyone's actions and before production, so a
-gift uses the stock you hold at that moment. They use what is left of your {R.ACTIONS_PER_DAY} daily actions (a refused
+gift uses the stock you hold at that moment. They use what is left of your {sw.get("shared_actions", R.ACTIONS_PER_DAY)} daily actions (a refused
 firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value a day. They fire on days you
 sleep too. Signals, policies and wake_policy sent in one reply must fit together: if tomorrow's policies or wake policy
 would name a signal that does not exist, all three are refused.""")
@@ -357,17 +358,17 @@ them with {'["flag", agent, flag] in its program' if machines else 'flag signals
 day: {going}.{same_reply}
 Reply "sleep": {{"until": day}} (you wake on that day; at least two days ahead, so on day 1 the earliest is day 3; at most the last day) or
 {{"until": "wake_policy"}} (no fixed day) to sleep from tomorrow. Any wake ends your sleep: send "sleep" again to sleep more.
-WAKE POLICY (free setting "wake_policy", from tomorrow): {{"signals": [up to 4 of your signal ids], "from": [up to 4 {who}s],
+WAKE POLICY (free setting "wake_policy", from tomorrow): {{"signals": [up to 4 of your signal {"IDs or names" if machines else "ids"}], "from": [up to 4 {who}s],
 "source": "manual"|"any"}} wakes you early when a listed signal rises, or when a listed {who} messages you on or after
 your first day of sleep ("manual": only messages a{"n" if machines else ""} {who} wrote; "any": also messages its policies sent). Fields you
-leave out are empty, and "source" is then "manual".{' A new wake policy replaces the whole old one, so {"signals": ["s1"]} alone turns off message wakes; add "from": "any" to keep them.' if machines else ""} Direct{group} messages wait for you (at most {R.PENDING_INBOX}; a wake shows at
+leave out are empty, and "source" is then "manual".{' A new wake policy replaces the whole old one, so {"signals": ["s1"]} alone turns off message wakes; add "from": "any", "source": "any" to keep them all.' if machines else ""} Direct{group} messages wait for you (at most {R.PENDING_INBOX}; a wake shows at
 most {DIRECT_MAX}, and a message left out of {R.MESSAGE_EXPIRY_WAKES} of your wakes expires); messages to all that arrive while you sleep are
 missed."""
         if sw.get("thrift"):
             text += f""" Your wake policy starts as {{"signals": [], "from": "any", "source": "any", "effort": "low"}}: any direct{group}
 message sent on or after your first day of sleep wakes you. "from" may also be "any". "effort" sets the effort of a
 wake the policy causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
-"from": []; "wake_policy": null turns off every early wake."""
+"from": []; "wake_policy": null turns off every early wake{' it would cause (a policy\'s ["wake"] action still wakes you)' if machines else ''}."""
             if not machines:
                 text += f" A policy message cannot wake you within\n{A.POLICY_WAKE_COOLDOWN} days after one did."
             text += f" After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."
@@ -511,7 +512,7 @@ needs" and agree who delivers what.
 [[good, qty, keep]] offers up to qty in total to any {who} (each take lowers it) and never lets a take bring your stock
 below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} {who}s whose posts you see in full; "note": your private
 note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake."""
-    talk = f"""TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one {who} or to "all" (at most
+    talk = f"""TALK: up to {R.MESSAGES_PER_WAKE} messages a {"day" if machines else "wake"} of up to {R.MESSAGE_BYTES} bytes, to one {who} or to "all" (at most
 {R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A{"n" if machines else ""} {who} holds at most {R.PENDING_INBOX} waiting messages:
 a message to a full inbox is refused and still uses one of yours.{groups} One post per {who} (up to {R.POST_BYTES} bytes),
 rewritten in place.{" Messages your policies send count toward the same limits." if machines else ""}"""

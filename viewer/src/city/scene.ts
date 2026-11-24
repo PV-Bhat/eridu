@@ -81,9 +81,10 @@ function alongWay(points: readonly (readonly [number, number])[], t: number): { 
   const a = points[points.length - 2]!, b = points[points.length - 1]!;
   return { x: b[0], z: b[1], yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
 }
-const FAR_BELOW = 12.5; // pixels per world unit: below this the districts are drawn as blocks
+const FAR_BELOW = 10; // pixels per world unit: below this the districts are drawn as blocks (a grown city still fits above it)
+const STACK_ZOOM = 24; // pixels per world unit from which the count badges of hexes show
 const PICK_RADIUS = 24; // pixels around a label's anchor that count as pointing at it
-const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, building: 5, pile: 6, path: 7, pawn: 8, bubble: 1.5 };
+const LABEL_RANK: Record<Label["kind"], number> = { plaza: 0, trader: 1, district: 2, order: 3, annex: 4, stack: 9, building: 5, pile: 6, path: 7, pawn: 8, bubble: 1.5 };
 /** Small things, picked only when zoomed in. */
 const FINE: ReadonlySet<Label["kind"]> = new Set(["building", "pile", "pawn", "bubble"]);
 /** Labels that show only while they are pointed at or selected. */
@@ -94,6 +95,23 @@ const VIEW = new Vector3(1, 1, 1).normalize(); // from the ground towards the ca
 const RIGHT = new Vector3(1, 0, -1).normalize(); // ground direction that is screen right
 const UP = new Vector3(-1, 0, -1).normalize(); // ground direction that is screen up
 const SIN_ELEVATION = VIEW.y;
+
+/**
+ * A road tile's way, drawn in the atlas's warm earth. The pack's road is a shallow trough in the grass, the same green
+ * as the grass (u 0.04 to 0.075, v 0.594 to 0.65, with sand only at its ends, u 0.40 to 0.46): in earth, with the
+ * city's grass gain on the tile (`WEAR` in frame.ts), the verge still matches the grass round it and a street reads
+ * as a street. The earth swatch spans u 0.75 to 0.874, v 0 to 0.026.
+ */
+function roadVerge(geometry: BufferGeometry) {
+  const uv = geometry.getAttribute("uv");
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const trough = u > 0.04 && u < 0.075 && v > 0.594 && v < 0.65, sand = u > 0.4 && u < 0.46 && v > 0.58 && v < 0.68;
+    if (trough || sand) uv.setXY(i, 0.81, 0.013);
+  }
+  uv.needsUpdate = true;
+}
 
 export class CityScene {
   private renderer: WebGLRenderer;
@@ -304,6 +322,7 @@ export class CityScene {
         if (!mesh.isMesh) return;
         const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
         mesh.geometry.dispose();
+        if (name.startsWith("hex_road_")) roadVerge(geometry);
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           const map = (m as MeshLambertMaterial).map;
           if (map && !shared[pack]) shared[pack] = map; // every piece of a pack uses its one atlas: keep the first copy
@@ -572,7 +591,11 @@ export class CityScene {
       }
       this.project(e.at, v);
       const off = v.x < -80 || v.y < -30 || v.x > this.width + 80 || v.y > this.height + 30;
-      const show = !off && (hot || (!QUIET.has(e.kind) && ((e.kind !== "annex" && e.kind !== "bubble") || this.mode === "near")));
+      // A satellite district's name is secondary: it shows zoomed well in, or while its agent's district is pointed at.
+      const annexHot = e.kind === "annex" && [this.hover, this.selected].includes(`district:${key.split(":")[1]}`);
+      // A hex's count badge shows zoomed in, where it can be read against its building.
+      const show = !off && (hot || (!QUIET.has(e.kind) && (e.kind === "annex" ? annexHot : e.kind === "stack" ? this.zoom >= STACK_ZOOM
+        : e.kind !== "bubble" || this.mode === "near")));
       e.el.style.display = show ? "" : "none";
       if (show) shown.push({ e, x: v.x, y: v.y, rank: hot ? -1 : LABEL_RANK[e.kind] });
     }
@@ -613,7 +636,7 @@ export class CityScene {
     }
     let best: string | null = null, bestD = 1;
     for (const [key, e] of this.labels) {
-      if (e.kind === "annex" || e.kind === "plaza" || (FINE.has(e.kind) && this.mode === "far")) continue;
+      if (e.kind === "annex" || e.kind === "stack" || (FINE.has(e.kind) && this.mode === "far")) continue;
       this.project(e.hit, v);
       // The distance to the label's pick point, as a share of its reach: a ship or a path hex is wide, a pawn small.
       const d = Math.hypot(v.x - px, v.y - py) / Math.max(e.reach ? 10 : PICK_RADIUS, e.reach * this.zoom);

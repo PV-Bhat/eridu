@@ -125,6 +125,9 @@ export interface Snapshot {
   wealth: number;
   score: number;
   compute_surplus?: number;
+  /** E10 guild_halls: the castle's level and its level-1 works (the bill, what was delivered, each seat's share). */
+  castle?: { level: number; bill: Record<string, number>; delivered: Record<string, number>;
+    escrow: Record<string, Record<string, number>>; book_value: number };
   /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
   phases?: Record<string, Record<string, { money: number; stock: Record<string, number> }>>;
 }

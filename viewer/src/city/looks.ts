@@ -77,7 +77,7 @@ const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracot
 
 const LOOKS: Record<string, Look> = {
   // Houses vary so a street feels lived-in. Every level-2 house is clearly larger than every level-1 house,
-  // and every level-3 house is clearly larger than every level-2 house. One level-3 home in six is a church.
+  // and every level-3 house is clearly larger than every level-2 house. (The church is a landmark a district earns.)
   house: {
     kind: "house",
     turns: [0, 1, 2, 3, 4, 5],
@@ -89,8 +89,7 @@ const LOOKS: Record<string, Look> = {
         [{ model: RED("tavern"), scale: 1.08 }],
       ],
       [
-        ...Array.from({ length: 5 }, () => [{ model: RED("tavern"), scale: 1.38 }, { model: "trough", scale: 1.9, dx: 0.68, dz: 0.35 }]),
-        [{ model: RED("church"), scale: 1.18 }],
+        [{ model: RED("tavern"), scale: 1.38 }, { model: "trough", scale: 1.9, dx: 0.68, dz: 0.35 }],
       ],
     ],
   },
@@ -98,6 +97,9 @@ const LOOKS: Record<string, Look> = {
   weavery: workshop(RED("watermill"), 1.5, "crate_long_A", 1.55, 0.3),
   kiln: workshop(RED("blacksmith"), 1.05, "resource_stone", 1.15, 0, [0.98, 1.16, 1.35], TERRACOTTA),
   joinery: workshop(RED("workshop"), 1.15, "resource_lumber", 1.3, 0, [0.82, 0.98, 1.14]),
+  // E10 guild_halls: the guild hall, a barracks in the seat's colour (no other building or landmark uses it). Its
+  // staffed workers give its owner policy-only actions the next day.
+  "guild hall": workshop(RED("barracks"), 1.64, "crate_A_big", 1.2, 0, [0.86, 1.0, 1.14]),
   farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.8, 0.4),
   "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.85, 0.4),
   "clay pit": {
@@ -132,6 +134,27 @@ const LOOKS: Record<string, Look> = {
 };
 
 const WELL: Piece[] = [{ model: RED("well"), scale: 1.4 }];
+
+/** The landmarks a district earns (`earned` in layout.ts): each takes a whole hex, larger than any house, in the
+ *  seat's roof colour. `height`: where a label stands over it. */
+export const LANDMARK_LOOKS: Record<string, { pieces: readonly Piece[]; height: number; name: string; why: string }> = {
+  tavern: { name: "Tavern", why: "its first level-3 house", height: 2.3, pieces: [
+    { model: RED("tavern"), scale: 1.62 }, { model: "barrel", scale: 1.8, dx: 0.74, dz: 0.36 }, { model: "barrel", scale: 1.6, dx: 0.56, dz: 0.66 },
+    { model: "trough_long", scale: 1.9, dx: -0.62, dz: 0.62, rot: 1 }] },
+  market: { name: "Market", why: "a workshop of every kind", height: 1.2, pieces: [{ model: RED("market"), scale: 1.06 }] },
+  townhall: { name: "Town hall", why: "at least half its buildings at level 3", height: 2.3, pieces: [{ model: RED("townhall"), scale: 1.18 }] },
+  church: { name: "Church", why: "ten level-3 houses", height: 2.45, pieces: [{ model: RED("church"), scale: 1.46 }] },
+};
+
+/** The town's own ground under its core and workshops: a dirt plot on the grass. (The pack's `hex_transition` is a
+ *  tile from grass to snow, on its winter texture: not a town's ground.) */
+export const TOWN_GROUND = "building_dirt";
+/** What fills a town hex no building stands on (`decorate` in frame.ts). */
+export const DECOR = {
+  well: RED("well"), shrine: RED("shrine"), cart: "cart", haybale: "haybale", fence: "fence_wood_straight",
+  gate: "fence_wood_straight_gate", barrel: "barrel", crate: "crate_A_big", trough: "trough_long", bucket: "bucket_water",
+  sack: "sack", wheelbarrow: "wheelbarrow", trees: ["tree_single_A", "tree_single_B"],
+} as const;
 const UNKNOWN: Look = { kind: "unknown", levels: [[WELL], [WELL], [WELL]], turns: [0], height: [1.2, 1.2, 1.2] };
 
 /** A stable number from a building's ID: it picks the building's variant and its turn. */
@@ -148,6 +171,7 @@ export function buildingLook(type: string, levelTier: number, id: string): { pie
 }
 
 export const look = (type: string): Look => LOOKS[type] ?? UNKNOWN;
+
 /** A building type in plain words: "Clay pit". */
 export const typeName = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1);
 export const knownType = (type: string): boolean => type in LOOKS;
@@ -161,6 +185,10 @@ export const CASTLE_MODEL = "building_castle_red";
 export const CASTLE_TOWERS = ["building_tower_A_red", "building_tower_B_red"] as const;
 export const CASTLE_BANNER = "banner_red_full";
 export const STABLES_MODEL = "building_stables_red"; // the castle's stable, in its courtyard
+/** The castle at level 1 (E10 guild_halls): a bigger keep, real walls with gates in place of the curb, taller towers
+ *  with banners. Its works toward level 1: scaffolding round the keep and the delivered goods piled in the courtyard. */
+export const CASTLE_L1 = { wall: "wall_straight", gate: "wall_straight_gate",
+  banner: "banner_red_full", scaffold: "building_scaffolding" } as const;
 export const WELL_MODEL = RED("well");
 export const DOCKS_MODEL = RED("docks");
 export const SHIPYARD_MODEL = RED("shipyard");
@@ -216,7 +244,7 @@ export const LAND_MODELS = [
   "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees",
   "waterplant_A", "waterplant_B", "waterplant_C", "waterlily_A", "waterlily_B",
   "boat", "boatrack", "anchor", "crate_long_A",
-  "hex_river_A_curvy", "hex_river_crossing_A", "hex_river_crossing_B",
+  "hex_river_A_curvy", "hex_river_crossing_A", "hex_river_crossing_B", "building_bridge_A", "building_bridge_B",
   ...COAST_LETTERS.map((l) => `hex_coast_${l}`),
   ...LETTERS.map((l) => `hex_road_${l}`),
   ...LETTERS.slice(0, 12).map((l) => `hex_river_${l}`),
@@ -298,6 +326,8 @@ export const MODELS: readonly string[] = [...new Set([
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   ...ROOFS.map(HORSE_OF), HORSE_SADDLE, SACK_MODEL, NUGGET_MODEL, TREASURY_WAGON, ...GOLD,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
+  ...Object.values(LANDMARK_LOOKS).flatMap((l) => l.pieces.flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
+  TOWN_GROUND, ...Object.values(CASTLE_L1), ...Object.values(DECOR).flat().flatMap((m) => ROOFS.map((roof) => inRoof(m, roof))),
   ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
 ])];

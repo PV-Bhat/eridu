@@ -90,6 +90,8 @@ DAYS = 20
 
 WAKE_BYTES = 32_000
 WAKE_TOKENS = 8_000
+# E10 (the owner, 2026-11-24): with machines on, the manual does not count at all; the wake alone (without its
+# "Your machine" section) has these ceilings. Before E10 the manual counted inside them.
 TOKENIZER = "o200k_base"
 
 
@@ -119,7 +121,7 @@ def tables():
         "start": {"buildings": [list(b) for b in START_BUILDINGS], "stock": dict(START_STOCK),
                   "coin": START_COIN},
         "days": DAYS,
-        "wake": {"bytes": WAKE_BYTES, "tokens": WAKE_TOKENS, "tokenizer": TOKENIZER},
+        "wake": {"bytes": WAKE_BYTES, "tokens": WAKE_TOKENS, "tokenizer": TOKENIZER, "machines_count_manual": False},
     }
 
 

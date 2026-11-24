@@ -52,3 +52,11 @@ def test_policies_alone_get_5():
 def test_policy_only_actions_need_machines():
     with pytest.raises(ValueError, match="policy_actions needs machines"):
         E.new_state(SEATS, 1, days=5, switches={**PRESETS["full"], "policy_actions": 2})
+
+
+def test_the_manual_does_not_count_toward_the_wake_ceiling_under_machines():
+    """The owner, 2026-11-24: under machines the ceilings apply to the wake alone; older presets count the manual."""
+    from eridu import wake as W
+    assert W.render(E.open_day(game()), A1).counts_manual is False
+    older = E.open_day(E.new_state(SEATS, 5, days=5, switches=PRESETS["thrift"]))
+    assert W.render(older, A1).counts_manual is True

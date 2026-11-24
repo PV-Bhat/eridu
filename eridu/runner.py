@@ -571,7 +571,7 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
 
     for seat in seats:
         w = wakes[seat]
-        total = system + w.prompt
+        total = system + w.prompt if w.counts_manual else w.prompt      # E10: the manual does not count
         tokens, exact = W.count_tokens(total)
         ev("wake_opened", seat, prompt_bytes=len(total.encode("utf-8")), byte_cap=R.WAKE_BYTES, tokens=tokens,
            tokens_exact=exact, token_cap=R.WAKE_TOKENS, omitted=w.omitted, try_no=try_no)

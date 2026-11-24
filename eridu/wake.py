@@ -59,6 +59,7 @@ class Wake:
     spans: dict = field(default_factory=dict)      # item key -> (start, end) byte offsets in the prompt
     shown: dict = field(default_factory=dict)      # what to mark as shown once the send is proved
     omitted: dict = field(default_factory=dict)    # section -> items left out
+    counts_manual: bool = True                      # False under machines: the ceilings apply to the wake alone
 
 
 class _Section:
@@ -870,7 +871,8 @@ def render_lookup(state, seat, targets, base_wake):
     for k, (a, b) in add_spans.items():
         if k not in new_spans:
             new_spans[k] = (offset + a, offset + b)
-    return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted))
+    return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted),
+                base_wake.counts_manual)
 
 
 def machine_catalog_line(state, owner, sid):
@@ -1220,11 +1222,12 @@ def render(state, seat, history=()):
         if not machines_on:
             return system_tokens + count_tokens(prompt)[0]
         world_text = _assemble([s for s in sections if s.title != "Your machine"])[0]
-        return system_tokens + count_tokens(world_text)[0]
+        return count_tokens(world_text)[0]          # E10 (the owner): the manual does not count
 
+    ceiling = R.WAKE_TOKENS - FRAMING_TOKENS
     for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
         sec = next((s for s in sections if s.title.startswith(title)), None)
-        while sec is not None and world_tokens() > R.WAKE_TOKENS - FRAMING_TOKENS:
+        while sec is not None and world_tokens() > ceiling:
             order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
             idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0], seat)), None)
             if idx is None:
@@ -1238,7 +1241,7 @@ def render(state, seat, history=()):
                 _, author, version = key.split(":")
                 shown_posts.remove([author, int(version)])
             prompt, spans, omitted = _assemble(sections)
-    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted)
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted, not machines_on)
 
 
 # What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last

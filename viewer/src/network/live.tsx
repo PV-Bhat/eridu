@@ -181,6 +181,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
   const [on, setOn] = useState<Set<Layer>>(new Set(["Goods", "Messages", "History",
     ...(run.manifest.switches?.machines ? ["Programs" as const] : [])]));
   const [picked, setPicked] = useState<string | null>(null);
+  const [keyOpen, setKeyOpen] = useState(false);              // the key opens over the graph, like the City's
   const [hover, setHover] = useState<string | null>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const host = useRef<HTMLDivElement>(null);
@@ -195,7 +196,7 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
   const drag = useRef<{ id: string | null; x: number; y: number; moved: boolean; view: View } | null>(null);
   useEffect(() => { let live = true; loadAll(run).then((d) => live && setData(d)); return () => { live = false; }; }, [run]);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setPicked(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setPicked(null); setKeyOpen(false); } };
     addEventListener("keydown", esc);
     return () => removeEventListener("keydown", esc);
   }, []);
@@ -474,7 +475,10 @@ export function LiveNetwork({ run, day }: { run: Run; day: number }) {
         ))}
         <button class="fit" aria-pressed={false} onClick={() => { touched.current = false; }} title="Follow the whole graph again">Fit</button>
       </div>
-      <Key on={on} rings={rings} />
+      <div class="sn-tools">
+        <button type="button" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>Key</button>
+        {keyOpen && <Key on={on} rings={rings} onClose={() => setKeyOpen(false)} />}
+      </div>
       {day < 1 && <p class="sn-day0">Day 0: nothing has happened yet. Press play.</p>}
       {picked && snap && <SeatCard seat={picked} snap={snap} data={data} day={day} arrows={arrowsOf(data, day)} onClose={() => setPicked(null)} />}
     </div>
@@ -554,9 +558,10 @@ function Letter({ byPolicy }: { byPolicy: boolean }) {
   return <image href={iconUrl(byPolicy ? "message-policy" : "message-hand")} x={-14} y={-14} width={28} height={28} />;
 }
 
-function Key({ on, rings }: { on: Set<Layer>; rings: boolean }) {
+function Key({ on, rings, onClose }: { on: Set<Layer>; rings: boolean; onClose: () => void }) {
   return (
-    <div class="sn-key" aria-label="Key">
+    <div class="sn-key" role="dialog" aria-label="Key" onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" class="x" aria-label="Close key" onClick={onClose}>×</button>
       <span><img src={iconUrl("awake")} width={20} height={20} alt="" />awake · bigger disc = more policies</span>
       <span><img src={iconUrl("asleep")} width={20} height={20} alt="" />asleep</span>
       <span><img src={iconUrl("woken")} width={20} height={20} alt="" />woken early (gold ring)</span>

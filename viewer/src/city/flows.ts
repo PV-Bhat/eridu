@@ -12,12 +12,20 @@
 //   payout         an arc from the order to each contributor
 //   sale           goods from the district to the trader at the gate, and coin back
 //
-// One flow event is one particle. Its size shows the quantity (`particleSize`), with no upper limit.
+// With carts (the City), everything travels on the roads: goods by cart; a sale is a round trip, the cart coming
+// back from the docks with gold on its bed; an order's payout leaves the castle on a covered treasury wagon that
+// drives to each contributor in turn and leaves a gold pile in its yard; a coin gift goes by a rider in the
+// sender's colour with a sack; goods an expired order returns ride back on the agent's own cart. Without carts
+// (and when a road is missing), a flow is an icon on an arc, as before.
+//
+// One flow event is one particle (with carts, a sale's coin joins its goods' cart, and an order's payouts share
+// one wagon). Its size shows the quantity (`particleSize`), with no upper limit.
 // Other causes (tax, upkeep, cost, refund, settled_escrow) are counted and reported, not animated.
 
 import type { ObserverEvent } from "../events.gen";
 import { agentName } from "../names";
 import type { Anchors, Point } from "./frame";
+import { idHash } from "./looks";
 
 export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
   | "payout" | "sale";
@@ -29,9 +37,9 @@ export const FLOW_KINDS: readonly { kind: FlowKind; label: string }[] = [
   { kind: "transfer", label: "manual give or take (actions): a round dot from the giver's district to the receiver's" },
   { kind: "auto_gift", label: "automatic policy gift (policies): a diamond from the giver's district to the receiver's" },
   { kind: "escrow_in", label: "delivery to the castle: district to castle" },
-  { kind: "escrow_out", label: "goods the castle returned (an order expired): castle to district" },
-  { kind: "payout", label: "payout: plaza to each contributor" },
-  { kind: "sale", label: "sale to a trader: goods from the district to the gate, coin back" },
+  { kind: "escrow_out", label: "goods the castle returned (an order expired): castle to district, on the agent's cart" },
+  { kind: "payout", label: "payout: the castle's wagon to each contributor in turn" },
+  { kind: "sale", label: "sale to a trader: goods from the district to the gate, and the cart back with gold" },
 ];
 
 export interface Particle {
@@ -44,8 +52,11 @@ export interface Particle {
   lift: number; // height of the arc at its middle
   start: number; // within the phase, 0..1
   span: number;
-  /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model. */
-  way?: { points: Point[]; upTo: number[]; cart: string; horse: number };
+  /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model.
+   *  `rider`: coin on a horse of that model (no cart). `loads`: what rides on the bed from a share (0 to 1) of the way
+   *  on ("" for nothing). `drops`: gold left at each stop, from the share of the way where the stop is. */
+  way?: { points: Point[]; upTo: number[]; cart: string; horse: number; rider?: string;
+    loads?: { from: number; model: string }[]; drops?: { at: number; point: Point; model: string }[] };
   /** For a cart: what the flow is, in words and as facts. A pointer on the cart shows it. */
   told?: { text: string; from: string; to: string; phase: string; by: "policy" | "agent"; order?: string; visit?: string };
 }
@@ -57,6 +68,21 @@ export const showsIcon = (p: Particle): boolean => !p.way;
 export interface Carts {
   way(from: string, to: string): Point[] | null; // `to`: a seat, "plaza" or "gate"
   cart(seat: string, to: string): string;
+  /** A seat's riding horse (coin gifts). Without it, coin gifts go by cart like goods. */
+  horse?(seat: string): string;
+  /** The gold model for an amount of coin: a sale's, one contributor's payout, or an order's whole payout. */
+  gold?(kind: "sale" | "payout" | "order", coin: number): string;
+  /** The treasury wagon that carries an order's payout from the castle. Without it, payouts fly as icons. */
+  wagon?: string;
+}
+
+/** Where `coin` stands among `amounts` (its mid-rank, 0 to 1), in quarters: 0 small, 1, 2, 3 large. With no amounts,
+ *  the middle. */
+export function goldStep(coin: number, amounts: readonly number[]): 0 | 1 | 2 | 3 {
+  if (!amounts.length) return 1;
+  let below = 0, same = 0;
+  for (const a of amounts) if (a < coin) below++; else if (a === coin) same++;
+  return Math.min(3, Math.floor((4 * (below + same / 2)) / amounts.length)) as 0 | 1 | 2 | 3;
 }
 
 /** Far zoom: everything one place sent to another in one phase, as one wedge. */
@@ -103,13 +129,27 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
   const notAnimated: Record<string, number> = {};
   let unplaced = 0;
   const perPhase: Omit<Particle, "phase" | "start" | "span">[][] = phases.map(() => []);
+  const along = (points: Point[]) => {
+    const upTo = [0];
+    for (let i = 1; i < points.length; i++) upTo.push(upTo[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![2] - points[i - 1]![2]));
+    return upTo;
+  };
   const wayTo = (seat: string | null, to: string | undefined | null): Particle["way"] => {
     const points = seat && to ? carts?.way(seat, to) : null;
     if (!points || points.length < 2) return undefined;
-    const upTo = [0];
-    for (let i = 1; i < points.length; i++) upTo.push(upTo[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![2] - points[i - 1]![2]));
-    return { points, upTo, cart: carts!.cart(seat!, to!), horse: n };
+    return { points, upTo: along(points), cart: carts!.cart(seat!, to!), horse: n };
   };
+  /** The same road, driven the other way: from `to` back to the seat, on the seat's own cart. */
+  const wayBack = (seat: string | null, to: string): Particle["way"] => {
+    const out = wayTo(seat, to);
+    if (!out) return undefined;
+    const points = [...out.points].reverse();
+    return { ...out, points, upTo: along(points) };
+  };
+  const gold = (kind: "sale" | "payout" | "order", coin: number) => carts?.gold?.(kind, coin) ?? "Gold_Nuggets";
+  // with carts: a sale's cart waiting for its coin (by seat, visit and the action that sold), and each order's wagon
+  const saleCarts = new Map<string, Omit<Particle, "phase" | "start" | "span">>();
+  const wagons: Map<string, { order: string; stops: { seat: string; qty: number; by: string }[] }>[] = phases.map(() => new Map());
   const bundles: Map<string, Ribbon & { byItem: Record<string, number> }>[] = phases.map(() => new Map());
   let n = 0;
   for (const e of events) {
@@ -154,20 +194,9 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     drawn[kind] = (drawn[kind] ?? 0) + 1;
     const [from, to] = ends;
     const lift = hub ? 2 + 0.18 * Math.hypot(from[0] - to[0], from[2] - to[2]) + wobble : 0;
-    // Goods a seat sends go by cart along the path: to another seat, to the castle for an order, to the docks
-    // for a trader. What comes back (coin, a payout, returned goods) is drawn as an icon in the air.
-    const way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
-      : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
-    let told: Particle["told"];
-    if (way && e.seat) {
-      const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`, by = e.phase === "policies" ? "policy" : "agent";
-      const sender = `${agentName(e.seat)}${by === "policy" ? "'s policy" : ""}`;
-      told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
-        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
-        : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
-    }
-    perPhase[phase]!.push({ kind, item, qty: Math.abs(qty), from, to, lift, way, told });
-    if (hub && home) {
+    const by = e.phase === "policies" ? "policy" : "agent";
+    const ribbon = () => {
+      if (!hub || !home) return;
       const out = from === home;
       const key = out ? `${e.seat}>${hub.key}` : `${hub.key}>${e.seat}`;
       const r = bundles[phase]!.get(key)
@@ -176,8 +205,82 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       r.value += value;
       r.byItem[item] = (r.byItem[item] ?? 0) + value;
       if (r.byItem[item]! > (r.byItem[r.item] ?? 0)) r.item = item;
+    };
+    // With carts, what comes back travels the roads too: a sale's coin on the cart that took the goods, an order's
+    // payout on the treasury wagon (built after the loop), goods an expired order returns on the agent's own cart.
+    const saleKey = `${phase}|${e.seat}|${visit ?? ""}|${e.cause_eid ?? ""}`;
+    if (carts && kind === "sale" && qty > 0 && e.seat) {
+      const goods = saleCarts.get(saleKey);
+      if (goods?.way) {
+        saleCarts.delete(saleKey);
+        const out = goods.way.points, points = [...out, ...[...out].reverse().slice(1)];
+        goods.way = { ...goods.way, points, upTo: along(points), loads: [{ from: 0.5, model: gold("sale", qty) }] };
+        goods.told = { ...goods.told!, text: `${goods.told!.text}, back with ${qty.toLocaleString("en")} coin` };
+        ribbon();
+        continue;
+      }
+      const back = wayBack(e.seat, "gate");
+      if (back) {
+        back.loads = [{ from: 0, model: gold("sale", qty) }];
+        perPhase[phase]!.push({ kind, item, qty, from, to, lift, way: back, told: { text: `the docks → ${agentName(e.seat)} · ${
+          qty.toLocaleString("en")} coin from a sale`, from: "gate", to: e.seat, phase: e.phase, by, visit: visit ?? undefined } });
+        ribbon();
+        continue;
+      }
     }
+    if (carts?.wagon && kind === "payout" && qty > 0 && e.seat && order && wayTo("plaza", e.seat)) {
+      const w = wagons[phase]!.get(order) ?? wagons[phase]!.set(order, { order, stops: [] }).get(order)!;
+      w.stops.push({ seat: e.seat, qty, by });
+      ribbon();
+      continue;
+    }
+    const coin = item === "coin" && (kind === "transfer" || kind === "auto_gift");
+    // Goods a seat sends go by cart along the path: to another seat, to the castle for an order, to the docks
+    // for a trader. Coin it gives goes by a rider in its colour.
+    let way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
+      : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
+    if (way && coin && carts?.horse) way = { ...way, rider: carts.horse(e.seat!) };
+    if (!way && kind === "escrow_out" && qty > 0 && e.seat) way = wayBack(e.seat, "plaza");
+    let told: Particle["told"];
+    if (way && e.seat) {
+      const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`;
+      const sender = `${agentName(e.seat)}${by === "policy" ? "'s policy" : ""}`;
+      told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
+        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
+        : kind === "escrow_out" ? { text: `the castle → ${agentName(e.seat)} · returns ${amount} (order ${order ?? "?"} expired)`, from: "plaza", to: e.seat, phase: e.phase, by: "agent", order: order ?? undefined }
+        : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
+    }
+    const flow = { kind, item, qty: Math.abs(qty), from, to, lift, way, told };
+    perPhase[phase]!.push(flow);
+    if (carts && kind === "sale" && qty < 0 && way) saleCarts.set(saleKey, flow);
+    ribbon();
   }
+
+  // An order's payout: one covered wagon from the castle, to each contributor in turn, a gold pile left in each yard.
+  wagons.forEach((list, phase) => {
+    for (const w of list.values()) {
+      let points: Point[] = [];
+      const stops: number[] = [];
+      let at = "plaza";
+      for (const s of w.stops) {
+        const leg = carts!.way(at, s.seat);
+        if (!leg || leg.length < 2) continue;
+        points = points.length ? [...points, ...leg.slice(1)] : [...leg];
+        stops.push(points.length - 1);
+        at = s.seat;
+      }
+      if (points.length < 2) continue;
+      const upTo = along(points), total = upTo.at(-1)! || 1, coin = w.stops.reduce((x, s) => x + s.qty, 0);
+      const drops = w.stops.map((s, i) => ({ at: upTo[stops[i]!]! / total, point: points[stops[i]!]!, model: gold("payout", s.qty) }));
+      perPhase[phase]!.push({ kind: "payout", item: "coin", qty: coin, from: anchors.plaza,
+        to: anchors.district.get(w.stops.at(-1)!.seat) ?? anchors.plaza, lift: 0,
+        way: { points, upTo, cart: carts!.wagon!, horse: n + idHash(w.order), drops,
+          loads: [{ from: 0, model: gold("order", coin) }, { from: drops.at(-1)!.at, model: "" }] },
+        told: { text: `the castle → ${w.stops.map((s) => agentName(s.seat)).join(", ")} · pays ${coin.toLocaleString("en")} coin for order ${
+          w.order} (${w.stops.map((s) => s.qty.toLocaleString("en")).join(", ")})`, from: "plaza", to: w.stops.at(-1)!.seat,
+        phase: phases[phase]!, by: "agent", order: w.order } });
+    }
+  });
   const particles: Particle[] = [];
   const ranges: [number, number][] = [];
   perPhase.forEach((list, phase) => {
@@ -196,7 +299,7 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
  * Where a particle is at `u`, the fraction of its phase that has passed. Writes x, y, z into `out` and returns the
  * particle's opacity, or 0 when it is not in flight.
  */
-export function particleAt(p: Particle, u: number, out: { x: number; y: number; z: number; yaw?: number }): number {
+export function particleAt(p: Particle, u: number, out: { x: number; y: number; z: number; yaw?: number; s?: number }): number {
   const s = (u - p.start) / p.span;
   if (!(s > 0 && s < 1)) return 0;
   const e = s * s * (3 - 2 * s);
@@ -210,6 +313,7 @@ export function particleAt(p: Particle, u: number, out: { x: number; y: number; 
     out.y = CART_ICON;
     out.z = a[2] + (b[2] - a[2]) * t;
     out.yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+    out.s = s;
     return Math.min(1, s * 10, (1 - s) * 10);
   }
   out.x = p.from[0] + (p.to[0] - p.from[0]) * e;

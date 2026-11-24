@@ -140,6 +140,9 @@ export interface Summary {
   broadcasts: Record<string, number[]>;          // messages to all, per seat and day
   computeLost: Record<string, number[]>;
   programs: Programs;                            // E10: the agents' programs at work (see `programsOf`)
+  /** Every amount of coin the run moved this way: each sale's coin, each contributor's payout, each order's whole
+   *  payout. The City sizes the gold it carries against the run's own amounts. */
+  coin: { sale: number[]; payout: number[]; order: number[] };
 }
 
 const seatNode = (s: string) => `seat:${s}`;
@@ -506,8 +509,21 @@ export function summarize(seats: string[], snaps: Snapshot[], events: ObserverEv
     let run = 0;
     a.cumulative = a.perDay.map((n) => (run += n));
   }
+  const coin: Summary["coin"] = { sale: [], payout: [], order: [] };
+  events.forEach((ev) => {
+    const orders = new Map<string, number>();
+    for (const e of ev) {
+      if (e.type !== "resource_flow" || e.data.item !== "coin" || e.data.qty <= 0) continue;
+      if (e.data.cause === "sale") coin.sale.push(e.data.qty);
+      if (e.data.cause === "payout") {
+        coin.payout.push(e.data.qty);
+        orders.set(e.data.order ?? "", (orders.get(e.data.order ?? "") ?? 0) + e.data.qty);
+      }
+    }
+    coin.order.push(...orders.values());
+  });
   return { seats, flows, ledger, calls, days, seatDays, totals, firings, links, activity: [...act.values()], messages,
-    broadcasts, computeLost, programs: programsOf(seats, snaps, events, firings, switches) };
+    broadcasts, computeLost, programs: programsOf(seats, snaps, events, firings, switches), coin };
 
   /** Direct messages shown to `seat` on `day` (proved by the snapshots), with their tag and the point that sent them. */
   function shownOn(day: number, seat: string): Shown[] {

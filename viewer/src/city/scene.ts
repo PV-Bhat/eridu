@@ -16,7 +16,7 @@ import { particleAt, particleSize, ribbonWidth, SETTLE, showsIcon, type DayFlows
 import { GOOD_COLOR, iconUrl } from "../icons";
 import type { Block, CityFrame, Instance, Label, ShipTrack } from "./frame";
 import type { Bounds } from "./layout";
-import { css, HORSES, idHash, MODELS, SCAFFOLD_MODEL, SHIP_MODEL } from "./looks";
+import { css, GOLD_IN_YARD, TREASURY_WAGON, GOLD_ON_CART, HORSE_SADDLE, HORSES, idHash, MODELS, NUGGET_MODEL, SACK_MODEL, SCAFFOLD_MODEL, SHIP_MODEL } from "./looks";
 
 // The vendored packs, by file name: the hex land and its buildings, and the resource piles. Vite gives each file its
 // served URL, in the dev server and in the build. Each pack has one texture, so each has one material.
@@ -883,7 +883,7 @@ export class CityScene {
   }
 
   /** Put one more cart or horse on the ground this frame. Its meshes are made the first time the model is used. */
-  private cart(model: string, x: number, z: number, yaw: number, size: number) {
+  private cart(model: string, x: number, z: number, yaw: number, size: number, y = 0.05) {
     let meshes = this.carts.get(model);
     if (!meshes) {
       const parts = this.models.get(model);
@@ -901,7 +901,7 @@ export class CityScene {
     }
     const n = meshes[0]!.count;
     if (n >= MAX_CARTS) return;
-    this.cartMatrix.compose(this.cartAt.set(x, 0.05, z), this.cartTurn.setFromAxisAngle(this.cartUp, yaw), this.cartSize.set(size, size, size));
+    this.cartMatrix.compose(this.cartAt.set(x, y, z), this.cartTurn.setFromAxisAngle(this.cartUp, yaw), this.cartSize.set(size, size, size));
     for (const m of meshes) {
       m.setMatrixAt(n, this.cartMatrix);
       m.count = n + 1;
@@ -975,7 +975,7 @@ export class CityScene {
     }
     const [first, end] = flows.ranges[phase] ?? [0, 0];
     const xyz = position.array as Float32Array, looks = look.array as Float32Array;
-    const at: { x: number; y: number; z: number; yaw?: number } = { x: 0, y: 0, z: 0 };
+    const at: { x: number; y: number; z: number; yaw?: number; s?: number } = { x: 0, y: 0, z: 0 };
     const unknown = ATLAS_GOODS.length - 1;
     let n = 0, carts = 0;
     this.cartsNow.length = 0;
@@ -983,14 +983,37 @@ export class CityScene {
     for (let i = first; i < end; i++) {
       const p = flows.particles[i]!;
       at.yaw = undefined;
+      // Gold a treasury wagon has left in a yard stays there until the phase settles and the yard's own pile shows it.
+      const gone = (u - p.start) / p.span;
+      if (p.way?.drops && gone > 0 && u < SETTLE)
+        for (const d of p.way.drops) if (d.at <= gone) this.cart(d.model, d.point[0], d.point[2], 0.6, GOLD_IN_YARD[d.model] ?? 0.55, 0.03);
       const alpha = particleAt(p, u, at);
       if (alpha <= 0) continue;
       if (p.way && at.yaw !== undefined) {
         if (carts < MAX_CARTS) {
           // A horse and the cart behind it, facing the way they go. The cart's size steps with the quantity.
           const size = 1.05 + 0.12 * Math.log10(Math.max(1, p.qty)), sin = Math.sin(at.yaw), cos = Math.cos(at.yaw);
-          this.cart(p.way.cart, at.x - sin * 0.35 * size, at.z - cos * 0.35 * size, at.yaw, size);
-          this.cart(HORSES[p.way.horse % HORSES.length]!, at.x + sin * 0.75 * size, at.z + cos * 0.75 * size, at.yaw, size);
+          const w = p.way, s = at.s ?? 0;
+          if (w.rider) {
+            // Coin by rider: the horse in the sender's colour, a saddle, and a sack with a nugget behind it.
+            const r = 1.15, bx = at.x - sin * 0.2 * r, bz = at.z - cos * 0.2 * r;
+            this.cart(w.rider, at.x, at.z, at.yaw, r);
+            this.cart(HORSE_SADDLE, at.x, at.z, at.yaw, r);
+            this.cart(SACK_MODEL, bx, bz, at.yaw, 1.8 * r, 0.05 + 0.4 * r);
+            this.cart(NUGGET_MODEL, bx, bz, at.yaw, 0.9 * r, 0.05 + 0.5 * r);
+            this.cartsNow.push({ index: i, x: at.x, z: at.z });
+            carts++;
+            continue;
+          }
+          const cx = at.x - sin * 0.35 * size, cz = at.z - cos * 0.35 * size;
+          this.cart(w.cart, cx, cz, at.yaw, size);
+          this.cart(HORSES[w.horse % HORSES.length]!, at.x + sin * 0.75 * size, at.z + cos * 0.75 * size, at.yaw, size);
+          // Gold on the cart: a sale's proceeds on the way back, an order's payout on the wagon until its last stop. The
+          // pack's carts are covered, so the gold rides on top of the cover, where the camera sees it.
+          let load = "";
+          for (const l of w.loads ?? []) if (s >= l.from) load = l.model;
+          if (load) this.cart(load, cx - sin * 0.16 * size, cz - cos * 0.16 * size, at.yaw, (GOLD_ON_CART[load] ?? 0.3) * size,
+            0.05 + (w.cart === TREASURY_WAGON ? 1.02 : 0.74) * size);
           this.cartsNow.push({ index: i, x: at.x, z: at.z });
           carts++;
           if (!showsIcon(p)) continue; // the cart alone: what it carries shows when it is pointed at

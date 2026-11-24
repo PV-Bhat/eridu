@@ -2,7 +2,7 @@
 
 Each bot installs StewardMachine's economic program on day 1, plus parts that link the agents (the manual's
 EXAMPLES): a same-day supply chain, a claim, a vote, a compute request and a wake policy on a signal. On day 9
-Agent-2 wakes, drops its bread claim and changes its vote, so the viewer has edits, a cleared latch and a changed
+Agent-2 wakes, gives Agent-3 5 coin, drops its bread claim and changes its vote, so the viewer has edits, a cleared latch and a changed
 count to show. It is data to look at, not a reference score.
 
     python tools/demo_programs.py --out runs/demo-programs --days 20
@@ -71,7 +71,8 @@ class DemoProgram(B.StewardMachine):
                 reply["sleep"] = {"until": 9}
             return reply
         if self.seat == "Agent-2" and day == 9:
-            return {"settings": {"machine": {"write": [{"signal": "bread_duty", "op": "clear"},
+            return {"actions": [["give", "Agent-3", "coin", 5]],
+                    "settings": {"machine": {"write": [{"signal": "bread_duty", "op": "clear"},
                                                        {"signal": "yes", "op": "clear"}]}},
                     "post": "Agent-2: I stop delivering bread; Agent-1's policy takes over.",
                     "sleep": {"until": "wake_policy"}}

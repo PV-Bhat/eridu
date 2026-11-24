@@ -92,13 +92,15 @@ class TestStewardMachineBot(unittest.TestCase):
             self.assertEqual(exp["days"], 20)
 
             # StewardMachine spends only day-1 medium wake (2 credits/seat = 8 total) across 20 days!
-            # (Day 11 is a free check-in = 0 credits!)
+            # The day-12 check-in is free. The bot starts a new sleep on day 13.
             self.assertEqual(mach_final["compute_charged"], 2 * len(SEATS))
             self.assertGreater(E.compute_surplus(mach_final), E.compute_surplus(base_final))
-            # Exact economic parity with awake Steward while sleeping 19 of 20 days!
+            # Exact economic parity with awake Steward while sleeping 18 of 20 days!
             self.assertEqual(E.score(mach_final), E.score(base_final))
             # Every seat expanded well beyond its starting 4 buildings
             for seat in SEATS:
+                self.assertEqual(mach_final["seat"][seat]["auto"]["sleep"],
+                                 {"until": "rule", "since": 3 + A.CHECKIN_DAYS})
                 owned = sum(1 for b in mach_final["buildings"].values() if b["owner"] == seat)
                 self.assertGreater(owned, 4)
 

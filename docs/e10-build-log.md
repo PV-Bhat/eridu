@@ -308,3 +308,15 @@ Regression tests cover the rising `low_bread` signal, the queued gift after a re
 - A wake rule can still accept a signal name removed or renamed in the same reply.
 - A later signal write can still take effect when an earlier write in the same rule conflicts or overflows.
 - With a game duration of `10**4300 - 1`, `["-", ["days"], -1]` crashes settle. Formatting the out-of-range result hits Python's 4,300-digit limit and raises `ValueError`.
+
+## Fix loop 3
+
+A policy sleep step keeps the original sleep start and any pending wake. Adding a wake date to an open-ended sleep records one `sleep_changed` event.
+
+Regression tests cover next-morning message wakes, free check-ins and scheduled wakes. The StewardMachine bot test confirms it goes back to sleep after its free check-in.
+
+`python -m pytest -q tests` passed all 535 tests.
+
+### Noticed, not fixed
+
+No other bugs found in this pass.

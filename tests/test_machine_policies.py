@@ -28,6 +28,76 @@ def fired(events, seat=None):
     return [e for e in events if e["type"] == "policy_fired" and (seat is None or e["seat"] == seat)]
 
 
+class TestRepeatingSleep(unittest.TestCase):
+    def start_sleep_rule(self, *steps, until=None):
+        reply = {"settings": {"machine": {"rules": {"set": [
+            {"name": "auto_sleep", "when": True, "do": list(steps) or [["sleep", "rule"]]},
+        ]}}}}
+        if until is not None:
+            reply["sleep"] = {"until": until}
+        state, _ = play_day(game(), {"Agent-1": reply})
+        return state
+
+    def test_daily_sleep_rule_preserves_default_message_wake(self):
+        state, _ = play_day(self.start_sleep_rule())  # Rule starts sleep on day 3.
+        state, events = play_day(state, {
+            "Agent-2": {"messages": [{"to": "Agent-1", "text": "wake up"}]},
+        })
+        auto = state["seat"]["Agent-1"]["auto"]
+        self.assertEqual(auto["sleep"], {"until": "rule", "since": 3})
+        self.assertEqual(fired(events, "Agent-1")[0]["data"]["outcome"], "applied")
+
+        state, events = play_day(state)
+        gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
+        self.assertEqual(gate, {"woke": True, "cause": "rule:message:Agent-2"})
+        self.assertIsNone(state["seat"]["Agent-1"]["auto"]["sleep"])
+        self.assertFalse(any(e["type"] == "sleep_changed" for e in events))
+
+    def test_daily_sleep_rule_preserves_free_checkin(self):
+        state, _ = play_day(self.start_sleep_rule())
+        since = state["day"] + 1
+        for day in range(since, since + A.CHECKIN_DAYS):
+            state, events = play_day(state)
+            auto = state["seat"]["Agent-1"]["auto"]
+            self.assertEqual(auto["sleep"], {"until": "rule", "since": since})
+            self.assertFalse(auto["awake"])
+            self.assertEqual(fired(events, "Agent-1")[0]["data"]["outcome"], "applied")
+            self.assertEqual(sum(e["type"] == "sleep_changed" for e in events), int(day == since))
+
+        state, events = play_day(state)
+        gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
+        self.assertEqual(gate, {"woke": True, "cause": "checkin"})
+        ledger = state["seat"]["Agent-1"]["auto"]["ledger"][-1]
+        self.assertEqual((ledger["effort"], ledger["spent"]), ("low", 0))
+
+    def test_scheduled_wake_survives_daily_sleep_rule(self):
+        state = self.start_sleep_rule(until=5)
+        for _ in range(3):
+            state, events = play_day(state)
+            self.assertEqual(state["seat"]["Agent-1"]["auto"]["sleep"], {"until": 5, "since": 2})
+            self.assertEqual(fired(events, "Agent-1")[0]["data"]["outcome"], "applied")
+
+        state, events = play_day(state)
+        self.assertEqual(state["day"], 5)
+        gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
+        self.assertEqual(gate, {"woke": True, "cause": "scheduled"})
+
+    def test_sleep_rule_can_add_a_wake_day_without_restarting_sleep(self):
+        state = self.start_sleep_rule(["sleep", 5], ["sleep"], until="rule")
+        state, _ = play_day(state)
+        state, events = play_day(state)
+        self.assertEqual(state["seat"]["Agent-1"]["auto"]["sleep"], {"until": 5, "since": 2})
+        changed, = [e["data"] for e in events if e["type"] == "sleep_changed"]
+        self.assertEqual(changed, {"asleep": True, "until": "5"})
+
+    def test_repeated_sleep_keeps_a_policy_wake_queued_for_the_sleeper(self):
+        state = self.start_sleep_rule(["wake"], ["sleep", "rule"], until="rule")
+        state, _ = play_day(state)
+        _, events = play_day(state)
+        gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
+        self.assertEqual(gate, {"woke": True, "cause": "policy:Agent-1/r1"})
+
+
 class TestMachineActionsAndControl(unittest.TestCase):
     def test_build_upgrade_demolish_list_priority_by_type_and_else(self):
         s = game()

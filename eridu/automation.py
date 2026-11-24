@@ -331,10 +331,14 @@ def activate(state, d):
                 f.update(raised=raised, version=f["version"] + 1)
                 d.event("signals", "flag_changed", seat, flag=name, raised=raised, version=f["version"])
         a["flag_pending"] = {}
-        if a["sleep_pending"] is not None:
-            a["sleep"] = {**a["sleep_pending"], "since": day}
+        sleep, pending = a["sleep"], a["sleep_pending"]
+        if pending is not None:
             a["sleep_pending"] = None
-            d.event("signals", "sleep_changed", seat, asleep=True, until=str(a["sleep"]["until"]))
+            # Keep any wake date already set, including one due this morning.
+            if sleep is None or (sleep["until"] == "rule" and pending["until"] != "rule"):
+                since = sleep["since"] if sleep is not None else day
+                a["sleep"] = {**pending, "since": since}
+                d.event("signals", "sleep_changed", seat, asleep=True, until=str(pending["until"]))
         if a["effort_next"]:
             a["effort"], a["effort_next"] = a["effort_next"], None
 

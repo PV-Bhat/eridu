@@ -2285,8 +2285,11 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                                 pass
                             else:
                                 raise EvalError('sleep expects "rule" or a day from day+2 to days')
-                            m["wake_pending"] = None
-                            a["sleep_pending"] = {"until": until}
+                            sleep = a["sleep_pending"] or a["sleep"]
+                            wake_queued = a["sleep"] is not None and m["wake_pending"] is not None
+                            if not wake_queued and (sleep is None or (sleep["until"] == "rule" and until != "rule")):
+                                m["wake_pending"] = None
+                                a["sleep_pending"] = {"until": until}
                     steps_ok += 1
                 except BudgetExceeded as why:
                     m["budget_hit"] = True

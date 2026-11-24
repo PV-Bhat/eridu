@@ -47,6 +47,11 @@ Agents transfer their intelligence into machines (signals and rules) that run ev
 | Independent review of fixes 3 | Neon | Fixes correct; 1 major, 3 minor, 1 question |
 | Ninth-round model decided | Owner | `37cf555` |
 | Rebuild of the core on the ninth-round model | GPT-6.2 Astra (medium) | Done; 513 Python and 96 viewer tests, 2,508 random machines match the reference evaluator; 5-seat days miss the 500 ms target (up to 1.2 s) |
+| Tenth-round decisions (counter adds sum; save allowance) | Sol | 517 tests |
+| Review loops 1-3 | Neon reviews, Sol fixes only blockers | 3 major, then 1 critical, then 1 major fixed; last check clean |
+| Real test run hydrogen-machines-01 (5 agents, 5 days) | Gemini 4 Hydrogen | Value 281, audit ok; agent-chosen rule IDs refused whole edits |
+| Final loop round A | Sol writes, Neon reviews | 6 fixes from the run; Neon found 3 major |
+| Final loop round B | Neon writes, Sol reviews | Simultaneous signal writes; 556 tests; Sol found no critical or major bug |
 
 About 36 bugs were found in review, 20 of them added by fix rounds. The hand-written tests caught none of them. That is why the rebuild adds a slow reference evaluator and a random-machine harness.
 

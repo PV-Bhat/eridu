@@ -247,9 +247,9 @@ OPS = {
     "prev": (1, 2),
     "rose": (1, 2),
     "sig_exists": (1, 2),
-    # your program's refused firings (yesterday and earlier; the owner, 2026-11-24)
-    "refused": (2, 2),
-    "refused_all": (1, 1),
+    # your program's refused firings (yesterday and earlier; the owner, 2026-11-24), optionally of one reason
+    "refused": (2, 3),
+    "refused_all": (1, 2),
     # seat selectors
     "first_seat": (1, 1),
     "count_seats": (1, 1),
@@ -370,8 +370,13 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None):
             raise InvalidExpr(f"{op}: unknown tag {args[0]!r}")
         if op == "inbox_from" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
             raise InvalidExpr(f"{op}: unknown tag {args[1]!r}")
-        if op in ("refused", "refused_all") and _is_int(args[-1]) and args[-1] < 1:
-            raise InvalidExpr(f"{op}: days must be at least 1")
+        if op in ("refused", "refused_all"):
+            days_arg, why = (args[1], args[2:]) if op == "refused" else (args[0], args[1:])
+            if _is_int(days_arg) and days_arg < 1:
+                raise InvalidExpr(f"{op}: days must be at least 1")
+            if why and why[0] not in REFUSAL_REASONS:
+                raise InvalidExpr(f"{op}: the reason must be one of {', '.join(map(json.dumps, REFUSAL_REASONS))} "
+                                  f"as literal text, got {_short(why[0])}")
         if op in _SEAT_LOOPS:
             loop_depth += 1
             stack.append(("exit_loop", None))
@@ -412,7 +417,7 @@ _OP_TYPES = {
     "flag": ((_TSN, _TS), None, _TB), "has_request": ((_TSN, _TS), None, _TB), "request_qty": ((_TSN, _TS), None, _TI),
     "inbox": ((_TS, _TS), None, _TI), "inbox_from": ((_TSN, _TS, _TS), None, _TI),
     "first_seat": ((_TB,), None, _TSN), "count_seats": ((_TB,), None, _TI),
-    "refused": ((_TS, _TI), None, _TI), "refused_all": ((_TI,), None, _TI),
+    "refused": ((_TS, _TI, _TS), None, _TI), "refused_all": ((_TI, _TS), None, _TI),
 }
 _ORDER_OR_VISIT = {"order_needs", "trader_price", "trader_avail"}     # (good) or (order/visit or null, good)
 # Policy action arguments, as the policy runner checks them (priority, flag names and signal refs are literals).
@@ -555,12 +560,7 @@ def check_types(state, seat, changes, charge=None):
     needs or writes a signal incompatibly. Raises InvalidMachine with the first reason and the count of the others."""
     used = 0
     m = state["seat"][seat]["auto"]["machine"]
-    # Derived like the linking allowance in graph(): each own signal and policy (after this save) carries at most one
-    # expression capped at the seat's daily share, and the check visits each node at most twice (references, then
-    # types). In the two 100-day runs (sol-machines-02, neon-machines-01) the largest save took 5,791 nodes.
-    records = (len(m["signals"]) + len(m["policies"])
-               + sum(len((changes.get(k) or {}).get("set") or ()) for k in ("signals", "policies")))
-    limit = records * (2 + 2 * seat_node_budget(state))
+    limit = 0                                       # set below from the program after this save, before any billing
 
     def bill(n):
         nonlocal used
@@ -579,6 +579,16 @@ def check_types(state, seat, changes, charge=None):
     if pending.get("policies"):
         apply_policies_patch(view, seat, pending["policies"])
     signals, policies = view_m["signals"], view_m["policies"]
+    # Derived like the linking allowance in graph(), from the program after this save: each computed signal's expr,
+    # each policy's when and each expression argument of each do/else step is capped separately at the seat's daily
+    # share. The check walks each expression at most three times (references; then types, where a computed signal can
+    # be typed once as a read of a lower-ID changed signal and once on its own), and pays at most one more unit per
+    # record, step and expression (work items, write targets, literal arguments). In the two 100-day runs
+    # (sol-machines-02, neon-machines-01) the largest save took 5,791 nodes.
+    steps = [step for pol in policies.values() for b in ("do", "else") for step in pol[b]]
+    exprs = (sum(sig["kind"] == "computed" for sig in signals.values()) + len(policies)
+             + sum(len(_step_exprs(step)) for step in steps))
+    limit = (len(signals) + len(policies) + len(steps) + exprs) * (3 + 3 * seat_node_budget(state))
     sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
     pol_ids = {p["name"]: pid for pid, p in policies.items()}
     sig_sets = (changes.get("signals") or {}).get("set", ())
@@ -1377,20 +1387,25 @@ def _eval_eager(op, args, ctx, this_seat):
 
     # Your program's refused firings, from yesterday back (E10, the owner, 2026-11-24): never today, so no same-day loop
     if op in ("refused", "refused_all"):
-        n = _check_int(args[-1], op)
+        days_arg, why = (args[1], args[2:]) if op == "refused" else (args[0], args[1:])
+        n = _check_int(days_arg, op)
         if n < 1:
             raise EvalError(f"{op}: days must be at least 1")
+        why = _check_str(why[0], op) if why else None
+        if why is not None and why not in REFUSAL_REASONS:
+            raise EvalError(f"{op}: unknown reason {why!r}")
         m = s["auto"]["machine"]
         fails = m.get("refused", {})
+        by_reason = m.get("refused_by_reason", {})
         if op == "refused":
             ref = _check_str(args[0], op)
             pid = ref if ref in m["policies"] or ref in fails else next(
                 (k for k, p in m["policies"].items() if p["name"] == ref), None)
             if pid is None:
                 raise EvalError(f"refused: no policy {ref!r} in your program")
-            lists = [fails.get(pid, ())]
+            lists = [fails.get(pid, ()) if why is None else by_reason.get(pid, {}).get(why, ())]
         else:
-            lists = fails.values()
+            lists = fails.values() if why is None else [cats.get(why, ()) for cats in by_reason.values()]
         day = state["day"]
         start = day - n
         return sum(bisect_left(days, day) - bisect_left(days, start) for days in lists)
@@ -2362,12 +2377,36 @@ def _record_policy_history(m, pid, day, entry, name=None, first=None):
 # agent's last wake, as problems grouped by policy and reason (the top of "Your machine").
 FAILED_OUTCOMES = ("refused", "partial", "skipped")
 _DIGITS = re.compile(r"\d+")
+# Why a firing failed, for ["refused", policy, days, reason] (the owner, 2026-11-24), read from the engine's own
+# refusal texts. "taken": an order's or the castle's need was already filled, or the trader's quota bought ("needs no
+# more", "buys no more", "castle level 1 is already complete"); "no_actions": no actions left; "cannot_afford": not
+# enough goods or coin for a build, upgrade, gift, delivery or sale, or only by crossing your reserves; "listing": the
+# listing to take from is missing or empty; "broken": a condition or argument read a missing or broken signal;
+# "other": everything else (evaluation budget, bad arguments, closed orders and traders, write errors, ...).
+REFUSAL_REASONS = ("taken", "no_actions", "cannot_afford", "listing", "broken", "other")
+_REASON_TEXTS = (
+    ("taken", re.compile(r" needs no more | buys no more |^castle level 1 is already complete$")),
+    ("no_actions", re.compile(r"^no actions left$")),
+    ("cannot_afford", re.compile(r"^not enough to (build|upgrade) |^you have less than |^you have no "
+                                 r"|would cross your reserves$")),
+    ("listing", re.compile(r" has no listing for |'s \S+ listing has nothing available$")),
+    ("broken", re.compile(r"depends on a missing or broken signal$")),
+)
+
+
+def refusal_reason(reason):
+    """The REFUSAL_REASONS category of a failed firing's reason text."""
+    return next((cat for cat, pattern in _REASON_TEXTS if pattern.search(reason or "")), "other")
 
 
 def _note_problem(m, pid, name, day, entry, first):
     days = m.setdefault("refused", {}).setdefault(pid, [])
     if not days or days[-1] != day:
         days.append(day)
+    # one sorted day list per policy and reason, kept like the total's (one entry a day, for the whole game)
+    why = m.setdefault("refused_by_reason", {}).setdefault(pid, {}).setdefault(refusal_reason(entry.get("reason")), [])
+    if not why or why[-1] != day:
+        why.append(day)
     step = entry.get("failed_step")
     reason = (f"step {step}: " if step is not None else "") + (entry.get("reason") or entry["outcome"])
     key = _DIGITS.sub("#", reason)
@@ -2462,6 +2501,8 @@ def _settle(d, allowances):
                     raise BudgetExceeded("daily evaluation budget exceeded")
                 ctx.nodes_used += 1
                 arg = evaluate(step[2], ctx) if len(step) > 2 else None
+                if arg is MISSING:
+                    raise EvalError("signal write value depends on a missing or broken signal")
                 write_signal(d, seat, ctx.resolve_seat_name(owner), name, WRITE_OPS[verb], arg,
                              "policy", data["policy"], parent["eid"], step_index=idx)
                 data["steps_ok"] += 1

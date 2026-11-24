@@ -321,7 +321,8 @@ def test_the_type_check_is_charged_to_the_save(monkeypatch):
 
 def test_type_check_charges_reference_extraction_and_enforces_work_ceiling(monkeypatch):
     sigs = [{"name": "s_0", "kind": "latch"}] + [
-        {"name": f"s_{i}", "kind": "computed", "expr": ["sig", f"s_{i - 1}"]} for i in range(1, 16)
+        {"name": f"s_{i}", "kind": "computed", "expr": ["and", ["sig", f"s_{i - 1}"], True, True, True, True]}
+        for i in range(1, 16)
     ]
     state = E.resolve_day(E.open_day(save({A1: machine(sigs)})), {})[0]
     edit = {A1: machine([{"name": "other", "kind": "latch"}])}
@@ -330,17 +331,29 @@ def test_type_check_charges_reference_extraction_and_enforces_work_ceiling(monke
     monkeypatch.setattr(M, "check_types", lambda *a, **k: None)
     _, ev_skip = E.play_day(state, edit)
     work_skip = [e["data"]["eval_nodes"] for e in ev_skip if e["type"] == "machine_work"][0]
-    # Each of the 15 unsaved computed signals has a 2-node expr ["sig", ...]; ref extraction charges them all.
-    assert work_full - work_skip >= 30
+    # Each of the 15 unsaved computed signals has a 7-node expr; ref extraction charges them all.
+    assert work_full - work_skip >= 15 * 7
     monkeypatch.undo()
-    # The allowance is derived from program size (records x (2 + 2 x the seat's daily share)); with a share of 0
-    # it is 2 per record, which this edit's reference extraction alone exceeds.
+    # The allowance is derived from program size ((records + steps + expressions) x (3 + 3 x the seat's daily
+    # share)); with a share of 0 it is 3 per unit (31 units here: 93), which this edit's reference extraction of
+    # 15 x 7 nodes alone exceeds.
     # Changing s_0's kind re-checks the whole chain of 15 computed signals that read it (references, then types).
     # Validate with the real share, then check types with a share of 0, so only the type check's own allowance binds.
     changes = {"signals": M.validate_signal_patch(state, A1, {"set": [{"name": "s_0", "kind": "counter"}]})}
     monkeypatch.setattr(M, "seat_node_budget", lambda state_or_n: 0)
     with pytest.raises(M.InvalidMachine, match="type-check allowance"):
         M.check_types(state, A1, changes)
+
+
+def test_one_new_policy_with_three_large_expressions_is_not_refused():
+    """Neon, second review (Minor): a policy holds several expressions, each capped at the seat's daily share, so
+    the allowance counts expressions, not records (one record x (2 + 2 x share) refused this save)."""
+    share = M.seat_node_budget(game())
+    big = ["+", *[1] * (share * 9 // 10)]                         # 90% of the share, a valid integer expression
+    policy = {"name": "big", "when": [">", big, 0], "do": [["give", A2, "bread", big], ["give", A3, "bread", big]]}
+    state = save({A1: machine([], [policy])})
+    assert refusals(state, A1) == []
+    assert state["seat"][A1]["auto"]["machine"]["pending_patch"] is not None
 
 
 # ---------------------------------------------------------------- 3. runtime breaks wake the owner
@@ -501,6 +514,139 @@ def test_refused_operators_use_binary_search_on_sorted_day_lists():
     assert M.evaluate(["refused_all", 10], ctx) == 10             # days 90..99
     assert days.reads < 40                                        # O(log D), not O(D) linear scans (would be 200)
     assert M.evaluate(["refused", "p1", 200], ctx) == 99          # days 1..99 (excludes today)
+
+
+REASONS = M.REFUSAL_REASONS
+
+
+def by_reason(policies, state=None, pre=None):
+    """Save one computed signal per reason (n_<reason>) plus the total, with `policies`; play days 2 and 3 and return
+    the signal values on day 3 (they count day 2's refusals)."""
+    sigs = [{"name": f"n_{r}", "kind": "computed", "expr": ["refused_all", 1, r]} for r in REASONS]
+    sigs.append({"name": "total", "kind": "computed", "expr": ["refused_all", 1]})
+    state = E.play_day(state or machines_game(), {A1: machine(sigs + (pre or []), policies)})[0]
+    assert refusals(state) == []
+    for _ in (2, 3):
+        state = E.resolve_day(E.open_day(state), {})[0]
+    return values(state, A1), state
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("o3 needs no more bread", "taken"),
+    ("castle level 1 needs no more timber", "taken"),
+    ("castle level 1 is already complete", "taken"),
+    ("t2 buys no more cloth today", "taken"),
+    ("no actions left", "no_actions"),
+    ("not enough to build a kiln: it needs 6 timber", "cannot_afford"),
+    ("not enough to upgrade b4: it needs 3 brick", "cannot_afford"),
+    ("you have less than 50 furniture", "cannot_afford"),
+    ("giving 4 bread would cross your reserves", "cannot_afford"),
+    ("building a kiln would cross your reserves", "cannot_afford"),
+    ("you have no bread", "cannot_afford"),
+    ("you have no spare cloth", "cannot_afford"),
+    ("Agent-2 has no listing for bread", "listing"),
+    ("Agent-2's bread listing has nothing available", "listing"),
+    ("condition depends on a missing or broken signal", "broken"),
+    ("action argument depends on a missing or broken signal", "broken"),
+    ("signal write value depends on a missing or broken signal", "broken"),
+    ("no open order 'o9'", "other"),
+    ("no trader 't1' is buying today", "other"),
+    ("daily evaluation budget exceeded", "other"),
+    ("exceeded evaluation budget of 40 nodes", "other"),
+    ("conflicting writes to Agent-1/s1", "other"),
+    ("b2 is already at level 3", "other"),
+    ("", "other"),
+    (None, "other"),
+])
+def test_each_engine_refusal_text_has_one_reason(text, reason):
+    assert M.refusal_reason(text) == reason
+
+
+def test_a_lost_delivery_race_counts_as_taken_for_the_loser_only():
+    deliver = {"name": "deliver_bread", "when": ["exists", ["first_order", "bread"]],
+               "do": [["deliver", ["first_order", "bread"], "bread",
+                       ["order_needs", ["first_order", "bread"], "bread"]]]}
+    sigs = [{"name": "lost", "kind": "computed", "expr": ["refused_all", 1, "taken"]},
+            {"name": "lost_p", "kind": "computed", "expr": ["refused", "deliver_bread", 1, "taken"]},
+            {"name": "short", "kind": "computed", "expr": ["refused_all", 1, "no_actions"]},
+            {"name": "total", "kind": "computed", "expr": ["refused_all", 1]}]
+    state = machines_game()
+    for s in (A2, A3):
+        state["seat"][s]["stock"]["bread"] = 60
+    state = E.play_day(state, {A2: machine(sigs, [deliver]), A3: machine(sigs, [deliver])})[0]
+    assert refusals(state) == []
+    opened = E.open_day(state)
+    opened["today"]["order"] = [A2, A3, A1, A4]                   # A2's policy runs first and fills the order
+    state, events = E.resolve_day(opened, {})
+    lost = [e["data"] for e in events if e["type"] == "policy_fired" and e["seat"] == A3]
+    assert [(f["outcome"], "needs no more bread" in f["reason"]) for f in lost] == [("refused", True)]
+    assert state["seat"][A3]["auto"]["machine"]["refused_by_reason"] == {"p1": {"taken": [2]}}
+    state = E.resolve_day(E.open_day(state), {})[0]               # day 3 reads day 2
+    assert values(state, A3) == {"lost": 1, "lost_p": 1, "short": 0, "total": 1}
+    assert values(state, A2) == {"lost": 0, "lost_p": 0, "short": 0, "total": 0}
+
+
+def test_an_action_budget_overflow_counts_as_no_actions():
+    gives = [{"name": f"give_{i}", "when": True, "do": [["give", A2, "timber", 1]]} for i in range(7)]
+    got, state = by_reason(gives, pre=[{"name": "give_5_short", "kind": "computed",
+                                        "expr": ["refused", "give_5", 1, "no_actions"]}])
+    assert got == {**{f"n_{r}": 0 for r in REASONS}, "n_no_actions": 2, "total": 2, "give_5_short": 1}
+
+
+def test_each_reason_counts_its_own_refusals_and_they_add_up_to_the_total():
+    boom = {"name": "boom", "kind": "computed", "expr": [">", ["//", 1, ["-", ["day"], ["day"]]], 0]}
+    held = {"name": "held", "kind": "latch"}
+    policies = [{"name": "too_much", "when": True, "do": GIVE_TOO_MUCH},                     # cannot_afford
+                {"name": "no_listing", "when": True, "do": [["take", A2, "bread", 1]]},       # listing
+                {"name": "on_boom", "when": ["sig", "boom"], "do": [["post", "x"]]},          # broken (condition)
+                {"name": "copy_boom", "when": True, "do": [["set_signal", "held", ["sig", "boom"]]]},  # broken (write)
+                {"name": "gone", "when": True, "do": [["deliver", "o99", "bread", 1]]}]       # other
+    got, state = by_reason(policies, pre=[boom, held])
+    assert got == {"n_taken": 0, "n_no_actions": 0, "n_cannot_afford": 1, "n_listing": 1, "n_broken": 2,
+                   "n_other": 1, "total": 5, "boom": None, "held": False}
+    m = state["seat"][A1]["auto"]["machine"]
+    assert sum(len(days) for cats in m["refused_by_reason"].values() for days in cats.values()) == \
+        sum(len(days) for days in m["refused"].values())                  # one reason per refused policy and day
+    assert all(len(cats) == 1 for cats in m["refused_by_reason"].values())
+
+
+@pytest.mark.parametrize("expr,why", [
+    (["refused_all", 1, "race"], 'refused_all: the reason must be one of "taken", "no_actions", "cannot_afford", '
+                                 '"listing", "broken", "other" as literal text, got "race"'),
+    (["refused", "p1", 1, "Taken"], 'refused: the reason must be one of "taken", "no_actions", "cannot_afford", '
+                                    '"listing", "broken", "other" as literal text, got "Taken"'),
+    (["refused_all", 1, ["if", True, "taken", "other"]], 'refused_all: the reason must be one of "taken", '
+                                                         '"no_actions", "cannot_afford", "listing", "broken", "other" as '
+                                                         'literal text, got ["if",true,"taken","other"]'),
+    (["refused_all", 1, 2], 'refused_all: the reason must be one of "taken", "no_actions", "cannot_afford", '
+                            '"listing", "broken", "other" as literal text, got 2'),
+    (["refused_all", 0, "taken"], "refused_all: days must be at least 1"),
+    (["refused_all", 1, "taken", "other"], "refused_all takes 1 to 2 argument(s), got 3"),
+])
+def test_an_unknown_or_computed_reason_is_refused_at_save(expr, why):
+    state = save({A1: machine([{"name": "x", "kind": "computed", "expr": [">", expr, 1]}])})
+    assert refusals(state, A1) == [f"refused machine: computed signal 'x': {why}"]
+    assert state["seat"][A1]["auto"]["machine"]["pending_patch"] is None
+
+
+def test_the_total_without_a_reason_is_unchanged_by_reasons():
+    state = E.open_day(machines_game(days=200))
+    state["day"] = 50
+    m = state["seat"][A1]["auto"]["machine"]
+    m["refused"] = {"p1": [10, 20, 30, 40], "p2": [20, 45]}
+    m["refused_by_reason"] = {"p1": {"taken": [10, 30], "no_actions": [20, 40]}, "p2": {"other": [20, 45]}}
+    ctx = M.EvalContext(state, A1)
+    assert M.evaluate(["refused_all", 30], ctx) == 5              # days 20..49: p1 20, 30, 40 and p2 20, 45
+    assert M.evaluate(["refused_all", 30, "taken"], ctx) == 1
+    assert M.evaluate(["refused_all", 30, "no_actions"], ctx) == 2
+    assert M.evaluate(["refused_all", 30, "other"], ctx) == 2
+    assert M.evaluate(["refused_all", 30, "broken"], ctx) == 0
+    assert M.evaluate(["refused", "p1", 49], ctx) == 4
+    assert M.evaluate(["refused", "p1", 49, "taken"], ctx) == 2
+    assert M.evaluate(["refused", "p2", 49, "taken"], ctx) == 0
+    del m["refused_by_reason"]                                    # a machine saved before reasons: zero, not an error
+    assert M.evaluate(["refused_all", 30, "taken"], ctx) == 0
+    assert M.evaluate(["refused_all", 30], ctx) == 5
 
 
 def problems(wake):

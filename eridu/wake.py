@@ -140,6 +140,8 @@ MANUAL_EXAMPLES = {
     "fund_a2": {"name": "fund_a2", "when": ["sig", "Agent-2", "need_compute"], "do": [["compute", "Agent-2", 2]]},
     "failing": {"name": "failing", "kind": "computed", "expr": [">", ["refused_all", 1], 3]},
     "wake_failing": {"signals": ["failing"], "from": "any", "source": "any"},
+    "lost_races": {"name": "lost_races", "kind": "computed", "expr": [">", ["refused_all", 1, "taken"], 2]},
+    "wake_races": {"signals": ["lost_races"], "from": "any", "source": "any"},
 }
 
 
@@ -246,7 +248,10 @@ def _manual_machines(sw):
     castle_target = '|"castle"' if halls_on else ""
     failing = (f'\n7. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
                f' than 3 of your policy firings were refused yesterday. The wake policy {j["wake_failing"]} wakes you'
-               ' at the next open after it turns on.' if sw.get("sleep") else "")
+               ' at the next open after it turns on. To wake on lost races only, count one reason:'
+               f' {j["lost_races"]} turns on when more than 2 firings were refused yesterday because the order, the'
+               f" castle's need or the trader's quota was already taken, and {j['wake_races']} wakes you for it."
+               if sw.get("sleep") else "")
     effort = " That wake runs at your wake policy's effort\n(low if it sets none)." if sw.get("thrift") else ""
     broke_wake = ("\nIf you are asleep when a signal of yours breaks, you are woken at the next open: once for that break, not"
                   "\nagain on each day it stays broken. A refused policy does not wake you." + effort
@@ -314,8 +319,10 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
 - Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
 - Your program's refusals (yesterday and earlier days, never today; days is at least 1; the game keeps every day):
-  ["refused", policy, days] (on how many of the last days days your policy, by name or ID, was refused or stopped
-  part-way), ["refused_all", days] (the same, added up over all your policies).
+  ["refused", policy, days, reason?] (on how many of the last days days your policy, by name or ID, was refused or
+  stopped part-way), ["refused_all", days, reason?] (the same, added up over all your policies). A literal reason
+  counts one cause: "taken" (someone filled the need or bought the quota first), "no_actions", "cannot_afford",
+  "listing", "broken" or "other".
 
 POLICIES ("settings.machine.policies": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
 Each policy: {{"id"?: "p1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
@@ -508,7 +515,7 @@ Effort guidance:
 Choosing effort wisely for yourself & other agents is a major daily goal. (Warning: agents that only wake in low effort tend to choose low despite higher reasoning being beneficial).
 sleeping = A good option when wakes would not allow you to create value that day,
 Low = good for routine wakes when you are confident higher reasoning wouldn't benefit you, medium = best overall option, balancing compute and capability,
-high = gives an advantage in difficult phases when large systems are being set up or big decisions are made."""
+high = gives an advantage in difficult phases when large systems are being set up or big decisions are made. It is recommended when writing or rewriting important policies."""
     if sw.get("transfers"):
         text += ('\nImportant: Compute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send'
                  f' credits you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')

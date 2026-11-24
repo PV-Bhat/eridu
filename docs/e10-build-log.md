@@ -320,3 +320,17 @@ Regression tests cover next-morning message wakes, free check-ins and scheduled 
 ### Noticed, not fixed
 
 No other bugs found in this pass.
+
+## Final loop (after hydrogen-machines-01)
+
+- Agent-supplied rule and signal IDs can supply a missing name. An explicit name wins. The wake log reports the engine ID.
+- The wake and catalog show yesterday's settled values, including pulses and rises. The machine manual drops the legacy flag deduplication and two-day policy wake cooldown.
+- Wake rules check the signals that will exist after the edit. A refused signal write stops later writes in the rule. Write targets settle in step order, so an edit that creates a circular write order is refused on save.
+- A sleep rule preserves a pending policy wake whether the seat is awake or asleep.
+
+Regression tests cover all six fixes. `python -m pytest -q tests` passed all 549 tests. Verification used bots and mocks.
+
+### Noticed, not fixed
+
+- A read in a positive signal loop can still point to yesterday's event.
+- The viewer still omits policy-triggered wakes from its rule-wake count and misses trace links for machine signal wakes.

@@ -97,6 +97,21 @@ class TestRepeatingSleep(unittest.TestCase):
         gate = next(e["data"] for e in events if e["type"] == "wake_gate" and e["seat"] == "Agent-1")
         self.assertEqual(gate, {"woke": True, "cause": "policy:Agent-1/r1"})
 
+    def test_later_sleep_rule_keeps_a_policy_wake_queued_while_awake(self):
+        seat = "Agent-1"
+        rules = [
+            {"name": "wake_next", "do": [["wake", "high"]]},
+            {"name": "sleep_next", "do": [["sleep", "rule"]]},
+        ]
+        state, _ = play_day(game(), {seat: {"settings": {"machine": {"rules": {"set": rules}}}}})
+        state, events = play_day(state)
+        self.assertTrue(state["seat"][seat]["auto"]["awake"])
+        scheduled, = [e for e in events if e["type"] == "wake_scheduled"]
+        opened = E.open_day(state)
+        self.assertIn(seat, opened["today"]["awake"])
+        self.assertEqual(opened["seat"][seat]["auto"]["wake_effort"], "high")
+        self.assertEqual(scheduled["data"]["rule"], f"{seat}/r1")
+
 
 class TestMachineActionsAndControl(unittest.TestCase):
     def test_build_upgrade_demolish_list_priority_by_type_and_else(self):

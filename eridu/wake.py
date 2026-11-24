@@ -182,9 +182,11 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
 
 RULES ("settings.machine.rules": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
 Each rule: {{"id"?: "r1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
+The engine assigns rule IDs. Refer to a rule by its name or ID.
 Manual actions run first. The machine takes one snapshot of the economy. Rules and signals then settle
 across all seats. A rule fires once at most. Its else runs only when no remaining writer can change the result.
-Signal writes take effect during settling. Other steps wait in a queue. Seats take their seeded turns, and each
+Signal writes take effect during settling. A refused write stops later writes from that rule. Other steps wait in a
+queue. Seats take their seeded turns, and each
 seat follows its rule order. The engine checks each queued step when it runs. A refusal stops that rule's
 remaining queued steps. Its signal write still counts even if its gift fails. Check next day with prev or your stock.
 Production follows the queue. A wake rule checks today's rises at tomorrow's open.
@@ -263,9 +265,12 @@ would name a signal that does not exist, all three are refused.""")
 Policies and inbox signals read tags, never text.""" + (" A group message may carry offer, status or alert, never"
                    " request: a request goes to one seat." if sw.get("groups") else ""))
     if sw.get("flags"):
-        out.append(f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
+        flags = f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
 raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
-them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.""")
+them with flag signals."""
+        if not sw.get("machines"):
+            flags += " A policy whose signal reads a flag fires at most once each time that flag changes."
+        out.append(flags)
     if sw.get("sleep"):
         going = ["your buildings produce", "your houses eat", "your listings stay open"]
         if sw.get("flags"):
@@ -293,8 +298,10 @@ missed."""
             text += f""" Your wake rule starts as {{"signals": [], "from": "any", "source": "any", "effort": "low"}}: any direct{group}
 message sent on or after your first day of sleep wakes you. "from" may also be "any". "effort" sets the effort of a
 wake the rule causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
-"from": []; "wake_rule": null turns off every early wake. A policy message cannot wake you within
-{A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."""
+"from": []; "wake_rule": null turns off every early wake."""
+            if not sw.get("machines"):
+                text += f" A policy message cannot wake you within\n{A.RULE_WAKE_COOLDOWN} days after one did."
+            text += f" After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."
         out.append(text)
     if sw.get("compute") and sw.get("value_first"):
         out.append(_manual_compute_value_first(sw))
@@ -626,16 +633,17 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
     """Deterministic single-line summary of one E10 machine signal (used in wake rendering and audit span proofs).
     `readers` is an optional `M.reader_index(state)` shared by every line of one wake."""
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
+    settled = sig.get("yesterday", sig)
     pub = f"{owner}/{sid}" if external else sid
     head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
     if sig["broken"]:
         val_part = f"BROKEN ({sig['error']})"
     else:
-        val_part = _fmt_val(sig["value"])
+        val_part = _fmt_val(settled["value"])
     parts = [f"{head} = {val_part}"]
-    if sig["prev_value"] is not None:
-        parts.append(f"prev={_fmt_val(sig['prev_value'])}")
-    if sig["rose"]:
+    if settled["prev_value"] is not None:
+        parts.append(f"prev={_fmt_val(settled['prev_value'])}")
+    if settled["rose"]:
         parts.append("ROSE")
     if sig["kind"] != "computed" and sig["last_write_day"]:
         parts.append(f"written d{sig['last_write_day']}")
@@ -741,8 +749,11 @@ def render_lookup(state, seat, targets, base_wake):
 
 def machine_catalog_line(state, owner, sid):
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
-    val = "BROKEN" if sig["broken"] else _fmt_val(sig["value"])
-    return f"{owner}/{sid} ({sig['name']}) [{sig['kind']} v{sig['version']}] = {val}" + (" ROSE" if sig["rose"] else "")
+    settled = sig.get("yesterday", sig)
+    val = "BROKEN" if sig["broken"] else _fmt_val(settled["value"])
+    rise = " ROSE" if settled["rose"] else ""
+    prev = f"; prev={_fmt_val(settled['prev_value'])}" if settled["prev_value"] is not None else ""
+    return f"{owner}/{sid} ({sig['name']}) [{sig['kind']} v{sig['version']}] = {val}{rise}{prev}"
 
 
 def render(state, seat, history=()):

@@ -11,6 +11,61 @@ def rule(name, when, *steps, otherwise=()):
     return {"name": name, "when": when, "do": list(steps), "else": list(otherwise)}
 
 
+def test_agent_ids_keep_the_machine_edit_and_report_engine_ids():
+    a, b = SEATS[:2]
+    signals = [
+        {"id": "low_bread", "kind": "latch"},
+        {"id": "s99", "name": "ping", "kind": "pulse"},
+    ]
+    rules = [
+        {"id": "staff_order", "do": [["post", "staff rule ran"]]},
+        {"id": "r99", "name": "share_bread", "do": [["give", b, "bread", 1]]},
+        {"id": "r3", "do": [["post", "third rule"]]},
+    ]
+    state, _ = E.play_day(game(), {a: machine(signals, rules)})
+    opened = E.open_day(state)
+    prompt = wake.render(opened, a).prompt
+    for kind, name, key in (("signal", "low_bread", "s1"), ("signal", "ping", "s2"),
+                            ("rule", "staff_order", "r1"), ("rule", "share_bread", "r2"), ("rule", "r3", "r3")):
+        assert f"{kind} {name} uses engine ID {key}" in prompt
+        resolve = M.resolve_signal if kind == "signal" else M.resolve_rule
+        assert resolve(opened, a, name)[0] == key
+    assert "refused machine" not in prompt
+    state, events = E.resolve_day(opened, {a: machine(
+        [{"id": "s1", "name": "renamed_signal", "kind": "latch"}],
+        [{"id": "r1", "name": "renamed_rule", "do": [["post", "updated rule"]]}],
+    )})
+    assert any(e["type"] == "policy_fired" and e["data"]["name"] == "share_bread"
+               and e["data"]["outcome"] == "applied" for e in events)
+    opened = E.open_day(state)
+    for key, name, resolve in (("s1", "renamed_signal", M.resolve_signal), ("r1", "renamed_rule", M.resolve_rule)):
+        resolved, record = resolve(opened, a, name)
+        assert resolved == key and record["version"] == 2
+
+
+def test_wake_and_catalog_show_yesterdays_settled_signals():
+    a, b = SEATS[:2]
+    state, _ = E.play_day(game(), {a: machine([
+        {"name": "alert", "kind": "latch"}, {"name": "ping", "kind": "pulse"},
+    ])})
+    state, _ = E.play_day(state, {})
+    state, _ = E.play_day(state, {a: {"settings": {"machine": {"write": [
+        {"signal": "alert", "op": "set", "value": True}, {"signal": "ping", "op": "pulse"},
+    ]}}}})
+    opened = E.open_day(state)
+    own = wake.render(opened, a).prompt
+    catalog = wake.render(opened, b).prompt
+    assert "signal s1 (alert) [latch v1] = true; prev=false; ROSE" in own
+    assert "signal s2 (ping) [pulse v1] = true; prev=false; ROSE" in own
+    assert f"{a}/s1 (alert) [latch v1] = true ROSE; prev=false" in catalog
+    assert f"{a}/s2 (ping) [pulse v1] = true ROSE; prev=false" in catalog
+    pulse = M.resolve_signal(opened, a, "ping")[1]
+    assert pulse["value"] is False and pulse["prev_value"] is True and pulse["rose"] is False
+    state, _ = E.resolve_day(opened, {})
+    catalog = wake.render(E.open_day(state), b).prompt
+    assert f"{a}/s2 (ping) [pulse v1] = false; prev=true" in catalog
+
+
 @pytest.mark.parametrize("level_args,bricks,expected", [
     ([], 1, False), ([], 2, True), ([2], 5, False), ([2], 6, True),
 ])
@@ -61,6 +116,29 @@ def test_wake_rule_wakes_on_own_machine_signal_rise(ref, pending):
     wake_event = next(e for e in opened["today"]["events"] if e["type"] == "wake_gate" and e["seat"] == seat)
     assert wake_event["data"] == {"woke": True, "cause": f"rule:signal:{seat}/s1"}
     assert wake_event["cause_eid"] == rise["eid"]
+
+
+@pytest.mark.parametrize("edit,ref,accepted", [
+    ("remove", "old", False), ("remove", "s1", False), ("rename", "old", False),
+    ("rename", "new", True), ("rename", "s1", True),
+])
+def test_wake_rule_uses_projected_signals(edit, ref, accepted):
+    seat = SEATS[0]
+    state, _ = E.play_day(game(), {seat: machine([{"name": "old", "kind": "latch"}])})
+    patch = {"remove": ["old"]} if edit == "remove" else {
+        "set": [{"id": "s1", "name": "new", "kind": "latch"}],
+    }
+    settings = {"machine": {"signals": patch}, "wake_rule": {"signals": [ref]}}
+    state, events = E.play_day(state, {seat: {"settings": settings}})
+    refused = [e for e in events if e["type"] == "settings_changed" and e["data"]["which"] == "wake_rule"]
+    assert bool(refused) is not accepted
+    opened = E.open_day(state)
+    assert M.resolve_signal(opened, seat, "old")[0] is None
+    assert M.resolve_signal(opened, seat, "new")[0] == ("s1" if edit == "rename" else None)
+    if accepted:
+        assert opened["seat"][seat]["auto"]["wake_rule"]["signals"] == [ref]
+    else:
+        assert refused[0]["data"]["accepted"] is False
 
 
 def test_positive_loop_uses_least_fixed_point_and_final_else():
@@ -120,6 +198,51 @@ def test_refused_signal_write_stops_queued_gift(initial, verb, first, second, re
     for data in fired.values():
         assert (data["outcome"], data["failed_step"], data["steps_ok"]) == ("refused", 0, 0)
         assert data["reason"].startswith(reason)
+
+
+@pytest.mark.parametrize("initial,verb,first,second,reason", [
+    (0, "set_signal", 5, 9, "conflicting writes"),
+    (M.INT_BOUND, "add_signal", 1, 1, "counter exceeds safe integer bound"),
+])
+@pytest.mark.parametrize("pulse", ["aaa_done", "zzz_done"])
+def test_refused_signal_write_does_not_pulse_or_trigger_readers(initial, verb, first, second, reason, pulse):
+    a, b = SEATS[:2]
+    state, _ = E.play_day(game(), {
+        a: machine([
+            {"name": "counter", "kind": "counter", "initial": initial}, {"name": pulse, "kind": "pulse"},
+        ], [
+            rule("first", True, [verb, "counter", first]),
+            rule("second", False, ["post", "unused"],
+                 otherwise=[[verb, "counter", second], ["pulse", pulse]]),
+        ]),
+        b: machine([{"name": "seen", "kind": "computed", "expr": ["sig", a, pulse]}],
+                   [rule("follow", ["sig", "seen"], ["post", "unexpected pulse"])]),
+    })
+    state, events = E.play_day(state, {})
+
+    assert M.resolve_signal(state, a, pulse)[1]["value"] is False
+    assert M.resolve_signal(state, b, "seen")[1]["value"] is False
+    assert not any(e["type"] == "signal_written" or
+                   (e["type"] == "policy_fired" and e["seat"] == b) for e in events)
+    fired = {e["data"]["name"]: e["data"] for e in events if e["type"] == "policy_fired"}
+    assert set(fired) == {"first", "second"}
+    assert (fired["second"]["outcome"], fired["second"]["failed_step"], fired["second"]["steps_ok"]) == (
+        "refused", 0, 0,
+    )
+    assert fired["second"]["reason"].startswith(reason)
+    assert fired["second"]["eval_nodes"] == 4
+
+
+def test_successful_signal_write_allows_the_next_write():
+    seat = SEATS[0]
+    state, _ = E.play_day(game(), {seat: machine([
+        {"name": "count", "kind": "counter"}, {"name": "aaa_done", "kind": "pulse"},
+    ], [rule("both", True, ["add_signal", "count", 2], ["pulse", "aaa_done"])])})
+    state, events = E.play_day(state, {})
+    assert M.resolve_signal(state, seat, "count")[1]["value"] == 2
+    assert M.resolve_signal(state, seat, "aaa_done")[1]["value"] is True
+    fired, = [e["data"] for e in events if e["type"] == "policy_fired"]
+    assert (fired["outcome"], fired["steps_ok"]) == ("applied", 2)
 
 
 @pytest.mark.parametrize("op,value,expected,conflict", [("add", 1, 6, False), ("add", 2, 7, False), ("set", 5, 3, True)])

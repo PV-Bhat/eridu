@@ -512,15 +512,14 @@ def _auto_settings(d, seat, settings):
                 sigs = r.get("signals", []) or []
                 if sw.get("machines"):
                     m = a["machine"]
-                    active = m["signals"]
-                    refs = set(active) | {sig["name"] for sig in active.values()}
+                    projected_signals = m["signals"]
                     pending = (m["pending_patch"] or {}).get("signals")
                     if pending is not None:
-                        projected = {**m, "signals": dict(active)}
+                        projected = {**m, "signals": dict(projected_signals)}
                         view = {"seat": {seat: {"auto": {"machine": projected}}}}
                         M.apply_signal_patch(view, seat, pending)
-                        refs.update(projected["signals"])
-                        refs.update(sig["name"] for sig in projected["signals"].values())
+                        projected_signals = projected["signals"]
+                    refs = set(projected_signals) | {sig["name"] for sig in projected_signals.values()}
                 else:
                     refs = {x["id"] for x in signals}
                 if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in refs for x in sigs)

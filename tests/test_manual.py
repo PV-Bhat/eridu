@@ -52,6 +52,16 @@ class TestManualText(unittest.TestCase):
         self.assertIn("The sleep starts even if the signals or policies in that reply are refused", m)
         self.assertIn("Any wake ends your sleep", m)
 
+    def test_machine_manual_omits_legacy_flag_dedup_and_wake_cooldown(self):
+        legacy = " ".join(W.manual(THRIFT).split())
+        machines = " ".join(W.manual({**THRIFT, "machines": True}).split())
+        for clause in ("A policy whose signal reads a flag fires at most once each time that flag changes.",
+                       "A policy message cannot wake you within 2 days after one did."):
+            self.assertIn(clause, legacy)
+            self.assertNotIn(clause, machines)
+        self.assertIn("After 10 days asleep in a row you get one free low-effort wake", machines)
+        self.assertIn("The engine assigns rule IDs. Refer to a rule by its name or ID.", machines)
+
     def test_every_reply_field_is_placed(self):
         m = W.manual(THRIFT)
         self.assertIn('Top level: "actions", "settings", "messages", "post", "sleep", "effort", "compute".', m)

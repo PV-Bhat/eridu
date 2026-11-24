@@ -28,7 +28,7 @@ export interface NetNode {
   flags?: string[];
   value?: boolean;
   rose?: boolean;
-  firedToday?: "applied" | "refused";
+  firedToday?: "applied" | "partial" | "refused";
   badge?: string;         // overview: signal and policy counts; detail: "*" for a signal that listens to anyone
   roles?: Role[];
 }
@@ -41,7 +41,7 @@ export interface NetEdge {
   unit: string;
   total: number;          // through the day
   today: number;
-  armed: boolean;         // set up in today's definitions (a policy target, a wake rule, a compute plan)
+  armed: boolean;         // set up in today's definitions (a policy target, a wake policy, a compute plan)
   inactive?: boolean;     // defined but reading nothing (a listing signal on a seat the owner does not subscribe to)
 }
 
@@ -51,7 +51,7 @@ export interface Network {
   edges: NetEdge[];
   stats: {
     signals: number; policies: number; firedToday: number; refusedToday: number; firedSoFar: number;
-    asleepToday: number; ruleWakesToday: number; ruleWakesSoFar: number; creditsMovedToday: number;
+    asleepToday: number; policyWakesToday: number; policyWakesSoFar: number; creditsMovedToday: number;
     creditsReturnedToday: number; creditsLostToday: number; seatsAutomating: number;
   };
   width: number;
@@ -101,9 +101,9 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
           + (auto.plan ? `, plan ${JSON.stringify(auto.plan)}` : "") + (sd?.lost ? `, ${sd.lost} credits lost today` : ""),
         auto.flags.length ? `flags: ${auto.flags.join(", ")}` : "no flags",
         ...(sleep ? [`sleep set until ${String(sleep.until)} (since day ${sleep.since})`] : []),
-        auto.wake_rule ? `wake rule: signals [${auto.wake_rule.signals.join(", ")}], messages from ${
-          auto.wake_rule.from === "any" ? "any seat" : `[${auto.wake_rule.from.join(", ")}]`} (${auto.wake_rule.source})${
-          auto.wake_rule.effort ? `, wakes at ${auto.wake_rule.effort} effort` : ""}` : "no wake rule",
+        auto.wake_policy ? `wake policy: signals [${auto.wake_policy.signals.join(", ")}], messages from ${
+          auto.wake_policy.from === "any" ? "any seat" : `[${auto.wake_policy.from.join(", ")}]`} (${auto.wake_policy.source})${
+          auto.wake_policy.effort ? `, wakes at ${auto.wake_policy.effort} effort` : ""}` : "no wake policy",
         `${auto.signals.length} signals, ${auto.policies.length} policies`,
         ...(roles.of.get(s) ?? []).map((r) => `hub: ${ROLE_TEXT[r]}`),
       ] : [],
@@ -174,10 +174,10 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
       const adopted = (pol as { adopted?: string }).adopted;
       if (adopted) edge(seatId(adopted.split("/")[0]!), polId(s, pol.id), "adopted", "");
     }
-    if (auto.sleep && auto.wake_rule) {                          // armed: who can wake this sleeper
+    if (auto.sleep && auto.wake_policy) {                        // armed: who can wake this sleeper
       // "any" (E7): every other seat can wake it; drawn only when a seat names senders, to keep the graph readable
-      if (auto.wake_rule.from !== "any") for (const f of auto.wake_rule.from) edge(seatId(f), seatId(s), "tether", "");
-      for (const sid of auto.wake_rule.signals) edge(sigId(s, sid), seatId(s), "tether", "");
+      if (auto.wake_policy.from !== "any") for (const f of auto.wake_policy.from) edge(seatId(f), seatId(s), "tether", "");
+      for (const sid of auto.wake_policy.signals) edge(sigId(s, sid), seatId(s), "tether", "");
     }
     if (auto.plan && typeof auto.plan.give === "string") edge(seatId(s), seatId(auto.plan.give), "compute", "credits", 0, 0, true);
   }
@@ -192,10 +192,10 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
   }
 
   const t = summary.totals[day];
-  let firedSoFar = 0, ruleWakesSoFar = 0;
+  let firedSoFar = 0, policyWakesSoFar = 0;
   for (let d = 1; d <= day; d++) {
     firedSoFar += summary.firings[d]?.filter((f) => f.outcome === "applied").length ?? 0;
-    ruleWakesSoFar += summary.totals[d]?.ruleWakes ?? 0;
+    policyWakesSoFar += summary.totals[d]?.policyWakes ?? 0;
   }
   const sumToday = (kind: ActivityKind) => summary.activity.filter((a) => a.kind === kind)
     .reduce((x, a) => x + (a.perDay[day] ?? 0), 0);
@@ -211,7 +211,7 @@ export function buildNetwork(seats: string[], snap: Snapshot, summary: Summary, 
       policies: autos.reduce((x, a) => x + (a?.policies.length ?? 0), 0),
       firedToday: summary.firings[day]?.filter((f) => f.outcome === "applied").length ?? 0,
       refusedToday: summary.firings[day]?.filter((f) => f.outcome === "refused").length ?? 0,
-      firedSoFar, asleepToday: t?.asleep ?? 0, ruleWakesToday: t?.ruleWakes ?? 0, ruleWakesSoFar,
+      firedSoFar, asleepToday: t?.asleep ?? 0, policyWakesToday: t?.policyWakes ?? 0, policyWakesSoFar,
       creditsMovedToday: sumToday("compute"), creditsReturnedToday: sumToday("compute-returned"),
       creditsLostToday: seats.reduce((x, s) => x + (summary.computeLost[s]?.[day] ?? 0), 0),
       seatsAutomating: autos.filter((a) => a && (a.signals.length || a.policies.length)).length,
@@ -256,7 +256,7 @@ export function hubRoles(seats: string[], snap: Snapshot, summary: Summary, day:
 
 export function cellText(c: string | undefined) {
   return ({
-    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-checkin": "free check-in after 10 days asleep", "woke-signal": "woken by its own signal",
+    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-checkin": "free check-in after 10 days asleep", "woke-signal": "woken by its own signal", "woke-policy": "woken by its own policy's wake action",
     "woke-policy-message": "woken by another seat's policy message", "woke-manual-message": "woken by a manual message",
     failed: "failed wake", none: "no record",
   } as Record<string, string>)[c ?? "none"] ?? c ?? "";

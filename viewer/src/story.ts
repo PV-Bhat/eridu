@@ -2,7 +2,7 @@
 
 import type { ObserverEvent } from "./events.gen";
 import type { Run } from "./load";
-import { summarize, type Summary } from "./network/summary";
+import { isOn, programSize, summarize, type Chain, type ChainStep, type Summary } from "./network/summary";
 import type { Snapshot } from "./types";
 
 export interface RunData { snaps: Snapshot[]; summary: Summary }
@@ -18,7 +18,7 @@ export function loadAll(run: Run): Promise<RunData> {
       Promise.all(Array.from({ length: last }, (_, d) => run.dayEvents(d + 1))),
     ]).then(([snaps, ev]) => {
       const events: ObserverEvent[][] = [[], ...ev];
-      const summary = summarize(run.manifest.seats, snaps, events, run.manifest.reference_prices);
+      const summary = summarize(run.manifest.seats, snaps, events, run.manifest.reference_prices, run.manifest.switches);
       run.dropEvents();                         // the summary holds what the lenses need; other views refetch a day
       return { snaps, summary };
     });
@@ -30,10 +30,9 @@ export function loadAll(run: Run): Promise<RunData> {
 /** A sentence: plain text with seat names marked, so the view can set them apart. */
 export type Line = { parts: (string | { seat: string })[]; tone: "event" | "problem" };
 
-const policies = (s: Snapshot | undefined, seat: string) => s?.seats[seat]?.auto?.policies.length ?? 0;
-const toList = (to: unknown): string[] => (Array.isArray(to) ? to.map(String) : typeof to === "string" ? [to] : []);
+const policies = (s: Snapshot | undefined, seat: string) => programSize(s, seat).policies;
 
-/** What mattered on a day, most telling first: failures, wakes by another seat, rules firing, new rules, sleep, growth. */
+/** What mattered on a day, most telling first: failures, wakes by another seat, policies firing, new policies, sleep, growth. */
 export function story(data: RunData, day: number): Line[] {
   const { summary, snaps } = data;
   if (day < 1) return [{ parts: ["The settlement before its first day."], tone: "event" }];
@@ -46,30 +45,35 @@ export function story(data: RunData, day: number): Line[] {
   for (const [s, c] of cells) {
     if (lines.length >= 3) break;
     if ((c?.cell === "woke-policy-message" || c?.cell === "woke-manual-message") && c.wake?.by) {
-      lines.push({ parts: [{ seat: c.wake.by }, c.cell === "woke-policy-message" ? "'s rule woke " : " woke ", { seat: s },
+      lines.push({ parts: [{ seat: c.wake.by }, c.cell === "woke-policy-message" ? "'s policy woke " : " woke ", { seat: s },
         c.cell === "woke-policy-message" ? " with a message." : " with a message."], tone: "event" });
     }
   }
 
+  // the day's longest same-day chain across agents, in plain words (at most one such sentence)
+  const chain = summary.programs?.chains[day]?.[0];
+  if (chain && lines.length < 3) lines.push(chainLine(chain));
+  const told = new Set(chain?.steps.map((s) => s.eid) ?? []);
+
   const fired = (summary.firings[day] ?? []).filter((f) => f.outcome === "applied");
-  const gifts = fired.filter((f) => f.item && f.to);
+  const gifts = fired.filter((f) => f.item && f.to && !(f.eid && told.has(f.eid)));
   if (gifts.length && lines.length < 3) {
     const g = gifts[0]!;
     const more = gifts.length - 1;
-    lines.push({ parts: [{ seat: g.seat }, "'s rule ", g.do === "fill" ? "filled a request from " : "gave ", { seat: g.to! },
-      ` ${g.qty} ${g.item}`, more ? `, and ${more} more rule${more > 1 ? "s" : ""} moved goods.` : "."], tone: "event" });
+    lines.push({ parts: [{ seat: g.seat }, "'s policy ", g.do === "fill" ? "filled a request from " : "gave ", { seat: g.to! },
+      ` ${g.qty} ${g.item}`, more ? `, and ${more} more ${more > 1 ? "policies" : "policy"} moved goods.` : "."], tone: "event" });
   }
-  const sends = fired.filter((f) => f.do === "send");
+  const sends = fired.filter((f) => f.effects.some((x) => x.kind === "message"));
   if (sends.length && lines.length < 3) {
     const f = sends[0]!;
-    const to = toList(f.to);
-    lines.push({ parts: [{ seat: f.seat }, "'s rule sent a message", ...(to.length === 1 ? [" to ", { seat: to[0]! }] : []),
+    const to = [...new Set(f.effects.flatMap((x) => (x.kind === "message" && x.to !== "all" ? [x.to] : [])))];
+    lines.push({ parts: [{ seat: f.seat }, "'s policy sent a message", ...(to.length === 1 ? [" to ", { seat: to[0]! }] : []),
       sends.length > 1 ? `, ${sends.length - 1} more sent too.` : "."], tone: "event" });
   }
 
   const wrote = summary.seats.filter((s) => policies(snaps[day], s) > policies(snaps[day - 1], s));
   if (wrote.length && lines.length < 3) {
-    lines.push({ parts: [...names(wrote), ` wrote new rule${wrote.length > 1 || policies(snaps[day], wrote[0]!) - policies(snaps[day - 1], wrote[0]!) > 1 ? "s" : ""}.`], tone: "event" });
+    lines.push({ parts: [...names(wrote), ` wrote new ${wrote.length > 1 || policies(snaps[day], wrote[0]!) - policies(snaps[day - 1], wrote[0]!) > 1 ? "policies" : "policy"}.`], tone: "event" });
   }
 
   const asleep = cells.filter(([, c]) => c?.cell === "asleep").length;
@@ -102,6 +106,39 @@ export function story(data: RunData, day: number): Line[] {
 
   if (!lines.length) lines.push({ parts: ["A quiet day: nothing was traded, built or said."], tone: "event" });
   return lines.slice(0, 3);
+}
+
+/** A same-day chain in one sentence: "Agent-1's need_bread turned on and Agent-3's policy gave it 3 bread the same day." */
+export function chainLine(c: Chain): Line {
+  const first = c.steps[0]!;
+  const clauses: (string | { seat: string })[][] = [];
+  if (first.kind === "hand") clauses.push([{ seat: first.seat }, ` ${first.op === "clear" ? "cleared" : first.op === "pulse"
+    ? "pulsed" : first.op === "add" ? "added to" : "set"} its ${first.name} by hand`]);
+  else if (first.kind === "signal") clauses.push([{ seat: first.seat },
+    `'s ${first.name} ${first.rose ? "turned on" : isOn(first.value) ? "was on" : "was off"}`]);
+  for (const s of c.steps) if (s.kind === "firing") clauses.push([{ seat: s.seat }, "'s policy ", ...effectOf(s, first.seat)]);
+  const parts: (string | { seat: string })[] = [];
+  clauses.forEach((cl, i) => {
+    if (i) parts.push(i === clauses.length - 1 ? " and " : ", ");
+    parts.push(...cl);
+  });
+  parts.push(" the same day.");
+  return { parts, tone: "event" };
+}
+
+/** What a firing did, in a few words; the chain's first agent is "it". */
+function effectOf(s: ChainStep, first: string): (string | { seat: string })[] {
+  const f = s.firing;
+  const gift = f?.effects.find((x) => x.kind === "gift");
+  if (gift?.kind === "gift") return ["gave ", gift.to === first ? "it" : { seat: gift.to }, ` ${gift.qty} ${gift.item}`];
+  const out = f?.outflows?.[0];
+  if (out?.cause === "escrow_in") return [`delivered ${out.qty} ${out.item} to the castle`];
+  if (out?.cause === "sale") return [`sold ${out.qty} ${out.item}`];
+  if (f?.effects.some((x) => x.kind === "message")) return ["sent a message"];
+  const what: Record<string, string> = { post: "posted a notice", compute: "sent compute credits", build: "started a building",
+    upgrade: "started an upgrade", priority: "changed its work order", list: "listed goods", wake: "asked to wake",
+    sleep: "went to sleep", flag: "raised a flag", raise_flag: "raised a flag", clear_flag: "cleared a flag" };
+  return [what[f?.do ?? ""] ?? `ran ${s.name}`];
 }
 
 function names(seats: string[]): (string | { seat: string })[] {

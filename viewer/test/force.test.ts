@@ -43,12 +43,12 @@ describe("the live network's force simulation", () => {
 });
 
 describe("goods flows in the run summary", () => {
-  it("records every applied rule gift as a flow by rule, with its policy", async () => {
+  it("records every applied policy gift as a flow by policy, with its policy", async () => {
     const data = await loadAll(await proto());
     for (let d = 1; d < data.summary.firings.length; d++) {
       const gifts = (data.summary.firings[d] ?? []).filter((f) => f.outcome === "applied" && f.item && f.to && f.qty);
-      const rule = (data.summary.flows[d] ?? []).filter((f) => f.by === "rule");
-      expect(rule.map((f) => [f.from, f.to, f.item, f.qty, f.policy])).toEqual(gifts.map((f) => [f.seat, f.to, f.item, f.qty, f.policy]));
+      const policy = (data.summary.flows[d] ?? []).filter((f) => f.by === "policy");
+      expect(policy.map((f) => [f.from, f.to, f.item, f.qty, f.policy])).toEqual(gifts.map((f) => [f.seat, f.to, f.item, f.qty, f.policy]));
     }
   });
 });

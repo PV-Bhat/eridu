@@ -6,10 +6,12 @@ deterministic: the only randomness is the seeded seat order of each day, keyed b
 """
 
 import copy
+import json
 import random
 import re
 
 from . import automation as A
+from . import machine as M
 from . import rules as R
 from . import traders as T
 
@@ -27,6 +29,19 @@ def scrub(obj):
         return [scrub(v) for v in obj]
     return obj
 
+
+def _copy_state_tree(value):
+    """Copy journal state without a deepcopy memo for each JSON value."""
+    kind = type(value)
+    if kind is dict:
+        return {key: _copy_state_tree(item) for key, item in value.items()}
+    if kind is list:
+        return [_copy_state_tree(item) for item in value]
+    if kind is str or kind is int or kind is bool or value is None:
+        return value
+    return copy.deepcopy(value)
+
+
 PHASES = ("open", "signals", "actions", "policies", "production", "consumption", "close")
 
 
@@ -36,14 +51,27 @@ class Day:
     def __init__(self, state):
         self.state, self.day, self.events = state, state["day"], []
         self.used, self.sent = {}, {}            # actions charged and messages sent today, per seat
+        self.broadcasts, self.groups = {}, {}    # broadcasts and group messages sent today, per seat
+        self._machines = bool((state.get("switches") or {}).get("machines"))
+        self._next_eid = 1
 
-    def event(self, phase, kind, seat=None, **data):
-        self.events.append({"day": self.day, "phase": phase, "type": kind, "seat": seat, "data": data})
+    def event(self, phase, kind, seat=None, /, *, cause_eid=None, **data):
+        ev = {"day": self.day, "phase": phase, "type": kind, "seat": seat, "data": data}
+        eid = None
+        if self._machines:
+            eid = f"d{self.day}:e{self._next_eid}"
+            self._next_eid += 1
+            ev["eid"] = eid
+            if cause_eid:
+                ev["cause_eid"] = cause_eid
+        self.events.append(ev)
+        return eid
 
-    def flow(self, phase, seat, item, qty, cause, **extra):
+    def flow(self, phase, seat, item, qty, cause, cause_eid=None, **extra):
         """A change to one seat's holdings (positive: in). Transfers are two flows with the same cause."""
         if qty:
-            self.event(phase, "resource_flow", seat, item=item, qty=qty, cause=cause, **extra)
+            return self.event(phase, "resource_flow", seat, cause_eid=cause_eid, item=item, qty=qty, cause=cause, **extra)
+        return None
 
     def log(self, seat, text, kind="own"):
         self.state["log"][seat].append({"day": self.day, "kind": kind, "text": text})
@@ -91,7 +119,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
                                "post": {"text": "", "version": 0, "day": 0, "readers": {}},
                                "workers": 0, "notices": [], "auto": A.new_auto()}
         if state["switches"].get("thrift"):                  # E7: a direct or group message wakes a sleeper, at low effort
-            state["seat"][name]["auto"]["wake_rule"] = dict(A.DEFAULT_WAKE_RULE)
+            state["seat"][name]["auto"]["wake_policy"] = dict(A.DEFAULT_WAKE_POLICY)
+        if state["switches"].get("machines"):                # E10: per-seat economic machine state
+            state["seat"][name]["auto"]["machine"] = M.new_machine()
         for kind, level in R.START_BUILDINGS:
             bid = _new_building(state, name, kind)
             b = state["buildings"][bid]
@@ -99,6 +129,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
             if kind != "house":
                 state["seat"][name]["priority"].append(bid)
     state["traders"] = T.schedule(state["seed"], days, len(names), state["switches"]["traders"])
+    if state["switches"].get("guild_halls"):                 # E10: castle level 1 unlocks guild halls
+        state["castle"] = {"level": 0, "bill": R.castle_l1_bill(len(names)), "delivered": {},
+                           "escrow": {}, "book_value": 0}
     d = Day(state)
     _open_orders(state, d)
     state["start_wealth"] = wealth(state)
@@ -132,6 +165,10 @@ def escrow_of(state, seat):
         if order["status"] == "open":
             for good, qty in order["escrow"].get(seat, {}).items():
                 held[good] = held.get(good, 0) + qty
+    castle = state.get("castle")
+    if castle and castle.get("level", 0) == 0:
+        for good, qty in castle.get("escrow", {}).get(seat, {}).items():
+            held[good] = held.get(good, 0) + qty
     return held
 
 
@@ -144,7 +181,11 @@ def seat_wealth(state, seat):
 
 
 def wealth(state):
-    return sum(seat_wealth(state, seat) for seat in state["seats"])
+    total = sum(seat_wealth(state, seat) for seat in state["seats"])
+    castle = state.get("castle")
+    if castle:
+        total += int(castle.get("book_value", 0))
+    return total
 
 
 def compute_cost(state):
@@ -202,14 +243,19 @@ def _has(seat_state, goods):
     return all((seat_state["coin"] if g == "coin" else seat_state["stock"][g]) >= q for g, q in goods.items())
 
 
-def _pay(d, seat, goods, cause, phase="actions"):
+def _has_with_reserve(seat_state, goods, reserves):
+    return all((seat_state["coin"] if g == "coin" else seat_state["stock"][g]) - int(reserves.get(g, 0)) >= q
+               for g, q in goods.items())
+
+
+def _pay(d, seat, goods, cause, phase="actions", cause_eid=None):
     s = d.state["seat"][seat]
     for g, q in goods.items():
         if g == "coin":
             s["coin"] -= q
         else:
             s["stock"][g] -= q
-        d.flow(phase, seat, g, -q, cause)
+        d.flow(phase, seat, g, -q, cause, cause_eid=cause_eid)
 
 
 # ---------------------------------------------------------------- open
@@ -220,9 +266,15 @@ def open_day(state):
         raise ValueError("the game is over")
     if "today" in state:
         raise ValueError("this snapshot is already open: resolve it before opening the next day")
-    state = copy.deepcopy(state)
+    state = _copy_state_tree(state) if A.on(state, "machines") else copy.deepcopy(state)
     state["day"] += 1
     state["today"] = {"order": seat_order(state, state["day"]), "events": [], "turn": {}}
+    if A.on(state, "guild_halls"):                           # E10: guild hall policy actions fixed at open from yesterday
+        state["today"]["hall_actions"] = {
+            seat: sum(b["staffed"] for b in state["buildings"].values()
+                      if b["owner"] == seat and b["type"] == R.GUILD_HALL and b["level"] >= 1)
+            for seat in state["seats"]
+        }
     d = Day(state)
     d.event("open", "day_started", order=state["today"]["order"])
     for seat in state["seats"]:
@@ -241,8 +293,13 @@ def open_day(state):
         if v["open"] == state["day"]:
             d.event("open", "trader_opened", None, visit=vid)
     A.activate(state, d)
-    A.signal_pass(state, d)
+    if A.on(state, "machines"):
+        M.activate(state, d)
+    else:
+        A.signal_pass(state, d)
     awake = A.wake_gate(state, d)
+    if A.on(state, "machines"):
+        M.begin_day(state)
     state["today"]["awake"] = awake
     state["today"]["effort"] = A.compute(state, d, awake)
     state["today"]["events"] = d.events
@@ -270,13 +327,13 @@ def _qty(value, allow_zero=False):
 
 def resolve_seat(state, name, sender=None):
     if not isinstance(name, str):
-        raise Refused("unknown seat")
+        raise Refused("unknown agent")
     key = _key(name.strip().removeprefix("@").strip())
     found = [s for s in state["seats"] if _key(s) == key]
     if len(found) != 1:
-        raise Refused(f"unknown seat {name!r}")
+        raise Refused(f"unknown agent {name!r}")
     if found[0] == sender:
-        raise Refused("a seat cannot do this with itself")
+        raise Refused("an agent cannot do this with itself")
     return found[0]
 
 
@@ -286,8 +343,9 @@ def _good(name):
     return name.strip().lower()
 
 
-def _type(name):
-    if not isinstance(name, str) or name.strip().lower() not in R.TYPES:
+def _type(name, state=None):
+    allowed = R.ALL_TYPES if (state is not None and A.on(state, "guild_halls")) else R.TYPES
+    if not isinstance(name, str) or name.strip().lower() not in allowed:
         raise Refused(f"unknown building type {name!r}")
     return name.strip().lower()
 
@@ -324,6 +382,10 @@ def _apply_settings(d, seat, settings):
     if not isinstance(settings, dict):
         d.log(seat, "refused settings: they must be an object")
         return
+    unknown = sorted(set(settings) - {"priority", "list", "subscribe", "note", "machine", "flags", "wake_policy",
+                                      "compute_plan", "signals", "policies"})
+    if unknown:
+        d.log(seat, f"refused settings {unknown}: unknown keys")
     if "priority" in settings:
         ids = settings["priority"]
         if not isinstance(ids, list):
@@ -354,7 +416,7 @@ def _apply_settings(d, seat, settings):
                 s["listings"][good] = {"remaining": qty, "keep": keep}
             d.event("actions", "listing_changed", seat, good=good, remaining=qty, keep=keep)
     if "subscribe" in settings and not isinstance(settings["subscribe"], list):
-        d.log(seat, "refused subscribe: it must be a list of seat names; your subscriptions did not change")
+        d.log(seat, "refused subscribe: it must be a list of agent names; your subscriptions did not change")
     elif "subscribe" in settings:
         chosen = []
         for raw in settings["subscribe"]:
@@ -391,11 +453,13 @@ def _auto_settings(d, seat, settings):
         d.event("actions", "settings_changed", seat, which=which, version=a.get(f"{which}_v", 0), accepted=False,
                 reason=str(why)[:200])
 
-    group = [k for k in ("signals", "policies", "wake_rule") if k in settings]
+    group = [k for k in ("signals", "policies", "wake_policy") if k in settings]
     before = {k: a["pending"][k] for k in group if k in a["pending"]}      # to undo the group as one
     signals = a["pending"].get("signals", a["signals"])
     if "signals" in settings:
         try:
+            if sw.get("machines"):
+                raise A.Invalid("use settings.machine.signals when machines is switched on")
             if not sw.get("policies"):
                 raise A.Invalid("signals are switched off")
             signals = A.validate_signals(state, seat, settings["signals"], who)
@@ -404,6 +468,8 @@ def _auto_settings(d, seat, settings):
             refuse("signals", why)
     if "policies" in settings:
         try:
+            if sw.get("machines"):
+                raise A.Invalid("use settings.machine.policies when machines is switched on")
             a["pending"]["policies"] = A.validate_policies(state, seat, settings["policies"], signals, who)
         except (A.Invalid, Refused) as why:
             refuse("policies", why)
@@ -430,46 +496,65 @@ def _auto_settings(d, seat, settings):
             a["flag_pending"] = change                       # the whole change, or none of it
         except A.Invalid as why:
             refuse("flags", why)
-    if "wake_rule" in settings:
+    mp = settings.get("machine")
+    if sw.get("machines") and isinstance(mp, dict) and ("signals" in mp or "policies" in mp):
+        try:
+            M.save_patch(d, seat, mp)
+            d.log(seat, "machine patch accepted; starts tomorrow")
+        except M.InvalidMachine as why:
+            refuse("machine", why)
+    if "wake_policy" in settings:
         try:
             if not sw.get("sleep"):
                 raise A.Invalid("sleep is switched off")
-            r = settings["wake_rule"]
+            r = settings["wake_policy"]
             if r is None:
-                rule = None
+                wake_pol = None
             else:
                 if not isinstance(r, dict):
-                    raise A.Invalid("a wake rule is an object")
+                    raise A.Invalid("a wake policy is an object")
                 sigs = r.get("signals", []) or []
-                ids = {x["id"] for x in signals}
-                if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in ids for x in sigs)
+                if sw.get("machines"):
+                    m = a["machine"]
+                    projected_signals = m["signals"]
+                    pending = (m["pending_patch"] or {}).get("signals")
+                    if pending is not None:
+                        projected = {**m, "signals": dict(projected_signals)}
+                        view = {"seat": {seat: {"auto": {"machine": projected}}}}
+                        M.apply_signal_patch(view, seat, pending)
+                        projected_signals = projected["signals"]
+                    refs = set(projected_signals) | {sig["name"] for sig in projected_signals.values()}
+                else:
+                    refs = {x["id"] for x in signals}
+                if (not isinstance(sigs, list) or any(not isinstance(x, str) or x not in refs for x in sigs)
                         or len(sigs) > A.MAX_FANIN):
-                    raise A.Invalid("wake_rule.signals must list at most 4 of your signals")
+                    raise A.Invalid("wake_policy.signals must list at most 4 of your signals")
                 frm = r.get("from", []) or []
                 thrift = bool(sw.get("thrift"))
                 if frm == "any" and thrift:                    # E7: any seat's direct or group message
                     senders = "any"
                 elif not isinstance(frm, list) or len(frm) > A.MAX_FANIN:
-                    raise A.Invalid('wake_rule.from lists at most 4 seats' + (' or is "any"' if thrift else ""))
+                    raise A.Invalid('wake_policy.from lists at most 4 seats' + (' or is "any"' if thrift else ""))
                 else:
                     senders = [who(x) for x in frm]
                 source = r.get("source", "manual")
                 if source not in ("manual", "any"):
-                    raise A.Invalid("wake_rule.source is 'manual' or 'any'")
-                rule = {"signals": list(sigs), "from": senders, "source": source}
-                if thrift:                                     # the effort of a wake this rule causes, for that wake only
+                    raise A.Invalid("wake_policy.source is 'manual' or 'any'")
+                wake_pol = {"signals": list(sigs), "from": senders, "source": source}
+                if thrift:                                     # the effort of a wake this policy causes, for that wake only
                     effort = r.get("effort", "low")
                     if effort not in A.EFFORT_PRICE:
-                        raise A.Invalid("wake_rule.effort is low, medium or high")
-                    rule["effort"] = effort
-            a["pending"]["wake_rule"] = rule
+                        raise A.Invalid("wake_policy.effort is low, medium or high")
+                    wake_pol["effort"] = effort
+            a["pending"]["wake_policy"] = wake_pol
         except (A.Invalid, Refused) as why:
-            refuse("wake_rule", why)
+            refuse("wake_policy", why)
     if group:                                                # what will run tomorrow must name only real signals
         ids = {x["id"] for x in a["pending"].get("signals", a["signals"])}
-        rule = a["pending"]["wake_rule"] if "wake_rule" in a["pending"] else a["wake_rule"]
         orphan = [p["id"] for p in a["pending"].get("policies", a["policies"]) if p["when"] not in ids]
-        orphan += [x for x in (rule or {}).get("signals", []) if x not in ids]
+        if not sw.get("machines"):
+            wake_pol = a["pending"]["wake_policy"] if "wake_policy" in a["pending"] else a["wake_policy"]
+            orphan += [x for x in (wake_pol or {}).get("signals", []) if x not in ids]
         if orphan:
             for k in group:
                 if a["pending"].get(k, before) is before.get(k, before):
@@ -477,10 +562,10 @@ def _auto_settings(d, seat, settings):
                 a["pending"].pop(k, None)
                 if k in before:
                     a["pending"][k] = before[k]
-                refuse(k, f"tomorrow's policies or wake rule would use missing signals {orphan}, so signals, "
-                          "policies and wake_rule in this reply were all refused")
+                refuse(k, f"tomorrow's policies or wake policy would use missing signals {orphan}, so signals, "
+                          "policies and wake_policy in this reply were all refused")
         for k in group:                                      # what this reply set and the group check kept
-            if a["pending"].get(k, before) is not before.get(k, before) and k != "wake_rule":
+            if a["pending"].get(k, before) is not before.get(k, before) and k != "wake_policy":
                 d.log(seat, f"{k} accepted ({len(a['pending'][k])}); they start tomorrow")
     if "compute_plan" in settings:
         try:
@@ -495,6 +580,45 @@ def _auto_settings(d, seat, settings):
                 raise A.Invalid('compute_plan is "save" or {"give": seat}')
         except (A.Invalid, Refused) as why:
             refuse("compute_plan", why)
+    if "machine" in settings:
+        if not sw.get("machines"):
+            refuse("machine", "machines are switched off")
+        elif not isinstance(mp, dict):
+            refuse("machine", "settings.machine must be an object")
+        else:
+            m = a["machine"]
+            unknown = sorted(set(mp) - {"signals", "policies", "reserves", "pause", "write"})
+            if unknown:
+                refuse("machine", f"unknown keys {unknown}; settings.machine takes signals, policies, reserves, "
+                                  "pause and write")
+            if "reserves" in mp:
+                try:
+                    norm = M.validate_reserves(mp["reserves"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "reserves": norm}
+                    d.log(seat, "machine reserves accepted; start tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_reserves", why)
+            if "pause" in mp:
+                try:
+                    M.apply_pause(d, seat, mp["pause"])
+                except M.InvalidMachine as why:
+                    refuse("machine_pause", why)
+            if "write" in mp:
+                writes = mp["write"]
+                if not isinstance(writes, list):
+                    refuse("machine", "machine.write must be a list of write objects")
+                else:
+                    for w in writes:
+                        try:
+                            if not isinstance(w, dict) or not isinstance(w.get("signal"), str):
+                                raise M.InvalidWrite('use {"signal": ref, "op": "set"|"add"|"pulse"|"clear", "value": ...}')
+                            ref = w["signal"]
+                            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+                            owner = resolve_seat(state, owner) if owner != seat else seat
+                            M.write_signal(d, seat, owner, name, w.get("op"), w.get("value"),
+                                           writer_kind="manual", writer_ref="manual", phase="actions")
+                        except (M.InvalidWrite, Refused) as why:
+                            d.log(seat, f"refused machine write: {why}")
 
 
 def _auto_reply(d, seat, reply):
@@ -507,13 +631,13 @@ def _auto_reply(d, seat, reply):
             d.log(seat, "refused sleep: sleep is switched off")
         elif sl is None:
             a["sleep_pending"] = None
-        elif isinstance(sl, dict) and (sl.get("until") == "rule" or (isinstance(sl.get("until"), int)
+        elif isinstance(sl, dict) and (sl.get("until") == "wake_policy" or (isinstance(sl.get("until"), int)
                                                                        and not isinstance(sl.get("until"), bool)
                                                                        and d.day + 1 < sl["until"] <= state["days"])):
             a["sleep_pending"] = {"until": sl["until"]}
             d.log(seat, f"you will sleep from tomorrow until {sl['until']}")
         else:
-            d.log(seat, 'refused sleep: use {"until": a later day} or {"until": "rule"}')
+            d.log(seat, 'refused sleep: use {"until": a later day} or {"until": "wake_policy"}')
     if "effort" in reply:
         if not sw.get("compute"):
             d.log(seat, "refused effort: compute is switched off")
@@ -532,7 +656,7 @@ def _auto_reply(d, seat, reply):
             for name, n in c["give"].items():
                 try:
                     to = resolve_seat(state, name, sender=seat)
-                    a["give_pending"][to] = A._int(n, 1, R.MAX_QTY if sw.get("value_first") else A.BALANCE_CAP)
+                    a["give_pending"][to] = A._int(n, 1, M.INT_BOUND if sw.get("value_first") else A.BALANCE_CAP)
                 except (Refused, A.Invalid) as why:
                     d.log(seat, f"refused compute transfer to {name!r}: {why}")
 
@@ -546,7 +670,7 @@ def _set_note(d, seat, note):
         d.state["seat"][seat]["note"] = note
 
 
-def _action(d, seat, act, turn):
+def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, fill_msg_id=None):
     state, s, day = d.state, d.state["seat"][seat], d.day
     if not isinstance(act, (list, tuple)) or not act or not isinstance(act[0], str):
         raise Refused("an action is a list that starts with its name")
@@ -558,14 +682,18 @@ def _action(d, seat, act, turn):
 
     if verb == "build":
         need(1)
-        kind = _type(args[0])
+        kind = _type(args[0], state)
+        if kind == R.GUILD_HALL and (state.get("castle") or {}).get("level", 0) < 1:
+            raise Refused("guild halls unlock at castle level 1")
         price = R.cost(kind, 1)
         if not _has(s, price):
             raise Refused(f"not enough to build a {kind}: it needs {_fmt(price)}")
-        _pay(d, seat, price, "cost")
+        if reserves and not _has_with_reserve(s, price, reserves):
+            raise Refused(f"building a {kind} would cross your reserves")
+        _pay(d, seat, price, "cost", phase=phase, cause_eid=cause_eid)
         bid = _new_building(state, seat, kind)
         state["buildings"][bid]["paid"] = dict(price)
-        d.event("actions", "building_placed", seat, building=bid, building_type=kind)
+        d.event(phase, "building_placed", seat, cause_eid=cause_eid, building=bid, building_type=kind)
         return f"build {kind} -> {bid}, ready tomorrow"
     if verb == "upgrade":
         need(1)
@@ -575,11 +703,14 @@ def _action(d, seat, act, turn):
         price = R.cost(b["type"], b["level"] + 1)
         if not _has(s, price):
             raise Refused(f"not enough to upgrade {b['id']}: it needs {_fmt(price)}")
-        _pay(d, seat, price, "cost")
+        if reserves and not _has_with_reserve(s, price, reserves):
+            raise Refused(f"upgrading {b['id']} would cross your reserves")
+        _pay(d, seat, price, "cost", phase=phase, cause_eid=cause_eid)
         for g, q in price.items():
             b["paid"][g] = b["paid"].get(g, 0) + q
         b["pending"] = "upgrade"
-        d.event("actions", "building_state_changed", seat, building=b["id"], state="upgrading", level=b["level"])
+        d.event(phase, "building_state_changed", seat, cause_eid=cause_eid, building=b["id"], state="upgrading",
+                level=b["level"])
         return f"upgrade {b['id']} to L{b['level'] + 1}, ready tomorrow"
     if verb == "demolish":
         need(1)
@@ -587,11 +718,11 @@ def _action(d, seat, act, turn):
         refund = {g: b["paid"][g] // 2 for g in R.GOODS if b["paid"].get(g, 0) // 2}
         for g, q in refund.items():
             s["stock"][g] += q
-            d.flow("actions", seat, g, q, "refund")
+            d.flow(phase, seat, g, q, "refund", cause_eid=cause_eid)
         del state["buildings"][b["id"]]
         if b["id"] in s["priority"]:
             s["priority"].remove(b["id"])
-        d.event("actions", "building_state_changed", seat, building=b["id"], state="demolished",
+        d.event(phase, "building_state_changed", seat, cause_eid=cause_eid, building=b["id"], state="demolished",
                 book_value=book_value(b))
         return f"demolish {b['id']}, got back {_fmt(refund) or 'nothing'}"
     if verb in ("give", "take"):
@@ -602,6 +733,8 @@ def _action(d, seat, act, turn):
             src, dst, fill = seat, other, qty
             if not _has(s, {good: qty}):
                 raise Refused(f"you have less than {qty} {good}")
+            if reserves and not _has_with_reserve(s, {good: qty}, reserves):
+                raise Refused(f"giving {qty} {good} would cross your reserves")
         else:
             listing = state["seat"][other]["listings"].get(good)
             if not listing:
@@ -614,10 +747,26 @@ def _action(d, seat, act, turn):
             listing["remaining"] -= fill
             if listing["remaining"] == 0:
                 del state["seat"][other]["listings"][good]
-        _move(d, src, dst, good, fill, verb)
+        req = None
+        details = {}
+        if phase == "policies" and A.on(state, "machines"):
+            details["verb"] = "fill" if fill_msg_id is not None else verb
+            if fill_msg_id is not None:
+                req = state["messages"].get(fill_msg_id)
+            elif verb == "give":
+                reqs = M._arrived_messages(state, seat, tag="request", good=good, sender=dst, unfilled_only=True)
+                req = next((r for r in reqs if 0 < r["tag"]["number"] <= fill), None)
+            if req is not None:
+                details["request"] = req["id"]
+        _move(d, src, dst, good, fill, verb, phase=phase, cause_eid=cause_eid, **details)
         if verb == "take":
             d.log(other, f"{seat} took {fill} {good} from your listing", kind="in")
             return f"take {fill} {good} from {other}" + (f" (asked {qty})" if fill < qty else "")
+        if req is not None:
+            req["filled"] = True
+            req["filled_day"] = day
+            if req["delivery"].get(seat) == "queued":
+                req["delivery"][seat] = "policy_filled"
         d.log(other, f"{seat} gave you {fill} {good}", kind="in")
         return f"give {fill} {good} to {other}"
     if verb == "sell":
@@ -631,37 +780,68 @@ def _action(d, seat, act, turn):
             raise Refused(f"no trader {args[0]!r} is buying today")
         if good not in visit["quota"]:
             raise Refused(f"{vid} does not buy {good}")
-        fill = min(qty, s["stock"][good] if good != "coin" else 0, T.available(visit, good, day))
+        held = s["stock"][good] if good != "coin" else 0
+        if reserves:
+            held = max(0, held - int(reserves.get(good, 0)))
+        fill = min(qty, held, T.available(visit, good, day))
         if fill == 0:
             raise Refused(f"{vid} buys no more {good} today" if T.available(visit, good, day) == 0
-                          else f"you have no {good}")
+                          else f"you have no spare {good}")
         price, coin = visit["price"][good], T.revenue(visit, good, fill)
         s["stock"][good] -= fill
         visit["sold"][good] += fill
         receive_coin(s, coin)
-        d.flow("actions", seat, good, -fill, "sale", visit=vid)
-        d.flow("actions", seat, "coin", coin, "sale", visit=vid)
-        d.event("actions", "trader_sale", seat, visit=vid, good=good, qty=fill, price=price, coin=coin,
-                premium=coin - fill * price)
+        d.flow(phase, seat, good, -fill, "sale", cause_eid=cause_eid, visit=vid)
+        d.flow(phase, seat, "coin", coin, "sale", cause_eid=cause_eid, visit=vid)
+        d.event(phase, "trader_sale", seat, cause_eid=cause_eid, visit=vid, good=good, qty=fill, price=price,
+                coin=coin, premium=coin - fill * price)
         return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
+        if isinstance(args[0], str) and args[0].strip().lower() == "castle":
+            if not A.on(state, "guild_halls") or not state.get("castle"):
+                raise Refused("castle works are switched off")
+            castle = state["castle"]
+            if castle["level"] >= 1:
+                raise Refused("castle level 1 is already complete")
+            good, qty = _good(args[1]), _qty(args[2])
+            if good not in castle["bill"]:
+                raise Refused(f"castle level 1 does not need {good}")
+            still = castle["bill"][good] - castle["delivered"].get(good, 0)
+            held = s["coin"] if good == "coin" else s["stock"][good]
+            if reserves:
+                held = max(0, held - int(reserves.get(good, 0)))
+            fill = min(qty, held, still)
+            if fill == 0:
+                raise Refused(f"castle level 1 needs no more {good}" if still == 0 else f"you have no {good}")
+            if good == "coin":
+                s["coin"] -= fill
+            else:
+                s["stock"][good] -= fill
+            d.flow(phase, seat, good, -fill, "escrow_in", cause_eid=cause_eid, order="castle")
+            castle["delivered"][good] = castle["delivered"].get(good, 0) + fill
+            mine = castle["escrow"].setdefault(seat, {})
+            mine[good] = mine.get(good, 0) + fill
+            d.event(phase, "castle_progressed", seat, cause_eid=cause_eid, good=good, qty=fill)
+            return f"deliver {fill} {good} to castle" + (f" (asked {qty})" if fill < qty else "")
         order = _order(state, args[0])
         good, qty = _good(args[1]), _qty(args[2])
         if good not in order["basket"]:
             raise Refused(f"{order['id']} does not need {good}")
         still = order["basket"][good] - order["delivered"].get(good, 0)
         held = s["stock"][good] if good != "coin" else 0
+        if reserves:
+            held = max(0, held - int(reserves.get(good, 0)))
         fill = min(qty, held, still)
         if fill == 0:
             raise Refused(f"{order['id']} needs no more {good}" if still == 0 else f"you have no {good}")
         s["stock"][good] -= fill
-        d.flow("actions", seat, good, -fill, "escrow_in", order=order["id"])
+        d.flow(phase, seat, good, -fill, "escrow_in", cause_eid=cause_eid, order=order["id"])
         order["delivered"][good] = order["delivered"].get(good, 0) + fill
         mine = order["escrow"].setdefault(seat, {})
         mine[good] = mine.get(good, 0) + fill
         order["first"].setdefault(seat, [day, turn])
-        d.event("actions", "commission_progressed", seat, order=order["id"], good=good, qty=fill)
+        d.event(phase, "commission_progressed", seat, cause_eid=cause_eid, order=order["id"], good=good, qty=fill)
         return f"deliver {fill} {good} to {order['id']}" + (f" (asked {qty})" if fill < qty else "")
     raise Refused(f"unknown action {verb!r}")
 
@@ -679,7 +859,7 @@ def _order(state, ref):
     return order
 
 
-def _move(d, src, dst, good, qty, cause, phase="actions"):
+def _move(d, src, dst, good, qty, cause, phase="actions", cause_eid=None, **details):
     state = d.state
     if good == "coin":
         state["seat"][src]["coin"] -= qty
@@ -687,8 +867,8 @@ def _move(d, src, dst, good, qty, cause, phase="actions"):
     else:
         state["seat"][src]["stock"][good] -= qty
         state["seat"][dst]["stock"][good] += qty
-    d.flow(phase, src, good, -qty, cause, counterpart=dst)
-    d.flow(phase, dst, good, qty, cause, counterpart=src)
+    d.flow(phase, src, good, -qty, cause, cause_eid=cause_eid, counterpart=dst, **details)
+    d.flow(phase, dst, good, qty, cause, cause_eid=cause_eid, counterpart=src, **details)
 
 
 def _fmt(goods):
@@ -778,8 +958,12 @@ def _messages(d, seat, messages):
             d.log(seat, f"refused message: {why}")
             continue
         charge()
-        broadcasts += kind == "all"
-        groups += kind == "group"
+        if kind == "all":
+            broadcasts += 1
+            d.broadcasts[seat] = d.broadcasts.get(seat, 0) + 1
+        if kind == "group":
+            groups += 1
+            d.groups[seat] = d.groups.get(seat, 0) + 1
         delivered = [r for r in recipients if r not in full]
         mid = f"m{state['next_message']}"
         state["next_message"] += 1
@@ -793,19 +977,23 @@ def _messages(d, seat, messages):
                 to="all" if kind == "all" else delivered if kind == "group" else delivered[0], bytes=_bytes(text))
 
 
-def _post(d, seat, text):
+def _post(d, seat, text, phase="actions", cause_eid=None):
     s = d.state["seat"][seat]
     if not isinstance(text, str) or not text.strip():
+        if phase == "policies":
+            raise Refused("a post must be non-empty text")
         d.log(seat, "refused post: it must be non-empty text")
     elif _bytes(text) > R.POST_BYTES:
+        if phase == "policies":
+            raise Refused(f"post is {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
         d.log(seat, f"refused post: {_bytes(text)} bytes, the limit is {R.POST_BYTES}")
     elif text != s["post"]["text"]:                      # the same text again is not a rewrite
         s["post"] = {"text": text, "version": s["post"]["version"] + 1, "day": d.day,
                      "readers": s["post"].get("readers", {})}
-        d.event("actions", "post_published", seat, version=s["post"]["version"], bytes=_bytes(text))
+        d.event(phase, "post_published", seat, cause_eid=cause_eid, version=s["post"]["version"], bytes=_bytes(text))
 
 
-def apply_reply(d, seat, reply, turn):
+def apply_reply(d, seat, reply, turn, lookup_usage=None):
     """One seat's turn in the action phase: settings, then actions, then messages and the post."""
     if reply is None:
         return
@@ -838,11 +1026,12 @@ def apply_reply(d, seat, reply, turn):
     if not isinstance(actions, list):
         d.log(seat, "refused actions: they must be a list")
         actions = []
-    d.used[seat] = min(len(actions), R.ACTIONS_PER_DAY)
+    shared = A.shared_actions(d.state)
+    d.used[seat] = min(len(actions), shared)
     _auto_reply(d, seat, reply)
     for i, act in enumerate(actions):
-        if i >= R.ACTIONS_PER_DAY:
-            d.log(seat, f"refused {act!r}: no actions left (the allowance is {R.ACTIONS_PER_DAY} a day)")
+        if i >= shared:
+            d.log(seat, f"refused {act!r}: no actions left (the allowance is {shared} a day)")
             d.event("actions", "action_refused", seat, action=_short(act), reason="no allowance", charged=False)
             continue
         try:
@@ -856,6 +1045,12 @@ def apply_reply(d, seat, reply, turn):
         _messages(d, seat, reply["messages"])
     if "post" in reply:
         _post(d, seat, reply["post"])
+    if "read" in reply and A.on(d.state, "machines"):
+        if lookup_usage is None:
+            a = d.state["seat"][seat]["auto"]
+            lookup_usage = (0, a["balance"] + a["bonus"] if A.on(d.state, "compute") else 0)
+        _, _, refusal = M.check_lookup(d.state, seat, reply["read"], *lookup_usage)
+        d.log(seat, f"refused lookup: {refusal or 'request it during your wake'}")
 
 
 def _short(act):
@@ -996,12 +1191,44 @@ def _close(d):
             _expire(d, order)
     if not last:
         _open_orders(state, d)
+    _close_castle(d, last)
     _close_messages(d, last)
     for seat in state["seats"]:
         state["log"][seat] = [line for line in state["log"][seat] if line["day"] > day - 3]
     surplus = compute_surplus(state)
     d.event("close", "day_committed", None, wealth=wealth(state), score=score(state),
             **({"compute_surplus": surplus} if surplus is not None else {}))
+
+
+def _close_castle(d, last):
+    """Settle castle level 1 when its bill is met, or refund unfinished works on the last day."""
+    state = d.state
+    castle = state.get("castle")
+    if not castle or castle["level"] >= 1:
+        return
+    complete = all(castle["delivered"].get(g, 0) >= q for g, q in castle["bill"].items())
+    if complete:
+        for seat in state["seats"]:
+            for g in R.TRADABLE:
+                q = castle["escrow"].get(seat, {}).get(g, 0)
+                if q:
+                    d.flow("close", seat, g, -q, "settled_escrow", order="castle")
+        bv = sum(q * R.PRICE[g] for g, q in castle["bill"].items())
+        castle.update(level=1, book_value=bv, delivered={}, escrow={})
+        d.event("close", "castle_completed", None, level=1, book_value=bv)
+    elif last and castle["escrow"]:
+        for seat in state["seats"]:
+            for g in R.TRADABLE:
+                q = castle["escrow"].get(seat, {}).get(g, 0)
+                if not q:
+                    continue
+                if g == "coin":
+                    receive_coin(state["seat"][seat], q)
+                else:
+                    state["seat"][seat]["stock"][g] += q
+                d.flow("close", seat, g, q, "escrow_out", order="castle")
+        castle["delivered"], castle["escrow"] = {}, {}
+        d.event("close", "castle_refunded", None)
 
 
 def _close_messages(d, last):
@@ -1036,34 +1263,87 @@ def _close_messages(d, last):
         state["seat"][seat]["notices"] = [n for n in notices if n["day"] > day - 3]
 
 
-def resolve_day(opened, replies, on_phase=None, failed=()):
+def resolve_day(opened, replies, on_phase=None, failed=(), lookups=None):
     """Apply each seat's reply (None for a missed wake) to the opening snapshot, then finish the day.
     Returns (closed state, events). The input is not changed. `on_phase(name, state)`, when given, sees the state
     after each phase (read only), so the export can reconcile its phase states with the engine."""
     seen = on_phase or (lambda name, state: None)
-    state = copy.deepcopy(opened)
+    state = _copy_state_tree(opened) if A.on(opened, "machines") else copy.deepcopy(opened)
     today = state.pop("today")
     d = Day(state)
     d.events = list(today["events"])
+    d._next_eid = len(d.events) + 1
     failed = sorted(set(failed))
+    awake = set(today.get("awake", today["order"]))
+    # E10 lookups settle FIRST, against the balance after the effort charge (a failed wake's refund never pays for a
+    # lookup), so the refund's room under the cap is computed from the balance the lookup left (#9).
+    lookup_events = []
+    if lookups:
+        if not A.on(state, "machines"):
+            raise ValueError("lookups require machines to be switched on")
+        for seat in sorted(lookups):
+            if seat not in awake:
+                raise ValueError(f"lookup supplied for sleeping or unknown seat {seat!r}")
+            info = lookups[seat]
+            if not isinstance(info, dict):
+                raise ValueError(f"lookup info for {seat} must be a dict with steps and targets")
+            steps = info.get("steps")
+            targets = info.get("targets")
+            if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+                raise ValueError(f"lookup steps for {seat} must be a positive integer, got {steps!r}")
+            if (not isinstance(targets, list) or len(targets) != steps
+                    or any(not isinstance(st, list) or not st or M.lookup_targets(state, seat, st) != st
+                           for st in targets)):
+                raise ValueError(f"lookup targets for {seat} must be {steps} list(s) of known other seats")
+            t = state["seat"][seat]["auto"]
+            cost = M.lookup_total_cost(targets)              # E10: 2 free machines/wake, then 1 credit per machine
+            avail = t["balance"] + t["bonus"]
+            if cost > avail:
+                raise ValueError(f"{seat} cannot afford {cost} lookup credit(s) (balance {avail})")
+            if cost > 0:
+                from_bonus = min(t["bonus"], cost)
+                t["bonus"] -= from_bonus
+                t["balance"] -= cost - from_bonus
+                state["compute_charged"] = state.get("compute_charged", 0) + cost
+                if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
+                    t["ledger"][-1] = {**t["ledger"][-1], "lookup": cost, "closing": t["balance"] + t["bonus"]}
+            lookup_events.append((seat, steps, cost, targets))
     for seat in failed:                                      # a failed wake's compute comes back, with no bonus
         t = state["seat"][seat]["auto"]
         cost = A.EFFORT_PRICE.get((today.get("effort") or {}).get(seat) or "", 0)
         if cost and not t.get("free_wake"):
             state["compute_charged"] = state.get("compute_charged", 0) - cost        # E7: a failed wake is not charged
-            back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
+            if A.on(state, "value_first"):
+                back = cost                                                              # E10: no balance cap
+            else:
+                back = max(0, min(cost, A.BALANCE_CAP - t["bonus"] - t["balance"]))     # the rest would pass the cap
             t["balance"] += back
             if t["ledger"] and t["ledger"][-1]["day"] == state["day"]:
                 t["ledger"][-1] = {**t["ledger"][-1], "refund": back, "closing": t["balance"] + t["bonus"]}
             d.event("open", "compute_refund", seat, credits=back, lost=cost - back)
-    awake = set(today.get("awake", today["order"]))
     seen("open", state)
     seen("signals", state)
+    for seat, steps, cost, targets in lookup_events:
+        d.event("actions", "compute_lookup", seat, steps=steps, credits=cost, targets=targets)
+    lookup_usage = {}
+    if A.on(state, "machines"):
+        for seat in awake - set(failed):
+            reply = replies.get(seat)
+            if isinstance(reply, dict) and "read" in reply:
+                a = state["seat"][seat]["auto"]
+                credits = a["balance"] + a["bonus"] if A.on(state, "compute") else 0
+                reads = sum(map(len, (lookups or {}).get(seat, {}).get("targets", ())))
+                lookup_usage[seat] = (reads, credits)
     for turn, seat in enumerate(today["order"]):
-        apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn)
+        apply_reply(d, seat, replies.get(seat) if seat in awake and seat not in failed else None, turn,
+                    lookup_usage=lookup_usage.get(seat))
     seen("actions", state)
     state["today"] = today                                  # the policy phase reads today's order and values
-    A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
+    if A.on(state, "machines"):
+        M.run_policies(d, d.used, _action, _policy_list, _policy_priority, _policy_flag,
+                       _machine_policy_send, _policy_message, _post, resolve_seat)
+    else:
+        A.run_policies(d, d.used, d.sent, lambda *a: _policy_move(d, *a), lambda *a: _policy_send(d, *a))
     state.pop("today")
     seen("policies", state)
     _production(d)
@@ -1101,6 +1381,105 @@ def _policy_send(d, seat, do):
                               "delivery": {to: "queued"}, "waits": {to: 0},
                               "tag": {"kind": do["tag"], "good": do["good"], "number": do["number"]}}
     d.event("policies", "message_queued", seat, message=mid, to=to, bytes=_bytes(text))
+
+
+def _policy_list(d, seat, good, qty, keep, phase="policies", cause_eid=None):
+    good, qty, keep = _good(good), _qty(qty, allow_zero=True), _qty(keep, allow_zero=True)
+    s = d.state["seat"][seat]
+    if qty == 0:
+        s["listings"].pop(good, None)
+    else:
+        s["listings"][good] = {"remaining": qty, "keep": keep}
+    d.event(phase, "listing_changed", seat, cause_eid=cause_eid, good=good, remaining=qty, keep=keep)
+
+
+def _policy_priority(d, seat, items, phase="policies", cause_eid=None):
+    """Priority by building ID or building type (expanding each type to owned non-house buildings, highest level first)."""
+    state, s = d.state, d.state["seat"][seat]
+    listed = []
+    for raw in items:
+        key = raw.strip().lower()
+        if key in s["priority"]:
+            if key not in listed:
+                listed.append(key)
+        else:
+            matches = sorted(
+                (bid for bid in s["priority"] if state["buildings"][bid]["type"] == key),
+                key=lambda bid: (-state["buildings"][bid]["level"], _bnum(bid)),
+            )
+            for bid in matches:
+                if bid not in listed:
+                    listed.append(bid)
+    s["priority"] = listed + [b for b in s["priority"] if b not in listed]
+
+
+def _policy_flag(d, seat, flag_name, up):
+    if not A.on(d.state, "flags"):
+        raise Refused("flags are switched off")
+    A._flag(flag_name)
+    a = d.state["seat"][seat]["auto"]
+    raised = {n for n, x in a["flags"].items() if x["raised"]}
+    change = dict(a["flag_pending"])
+    change[flag_name] = bool(up)
+    after = {n for n in raised | set(change) if change.get(n, n in raised)}
+    if len(after) > A.MAX_FLAGS:
+        raise Refused(f"at most {A.MAX_FLAGS} raised flags")
+    a["flag_pending"] = change
+
+
+def _machine_policy_send(d, seat, to, tag, good, number, pub_policy, cause_eid=None):
+    """A tagged machine message: one of the seat's shared daily messages, like `tell` and the manual messages."""
+    state = d.state
+    if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
+        raise Refused(f"at most {R.MESSAGES_PER_WAKE} messages a day")
+    if _waiting(state, to) >= R.PENDING_INBOX:
+        d.sent[seat] = d.sent.get(seat, 0) + 1               # the attempt uses the quota (no free probing)
+        raise Refused(f"{to}'s inbox is full ({R.PENDING_INBOX} waiting)")
+    d.sent[seat] = d.sent.get(seat, 0) + 1
+    mid = f"m{state['next_message']}"
+    state["next_message"] += 1
+    text = f"[policy] {tag} {good} {number}"
+    state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": False, "to": [to],
+                              "due": d.day + 1, "source": "policy", "policy": pub_policy,
+                              "delivery": {to: "queued"}, "waits": {to: 0},
+                              "tag": {"kind": tag, "good": good, "number": number}}
+    d.event("policies", "message_queued", seat, cause_eid=cause_eid, message=mid, to=to, bytes=_bytes(text))
+
+
+def _policy_message(d, seat, to, text, pub_policy, phase="policies", cause_eid=None):
+    """Send a free-text direct, group, or broadcast message from a machine policy using the shared quotas & checks."""
+    state = d.state
+    if d.sent.get(seat, 0) >= R.MESSAGES_PER_WAKE:
+        raise Refused(f"at most {R.MESSAGES_PER_WAKE} messages a day")
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("a message needs text")
+    if _bytes(text) > R.MESSAGE_BYTES:
+        raise Refused(f"{_bytes(text)} bytes, the limit is {R.MESSAGE_BYTES}")
+    kind, recipients = _recipients(state, seat, to)
+    if kind == "all" and d.broadcasts.get(seat, 0) >= R.BROADCASTS_PER_WAKE:
+        raise Refused(f"at most {R.BROADCASTS_PER_WAKE} message to all a day")
+    if kind == "group" and d.groups.get(seat, 0) >= R.GROUPS_PER_DAY:
+        raise Refused(f"at most {R.GROUPS_PER_DAY} group message a day")
+    full = [] if kind == "all" else [r for r in recipients if _waiting(state, r) >= R.PENDING_INBOX]
+    if full and len(full) == len(recipients):
+        d.sent[seat] = d.sent.get(seat, 0) + 1
+        raise Refused(f"{', '.join(full)}'s inbox already holds {R.PENDING_INBOX} waiting messages")
+    d.sent[seat] = d.sent.get(seat, 0) + 1
+    if kind == "all":
+        d.broadcasts[seat] = d.broadcasts.get(seat, 0) + 1
+    if kind == "group":
+        d.groups[seat] = d.groups.get(seat, 0) + 1
+    delivered = [r for r in recipients if r not in full]
+    mid = f"m{state['next_message']}"
+    state["next_message"] += 1
+    state["messages"][mid] = {"id": mid, "from": seat, "day": d.day, "text": text, "broadcast": kind == "all",
+                              "to": delivered, "due": d.day + 1, "source": "policy", "policy": pub_policy,
+                              "delivery": {r: "queued" for r in delivered}, "waits": {r: 0 for r in delivered},
+                              **({"group": True} if kind == "group" else {})}
+    if full:
+        d.log(seat, f"message {mid}: {', '.join(full)} did not receive it (inbox full, {R.PENDING_INBOX} waiting)")
+    d.event(phase, "message_queued", seat, cause_eid=cause_eid, message=mid,
+            to="all" if kind == "all" else delivered if kind == "group" else delivered[0], bytes=_bytes(text))
 
 
 def mark_shown(state, seat, day, shown):

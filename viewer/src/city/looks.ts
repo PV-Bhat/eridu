@@ -171,6 +171,19 @@ export const BANNER_MODEL = (roof: Roof) => `banner_${roof}_full`; // district h
 export const CART_OF = (roof: Roof) => `cart_${roof}_accent`; // goods on the way, in the sender's colour
 export const MERCHANT_CART = "cart_merchant"; // goods on the way to a trader
 export const HORSES = ["horse_A", "horse_B", "horse_C"] as const;
+/** Coin on the roads: a rider in the sender's colour (saddle, a sack, a nugget), and the castle's covered treasury
+ *  wagon. Gold rides on a cart's bed, sized in four steps (`goldStep` in flows.ts). */
+export const HORSE_OF = (roof: Roof) => `horse_${roof}_full`;
+export const HORSE_SADDLE = "horse_saddle";
+export const SACK_MODEL = "sack";
+export const NUGGET_MODEL = "Gold_Nugget_Small";
+export const TREASURY_WAGON = "cart_merchant";
+export const GOLD = ["Gold_Nuggets", "Gold_Bars_Stack_Small", "Gold_Bars_Stack_Medium", "Gold_Bars_Stack_Large"] as const;
+/** Each gold model's scale on a cart, and as a pile a wagon leaves in a yard (a little smaller than the yard's own piles). */
+export const GOLD_ON_CART: Record<string, number> = { Gold_Nuggets: 0.3, Gold_Bars_Stack_Small: 0.36, Gold_Bars_Stack_Medium: 0.32,
+  Gold_Bars_Stack_Large: 0.26 };
+export const GOLD_IN_YARD: Record<string, number> = { Gold_Nuggets: 0.42, Gold_Bars_Stack_Small: 0.42, Gold_Bars_Stack_Medium: 0.38,
+  Gold_Bars_Stack_Large: 0.3 };
 export const SITE_MODEL = "building_stage_B"; // a building being built (house)
 export const SITE_MODELS: Record<BuildingKind, string> = {
   extractor: "building_stage_A",
@@ -283,6 +296,7 @@ export const MODELS: readonly string[] = [...new Set([
   TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
   ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
+  ...ROOFS.map(HORSE_OF), HORSE_SADDLE, SACK_MODEL, NUGGET_MODEL, TREASURY_WAGON, ...GOLD,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
   ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),

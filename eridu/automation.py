@@ -15,7 +15,9 @@ from . import rules as R
 
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
             "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
-            "groups": False, "thrift": False, "compute_price": 0, "value_first": False}
+            "groups": False, "thrift": False, "compute_price": 0, "value_first": False,
+            "machines": False, "guild_halls": False,
+            "shared_actions": R.ACTIONS_PER_DAY, "policy_actions": 0}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 FLAG_WORDS = ("busy", "help", "ready")
@@ -33,9 +35,9 @@ BALANCE_CAP = 2 * EFFORT_PRICE["high"]
 INFLOW_CAP = 2 * GRANT
 # E7 (thrift): structures that make value with less thought
 CHECKIN_DAYS = 10                 # a seat asleep this many days in a row gets one free low-effort wake
-RULE_WAKE_COOLDOWN = 2            # after a policy message woke a seat, policy messages cannot wake it for 2 days
+POLICY_WAKE_COOLDOWN = 2          # after a policy message woke a seat, policy messages cannot wake it for 2 days
 MAX_COMPUTE_PRICE = 4             # the score's price per credit spent is a whole number from 0 to 4
-DEFAULT_WAKE_RULE = {"signals": [], "from": "any", "source": "any", "effort": "low"}
+DEFAULT_WAKE_POLICY = {"signals": [], "from": "any", "source": "any", "effort": "low"}
 
 
 class Invalid(Exception):
@@ -45,7 +47,8 @@ class Invalid(Exception):
 DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",), "flags": ("policies>=1",),
            "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep"),
            "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",),
-           "value_first": ("thrift",)}
+           "value_first": ("thrift",), "machines": ("policies>=3", "sleep", "tags"), "policy_actions": ("machines",),
+           "guild_halls": ("machines",)}
 
 
 def check_switches(sw):
@@ -63,6 +66,16 @@ def check_switches(sw):
         raise ValueError("thrift is true or false")
     if not isinstance(sw.get("value_first", False), bool):
         raise ValueError("value_first is true or false")
+    if not isinstance(sw.get("machines", False), bool):
+        raise ValueError("machines is true or false")
+    if not isinstance(sw.get("guild_halls", False), bool):
+        raise ValueError("guild_halls is true or false")
+    shared = sw.get("shared_actions", R.ACTIONS_PER_DAY)
+    if isinstance(shared, bool) or not isinstance(shared, int) or shared < 1:
+        raise ValueError("shared_actions is a whole number of at least 1")
+    only = sw.get("policy_actions", 0)
+    if isinstance(only, bool) or not isinstance(only, int) or only < 0:
+        raise ValueError("policy_actions is a whole number of at least 0")
     if sw.get("value_first") and sw.get("compute_price"):
         raise ValueError("value_first scores compute as a second number, so compute_price must be 0")
     price = sw.get("compute_price", 0)
@@ -86,13 +99,23 @@ def switches(state):
     return state.get("switches") or SWITCHES
 
 
+def shared_actions(state):
+    """Actions a day that manual actions and policies share (E10: the owner's 3 shared + 2 policy-only, 2026-11-24)."""
+    return switches(state).get("shared_actions", R.ACTIONS_PER_DAY)
+
+
+def policy_actions(state):
+    """Actions a day that only policies can use, before any guild hall actions."""
+    return switches(state).get("policy_actions", 0)
+
+
 def on(state, name):
     return bool(switches(state).get(name))
 
 
 def new_auto():
     return {"signals": [], "signals_v": 0, "policies": [], "policies_v": 0, "pending": {}, "values": {},
-            "rose": [], "fresh": False, "flags": {}, "flag_pending": {}, "wake_rule": None, "sleep": None,
+            "rose": [], "fresh": False, "flags": {}, "flag_pending": {}, "wake_policy": None, "sleep": None,
             "sleep_pending": None, "awake": True, "fired": {}, "effort": "medium", "effort_next": None,
             "balance": 0, "bonus": 0, "give_pending": {}, "plan": None, "ledger": [], "flag_fired": [],
             "give_policy": {}, "wake_effort": None, "trigger": None, "policy_wake_day": None, "free_wake": False}
@@ -104,8 +127,8 @@ def table():
             "max_signals": MAX_SIGNALS, "threshold": THRESHOLD, "max_policies": MAX_POLICIES, "max_flags": MAX_FLAGS, "depth": MAX_DEPTH,
             "fanin": MAX_FANIN, "outflow": POLICY_OUTFLOW, "policy_messages": POLICY_MESSAGES,
             "effort_price": dict(EFFORT_PRICE), "grant": GRANT, "balance_cap": BALANCE_CAP, "inflow_cap": INFLOW_CAP,
-            "checkin_days": CHECKIN_DAYS, "rule_wake_cooldown": RULE_WAKE_COOLDOWN,
-            "max_compute_price": MAX_COMPUTE_PRICE, "default_wake_rule": dict(DEFAULT_WAKE_RULE),
+            "checkin_days": CHECKIN_DAYS, "policy_wake_cooldown": POLICY_WAKE_COOLDOWN,
+            "max_compute_price": MAX_COMPUTE_PRICE, "default_wake_policy": dict(DEFAULT_WAKE_POLICY),
             "switches": dict(SWITCHES)}
 
 
@@ -287,7 +310,7 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
             if not on(state, "thrift"):
                 raise Invalid("compute policies need thrift, which is switched off")
             act = {"compute": resolve_seat(do["compute"]),
-                   "credits": _int(do.get("credits"), 1, R.MAX_QTY if on(state, "value_first") else GRANT)}
+                   "credits": _int(do.get("credits"), 1, ((1 << 53) - 1) if on(state, "value_first") else GRANT)}
             if act["compute"] == seat:
                 raise Invalid(f"policy {pid}: cannot send compute to yourself")
         else:
@@ -301,7 +324,7 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
 # ---------------------------------------------------------------- the open: activation, signals, wake gate, compute
 
 def activate(state, d):
-    """Apply what yesterday's replies set: signals, policies, flags, wake rules, sleep and effort."""
+    """Apply what yesterday's replies set: signals, policies, flags, wake policies, sleep and effort."""
     day = state["day"]
     for seat in state["seats"]:
         a = state["seat"][seat]["auto"]
@@ -315,8 +338,8 @@ def activate(state, d):
                         a["fresh"] = True                       # the first sample of a new version never rises
                     d.event("signals", "settings_changed", seat, which=kind, version=a[f"{kind}_v"], accepted=True,
                             reason="")
-        if "wake_rule" in a["pending"]:
-            a["wake_rule"] = a["pending"].pop("wake_rule")
+        if "wake_policy" in a["pending"]:
+            a["wake_policy"] = a["pending"].pop("wake_policy")
         if "plan" in a["pending"]:
             a["plan"] = a["pending"].pop("plan")
         for name, raised in sorted(a["flag_pending"].items()):
@@ -325,10 +348,14 @@ def activate(state, d):
                 f.update(raised=raised, version=f["version"] + 1)
                 d.event("signals", "flag_changed", seat, flag=name, raised=raised, version=f["version"])
         a["flag_pending"] = {}
-        if a["sleep_pending"] is not None:
-            a["sleep"] = {**a["sleep_pending"], "since": day}
+        sleep, pending = a["sleep"], a["sleep_pending"]
+        if pending is not None:
             a["sleep_pending"] = None
-            d.event("signals", "sleep_changed", seat, asleep=True, until=str(a["sleep"]["until"]))
+            # Keep any wake date already set, including one due this morning.
+            if sleep is None or (sleep["until"] == "wake_policy" and pending["until"] != "wake_policy"):
+                since = sleep["since"] if sleep is not None else day
+                a["sleep"] = {**pending, "since": since}
+                d.event("signals", "sleep_changed", seat, asleep=True, until=str(pending["until"]))
         if a["effort_next"]:
             a["effort"], a["effort_next"] = a["effort_next"], None
 
@@ -410,39 +437,57 @@ def signal_pass(state, d):
 
 def wake_gate(state, d):
     """Which seats wake today: at most once each. The gate reads only frozen inputs; the cause precedence is
-    scheduled, then a rising signal, then an arrival, then (E7) the free check-in. Under thrift a rule wake runs at
-    the rule's effort (low by default) for that wake only, and the message that woke a seat is its trigger, which
+    scheduled, then a rising signal, then an arrival, then (E7) the free check-in. Under thrift a wake-policy wake runs at
+    the wake policy's effort (low by default) for that wake only, and the message that woke a seat is its trigger, which
     the wake must show."""
     day, awake = state["day"], []
     thrift = on(state, "thrift")
+    machines = on(state, "machines")
     for seat in state["seats"]:
         a = state["seat"][seat]["auto"]
         a["wake_effort"], a["trigger"], a["free_wake"] = None, None, False
         sleep = a["sleep"] if on(state, "sleep") else None
+        wp = None
+        if machines and a.get("machine"):
+            wp = a["machine"].get("wake_pending")
+            a["machine"]["wake_pending"] = None
         if not sleep:
             awake.append(seat)
             a["awake"] = True
+            if wp and wp.get("effort"):
+                a["wake_effort"] = wp["effort"]
             continue
-        cause, effort, trigger = None, None, None
+        cause, effort, trigger, cause_eid = None, None, None, None
         if isinstance(sleep["until"], int) and sleep["until"] <= day:
             cause = "scheduled"
-        rule = a["wake_rule"] or {}
-        rule_effort = rule.get("effort", "low") if thrift else None
+        if cause is None and wp is not None:
+            cause, effort, cause_eid = f"policy:{wp['policy']}", wp.get("effort"), wp.get("cause_eid")
+        wake_pol = a["wake_policy"] or {}
+        policy_effort = wake_pol.get("effort", "low") if thrift else None
         if cause is None:
-            cause = next((f"rule:signal:{sid}" for sid in rule.get("signals", []) if sid in a["rose"]), None)
-            effort = rule_effort if cause else None
-        if cause is None and rule.get("from"):
+            cause = next((f"wake_policy:signal:{sid}" for sid in wake_pol.get("signals", []) if sid in a["rose"]), None)
+            if cause is None and machines and a.get("machine"):
+                msigs = a["machine"]["signals"]
+                for ref in wake_pol.get("signals", []):
+                    sig = msigs.get(ref) or next((x for x in msigs.values() if x["name"] == ref), None)
+                    if sig and sig["rose"]:
+                        cause = f"wake_policy:signal:{seat}/{sig['id']}"
+                        cause_eid = sig["eval_eid"] or None
+                        break
+            effort = policy_effort if cause else None
+        if cause is None and wake_pol.get("from"):
             for mid in sorted(state["messages"], key=lambda m: int(m[1:])):
                 m = state["messages"][mid]
                 if (m["broadcast"] or m["delivery"].get(seat) != "queued" or m["from"] == seat
-                        or (rule["from"] != "any" and m["from"] not in rule["from"])
+                        or (wake_pol["from"] != "any" and m["from"] not in wake_pol["from"])
                         or m["day"] < sleep["since"] or m["due"] > day
-                        or (rule.get("source") != "any" and m.get("source", "manual") != "manual")):
+                        or (wake_pol.get("source") != "any" and m.get("source", "manual") != "manual")):
                     continue
                 by_policy = m.get("source") == "policy"
-                if thrift and by_policy and a["policy_wake_day"] is not None                         and day - a["policy_wake_day"] <= RULE_WAKE_COOLDOWN:
+                if thrift and not machines and by_policy and a["policy_wake_day"] is not None \
+                        and day - a["policy_wake_day"] <= POLICY_WAKE_COOLDOWN:
                     continue                                   # no daily ping-pong between policies
-                cause, effort, trigger = f"rule:message:{m['from']}", rule_effort, mid   # sent after the sleep began
+                cause, effort, trigger = f"wake_policy:message:{m['from']}", policy_effort, mid   # sent after the sleep began
                 if by_policy:
                     a["policy_wake_day"] = day
                 break
@@ -452,7 +497,7 @@ def wake_gate(state, d):
             a["sleep"], a["awake"] = None, True
             a["wake_effort"], a["trigger"], a["free_wake"] = effort, trigger, cause == "checkin"
             awake.append(seat)
-            d.event("signals", "wake_gate", seat, woke=True, cause=cause)
+            d.event("signals", "wake_gate", seat, cause_eid=cause_eid, woke=True, cause=cause)
         else:
             a["awake"] = False
             d.event("signals", "wake_gate", seat, woke=False, cause="asleep")
@@ -527,7 +572,7 @@ def compute(state, d, awake):
             t.update(spent=0, effort="low")
             efforts[s] = effort
         elif s in awake:
-            cap = a["wake_effort"] or a["effort"]              # a rule wake's effort holds for that wake only
+            cap = a["wake_effort"] or a["effort"]              # a wake policy's effort holds for that wake only
             affordable = [e for e in ("high", "medium", "low")
                           if EFFORT_PRICE[e] <= EFFORT_PRICE[cap] and EFFORT_PRICE[e] <= a["balance"] + a["bonus"]]
             effort = affordable[0] if affordable else "low"
@@ -592,7 +637,7 @@ def run_policies(d, used, sent_today, move, send_message):
         return
     for seat in state["today"]["order"]:
         a = state["seat"][seat]["auto"]
-        left = R.ACTIONS_PER_DAY - used.get(seat, 0)
+        left = max(0, shared_actions(state) - used.get(seat, 0))
         outflow, pmsgs, dedup, computed = 0, 0, set(), False
         for pol in a["policies"]:
             value = a["values"].get(pol["when"], {}).get("value", False)

@@ -19,6 +19,8 @@ export interface ResourceFlowData {
   cause: "tax" | "upkeep" | "production" | "processing" | "consumption" | "cost" | "refund" | "give" | "take" | "escrow_in" | "escrow_out" | "settled_escrow" | "payout" | "sale";
   building?: string;
   counterpart?: string;
+  verb?: "give" | "fill" | "take";
+  request?: string;
   order?: string;
   repaid_debt?: number;
   visit?: string;
@@ -104,6 +106,7 @@ export interface CommissionClosedData {
 export interface DayCommittedData {
   wealth: number;
   score: number;
+  compute_surplus?: number;
 }
 
 export interface WakeOpenedData {
@@ -171,17 +174,71 @@ export interface SignalEvaluatedData {
   value: boolean;
   number: number | null;
   rose: boolean;
+  name?: string;
+  kind?: "computed" | "latch" | "pulse" | "counter";
+  prev_value?: boolean | number | null;
+  cycle_fallback?: boolean;
+  broken?: boolean;
+  error?: string;
+  eval_nodes?: number;
+  reads?: Array<Record<string, unknown>>;
+}
+
+export interface MachineWorkData {
+  stage: string;
+  eval_nodes: number;
+}
+
+export interface SignalConflictData {
+  signal: string;
+  writers: Array<string>;
+  operations?: Array<unknown>;
+}
+
+export interface SignalWrittenData {
+  signal: string;
+  name: string;
+  kind: "latch" | "pulse" | "counter";
+  op: string;
+  old_value: boolean | number | null;
+  new_value: boolean | number | null;
+  writer_seat: string;
+  writers?: Array<string>;
+  writer_kind: string;
+  writer_ref: string;
 }
 
 export interface PolicyFiredData {
   policy: string;
   version: number;
-  trigger: "level" | "rise";
-  do: "give" | "fill" | "send" | "compute";
-  outcome: "applied" | "refused";
+  trigger: "level" | "rise" | "expr";
+  do: string;
+  outcome: "applied" | "partial" | "refused";
   reason: string;
   allowance_left: number;
   outflow_value: number;
+  name?: string;
+  branch?: "do" | "else";
+  failed_step?: number | null;
+  steps_ok?: number;
+  steps_total?: number;
+  eval_nodes?: number;
+  reads?: Array<Record<string, unknown>>;
+}
+
+export interface WakeScheduledData {
+  policy: string;
+  effort: string;
+}
+
+export interface PolicyEvaluatedData {
+  reason?: string;
+  policy: string;
+  name: string;
+  version: number;
+  matched: boolean;
+  eval_nodes: number;
+  reads: Array<Record<string, unknown>>;
 }
 
 export interface FlagChangedData {
@@ -225,6 +282,25 @@ export interface ComputeRefundData {
   lost: number;
 }
 
+export interface ComputeLookupData {
+  steps: number;
+  credits: number;
+  targets: Array<unknown>;
+}
+
+export interface CastleProgressedData {
+  good: string;
+  qty: number;
+}
+
+export interface CastleCompletedData {
+  level: number;
+  book_value: number;
+}
+
+export interface CastleRefundedData {
+}
+
 export interface SettingsChangedData {
   which: string;
   version: number;
@@ -260,43 +336,52 @@ export interface TraderSaleData {
 }
 
 export type ObserverEvent =
-  | { day: number; phase: Phase; type: "day_started"; seat: string | null; data: DayStartedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "population_changed"; seat: string | null; data: PopulationChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "resource_flow"; seat: string | null; data: ResourceFlowData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "building_placed"; seat: string | null; data: BuildingPlacedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "building_state_changed"; seat: string | null; data: BuildingStateChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "staffing"; seat: string | null; data: StaffingData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "listing_changed"; seat: string | null; data: ListingChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "subscription_changed"; seat: string | null; data: SubscriptionChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "action_applied"; seat: string | null; data: ActionAppliedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "action_refused"; seat: string | null; data: ActionRefusedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "reply_invalid"; seat: string | null; data: ReplyInvalidData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "message_queued"; seat: string | null; data: MessageQueuedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "message_expired"; seat: string | null; data: MessageExpiredData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "post_published"; seat: string | null; data: PostPublishedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "commission_opened"; seat: string | null; data: CommissionOpenedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "commission_progressed"; seat: string | null; data: CommissionProgressedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "commission_closed"; seat: string | null; data: CommissionClosedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "day_committed"; seat: string | null; data: DayCommittedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "wake_opened"; seat: string | null; data: WakeOpenedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "attempt_recorded"; seat: string | null; data: AttemptRecordedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "wake_resolved"; seat: string | null; data: WakeResolvedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "channel_delivery_checked"; seat: string | null; data: ChannelDeliveryCheckedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "day_aborted"; seat: string | null; data: DayAbortedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "day_tried"; seat: string | null; data: DayTriedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "signal_evaluated"; seat: string | null; data: SignalEvaluatedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "policy_fired"; seat: string | null; data: PolicyFiredData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "flag_changed"; seat: string | null; data: FlagChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "sleep_changed"; seat: string | null; data: SleepChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "wake_gate"; seat: string | null; data: WakeGateData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "compute_transfer"; seat: string | null; data: ComputeTransferData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "compute_changed"; seat: string | null; data: ComputeChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "compute_refund"; seat: string | null; data: ComputeRefundData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance }
-  | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance };
+  | { day: number; phase: Phase; type: "day_started"; seat: string | null; data: DayStartedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "population_changed"; seat: string | null; data: PopulationChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "resource_flow"; seat: string | null; data: ResourceFlowData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "building_placed"; seat: string | null; data: BuildingPlacedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "building_state_changed"; seat: string | null; data: BuildingStateChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "staffing"; seat: string | null; data: StaffingData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "listing_changed"; seat: string | null; data: ListingChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "subscription_changed"; seat: string | null; data: SubscriptionChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "action_applied"; seat: string | null; data: ActionAppliedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "action_refused"; seat: string | null; data: ActionRefusedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "reply_invalid"; seat: string | null; data: ReplyInvalidData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "message_queued"; seat: string | null; data: MessageQueuedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "message_expired"; seat: string | null; data: MessageExpiredData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "post_published"; seat: string | null; data: PostPublishedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "commission_opened"; seat: string | null; data: CommissionOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "commission_progressed"; seat: string | null; data: CommissionProgressedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "commission_closed"; seat: string | null; data: CommissionClosedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "day_committed"; seat: string | null; data: DayCommittedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "wake_opened"; seat: string | null; data: WakeOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "attempt_recorded"; seat: string | null; data: AttemptRecordedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "wake_resolved"; seat: string | null; data: WakeResolvedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "channel_delivery_checked"; seat: string | null; data: ChannelDeliveryCheckedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "day_aborted"; seat: string | null; data: DayAbortedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "day_tried"; seat: string | null; data: DayTriedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "signal_evaluated"; seat: string | null; data: SignalEvaluatedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "machine_work"; seat: string | null; data: MachineWorkData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "signal_conflict"; seat: string | null; data: SignalConflictData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "signal_written"; seat: string | null; data: SignalWrittenData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "policy_fired"; seat: string | null; data: PolicyFiredData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "wake_scheduled"; seat: string | null; data: WakeScheduledData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "policy_evaluated"; seat: string | null; data: PolicyEvaluatedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "flag_changed"; seat: string | null; data: FlagChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "sleep_changed"; seat: string | null; data: SleepChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "wake_gate"; seat: string | null; data: WakeGateData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "compute_transfer"; seat: string | null; data: ComputeTransferData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "compute_changed"; seat: string | null; data: ComputeChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "compute_refund"; seat: string | null; data: ComputeRefundData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "compute_lookup"; seat: string | null; data: ComputeLookupData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "castle_progressed"; seat: string | null; data: CastleProgressedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "castle_completed"; seat: string | null; data: CastleCompletedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "castle_refunded"; seat: string | null; data: CastleRefundedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance; eid?: string; cause_eid?: string };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "policy_fired", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

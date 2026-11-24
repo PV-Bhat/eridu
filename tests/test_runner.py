@@ -1,5 +1,6 @@
 """The stage 1 runner and the delivery audit (build plan C2, C3.1, C4)."""
 
+import pytest
 import json
 import sqlite3
 import tempfile
@@ -269,6 +270,7 @@ class TestAudit(Base):
 
 
 class TestLoad(Base):
+    @pytest.mark.slow
     def test_mock_load_at_n_20(self):
         names = seats(20)
         t0 = time.time()

@@ -233,3 +233,111 @@ The earlier cycle tests use the new literal syntax and still check both definiti
 `python -m pytest -q tests` passed all 494 tests. The viewer type check and all 95 Vitest tests passed.
 All 13 selected mutations were killed. Two Python hash seeds produced identical engine output.
 Verification used mocks and bots.
+
+## Rebuild on the ninth-round model
+
+Manual actions finish before machines read the economy. The save check links literal signal names and IDs across seats. It includes pending edits that other seats have already saved. Signals and rules in one edit pass or fail together. Iterative Tarjan finds the strongly connected components. A negative edge or a numeric feedback path refuses the edit and names the signals and rules involved. A previous-day read adds no dependency to today's graph.
+
+The day uses the saved component order. A positive loop starts off and uses a worklist until its values stop changing. Rules with no signal outputs can wait until all signals settle. The queue then follows the seeded turns and each seat's explicit rule order. Guards, computed signals and action arguments see the post-manual economy. The action handlers check current holdings, reserves, allowance and quotas.
+
+Manual and policy writes count together. One counter add can have several identical writers and still increment only once. A conflict keeps the starting value and records the writers and operations. Writes survive later queue refusals. Pulse history now distinguishes consecutive on days from a new rise. The morning wake gate checks the previous settle before opening today's signals.
+
+The viewer follows recorded causes from a read through a writable signal to its writers. The wake omits missing candidates in a `this_seat` scan and still shows an explicit missing seat/name reference. Restart recovery closes interrupted tries and checks the saved failure streak and try count before probing a model.
+
+### Changed test expectations
+
+- The numeric, negative, `rose` and untaken-branch cycle tests in `test_machine_signals.py`, `test_sol_review2_fixes.py` and `test_sol_review3_fixes.py` now identify the refused edit. The combined journal, castle and lookup test in `test_sol_review_fixes.py` uses an explicit `prev` edge to keep its numeric feedback legal.
+- The pulse and owner-visibility tests now check the day of the write. The three-seat handoff in `test_machine_policies.py` and its export trace in `test_machine_tracing.py` schedule the wake on day 2 and observe it on day 3. The reserve-refusal test credits both the successful delivery and the pulse.
+- The wake node-count and selector-returned-name tests inspect computed values after settling. Opening the day spends zero expression nodes. The allowance regression expects another rule to read the same post-manual allowance. A refused gift still uses a queue slot.
+- The long-chain and zero-argument dispatch tests give installation a separate test allowance so they still reach the intended runtime exhaustion. The broken-expression test charges the failed computation to its signal and checks the rule's read links to that event.
+
+`tests/test_machine_settle.py` covers queue contention, conflicting writers, positive loops, budget exhaustion, restart recovery and filtered seat selectors. The randomized harness generates 2,508 seat machines across 19 games with 2 through 20 seats. Its slow evaluator computes transitive closure, then rescans every equation in a component until the values agree. The harness compares settled values and branches, reverses seat and rule listings, reconciles goods, money and credits, and replays journals under two Python hash seeds. Each generated seat has one rule that queues an economic transfer. Separate contention tests check cases where the specified queue order changes which gift succeeds.
+
+The full Python suite passed all 513 tests in 646.36 seconds. TypeScript passed its type check. Vitest passed all 96 tests in 10 files. All eight new settle mutations were killed. Verification used bots and mocks.
+
+### Benchmark
+
+Median milliseconds per day from `tools/bench_machines.py`. Timings include opening, resolving and serializing the engine day. The two journal rows also include runner or audit work.
+
+| Workload | Seats | ms/day |
+| --- | ---: | ---: |
+| Full 130,000 nodes | 20 | 389.7 |
+| Original 420 rules per seat, 61,671 nodes | 5 | 635.0 |
+| Full 130,000 nodes | 5 | 665.9 |
+| 10 signals and 12 rules per seat | 20 | 79.3 |
+| Dependency-heavy | 20 | 373.2 |
+| Dependency-heavy | 5 | 1,197.9 |
+| Mock runner with wakes and journal | 20 | 2,285.6 |
+| Audit replay | 20 | 3,800.2 |
+
+**The five-seat workloads missed the 500 ms target.** The shared budget remains 130,000 nodes. The benchmark checks that the policy workloads installed every requested rule. It preinstalls the dependency-heavy graphs for timing because a single save can exhaust its seat's graph-check allowance before installing them.
+
+### Open questions
+
+The remaining performance question is how to bring the five-seat day under 500 ms at the approved node count. No game limit changed for these measurements.
+
+## Tenth-round changes
+
+- Counter adds sum across manual writes and rules. One write event records the final value and links the contributing rules. Identical sets, clears and pulses still merge. A conflict refuses the day's writes and keeps the starting value. A counter total outside the safe integer range is refused.
+- Save work has its own meter. Validation keeps the seat's daily share as the limit per expression or action list. Linking covers the whole proposed settlement graph, including pending edits and untaken branches. Each record and write step allows two charges for the walk and the component pass, plus one expression at the daily share. Each expression node allows one visit and up to three charges per seat candidate for linking, number propagation and the component edge. The daily meter and dependency limit still apply. The benchmark now installs both large graphs through normal edits.
+- The random mock games check the new totals against the reference evaluator and replay the journals under two hash seeds.
+
+All 517 Python tests and 96 viewer tests passed. The viewer type check passed. All eight settle mutations were killed.
+
+### Noticed, not fixed
+
+- When an earlier signal write conflicts and a later queued action fails, the policy event reports the later step and reason. The signal conflict still has its own event.
+
+## Fix loop 1
+
+- Wake rules accept names and IDs for the seat's active and pending machine signals. A rise wakes the seat the next morning.
+- A conflicting or overflowing signal write stops later queued steps. The policy event keeps the first refused step and reason.
+- A computed boolean in a positive loop stops evaluating once it reaches true.
+
+Regression tests cover the rising `low_bread` signal, the queued gift after a refused counter write, and the two-seat loop with a five-node budget per seat.
+`python -m pytest -q tests` passed all 526 tests.
+
+## Fix loop 2
+
+`can_afford` passes the guild hall name to `R.cost`, which already looks up the processor price. Four regression cases check both results at levels 1 and 2 in a computed signal and a rule's `when` condition. The day closes in each case.
+
+`python -m pytest -q tests` passed all 530 tests.
+
+### Noticed, not fixed
+
+- A wake rule can still accept a signal name removed or renamed in the same reply.
+- A later signal write can still take effect when an earlier write in the same rule conflicts or overflows.
+- With a game duration of `10**4300 - 1`, `["-", ["days"], -1]` crashes settle. Formatting the out-of-range result hits Python's 4,300-digit limit and raises `ValueError`.
+
+## Fix loop 3
+
+A policy sleep step keeps the original sleep start and any pending wake. Adding a wake date to an open-ended sleep records one `sleep_changed` event.
+
+Regression tests cover next-morning message wakes, free check-ins and scheduled wakes. The StewardMachine bot test confirms it goes back to sleep after its free check-in.
+
+`python -m pytest -q tests` passed all 535 tests.
+
+### Noticed, not fixed
+
+No other bugs found in this pass.
+
+## Final loop (after hydrogen-machines-01)
+
+- Agent-supplied rule and signal IDs can supply a missing name. An explicit name wins. The wake log reports the engine ID.
+- The wake and catalog show yesterday's settled values, including pulses and rises. The machine manual drops the legacy flag deduplication and two-day policy wake cooldown.
+- Wake rules check the signals that will exist after the edit. A refused signal write stops later writes in the rule. Write targets settle in step order, so an edit that creates a circular write order is refused on save.
+- A sleep rule preserves a pending policy wake whether the seat is awake or asleep.
+
+Regression tests cover all six fixes. `python -m pytest -q tests` passed all 549 tests. Verification used bots and mocks.
+
+### Noticed, not fixed
+
+- A read in a positive signal loop can still point to yesterday's event.
+- The viewer still omits policy-triggered wakes from its rule-wake count and misses trace links for machine signal wakes.
+
+## Final loop round B (Neon)
+
+- Removed the circular-write-order edge from `graph()` and made a fired rule's valid signal writes simultaneous during settle (`_settle()`). Local write errors (unknown or computed signal, type/evaluation error, budget) still stop later writes and queued steps in step order. Multi-writer conflicts and counter-total overflows refuse all writes to that one signal and stop that rule's later queued steps, without cancelling its other valid signal writes. Updated the manual text in `eridu/wake.py` and the round A conflict test in `tests/test_machine_settle.py`.
+- Reserved engine-ID-shaped names (`s1`, `s2`, ... for signals; `r1`, `r2`, ... for rules). An inactive engine-ID-shaped `id` is not copied into `name`, so the item receives its assigned engine ID as usual. Creating an item whose assigned ID already appears as another live item's name is refused.
+- Updating by an agent-supplied name in `id` now resolves against live item names and updates (and optionally renames, with normal collision checks) the existing item in place instead of creating a second one.
+- Added regression tests in `tests/test_machine_settle.py` for opposite write orders and helper pulses in loops, simultaneous writes on conflict/overflow, local write errors, engine-ID-shaped names and assigned-ID collisions, and updating/renaming signals and rules by agent-supplied name in `id`.

@@ -38,7 +38,7 @@ export interface Instance {
 export interface Label {
   key: string;
   kind: "district" | "annex" | "order" | "plaza" | "trader" | "building" | "pile" | "path" | "pawn" | "bubble";
-  rule?: boolean; // a speech bubble: the message was sent by a rule
+  policy?: boolean; // a speech bubble: the message was sent by a policy
   /** Where a pointer picks it, when that is not where the label stands, and how far around, in world units. */
   hit?: Point;
   reach?: number;
@@ -372,7 +372,7 @@ function yardSpots(home: Cell, n: number): [number, number, number][] {
  * `asleep`: the seats that sleep on this day; their districts are washed out a little. `plain`: the main view, which
  * leaves out the worker pips and the grey of idle buildings (the counts still have them). `holdings`: what each seat
  * holds at this moment, by good (coin included); each good held is one pile in the district's yard. `paths`: the
- * road tiles of the paths worn so far (`land.ts`). `woken`: the seats a rule or a message woke today. `failed`: the
+ * road tiles of the paths worn so far (`land.ts`). `woken`: the seats a policy or a message woke today. `failed`: the
  * seats whose turn failed today.
  */
 export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: DayState; asleep?: ReadonlySet<string>;
@@ -554,7 +554,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const says = bubbles?.find((b) => b.seat === seat);
     if (says) {
       labels.push({ key: `bubble:${seat}`, kind: "bubble", x: post.x, y: 2.3, z: post.z, color: null, title: says.text,
-        detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, rule: says.byRule });
+        detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, policy: says.byPolicy });
     }
     labels.push({ key: `pawn:${seat}`, kind: "pawn", x: post.x, y: 0.8, z: post.z, color: roof?.swatch ?? null, title: agentName(seat),
       detail: sleeps ? "asleep" : "awake", reach: 0.9 });

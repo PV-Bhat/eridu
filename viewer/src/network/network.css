@@ -1,7 +1,7 @@
 .net { --sig: var(--reed); --pol: var(--lapis); --wake: var(--gold); --wake-policy: var(--gold); --compute: #7a5a8c;
   --talk: var(--muted); --gift: var(--reed); --cascade: var(--ink); --adopt: #8a6d2a;
   --c-awake: color-mix(in srgb, var(--lapis) 40%, var(--raised)); --c-asleep: color-mix(in srgb, var(--faint) 35%, transparent);
-  --c-woke-scheduled: color-mix(in srgb, var(--lapis) 70%, var(--raised)); --c-woke-signal: var(--reed);
+  --c-woke-scheduled: color-mix(in srgb, var(--lapis) 70%, var(--raised)); --c-woke-signal: var(--reed); --c-woke-policy: color-mix(in srgb, var(--reed) 55%, var(--gold));
   --c-woke-policy-message: var(--gold); --c-woke-manual-message: #8a6d2a; --c-failed: var(--fail); --c-none: transparent; }
 @media (prefers-color-scheme: dark) { .net { --compute: #c79be0; --adopt: #d9b35c; --c-woke-manual-message: #d9b35c; } }
 .net-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
@@ -96,6 +96,7 @@ button.link { background: none; border: none; color: var(--accent); cursor: poin
 .c-woke-scheduled { background: var(--c-woke-scheduled); }
 .c-woke-checkin { background: color-mix(in srgb, var(--faint) 60%, var(--raised)); }
 .c-woke-signal { background: var(--c-woke-signal); }
+.c-woke-policy { background: var(--c-woke-policy); }
 .c-woke-policy-message { background: var(--c-woke-policy-message); }
 .c-woke-manual-message { background: var(--c-woke-manual-message); }
 .c-failed { background: var(--c-failed); }

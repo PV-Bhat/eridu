@@ -57,7 +57,7 @@ def generate():
     for i, name in enumerate(names):
         end = ";" if i == len(names) - 1 else ""
         lines.append(f"  | {{ day: number; phase: Phase; type: {json.dumps(name)}; seat: string | null; "
-                     f"data: {pascal(name)}Data; provenance: Provenance }}{end}")
+                     f"data: {pascal(name)}Data; provenance: Provenance; eid?: string; cause_eid?: string }}{end}")
     lines.append("")
     lines.append(f"export const EVENT_TYPES = {json.dumps(names)} as const;")
     lines.append("export type EventType = (typeof EVENT_TYPES)[number];")

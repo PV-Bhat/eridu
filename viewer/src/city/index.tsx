@@ -16,11 +16,11 @@ import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
 import "./city.css";
-import { appliedAt, dayFlows, type DayFlows, type Particle } from "./flows";
+import { appliedAt, dayFlows, goldStep, type Carts, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
-import { CART_OF, MERCHANT_CART } from "./looks";
+import { CART_OF, GOLD, HORSE_OF, PAWN_MODEL, TREASURY_WAGON } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
@@ -198,7 +198,8 @@ export function CityView(props: {
   // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
   const trades = useMemo(() => shown && addTrades(copyTrades(shown.tradesBefore), shown.events, phases, applied), [shown, phases, applied]);
   const paths = useMemo(() => shown && trades && pathTiles(shown.layout, trades, seed), [shown, trades, seed]);
-  // Who a rule or a message woke today, and whose turn failed today, once the phase it happened in has passed.
+  if (import.meta.env.DEV) Object.assign(window, { cityPaths: paths, cityLayout: shown?.layout, citySeed: seed }); // console checks
+  // Who a policy or a message woke today, and whose turn failed today, once the phase it happened in has passed.
   const woken = useMemo(() => new Set((shown?.events ?? []).filter((e) => e.type === "wake_gate" && e.data.woke && e.seat
     && phases.indexOf(e.phase) < applied).map((e) => e.seat!)), [shown, phases, applied]);
   const failed = useMemo(() => new Set(applied > phases.indexOf("actions") ? run.summary.find((d) => d.day === shown?.day)?.failed_seats ?? [] : []),
@@ -217,20 +218,39 @@ export function CityView(props: {
     && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
       bare: bareHexes(shown.layout, seed) }),
     [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed]);
-  // Goods a seat sends ride a cart along the path between the two places, in the sender's colour.
+  // Goods a seat sends ride a cart along the path between the two places, in the sender's colour; so do the goods it
+  // sells, and its cart comes back from the docks with gold. Coin it gives goes by a rider in its colour; an order's
+  // payout leaves the castle on the treasury wagon. Gold is sized against the run's own amounts, in four steps.
+  const coin = talk?.summary.coin;
   const flows = useMemo(() => {
     if (!shown || !anchors) return null;
+    const carts = cartsFor(shown, coin);
+    // Trips still on the road at the end of the day before (a payout wagon in its close) finish in this day's first phases.
+    const before = shown.eventsBefore ? dayFlows(shown.eventsBefore, phases, anchors, m.reference_prices, carts).carriedOut : [];
+    return dayFlows(shown.events, phases, anchors, m.reference_prices, carts, before);
+  }, [shown, anchors, phases, m, coin, seed]);
+  /** The roads, carts, horses and gold of a day. */
+  function cartsFor(shown: OkDay, coin: RunData["summary"]["coin"] | undefined) {
     const lay = shown.layout;
-    return dayFlows(shown.events, phases, anchors, m.reference_prices, {
-      way: (from, to) => {
+    const roof = (seat: string) => seatRoof(lay, seat)?.roof ?? "red";
+    const today = { sale: [] as number[], payout: [] as number[], order: [] as number[] };
+    if (!coin) for (const e of shown.events)        // until the whole run is read: the day's own amounts
+      if (e.type === "resource_flow" && e.data.item === "coin" && e.data.qty > 0 && (e.data.cause === "sale" || e.data.cause === "payout"))
+        today[e.data.cause].push(e.data.qty);
+    return {
+      way: (from: string, to: string) => {
         const hexes = route(lay, from, to, seed);
         if (!hexes) return null;
         const points = hexes.map((h) => { const p = hexPosition(h[0], h[1]); return [p.x, 0, p.z] as const; });
         return from < to ? points : points.reverse(); // a route starts at the place whose name sorts first
       },
-      cart: (from, to) => (to === "gate" ? MERCHANT_CART : CART_OF(seatRoof(lay, from)?.roof ?? "red")),
-    });
-  }, [shown, anchors, phases, m, seed]);
+      cart: (from: string) => CART_OF(roof(from)),
+      horse: (seat: string) => HORSE_OF(roof(seat)),
+      pawn: (seat: string) => PAWN_MODEL(roof(seat)),
+      gold: (kind: "sale" | "payout" | "order", amount: number) => GOLD[goldStep(amount, (coin ?? today)[kind])]!,
+      wagon: TREASURY_WAGON,
+    } satisfies Carts;
+  }
 
   useEffect(() => {
     if (!host.current) return;
@@ -448,6 +468,9 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("commission")}crates in the castle: what it asks for</li>
         <li><i class="k-path" />path: these places have traded</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
+        <li><i class="k-cart" />a cart back from the docks: gold from a sale</li>
+        <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>
+        <li><i class="k-cart" />a rider with a sack: coin one agent gives another</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}

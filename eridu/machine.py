@@ -1,0 +1,2438 @@
+"""E10 policy language: typed prefix-list JSON expressions, iterative validation, and deterministic metered evaluation.
+
+Everything here is pure and deterministic. Validation and evaluation use explicit stacks (no Python recursion), so
+deeply nested replies can never trigger RecursionError. Arithmetic results are bounded to IEEE-754 safe integers
+(`INT_BOUND = 2^53 - 1`) to protect JSON/SQLite/viewer interchange against exponential counter blowup.
+
+The settlement's daily evaluation budget (`NODE_BUDGET_PER_DAY`, divided evenly among the seats in the game via
+`seat_node_budget`) is measured on this machine by `tools/bench_machines.py` so worst-case full-day policy evaluation
+stays around 500 ms/day at any seat count and keeps audit replay fast.
+"""
+
+import json
+import re
+from dataclasses import dataclass, field
+from collections import deque
+from copy import deepcopy
+
+from . import automation as A
+from . import rules as R
+from . import traders as T
+
+# Technical serialization bound (JavaScript Number.MAX_SAFE_INTEGER): protects JSON and viewer interchange.
+INT_BOUND = (1 << 53) - 1
+
+# Measured on this machine via `tools/bench_machines.py` on the FULL engine path (open_day + SCC signal graph +
+# resolve_day + policies + tracing + JSON serialization):
+#   - 500 ms/day target (~260k nodes/s full path) -> 130,000 total nodes/day divided evenly among the N seats:
+#     6,500 nodes/seat at N=20, 26,000 nodes/seat at N=5 (4x as much).
+NODE_BUDGET_PER_DAY = 130_000
+MAX_EXPR_NODES = NODE_BUDGET_PER_DAY
+
+
+def seat_node_budget(state_or_n):
+    """Per-seat daily evaluation node budget: `NODE_BUDGET_PER_DAY // N` (at least 1)."""
+    n = len(state_or_n["seats"]) if isinstance(state_or_n, dict) else int(state_or_n)
+    return max(1, NODE_BUDGET_PER_DAY // max(1, n))
+
+
+# E10 in-turn machine lookup pricing: first 2 agent machines inspected in a wake are free,
+# then 1 credit per additional agent machine inspected in that wake.
+FREE_LOOKUPS_PER_WAKE = 2
+LOOKUP_COST = 1
+
+
+def normalize_lookup_targets(targets):
+    """Deduplicate non-empty target seat names in one lookup step while preserving order."""
+    out, seen = [], set()
+    for raw in targets:
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.strip()
+        key = cleaned.lstrip("@").casefold()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(cleaned)
+    return out
+
+
+def lookup_targets(state, reader, targets):
+    """The machines one lookup step actually inspects: known seats other than the reader, in canonical spelling,
+    each once. Unknown names and the reader's own seat (already in its wake) are shown as such and never priced."""
+    if not valid_lookup_targets(targets):
+        return []
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    out = []
+    for raw in normalize_lookup_targets(targets):
+        seat = seat_map.get(raw.lstrip("@").casefold())
+        if seat is not None and seat != reader and seat not in out:
+            out.append(seat)
+    return out
+
+
+def valid_lookup_targets(targets):
+    return (isinstance(targets, list) and bool(targets)
+            and all(isinstance(target, str) and target.strip() for target in targets))
+
+
+def lookup_step_cost(already_read, step_targets):
+    """Compute credits owed for one lookup step given `already_read` machine reads already done in this wake."""
+    n = len(normalize_lookup_targets(step_targets))
+    paid_before = max(0, already_read - FREE_LOOKUPS_PER_WAKE)
+    paid_after = max(0, already_read + n - FREE_LOOKUPS_PER_WAKE)
+    return (paid_after - paid_before) * LOOKUP_COST
+
+
+def check_lookup(state, seat, raw, reads, credits):
+    """Return the step's targets, cost and refusal, if any."""
+    targets = lookup_targets(state, seat, raw)
+    if not targets:
+        return targets, 0, ('"read" must list one or more other agents by name '
+                            f'(got {json.dumps(raw)[:80]})')
+    cost = lookup_step_cost(reads, targets)
+    refusal = (f"not enough compute credits (first {FREE_LOOKUPS_PER_WAKE} machine lookups per wake are free, "
+               f"then {LOOKUP_COST} credit per additional machine)") if cost > credits else ""
+    return targets, cost, refusal
+
+
+def lookup_total_cost(steps_targets):
+    """Total compute credits owed across all completed lookup steps in one wake."""
+    total_reads = sum(len(normalize_lookup_targets(step)) for step in steps_targets)
+    return max(0, total_reads - FREE_LOOKUPS_PER_WAKE) * LOOKUP_COST
+
+MISSING = object()            # sentinel for a missing/deleted signal reference (3-valued Kleene propagation)
+
+
+class InvalidExpr(Exception):
+    """Static validation error in an expression."""
+
+
+class BudgetExceeded(Exception):
+    """Seat exceeded its per-day evaluation node budget."""
+
+
+class EvalError(Exception):
+    """Deterministic runtime evaluation error (e.g. division by zero, type mismatch, integer overflow)."""
+
+
+class InvalidMachine(Exception):
+    """Validation error in a signal or policy machine definition/patch."""
+
+
+class InvalidWrite(Exception):
+    """Refused write to a signal (not owner, not writable, bad type, or overflow)."""
+
+
+SIGNAL_KINDS = ("computed", "latch", "pulse", "counter")
+SIG_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,120}")
+SIG_ID_RE = re.compile(r"s([1-9][0-9]*)")
+POLICY_ID_RE = re.compile(r"p([1-9][0-9]*)")
+
+ECON_VERBS = {"build", "upgrade", "demolish", "give", "take", "deliver", "sell", "fill"}
+POLICY_ACTION_ARITY = {
+    # economic actions (spend 1 action slot)
+    "build": (1, 1),
+    "upgrade": (1, 1),
+    "demolish": (1, 1),
+    "give": (3, 3),
+    "take": (3, 3),
+    "deliver": (3, 3),
+    "sell": (3, 3),
+    "fill": (2, 2),
+    # free / coordination / signal / wake-sleep actions (0 action slots)
+    "list": (2, 3),
+    "priority": (1, 1),
+    "flag": (2, 2),
+    "raise_flag": (1, 1),
+    "clear_flag": (1, 1),
+    "send": (4, 4),
+    "tell": (2, 2),
+    "broadcast": (1, 1),
+    "group_message": (2, 2),
+    "post": (1, 1),
+    "compute": (2, 2),
+    "set_signal": (2, 2),
+    "add_signal": (2, 2),
+    "pulse": (1, 1),
+    "clear_signal": (1, 1),
+    "wake": (0, 1),
+    "sleep": (0, 1),
+}
+
+
+# Operator arity table: op -> (min_args, max_args or None for variadic)
+OPS = {
+    # logic & control
+    "and": (1, None),
+    "or": (1, None),
+    "not": (1, 1),
+    "if": (3, 3),
+    "exists": (1, 1),
+    "default": (2, 2),
+    # comparisons
+    "<": (2, 2),
+    "<=": (2, 2),
+    ">": (2, 2),
+    ">=": (2, 2),
+    "==": (2, 2),
+    "!=": (2, 2),
+    # arithmetic
+    "+": (2, None),
+    "-": (1, 2),
+    "*": (2, None),
+    "//": (2, 2),
+    "%": (2, 2),
+    "min": (1, None),
+    "max": (1, None),
+    "abs": (1, 1),
+    "clamp": (3, 3),
+    # time & identity
+    "day": (0, 0),
+    "days": (0, 0),
+    "days_left": (0, 0),
+    "me": (0, 0),
+    "seat_count": (0, 0),
+    "this_seat": (0, 0),
+    # own state
+    "stock": (1, 1),
+    "coin": (0, 0),
+    "cash": (0, 0),
+    "debt": (0, 0),
+    "workers": (0, 0),
+    "free_workers": (0, 0),
+    "actions_left": (0, 0),
+    "hall_actions": (0, 0),
+    "compute": (0, 0),
+    "house_need": (1, 1),
+    "reserve": (1, 1),
+    "count": (1, 2),
+    "count_ge": (2, 2),
+    "pending": (1, 1),
+    "building_slots": (0, 0),
+    "can_afford": (1, 2),
+    # settlement totals
+    "settlement": (1, 1),
+    "shortage": (0, 0),
+    "wealth": (0, 0),
+    "score": (0, 0),
+    # castle
+    "castle_level": (0, 0),
+    "castle_needs": (1, 1),
+    # listings
+    "listing": (2, 2),
+    "best_listing": (1, 1),
+    "listing_avail": (1, 1),
+    # castle orders
+    "first_order": (1, 1),
+    "order_needs": (1, 2),
+    "order_deadline": (1, 1),
+    # traders
+    "trader_open": (0, 1),
+    "best_trader": (1, 1),
+    "trader_price": (1, 2),
+    "trader_avail": (1, 2),
+    "trader_announced": (1, 1),
+    "trader_opens_in": (1, 1),
+    # flags
+    "flag": (2, 2),
+    # messages / inbox (private to evaluating seat)
+    "has_request": (2, 2),
+    "request_qty": (2, 2),
+    "request_from": (1, 1),
+    "inbox": (2, 2),
+    "inbox_from": (3, 3),
+    # signals (own or cross-agent)
+    "sig": (1, 2),
+    "prev": (1, 2),
+    "rose": (1, 2),
+    "sig_exists": (1, 2),
+    # seat selectors
+    "first_seat": (1, 1),
+    "count_seats": (1, 1),
+}
+
+_SHORT_CIRCUIT = {"and", "or", "if", "default"}
+_SEAT_LOOPS = {"first_seat", "count_seats"}
+_SIGNAL_READS = {"sig", "prev", "rose", "sig_exists"}
+_CURRENT_SIGNAL_READS = {"sig", "rose"}
+_GOOD_ARG_POS = {
+    "stock": 0, "house_need": 0, "reserve": 0, "settlement": 0, "castle_needs": 0,
+    "listing": 1, "best_listing": 0, "listing_avail": 0,
+    "first_order": 0, "best_trader": 0, "trader_announced": 0, "trader_opens_in": 0,
+    "has_request": 1, "request_qty": 1, "request_from": 0, "inbox": 1, "inbox_from": 2,
+}
+_BTYPE_OPS = {"count", "count_ge", "pending", "can_afford"}
+_VALID_GOODS = set(R.TRADABLE)
+_VALID_TAGS = set(A.TAGS)
+_VALID_FLAGS = A.flag_vocabulary()
+_NUM_RE = re.compile(r"\d+")
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _check_int(v, op):
+    if not _is_int(v):
+        raise EvalError(f"{op}: expected integer, got {type(v).__name__}")
+    return v
+
+
+def _check_bool(v, op):
+    if not isinstance(v, bool):
+        raise EvalError(f"{op}: expected boolean, got {type(v).__name__}")
+    return v
+
+
+def _check_str(v, op):
+    if not isinstance(v, str):
+        raise EvalError(f"{op}: expected string, got {type(v).__name__}")
+    return v
+
+
+def _bound(v, op):
+    if v < -INT_BOUND or v > INT_BOUND:
+        raise EvalError(f"{op}: integer {v} exceeds serialization bound +/-{INT_BOUND}")
+    return v
+
+
+def _building_types(switches=None):
+    types = set(R.TYPES)
+    if (switches or {}).get("guild_halls"):
+        types.add("guild hall")
+    return types
+
+
+def validate_expr(expr, switches=None, max_nodes=None, charge=None):
+    """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
+    limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
+    btypes = _building_types(switches)
+    stack = [("node", expr)]
+    nodes = 0
+    loop_depth = 0
+    while stack:
+        tag, item = stack.pop()
+        if tag == "exit_loop":
+            loop_depth -= 1
+            continue
+        if charge:
+            charge(1)
+        nodes += 1
+        if nodes > limit:
+            raise InvalidExpr(f"expression exceeds {limit} nodes")
+        if item is None or isinstance(item, bool):
+            continue
+        if _is_int(item):
+            if item < -INT_BOUND or item > INT_BOUND:
+                raise InvalidExpr(f"integer literal {item} exceeds serialization bound +/-{INT_BOUND}")
+            continue
+        if isinstance(item, str):
+            continue
+        if not isinstance(item, list):
+            raise InvalidExpr(f"unsupported expression value of type {type(item).__name__}")
+        if not item or not isinstance(item[0], str):
+            raise InvalidExpr("expression list must start with an operator name")
+        op = item[0]
+        arity = OPS.get(op)
+        if arity is None:
+            raise InvalidExpr(f"unknown operator {op!r}")
+        args = item[1:]
+        lo, hi = arity
+        if len(args) < lo or (hi is not None and len(args) > hi):
+            span = f"{lo}" if hi == lo else f"at least {lo}" if hi is None else f"{lo} to {hi}"
+            raise InvalidExpr(f"{op} takes {span} argument(s), got {len(args)}")
+        if op == "this_seat" and loop_depth == 0:
+            raise InvalidExpr("this_seat can only be used inside first_seat or count_seats")
+        if op in _SIGNAL_READS and (not isinstance(args[-1], str)
+                                   or (len(args) == 2 and not isinstance(args[0], str)
+                                       and args[0] != ["this_seat"])):
+            raise InvalidExpr(f'{op} needs a literal signal ID or name and a literal seat or ["this_seat"]. '
+                              f'Put if around the reads, e.g. ["if", condition, ["{op}", "a"], ["{op}", "b"]]')
+        # Fast-fail checks on literal string arguments
+        gpos = _GOOD_ARG_POS.get(op)
+        if gpos is not None and isinstance(args[gpos], str) and args[gpos] not in _VALID_GOODS:
+            raise InvalidExpr(f"{op}: unknown good {args[gpos]!r}")
+        if op in ("order_needs", "trader_price", "trader_avail"):
+            garg = args[0] if len(args) == 1 else args[1]
+            if isinstance(garg, str) and garg not in _VALID_GOODS:
+                raise InvalidExpr(f"{op}: unknown good {garg!r}")
+        if op == "trader_open" and len(args) == 1 and isinstance(args[0], str) and args[0] not in _VALID_GOODS:
+            raise InvalidExpr(f"{op}: unknown good {args[0]!r}")
+        if op in _BTYPE_OPS and isinstance(args[0], str) and args[0] not in btypes:
+            raise InvalidExpr(f"{op}: unknown building type {args[0]!r}")
+        if op == "flag" and isinstance(args[1], str) and args[1] not in _VALID_FLAGS:
+            raise InvalidExpr(f"{op}: unknown flag {args[1]!r}")
+        if op == "inbox" and isinstance(args[0], str) and args[0] not in _VALID_TAGS:
+            raise InvalidExpr(f"{op}: unknown tag {args[0]!r}")
+        if op == "inbox_from" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
+            raise InvalidExpr(f"{op}: unknown tag {args[1]!r}")
+        if op in _SEAT_LOOPS:
+            loop_depth += 1
+            stack.append(("exit_loop", None))
+        for arg in reversed(args):
+            stack.append(("node", arg))
+    return nodes
+
+
+def signal_references(expr, default_seat, ops=_SIGNAL_READS):
+    """Collect literal references from every branch. A null owner stands for this_seat."""
+    refs = {}
+    stack = [expr]
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, list) or not item:
+            continue
+        op, args = item[0], item[1:]
+        if op in ops and args and isinstance(args[-1], str):
+            name = args[-1]
+            if len(args) == 1:
+                owner, name = name.split("/", 1) if "/" in name else (default_seat, name)
+                refs[(owner, name)] = None
+            elif isinstance(args[0], str) or args[0] == ["this_seat"]:
+                owner = args[0] if isinstance(args[0], str) else None
+                refs[(owner, name)] = None
+        stack.extend(arg for arg in reversed(args) if isinstance(arg, list))
+    return [list(ref) for ref in refs]
+
+
+def _current_refs(sig, seat):
+    if "reads_today" in sig:
+        return sig["reads_today"]
+    return signal_references(sig["expr"], seat, _CURRENT_SIGNAL_READS)
+
+
+def _candidate_owners(owner, seats):
+    return seats if owner is None else (owner,)
+
+
+def _dependency_cost(refs, seats):
+    return 1 + sum(len(seats) if owner is None else 1 for owner, _ in refs)
+
+
+@dataclass
+class EvalContext:
+    """Runtime state and metering context for evaluating expressions for one seat."""
+    state: dict
+    seat: str
+    budget: int = None
+    nodes_used: int = 0
+    actions_left: int = 0
+    hall_actions: int = 0
+    reserves: dict = field(default_factory=dict)
+    read_signal: object = None
+    reads: list = field(default_factory=list)
+    trace_reads: bool = False
+    _seat_map: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self):
+        if self.budget is None:
+            self.budget = seat_node_budget(self.state)
+        if not self._seat_map:
+            self._seat_map = {s.casefold(): s for s in self.state["seats"]}
+
+    def resolve_seat_name(self, name):
+        if not isinstance(name, str):
+            return None
+        key = name.strip().lstrip("@").casefold()
+        return self._seat_map.get(key)
+
+    def record_read(self, kind, **info):
+        if self.trace_reads:
+            self.reads.append({"kind": kind, **info})
+
+
+# ---------------------------------------------------------------- state read helpers
+
+def _order_num(oid):
+    m = _NUM_RE.search(oid)
+    return int(m.group(0)) if m else 0
+
+
+def _deliverable_orders(state):
+    day = state["day"]
+    return [o for o in state["orders"].values()
+            if o["status"] == "open" and o["opened"] < day <= o["deadline"]]
+
+
+def _first_order(state, good):
+    matches = [o for o in _deliverable_orders(state)
+               if o["basket"].get(good, 0) - o["delivered"].get(good, 0) > 0]
+    if not matches:
+        return None
+    matches.sort(key=lambda o: (o["deadline"], _order_num(o["id"])))
+    return matches[0]["id"]
+
+
+def _trader_effective_price(visit, good):
+    """Effective live price of the next unit (includes +1 premium on flat visits while premium units remain)."""
+    price = visit["price"][good]
+    premium = visit.get("premium", {}).get(good, 0)
+    sold = visit["sold"][good]
+    return price + (1 if sold < premium else 0)
+
+
+def _best_trader(state, good):
+    day = state["day"]
+    best = None
+    for vid, v in state.get("traders", {}).items():
+        if T.available(v, good, day) > 0:
+            eff = _trader_effective_price(v, good)
+            key = (-eff, v["close"], _order_num(vid), vid)
+            if best is None or key < best[0]:
+                best = (key, vid)
+    return best[1] if best else None
+
+
+def _listing_available(state, seller, good):
+    s = state["seat"].get(seller)
+    if s is None:
+        return 0
+    listing = s["listings"].get(good)
+    if not listing:
+        return 0
+    held = s["coin"] if good == "coin" else s["stock"].get(good, 0)
+    return min(listing["remaining"], max(0, held - listing["keep"]))
+
+
+def _arrived_messages(state, seat, tag=None, good=None, sender="any", unfilled_only=False):
+    """Messages addressed to `seat` that have arrived (`due <= day`) and are not expired.
+
+    Under E10, machines can inspect messages that arrived even while sleeping, independent of prompt display proofs.
+    """
+    day = state["day"]
+    out = []
+    for mid, m in state["messages"].items():
+        if seat not in m["to"] or m["due"] > day:
+            continue
+        if m["delivery"].get(seat) == "expired":
+            continue
+        if m["broadcast"] and m["due"] != day:
+            continue
+        t = m.get("tag")
+        if tag is not None:
+            if not t or t["kind"] != tag:
+                continue
+            if good is not None and t["good"] != good:
+                continue
+        if unfilled_only and m.get("filled"):
+            continue
+        if sender != "any":
+            if m["from"] != sender:
+                continue
+        else:
+            if tag == "request" and m["from"] == seat:
+                continue
+        out.append(m)
+    out.sort(key=lambda m: _order_num(m["id"]))
+    return out
+
+
+def _castle_level(state):
+    return int((state.get("castle") or {}).get("level", 0))
+
+
+def _castle_needs(state, good):
+    castle = state.get("castle")
+    if not castle or castle.get("level", 0) >= 1:
+        return 0
+    bill = castle.get("bill") or {}
+    delivered = castle.get("delivered") or {}
+    return max(0, bill.get(good, 0) - delivered.get(good, 0))
+
+
+def _seat_wealth(state, seat):
+    s = state["seat"][seat]
+    goods = sum(q * R.PRICE[g] for g, q in s["stock"].items())
+    escrow = sum(q * R.PRICE[g] for o in state["orders"].values() if o["status"] == "open"
+                 for g, q in o["escrow"].get(seat, {}).items())
+    castle = state.get("castle")
+    if castle and castle.get("level", 0) == 0:
+        escrow += sum(q * R.PRICE[g] for g, q in castle.get("escrow", {}).get(seat, {}).items())
+    buildings = sum(sum(q * R.PRICE[g] for g, q in b["paid"].items())
+                    for b in state["buildings"].values() if b["owner"] == seat)
+    return s["coin"] - s["debt"] + goods + escrow + buildings
+
+
+def _total_wealth(state):
+    total = sum(_seat_wealth(state, seat) for seat in state["seats"])
+    castle = state.get("castle")
+    if castle:
+        total += int(castle.get("book_value", 0))
+    return total
+
+
+def _score(state):
+    w = _total_wealth(state) - state["start_wealth"]
+    sw = state.get("switches") or {}
+    if sw.get("thrift") and sw.get("compute_price"):
+        w -= int(sw["compute_price"]) * state.get("compute_charged", 0)
+    return w
+
+
+def _eval_eager(op, args, ctx, this_seat):
+    """Evaluate a single eager operator given its already-evaluated argument values."""
+    state, seat = ctx.state, ctx.seat
+    s = state["seat"][seat]
+
+    # Missing propagation for most operators (except exists and explicit sig_exists)
+    if op == "exists":
+        v = args[0]
+        return v is not None and v is not MISSING
+
+    if op == "sig_exists":
+        if any(a is MISSING for a in args):
+            return False
+        if len(args) == 1:
+            if not isinstance(args[0], str):
+                return False
+            ref = args[0]
+            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+        else:
+            if not isinstance(args[0], str) or not isinstance(args[1], str):
+                return False
+            owner, name = args[0], args[1]
+        owner = ctx.resolve_seat_name(owner)
+        if owner is None or ctx.read_signal is None:
+            return False
+        val = ctx.read_signal(owner, name, "exists", ctx)
+        return bool(val)
+
+    if any(a is MISSING for a in args):
+        if op == "rose":
+            return False
+        return MISSING
+
+    # Logic
+    if op == "not":
+        return not _check_bool(args[0], op)
+
+    # Comparisons
+    if op in ("<", "<=", ">", ">="):
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if op == "<":
+            return a < b
+        if op == "<=":
+            return a <= b
+        if op == ">":
+            return a > b
+        return a >= b
+
+    if op in ("==", "!="):
+        a, b = args[0], args[1]
+        eq = (type(a) is type(b)) and (a == b)
+        return eq if op == "==" else not eq
+
+    # Arithmetic
+    if op == "+":
+        acc = 0
+        for a in args:
+            acc = _bound(acc + _check_int(a, op), op)
+        return acc
+    if op == "-":
+        if len(args) == 1:
+            return _bound(-_check_int(args[0], op), op)
+        return _bound(_check_int(args[0], op) - _check_int(args[1], op), op)
+    if op == "*":
+        acc = 1
+        for a in args:
+            acc = _bound(acc * _check_int(a, op), op)
+        return acc
+    if op == "//":
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if b == 0:
+            raise EvalError("//: division by zero")
+        return _bound(a // b, op)
+    if op == "%":
+        a, b = _check_int(args[0], op), _check_int(args[1], op)
+        if b == 0:
+            raise EvalError("%: modulo by zero")
+        return _bound(a % b, op)
+    if op == "min":
+        vals = [_check_int(a, op) for a in args]
+        return min(vals)
+    if op == "max":
+        vals = [_check_int(a, op) for a in args]
+        return max(vals)
+    if op == "abs":
+        return _bound(abs(_check_int(args[0], op)), op)
+    if op == "clamp":
+        x, lo, hi = _check_int(args[0], op), _check_int(args[1], op), _check_int(args[2], op)
+        if lo > hi:
+            raise EvalError("clamp: low bound exceeds high bound")
+        return min(hi, max(lo, x))
+
+    # Time & identity
+    if op == "day":
+        return state["day"]
+    if op == "days":
+        return state["days"]
+    if op == "days_left":
+        return state["days"] - state["day"]
+    if op == "me":
+        return seat
+    if op == "seat_count":
+        return len(state["seats"])
+    if op == "this_seat":
+        if this_seat is None:
+            raise EvalError("this_seat used outside seat selector")
+        return this_seat
+
+    # Own state
+    if op == "stock":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"stock: unknown good {g!r}")
+        return s["coin"] if g == "coin" else s["stock"][g]
+    if op == "coin":
+        return s["coin"] - s["debt"]
+    if op == "cash":
+        return s["coin"]
+    if op == "debt":
+        return s["debt"]
+    if op == "workers":
+        return s["workers"]
+    if op == "free_workers":
+        slots = sum(R.SLOTS[b["level"]] for b in state["buildings"].values()
+                    if b["owner"] == seat and b["type"] != "house" and b["level"] >= 1)
+        return max(0, s["workers"] - slots)
+    if op == "actions_left":
+        return ctx.actions_left
+    if op == "hall_actions":
+        return ctx.hall_actions
+    if op == "compute":
+        return s["auto"]["balance"] + s["auto"]["bonus"]
+    if op == "house_need":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"house_need: unknown good {g!r}")
+        return sum(R.HOUSE_NEEDS[b["level"]].get(g, 0) for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == "house" and b["level"] >= 1)
+    if op == "reserve":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"reserve: unknown good {g!r}")
+        return int(ctx.reserves.get(g, 0))
+    if op == "count":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"count: unknown building type {bt!r}")
+        if len(args) == 1:
+            return sum(1 for b in state["buildings"].values()
+                       if b["owner"] == seat and b["type"] == bt and b["level"] >= 1)
+        lvl = _check_int(args[1], op)
+        return sum(1 for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == bt and b["level"] == lvl)
+    if op == "count_ge":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"count_ge: unknown building type {bt!r}")
+        lvl = _check_int(args[1], op)
+        return sum(1 for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == bt
+                   and (b["level"] >= lvl or (b["pending"] == "upgrade" and b["level"] + 1 >= lvl)
+                        or (lvl == 1 and b["pending"] == "build")))
+    if op == "pending":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"pending: unknown building type {bt!r}")
+        return sum(1 for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] == bt and b["pending"] is not None)
+    if op == "building_slots":
+        return sum(R.SLOTS[b["level"]] for b in state["buildings"].values()
+                   if b["owner"] == seat and b["type"] != "house" and b["level"] >= 1)
+    if op == "can_afford":
+        bt = _check_str(args[0], op)
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"can_afford: unknown building type {bt!r}")
+        lvl = _check_int(args[1], op) if len(args) == 2 else 1
+        if not 1 <= lvl <= R.MAX_LEVEL:
+            return False
+        price = R.cost(bt, lvl)
+        for g, q in price.items():
+            held = s["coin"] if g == "coin" else s["stock"][g]
+            if held - int(ctx.reserves.get(g, 0)) < q:
+                return False
+        return True
+
+    # Settlement totals
+    if op == "settlement":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"settlement: unknown good {g!r}")
+        if g == "coin":
+            return sum(state["seat"][x]["coin"] - state["seat"][x]["debt"] for x in state["seats"])
+        return sum(state["seat"][x]["stock"][g] for x in state["seats"])
+    if op == "shortage":
+        return sum(1 for b in state["buildings"].values()
+                   if b["type"] == "house" and b["level"] > 0 and (b["active"] or 0) < b["level"])
+    if op == "wealth":
+        return _total_wealth(state)
+    if op == "score":
+        return _score(state)
+
+    # Castle
+    if op == "castle_level":
+        return _castle_level(state)
+    if op == "castle_needs":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"castle_needs: unknown good {g!r}")
+        return _castle_needs(state, g)
+
+    # Listings
+    if op == "listing":
+        target = ctx.resolve_seat_name(_check_str(args[0], op)) if args[0] is not None else None
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"listing: unknown good {g!r}")
+        if target is None:
+            return 0
+        avail = _listing_available(state, target, g)
+        ctx.record_read("listing", seat=target, good=g, value=avail)
+        return avail
+    if op == "best_listing":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"best_listing: unknown good {g!r}")
+        best_seat, best_qty = None, 0
+        for other in state["seats"]:
+            if other == seat:
+                continue
+            q = _listing_available(state, other, g)
+            if q > best_qty:
+                best_seat, best_qty = other, q
+        ctx.record_read("best_listing", good=g, seat=best_seat, value=best_qty)
+        return best_seat
+    if op == "listing_avail":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"listing_avail: unknown good {g!r}")
+        return sum(_listing_available(state, other, g) for other in state["seats"] if other != seat)
+
+    # Castle orders
+    if op == "first_order":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"first_order: unknown good {g!r}")
+        oid = _first_order(state, g)
+        ctx.record_read("first_order", good=g, order=oid)
+        return oid
+    if op == "order_needs":
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"order_needs: unknown good {g!r}")
+            return sum(max(0, o["basket"].get(g, 0) - o["delivered"].get(g, 0))
+                       for o in _deliverable_orders(state))
+        oid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"order_needs: unknown good {g!r}")
+        if oid is None:
+            return 0
+        oid = _check_str(oid, op).strip().lower()
+        o = state["orders"].get(oid)
+        if o is None or o["status"] != "open" or not o["opened"] < state["day"] <= o["deadline"]:
+            return 0
+        return max(0, o["basket"].get(g, 0) - o["delivered"].get(g, 0))
+    if op == "order_deadline":
+        if args[0] is None:
+            return 0
+        oid = _check_str(args[0], op).strip().lower()
+        o = state["orders"].get(oid)
+        if o is None or o["status"] != "open":
+            return 0
+        return o["deadline"]
+
+    # Traders
+    if op == "trader_open":
+        day = state["day"]
+        if len(args) == 0:
+            val = any(T.available(v, g, day) > 0
+                      for v in state.get("traders", {}).values() for g in v["quota"])
+            ctx.record_read("trader_open", value=val)
+            return val
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_open: unknown good {g!r}")
+        val = any(T.available(v, g, day) > 0 for v in state.get("traders", {}).values())
+        ctx.record_read("trader_open", good=g, value=val)
+        return val
+    if op == "best_trader":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"best_trader: unknown good {g!r}")
+        vid = _best_trader(state, g)
+        ctx.record_read("best_trader", good=g, visit=vid)
+        return vid
+    if op == "trader_price":
+        day = state["day"]
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"trader_price: unknown good {g!r}")
+            vid = _best_trader(state, g)
+            if vid is None:
+                return 0
+            return _trader_effective_price(state["traders"][vid], g)
+        vid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_price: unknown good {g!r}")
+        if vid is None:
+            return 0
+        v = state.get("traders", {}).get(_check_str(vid, op).strip().lower())
+        if v is None or T.available(v, g, day) <= 0:
+            return 0
+        return _trader_effective_price(v, g)
+    if op == "trader_avail":
+        day = state["day"]
+        if len(args) == 1:
+            g = _check_str(args[0], op)
+            if g not in _VALID_GOODS:
+                raise EvalError(f"trader_avail: unknown good {g!r}")
+            vid = _best_trader(state, g)
+            return T.available(state["traders"][vid], g, day) if vid else 0
+        vid, g = args[0], _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_avail: unknown good {g!r}")
+        if vid is None:
+            return 0
+        v = state.get("traders", {}).get(_check_str(vid, op).strip().lower())
+        return T.available(v, g, day) if v else 0
+    if op == "trader_announced":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_announced: unknown good {g!r}")
+        day = state["day"]
+        return any(T.visible(v, day) and g in v["quota"] and v["sold"][g] < v["quota"][g]
+                   for v in state.get("traders", {}).values())
+    if op == "trader_opens_in":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"trader_opens_in: unknown good {g!r}")
+        day = state["day"]
+        if _best_trader(state, g) is not None:
+            return 0
+        waits = [v["open"] - day for v in state.get("traders", {}).values()
+                 if T.visible(v, day) and v["open"] > day and g in v["quota"]]
+        return min(waits) if waits else -1
+
+    # Flags
+    if op == "flag":
+        if args[0] is None:
+            return False
+        target = ctx.resolve_seat_name(_check_str(args[0], op))
+        fname = _check_str(args[1], op)
+        if fname not in _VALID_FLAGS:
+            raise EvalError(f"flag: unknown flag {fname!r}")
+        if target is None:
+            return False
+        f = state["seat"][target]["auto"]["flags"].get(fname)
+        val = bool(f and f["raised"])
+        ctx.record_read("flag", seat=target, flag=fname, value=val)
+        return val
+
+    # Messages / Inbox
+    if op == "has_request":
+        who_raw = args[0]
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"has_request: unknown good {g!r}")
+        if who_raw is None:
+            return False
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return False
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender=sender, unfilled_only=True)
+        ctx.record_read("request", sender=sender, good=g, message=msgs[0]["id"] if msgs else None, value=bool(msgs))
+        return bool(msgs)
+    if op == "request_qty":
+        who_raw = args[0]
+        g = _check_str(args[1], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"request_qty: unknown good {g!r}")
+        if who_raw is None:
+            return 0
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return 0
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender=sender, unfilled_only=True)
+        qty = msgs[0]["tag"]["number"] if msgs else 0
+        ctx.record_read("request", sender=sender, good=g, message=msgs[0]["id"] if msgs else None, value=qty)
+        return qty
+    if op == "request_from":
+        g = _check_str(args[0], op)
+        if g not in _VALID_GOODS:
+            raise EvalError(f"request_from: unknown good {g!r}")
+        msgs = _arrived_messages(state, seat, tag="request", good=g, sender="any", unfilled_only=True)
+        who = msgs[0]["from"] if msgs else None
+        ctx.record_read("request", good=g, message=msgs[0]["id"] if msgs else None, seat=who)
+        return who
+    if op == "inbox":
+        tag = _check_str(args[0], op)
+        g = _check_str(args[1], op)
+        if tag not in _VALID_TAGS:
+            raise EvalError(f"inbox: unknown tag {tag!r}")
+        if g not in _VALID_GOODS:
+            raise EvalError(f"inbox: unknown good {g!r}")
+        msgs = _arrived_messages(state, seat, tag=tag, good=g, sender="any", unfilled_only=(tag == "request"))
+        ctx.record_read("inbox", tag=tag, good=g, count=len(msgs))
+        return len(msgs)
+    if op == "inbox_from":
+        who_raw = args[0]
+        tag = _check_str(args[1], op)
+        g = _check_str(args[2], op)
+        if tag not in _VALID_TAGS:
+            raise EvalError(f"inbox_from: unknown tag {tag!r}")
+        if g not in _VALID_GOODS:
+            raise EvalError(f"inbox_from: unknown good {g!r}")
+        if who_raw is None:
+            return 0
+        who_str = _check_str(who_raw, op)
+        sender = "any" if who_str.casefold() == "any" else ctx.resolve_seat_name(who_str)
+        if sender is None:
+            return 0
+        msgs = _arrived_messages(state, seat, tag=tag, good=g, sender=sender, unfilled_only=(tag == "request"))
+        ctx.record_read("inbox", sender=sender, tag=tag, good=g, count=len(msgs))
+        return len(msgs)
+
+    # Signals
+    if op in ("sig", "prev", "rose"):
+        if len(args) == 1:
+            if args[0] is None:
+                return False if op == "rose" else MISSING
+            ref = _check_str(args[0], op)
+            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+        else:
+            if args[0] is None or args[1] is None:
+                return False if op == "rose" else MISSING
+            owner, name = _check_str(args[0], op), _check_str(args[1], op)
+        owner = ctx.resolve_seat_name(owner)
+        if owner is None or ctx.read_signal is None:
+            ctx.record_read("signal", ref=name, mode=op, broken=True, error="unknown signal owner")
+            return False if op == "rose" else MISSING
+        val = ctx.read_signal(owner, name, op, ctx)
+        if val is MISSING and op == "rose":
+            return False
+        return val
+
+    raise EvalError(f"unknown operator {op!r}")
+
+
+def evaluate(expr, ctx):
+    """Evaluate with an explicit stack. Charge one node for each visited expression."""
+    frames = [("eval", expr)]
+    values = []
+    this_seat = None
+    seats = ctx.state["seats"]
+    while frames:
+        frame = frames.pop()
+        tag = frame[0]
+
+        if tag == "eval":
+            if ctx.nodes_used >= ctx.budget:                # charge before running: never above the budget
+                raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+            ctx.nodes_used += 1
+            node = frame[1]
+            if not isinstance(node, list):
+                values.append(node)
+                continue
+            op = node[0]
+            args = node[1:]
+            if op == "and":
+                frames.append(("and", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "or":
+                frames.append(("or", args, 1, False))
+                frames.append(("eval", args[0]))
+            elif op == "if":
+                frames.append(("if", args[1], args[2]))
+                frames.append(("eval", args[0]))
+            elif op == "default":
+                frames.append(("default", args[1]))
+                frames.append(("eval", args[0]))
+            elif op in _SEAT_LOOPS:
+                if not seats:
+                    values.append(None if op == "first_seat" else 0)
+                else:
+                    saved = this_seat
+                    this_seat = seats[0]
+                    frames.append(("seat_loop", op, args[0], 0, 0, saved))
+                    frames.append(("eval", args[0]))
+            else:
+                frames.append(("apply", op, len(args)))
+                for arg in reversed(args):
+                    frames.append(("eval", arg))
+
+        elif tag == "apply":
+            _, op, argc = frame
+            if argc:
+                arg_vals = values[-argc:]
+                del values[-argc:]
+            else:
+                arg_vals = []
+
+            values.append(_eval_eager(op, arg_vals, ctx, this_seat))
+
+        elif tag == "and":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if not _check_bool(v, "and"):
+                    values.append(False)
+                    continue
+            if idx < len(args):
+                frames.append(("and", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else True)
+
+        elif tag == "or":
+            _, args, idx, had_missing = frame
+            v = values.pop()
+            if v is MISSING:
+                had_missing = True
+            else:
+                if _check_bool(v, "or"):
+                    values.append(True)
+                    continue
+            if idx < len(args):
+                frames.append(("or", args, idx + 1, had_missing))
+                frames.append(("eval", args[idx]))
+            else:
+                values.append(MISSING if had_missing else False)
+
+        elif tag == "if":
+            _, then_e, else_e = frame
+            cond = values.pop()
+            if cond is MISSING:
+                values.append(MISSING)
+            else:
+                frames.append(("eval", then_e if _check_bool(cond, "if") else else_e))
+
+        elif tag == "default":
+            _, fallback = frame
+            v = values.pop()
+            if v is None or v is MISSING:
+                frames.append(("eval", fallback))
+            else:
+                values.append(v)
+
+        elif tag == "seat_loop":
+            _, op, body, idx, count, saved = frame
+            v = values.pop()
+            if v is not MISSING:
+                _check_bool(v, op)
+            matched = (v is True)
+            if op == "first_seat":
+                if matched:
+                    this_seat = saved
+                    values.append(seats[idx])
+                    continue
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, 0, saved))
+                    frames.append(("eval", body))
+                else:
+                    this_seat = saved
+                    values.append(None)
+            else:                                        # count_seats
+                if matched:
+                    count += 1
+                nxt = idx + 1
+                if nxt < len(seats):
+                    this_seat = seats[nxt]
+                    frames.append(("seat_loop", op, body, nxt, count, saved))
+                    frames.append(("eval", body))
+                else:
+                    this_seat = saved
+                    values.append(count)
+
+    return values[0]
+
+
+# ---------------------------------------------------------------- M3: signal networks
+
+def new_machine():
+    """Fresh E10 machine state for one seat (only created when switch `machines` is on)."""
+    return {
+        "next_sig": 1,
+        "next_policy": 1,
+        "signals": {},
+        "policies": {},
+        "policy_order": [],
+        "reserves": {},
+        "paused": [],
+        "pending_patch": None,
+        "wake_pending": None,
+        "nodes_used": 0,
+        "nodes_used_yesterday": 0,
+        "budget_hit": False,
+        "budget_hit_yesterday": False,
+        "history": {},
+    }
+
+
+def _sig_num(sid):
+    m = SIG_ID_RE.fullmatch(sid)
+    return int(m.group(1)) if m else 0
+
+
+def public_signal_ref(owner, sid):
+    return f"{owner}/{sid}"
+
+
+def resolve_signal(state, owner, ref):
+    """Resolve `ref` (stable engine ID like 's1' or public signal name) on `owner`. Returns (sid, sig) or (None, None)."""
+    if not isinstance(ref, str) or owner not in state["seat"]:
+        return None, None
+    m = state["seat"][owner]["auto"].get("machine")
+    if not m:
+        return None, None
+    sigs = m["signals"]
+    if ref in sigs:
+        return ref, sigs[ref]
+    for sid, sig in sigs.items():
+        if sig["name"] == ref:
+            return sid, sig
+    return None, None
+
+
+def _patch_identity(item, active, live, names, kind):
+    raw_id, name = item.get("id"), item.get("name")
+    if raw_id is None:
+        return None, name
+    if not isinstance(raw_id, str):
+        raise InvalidMachine(f"invalid {kind} id {raw_id!r}")
+    if raw_id in active and raw_id in live:
+        return raw_id, name
+    id_re = SIG_ID_RE if kind == "signal" else POLICY_ID_RE
+    if id_re.fullmatch(raw_id):
+        return None, name
+    if raw_id in names:
+        return names[raw_id], name
+    return None, raw_id if name is None else name
+
+
+def validate_signal_patch(state, seat, patch, charge=None):
+    """Validate a signals patch `{"set": [...], "remove": [...]}` against `seat`'s current (or pending) machine.
+
+    Returns a normalized copy of the patch or raises InvalidMachine.
+    """
+    if not isinstance(patch, dict):
+        raise InvalidMachine('signals patch must be an object {"set": [...], "remove": [...]}')
+    extra = set(patch) - {"set", "remove"}
+    if extra:
+        raise InvalidMachine(f"unknown keys in signals patch: {sorted(extra)}")
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        raise InvalidMachine("machines are switched off")
+    sw = state.get("switches") or {}
+    # Simulate current live signals to check name collisions accurately
+    live = dict(m["signals"])
+    names = {v["name"]: sid for sid, v in live.items()}
+    next_sig = m["next_sig"]
+
+    raw_remove = patch.get("remove", [])
+    if raw_remove is None:
+        raw_remove = []
+    if not isinstance(raw_remove, list):
+        raise InvalidMachine("signals.remove must be a list of signal ids or names")
+    removes = []
+    for ref in raw_remove:
+        if not isinstance(ref, str) or not ref:
+            raise InvalidMachine("signals.remove entries must be non-empty strings")
+        sid = ref if ref in live else names.get(ref)
+        if sid is None:
+            raise InvalidMachine(f"cannot remove unknown signal {ref!r}")
+        del names[live.pop(sid)["name"]]
+        removes.append(sid)
+
+    raw_set = patch.get("set", [])
+    if raw_set is None:
+        raw_set = []
+    if not isinstance(raw_set, list):
+        raise InvalidMachine("signals.set must be a list of signal definitions")
+    sets = []
+    for item in raw_set:
+        if not isinstance(item, dict):
+            raise InvalidMachine("each entry in signals.set must be an object")
+        kind = item.get("kind")
+        if kind not in SIGNAL_KINDS:
+            raise InvalidMachine(f"signal kind must be one of {SIGNAL_KINDS}, got {kind!r}")
+        raw_id, raw_name = _patch_identity(item, m["signals"], live, names, "signal")
+        if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
+            raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-120 ASCII letters, digits, '-' or '_'")
+        # Find target existing signal by id, else by name
+        target_sid = raw_id if raw_id is not None else names.get(raw_name)
+        if target_sid is None:
+            target_sid = f"s{next_sig}"
+            next_sig += 1
+            if target_sid in names:
+                raise InvalidMachine(f"signal id {target_sid!r} collides with existing signal {names[target_sid]}")
+            is_new = True
+        else:
+            is_new = False
+        if raw_name is not None and SIG_ID_RE.fullmatch(raw_name) and (is_new or live[target_sid]["name"] != raw_name):
+            raise InvalidMachine(f"signal name {raw_name!r} is reserved for engine IDs")
+        name = raw_name if raw_name is not None else (live[target_sid]["name"] if not is_new else target_sid)
+        # Check name uniqueness against other live signals (both names and IDs)
+        collision = name if name in live else names.get(name)
+        if collision is not None and collision != target_sid:
+            raise InvalidMachine(f"signal name {name!r} collides with existing signal {collision}")
+        if not is_new:
+            names.pop(live[target_sid]["name"])
+        names[name] = target_sid
+        norm = {"target": None if is_new else target_sid, "name": name, "kind": kind}
+        if kind == "computed":
+            if "expr" not in item:
+                raise InvalidMachine(f"computed signal {name!r} needs an 'expr'")
+            try:
+                validate_expr(item["expr"], sw, max_nodes=seat_node_budget(state), charge=charge)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"computed signal {name!r}: {why}") from None
+            norm["expr"] = item["expr"]
+            norm["reads_today"] = signal_references(item["expr"], seat, _CURRENT_SIGNAL_READS)
+            if "initial" in item:
+                init = item["initial"]
+                if not (isinstance(init, bool) or (_is_int(init) and -INT_BOUND <= init <= INT_BOUND)):
+                    raise InvalidMachine(f"computed signal {name!r}: initial must be a boolean or integer")
+                norm["initial"] = init
+        elif kind == "latch":
+            init = item.get("initial", False)
+            if not isinstance(init, bool):
+                raise InvalidMachine(f"latch signal {name!r}: initial must be a boolean")
+            norm["initial"] = init
+        elif kind == "pulse":
+            norm["initial"] = False
+        elif kind == "counter":
+            init = item.get("initial", 0)
+            if not _is_int(init) or not -INT_BOUND <= init <= INT_BOUND:
+                raise InvalidMachine(f"counter signal {name!r}: initial must be an integer within +/-{INT_BOUND}")
+            norm["initial"] = init
+        live[target_sid] = norm
+        sets.append(norm)
+    graph_cost = sum(_dependency_cost(_current_refs(sig, seat), state["seats"]) for sig in live.values()
+                     if sig["kind"] == "computed")
+    if graph_cost > seat_node_budget(state):
+        raise InvalidMachine("signal dependencies exceed your daily evaluation budget")
+    return {"remove": removes, "set": sets}
+
+
+def apply_signal_patch(state, seat, patch):
+    """Apply a validated signal patch to `seat`'s machine (at morning activation)."""
+    m = state["seat"][seat]["auto"]["machine"]
+    sigs = m["signals"]
+    for sid in patch.get("remove", ()):
+        sigs.pop(sid, None)
+    for item in patch.get("set", ()):
+        sid = item["target"]
+        if sid is None:
+            sid = f"s{m['next_sig']}"
+            m["next_sig"] += 1
+        old = sigs.get(sid, {})
+        kind = item["kind"]
+        if old.get("kind") == kind:
+            rec = dict(old)
+        else:
+            value = item.get("initial") if kind != "computed" else None
+            rec = dict(value=value, live_value=value, prev_value=None, next_value=value,
+                       fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
+                       eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0)
+        rec.update(id=sid, name=item["name"], kind=kind, version=old.get("version", 0) + 1)
+        if kind == "computed":
+            rec.update(expr=item["expr"], reads_today=_current_refs(item, seat))
+        if "initial" in item:
+            rec["initial"] = item["initial"]
+        else:
+            rec.pop("initial", None)
+        sigs[sid] = rec
+
+
+WRITE_OPS = {"set_signal": "set", "add_signal": "add", "pulse": "pulse", "clear_signal": "clear"}
+WRITE_CONFLICT = "conflicting writes"
+
+
+def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual", writer_ref="", cause_eid="",
+                 phase="actions", step_index=None):
+    if writer_seat != owner:
+        raise InvalidWrite("writes are owner-only")
+    sid, sig = resolve_signal(d.state, owner, ref)
+    if sig is None:
+        raise InvalidWrite(f"unknown signal {ref!r}")
+    kind = sig["kind"]
+    if op in ("clear", "pulse") and value is not None:
+        raise InvalidWrite(f"{op} takes no value")
+    if kind == "computed":
+        raise InvalidWrite("computed signals cannot be written")
+    if op == "clear":
+        result = 0 if kind == "counter" else False
+    elif kind == "pulse" and op == "pulse":
+        result = True
+    elif kind == "latch" and op == "set" and isinstance(value, bool):
+        result = value
+    elif kind == "counter" and op in ("add", "set") and _is_int(value):
+        result = value
+        if op == "set" and abs(value) > INT_BOUND:
+            raise InvalidWrite("counter exceeds safe integer bound")
+    else:
+        raise InvalidWrite(f"invalid {kind} write: {op!r}, {value!r}")
+    sig.setdefault("writes", []).append((op, value, result, writer_kind, writer_ref, cause_eid, step_index))
+
+
+def _combined_write(sig):
+    writes = sig.get("writes", [])
+    start = sig["start_value"]
+    if not writes:
+        return start, ""
+    op, arg, value = writes[0][:3]
+    if any(w[0] != op or (op != "add" and w[1] != arg) for w in writes):
+        return start, WRITE_CONFLICT
+    if op == "add":
+        value = start + sum(w[1] for w in writes)
+        if abs(value) > INT_BOUND:
+            return start, "counter exceeds safe integer bound"
+    return value, ""
+
+
+def components(nodes, deps):
+    """Iterative Tarjan. Walking input edges emits dependencies first."""
+    # Iterative Tarjan's SCC algorithm
+    index_counter = 0
+    indices = [-1] * len(nodes)
+    lowlink = [-1] * len(nodes)
+    on_stack = [False] * len(nodes)
+    tarjan_stack = []
+    sccs = []
+
+    for start in range(len(nodes)):
+        if indices[start] != -1:
+            continue
+        call_stack = [(start, 0)]
+        indices[start] = lowlink[start] = index_counter
+        index_counter += 1
+        tarjan_stack.append(start)
+        on_stack[start] = True
+
+        while call_stack:
+            u, ni = call_stack[-1]
+            nbrs = deps[u]
+            if ni < len(nbrs):
+                call_stack[-1] = (u, ni + 1)
+                v = nbrs[ni]
+                if indices[v] == -1:
+                    indices[v] = lowlink[v] = index_counter
+                    index_counter += 1
+                    tarjan_stack.append(v)
+                    on_stack[v] = True
+                    call_stack.append((v, 0))
+                elif on_stack[v]:
+                    if indices[v] < lowlink[u]:
+                        lowlink[u] = indices[v]
+            else:
+                call_stack.pop()
+                if call_stack:
+                    parent = call_stack[-1][0]
+                    if lowlink[u] < lowlink[parent]:
+                        lowlink[parent] = lowlink[u]
+                if lowlink[u] == indices[u]:
+                    comp = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack[w] = False
+                        comp.append(w)
+                        if w == u:
+                            break
+                    comp.sort()
+                    sccs.append(comp)
+
+    return [[nodes[i] for i in comp] for comp in sccs]
+
+
+def _truthy(val):
+    return val is True or (_is_int(val) and val > 0)
+
+
+def make_live_signal_reader(state, reader_seat, names=None):
+    def read(owner, name, mode, ctx):
+        if names is None:
+            sid, sig = resolve_signal(state, owner, name)
+        else:
+            sid = names.get(owner, {}).get(name)
+            sig = state["seat"][owner]["auto"]["machine"]["signals"].get(sid)
+        ref = f"{owner}/{sid or name}"
+        yesterday = mode == "prev"
+        if mode == "exists":
+            value = sig is not None
+        elif sig is None:
+            value = MISSING
+        elif yesterday:
+            value = sig["prev_value"]
+        elif mode == "rose":
+            value = sig["rose"]
+        else:
+            value = sig["value"]
+        cause = sig["prev_eid" if yesterday else "eval_eid"] if sig else ""
+        if value is None or value is MISSING:
+            ctx.record_read("signal", ref=ref, mode=mode, broken=True, error=(sig or {}).get("error") or "missing signal value", cause_eid=cause)
+            return MISSING
+        ctx.record_read("signal", ref=ref, mode=mode, value=value, value_day=state["day"] - yesterday, cause_eid=cause)
+        return value
+    return read
+
+
+def begin_day(state):
+    for owner in state["seats"]:
+        m = state["seat"][owner]["auto"]["machine"]
+        m["nodes_used_yesterday"], m["nodes_used"] = m["nodes_used"], 0
+        m["budget_hit_yesterday"], m["budget_hit"] = m["budget_hit"], False
+        m["paused"] = []
+        for policy in m["policies"].values():
+            if "writes" not in policy:
+                policy["writes"] = write_indices(policy)
+        for sig in m["signals"].values():
+            yesterday = sig["value"]
+            sig["yesterday"] = {"value": yesterday, "prev_value": sig["prev_value"], "rose": sig["rose"]}
+            if sig["fresh"] and yesterday is None:
+                yesterday = sig.get("initial", False)
+            sig.update(prev_value=yesterday, prev_eid=sig["eval_eid"], rose=False,
+                       start_value=False if sig["kind"] == "pulse" else yesterday)
+            if sig["kind"] != "computed":
+                sig["value"] = sig["live_value"] = sig["start_value"]
+
+
+def write_indices(policy):
+    return {branch: [i for i, step in enumerate(policy[branch]) if step[0].strip().lower() in WRITE_OPS]
+            for branch in ("do", "else")}
+
+
+def graph(state, machines, count_work):
+    """Static linking and stratified negation (Datalog/Esterel). prev has no edge today."""
+    owners = {s.casefold(): s for s in machines}
+    records = {(s, key): rec for s in sorted(machines) for table in ("signals", "policies")
+               for key, rec in sorted(machines[s][table].items(), key=lambda item: item[1]["name"])
+               if table == "signals" or any(rec["writes"].values())}
+    nodes = list(records)
+    write_steps = sum(len(indices) for (_, key), rec in records.items() if key.startswith("p")
+                      for indices in rec["writes"].values())
+    # Each record and write step can cost two visits, including the SCC pass. Each can
+    # carry one expression capped at a seat's daily share. An expression node can cost
+    # one visit plus three per seat candidate (link, number propagation, SCC edge).
+    # Size this for the whole prospective graph, including untaken branches and other seats.
+    remaining = (len(nodes) + write_steps) * (2 + seat_node_budget(state) * (1 + 3 * len(machines)))
+
+    def charge(n):
+        nonlocal remaining
+        spent = min(n, remaining)
+        remaining -= spent
+        count_work(spent)
+        if spent < n:
+            raise InvalidMachine("save check exceeded its linking allowance")
+
+    ids = {node: i for i, node in enumerate(nodes)}
+    names = {(s, rec["name"]): key for (s, key), rec in records.items() if key.startswith("s")}
+    names.update({node: node[1] for node in nodes if node[1].startswith("s")})
+    deps = [dict() for node in nodes]
+    number_users = [[] for node in nodes]
+    numeric = {i for i, rec in enumerate(records.values()) if rec.get("kind") == "counter"
+               or (rec.get("kind") == "computed" and _is_int(rec.get("initial")))}
+    boolean_ops = {"and", "or", "not", "<", "<=", ">", ">=", "==", "!=", "exists", "can_afford",
+                   "flag", "has_request", "trader_open", "trader_announced", "sig_exists", "rose"}
+    text_ops = {"me", "this_seat", "first_seat", "first_order", "best_trader", "best_listing", "request_from"}
+    def edge(src, dst, negative):
+        incoming = deps[ids[dst]]
+        i = ids[src]
+        incoming[i] = negative or incoming.get(i, False)
+
+    for node, rec in records.items():
+        charge(1)
+        seat, key = node
+        todo = []
+        if key.startswith("p"):
+            todo.append((rec["when"], False, False))
+            for branch in ("do", "else"):
+                for idx in rec["writes"][branch]:
+                    step = rec[branch][idx]
+                    charge(1)
+                    verb = step[0].strip().lower()
+                    target = step[1]
+                    owner, name = target.split("/", 1) if "/" in target else (seat, target)
+                    sid = names.get((seat, name))
+                    if sid and owners.get(owner.strip().lstrip("@").casefold()) == seat:
+                        positive = verb == "pulse" or (verb == "set_signal" and step[2] is True)
+                        edge(node, (seat, sid), branch == "else" or not positive)
+                    todo.extend((arg, True, False) for arg in step[2:])
+        elif rec["kind"] == "computed":
+            todo.append((rec["expr"], False, True))
+        while todo:
+            expr, neg, result = todo.pop()
+            charge(1)
+            if not isinstance(expr, list):
+                if result and _is_int(expr):
+                    numeric.add(ids[node])
+                continue
+            op, args = expr[0], expr[1:]
+            if op in _SIGNAL_READS:
+                if op == "sig_exists":
+                    continue
+                owner, name = (args if len(args) == 2 else
+                               args[0].split("/", 1) if "/" in args[0] else (seat, args[0]))
+                candidates = machines if owner == ["this_seat"] else (owners.get(owner.strip().lstrip("@").casefold()),)
+                for candidate in candidates:
+                    charge(1)
+                    sid = names.get((candidate, name))
+                    if sid:
+                        if result and op in ("sig", "prev"):
+                            number_users[ids[candidate, sid]].append(ids[node])
+                        if op != "prev":
+                            edge((candidate, sid), node, neg or op == "rose")
+            else:
+                if result and op not in boolean_ops | text_ops | {"if", "default"}:
+                    numeric.add(ids[node])
+                for i, arg in enumerate(args):
+                    positive = op in ("and", "or") or (op == "if" and i > 0)
+                    todo.append((arg, neg or not positive, result and (op == "default" or (op == "if" and i > 0))))
+    # Lustre number feedback: aliases and value branches inherit the source type.
+    work = deque(sorted(numeric))
+    while work:
+        for target in number_users[work.popleft()]:
+            charge(1)
+            if target not in numeric:
+                numeric.add(target)
+                work.append(target)
+    charge(len(nodes) + sum(map(len, deps)))
+    ordered = components(nodes, [list(row) for row in deps])
+    plan = []
+    for comp in ordered:
+        members = {ids[node] for node in comp}
+        local = {i: [] for i in members}
+        for dst in comp:
+            incoming = deps[ids[dst]]
+            for src, negative in incoming.items():
+                if src in members:
+                    if negative or ids[dst] in numeric:
+                        labels = ", ".join(f"{s}/{records[s, k]['name']}" for s, k in comp)
+                        raise InvalidMachine(f"same-day loop through {labels}; use prev")
+                    local[src].append(list(dst))
+        plan.append([[list(node), local[ids[node]]] for node in comp])
+    links = {s: {} for s in machines}
+    for (s, name), sid in names.items():
+        links[s][name] = sid
+    return {"components": plan, "names": links}
+
+
+def save_patch(d, seat, raw):
+    state = d.state
+    work = 0
+
+    def charge(n):
+        nonlocal work
+        work += n
+
+    try:
+        # Validation already caps each expression and action list at the daily share.
+        # Both validation and linking contribute to this edit's own work meter.
+        changes = {key: validate(state, seat, raw[key], charge) for key, validate in
+                   (("signals", validate_signal_patch), ("policies", validate_policies_patch)) if key in raw}
+        _link_patch(state, seat, changes, charge)
+        m = state["seat"][seat]["auto"]["machine"]
+        for key, kind, prefix, next_id in (("signals", "signal", "s", m["next_sig"]),
+                                           ("policies", "policy", "p", m["next_policy"])):
+            if key not in changes:
+                continue
+            for given, item in zip(raw[key].get("set") or (), changes[key]["set"]):
+                target = item["target"]
+                if target is None:
+                    target = f"{prefix}{next_id}"
+                    next_id += 1
+                if given.get("id") is not None and (item["target"] is None or given["id"] != target):
+                    d.log(seat, f"{kind} {item['name']} uses engine ID {target}")
+    finally:
+        d.event("actions", "machine_work", seat, stage="save", eval_nodes=work)
+
+
+def _link_patch(state, seat, changes, charge):
+    m = state["seat"][seat]["auto"]["machine"]
+    pending = {**(m["pending_patch"] or {}), **changes}
+    norm = changes.get("policies")
+    if "signals" not in changes and not any(any(r["writes"].values()) for r in norm["set"]):
+        changed = set(norm["remove"]) | {r["target"] for r in norm["set"]}
+        if not any(any(m["policies"][pid]["writes"].values()) for pid in changed if pid in m["policies"]):
+            # Policies without outputs are sinks. They always form the last stratum.
+            m["pending_patch"] = pending
+            return
+    machines = {}
+    for owner in state["seats"]:
+        active = state["seat"][owner]["auto"]["machine"]
+        patch = pending if owner == seat else active["pending_patch"]
+        if patch:
+            active = {**active, "signals": dict(active["signals"]),
+                      "policies": dict(active["policies"]), "policy_order": list(active["policy_order"])}
+            view = {"seat": {owner: {"auto": {"machine": active}}}}
+            if "signals" in patch:
+                apply_signal_patch(view, owner, patch["signals"])
+            if "policies" in patch:
+                apply_policies_patch(view, owner, patch["policies"])
+        machines[owner] = active
+    state["pending_machine_plan"] = graph(state, machines, charge)
+    m["pending_patch"] = pending
+
+
+def activate(state, d):
+    """Morning activation of pending machine patches (signals, policies, reserves) for every seat in fixed seat order."""
+    if not A.on(state, "machines"):
+        return
+    if "pending_machine_plan" in state:
+        state["machine_plan"] = state.pop("pending_machine_plan")
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m or not m["pending_patch"]:
+            continue
+        patch = m["pending_patch"]
+        m["pending_patch"] = None
+        if "signals" in patch:
+            apply_signal_patch(state, seat, patch["signals"])
+            d.event("open", "settings_changed", seat, which="machine_signals",
+                    version=m["next_sig"] - 1, accepted=True, reason="")
+        if "policies" in patch:
+            apply_policies_patch(state, seat, patch["policies"])
+            d.event("open", "settings_changed", seat, which="machine_policies",
+                    version=m["next_policy"] - 1, accepted=True, reason="")
+        if "reserves" in patch:
+            for g, q in patch["reserves"].items():
+                if q == 0:
+                    m["reserves"].pop(g, None)
+                else:
+                    m["reserves"][g] = q
+            d.event("open", "settings_changed", seat, which="machine_reserves",
+                    version=d.day, accepted=True, reason="")
+
+
+# ---------------------------------------------------------------- M4: machine policies
+
+def public_policy_ref(owner, pid):
+    return f"{owner}/{pid}"
+
+
+def resolve_policy(state, owner, ref):
+    if not isinstance(ref, str) or owner not in state["seat"]:
+        return None, None
+    m = state["seat"][owner]["auto"].get("machine")
+    if not m:
+        return None, None
+    policies = m["policies"]
+    if ref in policies:
+        return ref, policies[ref]
+    for pid, policy in policies.items():
+        if policy["name"] == ref:
+            return pid, policy
+    return None, None
+
+
+def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None, charge=None):
+    """Validate a `do` or `else` list of policy actions."""
+    limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
+    if not isinstance(steps, list):
+        raise InvalidMachine("action list must be a list")
+    if not allow_empty and not steps:
+        raise InvalidMachine("policy 'do' must contain at least one action")
+    if len(steps) > limit:
+        raise InvalidMachine(f"action list exceeds {limit} steps")
+    btypes = _building_types(switches)
+    for i, step in enumerate(steps):
+        if charge:
+            charge(1)
+        if not isinstance(step, list) or not step or not isinstance(step[0], str):
+            raise InvalidMachine(f"step {i}: action must be a non-empty list starting with a verb")
+        verb = step[0].strip().lower()
+        arity = POLICY_ACTION_ARITY.get(verb)
+        if arity is None:
+            raise InvalidMachine(f"step {i}: unknown policy action {verb!r}")
+        args = step[1:]
+        lo, hi = arity
+        if not lo <= len(args) <= hi:
+            raise InvalidMachine(f"step {i}: {verb} takes {lo}..{hi} argument(s), got {len(args)}")
+        if verb == "priority":
+            items = args[0]
+            if not isinstance(items, list) or not all(isinstance(x, str) and x.strip() for x in items):
+                raise InvalidMachine(f"step {i}: priority takes a list of building IDs or building types")
+            continue
+        if verb == "group_message":
+            if not (switches or {}).get("groups"):
+                raise InvalidMachine(f"step {i}: group messages are switched off in this game")
+            if not isinstance(args[0], list) or not args[0]:
+                raise InvalidMachine(f"step {i}: group_message takes a non-empty list of agent expressions and text")
+            for j, rec_expr in enumerate(args[0]):
+                try:
+                    validate_expr(rec_expr, switches, max_nodes=limit, charge=charge)
+                except InvalidExpr as why:
+                    raise InvalidMachine(f"step {i} recipient {j}: {why}") from None
+            try:
+                validate_expr(args[1], switches, max_nodes=limit, charge=charge)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"step {i} text: {why}") from None
+            continue
+        if verb in ("flag", "raise_flag", "clear_flag"):
+            if not isinstance(args[0], str) or args[0] not in _VALID_FLAGS:
+                raise InvalidMachine(f"step {i}: unknown flag {args[0]!r}")
+            if verb == "flag":
+                try:
+                    validate_expr(args[1], switches, max_nodes=limit, charge=charge)
+                except InvalidExpr as why:
+                    raise InvalidMachine(f"step {i}: {why}") from None
+            continue
+        for j, arg in enumerate(args):
+            try:
+                validate_expr(arg, switches, max_nodes=limit, charge=charge)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"step {i} arg {j}: {why}") from None
+        if verb in WRITE_OPS and not isinstance(args[0], str):
+            raise InvalidMachine(f"{verb} needs a literal signal name or ID")
+        # Fast-fail literal checks
+        if verb == "build" and isinstance(args[0], str) and args[0].strip().lower() not in btypes:
+            raise InvalidMachine(f"step {i}: unknown building type {args[0]!r}")
+        if verb == "send" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
+            raise InvalidMachine(f"step {i}: unknown tag {args[1]!r}")
+
+
+def validate_policies_patch(state, seat, patch, charge=None):
+    """Validate `settings.machine.policies`: `{"set": [...], "remove": [...], "order": [...]}`."""
+    if not isinstance(patch, dict):
+        raise InvalidMachine('policies patch must be an object {"set": [...], "remove": [...], "order": [...]}')
+    extra = set(patch) - {"set", "remove", "order"}
+    if extra:
+        raise InvalidMachine(f"unknown keys in policies patch: {sorted(extra)}")
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        raise InvalidMachine("machines are switched off")
+    sw = state.get("switches") or {}
+    live = dict(m["policies"])
+    names = {v["name"]: pid for pid, v in live.items()}
+    next_policy = m["next_policy"]
+
+    raw_remove = patch.get("remove", []) or []
+    if not isinstance(raw_remove, list):
+        raise InvalidMachine("policies.remove must be a list of policy ids or names")
+    removes = []
+    for ref in raw_remove:
+        if not isinstance(ref, str) or not ref:
+            raise InvalidMachine("policies.remove entries must be non-empty strings")
+        pid = ref if ref in live else names.get(ref)
+        if pid is None:
+            raise InvalidMachine(f"cannot remove unknown policy {ref!r}")
+        del names[live.pop(pid)["name"]]
+        removes.append(pid)
+
+    raw_set = patch.get("set", []) or []
+    if not isinstance(raw_set, list):
+        raise InvalidMachine("policies.set must be a list of policy definitions")
+    sets = []
+    for item in raw_set:
+        if not isinstance(item, dict):
+            raise InvalidMachine("each entry in policies.set must be an object")
+        raw_id, raw_name = _patch_identity(item, m["policies"], live, names, "policy")
+        if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
+            raise InvalidMachine(f"invalid policy name {raw_name!r}")
+        target_pid = raw_id if raw_id is not None else names.get(raw_name)
+        if target_pid is None:
+            target_pid = f"p{next_policy}"
+            next_policy += 1
+            if target_pid in names:
+                raise InvalidMachine(f"policy id {target_pid!r} collides with existing policy {names[target_pid]}")
+            is_new = True
+        else:
+            is_new = False
+        if raw_name is not None and POLICY_ID_RE.fullmatch(raw_name) and (is_new or live[target_pid]["name"] != raw_name):
+            raise InvalidMachine(f"policy name {raw_name!r} is reserved for engine IDs")
+        name = raw_name if raw_name is not None else (live[target_pid]["name"] if not is_new else target_pid)
+        collision = name if name in live else names.get(name)
+        if collision is not None and collision != target_pid:
+            raise InvalidMachine(f"policy name {name!r} collides with existing policy {collision}")
+        if not is_new:
+            names.pop(live[target_pid]["name"])
+        names[name] = target_pid
+        when = item.get("when", True)
+        seat_limit = seat_node_budget(state)
+        try:
+            validate_expr(when, sw, max_nodes=seat_limit, charge=charge)
+        except InvalidExpr as why:
+            raise InvalidMachine(f"policy {name!r} when: {why}") from None
+        do = item.get("do")
+        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge)
+        els = item.get("else", [])
+        if els is None:
+            els = []
+        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge)
+        live[target_pid] = {"id": target_pid, "name": name}
+        record = {"target": None if is_new else target_pid, "name": name, "when": when, "do": do, "else": els}
+        record["writes"] = write_indices(record)
+        sets.append(record)
+
+    raw_order = patch.get("order")
+    norm_order = None
+    if raw_order is not None:
+        if not isinstance(raw_order, list) or not all(isinstance(x, str) for x in raw_order):
+            raise InvalidMachine("policies.order must be a list of policy ids or names")
+        norm_order = []
+        for ref in raw_order:
+            pid = ref if ref in live else names.get(ref)
+            if pid is None:
+                raise InvalidMachine(f"policies.order names unknown policy {ref!r}")
+            if pid not in norm_order:
+                norm_order.append(pid)
+    return {"remove": removes, "set": sets, "order": norm_order}
+
+
+def apply_policies_patch(state, seat, patch):
+    m = state["seat"][seat]["auto"]["machine"]
+    policies, order = m["policies"], m["policy_order"]
+    for pid in patch.get("remove", ()):
+        policies.pop(pid, None)
+        if pid in order:
+            order.remove(pid)
+    for item in patch.get("set", ()):
+        pid = item["target"]
+        if pid is None:
+            pid = f"p{m['next_policy']}"
+            m["next_policy"] += 1
+            order.append(pid)
+        record = {k: v for k, v in item.items() if k != "target"}
+        if "writes" not in record:
+            record["writes"] = write_indices(record)
+        policies[pid] = {**record, "id": pid, "version": policies.get(pid, {}).get("version", 0) + 1}
+    if patch.get("order") is not None:
+        listed = [pid for pid in patch["order"] if pid in policies]
+        m["policy_order"] = listed + [pid for pid in order if pid not in listed]
+
+
+def validate_reserves(raw):
+    if not isinstance(raw, dict):
+        raise InvalidMachine("reserves must be an object {good: quantity}")
+    out = {}
+    for g, q in raw.items():
+        if not isinstance(g, str) or g not in _VALID_GOODS:
+            raise InvalidMachine(f"unknown good {g!r} in reserves")
+        if not _is_int(q) or not 0 <= q <= R.MAX_QTY:
+            raise InvalidMachine(f"reserve for {g}: expected integer from 0 to {R.MAX_QTY:,}")
+        out[g] = q
+    return out
+
+
+def apply_pause(d, seat, raw):
+    """Same-day pause: applies immediately in actions phase before policies run today."""
+    state = d.state
+    m = state["seat"][seat]["auto"]["machine"]
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        raise InvalidMachine("pause must be a list of policy ids or names")
+    paused = list(m["paused"])
+    for ref in raw:
+        pid, _ = resolve_policy(state, seat, ref)
+        if pid is None:
+            raise InvalidMachine(f"pause names unknown policy {ref!r}")
+        if pid not in paused:
+            paused.append(pid)
+    m["paused"] = paused
+    d.event("actions", "settings_changed", seat, which="machine_pause", version=d.day, accepted=True,
+            reason=",".join(paused)[:200])
+
+
+def hall_actions_of(state, seat):
+    """Policy-only extra actions for `seat` today from yesterday's guild hall staffing (0 when guild_halls is off)."""
+    if not A.on(state, "guild_halls"):
+        return 0
+    return int(state.get("today", {}).get("hall_actions", {}).get(seat, 0))
+
+
+def _record_policy_history(m, pid, day, entry):
+    hist = m["history"].setdefault(pid, [])
+    hist.append({"day": day, **entry})
+    m["history"][pid] = [h for h in hist if h["day"] > day - 3][-6:]
+
+
+def _context(state, seat, m, allowances, reader):
+    left, halls = allowances[seat]
+    return EvalContext(state, seat, budget=seat_node_budget(state) - m["nodes_used"],
+                       actions_left=left, hall_actions=halls, reserves=m["reserves"],
+                       read_signal=reader, trace_reads=True)
+
+
+def _settle(d, allowances):
+    """Evaluate strata in order. Positive components use a least-fixed-point worklist."""
+    state = d.state
+    machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
+    plan = state.get("machine_plan", {})
+    reader = make_live_signal_reader(state, None, plan.get("names", {}))
+    queued = {}
+    decided = set()
+    firing_nodes = {}
+
+    def stage_writes(node, indices, ctx):
+        seat, _ = node
+        parent, steps, _ = queued[node]
+        data = parent["data"]
+        prior = ctx.nodes_used
+        for idx in indices:
+            step = steps[idx]
+            verb = step[0].strip().lower()
+            ref = step[1]
+            owner, name = ref.split("/", 1) if "/" in ref else (seat, ref)
+            try:
+                if ctx.nodes_used >= ctx.budget:
+                    raise BudgetExceeded("daily evaluation budget exceeded")
+                ctx.nodes_used += 1
+                arg = evaluate(step[2], ctx) if len(step) > 2 else None
+                write_signal(d, seat, ctx.resolve_seat_name(owner), name, WRITE_OPS[verb], arg,
+                             "policy", data["policy"], parent["eid"], step_index=idx)
+                data["steps_ok"] += 1
+            except (EvalError, InvalidWrite, BudgetExceeded) as why:
+                machines[seat]["budget_hit"] |= isinstance(why, BudgetExceeded)
+                queued[node] = parent, steps, idx
+                data.update(failed_step=idx, reason=str(why))
+                break
+        spent = ctx.nodes_used - prior
+        machines[seat]["nodes_used"] += spent
+        data["eval_nodes"] += spent
+        data["reads"].extend(ctx.reads)
+
+    def attempt(node, final):
+        seat, key = node
+        m = machines[seat]
+        ctx = _context(state, seat, m, allowances, reader)
+        is_policy = key.startswith("p")
+        rec = m["policies" if is_policy else "signals"][key]
+        if is_policy and key in m["paused"]:
+            _record_policy_history(m, key, d.day, {"outcome": "paused", "reason": "paused today"})
+            decided.add(node)
+            return False
+        err = ""
+        value = None
+        try:
+            if ctx.budget <= 0:
+                raise BudgetExceeded("daily evaluation budget exceeded")
+            ctx.nodes_used += 1
+            if is_policy:
+                value = evaluate(rec["when"], ctx)
+                if value is MISSING:
+                    raise EvalError("condition depends on a missing or broken signal")
+                _check_bool(value, "when")
+            elif rec["kind"] == "computed":
+                value = evaluate(rec["expr"], ctx)
+                if not isinstance(value, bool) and not _is_int(value):
+                    raise EvalError("computed signal needs a boolean or integer; value missing or invalid")
+            else:
+                value, refusal = _combined_write(rec)
+                if refusal != WRITE_CONFLICT:
+                    err = refusal
+        except BudgetExceeded as why:
+            m["budget_hit"] = True
+            err = str(why)
+        except EvalError as why:
+            err = str(why)
+        m["nodes_used"] += ctx.nodes_used
+        if is_policy and m["budget_hit"] and err:
+            d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
+                    version=rec["version"], matched=False, reason=err, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            _record_policy_history(m, key, d.day, {"outcome": "skipped", "reason": err})
+            decided.add(node)
+            return False
+        if not is_policy:
+            before = rec["value"]
+            if err and rec["kind"] != "computed":
+                value = _combined_write(rec)[0]
+            broken = bool(err and rec["kind"] == "computed")
+            value = None if broken else value
+            rec.update(value=value, live_value=value, next_value=value, broken=broken, error=err,
+                       rose=_truthy(value) and not _truthy(rec["prev_value"]), cycle_fallback=False)
+            writes = rec.get("writes")
+            cause = writes[0][5] if writes else rec["prev_eid"] if rec["kind"] != "computed" else None
+            rec["eval_eid"] = d.event("policies", "signal_evaluated", seat, signal=f"{seat}/{key}",
+                                      name=rec["name"], kind=rec["kind"], version=rec["version"],
+                                      value=_truthy(value), number=value if _is_int(value) else None,
+                                      rose=rec["rose"], prev_value=rec["prev_value"], broken=broken,
+                                      error=err, eval_nodes=ctx.nodes_used, reads=ctx.reads,
+                                      cause_eid=cause or None)
+            if (broken and m["budget_hit"]) or (not final and rec["kind"] == "computed" and value is True):
+                decided.add(node)
+            return before != value
+        if (err or not value) and not final and not m["budget_hit"]:
+            d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
+                    version=rec["version"], matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            return False
+        decided.add(node)
+        branch = "do" if value or err else "else"
+        steps = rec[branch]
+        pub = f"{seat}/{key}"
+        if not steps and not err:
+            d.event("policies", "policy_evaluated", seat, policy=pub, name=rec["name"], version=rec["version"],
+                    matched=False, eval_nodes=ctx.nodes_used, reads=ctx.reads)
+            return False
+        eid = d.event("policies", "policy_fired", seat, policy=pub, name=rec["name"], version=rec["version"],
+                      trigger="expr", do=steps[0][0] if steps else "none", branch=branch,
+                      outcome="refused" if err else "applied", failed_step=None, reason=err,
+                      allowance_left=ctx.actions_left, outflow_value=0, steps_ok=0, steps_total=len(steps),
+                      eval_nodes=ctx.nodes_used, reads=[])
+        parent = d.events[-1]
+        firing_nodes[eid] = node
+        stop = 0 if err else len(steps)
+        queued[node] = parent, steps, stop
+        if err:
+            parent["data"]["reads"].extend(ctx.reads)
+        else:
+            stage_writes(node, rec["writes"][branch], ctx)
+        return True
+
+    for comp in plan.get("components", ()):
+        successors = {tuple(n): [tuple(child) for child in children] for n, children in comp}
+        loop = any(successors.values())
+        if loop:
+            for seat, key in successors:
+                sig = machines[seat]["signals"].get(key)
+                if sig:
+                    # Writable nodes include manual writes and writers from earlier strata.
+                    sig["value"] = False if sig["kind"] == "computed" else _combined_write(sig)[0]
+        work = deque(successors)
+        pending = set(work)
+        while work:
+            node = work.popleft()
+            pending.remove(node)
+            if node not in decided and attempt(node, not loop):
+                for nxt in successors[node]:
+                    if nxt not in pending and nxt not in decided:
+                        pending.add(nxt)
+                        work.append(nxt)
+        for node in successors:
+            seat, key = node
+            if key.startswith("p"):
+                if node not in decided:
+                    attempt(node, True)
+                continue
+            sig = machines[seat]["signals"][key]
+            sig["fresh"] = False
+            writes = sig.get("writes")
+            if not writes:
+                continue
+            val, refusal = _combined_write(sig)
+            del sig["writes"]
+            op, _, _, kind, ref, cause, _ = writes[0]
+            causes = list(dict.fromkeys(w[5] for w in writes if w[5]))
+            if refusal:
+                if refusal == WRITE_CONFLICT:
+                    sig["eval_eid"] = d.event("policies", "signal_conflict", seat, signal=f"{seat}/{key}",
+                            writers=[w[5] or w[3] for w in writes], operations=[[w[0], w[1]] for w in writes])
+                elif any(w[3] == "manual" for w in writes):
+                    d.log(seat, f"refused machine write: {refusal}")
+                for _, _, _, _, _, writer, idx in writes:
+                    if writer in firing_nodes:
+                        policy_node = firing_nodes[writer]
+                        parent, steps, stop = queued[policy_node]
+                        queued[policy_node] = parent, steps, min(stop, idx)
+                        data = parent["data"]
+                        data["steps_ok"] -= 1
+                        if data["failed_step"] is None or idx < data["failed_step"]:
+                            data.update(failed_step=idx, reason=f"{refusal} to {seat}/{key}" if refusal == WRITE_CONFLICT else refusal)
+            else:
+                eid = d.event("policies", "signal_written", seat, cause_eid=cause or None,
+                              signal=f"{seat}/{key}", name=sig["name"], kind=sig["kind"], op=op, writers=causes,
+                              old_value=sig["start_value"], new_value=val, writer_seat=seat,
+                              writer_kind=kind, writer_ref=ref)
+                sig.update(eval_eid=eid, last_write_eid=eid, last_write_day=d.day)
+    for seat in sorted(machines):
+        policies = machines[seat]["policies"]
+        for key in sorted(policies, key=lambda k: policies[k]["name"]):
+            if not any(policies[key]["writes"].values()):
+                attempt((seat, key), True)
+    return queued, reader
+
+
+def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message, exec_post,
+                 resolve_seat_fn):
+    """Settle against the post-manual economy before executing the seeded action queue."""
+    state = d.state
+    if not A.on(state, "machines"):
+        return
+    day = d.day
+    allowances = {}
+    for seat in state["seats"]:
+        halls = hall_actions_of(state, seat)
+        allowances[seat] = (max(0, A.shared_actions(state) - used.get(seat, 0)) + A.policy_actions(state) + halls,
+                            halls)
+    queued, reader = _settle(d, allowances)
+    # No economic handler ran during settle. Keep its inputs for queued argument expressions.
+    snapshot = dict(state)
+    if any(stop for _, _, stop in queued.values()):
+        snapshot.update({k: deepcopy(state[k]) for k in ("orders", "traders", "buildings", "messages", "castle")
+                         if k in state})
+        snapshot["seat"] = {s: {**v, "stock": dict(v["stock"]), "listings": deepcopy(v["listings"]),
+                                "auto": {**v["auto"], "flags": deepcopy(v["auto"]["flags"])}}
+                            for s, v in state["seat"].items()}
+    for turn, seat in enumerate(state["today"]["order"]):
+        a = state["seat"][seat]["auto"]
+        m = a["machine"]
+        actions_left, hall_extra = allowances[seat]
+        reserves = m["reserves"]
+        for pid in m["policy_order"]:
+            if (seat, pid) not in queued:
+                continue
+            parent_ev, steps, stop = queued[seat, pid]
+            data = parent_ev["data"]
+            pub_policy, policy_eid = data["policy"], parent_ev["eid"]
+            steps_ok, reason, failed_step = data["steps_ok"], data["reason"], data["failed_step"]
+            outflow_val = 0
+            ctx = _context(snapshot, seat, m, allowances, reader)
+            for idx in range(stop):
+                step = steps[idx]
+                verb = step[0].strip().lower()
+                if verb in WRITE_OPS:
+                    continue
+                is_econ = verb in ECON_VERBS
+                if is_econ and actions_left <= 0:
+                    failed_step, reason = idx, "no actions left"
+                    break
+                try:
+                    # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
+                    if ctx.nodes_used >= ctx.budget:
+                        raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+                    ctx.nodes_used += 1
+                    if is_econ:
+                        # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
+                        actions_left -= 1
+                    # Arguments use the snapshot. The handlers below check the current economy.
+                    if verb == "priority":
+                        eval_args = [step[1]]
+                    elif verb == "group_message":
+                        recs = [evaluate(r, ctx) for r in step[1]]
+                        txt = evaluate(step[2], ctx)
+                        if any(v is MISSING for v in recs) or txt is MISSING:
+                            raise EvalError("action argument depends on a missing or broken signal")
+                        eval_args = [recs, txt]
+                    elif verb in ("raise_flag", "clear_flag"):
+                        eval_args = [step[1]]
+                    elif verb == "flag":
+                        eval_args = [step[1], evaluate(step[2], ctx)]
+                    else:
+                        eval_args = [evaluate(arg, ctx) for arg in step[1:]]
+                    if any(v is MISSING for v in eval_args):
+                        raise EvalError("action argument depends on a missing or broken signal")
+
+                    if is_econ:
+                        if verb == "fill":
+                            good = _check_str(eval_args[0], "fill")
+                            max_q = _check_int(eval_args[1], "fill")
+                            if good not in _VALID_GOODS or max_q < 1:
+                                raise EvalError("fill expects a good and positive max quantity")
+                            reqs = _arrived_messages(state, seat, tag="request", good=good, sender="any",
+                                                     unfilled_only=True)
+                            eligible = [req for req in reqs if 0 < req["tag"]["number"] <= max_q]
+                            if not eligible:
+                                raise EvalError(f"no eligible request for {good} up to {max_q}")
+                            req = eligible[0]
+                            qty = req["tag"]["number"]
+                            exec_action(d, seat, ["give", req["from"], good, qty], turn,
+                                        phase="policies", cause_eid=policy_eid, reserves=reserves,
+                                        fill_msg_id=req["id"])
+                            outflow_val += qty * R.PRICE[good]
+                        else:
+                            if any(v is None for v in eval_args):
+                                raise EvalError(f"{verb}: target or argument evaluated to null")
+                            exec_action(d, seat, [verb, *eval_args], turn,
+                                        phase="policies", cause_eid=policy_eid, reserves=reserves)
+                            if verb == "give" and isinstance(eval_args[1], str) and _is_int(eval_args[2]):
+                                outflow_val += eval_args[2] * R.PRICE.get(eval_args[1], 0)
+                    else:
+                        # Free / coordination / signal / wake-sleep actions
+                        if verb == "list":
+                            good = _check_str(eval_args[0], "list")
+                            qty = _check_int(eval_args[1], "list")
+                            keep = _check_int(eval_args[2], "list") if len(eval_args) == 3 else 0
+                            exec_list(d, seat, good, qty, keep, phase="policies", cause_eid=policy_eid)
+                        elif verb == "priority":
+                            exec_priority(d, seat, eval_args[0], phase="policies", cause_eid=policy_eid)
+                        elif verb in ("flag", "raise_flag", "clear_flag"):
+                            up = True if verb == "raise_flag" else False if verb == "clear_flag" else _check_bool(eval_args[1], "flag")
+                            exec_flag(d, seat, eval_args[0], up)
+                        elif verb == "send":
+                            to_raw = eval_args[0]
+                            if to_raw is None:
+                                raise EvalError("send: recipient evaluated to null")
+                            to = resolve_seat_fn(state, _check_str(to_raw, "send"))
+                            tag = _check_str(eval_args[1], "send")
+                            good = _check_str(eval_args[2], "send")
+                            num = _check_int(eval_args[3], "send")
+                            if tag not in _VALID_TAGS:
+                                raise EvalError(f"unknown tag {tag!r}")
+                            if good not in _VALID_GOODS:
+                                raise EvalError(f"unknown good {good!r}")
+                            if num < 0 or num > R.MAX_QTY:
+                                raise EvalError(f"send number must be 0..{R.MAX_QTY}")
+                            exec_send(d, seat, to, tag, good, num, pub_policy, cause_eid=policy_eid)
+                        elif verb == "tell":
+                            if eval_args[0] is None or eval_args[1] is None:
+                                raise EvalError("tell: recipient and text must be strings")
+                            exec_message(d, seat, _check_str(eval_args[0], "tell"), _check_str(eval_args[1], "tell"),
+                                         pub_policy, phase="policies", cause_eid=policy_eid)
+                        elif verb == "broadcast":
+                            if eval_args[0] is None:
+                                raise EvalError("broadcast: text must be a string")
+                            exec_message(d, seat, "all", _check_str(eval_args[0], "broadcast"),
+                                         pub_policy, phase="policies", cause_eid=policy_eid)
+                        elif verb == "group_message":
+                            recs, txt = eval_args
+                            if any(not isinstance(r, str) for r in recs) or not isinstance(txt, str):
+                                raise EvalError("group_message: recipients and text must be strings")
+                            exec_message(d, seat, recs, txt, pub_policy, phase="policies", cause_eid=policy_eid)
+                        elif verb == "post":
+                            if eval_args[0] is None:
+                                raise EvalError("post: text must be a string")
+                            exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=policy_eid)
+                        elif verb == "compute":
+                            if not A.on(state, "thrift"):
+                                raise EvalError("compute policies need thrift, which is switched off")
+                            to_raw = eval_args[0]
+                            if to_raw is None:
+                                raise EvalError("compute: recipient evaluated to null")
+                            to = resolve_seat_fn(state, _check_str(to_raw, "compute"), sender=seat)
+                            hi = INT_BOUND if A.on(state, "value_first") else A.GRANT
+                            credits = _check_int(eval_args[1], "compute")
+                            if not 1 <= credits <= hi:
+                                raise EvalError(f"compute credits must be 1..{hi}")
+                            a["give_policy"][to] = a["give_policy"].get(to, 0) + credits
+                        elif verb == "wake":
+                            effort = None
+                            if eval_args:
+                                effort = _check_str(eval_args[0], "wake")
+                                if effort not in A.EFFORT_PRICE:
+                                    raise EvalError(f"wake effort must be one of {list(A.EFFORT_PRICE)}")
+                            a["sleep_pending"] = None
+                            m["wake_pending"] = {"effort": effort, "cause_eid": policy_eid, "policy": pub_policy}
+                            d.event("policies", "wake_scheduled", seat, cause_eid=policy_eid,
+                                    policy=pub_policy, effort=effort or "")
+                        elif verb == "sleep":
+                            until = eval_args[0] if eval_args else "wake_policy"
+                            if until == "wake_policy":
+                                pass
+                            elif _is_int(until) and day + 1 < until <= state["days"]:
+                                pass
+                            else:
+                                raise EvalError('sleep expects "wake_policy" or a day from day+2 to days')
+                            sleep = a["sleep_pending"] or a["sleep"]
+                            if m["wake_pending"] is None and (sleep is None or (sleep["until"] == "wake_policy" and until != "wake_policy")):
+                                a["sleep_pending"] = {"until": until}
+                    steps_ok += 1
+                except BudgetExceeded as why:
+                    m["budget_hit"] = True
+                    failed_step, reason = idx, str(why)[:200]
+                    break
+                except Exception as why:
+                    # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop policy at first refusal
+                    failed_step, reason = idx, str(why)[:200]
+                    break
+
+            m["nodes_used"] += ctx.nodes_used
+            outcome = "applied" if not reason else ("partial" if steps_ok > 0 else "refused")
+            parent_ev["data"].update(
+                outcome=outcome, failed_step=failed_step, reason=reason,
+                allowance_left=actions_left, outflow_value=outflow_val,
+                steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
+            )
+            _record_policy_history(m, pid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
+                                               "steps_ok": steps_ok, "steps_total": data["steps_total"]})
+
+
+# ---------------------------------------------------------------- M5: introspection helpers for wake & observer
+
+def _policy_signal_refs(policy, seat):
+    """Collect signal references from a policy's conditions and actions."""
+    refs = signal_references(policy["when"], seat)
+    for branch in ("do", "else"):
+        for step in policy.get(branch, ()):
+            verb = step[0].strip().lower()
+            if verb == "priority":
+                continue
+            if verb == "group_message":
+                for rec_expr in step[1]:
+                    refs.extend(signal_references(rec_expr, seat))
+                refs.extend(signal_references(step[2], seat))
+                continue
+            start = 2 if verb == "flag" else (len(step) if verb in ("raise_flag", "clear_flag") else 1)
+            for arg in step[start:]:
+                refs.extend(signal_references(arg, seat))
+    return refs
+
+
+
+def external_refs_of_seat(state, seat):
+    """Return sorted unique `(owner, ref_name, resolved_sid_or_None)` referenced by `seat`'s machine on other seats."""
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        return []
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    seen = set()
+    out = []
+    all_refs = []
+    for sid in sorted(m["signals"], key=_sig_num):
+        sig = m["signals"][sid]
+        if sig["kind"] == "computed":
+            all_refs.extend(signal_references(sig["expr"], seat))
+    for pid in m["policy_order"]:
+        policy = m["policies"].get(pid)
+        if policy:
+            all_refs.extend(_policy_signal_refs(policy, seat))
+    for raw_owner, raw_name in all_refs:
+        for candidate in _candidate_owners(raw_owner, state["seats"]):
+            owner = seat_map.get(candidate.strip().lstrip("@").casefold())
+            if owner is None or owner == seat:
+                continue
+            tsid, _ = resolve_signal(state, owner, raw_name)
+            if tsid is None and raw_owner is None:
+                continue
+            key = (owner, tsid if tsid is not None else raw_name)
+            if key not in seen:
+                seen.add(key)
+                out.append((owner, raw_name, tsid))
+    out.sort(key=lambda x: (state["seats"].index(x[0]), _sig_num(x[2]) if x[2] else 999999, x[1]))
+    return out
+
+
+def reader_index(state):
+    """{(owner, sid): [public refs of every computed signal and policy that statically reads it]}, built in one pass.
+
+    A wake shows "read by" for each of the seat's signals; building this once per wake keeps rendering linear in the
+    settlement's machine size instead of quadratic."""
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    idx = {}
+
+    def add(refs, pub):
+        for raw_owner, name in refs:
+            for candidate in _candidate_owners(raw_owner, state["seats"]):
+                owner = seat_map.get(candidate.strip().lstrip("@").casefold())
+                if owner is None:
+                    continue
+                tsid, _ = resolve_signal(state, owner, name)
+                if tsid is not None:
+                    idx.setdefault((owner, tsid), {})[pub] = None
+
+    for s in state["seats"]:
+        m = state["seat"][s]["auto"].get("machine")
+        if not m:
+            continue
+        for other_sid in sorted(m["signals"], key=_sig_num):
+            sig = m["signals"][other_sid]
+            if sig["kind"] == "computed":
+                add(signal_references(sig["expr"], s), f"{s}/{other_sid}")
+        for pid in m["policy_order"]:
+            policy = m["policies"].get(pid)
+            if policy:
+                add(_policy_signal_refs(policy, s), f"{s}/{pid}")
+    return {key: list(readers) for key, readers in idx.items()}
+
+
+def downstream_readers(state, owner, sid, index=None):
+    """Return the public refs (`Seat/sK` or `Seat/pK`) across all seats that statically read `owner/sid`."""
+    m_own = state["seat"][owner]["auto"].get("machine")
+    if not m_own or sid not in m_own["signals"]:
+        return []
+    return list((index if index is not None else reader_index(state)).get((owner, sid), []))

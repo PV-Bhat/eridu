@@ -1,4 +1,4 @@
-/* The main Network lens. Four signals only: lit or dark (awake, asleep), sun (woke), size (rules), arrows (what moved). */
+/* The main Network lens. Four signals only: lit or dark (awake, asleep), sun (woke), size (policies), arrows (what moved). */
 .sn { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden;
   --give: var(--reed); --send: var(--lapis); --talk: var(--muted); --wake: var(--gold); }
 .sn-empty { padding: 40px; color: var(--muted); font-family: var(--serif); }
@@ -9,19 +9,19 @@
 
 .sn-arrow path { fill: none; stroke-width: 5; stroke-linecap: round; }
 .sn-arrow.k-gift path { stroke: var(--give); }
-.sn-arrow.k-rule-message path { stroke: var(--send); }
+.sn-arrow.k-policy-message path { stroke: var(--send); }
 .sn-arrow.k-talk path { stroke: var(--talk); stroke-dasharray: 3 10; stroke-width: 4; }
 .sn-arrow.k-wake path { stroke: var(--wake); stroke-width: 5.5; }
 .sn-arrow { transition: opacity 0.2s; }
 .sn-arrow.dim { opacity: 0.12; }
 .sn-head { stroke: none; }
-.sn-head.k-gift { fill: var(--give); } .sn-head.k-rule-message { fill: var(--send); }
+.sn-head.k-gift { fill: var(--give); } .sn-head.k-policy-message { fill: var(--send); }
 .sn-head.k-talk { fill: var(--talk); } .sn-head.k-wake { fill: var(--wake); }
 .sn-count { font: 600 28px var(--serif); fill: var(--ink); }
 .envelope rect, .envelope path { fill: var(--raised); stroke: var(--send); stroke-width: 2.6; }
 .k-talk .envelope rect, .k-talk .envelope path { stroke: var(--talk); }
 @media (prefers-reduced-motion: no-preference) {
-  .sn-arrow:not(.dim).k-gift path, .sn-arrow:not(.dim).k-rule-message path, .sn-arrow:not(.dim).k-wake path {
+  .sn-arrow:not(.dim).k-gift path, .sn-arrow:not(.dim).k-policy-message path, .sn-arrow:not(.dim).k-wake path {
     stroke-dasharray: 22 9; animation: sn-flow 1.1s linear infinite; }
 }
 @keyframes sn-flow { to { stroke-dashoffset: -31; } }
@@ -38,18 +38,26 @@
 .moon { opacity: 0.9; }
 .sun circle { fill: none; stroke: var(--wake); stroke-width: 4; }
 .sun line { stroke: var(--wake); stroke-width: 4; stroke-linecap: round; }
-.sn-seat .rules { font: 600 26px var(--serif); fill: var(--ink); text-anchor: middle; pointer-events: none; }
+.sn-seat .policies { font: 600 26px var(--serif); fill: var(--ink); text-anchor: middle; pointer-events: none; }
 .sn-seat .name { font: 600 28px var(--serif); fill: var(--ink); text-anchor: middle; pointer-events: none; }
 .sn-note { font: 30px var(--serif); fill: var(--muted); text-anchor: middle; }
 
-.sn-key { position: absolute; left: 16px; bottom: 14px; display: flex; flex-direction: column; gap: 2px; font-size: 13px;
-  color: var(--muted); background: color-mix(in srgb, var(--bg) 85%, transparent); padding: 6px 10px 6px 4px; }
+/* the key: closed by default, a Key button in the corner opens it over the graph (as in the City) */
+.sn-tools { position: absolute; left: 12px; bottom: 12px; z-index: 3; }
+.sn-tools > button { height: 28px; padding: 0 12px; border: 1px solid var(--line); background: var(--raised); cursor: pointer;
+  font: 13px var(--serif); color: var(--ink); }
+.sn-tools > button:hover, .sn-tools > button[aria-expanded="true"] { border-color: var(--ink); }
+.sn-key { position: absolute; left: 0; bottom: 36px; display: flex; flex-direction: column; gap: 2px; font-size: 13px;
+  color: var(--muted); background: var(--raised); border: 1px solid var(--ink); padding: 8px 28px 8px 8px;
+  max-height: calc(100vh - 220px); overflow: auto; box-shadow: 0 8px 24px rgba(43, 34, 25, 0.12); white-space: nowrap; }
+.sn-key .x { position: absolute; top: 2px; right: 4px; border: 0; background: none; cursor: pointer; color: var(--muted);
+  font-size: 18px; line-height: 1; }
 .sn-key span { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .sn-key svg { flex: none; }
 .key-awake { fill: var(--raised); stroke: var(--ink); stroke-width: 1.6; }
 .key-asleep { fill: var(--bg); stroke: var(--faint); stroke-width: 1.4; stroke-dasharray: 3 3; }
 .key-line { display: inline-block; width: 26px; height: 0; border-top: 3px solid; margin: 0 6px 0 4px; flex: none; }
-.key-line.k-gift { border-color: var(--reed); } .key-line.k-rule-message { border-color: var(--lapis); }
+.key-line.k-gift { border-color: var(--reed); } .key-line.k-policy-message { border-color: var(--lapis); }
 .key-line.k-talk { border-top-style: dotted; border-color: var(--muted); } .key-line.k-wake { border-color: var(--gold); }
 .key-line.past { border-color: color-mix(in srgb, var(--ink) 18%, transparent); border-top-width: 4px; }
 
@@ -65,13 +73,13 @@
 .holdings span { display: inline-flex; align-items: center; gap: 4px; }
 .sn-card ul { margin: 0; padding-left: 18px; }
 .sn-card li { margin: 4px 0; }
-.rules li.fired { list-style-type: "◆ "; }
-.rules li.fired::marker { color: var(--gold); }
-.rules .when { color: var(--muted); }
+.policies li.fired { list-style-type: "◆ "; }
+.policies li.fired::marker { color: var(--gold); }
+.policies .when { color: var(--muted); }
 .fired-tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--gold);
   text-transform: uppercase; letter-spacing: 0.05em; }
 .today li { color: var(--ink); }
-@media (max-width: 760px) { .sn-key { display: none; } }
+
 
 .cargo circle { fill: var(--raised); stroke: var(--give); stroke-width: 3; }
 .sn-seat.asleep .disc + .moon { opacity: 0.9; }
@@ -81,7 +89,7 @@
 .sn.live .sn-ring { position: absolute; inset: 0; cursor: grab; }
 .sn.live .sn-ring:active { cursor: grabbing; }
 .sn.live .sn-seat .name { font-size: 15px; font-weight: 600; }
-.sn.live .sn-seat .rules { font-size: 15px; }
+.sn.live .sn-seat .policies { font-size: 15px; }
 .sn.live .sn-seat .disc { stroke-width: 2.2; }
 .sn.live .sn-seat.picked .disc { stroke-width: 4; }
 .sn.live .sn-arrow path { stroke-width: 3; }
@@ -91,21 +99,21 @@
 .sn-head.k-hand-gift { fill: var(--give); }
 .key-line.k-hand-gift { border-color: var(--reed); border-top-style: dashed; }
 .load .plate { fill: var(--raised); stroke: var(--line); stroke-width: 1.5; }
-.load .plate.rule { stroke: var(--give); stroke-width: 2.2; }
+.load .plate.policy { stroke: var(--give); stroke-width: 2.2; }
 .sn-own { fill: none; stroke: var(--line); stroke-width: 1.4; }
-.sn-own.rule { stroke: color-mix(in srgb, var(--lapis) 35%, transparent); }
+.sn-own.policy { stroke: color-mix(in srgb, var(--lapis) 35%, transparent); }
 .sn-aim { fill: none; stroke: var(--lapis); stroke-width: 1.2; stroke-dasharray: 3 5; opacity: 0.35; }
 .sn-aim.fired { stroke: var(--gold); opacity: 0.9; stroke-width: 2; }
 .sn-bld rect { stroke: var(--ink); stroke-width: 1; }
 .sn-bld .house { fill: var(--raised); stroke: var(--muted); stroke-width: 1.4; }
 .sn-bld.pending { opacity: 0.45; }
 .sn-bld.pending rect, .sn-bld.pending .house { stroke-dasharray: 3 2; }
-.sn-rule rect { fill: var(--raised); stroke: var(--lapis); stroke-width: 2; cursor: grab; }
-.sn-rule.fired rect { fill: var(--gold); stroke: var(--gold); }
-.sn-rule .glow { fill: none; stroke: var(--gold); stroke-width: 2; opacity: 0.6; }
-.sn-bld, .sn-rule, .sn-own, .sn-aim { transition: opacity 0.2s; }
-.sn-bld.dim, .sn-rule.dim, .sn-own.dim, .sn-aim.dim { opacity: 0.12; }
-.key-rule { fill: var(--raised); stroke: var(--lapis); stroke-width: 1.6; }
+.sn-policy rect { fill: var(--raised); stroke: var(--lapis); stroke-width: 2; cursor: grab; }
+.sn-policy.fired rect { fill: var(--gold); stroke: var(--gold); }
+.sn-policy .glow { fill: none; stroke: var(--gold); stroke-width: 2; opacity: 0.6; }
+.sn-bld, .sn-policy, .sn-own, .sn-aim { transition: opacity 0.2s; }
+.sn-bld.dim, .sn-policy.dim, .sn-own.dim, .sn-aim.dim { opacity: 0.12; }
+.key-policy { fill: var(--raised); stroke: var(--lapis); stroke-width: 1.6; }
 .sn-key .hint { color: var(--faint); font-size: 12px; margin-top: 4px; }
 .sn-layers { position: absolute; top: 16px; right: 16px; display: flex; border: 1px solid var(--ink); background: var(--raised);
   z-index: 3; }
@@ -116,8 +124,8 @@
 .sn-day0 { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 18px var(--serif); color: var(--muted); }
 .sn.live .sn-card { top: 60px; }
 
-.sn-rule .rule-bg { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
-.sn-rule.fired .rule-bg { stroke: var(--gold); stroke-width: 2.5; }
+.sn-policy .policy-bg { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.sn-policy.fired .policy-bg { stroke: var(--gold); stroke-width: 2.5; }
 .sn-key img { flex: none; margin: 0 4px 0 1px; }
 
 /* the messages part of an agent's card: it scrolls on its own */
@@ -126,3 +134,55 @@
 .sn-card .conversation .talk-list { padding: 0; border-top: 0; }
 .sn-card .mind { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 10px; font-size: 12px; color: var(--muted); }
 .sn-card .mind b { color: var(--ink); font-weight: 600; }
+
+/* Programs: signal links (quiet; gold with a moving dot on a day a policy fired on the read), same-day chains lit in
+   order, lookups, claims and the actions ring */
+.sn-sig path { fill: none; stroke: color-mix(in srgb, var(--ink) 22%, transparent); stroke-width: 1; transition: opacity 0.2s; }
+.sn-sig.lit path { stroke: var(--gold); stroke-width: 2.2; }
+.sn-sig .sig-dot { fill: var(--gold); stroke: var(--raised); stroke-width: 1.2; }
+.sn-sig.dim, .sn-chain.dim, .sn-lookup.dim { opacity: 0.12; }
+.sn-chain { fill: none; stroke: var(--gold); stroke-width: 6; stroke-linecap: round; opacity: 0.55; pointer-events: stroke; }
+@media (prefers-reduced-motion: no-preference) {
+  .sn-chain:not(.dim) { animation: sn-chain 3s ease-in-out infinite both; }
+}
+@keyframes sn-chain { 0% { opacity: 0.08; } 14% { opacity: 0.75; } 80% { opacity: 0.75; } 100% { opacity: 0.08; } }
+.sn-lookup path { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 1.5 5; stroke-linecap: round; }
+.sn-head.k-lookup { fill: var(--muted); }
+.sn-seat .acts .act, .sn-key .act { fill: none; stroke-width: 3.4; stroke-linecap: butt; }
+.act.hand { stroke: var(--ink); }
+.act.pol { stroke: var(--lapis); }
+.act.only { stroke: color-mix(in srgb, var(--lapis) 45%, var(--raised)); }
+.act.free { stroke: var(--line); }
+.sn-seat.asleep .acts { opacity: 0.8; }
+.sn-seat .pennant, .sn-seat .cascade { pointer-events: none; }
+.key-line.sig { border-top-width: 1px; border-color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.sn-card h3 img { vertical-align: -3px; }
+.sn-card .signals { list-style: none; padding-left: 0; }
+.sn-card .signals li { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.sn-card .signals .val { font-family: var(--serif); font-variant-numeric: tabular-nums; }
+.sn-card .signals .val.bad { color: var(--fail); }
+.sn-seat .sun-ring { fill: none; stroke: var(--wake); stroke-width: 4; }
+.sn-seat .state, .sn-seat .badge { pointer-events: none; }
+.sn-seat.asleep .state { opacity: 0.9; }
+.sn-arrow.k-compute path { stroke: color-mix(in srgb, var(--lapis) 55%, var(--terra)); stroke-dasharray: 2 6; }
+.sn-head.k-compute { fill: color-mix(in srgb, var(--lapis) 55%, var(--terra)); }
+
+/* clay: every round marker of the Network is a fired-clay token like the icons (lit top left, a warm darker rim, a
+   soft shadow). Awake is the bright clay, asleep a dim clay with a dashed rim; gold stays gold, red only for a failure. */
+.sn.live .sn-seat .disc { fill: url(#sn-clay); stroke: #8a5634; stroke-width: 2.6;
+  filter: drop-shadow(1.5px 2.5px 2px rgba(58, 34, 16, 0.38)); }
+.sn.live .sn-seat:hover .disc, .sn.live .sn-seat:focus-visible .disc { stroke-width: 3.6; }
+.sn.live .sn-seat.picked .disc { stroke: var(--lapis); stroke-width: 4; }
+.sn.live .sn-seat.asleep .disc { fill: url(#sn-clay-dim); stroke: #85725c; stroke-dasharray: 5 4; stroke-width: 2.2;
+  filter: drop-shadow(1px 1.5px 1.5px rgba(58, 34, 16, 0.25)); }
+.sn.live .sn-seat.failed .disc { stroke: var(--fail); }
+.sn.live .sn-seat .badge, .sn.live .sn-seat .state, .sn.live .load image, .sn-lookup image {
+  filter: drop-shadow(1px 1.5px 1px rgba(58, 34, 16, 0.35)); }
+.load .plate { fill: url(#sn-clay-plate); stroke: #9a6a45; stroke-width: 1.8; filter: drop-shadow(1px 2px 1.5px rgba(58, 34, 16, 0.3)); }
+.load .plate.policy { stroke: var(--give); stroke-width: 2.4; }
+.sn-policy .policy-bg { fill: url(#sn-clay-plate); stroke: #9a6a45; stroke-width: 1.4;
+  filter: drop-shadow(1px 1.5px 1px rgba(58, 34, 16, 0.3)); }
+.sn-policy.fired .policy-bg { stroke: var(--gold); stroke-width: 2.6; }
+.sn-sig .sig-dot { stroke: #7a4f2c; stroke-width: 1; }
+.key-awake { fill: url(#sn-clay); stroke: #8a5634; stroke-width: 1.6; }
+.key-asleep { fill: url(#sn-clay-dim); stroke: #85725c; stroke-width: 1.4; stroke-dasharray: 3 3; }

@@ -1,0 +1,83 @@
+"""Every example in the machines manual saves without a refusal and does what the manual says it does."""
+
+from eridu import engine as E, machine as M, wake as W
+from tests.test_sol_review3_fixes import SEATS, game, machine
+
+X = W.MANUAL_EXAMPLES
+A1, A2, A3, A4 = SEATS
+
+
+def refused(state):
+    return [r["text"] for s in SEATS for r in state["log"][s] if "refused" in r["text"]]
+
+
+def fired(events, name):
+    return [e["data"] for e in events if e["type"] == "policy_fired" and e["data"]["name"] == name]
+
+
+def test_every_example_is_in_the_manual():
+    text = W.manual({**W.A.SWITCHES, "machines": True, "value_first": True, "thrift": True, "compute": True,
+                     "policies": 3, "sleep": True, "tags": True, "flags": True})
+    for key in ("need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2"):
+        assert W.json.dumps(X[key]) in text, key
+
+
+def test_one_policy_and_whole_program_save():
+    state, _ = E.play_day(game(), {A1: machine([], [X["one_policy"]]),
+                                   A3: {"settings": {"machine": X["whole_program"]}}})
+    assert refused(state) == []
+
+
+def test_supply_chain_runs_the_same_day():
+    state = game()
+    state["seat"][A1]["stock"]["cloth"] = 2
+    state["seat"][A3]["stock"]["cloth"] = 20
+    state, _ = E.play_day(state, {A1: machine([X["need_cloth"]]), A3: machine([], [X["supply_a1"]])})
+    assert refused(state) == []
+    state, events = E.resolve_day(E.open_day(state), {})
+    assert [f["outcome"] for f in fired(events, "supply_a1")] == ["applied"]
+    assert state["seat"][A1]["stock"]["cloth"] == 8
+
+
+def test_a_claim_stops_the_other_agents_delivery_the_same_day():
+    state = game()
+    for s in (A1, A2):
+        state["seat"][s]["stock"]["bread"] = 10
+    deliver = ["deliver", ["first_order", "bread"], "bread", 3]
+    state, _ = E.play_day(state, {
+        A2: machine([X["bread_duty"]], [{"name": "my_bread", "when": ["sig", "bread_duty"], "do": [deliver]}]),
+        A1: machine([], [{"name": "a1_bread", "when": ["and", ["exists", ["first_order", "bread"]], X["no_duty"]],
+                          "do": [deliver]}]),
+    })
+    assert refused(state) == []
+    state, events = E.resolve_day(E.open_day(state), {A2: {"settings": {"machine": {"write": [
+        {"signal": "bread_duty", "op": "set", "value": True}]}}}})
+    assert fired(events, "my_bread") and not fired(events, "a1_bread")
+
+
+def test_a_vote_counts_the_latches():
+    plan = {s: machine([{"name": "yes", "kind": "latch", "initial": s in (A2, A3, A4)}]) for s in SEATS}
+    plan[A1] = machine([{"name": "yes", "kind": "latch"},
+                        {"name": "votes", "kind": "computed", "initial": 0, "expr": X["votes"]}],
+                       [{"name": "majority", "when": [">", ["sig", "votes"], X["half"]], "do": [["post", "yes"]]}])
+    state, _ = E.play_day(game(), plan)
+    assert refused(state) == []
+    state, events = E.resolve_day(E.open_day(state), {})
+    assert M.resolve_signal(state, A1, "votes")[1]["value"] == 3
+    assert [f["outcome"] for f in fired(events, "majority")] == ["applied"]
+
+
+def test_a_compute_request_is_answered():
+    state, _ = E.play_day(game(), {A2: machine([{"name": "need_compute", "kind": "latch", "initial": True}]),
+                                   A1: machine([], [X["fund_a2"]])})
+    assert refused(state) == []
+    state, events = E.resolve_day(E.open_day(state), {})
+    assert [(f["do"], f["outcome"]) for f in fired(events, "fund_a2")] == [("compute", "applied")]
+
+
+def test_group_messages_are_refused_at_save_when_groups_are_off():
+    """Neon, review of fd0dc7a: the manual hides group_message when groups are off, and the save refuses it."""
+    assert "group_message" not in W.manual(game()["switches"])
+    state, _ = E.play_day(game(), {A1: machine([], [{"name": "g", "when": True,
+                                                     "do": [["group_message", [A2, A3], "hi"]]}])})
+    assert any("group messages are switched off" in r["text"] for r in state["log"][A1])

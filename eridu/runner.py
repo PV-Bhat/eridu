@@ -33,6 +33,7 @@ from pathlib import Path
 
 from . import automation as A
 from . import engine as E
+from . import machine as M
 from . import traders as T
 from . import rules as R
 from . import wake as W
@@ -46,10 +47,11 @@ FAILED_SEATS_ABORT = 2    # this many failed seats abort a day, at every N
 STREAK_LIMIT = 3
 RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limited call (each call is an attempt)
 REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effort", "compute"}
+MACHINE_REPLY_KEYS = REPLY_KEYS | {"read"}
 CONTRACT = 1
 _RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
 _SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
-            "traders.py")
+            "traders.py", "machine.py")
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,31 @@ def _db(path):
     db.execute("CREATE TABLE IF NOT EXISTS stopped (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER, reason TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS tries (day INTEGER, try INTEGER, PRIMARY KEY (day, try))")
     db.execute("CREATE TABLE IF NOT EXISTS model_pins (model TEXT PRIMARY KEY, ids TEXT NOT NULL, source TEXT)")
+    # Terminal outcomes are saved with the attempt that ended the wake.
+    db.execute("CREATE TABLE IF NOT EXISTS outcomes (day INTEGER, try INTEGER, seat TEXT, ok INTEGER, "
+               "PRIMARY KEY (day, try, seat))")
     return db
+
+
+def _try_outcomes(db, where, params):
+    """{(day, try, seat): ok} for every seat with attempts in the selected tries. The recorded terminal outcome wins;
+    without one, the seat finished only if its last attempt was accepted and was not a lookup request (whose result
+    call never ran). The streak, earlier tries and interrupted tries all use this one rule."""
+    recorded = {(d, t, s): bool(ok) for d, t, s, ok in
+                db.execute(f"SELECT day, try, seat, ok FROM outcomes WHERE {where}", params)}
+    last = {}
+    for d, t, s, acc, reply, status in db.execute(
+            f"SELECT day, try, seat, accepted, reply, pin_status FROM attempts WHERE {where} ORDER BY attempt", params):
+        last[(d, t, s)] = (acc, reply, status)
+    out = {}
+    for key, (acc, reply, status) in last.items():
+        if status == "mismatch":
+            out[key] = False
+        elif key in recorded:
+            out[key] = recorded[key]
+        else:
+            out[key] = bool(acc) and not W.is_lookup_request(decode(reply, machines=True))
+    return out
 
 
 def pins(path):
@@ -122,24 +148,37 @@ def _stop(path, day, reason, abort=None):
     raise RunStopped(f"day {day} not committed: {reason}. The run is stopped.")
 
 
-def _close_interrupted(path, day):
+def _close_interrupted(path, day, *, start=True):
     """Record every earlier try of `day` that neither committed nor aborted (the runner died in it) as aborted."""
     with closing(_db(path)) as db, db:
         tries = [t for (t,) in db.execute("SELECT try FROM tries WHERE day = ? UNION "
                                            "SELECT DISTINCT try FROM attempts WHERE day = ?", (day, day))]
         done = {t for (t,) in db.execute("SELECT try FROM aborted WHERE day = ?", (day,))}
         for t in sorted(set(tries) - done):
-            failed = [s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try = ? GROUP BY seat "
-                                               "HAVING MAX(accepted) = 0", (day, t))]
+            outcomes = _try_outcomes(db, "day = ? AND try = ?", (day, t))
+            failed = E.natural_order([s for (_, _, s), ok in outcomes.items() if not ok])
             db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)",
                        (day, t, "interrupted: the runner stopped before this try committed", json.dumps(failed)))
         row = db.execute("SELECT MAX(t) FROM (SELECT try AS t FROM attempts WHERE day = ? UNION "
                          "SELECT try FROM aborted WHERE day = ? UNION SELECT try FROM tries WHERE day = ?)",
                          (day, day, day)).fetchone()
         nxt = (row[0] or 0) + 1
-        if nxt <= MAX_TRIES:
+        if start and nxt <= MAX_TRIES:
             db.execute("INSERT INTO tries VALUES (?, ?)", (day, nxt))
     return nxt
+
+
+def _recover_pin_stop(path, day):
+    with closing(_db(path)) as db:
+        mismatch = db.execute("SELECT try, seat FROM attempts WHERE day = ? AND accepted = 1 AND pin_status = 'mismatch' "
+                              "ORDER BY try, seat LIMIT 1", (day,)).fetchone()
+        if mismatch is None:
+            return
+        try_no, seat = mismatch
+        outcomes = _try_outcomes(db, "day = ? AND try = ?", (day, try_no))
+    failed = E.natural_order([s for (_, _, s), ok in outcomes.items() if not ok])
+    reason = f"{seat} answered with a model pin mismatch"
+    _stop(path, day, reason, (day, try_no, reason, json.dumps(failed)))
 
 
 @contextmanager
@@ -245,7 +284,7 @@ def real_backends(models):
 
 # ---------------------------------------------------------------- replies
 
-def decode(raw):
+def decode(raw, machines=False):
     """A reply object, or the string "unparseable". The reply must be one JSON object: a whole text that parses as
     something else (an array, a number) is unparseable, never searched for an inner object. Prose around a single
     object is accepted (lesson 10). An empty object is a valid reply."""
@@ -258,7 +297,7 @@ def decode(raw):
         try:
             obj = json.loads(text)
         except ValueError:
-            found = _objects(raw)
+            found = _objects(raw, machines=machines)
             if len(found) != 1:                       # none, or two candidates: which one is the reply is unclear
                 return "unparseable"
             obj = found[0]
@@ -267,8 +306,9 @@ def decode(raw):
         return "unparseable"
 
 
-def _objects(text):
+def _objects(text, machines=False):
     """Every top-level JSON object in prose that has a reply key, left to right, never one nested in another."""
+    keys = MACHINE_REPLY_KEYS if machines else REPLY_KEYS
     decoder, found, pos = json.JSONDecoder(strict=False), [], 0
     while True:
         start = text.find("{", pos)
@@ -279,7 +319,7 @@ def _objects(text):
         except ValueError:
             pos = start + 1
             continue
-        if isinstance(obj, dict) and REPLY_KEYS & obj.keys():
+        if isinstance(obj, dict) and keys & obj.keys():
             found.append(obj)
         pos = end
 
@@ -293,14 +333,13 @@ def _history(journal, day):
 
 def _streaks(path, committed_day):
     """Each seat's run of failed days at the committed head. A seat fails a day when it failed on any try of that day
-    (no attempt of that try was accepted); it counts once however many tries failed (C2)."""
+    (its wake did not finish with an accepted final reply, see `_try_outcomes`); it counts once however many tries
+    failed (C2)."""
     with closing(_db(path)) as db:
-        rows = db.execute("SELECT day, seat, MIN(ok) FROM (SELECT day, try, seat, MAX(accepted) AS ok FROM attempts "
-                          "WHERE day <= ? GROUP BY day, try, seat) GROUP BY day, seat ORDER BY day",
-                          (committed_day,)).fetchall()
+        outcomes = _try_outcomes(db, "day <= ?", (committed_day,))
     by_day = defaultdict(dict)
-    for day, seat, ok in rows:
-        by_day[day][seat] = bool(ok)
+    for (day, _, seat), ok in outcomes.items():
+        by_day[day][seat] = by_day[day].get(seat, True) and ok
     streak = defaultdict(int)
     for day in range(1, committed_day + 1):
         for seat in set(streak) | set(by_day[day]):
@@ -342,8 +381,24 @@ def play(path, seats, seed, backends, *, days=R.DAYS, workers=1, per_provider=6,
         stopped = stop_record(path)
         if stopped:
             raise RunStopped(f"this run stopped on day {stopped[0]}: {stopped[1]}")
-        model_pins = pin_models(path, backends, probe) if probe else pins(path)
         head, state = journal.load()
+        _recover_pin_stop(path, head + 1)
+        day = head + 1
+        with closing(_db(path)) as db:
+            failed = {s for (_, _, s), ok in _try_outcomes(db, "day = ?", (day,)).items() if not ok}
+            last = db.execute("SELECT MAX(t) FROM (SELECT try AS t FROM tries WHERE day = ? UNION "
+                              "SELECT try FROM attempts WHERE day = ? UNION SELECT try FROM aborted WHERE day = ?)",
+                              (day, day, day)).fetchone()[0]
+        if failed:
+            streaks = _streaks(path, head)
+            for seat in sorted(failed):
+                if streaks[seat] + 1 >= STREAK_LIMIT:
+                    _close_interrupted(path, day, start=False)
+                    _stop(path, day, f"{seat} would fail {streaks[seat] + 1} days in a row")
+        if last and last >= MAX_TRIES:
+            _close_interrupted(path, day, start=False)
+            _stop(path, day, f"day {day} was tried {MAX_TRIES} times")
+        model_pins = pin_models(path, backends, probe) if probe else pins(path)
         state = state if head else E.new_state(seats, seed, days, sw)
         lock_for = _limits(per_provider)
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -371,46 +426,94 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
     efforts = opened["today"].get("effort") or {}
     callers = {seat: at_effort(backends[seat], efforts.get(seat)) for seat in seats}
     write = threading.Lock()
-    results = {seat: [] for seat in seats}
+    results = {seat: [] for seat in seats}                   # [(rec, raw, proved, status, wake_obj), ...]
+    lookups = {}                                             # seat -> {"steps": n, "targets": [[...], ...]}
 
-    def record(seat, k, receipt, raw, take, status):
-        w = wakes[seat]
+    def record(seat, k, receipt, raw, take, status, wake_obj, outcome=None):
         with write, closing(_db(path)) as db, db:
             db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (day, try_no, seat, k, json.dumps(receipt), w.prompt, json.dumps(w.spans),
-                        json.dumps(w.shown), raw, int(take), status))
+                       (day, try_no, seat, k, json.dumps(receipt), wake_obj.prompt, json.dumps(wake_obj.spans),
+                        json.dumps(wake_obj.shown), raw, int(take), status))
+
+            if outcome is not None:
+                db.execute("INSERT INTO outcomes VALUES (?, ?, ?, ?)", (day, try_no, seat, int(outcome)))
 
     def attempts(seat):
-        pin, w = model_pins.get(keys[seat]), wakes[seat]
-        for k in range(1, MAX_ATTEMPTS + 1):
-            record(seat, k, _in_flight(seat, day, callers[seat], system, w.prompt), None, False, "")
+        pin = model_pins.get(keys[seat])
+        cur_wake = wakes[seat]
+        a_state = opened["seat"][seat]["auto"]
+        credits_left = (a_state["balance"] + a_state["bonus"]) if A.on(opened, "compute") else 0
+        machines_on = A.on(opened, "machines")
+        k = 0
+        seat_lookups = []                                    # billed: each result prompt was proved delivered
+        pending = None                                       # requested: billed once its result prompt is proved
+        reads_so_far = 0
+        retry = 0
+        while True:
+            k += 1
+            retry += 1
+            record(seat, k, _in_flight(seat, day, callers[seat], system, cur_wake.prompt), None, False, "", cur_wake)
             with lock_for(type(backends[seat]).__name__):
-                receipt, raw = send(callers[seat], system, SendWake(seat, day, w.prompt, dict(w.spans)))
+                receipt, raw = send(callers[seat], system, SendWake(seat, day, cur_wake.prompt, dict(cur_wake.spans)))
             rec = asdict(receipt)
             proved = rec["transport"] == "ok" and rec["wake_intact"]
             status = pin_status(rec, pin) if proved else ""
-            if proved and status != "mismatch" and not effort_matches(rec, efforts.get(seat)):
-                status = "mismatch"                           # a call at another effort than the one bought
-            record(seat, k, rec, raw, proved, status)
-            results[seat].append((rec, raw, proved, status))
-            if proved:
+            if proved and not effort_matches(rec, efforts.get(seat)):
+                status = "mismatch"
+            if proved and pending is not None:                   # the lookup result reached the agent: bill it
+                seat_lookups.append(pending)
+                reads_so_far += len(pending)
+                pending = None
+
+            outcome = None
+            if proved and status != "mismatch":
+                outcome = True
+                decoded = decode(raw, machines=machines_on)
+                if machines_on and isinstance(decoded, dict) and "read" in decoded:
+                    step_targets, step_cost, refusal = M.check_lookup(opened, seat, decoded["read"],
+                                                                     reads_so_far, credits_left)
+                    if not refusal:
+                        outcome = None
+            elif status == "mismatch" or retry == MAX_ATTEMPTS:
+                outcome = False
+            record(seat, k, rec, raw, proved, status, cur_wake, outcome)
+            results[seat].append((rec, raw, proved, status, cur_wake))
+            if outcome is not None:
+                if seat_lookups and status != "mismatch":
+                    lookups[seat] = {"steps": len(seat_lookups), "targets": seat_lookups}
                 return
-            if k < MAX_ATTEMPTS and rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
+            if proved:
+                credits_left -= step_cost                        # bill only when the result is proved
+                pending = step_targets
+                cur_wake = W.render_lookup(opened, seat, decoded["read"], cur_wake)
+                retry = 0
+            elif rate_limit_wait and _RATE_LIMITED.search(rec["error"] or ""):
                 time.sleep(rate_limit_wait)
 
     for future in as_completed([pool.submit(attempts, seat) for seat in seats]):
         future.result()
 
-    accepted = {seat: (k, rec, raw, status) for seat in seats
-                for k, (rec, raw, proved, status) in enumerate(results[seat], 1) if proved}
-    drift = [f"{s} answered as {list(identity(a[1])[0])} at {a[1]['model_ids']}, not its pin {list(model_pins[keys[s]][0])} "
-             f"at effort {efforts.get(s)}"
-             for s, a in accepted.items() if a[3] == "mismatch"]
+    # A finished wake ends with a proved reply that matches its pin.
+    accepted = {}
+    for seat in seats:
+        if results[seat] and results[seat][-1][2] and results[seat][-1][3] != "mismatch":
+            rec, raw, proved, status, wake_obj = results[seat][-1]
+            accepted[seat] = (len(results[seat]), rec, raw, status)
+    drift = []
+    for seat in seats:
+        for rec, raw, proved, status, _ in results[seat]:
+            if proved and status == "mismatch" and seat not in accepted:
+                pin = model_pins.get(keys[seat])
+                reported, _ = identity(rec)
+                if pin and reported != pin[0]:
+                    drift.append(f"{seat} answered as {list(reported)}, not its pin {list(pin[0])}")
+                else:
+                    drift.append(f"{seat} answered as {rec['model_ids']} at a different effort than {efforts.get(seat)}")
+                break
     failed = [s for s in seats if s not in accepted]
     streak = _streaks(path, state["day"])
     with closing(_db(path)) as db:                   # a failure on any earlier try of today counts too (C2)
-        earlier = {s for (s,) in db.execute("SELECT seat FROM attempts WHERE day = ? AND try < ? GROUP BY try, seat "
-                                            "HAVING MAX(accepted) = 0", (day, try_no))}
+        earlier = {s for (_, _, s), ok in _try_outcomes(db, "day = ? AND try < ?", (day, try_no)).items() if not ok}
     failed_today = sorted(set(failed) | earlier)
     streaks = [f"{s} would fail {streak[s] + 1} days in a row" for s in failed_today
                if streak[s] + 1 >= STREAK_LIMIT]
@@ -425,15 +528,17 @@ def _play_day(path, journal, state, backends, pool, lock_for, model_pins, rate_l
             db.execute("INSERT INTO aborted VALUES (?, ?, ?, ?)", abort)
         return state
 
+    machines_on = A.on(opened, "machines")
     replies = {}
     for seat in seats:
-        if seat in accepted:
+        if any(proved for _, _, proved, _, _ in results[seat]):
             E.mark_shown(opened, seat, day, wakes[seat].shown)
-            replies[seat] = decode(accepted[seat][2])
+        if seat in accepted:
+            replies[seat] = decode(accepted[seat][2], machines=machines_on)
         else:
             replies[seat] = None
-    closed, events = E.resolve_day(opened, replies, failed=failed)
-    attempt_rows = {seat: [(rec, proved, status) for rec, _, proved, status in results[seat]] for seat in seats}
+    closed, events = E.resolve_day(opened, replies, failed=failed, lookups=lookups or None)
+    attempt_rows = {seat: [(rec, proved, status, wobj) for rec, _, proved, status, wobj in results[seat]] for seat in seats}
     events += runner_events(day, try_no, seats, wakes, attempt_rows, replies, system,
                             asleep=[s for s in state["seats"] if s not in seats])
     records = []
@@ -466,12 +571,14 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
 
     for seat in seats:
         w = wakes[seat]
-        total = system + w.prompt
+        total = system + w.prompt if w.counts_manual else w.prompt      # E10: the manual does not count
         tokens, exact = W.count_tokens(total)
         ev("wake_opened", seat, prompt_bytes=len(total.encode("utf-8")), byte_cap=R.WAKE_BYTES, tokens=tokens,
            tokens_exact=exact, token_cap=R.WAKE_TOKENS, omitted=w.omitted, try_no=try_no)
-        accepted = None
-        for k, (rec, proved, status) in enumerate(attempt_rows[seat], 1):
+        accepted_steps = []
+        for k, row in enumerate(attempt_rows[seat], 1):
+            rec, proved, status = row[0], row[1], row[2]
+            row_wake = row[3] if len(row) > 3 else w
             ids, source = identity(rec)
             ev("attempt_recorded", seat, attempt=rec["dispatch_ref"], try_no=try_no, number=k,
                requested=rec["model_requested"], reported=list(ids), identity_source=source, pin_status=status,
@@ -479,16 +586,21 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
                transport=rec["transport"], launched=rec["launched"], backend_retries=rec["backend_retries"],
                wake_intact=rec["wake_intact"], accepted=proved)
             if proved:
-                accepted = rec
-        if accepted:
-            ev("wake_resolved", seat, status="accepted", attempt=accepted["dispatch_ref"],
+                accepted_steps.append((rec, row_wake))
+        final_ok = bool(attempt_rows[seat] and attempt_rows[seat][-1][1])
+        if final_ok:
+            final_rec, _ = accepted_steps[-1]
+            ev("wake_resolved", seat, status="accepted", attempt=final_rec["dispatch_ref"],
                reply="unparseable" if replies[seat] == "unparseable" else "parsed")
-            for key, (a, b) in sorted(w.spans.items()):
-                ev("channel_delivery_checked", seat, item=key, attempt=accepted["dispatch_ref"],
-                   prompt_sha256=_sha(w.prompt), start=a, end=b,
-                   snippet_sha256=hashlib.sha256(w.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
         else:
             ev("wake_resolved", seat, status="failed", attempts=len(attempt_rows[seat]))
-    ev("day_tried", None, try_no=try_no, failed=[s for s in seats if not any(p for _, p, _ in attempt_rows[s])],
+        # Emit item delivery proofs for EVERY proved call (including earlier lookup steps and failed continuations)
+        for step_rec, step_wake in accepted_steps:
+            for key, (a, b) in sorted(step_wake.spans.items()):
+                ev("channel_delivery_checked", seat, item=key, attempt=step_rec["dispatch_ref"],
+                   prompt_sha256=_sha(step_wake.prompt), start=a, end=b,
+                   snippet_sha256=hashlib.sha256(step_wake.prompt.encode("utf-8")[a:b]).hexdigest(), status="proved")
+    ev("day_tried", None, try_no=try_no,
+       failed=[s for s in seats if not (attempt_rows[s] and attempt_rows[s][-1][1])],
        asleep=sorted(asleep))
     return out

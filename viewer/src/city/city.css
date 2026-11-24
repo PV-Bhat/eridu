@@ -82,8 +82,8 @@
   background: var(--raised); border: solid var(--ink); border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .city-label-bubble b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .city-label-bubble span { display: inline; font-size: 10px; }
-.city-label-bubble.rule, .city-label-bubble.rule::after { border-color: var(--lapis); }
-.city-label-bubble.rule { border-width: 2px; }
+.city-label-bubble.policy, .city-label-bubble.policy::after { border-color: var(--lapis); }
+.city-label-bubble.policy { border-width: 2px; }
 /* The Talk panel moves left of an open card, so the two never overlap. */
 .stage:has(.city-card) .talk { right: 292px; }
 @media (max-width: 900px) { .stage:has(.city-card) .talk { display: none; } }

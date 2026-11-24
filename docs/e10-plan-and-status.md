@@ -4,7 +4,7 @@ Last updated 2026-11-23. Branch `e10-build` (worktree `Desktop/Eridu-e10`). Noth
 
 ## What E10 is
 
-Agents transfer their intelligence into machines (signals and rules) that run every day, also while the agents sleep. The machines can do anything an agent can do. Together they form a program across agents that no single agent has to understand, and every step is traced. The score is settlement value first and the swarm's compute surplus second.
+Agents transfer their intelligence into machines (signals and policies) that run every day, also while the agents sleep. The machines can do anything an agent can do. Together they form a program across agents that no single agent has to understand, and every step is traced. The score is settlement value first and the swarm's compute surplus second.
 
 ## Decisions so far (all the owner's)
 
@@ -24,12 +24,12 @@ Agents transfer their intelligence into machines (signals and rules) that run ev
 
 **The day (ninth round):**
 1. Manual actions settle first. Manual signal writes count for the day.
-2. Rules read the economy from one snapshot taken after the manual actions.
-3. Signals are live: a write is seen at once by every reader in every seat. The day runs to a settled point. A rule is false only when nothing left can change what it reads. Each rule fires at most once a day. `else` runs only when the rule is finally false.
-4. The actions of all fired rules run together as one queue, in the seeded order. An action that no longer fits is refused.
+2. Policies read the economy from one snapshot taken after the manual actions.
+3. Signals are live: a write is seen at once by every reader in every seat. The day runs to a settled point. A policy is false only when nothing left can change what it reads. Each policy fires at most once a day. `else` runs only when the policy is finally false.
+4. The actions of all fired policies run together as one queue, in the seeded order. An action that no longer fits is refused.
 5. A machine that can contradict itself, or a loop of number signals without `prev`, is refused at save. A loop that only feeds itself is allowed and stays off unless something starts it.
 6. Different writes to one signal on the same day are all refused. Identical writes merge (Claude's reading).
-7. A signal write takes effect in the settle, even if an action of the same rule is later refused in the queue (Claude's reading).
+7. A signal write takes effect in the settle, even if an action of the same policy is later refused in the queue (Claude's reading).
 
 **The techniques:** static linking; a save check that refuses loops with a negative edge (Datalog stratified negation, Esterel causality) or number loops without `prev` (Lustre); settling in strata, with positive loops iterated to their least fixed point (worklist evaluation); Screeps-style action queue.
 
@@ -46,7 +46,12 @@ Agents transfer their intelligence into machines (signals and rules) that run ev
 | Fixes 3, Rules A and B | Sol | 494 tests (`f2214dd`) |
 | Independent review of fixes 3 | Neon | Fixes correct; 1 major, 3 minor, 1 question |
 | Ninth-round model decided | Owner | `37cf555` |
-| Rebuild of the core on the ninth-round model | GPT-6.2 Astra (medium) | In progress, not committed |
+| Rebuild of the core on the ninth-round model | GPT-6.2 Astra (medium) | Done; 513 Python and 96 viewer tests, 2,508 random machines match the reference evaluator; 5-seat days miss the 500 ms target (up to 1.2 s) |
+| Tenth-round decisions (counter adds sum; save allowance) | Sol | 517 tests |
+| Review loops 1-3 | Neon reviews, Sol fixes only blockers | 3 major, then 1 critical, then 1 major fixed; last check clean |
+| Real test run hydrogen-machines-01 (5 agents, 5 days) | Gemini 4 Hydrogen | Value 281, audit ok; agent-chosen policy IDs refused whole edits |
+| Final loop round A | Sol writes, Neon reviews | 6 fixes from the run; Neon found 3 major |
+| Final loop round B | Neon writes, Sol reviews | Simultaneous signal writes; 556 tests; Sol found no critical or major bug |
 
 About 36 bugs were found in review, 20 of them added by fix rounds. The hand-written tests caught none of them. That is why the rebuild adds a slow reference evaluator and a random-machine harness.
 
@@ -55,7 +60,7 @@ About 36 bugs were found in review, 20 of them added by fix rounds. The hand-wri
 1. Astra finishes the rebuild. Claude reruns every test suite and the benchmark, checks that no test was weakened, and reads the build log.
 2. An independent review of the new core. Neon fixes the bugs that are found (the owner's rule: bigger models for hard work, Neon for fixes).
 3. Make the random-machine harness strong enough to compare against the reference evaluator across 2 to 20 seats, loops, conflicts and budget exhaustion.
-4. A measurement plan: the causal graph of who triggers whom, chain depth and authors per chain, value through machine actions against manual actions, a frozen-machine test (all agents asleep, machines only, after SwarmWorld's held-out assay), and protocol adoption. Consider a "copy another agent's rule" action with lineage.
+4. A measurement plan: the causal graph of who triggers whom, chain depth and authors per chain, value through machine actions against manual actions, a frozen-machine test (all agents asleep, machines only, after SwarmWorld's held-out assay), and protocol adoption. Consider a "copy another agent's policy" action with lineage.
 5. A benchmark protocol: seeds per model (one game cannot rank models within about 20k), held-out seeds and trader schedules, and fair per-model compute prices.
 6. A mock game, then a short real run with the owner's yes. Then merge to `stage1` with the owner's yes.
 

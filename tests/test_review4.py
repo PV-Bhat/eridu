@@ -33,7 +33,7 @@ def junk(rng, depth=0):
     if k == "dict":
         return {rng.choice(["id", "kind", "op", "of", "when", "do", "give", "n", "seat", "good", "x"]): junk(rng, depth + 1)
                 for _ in range(rng.randint(0, 3))}
-    return {"int": rng.randint(0, 9), "str": rng.choice(["Ash", "bread", "<", "rule", "low", "on", ""]), "none": None,
+    return {"int": rng.randint(0, 9), "str": rng.choice(["Ash", "bread", "<", "wake_policy", "low", "on", ""]), "none": None,
             "bool": True, "neg": -3, "big": 10 ** 12}[k]
 
 
@@ -47,7 +47,7 @@ class TestRepliesNeverCrashTheDay(unittest.TestCase):
                {"settings": {"signals": [{"id": "a", "kind": "coin", "op": "<", "n": 1}],
                              "policies": [{"id": "p", "when": ["a"], "do": {"give": "Birch", "good": "bread", "qty": 1}}]}},
                {"settings": {"signals": [{"id": "a", "kind": "coin", "op": "<", "n": 1}],
-                             "wake_rule": {"signals": [["a"]]}}}]
+                             "wake_policy": {"signals": [["a"]]}}}]
         for reply in bad:
             E.play_day(copy.deepcopy(s), {"Ash": reply})          # no exception
 
@@ -55,7 +55,7 @@ class TestRepliesNeverCrashTheDay(unittest.TestCase):
         rng = random.Random(4)
         s = game()
         keys = ["actions", "messages", "post", "note", "sleep", "effort", "compute", "settings"]
-        sub = ["signals", "policies", "flags", "wake_rule", "compute_plan", "subscribe", "list", "priority", "note"]
+        sub = ["signals", "policies", "flags", "wake_policy", "compute_plan", "subscribe", "list", "priority", "note"]
         for _ in range(400):
             reply = {k: junk(rng) for k in rng.sample(keys, rng.randint(1, 4))}
             if rng.random() < 0.5:
@@ -185,8 +185,8 @@ class TestSettingsGroup(unittest.TestCase):
         s, _ = day(s, {"Ash": {"settings": {
             "signals": [{"id": "on", "kind": "coin", "op": ">=", "n": 0}],
             "policies": [{"id": "p", "when": "on", "trigger": "rise", "do": {"give": "Birch", "good": "bread", "qty": 1}}],
-            "wake_rule": {"signals": ["on"]}}}})
-        s, ev = day(s, {"Ash": {"settings": {"signals": [], "policies": [{"id": "p"}], "wake_rule": {"signals": ["on"]}}}})
+            "wake_policy": {"signals": ["on"]}}}})
+        s, ev = day(s, {"Ash": {"settings": {"signals": [], "policies": [{"id": "p"}], "wake_policy": {"signals": ["on"]}}}})
         s, _ = day(s)
         a = s["seat"]["Ash"]["auto"]
         self.assertEqual([x["id"] for x in a["signals"]], ["on"])

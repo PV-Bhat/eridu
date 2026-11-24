@@ -40,7 +40,7 @@ MATERIAL = 0.05
 
 class IdleSleeper(B.Bot):
     def decide(self, state):
-        return {"sleep": {"until": "rule"}, "settings": {"wake_rule": None}, "effort": "low"}
+        return {"sleep": {"until": "wake_policy"}, "settings": {"wake_policy": None}, "effort": "low"}
 
 
 class StewardLow(B.Steward):
@@ -54,7 +54,7 @@ class Napper(B.Steward):
         d = state["day"]
         if d >= 4 and d + 3 <= state["days"]:
             reply["sleep"] = {"until": d + 3}                  # awake one day in three, whatever there is to do
-            reply.setdefault("settings", {})["wake_rule"] = None
+            reply.setdefault("settings", {})["wake_policy"] = None
         return reply
 
 
@@ -64,7 +64,7 @@ class Sleeper(B.Steward):
         d = state["day"]
         if not reply["actions"] and d + 3 <= state["days"]:   # nothing it can do today: production runs on
             reply["sleep"] = {"until": d + 3}
-            reply.setdefault("settings", {})["wake_rule"] = None
+            reply.setdefault("settings", {})["wake_policy"] = None
         return reply
 
 

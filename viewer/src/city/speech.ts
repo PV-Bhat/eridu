@@ -13,7 +13,7 @@ export interface Speech {
   to: string[]; // a message's recipients; empty for a post
   broadcast: boolean;
   text: string;
-  byRule: boolean; // sent by a rule (a policy), not written by hand
+  byPolicy: boolean; // sent by a policy, not written by hand
   day: number;
   phase: string | null; // the phase it was sent in; null when the events do not say
 }
@@ -30,10 +30,10 @@ export function saidOn(snapshot: Snapshot, prev: Snapshot | null, events: readon
   const out: Speech[] = Object.values(snapshot.messages ?? {}).filter((m) => m.day === snapshot.day)
     .sort((a, b) => order(a.id) - order(b.id))
     .map((m) => ({ id: m.id, kind: "message" as const, from: m.from, to: m.to, broadcast: m.broadcast, text: m.text,
-      byRule: m.source === "policy", day: m.day, phase: sentIn.get(m.id) ?? null }));
+      byPolicy: m.source === "policy", day: m.day, phase: sentIn.get(m.id) ?? null }));
   for (const [seat, s] of Object.entries(snapshot.seats)) {
     if (s.post?.text && s.post.version !== prev?.seats[seat]?.post?.version && snapshot.day >= 1) {
-      out.push({ id: `post:${seat}`, kind: "post", from: seat, to: [], broadcast: false, text: s.post.text, byRule: false,
+      out.push({ id: `post:${seat}`, kind: "post", from: seat, to: [], broadcast: false, text: s.post.text, byPolicy: false,
         day: snapshot.day, phase: postedIn.get(seat) ?? null });
     }
   }
@@ -50,7 +50,7 @@ export function opening(text: string, words = 6): string {
   return all.length <= words ? all.join(" ") : `${all.slice(0, words).join(" ")}…`;
 }
 
-export interface Bubble { seat: string; text: string; to: string; byRule: boolean; more: number; ids: string[] }
+export interface Bubble { seat: string; text: string; to: string; byPolicy: boolean; more: number; ids: string[] }
 
 /**
  * The speech bubbles at a clock value (0 to the number of phases): one per agent that spoke in the phase now running
@@ -69,6 +69,6 @@ export function bubblesAt(said: readonly Speech[], phases: readonly string[], cl
     // The bubble shows the most particular thing said: a message to one agent before one to all, before a post.
     const direct = list.filter((s) => s.kind === "message" && !s.broadcast), messages = list.filter((s) => s.kind === "message");
     const top = direct[direct.length - 1] ?? messages[messages.length - 1] ?? list[list.length - 1]!;
-    return { seat, text: opening(top.text), to: toWhom(top), byRule: top.byRule, more: list.length - 1, ids: list.map((s) => s.id) };
+    return { seat, text: opening(top.text), to: toWhom(top), byPolicy: top.byPolicy, more: list.length - 1, ids: list.map((s) => s.id) };
   });
 }

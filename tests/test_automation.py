@@ -150,9 +150,9 @@ class TestSleep(unittest.TestCase):
         _, ev = E.resolve_day(opened, {})
         self.assertEqual(len(events_of(ev, "policy_fired")), 1)
 
-    def test_wake_rule_by_a_message_sent_after_sleep_began(self):
+    def test_wake_policy_by_a_message_sent_after_sleep_began(self):
         s = game()
-        s, _ = day(s, {"Ash": {"settings": {"wake_rule": {"signals": [], "from": ["Birch"]}}, "sleep": {"until": 15}},
+        s, _ = day(s, {"Ash": {"settings": {"wake_policy": {"signals": [], "from": ["Birch"]}}, "sleep": {"until": 15}},
                        "Birch": {"messages": [{"to": "Ash", "text": "sent before the sleep"}]}})
         s, ev = day(s)
         self.assertEqual([e["data"]["woke"] for e in events_of(ev, "wake_gate")], [False])

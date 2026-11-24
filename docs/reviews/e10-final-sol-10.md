@@ -1,0 +1,5 @@
+1. **Minor.** The engine skips the live-name lookup for old names shaped like engine IDs. In a scripted five-agent game using Round A state, editing the rule named `r7` from a 2-bread gift to a 4-bread gift kept both rules active, so the recipient got 6. Signals can duplicate the same way. Check names on pre-existing items before applying the reservation. The runner pins journals to their code version, so this affects only older state passed directly to the engine. [eridu/machine.py:1213](C:/Users/astro/Desktop/Eridu-e10/eridu/machine.py:1213) · [eridu/runner.py:76](C:/Users/astro/Desktop/Eridu-e10/eridu/runner.py:76)
+
+All 556 tests passed. The regressions cover simultaneous writes, reserved names in new games, and updates by ordinary names in `id`. Scripted five-agent checks confirmed that a conflicting write blocks later queued actions while a separate pulse still reaches the fifth agent that day.
+
+I found no Critical or Major bugs in a normal Round B game.

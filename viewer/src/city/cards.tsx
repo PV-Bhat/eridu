@@ -186,7 +186,7 @@ export function PathCard({ pairs, trades, onClose }: { pairs: readonly string[];
 
 /** One flow of goods on a cart: opened from the cart, and kept after the cart has arrived. */
 export function FlowCard({ item, qty, told, onClose }: { item: string; qty: number;
-  told: { text: string; from: string; to: string; phase: string; by: "rule" | "agent"; order?: string; visit?: string }; onClose: () => void }) {
+  told: { text: string; from: string; to: string; phase: string; by: "policy" | "agent"; order?: string; visit?: string }; onClose: () => void }) {
   return (
     <aside class="city-card" aria-label="Goods on the way">
       <Head title="Goods on the way" onClose={onClose} />
@@ -197,7 +197,7 @@ export function FlowCard({ item, qty, told, onClose }: { item: string; qty: numb
         {told.order && <><dt>commission</dt><dd>{told.order}</dd></>}
         {told.visit && <><dt>trader</dt><dd>{told.visit}</dd></>}
         <dt>phase</dt><dd>{told.phase}</dd>
-        <dt>sent by</dt><dd>{told.by === "rule" ? "a rule" : "the agent"}</dd>
+        <dt>sent by</dt><dd>{told.by === "policy" ? "a policy" : "the agent"}</dd>
       </dl>
     </aside>
   );
@@ -213,9 +213,9 @@ export function MessageCard({ seat, layout, said, day, onClose }: { seat: string
         {said.map((m) => (
           <details open data-message={m.id}>
             <summary>
-              <GoodIcon good={m.byRule ? "message-rule" : "message-hand"} size={14} title="" />
+              <GoodIcon good={m.byPolicy ? "message-policy" : "message-hand"} size={14} title="" />
               <b>{m.kind === "post" ? "post on its board" : `→ ${toWhom(m)}`}</b>
-              <span>{m.byRule ? "by a rule" : "by hand"}{m.phase ? ` · ${m.phase}` : ""}</span>
+              <span>{m.byPolicy ? "by a policy" : "by hand"}{m.phase ? ` · ${m.phase}` : ""}</span>
             </summary>
             <p>{m.text}</p>
           </details>

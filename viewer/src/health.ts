@@ -1,5 +1,5 @@
 // Health and Audit, and the integrity strip (docs/viewer-design.md, sections B and C).
-// Rule: a check that did not run is "unproved", never "ok". Each item says why.
+// Principle: a check that did not run is "unproved", never "ok". Each item says why.
 
 import type { ObserverEvent } from "./events.gen";
 import type { Run } from "./load";

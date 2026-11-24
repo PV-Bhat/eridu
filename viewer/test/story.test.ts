@@ -18,7 +18,7 @@ describe("the day's story", () => {
     }
   });
 
-  it("names a rule that moved goods, with its giver, receiver and goods", async () => {
+  it("names a policy that moved goods, with its giver, receiver and goods", async () => {
     const run = await proto();
     const data = await loadAll(run);
     const days = Array.from({ length: run.manifest.committed_days }, (_, i) => i + 1);
@@ -26,7 +26,7 @@ describe("the day's story", () => {
       .map((f) => ({ d, f })))[0];
     expect(gift).toBeTruthy();
     const said = story(data, gift!.d).map(text).join(" ");
-    expect(said).toContain(`${gift!.f.seat}'s rule`);
+    expect(said).toContain(`${gift!.f.seat}'s policy`);
     expect(said).toContain(gift!.f.to!);
     expect(said).toContain(String(gift!.f.item));
   });

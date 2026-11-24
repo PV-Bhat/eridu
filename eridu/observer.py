@@ -18,6 +18,7 @@ message and post text and the action arguments that refusals quote. What is priv
 captured payloads, and notes.
 """
 
+import hashlib
 import shutil
 
 import json
@@ -40,7 +41,8 @@ PUBLIC_EVENTS = {
     "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved",
     "channel_delivery_checked", "day_tried", "day_aborted", "signal_evaluated", "policy_fired", "flag_changed",
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
-    "trader_announced", "trader_opened", "trader_closed", "trader_sale",
+    "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "machine_work", "signal_conflict", "wake_scheduled",
+    "policy_evaluated", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
 }
 
 
@@ -79,8 +81,9 @@ def _auto_public(a):
     return {"signals": a["signals"], "signals_v": a["signals_v"], "policies": a["policies"],
             "policies_v": a["policies_v"], "values": a["values"], "rose": a["rose"],
             "flags": sorted(n for n, f in a["flags"].items() if f["raised"]), "sleep": a["sleep"],
-            "wake_rule": a["wake_rule"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
-            "effort": a["effort"], "plan": a["plan"]}
+            "wake_policy": a["wake_policy"], "awake": a["awake"], "balance": a["balance"], "bonus": a["bonus"],
+            "effort": a["effort"], "plan": a["plan"],
+            **({"machine": a["machine"]} if "machine" in a else {})}
 
 
 def snapshot(state):
@@ -106,11 +109,14 @@ def snapshot(state):
     traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
                | {k: v[k] for k in ("premium", "flat") if k in v}
                for vid, v in state.get("traders", {}).items() if v["announce"] <= state["day"]}
+    surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
-            "traders": traders, "wealth": E.wealth(state), "score": E.score(state)}
+            "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
+            **({"castle": state["castle"]} if "castle" in state else {}),
+            **({"compute_surplus": surplus} if surplus is not None else {})}
 
 
-def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0):
+def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0, value_first=False):
     """Each seat's compute from the day's public events alone: the ledger identity holds, it opens at yesterday's
     close, and with any refund it closes at the snapshot's balance (Sol, prototype review 4)."""
     rows = [e for e in events if e["type"] == "compute_changed"]
@@ -123,18 +129,24 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0)
         raise ExportError(f"day {day}: a compute event names an unknown seat")
     if (rows or required) and (len(rows) != len(changed) or set(changed) != seats or len(refunds) != len(refund)):
         raise ExportError(f"day {day}: every seat needs one compute ledger row and at most one refund")
-    moved_in, moved_out = defaultdict(int), defaultdict(int)
+    moved_in, moved_out, lookup_spent = defaultdict(int), defaultdict(int), defaultdict(int)
     for e in events:
         if e["type"] == "compute_transfer":
             moved_in[e["data"]["to"]] += e["data"]["moved"]
             moved_out[e["seat"]] += e["data"]["moved"]
+        elif e["type"] == "compute_lookup":
+            lookup_spent[e["seat"]] += e["data"]["credits"]
     failed = {e["seat"] for e in events if e["type"] == "wake_resolved" and e["data"]["status"] == "failed"}
+    for seat, spent_lookup in lookup_spent.items():        # E10: lookups settle first, from the post-effort balance
+        if spent_lookup > changed.get(seat, {}).get("closing", 0):
+            raise ExportError(f"day {day}, {seat}: lookups cost more than the balance after the effort charge")
     for e in refunds:
         t = changed.get(e["seat"], {})
         spent = t.get("spent", 0)
-        room = A.BALANCE_CAP - t.get("closing", 0)
+        room = A.BALANCE_CAP - (t.get("closing", 0) - lookup_spent[e["seat"]])
+        expected = spent if value_first else min(spent, max(0, room))
         if e["seat"] not in failed or e["data"]["credits"] + e["data"]["lost"] != spent \
-                or e["data"]["credits"] != min(spent, max(0, room)):
+                or e["data"]["credits"] != expected:
             raise ExportError(f"day {day}, {e['seat']}: a refund for a wake that did not fail, or not what the cap allowed")
     for seat in failed:
         if changed.get(seat, {}).get("spent", 0) and seat not in refund:
@@ -149,7 +161,8 @@ def compute_conserved(day, previous, snap, events, required=False, bank_bonus=0)
             raise ExportError(f"day {day}, {seat}: the compute ledger's transfers differ from the transfer events")
         held = lambda v: v["seats"][seat]["auto"]["balance"] + v["seats"][seat]["auto"]["bonus"]
         flow = t["opening"] + t["grant"] + t["received"] + t["bonus"] - t["spent"] - t["sent"] - t["lost"]
-        if flow != t["closing"] or t["opening"] != held(previous) or t["closing"] + refund.get(seat, 0) != held(snap):
+        if flow != t["closing"] or t["opening"] != held(previous) \
+                or t["closing"] + refund.get(seat, 0) - lookup_spent[seat] != held(snap):
             raise ExportError(f"day {day}, {seat}: the compute ledger does not balance against the snapshots")
 
 
@@ -217,7 +230,13 @@ def complexity(snap):
         out["signals"] += len(a["signals"])
         out["policies"] += len(a["policies"])
         out["adopted"] += sum("adopted" in x for x in a["signals"] + a["policies"])
-        out["seats"] += bool(a["signals"] or a["policies"])
+        m = a.get("machine")
+        if m:
+            out["signals"] += len(m.get("signals", {}))
+            out["policies"] += len(m.get("policies", {}))
+            out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("policies"))
+        else:
+            out["seats"] += bool(a["signals"] or a["policies"])
     return out
 
 
@@ -236,6 +255,7 @@ def analyze(snapshots, day_events):
         houses = Counter(b["active"] for b in snap["buildings"].values() if b["type"] == "house" and not
                          b["pending"] == "build")
         days.append({"day": snap["day"], "score": snap["score"], "wealth": snap["wealth"],
+                     **({"compute_surplus": snap["compute_surplus"]} if "compute_surplus" in snap else {}),
                      "components": dict(components),
                      "ledger_checksum": {seat: v["ledger"] for seat, v in snap["seats"].items()},
                      "workers": sum(s["workers"] for s in snap["seats"].values()),
@@ -260,7 +280,7 @@ def export(path, out):
         report = audit(path, keep_states=True, db=db)
         tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         config = json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])
-        attempts = db.execute("SELECT day, try, seat, attempt, receipt, prompt, reply, accepted, pin_status "
+        attempts = db.execute("SELECT day, try, seat, attempt, receipt, prompt, reply, accepted, pin_status, spans "
                               "FROM attempts ORDER BY day, try, seat, attempt").fetchall() if "attempts" in tables else []
         aborted = db.execute("SELECT day, try, reason, failed FROM aborted ORDER BY day, try").fetchall() \
             if "aborted" in tables else []
@@ -304,13 +324,14 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         if day:
             compute_conserved(day, snapshots[-1], snap, public.get(day, []),
                               required=bool((config.get("switches") or {}).get("compute")),
-                              bank_bonus=int((config.get("switches") or {}).get("bank_bonus") or 0))
+                              bank_bonus=int((config.get("switches") or {}).get("bank_bonus") or 0),
+                              value_first=bool((config.get("switches") or {}).get("value_first")))
         snapshots.append(snap)
     for day, events in public.items():
         _jsonl(obs / "events" / f"day-{day:03d}.jsonl", events)
 
     by_try = defaultdict(list)
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, spans in attempts:
         rec = json.loads(receipt)
         if committed.get(day) != try_no:                       # a try that never committed: the same contract
             ids = sorted(rec["model_ids"] or ())
@@ -322,6 +343,14 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
                 "seconds": rec["seconds"], "transport": rec["transport"], "launched": rec["launched"],
                 "backend_retries": rec["backend_retries"], "wake_intact": rec["wake_intact"],
                 "accepted": bool(accepted)}))
+            if accepted:                                       # every proved call of an aborted try: its item proofs
+                data = prompt.encode("utf-8")
+                for key, (a, b) in sorted(json.loads(spans or "{}").items()):
+                    by_try[(day, try_no)].append(_event(day, "channel_delivery_checked", seat, try_no=try_no,
+                                                        seq=len(by_try[(day, try_no)]) + 1, data={
+                        "item": key, "attempt": rec["dispatch_ref"],
+                        "prompt_sha256": hashlib.sha256(data).hexdigest(), "start": a, "end": b,
+                        "snippet_sha256": hashlib.sha256(data[a:b]).hexdigest(), "status": "proved"}))
         _jsonl(priv / "attempts" / f"day-{day:03d}-try-{try_no}-{seat}-{k}.jsonl",
                [{"prompt": prompt, "reply": reply, "receipt": rec}])
     for day, try_no, reason, failed in aborted:
@@ -344,12 +373,12 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         engine = {seat: ledger(state, seat) for seat in state["seats"]}
         totals = {k: sum(v[k] for v in engine.values()) for k in ("coin", "debt", "stock", "escrow", "buildings")}
         if d["components"] != totals or d["ledger_checksum"] != engine or d["score"] != E.score(state) \
-                or d["wealth"] != E.wealth(state):
+                or d["wealth"] != E.wealth(state) or d.get("compute_surplus") != E.compute_surplus(state):
             raise ExportError(f"day {d['day']}: the aggregate differs from the engine")
     _write(obs / "aggregates" / "daily_summary.json", {"days": days})
 
     seat_status = defaultdict(set)
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, _ in attempts:
         if status:
             seat_status[seat].add(status)
     final = states[-1]
@@ -370,8 +399,12 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
         "status": "complete" if report["days"] == config["days"] else "stopped" if stop else "in progress",
         "stop_reason": stop[1] if stop else None, "committed_days": report["days"],
         "aborted_tries": [{"day": d, "try_no": t, "reason": r} for d, t, r, _ in aborted],
-        "score": report["score"]})
-    return {"days": report["days"], "score": report["score"], "observer": str(obs), "private": str(priv)}
+        "score": report["score"],
+        **({"compute_surplus": report["compute_surplus"]} if "compute_surplus" in report else {})})
+    out_report = {"days": report["days"], "score": report["score"], "observer": str(obs), "private": str(priv)}
+    if "compute_surplus" in report:
+        out_report["compute_surplus"] = report["compute_surplus"]
+    return out_report
 
 
 def _delivery(final, report):
@@ -398,7 +431,7 @@ def _compute(attempts):
     per_seat = defaultdict(lambda: {"attempts": 0, "accepted": 0, "failed": 0, "seconds": 0.0, "cost_usd": 0.0,
                                     "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
                                     "backend_retries": 0})
-    for day, try_no, seat, k, receipt, prompt, reply, accepted, status in attempts:
+    for day, try_no, seat, k, receipt, prompt, reply, accepted, status, _ in attempts:
         rec, row = json.loads(receipt), per_seat[seat]
         row["attempts"] += 1
         row["accepted"] += int(accepted)

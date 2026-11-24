@@ -18,7 +18,7 @@ function snap(day: number, autos: Record<string, Partial<NonNullable<Snapshot["s
   const seats: Snapshot["seats"] = {};
   for (const s of SEATS)
     seats[s] = { subscribe: [], auto: { signals: [], signals_v: 0, policies: [], policies_v: 0, values: {}, rose: [], flags: [],
-      sleep: null, wake_rule: null, awake: true, balance: 0, bonus: 0, effort: "medium", plan: null, ...autos[s] } } as never;
+      sleep: null, wake_policy: null, awake: true, balance: 0, bonus: 0, effort: "medium", plan: null, ...autos[s] } } as never;
   return { day, seats, buildings: {}, orders: {}, messages: {}, wealth: 0, score: 0 };
 }
 const feed = (to: string) => ({ id: "feed", when: "low", trigger: "level", do: { give: to, good: "bread", qty: 2 } });
@@ -50,17 +50,17 @@ describe("the run summary", () => {
   });
 
   it("tells a policy's waking message from a manual one, and links the cascade across days", () => {
-    const rules = { S00: { wake_rule: { signals: [], from: ["S02"], source: "any" } },
-      S01: { wake_rule: { signals: [], from: ["S00"], source: "manual" } } };
-    const snaps = [snap(0, {}), snap(1, rules), snap(2, {})];
+    const policies = { S00: { wake_policy: { signals: [], from: ["S02"], source: "any" } },
+      S01: { wake_policy: { signals: [], from: ["S00"], source: "manual" } } };
+    const snaps = [snap(0, {}), snap(1, policies), snap(2, {})];
     const events = [[], [tried(1),
       ev(1, "actions", "message_queued", "S00", { message: "m1", to: "S01", bytes: 3 }),
       ev(1, "policies", "message_queued", "S02", { message: "m2", to: "S01", bytes: 3 }),
       ev(1, "policies", "policy_fired", "S02", { policy: "ping", version: 1, do: "send", outcome: "applied", reason: "" }),
       ev(1, "policies", "message_queued", "S02", { message: "m3", to: "S00", bytes: 3 }),
       ev(1, "policies", "policy_fired", "S02", { policy: "ping2", version: 1, do: "send", outcome: "applied", reason: "" })],
-    [tried(2), ev(2, "signals", "wake_gate", "S01", { woke: true, cause: "rule:message:S00" }),
-      ev(2, "signals", "wake_gate", "S00", { woke: true, cause: "rule:message:S02" }),
+    [tried(2), ev(2, "signals", "wake_gate", "S01", { woke: true, cause: "wake_policy:message:S00" }),
+      ev(2, "signals", "wake_gate", "S00", { woke: true, cause: "wake_policy:message:S02" }),
       ev(2, "signals", "compute_transfer", "S02", { to: "S00", asked: 2, moved: 1 })]];
     const sum = summarize(SEATS, snaps, events, {});
     expect(sum.seatDays.S01![2]!.cell).toBe("woke-manual-message");

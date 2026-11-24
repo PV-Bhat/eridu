@@ -13,6 +13,7 @@ from functools import lru_cache
 
 from . import automation as A
 from . import engine as E
+from . import machine as M
 from . import rules as R
 from . import traders as T
 
@@ -58,6 +59,7 @@ class Wake:
     spans: dict = field(default_factory=dict)      # item key -> (start, end) byte offsets in the prompt
     shown: dict = field(default_factory=dict)      # what to mark as shown once the send is proved
     omitted: dict = field(default_factory=dict)    # section -> items left out
+    counts_manual: bool = True                      # False under machines: the ceilings apply to the wake alone
 
 
 class _Section:
@@ -70,7 +72,7 @@ class _Section:
     def add(self, line, key=None, body=None):
         """`body` is the delivered text at the end of the line: its span is what proves delivery."""
         size = _b(line) + 1
-        if self.used + size > self.budget - MARK:
+        if self.budget is not None and self.used + size > self.budget - MARK:
             self.left_out += 1
             return False
         self.lines.append(line)
@@ -81,13 +83,217 @@ class _Section:
 
 # ---------------------------------------------------------------- the manual
 
+# The manual's examples. tests/test_manual_examples.py saves and runs each one, so the manual teaches only what works.
+MANUAL_EXAMPLES = {
+    "one_policy": {
+        "name": "cloth_trader_handoff",
+        "when": ["and", ["trader_open"], ["has_request", "Agent-4", "cloth"]],
+        "do": [["give", "Agent-4", "cloth", 6], ["wake", "medium"]],
+    },
+    "whole_program": {
+        "reserves": {"bread": 4, "coin": 5},
+        "signals": {"set": [
+            {"name": "can_build_kiln", "kind": "computed", "expr": ["can_afford", "kiln"]},
+            {"name": "sent_cloth", "kind": "pulse"},
+            {"name": "deliveries", "kind": "counter", "initial": 0},
+        ]},
+        "policies": {"set": [
+            {"name": "staff_order", "when": True,
+             "do": [["priority", ["farm", "bakery", "clay pit", "kiln", "woodlot", "flax field", "weavery", "joinery"]]]},
+            {"name": "deliver_bread", "when": ["and", ["exists", ["first_order", "bread"]],
+                                               [">", ["-", ["stock", "bread"], ["reserve", "bread"]], 0]],
+             "do": [["deliver", ["first_order", "bread"], "bread",
+                     ["min", ["-", ["stock", "bread"], ["reserve", "bread"]],
+                      ["order_needs", ["first_order", "bread"], "bread"]]],
+                    ["add_signal", "deliveries", 1]]},
+            {"name": "sell_cloth", "when": ["and", ["exists", ["best_trader", "cloth"]],
+                                            [">", ["trader_price", "cloth"], 3],
+                                            [">", ["stock", "cloth"], 2]],
+             "do": [["sell", ["best_trader", "cloth"], "cloth",
+                     ["min", ["-", ["stock", "cloth"], 2], ["trader_avail", "cloth"]]]]},
+            {"name": "build_kiln", "when": ["and", ["==", ["count_ge", "kiln", 1], 0], ["sig", "can_build_kiln"]],
+             "do": [["build", "kiln"]]},
+            {"name": "durable_handoff", "when": ["and", ["sig", "Agent-2/can_build_kiln"], [">=", ["stock", "cloth"], 4]],
+             "do": [["give", "Agent-2", "cloth", 4], ["pulse", "sent_cloth"]]},
+        ]},
+    },
+    "need_cloth": {"name": "need_cloth", "kind": "computed", "expr": ["<", ["stock", "cloth"], 6]},
+    "supply_a1": {"name": "supply_a1", "when": ["sig", "Agent-1", "need_cloth"], "do": [["give", "Agent-1", "cloth", 6]]},
+    "bread_duty": {"name": "bread_duty", "kind": "latch"},
+    "no_duty": ["not", ["sig", "Agent-2", "bread_duty"]],
+    "votes": ["count_seats", ["sig", ["this_seat"], "yes"]],
+    "half": ["//", ["seat_count"], 2],
+    "fund_a2": {"name": "fund_a2", "when": ["sig", "Agent-2", "need_compute"], "do": [["compute", "Agent-2", 2]]},
+}
+
+
+def _manual_how_to_play(sw):
+    """E10: how the game is played (the owner's wording, 2026-11-24, with the action split and the facts on what
+    policies can do and how signals differ from messages that the owner asked for the same day)."""
+    shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
+    actions = (f"Each day you have {shared + only} actions: manual actions and policies share {shared} of them, and "
+               f"the other {only} can be used only by policies." if only else
+               f"Policies and manual actions share your {shared} actions a day.")
+    if sw.get("guild_halls"):
+        actions += (" Staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them (see CASTLE"
+                    " LEVEL 1 AND GUILD HALLS).")
+    return f"""HOW TO PLAY. You play by coordinating manual actions, writing signals and policies, compute decisions, coordination with other agents and more in pursuit of the objective. Eridu has its own programming language, and each agent writes a program in it, allowing autonomous execution and signal propagation even while you sleep or make other decisions. Every day the engine runs every agent's program, together, whether its author is awake or asleep. A program has two parts:
+- signals: named values that the program computes or holds. Examples: "need_cloth" or "bread_duty"
+- policies: when a condition holds, do these actions.
+A policy can do everything you can do by manual actions: build, staff, give, take, deliver, sell, list, message, move compute, wake you or put you to sleep. Conditions for the language read the same kinds of information your wake shows you, as they stand after today's manual actions. {actions}
+Every core mechanic of the game can be run by policies: building and upgrading, staffing, delivering to the castle's orders, selling to traders, giving and taking goods, listing, messaging, moving compute, and waking and sleeping. So the objective itself can be pursued through programs, not only through manual actions.
+A wake is where you are actively woken and can think, perform actions, make changes to your programs and more. You may read the settlement, change your program, coordinate with other agents and act directly where you must. A manual action happens once. A policy acts on every day its condition holds, for the rest of the game. Between your wakes and even during wakes, your programs are how you play beyond simple actions.
+
+All programs run in one shared engine, and every signal is public. Any agent's policies can read any agent's signals. Within a day, the engine settles chains of signals across agents before it decides that any condition is false. Thus programs may be used for complex computation beyond one agent. A message arrives the next day: its text is read only by an awake agent, at its next wake, and policies can read only its tag (see TAGS). A signal is read by other agents' policies on the same day it changes, even while every agent sleeps. For example, Agent-1's signal "need_cloth" can turn on when its cloth runs low, and Agent-3's policy can give it cloth that same day, with both agents asleep (see EXAMPLES). Agents can join their programs into systems that run parts of or the whole settlement even while every author sleeps. To play ideally, you must find the best way to maximize objective using these systems.
+
+Your wake's "Your machine" section shows your program, its signal values and what its policies did yesterday. You write your program in the free setting "machine" (see THE LANGUAGE). {{"read": ["Agent-2"]}} shows another agent's program in the same wake."""
+
+
+def _manual_castle(sw):
+    """E10 guild_halls: castle level 1 and guild halls (a part of the world, shown only with guild_halls on)."""
+    if not sw.get("guild_halls"):
+        return ""
+    per_bill = E._fmt(R.castle_l1_bill(1))
+    return f"""
+CASTLE LEVEL 1 AND GUILD HALLS. Deliver goods or coin to the castle with ["deliver", "castle", good, qty] (by hand or
+by policy). Castle level 1 needs ({per_bill}) per agent in the settlement. Delivered goods and coin stay in escrow
+(counted in wealth; refunded on the last day if unfinished). When the bill is met, the castle reaches level 1 at the
+close and unlocks "guild hall" (same costs, slots and upkeep as a processor). Build with ["build", "guild hall"]. Each
+worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
+so a policy cannot move workers in and out the same day).
+"""
+
+
+def _manual_machines(sw):
+    """E10: the language. Programs of signals and policies, the expression grammar, how the engine runs programs,
+    in-turn lookups of other programs, and examples (each example is run by tests/test_manual_examples.py)."""
+    one_policy = json.dumps(MANUAL_EXAMPLES["one_policy"], separators=(",", ":"))
+    whole = json.dumps(MANUAL_EXAMPLES["whole_program"], separators=(",", ":"))
+    j = {k: json.dumps(v) for k, v in MANUAL_EXAMPLES.items()}
+    shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
+    group_op = '["group_message", [agents...], text], ' if sw.get("groups") else ""
+    halls_on = sw.get("guild_halls")                   # castle level 1 and guild halls exist only with guild_halls
+    hall_op = ' ["hall_actions"],' if halls_on else ""
+    castle_title = " & castle" if halls_on else ""
+    castle_ops = ', ["castle_level"], ["castle_needs", good]' if halls_on else ""
+    halls = " plus guild hall actions" if halls_on else ""
+    castle_target = '|"castle"' if halls_on else ""
+    return f"""THE LANGUAGE. Your program lives in the free setting "machine" inside "settings". You change it by patch:
+signals and policies that you do not name are kept, with their values. Changes start tomorrow. There is no cap on the
+number of signals or policies. The settlement shares a daily evaluation budget of {M.NODE_BUDGET_PER_DAY:,} expression
+nodes, divided evenly among the agents (your wake's "Your machine" section shows your share, and grows as needed to show
+your whole program without crowding out your inbox or roster). The save check has its own allowance and uses none of
+your daily budget.
+
+SIGNALS ("settings.machine.signals": {{"set": [...], "remove": [...]}}; changes start tomorrow).
+Each signal gets a permanent public engine ID (Agent-1/s1, never reused on delete) beside your public name (1-120 chars).
+Four kinds:
+- "computed": {{"name": "rich", "kind": "computed", "expr": expr, "initial"?: bool|int}}. All policies and computed
+  signals read the economy after manual actions. A deleted signal shows as BROKEN to its readers.
+  At save, every branch and "this_seat" candidate counts. A loop of positive boolean reads can settle:
+  it starts off and stays off until an input turns it on. The save fails if a loop can turn itself off,
+  tests a value under not, compares it, uses rose, or feeds back a number. Use prev to read yesterday
+  and break the loop. The check includes other agents' programs and names the loop.
+- "latch": {{"name": "need_help", "kind": "latch", "initial"?: false}}. Held boolean; owner writes set/clear.
+- "pulse": {{"name": "ping_a3", "kind": "pulse"}}. A pulse turns on today and clears at the end of the day.
+- "counter": {{"name": "steps", "kind": "counter", "initial"?: 0}}. Integer; owner writes set/add/clear.
+Only the owner can write its writable signals (zero economic actions). Every agent sees the settled value today.
+Manual and policy writes count together. Counter adds sum, including repeated adds of the same amount.
+Identical sets, clears and pulses count once. Different operations or sets with different values conflict.
+A conflict refuses all of today's writes to that signal, keeps its starting value and appears in the trace.
+A rose means off at yesterday's close and on now.
+Include manual writes in your reply via
+"settings.machine.write": [{{"signal": name_or_id, "op": "set"|"add"|"pulse"|"clear", "value"?: ...}}].
+
+EXPRESSION GRAMMAR (typed prefix-list JSON):
+- Literals: integer, true, false, string, null.
+- Logic & control: ["and", e1, ...], ["or", e1, ...], ["not", e], ["if", cond, then, else], ["exists", e], ["default", e, fallback].
+- Comparisons: ["<", a, b], ["<=", a, b], [">", a, b], [">=", a, b], ["==", a, b], ["!=", a, b].
+- Arithmetic: ["+", a, b, ...], ["-", a, b], ["-", a], ["*", a, b, ...], ["//", a, b], ["%", a, b], ["min", ...], ["max", ...], ["abs", a], ["clamp", x, lo, hi].
+- Time & own state: ["day"], ["days"], ["days_left"], ["me"], ["seat_count"], ["stock", good], ["coin"] (coin minus
+  debt), ["cash"] (coin held), ["debt"], ["workers"], ["free_workers"], ["actions_left"],{hall_op} ["compute"],
+  ["house_need", good] (what your built houses eat of that good each day), ["reserve", good], ["count", type, level?],
+  ["count_ge", type, level], ["pending", type], ["building_slots"], ["can_afford", type, level?].
+- Settlement{castle_title}: ["settlement", good], ["shortage"], ["wealth"], ["score"]{castle_ops}.
+- Listings, orders & traders:
+  ["listing", agent, good], ["best_listing", good], ["listing_avail", good],
+  ["first_order", good], ["order_needs", order, good], ["order_needs", good], ["order_deadline", order],
+  ["trader_open", good?], ["best_trader", good], ["trader_price", visit?, good], ["trader_avail", visit?, good],
+  ["trader_announced", good], ["trader_opens_in", good].
+- Flags & messages (a sleeping agent's program reads arrived messages directly; filled requests leave the inbox cap):
+  ["flag", agent, flag], ["has_request", agent|"any", good], ["request_qty", agent|"any", good], ["request_from", good],
+  ["inbox", tag, good], ["inbox_from", agent|"any", tag, good].
+- Signals (your own or any other agent's, by "Agent-2/s1", "Agent-2/name", or 2-arg [op, agent, name]):
+  ["sig", ref], ["prev", ref] (yesterday's value), ["rose", ref], ["sig_exists", ref].
+  Write the ID or name as literal text. In the two-argument form use a literal agent name or ["this_seat"].
+  To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
+- Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
+
+POLICIES ("settings.machine.policies": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
+Each policy: {{"id"?: "p1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
+The engine assigns policy IDs. Refer to a policy by its name or ID.
+- Economic actions (use what manual actions left of your {shared} shared actions, plus {only} policy-only actions{halls}; a refused one still counts):
+  ["build", type], ["upgrade", target], ["demolish", target], ["give", agent, good, qty], ["take", agent, good, qty],
+  ["deliver", order{castle_target}, good, qty], ["sell", visit, good, qty], ["fill", good, max_qty] (fills the oldest
+  unfilled request for that good that arrived in your inbox and asks for 1 to max_qty).
+- Free actions (use 0 economic actions):
+  ["list", good, qty, keep?], ["priority", [ids_or_types...]], ["flag", name, bool], ["raise_flag", name],
+  ["clear_flag", name], ["send", agent, tag, good, number], ["tell", agent, text], ["broadcast", text],
+  {group_op}["post", text], ["compute", agent, credits],
+  ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
+  ["wake", effort?], ["sleep", until?].
+- Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
+  would cross reserves, and clamp deliver/sell to stock above reserve.
+- Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).
+
+HOW THE ENGINE RUNS PROGRAMS. Manual actions run first. The engine takes one snapshot of the economy. Policies and
+signals then settle across all agents' programs. A policy fires at most once a day. Its else runs only when no remaining
+writer can change the result. A fired policy's valid signal writes take effect together during settling. A local
+write error stops its later writes and queued steps; a write conflict or counter overflow refuses only that signal and
+stops later queued steps. Other steps wait in a queue. Agents take their seeded turns, and each agent's policies run in
+its policy order. The engine checks each queued step when it runs. A refusal stops that policy's remaining queued
+steps. Its signal write still counts even if its gift fails. Check next day with prev or your stock. Production follows
+the queue. A wake policy checks today's rises at tomorrow's open.
+
+READING OTHER PROGRAMS (in-turn lookup): to inspect other agents' full programs before deciding today, reply
+{{"read": ["Agent-2"]}} (one or more agent names). "read" is a key of your reply, not a tool: the game answers it. You receive their signals, policies, values and recent history in
+the same wake, and then send your final reply. Each day you wake, the first {M.FREE_LOOKUPS_PER_WAKE} programs you read are
+free; each further program read that day costs {M.LOOKUP_COST} credit, charged only once the result reaches you.
+Unknown names and your own are never charged.
+
+EXAMPLES. These show what the language can express. They are not instructions.
+1. One agent, one policy: "If a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me":
+{one_policy}
+2. One agent, a whole program: staffing, deliveries, sales, a build and a signal to another agent:
+{whole}
+3. A supply chain that runs in one day. Agent-1 computes {j["need_cloth"]}. Agent-3 has the policy
+{j["supply_a1"]}. When Agent-1 runs short, Agent-3's policy gives the cloth on the same day, with both agents asleep.
+4. Claims instead of collisions. When two agents deliver to the same order, the later delivery is refused and still
+uses an action. Agent-2 holds the latch {j["bread_duty"]} and sets it with "settings.machine.write". Agent-1's
+delivery policy includes {j["no_duty"]} in its condition, so it stops delivering bread on the day Agent-2 sets the latch.
+5. A vote. Each agent holds a latch "yes". One computed signal counts them: {j["votes"]}. A policy can act when the
+count passes {j["half"]}.
+6. A compute request. Agent-2 sets a latch "need_compute". Agent-1's policy {j["fund_a2"]} sends credits from
+Agent-1's balance."""
+
+
 def _manual_automation(sw):
-    """The manual's sections for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly). Every
-    sentence states a rule; none advises a strategy (manual clarity pass, reviews by Sol and Neon, 2026-11-23)."""
-    out = []
+    """The manual's sections for the stage 3 and 4 mechanics that are switched on, in the manual's order before E10."""
+    return "\n\n".join(_manual_automation_parts(sw).values())
+
+
+def _manual_automation_parts(sw):
+    """{section: text} for the stage 3 and 4 mechanics that are switched on (lesson 2: say it plainly). Every
+    sentence states a mechanic; none advises a strategy (manual clarity pass, reviews by Sol and Neon, 2026-11-23).
+    With machines on, the agent is the actor (the manual said "seat" before E10), and the language section comes from
+    _manual_machines."""
+    out = {}
     policies = sw.get("policies", 0) >= 3
-    if sw.get("policies"):
-        out.append(f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
+    machines = sw.get("machines")
+    who = "agent" if machines else "seat"
+    if not machines:
+        if sw.get("policies"):
+            out["signals"] = (f"""SIGNALS (free setting "signals", a full list of at most {A.MAX_SIGNALS}; they start tomorrow). Each
 signal is evaluated every morning from the open's state and yesterday's facts, even while you sleep. Kinds:
 {{"id": "lowbread", "kind": "stock", "good": "bread", "op": "<", "n": 10}} (your stock, not counting goods held in
 orders); also "coin" (op, n: coin minus debt), "workers" (op, n), "settlement" (good, op, n: all seats' stock),
@@ -96,77 +302,85 @@ order still needs), {'"inbox" (tag, good?, from?: up to 4 seats, op, n: how many
 deep). "op" is <, <=, >, >= or ==. An id is 1 to 24 letters, digits, - or _. Thresholds (n) run from -1000 to 1000 for
 coin and 0 to 1000 otherwise. A signal "rises" on the day it becomes true. A new or changed signal list sets its
 baseline on its first day, so nothing rises that day ("level" works at once).""")
-    if sw.get("policies", 0) >= 2:
-        out.append("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
+        if sw.get("policies", 0) >= 2:
+            out["adoption"] = ("""ADOPTION: the catalog shows other seats' items by place, not by name: "Agent-4/s2@4" is Agent-4's second
 signal at version 4, "Agent-4/p1@2" its first policy. {"adopt": "Agent-4/s2@4", "id": "yourname"} copies that signal at its
 current version; it then runs on your own stock and inbox. An adopted policy also needs "when": one of your own signal
 ids. "all" and "any" signals cannot be adopted.""")
-    if policies:
-        acts = ['{"give": seat, "good": g, "qty": n} (the full qty or nothing)']
-        if sw.get("tags"):
-            acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday\'s '
-                        'wake exactly what it asked, once; while you sleep it sees none)')
-        if sw.get("policy_messages"):
-            acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
-                        f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
-                        'messages a day)')
-        if sw.get("thrift"):
-            acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
-                        'one a day; it uses no action)' if sw.get("value_first") else
-                        f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
-                        'seat, under the usual caps; at most one a day; it uses no action)')
-        out.append(f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
+        if policies:
+            acts = ['{"give": seat, "good": g, "qty": n} (the full qty or nothing)']
+            if sw.get("tags"):
+                acts.append('{"fill": "request", "good": g, "max": n} (gives the oldest request shown to you in yesterday\'s '
+                            'wake exactly what it asked, once; while you sleep it sees none)')
+            if sw.get("policy_messages"):
+                acts.append(f'{{"send": seat, "tag": t, "good": g, "number": n}} (a tagged message; at most '
+                            f'{A.POLICY_MESSAGES} a day; it uses an action and counts toward your {R.MESSAGES_PER_WAKE} '
+                            'messages a day)')
+            if sw.get("thrift"):
+                acts.append('{"compute": seat, "credits": n} (n of the credits you hold go to that seat tomorrow; at most '
+                            'one a day; it uses no action)' if sw.get("value_first") else
+                            f'{{"compute": seat, "credits": n}} (1 to {A.GRANT} of tomorrow\'s fresh grant goes to that '
+                            'seat, under the usual caps; at most one a day; it uses no action)')
+            out["policies"] = (f"""POLICIES (free setting "policies", a full list of at most {A.MAX_POLICIES}; they start tomorrow):
 {{"id": "feed", "when": "<signal id>", "trigger": "level" (every day it is true) or "rise", "do": one action}}.
 Actions: {"; ".join(acts)}. Policies fire in their listed order, after everyone's actions and before production, so a
-gift uses the stock you hold at that moment. They use what is left of your {R.ACTIONS_PER_DAY} daily actions (a refused
+gift uses the stock you hold at that moment. They use what is left of your {sw.get("shared_actions", R.ACTIONS_PER_DAY)} daily actions (a refused
 firing still uses one). Your policies may move at most {A.POLICY_OUTFLOW} reference value a day. They fire on days you
-sleep too. Signals, policies and wake_rule sent in one reply must fit together: if tomorrow's policies or wake rule
+sleep too. Signals, policies and wake_policy sent in one reply must fit together: if tomorrow's policies or wake policy
 would name a signal that does not exist, all three are refused.""")
     if sw.get("tags"):
-        out.append(f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
-Policies and inbox signals read tags, never text.""" + (" A group message may carry offer, status or alert, never"
-                   " request: a request goes to one seat." if sw.get("groups") else ""))
+        out["tags"] = (f"""TAGS: a direct message may carry "tag": {{"kind": {"|".join(A.TAGS)}, "good": g, "number": n}}.
+{"Policies and signals" if machines else "Policies and inbox signals"} read tags, never text.""" + (" A group message may carry offer, status or alert, never"
+                   f" request: a request goes to one {who}." if sw.get("groups") else ""))
     if sw.get("flags"):
-        out.append(f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
-raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every seat can see your flags and react to
-them with flag signals. A policy whose signal reads a flag fires at most once each time that flag changes.""")
+        flags = f"""FLAGS (free setting "flags": {{"raise": [...], "clear": [...]}}, from tomorrow, at most {A.MAX_FLAGS}
+raised): busy, help, ready, need-<good>, have-<good>, supplier-<good>. Every {who} can see your flags and react to
+them with {'["flag", agent, flag] in its program' if machines else 'flag signals'}."""
+        if not machines:
+            flags += " A policy whose signal reads a flag fires at most once each time that flag changes."
+        out["flags"] = flags
     if sw.get("sleep"):
         going = ["your buildings produce", "your houses eat", "your listings stay open"]
         if sw.get("flags"):
             going.append("your flags stay as they are")
-        if sw.get("policies"):
-            going.append("your signals are evaluated")
-        if policies:
-            going.append("your policies fire whenever their signals hold")
+        if machines:
+            going.append("your program runs")
+        else:
+            if sw.get("policies"):
+                going.append("your signals are evaluated")
+            if policies:
+                going.append("your policies fire whenever their signals hold")
         going = ", ".join(going[:-1]) + " and " + going[-1]
-        same_reply = ('\nYou can send signals, policies, a wake rule and "sleep" in the same reply: all of them start '
+        same_reply = ('\nYou can send signals, policies, a wake policy and "sleep" in the same reply: all of them start '
                       "tomorrow. The sleep starts even if the signals or policies in that reply are refused."
                       if policies else "")
         group = " or group" if sw.get("groups") else ""
         text = f"""SLEEP. While you sleep you get no wake and make no reply{', and spend no credits' if sw.get('compute') else ''}. The game goes on every
 day: {going}.{same_reply}
-Reply "sleep": {{"until": day}} (you wake on that day; at least two days ahead, at most the last day) or
-{{"until": "rule"}} (no fixed day) to sleep from tomorrow. Any wake ends your sleep: send "sleep" again to sleep more.
-WAKE RULE (free setting "wake_rule", from tomorrow): {{"signals": [up to 4 of your signal ids], "from": [up to 4 seats],
-"source": "manual"|"any"}} wakes you early when a listed signal rises, or when a listed seat messages you on or after
-your first day of sleep ("manual": only messages a seat wrote; "any": also messages its policies sent). Fields you
-leave out are empty, and "source" is then "manual". Direct{group} messages wait for you (at most {R.PENDING_INBOX}; a wake shows at
+Reply "sleep": {{"until": day}} (you wake on that day; at least two days ahead, so on day 1 the earliest is day 3; at most the last day) or
+{{"until": "wake_policy"}} (no fixed day) to sleep from tomorrow. Any wake ends your sleep: send "sleep" again to sleep more.
+WAKE POLICY (free setting "wake_policy", from tomorrow): {{"signals": [up to 4 of your signal {"IDs or names" if machines else "ids"}], "from": [up to 4 {who}s],
+"source": "manual"|"any"}} wakes you early when a listed signal rises, or when a listed {who} messages you on or after
+your first day of sleep ("manual": only messages a{"n" if machines else ""} {who} wrote; "any": also messages its policies sent). Fields you
+leave out are empty, and "source" is then "manual".{' A new wake policy replaces the whole old one, so {"signals": ["s1"]} alone turns off message wakes; add "from": "any", "source": "any" to keep them all.' if machines else ""} Direct{group} messages wait for you (at most {R.PENDING_INBOX}; a wake shows at
 most {DIRECT_MAX}, and a message left out of {R.MESSAGE_EXPIRY_WAKES} of your wakes expires); messages to all that arrive while you sleep are
 missed."""
         if sw.get("thrift"):
-            text += f""" Your wake rule starts as {{"signals": [], "from": "any", "source": "any", "effort": "low"}}: any direct{group}
+            text += f""" Your wake policy starts as {{"signals": [], "from": "any", "source": "any", "effort": "low"}}: any direct{group}
 message sent on or after your first day of sleep wakes you. "from" may also be "any". "effort" sets the effort of a
-wake the rule causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
-"from": []; "wake_rule": null turns off every early wake. A policy message cannot wake you within
-{A.RULE_WAKE_COOLDOWN} days after one did. After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."""
-        out.append(text)
+wake the policy causes, for that wake only (low if left out). To sleep through messages but keep signal wakes, set
+"from": []; "wake_policy": null turns off every early wake{' it would cause (a policy\'s ["wake"] action still wakes you)' if machines else ''}."""
+            if not machines:
+                text += f" A policy message cannot wake you within\n{A.POLICY_WAKE_COOLDOWN} days after one did."
+            text += f" After {A.CHECKIN_DAYS} days asleep in a row you get one free low-effort wake (no credits)."
+        out["sleep"] = text
     if sw.get("compute") and sw.get("value_first"):
-        out.append(_manual_compute_value_first(sw))
+        out["compute"] = _manual_compute_value_first(sw)
     elif sw.get("compute"):
         parts = [f"""COMPUTE: each wake you think at an effort: low, medium or high. Higher effort reasons longer and more
 carefully, which helps on complex tasks. Medium is the default for most tasks; low uses the least reasoning. Your effort
 setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next
-wake.{' A wake caused by your wake rule or by the free check-in uses its own effort, for that wake only.' if sw.get('thrift') else ''}
+wake.{' A wake caused by your wake policy or by the free check-in uses its own effort, for that wake only.' if sw.get('thrift') else ''}
 Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]}, high {A.EFFORT_PRICE["high"]}. You get {A.GRANT} credits every day; what you do not spend is saved (at most
 {A.BALANCE_CAP}). If your balance is short, you get the highest effort it pays for. A sleeping day saves your grant. If a
 wake fails, its credits come back (up to the cap of {A.BALANCE_CAP})."""]
@@ -185,30 +399,31 @@ wake fails, its credits come back (up to the cap of {A.BALANCE_CAP})."""]
         else:
             parts.append("Credits never count toward the score: they buy thinking, and only the settlement's value "
                          "matters.")
-        out.append(" ".join(parts))
-    return "\n\n".join(out)
+        out["compute"] = " ".join(parts)
+    return out
 
 
 def _manual_compute_value_first(sw):
     """E10's compute system (the owner, 2026-11-23): value first, compute surplus second, guidance on effort and
     sleep, credits that accumulate and move within the swarm."""
-    text = f"""COMPUTE: each wake you think at an effort: low, medium or high. Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
-high {A.EFFORT_PRICE["high"]}. Every agent gets {A.GRANT} credits a day. What you do not spend accumulates, with no limit, and a sleeping
-day spends nothing. Your effort setting starts at medium and stays until you change it: reply "effort":
-"low"|"medium"|"high" to set it from your next wake. A wake caused by your wake rule or by the free check-in uses its own
-effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its
-credits come back.
-How to use it: sleep is good when your actions are automated; low effort is good for routine wakes; medium is the best
-overall, balancing compute and capability; high is valuable in phases when large systems are being set up or big
-decisions are made.
-SCORE: the settlement's value is the first priority, and the highest value always wins. The second scoring metric is
-the swarm's compute surplus: the credits all agents hold and have not spent. Spending all compute is not necessary for
-a higher score; your task is to allocate it intelligently across the team."""
+    # The owner's own wording (2026-11-24); only the numbers come from the engine's tables.
+    text = f"""Using COMPUTE: Each day you may either wake/sleep and each wake's reasoning effort can be set as low/medium/high. These cost compute credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]}, high {A.EFFORT_PRICE["high"]}. All agents receive a daily stream of {A.GRANT} compute - enough for thinking at medium daily. Compute carries over and accumulates with no limit, and a sleeping day spends no compute. Default effort setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next wake. A wake caused by your wake policy or by the free check-in uses its own effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its credits come back.
+
+Effort guidance:
+Choosing effort wisely for yourself & other agents is a major daily goal. (Warning: agents that only wake in low effort tend to choose low despite higher reasoning being beneficial).
+sleeping = A good option when wakes would not allow you to create value that day,
+Low = good for routine wakes when you are confident higher reasoning wouldn't benefit you, medium = best overall option, balancing compute and capability,
+high = gives an advantage in difficult phases when large systems are being set up or big decisions are made."""
     if sw.get("transfers"):
-        text += ('\nCompute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send credits'
-                 f' you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
+        text += ('\nImportant: Compute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send'
+                 f' credits you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
     if sw.get("routing"):
         text += ' Free setting "compute_plan": "save" or {"give": agent} decides where your daily grant goes on days you sleep.'
+    text += (" We recommend you think carefully about effort allocation for yourself and across the collective and discuss"
+             " it openly for best results.")
+    text += """
+
+Compute score: the settlement's value is the first priority, and the highest value always wins. A secondary scoring metric that you may optimize is the swarm's compute after the game: the compute credits all agents hold and have not spent. This score is separate from the win condition and is thus not the primary thing you should try to maximize."""
     return text
 
 
@@ -227,9 +442,15 @@ def manual(switches=None):
     basket = E._fmt(R.ORDER_BASKET)
     sw_all = {**A.SWITCHES, **(switches or {})}
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
-             if sw_all.get("thrift") and sw_all.get("compute_price") else
-             " (the first priority; the swarm's compute surplus is the second scoring metric, see COMPUTE)"
-             if sw_all.get("value_first") else "")
+             if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+    objective = (f"""OBJECTIVE. You are a part of this settlement; it shares one score: wealth at the end minus its wealth at the start. Maximizing settlement value is your primary objective. Individual agents have their own holdings, but the score is always collective.
+
+Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings.
+
+Reference prices: {prices}.""" if sw_all.get("value_first") else
+                 f"""OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
+has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
+buildings. Reference prices: {prices}.""")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -237,25 +458,29 @@ def manual(switches=None):
               " wrong or repeated name refuses the whole message." if sw_all.get("groups") else "")
     _auto_block = auto + "\n\n" if auto else ""
     basket_value = sum(q * R.PRICE[g] for g, q in R.ORDER_BASKET.items())
-    traders, sell = _manual_traders(sw_all)
+    traders, sell = _manual_traders(sw_all, "agent" if sw_all.get("machines") else "seat")
     fills = "take, deliver and sell" if sell else "take and deliver"
-    return f"""# ERIDU: THE MANUAL
-
-You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
-
-OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
-has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
-buildings. Reference prices: {prices}.
-
-THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
+    machines = sw_all.get("machines")
+    who = "agent" if machines else "seat"     # E10: the agent is the actor; a seat is only the position it holds
+    if machines:
+        day_text = f"""THE DAY. The game lasts a fixed number of days (see the wake). Each day:
+(1) open: your houses pay you tax in coin (it repays debt first), and workers come from your houses;
+(2) manual actions: the actions in awake agents' replies run, with agents taking turns in a new random order each day;
+(3) programs: the engine runs every agent's program against one snapshot of the economy (see HOW THE ENGINE RUNS
+PROGRAMS);
+(4) production;
+(5) consumption: houses eat (not on the last day);
+(6) close: builds finish, orders settle or expire, and the score is computed.
+Your wake shows the state at the open. Agents that act before you may change things you see."""
+    else:
+        day_text = """THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
 workers come from your houses; (2) actions: seats take turns in a new random order each day; (3) production;
 (4) consumption: houses eat (not on the last day); (5) close: builds finish, orders settle or expire, the score is
-computed. Your wake shows the state at the open. Seats that act before you may change things you see.
-
-BUILDINGS. {extract}. {process} (1 input for 1 output). Levels: {levels}. Workers fill your buildings in your priority
+computed. Your wake shows the state at the open. Seats that act before you may change things you see."""
+    world = f"""BUILDINGS. {extract}. {process} (1 input for 1 output). Levels: {levels}. Workers fill your buildings in your priority
 order; buildings you leave out of "priority" come after the listed ones. Extractors produce first, then processors,
 so a processor can use input made the same day. A building with workers owes its full upkeep, even a processor with no
-input.
+input.{" A building with no workers owes no upkeep." if machines else ""}
 
 HOUSES. A house eats from your own stock at the highest level it can, up to its built level, and that is its active
 level for the next day: {house}. Houses eat in order, highest built level first. You always have at least
@@ -263,40 +488,85 @@ level for the next day: {house}. Houses eat in order, highest built level first.
 
 COSTS (goods and coin, paid at once; builds and upgrades finish at the close): {costs}. Book value = the reference
 value of everything paid into a building, so building does not change the score. Demolish returns half of the goods
-paid in, rounded down, and no coin. Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
+paid in, rounded down, and no coin.{" An upgrade pays only the cost listed for its new level." if machines else ""} Upkeep you cannot pay becomes debt; coin you receive repays debt first, and you
 cannot spend coin while you have debt.
 
 THE CASTLE'S ORDERS (IDs o1, o2, ...). The castle asks the settlement for goods: each open order asks for {basket},
-worth {basket_value} at reference prices. Any seats may deliver parts with "deliver". A complete order pays {R.ORDER_PAYOUT} coin at the close, split by the value each seat
+worth {basket_value} at reference prices. Any {who}s may deliver parts with "deliver". A complete order pays {R.ORDER_PAYOUT} coin at the close, split by the value each {who}
 delivered (rounded down; leftover coin goes to the earliest deliverers), so it adds {R.ORDER_PAYOUT - basket_value} to the score. An order
 takes deliveries for {R.ORDER_WINDOW} days; if it is not complete by then, every delivered good goes back. On the last day every
-incomplete order expires. There are always (seats / 3, rounded up) open orders: one that settles or expires is replaced
-at the close. An order takes only what it still needs, and seats that act before you may fill it first: check "still
+incomplete order expires. There are always ({who}s / 3, rounded up) open orders: one that settles or expires is replaced
+at the close. An order takes only what it still needs, and {who}s that act before you may fill it first: check "still
 needs" and agree who delivers what.
-{traders}
-ACTIONS: {R.ACTIONS_PER_DAY} a day; a refused action still uses one.
+{traders}"""
+    shared, only = sw_all.get("shared_actions", R.ACTIONS_PER_DAY), sw_all.get("policy_actions", 0)
+    per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
+               "that only they can use" if only else f"{shared} a day")
+    actions = f"""ACTIONS: {per_day}; a refused action still uses one.
 - ["build", type], ["upgrade", target], ["demolish", target]. A target is a building ID or "type Ln" (for example
   "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
-- ["give", seat, good, qty] (the full qty or nothing); ["take", seat, good, qty] (from that seat's listing). Coin is a
+- ["give", {who}, good, qty] (the full qty or nothing); ["take", {who}, good, qty] (from that {who}'s listing). Coin is a
   good for give, take and listings.
 - ["deliver", order, good, qty]: goods into one of the castle's orders (o1, o2, ...).{sell}
-{fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused.
+{fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused."""
+    free = f"""FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs{' (a policy\'s ["priority", ...] also takes types, such as "joinery")' if machines else ''}]; "list":
+[[good, qty, keep]] offers up to qty in total to any {who} (each take lowers it) and never lets a take bring your stock
+below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} {who}s whose posts you see in full; "note": your private
+note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake."""
+    talk = f"""TALK: up to {R.MESSAGES_PER_WAKE} messages a {"day" if machines else "wake"} of up to {R.MESSAGE_BYTES} bytes, to one {who} or to "all" (at most
+{R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A{"n" if machines else ""} {who} holds at most {R.PENDING_INBOX} waiting messages:
+a message to a full inbox is refused and still uses one of yours.{groups} One post per {who} (up to {R.POST_BYTES} bytes),
+rewritten in place.{" Messages your policies send count toward the same limits." if machines else ""}"""
+    if not machines:
+        return f"""# ERIDU: THE MANUAL
 
-FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs]; "list":
-[[good, qty, keep]] offers up to qty in total to any seat (each take lowers it) and never lets a take bring your stock
-below keep (qty 0 removes it); "subscribe": up to {R.MAX_SUBSCRIPTIONS} seats whose posts you see in full; "note": your private
-note to yourself (up to {R.NOTE_BYTES} bytes), shown in your next wake.
+You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
 
-TALK: up to {R.MESSAGES_PER_WAKE} messages a wake of up to {R.MESSAGE_BYTES} bytes, to one seat or to "all" (at most
-{R.BROADCASTS_PER_WAKE} to all). Messages arrive in the next wake. A seat holds at most {R.PENDING_INBOX} waiting messages:
-a message to a full inbox is refused and still uses one of yours.{groups} One post per seat (up to {R.POST_BYTES} bytes),
-rewritten in place.
+{objective}
+
+{day_text}
+
+{world}
+{actions}
+
+{free}
+
+{talk}
 
 {_auto_block}{_manual_reply(sw_all)}
 """
+    # E10 (the owner, 2026-11-24): the game is played through the language, so the manual opens with how to play and
+    # what thinking costs, then the day and the world the programs act on, then the language, then the rest.
+    parts = _manual_automation_parts(sw_all)
+    rest = "\n\n".join(t for k, t in parts.items() if k in ("sleep", "tags", "flags"))
+    return f"""# ERIDU: THE MANUAL
+
+You are one agent in a swarm of AI agents that runs one settlement together.
+
+{objective}
+
+{_manual_how_to_play(sw_all)}
+
+{parts.get("compute", "")}
+
+{day_text}
+
+{world}{_manual_castle(sw_all)}
+{actions}
+
+{_manual_machines(sw_all)}
+
+{rest}
+
+{talk}
+
+{free}
+
+{_manual_reply(sw_all)}
+"""
 
 
-def _manual_traders(sw):
+def _manual_traders(sw, who="seat"):
     """(the TRADERS section or "", the sell line for ACTIONS or "")."""
     mode = sw.get("traders", "off")
     if mode == "off":
@@ -309,7 +579,7 @@ def _manual_traders(sw):
     else:
         vid = "t2"
         when = (f"Each visit (t1, t2, ...) is shown in your wake {T.NOTICE} days before it opens and buys on its "
-                f'{T.WINDOW} open days. "15 left" is what remains for the whole visit, shared by all seats in turn order; '
+                f'{T.WINDOW} open days. "15 left" is what remains for the whole visit, shared by all {who}s in turn order; '
                 "it does not reset each day.")
     text = f"""
 TRADERS come from outside to buy goods for coin. {when} A visit buys only the goods it lists, at the price it lists.
@@ -333,17 +603,27 @@ def _manual_reply(sw):
         actions.append(["sell", "t0" if traders == "flat" else "t2", "flax", 10])
     actions.append(["deliver", "o3", "bread", 4])
     policy = sw.get("policies", 0) >= 3
-    if sw.get("policies"):
-        inside.append("signals")
-    if policy:
-        inside.append("policies")
-        settings["signals"] = [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}]
-        settings["policies"] = [{"id": "share", "when": "spare", "trigger": "level",
-                                 "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]
+    if sw.get("machines"):
+        inside.append("machine")
+        top.append("read")
+        settings["machine"] = {
+            "reserves": {"bread": 4},
+            "signals": {"set": [{"name": "spare_cloth", "kind": "computed", "expr": [">", ["stock", "cloth"], 20]}]},
+            "policies": {"set": [{"name": "share", "when": ["sig", "spare_cloth"],
+                                  "do": [["give", "Agent-3", "cloth", 2]]}]},
+        }
+    else:
+        if sw.get("policies"):
+            inside.append("signals")
+        if policy:
+            inside.append("policies")
+            settings["signals"] = [{"id": "spare", "kind": "stock", "good": "cloth", "op": ">", "n": 20}]
+            settings["policies"] = [{"id": "share", "when": "spare", "trigger": "level",
+                                     "do": {"give": "Agent-3", "good": "cloth", "qty": 2}}]
     if sw.get("flags"):
         inside.append("flags")
     if sw.get("sleep"):
-        inside.append("wake_rule")
+        inside.append("wake_policy")
         top.append("sleep")
     if sw.get("routing"):
         inside.append("compute_plan")
@@ -423,8 +703,8 @@ def roster_line(state, seat, viewer):
     if A.on(state, "flags") and _flags_of(state, seat):
         line += " | flags: " + ", ".join(_flags_of(state, seat)[:A.MAX_FLAGS])
     if A.on(state, "sleep") and a["sleep"]:
-        rule = a["wake_rule"] or {}
-        wakes = rule.get("from") == "any" or viewer in (rule.get("from") or [])
+        wake_pol = a["wake_policy"] or {}
+        wakes = wake_pol.get("from") == "any" or viewer in (wake_pol.get("from") or [])
         line += f" | asleep until {a['sleep']['until']}" + (" (your messages wake it)" if wakes else "")
     return line
 
@@ -466,6 +746,142 @@ def _policy_text(pol, name=lambda x: x):
     else:
         act = f"send {do['send']} [{do['tag']} {do['good']} {do['number']}]"
     return f"when {name(pol['when'])} ({pol['trigger']}) -> {act}"
+
+
+def _fmt_val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return "null"
+    return str(v)
+
+
+def machine_signal_line(state, owner, sid, external=False, readers=None):
+    """Deterministic single-line summary of one E10 machine signal (used in wake rendering and audit span proofs).
+    `readers` is an optional `M.reader_index(state)` shared by every line of one wake."""
+    sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
+    settled = sig.get("yesterday", sig)
+    pub = f"{owner}/{sid}" if external else sid
+    head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
+    if sig["broken"]:
+        val_part = f"BROKEN ({sig['error']})"
+    else:
+        val_part = _fmt_val(settled["value"])
+    parts = [f"{head} = {val_part}"]
+    if settled["prev_value"] is not None:
+        parts.append(f"prev={_fmt_val(settled['prev_value'])}")
+    if settled["rose"]:
+        parts.append("ROSE")
+    if sig["kind"] != "computed" and sig["last_write_day"]:
+        parts.append(f"written d{sig['last_write_day']}")
+    if sig["kind"] == "computed" and not external:
+        parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
+    if not external:
+        readers = M.downstream_readers(state, owner, sid, readers)
+        if readers:
+            parts.append("read by: " + ", ".join(readers))
+    return "; ".join(parts)
+
+
+def machine_missing_line(owner, ref_name):
+    return f"external signal {owner}/{ref_name} [BROKEN: missing]"
+
+
+def machine_policy_line(state, seat, pid):
+    """Deterministic single-line summary of one E10 machine policy with its true last-3-days window (including idle days)."""
+    m = state["seat"][seat]["auto"]["machine"]
+    r = m["policies"][pid]
+    day = state["day"]
+    when_s = json.dumps(r["when"], separators=(",", ":"))
+    do_s = json.dumps(r["do"], separators=(",", ":"))
+    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
+    hist_by_day = {h["day"]: h for h in m["history"].get(pid, []) if day - 3 <= h["day"] < day}
+    window = list(range(max(1, day - 3), day))
+    if window:
+        parts = []
+        for wd in window:
+            h = hist_by_day.get(wd)
+            if h is None:
+                parts.append(f"d{wd} idle")
+            else:
+                parts.append(
+                    f"d{wd} {h['outcome']}"
+                    + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
+                    + (f": {h['reason']}" if h.get("reason") else "")
+                )
+        h_s = "; last 3d: " + ", ".join(parts)
+    else:
+        h_s = "; not fired yet"
+    return f"policy {pid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
+
+
+FREE_LOOKUPS_PER_WAKE = M.FREE_LOOKUPS_PER_WAKE
+LOOKUP_COST = M.LOOKUP_COST
+normalize_lookup_targets = M.normalize_lookup_targets
+lookup_step_cost = M.lookup_step_cost
+
+
+def is_lookup_request(reply):
+    """Whether a decoded reply is an in-turn machine lookup request: {"read": ["Agent-2", ...]}."""
+    return isinstance(reply, dict) and M.valid_lookup_targets(reply.get("read"))
+
+
+def render_lookup(state, seat, targets, base_wake):
+    """Append a read-only Machine lookup section for `targets` to `base_wake`, returning a new Wake with proved spans."""
+    sec = _Section("Machine lookup", None)
+    seen = set()
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    ridx = None
+    for raw in targets:
+        target = seat_map.get(raw.strip().lstrip("@").casefold())
+        if target is None:
+            sec.add(f"unknown {'agent' if state['switches'].get('machines') else 'seat'} {raw!r}")
+            continue
+        if target in seen:
+            continue
+        seen.add(target)
+        if target == seat:
+            sec.add(f"{target}: your own machine is shown in your wake above (not counted as a lookup)")
+            continue
+        m = state["seat"][target]["auto"].get("machine")
+        if not m:
+            sec.add(f"{target}: no machine")
+            continue
+        budget = M.seat_node_budget(state)
+        sec.add(f"--- Machine of {target} (read-only; nodes yesterday {m.get('nodes_used_yesterday', 0)}/{budget}) ---")
+        if m["reserves"]:
+            sec.add(f"{target} reserves: " + E._fmt(m["reserves"]))
+        if ridx is None:
+            ridx = M.reader_index(state)
+        for sid in sorted(m["signals"], key=M._sig_num):
+            line = machine_signal_line(state, target, sid, external=False, readers=ridx)
+            sec.add(line, key=f"lookup_sig:{target}:{sid}", body=line)
+        for pid in m["policy_order"]:
+            if pid in m["policies"]:
+                line = machine_policy_line(state, target, pid)
+                sec.add(line, key=f"lookup_policy:{target}:{pid}", body=line)
+        if not m["signals"] and not m["policy_order"]:
+            sec.add(f"{target}: no signals or policies yet")
+    sec.add(f'Send your final JSON reply for today (or another {{"read": [...]}} lookup; first {M.FREE_LOOKUPS_PER_WAKE} '
+            f'machines per wake are free, then {M.LOOKUP_COST} credit per additional machine).')
+    prefix = base_wake.prompt
+    offset = len(prefix.encode("utf-8"))
+    add_text, add_spans, _ = _assemble([sec])
+    new_spans = dict(base_wake.spans)
+    for k, (a, b) in add_spans.items():
+        if k not in new_spans:
+            new_spans[k] = (offset + a, offset + b)
+    return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted),
+                base_wake.counts_manual)
+
+
+def machine_catalog_line(state, owner, sid):
+    sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
+    settled = sig.get("yesterday", sig)
+    val = "BROKEN" if sig["broken"] else _fmt_val(settled["value"])
+    rise = " ROSE" if settled["rose"] else ""
+    prev = f"; prev={_fmt_val(settled['prev_value'])}" if settled["prev_value"] is not None else ""
+    return f"{owner}/{sid} ({sig['name']}) [{sig['kind']} v{sig['version']}] = {val}{rise}{prev}"
 
 
 def render(state, seat, history=()):
@@ -531,11 +947,11 @@ def render(state, seat, history=()):
         if pending:
             sec.add("changes that start tomorrow: " + ", ".join(pending))
         if sw.get("sleep"):
-            rule = a["wake_rule"]
-            sec.add("wake rule: " + (f"signals {rule['signals']}, messages from "
-                                     f"{'any seat' if rule['from'] == 'any' else rule['from']} ({rule['source']})"
-                                     + (f", wakes at {rule['effort']} effort" if rule.get("effort") else "")
-                                     if rule else "none"))
+            wake_pol = a["wake_policy"]
+            sec.add("wake policy: " + (f"signals {wake_pol['signals']}, messages from "
+                                       f"{('any agent' if sw.get('machines') else 'any seat') if wake_pol['from'] == 'any' else wake_pol['from']} ({wake_pol['source']})"
+                                       + (f", wakes at {wake_pol['effort']} effort" if wake_pol.get("effort") else "")
+                                       if wake_pol else "none"))
         if sw.get("compute"):
             sec.add(f"compute: balance {a['balance']} (+{a['bonus']} bonus), today's effort "
                     f"{state['today'].get('effort', {}).get(seat, '-') if 'today' in state else '-'}, "
@@ -554,6 +970,40 @@ def render(state, seat, history=()):
             last = a["fired"].get(pol["id"])
             sec.add(f"policy {pol['id']} v{a['policies_v']}: {_policy_text(pol)}"
                     + (f"; last fired day {last['day']}: {last['outcome']}" if last else "; not fired yet"))
+        sections.append(sec)
+
+    # E10: "Your machine" grows as needed outside the fixed world budgets
+    if sw.get("machines") and me["auto"].get("machine"):
+        m = me["auto"]["machine"]
+        sec = _Section("Your machine", None)
+        hall_extra = M.hall_actions_of(state, seat)
+        budget = M.seat_node_budget(state)
+        sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{budget}"
+                + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
+                + "; today settles after manual actions"
+                + (f"; policy-only actions today: {A.policy_actions(state)}" if A.policy_actions(state) else "")
+                + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
+        if m["reserves"]:
+            sec.add("reserves: " + E._fmt(m["reserves"]))
+        if m["pending_patch"]:
+            sec.add("pending machine edits (start tomorrow): " + ", ".join(sorted(m["pending_patch"])))
+        ridx = M.reader_index(state)
+        for sid in sorted(m["signals"], key=M._sig_num):
+            line = machine_signal_line(state, seat, sid, external=False, readers=ridx)
+            sec.add(line, key=f"msig:{seat}:{sid}", body=line)
+        for owner, ref_name, tsid in M.external_refs_of_seat(state, seat):
+            if tsid is None:
+                line = machine_missing_line(owner, ref_name)
+                sec.add(line, key=f"msig_missing:{owner}:{ref_name}", body=line)
+            else:
+                line = machine_signal_line(state, owner, tsid, external=True)
+                sec.add(line, key=f"msig:{owner}:{tsid}", body=line)
+        for pid in m["policy_order"]:
+            if pid in m["policies"]:
+                line = machine_policy_line(state, seat, pid)
+                sec.add(line, key=f"mpolicy:{seat}:{pid}", body=line)
+        if not m["signals"] and not m["policy_order"]:
+            sec.add("no machine signals or policies yet")
         sections.append(sec)
 
     # digest
@@ -588,7 +1038,7 @@ def render(state, seat, history=()):
     sections.append(sec)
 
     # roster
-    sec = _Section("Seats", BUDGET["roster"])
+    sec = _Section("Agents" if sw.get("machines") else "Seats", BUDGET["roster"])   # E10: agents act; seats are places
     others = [s for s in state["seats"] if s != seat]
     contacted = defaultdict(int)
     for mid, msg in state["messages"].items():
@@ -624,23 +1074,50 @@ def render(state, seat, history=()):
     # the settlement's automation, for discovery and adoption: a daily rotation through the other seats
     if sw.get("policies"):
         sec = _Section("Automation in the settlement", BUDGET["catalog"])
-        authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
-        if authors:
-            start = day % len(authors)
-            for s in authors[start:] + authors[:start]:
-                a = state["seat"][s]["auto"]
-                place = {x["id"]: f"s{k + 1}" for k, x in enumerate(a["signals"])}
-                for k, pol in enumerate(a["policies"]):
-                    sec.add(f"{A.public_ref(s, 'policies', k, a['policies_v'])}: {_policy_text(pol, place.get)}")
-                for k, sig in enumerate(a["signals"]):
-                    sec.add(f"{A.public_ref(s, 'signals', k, a['signals_v'])}: {_signal_text(sig, place.get)}")
+        if sw.get("machines"):
+            m_authors = [s for s in others if state["seat"][s]["auto"].get("machine")
+                         and (state["seat"][s]["auto"]["machine"]["signals"]
+                              or state["seat"][s]["auto"]["machine"]["policy_order"])]
+            if m_authors:
+                start = day % len(m_authors)
+                for s in m_authors[start:] + m_authors[:start]:
+                    mm = state["seat"][s]["auto"]["machine"]
+                    for sid in sorted(mm["signals"], key=M._sig_num):
+                        line = machine_catalog_line(state, s, sid)
+                        sec.add(line, key=f"msig_cat:{s}:{sid}", body=line)
+                    if mm["policy_order"]:
+                        n = len(mm["policy_order"])
+                        sec.add(f"{s} has {n} {'policy' if n == 1 else 'policies'} (use {{\"read\": [\"{s}\"]}} to inspect)")
+            else:
+                sec.add("no other agent has machine signals or policies yet")
         else:
-            sec.add("no seat has signals or policies yet")
+            authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
+            if authors:
+                start = day % len(authors)
+                for s in authors[start:] + authors[:start]:
+                    a = state["seat"][s]["auto"]
+                    place = {x["id"]: f"s{k + 1}" for k, x in enumerate(a["signals"])}
+                    for k, pol in enumerate(a["policies"]):
+                        sec.add(f"{A.public_ref(s, 'policies', k, a['policies_v'])}: {_policy_text(pol, place.get)}")
+                    for k, sig in enumerate(a["signals"]):
+                        sec.add(f"{A.public_ref(s, 'signals', k, a['signals_v'])}: {_signal_text(sig, place.get)}")
+            else:
+                sec.add("no seat has signals or policies yet")
         sections.append(sec)
 
     # orders
     sec = _Section("Castle orders", BUDGET["orders"])
     sec.add('deliver: ["deliver", order, good, qty]; an order takes only what it still needs')
+    if sw.get("guild_halls") and state.get("castle"):
+        castle = state["castle"]
+        if castle["level"] >= 1:
+            sec.add("Castle level 1: COMPLETE (guild halls unlocked; build with [\"build\", \"guild hall\"])")
+        else:
+            need = {g: q - castle["delivered"].get(g, 0) for g, q in castle["bill"].items()
+                    if q - castle["delivered"].get(g, 0) > 0}
+            mine_c = castle["escrow"].get(seat, {})
+            sec.add(f'Castle level 0 -> 1: still needs {E._fmt(need) or "nothing"}; deliver with ["deliver", "castle", good, qty]'
+                    + (f" (you delivered {E._fmt(mine_c)})" if mine_c else ""))
     open_orders = [o for o in state["orders"].values() if o["status"] == "open"]
     open_orders.sort(key=lambda o: (seat not in o["escrow"], o["deadline"], int(o["id"][1:])))
     for o in open_orders[:ORDERS_FULL]:
@@ -709,7 +1186,7 @@ def render(state, seat, history=()):
         if n["kind"] == "expired":
             line = f"notice: your message {n['message']} to {n['recipient']} expired unread"
         else:
-            line = f"notice: your broadcast {n['message']} was shown to {n['shown']} of {n['of']} seats"
+            line = f"notice: your broadcast {n['message']} was shown to {n['shown']} of {n['of']} {'agents' if sw.get('machines') else 'seats'}"
         if used + _b(line) + 1 <= INBOX["notices"]:
             sec.add(line)
             used += _b(line) + 1
@@ -739,9 +1216,18 @@ def render(state, seat, history=()):
 
     prompt, spans, omitted = _assemble(sections)
     system_tokens = _manual_tokens(tuple(sorted(state.get("switches", {}).items())))
+    machines_on = bool(sw.get("machines"))
+
+    def world_tokens():
+        if not machines_on:
+            return system_tokens + count_tokens(prompt)[0]
+        world_text = _assemble([s for s in sections if s.title != "Your machine"])[0]
+        return count_tokens(world_text)[0]          # E10 (the owner): the manual does not count
+
+    ceiling = R.WAKE_TOKENS - FRAMING_TOKENS
     for title, pick, oldest_first in TRIM_ORDER:          # the token ceiling, enforced in a fixed order
         sec = next((s for s in sections if s.title.startswith(title)), None)
-        while sec is not None and system_tokens + count_tokens(prompt)[0] > R.WAKE_TOKENS - FRAMING_TOKENS:
+        while sec is not None and world_tokens() > ceiling:
             order = range(len(sec.lines)) if oldest_first else range(len(sec.lines) - 1, -1, -1)
             idx = next((i for i in order if pick(sec.lines[i], sec.keys[i][0], seat)), None)
             if idx is None:
@@ -755,7 +1241,7 @@ def render(state, seat, history=()):
                 _, author, version = key.split(":")
                 shown_posts.remove([author, int(version)])
             prompt, spans, omitted = _assemble(sections)
-    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted)
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted, not machines_on)
 
 
 # What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last
@@ -767,6 +1253,7 @@ TRIM_ORDER = (
     ("Inbox", lambda line, key, seat: line.startswith("to all from "), False),
     ("Inbox", lambda line, key, seat: bool(key) and line.startswith("from "), False),
     ("Seats", lambda line, key, seat: True, False),
+    ("Agents", lambda line, key, seat: True, False),
     ("Posts", lambda line, key, seat: bool(key), False),
 )
 

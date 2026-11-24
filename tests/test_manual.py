@@ -48,15 +48,25 @@ class TestManualText(unittest.TestCase):
     def test_sleep_says_policies_keep_running(self):
         m = W.manual(THRIFT)
         self.assertIn("your policies fire whenever their signals hold", m)
-        self.assertIn('You can send signals, policies, a wake rule and "sleep" in the same reply', m)
+        self.assertIn('You can send signals, policies, a wake policy and "sleep" in the same reply', m)
         self.assertIn("The sleep starts even if the signals or policies in that reply are refused", m)
         self.assertIn("Any wake ends your sleep", m)
+
+    def test_machine_manual_omits_legacy_flag_dedup_and_wake_cooldown(self):
+        legacy = " ".join(W.manual(THRIFT).split())
+        machines = " ".join(W.manual({**THRIFT, "machines": True}).split())
+        for clause in ("A policy whose signal reads a flag fires at most once each time that flag changes.",
+                       "A policy message cannot wake you within 2 days after one did."):
+            self.assertIn(clause, legacy)
+            self.assertNotIn(clause, machines)
+        self.assertIn("After 10 days asleep in a row you get one free low-effort wake", machines)
+        self.assertIn("The engine assigns policy IDs. Refer to a policy by its name or ID.", machines)
 
     def test_every_reply_field_is_placed(self):
         m = W.manual(THRIFT)
         self.assertIn('Top level: "actions", "settings", "messages", "post", "sleep", "effort", "compute".', m)
         self.assertIn('Inside "settings": "priority", "list", "subscribe", "note", "signals", "policies", "flags", '
-                      '"wake_rule", "compute_plan".', m)
+                      '"wake_policy", "compute_plan".', m)
 
     def test_rules_only_appear_when_switched_on_and_the_price_clause_states_no_strategy(self):
         m = W.manual(THRIFT)

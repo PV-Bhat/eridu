@@ -292,7 +292,8 @@ def test_opposite_write_orders_and_helper_pulse_loop_save_and_settle():
 @pytest.mark.parametrize("bad_step,expected_reason", [
     (["set_signal", "missing", True], "unknown signal"),
     (["set_signal", "comp", True], "computed signals cannot be written"),
-    (["set_signal", "flag", 123], "invalid latch write"),
+    # A literal 123 is refused at save (static types); a value that is an integer only on day 2 fails at run time.
+    (["set_signal", "flag", ["if", ["==", ["day"], 2], 123, True]], "invalid latch write"),
     (["add_signal", "cnt", ["//", 1, 0]], "division by zero"),
 ])
 def test_local_write_error_stops_later_writes_and_queued_steps(bad_step, expected_reason):

@@ -246,6 +246,9 @@ OPS = {
     "prev": (1, 2),
     "rose": (1, 2),
     "sig_exists": (1, 2),
+    # your program's refused firings (yesterday and earlier; the owner, 2026-11-24)
+    "refused": (2, 2),
+    "refused_all": (1, 1),
     # seat selectors
     "first_seat": (1, 1),
     "count_seats": (1, 1),
@@ -366,12 +369,320 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None):
             raise InvalidExpr(f"{op}: unknown tag {args[0]!r}")
         if op == "inbox_from" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
             raise InvalidExpr(f"{op}: unknown tag {args[1]!r}")
+        if op in ("refused", "refused_all") and _is_int(args[-1]) and args[-1] < 1:
+            raise InvalidExpr(f"{op}: days must be at least 1")
         if op in _SEAT_LOOPS:
             loop_depth += 1
             stack.append(("exit_loop", None))
         for arg in reversed(args):
             stack.append(("node", arg))
     return nodes
+
+
+# ---------------------------------------------------------------- static types (checked at save)
+# The evaluator's own checks, stated ahead of time (the owner, 2026-11-24). A value is one of four types; an
+# expression's type is the set of types it can give. A save is refused only when an argument's possible types and the
+# types its operator accepts never meet: then the step fails every time it runs with a value. A missing or broken
+# signal is not a type (it propagates as missing, which the evaluator never type-checks), so it never refuses a save.
+
+T_BOOL, T_INT, T_STR, T_NULL = "boolean", "integer", "string", "null"
+_TYPE_ORDER = (T_BOOL, T_INT, T_STR, T_NULL)
+ANY_TYPE = frozenset(_TYPE_ORDER)
+_TB, _TI, _TS = frozenset({T_BOOL}), frozenset({T_INT}), frozenset({T_STR})
+_TSN = frozenset({T_STR, T_NULL})
+_TBI = frozenset({T_BOOL, T_INT})              # what a computed signal holds when it is not broken
+_ONE_GOOD = ((_TS,), None)
+# op -> (accepted types per argument position, accepted types for any further arguments, result types)
+_OP_TYPES = {
+    "and": ((), _TB, _TB), "or": ((), _TB, _TB), "not": ((_TB,), None, _TB), "exists": ((ANY_TYPE,), None, _TB),
+    "<": ((_TI, _TI), None, _TB), "<=": ((_TI, _TI), None, _TB), ">": ((_TI, _TI), None, _TB),
+    ">=": ((_TI, _TI), None, _TB), "==": ((ANY_TYPE, ANY_TYPE), None, _TB), "!=": ((ANY_TYPE, ANY_TYPE), None, _TB),
+    **{op: ((), _TI, _TI) for op in ("+", "-", "*", "//", "%", "min", "max", "abs", "clamp")},
+    **{op: ((), None, _TI) for op in ("day", "days", "days_left", "seat_count", "coin", "cash", "debt", "workers",
+                                     "free_workers", "actions_left", "hall_actions", "compute", "building_slots",
+                                     "shortage", "wealth", "score", "castle_level")},
+    "me": ((), None, _TS), "this_seat": ((), None, _TS),
+    **{op: (*_ONE_GOOD, _TI) for op in ("stock", "house_need", "reserve", "settlement", "castle_needs", "pending",
+                                        "listing_avail", "trader_opens_in")},
+    **{op: (*_ONE_GOOD, _TSN) for op in ("best_listing", "first_order", "best_trader", "request_from")},
+    **{op: (*_ONE_GOOD, _TB) for op in ("trader_open", "trader_announced")},
+    "count": ((_TS, _TI), None, _TI), "count_ge": ((_TS, _TI), None, _TI), "can_afford": ((_TS, _TI), None, _TB),
+    "listing": ((_TSN, _TS), None, _TI), "order_deadline": ((_TSN,), None, _TI),
+    "flag": ((_TSN, _TS), None, _TB), "has_request": ((_TSN, _TS), None, _TB), "request_qty": ((_TSN, _TS), None, _TI),
+    "inbox": ((_TS, _TS), None, _TI), "inbox_from": ((_TSN, _TS, _TS), None, _TI),
+    "first_seat": ((_TB,), None, _TSN), "count_seats": ((_TB,), None, _TI),
+    "refused": ((_TS, _TI), None, _TI), "refused_all": ((_TI,), None, _TI),
+}
+_ORDER_OR_VISIT = {"order_needs", "trader_price", "trader_avail"}     # (good) or (order/visit or null, good)
+# Policy action arguments, as the policy runner checks them (priority, flag names and signal refs are literals).
+_ACTION_TYPES = {
+    "build": (_TS,), "upgrade": (_TS,), "demolish": (_TS,), "give": (_TS, _TS, _TI), "take": (_TS, _TS, _TI),
+    "deliver": (_TS, _TS, _TI), "sell": (_TS, _TS, _TI), "fill": (_TS, _TI), "list": (_TS, _TI, _TI),
+    "send": (_TS, _TS, _TS, _TI), "tell": (_TS, _TS), "broadcast": (_TS,), "post": (_TS,), "compute": (_TS, _TI),
+    "wake": (_TS,), "sleep": (frozenset({T_STR, T_INT}),),
+}
+
+
+def type_words(types):
+    words = {T_BOOL: "a boolean", T_INT: "an integer", T_STR: "a string", T_NULL: "null"}
+    return " or ".join(words[t] for t in _TYPE_ORDER if t in types)
+
+
+def _short(expr):
+    text = json.dumps(expr, separators=(",", ":"))
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def _literal_type(v):
+    return _TB if isinstance(v, bool) else _TI if _is_int(v) else _TS if isinstance(v, str) else frozenset({T_NULL})
+
+
+def _check_arg(op, i, arg, found, accepted):
+    if not found & accepted:
+        raise InvalidExpr(f"{op}: argument {i + 1} must be {type_words(accepted)}, but {_short(arg)} gives "
+                          f"{type_words(found)}")
+
+
+def infer_type(expr, read, charge=None):
+    """The set of types `expr` can give, or InvalidExpr naming the operator whose argument can never have a type it
+    accepts. `read(op, args)` gives the types of a signal read. Run after validate_expr (the shape is known good)."""
+    stack, out = [(expr, False)], []
+    while stack:
+        node, done = stack.pop()
+        if not done:
+            if charge:
+                charge(1)
+            if not isinstance(node, list):
+                out.append(_literal_type(node))
+                continue
+            if node[0] in _SIGNAL_READS:
+                out.append(read(node[0], node[1:]))
+                continue
+            stack.append((node, True))
+            stack.extend((arg, False) for arg in reversed(node[1:]))
+            continue
+        op, args = node[0], node[1:]
+        found = out[len(out) - len(args):]
+        del out[len(out) - len(args):]
+        if op == "if":
+            _check_arg(op, 0, args[0], found[0], _TB)
+            out.append(found[1] | found[2])
+            continue
+        if op == "default":
+            out.append((found[0] - {T_NULL}) | found[1])
+            continue
+        if op in _ORDER_OR_VISIT:
+            fixed, rest, result = ((_TS,) if len(args) == 1 else (_TSN, _TS)), None, _TI
+        else:
+            fixed, rest, result = _OP_TYPES[op]
+        for i, (arg, types) in enumerate(zip(args, found)):
+            _check_arg(op, i, arg, types, fixed[i] if i < len(fixed) else rest)
+        out.append(result)
+    return out[0]
+
+
+class _TypeEnv:
+    """Signal read types for one agent's save: its own signals as they will be tomorrow, and other agents' signals
+    as they are now and as their saved edits will make them tomorrow (either may run, so a read gives both)."""
+
+    MAX_DEPTH = 40           # computed signals read through computed signals; deeper reads count as boolean/integer
+
+    def __init__(self, state, seat, own_signals, charge=None):
+        self.state, self.seat, self.charge = state, seat, charge
+        self.seat_map = {s.casefold(): s for s in state["seats"]}
+        self.tables = {}
+        for owner in state["seats"]:
+            m = state["seat"][owner]["auto"].get("machine")
+            if owner == seat:
+                self.tables[owner] = [own_signals]
+            elif m:
+                tables = [m["signals"]]
+                patch = (m["pending_patch"] or {}).get("signals")
+                if patch:
+                    tables.append(_signals_after(state, owner, patch))
+                self.tables[owner] = tables
+        self.memo, self.active, self.depth = {}, set(), 0
+
+    def reader(self, default_seat):
+        def read(op, args):
+            if op in ("rose", "sig_exists"):
+                return _TB
+            if len(args) == 2:
+                if not isinstance(args[0], str):
+                    return ANY_TYPE                 # ["this_seat"]: any agent's signal of that name
+                owner, name = args
+            else:
+                owner, name = args[0].split("/", 1) if "/" in args[0] else (default_seat, args[0])
+            return self.signal(owner, name, op)
+        return read
+
+    def signal(self, owner_raw, name, op):
+        owner = self.seat_map.get(owner_raw.strip().lstrip("@").casefold())
+        found = frozenset()
+        for k, table in enumerate(self.tables.get(owner, ())):
+            sid = name if name in table else next((x for x, sig in table.items() if sig["name"] == name), None)
+            if sid is None:
+                return ANY_TYPE                     # missing in one version: it reads as missing, never a type error
+            sig = table[sid]
+            kind = sig["kind"]
+            if kind in ("latch", "pulse"):
+                found |= _TB
+            elif kind == "counter":
+                found |= _TI
+            elif op == "prev":
+                found |= _TBI                       # a new computed signal's first prev is false
+            else:
+                found |= self.computed(owner, k, sid, sig)
+        return found or ANY_TYPE
+
+    def computed(self, owner, k, sid, sig):
+        key = (owner, k, sid)
+        if key in self.memo:
+            return self.memo[key]
+        if key in self.active or self.depth >= self.MAX_DEPTH:
+            return _TBI
+        self.active.add(key)
+        self.depth += 1
+        try:
+            types = infer_type(sig["expr"], self.reader(owner), self.charge) & _TBI
+        except InvalidExpr:
+            types = frozenset()
+        finally:
+            self.active.discard(key)
+            self.depth -= 1
+        self.memo[key] = types or ANY_TYPE          # an always-broken signal reads as missing
+        return self.memo[key]
+
+
+def _signals_after(state, owner, patch):
+    """`owner`'s signals once a validated signals patch applies (a copy; nothing in the state changes)."""
+    m = state["seat"][owner]["auto"]["machine"]
+    view_m = {**m, "signals": dict(m["signals"])}
+    apply_signal_patch({"seat": {owner: {"auto": {"machine": view_m}}}}, owner, patch)
+    return view_m["signals"]
+
+
+def _own_ref(raw_owner, seat):
+    return isinstance(raw_owner, str) and raw_owner.strip().lstrip("@").casefold() == seat.casefold()
+
+
+def check_types(state, seat, changes, charge=None):
+    """Refuse a save whose new or changed signals and policies, or own ones that read a signal this save changes
+    (directly or through other own computed signals), hold a step that can never get a value of the type it needs.
+    Raises InvalidMachine with the first reason and the count of the others."""
+    m = state["seat"][seat]["auto"]["machine"]
+    pending = {**(m["pending_patch"] or {}), **changes}
+    view_m = {**m, "signals": dict(m["signals"]), "policies": dict(m["policies"]),
+              "policy_order": list(m["policy_order"])}
+    view = {"seat": {seat: {"auto": {"machine": view_m}}}}
+    if pending.get("signals"):
+        apply_signal_patch(view, seat, pending["signals"])
+    if pending.get("policies"):
+        apply_policies_patch(view, seat, pending["policies"])
+    signals, policies = view_m["signals"], view_m["policies"]
+    env = _TypeEnv(state, seat, signals, charge)
+    read = env.reader(seat)
+    sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
+    pol_ids = {p["name"]: pid for pid, p in policies.items()}
+    saved_sigs = {sig_ids[item["name"]] for item in (changes.get("signals") or {}).get("set", ())}
+    saved_pols = {pol_ids[item["name"]] for item in (changes.get("policies") or {}).get("set", ())}
+
+    def reads(exprs, refs):
+        return any(_own_ref(o, seat) and n in refs
+                   for e in exprs for o, n in signal_references(e, seat, {"sig", "prev"}))
+
+    # The signals whose type this save may change: the saved ones, then own computed signals that read them.
+    changed, grew = {ref for sid in saved_sigs for ref in (sid, signals[sid]["name"])}, True
+    while grew:
+        grew = False
+        for sid, sig in signals.items():
+            if sig["kind"] == "computed" and sid not in changed and reads([sig["expr"]], changed):
+                changed |= {sid, sig["name"]}
+                grew = True
+
+    errors = []
+    later = " (it reads a signal this save changes)"
+    for sid in sorted(signals, key=_sig_num):
+        sig = signals[sid]
+        if sig["kind"] != "computed" or not (sid in saved_sigs or reads([sig["expr"]], changed)):
+            continue
+        note = "" if sid in saved_sigs else later
+        try:
+            types = infer_type(sig["expr"], read, charge)
+        except InvalidExpr as why:
+            errors.append(f"computed signal {sig['name']!r}: {why}{note}")
+            continue
+        if not types & _TBI:
+            errors.append(f"computed signal {sig['name']!r}: its expression gives {type_words(types)}, "
+                          f"never a boolean or an integer{note}")
+    for pid in view_m["policy_order"]:
+        pol = policies.get(pid)
+        if pol is None:
+            continue
+        exprs = [pol["when"]] + [e for b in ("do", "else") for step in pol[b] for e in _step_exprs(step)]
+        if not (pid in saved_pols or reads(exprs, changed)):
+            continue
+        note = "" if pid in saved_pols else later
+        try:
+            types = infer_type(pol["when"], read, charge)
+            if not types & _TB:
+                raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
+                                  f"{type_words(types)}")
+        except InvalidExpr as why:
+            errors.append(f"policy {pol['name']!r} when: {why}{note}")
+            continue
+        try:
+            for branch in ("do", "else"):
+                for i, step in enumerate(pol[branch]):
+                    where = f"{branch} step {i}"
+                    _check_step(step, read, signals, seat, charge)
+        except InvalidExpr as why:
+            errors.append(f"policy {pol['name']!r} {where}: {why}{note}")
+    if errors:
+        more = len(errors) - 1
+        raise InvalidMachine(errors[0] + (f" (this save has {more} more type error{'s' if more > 1 else ''})"
+                                          if more else ""))
+
+
+def _step_exprs(step):
+    """The expressions in one policy step (not its literal names, building lists or signal refs)."""
+    verb, args = step[0].strip().lower(), step[1:]
+    if verb in ("priority", "raise_flag", "clear_flag"):
+        return []
+    if verb == "group_message":
+        return [*args[0], args[1]]
+    return args[1:] if verb in ("flag", *WRITE_OPS) else args
+
+
+def _check_step(step, read, signals, seat, charge):
+    verb, args = step[0].strip().lower(), step[1:]
+    if verb in ("priority", "raise_flag", "clear_flag"):
+        return
+    if verb == "group_message":
+        for rec in args[0]:
+            _check_arg(verb, 0, rec, infer_type(rec, read, charge), _TS)
+        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge), _TS)
+        return
+    if verb == "flag":
+        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge), _TB)
+        return
+    if verb in WRITE_OPS:
+        if len(args) < 2:
+            return
+        found = infer_type(args[1], read, charge)
+        owner, name = args[0].split("/", 1) if "/" in args[0] else (seat, args[0])
+        sid = name if name in signals else next((x for x, s in signals.items() if s["name"] == name), None)
+        if sid is None or not _own_ref(owner, seat):
+            return
+        kind = signals[sid]["kind"]
+        if kind == "latch" and verb == "set_signal":
+            _check_arg(verb, 1, args[1], found, _TB)
+        elif kind == "counter" and verb in ("set_signal", "add_signal"):
+            _check_arg(verb, 1, args[1], found, _TI)
+        return
+    accepted = _ACTION_TYPES[verb]
+    for i, arg in enumerate(args):
+        _check_arg(verb, i, arg, infer_type(arg, read, charge), accepted[i])
 
 
 def signal_references(expr, default_seat, ops=_SIGNAL_READS):
@@ -997,6 +1308,25 @@ def _eval_eager(op, args, ctx, this_seat):
         ctx.record_read("inbox", sender=sender, tag=tag, good=g, count=len(msgs))
         return len(msgs)
 
+    # Your program's refused firings, from yesterday back (E10, the owner, 2026-11-24): never today, so no same-day loop
+    if op in ("refused", "refused_all"):
+        n = _check_int(args[-1], op)
+        if n < 1:
+            raise EvalError(f"{op}: days must be at least 1")
+        m = s["auto"]["machine"]
+        fails = m.get("refused", {})
+        if op == "refused":
+            ref = _check_str(args[0], op)
+            pid = ref if ref in m["policies"] or ref in fails else next(
+                (k for k, p in m["policies"].items() if p["name"] == ref), None)
+            if pid is None:
+                raise EvalError(f"refused: no policy {ref!r} in your program")
+            lists = [fails.get(pid, ())]
+        else:
+            lists = fails.values()
+        day = state["day"]
+        return sum(1 for days in lists for x in days if day - n <= x < day)
+
     # Signals
     if op in ("sig", "prev", "rose"):
         if len(args) == 1:
@@ -1503,6 +1833,7 @@ def begin_day(state):
                        start_value=False if sig["kind"] == "pulse" else yesterday)
             if sig["kind"] != "computed":
                 sig["value"] = sig["live_value"] = sig["start_value"]
+    note_wake(state)
 
 
 def write_indices(policy):
@@ -1638,6 +1969,7 @@ def save_patch(d, seat, raw):
         # Both validation and linking contribute to this edit's own work meter.
         changes = {key: validate(state, seat, raw[key], charge) for key, validate in
                    (("signals", validate_signal_patch), ("policies", validate_policies_patch)) if key in raw}
+        check_types(state, seat, changes, charge)
         _link_patch(state, seat, changes, charge)
         m = state["seat"][seat]["auto"]["machine"]
         for key, kind, prefix, next_id in (("signals", "signal", "s", m["next_sig"]),
@@ -1761,6 +2093,9 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
             if not isinstance(items, list) or not all(isinstance(x, str) and x.strip() for x in items):
                 raise InvalidMachine(f"step {i}: priority takes a list of building IDs or building types")
             continue
+        if verb in ("sleep", "wake") and not (switches or {}).get("sleep"):
+            raise InvalidMachine(f"step {i}: sleep is switched off in this game, so policies cannot use {verb}: "
+                                 "every agent wakes every day")
         if verb == "group_message":
             if not (switches or {}).get("groups"):
                 raise InvalidMachine(f"step {i}: group messages are switched off in this game")
@@ -1947,10 +2282,69 @@ def hall_actions_of(state, seat):
     return int(state.get("today", {}).get("hall_actions", {}).get(seat, 0))
 
 
-def _record_policy_history(m, pid, day, entry):
+def _record_policy_history(m, pid, day, entry, name=None, first=None):
     hist = m["history"].setdefault(pid, [])
     hist.append({"day": day, **entry})
     m["history"][pid] = [h for h in hist if h["day"] > day - 3][-6:]
+    if entry["outcome"] in FAILED_OUTCOMES:
+        _note_problem(m, pid, name or pid, day, entry, first)
+
+
+# E10 (the owner, 2026-11-24): refused firings are kept for the whole game (["refused", ...] reads them) and, since the
+# agent's last wake, as problems grouped by policy and reason (the top of "Your machine").
+FAILED_OUTCOMES = ("refused", "partial", "skipped")
+_DIGITS = re.compile(r"\d+")
+
+
+def _note_problem(m, pid, name, day, entry, first):
+    days = m.setdefault("refused", {}).setdefault(pid, [])
+    if not days or days[-1] != day:
+        days.append(day)
+    step = entry.get("failed_step")
+    reason = (f"step {step}: " if step else "") + (entry.get("reason") or entry["outcome"])
+    key = _DIGITS.sub("#", reason)
+    problems = m.setdefault("problems", {"groups": [], "budget": []})
+    group = next((g for g in problems["groups"] if g["pid"] == pid and g["key"] == key), None)
+    if group is None:
+        group = {"pid": pid, "key": key, "days": [], "first": {}}
+        problems["groups"].append(group)
+    group.update(name=name, reason=reason)
+    if not group["days"] or group["days"][-1] != day:
+        group["days"].append(day)
+    if first:
+        group["first"][first] = group["first"].get(first, 0) + 1
+
+
+def _got_there_first(d, seat, verb, args, reason):
+    """Who took what this step needed earlier today: an order's or the castle's last need, or a trader's last
+    purchases. The engine knows it from today's events; otherwise None."""
+    if not args or len(args) < 2 or not isinstance(args[0], str) or not isinstance(args[1], str):
+        return None
+    target, good = args[0].strip().lower(), args[1].strip().lower()
+    if verb == "deliver" and "needs no more" in reason:
+        kind, where = ("castle_progressed", None) if target == "castle" else ("commission_progressed", target)
+    elif verb == "sell" and "buys no more" in reason:
+        kind, where = "trader_sale", target
+    else:
+        return None
+    for e in d.events:
+        x = e["data"]
+        if e["seat"] in (None, seat) or e["type"] != kind or x.get("good") != good:
+            continue
+        if where is None or x.get("order", x.get("visit")) == where:
+            return e["seat"]
+    return None
+
+
+def note_wake(state):
+    """At the open, after the wake gate: an awake seat's wake shows the problems gathered since its last wake."""
+    for seat in state["seats"]:
+        a = state["seat"][seat]["auto"]
+        m = a["machine"]
+        if a.get("awake"):
+            m["problems_shown"] = {"since": m.get("woke_day"),
+                                   **(m.pop("problems", None) or {"groups": [], "budget": []})}
+            m["woke_day"] = state["day"]
 
 
 def _context(state, seat, m, allowances, reader):
@@ -2036,7 +2430,7 @@ def _settle(d, allowances):
         if is_policy and m["budget_hit"] and err:
             d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
                     version=rec["version"], matched=False, reason=err, eval_nodes=ctx.nodes_used, reads=ctx.reads)
-            _record_policy_history(m, key, d.day, {"outcome": "skipped", "reason": err})
+            _record_policy_history(m, key, d.day, {"outcome": "skipped", "reason": err}, rec["name"])
             decided.add(node)
             return False
         if not is_policy:
@@ -2145,7 +2539,27 @@ def _settle(d, allowances):
         for key in sorted(policies, key=lambda k: policies[k]["name"]):
             if not any(policies[key]["writes"].values()):
                 attempt((seat, key), True)
+    note_breaks(state, d.day)
     return queued, reader
+
+
+def note_breaks(state, day):
+    """E10 (the owner, 2026-11-24): the computed signals that broke today, once per breakage. A signal that stays
+    broken is noted only on its first day; one that is fixed (or redefined) and breaks again is noted again. The
+    wake gate wakes a sleeping owner at the next open, and that wake shows each break."""
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"]["machine"]
+        broke = []
+        for sid in sorted(m["signals"], key=_sig_num):
+            sig = m["signals"][sid]
+            if not sig["broken"]:
+                sig.pop("broken_v", None)
+            elif sig.get("broken_v") != sig["version"]:
+                sig["broken_v"] = sig["version"]
+                broke.append({"signal": sid, "name": sig["name"], "version": sig["version"], "day": day,
+                              "error": sig["error"], "eid": sig["eval_eid"]})
+        if broke or m.get("broke"):
+            m["broke"] = broke
 
 
 def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message, exec_post,
@@ -2173,6 +2587,10 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         a = state["seat"][seat]["auto"]
         m = a["machine"]
         actions_left, hall_extra = allowances[seat]
+        had = actions_left
+        asked = sum(1 for pid in m["policy_order"] if (seat, pid) in queued
+                    for step in queued[seat, pid][1][:queued[seat, pid][2]] if step[0].strip().lower() in ECON_VERBS)
+        no_actions = []
         reserves = m["reserves"]
         for pid in m["policy_order"]:
             if (seat, pid) not in queued:
@@ -2182,6 +2600,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             pub_policy, policy_eid = data["policy"], parent_ev["eid"]
             steps_ok, reason, failed_step = data["steps_ok"], data["reason"], data["failed_step"]
             outflow_val = 0
+            first = None
             ctx = _context(snapshot, seat, m, allowances, reader)
             for idx in range(stop):
                 step = steps[idx]
@@ -2191,7 +2610,9 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                 is_econ = verb in ECON_VERBS
                 if is_econ and actions_left <= 0:
                     failed_step, reason = idx, "no actions left"
+                    no_actions.append(pid)
                     break
+                eval_args = None
                 try:
                     # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
                     if ctx.nodes_used >= ctx.budget:
@@ -2329,6 +2750,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                 except Exception as why:
                     # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop policy at first refusal
                     failed_step, reason = idx, str(why)[:200]
+                    first = _got_there_first(d, seat, verb, eval_args, reason)
                     break
 
             m["nodes_used"] += ctx.nodes_used
@@ -2339,7 +2761,11 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
                 steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
             )
             _record_policy_history(m, pid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
-                                               "steps_ok": steps_ok, "steps_total": data["steps_total"]})
+                                               "steps_ok": steps_ok, "steps_total": data["steps_total"],
+                                               "failed_step": failed_step}, m["policies"][pid]["name"], first)
+        if no_actions:                                     # E10: what the program asked for on a day it ran out
+            m.setdefault("problems", {"groups": [], "budget": []})["budget"].append(
+                {"day": day, "policies": no_actions, "asked": asked, "had": had})
 
 
 # ---------------------------------------------------------------- M5: introspection helpers for wake & observer

@@ -506,7 +506,7 @@ def _auto_settings(d, seat, settings):
     if "wake_policy" in settings:
         try:
             if not sw.get("sleep"):
-                raise A.Invalid("sleep is switched off")
+                raise A.Invalid("sleep is switched off" + ("; every agent wakes every day" if sw.get("machines") else ""))
             r = settings["wake_policy"]
             if r is None:
                 wake_pol = None
@@ -628,7 +628,8 @@ def _auto_reply(d, seat, reply):
     if "sleep" in reply:
         sl = reply["sleep"]
         if not sw.get("sleep"):
-            d.log(seat, "refused sleep: sleep is switched off")
+            d.log(seat, "refused sleep: sleep is switched off"
+                  + ("; every agent wakes every day" if sw.get("machines") else ""))
         elif sl is None:
             a["sleep_pending"] = None
         elif isinstance(sl, dict) and (sl.get("until") == "wake_policy" or (isinstance(sl.get("until"), int)

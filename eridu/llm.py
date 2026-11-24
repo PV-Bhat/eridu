@@ -425,12 +425,13 @@ class CodexCLI:
     """One fresh `codex exec` call per wake (any gpt-* model: GPT-6 Sol, Luna, Astra, GPT-5.6 Sol), on the user's own Codex login."""
 
     # (2026-11-18) Codex calls occasionally hang (four times in runs 55-59, all GPT-6.2 on CLI 0.169.0), while the
-    # slowest of ~3,000 successful GPT calls in runs 44-59 took 86 s. A hung call is cut at 150 s and retried once
-    # with a fresh call, so it costs ~2.5 minutes instead of ~6 and the seat keeps its wake.
+    # slowest of ~3,000 successful GPT calls in runs 44-59 took 86 s. A hung call is cut and retried once with a fresh
+    # call. (2026-11-24) E10 wakes are longer: in sol-machines-02 an agent with a large program needed 109-130 s on
+    # successful wakes and lost two wakes in a row at 150 s, so the cut is 300 s (about twice the slowest measured).
     TIMEOUT_RETRIES = 1
     keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
 
-    def __init__(self, model="gpt-6-sol", timeout=150, effort=None):
+    def __init__(self, model="gpt-6-sol", timeout=300, effort=None):
         self.model, self.timeout, self.effort = model, timeout, effort
 
     def command(self, work, out_file):

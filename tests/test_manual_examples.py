@@ -18,7 +18,8 @@ def fired(events, name):
 def test_every_example_is_in_the_manual():
     text = W.manual({**W.A.SWITCHES, "machines": True, "value_first": True, "thrift": True, "compute": True,
                      "policies": 3, "sleep": True, "tags": True, "flags": True})
-    for key in ("need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2"):
+    for key in ("need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2", "failing",
+                "wake_failing"):
         assert W.json.dumps(X[key]) in text, key
 
 
@@ -81,3 +82,40 @@ def test_group_messages_are_refused_at_save_when_groups_are_off():
     state, _ = E.play_day(game(), {A1: machine([], [{"name": "g", "when": True,
                                                      "do": [["group_message", [A2, A3], "hi"]]}])})
     assert any("group messages are switched off" in r["text"] for r in state["log"][A1])
+
+
+def test_wake_me_when_my_program_keeps_failing():
+    """Example 7 (the owner, 2026-11-24): four refused firings yesterday turn the signal on; the wake policy wakes
+    the sleeping agent at the next open."""
+    gives = [{"name": f"give_{i}", "when": True, "do": [["give", A2, "furniture", 50]]} for i in range(4)]
+    plan = machine([X["failing"]], gives)
+    plan["settings"]["wake_policy"] = X["wake_failing"]
+    plan["sleep"] = {"until": "wake_policy"}
+    state, _ = E.play_day(game(), {A1: plan})
+    assert refused(state) == []
+    causes = []
+    for _ in range(3):
+        opened = E.open_day(state)
+        causes.append([e["data"]["cause"] for e in opened["today"]["events"]
+                       if e["type"] == "wake_gate" and e["seat"] == A1])
+        state, _ = E.resolve_day(opened, {s: {} for s in opened["today"]["awake"] if s != A1})
+    # day 2: the gives are refused; day 3: refused_all 1 is 4 > 3, so the signal rises; day 4: the wake
+    assert causes == [["asleep"], ["asleep"], [f"wake_policy:signal:{A1}/s1"]]
+
+
+def test_the_no_sleep_manual_shows_examples_without_sleep_or_wake_and_they_save():
+    """The no-sleep arm (the owner, 2026-11-24): example 1 without its wake, no example 7; each example saves."""
+    from tools.run_game import PRESETS
+    sw = PRESETS["machines_awake"]
+    text = W.manual(sw)
+    for key in ("one_policy_awake", "need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2"):
+        assert W.json.dumps(X[key]) in text or W.json.dumps(X[key], separators=(",", ":")) in text, key
+    for key in ("one_policy", "failing", "wake_failing"):
+        assert W.json.dumps(X[key]) not in text and W.json.dumps(X[key], separators=(",", ":")) not in text, key
+    state = E.new_state(SEATS, 5, days=5, switches=sw)
+    state, _ = E.play_day(state, {A1: machine([X["need_cloth"], X["bread_duty"]], [X["one_policy_awake"], X["fund_a2"]]),
+                                  A2: machine([{"name": "yes", "kind": "latch"},
+                                               {"name": "votes", "kind": "computed", "expr": X["votes"]}]),
+                                  A3: {"settings": {"machine": X["whole_program"]}},
+                                  A4: machine([], [X["supply_a1"]])})
+    assert refused(state) == []

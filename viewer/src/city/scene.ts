@@ -995,12 +995,14 @@ export class CityScene {
           const size = 1.05 + 0.12 * Math.log10(Math.max(1, p.qty)), sin = Math.sin(at.yaw), cos = Math.cos(at.yaw);
           const w = p.way, s = at.s ?? 0;
           if (w.rider) {
-            // Coin by rider: the horse in the sender's colour, a saddle, and a sack with a nugget behind it.
-            const r = 1.15, bx = at.x - sin * 0.2 * r, bz = at.z - cos * 0.2 * r;
+            // Coin by rider: the horse in the sender's colour with a saddle, the sender's pawn seated on it, facing the
+            // way the horse goes, and a sack behind the saddle with the gold on top of it.
+            const r = 1.15, bx = at.x - sin * 0.3 * r, bz = at.z - cos * 0.3 * r;
             this.cart(w.rider, at.x, at.z, at.yaw, r);
             this.cart(HORSE_SADDLE, at.x, at.z, at.yaw, r);
-            this.cart(SACK_MODEL, bx, bz, at.yaw, 1.8 * r, 0.05 + 0.4 * r);
-            this.cart(NUGGET_MODEL, bx, bz, at.yaw, 0.9 * r, 0.05 + 0.5 * r);
+            if (w.pawn) this.cart(w.pawn, at.x - sin * 0.05 * r, at.z - cos * 0.05 * r, at.yaw, 1.15 * r, 0.05 + 0.34 * r);
+            this.cart(SACK_MODEL, bx, bz, at.yaw, 2.4 * r, 0.05 + 0.38 * r);
+            this.cart(NUGGET_MODEL, bx, bz, at.yaw, 1.9 * r, 0.05 + 0.66 * r);
             this.cartsNow.push({ index: i, x: at.x, z: at.z });
             carts++;
             continue;

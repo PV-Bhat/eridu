@@ -20,7 +20,7 @@ import { appliedAt, dayFlows, goldStep, type DayFlows, type Particle } from "./f
 import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
-import { CART_OF, GOLD, HORSE_OF, TREASURY_WAGON } from "./looks";
+import { CART_OF, GOLD, HORSE_OF, PAWN_MODEL, TREASURY_WAGON } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
@@ -198,6 +198,7 @@ export function CityView(props: {
   // Paths: worn by the trades of earlier days, and by today's as its phases happen. They only ever appear.
   const trades = useMemo(() => shown && addTrades(copyTrades(shown.tradesBefore), shown.events, phases, applied), [shown, phases, applied]);
   const paths = useMemo(() => shown && trades && pathTiles(shown.layout, trades, seed), [shown, trades, seed]);
+  if (import.meta.env.DEV) (window as unknown as { cityPaths?: unknown }).cityPaths = paths; // for checks from the console
   // Who a policy or a message woke today, and whose turn failed today, once the phase it happened in has passed.
   const woken = useMemo(() => new Set((shown?.events ?? []).filter((e) => e.type === "wake_gate" && e.data.woke && e.seat
     && phases.indexOf(e.phase) < applied).map((e) => e.seat!)), [shown, phases, applied]);
@@ -238,6 +239,7 @@ export function CityView(props: {
       },
       cart: (from) => CART_OF(roof(from)),
       horse: (seat) => HORSE_OF(roof(seat)),
+      pawn: (seat) => PAWN_MODEL(roof(seat)),
       gold: (kind, amount) => GOLD[goldStep(amount, (coin ?? today)[kind])]!,
       wagon: TREASURY_WAGON,
     });

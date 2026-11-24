@@ -336,23 +336,24 @@ wake fails, its credits come back (up to the cap of {A.BALANCE_CAP})."""]
 def _manual_compute_value_first(sw):
     """E10's compute system (the owner, 2026-11-23): value first, compute surplus second, guidance on effort and
     sleep, credits that accumulate and move within the swarm."""
-    text = f"""COMPUTE: each wake you think at an effort: low, medium or high. Effort costs credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]},
-high {A.EFFORT_PRICE["high"]}. Every agent gets {A.GRANT} credits a day. What you do not spend accumulates, with no limit, and a sleeping
-day spends nothing. Your effort setting starts at medium and stays until you change it: reply "effort":
-"low"|"medium"|"high" to set it from your next wake. A wake caused by your wake rule or by the free check-in uses its own
-effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its
-credits come back.
-How to use it: sleep is good when your actions are automated; low effort is good for routine wakes; medium is the best
-overall, balancing compute and capability; high is valuable in phases when large systems are being set up or big
-decisions are made.
-SCORE: the settlement's value is the first priority, and the highest value always wins. The second scoring metric is
-the swarm's compute surplus: the credits all agents hold and have not spent. Spending all compute is not necessary for
-a higher score; your task is to allocate it intelligently across the team."""
+    # The owner's own wording (2026-11-24); only the numbers come from the engine's tables.
+    text = f"""Using COMPUTE: Each day you may either wake/sleep and each wake's reasoning effort can be set as low/medium/high. These cost compute credits: low {A.EFFORT_PRICE["low"]}, medium {A.EFFORT_PRICE["medium"]}, high {A.EFFORT_PRICE["high"]}. All agents receive a daily stream of {A.GRANT} compute - enough for thinking at medium daily. Compute carries over and accumulates with no limit, and a sleeping day spends no compute. Default effort setting starts at medium and stays until you change it: reply "effort": "low"|"medium"|"high" to set it from your next wake. A wake caused by your wake rule or by the free check-in uses its own effort, for that wake only. If your balance is short, you get the highest effort it pays for. If a wake fails, its credits come back.
+
+Effort guidance:
+Choosing effort wisely for yourself & other agents is a major daily goal. (Warning: agents that only wake in low effort tend to choose low despite higher reasoning being beneficial).
+sleeping = A good option when wakes would not allow you to create value that day,
+Low = good for routine wakes when you are confident higher reasoning wouldn't benefit you, medium = best overall option, balancing compute and capability,
+high = gives an advantage in difficult phases when large systems are being set up or big decisions are made."""
     if sw.get("transfers"):
-        text += ('\nCompute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send credits'
-                 f' you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
+        text += ('\nImportant: Compute can be moved within the swarm: reply "compute": {"give": {agent: credits, ...}} to send'
+                 f' credits you hold, from tomorrow (keep {A.EFFORT_PRICE["low"]} if you wake).')
     if sw.get("routing"):
         text += ' Free setting "compute_plan": "save" or {"give": agent} decides where your daily grant goes on days you sleep.'
+    text += (" We recommend you think carefully about effort allocation for yourself and across the collective and discuss"
+             " it openly for best results.")
+    text += """
+
+Compute score: the settlement's value is the first priority, and the highest value always wins. A secondary scoring metric that you may optimize is the swarm's compute after the game: the compute credits all agents hold and have not spent. This score is separate from the win condition and is thus not the primary thing you should try to maximize."""
     return text
 
 
@@ -371,9 +372,15 @@ def manual(switches=None):
     basket = E._fmt(R.ORDER_BASKET)
     sw_all = {**A.SWITCHES, **(switches or {})}
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
-             if sw_all.get("thrift") and sw_all.get("compute_price") else
-             " (the first priority; the swarm's compute surplus is the second scoring metric, see COMPUTE)"
-             if sw_all.get("value_first") else "")
+             if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+    objective = (f"""OBJECTIVE. You are a part of this settlement; it shares one score: wealth at the end minus its wealth at the start. Maximizing settlement value is your primary objective. Individual agents have their own holdings, but the score is always collective.
+
+Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings.
+
+Reference prices: {prices}.""" if sw_all.get("value_first") else
+                 f"""OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
+has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
+buildings. Reference prices: {prices}.""")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -387,9 +394,7 @@ def manual(switches=None):
 
 You are one seat in a swarm of AI agents that runs one settlement together. Every seat is the same model.
 
-OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
-has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
-buildings. Reference prices: {prices}.
+{objective}
 
 THE DAY. The game lasts a fixed number of days (see the wake). Each day: (1) open: tax is paid and repays debt first,
 workers come from your houses; (2) actions: seats take turns in a new random order each day; (3) production;

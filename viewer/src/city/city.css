@@ -81,6 +81,8 @@
 .city-key .k-wedge { height: 10px; align-self: center; background: #d9a62e; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .city-key .k-meeple { width: 14px; margin: 0 2px; height: 14px; background: var(--muted);
   clip-path: polygon(36% 0, 64% 0, 70% 30%, 100% 42%, 100% 58%, 72% 62%, 92% 100%, 58% 100%, 50% 82%, 42% 100%, 8% 100%, 28% 62%, 0 58%, 0 42%, 30% 30%); }
+.city-key .k-castle { width: 14px; margin: 0 2px; height: 14px; background: var(--muted);
+  clip-path: polygon(0 20%, 20% 20%, 20% 35%, 40% 35%, 40% 0, 60% 0, 60% 35%, 80% 35%, 80% 20%, 100% 20%, 100% 100%, 0 100%); }
 .city-key .k-flag { width: 12px; margin: 0 3px; height: 14px; background: var(--muted);
   clip-path: polygon(0 0, 18% 0, 18% 8%, 100% 30%, 18% 52%, 18% 100%, 0 100%); }
 .city-card.wide { width: 264px; }

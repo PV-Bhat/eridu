@@ -12,7 +12,7 @@ import { Conversation } from "../talk";
 import type { AutoSnapshot, Snapshot } from "../types";
 import { policyWords, valueText } from "../program-words";
 import { Sim, type FLink, type NodeSpec } from "./force";
-import { programOf, programSize, type ActionUse, type Chain, type Claim } from "./summary";
+import { loopWords, programOf, programSize, type ActionUse, type Chain, type Claim } from "./summary";
 import "./simple.css";
 
 type Kind = "gift" | "hand-gift" | "policy-message" | "talk" | "wake" | "compute";
@@ -696,7 +696,9 @@ function ProgramCard({ seat, data, day }: { seat: string; data: RunData; day: nu
         <ul class="policies">
           {shown.map((p) => {
             const w = policyWords(p);
-            return <li class="fired"><b>{p.name}</b>: <span class="when">when {w.when},</span> {w.do}.<b class="fired-tag">fired today</b></li>;
+            const loops = fired.find((f) => f.policy.slice(f.policy.lastIndexOf("/") + 1) === p.id)?.loops ?? [];
+            return <li class="fired"><b>{p.name}</b>: <span class="when">when {w.when},</span> {w.do}.<b class="fired-tag">fired today</b>
+              {loops.map((l) => <div class="loop muted small"><img src={iconUrl("loop")} width={14} height={14} alt="loop" /> {loopWords(l)}</div>)}</li>;
           })}
         </ul>
       ) : <p class="muted small">No policy fired today.</p>}

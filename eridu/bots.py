@@ -394,7 +394,7 @@ class StewardCastle(StewardMachine):
     def __init__(self, seat, plan=None):
         super().__init__(seat, self.PLAN if plan is None else plan)
 
-    def compile_machine(self, switches=None):
+    def compile_machine(self, switches=None, seats=None):
         def spare(g):
             return ["-", ["stock", g], ["*", self.RESERVE_DAYS, ["house_need", g]]]
 
@@ -495,4 +495,60 @@ class StewardCastle(StewardMachine):
                          [">", sp, 0]],
                 "do": [["sell", ["best_trader", g], g, ["min", sp, ["trader_avail", g]]]],
             })
-        return {"policies": {"set": policies}}
+        out = {"policies": {"set": policies}}
+        if seats and len(seats) >= 2 and (switches or {}).get("castle"):
+            if self.seat == seats[0]:
+                out["signals"] = {"set": [{"name": "lib_ready", "kind": "computed",
+                                           "expr": [">=", ["castle_level"], 2]}]}
+            elif self.seat == seats[1]:
+                out["signals"] = {"set": [{"name": "lib_published", "kind": "computed",
+                                           "expr": ["prev", f"{seats[0]}/lib_ready"]}]}
+        return out
+
+    def decide(self, state):
+        sw = state.get("switches") or {}
+        seats = state["seats"]
+        has_lib_roles = bool(sw.get("castle") and len(seats) >= 2)
+        if state["day"] == 1:
+            day1 = Steward(self.seat, self.plan).decide(state)
+            settings = dict(day1.get("settings") or {})
+            settings["machine"] = self.compile_machine(sw, seats=seats)
+            if not sw.get("sleep"):
+                return {"actions": day1.get("actions", []), "settings": settings}
+            if has_lib_roles and self.seat == seats[0]:
+                settings["wake_policy"] = {"signals": ["lib_ready"], "from": [], "source": "manual", "effort": "low"}
+            elif has_lib_roles and self.seat == seats[1]:
+                settings["wake_policy"] = {"signals": ["lib_published"], "from": [], "source": "manual", "effort": "low"}
+            else:
+                settings["wake_policy"] = None
+            return {"actions": day1.get("actions", []), "sleep": {"until": "wake_policy"}, "settings": settings}
+
+        reply = {}
+        settings = {}
+        if has_lib_roles:
+            lib = state.get("library") or {}
+            m = state["seat"][self.seat]["auto"].get("machine") or {}
+            castle_lvl = (state.get("castle") or {}).get("level", 0)
+            if self.seat == seats[0] and castle_lvl >= 2:
+                already_pub = any(info["author"] == self.seat and info["name"] == "sell_wine" for info in lib.values())
+                if not already_pub and any(p["name"] == "sell_wine" for p in m.get("policies", {}).values()):
+                    settings["machine"] = {"publish": {"set": ["sell_wine"]}}
+                    if sw.get("sleep"):
+                        settings["wake_policy"] = None
+            elif self.seat == seats[1] and castle_lvl >= 2:
+                pub = next((entry for entry, info in sorted(lib.items())
+                            if info["author"] == seats[0] and info["kind"] == "policy" and info["name"] == "sell_wine"),
+                           None)
+                already_imp = any(p.get("import") == pub for p in m.get("policies", {}).values()) if pub else False
+                if pub and not already_imp:
+                    pol_patch = {"set": [{"import": pub, "name": "sell_wine"}]}
+                    if any(p["name"] == "sell_wine" for p in m.get("policies", {}).values()):
+                        pol_patch["remove"] = ["sell_wine"]
+                    settings["machine"] = {"policies": pol_patch}
+                    if sw.get("sleep"):
+                        settings["wake_policy"] = None
+        if settings:
+            reply["settings"] = settings
+        if sw.get("sleep"):
+            reply["sleep"] = {"until": "wake_policy"}
+        return reply

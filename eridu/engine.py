@@ -203,8 +203,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
     if state["switches"].get("guild_halls"):                 # E10: castle level 1 unlocks guild halls
         state["castle"] = {"level": 0, "bill": R.castle_l1_bill(len(names)), "delivered": {},
                            "escrow": {}, "book_value": 0}
-    if state["switches"].get("castle"):                      # E11: castle levels 2-3, wine, wineries and monuments
+    if state["switches"].get("castle"):                      # E11: castle levels 2-3, wine, wineries, library and monuments
         state["monuments"] = {"projects": {}, "built": [], "daily": {}}
+        state["library"] = {}
     d = Day(state)
     _open_orders(state, d)
     state["start_wealth"] = wealth(state)
@@ -686,10 +687,18 @@ def _auto_settings(d, seat, settings):
             refuse("machine", "settings.machine must be an object")
         else:
             m = a["machine"]
-            unknown = sorted(set(mp) - {"signals", "policies", "reserves", "pause", "write"})
+            allowed_keys = {"signals", "policies", "reserves", "pause", "write"} | ({"publish"} if sw.get("castle") else set())
+            unknown = sorted(set(mp) - allowed_keys)
             if unknown:
                 refuse("machine", f"unknown keys {unknown}; settings.machine takes signals, policies, reserves, "
-                                  "pause and write")
+                                  "pause and write" + (", publish" if sw.get("castle") else ""))
+            if "publish" in mp and sw.get("castle"):
+                try:
+                    norm = M.validate_publish_patch(state, seat, mp["publish"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "publish": norm}
+                    d.log(seat, "machine publish accepted; starts tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_publish", why)
             if "reserves" in mp:
                 try:
                     norm = M.validate_reserves(mp["reserves"], sw)

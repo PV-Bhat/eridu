@@ -315,6 +315,54 @@ def _bound(v, op):
     return v
 
 
+def _copy_json(value):
+    """Iterative deep copy for plain JSON containers (avoids Python recursion limits on deep expressions)."""
+    kind = type(value)
+    if kind is str or kind is int or kind is bool or value is None:
+        return value
+    if kind is dict:
+        root = {}
+        stack = [(root, value)]
+    elif kind is list:
+        root = [None] * len(value)
+        stack = [(root, value)]
+    else:
+        return deepcopy(value)
+    while stack:
+        dst, src = stack.pop()
+        if type(src) is dict:
+            for k, v in src.items():
+                vk = type(v)
+                if vk is str or vk is int or vk is bool or v is None:
+                    dst[k] = v
+                elif vk is dict:
+                    child = {}
+                    dst[k] = child
+                    stack.append((child, v))
+                elif vk is list:
+                    child = [None] * len(v)
+                    dst[k] = child
+                    stack.append((child, v))
+                else:
+                    dst[k] = deepcopy(v)
+        else:
+            for i, v in enumerate(src):
+                vk = type(v)
+                if vk is str or vk is int or vk is bool or v is None:
+                    dst[i] = v
+                elif vk is dict:
+                    child = {}
+                    dst[i] = child
+                    stack.append((child, v))
+                elif vk is list:
+                    child = [None] * len(v)
+                    dst[i] = child
+                    stack.append((child, v))
+                else:
+                    dst[i] = deepcopy(v)
+    return root
+
+
 def _valid_goods(switches=None):
     return set(R.tradable_for(switches))
 
@@ -380,8 +428,8 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars
             continue
         if op in _SIGNAL_READS and (not isinstance(args[-1], str)
                                    or (len(args) == 2 and not isinstance(args[0], str)
-                                       and args[0] != ["this_seat"])):
-            raise InvalidExpr(f'{op} needs a literal signal ID or name and a literal seat or ["this_seat"]. '
+                                       and args[0] not in (["this_seat"], ["me"]))):
+            raise InvalidExpr(f'{op} needs a literal signal ID or name and a literal seat, ["me"] or ["this_seat"]. '
                               f'Put if around the reads, e.g. ["if", condition, ["{op}", "a"], ["{op}", "b"]]')
         # Fast-fail checks on literal string arguments
         gpos = _GOOD_ARG_POS.get(op)
@@ -553,9 +601,12 @@ class _TypeEnv:
             if op in ("rose", "sig_exists"):
                 return _TB
             if len(args) == 2:
-                if not isinstance(args[0], str):
+                if args[0] == ["me"]:
+                    owner, name = self.seat, args[1]
+                elif not isinstance(args[0], str):
                     return _TBI                     # ["this_seat"]: any agent's signal holds a boolean or integer
-                owner, name = args
+                else:
+                    owner, name = args
             else:
                 owner, name = args[0].split("/", 1) if "/" in args[0] else (default_seat, args[0])
             return self.signal(owner, name, op)
@@ -571,6 +622,8 @@ class _TypeEnv:
         if sid is None:
             return ANY_TYPE                         # missing signal: reads as missing, never a type error
         sig = self.own_signals[sid]
+        if sig.get("import_broken"):
+            return ANY_TYPE
         kind = sig["kind"]
         if kind in ("latch", "pulse"):
             return _TB
@@ -588,7 +641,7 @@ class _TypeEnv:
         self.active.add(sid)
         self.depth += 1
         try:
-            types = infer_type(sig["expr"], self.reader(self.seat), self.charge) & _TBI
+            types = infer_type(sig["expr"], self.reader(sig.get("import_author") or self.seat), self.charge) & _TBI
         except InvalidExpr:
             types = frozenset()
         finally:
@@ -606,18 +659,7 @@ def check_types(state, seat, changes, charge=None):
     """Refuse a save whose new or changed signals and policies, or own ones that read or write a signal this save
     changes (directly or through other own computed signals), hold a step that can never get a value of the type it
     needs or writes a signal incompatibly. Raises InvalidMachine with the first reason and the count of the others."""
-    used = 0
     m = state["seat"][seat]["auto"]["machine"]
-    limit = 0                                       # set below from the program after this save, before any billing
-
-    def bill(n):
-        nonlocal used
-        if charge:
-            charge(n)
-        used += n
-        if used > limit:
-            raise InvalidMachine(f"save check exceeded its type-check allowance of {limit:,} nodes")
-
     pending = {**(m["pending_patch"] or {}), **changes}
     view_m = {**m, "signals": dict(m["signals"]), "policies": dict(m["policies"]),
               "policy_order": list(m["policy_order"])}
@@ -627,16 +669,6 @@ def check_types(state, seat, changes, charge=None):
     if pending.get("policies"):
         apply_policies_patch(view, seat, pending["policies"])
     signals, policies = view_m["signals"], view_m["policies"]
-    # Derived like the linking allowance in graph(), from the program after this save: each computed signal's expr,
-    # each policy's when and each expression argument of each do/else step is capped separately at the seat's daily
-    # share. The check walks each expression at most three times (references; then types, where a computed signal can
-    # be typed once as a read of a lower-ID changed signal and once on its own), and pays at most one more unit per
-    # record, step and expression (work items, write targets, literal arguments). In the two 100-day runs
-    # (sol-machines-02, neon-machines-01) the largest save took 5,791 nodes.
-    step_count = sum(_count_steps(pol[b]) for pol in policies.values() for b in ("do", "else"))
-    exprs = (sum(sig["kind"] == "computed" for sig in signals.values()) + len(policies)
-             + sum(len(_step_exprs(step)) for pol in policies.values() for b in ("do", "else") for step in pol[b]))
-    limit = (len(signals) + len(policies) + step_count + exprs) * (3 + 3 * seat_node_budget(state))
     sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
     pol_ids = {p["name"]: pid for pid, p in policies.items()}
     sig_sets = (changes.get("signals") or {}).get("set", ())
@@ -645,16 +677,41 @@ def check_types(state, seat, changes, charge=None):
                   | {item["target"] for item in sig_sets if item["target"] in signals})
     saved_pols = ({pol_ids[item["name"]] for item in pol_sets if item["name"] in pol_ids}
                   | {item["target"] for item in pol_sets if item["target"] in policies})
+    removed_sigs = set((changes.get("signals") or {}).get("remove", ()))
+    removed_names = ({m["signals"][sid]["name"] for sid in removed_sigs if sid in m["signals"]}
+                     | removed_sigs)
+    _check_types_on(state, seat, view_m, saved_sigs, saved_pols, removed_names, charge)
+
+
+def _check_types_on(state, seat, view_m, saved_sigs, saved_pols, removed_names=(), charge=None):
+    """Type-check `saved_sigs` and `saved_pols` (plus own signals/policies affected by them) on `view_m`."""
+    used = 0
+    signals, policies = view_m["signals"], view_m["policies"]
+    step_count = sum(_count_steps(pol[b]) for pol in policies.values() for b in ("do", "else"))
+    exprs = (sum(sig["kind"] == "computed" for sig in signals.values()) + len(policies)
+             + sum(len(_step_exprs(step)) for pol in policies.values() for b in ("do", "else") for step in pol[b]))
+    limit = max(1, (len(signals) + len(policies) + step_count + exprs) * (3 + 3 * seat_node_budget(state)))
+
+    def bill(n):
+        nonlocal used
+        if charge:
+            charge(n)
+        used += n
+        if used > limit:
+            raise InvalidMachine(f"save check exceeded its type-check allowance of {limit:,} nodes")
+
+    sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
+    removed_names = set(removed_names)
 
     def own_target(raw_owner, name):
         if not _own_ref(raw_owner, seat):
             return None
         return name if name in signals else sig_ids.get(name)
 
-    def own_reads(exprs):
+    def own_reads(exprs_list, default_seat=seat):
         out = set()
-        for e in exprs:
-            for o, n in signal_references(e, seat, {"sig", "prev"}, charge=bill):
+        for e in exprs_list:
+            for o, n in signal_references(e, default_seat, {"sig", "prev"}, charge=bill, me_seat=seat):
                 sid = own_target(o, n)
                 if sid is not None:
                     out.add(sid)
@@ -666,8 +723,8 @@ def check_types(state, seat, changes, charge=None):
     if changed:
         dependents = {}
         for sid, sig in signals.items():
-            if sig["kind"] == "computed" and sid not in changed:
-                for dep in own_reads([sig["expr"]]):
+            if sig["kind"] == "computed" and sid not in changed and not sig.get("import_broken"):
+                for dep in own_reads([sig["expr"]], sig.get("import_author") or seat):
                     dependents.setdefault(dep, []).append(sid)
         if dependents:
             work = deque(sorted(changed, key=_sig_num))
@@ -681,7 +738,6 @@ def check_types(state, seat, changes, charge=None):
                         work.append(dst)
 
     env = _TypeEnv(state, seat, signals, sig_ids, bill)
-    read = env.reader(seat)
     errors = []
     read_note = " (it reads a signal this save changes)"
     write_note = " (it writes a signal this save changes)"
@@ -689,30 +745,37 @@ def check_types(state, seat, changes, charge=None):
         if sid not in changed:
             continue
         sig = signals[sid]
-        if sig["kind"] != "computed":
+        if sig["kind"] != "computed" or (sig.get("import_broken") and sid not in saved_sigs):
             continue
         note = "" if sid in saved_sigs else read_note
+        imp = sig.get("import")
+        sig_label = f"computed signal {sig['name']!r}" + (f" (import {imp})" if imp else "")
+        sig_read = env.reader(sig.get("import_author") or seat)
         try:
-            types = infer_type(sig["expr"], read, bill)
+            types = infer_type(sig["expr"], sig_read, bill)
         except InvalidExpr as why:
             env.memo.setdefault(sid, ANY_TYPE)
-            errors.append(f"computed signal {sig['name']!r}: {why}{note}")
+            errors.append(f"{sig_label}: {why}{note}")
             continue
         env.memo.setdefault(sid, (types & _TBI) or ANY_TYPE)
         if not types & _TBI:
-            errors.append(f"computed signal {sig['name']!r}: its expression gives {type_words(types)}, "
+            errors.append(f"{sig_label}: its expression gives {type_words(types)}, "
                           f"never a boolean or an integer{note}")
     for pid in view_m["policy_order"]:
         pol = policies.get(pid)
         if pol is None:
             continue
+        if pol.get("import_broken") and pid not in saved_pols:
+            continue
+        imp = pol.get("import")
+        pol_default_seat = pol.get("import_author") or seat
         if pid in saved_pols:
             note = ""
-        elif not changed:
+        elif not changed and not (imp and removed_names):
             continue
         else:
             exprs = [pol["when"]] + [e for b in ("do", "else") for step in pol[b] for e in _step_exprs(step)]
-            reads_changed = bool(own_reads(exprs) & changed)
+            reads_changed = bool(changed and (own_reads(exprs, pol_default_seat) & changed))
             writes_changed = False
             if not reads_changed:
                 for b in ("do", "else"):
@@ -721,7 +784,9 @@ def check_types(state, seat, changes, charge=None):
                             bill(1)
                             ref = step[1]
                             o, n = ref.split("/", 1) if "/" in ref else (seat, ref)
-                            if own_target(o, n) in changed:
+                            if (changed and own_target(o, n) in changed) or (
+                                imp and _own_ref(o, seat) and n in removed_names
+                            ):
                                 writes_changed = True
                                 break
                     if writes_changed:
@@ -729,9 +794,10 @@ def check_types(state, seat, changes, charge=None):
             if not (reads_changed or writes_changed):
                 continue
             note = read_note if reads_changed else write_note
-        label = f"policy {pol['name']!r}"
+        label = f"policy {pol['name']!r}" + (f" (import {imp})" if imp else "")
+        pol_read = env.reader(pol_default_seat)
         try:
-            types = infer_type(pol["when"], read, bill)
+            types = infer_type(pol["when"], pol_read, bill)
             if not types & _TB:
                 raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
                                   f"{type_words(types)}")
@@ -740,7 +806,7 @@ def check_types(state, seat, changes, charge=None):
             continue
         err = None
         for branch in ("do", "else"):
-            err = _check_step_list(pol[branch], branch, read, signals, sig_ids, seat, bill)
+            err = _check_step_list(pol[branch], branch, pol_read, signals, sig_ids, seat, bill, import_entry=imp)
             if err is not None:
                 break
         if err is not None:
@@ -825,7 +891,7 @@ def _step_exprs(step):
     return out
 
 
-def _check_step_list(steps, branch, read, signals, sig_ids, seat, charge):
+def _check_step_list(steps, branch, read, signals, sig_ids, seat, charge, import_entry=None):
     """Iteratively type-check a policy step list with definite-assignment variable types and loop widening.
     Returns None when valid, or (step_path, error_message) for the first type error."""
     loop_widen = {}
@@ -978,7 +1044,7 @@ def _check_step_list(steps, branch, read, signals, sig_ids, seat, charge):
                 stack.append(("block", step_list, idx + 1, base_path, env, True))
             else:
                 try:
-                    _check_step(step, read, signals, sig_ids, seat, charge, env)
+                    _check_step(step, read, signals, sig_ids, seat, charge, env, import_entry=import_entry)
                 except InvalidExpr as why:
                     note_err(step_path, why)
                 stack.append(("block", step_list, idx + 1, base_path, env, terminated))
@@ -986,7 +1052,7 @@ def _check_step_list(steps, branch, read, signals, sig_ids, seat, charge):
             return first_err
 
 
-def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None):
+def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None, import_entry=None):
     verb, args = step[0].strip().lower(), step[1:]
     if verb in ("priority", "raise_flag", "clear_flag"):
         return
@@ -1005,6 +1071,9 @@ def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None):
         found = infer_type(args[1], read, charge) if len(args) >= 2 else None
         sid = name if name in signals else sig_ids.get(name)
         if sid is None:
+            if import_entry:
+                raise InvalidExpr(f"{verb}: imported policy from {import_entry} writes signal {args[0]!r}, "
+                                  f"which you do not have")
             return
         kind = signals[sid]["kind"]
         if kind == "computed":
@@ -1032,8 +1101,9 @@ def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None):
         _check_arg(verb, i, arg, infer_type(arg, read, charge, var_types), accepted[i])
 
 
-def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None):
+def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None, me_seat=None):
     """Collect literal references from every branch. A null owner stands for this_seat."""
+    me = default_seat if me_seat is None else me_seat
     refs = {}
     stack = [expr]
     while stack:
@@ -1050,9 +1120,12 @@ def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None):
             if len(args) == 1:
                 owner, name = name.split("/", 1) if "/" in name else (default_seat, name)
                 refs[(owner, name)] = None
-            elif isinstance(args[0], str) or args[0] == ["this_seat"]:
-                owner = args[0] if isinstance(args[0], str) else None
-                refs[(owner, name)] = None
+            elif isinstance(args[0], str):
+                refs[(args[0], name)] = None
+            elif args[0] == ["me"]:
+                refs[(me, name)] = None
+            elif args[0] == ["this_seat"]:
+                refs[(None, name)] = None
         stack.extend(arg for arg in reversed(args) if isinstance(arg, list))
     return [list(ref) for ref in refs]
 
@@ -1060,7 +1133,7 @@ def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None):
 def _current_refs(sig, seat):
     if "reads_today" in sig:
         return sig["reads_today"]
-    return signal_references(sig["expr"], seat, _CURRENT_SIGNAL_READS)
+    return signal_references(sig["expr"], sig.get("import_author") or seat, _CURRENT_SIGNAL_READS, me_seat=seat)
 
 
 def _candidate_owners(owner, seats):
@@ -1085,6 +1158,7 @@ class EvalContext:
     reads: list = field(default_factory=list)
     trace_reads: bool = False
     vars: dict = field(default_factory=dict)
+    signal_owner: str = None
     _seat_map: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
@@ -1291,7 +1365,7 @@ def _eval_eager(op, args, ctx, this_seat):
             if not isinstance(args[0], str):
                 return False
             ref = args[0]
-            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+            owner, name = (ref.split("/", 1) if "/" in ref else (ctx.signal_owner or seat, ref))
         else:
             if not isinstance(args[0], str) or not isinstance(args[1], str):
                 return False
@@ -1770,7 +1844,7 @@ def _eval_eager(op, args, ctx, this_seat):
             if args[0] is None:
                 return False if op == "rose" else MISSING
             ref = _check_str(args[0], op)
-            owner, name = (ref.split("/", 1) if "/" in ref else (seat, ref))
+            owner, name = (ref.split("/", 1) if "/" in ref else (ctx.signal_owner or seat, ref))
         else:
             if args[0] is None or args[1] is None:
                 return False if op == "rose" else MISSING
@@ -2008,6 +2082,144 @@ def _check_nesting(obj, max_depth, max_nodes):
     return False
 
 
+def _resolve_library_import(state, raw_ref, expected_kind):
+    """Validate and resolve a library import reference like 'Agent-2/p7' or 'Agent-2/s3'."""
+    sw = state.get("switches") or {}
+    if not sw.get("castle"):
+        raise InvalidMachine("the library is switched off")
+    if _castle_level(state) < 2:
+        raise InvalidMachine("the library unlocks at castle level 2")
+    if not isinstance(raw_ref, str) or "/" not in raw_ref:
+        raise InvalidMachine(f"invalid library import {raw_ref!r}; use 'Agent/id'")
+    author_raw, item_id = raw_ref.split("/", 1)
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    author = seat_map.get(author_raw.strip().lstrip("@").casefold())
+    if author is None or not item_id:
+        raise InvalidMachine(f"unknown library entry {raw_ref!r}")
+    entry = f"{author}/{item_id}"
+    lib = state.get("library") or {}
+    info = lib.get(entry)
+    if info is None:
+        raise InvalidMachine(f"library entry {entry} is not published")
+    if info["kind"] != expected_kind:
+        where = "signals.set" if info["kind"] == "signal" else "policies.set"
+        raise InvalidMachine(f"library entry {entry} is a {info['kind']}, not a {expected_kind}; import it in {where}")
+    table = "signals" if expected_kind == "signal" else "policies"
+    author_rec = state["seat"][author]["auto"]["machine"][table].get(item_id)
+    if author_rec is None:
+        raise InvalidMachine(f"library entry {entry} is no longer available")
+    return entry, author, info, author_rec
+
+
+def _default_import_name(author_name, target_id, id_re, live, names):
+    """Use the author's public name for an unnamed import if it is valid and free locally; else the local ID."""
+    if (isinstance(author_name, str) and SIG_NAME_RE.fullmatch(author_name)
+            and not id_re.fullmatch(author_name) and author_name not in live and author_name not in names):
+        return author_name
+    return target_id
+
+
+def validate_publish_patch(state, seat, patch):
+    """Validate `settings.machine.publish`: `{"set": [ids_or_names], "remove": [ids_or_names]}`."""
+    sw = state.get("switches") or {}
+    if not sw.get("castle"):
+        raise InvalidMachine("the library is switched off")
+    if _castle_level(state) < 2:
+        raise InvalidMachine("the library unlocks at castle level 2")
+    if not isinstance(patch, dict):
+        raise InvalidMachine('publish patch must be an object {"set": [...], "remove": [...]}')
+    extra = set(patch) - {"set", "remove"}
+    if extra:
+        raise InvalidMachine(f"unknown keys in publish patch: {sorted(extra)}")
+    m = state["seat"][seat]["auto"].get("machine")
+    if not m:
+        raise InvalidMachine("machines are switched off")
+    # Project this seat's machine including any signals/policies saved in the same reply.
+    proj_m = {**m, "signals": dict(m["signals"]), "policies": dict(m["policies"]),
+              "policy_order": list(m["policy_order"])}
+    pending = m.get("pending_patch") or {}
+    if pending.get("signals") or pending.get("policies"):
+        view = {"seat": {seat: {"auto": {"machine": proj_m}}}}
+        if pending.get("signals"):
+            apply_signal_patch(view, seat, pending["signals"])
+        if pending.get("policies"):
+            apply_policies_patch(view, seat, pending["policies"])
+    sigs, pols = proj_m["signals"], proj_m["policies"]
+    sig_names = {s["name"]: sid for sid, s in sigs.items()}
+    pol_names = {p["name"]: pid for pid, p in pols.items()}
+    lib = state.get("library") or {}
+    published = {info["id"] for info in lib.values() if info["author"] == seat}
+    prev_pub = pending.get("publish") or {}
+    for rid in prev_pub.get("remove", ()):
+        published.discard(rid)
+    for sid in prev_pub.get("set", ()):
+        published.add(sid)
+
+    def resolve_own(raw_ref, for_remove=False):
+        if not isinstance(raw_ref, str) or not raw_ref:
+            raise InvalidMachine("publish entries must be non-empty signal or policy ids or names")
+        ref = raw_ref
+        if "/" in ref:
+            owner_raw, rest = ref.split("/", 1)
+            if not _own_ref(owner_raw, seat):
+                raise InvalidMachine(f"cannot {'unpublish' if for_remove else 'publish'} {raw_ref!r}: "
+                                     "only your own signals and policies")
+            ref = rest
+        if ref in sigs:
+            return "signal", ref, sigs[ref]
+        if ref in pols:
+            return "policy", ref, pols[ref]
+        if for_remove and ref in published:
+            return ("signal" if ref.startswith("s") else "policy"), ref, None
+        sid, pid = sig_names.get(ref), pol_names.get(ref)
+        if sid is not None and pid is not None:
+            raise InvalidMachine(f"ambiguous name {raw_ref!r} matches both signal {sid} and policy {pid}; "
+                                 "use its engine ID")
+        if sid is not None:
+            return "signal", sid, sigs[sid]
+        if pid is not None:
+            return "policy", pid, pols[pid]
+        if for_remove:
+            matches = [info["id"] for info in lib.values() if info["author"] == seat and info["name"] == ref]
+            if len(matches) == 1:
+                return ("signal" if matches[0].startswith("s") else "policy"), matches[0], None
+            if len(matches) > 1:
+                raise InvalidMachine(f"ambiguous name {raw_ref!r} matches multiple published entries; use its engine ID")
+        raise InvalidMachine(f"cannot {'unpublish' if for_remove else 'publish'} unknown signal or policy {raw_ref!r}")
+
+    raw_remove = patch.get("remove", [])
+    if raw_remove is None:
+        raw_remove = []
+    if not isinstance(raw_remove, list):
+        raise InvalidMachine("publish.remove must be a list of signal or policy ids or names")
+    removes = []
+    for ref in raw_remove:
+        _, item_id, _ = resolve_own(ref, for_remove=True)
+        if item_id not in published:
+            raise InvalidMachine(f"cannot unpublish {ref!r}: not in the library")
+        published.discard(item_id)
+        if item_id not in removes:
+            removes.append(item_id)
+
+    raw_set = patch.get("set", [])
+    if raw_set is None:
+        raw_set = []
+    if not isinstance(raw_set, list):
+        raise InvalidMachine("publish.set must be a list of signal or policy ids or names")
+    sets = []
+    for ref in raw_set:
+        kind, item_id, rec = resolve_own(ref, for_remove=False)
+        if rec.get("import"):
+            raise InvalidMachine(f"cannot publish imported {kind} {ref!r}; only your own signals and policies "
+                                 "can be published")
+        published.add(item_id)
+        if item_id in removes:
+            removes.remove(item_id)
+        if item_id not in sets:
+            sets.append(item_id)
+    return {"remove": removes, "set": sets}
+
+
 def validate_signal_patch(state, seat, patch, charge=None, max_depth=R.MAX_PROGRAM_DEPTH):
     """Validate a signals patch `{"set": [...], "remove": [...]}` against `seat`'s current (or pending) machine.
 
@@ -2051,14 +2263,23 @@ def validate_signal_patch(state, seat, patch, charge=None, max_depth=R.MAX_PROGR
     for item in raw_set:
         if not isinstance(item, dict):
             raise InvalidMachine("each entry in signals.set must be an object")
-        kind = item.get("kind")
-        if kind not in SIGNAL_KINDS:
-            raise InvalidMachine(f"signal kind must be one of {SIGNAL_KINDS}, got {kind!r}")
+        is_import = "import" in item
+        if is_import:
+            bad_keys = sorted(set(item) - {"import", "id", "name"})
+            if bad_keys:
+                raise InvalidMachine(f"imported signal cannot set {bad_keys}; use only 'import', optional 'id' and 'name'")
+            entry, author, _, author_rec = _resolve_library_import(state, item["import"], "signal")
+            kind = author_rec["kind"]
+        else:
+            entry = author = author_rec = None
+            kind = item.get("kind")
+            if kind not in SIGNAL_KINDS:
+                raise InvalidMachine(f"signal kind must be one of {SIGNAL_KINDS}, got {kind!r}")
         raw_id, raw_name = _patch_identity(item, m["signals"], live, names, "signal")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
             raise InvalidMachine(f"invalid signal name {raw_name!r}: use 1-120 ASCII letters, digits, '-' or '_'")
         # Find target existing signal by id, else by name
-        target_sid = raw_id if raw_id is not None else names.get(raw_name)
+        target_sid = raw_id if raw_id is not None else (names.get(raw_name) if raw_name is not None else None)
         if target_sid is None:
             target_sid = f"s{next_sig}"
             next_sig += 1
@@ -2069,7 +2290,14 @@ def validate_signal_patch(state, seat, patch, charge=None, max_depth=R.MAX_PROGR
             is_new = False
         if raw_name is not None and SIG_ID_RE.fullmatch(raw_name) and (is_new or live[target_sid]["name"] != raw_name):
             raise InvalidMachine(f"signal name {raw_name!r} is reserved for engine IDs")
-        name = raw_name if raw_name is not None else (live[target_sid]["name"] if not is_new else target_sid)
+        if raw_name is not None:
+            name = raw_name
+        elif not is_new:
+            name = live[target_sid]["name"]
+        elif is_import:
+            name = _default_import_name(author_rec["name"], target_sid, SIG_ID_RE, live, names)
+        else:
+            name = target_sid
         # Check name uniqueness against other live signals (both names and IDs)
         collision = name if name in live else names.get(name)
         if collision is not None and collision != target_sid:
@@ -2078,47 +2306,54 @@ def validate_signal_patch(state, seat, patch, charge=None, max_depth=R.MAX_PROGR
             names.pop(live[target_sid]["name"])
         names[name] = target_sid
         norm = {"target": None if is_new else target_sid, "name": name, "kind": kind}
+        sig_label = f"computed signal {name!r}" + (f" (import {entry})" if is_import else "")
+        src_item = author_rec if is_import else item
+        if is_import:
+            norm.update({"import": entry, "import_author": author, "import_version": author_rec["version"]})
         if kind == "computed":
-            if "expr" not in item:
-                raise InvalidMachine(f"computed signal {name!r} needs an 'expr'")
+            if "expr" not in src_item:
+                raise InvalidMachine(f"{sig_label} needs an 'expr'")
+            expr = _copy_json(src_item["expr"]) if is_import else src_item["expr"]
             seat_limit = seat_node_budget(state)
-            if _check_nesting(item["expr"], max_depth, seat_limit):
+            if _check_nesting(expr, max_depth, seat_limit):
                 raise InvalidMachine(
-                    f"computed signal {name!r}: nesting exceeds the limit of {max_depth} levels"
+                    f"{sig_label}: nesting exceeds the limit of {max_depth} levels"
                 )
             try:
-                validate_expr(item["expr"], sw, max_nodes=seat_limit, charge=charge)
+                validate_expr(expr, sw, max_nodes=seat_limit, charge=charge)
             except InvalidExpr as why:
-                raise InvalidMachine(f"computed signal {name!r}: {why}") from None
-            norm["expr"] = item["expr"]
-            norm["reads_today"] = signal_references(item["expr"], seat, _CURRENT_SIGNAL_READS)
-            if "initial" in item:
-                init = item["initial"]
+                raise InvalidMachine(f"{sig_label}: {why}") from None
+            norm["expr"] = expr
+            norm["reads_today"] = signal_references(expr, author if is_import else seat, _CURRENT_SIGNAL_READS, me_seat=seat)
+            if "initial" in src_item:
+                init = src_item["initial"]
                 if not (isinstance(init, bool) or (_is_int(init) and -INT_BOUND <= init <= INT_BOUND)):
-                    raise InvalidMachine(f"computed signal {name!r}: initial must be a boolean or integer")
+                    raise InvalidMachine(f"{sig_label}: initial must be a boolean or integer")
                 norm["initial"] = init
         elif kind == "latch":
-            init = item.get("initial", False)
+            init = src_item.get("initial", False)
             if not isinstance(init, bool):
                 raise InvalidMachine(f"latch signal {name!r}: initial must be a boolean")
             norm["initial"] = init
         elif kind == "pulse":
             norm["initial"] = False
         elif kind == "counter":
-            init = item.get("initial", 0)
+            init = src_item.get("initial", 0)
             if not _is_int(init) or not -INT_BOUND <= init <= INT_BOUND:
                 raise InvalidMachine(f"counter signal {name!r}: initial must be an integer within +/-{INT_BOUND}")
             norm["initial"] = init
         live[target_sid] = norm
         sets.append(norm)
     graph_cost = sum(_dependency_cost(_current_refs(sig, seat), state["seats"]) for sig in live.values()
-                     if sig["kind"] == "computed")
+                     if sig["kind"] == "computed" and not sig.get("import_broken"))
     if graph_cost > seat_node_budget(state):
-        raise InvalidMachine("signal dependencies exceed your daily evaluation budget")
+        imp_entries = [item["import"] for item in sets if "import" in item]
+        suffix = f" (including import {', '.join(imp_entries)})" if imp_entries else ""
+        raise InvalidMachine(f"signal dependencies exceed your daily evaluation budget{suffix}")
     return {"remove": removes, "set": sets}
 
 
-def apply_signal_patch(state, seat, patch):
+def apply_signal_patch(state, seat, patch, imported_out=None):
     """Apply a validated signal patch to `seat`'s machine (at morning activation)."""
     m = state["seat"][seat]["auto"]["machine"]
     sigs = m["signals"]
@@ -2131,7 +2366,7 @@ def apply_signal_patch(state, seat, patch):
             m["next_sig"] += 1
         old = sigs.get(sid, {})
         kind = item["kind"]
-        if old.get("kind") == kind:
+        if old.get("kind") == kind and not old.get("import_broken"):
             rec = dict(old)
         else:
             value = item.get("initial") if kind != "computed" else None
@@ -2139,8 +2374,22 @@ def apply_signal_patch(state, seat, patch):
                        fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
                        eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0)
         rec.update(id=sid, name=item["name"], kind=kind, version=old.get("version", 0) + 1)
+        if "import" in item:
+            is_new_imp = old.get("import") != item["import"] or old.get("import_broken")
+            rec.update({"import": item["import"], "import_author": item["import_author"],
+                        "import_version": item["import_version"], "import_broken": False, "import_error": ""})
+            rec.pop("import_broken_version", None)
+            if imported_out is not None and is_new_imp:
+                imported_out.append((sid, rec))
+        else:
+            for k in ("import", "import_author", "import_version", "import_broken",
+                      "import_error", "import_broken_version"):
+                rec.pop(k, None)
         if kind == "computed":
             rec.update(expr=item["expr"], reads_today=_current_refs(item, seat))
+        else:
+            rec.pop("expr", None)
+            rec.pop("reads_today", None)
         if "initial" in item:
             rec["initial"] = item["initial"]
         else:
@@ -2159,6 +2408,8 @@ def write_signal(d, writer_seat, owner, ref, op, value=None, writer_kind="manual
     sid, sig = resolve_signal(d.state, owner, ref)
     if sig is None:
         raise InvalidWrite(f"unknown signal {ref!r}")
+    if sig.get("import_broken"):
+        raise InvalidWrite(f"imported signal {ref!r} ({sig.get('import', '')}) is broken")
     kind = sig["kind"]
     if op in ("clear", "pulse") and value is not None:
         raise InvalidWrite(f"{op} takes no value")
@@ -2296,7 +2547,9 @@ def begin_day(state):
                 yesterday = sig.get("initial", False)
             sig.update(prev_value=yesterday, prev_eid=sig["eval_eid"], rose=False,
                        start_value=False if sig["kind"] == "pulse" else yesterday)
-            if sig["kind"] != "computed":
+            if sig.get("import_broken"):
+                sig["value"] = sig["live_value"] = None
+            elif sig["kind"] != "computed":
                 sig["value"] = sig["live_value"] = sig["start_value"]
     note_wake(state)
 
@@ -2311,7 +2564,7 @@ def graph(state, machines, count_work):
     owners = {s.casefold(): s for s in machines}
     records = {(s, key): rec for s in sorted(machines) for table in ("signals", "policies")
                for key, rec in sorted(machines[s][table].items(), key=lambda item: item[1]["name"])
-               if table == "signals" or any(rec["writes"].values())}
+               if table == "signals" or (not rec.get("import_broken") and any(rec["writes"].values()))}
     nodes = list(records)
     write_steps = sum(len(indices) for (_, key), rec in records.items() if key.startswith("p")
                       for indices in rec["writes"].values())
@@ -2334,8 +2587,11 @@ def graph(state, machines, count_work):
     names.update({node: node[1] for node in nodes if node[1].startswith("s")})
     deps = [dict() for node in nodes]
     number_users = [[] for node in nodes]
-    numeric = {i for i, rec in enumerate(records.values()) if rec.get("kind") == "counter"
-               or (rec.get("kind") == "computed" and _is_int(rec.get("initial")))}
+    numeric = {i for i, rec in enumerate(records.values())
+               if not rec.get("import_broken") and (
+                   rec.get("kind") == "counter"
+                   or (rec.get("kind") == "computed" and _is_int(rec.get("initial")))
+               )}
     boolean_ops = {"and", "or", "not", "<", "<=", ">", ">=", "==", "!=", "exists", "can_afford",
                    "flag", "has_request", "trader_open", "trader_announced", "sig_exists", "rose",
                    "monument", "project_contributed"}
@@ -2348,6 +2604,7 @@ def graph(state, machines, count_work):
     for node, rec in records.items():
         charge(1)
         seat, key = node
+        default_seat = rec.get("import_author") or seat
         todo = []
         if key.startswith("p"):
             todo.append((rec["when"], False, False))
@@ -2363,7 +2620,7 @@ def graph(state, machines, count_work):
                         positive = verb == "pulse" or (verb == "set_signal" and step[2] is True)
                         edge(node, (seat, sid), branch == "else" or not positive)
                     todo.extend((arg, True, False) for arg in step[2:])
-        elif rec["kind"] == "computed":
+        elif rec["kind"] == "computed" and not rec.get("import_broken"):
             todo.append((rec["expr"], False, True))
         while todo:
             expr, neg, result = todo.pop()
@@ -2376,9 +2633,16 @@ def graph(state, machines, count_work):
             if op in _SIGNAL_READS:
                 if op == "sig_exists":
                     continue
-                owner, name = (args if len(args) == 2 else
-                               args[0].split("/", 1) if "/" in args[0] else (seat, args[0]))
-                candidates = machines if owner == ["this_seat"] else (owners.get(owner.strip().lstrip("@").casefold()),)
+                if len(args) == 2:
+                    owner, name = args
+                else:
+                    owner, name = args[0].split("/", 1) if "/" in args[0] else (default_seat, args[0])
+                if owner == ["this_seat"]:
+                    candidates = machines
+                elif owner == ["me"]:
+                    candidates = (seat,)
+                else:
+                    candidates = (owners.get(owner.strip().lstrip("@").casefold()),)
                 for candidate in candidates:
                     charge(1)
                     sid = names.get((candidate, name))
@@ -2412,7 +2676,11 @@ def graph(state, machines, count_work):
             for src, negative in incoming.items():
                 if src in members:
                     if negative or ids[dst] in numeric:
-                        labels = ", ".join(f"{s}/{records[s, k]['name']}" for s, k in comp)
+                        labels = ", ".join(
+                            f"{s}/{records[s, k]['name']} (import {records[s, k]['import']})"
+                            if records[s, k].get("import") else f"{s}/{records[s, k]['name']}"
+                            for s, k in comp
+                        )
                         raise InvalidMachine(f"same-day loop through {labels}; use prev")
                     local[src].append(list(dst))
         plan.append([[list(node), local[ids[node]]] for node in comp])
@@ -2480,12 +2748,208 @@ def _link_patch(state, seat, changes, charge):
     m["pending_patch"] = pending
 
 
+def _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec):
+    """Validate and apply an author's updated published item to one importer's local signal/policy.
+    Raises InvalidMachine (naming the entry) if the importer's save check fails."""
+    entry, author = info["entry"], info["author"]
+    m = state["seat"][seat]["auto"]["machine"]
+    sw = state.get("switches") or {}
+    seat_limit = seat_node_budget(state)
+    if kind == "signal":
+        cand_kind = author_rec["kind"]
+        sig_label = f"computed signal {rec['name']!r} (import {entry})"
+        cand = {"id": local_id, "name": rec["name"], "kind": cand_kind, "version": rec["version"] + 1,
+                "import": entry, "import_author": author, "import_version": info["version"],
+                "import_broken": False, "import_error": ""}
+        if cand_kind == "computed":
+            expr = _copy_json(author_rec["expr"])
+            if _check_nesting(expr, R.MAX_PROGRAM_DEPTH, seat_limit):
+                raise InvalidMachine(f"{sig_label}: nesting exceeds the limit of {R.MAX_PROGRAM_DEPTH} levels")
+            try:
+                validate_expr(expr, sw, max_nodes=seat_limit)
+            except InvalidExpr as why:
+                raise InvalidMachine(f"{sig_label}: {why}") from None
+            cand["expr"] = expr
+            cand["reads_today"] = signal_references(expr, author, _CURRENT_SIGNAL_READS, me_seat=seat)
+        if "initial" in author_rec:
+            cand["initial"] = author_rec["initial"]
+        live_sigs = {**m["signals"], local_id: cand}
+        graph_cost = sum(_dependency_cost(_current_refs(sig, seat), state["seats"]) for sig in live_sigs.values()
+                         if sig["kind"] == "computed" and not sig.get("import_broken"))
+        if graph_cost > seat_limit:
+            raise InvalidMachine(f"signal dependencies exceed your daily evaluation budget (import {entry})")
+        view_m = {**m, "signals": live_sigs, "policies": dict(m["policies"]), "policy_order": list(m["policy_order"])}
+        _check_types_on(state, seat, view_m, {local_id}, set(), (), None)
+        machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
+        machines[seat] = view_m
+        graph(state, machines, lambda _: None)
+        if rec.get("kind") == cand_kind and not rec.get("import_broken"):
+            updated = dict(rec)
+        else:
+            value = cand.get("initial") if cand_kind != "computed" else None
+            updated = dict(value=value, live_value=value, prev_value=None, next_value=value,
+                           fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
+                           eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0)
+        updated.update(cand)
+        updated.pop("import_broken_version", None)
+        if cand_kind != "computed":
+            updated.pop("expr", None)
+            updated.pop("reads_today", None)
+        if "initial" not in cand:
+            updated.pop("initial", None)
+        m["signals"][local_id] = updated
+        return
+    # kind == "policy"
+    when = _copy_json(author_rec["when"])
+    do = _copy_json(author_rec["do"])
+    els = _copy_json(author_rec.get("else", []))
+    label = f"policy {rec['name']!r} (import {entry})"
+    if _check_nesting(when, R.MAX_PROGRAM_DEPTH, seat_limit):
+        raise InvalidMachine(f"{label} when: nesting exceeds the limit of {R.MAX_PROGRAM_DEPTH} levels")
+    try:
+        validate_expr(when, sw, max_nodes=seat_limit)
+    except InvalidExpr as why:
+        raise InvalidMachine(f"{label} when: {why}") from None
+    if _check_nesting(do, R.MAX_PROGRAM_DEPTH, seat_limit):
+        raise InvalidMachine(f"{label} do: nesting exceeds the limit of {R.MAX_PROGRAM_DEPTH} levels")
+    try:
+        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, branch="do", policy_label=label)
+    except InvalidMachine as why:
+        raise InvalidMachine(str(why) if entry in str(why) else f"{label}: {why}") from None
+    if _check_nesting(els, R.MAX_PROGRAM_DEPTH, seat_limit):
+        raise InvalidMachine(f"{label} else: nesting exceeds the limit of {R.MAX_PROGRAM_DEPTH} levels")
+    try:
+        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, branch="else", policy_label=label)
+    except InvalidMachine as why:
+        raise InvalidMachine(str(why) if entry in str(why) else f"{label}: {why}") from None
+    cand = {"id": local_id, "name": rec["name"], "version": rec["version"] + 1,
+            "when": when, "do": do, "else": els,
+            "import": entry, "import_author": author, "import_version": info["version"],
+            "import_broken": False, "import_error": ""}
+    cand["writes"] = write_indices(cand)
+    view_m = {**m, "signals": dict(m["signals"]), "policies": {**m["policies"], local_id: cand},
+              "policy_order": list(m["policy_order"])}
+    _check_types_on(state, seat, view_m, set(), {local_id}, (), None)
+    if any(cand["writes"].values()):
+        machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
+        machines[seat] = view_m
+        graph(state, machines, lambda _: None)
+    m["policies"][local_id] = cand
+
+
+def _activate_library(state, d, publish_patches):
+    """Apply pending publish/unpublish patches, detect author updates/deletions, sync all importers, and rebuild
+    the machine plan if anything in the library or any import changed."""
+    lib = state.get("library")
+    if lib is None:
+        return
+    lib_changed = False
+    for seat in state["seats"]:
+        pub = publish_patches.get(seat)
+        if not pub:
+            continue
+        m = state["seat"][seat]["auto"]["machine"]
+        for item_id in pub.get("remove", ()):
+            entry = f"{seat}/{item_id}"
+            info = lib.pop(entry, None)
+            if info is not None:
+                d.event("open", "library_unpublished", seat, entry=entry, kind=info["kind"], reason="removed")
+                lib_changed = True
+        for item_id in pub.get("set", ()):
+            kind = "signal" if item_id.startswith("s") else "policy"
+            table = "signals" if kind == "signal" else "policies"
+            rec = m[table].get(item_id)
+            if rec is None or rec.get("import"):
+                continue
+            entry = f"{seat}/{item_id}"
+            if entry not in lib:
+                lib[entry] = {"entry": entry, "author": seat, "id": item_id, "kind": kind,
+                              "name": rec["name"], "version": rec["version"],
+                              "published_day": d.day, "updated_day": d.day}
+                d.event("open", "library_published", seat, entry=entry, kind=kind, name=rec["name"],
+                        version=rec["version"])
+                lib_changed = True
+    updated_entries = []
+    for entry in sorted(list(lib)):
+        info = lib[entry]
+        author, item_id, kind = info["author"], info["id"], info["kind"]
+        table = "signals" if kind == "signal" else "policies"
+        rec = state["seat"][author]["auto"]["machine"][table].get(item_id)
+        if rec is None or rec.get("import"):
+            lib.pop(entry)
+            d.event("open", "library_unpublished", author, entry=entry, kind=kind, reason="deleted")
+            lib_changed = True
+        elif rec["version"] != info["version"]:
+            info["version"] = rec["version"]
+            info["name"] = rec["name"]
+            info["updated_day"] = d.day
+            updated_entries.append(entry)
+            lib_changed = True
+    synced_importers = {}
+    for kind, table in (("signal", "signals"), ("policy", "policies")):
+        for seat in state["seats"]:
+            m = state["seat"][seat]["auto"]["machine"]
+            ids = sorted(m["signals"], key=_sig_num) if kind == "signal" else list(m["policy_order"])
+            for local_id in ids:
+                rec = m[table].get(local_id)
+                if rec is None or "import" not in rec:
+                    continue
+                entry, author = rec["import"], rec["import_author"]
+                info = lib.get(entry)
+                if info is None:
+                    if rec.get("import_broken") and rec.get("import_broken_version") is None:
+                        continue
+                    author_item_id = entry.split("/", 1)[1]
+                    author_still_has = author_item_id in state["seat"][author]["auto"]["machine"][table]
+                    reason = f"library entry {entry} was {'removed' if author_still_has else 'deleted'}"
+                    rec["import_broken"] = True
+                    rec["import_error"] = reason
+                    rec["import_broken_version"] = None
+                    rec["version"] = rec.get("version", 0) + 1
+                    if kind == "signal":
+                        rec.update(broken=True, error=reason, value=None, live_value=None, next_value=None)
+                    d.event("open", "library_broken", seat, entry=entry, author=author, local_id=local_id,
+                            name=rec["name"], kind=kind, reason=reason)
+                    _note_import_problem(m, local_id, rec["name"], d.day, entry, reason)
+                    lib_changed = True
+                elif (rec.get("import_version") != info["version"]
+                      or (rec.get("import_broken") and rec.get("import_broken_version") != info["version"])):
+                    author_rec = state["seat"][author]["auto"]["machine"][table].get(info["id"])
+                    try:
+                        _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec)
+                        importers = synced_importers.setdefault(entry, [])
+                        if seat not in importers:
+                            importers.append(seat)
+                    except (InvalidMachine, InvalidExpr) as why:
+                        msg = str(why)
+                        reason = (msg if entry in msg else f"{entry}: {msg}")[:200]
+                        rec["import_broken"] = True
+                        rec["import_error"] = reason
+                        rec["import_version"] = info["version"]
+                        rec["import_broken_version"] = info["version"]
+                        rec["version"] = rec.get("version", 0) + 1
+                        if kind == "signal":
+                            rec.update(broken=True, error=reason, value=None, live_value=None, next_value=None)
+                        d.event("open", "library_broken", seat, entry=entry, author=author, local_id=local_id,
+                                name=rec["name"], kind=kind, reason=reason)
+                        _note_import_problem(m, local_id, rec["name"], d.day, entry, reason)
+                    lib_changed = True
+    for entry in sorted(set(updated_entries) | set(synced_importers)):
+        info = lib[entry]
+        d.event("open", "library_updated", info["author"], entry=entry, kind=info["kind"], name=info["name"],
+                version=info["version"], importers=synced_importers.get(entry, []))
+    if lib_changed:
+        state["machine_plan"] = graph(state, {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]},
+                                      lambda _: None)
+
+
 def activate(state, d):
-    """Morning activation of pending machine patches (signals, policies, reserves) for every seat in fixed seat order."""
+    """Morning activation of pending machine patches (signals, policies, reserves, publish) for every seat in fixed seat order."""
     if not A.on(state, "machines"):
         return
     if "pending_machine_plan" in state:
         state["machine_plan"] = state.pop("pending_machine_plan")
+    publish_patches = {}
     for seat in state["seats"]:
         m = state["seat"][seat]["auto"].get("machine")
         if not m or not m["pending_patch"]:
@@ -2493,13 +2957,21 @@ def activate(state, d):
         patch = m["pending_patch"]
         m["pending_patch"] = None
         if "signals" in patch:
-            apply_signal_patch(state, seat, patch["signals"])
+            imported = []
+            apply_signal_patch(state, seat, patch["signals"], imported_out=imported)
             d.event("open", "settings_changed", seat, which="machine_signals",
                     version=m["next_sig"] - 1, accepted=True, reason="")
+            for sid, rec in imported:
+                d.event("open", "library_imported", seat, entry=rec["import"], author=rec["import_author"],
+                        local_id=sid, name=rec["name"], kind="signal", version=rec["import_version"])
         if "policies" in patch:
-            apply_policies_patch(state, seat, patch["policies"])
+            imported = []
+            apply_policies_patch(state, seat, patch["policies"], imported_out=imported)
             d.event("open", "settings_changed", seat, which="machine_policies",
                     version=m["next_policy"] - 1, accepted=True, reason="")
+            for pid, rec in imported:
+                d.event("open", "library_imported", seat, entry=rec["import"], author=rec["import_author"],
+                        local_id=pid, name=rec["name"], kind="policy", version=rec["import_version"])
         if "reserves" in patch:
             for g, q in patch["reserves"].items():
                 if q == 0:
@@ -2508,6 +2980,10 @@ def activate(state, d):
                     m["reserves"][g] = q
             d.event("open", "settings_changed", seat, which="machine_reserves",
                     version=d.day, accepted=True, reason="")
+        if "publish" in patch:
+            publish_patches[seat] = patch["publish"]
+    if state.get("library") is not None:
+        _activate_library(state, d, publish_patches)
 
 
 # ---------------------------------------------------------------- M4: machine policies
@@ -2787,10 +3263,18 @@ def validate_policies_patch(state, seat, patch, charge=None, max_depth=R.MAX_PRO
     for item in raw_set:
         if not isinstance(item, dict):
             raise InvalidMachine("each entry in policies.set must be an object")
+        is_import = "import" in item
+        if is_import:
+            bad_keys = sorted(set(item) - {"import", "id", "name"})
+            if bad_keys:
+                raise InvalidMachine(f"imported policy cannot set {bad_keys}; use only 'import', optional 'id' and 'name'")
+            entry, author, _, author_rec = _resolve_library_import(state, item["import"], "policy")
+        else:
+            entry = author = author_rec = None
         raw_id, raw_name = _patch_identity(item, m["policies"], live, names, "policy")
         if raw_name is not None and (not isinstance(raw_name, str) or not SIG_NAME_RE.fullmatch(raw_name)):
             raise InvalidMachine(f"invalid policy name {raw_name!r}")
-        target_pid = raw_id if raw_id is not None else names.get(raw_name)
+        target_pid = raw_id if raw_id is not None else (names.get(raw_name) if raw_name is not None else None)
         if target_pid is None:
             target_pid = f"p{next_policy}"
             next_policy += 1
@@ -2801,36 +3285,56 @@ def validate_policies_patch(state, seat, patch, charge=None, max_depth=R.MAX_PRO
             is_new = False
         if raw_name is not None and POLICY_ID_RE.fullmatch(raw_name) and (is_new or live[target_pid]["name"] != raw_name):
             raise InvalidMachine(f"policy name {raw_name!r} is reserved for engine IDs")
-        name = raw_name if raw_name is not None else (live[target_pid]["name"] if not is_new else target_pid)
+        if raw_name is not None:
+            name = raw_name
+        elif not is_new:
+            name = live[target_pid]["name"]
+        elif is_import:
+            name = _default_import_name(author_rec["name"], target_pid, POLICY_ID_RE, live, names)
+        else:
+            name = target_pid
         collision = name if name in live else names.get(name)
         if collision is not None and collision != target_pid:
             raise InvalidMachine(f"policy name {name!r} collides with existing policy {collision}")
         if not is_new:
             names.pop(live[target_pid]["name"])
         names[name] = target_pid
-        when = item.get("when", True)
+        src_item = author_rec if is_import else item
+        when = _copy_json(src_item.get("when", True)) if is_import else src_item.get("when", True)
         seat_limit = seat_node_budget(state)
-        label = f"policy {name!r}"
+        label = f"policy {name!r}" + (f" (import {entry})" if is_import else "")
         if _check_nesting(when, max_depth, seat_limit):
             raise InvalidMachine(f"{label} when: nesting exceeds the limit of {max_depth} levels")
         try:
             validate_expr(when, sw, max_nodes=seat_limit, charge=charge)
         except InvalidExpr as why:
             raise InvalidMachine(f"{label} when: {why}") from None
-        do = item.get("do")
+        do = _copy_json(src_item.get("do")) if is_import else src_item.get("do")
         if _check_nesting(do, max_depth, seat_limit):
             raise InvalidMachine(f"{label} do: nesting exceeds the limit of {max_depth} levels")
-        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge,
-                             branch="do", policy_label=label)
-        els = item.get("else", [])
+        try:
+            validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge,
+                                 branch="do", policy_label=label)
+        except InvalidMachine as why:
+            if is_import and entry not in str(why):
+                raise InvalidMachine(f"{label}: {why}") from None
+            raise
+        els = _copy_json(src_item.get("else", [])) if is_import else src_item.get("else", [])
         if els is None:
             els = []
         if _check_nesting(els, max_depth, seat_limit):
             raise InvalidMachine(f"{label} else: nesting exceeds the limit of {max_depth} levels")
-        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge,
-                             branch="else", policy_label=label)
+        try:
+            validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge,
+                                 branch="else", policy_label=label)
+        except InvalidMachine as why:
+            if is_import and entry not in str(why):
+                raise InvalidMachine(f"{label}: {why}") from None
+            raise
         live[target_pid] = {"id": target_pid, "name": name}
         record = {"target": None if is_new else target_pid, "name": name, "when": when, "do": do, "else": els}
+        if is_import:
+            record.update({"import": entry, "import_author": author, "import_version": author_rec["version"]})
         record["writes"] = write_indices(record)
         sets.append(record)
 
@@ -2849,7 +3353,7 @@ def validate_policies_patch(state, seat, patch, charge=None, max_depth=R.MAX_PRO
     return {"remove": removes, "set": sets, "order": norm_order}
 
 
-def apply_policies_patch(state, seat, patch):
+def apply_policies_patch(state, seat, patch, imported_out=None):
     m = state["seat"][seat]["auto"]["machine"]
     policies, order = m["policies"], m["policy_order"]
     for pid in patch.get("remove", ()):
@@ -2862,10 +3366,20 @@ def apply_policies_patch(state, seat, patch):
             pid = f"p{m['next_policy']}"
             m["next_policy"] += 1
             order.append(pid)
+        old = policies.get(pid, {})
         record = {k: v for k, v in item.items() if k != "target"}
         if "writes" not in record:
             record["writes"] = write_indices(record)
-        policies[pid] = {**record, "id": pid, "version": policies.get(pid, {}).get("version", 0) + 1}
+        if "import" in record:
+            is_new_imp = old.get("import") != record["import"] or old.get("import_broken")
+            record.setdefault("import_broken", False)
+            record.setdefault("import_error", "")
+        else:
+            is_new_imp = False
+        rec = {**record, "id": pid, "version": old.get("version", 0) + 1}
+        policies[pid] = rec
+        if imported_out is not None and is_new_imp:
+            imported_out.append((pid, rec))
     if patch.get("order") is not None:
         listed = [pid for pid in patch["order"] if pid in policies]
         m["policy_order"] = listed + [pid for pid in order if pid not in listed]
@@ -2972,6 +3486,19 @@ def _note_problem(m, pid, name, day, entry, first):
         group["first"][first] = group["first"].get(first, 0) + 1
 
 
+def _note_import_problem(m, local_id, name, day, entry, reason):
+    """Record a broken library import in `m["problems"]["groups"]`, naming the entry and reason."""
+    key = f"import:{entry}"
+    problems = m.setdefault("problems", {"groups": [], "budget": []})
+    group = next((g for g in problems["groups"] if g["pid"] == local_id and g["key"] == key), None)
+    if group is None:
+        group = {"pid": local_id, "key": key, "kind": "import", "entry": entry, "days": [], "first": {}}
+        problems["groups"].append(group)
+    group.update(name=name, reason=reason)
+    if not group["days"] or group["days"][-1] != day:
+        group["days"].append(day)
+
+
 def _got_there_first(d, seat, verb, args, reason):
     """Who took what this step needed earlier today: an order's or the castle's last need, or a trader's last
     purchases. The engine knows it from today's events; otherwise None."""
@@ -3023,11 +3550,11 @@ def restore_wake(state, seat):
         m["problems"] = {"groups": shown.get("groups", []), "budget": shown.get("budget", [])}
 
 
-def _context(state, seat, m, allowances, reader):
+def _context(state, seat, m, allowances, reader, signal_owner=None):
     left, halls = allowances[seat]
     return EvalContext(state, seat, budget=seat_node_budget(state) - m["nodes_used"],
                        actions_left=left, hall_actions=halls, reserves=m["reserves"],
-                       read_signal=reader, trace_reads=True)
+                       read_signal=reader, trace_reads=True, signal_owner=signal_owner)
 
 
 def _settle(d, allowances):
@@ -3073,9 +3600,30 @@ def _settle(d, allowances):
     def attempt(node, final):
         seat, key = node
         m = machines[seat]
-        ctx = _context(state, seat, m, allowances, reader)
         is_policy = key.startswith("p")
         rec = m["policies" if is_policy else "signals"][key]
+        if rec.get("import_broken"):
+            err = (rec.get("import_error") or f"import {rec.get('import', '')} is broken")[:200]
+            if is_policy:
+                d.event("policies", "policy_evaluated", seat, policy=f"{seat}/{key}", name=rec["name"],
+                        version=rec["version"], matched=False, reason=err, eval_nodes=0, reads=[])
+                hist = m["history"].setdefault(key, [])
+                hist.append({"day": d.day, "outcome": "broken", "reason": err})
+                m["history"][key] = [h for h in hist if h["day"] > d.day - 3][-6:]
+                _note_import_problem(m, key, rec["name"], d.day, rec["import"], err)
+                decided.add(node)
+                return False
+            before = rec["value"]
+            rec.update(value=None, live_value=None, next_value=None, broken=True, error=err,
+                       rose=False, cycle_fallback=False)
+            rec["eval_eid"] = d.event("policies", "signal_evaluated", seat, signal=f"{seat}/{key}",
+                                      name=rec["name"], kind=rec["kind"], version=rec["version"],
+                                      value=False, number=None, rose=False, prev_value=rec["prev_value"],
+                                      broken=True, error=err, eval_nodes=0, reads=[])
+            _note_import_problem(m, key, rec["name"], d.day, rec["import"], err)
+            decided.add(node)
+            return before is not None
+        ctx = _context(state, seat, m, allowances, reader, signal_owner=rec.get("import_author"))
         if is_policy and key in m["paused"]:
             _record_policy_history(m, key, d.day, {"outcome": "paused", "reason": "paused today"})
             decided.add(node)
@@ -3215,7 +3763,7 @@ def _settle(d, allowances):
     for seat in sorted(machines):
         policies = machines[seat]["policies"]
         for key in sorted(policies, key=lambda k: policies[k]["name"]):
-            if not any(policies[key]["writes"].values()):
+            if policies[key].get("import_broken") or not any(policies[key]["writes"].values()):
                 attempt((seat, key), True)
     note_breaks(state, d.day)
     return queued, reader
@@ -3492,8 +4040,9 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             outflow_val = 0
             first = None
             is_program = stop > 0 and _has_program_steps(steps[:stop])
+            sig_owner = m["policies"][pid].get("import_author")
             if not is_program:
-                ctx = _context(snapshot, seat, m, allowances, reader)
+                ctx = _context(snapshot, seat, m, allowances, reader, signal_owner=sig_owner)
                 for idx in range(stop):
                     step = steps[idx]
                     verb = step[0].strip().lower()
@@ -3544,7 +4093,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             # Program steps: iterative execution against live state
             ctx = EvalContext(state, seat, budget=seat_node_budget(state) - m["nodes_used"],
                               actions_left=actions_left, hall_actions=hall_extra, reserves=reserves,
-                              read_signal=reader, trace_reads=True, vars={})
+                              read_signal=reader, trace_reads=True, vars={}, signal_owner=sig_owner)
             env = ctx.vars
             loops_by_path = {}
             steps_attempted = steps_ok
@@ -3811,13 +4360,33 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
 
 # ---------------------------------------------------------------- M5: introspection helpers for wake & observer
 
+def library_importers(state):
+    """Return `{entry: [seats...]}` of seats holding an active (non-broken) import of each library entry, in seat order."""
+    out = {entry: [] for entry in (state.get("library") or {})}
+    if not out:
+        return out
+    for seat in state["seats"]:
+        m = state["seat"][seat]["auto"].get("machine")
+        if not m:
+            continue
+        for table in ("signals", "policies"):
+            for rec in m[table].values():
+                entry = rec.get("import")
+                if entry in out and not rec.get("import_broken") and seat not in out[entry]:
+                    out[entry].append(seat)
+    return out
+
+
 def _policy_signal_refs(policy, seat):
     """Collect signal references from a policy's conditions and actions (including nested program steps)."""
-    refs = signal_references(policy["when"], seat)
+    if policy.get("import_broken"):
+        return []
+    default_seat = policy.get("import_author") or seat
+    refs = signal_references(policy["when"], default_seat, me_seat=seat)
     for branch in ("do", "else"):
         for step in policy.get(branch, ()):
             for expr in _step_exprs(step):
-                refs.extend(signal_references(expr, seat))
+                refs.extend(signal_references(expr, default_seat, me_seat=seat))
     return refs
 
 
@@ -3833,8 +4402,8 @@ def external_refs_of_seat(state, seat):
     all_refs = []
     for sid in sorted(m["signals"], key=_sig_num):
         sig = m["signals"][sid]
-        if sig["kind"] == "computed":
-            all_refs.extend(signal_references(sig["expr"], seat))
+        if sig["kind"] == "computed" and not sig.get("import_broken"):
+            all_refs.extend(signal_references(sig["expr"], sig.get("import_author") or seat, me_seat=seat))
     for pid in m["policy_order"]:
         policy = m["policies"].get(pid)
         if policy:
@@ -3879,8 +4448,8 @@ def reader_index(state):
             continue
         for other_sid in sorted(m["signals"], key=_sig_num):
             sig = m["signals"][other_sid]
-            if sig["kind"] == "computed":
-                add(signal_references(sig["expr"], s), f"{s}/{other_sid}")
+            if sig["kind"] == "computed" and not sig.get("import_broken"):
+                add(signal_references(sig["expr"], sig.get("import_author") or s, me_seat=s), f"{s}/{other_sid}")
         for pid in m["policy_order"]:
             policy = m["policies"].get(pid)
             if policy:

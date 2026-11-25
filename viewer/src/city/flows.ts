@@ -25,7 +25,7 @@
 import type { ObserverEvent } from "../events.gen";
 import { agentName } from "../names";
 import type { Anchors, Point } from "./frame";
-import { idHash } from "./looks";
+import { idHash, MONUMENT_LOOKS, monumentName } from "./looks";
 
 export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
   | "payout" | "sale";
@@ -110,6 +110,12 @@ export interface DayFlows {
 
 /** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
 export const SETTLE = 0.9;
+
+// What a delivery to the castle is for: one of its orders, its next level ("castle"), or a monument (E11).
+const forWhat = (order: string | null | undefined) => order === "castle" ? "for the castle's next level"
+  : order && MONUMENT_LOOKS[order] ? `for the ${monumentName(order).toLowerCase()}` : `for order ${order ?? "?"}`;
+const unfinished = (order: string | null | undefined) => order === "castle" ? "the castle's works were not finished"
+  : order && MONUMENT_LOOKS[order] ? `the ${monumentName(order).toLowerCase()} was not finished` : `order ${order ?? "?"} expired`;
 
 /** How many phases have happened at a clock value (0 to the number of phases): a phase counts once it has settled. */
 export const appliedAt = (clock: number, phaseCount: number): number =>
@@ -277,8 +283,8 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`;
       const sender = `${agentName(e.seat)}${by === "policy" ? "'s policy" : ""}`;
       told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
-        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
-        : kind === "escrow_out" ? { text: `the castle → ${agentName(e.seat)} · returns ${amount} (order ${order ?? "?"} expired)`, from: "plaza", to: e.seat, phase: e.phase, by: "agent", order: order ?? undefined }
+        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} ${forWhat(order)}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
+        : kind === "escrow_out" ? { text: `the castle → ${agentName(e.seat)} · returns ${amount} (${unfinished(order)})`, from: "plaza", to: e.seat, phase: e.phase, by: "agent", order: order ?? undefined }
         : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
     }
     const flow: Pending = { kind, item, qty: Math.abs(qty), from, to, lift, way, told };

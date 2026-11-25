@@ -44,6 +44,7 @@ PUBLIC_EVENTS = {
     "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "machine_work", "signal_conflict", "wake_scheduled",
     "policy_evaluated", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
     "monument_opened", "monument_progressed", "monument_completed", "monument_refunded",
+    "library_published", "library_unpublished", "library_imported", "library_updated", "library_broken",
 }
 
 
@@ -115,6 +116,7 @@ def snapshot(state):
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
             **({"castle": state["castle"]} if "castle" in state else {}),
             **({"monuments": state["monuments"]} if "monuments" in state else {}),
+            **({"library": state["library"]} if "library" in state else {}),
             **({"compute_surplus": surplus} if surplus is not None else {})}
 
 
@@ -236,6 +238,8 @@ def complexity(snap):
         if m:
             out["signals"] += len(m.get("signals", {}))
             out["policies"] += len(m.get("policies", {}))
+            out["adopted"] += sum("import" in x for x in list(m.get("signals", {}).values())
+                                  + list(m.get("policies", {}).values()))
             out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("policies"))
         else:
             out["seats"] += bool(a["signals"] or a["policies"])

@@ -150,6 +150,13 @@ MANUAL_EXAMPLES = {
         "when": ["sig", "room_for_houses"],
         "do": [["for", "i", ["range", ["sig", "housing_starts"]], [["try", [["build", "house"]]]]]],
     },
+    "lib_policy": {
+        "name": "sell_wine",
+        "when": ["and", ["exists", ["best_trader", "wine"]], [">", ["stock", "wine"], 0]],
+        "do": [["sell", ["best_trader", "wine"], "wine", ["min", ["stock", "wine"], ["trader_avail", "wine"]]]],
+    },
+    "lib_publish": {"set": ["sell_wine"]},
+    "lib_import": {"import": "Agent-2/p1"},
 }
 
 
@@ -246,8 +253,8 @@ completes at the close when its bill is met, adding its reference value to the c
 - Level 1 unlocks "guild hall" (same costs, slots and upkeep as a processor; build with ["build", "guild hall"]). Each
   worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
   so a policy cannot move workers in and out the same day).
-- Level 2 unlocks "winery" (a processor: same costs, slots and upkeep as every processor; build with ["build", "winery"])
-  and the level-2 monuments below. A winery turns 1 grain and 1 furniture into 1 wine (reference price {R.PRICE['wine']}),
+- Level 2 unlocks "winery" (a processor: same costs, slots and upkeep as every processor; build with ["build", "winery"]),
+  the shared library (see THE LANGUAGE), and the level-2 monuments below. A winery turns 1 grain and 1 furniture into 1 wine (reference price {R.PRICE['wine']}),
   up to RATE per staffed worker, limited by the scarcer input. Traders do not buy wine.
 - Level 3 completes the castle's third stage.
 
@@ -284,6 +291,31 @@ def _manual_machines(sw):
     castle_target = '|"castle"|"market"|"tavern"' if castle_on else ('|"castle"' if halls_on else "")
     market_note = "; while the market stands, give, take and fill cost 0" if castle_on else ""
     tavern_note = " (also sees the tavern for wine once built)" if castle_on else ""
+    sig_me = ', ["me"]' if castle_on else ""
+    library_rules = (
+        '\n- Shared library (available once castle level 2 is complete; refused before):\n'
+        '  Publish your own signals or policies with "settings.machine.publish": {"set": [ids_or_names], "remove": [ids_or_names]}\n'
+        '  (free; starts tomorrow). A published item becomes a library entry under its engine ID ("Agent-2/p7", "Agent-2/s3").\n'
+        '  Import an entry with {"import": "Agent-2/p7"} in policies.set or {"import": "Agent-2/s3"} in signals.set (with optional\n'
+        '  local "name" or "id"). It gets its own local ID and runs the author\'s current version in your program: ["me"], stock,\n'
+        '  actions, reserves and evaluation budget are yours. Signal reads in an imported item resolve as written by the author: a\n'
+        '  read of the author\'s own signal by bare name (such as ["sig", "name"]) means the author\'s signal (Agent-2/name), so an\n'
+        '  imported item reads the same signals for every importer unless it uses ["me"]-relative reads (such as\n'
+        '  ["sig", ["me"], "name"]). Signal writes in an imported policy write the importer\'s own signals of that name; if the\n'
+        '  importer has none, the save is refused. When the author updates a published item, every importer runs the new version\n'
+        '  from the next day (the importer\'s save check reruns on it; if it fails, the import becomes BROKEN with a Problems line\n'
+        '  naming the entry and reason). When the author removes an item from the library or deletes it, imports become BROKEN,\n'
+        '  like reads of a deleted signal. Once castle level 2 is complete, a LIBRARY line in the wake lists entries by name,\n'
+        '  author and importer count; read full code with {"read": [author]}.'
+        if castle_on else ""
+    )
+    lib_num = 9 if sw.get("sleep") else 8
+    lib_example = (
+        f'\n{lib_num}. Sharing a policy through the library (from castle level 2). Agent-2 saves {j["lib_policy"]} '
+        f'(engine ID p1) and publishes it with "settings.machine.publish": {j["lib_publish"]}. Another agent imports it '
+        f'in "policies.set" with {j["lib_import"]}, running Agent-2\'s current version on its own wine stock and actions.'
+        if castle_on else ""
+    )
     taken = ["the order"] + (["the castle's need"] if halls_on else []) \
         + (["the trader's quota"] if sw.get("traders", "off") != "off" else [])   # only what this game has
     taken_what = taken[0] if len(taken) == 1 else ", ".join(taken[:-1]) + " or " + taken[-1]
@@ -356,7 +388,7 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   ["inbox", tag, good], ["inbox_from", agent|"any", tag, good].
 - Signals (your own or any other agent's, by "Agent-2/s1", "Agent-2/name", or 2-arg [op, agent, name]):
   ["sig", ref], ["prev", ref] (yesterday's value), ["rose", ref], ["sig_exists", ref].
-  Write the ID or name as literal text. In the two-argument form use a literal agent name or ["this_seat"].
+  Write the ID or name as literal text. In the two-argument form use a literal agent name{sig_me} or ["this_seat"].
   To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
 - Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
 - Variables (inside policy do/else): ["var", name] reads a variable set earlier in the same firing by let or by an
@@ -395,7 +427,7 @@ The engine assigns policy IDs. Refer to a policy by its name or ID.
   refusal, or when economic actions run out (recorded once, not once per pass).
 - Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
   would cross reserves, and clamp deliver/sell to stock above reserve.
-- Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).
+- Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).{library_rules}
 
 HOW THE ENGINE RUNS PROGRAMS. Manual actions run first. The engine takes one snapshot of the economy. Policies and
 signals then settle across all agents' programs. A policy fires at most once a day. Its else runs only when no remaining
@@ -435,7 +467,7 @@ count passes {j["half"]}.
 6. A compute request. Agent-2 sets a latch "need_compute". Agent-1's policy {j["fund_a2"]} sends credits from
 Agent-1's balance.
 7. A housing ladder in one policy. Computed signals {j["room_for_houses"]} and {j["housing_starts"]} decide whether and
-how many houses to start, and one policy loops over them: {j["house_starts"]}.{failing}""")
+how many houses to start, and one policy loops over them: {j["house_starts"]}.{failing}{lib_example}""")
 
 
 def _manual_automation(sw):
@@ -926,11 +958,21 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
     settled = sig.get("yesterday", sig)
     pub = f"{owner}/{sid}" if external else sid
-    head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
-    if sig["broken"]:
-        val_part = f"BROKEN ({sig['error']})"
+    pub_tag = ", published" if f"{owner}/{sid}" in (state.get("library") or {}) else ""
+    if sig.get("import"):
+        if sig.get("import_broken"):
+            head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [import {sig['import']} BROKEN]"
+            val_part = f"BROKEN ({sig.get('import_error') or sig['error']})"
+        else:
+            head = (f"{'external ' if external else ''}signal {pub} ({sig['name']}) "
+                    f"[import {sig['import']} v{sig.get('import_version', 1)}; {sig['kind']} v{sig['version']}]")
+            val_part = f"BROKEN ({sig['error']})" if sig["broken"] else _fmt_val(settled["value"])
     else:
-        val_part = _fmt_val(settled["value"])
+        head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}{pub_tag}]"
+        if sig["broken"]:
+            val_part = f"BROKEN ({sig['error']})"
+        else:
+            val_part = _fmt_val(settled["value"])
     parts = [f"{head} = {val_part}"]
     if settled["prev_value"] is not None:
         parts.append(f"prev={_fmt_val(settled['prev_value'])}")
@@ -938,7 +980,7 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
         parts.append("ROSE")
     if sig["kind"] != "computed" and sig["last_write_day"]:
         parts.append(f"written d{sig['last_write_day']}")
-    if sig["kind"] == "computed" and not external:
+    if sig["kind"] == "computed" and not external and not sig.get("import"):
         parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
     if not external:
         readers = M.downstream_readers(state, owner, sid, readers)
@@ -966,9 +1008,6 @@ def machine_policy_line(state, seat, pid):
     m = state["seat"][seat]["auto"]["machine"]
     r = m["policies"][pid]
     day = state["day"]
-    when_s = json.dumps(r["when"], separators=(",", ":"))
-    do_s = json.dumps(r["do"], separators=(",", ":"))
-    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
     hist_by_day = {h["day"]: h for h in m["history"].get(pid, []) if day - 3 <= h["day"] < day}
     window = list(range(max(1, day - 3), day))
     if window:
@@ -987,7 +1026,15 @@ def machine_policy_line(state, seat, pid):
         h_s = "; last 3d: " + ", ".join(parts)
     else:
         h_s = "; not fired yet"
-    return f"policy {pid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
+    if r.get("import"):
+        if r.get("import_broken"):
+            return f"policy {pid} ({r['name']}) [import {r['import']} BROKEN: {r.get('import_error') or 'broken'}]{h_s}"
+        return f"policy {pid} ({r['name']}) [import {r['import']} v{r.get('import_version', 1)}]{h_s}"
+    pub_tag = ", published" if f"{seat}/{pid}" in (state.get("library") or {}) else ""
+    when_s = json.dumps(r["when"], separators=(",", ":"))
+    do_s = json.dumps(r["do"], separators=(",", ":"))
+    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
+    return f"policy {pid} ({r['name']}) [v{r['version']}{pub_tag}]: when={when_s}; do={do_s}{els_s}{h_s}"
 
 
 FREE_LOOKUPS_PER_WAKE = M.FREE_LOOKUPS_PER_WAKE
@@ -1077,8 +1124,11 @@ def machine_problem_lines(state, seat):
     out = [f"{head}:"]
     for g in sorted(groups, key=lambda g: (g["days"][0], g["name"], g["key"])):
         n = len(g["days"])
-        line = (f"{g['name']} ({g['pid']}): refused {'once' if n == 1 else f'{n} times'} ({_days_text(g['days'])}): "
-                f"{g['reason']}")
+        if g.get("kind") == "import":
+            line = f"{g['name']} ({g['pid']}, import {g['entry']}): BROKEN ({_days_text(g['days'])}): {g['reason']}"
+        else:
+            line = (f"{g['name']} ({g['pid']}): refused {'once' if n == 1 else f'{n} times'} ({_days_text(g['days'])}): "
+                    f"{g['reason']}")
         if g["first"]:
             line += "; " + ", ".join(f"{who} got there first on {k} of those days" if n > 1 else f"{who} got there first"
                                      for who, k in sorted(g["first"].items(), key=lambda kv: (-kv[1], kv[0])))
@@ -1108,9 +1158,31 @@ def _policies_text(n):
     return f"{n} {'policy' if n == 1 else 'policies'}"
 
 
+def machine_library_line(state):
+    """E11: single-line summary of the settlement library (names, author, and importer count only)."""
+    lib = state.get("library") or {}
+    if not lib:
+        return "LIBRARY: none"
+    importers = M.library_importers(state)
+    seat_idx = {s: i for i, s in enumerate(state["seats"])}
+    order = sorted(
+        lib.values(),
+        key=lambda e: (seat_idx.get(e["author"], 999999), 0 if e["kind"] == "signal" else 1,
+                       int(e["id"][1:]) if e["id"][1:].isdigit() else 999999, e["entry"]),
+    )
+    parts = []
+    for info in order:
+        n = len(importers.get(info["entry"], ()))
+        parts.append(f"{info['entry']} ({info['name']}, {info['kind']} by {info['author']}, "
+                     f"{n} {'importer' if n == 1 else 'importers'})")
+    return "LIBRARY: " + "; ".join(parts)
+
+
 def _machine_catalog(state, sec, authors):
     """E10 (the owner, 2026-11-24): other agents' signals in full lines while they fit, then every remaining signal
     by name, one line per agent. The names are never left out; a lookup shows the details."""
+    if A.on(state, "castle") and M._castle_level(state) >= 2:
+        sec.add(machine_library_line(state), force=True)
     entries = []                                    # (owner, signal name or None for the policy count, full line, key)
     for s in authors:
         mm = state["seat"][s]["auto"]["machine"]
@@ -1358,6 +1430,8 @@ def render(state, seat, history=()):
                 catalog = (sec, m_authors[start:] + m_authors[:start])
                 _machine_catalog(state, sec, catalog[1])
             else:
+                if A.on(state, "castle") and M._castle_level(state) >= 2:
+                    sec.add(machine_library_line(state), force=True)
                 sec.add("no other agent has machine signals or policies yet")
         else:
             authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]

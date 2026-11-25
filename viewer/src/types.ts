@@ -128,6 +128,8 @@ export interface Snapshot {
   /** E10 guild_halls: the castle's level and its level-1 works (the bill, what was delivered, each seat's share). */
   castle?: { level: number; bill: Record<string, number>; delivered: Record<string, number>;
     escrow: Record<string, Record<string, number>>; book_value: number };
+  /** E11 castle: the monuments under way (one project per kind) and the ones built, in the order they were built. */
+  monuments?: { projects: Record<string, MonumentProject>; built: MonumentBuilt[] };
   /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
   phases?: Record<string, Record<string, { money: number; stock: Record<string, number> }>>;
 }
@@ -174,3 +176,11 @@ export interface ComputeSummary {
   per_seat: Record<string, { attempts: number; accepted: number; failed: number; seconds: number; cost_usd: number;
     input_tokens: number; output_tokens: number; reasoning_tokens: number; backend_retries: number }>;
 }
+
+/** A monument under way: who opened it and when, its bill, what has been delivered, and each contributor's share. */
+export interface MonumentProject {
+  kind: string; opened_day: number; opener: string; bill: Record<string, number>; delivered: Record<string, number>;
+  escrow: Record<string, Record<string, number>>; contributors: string[];
+}
+/** A finished monument. `owner` is the agent that opened it (the great house is its own). */
+export interface MonumentBuilt { kind: string; completed_day: number; book_value: number; contributors: string[]; owner: string }

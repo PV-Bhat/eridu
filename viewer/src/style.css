@@ -238,6 +238,7 @@ select, input { font: inherit; color: inherit; background: var(--raised); border
 .prog-signals td.num, .acts-table td.num { font-family: var(--serif); }
 .prog-policies tr.fired td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
 .prog-policies tr.paused { opacity: 0.6; }
+.prog-policies .loop, .policies .loop { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .programs tr.deleted { color: var(--faint); }
 .programs tr.today td { background: color-mix(in srgb, var(--gold) 10%, transparent); }
 .mono { font-family: var(--mono); font-size: 12px; }

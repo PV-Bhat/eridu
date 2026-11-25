@@ -1197,6 +1197,156 @@
         }
       }
     },
+    "library_published": {
+      "required": [
+        "entry",
+        "kind",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "library_unpublished": {
+      "required": [
+        "entry",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "removed",
+            "deleted"
+          ]
+        }
+      }
+    },
+    "library_imported": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "version"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "library_updated": {
+      "required": [
+        "entry",
+        "kind",
+        "name",
+        "version",
+        "importers"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "importers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "library_broken": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "settings_changed": {
       "required": [
         "which",

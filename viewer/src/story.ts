@@ -42,6 +42,19 @@ export function story(data: RunData, day: number): Line[] {
   const failed = cells.filter(([, c]) => c?.cell === "failed").map(([s]) => s);
   if (failed.length) lines.push({ parts: [...names(failed), failed.length > 1 ? " could not take their turn." : " could not take its turn."], tone: "problem" });
 
+  // the castle and the monuments (E11): a level reached, a monument finished, work toward one
+  const now = snaps[day], then = snaps[day - 1];
+  if (now?.castle && then?.castle && now.castle.level > then.castle.level) {
+    lines.push({ parts: [`The castle reached level ${now.castle.level}.`], tone: "event" });
+  }
+  const finished = (now?.monuments?.built ?? []).slice(then?.monuments?.built.length ?? 0);
+  for (const b of finished.slice(0, 1)) lines.push({ parts: [`The agents finished the ${b.kind}.`], tone: "event" });
+  const worked = Object.values(now?.monuments?.projects ?? {}).filter((p) =>
+    Object.values(p.delivered).reduce((a, q) => a + q, 0) > Object.values(then?.monuments?.projects[p.kind]?.delivered ?? {}).reduce((a, q) => a + q, 0));
+  if (worked.length && lines.length < 3) {
+    lines.push({ parts: [`Agents delivered goods to the ${worked[0]!.kind}${worked.length > 1 ? ` and ${worked.length - 1} more monument${worked.length > 2 ? "s" : ""}` : ""}.`], tone: "event" });
+  }
+
   for (const [s, c] of cells) {
     if (lines.length >= 3) break;
     if ((c?.cell === "woke-policy-message" || c?.cell === "woke-manual-message") && c.wake?.by) {

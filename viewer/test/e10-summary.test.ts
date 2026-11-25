@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allocationRows } from "../src/compute";
 import type { ObserverEvent } from "../src/events.gen";
-import { firingsOf, summarize, trace } from "../src/network/summary";
+import { firingsOf, loopWords, summarize, trace } from "../src/network/summary";
 import type { Snapshot } from "../src/types";
 
 const emptySeat = {
@@ -221,5 +221,16 @@ describe("E10 review 3 regressions", () => {
       expect(sum.computeLost["Agent-1"]![1]).toBe(1);
       expect(allocationRows(sum.ledger, SEATS, 1)[0]).toMatchObject({ medium: 0, lost: 1 });
     }
+  });
+});
+
+describe("loop passes (E11 program steps)", () => {
+  it("keeps each loop of a firing, its passes and what ended it, and says it in plain words", () => {
+    const loops = [{ path: "do[0]", kind: "for", passes: 4, ended: "done", ended_step: "do[0]" },
+      { path: "do[1]", kind: "while", passes: 1, ended: "break", ended_step: "do[1].body[0].if.then[0]" }];
+    const [f] = firingsOf(1, [fired("d1:e1", "Agent-1/p1", "applied", { loops })]);
+    expect(f!.loops).toEqual(loops);
+    expect(f!.loops!.map(loopWords)).toEqual(["for do[0]: 4 passes, ended by done", "while do[1]: 1 pass, ended by break at do[1].body[0].if.then[0]"]);
+    expect(firingsOf(1, [fired("d1:e2", "Agent-1/p2", "applied")])[0]!.loops).toBeUndefined();
   });
 });

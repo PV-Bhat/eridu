@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { iconUrl, signalIcon } from "./icons";
 import type { Run } from "./load";
 import { agentName as A } from "./names";
-import { isOn, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
+import { isOn, loopWords, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
 import { policyWords, valueText } from "./program-words";
 import { loadAll, type RunData } from "./story";
 
@@ -144,7 +144,9 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
                     <div class={f.outcome === "refused" ? "t-fail" : ""}>
                       <a class="day-link" onClick={() => onDay(f.day)}>day {f.day}</a> {f.outcome}
                       {f.stepsTotal !== undefined ? `, ${f.stepsOk ?? 0} of ${f.stepsTotal} steps` : ""}{f.branch === "else" ? " (else)" : ""}
-                      {f.reason ? `: ${f.reason}` : ""}</div>
+                      {f.reason ? `: ${f.reason}` : ""}
+                      {f.loops?.map((l) => <div class="loop"><img src={iconUrl("loop")} width={14} height={14} alt="loop" title="loop" /> {loopWords(l)}</div>)}
+                    </div>
                   )) : <span class="muted">never</span>}</td>
                 </tr>
               );

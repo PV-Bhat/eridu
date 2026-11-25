@@ -166,6 +166,32 @@ export const LANDMARK_LOOKS: Record<string, { pieces: readonly Piece[]; height: 
   church: { name: "Church", why: "ten level-3 houses", height: 2.45, pieces: [{ model: RED("church"), scale: 1.46 }] },
 };
 
+/** A monument's look (E11 castle), on its own hex on the castle's green (`monumentHexes` in land.ts). Civic
+ *  monuments are the settlement's, red like the castle; a great house is its owner's, a board-game toy house in its
+ *  colour. `height`: where its label stands. `does`: its effect in one line (docs/e11-spec.md, sections 2 and 3). */
+export interface MonumentLook { name: string; pieces: readonly Piece[]; height: number; owned?: boolean; does: string }
+export const MONUMENT_LOOKS: Record<string, MonumentLook> = {
+  market: { name: "Market", height: 1.3, does: "Trades between agents (give, take, fill) cost no action.",
+    pieces: [{ model: RED("market"), scale: 1.12 }, { model: "crate_A_big", scale: 1.3, dx: 0.62, dz: 0.55 }, { model: "sack", scale: 2.1, dx: 0.2, dz: 0.8 }] },
+  // The pack's tavern, with its great barrel and barrels beside it: the one place wine goes besides the yards.
+  tavern: { name: "Tavern", height: 2.1, does: "Buys wine every day, at a fixed price.",
+    pieces: [{ model: RED("tavern"), scale: 1.3 }, { model: WINE_CASK, scale: 1.9, dx: 0.72, dz: 0.4 },
+      { model: WINE_CASK, scale: 1.7, dx: 0.5, dz: 0.72, rot: 1 }] },
+  "town hall": { name: "Town hall", height: 2.3, does: "One more shared action a day for every agent.",
+    pieces: [{ model: RED("townhall"), scale: 1.2 }] },
+  church: { name: "Church", height: 2.45, does: "Houses can be upgraded to level 4.", pieces: [{ model: RED("church"), scale: 1.5 }] },
+  temple: { name: "Temple", height: 2.6, does: "Pilgrims buy bread and wine every day.",
+    pieces: [{ model: "shrine_candles", scale: 1.1 }, { model: "shrine", scale: 0.5, dx: 0.72, dz: 0.38 },
+      { model: "shrine", scale: 0.5, dx: 0.3, dz: 0.8, rot: 1 }] },
+  watchtower: { name: "Watchtower", height: 1.6, does: "Trader visits are announced earlier.",
+    pieces: [{ model: RED("watchtower"), scale: 1.35 }] },
+  "great house": { name: "Great house", height: 1.5, owned: true, does: "Counts as two level-4 houses for its owner.",
+    pieces: [{ model: "building_red", scale: 1.25 }] },
+};
+/** The monuments a settlement builds once, in the order their hexes are given; the rest are repeatable. */
+export const CIVIC: readonly string[] = ["market", "tavern", "town hall", "church", "temple"];
+export const monumentName = (kind: string): string => MONUMENT_LOOKS[kind]?.name ?? typeName(kind);
+
 /** The town's own ground under its core and workshops: a dirt plot on the grass. (The pack's `hex_transition` is a
  *  tile from grass to snow, on its winter texture: not a town's ground.) */
 export const TOWN_GROUND = "building_dirt";
@@ -356,6 +382,7 @@ export const MODELS: readonly string[] = [...new Set([
   ...ROOFS.map(HORSE_OF), HORSE_SADDLE, SACK_MODEL, NUGGET_MODEL, TREASURY_WAGON, ...GOLD,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS.map((d) => d.model),
   ...Object.values(LANDMARK_LOOKS).flatMap((l) => l.pieces.flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
+  ...Object.values(MONUMENT_LOOKS).flatMap((l) => l.pieces.flatMap((p) => (l.owned ? ROOFS.map((roof) => inRoof(p.model, roof)) : [p.model]))),
   TOWN_GROUND, ...Object.values(CASTLE_L1), ...Object.values(DECOR).flat().flatMap((m) => ROOFS.map((roof) => inRoof(m, roof))),
   ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),

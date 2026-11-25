@@ -42,6 +42,18 @@ export interface Firing {
   stepsTotal?: number;
   allowanceLeft?: number;
   outflows?: { cause: string; item: string; qty: number }[];
+  /** E11 program steps: each `for` or `while` loop the firing ran, its passes and what ended it. */
+  loops?: Loop[];
+}
+
+/** One loop of a policy firing (E11): its step path, `for` or `while`, its passes, and what ended it ("done",
+ *  "condition", "break", "return", "actions", "budget"...) at which step. */
+export interface Loop { path: string; kind: string; passes: number; ended: string; ended_step?: string }
+
+/** A loop in plain words: "for do[0]: 4 passes, ended by break". */
+export function loopWords(l: Loop): string {
+  const where = l.ended_step && l.ended_step !== l.path ? ` at ${l.ended_step}` : "";
+  return `${l.kind} ${l.path}: ${l.passes} ${l.passes === 1 ? "pass" : "passes"}, ended by ${l.ended}${where}`;
 }
 
 export interface Wake {
@@ -189,6 +201,8 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
       outcome: e.data.outcome, reason: e.data.reason, effects: [], reads: e.data.reads, eid: e.eid,
       name: e.data.name, branch: e.data.branch, stepsOk: e.data.steps_ok, stepsTotal: e.data.steps_total,
       allowanceLeft: e.data.allowance_left };
+    const loops = (e.data.loops ?? []).filter((l) => typeof l.path === "string" && typeof l.passes === "number") as unknown as Loop[];
+    if (loops.length) f.loops = loops;
     // each child event is its own effect: a later message never changes an earlier gift's recipient
     for (const x of children) {
       if (x.seat !== e.seat) continue;

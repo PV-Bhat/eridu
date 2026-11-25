@@ -32,11 +32,15 @@ const forestFiles = import.meta.glob("../../assets/kaykit-forest-nature/{gltf/*.
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const bitsFiles = import.meta.glob("../../assets/kaykit-board-game-bits/gltf/*.{gltf,bin,png}",
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
+const halloweenFiles = import.meta.glob("../../assets/kaykit-halloween-bits/gltf/*.{gltf,bin,png}",
+  { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const byName = (files: Record<string, string>) => Object.entries(files).map(([path, url]) => [path.split("/").pop()!, url] as const);
-const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles), ...byName(bitsFiles)]);
+const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles), ...byName(bitsFiles),
+  ...byName(halloweenFiles)]);
 const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
 const FOREST = new Set(byName(forestFiles).map(([name]) => name));
 const BITS = new Set(byName(bitsFiles).map(([name]) => name));
+const HALLOWEEN = new Set(byName(halloweenFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
 type Layer = "always" | "near" | "detail" | "far";
@@ -140,6 +144,7 @@ export class CityScene {
   private piles = new MeshLambertMaterial(); // the resource pack
   private forest = new MeshLambertMaterial(); // the forest nature pack
   private bits = new MeshLambertMaterial(); // the board-game pieces
+  private halloween = new MeshLambertMaterial(); // the temple's shrines
   private bitsAsleep = new MeshLambertMaterial({ transparent: true, opacity: 0.72 });
   private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
@@ -246,7 +251,7 @@ export class CityScene {
     this.badges.frustumCulled = false;
     this.badges.renderOrder = 8;
     this.scene.add(this.points, this.ribbons, this.badges);
-    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.bits, this.bitsAsleep, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.bits, this.bitsAsleep, this.halloween, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
       this.badges.geometry);
 
     // Dark mode draws a warm evening. The app's theme can force light.
@@ -316,13 +321,14 @@ export class CityScene {
     // A model names its buffer and its texture by file name: map each name to the URL Vite gave that file.
     manager.setURLModifier((url) => PACK.get(url.split(/[\\/]/).pop()!.split("?")[0]!) ?? url);
     const loader = new GLTFLoader(manager);
-    const shared: Record<"city" | "piles" | "forest" | "bits", Texture | null> = { city: null, piles: null, forest: null, bits: null };
-    const material = { city: this.solid, piles: this.piles, forest: this.forest, bits: this.bits };
+    const shared: Record<"city" | "piles" | "forest" | "bits" | "halloween", Texture | null> = { city: null, piles: null, forest: null,
+      bits: null, halloween: null };
+    const material = { city: this.solid, piles: this.piles, forest: this.forest, bits: this.bits, halloween: this.halloween };
     const results = await Promise.allSettled(MODELS.map(async (name) => {
       const url = PACK.get(`${name}.gltf`);
       if (!url) throw new Error("not in the bundle");
       const file = `${name}.gltf`;
-      const pack = RESOURCE.has(file) ? "piles" : FOREST.has(file) ? "forest" : BITS.has(file) ? "bits" : "city";
+      const pack = RESOURCE.has(file) ? "piles" : FOREST.has(file) ? "forest" : BITS.has(file) ? "bits" : HALLOWEEN.has(file) ? "halloween" : "city";
       const gltf = await loader.loadAsync(url);
       gltf.scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -349,6 +355,7 @@ export class CityScene {
       shared.piles?.dispose();
       shared.forest?.dispose();
       shared.bits?.dispose();
+      shared.halloween?.dispose();
       return;
     }
     if (shared.city) {
@@ -371,6 +378,11 @@ export class CityScene {
       this.bits.map = this.bitsAsleep.map = shared.bits;
       this.bits.needsUpdate = this.bitsAsleep.needsUpdate = true;
       this.owned.push(shared.bits);
+    }
+    if (shared.halloween) {
+      this.halloween.map = shared.halloween;
+      this.halloween.needsUpdate = true;
+      this.owned.push(shared.halloween);
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;

@@ -325,6 +325,45 @@ export interface MonumentRefundedData {
   kind: string;
 }
 
+export interface LibraryPublishedData {
+  entry: string;
+  kind: "signal" | "policy";
+  name: string;
+  version: number;
+}
+
+export interface LibraryUnpublishedData {
+  entry: string;
+  kind: "signal" | "policy";
+  reason: "removed" | "deleted";
+}
+
+export interface LibraryImportedData {
+  entry: string;
+  author: string;
+  local_id: string;
+  name: string;
+  kind: "signal" | "policy";
+  version: number;
+}
+
+export interface LibraryUpdatedData {
+  entry: string;
+  kind: "signal" | "policy";
+  name: string;
+  version: number;
+  importers: Array<string>;
+}
+
+export interface LibraryBrokenData {
+  entry: string;
+  author: string;
+  local_id: string;
+  name: string;
+  kind: "signal" | "policy";
+  reason: string;
+}
+
 export interface SettingsChangedData {
   which: string;
   version: number;
@@ -405,11 +444,16 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "monument_progressed"; seat: string | null; data: MonumentProgressedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "monument_completed"; seat: string | null; data: MonumentCompletedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "monument_refunded"; seat: string | null; data: MonumentRefundedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "library_published"; seat: string | null; data: LibraryPublishedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "library_unpublished"; seat: string | null; data: LibraryUnpublishedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "library_imported"; seat: string | null; data: LibraryImportedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "library_updated"; seat: string | null; data: LibraryUpdatedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "library_broken"; seat: string | null; data: LibraryBrokenData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance; eid?: string; cause_eid?: string };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "monument_opened", "monument_progressed", "monument_completed", "monument_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "monument_opened", "monument_progressed", "monument_completed", "monument_refunded", "library_published", "library_unpublished", "library_imported", "library_updated", "library_broken", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

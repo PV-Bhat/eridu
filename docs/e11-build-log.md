@@ -91,3 +91,40 @@
   - Root cause of `test_market_makes_give_take_fill_free_by_hand_and_by_policy_and_in_loops` failing at line 346: the test setup was wrong, not the engine. `state["log"][A1]` retains the last 3 days of log lines (`engine.py:_close` keeps `line["day"] > day - 3`), so the previous day's intentionally refused 4th manual `build house` (`no allowance`) was still in `state["log"][A1]` when line 346 checked `assert not any("refused" in r["text"] for r in state["log"][A1])` after saving `market_loop`.
   - Fix: scoped the assertion to `r["day"] == state["day"]` and asserted `"machine patch accepted"` on that day.
 - **Part 1 review fixes**: Completed both Sol review findings as recorded under `Part 1 review fixes (Neon)` above.
+
+## E11 part 3: the library (Neon)
+
+### What was built
+- **Engine state & settings (`eridu/engine.py`)**:
+  - Initialized `state["library"] = {}` in `new_state` only when `switches["castle"]` is enabled, keeping older presets' state unchanged.
+  - Added `publish` to `settings.machine` under `castle`, validated via `M.validate_publish_patch` and queued in `pending_patch` to take effect the next morning (refused before castle level 2, or with `castle` off).
+- **Publish, import, signal resolution, updates, removal & save checks (`eridu/machine.py`)**:
+  - Added iterative `_copy_json` helper to clone imported expressions/steps without Python recursion.
+  - Enabled `["me"]`-relative 2-argument signal reads (`["sig", ["me"], "name"]`, `["prev", ["me"], "name"]`, `["rose", ["me"], "name"]`, `["sig_exists", ["me"], "name"]`) across `validate_expr`, `_TypeEnv`, `signal_references`, `graph`, and runtime evaluation.
+  - Added `EvalContext.signal_owner` so bare signal reads in an imported signal or policy resolve to the author's signals (`Agent-2/name`), while `["me"]`, `["sig", ["me"], ...]`, stock, actions, reserves, evaluation budget, and signal writes all belong to the importer.
+  - Extended `validate_signal_patch` and `validate_policies_patch` to accept `{"import": "Agent-2/s3"}` and `{"import": "Agent-2/p7"}` (with optional local `id`/`name`), running all static checks (castle level 2 gate, nesting limit, `validate_expr`, part-1 `validate_action_list` step rules, dependency budget) and naming the author's entry in every refusal.
+  - Refactored `check_types` into `_check_types_on` so both initial saves and morning update re-checks enforce identical type and signal-write checks; imported policies that write a signal the importer does not have are refused (or marked BROKEN after an update) with a reason naming the entry, and deleting a signal written by an active imported policy is also refused.
+  - Extended `graph` so cross-agent signal loops through imports (including `["me"]`-relative reads and writes) are caught identically to own items and name `(import <entry>)` in the loop error.
+  - Implemented `_activate_library` and `_sync_updated_import` in `activate`: processes `publish.remove`/`publish.set`, detects author updates and deletions, reruns the full importer save check on every updated import (updating valid importers and marking failing importers `import_broken` with a Problems entry), breaks imports of removed/deleted entries (propagating `MISSING`/BROKEN for signals and skipping execution for policies), emits lineage events, and rebuilds `state["machine_plan"]` when needed.
+  - Updated `_policy_signal_refs`, `external_refs_of_seat`, `reader_index`, and added `library_importers` so introspection and downstream reader tracking work seamlessly across imports while ignoring broken imports.
+- **Wake & manual (`eridu/wake.py`)**:
+  - Added `machine_library_line` and emitted the `LIBRARY:` line in `Automation in the settlement` (with `force=True`, `key=None`) when `castle` is on and castle level 2 is complete, listing each entry's ID, public name, kind, author, and importer count (names only; full code via existing `"read"` lookup).
+  - Updated `machine_signal_line` and `machine_policy_line` to display imported items as `[import <entry> v<v>]` (or `BROKEN`) with their local ID, and marked published own items with `, published`.
+  - Updated `machine_problem_lines` to format broken import problems clearly with local ID, entry, days, and reason.
+  - Documented the shared library (publish, import, signal-read/write rules, updates, removal) inside THE LANGUAGE in `_manual_machines` (gated on `castle`, leaving older presets byte-identical), and added `lib_policy`, `lib_publish`, and `lib_import` to `MANUAL_EXAMPLES` and `EXAMPLES`.
+- **Events, schema & observer (`schemas/events.schema.json`, `eridu/observer.py`)**:
+  - Added `library_published`, `library_unpublished`, `library_imported`, `library_updated`, and `library_broken` to `schemas/events.schema.json` and `observer.PUBLIC_EVENTS`.
+  - Exported `library` in `observer.snapshot` when present and counted machine imports in `observer.complexity()["adopted"]`.
+- **Bots (`eridu/bots.py`)**:
+  - Updated `StewardCastle` so seat 0 (`Agent-1`) wakes via `lib_ready` once castle level 2 completes and publishes `sell_wine`, and seat 1 (`Agent-2`) wakes via `lib_published` the following day and imports `Agent-1`'s `sell_wine` policy.
+- **Tests (`tests/test_library.py`)**:
+  - Added tests covering publish gating, next-day activation, importer execution context (`["me"]`, stock, actions, reserves, budget), bare vs `["me"]`-relative signal reads, signal writes, author updates, failed updates, removal/deletion, save checks (types, part-1 step rules, nesting, cross-agent signal loops), wake/lookup/manual/`MANUAL_EXAMPLES`, determinism, event schema validation, full 100-day `StewardCastle` audit+export, and older-preset isolation.
+
+### Decisions made
+- **No transitive re-publishing**: Only an agent's own (non-imported) signals and policies may be published via `settings.machine.publish`, preventing transitive import chains and keeping lineage one hop from author to importer.
+- **Turn-order independence on import**: Importing reads the author's committed live definition (not an uncommitted same-day `pending_patch` from earlier in random turn order); if the author also updates or removes the entry on the same day, morning activation reconciles both deterministically on the next day.
+- **Local naming for unnamed imports**: `{"import": "Agent-2/p7"}` without an explicit `"name"` adopts the author's public name when valid and free locally, falling back to the importer's local engine ID (`pK`/`sK`) on collision so an unnamed import never silently overwrites an unrelated local policy/signal.
+- **Broken imports & Problems timing**: When an import breaks at morning activation (failed update check, unpublish, or delete), `_note_import_problem` records it before `begin_day`/`note_wake` runs so an awake importer sees the Problems line immediately on the day of breakage without waiting an extra day; subsequent broken days merge into the same group without re-emitting `library_broken` until the author publishes a new version.
+- **Importer counts**: The `LIBRARY:` wake line counts distinct seats holding an active (non-broken) import of each entry, and uses `key=None` with `force=True` so it survives token trimming without stalling the catalog-shrinking loop.
+- **All four signal kinds publishable**: Supporting `computed`, `latch`, `pulse`, and `counter` signals uniformly keeps signal publishing general and allows authors to change a published signal's kind with full importer type re-checking on update.
+- **Bot wake coordination**: `StewardCastle` uses `lib_ready` (`[">=", ["castle_level"], 2]`) on seat 0 and `lib_published` (`["prev", "<seat0>/lib_ready"]`) on seat 1 with low-effort `wake_policy` (clearing both after use), guaranteeing publish and import happen immediately after castle level 2 completes on any seed while leaving the 100-day economy and audit intact.

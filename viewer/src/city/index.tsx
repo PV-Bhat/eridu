@@ -11,7 +11,7 @@ import { agentName, agentNames } from "../names";
 import { loadAll, type RunData } from "../story";
 import { AgentMind } from "../compute";
 import { Conversation } from "../talk";
-import { CastleCard, FlowCard, HexCard, MessageCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { CastleCard, FlowCard, HexCard, MessageCard, MonumentCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
 import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
@@ -208,6 +208,8 @@ export function CityView(props: {
   const flowsRef = useRef<DayFlows | null>(null);
   const stockOf = part("yard:") ?? part("pile:")?.split(":")[0] ?? null; // a yard or one of its piles: that agent's stock
   const pathAt = part("path:");
+  const monument = part("monument:"), monumentKind = monument?.slice(0, monument.lastIndexOf(":")) ?? null;
+  const monumentCopy = monument ? Number(monument.slice(monument.lastIndexOf(":") + 1)) : 0;
   const [keyOpen, setKeyOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -255,7 +257,7 @@ export function CityView(props: {
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
     && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
-      bare: bareHexes(shown.layout, seed), made }),
+      bare: bareHexes(shown.layout, seed), made, seed }),
     [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed, made]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour; so do the goods it
   // sells, and its cart comes back from the docks with gold. Coin it gives goes by a rider in its colour; an order's
@@ -432,7 +434,10 @@ export function CityView(props: {
         <HexCard hex={frame.hexes.get(`hex:${hexAt}`)!} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
           eventsBefore={shown.eventsBefore} phases={phases} applied={applied} prev={shown.prev} onClose={close} />
       )}
-      {selected === "plaza" && state?.castle && <CastleCard state={state} seats={shown?.layout.seats ?? []} onClose={close} />}
+      {selected === "plaza" && state?.castle && <CastleCard state={state} seats={shown?.layout.seats ?? []} rules={m.rules as Rules} onClose={close} />}
+      {monumentKind && state && shown && (
+        <MonumentCard kind={monumentKind} k={monumentCopy} state={state} layout={shown.layout} rules={m.rules as Rules} onClose={close} />
+      )}
       {stockOf && shown && state && (
         <StockCard seat={stockOf} layout={shown.layout} stock={stockAt(shown, phases, applied, stockOf)} money={state.seats[stockOf]?.money ?? null}
           onClose={close} />
@@ -509,8 +514,10 @@ function CityKey({ advanced, landmarks, onClose }: { advanced: boolean; landmark
         <li>{mark("commission")}crates in the castle: what it asks for</li>
         <li><i class="k-path" />road: darker where more goods went</li>
         <li><b class="k-count">×3</b>three buildings of one kind on a hex</li>
+        {!landmarks && <li><i class="k-castle" />castle: bigger with each level; level 2 adds great towers at its gate</li>}
+        {!landmarks && <li>{mark("monument")}near the castle: monuments the agents build together; a site in scaffolding: one under way</li>}
         {landmarks && <li><i class="k-landmark" />{Object.values(LANDMARK_LOOKS).map((l) => l.name.toLowerCase()).join(", ")}: landmarks a district earns</li>}
-        <li>{mark("wine")}barrels: wine (in a yard, on a cart, at a winery)</li>
+        <li>{mark("wine")}barrels: wine (in a yard, on a cart, at a winery and the tavern)</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-cart" />a cart back from the docks: gold from a sale</li>
         <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>

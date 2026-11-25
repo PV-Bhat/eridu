@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
-import { cityAnchors, cityFrame, hexesNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
-import { buildingLook, DECOR, DRESSING_MODELS, LANDMARK_LOOKS, MODELS, ROOFS, roofOf } from "../src/city/looks";
+import { billShare, cityAnchors, cityFrame, hexesNow, monumentSlot, monumentsNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
+import { buildingLook, CIVIC, DECOR, DRESSING_MODELS, LANDMARK_LOOKS, MODELS, MONUMENT_LOOKS, ROOFS, roofOf } from "../src/city/looks";
 import { GOOD_COLOR } from "../src/icons";
-import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
+import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, marketHex, monumentHexes, pathTiles, roadNetwork, route, seaDirection, seedOf,
+  shipyardHex } from "../src/city/land";
 import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
 import type { RunData } from "../src/story";
@@ -951,5 +952,125 @@ describe("compression, landmarks and the castle's level", () => {
     const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
     expect(f.warnings).toEqual([]);
     expect(f.labels.find((l) => l.kind === "building")!.title).toBe("Winery");
+  });
+});
+
+describe("the castle's levels and the monuments (E11)", () => {
+  const seats = ["S00", "S01", "S02", "S03", "S04"];
+  const seed = seedOf("castle run");
+  const built = (kind: string, owner = "S00", day = 9) => ({ kind, completed_day: day, book_value: 100, contributors: ["S00", "S01"], owner });
+  const project = (kind: string, delivered: Record<string, number> = {}) => ({ kind, opened_day: 8, opener: "S02", bill: { bread: 50, wine: 50 },
+    delivered, escrow: { S02: delivered }, contributors: Object.keys(delivered).length ? ["S02"] : [] });
+  const withMonuments = (m: unknown, level = 3) => snap({ castle: { level, bill: { bread: 10 }, delivered: {}, escrow: {}, book_value: 0 }, monuments: m });
+
+  it("gives monuments fixed hexes on the castle's green, off the roads, the same for every day and every seed's land", () => {
+    const layout = layoutThrough(seats, [{}]);
+    const hexes = monumentHexes(layout, seed);
+    expect(hexes.length).toBeGreaterThanOrEqual(CIVIC.length + 8);
+    const ground = new Map(groundTiles(layout).map((t) => [`${t.q},${t.r}`, t]));
+    const roads = roadNetwork(layout, seed).hexes, avoid = new Set([shipyardHex(layout, seed), marketHex(layout, seed)].flatMap((h) => (h ? [`${h[0]},${h[1]}`] : [])));
+    for (const [q, r] of hexes) {
+      const t = ground.get(`${q},${r}`)!;
+      expect(t.kind).toBe("meadow");
+      expect(t.cell).toBe(0); // the castle's own green
+      expect(hexDistance(0, 0, q, r)).toBeGreaterThanOrEqual(3); // outside the courtyard and its wall
+      expect(roads.has(`${q},${r}`) || avoid.has(`${q},${r}`)).toBe(false);
+    }
+    expect(new Set(hexes.map((h) => `${h[0]},${h[1]}`)).size).toBe(hexes.length);
+    // the first ones stand a hex of grass away from the wall
+    expect(hexes.slice(0, CIVIC.length).every(([q, r]) => hexDistance(0, 0, q, r) === 4)).toBe(true);
+    // a grown city keeps them: the hexes come from the day-0 city
+    const grown = extendLayout(layout, Array.from({ length: 30 }, (_, i) => ({ id: `b${i + 1}`, owner: seats[i % 5]!, type: "house", level: 1 })));
+    expect(monumentHexes(grown, seed)).toEqual(hexes);
+    expect(monumentHexes(layoutThrough(seats, [{}]), seed)).toEqual(hexes);
+  });
+
+  it("keeps each monument on its hex as more are built: civic ones in their order, repeatable copies after them", () => {
+    expect(CIVIC.map((k) => monumentSlot(k, 0))).toEqual([0, 1, 2, 3, 4]);
+    expect(monumentSlot("market", 1)).toBeNull(); // one per settlement
+    expect([0, 1, 2].map((k) => monumentSlot("watchtower", k))).toEqual([5, 7, 9]);
+    expect([0, 1, 2].map((k) => monumentSlot("great house", k))).toEqual([6, 8, 10]);
+    expect(monumentSlot("statue", 0)).toBeNull();
+    const hexes = monumentHexes(layoutThrough(seats, [{}]), seed);
+    const at = (m: unknown) => {
+      const state = dayState({ day: 1, prev: null, snapshot: withMonuments(m), events: [], phases: PHASES, applied: 0 });
+      return new Map(monumentsNow(state, hexes).map((x) => [`${x.kind}:${x.k}`, `${x.hex[0]},${x.hex[1]}`]));
+    };
+    const early = at({ projects: { tavern: project("tavern", { bread: 5 }) }, built: [built("market"), built("watchtower")] });
+    const later = at({ projects: { "great house": project("great house") }, built: [built("market"), built("watchtower"), built("tavern"),
+      built("watchtower"), built("church"), built("great house", "S03")] });
+    for (const [k, hex] of early) expect(later.get(k)).toBe(hex); // the project's hex is the monument's once it is built
+    expect([...later.keys()].sort()).toEqual(["church:0", "great house:0", "great house:1", "market:0", "tavern:0", "watchtower:0", "watchtower:1"]);
+    expect(new Set(later.values()).size).toBe(later.size);
+  });
+
+  it("follows a project through the day's events: opened, delivered to, completed", () => {
+    const prev = withMonuments({ projects: {}, built: [] }), snapshot = withMonuments({ projects: {}, built: [built("market", "S01", 1)] });
+    const events = [event("monument_opened", "actions", "S01", { kind: "market", bill: { bread: 50, coin: 25 } }),
+      event("monument_progressed", "actions", "S01", { kind: "market", good: "bread", qty: 50 }),
+      event("monument_progressed", "policies", "S02", { kind: "market", good: "coin", qty: 10 }),
+      event("monument_completed", "close", null, { kind: "market", book_value: 99, contributors: ["S01", "S02"], owner: "S01" })];
+    const at = (applied: number) => dayState({ day: 1, prev, snapshot, events, phases: PHASES_7, applied }).monuments!;
+    expect(at(0).projects.size).toBe(0);
+    const p = at(3).projects.get("market")!;
+    expect(p).toMatchObject({ opener: "S01", opened_day: 1, delivered: { bread: 50 }, contributors: ["S01"] });
+    expect(billShare(p)).toBe(66);
+    expect(at(4).projects.get("market")!.contributors).toEqual(["S01", "S02"]);
+    const done = at(PHASES_7.length);
+    expect(done.projects.size).toBe(0);
+    expect(done.built).toEqual([{ kind: "market", completed_day: 1, book_value: 99, contributors: ["S01", "S02"], owner: "S01" }]);
+    expect(done.news.get("market")).toBe("completed");
+  });
+
+  it("draws each monument in its look, a project in scaffolding, and a great house in its owner's colour", () => {
+    const layout = layoutThrough(seats, [{}]);
+    const m = { projects: { temple: project("temple", { bread: 20 }) }, built: [...CIVIC.slice(0, 4).map((k) => built(k)), built("watchtower"),
+      built("great house", "S03")] };
+    const state = dayState({ day: 1, prev: null, snapshot: withMonuments(m), events: [], phases: PHASES, applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state, seed), state, seed });
+    const hexes = monumentHexes(layout, seed), on = (slot: number) => (i: { x: number; z: number }) => {
+      const at = hexPosition(...hexes[slot]!);
+      return Math.hypot(i.x - at.x, i.z - at.z) < 1;
+    };
+    expect(f.instances.filter(on(0)).map((i) => i.model)).toContain("building_market_red");
+    expect(f.instances.filter(on(1)).map((i) => i.model)).toEqual(expect.arrayContaining(["building_tavern_red", "barrel"]));
+    expect(f.instances.filter(on(2)).map((i) => i.model)).toContain("building_townhall_red");
+    expect(f.instances.filter(on(3)).map((i) => i.model)).toContain("building_church_red");
+    expect(f.instances.filter(on(5)).map((i) => i.model)).toContain("building_watchtower_red");
+    const house = f.instances.find((i) => i.model.startsWith("building_") && on(6)(i))!;
+    expect(house.model).toBe(`building_${seatRoof(layout, "S03")!.roof}`);
+    expect(house.tint).toBe(seatRoof(layout, "S03")!.shade);
+    // the temple under way: a building site in scaffolding, with what has been delivered, and its share on the label
+    expect(f.instances.filter(on(4)).some((i) => i.model.startsWith("building_stage"))).toBe(true);
+    expect(f.instances.filter(on(4)).some((i) => i.model.startsWith("shrine"))).toBe(false);
+    expect(f.scaffolds.some(on(4))).toBe(true);
+    expect(f.labels.find((l) => l.key === "monument:temple:0")!.title).toBe("Temple · 20%");
+    expect(f.labels.find((l) => l.key === "monument:great house:0")!.detail).toMatch(/^Agent-4's · built day 9/);
+    expect(f.warnings).toEqual([]);
+    // every monument model is loaded; only the tavern carries the pack's tavern and barrels: it is where wine goes
+    const known = new Set(MODELS);
+    for (const i of f.instances) expect(known.has(i.model) || i.model === "_ring", i.model).toBe(true);
+    for (const [kind, lk] of Object.entries(MONUMENT_LOOKS)) {
+      if (kind !== "tavern") expect(lk.pieces.some((p) => p.model === "barrel" || p.model.includes("tavern")), kind).toBe(false);
+    }
+  });
+
+  it("shows castle levels 2 and 3 on the castle, and the works toward the next level", () => {
+    const layout = emptyLayout(seats);
+    const frameAt = (level: number, delivered: Record<string, number> = {}) => {
+      const s = snap({ castle: { level, bill: { bread: 50, coin: 25 }, delivered, escrow: {}, book_value: 0 } });
+      const state = dayState({ day: 1, prev: null, snapshot: s, events: [], phases: PHASES, applied: 0 });
+      return cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
+    };
+    const towers = (f: ReturnType<typeof frameAt>) => f.instances.filter((i) => i.model.startsWith("building_tower")).length;
+    const keep = (f: ReturnType<typeof frameAt>) => f.instances.find((i) => i.model === "building_castle_red")!.scale;
+    const [one, two, three] = [frameAt(1), frameAt(2), frameAt(3)];
+    expect(towers(two)).toBe(towers(one) + 2); // the great towers at the gate
+    expect(towers(three)).toBe(towers(two));
+    expect(keep(three)).toBeGreaterThan(keep(two));
+    const works = frameAt(2, { bread: 25 });
+    expect(works.instances.some((i) => i.model === "building_scaffolding")).toBe(true);
+    expect(works.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 2 · to level 3: 33%");
+    expect(three.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 3");
   });
 });

@@ -5,7 +5,7 @@
 // day's close and equals this day's snapshot.
 
 import type { ObserverEvent } from "../events.gen";
-import type { Snapshot } from "../types";
+import type { MonumentBuilt, MonumentProject, Snapshot } from "../types";
 
 export interface BuildingNow {
   id: string;
@@ -47,14 +47,23 @@ export interface Visit {
 
 export interface SeatNow { workers: number | null; money: number | null; stock: number | null }
 
-/** The castle (E10 guild_halls): its level, and while it is below level 1 the works toward it. */
+/** The castle (E10 guild_halls, E11 castle): its level, and the works toward its next level. */
 export interface CastleNow {
   level: number;
   bill: Record<string, number>;
   delivered: Record<string, number>;
   escrow: Record<string, Record<string, number>>; // by seat
-  /** The day's events changed it: "completed" (level 1 reached at this day's close) or "refunded". */
+  /** The day's events changed it: "completed" (a level reached at this day's close) or "refunded". */
   news: "completed" | "refunded" | null;
+  book_value?: number;
+}
+
+/** The monuments (E11 castle): one project under way per kind, and the ones built, in the order they were built. */
+export interface MonumentsNow {
+  projects: Map<string, MonumentProject>;
+  built: MonumentBuilt[];
+  /** The kinds whose project the day's events completed or refunded so far. */
+  news: Map<string, "completed" | "refunded">;
 }
 
 export interface DayState {
@@ -64,6 +73,8 @@ export interface DayState {
   visits: { visit: Visit; open: boolean }[]; // announced or open now
   /** Only in a game with castle levels (guild_halls). */
   castle?: CastleNow;
+  /** Only in a game with monuments (castle). */
+  monuments?: MonumentsNow;
 }
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
@@ -129,7 +140,12 @@ export function dayState(input: {
   let staffedToday = false;
   const c0 = base.castle;
   const castle: CastleNow | undefined = c0 && { level: c0.level, bill: { ...c0.bill }, delivered: { ...c0.delivered },
-    escrow: Object.fromEntries(Object.entries(c0.escrow ?? {}).map(([k, v]) => [k, { ...v }])), news: null };
+    escrow: Object.fromEntries(Object.entries(c0.escrow ?? {}).map(([k, v]) => [k, { ...v }])), news: null, book_value: c0.book_value };
+  const m0 = base.monuments;
+  const copy = (p: MonumentProject): MonumentProject => ({ ...p, bill: { ...p.bill }, delivered: { ...p.delivered },
+    escrow: Object.fromEntries(Object.entries(p.escrow ?? {}).map(([k, v]) => [k, { ...v }])), contributors: [...(p.contributors ?? [])] });
+  const monuments: MonumentsNow | undefined = m0 && { projects: new Map(Object.entries(m0.projects ?? {}).map(([k, p]) => [k, copy(p)])),
+    built: [...(m0.built ?? [])], news: new Map() };
 
   for (const e of events) {
     if (e.type === "building_placed" && e.seat) {
@@ -175,7 +191,31 @@ export function dayState(input: {
       const mine = castle.escrow[e.seat] ??= {};
       mine[good] = (mine[good] ?? 0) + qty;
     } else if (e.type === "castle_completed" && castle) {
-      Object.assign(castle, { level: (e.data as { level?: number }).level ?? 1, delivered: {}, escrow: {}, news: "completed" });
+      Object.assign(castle, { level: (e.data as { level?: number }).level ?? 1, delivered: {}, escrow: {}, news: "completed",
+        book_value: e.data.book_value });
+      // the next level's bill is in the day's closing snapshot
+      if (snapshot.castle && snapshot.castle.level === castle.level) castle.bill = { ...snapshot.castle.bill };
+    } else if (e.type === "monument_opened" && monuments && e.seat) {
+      monuments.projects.set(e.data.kind, { kind: e.data.kind, opened_day: day, opener: e.seat, bill: { ...(e.data.bill as Record<string, number>) },
+        delivered: {}, escrow: {}, contributors: [] });
+    } else if (e.type === "monument_progressed" && monuments && e.seat) {
+      const p = monuments.projects.get(e.data.kind);
+      if (!p) continue;
+      p.delivered[e.data.good] = (p.delivered[e.data.good] ?? 0) + e.data.qty;
+      const mine = p.escrow[e.seat] ??= {};
+      mine[e.data.good] = (mine[e.data.good] ?? 0) + e.data.qty;
+      if (!p.contributors.includes(e.seat)) {
+        const order = Object.keys(snapshot.seats), at = (x: string) => (order.includes(x) ? order.indexOf(x) : order.length);
+        p.contributors = [...p.contributors, e.seat].sort((a, b) => at(a) - at(b)); // in seat order, as the engine keeps them
+      }
+    } else if (e.type === "monument_completed" && monuments) {
+      monuments.projects.delete(e.data.kind);
+      monuments.built.push({ kind: e.data.kind, completed_day: day, book_value: e.data.book_value, contributors: e.data.contributors,
+        owner: e.data.owner });
+      monuments.news.set(e.data.kind, "completed");
+    } else if (e.type === "monument_refunded" && monuments) {
+      monuments.projects.delete(e.data.kind);
+      monuments.news.set(e.data.kind, "refunded");
     } else if (e.type === "castle_refunded" && castle) {
       Object.assign(castle, { delivered: {}, escrow: {}, news: "refunded" });
     }
@@ -195,5 +235,6 @@ export function dayState(input: {
     seats[seat] = { workers: workers[seat] ?? base.seats[seat]?.workers ?? null,
       money: at ? at.money : s ? s.coin - s.debt : null, stock: at ? sum(at.stock) : s ? sum(s.stock) : null };
   }
-  return { buildings, orders: [...orders.values()], seats, visits: [...visits.values()], ...(castle ? { castle } : {}) };
+  return { buildings, orders: [...orders.values()], seats, visits: [...visits.values()], ...(castle ? { castle } : {}),
+    ...(monuments ? { monuments } : {}) };
 }

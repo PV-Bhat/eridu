@@ -55,10 +55,27 @@ export class Sim {
     }
     this.nodes = next;
     this.links = links.filter((l) => next.has(l.a) && next.has(l.b));
+    // A node's springs add up. A seat with hundreds of buildings and policies got a summed pull above 1 per step, so
+    // each step overshot further and the graph flew apart (astra-guild-01, played fast). A node's share of every
+    // spring is divided by its total load when that is above 1, so no node moves past its springs' rest point.
+    this.load = new Map();
+    for (const l of this.links) {
+      const bias = this.bias(l);
+      this.load.set(l.a, (this.load.get(l.a) ?? 0) + l.strength * (1 - bias));
+      this.load.set(l.b, (this.load.get(l.b) ?? 0) + l.strength * bias);
+    }
     this.alpha = Math.max(this.alpha, added ? Math.min(1, 0.3 + added * 0.02) : 0.12);
   }
 
   get hot() { return this.alpha > 0.004 || this.target > 0; }
+
+  private load = new Map<string, number>();
+
+  /** The share of a spring's pull that moves its `b` end: the lighter end moves more. */
+  private bias(l: FLink) {
+    const wp = this.nodes.get(l.a)!.r ** 2, wq = this.nodes.get(l.b)!.r ** 2;
+    return wp / (wp + wq);
+  }
 
   step() {
     const a = (this.alpha += (this.target - this.alpha) * (1 - DECAY));
@@ -84,9 +101,10 @@ export class Sim {
       const p = this.nodes.get(l.a)!, q = this.nodes.get(l.b)!;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
       const k = ((d - l.length) / d) * a * l.strength;
-      const wp = p.r * p.r, wq = q.r * q.r, bias = wp / (wp + wq);   // the lighter end moves more
+      const bias = this.bias(l) / Math.max(1, this.load.get(l.b) ?? 0);
+      const rest = (1 - this.bias(l)) / Math.max(1, this.load.get(l.a) ?? 0);
       q.vx -= dx * k * bias; q.vy -= dy * k * bias;
-      p.vx += dx * k * (1 - bias); p.vy += dy * k * (1 - bias);
+      p.vx += dx * k * rest; p.vy += dy * k * rest;
     }
     for (const n of ns) {
       const g = n.kind === "seat" ? 0.02 : 0.004;          // gravity to the centre

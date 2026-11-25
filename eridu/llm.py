@@ -742,10 +742,13 @@ AGY_TOOLS = ("read_file", "write_file", "edit_file", "run_command", "manage_task
              "manage_subagents", "send_message", "schedule", "swarm", "run_workflow", "search_web", "ask_question",
              "view_file", "list_dir", "find_by_name", "grep_search", "codebase_search", "read_url_content",
              "skill_search", "manage_inbox", "browser_subagent", "browser_action")
+# (agy 1.5.16, 2026-11-25, owner: "raise the Hydrogen limit") a minimal Hydrogen call carries 11,367 to 11,433 input
+# tokens (agy's own sections, built-in skills and temp paths; Hydrogen listed no operator file), Neon 10,660 to 10,710.
+# The limit keeps the first limit's headroom of about 1,000 tokens over the largest measured prompt.
 AGY_SETTINGS = {"toolPermission": "strict",
                 "permissions": {"deny": ["*", *AGY_TOOLS, *(f"{t}(*)" for t in AGY_TOOLS)]},
                 "allowNonWorkspaceAccess": False, "enableTerminalSandbox": True}
-AGY_CONTEXT_LIMIT = 11000
+AGY_CONTEXT_LIMIT = 12500
 AGY_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # (2026-11-19, run 63) also Google's 503 "UNAVAILABLE ... No capacity available for model": three Neon wakes were lost

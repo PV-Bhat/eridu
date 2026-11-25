@@ -33,6 +33,37 @@ describe("the live network's force simulation", () => {
     expect(sim.hot).toBe(true);                      // the graph wakes to make room
   });
 
+  it("stays finite and on screen when seats carry hundreds of buildings and policies (astra-guild-01, played fast)", () => {
+    // Five seats that trade every good with each other: one link per arrow kind and good per pair, plus the history
+    // and signal links, up to 60 policies and 180 buildings per seat. Each day re-sets the graph, as playing does.
+    const five = ["A1", "A2", "A3", "A4", "A5"];
+    const sim = new Sim();
+    for (let day = 1; day <= 60; day++) {
+      const nodes: NodeSpec[] = five.map((s) => ({ id: `seat:${s}`, kind: "seat", owner: s, r: 34, charge: 900 }));
+      const ls = [];
+      for (const a of five) for (const b of five) if (a !== b) {
+        for (let k = 0; k < 20; k++) ls.push({ a: `seat:${a}`, b: `seat:${b}`, length: 150, strength: 0.08 });
+        ls.push({ a: `seat:${a}`, b: `seat:${b}`, length: 150, strength: 0.34 }, { a: `seat:${a}`, b: `seat:${b}`, length: 170, strength: 0.06 });
+      }
+      five.forEach((s, i) => {
+        for (let p = 0; p < day; p++) {
+          nodes.push({ id: `pol:${s}:p${p}`, kind: "policy", owner: s, r: 6, charge: 45 });
+          ls.push({ a: `seat:${s}`, b: `pol:${s}:p${p}`, length: 54, strength: 0.7 },
+            { a: `pol:${s}:p${p}`, b: `seat:${five[(i + 1 + (p % 4)) % 5]}`, length: 160, strength: 0.02 });
+        }
+        for (let k = 0; k < 3 * day; k++) {
+          nodes.push({ id: `bld:${s}:${k}`, kind: "building", owner: s, r: 13, charge: 60 });
+          ls.push({ a: `seat:${s}`, b: `bld:${s}:${k}`, length: 60, strength: 0.6 });
+        }
+      });
+      sim.set(nodes, ls, five);
+      for (let i = 0; i < 4; i++) sim.step();          // a few frames a day: playing at speed
+    }
+    const b = sim.bounds();
+    for (const v of [b.x0, b.y0, b.x1, b.y1]) expect(Number.isFinite(v)).toBe(true);
+    expect(Math.max(b.x1 - b.x0, b.y1 - b.y0)).toBeLessThan(5000);
+  });
+
   it("pulls linked seats closer than unlinked ones", () => {
     const sim = new Sim();
     sim.set(specs(), [{ a: "seat:S00", b: "seat:S01", length: 80, strength: 0.8 }], seats);

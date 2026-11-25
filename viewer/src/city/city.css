@@ -59,7 +59,7 @@
 .city-tools > button.icon { width: 28px; padding: 0; }
 .city-tools > button:hover, .city-tools > button[aria-expanded="true"] { border-color: var(--ink); }
 .city-key { position: absolute; left: 0; bottom: 36px; width: 232px; padding: 10px 12px 8px; background: var(--raised);
-  border: 1px solid var(--ink); font-size: 12px; }
+  border: 1px solid var(--ink); font-size: 12px; max-height: calc(100vh - 190px); overflow-y: auto; }
 .city-key .x, .city-card header button { border: 0; background: none; cursor: pointer; color: var(--muted);
   font-size: 18px; line-height: 1; padding: 0 2px; }
 .city-key .x { position: absolute; top: 4px; right: 6px; }
@@ -76,6 +76,9 @@
 .city-key .k-count { flex: none; padding: 0 3px; font: 600 11px var(--serif); border: 1px solid var(--line); background: var(--raised); }
 .city-key .k-landmark { width: 12px; height: 14px; align-self: center; background: var(--muted); clip-path: polygon(50% 0, 100% 35%, 100% 100%, 0 100%, 0 35%); }
 .city-key .k-cart { height: 9px; align-self: center; background: var(--muted); border-bottom: 3px dotted var(--ink); }
+.city-key .k-block { width: 16px; height: 14px; align-self: center; background: #8d7a6c;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.city-key .k-wedge { height: 10px; align-self: center; background: #d9a62e; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .city-key .k-pawn { width: 8px; margin: 0 5px; height: 14px; background: var(--muted); border-radius: 4px 4px 1px 1px; }
 .city-card.wide { width: 264px; }
 .city-card .what { color: var(--muted); font-size: 13px; }

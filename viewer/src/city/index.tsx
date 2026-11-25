@@ -475,9 +475,9 @@ function SeatCard({ seat, day, state, stock, asleep, talk, onClose }: { seat: st
       {talk && <AgentMind data={talk} day={day.day} seat={seat} />}
       {!s ? <p class="none">no seat data</p> : (
         <>
-          <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString()}</b></div>
+          <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString("en-US")}</b></div>
           <ul class="stock">
-            {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{Math.round(q).toLocaleString()}</b></li>)}
+            {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{Math.round(q).toLocaleString("en-US")}</b></li>)}
             {!goods.length && <li class="none">no stock</li>}
           </ul>
           <ul class="types">
@@ -514,12 +514,14 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>
         <li><i class="k-cart" />a rider with a sack: coin one agent gives another</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
+        <li><i class="k-block" />zoomed out: one block per agent; taller: more workers; faded: asleep; red: starved</li>
+        <li><i class="k-wedge" />zoomed out: goods sent, wide at the sender and pointing at the receiver, in the colour of the main good</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}
         {advanced && <li><i class="k-ring" />ring: policy gift</li>}
       </ul>
       <p>Layout and landscape are decoration: the game has no space.</p>
-      <p>Models: KayKit Medieval Hexagon and Resource Bits by Kay Lousberg (CC0)</p>
+      <p>Models: KayKit (CC0)</p>
     </div>
   );
 }

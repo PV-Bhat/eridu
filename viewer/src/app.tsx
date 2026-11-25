@@ -409,7 +409,7 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
       </div>
       <div class="wealth">
         <span class="label">city wealth</span>
-        <span class="value">{value === null || value === undefined ? "–" : Math.round(value).toLocaleString()}</span>
+        <span class="value">{value === null || value === undefined ? "–" : Math.round(value).toLocaleString("en-US")}</span>
       </div>
     </footer>
   );

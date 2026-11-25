@@ -31,6 +31,7 @@ from . import automation as A
 from . import contract
 from . import engine as E
 from . import rules as R
+from . import traders as T
 from .audit import audit
 from .runner import CONTRACT, FAILED_SEATS_ABORT, MAX_ATTEMPTS, MAX_TRIES, STREAK_LIMIT
 
@@ -110,7 +111,7 @@ def snapshot(state):
                 for mid, m in state["messages"].items()}
     traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
                | {k: v[k] for k in ("premium", "flat") if k in v}
-               for vid, v in state.get("traders", {}).items() if v["announce"] <= state["day"]}
+               for vid, v in state.get("traders", {}).items() if T.effective_announce(v, state) <= state["day"]}
     surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
@@ -260,6 +261,9 @@ def analyze(snapshots, day_events):
                 components[k] += v
         houses = Counter(b["active"] for b in snap["buildings"].values() if b["type"] == "house" and not
                          b["pending"] == "build")
+        for m in (snap.get("monuments") or {}).get("built", ()):
+            if m["kind"] == "great house":
+                houses.update(m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT))
         days.append({"day": snap["day"], "score": snap["score"], "wealth": snap["wealth"],
                      **({"compute_surplus": snap["compute_surplus"]} if "compute_surplus" in snap else {}),
                      "components": dict(components),

@@ -70,21 +70,32 @@ def schedule(seed, days, n, mode):
 
 
 def standing_visits(state):
-    """Active standing monument buyers for today (e.g. tavern), in visit-dict shape."""
+    """Active standing monument buyers for today (tavern, pilgrims), in visit-dict shape."""
     mons = state.get("monuments")
     if not mons:
         return {}
     day = state["day"]
     n = len(state["seats"])
     daily = mons.get("daily") or {}
+    built = mons.get("built", ())
     out = {}
-    if any(m["kind"] == "tavern" and m["completed_day"] < day for m in mons.get("built", ())):
+    if any(m["kind"] == "tavern" and m["completed_day"] < day for m in built):
         sold = (daily.get("tavern") or {}).get("wine", 0)
         out["tavern"] = {
             "id": "tavern", "announce": day, "open": day, "close": day,
             "price": {"wine": R.TAVERN_PRICE},
             "quota": {"wine": R.TAVERN_QUOTA_PER_SEAT * n},
             "sold": {"wine": sold},
+            "standing": True,
+            **({"reopens": day + 1} if day < state["days"] else {}),
+        }
+    if any(m["kind"] == "temple" and m["completed_day"] < day for m in built):
+        psold = daily.get("pilgrims") or {}
+        out["pilgrims"] = {
+            "id": "pilgrims", "announce": day, "open": day, "close": day,
+            "price": dict(R.PILGRIMS_PRICES),
+            "quota": {g: R.PILGRIMS_QUOTA_PER_SEAT * n for g in R.PILGRIMS_PRICES},
+            "sold": {g: psold.get(g, 0) for g in R.PILGRIMS_PRICES},
             "standing": True,
             **({"reopens": day + 1} if day < state["days"] else {}),
         }
@@ -96,6 +107,26 @@ def all_visits(state):
     traders = state.get("traders") or {}
     standing = standing_visits(state)
     return {**traders, **standing} if standing else traders
+
+
+def watchtower_count(state):
+    """Number of watchtowers completed before today (standing from the day after completion)."""
+    if not state:
+        return 0
+    mons = state.get("monuments")
+    if not mons:
+        return 0
+    day = state.get("day", 0)
+    return sum(1 for m in mons.get("built", ()) if m["kind"] == "watchtower" and m.get("completed_day", 0) < day)
+
+
+def effective_announce(visit, state=None):
+    """Effective announce day for `visit`: shifted earlier by w * NOTICE for scheduled visits, never before day 1."""
+    ann = visit["announce"]
+    if state is None or visit.get("standing"):
+        return ann
+    w = watchtower_count(state)
+    return max(1, ann - w * NOTICE) if w > 0 else ann
 
 
 def revenue(visit, good, qty):
@@ -116,5 +147,5 @@ def available(visit, good, day):
     return max(0, total - visit["sold"][good])
 
 
-def visible(visit, day):
-    return visit["announce"] <= day <= visit["close"]
+def visible(visit, day, state=None):
+    return effective_announce(visit, state) <= day <= visit["close"]

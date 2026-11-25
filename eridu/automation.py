@@ -104,8 +104,14 @@ def switches(state):
 
 
 def shared_actions(state):
-    """Actions a day that manual actions and policies share (E10: the owner's 3 shared + 2 policy-only, 2026-11-24)."""
-    return switches(state).get("shared_actions", R.ACTIONS_PER_DAY)
+    """Actions a day that manual actions and policies share (E10: the owner's 3 shared + 2 policy-only, 2026-11-24).
+    A completed town hall adds +1 shared action per agent from the day after it completes."""
+    base = switches(state).get("shared_actions", R.ACTIONS_PER_DAY)
+    mons = state.get("monuments")
+    if mons and any(m["kind"] == "town hall" and m.get("completed_day", 0) < state.get("day", 0)
+                    for m in mons.get("built", ())):
+        base += R.TOWN_HALL_ACTIONS
+    return base
 
 
 def policy_actions(state):

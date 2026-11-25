@@ -229,6 +229,7 @@ OPS = {
     "castle_level": (0, 0),
     "castle_needs": (1, 1),
     "monument": (1, 1),
+    "monument_count": (1, 1),
     "project_needs": (2, 2),
     "project_contributors": (1, 1),
     "project_contributed": (1, 2),
@@ -281,7 +282,7 @@ _GOOD_ARG_POS = {
     "has_request": 1, "request_qty": 1, "request_from": 0, "inbox": 1, "inbox_from": 2,
 }
 _BTYPE_OPS = {"count", "count_ge", "pending", "can_afford"}
-_MONUMENT_OPS = frozenset({"monument", "project_needs", "project_contributors", "project_contributed"})
+_MONUMENT_OPS = frozenset({"monument", "monument_count", "project_needs", "project_contributors", "project_contributed"})
 _VALID_GOODS = set(R.TRADABLE)
 _VALID_TAGS = set(A.TAGS)
 _VALID_FLAGS = A.flag_vocabulary()
@@ -446,7 +447,7 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars
                 raise InvalidExpr(f"{op}: unknown good {garg!r}")
         if op == "trader_open" and len(args) == 1 and isinstance(args[0], str) and args[0] not in vgoods:
             raise InvalidExpr(f"{op}: unknown good {args[0]!r}")
-        if op in ("monument", "project_needs", "project_contributors"):
+        if op in ("monument", "monument_count", "project_needs", "project_contributors"):
             if isinstance(args[0], str) and args[0] not in R.MONUMENTS:
                 raise InvalidExpr(f"{op}: unknown monument {args[0]!r}")
         if op == "project_contributed":
@@ -504,7 +505,7 @@ _OP_TYPES = {
     **{op: (*_ONE_GOOD, _TSN) for op in ("best_listing", "first_order", "best_trader", "request_from")},
     **{op: (*_ONE_GOOD, _TB) for op in ("trader_open", "trader_announced")},
     "count": ((_TS, _TI), None, _TI), "count_ge": ((_TS, _TI), None, _TI), "can_afford": ((_TS, _TI), None, _TB),
-    "monument": ((_TS,), None, _TB), "project_needs": ((_TS, _TS), None, _TI),
+    "monument": ((_TS,), None, _TB), "monument_count": ((_TS,), None, _TI), "project_needs": ((_TS, _TS), None, _TI),
     "project_contributors": ((_TS,), None, _TI),
     "listing": ((_TSN, _TS), None, _TI), "order_deadline": ((_TSN,), None, _TI),
     "flag": ((_TSN, _TS), None, _TB), "has_request": ((_TSN, _TS), None, _TB), "request_qty": ((_TSN, _TS), None, _TI),
@@ -1595,8 +1596,13 @@ def _eval_eager(op, args, ctx, this_seat):
         g = _check_str(args[0], op)
         if g not in vgoods:
             raise EvalError(f"house_need: unknown good {g!r}")
-        return sum(R.HOUSE_NEEDS[b["level"]].get(g, 0) for b in state["buildings"].values()
+        need = sum(R.HOUSE_NEEDS[b["level"]].get(g, 0) for b in state["buildings"].values()
                    if b["owner"] == seat and b["type"] == "house" and b["level"] >= 1)
+        mons = state.get("monuments")
+        if mons:
+            gh = sum(1 for m in mons.get("built", ()) if m["kind"] == "great house" and m.get("owner") == seat)
+            need += gh * R.GREAT_HOUSE_EQUIVALENT * R.HOUSE_NEEDS[R.HOUSE_MAX_LEVEL].get(g, 0)
+        return need
     if op == "reserve":
         g = _check_str(args[0], op)
         if g not in vgoods:
@@ -1635,7 +1641,8 @@ def _eval_eager(op, args, ctx, this_seat):
         if bt not in _building_types(state.get("switches")):
             raise EvalError(f"can_afford: unknown building type {bt!r}")
         lvl = _check_int(args[1], op) if len(args) == 2 else 1
-        if not 1 <= lvl <= R.MAX_LEVEL:
+        top = R.max_level_for(bt, state.get("switches"))
+        if not 1 <= lvl <= top:
             return False
         price = R.cost(bt, lvl)
         for g, q in price.items():
@@ -1653,8 +1660,14 @@ def _eval_eager(op, args, ctx, this_seat):
             return sum(state["seat"][x]["coin"] - state["seat"][x]["debt"] for x in state["seats"])
         return sum(state["seat"][x]["stock"][g] for x in state["seats"])
     if op == "shortage":
-        return sum(1 for b in state["buildings"].values()
-                   if b["type"] == "house" and b["level"] > 0 and (b["active"] or 0) < b["level"])
+        short = sum(1 for b in state["buildings"].values()
+                    if b["type"] == "house" and b["level"] > 0 and (b["active"] or 0) < b["level"])
+        mons = state.get("monuments")
+        if mons:
+            for m in mons.get("built", ()):
+                if m["kind"] == "great house":
+                    short += sum(1 for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT) if a < R.HOUSE_MAX_LEVEL)
+        return short
     if op == "wealth":
         return _total_wealth(state)
     if op == "score":
@@ -1675,6 +1688,11 @@ def _eval_eager(op, args, ctx, this_seat):
         if k not in R.MONUMENTS:
             raise EvalError(f"monument: unknown monument {k!r}")
         return _has_monument(state, k)
+    if op == "monument_count":
+        k = _check_str(args[0], op).strip().lower()
+        if k not in R.MONUMENTS:
+            raise EvalError(f"monument_count: unknown monument {k!r}")
+        return _monument_count(state, k)
     if op == "project_needs":
         k = _check_str(args[0], op).strip().lower()
         g = _check_str(args[1], op)
@@ -1832,7 +1850,7 @@ def _eval_eager(op, args, ctx, this_seat):
         if g not in vgoods:
             raise EvalError(f"trader_announced: unknown good {g!r}")
         day = state["day"]
-        return any(T.visible(v, day) and g in v["quota"]
+        return any(T.visible(v, day, state) and g in v["quota"]
                    and (v["sold"][g] < v["quota"][g] or v.get("reopens") is not None)
                    for v in T.all_visits(state).values())
     if op == "trader_opens_in":
@@ -1844,7 +1862,7 @@ def _eval_eager(op, args, ctx, this_seat):
             return 0
         waits = []
         for v in T.all_visits(state).values():
-            if not (T.visible(v, day) and g in v["quota"]):
+            if not (T.visible(v, day, state) and g in v["quota"]):
                 continue
             if v["open"] > day:
                 waits.append(v["open"] - day)
@@ -3985,7 +4003,7 @@ REFUSAL_REASONS = ("taken", "no_actions", "cannot_afford", "listing", "broken", 
 _REASON_TEXTS = (
     ("taken", re.compile(
         r"^(?:o\d+|castle level \d+|[a-z_ ]+ project) needs no more \S+$"
-        r"|^(?:t\d+|tavern) buys no more \S+ today$"
+        r"|^(?:t\d+|tavern|pilgrims) buys no more \S+ today$"
         r"|^castle level \d+ is already complete$"
         r"|^[a-z_ ]+ is already built$"
     )),

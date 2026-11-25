@@ -245,6 +245,8 @@ close and unlocks "guild hall" (same costs, slots and upkeep as a processor). Bu
 worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
 so a policy cannot move workers in and out the same day).
 """
+    h4_needs = E._fmt(R.HOUSE_NEEDS[4])
+    h4_cost = E._fmt(R.cost("house", 4))
     return f"""
 THE CASTLE, WINE AND MONUMENTS. Deliver goods or coin to the castle with ["deliver", "castle", good, qty] (by hand or
 by policy). The castle has {R.CASTLE_MAX_LEVEL} levels; each level needs ({per_bill}) per agent in the settlement.
@@ -256,20 +258,39 @@ completes at the close when its bill is met, adding its reference value to the c
 - Level 2 unlocks "winery" (a processor: same costs, slots and upkeep as every processor; build with ["build", "winery"]),
   the shared library (see THE LANGUAGE), and the level-2 monuments below. A winery turns 1 grain and 1 furniture into 1 wine (reference price {R.PRICE['wine']}),
   up to RATE per staffed worker, limited by the scarcer input. Traders do not buy wine.
-- Level 3 completes the castle's third stage.
+- Level 3 unlocks the level-3 monuments below.
 
 MONUMENTS. Built together in escrow with ["deliver", kind, good, qty] (one action, by hand or policy). The first
 delivery opens the project; goods and coin wait in escrow (counted in wealth) and are refunded on the last day if
-unfinished. A project completes at the close when its bill is met and at least 2 different agents have delivered to it.
+unfinished. A project completes at the close when its bill is met and at least 2 different agents have delivered to it
+(the temple also needs wine from at least 3 different agents).
 While a project still needs another contributor, a delivery from an existing contributor leaves at least 1 unit
 remaining on the bill so a new contributor can finish it.
 A completed monument's book value is what went into it plus {R.MONUMENT_BONUS_PCT}% (rounded down), counted in wealth.
-Civic monuments can be built once per settlement.
-- "market" (unlocks at castle level 2; bill: 1x the castle level bill): while the market stands, give, take and fill
+Civic monuments can be built once per settlement; repeatable monuments can be built multiple times, one open project per
+kind at a time, and each new copy's bill doubles (2x, 4x, 8x, ...).
+- "market" (civic; castle level 2; bill: 1x the castle level bill): while the market stands, give, take and fill
   cost 0 economic actions (even when refused), by hand and by policy. Selling to traders and delivering still cost an action.
-- "tavern" (unlocks at castle level 2; bill: 1x the castle level bill plus wine equal to the bill's bread): from the
+- "tavern" (civic; castle level 2; bill: 1x the castle level bill plus wine equal to the bill's bread): from the
   day after it completes, the tavern buys up to {R.TAVERN_QUOTA_PER_SEAT} x agents wine each day at {R.TAVERN_PRICE} coin
   each via ["sell", "tavern", "wine", qty] (one action).
+- "town hall" (civic; castle level 3; bill: 2x the castle level bill): from the day after it completes, every agent gets
+  +{R.TOWN_HALL_ACTIONS} shared action a day (shared by manual actions and policies).
+- "church" (civic; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread): unlocks upgrading
+  level-3 houses to level 4 with ["upgrade", "house L3"] (cost: {h4_cost}). A level-4 house eats {h4_needs} a day and
+  gives {R.HOUSE_WORKERS[4]} workers and {R.HOUSE_TAX[4]} tax (falling back to a lower active level if short of wine or
+  other needs). Other buildings stay at most level {R.MAX_LEVEL}.
+- "temple" (civic; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread; needs wine from at
+  least 3 different agents): from the day after it completes, a standing buyer "pilgrims" buys up to
+  {R.PILGRIMS_QUOTA_PER_SEAT} x agents bread at {R.PILGRIMS_PRICES['bread']} coin and up to
+  {R.PILGRIMS_QUOTA_PER_SEAT} x agents wine at {R.PILGRIMS_PRICES['wine']} coin each day via
+  ["sell", "pilgrims", good, qty] (one action).
+- "watchtower" (repeatable; castle level 3; bill: 2x the castle level bill, doubled for each copy already built): each
+  standing watchtower makes scheduled trader visits visible {T.NOTICE} days earlier than their announce day (never before
+  day 1); the visit schedule itself does not change.
+- "great house" (repeatable; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread, doubled
+  for each copy already built): owned by the agent that opened the project (others may contribute). Counts as
+  {R.GREAT_HOUSE_EQUIVALENT} level-4 houses for its owner (workers, tax and needs, including wine), without needing a church.
 """
 
 
@@ -286,13 +307,13 @@ def _manual_machines(sw):
     castle_on = sw.get("castle")
     hall_op = ' ["hall_actions"],' if halls_on else ""
     castle_title = " & castle" if halls_on else ""
-    castle_ops = (', ["castle_level"], ["castle_needs", good], ["monument", kind], ["project_needs", kind, good], '
-                  '["project_contributors", kind], ["project_contributed", agent?, kind]'
+    castle_ops = (', ["castle_level"], ["castle_needs", good], ["monument", kind], ["monument_count", kind], '
+                  '["project_needs", kind, good], ["project_contributors", kind], ["project_contributed", agent?, kind]'
                   if castle_on else (', ["castle_level"], ["castle_needs", good]' if halls_on else ""))
     halls = " plus guild hall actions" if halls_on else ""
-    castle_target = '|"castle"|"market"|"tavern"' if castle_on else ('|"castle"' if halls_on else "")
+    castle_target = '|"castle"|<monument>' if castle_on else ('|"castle"' if halls_on else "")
     market_note = "; while the market stands, give, take and fill cost 0 even when refused" if castle_on else ""
-    tavern_note = " (also sees the tavern for wine once built)" if castle_on else ""
+    tavern_note = " (also sees the tavern for wine and pilgrims for bread and wine once built)" if castle_on else ""
     sig_me = ', ["me"]' if castle_on else ""
     library_rules = (
         '\n- Shared library (available once castle level 2 is complete; refused before):\n'
@@ -718,7 +739,8 @@ needs" and agree who delivers what.
     refused_note = (" (except give and take while the market stands, which are free even when refused)"
                     if sw_all.get("castle") else "")
     deliver_line = ('- ["deliver", target, good, qty]: goods into one of the castle\'s orders (o1, o2, ...), '
-                    'or goods or coin into the castle ("castle") or a monument project ("market", "tavern").'
+                    'or goods or coin into the castle ("castle") or a monument project ("market", "tavern") and '
+                    'castle level-3 monuments ("town hall", "church", "temple", "watchtower", "great house").'
                     if sw_all.get("castle") else
                     '- ["deliver", order, good, qty]: goods into one of the castle\'s orders (o1, o2, ...).')
     actions = f"""ACTIONS: {per_day}; a refused action still uses one{refused_note}.
@@ -807,10 +829,10 @@ hold and the visit still buys, up to qty, and the coin is yours at once (it repa
 than the reference price, so each unit sold adds its price minus its reference price to the score (10 flax at 3 coin
 adds 20). Traders take no deliveries and sell nothing.
 """
-    ids = (("t0, or tavern once built" if mode == "flat" else "t1, t2, ..., or tavern once built")
+    ids = (("t0, or tavern/pilgrims once built" if mode == "flat" else "t1, t2, ..., or tavern/pilgrims once built")
            if sw.get("castle") else ("t0" if mode == "flat" else "t1, t2, ..."))
     diff = ('Orders, projects and traders\n  are different: "deliver" works on orders, the castle and monument projects, '
-            '"sell" only on traders (including the tavern).'
+            '"sell" only on traders (including the tavern and pilgrims).'
             if sw.get("castle") else
             'Orders and traders\n  are different: "deliver" works only on orders, "sell" only on traders.')
     return text, f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). {diff}'
@@ -1324,6 +1346,10 @@ def render(state, seat, history=()):
             extra = (f"active levels {sorted(b['active'] for b in bs)}" if kind == "house"
                      else f"staffed {sum(b['staffed'] for b in bs)}/{len(bs) * R.SLOTS.get(level, 0)}")
             sec.add(f"{len(bs)} x {kind} L{level}" + (f" ({pending} pending)" if pending else "") + f": {extra}; {ids}")
+    ghs = E.great_houses_of(state, seat)
+    if ghs:
+        gh_active = [a for m in ghs for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT)]
+        sec.add(f"{len(ghs)} x great house (counts as {len(gh_active)} x house L4): active levels {sorted(gh_active)}")
     sec.add(f"note: {me['note']}" if me["note"] else "note: (empty)", key="note" if me["note"] else None,
             body=me["note"] or None)
     sections.append(sec)
@@ -1370,9 +1396,11 @@ def render(state, seat, history=()):
             sec.add(line)
         hall_extra = M.hall_actions_of(state, seat)
         budget = M.seat_node_budget(state)
+        th_extra = A.shared_actions(state) - sw.get("shared_actions", R.ACTIONS_PER_DAY)
         sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{budget}"
                 + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
                 + "; today settles after manual actions"
+                + (f"; shared actions today: {A.shared_actions(state)} (+{th_extra} town hall)" if th_extra else "")
                 + (f"; policy-only actions today: {A.policy_actions(state)}" if A.policy_actions(state) else "")
                 + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
         for b in m.get("broke", ()):                    # E10: a signal that broke yesterday (it may have woken you)
@@ -1421,6 +1449,12 @@ def render(state, seat, history=()):
             active[b["active"]] += 1
             for g, q in R.HOUSE_NEEDS[b["active"]].items():
                 needs[g] += q
+    for m in (state.get("monuments") or {}).get("built", ()):
+        if m["kind"] == "great house":
+            for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT):
+                active[a] += 1
+                for g, q in R.HOUSE_NEEDS[a].items():
+                    needs[g] += q
     sec.add("houses by active level: " + ", ".join(f"L{k} {v}" for k, v in sorted(active.items())))
     short = [g for g in goods if totals[g] < needs[g]]
     sec.add("shortages: " + (", ".join(f"{g} (stock {totals[g]}, houses eat {needs[g]})" for g in short)
@@ -1459,7 +1493,7 @@ def render(state, seat, history=()):
 
     # traders (E3) and standing monument buyers (E11): every visible visit, with a proof span
     visible = [v for v in sorted(state.get("traders", {}).values(), key=lambda v: int(v["id"][1:]))
-               if T.visible(v, day)]
+               if T.visible(v, day, state)]
     standing = list(T.standing_visits(state).values())
     if visible or standing:
         sec = _Section("Traders", B["traders"])
@@ -1516,7 +1550,9 @@ def render(state, seat, history=()):
         mons = state.get("monuments") or {}
         built = mons.get("built") or []
         if built:
-            sec.add("Monuments built: " + ", ".join(m["kind"] for m in built))
+            sec.add("Monuments built: " + ", ".join(
+                f"{m['kind']} ({m['owner']})" if m["kind"] == "great house" else m["kind"] for m in built
+            ))
         for kind in sorted(mons.get("projects") or {}):
             proj = mons["projects"][kind]
             need = {g: q - proj["delivered"].get(g, 0) for g, q in proj["bill"].items()
@@ -1528,7 +1564,8 @@ def render(state, seat, history=()):
                 " (" + ", ".join(f"needs {n} more {lbl}{'s' if n != 1 else ''}" for n, lbl in missing) + ")"
                 if missing else ""
             )
-            sec.add(f'Monument {kind}: still needs {E._fmt(need) or "nothing"}; '
+            owner_txt = f" (owner {proj['opener']})" if kind == "great house" else ""
+            sec.add(f'Monument {kind}{owner_txt}: still needs {E._fmt(need) or "nothing"}; '
                     f'contributors {len(proj["escrow"])}/{req_c}{more_txt}; '
                     f'deliver with ["deliver", "{kind}", good, qty]'
                     + (f" (you delivered {E._fmt(mine_p)})" if mine_p else ""))

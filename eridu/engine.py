@@ -245,6 +245,17 @@ def has_monument(state, kind):
     return monument_count(state, kind) > 0
 
 
+def great_houses_of(state, seat):
+    mons = state.get("monuments")
+    if not mons:
+        return []
+    return [m for m in mons.get("built", ()) if m["kind"] == "great house" and m.get("owner") == seat]
+
+
+def great_house_active_levels(state, seat):
+    return [a for m in great_houses_of(state, seat) for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT)]
+
+
 def escrow_of(state, seat):
     held = {}
     for order in state["orders"].values():
@@ -376,17 +387,25 @@ def open_day(state):
     for seat in state["seats"]:
         s = state["seat"][seat]
         hs = houses(state, seat)
-        tax = sum(R.HOUSE_TAX[h["active"]] for h in hs if not h["pending"])
+        gh_active = great_house_active_levels(state, seat)
+        tax = sum(R.HOUSE_TAX[h["active"]] for h in hs if not h["pending"]) + sum(R.HOUSE_TAX[a] for a in gh_active)
         repaid = receive_coin(s, tax)
         d.flow("open", seat, "coin", tax, "tax", repaid_debt=repaid)
-        s["workers"] = max(R.SUBSISTENCE, sum(R.HOUSE_WORKERS[h["active"]] for h in hs if not h["pending"]))
+        s["workers"] = max(R.SUBSISTENCE,
+                           sum(R.HOUSE_WORKERS[h["active"]] for h in hs if not h["pending"])
+                           + sum(R.HOUSE_WORKERS[a] for a in gh_active))
         d.event("open", "population_changed", seat, workers=s["workers"])
+    day = state["day"]
+    w_prev = sum(1 for m in (state.get("monuments") or {}).get("built", ())
+                 if m["kind"] == "watchtower" and m.get("completed_day", 0) < day - 1) if day > 1 else 0
     for vid in sorted(state.get("traders", {}), key=lambda v: int(v[1:])):
         v = state["traders"][vid]
-        if v["announce"] == state["day"]:
+        vis_now = T.visible(v, day, state)
+        vis_prev = day > 1 and max(1, v["announce"] - w_prev * T.NOTICE) <= day - 1
+        if vis_now and not vis_prev:
             d.event("open", "trader_announced", None, visit=vid, open=v["open"], close=v["close"],
                     price=dict(v["price"]), quota=dict(v["quota"]), premium=dict(v.get("premium", {})))
-        if v["open"] == state["day"]:
+        if v["open"] == day:
             d.event("open", "trader_opened", None, visit=vid)
     A.activate(state, d)
     if A.on(state, "machines"):
@@ -810,8 +829,11 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
     if verb == "upgrade":
         need(1)
         b = _target(state, seat, args[0])
-        if b["level"] >= R.MAX_LEVEL:
-            raise Refused(f"{b['id']} is already at level {R.MAX_LEVEL}")
+        top = R.max_level_for(b["type"], state.get("switches"))
+        if b["level"] >= top:
+            raise Refused(f"{b['id']} is already at level {top}")
+        if b["type"] == "house" and b["level"] + 1 == R.HOUSE_MAX_LEVEL and not has_monument(state, "church"):
+            raise Refused("level-4 houses unlock when the church is built")
         price = R.cost(b["type"], b["level"] + 1)
         if not _has(s, price):
             raise Refused(f"not enough to upgrade {b['id']}: it needs {_fmt(price)}")
@@ -1270,21 +1292,32 @@ def _consumption(d):
     state = d.state
     for seat in state["seats"]:
         s = state["seat"][seat]
-        for h in sorted((h for h in houses(state, seat) if not h["pending"] or h["pending"] == "upgrade"),
-                        key=lambda h: (-h["level"], _bnum(h["id"]))):
+        consumers = [(-h["level"], 0, _bnum(h["id"]), h, None)
+                     for h in houses(state, seat) if not h["pending"] or h["pending"] == "upgrade"]
+        for idx, m in enumerate(great_houses_of(state, seat)):
+            m.setdefault("active", [0] * R.GREAT_HOUSE_EQUIVALENT)
+            for slot in range(R.GREAT_HOUSE_EQUIVALENT):
+                consumers.append((-R.HOUSE_MAX_LEVEL, 1, idx * R.GREAT_HOUSE_EQUIVALENT + slot, m, slot))
+        consumers.sort(key=lambda item: (item[0], item[1], item[2]))
+        for neg_lvl, _, _, obj, slot in consumers:
+            built_lvl = -neg_lvl
             active = 0
-            for lvl in range(h["level"], 0, -1):
+            for lvl in range(built_lvl, 0, -1):
                 needs = R.HOUSE_NEEDS[lvl]
                 if all(s["stock"][g] >= q for g, q in needs.items()):
                     for g, q in needs.items():
                         s["stock"][g] -= q
-                        d.flow("consumption", seat, g, -q, "consumption", building=h["id"])
+                        d.flow("consumption", seat, g, -q, "consumption",
+                               building=obj["id"] if slot is None else "great house")
                     active = lvl
                     break
-            if active != h["active"]:
-                d.event("consumption", "building_state_changed", seat, building=h["id"], state="active_level",
-                        active=active)
-            h["active"] = active
+            if slot is None:
+                if active != obj["active"]:
+                    d.event("consumption", "building_state_changed", seat, building=obj["id"], state="active_level",
+                            active=active)
+                obj["active"] = active
+            else:
+                obj["active"][slot] = active
 
 
 def _open_orders(state, d):
@@ -1434,10 +1467,13 @@ def _close_monuments(d, last):
                     if q:
                         d.flow("close", seat, g, -q, "settled_escrow", order=kind)
             bv = R.monument_book_value(proj["bill"])
-            mons["built"].append({
+            entry = {
                 "kind": kind, "completed_day": d.day, "book_value": bv,
                 "contributors": contributors, "owner": proj["opener"],
-            })
+            }
+            if kind == "great house":
+                entry["active"] = [0] * R.GREAT_HOUSE_EQUIVALENT
+            mons["built"].append(entry)
             del projects[kind]
             d.event("close", "monument_completed", None, kind=kind, book_value=bv,
                     contributors=contributors, owner=proj["opener"])

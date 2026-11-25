@@ -31,14 +31,26 @@ TYPES = BUILDING_TYPES + ("house",)
 GUILD_HALL = "guild hall"
 ALL_TYPES = TYPES + (GUILD_HALL, WINERY)
 MAX_LEVEL = 3
+HOUSE_MAX_LEVEL = 4                             # level-4 houses unlock with a church under `castle`
 CASTLE_MAX_LEVEL = 3
 
 MONUMENT_BONUS_PCT = 5                          # book value at completion: cost + 5% (rounded down)
 TAVERN_PRICE = 9                                # reference price (6) x order premium (90/60 = 1.5)
 TAVERN_QUOTA_PER_SEAT = 3                       # same quota rule as traders.QUOTA_PER_SEAT
+TOWN_HALL_ACTIONS = 1                           # +1 shared action a day for every agent
+PILGRIMS_PRICES = _ro({"bread": 7, "wine": 14}) # top trader step ratio (7/3 of reference price)
+PILGRIMS_QUOTA_PER_SEAT = 3                     # same quota rule as traders.QUOTA_PER_SEAT
+WATCHTOWER_NOTICE = 5                           # same as traders.NOTICE: days earlier per watchtower
+GREAT_HOUSE_EQUIVALENT = 2                      # counts as two level-4 houses for its owner
 MONUMENTS = _ro({
     "market": _ro({"castle_level": 2, "multiple": 1, "needs_wine": False, "repeatable": False, "min_contributors": 2}),
     "tavern": _ro({"castle_level": 2, "multiple": 1, "needs_wine": True, "repeatable": False, "min_contributors": 2}),
+    "town hall": _ro({"castle_level": 3, "multiple": 2, "needs_wine": False, "repeatable": False, "min_contributors": 2}),
+    "church": _ro({"castle_level": 3, "multiple": 2, "needs_wine": True, "repeatable": False, "min_contributors": 2}),
+    "temple": _ro({"castle_level": 3, "multiple": 2, "needs_wine": True, "repeatable": False, "min_contributors": 2,
+                   "min_wine_contributors": 3}),
+    "watchtower": _ro({"castle_level": 3, "multiple": 2, "needs_wine": False, "repeatable": True, "min_contributors": 2}),
+    "great house": _ro({"castle_level": 3, "multiple": 2, "needs_wine": True, "repeatable": True, "min_contributors": 2}),
 })
 
 SLOTS = _ro({1: 2, 2: 4, 3: 6})                 # worker slots by building level
@@ -46,14 +58,15 @@ RATE = _ro({1: 2, 2: 3, 3: 4})                  # output per staffed worker
 UPKEEP = _ro({1: 1, 2: 2, 3: 3})                # coin per day, owed only by a staffed building
 
 HOUSE_NEEDS = _ro({0: _ro({}), 1: _ro({"bread": 1}), 2: _ro({"bread": 1, "cloth": 1}),
-                   3: _ro({"bread": 2, "cloth": 1, "furniture": 1})})
-HOUSE_WORKERS = _ro({0: 0, 1: 2, 2: 5, 3: 9})
-HOUSE_TAX = _ro({0: 0, 1: 1, 2: 3, 3: 7})
+                   3: _ro({"bread": 2, "cloth": 1, "furniture": 1}),
+                   4: _ro({"bread": 2, "cloth": 1, "furniture": 1, "wine": 1})})
+HOUSE_WORKERS = _ro({0: 0, 1: 2, 2: 5, 3: 9, 4: 14})
+HOUSE_TAX = _ro({0: 0, 1: 1, 2: 3, 3: 7, 4: 15})
 SUBSISTENCE = 2                                 # a seat always has at least this many workers
 
 _COSTS = _ro({
     "house": (_ro({"timber": 2, "bricks": 2}), _ro({"timber": 3, "bricks": 4, "coin": 5}),
-              _ro({"timber": 4, "bricks": 8, "coin": 10})),
+              _ro({"timber": 4, "bricks": 8, "coin": 10}), _ro({"timber": 5, "bricks": 16, "coin": 15})),
     "extractor": (_ro({"timber": 3, "bricks": 1}), _ro({"timber": 4, "bricks": 4, "coin": 5}),
                   _ro({"timber": 6, "bricks": 8, "coin": 10})),
     "processor": (_ro({"timber": 3, "bricks": 2}), _ro({"timber": 5, "bricks": 6, "coin": 5}),
@@ -172,11 +185,20 @@ def monument_book_value(bill):
     return base + (base * MONUMENT_BONUS_PCT) // 100
 
 
+def max_level_for(building_type, switches=None):
+    """Maximum built level for `building_type`: MAX_LEVEL (3) for every building except houses under `castle` (4)."""
+    if building_type == "house" and (switches is None or switches.get("castle")):
+        return HOUSE_MAX_LEVEL
+    return MAX_LEVEL
+
+
 def cost(building_type, level):
     """A new dict: the cost of reaching `level` (1 = the build) for one building of this type."""
-    if type(level) is not int or not 1 <= level <= MAX_LEVEL:
+    k = kind(building_type)
+    top = HOUSE_MAX_LEVEL if k == "house" else MAX_LEVEL
+    if type(level) is not int or not 1 <= level <= top:
         raise ValueError(f"no level {level!r}")
-    return dict(_COSTS[kind(building_type)][level - 1])
+    return dict(_COSTS[k][level - 1])
 
 
 ACTIONS_PER_DAY = 4
@@ -231,15 +253,18 @@ def tables(switches=None):
     processed = PROCESSED if castle_on else BASE_PROCESSED
     price = dict(PRICE) if castle_on else prices_for(switches)
     procs = PROCESSORS if castle_on else BASE_PROCESSORS
+    house_top = HOUSE_MAX_LEVEL if castle_on else MAX_LEVEL
     out = {
         "goods": {"raw": list(RAW), "processed": list(processed), "price": price},
         "extractors": dict(EXTRACTORS), "processors": {k: [list(ins), out] for k, (ins, out) in procs.items()},
         "max_level": MAX_LEVEL,
         "slots": dict(SLOTS), "rate": dict(RATE), "upkeep": dict(UPKEEP),
-        "house": {"needs": {k: dict(v) for k, v in HOUSE_NEEDS.items()}, "workers": dict(HOUSE_WORKERS),
-                  "tax": dict(HOUSE_TAX)},
+        "house": {"needs": {k: dict(v) for k, v in HOUSE_NEEDS.items() if k <= house_top},
+                  "workers": {k: v for k, v in HOUSE_WORKERS.items() if k <= house_top},
+                  "tax": {k: v for k, v in HOUSE_TAX.items() if k <= house_top},
+                  **({"max_level": HOUSE_MAX_LEVEL} if castle_on else {})},
         "subsistence": SUBSISTENCE,
-        "costs": {k: [dict(c) for c in v] for k, v in _COSTS.items()},
+        "costs": {k: [dict(c) for c in v[:(house_top if k == "house" else MAX_LEVEL)]] for k, v in _COSTS.items()},
         "limits": {"actions": ACTIONS_PER_DAY, "max_qty": MAX_QTY, "messages": MESSAGES_PER_WAKE,
                    "broadcasts": BROADCASTS_PER_WAKE, "message_bytes": MESSAGE_BYTES, "post_bytes": POST_BYTES,
                    "note_bytes": NOTE_BYTES, "subscriptions": MAX_SUBSCRIPTIONS,
@@ -254,7 +279,11 @@ def tables(switches=None):
     }
     if castle_on:
         out["castle"] = {"max_level": CASTLE_MAX_LEVEL, "monument_bonus_pct": MONUMENT_BONUS_PCT,
+                         "town_hall_actions": TOWN_HALL_ACTIONS,
+                         "watchtower_notice": WATCHTOWER_NOTICE,
+                         "great_house_equivalent": GREAT_HOUSE_EQUIVALENT,
                          "tavern": {"price": TAVERN_PRICE, "quota_per_seat": TAVERN_QUOTA_PER_SEAT},
+                         "pilgrims": {"price": dict(PILGRIMS_PRICES), "quota_per_seat": PILGRIMS_QUOTA_PER_SEAT},
                          "monuments": {k: dict(v) for k, v in MONUMENTS.items()}}
     return out
 

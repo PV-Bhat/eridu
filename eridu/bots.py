@@ -370,8 +370,9 @@ class StewardMachine(Bot):
 
 class StewardCastle(StewardMachine):
     """E11 reference bot for the `castle` preset: grows all production chains (including timber, furniture and
-    wineries once castle level 2 unlocks), delivers to castle levels 1-3, contributes to the market and tavern
-    monuments, and sells surplus goods and wine to traders and the tavern."""
+    wineries once castle level 2 unlocks), delivers to castle levels 1-3, contributes to the market, tavern,
+    town hall, church, temple and watchtower monuments, upgrades a house to level 4 once the church stands,
+    and sells surplus goods and wine to traders, the tavern and pilgrims."""
 
     CHAIN_ORDER = ("farm", "bakery", "woodlot", "clay pit", "kiln", "flax field", "weavery", "joinery", "winery")
     PLAN = (
@@ -407,12 +408,24 @@ class StewardCastle(StewardMachine):
         policies = [
             {"name": "set_priority", "when": True, "do": [["priority", list(self.CHAIN_ORDER)]]},
         ]
-        # 1. Build a winery as soon as castle level 2 unlocks it
+        # 1. Build a winery as soon as castle level 2 unlocks it, and upgrade a house L2 -> L3 -> L4 once church stands
         policies.append({
             "name": "build_winery",
             "when": ["and", [">=", ["castle_level"], 2], ["==", ["count_ge", "winery", 1], 0],
                      ["can_afford", "winery", 1]],
             "do": [["build", "winery"]],
+        })
+        policies.append({
+            "name": "upgrade_house_l3",
+            "when": ["and", ["monument", "church"], ["==", ["count_ge", "house", 3], 0],
+                     [">", ["count", "house", 2], 0], ["can_afford", "house", 3]],
+            "do": [["upgrade", "house L2"]],
+        })
+        policies.append({
+            "name": "upgrade_house_l4",
+            "when": ["and", ["monument", "church"], ["==", ["count_ge", "house", 4], 0],
+                     [">", ["count", "house", 3], 0], ["can_afford", "house", 4]],
+            "do": [["upgrade", "house L3"]],
         })
         # 2. Grow all chains according to PLAN
         start = {}
@@ -458,17 +471,23 @@ class StewardCastle(StewardMachine):
                          [">", ["castle_needs", g], 0], [">", sp, 0]],
                 "do": [["deliver", "castle", g, ["min", sp, ["castle_needs", g]]]],
             })
-        # 4. Deliver surplus to monuments (market, then tavern), leaving room for a second contributor
-        for kind, gate, goods in (
-            ("market", [">=", ["castle_level"], 2], ("timber", "bread", "cloth", "bricks", "furniture", "coin")),
-            ("tavern", ["monument", "market"], ("timber", "bread", "cloth", "bricks", "furniture", "wine", "coin")),
+        # 4. Deliver surplus to monuments in sequence: market -> tavern -> town hall -> church -> temple -> watchtower
+        mon_goods = ("timber", "bread", "cloth", "bricks", "furniture", "coin")
+        mon_goods_wine = ("timber", "bread", "cloth", "bricks", "furniture", "wine", "coin")
+        for kind, gate, goods, min_c in (
+            ("market", [">=", ["castle_level"], 2], mon_goods, 2),
+            ("tavern", ["monument", "market"], mon_goods_wine, 2),
+            ("town hall", ["and", [">=", ["castle_level"], 3], ["monument", "tavern"]], mon_goods, 2),
+            ("church", ["monument", "town hall"], mon_goods_wine, 2),
+            ("temple", ["monument", "church"], mon_goods_wine, 3),
+            ("watchtower", ["monument", "temple"], mon_goods, 2),
         ):
             for g in goods:
                 sp = project_spare(g)
                 pneed = ["project_needs", kind, g]
-                cap = ["if", ["<", ["project_contributors", kind], 2], ["max", 1, ["//", pneed, 2]], pneed]
+                cap = ["if", ["<", ["project_contributors", kind], min_c], ["max", 1, ["//", pneed, min_c]], pneed]
                 policies.append({
-                    "name": f"deliver_mon_{kind}_{g}",
+                    "name": f"deliver_mon_{kind.replace(' ', '_')}_{g}",
                     "when": ["and", gate, ["not", ["monument", kind]], [">", pneed, 0], [">", sp, 0]],
                     "do": [["deliver", kind, g, ["min", sp, cap]]],
                 })
@@ -485,17 +504,18 @@ class StewardCastle(StewardMachine):
                 "when": ["and", can_finish, [">", ["order_needs", oid, g], 0]],
                 "do": [["deliver", oid, g, ["order_needs", oid, g]]],
             })
-        # 6. Sell spare goods and wine to traders and the tavern
+        # 6. Sell spare goods and wine to traders, the tavern and pilgrims
         for g in R.goods_for(switches or {"castle": True}):
             sp = project_spare(g)
+            when_parts = [["exists", ["best_trader", g]], [">", ["trader_price", g], R.PRICE[g]], [">", sp, 0]]
+            if g == "bread":
+                when_parts.append(["or", ["not", ["monument", "temple"]], ["monument", "watchtower"]])
             policies.append({
                 "name": f"sell_{g}",
-                "when": ["and", ["exists", ["best_trader", g]],
-                         [">", ["trader_price", g], R.PRICE[g]],
-                         [">", sp, 0]],
+                "when": ["and", *when_parts],
                 "do": [["sell", ["best_trader", g], g, ["min", sp, ["trader_avail", g]]]],
             })
-        out = {"policies": {"set": policies}}
+        out = {"reserves": {"wine": 2}, "policies": {"set": policies}}
         if seats and len(seats) >= 2 and (switches or {}).get("castle"):
             if self.seat == seats[0]:
                 out["signals"] = {"set": [{"name": "lib_ready", "kind": "computed",

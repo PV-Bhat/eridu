@@ -396,7 +396,7 @@ def _check_items(opened, seat, wake):
             body = W.roster_line(opened, rest, seat)
         elif kind == "trader":
             visit = T.all_visits(opened).get(rest)
-            _need(visit is not None and T.visible(visit, opened["day"]), f"{seat}: trader {rest} is not announced")
+            _need(visit is not None and T.visible(visit, opened["day"], opened), f"{seat}: trader {rest} is not announced")
             body = W.trader_line(visit, opened["day"])
         elif kind == "msig":
             owner, _, sid = rest.partition(":")

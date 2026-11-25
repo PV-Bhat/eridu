@@ -11,7 +11,7 @@ built. It comes after the program-steps upgrade (`program-steps.md`).
 | 1 (today) | Guild halls | Built |
 | 2 | The shared library (agents publish signals and policies that others import) | Decided |
 | 3 | Monuments | Decided |
-| 2 or 3 | Wineries and wine | Decided that a castle level unlocks them; which level is open (see decisions) |
+| 2 | Wineries and wine (with the library), so wine stocks exist before the monuments need them | Decided |
 
 Each level is built like level 1: any agent delivers goods or coin into escrow, the level completes at the close when
 its bill is met, and unfinished works are refunded on the last day. A level needs the one before it.
@@ -60,18 +60,16 @@ its bill is met, and unfinished works are refunded on the last day. A level need
 
 ## Decisions still open
 
-1. Which castle level unlocks wineries: 2 (with the library, so wine stocks exist before monuments) or 3 (with the
-   monuments, so the unlock and the demand arrive together).
-2. Wine: input amounts, reference price, traders, houses (or sign-off on the proposed derivation).
-3. The castle level 2 and 3 bills (a rule like level 1's, or figures).
-4. Each monument kind's multiple of the castle level 1 bill, and its minimum number of contributing agents.
-5. The library's rules (publish, import, update, credit), in a short proposal of their own.
+1. Wine: input amounts, reference price, traders, houses (or sign-off on the proposed derivation).
+2. The castle level 2 and 3 bills (a rule like level 1's, or figures).
+3. Each monument kind's multiple of the castle level 1 bill, and its minimum number of contributing agents.
+4. The library's rules (publish, import, update, credit), in a short proposal of their own.
 
 ## Order of work
 
 1. The program-steps upgrade (approved), with its reviews and checks.
-2. Castle level 2 and the library.
-3. Wine and wineries, then castle level 3 and monuments.
+2. Castle level 2: the library, wine and wineries.
+3. Castle level 3 and monuments.
 4. The viewer: meeples and district pieces (independent of the engine: can start at any time), then wine, wineries and
    monuments as each lands in the engine.
 Each step: tests, review loops, bot baselines and a delivery check, then a run list for the owner's yes.

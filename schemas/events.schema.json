@@ -1347,6 +1347,43 @@
         }
       }
     },
+    "library_detached": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "removed",
+            "overwritten",
+            "replaced"
+          ]
+        }
+      }
+    },
     "settings_changed": {
       "required": [
         "which",

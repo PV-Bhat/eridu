@@ -303,12 +303,19 @@ def _manual_machines(sw):
         '  actions, reserves and evaluation budget are yours. Signal reads in an imported item resolve as written by the author: a\n'
         '  read of the author\'s own signal by bare name (such as ["sig", "name"]) means the author\'s signal (Agent-2/name), so an\n'
         '  imported item reads the same signals for every importer unless it uses ["me"]-relative reads (such as\n'
-        '  ["sig", ["me"], "name"]). Signal writes in an imported policy write the importer\'s own signals of that name; if the\n'
-        '  importer has none, the save is refused. When the author updates a published item, every importer runs the new version\n'
-        '  from the next day (the importer\'s save check reruns on it; if it fails, the import becomes BROKEN with a Problems line\n'
-        '  naming the entry and reason). When the author removes an item from the library or deletes it, imports become BROKEN,\n'
-        '  like reads of a deleted signal. Once castle level 2 is complete, a LIBRARY line in the wake lists entries by name,\n'
-        '  author and importer count; read full code with {"read": [author]}.'
+        '  ["sig", ["me"], "name"]). Bare signal writes in an imported policy (such as ["set_signal", "name", ...]) write the\n'
+        '  importer\'s own signal of that name (use bare names for portable writes; an explicit "Agent/name" write targets only\n'
+        '  that agent and is refused on import); if the importer has no valid target signal (missing or BROKEN), the save is\n'
+        '  refused. Each morning, all library updates and import changes are staged and checked together as one set so paired\n'
+        '  updates succeed together, and only imports that remain invalid become BROKEN with a Problems line naming the entry and\n'
+        '  reason (including when an author deletes or incompatibly changes a signal the published item depends on). When\n'
+        '  simultaneous changes from different agents form a genuine conflict (such as a cross-agent same-day signal loop), no\n'
+        '  seat is favoured by position: every conflicting changed import in that cycle is marked BROKEN (leaving unchanged\n'
+        '  imports intact when only newly changed imports closed the loop). When the author removes an item from the library or\n'
+        '  deletes it, imports become BROKEN; a BROKEN imported signal is treated as absent for every read (sig, prev, rose,\n'
+        '  sig_exists) and is not initialised if it breaks before its first run. Once castle level 2 is complete, a LIBRARY line\n'
+        '  in the wake lists entries by name, author and importer count; read full code (and published signals\' initial values)\n'
+        '  with {"read": [author]}.'
         if castle_on else ""
     )
     lib_num = 9 if sw.get("sleep") else 8
@@ -1002,6 +1009,8 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
         parts.append("ROSE")
     if sig["kind"] != "computed" and sig["last_write_day"]:
         parts.append(f"written d{sig['last_write_day']}")
+    if pub_tag and not external and "initial" in sig:
+        parts.append(f"initial={_fmt_val(sig['initial'])}")
     if sig["kind"] == "computed" and not external and not sig.get("import"):
         parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
     if not external:

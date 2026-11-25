@@ -429,10 +429,12 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars
             if vname not in defined_vars:
                 raise InvalidExpr(f"var {vname!r} is read before it is set")
             continue
+        allowed_seat_exprs = (["this_seat"], ["me"]) if castle_on else (["this_seat"],)
         if op in _SIGNAL_READS and (not isinstance(args[-1], str)
                                    or (len(args) == 2 and not isinstance(args[0], str)
-                                       and args[0] not in (["this_seat"], ["me"]))):
-            raise InvalidExpr(f'{op} needs a literal signal ID or name and a literal seat, ["me"] or ["this_seat"]. '
+                                       and args[0] not in allowed_seat_exprs)):
+            seat_hint = 'a literal seat, ["me"] or ["this_seat"]' if castle_on else 'a literal seat or ["this_seat"]'
+            raise InvalidExpr(f'{op} needs a literal signal ID or name and {seat_hint}. '
                               f'Put if around the reads, e.g. ["if", condition, ["{op}", "a"], ["{op}", "b"]]')
         # Fast-fail checks on literal string arguments
         gpos = _GOOD_ARG_POS.get(op)
@@ -587,44 +589,69 @@ def infer_type(expr, read, charge=None, var_types=None):
 
 
 class _TypeEnv:
-    """Signal read types for one agent's save: its own signals as they will be tomorrow, and other agents' signals
-    as boolean-or-integer so cross-agent checks never depend on random turn order while still catching string errors."""
+    """Signal read types for one agent's save: its own signals as they will be tomorrow, bare author reads in
+    imported items from the author's committed (or staged) definitions, and explicit cross-agent reads as
+    boolean-or-integer so cross-agent checks never depend on random turn order while still catching string errors."""
 
     MAX_DEPTH = 40           # computed signals read through computed signals; deeper reads count as boolean/integer
 
-    def __init__(self, state, seat, own_signals, own_ids=None, charge=None):
+    def __init__(self, state, seat, own_signals, own_ids=None, charge=None, machines=None):
         self.state, self.seat, self.charge = state, seat, charge
         self.seat_map = {s.casefold(): s for s in state["seats"]}
         self.own_signals = own_signals
         self.own_ids = own_ids if own_ids is not None else {sig["name"]: sid for sid, sig in own_signals.items()}
+        self.machines = machines
+        self._other_ids = {}
         self.memo, self.active, self.depth = {}, set(), 0
 
-    def reader(self, default_seat):
+    def _signals_of(self, owner):
+        if owner == self.seat:
+            return self.own_signals, self.own_ids
+        if self.machines is not None:
+            sigs = self.machines[owner]["signals"]
+        else:
+            sigs = self.state["seat"][owner]["auto"]["machine"]["signals"]
+        ids = self._other_ids.get(owner)
+        if ids is None:
+            ids = {sig["name"]: sid for sid, sig in sigs.items()}
+            self._other_ids[owner] = ids
+        return sigs, ids
+
+    def reader(self, default_seat, eval_seat=None):
+        me = self.seat if eval_seat is None else eval_seat
+
         def read(op, args):
             if op in ("rose", "sig_exists"):
                 return _TB
+            is_bare = False
             if len(args) == 2:
                 if args[0] == ["me"]:
-                    owner, name = self.seat, args[1]
+                    owner, name = me, args[1]
                 elif not isinstance(args[0], str):
                     return _TBI                     # ["this_seat"]: any agent's signal holds a boolean or integer
                 else:
                     owner, name = args
             else:
-                owner, name = args[0].split("/", 1) if "/" in args[0] else (default_seat, args[0])
-            return self.signal(owner, name, op)
+                if "/" in args[0]:
+                    owner, name = args[0].split("/", 1)
+                else:
+                    owner, name = default_seat, args[0]
+                    is_bare = True
+            return self.signal(owner, name, op, eval_seat=me, default_seat=default_seat, is_bare=is_bare)
         return read
 
-    def signal(self, owner_raw, name, op):
+    def signal(self, owner_raw, name, op, eval_seat=None, default_seat=None, is_bare=False):
+        me = self.seat if eval_seat is None else eval_seat
         owner = self.seat_map.get(owner_raw.strip().lstrip("@").casefold())
         if owner is None:
             return ANY_TYPE                         # unknown seat: reads as missing, never a type error
-        if owner != self.seat:
-            return _TBI                             # another agent's signal: bool or int, independent of turn order
-        sid = name if name in self.own_signals else self.own_ids.get(name)
+        if owner != self.seat and owner != me and not (is_bare and owner == default_seat):
+            return _TBI                             # explicit cross-agent read: bool or int, independent of turn order
+        sigs, ids = self._signals_of(owner)
+        sid = name if name in sigs else ids.get(name)
         if sid is None:
             return ANY_TYPE                         # missing signal: reads as missing, never a type error
-        sig = self.own_signals[sid]
+        sig = sigs[sid]
         if sig.get("import_broken"):
             return ANY_TYPE
         kind = sig["kind"]
@@ -634,24 +661,90 @@ class _TypeEnv:
             return _TI
         if op == "prev":
             return _TBI                             # a new computed signal's first prev is false
-        return self.computed(sid, sig)
+        return self.computed(owner, sid, sig)
 
-    def computed(self, sid, sig):
-        if sid in self.memo:
-            return self.memo[sid]
-        if sid in self.active or self.depth >= self.MAX_DEPTH:
+    def computed(self, owner, sid, sig):
+        key = (owner, sid)
+        if key in self.memo:
+            return self.memo[key]
+        if key in self.active or self.depth >= self.MAX_DEPTH:
             return _TBI
-        self.active.add(sid)
+        self.active.add(key)
         self.depth += 1
         try:
-            types = infer_type(sig["expr"], self.reader(sig.get("import_author") or self.seat), self.charge) & _TBI
+            types = infer_type(sig["expr"], self.reader(sig.get("import_author") or owner, eval_seat=owner),
+                               self.charge) & _TBI
         except InvalidExpr:
             types = frozenset()
         finally:
-            self.active.discard(sid)
+            self.active.discard(key)
             self.depth -= 1
-        self.memo[sid] = types or ANY_TYPE          # an always-broken signal reads as missing
-        return self.memo[sid]
+        self.memo[key] = types or ANY_TYPE          # an always-broken signal reads as missing
+        return self.memo[key]
+
+
+def _check_author_deps(state, seat, author, exprs, entry, label, own_signals=None, machines=None):
+    """Verify every required author signal read (sig/prev/rose, directly or through author's computed signals)
+    exists and is not a broken import. Raises InvalidMachine naming `label` and the missing/broken signal."""
+    seat_map = {s.casefold(): s for s in state["seats"]}
+    sig_cache = {}
+
+    def signals_of(owner):
+        cached = sig_cache.get(owner)
+        if cached is not None:
+            return cached
+        if owner == seat and own_signals is not None:
+            sigs = own_signals
+        elif machines is not None:
+            sigs = machines[owner]["signals"]
+        else:
+            sigs = state["seat"][owner]["auto"]["machine"]["signals"]
+        ids = {sig["name"]: sid for sid, sig in sigs.items()}
+        sig_cache[owner] = (sigs, ids)
+        return sigs, ids
+
+    visited = set()
+    work = [(e, seat, author, author) for e in exprs]
+    while work:
+        root_expr, cur_eval, cur_default, target_owner = work.pop()
+        estack = [root_expr]
+        while estack:
+            node = estack.pop()
+            if not isinstance(node, list) or not node:
+                continue
+            op, args = node[0], node[1:]
+            if op in ("sig", "prev", "rose") and args and isinstance(args[-1], str):
+                name = args[-1]
+                dep_owner = None
+                if len(args) == 1:
+                    if "/" in name:
+                        raw_o, name = name.split("/", 1)
+                        resolved = seat_map.get(raw_o.strip().lstrip("@").casefold())
+                        if resolved == target_owner:
+                            dep_owner = resolved
+                    else:
+                        dep_owner = cur_default
+                elif args[0] == ["me"]:
+                    if cur_eval != seat:
+                        dep_owner = cur_eval
+                elif isinstance(args[0], str):
+                    resolved = seat_map.get(args[0].strip().lstrip("@").casefold())
+                    if resolved == target_owner:
+                        dep_owner = resolved
+                if dep_owner is not None:
+                    sigs, ids = signals_of(dep_owner)
+                    sid = name if name in sigs else ids.get(name)
+                    if sid is None:
+                        raise InvalidMachine(f"{label}: author signal {dep_owner}/{name} is missing")
+                    dep_sig = sigs[sid]
+                    if dep_sig.get("import_broken"):
+                        raise InvalidMachine(f"{label}: author signal {dep_owner}/{dep_sig['name']} is broken")
+                    key = (dep_owner, sid)
+                    if dep_sig["kind"] == "computed" and key not in visited:
+                        visited.add(key)
+                        nxt_default = dep_sig.get("import_author") or dep_owner
+                        work.append((dep_sig["expr"], dep_owner, nxt_default, nxt_default))
+            estack.extend(arg for arg in reversed(args) if isinstance(arg, list))
 
 
 def _own_ref(raw_owner, seat):
@@ -753,14 +846,22 @@ def _check_types_on(state, seat, view_m, saved_sigs, saved_pols, removed_names=(
         note = "" if sid in saved_sigs else read_note
         imp = sig.get("import")
         sig_label = f"computed signal {sig['name']!r}" + (f" (import {imp})" if imp else "")
+        if imp and sid in saved_sigs:
+            try:
+                _check_author_deps(state, seat, sig["import_author"], [sig["expr"]], imp, sig_label,
+                                   own_signals=signals)
+            except InvalidMachine as why:
+                env.memo.setdefault((seat, sid), ANY_TYPE)
+                errors.append(f"{why}{note}")
+                continue
         sig_read = env.reader(sig.get("import_author") or seat)
         try:
             types = infer_type(sig["expr"], sig_read, bill)
         except InvalidExpr as why:
-            env.memo.setdefault(sid, ANY_TYPE)
+            env.memo.setdefault((seat, sid), ANY_TYPE)
             errors.append(f"{sig_label}: {why}{note}")
             continue
-        env.memo.setdefault(sid, (types & _TBI) or ANY_TYPE)
+        env.memo.setdefault((seat, sid), (types & _TBI) or ANY_TYPE)
         if not types & _TBI:
             errors.append(f"{sig_label}: its expression gives {type_words(types)}, "
                           f"never a boolean or an integer{note}")
@@ -798,6 +899,13 @@ def _check_types_on(state, seat, view_m, saved_sigs, saved_pols, removed_names=(
                 continue
             note = read_note if reads_changed else write_note
         label = f"policy {pol['name']!r}" + (f" (import {imp})" if imp else "")
+        if imp and pid in saved_pols:
+            pol_exprs = [pol["when"]] + [e for b in ("do", "else") for step in pol[b] for e in _step_exprs(step)]
+            try:
+                _check_author_deps(state, seat, pol["import_author"], pol_exprs, imp, label, own_signals=signals)
+            except InvalidMachine as why:
+                errors.append(f"{why}{note}")
+                continue
         pol_read = env.reader(pol_default_seat)
         try:
             types = infer_type(pol["when"], pol_read, bill)
@@ -1073,10 +1181,10 @@ def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None, impo
             raise InvalidExpr(f"{verb}: cannot write another agent's signal {args[0]!r} (writes are owner-only)")
         found = infer_type(args[1], read, charge) if len(args) >= 2 else None
         sid = name if name in signals else sig_ids.get(name)
-        if sid is None:
+        if sid is None or signals[sid].get("import_broken"):
             if import_entry:
-                raise InvalidExpr(f"{verb}: imported policy from {import_entry} writes signal {args[0]!r}, "
-                                  f"which you do not have")
+                why = "which is a broken import" if sid is not None else "which you do not have"
+                raise InvalidExpr(f"{verb}: imported policy from {import_entry} writes signal {args[0]!r}, {why}")
             return
         kind = signals[sid]["kind"]
         if kind == "computed":
@@ -2378,7 +2486,7 @@ def apply_signal_patch(state, seat, patch, imported_out=None):
             m["next_sig"] += 1
         old = sigs.get(sid, {})
         kind = item["kind"]
-        if old.get("kind") == kind and not old.get("import_broken"):
+        if old.get("kind") == kind and not old.get("import_broken") and not old.get("fresh"):
             rec = dict(old)
         else:
             value = item.get("initial") if kind != "computed" else None
@@ -2524,9 +2632,10 @@ def make_live_signal_reader(state, reader_seat, names=None):
             sig = state["seat"][owner]["auto"]["machine"]["signals"].get(sid)
         ref = f"{owner}/{sid or name}"
         yesterday = mode == "prev"
+        absent = sig is None or bool(sig.get("import_broken"))
         if mode == "exists":
-            value = sig is not None
-        elif sig is None:
+            value = not absent
+        elif absent:
             value = MISSING
         elif yesterday:
             value = sig["prev_value"]
@@ -2536,7 +2645,8 @@ def make_live_signal_reader(state, reader_seat, names=None):
             value = sig["value"]
         cause = sig["prev_eid" if yesterday else "eval_eid"] if sig else ""
         if value is None or value is MISSING:
-            ctx.record_read("signal", ref=ref, mode=mode, broken=True, error=(sig or {}).get("error") or "missing signal value", cause_eid=cause)
+            err = ((sig.get("import_error") or sig.get("error")) if sig else None) or "missing signal value"
+            ctx.record_read("signal", ref=ref, mode=mode, broken=True, error=err, cause_eid=cause)
             return MISSING
         ctx.record_read("signal", ref=ref, mode=mode, value=value, value_day=state["day"] - yesterday, cause_eid=cause)
         return value
@@ -2555,13 +2665,15 @@ def begin_day(state):
         for sig in m["signals"].values():
             yesterday = sig["value"]
             sig["yesterday"] = {"value": yesterday, "prev_value": sig["prev_value"], "rose": sig["rose"]}
+            if sig.get("import_broken"):
+                sig.update(prev_value=None, prev_eid=sig["eval_eid"], rose=False,
+                           start_value=None, value=None, live_value=None, next_value=None)
+                continue
             if sig["fresh"] and yesterday is None:
                 yesterday = sig.get("initial", False)
             sig.update(prev_value=yesterday, prev_eid=sig["eval_eid"], rose=False,
                        start_value=False if sig["kind"] == "pulse" else yesterday)
-            if sig.get("import_broken"):
-                sig["value"] = sig["live_value"] = None
-            elif sig["kind"] != "computed":
+            if sig["kind"] != "computed":
                 sig["value"] = sig["live_value"] = sig["start_value"]
     note_wake(state)
 
@@ -2571,7 +2683,7 @@ def write_indices(policy):
             for branch in ("do", "else")}
 
 
-def graph(state, machines, count_work):
+def graph(state, machines, count_work, collect_cycles=False):
     """Static linking and stratified negation (Datalog/Esterel). prev has no edge today."""
     owners = {s.casefold(): s for s in machines}
     records = {(s, key): rec for s in sorted(machines) for table in ("signals", "policies")
@@ -2628,7 +2740,8 @@ def graph(state, machines, count_work):
                     target = step[1]
                     owner, name = target.split("/", 1) if "/" in target else (seat, target)
                     sid = names.get((seat, name))
-                    if sid and owners.get(owner.strip().lstrip("@").casefold()) == seat:
+                    if (sid and owners.get(owner.strip().lstrip("@").casefold()) == seat
+                            and not records[seat, sid].get("import_broken")):
                         positive = verb == "pulse" or (verb == "set_signal" and step[2] is True)
                         edge(node, (seat, sid), branch == "else" or not positive)
                     todo.extend((arg, True, False) for arg in step[2:])
@@ -2658,7 +2771,7 @@ def graph(state, machines, count_work):
                 for candidate in candidates:
                     charge(1)
                     sid = names.get((candidate, name))
-                    if sid:
+                    if sid and not records[candidate, sid].get("import_broken"):
                         if result and op in ("sig", "prev"):
                             number_users[ids[candidate, sid]].append(ids[node])
                         if op != "prev":
@@ -2680,9 +2793,11 @@ def graph(state, machines, count_work):
     charge(len(nodes) + sum(map(len, deps)))
     ordered = components(nodes, [list(row) for row in deps])
     plan = []
+    bad_cycles = []
     for comp in ordered:
         members = {ids[node] for node in comp}
         local = {i: [] for i in members}
+        cycle_reason = None
         for dst in comp:
             incoming = deps[ids[dst]]
             for src, negative in incoming.items():
@@ -2693,13 +2808,22 @@ def graph(state, machines, count_work):
                             if records[s, k].get("import") else f"{s}/{records[s, k]['name']}"
                             for s, k in comp
                         )
-                        raise InvalidMachine(f"same-day loop through {labels}; use prev")
+                        cycle_reason = f"same-day loop through {labels}; use prev"
+                        if not collect_cycles:
+                            raise InvalidMachine(cycle_reason)
+                        break
                     local[src].append(list(dst))
-        plan.append([[list(node), local[ids[node]]] for node in comp])
+            if cycle_reason is not None:
+                break
+        if cycle_reason is not None:
+            bad_cycles.append((comp, cycle_reason))
+        else:
+            plan.append([[list(node), local[ids[node]]] for node in comp])
     links = {s: {} for s in machines}
     for (s, name), sid in names.items():
         links[s][name] = sid
-    return {"components": plan, "names": links}
+    result = {"components": plan, "names": links}
+    return (result, bad_cycles) if collect_cycles else result
 
 
 def save_patch(d, seat, raw):
@@ -2760,19 +2884,31 @@ def _link_patch(state, seat, changes, charge):
     m["pending_patch"] = pending
 
 
-def _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec):
-    """Validate and apply an author's updated published item to one importer's local signal/policy.
-    Raises InvalidMachine (naming the entry) if the importer's save check fails."""
+def _id_num(item_id):
+    return int(item_id[1:]) if len(item_id) > 1 and item_id[1:].isdigit() else 0
+
+
+def _format_import_err(entry, why):
+    msg = str(why)
+    return (msg if entry in msg else f"{entry}: {msg}")[:200]
+
+
+def _stage_import_candidate(state, seat, kind, local_id, rec, info, author_rec):
+    """Build a statically validated staged candidate record for one imported signal or policy.
+    Raises InvalidMachine / InvalidExpr if syntax, nesting, or part-1 step rules fail."""
     entry, author = info["entry"], info["author"]
-    m = state["seat"][seat]["auto"]["machine"]
     sw = state.get("switches") or {}
     seat_limit = seat_node_budget(state)
     if kind == "signal":
         cand_kind = author_rec["kind"]
         sig_label = f"computed signal {rec['name']!r} (import {entry})"
-        cand = {"id": local_id, "name": rec["name"], "kind": cand_kind, "version": rec["version"] + 1,
-                "import": entry, "import_author": author, "import_version": info["version"],
-                "import_broken": False, "import_error": ""}
+        cand = {
+            **rec,
+            "id": local_id, "name": rec["name"], "kind": cand_kind,
+            "import": entry, "import_author": author, "import_version": info["version"],
+            "import_broken": False, "import_error": "",
+        }
+        cand.pop("import_broken_version", None)
         if cand_kind == "computed":
             expr = _copy_json(author_rec["expr"])
             if _check_nesting(expr, R.MAX_PROGRAM_DEPTH, seat_limit):
@@ -2783,34 +2919,14 @@ def _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec):
                 raise InvalidMachine(f"{sig_label}: {why}") from None
             cand["expr"] = expr
             cand["reads_today"] = signal_references(expr, author, _CURRENT_SIGNAL_READS, me_seat=seat)
+        else:
+            cand.pop("expr", None)
+            cand.pop("reads_today", None)
         if "initial" in author_rec:
             cand["initial"] = author_rec["initial"]
-        live_sigs = {**m["signals"], local_id: cand}
-        graph_cost = sum(_dependency_cost(_current_refs(sig, seat), state["seats"]) for sig in live_sigs.values()
-                         if sig["kind"] == "computed" and not sig.get("import_broken"))
-        if graph_cost > seat_limit:
-            raise InvalidMachine(f"signal dependencies exceed your daily evaluation budget (import {entry})")
-        view_m = {**m, "signals": live_sigs, "policies": dict(m["policies"]), "policy_order": list(m["policy_order"])}
-        _check_types_on(state, seat, view_m, {local_id}, set(), (), None)
-        machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
-        machines[seat] = view_m
-        graph(state, machines, lambda _: None)
-        if rec.get("kind") == cand_kind and not rec.get("import_broken"):
-            updated = dict(rec)
         else:
-            value = cand.get("initial") if cand_kind != "computed" else None
-            updated = dict(value=value, live_value=value, prev_value=None, next_value=value,
-                           fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
-                           eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0)
-        updated.update(cand)
-        updated.pop("import_broken_version", None)
-        if cand_kind != "computed":
-            updated.pop("expr", None)
-            updated.pop("reads_today", None)
-        if "initial" not in cand:
-            updated.pop("initial", None)
-        m["signals"][local_id] = updated
-        return
+            cand.pop("initial", None)
+        return cand
     # kind == "policy"
     when = _copy_json(author_rec["when"])
     do = _copy_json(author_rec["do"])
@@ -2834,27 +2950,197 @@ def _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec):
         validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, branch="else", policy_label=label)
     except InvalidMachine as why:
         raise InvalidMachine(str(why) if entry in str(why) else f"{label}: {why}") from None
-    cand = {"id": local_id, "name": rec["name"], "version": rec["version"] + 1,
-            "when": when, "do": do, "else": els,
-            "import": entry, "import_author": author, "import_version": info["version"],
-            "import_broken": False, "import_error": ""}
+    cand = {
+        "id": local_id, "name": rec["name"], "version": rec["version"],
+        "when": when, "do": do, "else": els,
+        "import": entry, "import_author": author, "import_version": info["version"],
+        "import_broken": False, "import_error": "",
+    }
     cand["writes"] = write_indices(cand)
-    view_m = {**m, "signals": dict(m["signals"]), "policies": {**m["policies"], local_id: cand},
-              "policy_order": list(m["policy_order"])}
-    _check_types_on(state, seat, view_m, set(), {local_id}, (), None)
-    if any(cand["writes"].values()):
-        machines = {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}
-        machines[seat] = view_m
-        graph(state, machines, lambda _: None)
-    m["policies"][local_id] = cand
+    return cand
 
 
-def _activate_library(state, d, publish_patches):
-    """Apply pending publish/unpublish patches, detect author updates/deletions, sync all importers, and rebuild
-    the machine plan if anything in the library or any import changed."""
+def _seat_import_type_errors(state, seat, staged, active_imp_sigs, active_imp_pols, skip_keys, changed_imports):
+    """Return {(seat, kind, local_id): reason} for any active staged import on `seat` that fails type or write checks
+    (including own signals/policies on `seat` made invalid by an imported signal's type or kind)."""
+    sm = staged[seat]
+    signals, policies = sm["signals"], sm["policies"]
+    sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
+    env = _TypeEnv(state, seat, signals, sig_ids, charge=None, machines=staged)
+    errs = {}
+
+    def own_target(raw_owner, name):
+        if not _own_ref(raw_owner, seat):
+            return None
+        return name if name in signals else sig_ids.get(name)
+
+    def own_reads(exprs_list, default_seat=seat):
+        out = set()
+        for e in exprs_list:
+            for o, n in signal_references(e, default_seat, {"sig", "prev"}, me_seat=seat):
+                sid = own_target(o, n)
+                if sid is not None:
+                    out.add(sid)
+        return out
+
+    def pick_blame(cands):
+        ordered = sorted(cands, key=_sig_num)
+        changed = [sid for sid in ordered if (seat, "signal", sid) in changed_imports]
+        return changed or ordered
+
+    valid_imp_sigs = []
+    for sid in active_imp_sigs:
+        if (seat, "signal", sid) in skip_keys:
+            continue
+        sig = signals[sid]
+        entry = sig["import"]
+        if sig["kind"] == "computed":
+            sig_label = f"computed signal {sig['name']!r} (import {entry})"
+            try:
+                types = infer_type(sig["expr"], env.reader(sig["import_author"]), None)
+            except InvalidExpr as why:
+                env.memo.setdefault((seat, sid), ANY_TYPE)
+                errs[(seat, "signal", sid)] = _format_import_err(entry, f"{sig_label}: {why}")
+                continue
+            env.memo.setdefault((seat, sid), (types & _TBI) or ANY_TYPE)
+            if not types & _TBI:
+                errs[(seat, "signal", sid)] = _format_import_err(
+                    entry, f"{sig_label}: its expression gives {type_words(types)}, never a boolean or an integer"
+                )
+                continue
+        valid_imp_sigs.append(sid)
+
+    if valid_imp_sigs:
+        valid_imp_set = set(valid_imp_sigs)
+        dependents = {}
+        for sid, sig in signals.items():
+            if sig["kind"] == "computed" and "import" not in sig:
+                for dep in own_reads([sig["expr"]], seat):
+                    dependents.setdefault(dep, []).append(sid)
+        sources = {sid: {sid} for sid in valid_imp_sigs}
+        work = deque(sorted(sources, key=_sig_num))
+        while work:
+            src = work.popleft()
+            src_imps = sources[src]
+            for dst in dependents.get(src, ()):
+                dst_imps = sources.setdefault(dst, set())
+                if not src_imps <= dst_imps:
+                    dst_imps.update(src_imps)
+                    work.append(dst)
+
+        for osid in sorted(signals, key=_sig_num):
+            osig = signals[osid]
+            if "import" in osig or osig["kind"] != "computed" or osid not in sources:
+                continue
+            try:
+                types = infer_type(osig["expr"], env.reader(seat), None)
+            except InvalidExpr as why:
+                env.memo.setdefault((seat, osid), ANY_TYPE)
+                for bsid in pick_blame(sources[osid]):
+                    entry = signals[bsid]["import"]
+                    errs.setdefault((seat, "signal", bsid),
+                                    _format_import_err(entry, f"computed signal {osig['name']!r}: {why}"))
+                continue
+            env.memo.setdefault((seat, osid), (types & _TBI) or ANY_TYPE)
+            if not types & _TBI:
+                for bsid in pick_blame(sources[osid]):
+                    entry = signals[bsid]["import"]
+                    errs.setdefault((seat, "signal", bsid), _format_import_err(
+                        entry,
+                        f"computed signal {osig['name']!r}: its expression gives {type_words(types)}, "
+                        f"never a boolean or an integer"
+                    ))
+
+        for pid in sm["policy_order"]:
+            pol = policies.get(pid)
+            if pol is None or "import" in pol:
+                continue
+            when_imps = {imp for dep in own_reads([pol["when"]], seat) for imp in sources.get(dep, ())}
+            branch_read_imps = {}
+            branch_write_imps = {}
+            for branch in ("do", "else"):
+                b_exprs = [e for step in pol[branch] for e in _step_exprs(step)]
+                branch_read_imps[branch] = {imp for dep in own_reads(b_exprs, seat) for imp in sources.get(dep, ())}
+                w_imps = set()
+                for step in pol[branch]:
+                    if step[0].strip().lower() in WRITE_OPS:
+                        ref = step[1]
+                        o, n = ref.split("/", 1) if "/" in ref else (seat, ref)
+                        tsid = own_target(o, n)
+                        if tsid in valid_imp_set:
+                            w_imps.add(tsid)
+                branch_write_imps[branch] = w_imps
+            if not (when_imps or branch_read_imps["do"] or branch_read_imps["else"]
+                    or branch_write_imps["do"] or branch_write_imps["else"]):
+                continue
+            pol_read = env.reader(seat)
+            label = f"policy {pol['name']!r}"
+            if when_imps:
+                try:
+                    types = infer_type(pol["when"], pol_read, None)
+                    if not types & _TB:
+                        raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
+                                          f"{type_words(types)}")
+                except InvalidExpr as why:
+                    for bsid in pick_blame(when_imps):
+                        entry = signals[bsid]["import"]
+                        errs.setdefault((seat, "signal", bsid), _format_import_err(entry, f"{label} when: {why}"))
+                    continue
+            for branch in ("do", "else"):
+                b_imps = branch_read_imps[branch] | branch_write_imps[branch]
+                if not b_imps:
+                    continue
+                err = _check_step_list(pol[branch], branch, pol_read, signals, sig_ids, seat, None)
+                if err is not None:
+                    where, why = err
+                    for bsid in pick_blame(b_imps):
+                        entry = signals[bsid]["import"]
+                        errs.setdefault((seat, "signal", bsid), _format_import_err(entry, f"{label} {where}: {why}"))
+                    break
+
+    for pid in active_imp_pols:
+        if (seat, "policy", pid) in skip_keys:
+            continue
+        pol = policies[pid]
+        entry = pol["import"]
+        label = f"policy {pol['name']!r} (import {entry})"
+        pol_read = env.reader(pol["import_author"])
+        try:
+            types = infer_type(pol["when"], pol_read, None)
+            if not types & _TB:
+                raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
+                                  f"{type_words(types)}")
+        except InvalidExpr as why:
+            errs[(seat, "policy", pid)] = _format_import_err(entry, f"{label} when: {why}")
+            continue
+        for branch in ("do", "else"):
+            err = _check_step_list(pol[branch], branch, pol_read, signals, sig_ids, seat, None, import_entry=entry)
+            if err is not None:
+                where, why = err
+                errs[(seat, "policy", pid)] = _format_import_err(entry, f"{label} {where}: {why}")
+                break
+
+    return errs
+
+
+def _activate_library(state, d, publish_patches, patched_seats=(), newly_imported=()):
+    """Apply pending publish/unpublish patches, stage all morning library updates and import changes together,
+    check the resulting programs as one set (breaking conflicting changed imports symmetrically with no seat-position
+    advantage), commit updates/breaks, emit lineage events, and rebuild the machine plan if anything changed."""
     lib = state.get("library")
     if lib is None:
         return
+    patched_seats = set(patched_seats)
+    newly_imported = set(newly_imported)
+    has_any_import = any(
+        "import" in rec
+        for s in state["seats"]
+        for table in ("signals", "policies")
+        for rec in state["seat"][s]["auto"]["machine"][table].values()
+    )
+    if not lib and not publish_patches and not has_any_import:
+        return
+
     lib_changed = False
     for seat in state["seats"]:
         pub = publish_patches.get(seat)
@@ -2881,6 +3167,7 @@ def _activate_library(state, d, publish_patches):
                 d.event("open", "library_published", seat, entry=entry, kind=kind, name=rec["name"],
                         version=rec["version"])
                 lib_changed = True
+
     updated_entries = []
     for entry in sorted(list(lib)):
         info = lib[entry]
@@ -2897,62 +3184,293 @@ def _activate_library(state, d, publish_patches):
             info["updated_day"] = d.day
             updated_entries.append(entry)
             lib_changed = True
+
     synced_importers = {}
-    for kind, table in (("signal", "signals"), ("policy", "policies")):
+    final_plan = None
+    if has_any_import:
+        # Stage every seat's machine and all candidate import updates together before checking.
+        staged = {}
+        for s in state["seats"]:
+            m = state["seat"][s]["auto"]["machine"]
+            staged[s] = {
+                **m,
+                "signals": {k: dict(v) for k, v in m["signals"].items()},
+                "policies": {k: dict(v) for k, v in m["policies"].items()},
+                "policy_order": list(m["policy_order"]),
+            }
+
+        orig = {}
+        changed_imports = set()
+        broken_reasons = {}  # (seat, kind, local_id) -> (broken_version_or_None, reason)
+
         for seat in state["seats"]:
             m = state["seat"][seat]["auto"]["machine"]
-            ids = sorted(m["signals"], key=_sig_num) if kind == "signal" else list(m["policy_order"])
-            for local_id in ids:
-                rec = m[table].get(local_id)
-                if rec is None or "import" not in rec:
-                    continue
-                entry, author = rec["import"], rec["import_author"]
-                info = lib.get(entry)
-                if info is None:
-                    if rec.get("import_broken") and rec.get("import_broken_version") is None:
+            for kind, table in (("signal", "signals"), ("policy", "policies")):
+                ids = sorted(m["signals"], key=_sig_num) if kind == "signal" else list(m["policy_order"])
+                for local_id in ids:
+                    rec = m[table].get(local_id)
+                    if rec is None or "import" not in rec:
                         continue
-                    author_item_id = entry.split("/", 1)[1]
-                    author_still_has = author_item_id in state["seat"][author]["auto"]["machine"][table]
-                    reason = f"library entry {entry} was {'removed' if author_still_has else 'deleted'}"
+                    key = (seat, kind, local_id)
+                    orig[key] = rec
+                    entry, author = rec["import"], rec["import_author"]
+                    info = lib.get(entry)
+                    was_broken = bool(rec.get("import_broken"))
+                    if (key in newly_imported or info is None or rec.get("import_version") != info["version"]
+                            or was_broken or author in patched_seats):
+                        changed_imports.add(key)
+                    if info is None:
+                        author_item_id = entry.split("/", 1)[1]
+                        author_still_has = author_item_id in state["seat"][author]["auto"]["machine"][table]
+                        reason = f"library entry {entry} was {'removed' if author_still_has else 'deleted'}"
+                        broken_reasons[key] = (None, reason)
+                        staged[seat][table][local_id]["import_broken"] = True
+                    else:
+                        author_rec = state["seat"][author]["auto"]["machine"][table].get(info["id"])
+                        try:
+                            cand = _stage_import_candidate(state, seat, kind, local_id, rec, info, author_rec)
+                            staged[seat][table][local_id] = cand
+                        except (InvalidMachine, InvalidExpr) as why:
+                            broken_reasons[key] = (info["version"], _format_import_err(entry, why))
+                            staged[seat][table][local_id]["import_broken"] = True
+
+        seat_limit = seat_node_budget(state)
+        while True:
+            newly_failed = {}
+
+            # 1. Required author signal dependencies for every active staged import
+            for seat in state["seats"]:
+                sm = staged[seat]
+                for kind, table in (("signal", "signals"), ("policy", "policies")):
+                    ids = sorted(sm["signals"], key=_sig_num) if kind == "signal" else list(sm["policy_order"])
+                    for local_id in ids:
+                        rec = sm[table].get(local_id)
+                        if rec is None or "import" not in rec or rec.get("import_broken"):
+                            continue
+                        entry, author = rec["import"], rec["import_author"]
+                        exprs = (
+                            [rec["expr"]] if kind == "signal" and rec["kind"] == "computed"
+                            else ([rec["when"]]
+                                  + [e for b in ("do", "else") for step in rec[b] for e in _step_exprs(step)])
+                            if kind == "policy" else ()
+                        )
+                        if not exprs:
+                            continue
+                        label = (f"computed signal {rec['name']!r} (import {entry})" if kind == "signal"
+                                 else f"policy {rec['name']!r} (import {entry})")
+                        try:
+                            _check_author_deps(state, seat, author, exprs, entry, label, machines=staged)
+                        except InvalidMachine as why:
+                            newly_failed[(seat, kind, local_id)] = _format_import_err(entry, why)
+
+            # 2. Per-seat dependency budget & static type/write checks on staged programs
+            for seat in state["seats"]:
+                sm = staged[seat]
+                active_imp_sigs = [
+                    sid for sid in sorted(sm["signals"], key=_sig_num)
+                    if "import" in sm["signals"][sid] and not sm["signals"][sid].get("import_broken")
+                    and (seat, "signal", sid) not in newly_failed
+                ]
+                active_imp_pols = [
+                    pid for pid in sm["policy_order"]
+                    if pid in sm["policies"] and "import" in sm["policies"][pid]
+                    and not sm["policies"][pid].get("import_broken")
+                    and (seat, "policy", pid) not in newly_failed
+                ]
+                if not active_imp_sigs and not active_imp_pols:
+                    continue
+                graph_cost = sum(
+                    _dependency_cost(_current_refs(sig, seat), state["seats"])
+                    for sid, sig in sm["signals"].items()
+                    if sig["kind"] == "computed" and not sig.get("import_broken")
+                    and (seat, "signal", sid) not in newly_failed
+                )
+                if graph_cost > seat_limit:
+                    imp_computed = [sid for sid in active_imp_sigs if sm["signals"][sid]["kind"] == "computed"]
+                    cand_drop = [sid for sid in imp_computed if (seat, "signal", sid) in changed_imports] or imp_computed
+                    cand_drop.sort(
+                        key=lambda sid: (-_dependency_cost(_current_refs(sm["signals"][sid], seat), state["seats"]),
+                                         _sig_num(sid))
+                    )
+                    for sid in cand_drop:
+                        if graph_cost <= seat_limit:
+                            break
+                        entry = sm["signals"][sid]["import"]
+                        newly_failed[(seat, "signal", sid)] = (
+                            f"signal dependencies exceed your daily evaluation budget (import {entry})"
+                        )
+                        graph_cost -= _dependency_cost(_current_refs(sm["signals"][sid], seat), state["seats"])
+
+                errs = _seat_import_type_errors(state, seat, staged, active_imp_sigs, active_imp_pols,
+                                                newly_failed, changed_imports)
+                for key, reason in errs.items():
+                    newly_failed.setdefault(key, reason)
+
+            if newly_failed:
+                for (seat, kind, local_id), reason in newly_failed.items():
+                    table = "signals" if kind == "signal" else "policies"
+                    rec = staged[seat][table][local_id]
+                    entry = rec["import"]
+                    ver = lib[entry]["version"] if entry in lib else None
+                    broken_reasons[(seat, kind, local_id)] = (ver, reason)
                     rec["import_broken"] = True
-                    rec["import_error"] = reason
-                    rec["import_broken_version"] = None
-                    rec["version"] = rec.get("version", 0) + 1
-                    if kind == "signal":
-                        rec.update(broken=True, error=reason, value=None, live_value=None, next_value=None)
-                    d.event("open", "library_broken", seat, entry=entry, author=author, local_id=local_id,
-                            name=rec["name"], kind=kind, reason=reason)
-                    _note_import_problem(m, local_id, rec["name"], d.day, entry, reason)
-                    lib_changed = True
-                elif (rec.get("import_version") != info["version"]
-                      or (rec.get("import_broken") and rec.get("import_broken_version") != info["version"])):
-                    author_rec = state["seat"][author]["auto"]["machine"][table].get(info["id"])
-                    try:
-                        _sync_updated_import(state, seat, kind, local_id, rec, info, author_rec)
-                        importers = synced_importers.setdefault(entry, [])
-                        if seat not in importers:
-                            importers.append(seat)
-                    except (InvalidMachine, InvalidExpr) as why:
-                        msg = str(why)
-                        reason = (msg if entry in msg else f"{entry}: {msg}")[:200]
+                continue
+
+            # 3. Global cross-agent signal graph check across all staged machines together
+            final_plan, bad_cycles = graph(state, staged, lambda _: None, collect_cycles=True)
+            if not bad_cycles:
+                break
+            # Fair, deterministic conflict rule (never favours a seat by position):
+            # In each illegal cycle, if any active imports changed today, break all of those changed imports
+            # together; otherwise break all active imports in that cycle together.
+            cycle_broken = False
+            for comp, reason in bad_cycles:
+                imp_nodes = []
+                for s, k in comp:
+                    kind = "signal" if k.startswith("s") else "policy"
+                    table = "signals" if kind == "signal" else "policies"
+                    rec = staged[s][table].get(k)
+                    if rec is not None and "import" in rec and not rec.get("import_broken"):
+                        imp_nodes.append((s, kind, k))
+                if not imp_nodes:
+                    continue
+                recovering = [n for n in imp_nodes if orig[n].get("import_broken")]
+                changed_in_cycle = [n for n in imp_nodes if n in changed_imports]
+                victims = recovering or changed_in_cycle or imp_nodes
+                for s, kind, k in victims:
+                    table = "signals" if kind == "signal" else "policies"
+                    rec = staged[s][table][k]
+                    entry = rec["import"]
+                    ver = lib[entry]["version"] if entry in lib else None
+                    broken_reasons[(s, kind, k)] = (ver, _format_import_err(entry, reason))
+                    rec["import_broken"] = True
+                    cycle_broken = True
+            if not cycle_broken:
+                raise InvalidMachine(bad_cycles[0][1])
+
+        # Commit staged results back to live state and emit library_broken / collect synced_importers
+        for seat in state["seats"]:
+            m = state["seat"][seat]["auto"]["machine"]
+            for kind, table in (("signal", "signals"), ("policy", "policies")):
+                ids = sorted(m["signals"], key=_sig_num) if kind == "signal" else list(m["policy_order"])
+                for local_id in ids:
+                    key = (seat, kind, local_id)
+                    orig_rec = orig.get(key)
+                    if orig_rec is None:
+                        continue
+                    entry, author = orig_rec["import"], orig_rec["import_author"]
+                    was_broken = bool(orig_rec.get("import_broken"))
+                    old_imp_ver = orig_rec.get("import_version")
+                    old_brk_ver = orig_rec.get("import_broken_version")
+                    if key in broken_reasons:
+                        new_brk_ver, reason = broken_reasons[key]
+                        reason = reason[:200]
+                        should_emit = (not was_broken) or (old_brk_ver != new_brk_ver)
+                        rec = m[table][local_id]
                         rec["import_broken"] = True
                         rec["import_error"] = reason
-                        rec["import_version"] = info["version"]
-                        rec["import_broken_version"] = info["version"]
-                        rec["version"] = rec.get("version", 0) + 1
-                        if kind == "signal":
-                            rec.update(broken=True, error=reason, value=None, live_value=None, next_value=None)
-                        d.event("open", "library_broken", seat, entry=entry, author=author, local_id=local_id,
-                                name=rec["name"], kind=kind, reason=reason)
-                        _note_import_problem(m, local_id, rec["name"], d.day, entry, reason)
-                    lib_changed = True
+                        rec["import_broken_version"] = new_brk_ver
+                        if new_brk_ver is not None:
+                            rec["import_version"] = new_brk_ver
+                        if should_emit:
+                            rec["version"] = rec.get("version", 0) + 1
+                            if kind == "signal":
+                                rec.update(broken=True, error=reason, value=None, live_value=None,
+                                           next_value=None, prev_value=None, rose=False)
+                            d.event("open", "library_broken", seat, entry=entry, author=author, local_id=local_id,
+                                    name=rec["name"], kind=kind, reason=reason)
+                            _note_import_problem(m, local_id, rec["name"], d.day, entry, reason)
+                            lib_changed = True
+                        elif kind == "signal":
+                            rec.update(broken=True, error=reason, value=None, live_value=None,
+                                       next_value=None, prev_value=None, rose=False)
+                    else:
+                        info = lib[entry]
+                        staged_rec = staged[seat][table][local_id]
+                        if was_broken or old_imp_ver != info["version"]:
+                            if kind == "signal":
+                                cand_kind = staged_rec["kind"]
+                                if orig_rec.get("kind") == cand_kind and not was_broken:
+                                    updated = dict(orig_rec)
+                                else:
+                                    value = staged_rec.get("initial") if cand_kind != "computed" else None
+                                    updated = dict(
+                                        value=value, live_value=value, prev_value=None, next_value=value,
+                                        fresh=True, rose=False, cycle_fallback=False, broken=False, error="",
+                                        eval_eid="", prev_eid="", last_write_day=0, last_write_eid="", pulse_day=0,
+                                    )
+                                updated.update(
+                                    id=local_id, name=orig_rec["name"], kind=cand_kind,
+                                    version=orig_rec["version"] + 1,
+                                    import_version=info["version"], import_broken=False, import_error="",
+                                )
+                                updated["import"] = entry
+                                updated["import_author"] = author
+                                updated.pop("import_broken_version", None)
+                                if cand_kind == "computed":
+                                    updated["expr"] = staged_rec["expr"]
+                                    updated["reads_today"] = staged_rec["reads_today"]
+                                else:
+                                    updated.pop("expr", None)
+                                    updated.pop("reads_today", None)
+                                if "initial" in staged_rec:
+                                    updated["initial"] = staged_rec["initial"]
+                                else:
+                                    updated.pop("initial", None)
+                                m["signals"][local_id] = updated
+                            else:
+                                m["policies"][local_id] = {
+                                    "id": local_id, "name": orig_rec["name"], "version": orig_rec["version"] + 1,
+                                    "when": staged_rec["when"], "do": staged_rec["do"], "else": staged_rec["else"],
+                                    "writes": staged_rec["writes"],
+                                    "import": entry, "import_author": author, "import_version": info["version"],
+                                    "import_broken": False, "import_error": "",
+                                }
+                            importers = synced_importers.setdefault(entry, [])
+                            if seat not in importers:
+                                importers.append(seat)
+                            lib_changed = True
+
     for entry in sorted(set(updated_entries) | set(synced_importers)):
         info = lib[entry]
         d.event("open", "library_updated", info["author"], entry=entry, kind=info["kind"], name=info["name"],
                 version=info["version"], importers=synced_importers.get(entry, []))
     if lib_changed:
-        state["machine_plan"] = graph(state, {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]},
-                                      lambda _: None)
+        state["machine_plan"] = (
+            final_plan if final_plan is not None
+            else graph(state, {s: state["seat"][s]["auto"]["machine"] for s in state["seats"]}, lambda _: None)
+        )
+
+
+def _emit_import_lineage(d, seat, kind, before_imps, after_table, newly_imported):
+    """Emit library_detached and library_imported events from the final per-local-ID changes of a patch."""
+    all_ids = sorted(set(before_imps) | {lid for lid, rec in after_table.items() if "import" in rec}, key=_id_num)
+    for lid in all_ids:
+        old = before_imps.get(lid)
+        rec = after_table.get(lid)
+        new_imp = rec.get("import") if rec is not None else None
+        if old is not None:
+            old_entry, old_author, old_broken, old_name = old
+            if new_imp is None:
+                reason = "removed" if rec is None else "overwritten"
+                d.event("open", "library_detached", seat, entry=old_entry, author=old_author,
+                        local_id=lid, name=old_name, kind=kind, reason=reason)
+                continue
+            if new_imp != old_entry:
+                d.event("open", "library_detached", seat, entry=old_entry, author=old_author,
+                        local_id=lid, name=old_name, kind=kind, reason="replaced")
+                d.event("open", "library_imported", seat, entry=new_imp, author=rec["import_author"],
+                        local_id=lid, name=rec["name"], kind=kind, version=rec["import_version"])
+                newly_imported.add((seat, kind, lid))
+                continue
+            if old_broken and not rec.get("import_broken"):
+                d.event("open", "library_imported", seat, entry=new_imp, author=rec["import_author"],
+                        local_id=lid, name=rec["name"], kind=kind, version=rec["import_version"])
+                newly_imported.add((seat, kind, lid))
+        elif new_imp is not None:
+            d.event("open", "library_imported", seat, entry=new_imp, author=rec["import_author"],
+                    local_id=lid, name=rec["name"], kind=kind, version=rec["import_version"])
+            newly_imported.add((seat, kind, lid))
 
 
 def activate(state, d):
@@ -2962,6 +3480,8 @@ def activate(state, d):
     if "pending_machine_plan" in state:
         state["machine_plan"] = state.pop("pending_machine_plan")
     publish_patches = {}
+    patched_seats = set()
+    newly_imported = set()
     for seat in state["seats"]:
         m = state["seat"][seat]["auto"].get("machine")
         if not m or not m["pending_patch"]:
@@ -2969,21 +3489,27 @@ def activate(state, d):
         patch = m["pending_patch"]
         m["pending_patch"] = None
         if "signals" in patch:
-            imported = []
-            apply_signal_patch(state, seat, patch["signals"], imported_out=imported)
+            patched_seats.add(seat)
+            before_sigs = {
+                sid: (rec["import"], rec["import_author"], bool(rec.get("import_broken")), rec["name"])
+                for sid, rec in m["signals"].items()
+                if "import" in rec
+            }
+            apply_signal_patch(state, seat, patch["signals"])
             d.event("open", "settings_changed", seat, which="machine_signals",
                     version=m["next_sig"] - 1, accepted=True, reason="")
-            for sid, rec in imported:
-                d.event("open", "library_imported", seat, entry=rec["import"], author=rec["import_author"],
-                        local_id=sid, name=rec["name"], kind="signal", version=rec["import_version"])
+            _emit_import_lineage(d, seat, "signal", before_sigs, m["signals"], newly_imported)
         if "policies" in patch:
-            imported = []
-            apply_policies_patch(state, seat, patch["policies"], imported_out=imported)
+            patched_seats.add(seat)
+            before_pols = {
+                pid: (rec["import"], rec["import_author"], bool(rec.get("import_broken")), rec["name"])
+                for pid, rec in m["policies"].items()
+                if "import" in rec
+            }
+            apply_policies_patch(state, seat, patch["policies"])
             d.event("open", "settings_changed", seat, which="machine_policies",
                     version=m["next_policy"] - 1, accepted=True, reason="")
-            for pid, rec in imported:
-                d.event("open", "library_imported", seat, entry=rec["import"], author=rec["import_author"],
-                        local_id=pid, name=rec["name"], kind="policy", version=rec["import_version"])
+            _emit_import_lineage(d, seat, "policy", before_pols, m["policies"], newly_imported)
         if "reserves" in patch:
             for g, q in patch["reserves"].items():
                 if q == 0:
@@ -2995,7 +3521,7 @@ def activate(state, d):
         if "publish" in patch:
             publish_patches[seat] = patch["publish"]
     if state.get("library") is not None:
-        _activate_library(state, d, publish_patches)
+        _activate_library(state, d, publish_patches, patched_seats, newly_imported)
 
 
 # ---------------------------------------------------------------- M4: machine policies

@@ -538,3 +538,582 @@ def test_older_presets_and_castle_without_library_unchanged():
         all_ev.extend(ev)
     assert state["library"] == {}
     assert not any(e["type"].startswith("library_") for e in all_ev)
+
+
+# ---------------------------------------------------------------- 9. Sol review fixes: staged updates, types, deps,
+#                                                                     broken reads, lineage, castle-off & lookup
+
+def test_paired_signal_kind_and_policy_update_and_simultaneous_cross_seat_loop():
+    # Part 1: paired signal-kind (counter -> latch) and policy (add_signal -> set_signal true) update in one save
+    state = reach_castle_l2(days=30)
+    state, _ = E.play_day(state, {
+        A1: machine(
+            [{"name": "cnt", "kind": "counter", "initial": 0}],
+            [{"name": "bump", "when": True, "do": [["add_signal", "cnt", 1]]}],
+            publish={"set": ["cnt", "bump"]},
+        )
+    })
+    assert day_refusals(state, A1) == []
+    state, _ = E.play_day(state, {})
+    assert {f"{A1}/s1", f"{A1}/p1"} <= set(state["library"])
+
+    state, _ = E.play_day(state, {A2: machine([{"import": f"{A1}/s1"}], [{"import": f"{A1}/p1"}])})
+    assert day_refusals(state, A2) == []
+    state, _ = E.play_day(state, {})
+    assert M.resolve_signal(state, A2, "cnt")[1]["value"] == 1
+
+    # Author changes cnt to latch and bump to set_signal true together in one save
+    state, _ = E.play_day(state, {
+        A1: machine(
+            [{"id": "s1", "name": "cnt", "kind": "latch", "initial": False}],
+            [{"id": "p1", "name": "bump", "when": True, "do": [["set_signal", "cnt", True]]}],
+        )
+    })
+    assert day_refusals(state, A1) == []
+    state, ev_pair = E.play_day(state, {})
+    assert not any(e["type"] == "library_broken" for e in ev_pair)
+    upd = {e["data"]["entry"]: e["data"] for e in ev_pair if e["type"] == "library_updated"}
+    assert set(upd) == {f"{A1}/s1", f"{A1}/p1"}
+    assert upd[f"{A1}/s1"]["importers"] == [A2]
+    assert upd[f"{A1}/p1"]["importers"] == [A2]
+    a2_sig = M.resolve_signal(state, A2, "cnt")[1]
+    a2_pol = M.resolve_policy(state, A2, "bump")[1]
+    assert a2_sig["kind"] == "latch" and not a2_sig.get("import_broken") and a2_sig["value"] is True
+    assert not a2_pol.get("import_broken") and a2_pol["import_version"] == 2
+
+    # Part 2: simultaneous cross-seat updates that close a loop break BOTH conflicting imports symmetrically,
+    # regardless of seat position
+    def run_cross_loop(first_imp, second_imp):
+        s = reach_castle_l2(days=25, seed=3)
+        s, _ = E.play_day(s, {
+            A1: machine([{"name": "sa", "kind": "computed", "expr": False}], publish={"set": ["sa"]}),
+            A2: machine([{"name": "sb", "kind": "computed", "expr": False}], publish={"set": ["sb"]}),
+        })
+        assert day_refusals(s, A1) == [] and day_refusals(s, A2) == []
+        s, _ = E.play_day(s, {})
+        s, _ = E.play_day(s, {
+            first_imp: machine([{"import": f"{A1}/s1", "name": "from_a"}]),
+            second_imp: machine([{"import": f"{A2}/s1", "name": "from_b"}]),
+        })
+        assert day_refusals(s, first_imp) == [] and day_refusals(s, second_imp) == []
+        s, _ = E.play_day(s, {})
+        # Both authors update simultaneously to close a cross-agent loop between first_imp and second_imp
+        s, _ = E.play_day(s, {
+            A1: machine([{"id": "s1", "name": "sa", "kind": "computed", "expr": ["not", ["sig", f"{second_imp}/from_b"]]}]),
+            A2: machine([{"id": "s1", "name": "sb", "kind": "computed", "expr": ["not", ["sig", f"{first_imp}/from_a"]]}]),
+        })
+        assert day_refusals(s, A1) == [] and day_refusals(s, A2) == []
+        opened = E.open_day(s)
+        w1 = W.render(opened, first_imp).prompt
+        w2 = W.render(opened, second_imp).prompt
+        assert "BROKEN" in w1 and "same-day loop" in w1
+        assert "BROKEN" in w2 and "same-day loop" in w2
+        s, ev = E.resolve_day(opened, {})
+        brk_seats = {e["seat"] for e in ev if e["type"] == "library_broken" and "same-day loop" in e["data"]["reason"]}
+        assert brk_seats == {first_imp, second_imp}
+        assert M.resolve_signal(s, first_imp, "from_a")[1]["import_broken"] is True
+        assert M.resolve_signal(s, second_imp, "from_b")[1]["import_broken"] is True
+
+    run_cross_loop(A3, A4)
+    run_cross_loop(A4, A3)
+
+    # One-sided update closing a loop with an unchanged active import breaks only the changed import
+    s2 = reach_castle_l2(days=25, seed=4)
+    s2, _ = E.play_day(s2, {
+        A1: machine([{"name": "sa", "kind": "computed", "expr": ["sig", f"{A4}/from_b"]}], publish={"set": ["sa"]}),
+        A2: machine([{"name": "sb", "kind": "computed", "expr": False}], publish={"set": ["sb"]}),
+    })
+    s2, _ = E.play_day(s2, {})
+    s2, _ = E.play_day(s2, {
+        A3: machine([{"import": f"{A1}/s1", "name": "from_a"}]),
+        A4: machine([{"import": f"{A2}/s1", "name": "from_b"}]),
+    })
+    s2, _ = E.play_day(s2, {})
+    s2, _ = E.play_day(s2, {
+        A2: machine([{"id": "s1", "name": "sb", "kind": "computed", "expr": ["not", ["sig", f"{A3}/from_a"]]}]),
+    })
+    assert day_refusals(s2, A2) == []
+    s2, ev_one = E.resolve_day(E.open_day(s2), {})
+    brk_one = [e["seat"] for e in ev_one if e["type"] == "library_broken"]
+    assert brk_one == [A4]
+    assert M.resolve_signal(s2, A4, "from_b")[1]["import_broken"] is True
+    assert M.resolve_signal(s2, A3, "from_a")[1]["import_broken"] is False
+
+
+def test_author_signal_types_deleted_dependency_and_broken_write_target():
+    # Part 1: known author signal types flow through bare reads into local policies; ["me"] reads use importer's types
+    state = reach_castle_l2(days=30)
+    a1_sigs = [
+        {"name": "count", "kind": "counter", "initial": 3},
+        {"name": "flag", "kind": "latch", "initial": True},
+        {"name": "mid", "kind": "computed", "expr": ["sig", "count"]},
+        {"name": "copy", "kind": "computed", "expr": ["sig", "count"]},
+        {"name": "copy_deep", "kind": "computed", "expr": ["sig", "mid"]},
+        {"name": "copy_me", "kind": "computed", "expr": ["sig", ["me"], "count"]},
+        {"name": "alias_flag", "kind": "computed", "expr": ["sig", "flag"]},
+    ]
+    a1_pols = [{"name": "p_ready", "when": ["sig", "flag"], "do": [["post", "ready_go"]]}]
+    state, _ = E.play_day(state, {
+        A1: machine(a1_sigs, a1_pols, publish={"set": ["copy", "copy_deep", "copy_me", "alias_flag", "p_ready"]}),
+        A2: machine([{"name": "count", "kind": "latch", "initial": True}]),
+    })
+    assert day_refusals(state, A1) == [] and day_refusals(state, A2) == []
+    state, _ = E.play_day(state, {})
+
+    # Same-save import of copy (bare counter read) used as policy condition is refused
+    state, _ = E.play_day(state, {
+        A2: machine(
+            [{"import": f"{A1}/s4", "name": "imp_copy"}],
+            [{"name": "bad_cond", "when": ["sig", "imp_copy"], "do": [["post", "nope"]]}],
+        )
+    })
+    ref_same = day_refusals(state, A2)
+    assert len(ref_same) == 1 and "boolean" in ref_same[0] and "integer" in ref_same[0]
+
+    # Importing copy and copy_deep alone succeeds, then a later local policy using either as a boolean condition is refused
+    state, _ = E.play_day(state, {
+        A2: machine([{"import": f"{A1}/s4", "name": "imp_copy"}, {"import": f"{A1}/s5", "name": "imp_deep"}]),
+    })
+    assert day_refusals(state, A2) == []
+    state, _ = E.play_day(state, {})
+    state, _ = E.play_day(state, {
+        A2: machine(policies=[{"name": "bad_later", "when": ["sig", "imp_copy"], "do": [["post", "nope"]]}]),
+    })
+    assert len(day_refusals(state, A2)) == 1 and "integer" in day_refusals(state, A2)[0]
+    state, _ = E.play_day(state, {
+        A2: machine(policies=[{"name": "bad_deep", "when": ["sig", "imp_deep"], "do": [["post", "nope"]]}]),
+    })
+    assert len(day_refusals(state, A2)) == 1 and "integer" in day_refusals(state, A2)[0]
+
+    # Contrast: ["me"]-relative read uses A2's own latch `count` -> accepted and fires cleanly
+    state, _ = E.play_day(state, {
+        A2: machine(
+            [{"import": f"{A1}/s6", "name": "imp_me"}],
+            [{"name": "me_cond", "when": ["sig", "imp_me"], "do": [["post", "me_bool_ok"]]}],
+        )
+    })
+    assert day_refusals(state, A2) == []
+    state, _ = E.play_day(state, {})
+    assert state["seat"][A2]["post"]["text"] == "me_bool_ok"
+
+    # Part 2: deleted author dependency marks unchanged imports BROKEN with library_broken and Problems line,
+    # and refuses fresh imports of the broken entry
+    state, _ = E.play_day(state, {
+        A3: machine(
+            [{"import": f"{A1}/s7", "name": "imp_flag"}],
+            [{"import": f"{A1}/p1", "name": "imp_ready"},
+             {"name": "use_flag", "when": ["sig", "imp_flag"], "do": [["post", "flag_ok"]]}],
+        )
+    })
+    assert day_refusals(state, A3) == []
+    state, _ = E.play_day(state, {})
+    assert M.resolve_policy(state, A3, "imp_ready")[1]["import_broken"] is False
+
+    # Author deletes `flag` without modifying p_ready or alias_flag
+    state, _ = E.play_day(state, {A1: machine(signals={"remove": ["flag"]})})
+    assert day_refusals(state, A1) == []
+    opened = E.open_day(state)
+    wake_a3 = W.render(opened, A3).prompt
+    assert f"import {A1}/p1 BROKEN" in wake_a3 and "flag" in wake_a3
+    assert f"import {A1}/s7 BROKEN" in wake_a3
+    assert f"imp_ready (p1, import {A1}/p1): BROKEN" in wake_a3
+    state, ev_del = E.resolve_day(opened, {})
+    brk_a3 = {e["data"]["entry"] for e in ev_del if e["type"] == "library_broken" and e["seat"] == A3}
+    assert brk_a3 == {f"{A1}/p1", f"{A1}/s7"}
+
+    # Fresh import while author's dependency is missing is refused at save; no duplicate library_broken on later days
+    state, ev_next = E.play_day(state, {A4: machine(policies=[{"import": f"{A1}/p1"}])})
+    ref_a4 = day_refusals(state, A4)
+    assert len(ref_a4) == 1 and f"{A1}/p1" in ref_a4[0] and "flag" in ref_a4[0]
+    assert not any(e["type"] == "library_broken" and e["seat"] == A3 for e in ev_next)
+
+    # Changing a bare author dependency's kind (latch -> counter) breaks an importer whose own policy expects boolean
+    state, _ = E.play_day(state, {
+        A1: machine(
+            [{"name": "mode", "kind": "latch", "initial": True},
+             {"name": "mode_view", "kind": "computed", "expr": ["sig", "mode"]}],
+            publish={"set": ["mode_view"]},
+        )
+    })
+    assert day_refusals(state, A1) == []
+    state, _ = E.play_day(state, {})
+    mv_id = M.resolve_signal(state, A1, "mode_view")[0]
+    state, _ = E.play_day(state, {
+        A4: machine(
+            [{"import": f"{A1}/{mv_id}", "name": "imp_mode"}],
+            [{"name": "use_mode", "when": ["sig", "imp_mode"], "do": [["post", "m"]]}],
+        )
+    })
+    assert day_refusals(state, A4) == []
+    state, _ = E.play_day(state, {})
+    state, _ = E.play_day(state, {A1: machine([{"name": "mode", "kind": "counter", "initial": 1}])})
+    assert day_refusals(state, A1) == []
+    opened_m = E.open_day(state)
+    wake_a4 = W.render(opened_m, A4).prompt
+    assert f"import {A1}/{mv_id} BROKEN" in wake_a4
+    state, ev_kind = E.resolve_day(opened_m, {})
+    assert any(e["type"] == "library_broken" and e["seat"] == A4 and e["data"]["entry"] == f"{A1}/{mv_id}"
+               for e in ev_kind)
+
+    # Part 3: already-broken write target is refused at save, and breaking a write target breaks dependent imports
+    sw_state = reach_castle_l2(days=25, seed=5)
+    sw_state, _ = E.play_day(sw_state, {
+        A1: machine([{"name": "t_sig", "kind": "latch", "initial": False}], publish={"set": ["t_sig"]}),
+        A3: machine(
+            [{"name": "t_sig", "kind": "latch", "initial": False}],
+            [{"name": "t_writer", "when": True, "do": [["set_signal", "t_sig", True]]}],
+            publish={"set": ["t_writer"]},
+        ),
+    })
+    assert day_refusals(sw_state, A1) == [] and day_refusals(sw_state, A3) == []
+    sw_state, _ = E.play_day(sw_state, {})
+    sw_state, _ = E.play_day(sw_state, {
+        A2: machine([{"import": f"{A1}/s1", "name": "t_sig"}]),
+        A4: machine([{"import": f"{A1}/s1", "name": "t_sig"}], [{"import": f"{A3}/p1", "name": "t_writer"}]),
+    })
+    assert day_refusals(sw_state, A2) == [] and day_refusals(sw_state, A4) == []
+    sw_state, _ = E.play_day(sw_state, {})
+    assert M.resolve_signal(sw_state, A4, "t_sig")[1]["value"] is True
+
+    # A1 unpublishes t_sig -> A2's t_sig breaks, and A4's t_sig AND t_writer both break
+    sw_state, _ = E.play_day(sw_state, {A1: machine(publish={"remove": ["t_sig"]})})
+    opened_w = E.open_day(sw_state)
+    wake_a4_w = W.render(opened_w, A4).prompt
+    assert f"import {A1}/s1 BROKEN" in wake_a4_w and f"import {A3}/p1 BROKEN" in wake_a4_w
+    sw_state, ev_w = E.resolve_day(opened_w, {})
+    assert {e["data"]["entry"] for e in ev_w if e["type"] == "library_broken" and e["seat"] == A4} == {
+        f"{A1}/s1", f"{A3}/p1",
+    }
+
+    # A2 trying to import t_writer when its local t_sig is already BROKEN is refused at save
+    sw_state, _ = E.play_day(sw_state, {A2: machine(policies=[{"import": f"{A3}/p1"}])})
+    ref_a2_w = day_refusals(sw_state, A2)
+    assert len(ref_a2_w) == 1 and f"{A3}/p1" in ref_a2_w[0] and "t_sig" in ref_a2_w[0] and "broken" in ref_a2_w[0]
+
+
+def test_same_day_import_and_unpublish_stays_absent_and_never_fires():
+    state = reach_castle_l2(days=20)
+    state, _ = E.play_day(state, {
+        A1: machine([{"name": "ready", "kind": "latch", "initial": True}], publish={"set": ["ready"]}),
+    })
+    assert day_refusals(state, A1) == []
+    state, _ = E.play_day(state, {})
+    assert f"{A1}/s1" in state["library"]
+
+    # Same day: A1 unpublishes ready while A2 imports it and adds policies using sig, prev, rose and sig_exists
+    state, _ = E.play_day(state, {
+        A1: machine(publish={"remove": ["ready"]}),
+        A2: machine(
+            [{"import": f"{A1}/s1", "name": "ready"}],
+            [
+                {"name": "p_sig", "when": ["sig", "ready"], "do": [["post", "from_sig"]]},
+                {"name": "p_prev", "when": ["prev", "ready"], "do": [["post", "from_prev"]]},
+                {"name": "p_rose", "when": ["rose", "ready"], "do": [["post", "from_rose"]]},
+                {"name": "p_exists", "when": ["sig_exists", "ready"], "do": [["post", "from_exists"]]},
+            ],
+        ),
+    })
+    assert day_refusals(state, A1) == [] and day_refusals(state, A2) == []
+
+    opened = E.open_day(state)
+    wake_a2 = W.render(opened, A2).prompt
+    assert f"import {A1}/s1 BROKEN" in wake_a2
+    assert f"ready (s1, import {A1}/s1): BROKEN" in wake_a2
+    # the author's own latch still exists (only unpublished) and may show prev=true; the broken import must not
+    assert not any("prev=" in line for line in wake_a2.splitlines() if f"import {A1}/s1" in line)
+
+    sig = M.resolve_signal(opened, A2, "ready")[1]
+    assert sig["import_broken"] is True and sig["prev_value"] is None and sig["value"] is None
+
+    reader = M.make_live_signal_reader(opened, A2)
+    ctx = M.EvalContext(opened, A2, read_signal=reader)
+    assert M.evaluate(["sig", "ready"], ctx) is M.MISSING
+    assert M.evaluate(["prev", "ready"], ctx) is M.MISSING
+    assert M.evaluate(["rose", "ready"], ctx) is False
+    assert M.evaluate(["sig_exists", "ready"], ctx) is False
+
+    state, ev = E.resolve_day(opened, {})
+    assert state["seat"][A2]["post"]["text"] == ""
+    assert not any(e["type"] == "policy_fired" and e["seat"] == A2 and e["data"]["outcome"] == "applied" for e in ev)
+    evals = {e["data"]["name"]: e["data"] for e in ev if e["type"] == "policy_evaluated" and e["seat"] == A2}
+    assert evals["p_exists"]["matched"] is False
+    assert evals["p_rose"]["matched"] is False
+
+
+class _LifecycleCastleBot(B.StewardCastle):
+    """StewardCastle variant that exercises publish, same-patch import+overwrite, import, update, break,
+    detach (remove and overwrite), and unpublish once castle level 2 is reached."""
+
+    def compile_machine(self, switches=None, seats=None):
+        out = super().compile_machine(switches=switches, seats=seats)
+        if seats and self.seat in seats[:3] and (switches or {}).get("castle"):
+            sigs = out.setdefault("signals", {}).setdefault("set", [])
+            sigs.append({"name": "lc_ready", "kind": "computed", "expr": [">=", ["castle_level"], 2]})
+        return out
+
+    def decide(self, state):
+        sw = state.get("switches") or {}
+        seats = state["seats"]
+        if state["day"] == 1:
+            day1 = B.Steward(self.seat, self.plan).decide(state)
+            settings = dict(day1.get("settings") or {})
+            settings["machine"] = self.compile_machine(sw, seats=seats)
+            if sw.get("sleep"):
+                if self.seat in seats[:3]:
+                    settings["wake_policy"] = {"signals": ["lc_ready"], "from": [], "source": "manual", "effort": "low"}
+                else:
+                    settings["wake_policy"] = None
+                return {"actions": day1.get("actions", []), "sleep": {"until": "wake_policy"}, "settings": settings}
+            return {"actions": day1.get("actions", []), "settings": settings}
+
+        if self.seat not in seats[:3] or (state.get("castle") or {}).get("level", 0) < 2:
+            return {"sleep": {"until": "wake_policy"}} if sw.get("sleep") else {}
+
+        lib = state.get("library") or {}
+        demo_entry = next((e for e, info in sorted(lib.items())
+                           if info["author"] == seats[0] and info["name"] == "demo_pol"), None)
+
+        if self.seat == seats[0]:
+            demo_pid, demo_pol = M.resolve_policy(state, self.seat, "demo_pol")
+            if demo_pol is None:
+                return {"settings": {"machine": {
+                    "signals": {"set": [{"name": "need_me", "kind": "latch", "initial": False}]},
+                    "policies": {"set": [{"name": "demo_pol", "when": True, "do": [["post", "lc_v1"]]}]},
+                    "publish": {"set": ["demo_pol"]},
+                }}}
+            if demo_entry is not None:
+                importers = M.library_importers(state).get(demo_entry, [])
+                if demo_pol["version"] == 1 and len(importers) >= 2:
+                    return {"settings": {"machine": {
+                        "policies": {"set": [{"id": demo_pid, "name": "demo_pol", "when": True,
+                                              "do": [["post", "lc_v2"]]}]},
+                    }}}
+                if demo_pol["version"] == 2:
+                    return {"settings": {"machine": {
+                        "policies": {"set": [{"id": demo_pid, "name": "demo_pol", "when": True,
+                                              "do": [["set_signal", "need_me", True], ["post", "lc_v3"]]}]},
+                    }}}
+                if demo_pol["version"] >= 3:
+                    return {
+                        "settings": {"wake_policy": None, "machine": {"publish": {"remove": ["demo_pol"]}}},
+                        "sleep": {"until": "wake_policy"},
+                    }
+            if demo_pol["version"] >= 3:
+                return {"sleep": {"until": "wake_policy"}} if sw.get("sleep") else {}
+            return {}
+
+        if self.seat == seats[1]:
+            _, imp_pol = M.resolve_policy(state, self.seat, "imp_pol")
+            _, over_me = M.resolve_policy(state, self.seat, "overwrite_me")
+            if demo_entry is not None and imp_pol is None and over_me is None:
+                return {"settings": {"machine": {
+                    "signals": {"set": [{"name": "need_me", "kind": "latch", "initial": False}]},
+                    "policies": {"set": [
+                        {"name": "overwrite_me", "import": demo_entry},
+                        {"name": "overwrite_me", "when": True, "do": [["post", "own_overwrite"]]},
+                        {"name": "imp_pol", "import": demo_entry},
+                        {"name": "imp_over", "import": demo_entry},
+                    ]},
+                }}}
+            if imp_pol is not None and imp_pol.get("import_version") == 3:
+                return {
+                    "settings": {
+                        "wake_policy": None,
+                        "machine": {"policies": {
+                            "remove": ["imp_pol"],
+                            "set": [{"name": "imp_over", "when": True, "do": [["post", "own_after_imp"]]}],
+                        }},
+                    },
+                    "sleep": {"until": "wake_policy"},
+                }
+            if over_me is not None and imp_pol is None:
+                return {"sleep": {"until": "wake_policy"}} if sw.get("sleep") else {}
+            return {}
+
+        # seats[2]: imports demo_pol without need_me -> updates to v2, breaks on v3, then sleeps
+        _, imp_pol = M.resolve_policy(state, self.seat, "imp_pol")
+        if demo_entry is not None and imp_pol is None:
+            return {"settings": {"machine": {"policies": {"set": [{"name": "imp_pol", "import": demo_entry}]}}}}
+        if imp_pol is not None and imp_pol.get("import_broken"):
+            return {"settings": {"wake_policy": None}, "sleep": {"until": "wake_policy"}}
+        return {}
+
+
+def test_import_overwrite_detachment_and_full_lifecycle_runner_audit_export(tmp_path):
+    # Part 1: unit checks for same-patch [import, own], replace, overwrite, and remove lineage events
+    state = reach_castle_l2(days=25)
+    state, _ = E.play_day(state, {
+        A1: machine(
+            policies=[
+                {"name": "p_one", "when": True, "do": [["post", "one"]]},
+                {"name": "p_two", "when": True, "do": [["post", "two"]]},
+            ],
+            publish={"set": ["p_one", "p_two"]},
+        )
+    })
+    state, _ = E.play_day(state, {})
+
+    # Same-patch import followed by own definition for the same local policy emits ZERO lineage events
+    state, _ = E.play_day(state, {
+        A2: machine(policies=[
+            {"name": "temp", "import": f"{A1}/p1"},
+            {"name": "temp", "when": True, "do": [["post", "own"]]},
+        ])
+    })
+    assert day_refusals(state, A2) == []
+    state, ev_ov = E.play_day(state, {})
+    assert not any(e["type"] in ("library_imported", "library_detached") for e in ev_ov)
+    assert "import" not in M.resolve_policy(state, A2, "temp")[1]
+
+    # Import two policies, then replace one and overwrite the other, then remove the replaced one
+    state, _ = E.play_day(state, {
+        A2: machine(policies=[
+            {"name": "kept", "import": f"{A1}/p1"},
+            {"name": "rep", "import": f"{A1}/p1"},
+        ])
+    })
+    state, ev_imp = E.play_day(state, {})
+    assert len([e for e in ev_imp if e["type"] == "library_imported" and e["seat"] == A2]) == 2
+
+    state, _ = E.play_day(state, {
+        A2: machine(policies=[
+            {"name": "kept", "when": True, "do": [["post", "now_own"]]},
+            {"name": "rep", "import": f"{A1}/p2"},
+        ])
+    })
+    state, ev_chg = E.play_day(state, {})
+    det = {(e["data"]["name"], e["data"]["entry"], e["data"]["reason"])
+           for e in ev_chg if e["type"] == "library_detached" and e["seat"] == A2}
+    assert det == {("kept", f"{A1}/p1", "overwritten"), ("rep", f"{A1}/p1", "replaced")}
+    imp_new = [(e["data"]["name"], e["data"]["entry"])
+               for e in ev_chg if e["type"] == "library_imported" and e["seat"] == A2]
+    assert imp_new == [("rep", f"{A1}/p2")]
+
+    state, _ = E.play_day(state, {A2: machine(policies={"remove": ["rep"]})})
+    state, ev_rm = E.play_day(state, {})
+    rm_det = [e["data"] for e in ev_rm if e["type"] == "library_detached" and e["seat"] == A2]
+    assert len(rm_det) == 1 and rm_det[0]["entry"] == f"{A1}/p2" and rm_det[0]["reason"] == "removed"
+    for seq, e in enumerate(ev_chg + ev_rm, 1):
+        env = {**e, "provenance": "manual" if e["phase"] == "actions" and e["seat"] else "engine",
+               "seq": seq, "try": 1, "phase_order": E.PHASES.index(e["phase"])}
+        assert env["type"] in O.PUBLIC_EVENTS
+        assert contract.validate(env) == [], env
+
+    # Part 2: full lifecycle runner + audit + observer export with the pinned tokenizer
+    path = tmp_path / "lifecycle.sqlite"
+    out = tmp_path / "lifecycle_export"
+    backends = {s: _LifecycleCastleBot(s) for s in SEATS}
+    final = RN.play(path, SEATS, 1, backends, days=65, switches=CASTLE_SW)
+    assert final["day"] == 65
+    assert final["castle"]["level"] >= 2
+    report = audit(path)
+    assert report["days"] == 65 and report["score"] > 0
+    exp = O.export(path, out)
+    assert exp["days"] == 65
+
+    exported = []
+    for p in sorted((out / "observer" / "events").glob("day-*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            exported.append(json.loads(line))
+    exported_types = {e["type"] for e in exported}
+    assert {
+        "library_published", "library_imported", "library_updated",
+        "library_broken", "library_detached", "library_unpublished",
+    } <= exported_types
+    # Same-patch [import, own] for overwrite_me must never appear as library_imported in exported events
+    assert not any(e["type"] == "library_imported" and e["data"]["name"] == "overwrite_me" for e in exported)
+    det_reasons = {(e["data"]["name"], e["data"]["reason"]) for e in exported if e["type"] == "library_detached"}
+    assert ("imp_pol", "removed") in det_reasons
+    assert ("imp_over", "overwritten") in det_reasons
+    a2_pols = final["seat"][A2]["auto"]["machine"]["policies"]
+    assert all("import" not in p for p in a2_pols.values())
+    assert M.resolve_policy(final, A2, "imp_pol")[0] is None
+    assert M.resolve_policy(final, A2, "overwrite_me")[0] is not None
+    assert M.resolve_policy(final, A2, "imp_over")[0] is not None
+
+
+def test_castle_off_syntax_compatibility_and_published_signal_lookup_initial_value():
+    # Part 1: castle-off presets refuse ["me"] in 2-arg signal reads (including sig_exists), while keeping literal/this_seat
+    for preset in ("machines", "guild_halls"):
+        sw = PRESETS[preset]
+        for op in ("sig", "prev", "rose", "sig_exists"):
+            with pytest.raises(M.InvalidExpr):
+                M.validate_expr([op, ["me"], "x"], sw)
+        assert M.validate_expr(["sig_exists", A2, "x"], sw) >= 1
+        assert M.validate_expr(["count_seats", ["sig_exists", ["this_seat"], "x"]], sw) >= 1
+
+    gh = E.new_state(SEATS, 1, days=10, switches=PRESETS["guild_halls"])
+    gh, _ = E.play_day(gh, {
+        A1: machine(
+            [{"name": "probe", "kind": "computed", "expr": ["sig_exists", ["me"], "x"]}],
+        ),
+        A2: machine(
+            policies=[{"name": "p_probe", "when": ["sig_exists", ["me"], "x"], "do": [["post", "hi"]]}],
+        ),
+    })
+    assert len(day_refusals(gh, A1)) == 1
+    assert len(day_refusals(gh, A2)) == 1
+
+    # Castle-on accepts and runs ["sig_exists", ["me"], "x"]
+    cstate = castle_game(days=10)
+    cstate, _ = E.play_day(cstate, {
+        A1: machine(
+            [{"name": "x", "kind": "latch", "initial": False},
+             {"name": "has_x", "kind": "computed", "expr": ["sig_exists", ["me"], "x"]}],
+        )
+    })
+    assert day_refusals(cstate, A1) == []
+    cstate, _ = E.play_day(cstate, {})
+    assert M.resolve_signal(cstate, A1, "has_x")[1]["value"] is True
+
+    # Part 2: lookup of a published signal shows its initial value even after its current value changes,
+    # explicit author-qualified writes are refused on import while bare writes succeed, and manual states both rules
+    state = reach_castle_l2(days=20)
+    state, _ = E.play_day(state, {
+        A1: machine(
+            [
+                {"name": "cnt", "kind": "counter", "initial": 2},
+                {"name": "flg", "kind": "latch", "initial": True},
+                {"name": "priv", "kind": "counter", "initial": 5},
+            ],
+            [
+                {"name": "explicit_w", "when": False, "do": [["set_signal", f"{A1}/flg", False]]},
+                {"name": "bare_w", "when": False, "do": [["set_signal", "flg", False]]},
+            ],
+            publish={"set": ["cnt", "flg", "explicit_w", "bare_w"]},
+        ),
+        A2: machine([{"name": "flg", "kind": "latch", "initial": True}]),
+    })
+    assert day_refusals(state, A1) == [] and day_refusals(state, A2) == []
+    state, _ = E.play_day(state, {})
+
+    # Change cnt from 2 -> 9 and flg from true -> false
+    state, _ = E.play_day(state, {
+        A1: machine(write=[
+            {"signal": "cnt", "op": "set", "value": 9},
+            {"signal": "flg", "op": "set", "value": False},
+        ]),
+    })
+    assert M.resolve_signal(state, A1, "cnt")[1]["value"] == 9
+    assert M.resolve_signal(state, A1, "flg")[1]["value"] is False
+
+    opened = E.open_day(state)
+    lookup = W.render_lookup(opened, A2, [A1], W.render(opened, A2)).prompt
+    lines = lookup.splitlines()
+    cnt_line = next(line for line in lines if "signal s1 (cnt)" in line)
+    flg_line = next(line for line in lines if "signal s2 (flg)" in line)
+    priv_line = next(line for line in lines if "signal s3 (priv)" in line)
+    assert "= 9" in cnt_line and "published" in cnt_line and "initial=2" in cnt_line
+    assert "= false" in flg_line and "published" in flg_line and "initial=true" in flg_line
+    assert "initial=" not in priv_line
+
+    # Explicit author write is refused on import even when A2 has its own `flg`; bare write is accepted
+    state, _ = E.resolve_day(opened, {A2: machine(policies=[{"import": f"{A1}/p1"}])})
+    ref_exp = day_refusals(state, A2)
+    assert len(ref_exp) == 1 and "cannot write another agent's signal" in ref_exp[0]
+    state, _ = E.play_day(state, {A2: machine(policies=[{"import": f"{A1}/p2"}])})
+    assert day_refusals(state, A2) == []
+
+    castle_man = W.manual(CASTLE_SW)
+    assert "use bare names for portable writes" in castle_man
+    assert "favoured by position" in castle_man

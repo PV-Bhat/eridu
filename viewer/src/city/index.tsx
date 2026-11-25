@@ -475,9 +475,9 @@ function SeatCard({ seat, day, state, stock, asleep, talk, onClose }: { seat: st
       {talk && <AgentMind data={talk} day={day.day} seat={seat} />}
       {!s ? <p class="none">no seat data</p> : (
         <>
-          <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString()}</b></div>
+          <div class="coin" title="coin minus debt"><GoodIcon good="coin" size={18} /><b>{s.money === null ? "?" : Math.round(s.money).toLocaleString("en-US")}</b></div>
           <ul class="stock">
-            {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{Math.round(q).toLocaleString()}</b></li>)}
+            {goods.map(([g, q]) => <li><GoodIcon good={g} size={18} /><b>{Math.round(q).toLocaleString("en-US")}</b></li>)}
             {!goods.length && <li class="none">no stock</li>}
           </ul>
           <ul class="types">

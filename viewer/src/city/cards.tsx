@@ -22,7 +22,7 @@ export interface Rules {
 }
 
 const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-const num = (v: number) => Math.round(v).toLocaleString();
+const num = (v: number) => Math.round(v).toLocaleString("en-US");
 
 function Head({ title, sub, swatch, icon, onClose }: { title: string; sub?: string; swatch?: number; icon?: string; onClose: () => void }) {
   return (

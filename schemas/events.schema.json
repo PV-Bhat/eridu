@@ -848,6 +848,47 @@
           "items": {
             "type": "object"
           }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "passes",
+              "ended"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "for",
+                  "while"
+                ]
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ended": {
+                "enum": [
+                  "condition",
+                  "break",
+                  "return",
+                  "budget",
+                  "actions",
+                  "refusal"
+                ]
+              },
+              "ended_step": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

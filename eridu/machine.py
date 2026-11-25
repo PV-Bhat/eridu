@@ -159,6 +159,14 @@ POLICY_ACTION_ARITY = {
     "wake": (0, 1),
     "sleep": (0, 1),
 }
+PROGRAM_VERBS = {"if", "for", "while", "let", "try", "break", "return"}
+FOR_SOURCES = {
+    "range": (1, 1),
+    "buildings": (1, 2),
+    "orders": (1, 1),
+    "agents": (1, 1),
+    "listings": (1, 1),
+}
 
 
 # Operator arity table: op -> (min_args, max_args or None for variadic)
@@ -253,6 +261,8 @@ OPS = {
     # seat selectors
     "first_seat": (1, 1),
     "count_seats": (1, 1),
+    # policy firing variables
+    "var": (1, 1),
 }
 
 _SHORT_CIRCUIT = {"and", "or", "if", "default"}
@@ -307,13 +317,13 @@ def _building_types(switches=None):
     return types
 
 
-def validate_expr(expr, switches=None, max_nodes=None, charge=None):
+def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars=None, allow_this_seat=False):
     """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
     limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
     btypes = _building_types(switches)
     stack = [("node", expr)]
     nodes = 0
-    loop_depth = 0
+    loop_depth = 1 if allow_this_seat else 0
     while stack:
         tag, item = stack.pop()
         if tag == "exit_loop":
@@ -346,7 +356,16 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None):
             span = f"{lo}" if hi == lo else f"at least {lo}" if hi is None else f"{lo} to {hi}"
             raise InvalidExpr(f"{op} takes {span} argument(s), got {len(args)}")
         if op == "this_seat" and loop_depth == 0:
-            raise InvalidExpr("this_seat can only be used inside first_seat or count_seats")
+            raise InvalidExpr("this_seat can only be used inside first_seat, count_seats or agents")
+        if op == "var":
+            vname = args[0]
+            if not isinstance(vname, str) or not vname.strip():
+                raise InvalidExpr("var needs a non-empty literal variable name")
+            if defined_vars is None:
+                raise InvalidExpr(f"var {vname!r} can only be used in policy do/else steps (not in signals, when, or signal writes)")
+            if vname not in defined_vars:
+                raise InvalidExpr(f"var {vname!r} is read before it is set")
+            continue
         if op in _SIGNAL_READS and (not isinstance(args[-1], str)
                                    or (len(args) == 2 and not isinstance(args[0], str)
                                        and args[0] != ["this_seat"])):
@@ -449,7 +468,7 @@ def _check_arg(op, i, arg, found, accepted):
                           f"{type_words(found)}")
 
 
-def infer_type(expr, read, charge=None):
+def infer_type(expr, read, charge=None, var_types=None):
     """The set of types `expr` can give, or InvalidExpr naming the operator whose argument can never have a type it
     accepts. `read(op, args)` gives the types of a signal read. Run after validate_expr (the shape is known good)."""
     stack, out = [(expr, False)], []
@@ -463,6 +482,12 @@ def infer_type(expr, read, charge=None):
                 continue
             if node[0] in _SIGNAL_READS:
                 out.append(read(node[0], node[1:]))
+                continue
+            if node[0] == "var":
+                vname = node[1]
+                if var_types is None or vname not in var_types:
+                    raise InvalidExpr(f"var {vname!r} is read before it is set")
+                out.append(var_types[vname])
                 continue
             stack.append((node, True))
             stack.extend((arg, False) for arg in reversed(node[1:]))
@@ -585,10 +610,10 @@ def check_types(state, seat, changes, charge=None):
     # be typed once as a read of a lower-ID changed signal and once on its own), and pays at most one more unit per
     # record, step and expression (work items, write targets, literal arguments). In the two 100-day runs
     # (sol-machines-02, neon-machines-01) the largest save took 5,791 nodes.
-    steps = [step for pol in policies.values() for b in ("do", "else") for step in pol[b]]
+    step_count = sum(_count_steps(pol[b]) for pol in policies.values() for b in ("do", "else"))
     exprs = (sum(sig["kind"] == "computed" for sig in signals.values()) + len(policies)
-             + sum(len(_step_exprs(step)) for step in steps))
-    limit = (len(signals) + len(policies) + len(steps) + exprs) * (3 + 3 * seat_node_budget(state))
+             + sum(len(_step_exprs(step)) for pol in policies.values() for b in ("do", "else") for step in pol[b]))
+    limit = (len(signals) + len(policies) + step_count + exprs) * (3 + 3 * seat_node_budget(state))
     sig_ids = {sig["name"]: sid for sid, sig in signals.items()}
     pol_ids = {p["name"]: pid for pid, p in policies.items()}
     sig_sets = (changes.get("signals") or {}).get("set", ())
@@ -681,48 +706,274 @@ def check_types(state, seat, changes, charge=None):
             if not (reads_changed or writes_changed):
                 continue
             note = read_note if reads_changed else write_note
+        label = f"policy {pol['name']!r}"
         try:
             types = infer_type(pol["when"], read, bill)
             if not types & _TB:
                 raise InvalidExpr(f"the condition must be a boolean, but {_short(pol['when'])} gives "
                                   f"{type_words(types)}")
         except InvalidExpr as why:
-            errors.append(f"policy {pol['name']!r} when: {why}{note}")
+            errors.append(f"{label} when: {why}{note}")
             continue
-        try:
-            for branch in ("do", "else"):
-                for i, step in enumerate(pol[branch]):
-                    where = f"{branch} step {i}"
-                    _check_step(step, read, signals, sig_ids, seat, bill)
-        except InvalidExpr as why:
-            errors.append(f"policy {pol['name']!r} {where}: {why}{note}")
+        err = None
+        for branch in ("do", "else"):
+            err = _check_step_list(pol[branch], branch, read, signals, sig_ids, seat, bill)
+            if err is not None:
+                break
+        if err is not None:
+            where, why = err
+            errors.append(f"{label} {where}: {why}{note}")
     if errors:
         more = len(errors) - 1
         raise InvalidMachine(errors[0] + (f" (this save has {more} more type error{'s' if more > 1 else ''})"
                                           if more else ""))
 
 
+def _has_program_steps(steps):
+    return any(isinstance(s, list) and s and isinstance(s[0], str) and s[0].strip().lower() in PROGRAM_VERBS
+               for s in steps)
+
+
+def _count_steps(steps):
+    """Total step count across a step list and any nested control blocks (iterative)."""
+    total = 0
+    stack = list(steps)
+    while stack:
+        cur = stack.pop()
+        total += 1
+        if not isinstance(cur, list) or not cur or not isinstance(cur[0], str):
+            continue
+        verb, args = cur[0].strip().lower(), cur[1:]
+        if verb == "if":
+            if len(args) >= 2 and isinstance(args[1], list):
+                stack.extend(args[1])
+            if len(args) >= 3 and isinstance(args[2], list):
+                stack.extend(args[2])
+        elif verb == "for" and len(args) >= 3 and isinstance(args[2], list):
+            stack.extend(args[2])
+        elif verb == "while" and len(args) >= 2 and isinstance(args[1], list):
+            stack.extend(args[1])
+        elif verb == "try" and args and isinstance(args[0], list):
+            stack.extend(args[0])
+    return total
+
+
 def _step_exprs(step):
-    """The expressions in one policy step (not its literal names, building lists or signal refs)."""
-    verb, args = step[0].strip().lower(), step[1:]
-    if verb in ("priority", "raise_flag", "clear_flag"):
-        return []
-    if verb == "group_message":
-        return [*args[0], args[1]]
-    return args[1:] if verb in ("flag", *WRITE_OPS) else args
+    """All expressions in one policy step and any nested control blocks (iterative)."""
+    out = []
+    stack = [step]
+    while stack:
+        cur = stack.pop()
+        if not isinstance(cur, list) or not cur or not isinstance(cur[0], str):
+            continue
+        verb, args = cur[0].strip().lower(), cur[1:]
+        if verb == "if":
+            if args:
+                out.append(args[0])
+            if len(args) >= 3 and isinstance(args[2], list):
+                stack.extend(reversed(args[2]))
+            if len(args) >= 2 and isinstance(args[1], list):
+                stack.extend(reversed(args[1]))
+        elif verb == "for":
+            if len(args) >= 2 and isinstance(args[1], list):
+                out.extend(args[1][1:])
+            if len(args) >= 3 and isinstance(args[2], list):
+                stack.extend(reversed(args[2]))
+        elif verb == "while":
+            if args:
+                out.append(args[0])
+            if len(args) >= 2 and isinstance(args[1], list):
+                stack.extend(reversed(args[1]))
+        elif verb == "let":
+            if len(args) >= 2:
+                out.append(args[1])
+        elif verb == "try":
+            if args and isinstance(args[0], list):
+                stack.extend(reversed(args[0]))
+        elif verb in ("break", "return", "priority", "raise_flag", "clear_flag"):
+            continue
+        elif verb == "group_message":
+            out.extend(args[0])
+            out.append(args[1])
+        elif verb in ("flag", *WRITE_OPS):
+            out.extend(args[1:])
+        else:
+            out.extend(args)
+    return out
 
 
-def _check_step(step, read, signals, sig_ids, seat, charge):
+def _check_step_list(steps, branch, read, signals, sig_ids, seat, charge):
+    """Iteratively type-check a policy step list with definite-assignment variable types and loop widening.
+    Returns None when valid, or (step_path, error_message) for the first type error."""
+    loop_widen = {}
+    while True:
+        widened = False
+        first_err = None
+
+        def note_err(path, msg):
+            nonlocal first_err
+            if first_err is None:
+                first_err = (path, str(msg))
+
+        def safe_infer(expr, path, var_types):
+            try:
+                return infer_type(expr, read, charge, var_types)
+            except InvalidExpr as why:
+                note_err(path, why)
+                return ANY_TYPE
+
+        stack = [("block", steps, 0, branch, {}, False)]
+        results = []
+        active_scopes = []  # [outer_keys_set, shadowed_var_or_None, writes_dict]
+        while stack:
+            frame = stack.pop()
+            tag = frame[0]
+            if tag == "if_merge":
+                else_env, else_term = results.pop()
+                then_env, then_term = results.pop()
+                if then_term and not else_term:
+                    results.append((else_env, False))
+                elif else_term and not then_term:
+                    results.append((then_env, False))
+                else:
+                    merged = {k: then_env[k] | else_env[k] for k in then_env.keys() & else_env.keys()}
+                    results.append((merged, then_term and else_term))
+                continue
+            if tag == "loop_exit":
+                _, loop_path, entry_env, shadow_name = frame
+                results.pop()
+                _, _, writes = active_scopes.pop()
+                post_env = dict(entry_env)
+                for k, wt in writes.items():
+                    if k in entry_env and k != shadow_name:
+                        if not wt <= entry_env[k]:
+                            loop_widen.setdefault(loop_path, {})[k] = entry_env[k] | wt
+                            widened = True
+                        post_env[k] = entry_env[k] | wt
+                results.append((post_env, False))
+                continue
+            if tag == "try_exit":
+                _, outer_env = frame
+                results.pop()
+                _, _, writes = active_scopes.pop()
+                post_env = dict(outer_env)
+                for k, wt in writes.items():
+                    if k in outer_env:
+                        post_env[k] = outer_env[k] | wt
+                results.append((post_env, False))
+                continue
+            if tag == "block_resume":
+                _, step_list, next_idx, base_path, prev_term = frame
+                sub_env, sub_term = results.pop()
+                stack.append(("block", step_list, next_idx, base_path, sub_env, prev_term or sub_term))
+                continue
+            # tag == "block"
+            _, step_list, idx, base_path, env, terminated = frame
+            if idx >= len(step_list):
+                results.append((env, terminated))
+                continue
+            step = step_list[idx]
+            step_path = f"{base_path} step {idx}"
+            if charge:
+                charge(1)
+            verb, args = step[0].strip().lower(), step[1:]
+            if verb == "let":
+                name = args[0]
+                t = safe_infer(args[1], f"{step_path}, let", env)
+                for sc_keys, sc_shadow, sc_writes in reversed(active_scopes):
+                    if sc_shadow == name:
+                        break
+                    if name in sc_keys:
+                        sc_writes[name] = sc_writes.get(name, frozenset()) | t
+                stack.append(("block", step_list, idx + 1, base_path, {**env, name: t}, terminated))
+            elif verb == "if":
+                c_t = safe_infer(args[0], f"{step_path}, if condition", env)
+                if not c_t & _TB:
+                    note_err(f"{step_path}, if condition",
+                             f"if: condition must be a boolean, but {_short(args[0])} gives {type_words(c_t)}")
+                else_steps = args[2] if len(args) == 3 else []
+                stack.append(("block_resume", step_list, idx + 1, base_path, terminated))
+                stack.append(("if_merge",))
+                stack.append(("block", else_steps, 0, f"{step_path}, if else", dict(env), False))
+                stack.append(("block", args[1], 0, f"{step_path}, if then", dict(env), False))
+            elif verb == "for":
+                name, source, body = args
+                src_kind, src_args = source[0].strip().lower(), source[1:]
+                src_path = f"{step_path}, for source"
+                if src_kind == "range":
+                    t0 = safe_infer(src_args[0], src_path, env)
+                    if not t0 & _TI:
+                        note_err(src_path, f"range: argument 1 must be an integer, but {_short(src_args[0])} gives {type_words(t0)}")
+                    item_type = _TI
+                elif src_kind == "buildings":
+                    t0 = safe_infer(src_args[0], src_path, env)
+                    if not t0 & _TS:
+                        note_err(src_path, f"buildings: argument 1 must be a string, but {_short(src_args[0])} gives {type_words(t0)}")
+                    if len(src_args) == 2:
+                        t1 = safe_infer(src_args[1], src_path, env)
+                        if not t1 & _TI:
+                            note_err(src_path, f"buildings: argument 2 must be an integer, but {_short(src_args[1])} gives {type_words(t1)}")
+                    item_type = _TS
+                elif src_kind in ("orders", "listings"):
+                    t0 = safe_infer(src_args[0], src_path, env)
+                    if not t0 & _TS:
+                        note_err(src_path, f"{src_kind}: argument 1 must be a string, but {_short(src_args[0])} gives {type_words(t0)}")
+                    item_type = _TS
+                else:  # agents
+                    t0 = safe_infer(src_args[0], src_path, env)
+                    if not t0 & _TB:
+                        note_err(src_path, f"agents: argument 1 must be a boolean, but {_short(src_args[0])} gives {type_words(t0)}")
+                    item_type = _TS
+                entry_env = dict(env)
+                for k, wt in loop_widen.get(step_path, {}).items():
+                    if k in entry_env and k != name:
+                        entry_env[k] = entry_env[k] | wt
+                body_env = {**entry_env, name: item_type}
+                active_scopes.append([set(entry_env.keys()), name, {}])
+                stack.append(("block_resume", step_list, idx + 1, base_path, terminated))
+                stack.append(("loop_exit", step_path, entry_env, name))
+                stack.append(("block", body, 0, f"{step_path}, for body", body_env, False))
+            elif verb == "while":
+                entry_env = dict(env)
+                for k, wt in loop_widen.get(step_path, {}).items():
+                    if k in entry_env:
+                        entry_env[k] = entry_env[k] | wt
+                c_t = safe_infer(args[0], f"{step_path}, while condition", entry_env)
+                if not c_t & _TB:
+                    note_err(f"{step_path}, while condition",
+                             f"while: condition must be a boolean, but {_short(args[0])} gives {type_words(c_t)}")
+                active_scopes.append([set(entry_env.keys()), None, {}])
+                stack.append(("block_resume", step_list, idx + 1, base_path, terminated))
+                stack.append(("loop_exit", step_path, entry_env, None))
+                stack.append(("block", args[1], 0, f"{step_path}, while body", dict(entry_env), False))
+            elif verb == "try":
+                active_scopes.append([set(env.keys()), None, {}])
+                stack.append(("block_resume", step_list, idx + 1, base_path, terminated))
+                stack.append(("try_exit", dict(env)))
+                stack.append(("block", args[0], 0, f"{step_path}, try body", dict(env), False))
+            elif verb in ("break", "return"):
+                stack.append(("block", step_list, idx + 1, base_path, env, True))
+            else:
+                try:
+                    _check_step(step, read, signals, sig_ids, seat, charge, env)
+                except InvalidExpr as why:
+                    note_err(step_path, why)
+                stack.append(("block", step_list, idx + 1, base_path, env, terminated))
+        if not widened:
+            return first_err
+
+
+def _check_step(step, read, signals, sig_ids, seat, charge, var_types=None):
     verb, args = step[0].strip().lower(), step[1:]
     if verb in ("priority", "raise_flag", "clear_flag"):
         return
     if verb == "group_message":
         for rec in args[0]:
-            _check_arg(verb, 0, rec, infer_type(rec, read, charge), _TS)
-        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge), _TS)
+            _check_arg(verb, 0, rec, infer_type(rec, read, charge, var_types), _TS)
+        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge, var_types), _TS)
         return
     if verb == "flag":
-        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge), _TB)
+        _check_arg(verb, 1, args[1], infer_type(args[1], read, charge, var_types), _TB)
         return
     if verb in WRITE_OPS:
         owner, name = args[0].split("/", 1) if "/" in args[0] else (seat, args[0])
@@ -755,7 +1006,7 @@ def _check_step(step, read, signals, sig_ids, seat, charge):
         return
     accepted = _ACTION_TYPES[verb]
     for i, arg in enumerate(args):
-        _check_arg(verb, i, arg, infer_type(arg, read, charge), accepted[i])
+        _check_arg(verb, i, arg, infer_type(arg, read, charge, var_types), accepted[i])
 
 
 def signal_references(expr, default_seat, ops=_SIGNAL_READS, charge=None):
@@ -810,6 +1061,7 @@ class EvalContext:
     read_signal: object = None
     reads: list = field(default_factory=list)
     trace_reads: bool = False
+    vars: dict = field(default_factory=dict)
     _seat_map: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
@@ -966,6 +1218,12 @@ def _eval_eager(op, args, ctx, this_seat):
     if op == "exists":
         v = args[0]
         return v is not None and v is not MISSING
+
+    if op == "var":
+        name = _check_str(args[0], op)
+        if name not in ctx.vars:
+            raise EvalError(f"var: unknown variable {name!r}")
+        return ctx.vars[name]
 
     if op == "sig_exists":
         if any(a is MISSING for a in args):
@@ -1433,11 +1691,10 @@ def _eval_eager(op, args, ctx, this_seat):
     raise EvalError(f"unknown operator {op!r}")
 
 
-def evaluate(expr, ctx):
+def evaluate(expr, ctx, this_seat=None):
     """Evaluate with an explicit stack. Charge one node for each visited expression."""
     frames = [("eval", expr)]
     values = []
-    this_seat = None
     seats = ctx.state["seats"]
     while frames:
         frame = frames.pop()
@@ -2148,9 +2405,20 @@ def resolve_policy(state, owner, ref):
     return None, None
 
 
-def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None, charge=None):
-    """Validate a `do` or `else` list of policy actions."""
+def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None, charge=None,
+                         branch="do", policy_label=""):
+    """Iteratively validate a `do` or `else` list of policy steps (including if/for/while/let/try/break/return)."""
     limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
+
+    def err_nested(path, msg):
+        prefix = f"{policy_label} {path}" if policy_label else path
+        return InvalidMachine(f"{prefix}: {msg}")
+
+    def err_step(depth, idx, step_path, msg):
+        if depth == 0:
+            return InvalidMachine(f"step {idx}: {msg}")
+        return err_nested(step_path, msg)
+
     if not isinstance(steps, list):
         raise InvalidMachine("action list must be a list")
     if not allow_empty and not steps:
@@ -2158,63 +2426,201 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
     if len(steps) > limit:
         raise InvalidMachine(f"action list exceeds {limit} steps")
     btypes = _building_types(switches)
-    for i, step in enumerate(steps):
+    total_steps = 0
+    stack = [("block", steps, 0, branch, 0, 0, frozenset(), False)]
+    results = []
+    while stack:
+        frame = stack.pop()
+        tag = frame[0]
+        if tag == "if_merge":
+            else_def, else_term = results.pop()
+            then_def, then_term = results.pop()
+            if then_term and not else_term:
+                results.append((else_def, False))
+            elif else_term and not then_term:
+                results.append((then_def, False))
+            else:
+                results.append((then_def & else_def, then_term and else_term))
+            continue
+        if tag == "restore_scope":
+            _, outer_def, outer_term = frame
+            results.pop()
+            results.append((outer_def, outer_term))
+            continue
+        if tag == "block_resume":
+            _, step_list, next_idx, base_path, depth, loop_depth, prev_term = frame
+            sub_def, sub_term = results.pop()
+            stack.append(("block", step_list, next_idx, base_path, depth, loop_depth, sub_def, prev_term or sub_term))
+            continue
+        _, step_list, idx, base_path, depth, loop_depth, defined, terminated = frame
+        if idx >= len(step_list):
+            results.append((defined, terminated))
+            continue
+        step = step_list[idx]
+        step_path = f"{base_path} step {idx}"
         if charge:
             charge(1)
+        total_steps += 1
+        if total_steps > limit:
+            raise err_step(depth, idx, step_path, f"action list exceeds {limit} steps")
         if not isinstance(step, list) or not step or not isinstance(step[0], str):
-            raise InvalidMachine(f"step {i}: action must be a non-empty list starting with a verb")
+            raise err_step(depth, idx, step_path, "action must be a non-empty list starting with a verb")
         verb = step[0].strip().lower()
+        args = step[1:]
+        if verb == "if":
+            if len(args) not in (2, 3):
+                raise err_nested(step_path, f"if takes 2..3 argument(s), got {len(args)}")
+            try:
+                validate_expr(args[0], switches, max_nodes=limit, charge=charge, defined_vars=defined)
+            except InvalidExpr as why:
+                raise err_nested(f"{step_path}, if condition", str(why)) from None
+            if not isinstance(args[1], list):
+                raise err_nested(f"{step_path}, if then", "if then branch must be a list of steps")
+            else_steps = args[2] if len(args) == 3 else []
+            if not isinstance(else_steps, list):
+                raise err_nested(f"{step_path}, if else", "if else branch must be a list of steps")
+            stack.append(("block_resume", step_list, idx + 1, base_path, depth, loop_depth, terminated))
+            stack.append(("if_merge",))
+            stack.append(("block", else_steps, 0, f"{step_path}, if else", depth + 1, loop_depth, defined, False))
+            stack.append(("block", args[1], 0, f"{step_path}, if then", depth + 1, loop_depth, defined, False))
+            continue
+        if verb == "for":
+            if len(args) != 3:
+                raise err_nested(step_path, f"for takes 3 argument(s), got {len(args)}")
+            name, source, body = args
+            if not isinstance(name, str) or not name.strip():
+                raise err_nested(step_path, "for variable name must be non-empty text")
+            src_path = f"{step_path}, for source"
+            if not isinstance(source, list) or not source or not isinstance(source[0], str):
+                raise err_nested(src_path, "for source must be a non-empty list starting with range, buildings, orders, agents or listings")
+            src_kind = source[0].strip().lower()
+            src_arity = FOR_SOURCES.get(src_kind)
+            if src_arity is None:
+                raise err_nested(src_path, f"unknown for source {src_kind!r}")
+            src_args = source[1:]
+            slo, shi = src_arity
+            if not slo <= len(src_args) <= shi:
+                raise err_nested(src_path, f"{src_kind} takes {slo}..{shi} argument(s), got {len(src_args)}")
+            if src_kind == "agents":
+                try:
+                    validate_expr(src_args[0], switches, max_nodes=limit, charge=charge,
+                                  defined_vars=defined, allow_this_seat=True)
+                except InvalidExpr as why:
+                    raise err_nested(src_path, str(why)) from None
+            else:
+                for j, sarg in enumerate(src_args):
+                    try:
+                        validate_expr(sarg, switches, max_nodes=limit, charge=charge, defined_vars=defined)
+                    except InvalidExpr as why:
+                        raise err_nested(src_path, f"arg {j}: {why}") from None
+                if src_kind == "buildings" and isinstance(src_args[0], str) and src_args[0].strip().lower() not in btypes:
+                    raise err_nested(src_path, f"buildings: unknown building type {src_args[0]!r}")
+                if src_kind in ("orders", "listings") and isinstance(src_args[0], str) and src_args[0].strip().lower() not in _VALID_GOODS:
+                    raise err_nested(src_path, f"{src_kind}: unknown good {src_args[0]!r}")
+            if not isinstance(body, list):
+                raise err_nested(f"{step_path}, for body", "for body must be a list of steps")
+            stack.append(("block_resume", step_list, idx + 1, base_path, depth, loop_depth, terminated))
+            stack.append(("restore_scope", defined, False))
+            stack.append(("block", body, 0, f"{step_path}, for body", depth + 1, loop_depth + 1, defined | {name}, False))
+            continue
+        if verb == "while":
+            if len(args) != 2:
+                raise err_nested(step_path, f"while takes 2 argument(s), got {len(args)}")
+            try:
+                validate_expr(args[0], switches, max_nodes=limit, charge=charge, defined_vars=defined)
+            except InvalidExpr as why:
+                raise err_nested(f"{step_path}, while condition", str(why)) from None
+            if not isinstance(args[1], list):
+                raise err_nested(f"{step_path}, while body", "while body must be a list of steps")
+            stack.append(("block_resume", step_list, idx + 1, base_path, depth, loop_depth, terminated))
+            stack.append(("restore_scope", defined, False))
+            stack.append(("block", args[1], 0, f"{step_path}, while body", depth + 1, loop_depth + 1, defined, False))
+            continue
+        if verb == "let":
+            if len(args) != 2:
+                raise err_nested(step_path, f"let takes 2 argument(s), got {len(args)}")
+            name, expr = args
+            if not isinstance(name, str) or not name.strip():
+                raise err_nested(step_path, "let variable name must be non-empty text")
+            try:
+                validate_expr(expr, switches, max_nodes=limit, charge=charge, defined_vars=defined)
+            except InvalidExpr as why:
+                raise err_nested(f"{step_path}, let", str(why)) from None
+            stack.append(("block", step_list, idx + 1, base_path, depth, loop_depth, defined | {name}, terminated))
+            continue
+        if verb == "try":
+            if len(args) != 1:
+                raise err_nested(step_path, f"try takes 1 argument(s), got {len(args)}")
+            if not isinstance(args[0], list):
+                raise err_nested(f"{step_path}, try body", "try body must be a list of steps")
+            stack.append(("block_resume", step_list, idx + 1, base_path, depth, loop_depth, terminated))
+            stack.append(("restore_scope", defined, False))
+            stack.append(("block", args[0], 0, f"{step_path}, try body", depth + 1, loop_depth, defined, False))
+            continue
+        if verb == "break":
+            if args:
+                raise err_nested(step_path, f"break takes 0 argument(s), got {len(args)}")
+            if loop_depth == 0:
+                raise err_nested(step_path, "break can only be used inside for or while")
+            stack.append(("block", step_list, idx + 1, base_path, depth, loop_depth, defined, True))
+            continue
+        if verb == "return":
+            if args:
+                raise err_nested(step_path, f"return takes 0 argument(s), got {len(args)}")
+            stack.append(("block", step_list, idx + 1, base_path, depth, loop_depth, defined, True))
+            continue
         arity = POLICY_ACTION_ARITY.get(verb)
         if arity is None:
-            raise InvalidMachine(f"step {i}: unknown policy action {verb!r}")
-        args = step[1:]
+            raise err_step(depth, idx, step_path, f"unknown policy action {verb!r}")
         lo, hi = arity
         if not lo <= len(args) <= hi:
-            raise InvalidMachine(f"step {i}: {verb} takes {lo}..{hi} argument(s), got {len(args)}")
+            raise err_step(depth, idx, step_path, f"{verb} takes {lo}..{hi} argument(s), got {len(args)}")
+        if verb in WRITE_OPS and depth > 0:
+            raise err_nested(step_path, f"{verb} is only allowed at the top level of do/else, not inside if, for, while or try")
         if verb == "priority":
             items = args[0]
             if not isinstance(items, list) or not all(isinstance(x, str) and x.strip() for x in items):
-                raise InvalidMachine(f"step {i}: priority takes a list of building IDs or building types")
-            continue
-        if verb in ("sleep", "wake") and not (switches or {}).get("sleep"):
-            raise InvalidMachine(f"step {i}: sleep is switched off in this game, so policies cannot use {verb}: "
-                                 "every agent wakes every day")
-        if verb == "group_message":
+                raise err_step(depth, idx, step_path, "priority takes a list of building IDs or building types")
+        elif verb in ("sleep", "wake") and not (switches or {}).get("sleep"):
+            raise err_step(depth, idx, step_path, f"sleep is switched off in this game, so policies cannot use {verb}: "
+                           "every agent wakes every day")
+        elif verb == "group_message":
             if not (switches or {}).get("groups"):
-                raise InvalidMachine(f"step {i}: group messages are switched off in this game")
+                raise err_step(depth, idx, step_path, "group messages are switched off in this game")
             if not isinstance(args[0], list) or not args[0]:
-                raise InvalidMachine(f"step {i}: group_message takes a non-empty list of agent expressions and text")
+                raise err_step(depth, idx, step_path, "group_message takes a non-empty list of agent expressions and text")
             for j, rec_expr in enumerate(args[0]):
                 try:
-                    validate_expr(rec_expr, switches, max_nodes=limit, charge=charge)
+                    validate_expr(rec_expr, switches, max_nodes=limit, charge=charge, defined_vars=defined)
                 except InvalidExpr as why:
-                    raise InvalidMachine(f"step {i} recipient {j}: {why}") from None
+                    raise err_step(depth, idx, step_path, f"recipient {j}: {why}") from None
             try:
-                validate_expr(args[1], switches, max_nodes=limit, charge=charge)
+                validate_expr(args[1], switches, max_nodes=limit, charge=charge, defined_vars=defined)
             except InvalidExpr as why:
-                raise InvalidMachine(f"step {i} text: {why}") from None
-            continue
-        if verb in ("flag", "raise_flag", "clear_flag"):
+                raise err_step(depth, idx, step_path, f"text: {why}") from None
+        elif verb in ("flag", "raise_flag", "clear_flag"):
             if not isinstance(args[0], str) or args[0] not in _VALID_FLAGS:
-                raise InvalidMachine(f"step {i}: unknown flag {args[0]!r}")
+                raise err_step(depth, idx, step_path, f"unknown flag {args[0]!r}")
             if verb == "flag":
                 try:
-                    validate_expr(args[1], switches, max_nodes=limit, charge=charge)
+                    validate_expr(args[1], switches, max_nodes=limit, charge=charge, defined_vars=defined)
                 except InvalidExpr as why:
-                    raise InvalidMachine(f"step {i}: {why}") from None
-            continue
-        for j, arg in enumerate(args):
-            try:
-                validate_expr(arg, switches, max_nodes=limit, charge=charge)
-            except InvalidExpr as why:
-                raise InvalidMachine(f"step {i} arg {j}: {why}") from None
-        if verb in WRITE_OPS and not isinstance(args[0], str):
-            raise InvalidMachine(f"{verb} needs a literal signal name or ID")
-        # Fast-fail literal checks
-        if verb == "build" and isinstance(args[0], str) and args[0].strip().lower() not in btypes:
-            raise InvalidMachine(f"step {i}: unknown building type {args[0]!r}")
-        if verb == "send" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
-            raise InvalidMachine(f"step {i}: unknown tag {args[1]!r}")
+                    raise err_step(depth, idx, step_path, str(why)) from None
+        else:
+            expr_vars = None if verb in WRITE_OPS else defined
+            for j, arg in enumerate(args):
+                try:
+                    validate_expr(arg, switches, max_nodes=limit, charge=charge, defined_vars=expr_vars)
+                except InvalidExpr as why:
+                    raise err_step(depth, idx, step_path, f"arg {j}: {why}") from None
+            if verb in WRITE_OPS and not isinstance(args[0], str):
+                raise err_step(depth, idx, step_path, f"{verb} needs a literal signal name or ID")
+            # Fast-fail literal checks
+            if verb == "build" and isinstance(args[0], str) and args[0].strip().lower() not in btypes:
+                raise err_step(depth, idx, step_path, f"unknown building type {args[0]!r}")
+            if verb == "send" and isinstance(args[1], str) and args[1] not in _VALID_TAGS:
+                raise err_step(depth, idx, step_path, f"unknown tag {args[1]!r}")
+        stack.append(("block", step_list, idx + 1, base_path, depth, loop_depth, defined, terminated))
 
 
 def validate_policies_patch(state, seat, patch, charge=None):
@@ -2275,16 +2681,19 @@ def validate_policies_patch(state, seat, patch, charge=None):
         names[name] = target_pid
         when = item.get("when", True)
         seat_limit = seat_node_budget(state)
+        label = f"policy {name!r}"
         try:
             validate_expr(when, sw, max_nodes=seat_limit, charge=charge)
         except InvalidExpr as why:
-            raise InvalidMachine(f"policy {name!r} when: {why}") from None
+            raise InvalidMachine(f"{label} when: {why}") from None
         do = item.get("do")
-        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge)
+        validate_action_list(do, sw, allow_empty=False, max_nodes=seat_limit, charge=charge,
+                             branch="do", policy_label=label)
         els = item.get("else", [])
         if els is None:
             els = []
-        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge)
+        validate_action_list(els, sw, allow_empty=True, max_nodes=seat_limit, charge=charge,
+                             branch="else", policy_label=label)
         live[target_pid] = {"id": target_pid, "name": name}
         record = {"target": None if is_new else target_pid, "name": name, "when": when, "do": do, "else": els}
         record["writes"] = write_indices(record)
@@ -2687,6 +3096,204 @@ def note_breaks(state, day):
             m["broke"] = broke
 
 
+def _eval_action_args(verb, step, ctx):
+    if verb == "priority":
+        return [step[1]]
+    if verb == "group_message":
+        recs = [evaluate(r, ctx) for r in step[1]]
+        txt = evaluate(step[2], ctx)
+        if any(v is MISSING for v in recs) or txt is MISSING:
+            raise EvalError("action argument depends on a missing or broken signal")
+        return [recs, txt]
+    if verb in ("raise_flag", "clear_flag"):
+        return [step[1]]
+    if verb == "flag":
+        eval_args = [step[1], evaluate(step[2], ctx)]
+    else:
+        eval_args = [evaluate(arg, ctx) for arg in step[1:]]
+    if any(v is MISSING for v in eval_args):
+        raise EvalError("action argument depends on a missing or broken signal")
+    return eval_args
+
+
+def _exec_policy_action(d, seat, turn, verb, eval_args, pub_policy, policy_eid, reserves,
+                        exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message,
+                        exec_post, resolve_seat_fn):
+    """Execute one evaluated policy action (economic or free). Returns outflow value added."""
+    state = d.state
+    day = d.day
+    a = state["seat"][seat]["auto"]
+    m = a["machine"]
+    outflow = 0
+    if verb in ECON_VERBS:
+        if verb == "fill":
+            good = _check_str(eval_args[0], "fill")
+            max_q = _check_int(eval_args[1], "fill")
+            if good not in _VALID_GOODS or max_q < 1:
+                raise EvalError("fill expects a good and positive max quantity")
+            reqs = _arrived_messages(state, seat, tag="request", good=good, sender="any", unfilled_only=True)
+            eligible = [req for req in reqs if 0 < req["tag"]["number"] <= max_q]
+            if not eligible:
+                raise EvalError(f"no eligible request for {good} up to {max_q}")
+            req = eligible[0]
+            qty = req["tag"]["number"]
+            exec_action(d, seat, ["give", req["from"], good, qty], turn,
+                        phase="policies", cause_eid=policy_eid, reserves=reserves, fill_msg_id=req["id"])
+            outflow += qty * R.PRICE[good]
+        else:
+            if any(v is None for v in eval_args):
+                raise EvalError(f"{verb}: target or argument evaluated to null")
+            exec_action(d, seat, [verb, *eval_args], turn,
+                        phase="policies", cause_eid=policy_eid, reserves=reserves)
+            if verb == "give" and isinstance(eval_args[1], str) and _is_int(eval_args[2]):
+                outflow += eval_args[2] * R.PRICE.get(eval_args[1], 0)
+        return outflow
+    if verb == "list":
+        good = _check_str(eval_args[0], "list")
+        qty = _check_int(eval_args[1], "list")
+        keep = _check_int(eval_args[2], "list") if len(eval_args) == 3 else 0
+        exec_list(d, seat, good, qty, keep, phase="policies", cause_eid=policy_eid)
+    elif verb == "priority":
+        exec_priority(d, seat, eval_args[0], phase="policies", cause_eid=policy_eid)
+    elif verb in ("flag", "raise_flag", "clear_flag"):
+        up = True if verb == "raise_flag" else False if verb == "clear_flag" else _check_bool(eval_args[1], "flag")
+        exec_flag(d, seat, eval_args[0], up)
+    elif verb == "send":
+        to_raw = eval_args[0]
+        if to_raw is None:
+            raise EvalError("send: recipient evaluated to null")
+        to = resolve_seat_fn(state, _check_str(to_raw, "send"))
+        tag = _check_str(eval_args[1], "send")
+        good = _check_str(eval_args[2], "send")
+        num = _check_int(eval_args[3], "send")
+        if tag not in _VALID_TAGS:
+            raise EvalError(f"unknown tag {tag!r}")
+        if good not in _VALID_GOODS:
+            raise EvalError(f"unknown good {good!r}")
+        if num < 0 or num > R.MAX_QTY:
+            raise EvalError(f"send number must be 0..{R.MAX_QTY}")
+        exec_send(d, seat, to, tag, good, num, pub_policy, cause_eid=policy_eid)
+    elif verb == "tell":
+        if eval_args[0] is None or eval_args[1] is None:
+            raise EvalError("tell: recipient and text must be strings")
+        exec_message(d, seat, _check_str(eval_args[0], "tell"), _check_str(eval_args[1], "tell"),
+                     pub_policy, phase="policies", cause_eid=policy_eid)
+    elif verb == "broadcast":
+        if eval_args[0] is None:
+            raise EvalError("broadcast: text must be a string")
+        exec_message(d, seat, "all", _check_str(eval_args[0], "broadcast"),
+                     pub_policy, phase="policies", cause_eid=policy_eid)
+    elif verb == "group_message":
+        recs, txt = eval_args
+        if any(not isinstance(r, str) for r in recs) or not isinstance(txt, str):
+            raise EvalError("group_message: recipients and text must be strings")
+        exec_message(d, seat, recs, txt, pub_policy, phase="policies", cause_eid=policy_eid)
+    elif verb == "post":
+        if eval_args[0] is None:
+            raise EvalError("post: text must be a string")
+        exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=policy_eid)
+    elif verb == "compute":
+        if not A.on(state, "thrift"):
+            raise EvalError("compute policies need thrift, which is switched off")
+        to_raw = eval_args[0]
+        if to_raw is None:
+            raise EvalError("compute: recipient evaluated to null")
+        to = resolve_seat_fn(state, _check_str(to_raw, "compute"), sender=seat)
+        hi = INT_BOUND if A.on(state, "value_first") else A.GRANT
+        credits = _check_int(eval_args[1], "compute")
+        if not 1 <= credits <= hi:
+            raise EvalError(f"compute credits must be 1..{hi}")
+        a["give_policy"][to] = a["give_policy"].get(to, 0) + credits
+    elif verb == "wake":
+        effort = None
+        if eval_args:
+            effort = _check_str(eval_args[0], "wake")
+            if effort not in A.EFFORT_PRICE:
+                raise EvalError(f"wake effort must be one of {list(A.EFFORT_PRICE)}")
+        a["sleep_pending"] = None
+        m["wake_pending"] = {"effort": effort, "cause_eid": policy_eid, "policy": pub_policy}
+        d.event("policies", "wake_scheduled", seat, cause_eid=policy_eid, policy=pub_policy, effort=effort or "")
+    elif verb == "sleep":
+        until = eval_args[0] if eval_args else "wake_policy"
+        if until == "wake_policy":
+            pass
+        elif _is_int(until) and day + 1 < until <= state["days"]:
+            pass
+        else:
+            raise EvalError('sleep expects "wake_policy" or a day from day+2 to days')
+        sleep = a["sleep_pending"] or a["sleep"]
+        if m["wake_pending"] is None and (sleep is None or (sleep["until"] == "wake_policy" and until != "wake_policy")):
+            a["sleep_pending"] = {"until": until}
+    return outflow
+
+
+def _eval_for_source(source, ctx):
+    """Evaluate a `for` loop source once against live state. Returns ('range', [0, limit]) or ('list', [0, items])."""
+    kind = source[0].strip().lower()
+    sargs = source[1:]
+    state, seat = ctx.state, ctx.seat
+    if kind == "range":
+        v = evaluate(sargs[0], ctx)
+        if v is MISSING:
+            raise EvalError("for range depends on a missing or broken signal")
+        n = _check_int(v, "range")
+        return "range", [0, max(0, n)]
+    if kind == "buildings":
+        bt_v = evaluate(sargs[0], ctx)
+        if bt_v is MISSING:
+            raise EvalError("for buildings depends on a missing or broken signal")
+        bt = _check_str(bt_v, "buildings").strip().lower()
+        if bt not in _building_types(state.get("switches")):
+            raise EvalError(f"buildings: unknown building type {bt!r}")
+        has_lvl = len(sargs) == 2
+        lvl = None
+        if has_lvl:
+            lvl_v = evaluate(sargs[1], ctx)
+            if lvl_v is MISSING:
+                raise EvalError("for buildings level depends on a missing or broken signal")
+            lvl = _check_int(lvl_v, "buildings")
+        items = [b["id"] for b in state["buildings"].values()
+                 if b["owner"] == seat and b["type"] == bt
+                 and (b["level"] == lvl if has_lvl else b["level"] >= 1)]
+        items.sort(key=_order_num)
+        return "list", [0, items]
+    if kind == "orders":
+        g_v = evaluate(sargs[0], ctx)
+        if g_v is MISSING:
+            raise EvalError("for orders depends on a missing or broken signal")
+        g = _check_str(g_v, "orders").strip().lower()
+        if g not in _VALID_GOODS:
+            raise EvalError(f"orders: unknown good {g!r}")
+        matches = [o for o in _deliverable_orders(state)
+                   if o["basket"].get(g, 0) - o["delivered"].get(g, 0) > 0]
+        matches.sort(key=lambda o: (o["deadline"], _order_num(o["id"])))
+        items = [o["id"] for o in matches]
+        ctx.record_read("orders", good=g, orders=items)
+        return "list", [0, items]
+    if kind == "agents":
+        cond = sargs[0]
+        items = []
+        for other in state["seats"]:
+            v = evaluate(cond, ctx, this_seat=other)
+            if v is not MISSING:
+                _check_bool(v, "agents")
+            if v is True:
+                items.append(other)
+        return "list", [0, items]
+    if kind == "listings":
+        g_v = evaluate(sargs[0], ctx)
+        if g_v is MISSING:
+            raise EvalError("for listings depends on a missing or broken signal")
+        g = _check_str(g_v, "listings").strip().lower()
+        if g not in _VALID_GOODS:
+            raise EvalError(f"listings: unknown good {g!r}")
+        items = [other for other in state["seats"]
+                 if other != seat and _listing_available(state, other, g) > 0]
+        ctx.record_read("listings", good=g, seats=items)
+        return "list", [0, items]
+    raise EvalError(f"unknown for source {kind!r}")
+
+
 def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message, exec_post,
                  resolve_seat_fn):
     """Settle against the post-manual economy before executing the seeded action queue."""
@@ -2700,9 +3307,10 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         allowances[seat] = (max(0, A.shared_actions(state) - used.get(seat, 0)) + A.policy_actions(state) + halls,
                             halls)
     queued, reader = _settle(d, allowances)
-    # No economic handler ran during settle. Keep its inputs for queued argument expressions.
+    # Fixed-list policies keep today's snapshot inputs for queued argument expressions.
+    # Policies with program steps (if/for/while/let/try/break/return) read live state when each step is reached.
     snapshot = dict(state)
-    if any(stop for _, _, stop in queued.values()):
+    if any(stop and not _has_program_steps(steps[:stop]) for _, steps, stop in queued.values()):
         snapshot.update({k: deepcopy(state[k]) for k in ("orders", "traders", "buildings", "messages", "castle")
                          if k in state})
         snapshot["seat"] = {s: {**v, "stock": dict(v["stock"]), "listings": deepcopy(v["listings"]),
@@ -2714,6 +3322,7 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
         actions_left, hall_extra = allowances[seat]
         had = actions_left
         asked = sum(1 for pid in m["policy_order"] if (seat, pid) in queued
+                    and not _has_program_steps(queued[seat, pid][1][:queued[seat, pid][2]])
                     for step in queued[seat, pid][1][:queued[seat, pid][2]] if step[0].strip().lower() in ECON_VERBS)
         no_actions = []
         reserves = m["reserves"]
@@ -2726,168 +3335,319 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
             steps_ok, reason, failed_step = data["steps_ok"], data["reason"], data["failed_step"]
             outflow_val = 0
             first = None
-            ctx = _context(snapshot, seat, m, allowances, reader)
-            for idx in range(stop):
-                step = steps[idx]
+            is_program = stop > 0 and _has_program_steps(steps[:stop])
+            if not is_program:
+                ctx = _context(snapshot, seat, m, allowances, reader)
+                for idx in range(stop):
+                    step = steps[idx]
+                    verb = step[0].strip().lower()
+                    if verb in WRITE_OPS:
+                        continue
+                    is_econ = verb in ECON_VERBS
+                    if is_econ and actions_left <= 0:
+                        failed_step, reason = idx, "no actions left"
+                        no_actions.append(pid)
+                        break
+                    eval_args = None
+                    try:
+                        # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
+                        if ctx.nodes_used >= ctx.budget:
+                            raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+                        ctx.nodes_used += 1
+                        if is_econ:
+                            # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
+                            actions_left -= 1
+                        eval_args = _eval_action_args(verb, step, ctx)
+                        outflow_val += _exec_policy_action(
+                            d, seat, turn, verb, eval_args, pub_policy, policy_eid, reserves,
+                            exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message,
+                            exec_post, resolve_seat_fn)
+                        steps_ok += 1
+                    except BudgetExceeded as why:
+                        m["budget_hit"] = True
+                        failed_step, reason = idx, str(why)[:200]
+                        break
+                    except Exception as why:
+                        # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop policy at first refusal
+                        failed_step, reason = idx, str(why)[:200]
+                        first = _got_there_first(d, seat, verb, eval_args, reason)
+                        break
+
+                m["nodes_used"] += ctx.nodes_used
+                outcome = "applied" if not reason else ("partial" if steps_ok > 0 else "refused")
+                parent_ev["data"].update(
+                    outcome=outcome, failed_step=failed_step, reason=reason,
+                    allowance_left=actions_left, outflow_value=outflow_val,
+                    steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
+                )
+                _record_policy_history(m, pid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
+                                                   "steps_ok": steps_ok, "steps_total": data["steps_total"],
+                                                   "failed_step": failed_step}, m["policies"][pid]["name"], first)
+                continue
+
+            # Program steps: iterative execution against live state
+            ctx = EvalContext(state, seat, budget=seat_node_budget(state) - m["nodes_used"],
+                              actions_left=actions_left, hall_actions=hall_extra, reserves=reserves,
+                              read_signal=reader, trace_reads=True, vars={})
+            env = ctx.vars
+            loops_by_path = {}
+            steps_attempted = steps_ok
+            refusals = []
+            hit_no_actions = False
+            frames = [("seq", steps[:stop], 0, data["branch"], None)]
+
+            def close_loop(frame, ended, ended_step):
+                if frame[0] == "for_loop":
+                    _, lpath, vname, had_prev, prev_val, _, _, _, passes, _ = frame
+                    if had_prev:
+                        env[vname] = prev_val
+                    else:
+                        env.pop(vname, None)
+                    lkind = "for"
+                else:
+                    _, lpath, _, _, passes, _ = frame
+                    lkind = "while"
+                rec = loops_by_path.get(lpath)
+                if rec is None:
+                    loops_by_path[lpath] = {"path": lpath, "kind": lkind, "passes": passes,
+                                            "ended": ended, "ended_step": ended_step}
+                else:
+                    rec["passes"] += passes
+                    rec["ended"] = ended
+                    rec["ended_step"] = ended_step
+
+            def abort_all_loops(ended, ended_step):
+                while frames:
+                    f = frames.pop()
+                    if f[0] in ("for_loop", "while_loop"):
+                        close_loop(f, ended, ended_step)
+
+            def handle_refusal(cur_top, step_path, msg, first_seat, is_no_actions=False):
+                nonlocal hit_no_actions
+                refusals.append((cur_top, msg, first_seat))
+                if is_no_actions:
+                    if not hit_no_actions:
+                        hit_no_actions = True
+                        no_actions.append(pid)
+                    outer_loop_i = next((i for i, f in enumerate(frames) if f[0] in ("for_loop", "while_loop")), None)
+                    if outer_loop_i is not None:
+                        had_inner_try = any(f[0] == "try" for f in frames[outer_loop_i:])
+                        while len(frames) > outer_loop_i:
+                            f = frames.pop()
+                            if f[0] in ("for_loop", "while_loop"):
+                                close_loop(f, "actions", step_path)
+                        if had_inner_try:
+                            return
+                        if any(f[0] == "try" for f in frames):
+                            while frames:
+                                if frames.pop()[0] == "try":
+                                    break
+                        else:
+                            frames.clear()
+                        return
+                while frames:
+                    f = frames.pop()
+                    if f[0] in ("for_loop", "while_loop"):
+                        close_loop(f, "refusal", step_path)
+                    elif f[0] == "try":
+                        return
+
+            while frames:
+                frame = frames.pop()
+                tag = frame[0]
+                if tag == "try":
+                    continue
+                if tag == "for_loop":
+                    _, lpath, vname, had_prev, prev_val, ksrc, sstate, body, passes, top_i = frame
+                    if ksrc == "range":
+                        cur, lim = sstate
+                        if cur >= lim:
+                            close_loop(frame, "condition", lpath)
+                            continue
+                        item = cur
+                        nxt_state = [cur + 1, lim]
+                    else:
+                        lidx, items = sstate
+                        if lidx >= len(items):
+                            close_loop(frame, "condition", lpath)
+                            continue
+                        item = items[lidx]
+                        nxt_state = [lidx + 1, items]
+                    if ctx.nodes_used >= ctx.budget:
+                        m["budget_hit"] = True
+                        close_loop(frame, "budget", lpath)
+                        abort_all_loops("budget", lpath)
+                        refusals.append((top_i, f"exceeded evaluation budget of {ctx.budget} nodes"[:200], None))
+                        break
+                    ctx.nodes_used += 1
+                    env[vname] = item
+                    frames.append(("for_loop", lpath, vname, had_prev, prev_val, ksrc, nxt_state, body, passes + 1, top_i))
+                    frames.append(("seq", body, 0, f"{lpath}.for.body", top_i))
+                    continue
+                if tag == "while_loop":
+                    _, lpath, cond, body, passes, top_i = frame
+                    ctx.actions_left = actions_left
+                    cpath = f"{lpath}.while.cond"
+                    try:
+                        if ctx.nodes_used >= ctx.budget:
+                            raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
+                        ctx.nodes_used += 1
+                        cv = evaluate(cond, ctx)
+                        if cv is MISSING:
+                            raise EvalError("while condition depends on a missing or broken signal")
+                        cond_ok = _check_bool(cv, "while")
+                    except BudgetExceeded as why:
+                        m["budget_hit"] = True
+                        close_loop(frame, "budget", cpath)
+                        abort_all_loops("budget", cpath)
+                        refusals.append((top_i, str(why)[:200], None))
+                        break
+                    except Exception as why:
+                        close_loop(frame, "refusal", cpath)
+                        handle_refusal(top_i, cpath, str(why)[:200], None)
+                        continue
+                    if not cond_ok:
+                        close_loop(frame, "condition", lpath)
+                        continue
+                    frames.append(("while_loop", lpath, cond, body, passes + 1, top_i))
+                    frames.append(("seq", body, 0, f"{lpath}.while.body", top_i))
+                    continue
+
+                # tag == "seq"
+                _, step_list, idx, base_path, top_i = frame
+                if idx >= len(step_list):
+                    continue
+                step = step_list[idx]
+                step_path = f"{base_path}[{idx}]"
+                cur_top = idx if top_i is None else top_i
+                frames.append(("seq", step_list, idx + 1, base_path, top_i))
                 verb = step[0].strip().lower()
                 if verb in WRITE_OPS:
                     continue
-                is_econ = verb in ECON_VERBS
-                if is_econ and actions_left <= 0:
-                    failed_step, reason = idx, "no actions left"
-                    no_actions.append(pid)
+                ctx.actions_left = actions_left
+                if ctx.nodes_used >= ctx.budget:
+                    m["budget_hit"] = True
+                    abort_all_loops("budget", step_path)
+                    refusals.append((cur_top, f"exceeded evaluation budget of {ctx.budget} nodes"[:200], None))
                     break
+                ctx.nodes_used += 1
+                if verb == "let":
+                    try:
+                        env[step[1]] = evaluate(step[2], ctx)
+                    except BudgetExceeded as why:
+                        m["budget_hit"] = True
+                        abort_all_loops("budget", f"{step_path}.let")
+                        refusals.append((cur_top, str(why)[:200], None))
+                        break
+                    except Exception as why:
+                        handle_refusal(cur_top, f"{step_path}.let", str(why)[:200], None)
+                    continue
+                if verb == "if":
+                    cpath = f"{step_path}.if.cond"
+                    try:
+                        cv = evaluate(step[1], ctx)
+                        if cv is MISSING:
+                            raise EvalError("if condition depends on a missing or broken signal")
+                        cond_ok = _check_bool(cv, "if")
+                    except BudgetExceeded as why:
+                        m["budget_hit"] = True
+                        abort_all_loops("budget", cpath)
+                        refusals.append((cur_top, str(why)[:200], None))
+                        break
+                    except Exception as why:
+                        handle_refusal(cur_top, cpath, str(why)[:200], None)
+                        continue
+                    if cond_ok:
+                        frames.append(("seq", step[2], 0, f"{step_path}.if.then", cur_top))
+                    elif len(step) == 4:
+                        frames.append(("seq", step[3], 0, f"{step_path}.if.else", cur_top))
+                    continue
+                if verb == "for":
+                    spath = f"{step_path}.for.source"
+                    try:
+                        ksrc, sstate = _eval_for_source(step[2], ctx)
+                    except BudgetExceeded as why:
+                        m["budget_hit"] = True
+                        abort_all_loops("budget", spath)
+                        refusals.append((cur_top, str(why)[:200], None))
+                        break
+                    except Exception as why:
+                        handle_refusal(cur_top, spath, str(why)[:200], None)
+                        continue
+                    vname = step[1]
+                    frames.append(("for_loop", step_path, vname, vname in env, env.get(vname),
+                                   ksrc, sstate, step[3], 0, cur_top))
+                    continue
+                if verb == "while":
+                    frames.append(("while_loop", step_path, step[1], step[2], 0, cur_top))
+                    continue
+                if verb == "try":
+                    frames.append(("try", step_path, cur_top))
+                    frames.append(("seq", step[1], 0, f"{step_path}.try.body", cur_top))
+                    continue
+                if verb == "break":
+                    while frames:
+                        f = frames.pop()
+                        if f[0] in ("for_loop", "while_loop"):
+                            close_loop(f, "break", step_path)
+                            break
+                    continue
+                if verb == "return":
+                    abort_all_loops("return", step_path)
+                    break
+
+                # Plain action verb inside a program
+                steps_attempted += 1
+                is_econ = verb in ECON_VERBS
+                if is_econ:
+                    asked += 1
+                    if actions_left <= 0:
+                        handle_refusal(cur_top, step_path, "no actions left", None, is_no_actions=True)
+                        continue
+                    actions_left -= 1
                 eval_args = None
                 try:
-                    # Meter every action step dispatch, charged before it runs (prevents unmetered 0-arg step loops)
-                    if ctx.nodes_used >= ctx.budget:
-                        raise BudgetExceeded(f"exceeded evaluation budget of {ctx.budget} nodes")
-                    ctx.nodes_used += 1
-                    if is_econ:
-                        # Charge economic action slot as soon as the step is attempted (even if args fail on MISSING)
-                        actions_left -= 1
-                    # Arguments use the snapshot. The handlers below check the current economy.
-                    if verb == "priority":
-                        eval_args = [step[1]]
-                    elif verb == "group_message":
-                        recs = [evaluate(r, ctx) for r in step[1]]
-                        txt = evaluate(step[2], ctx)
-                        if any(v is MISSING for v in recs) or txt is MISSING:
-                            raise EvalError("action argument depends on a missing or broken signal")
-                        eval_args = [recs, txt]
-                    elif verb in ("raise_flag", "clear_flag"):
-                        eval_args = [step[1]]
-                    elif verb == "flag":
-                        eval_args = [step[1], evaluate(step[2], ctx)]
-                    else:
-                        eval_args = [evaluate(arg, ctx) for arg in step[1:]]
-                    if any(v is MISSING for v in eval_args):
-                        raise EvalError("action argument depends on a missing or broken signal")
-
-                    if is_econ:
-                        if verb == "fill":
-                            good = _check_str(eval_args[0], "fill")
-                            max_q = _check_int(eval_args[1], "fill")
-                            if good not in _VALID_GOODS or max_q < 1:
-                                raise EvalError("fill expects a good and positive max quantity")
-                            reqs = _arrived_messages(state, seat, tag="request", good=good, sender="any",
-                                                     unfilled_only=True)
-                            eligible = [req for req in reqs if 0 < req["tag"]["number"] <= max_q]
-                            if not eligible:
-                                raise EvalError(f"no eligible request for {good} up to {max_q}")
-                            req = eligible[0]
-                            qty = req["tag"]["number"]
-                            exec_action(d, seat, ["give", req["from"], good, qty], turn,
-                                        phase="policies", cause_eid=policy_eid, reserves=reserves,
-                                        fill_msg_id=req["id"])
-                            outflow_val += qty * R.PRICE[good]
-                        else:
-                            if any(v is None for v in eval_args):
-                                raise EvalError(f"{verb}: target or argument evaluated to null")
-                            exec_action(d, seat, [verb, *eval_args], turn,
-                                        phase="policies", cause_eid=policy_eid, reserves=reserves)
-                            if verb == "give" and isinstance(eval_args[1], str) and _is_int(eval_args[2]):
-                                outflow_val += eval_args[2] * R.PRICE.get(eval_args[1], 0)
-                    else:
-                        # Free / coordination / signal / wake-sleep actions
-                        if verb == "list":
-                            good = _check_str(eval_args[0], "list")
-                            qty = _check_int(eval_args[1], "list")
-                            keep = _check_int(eval_args[2], "list") if len(eval_args) == 3 else 0
-                            exec_list(d, seat, good, qty, keep, phase="policies", cause_eid=policy_eid)
-                        elif verb == "priority":
-                            exec_priority(d, seat, eval_args[0], phase="policies", cause_eid=policy_eid)
-                        elif verb in ("flag", "raise_flag", "clear_flag"):
-                            up = True if verb == "raise_flag" else False if verb == "clear_flag" else _check_bool(eval_args[1], "flag")
-                            exec_flag(d, seat, eval_args[0], up)
-                        elif verb == "send":
-                            to_raw = eval_args[0]
-                            if to_raw is None:
-                                raise EvalError("send: recipient evaluated to null")
-                            to = resolve_seat_fn(state, _check_str(to_raw, "send"))
-                            tag = _check_str(eval_args[1], "send")
-                            good = _check_str(eval_args[2], "send")
-                            num = _check_int(eval_args[3], "send")
-                            if tag not in _VALID_TAGS:
-                                raise EvalError(f"unknown tag {tag!r}")
-                            if good not in _VALID_GOODS:
-                                raise EvalError(f"unknown good {good!r}")
-                            if num < 0 or num > R.MAX_QTY:
-                                raise EvalError(f"send number must be 0..{R.MAX_QTY}")
-                            exec_send(d, seat, to, tag, good, num, pub_policy, cause_eid=policy_eid)
-                        elif verb == "tell":
-                            if eval_args[0] is None or eval_args[1] is None:
-                                raise EvalError("tell: recipient and text must be strings")
-                            exec_message(d, seat, _check_str(eval_args[0], "tell"), _check_str(eval_args[1], "tell"),
-                                         pub_policy, phase="policies", cause_eid=policy_eid)
-                        elif verb == "broadcast":
-                            if eval_args[0] is None:
-                                raise EvalError("broadcast: text must be a string")
-                            exec_message(d, seat, "all", _check_str(eval_args[0], "broadcast"),
-                                         pub_policy, phase="policies", cause_eid=policy_eid)
-                        elif verb == "group_message":
-                            recs, txt = eval_args
-                            if any(not isinstance(r, str) for r in recs) or not isinstance(txt, str):
-                                raise EvalError("group_message: recipients and text must be strings")
-                            exec_message(d, seat, recs, txt, pub_policy, phase="policies", cause_eid=policy_eid)
-                        elif verb == "post":
-                            if eval_args[0] is None:
-                                raise EvalError("post: text must be a string")
-                            exec_post(d, seat, _check_str(eval_args[0], "post"), phase="policies", cause_eid=policy_eid)
-                        elif verb == "compute":
-                            if not A.on(state, "thrift"):
-                                raise EvalError("compute policies need thrift, which is switched off")
-                            to_raw = eval_args[0]
-                            if to_raw is None:
-                                raise EvalError("compute: recipient evaluated to null")
-                            to = resolve_seat_fn(state, _check_str(to_raw, "compute"), sender=seat)
-                            hi = INT_BOUND if A.on(state, "value_first") else A.GRANT
-                            credits = _check_int(eval_args[1], "compute")
-                            if not 1 <= credits <= hi:
-                                raise EvalError(f"compute credits must be 1..{hi}")
-                            a["give_policy"][to] = a["give_policy"].get(to, 0) + credits
-                        elif verb == "wake":
-                            effort = None
-                            if eval_args:
-                                effort = _check_str(eval_args[0], "wake")
-                                if effort not in A.EFFORT_PRICE:
-                                    raise EvalError(f"wake effort must be one of {list(A.EFFORT_PRICE)}")
-                            a["sleep_pending"] = None
-                            m["wake_pending"] = {"effort": effort, "cause_eid": policy_eid, "policy": pub_policy}
-                            d.event("policies", "wake_scheduled", seat, cause_eid=policy_eid,
-                                    policy=pub_policy, effort=effort or "")
-                        elif verb == "sleep":
-                            until = eval_args[0] if eval_args else "wake_policy"
-                            if until == "wake_policy":
-                                pass
-                            elif _is_int(until) and day + 1 < until <= state["days"]:
-                                pass
-                            else:
-                                raise EvalError('sleep expects "wake_policy" or a day from day+2 to days')
-                            sleep = a["sleep_pending"] or a["sleep"]
-                            if m["wake_pending"] is None and (sleep is None or (sleep["until"] == "wake_policy" and until != "wake_policy")):
-                                a["sleep_pending"] = {"until": until}
+                    eval_args = _eval_action_args(verb, step, ctx)
+                    outflow_val += _exec_policy_action(
+                        d, seat, turn, verb, eval_args, pub_policy, policy_eid, reserves,
+                        exec_action, exec_list, exec_priority, exec_flag, exec_send, exec_message,
+                        exec_post, resolve_seat_fn)
                     steps_ok += 1
                 except BudgetExceeded as why:
                     m["budget_hit"] = True
-                    failed_step, reason = idx, str(why)[:200]
+                    abort_all_loops("budget", step_path)
+                    refusals.append((cur_top, str(why)[:200], None))
                     break
                 except Exception as why:
-                    # Catch Refused, EvalError, InvalidWrite, A.Invalid cleanly and stop policy at first refusal
-                    failed_step, reason = idx, str(why)[:200]
-                    first = _got_there_first(d, seat, verb, eval_args, reason)
-                    break
+                    msg = str(why)[:200]
+                    first_seat = _got_there_first(d, seat, verb, eval_args, msg)
+                    handle_refusal(cur_top, step_path, msg, first_seat)
 
             m["nodes_used"] += ctx.nodes_used
+            if data["reason"]:
+                refusals.append((data["failed_step"], data["reason"], None))
+            if refusals:
+                failed_step, reason, first = refusals[0]
             outcome = "applied" if not reason else ("partial" if steps_ok > 0 else "refused")
-            parent_ev["data"].update(
+            loops = list(loops_by_path.values())
+            update = dict(
                 outcome=outcome, failed_step=failed_step, reason=reason,
                 allowance_left=actions_left, outflow_value=outflow_val,
-                steps_ok=steps_ok, eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
+                steps_ok=steps_ok, steps_total=steps_attempted,
+                eval_nodes=data["eval_nodes"] + ctx.nodes_used, reads=data["reads"] + ctx.reads,
             )
-            _record_policy_history(m, pid, day, {"branch": data["branch"], "outcome": outcome, "reason": reason,
-                                               "steps_ok": steps_ok, "steps_total": data["steps_total"],
-                                               "failed_step": failed_step}, m["policies"][pid]["name"], first)
+            if loops:
+                update["loops"] = loops
+            parent_ev["data"].update(update)
+            hist_entry = {"branch": data["branch"], "outcome": outcome, "reason": reason,
+                          "steps_ok": steps_ok, "steps_total": steps_attempted,
+                          "failed_step": failed_step}
+            if loops:
+                hist_entry["loops"] = loops
+            _record_policy_history(m, pid, day, hist_entry, m["policies"][pid]["name"], first)
+            for r_step, r_reason, r_first in refusals[1:]:
+                _note_problem(m, pid, m["policies"][pid]["name"], day,
+                              {"outcome": outcome, "reason": r_reason, "failed_step": r_step}, r_first)
         if no_actions:                                     # E10: what the program asked for on a day it ran out
             m.setdefault("problems", {"groups": [], "budget": []})["budget"].append(
                 {"day": day, "policies": no_actions, "asked": asked, "had": had})
@@ -2896,21 +3656,12 @@ def run_policies(d, used, exec_action, exec_list, exec_priority, exec_flag, exec
 # ---------------------------------------------------------------- M5: introspection helpers for wake & observer
 
 def _policy_signal_refs(policy, seat):
-    """Collect signal references from a policy's conditions and actions."""
+    """Collect signal references from a policy's conditions and actions (including nested program steps)."""
     refs = signal_references(policy["when"], seat)
     for branch in ("do", "else"):
         for step in policy.get(branch, ()):
-            verb = step[0].strip().lower()
-            if verb == "priority":
-                continue
-            if verb == "group_message":
-                for rec_expr in step[1]:
-                    refs.extend(signal_references(rec_expr, seat))
-                refs.extend(signal_references(step[2], seat))
-                continue
-            start = 2 if verb == "flag" else (len(step) if verb in ("raise_flag", "clear_flag") else 1)
-            for arg in step[start:]:
-                refs.extend(signal_references(arg, seat))
+            for expr in _step_exprs(step):
+                refs.extend(signal_references(expr, seat))
     return refs
 
 

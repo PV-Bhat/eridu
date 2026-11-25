@@ -142,6 +142,14 @@ MANUAL_EXAMPLES = {
     "wake_failing": {"signals": ["failing"], "from": "any", "source": "any"},
     "lost_races": {"name": "lost_races", "kind": "computed", "expr": [">", ["refused_all", 1, "taken"], 2]},
     "wake_races": {"signals": ["lost_races"], "from": "any", "source": "any"},
+    "room_for_houses": {"name": "room_for_houses", "kind": "computed", "expr": ["<", ["count_ge", "house", 1], 6]},
+    "housing_starts": {"name": "housing_starts", "kind": "computed",
+                       "expr": ["max", 0, ["-", 6, ["count_ge", "house", 1]]]},
+    "house_starts": {
+        "name": "house_starts",
+        "when": ["sig", "room_for_houses"],
+        "do": [["for", "i", ["range", ["sig", "housing_starts"]], [["try", [["build", "house"]]]]]],
+    },
 }
 
 
@@ -249,7 +257,7 @@ def _manual_machines(sw):
     taken = ["the order"] + (["the castle's need"] if halls_on else []) \
         + (["the trader's quota"] if sw.get("traders", "off") != "off" else [])   # only what this game has
     taken_what = taken[0] if len(taken) == 1 else ", ".join(taken[:-1]) + " or " + taken[-1]
-    failing = (f'\n7. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
+    failing = (f'\n8. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
                f' than 3 of your policy firings were refused yesterday. The wake policy {j["wake_failing"]} wakes you'
                ' at the next open after it turns on. To wake on lost races only, count one reason:'
                f' {j["lost_races"]} turns on when more than 2 firings were refused yesterday because {taken_what}'
@@ -321,6 +329,8 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   Write the ID or name as literal text. In the two-argument form use a literal agent name or ["this_seat"].
   To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
 - Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
+- Variables (inside policy do/else): ["var", name] reads a variable set earlier in the same firing by let or by an
+  enclosing for (type-checked like signals; reading a variable before it is set is refused at save).
 - Your program's refusals (yesterday and earlier days, never today; days is at least 1; the game keeps every day):
   ["refused", policy, days, reason?] (on how many of the last days days your policy, by name or ID, was refused or
   stopped part-way), ["refused_all", days, reason?] (the same, added up over all your policies). A literal reason
@@ -340,6 +350,19 @@ The engine assigns policy IDs. Refer to a policy by its name or ID.
   {group_op}["post", text], ["compute", agent, credits],
   ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
   ["wake", effort?], ["sleep", until?].
+- Program steps (inside do and else; conditions, counts and sources read live state when reached; signal writes stay at
+  the top level of do/else, never inside if, for, while or try):
+  ["if", cond, [steps], [steps]?] (runs the first list when cond is true, otherwise the optional second list);
+  ["for", name, source, [steps]] (reads source once when reached and runs the body for each item as ["var", name];
+  sources: ["range", n] for 0..n-1, ["buildings", type, level?] for your buildings by ID, ["orders", good] for open
+  orders needing that good oldest first, ["agents", cond] with ["this_seat"] in seat order, ["listings", good] for
+  other agents offering that good in seat order);
+  ["while", cond, [steps]] (checks cond before each pass);
+  ["let", name, expr] (sets ["var", name] for the rest of this firing);
+  ["try", [steps]] (a refusal inside ends only that try list, though it still counts as a refusal of the policy);
+  ["break"] (ends the innermost for or while); ["return"] (ends this firing).
+  Every loop pass and expression node uses your daily evaluation budget; a loop ends on its condition, break, budget,
+  refusal, or when economic actions run out (recorded once, not once per pass).
 - Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
   would cross reserves, and clamp deliver/sell to stock above reserve.
 - Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).
@@ -379,7 +402,9 @@ delivery policy includes {j["no_duty"]} in its condition, so it stops delivering
 5. A vote. Each agent holds a latch "yes". One computed signal counts them: {j["votes"]}. A policy can act when the
 count passes {j["half"]}.
 6. A compute request. Agent-2 sets a latch "need_compute". Agent-1's policy {j["fund_a2"]} sends credits from
-Agent-1's balance.{failing}""")
+Agent-1's balance.
+7. A housing ladder in one policy. Computed signals {j["room_for_houses"]} and {j["housing_starts"]} decide whether and
+how many houses to start, and one policy loops over them: {j["house_starts"]}.{failing}""")
 
 
 def _manual_automation(sw):
@@ -893,6 +918,16 @@ def machine_missing_line(owner, ref_name):
     return f"external signal {owner}/{ref_name} [BROKEN: missing]"
 
 
+def _loops_text(loops):
+    """Plain-words summary of a firing's loop passes and what ended each loop."""
+    parts = []
+    for lp in loops:
+        n = lp["passes"]
+        where = f" at {lp['ended_step']}" if lp.get("ended_step") and lp["ended_step"] != lp["path"] else ""
+        parts.append(f"{lp['kind']} {lp['path']}: {n} {'pass' if n == 1 else 'passes'}, ended by {lp['ended']}{where}")
+    return "; ".join(parts)
+
+
 def machine_policy_line(state, seat, pid):
     """Deterministic single-line summary of one E10 machine policy with its true last-3-days window (including idle days)."""
     m = state["seat"][seat]["auto"]["machine"]
@@ -913,6 +948,7 @@ def machine_policy_line(state, seat, pid):
                 parts.append(
                     f"d{wd} {h['outcome']}"
                     + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
+                    + (f" [{_loops_text(h['loops'])}]" if h.get("loops") else "")
                     + (f": {h['reason']}" if h.get("reason") else "")
                 )
         h_s = "; last 3d: " + ", ".join(parts)

@@ -224,6 +224,7 @@ export interface PolicyFiredData {
   steps_total?: number;
   eval_nodes?: number;
   reads?: Array<Record<string, unknown>>;
+  loops?: Array<Record<string, unknown>>;
 }
 
 export interface WakeScheduledData {

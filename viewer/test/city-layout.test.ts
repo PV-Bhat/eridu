@@ -162,6 +162,24 @@ describe("the city layout", () => {
     expect(l.hexes.has("A|@market|0")).toBe(false);
   });
 
+  it("earns no landmarks in a game with the castle, and gives their hexes to houses", () => {
+    const b = (i: number, type: string, level: number): BuildingIn => ({ id: `b${i}`, owner: "A", type, level });
+    const houses = Array.from({ length: 10 }, (_, i) => b(i + 1, "house", 3));
+    const plan = planDistricts(["A"], [Object.fromEntries(houses.map((h) => [h.id, h]))], undefined, false);
+    expect(plan).toEqual({ core: 2, landmarks: false });
+    const l = extendLayout(emptyLayout(["A"], undefined, plan), houses);
+    expect([...l.hexes.keys()].some((k) => k.includes("|@"))).toBe(false);
+    expect(districtPlan(2, false).some((s) => s.role && s.role !== "house" && s.role !== "well")).toBe(false);
+    expect(districtPlan(2, false).filter((s) => s.role === "well")).toHaveLength(1);
+    // The houses take the hexes the landmarks would have had, nearest the yard first.
+    const rings = [...l.hexes.values()].map((h) => districtPlan(2, false)[h.slot]!.ring);
+    expect(rings.filter((r) => r === 1)).toHaveLength(districtPlan(2, false).filter((s) => s.zone === "core" && s.ring === 1).length);
+    // A game without the castle is unchanged.
+    expect(extendLayout(emptyLayout(["A"]), houses).hexes.has("A|@tavern|0")).toBe(true);
+    expect(planDistricts(["A"], [{ b1: b(1, "house", 3) }], undefined, false)).toEqual({ core: 1, landmarks: false });
+    expect(planDistricts(["A"], [{ b1: b(1, "house", 3) }])).toEqual({ core: 1 });
+  });
+
   it("only appends: every hex and cell of day d - 1 is unchanged on day d, also after a demolition", () => {
     const { seats, snapshots } = synthetic(12, 30, 15);
     let prev = emptyLayout(seats);

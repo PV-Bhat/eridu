@@ -16,10 +16,12 @@ import { particleAt, particleSize, ribbonWidth, SETTLE, showsIcon, type DayFlows
 import { GOOD_COLOR, iconUrl } from "../icons";
 import type { Block, CityFrame, Instance, Label, ShipTrack } from "./frame";
 import type { Bounds } from "./layout";
-import { css, GOLD_IN_YARD, TREASURY_WAGON, GOLD_ON_CART, HORSE_SADDLE, HORSES, idHash, MODELS, NUGGET_MODEL, SACK_MODEL, SCAFFOLD_MODEL, SHIP_MODEL } from "./looks";
+import { css, GOLD_IN_YARD, TREASURY_WAGON, GOLD_ON_CART, HORSE_SADDLE, HORSES, idHash, MODELS, NUGGET_MODEL, SACK_MODEL, SCAFFOLD_MODEL, SHIP_MODEL,
+  WINE_CASK } from "./looks";
 
-// The vendored packs, by file name: the hex land and its buildings, and the resource piles. Vite gives each file its
-// served URL, in the dev server and in the build. Each pack has one texture, so each has one material.
+// The vendored packs, by file name: the hex land and its buildings, the resource piles, the forest and the board-game
+// pieces. Vite gives each file its served URL, in the dev server and in the build. Each pack has one texture, so each
+// has one material.
 const cityFiles = {
   ...import.meta.glob("../../assets/kaykit-medieval-hexagon/gltf/**/*.{gltf,bin}", { query: "?url&no-inline", import: "default", eager: true }),
   ...import.meta.glob("../../assets/kaykit-medieval-hexagon/Textures/*.png", { query: "?url&no-inline", import: "default", eager: true }),
@@ -28,10 +30,13 @@ const resourceFiles = import.meta.glob("../../assets/kaykit-resource-bits/gltf/*
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const forestFiles = import.meta.glob("../../assets/kaykit-forest-nature/{gltf/*.{gltf,bin},Textures/*.png}",
   { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
+const bitsFiles = import.meta.glob("../../assets/kaykit-board-game-bits/gltf/*.{gltf,bin,png}",
+  { query: "?url&no-inline", import: "default", eager: true }) as Record<string, string>;
 const byName = (files: Record<string, string>) => Object.entries(files).map(([path, url]) => [path.split("/").pop()!, url] as const);
-const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles)]);
+const PACK = new Map([...byName(cityFiles), ...byName(resourceFiles), ...byName(forestFiles), ...byName(bitsFiles)]);
 const RESOURCE = new Set(byName(resourceFiles).map(([name]) => name));
 const FOREST = new Set(byName(forestFiles).map(([name]) => name));
+const BITS = new Set(byName(bitsFiles).map(([name]) => name));
 
 export type ZoomMode = "far" | "near";
 type Layer = "always" | "near" | "detail" | "far";
@@ -50,7 +55,8 @@ const ATLAS_INDEX = new Map(ATLAS_GOODS.map((g, i) => [g, i]));
 const UNKNOWN_GOOD = "#8c8073";
 const MOON = `<img src="${iconUrl("asleep")}" width="14" height="14" alt="asleep">`;
 
-interface Part { geometry: BufferGeometry; material: Material }
+/** `asleep`: the part's material when it is a little see-through (an agent asleep). */
+interface Part { geometry: BufferGeometry; material: Material; asleep?: Material }
 interface Batch { meshes: InstancedMesh[]; capacity: number }
 type SetName = "fixed" | "live";
 /** `look`: 0 solid, 1 translucent (a ship on its way), 2 a little see-through (an agent asleep). */
@@ -133,6 +139,8 @@ export class CityScene {
   private solid = new MeshLambertMaterial();
   private piles = new MeshLambertMaterial(); // the resource pack
   private forest = new MeshLambertMaterial(); // the forest nature pack
+  private bits = new MeshLambertMaterial(); // the board-game pieces
+  private bitsAsleep = new MeshLambertMaterial({ transparent: true, opacity: 0.72 });
   private badges: Points<BufferGeometry, ShaderMaterial>;
   private ghost = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
   private asleep = new MeshLambertMaterial({ transparent: true, opacity: 0.6 });
@@ -238,7 +246,7 @@ export class CityScene {
     this.badges.frustumCulled = false;
     this.badges.renderOrder = 8;
     this.scene.add(this.points, this.ribbons, this.badges);
-    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
+    this.owned.push(geometry, material, atlas, this.solid, this.piles, this.forest, this.bits, this.bitsAsleep, this.ghost, this.asleep, this.ribbons.geometry, this.ribbons.material,
       this.badges.geometry);
 
     // Dark mode draws a warm evening. The app's theme can force light.
@@ -308,12 +316,13 @@ export class CityScene {
     // A model names its buffer and its texture by file name: map each name to the URL Vite gave that file.
     manager.setURLModifier((url) => PACK.get(url.split(/[\\/]/).pop()!.split("?")[0]!) ?? url);
     const loader = new GLTFLoader(manager);
-    const shared: { city: Texture | null; piles: Texture | null; forest: Texture | null } = { city: null, piles: null, forest: null };
-    const material = { city: this.solid, piles: this.piles, forest: this.forest };
+    const shared: Record<"city" | "piles" | "forest" | "bits", Texture | null> = { city: null, piles: null, forest: null, bits: null };
+    const material = { city: this.solid, piles: this.piles, forest: this.forest, bits: this.bits };
     const results = await Promise.allSettled(MODELS.map(async (name) => {
       const url = PACK.get(`${name}.gltf`);
       if (!url) throw new Error("not in the bundle");
-      const pack = RESOURCE.has(`${name}.gltf`) ? "piles" : FOREST.has(`${name}.gltf`) ? "forest" : "city";
+      const file = `${name}.gltf`;
+      const pack = RESOURCE.has(file) ? "piles" : FOREST.has(file) ? "forest" : BITS.has(file) ? "bits" : "city";
       const gltf = await loader.loadAsync(url);
       gltf.scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -329,7 +338,7 @@ export class CityScene {
           else if (map && map !== shared[pack]) map.dispose();
           m.dispose();
         }
-        parts.push({ geometry, material: material[pack] });
+        parts.push({ geometry, material: material[pack], ...(pack === "bits" ? { asleep: this.bitsAsleep } : {}) });
         this.owned.push(geometry);
       });
       if (!parts.length) throw new Error("no mesh");
@@ -339,6 +348,7 @@ export class CityScene {
       shared.city?.dispose();
       shared.piles?.dispose();
       shared.forest?.dispose();
+      shared.bits?.dispose();
       return;
     }
     if (shared.city) {
@@ -356,6 +366,11 @@ export class CityScene {
       this.forest.map = shared.forest;
       this.forest.needsUpdate = true;
       this.owned.push(shared.forest);
+    }
+    if (shared.bits) {
+      this.bits.map = this.bitsAsleep.map = shared.bits;
+      this.bits.needsUpdate = this.bitsAsleep.needsUpdate = true;
+      this.owned.push(shared.bits);
     }
     results.forEach((r, i) => { if (r.status === "rejected") this.missingModels.add(MODELS[i]!); });
     this.loaded = true;
@@ -463,7 +478,7 @@ export class CityScene {
     const view = this.built;
     const matrix = new Matrix4(), position = new Vector3(), scale = new Vector3(), turn = new Quaternion();
     const axis = new Vector3(0, 1, 0), color = new Color();
-    const tip = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2); // on its side
+    const tip = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2); // on its back: its top to -z
     for (const name of only ? [only] : (["fixed", "live"] as const)) {
       const set = this.sets[name];
       for (const [key, batch] of this.batches) if (key.startsWith(name) && !set.has(key)) for (const m of batch.meshes) m.count = 0;
@@ -476,7 +491,7 @@ export class CityScene {
           const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(list.items.length)));
           const flatGround = list.model.startsWith("hex_") || list.model === "building_dirt" || list.model === "building_grain" || list.model === "_ring";
           batch = { capacity, meshes: parts.map((p) => {
-            const mesh = new InstancedMesh(p.geometry, list.look === 2 ? this.asleep : list.look ? this.ghost : p.material, capacity);
+            const mesh = new InstancedMesh(p.geometry, list.look === 2 ? p.asleep ?? this.asleep : list.look ? this.ghost : p.material, capacity);
             mesh.frustumCulled = false;
             mesh.receiveShadow = list.look === 0 && list.model !== "_ring";
             mesh.castShadow = !flatGround && list.look === 0 && list.layer !== "far";
@@ -1018,12 +1033,12 @@ export class CityScene {
           const size = 1.05 + 0.12 * Math.log10(Math.max(1, p.qty)), sin = Math.sin(at.yaw), cos = Math.cos(at.yaw);
           const w = p.way, s = at.s ?? 0;
           if (w.rider) {
-            // Coin by rider: the horse in the sender's colour with a saddle, the sender's pawn seated on it, facing the
+            // Coin by rider: the horse in the sender's colour with a saddle, the sender's meeple astride it, facing the
             // way the horse goes, and a sack behind the saddle with the gold on top of it.
             const r = 1.15, bx = at.x - sin * 0.3 * r, bz = at.z - cos * 0.3 * r;
             this.cart(w.rider, at.x, at.z, at.yaw, r);
             this.cart(HORSE_SADDLE, at.x, at.z, at.yaw, r);
-            if (w.pawn) this.cart(w.pawn, at.x - sin * 0.05 * r, at.z - cos * 0.05 * r, at.yaw, 1.15 * r, 0.05 + 0.34 * r);
+            if (w.pawn) this.cart(w.pawn, at.x - sin * 0.05 * r, at.z - cos * 0.05 * r, at.yaw, 0.3 * r, 0.05 + 0.3 * r);
             this.cart(SACK_MODEL, bx, bz, at.yaw, 2.4 * r, 0.05 + 0.38 * r);
             this.cart(NUGGET_MODEL, bx, bz, at.yaw, 1.9 * r, 0.05 + 0.66 * r);
             this.cartsNow.push({ index: i, x: at.x, z: at.z });
@@ -1039,6 +1054,7 @@ export class CityScene {
           for (const l of w.loads ?? []) if (s >= l.from) load = l.model;
           if (load) this.cart(load, cx - sin * 0.16 * size, cz - cos * 0.16 * size, at.yaw, (GOLD_ON_CART[load] ?? 0.3) * size,
             0.05 + (w.cart === TREASURY_WAGON ? 1.02 : 0.74) * size);
+          else if (p.item === "wine") this.cart(WINE_CASK, cx - sin * 0.16 * size, cz - cos * 0.16 * size, at.yaw, 1.5 * size, 0.05 + 0.74 * size);
           this.cartsNow.push({ index: i, x: at.x, z: at.z });
           carts++;
           if (!showsIcon(p)) continue; // the cart alone: what it carries shows when it is pointed at

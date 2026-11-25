@@ -6,7 +6,7 @@
 //   hexesNow      compression: which hex each standing building is drawn on
 //   cityAnchors   where flows start and end on one day: fixed for the day
 //   cityFrame     buildings, landmarks, the dressing of empty town hexes, commissions, trader ships, stockpiles,
-//                 district blocks, pawns, banners and labels
+//                 district blocks, the agents' meeples and board-game pieces, and labels
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
@@ -14,10 +14,10 @@ import { berth, harbour, landscape, marketHex, meadowGreenery, pairOf, seaRoute,
 import { bounds, byId, CASTLE_DOOR, cellReach, DIRS, districtHexes, groundTiles, HEX, hexCount, hexDistance, hexesGiven, hexPosition,
   hexShares, homeCell, postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile, type HexPlot,
   type Slot } from "./layout";
-import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS, FENCE_MODEL, LANDMARK_LOOKS, MARKET_TENT,
-  MERCHANT_CART, idHash, inRoof, knownType, look, mix, NATURE, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
-  SHIPYARD_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, TOWN_GROUND, typeName, WELL_MODEL, CASTLE_MODEL, CASTLE_TOWERS,
-  CASTLE_BANNER, CASTLE_L1, STABLES_MODEL, YARD_MODEL, type Gain, type Roof } from "./looks";
+import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS, FENCE_MODEL, FLAG_MODEL, LANDMARK_LOOKS, MARKET_TENT,
+  MEEPLE_MODEL, MEEPLE_TALL, MERCHANT_CART, idHash, inRoof, knownType, look, mix, NATURE, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
+  SHIPYARD_MODEL, SITE_MODELS, STAND_MODEL, STONE_FENCE_MODEL, TILE_MODEL, TOKEN_MODEL, TOWN_GROUND, typeName, WELL_MODEL, CASTLE_MODEL,
+  CASTLE_TOWERS, CASTLE_BANNER, CASTLE_L1, STABLES_MODEL, YARD_MODEL, type Gain, type PileLook, type Roof } from "./looks";
 import type { Bubble } from "./speech";
 import { buildingStatus, type BuildingNow, type DayState, type Visit } from "./state";
 
@@ -35,7 +35,7 @@ export interface Instance {
   gain?: Gain; // multiplies the tint; a part may be above 1
   ghost: boolean; // translucent: a trader's ship that is still on its way
   layer: Layer;
-  lying?: boolean; // on its side and a little see-through: an agent asleep
+  lying?: boolean; // on its back and a little see-through: an agent asleep
 }
 
 export interface Label {
@@ -111,6 +111,9 @@ const PLAZA_CORE: Gain = [1.02, 0.94, 3.15]; // warm travertine courtyard
 const PLAZA_RIM: Gain = [0.97, 0.91, 2.55];
 const TOWN_DIRT: Gain = [1.3, 2.0, 1.9]; // the town's ground: the plot's dirt lifted towards warm clay // the town's ground: the plot's own warm dirt, a touch paler
 
+// The agent's pieces: sizes, and the top of the player stand in its model's units.
+const MEEPLE = 0.85, STAND = 1.0, STAND_TOP = 0.375, TOKEN = 0.38;
+
 const STABLES_TURN = 0.5; // quarter turns that bring the stable's open side to face the camera
 
 const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
@@ -141,6 +144,12 @@ export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district b
 const tier = (level: number) => Math.max(0, Math.min(2, Math.round(level) - 1));
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
+/** A pile of a good on the ground, `size` times its model's scale: one model, or several copies (barrels of wine). */
+function putPile(put: ReturnType<typeof putter>, pile: PileLook, x: number, z: number, size: number, rot: number) {
+  const k = pile.scale * size;
+  for (const [dx, dy, dz] of pile.copies ?? [[0, 0, 0]]) put(pile.model, x + dx * k, 0.03 + ((pile.lift ?? 0) + dy) * k, z + dz * k, { scale: k, rot });
+}
+
 const putter = (instances: Instance[]) => (model: string, x: number, y: number, z: number, more: Partial<Instance> = {}) =>
   instances.push({ model, x, y, z, rot: 0, scale: 1, tint: 0xffffff, ghost: false, layer: "near", ...more });
 
@@ -286,7 +295,7 @@ function castle(put: ReturnType<typeof putter>, layout: CityLayout, level: numbe
     const pile = PILES[g]?.[pileStep(q)];
     if (!pile) return;
     const angle = ((10 + i * 17) * Math.PI) / 180, x = plaza.x + 1.85 * Math.cos(angle), z = plaza.z + 1.85 * Math.sin(angle), size = 0.95;
-    put(pile.model, x, 0.03 + (pile.lift ?? 0) * pile.scale * size, z, { scale: pile.scale * size, rot: g === "timber" ? 1 : 0 });
+    putPile(put, pile, x, z, size, g === "timber" ? 1 : 0);
     if (BADGED.has(g)) badges.push({ x, y: 0.03 + 0.7 * size, z, item: g });
   });
 }
@@ -790,20 +799,34 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const at = anchors.district.get(seat)!;
     labels.push({ key: `district:${seat}`, kind: "district", x: at[0], y: 2.2, z: at[2], color, title: agentName(seat),
       detail: parts.join(" · "), asleep: sleeps });
-    // The agent: a pawn in the seat's colour, alone on its own hex beside the district's door spoke, backed by a
-    // district banner. Upright and solid while the agent is awake; on its side and a little see-through while it
-    // sleeps. A gold ring under it: woken today. A red ring: its turn failed today.
-    const post = postPosition(layout, home);
-    const bannerTint = sleeps ? mix(roof?.shade ?? 0xffffff, SLEEPY, 0.55) : roof?.shade ?? 0xffffff;
-    put(PAWN_MODEL(roof?.roof ?? "red"), post.x, sleeps ? 0.4 : 0, post.z, { scale: 4.2, tint: roof?.shade ?? 0xffffff, lying: sleeps });
-    put(BANNER_MODEL(roof?.roof ?? "red"), post.x - 0.52, 0, post.z - 0.46, { scale: 2.1, rot: 0.5, tint: bannerTint, layer: "detail" });
+    // The agent: a meeple in the seat's colour on its own hex beside the district's door spoke, with the district's
+    // board-game pieces in the same colour: a player stand it stands on, a flag behind it and two stacks of tokens.
+    // While the agent sleeps, the meeple lies on its back beside the empty stand, a little see-through. A gold ring
+    // under it: woken today. A red ring: its turn failed today.
+    const post = postPosition(layout, home), colour = roof?.roof ?? "red", shade = roof?.shade ?? 0xffffff;
+    const piece = sleeps ? mix(shade, SLEEPY, 0.55) : shade;
+    // Offsets on the screen: `r` to the right, `u` up (the camera looks from +x and +z).
+    const onPost = (r: number, u: number) => ({ x: post.x + (r - u) * Math.SQRT1_2, z: post.z - (r + u) * Math.SQRT1_2 });
+    const stand = onPost(-0.15, 0.1);
+    put(STAND_MODEL(colour), stand.x, 0, stand.z, { scale: STAND, rot: 0.5, tint: piece });
+    if (sleeps) {
+      // head to the left, feet to the right, in front of the empty stand and clear of it
+      const mid = onPost(0.3, -0.55), half = (MEEPLE_TALL * MEEPLE) / 2;
+      put(MEEPLE_MODEL(colour), mid.x + half * Math.SQRT1_2, 0.2 * MEEPLE, mid.z - half * Math.SQRT1_2, { scale: MEEPLE, rot: 1.5, tint: shade, lying: true });
+    } else put(MEEPLE_MODEL(colour), stand.x, STAND_TOP * STAND, stand.z, { scale: MEEPLE, rot: 0.5, tint: shade });
+    const flag = onPost(0.45, 0.55);
+    put(FLAG_MODEL(colour), flag.x, 0, flag.z, { scale: 0.78, rot: 0.5, tint: piece, layer: "detail" });
+    for (const [r, u, n] of [[-0.78, -0.05, 3], [-0.62, -0.45, 2]] as const) {
+      const at = onPost(r, u);
+      for (let k = 0; k < n; k++) put(TOKEN_MODEL(colour), at.x, k * 0.1 * TOKEN, at.z, { scale: TOKEN, rot: k * 0.3, tint: piece, layer: "detail" });
+    }
     // What the agent is saying, over its head: the first words, who it is for, and how many more it said.
     const says = bubbles?.find((b) => b.seat === seat);
     if (says) {
-      labels.push({ key: `bubble:${seat}`, kind: "bubble", x: post.x, y: 2.3, z: post.z, color: null, title: says.text,
+      labels.push({ key: `bubble:${seat}`, kind: "bubble", x: stand.x, y: 2.3, z: stand.z, color: null, title: says.text,
         detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, policy: says.byPolicy });
     }
-    labels.push({ key: `pawn:${seat}`, kind: "pawn", x: post.x, y: 0.8, z: post.z, color: roof?.swatch ?? null, title: agentName(seat),
+    labels.push({ key: `pawn:${seat}`, kind: "pawn", x: stand.x, y: 0.8, z: stand.z, color: roof?.swatch ?? null, title: agentName(seat),
       detail: sleeps ? "asleep" : "awake", reach: 0.9 });
     const ring = failed?.has(seat) ? STARVED : woken?.has(seat) ? 0xe2b739 : null;
     if (ring !== null) put("_ring", post.x, 0.02, post.z, { tint: ring, scale: 1.5 });
@@ -823,7 +846,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
           detail: `${Math.round(holdings[seat]![g]!).toLocaleString("en")} ${g}` });
         const pile = PILES[g]![pileStep(holdings[seat]![g]!)];
         const [x, z, size] = spots[i]!;
-        put(pile.model, x, 0.03 + (pile.lift ?? 0) * pile.scale * size, z, { scale: pile.scale * size, rot: g === "timber" ? 1 : 0 });
+        putPile(put, pile, x, z, size, g === "timber" ? 1 : 0);
         if (BADGED.has(g)) badges.push({ x, y: 0.03 + 0.7 * size, z, item: g });
       });
     }

@@ -3,6 +3,7 @@ import { daylight } from "../src/city/daylight";
 import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
 import { cityAnchors, cityFrame, hexesNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
 import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
+import { GOOD_COLOR } from "../src/icons";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
 import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
@@ -482,6 +483,13 @@ describe("the main view and the advanced view", () => {
     expect(piles({ A: { timber: 40 }, B: { timber: 400 } }).map((i) => i.model)).toEqual(["Wood_Log_B", "Wood_Log_Stack"]);
     // The yard is its own hex: no pile stands on a building's hex.
     for (const p of got) for (const plot of layout.hexes.values()) expect(Math.hypot(p.x - plot.x, p.z - plot.z)).toBeGreaterThan(0.9);
+    // Wine is barrels: one, three, then four stacked, standing on the ground of the yard.
+    const casks = (wine: number) => cityFrame({ layout, anchors, state, holdings: { A: { wine } } }).instances.filter((i) => i.model === "barrel"
+      && Math.hypot(i.x - yardPosition(homeCell(layout, "A")!).x, i.z - yardPosition(homeCell(layout, "A")!).z) < 0.9);
+    expect([casks(0), casks(5), casks(50), casks(500)].map((c) => c.length)).toEqual([0, 1, 3, 4]);
+    expect(Math.min(...casks(500).map((c) => c.y))).toBeCloseTo(0.03);
+    expect(Math.max(...casks(500).map((c) => c.y))).toBeGreaterThan(0.1);
+    expect(cityFrame({ layout, anchors, state, holdings: { A: { wine: 50 } } }).labels.find((l) => l.key === "pile:A:wine")!.detail).toBe("50 wine");
   });
 
   it("marks a sleeping seat on its name tag and washes its district out", () => {
@@ -553,7 +561,7 @@ describe("the land, the paths and the dressing", () => {
     for (let mask = 1; mask < 64; mask++) expect(joinTile("road", mask)).not.toBeNull(); // the pack has a tile for every join
   });
 
-  it("keeps the dressing off every hex a building, yard, pawn or path may need", () => {
+  it("keeps the dressing off every hex a building, yard, meeple or path may need", () => {
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
     const trades = addTrades(new Map(), [...give("S00", "S05", 10), flow("S02", "actions", { cause: "sale", item: "bread", qty: -4, visit: "t1" })]);
     const paths = pathTiles(layout, trades, 7);
@@ -561,13 +569,17 @@ describe("the land, the paths and the dressing", () => {
     const town = groundTiles(layout).filter((t) => t.kind === "core" || t.kind === "workshop");
     const near = (list: readonly { x: number; z: number }[]) => (i: { x: number; z: number }) => list.some((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
     const dressing = f.instances.filter((i) => /^(fence_wood|sack|barrel|haybale|cart$|crate_A|trough|bucket|wheelbarrow)/.test(i.model));
-    expect(f.instances.filter((i) => i.model.startsWith("unit_"))).toHaveLength(seats.length); // one pawn per agent
+    expect(f.instances.filter((i) => i.model.startsWith("meeple_"))).toHaveLength(seats.length); // one meeple per agent
     const posts = seats.map((s) => postPosition(layout, homeCell(layout, s)!));
-    expect(f.instances.filter((i) => i.model.startsWith("banner_") && near(posts)(i))).toHaveLength(seats.length); // one banner per agent
+    // One flag and one player stand per agent, on its own hex; tokens beside them. Nothing of it stands in the yard.
+    for (const piece of ["flag_A_", "playerstand_"]) expect(f.instances.filter((i) => i.model.startsWith(piece) && near(posts)(i))).toHaveLength(seats.length);
+    const pieces = f.instances.filter((i) => /^(meeple|flag_A|token|playerstand)_/.test(i.model));
+    expect(pieces.every(near(posts))).toBe(true);
+    expect(pieces.some(near(seats.map((s) => yardPosition(homeCell(layout, s)!))))).toBe(false);
     expect(dressing.some((i) => i.model.startsWith("fence"))).toBe(true);
     // Dressing stands on a building's hex or on an empty hex of the town's own ground: never on a street, yard or post.
     for (const d of dressing) expect(near([...layout.hexes.values()])(d) || near(town)(d), `${d.model} ${d.x},${d.z}`).toBe(true);
-    // Banners stand on their agent's own post hex, never on a building, yard or path hex.
+    // The land keeps off every building, yard, post and path hex.
     const taken = at([...layout.hexes.values()]);
     const yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
     const postAt = at(posts);
@@ -595,6 +607,26 @@ describe("the land, the paths and the dressing", () => {
     const paths2 = pathTiles(layout2, trades, 7);
     expect(staticFrame(layout2, 7)).toEqual(staticFrame(layout, 7));
     expect(cityFrame({ layout: layout2, anchors: cityAnchors(layout2, state, state, 7), state, plain: true, paths: paths2 })).toEqual(f);
+  });
+});
+
+describe("the models", () => {
+  const gltf = import.meta.glob("../assets/kaykit-*/**/*.gltf", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const all = Object.keys(import.meta.glob("../assets/kaykit-*/**/*.{bin,png}", { query: "?url", import: "default", eager: true }));
+
+  it("has a file for every model the scene loads, with its buffer and texture beside it", () => {
+    const byName = new Map(Object.entries(gltf).map(([path, text]) => [path.split("/").pop()!.replace(/\.gltf$/, ""), [path, text] as const]));
+    for (const name of MODELS) {
+      const found = byName.get(name);
+      expect(found, `no file for ${name}`).toBeDefined();
+      const [path, text] = found!, dir = path.slice(0, path.lastIndexOf("/") + 1), json = JSON.parse(text) as { buffers: { uri: string }[];
+        images?: { uri: string }[] };
+      const besides = (uri: string) => all.some((f) => f.endsWith(`/${uri}`) && (f.startsWith(dir) || /Textures\//.test(f)));
+      for (const uri of [...json.buffers, ...(json.images ?? [])].map((b) => b.uri)) expect(besides(uri), `${name}: ${uri}`).toBe(true);
+    }
+    // The agents' pieces in every board-game colour; wine is a good, with its colour and drawn icon.
+    for (const r of ROOFS) for (const m of [`meeple_${r}`, `flag_A_${r}`, `token_${r}`, `playerstand_${r}`]) expect(MODELS).toContain(m);
+    expect(Object.keys(GOOD_COLOR)).toContain("wine");
   });
 });
 
@@ -716,23 +748,34 @@ describe("the harbour, the carts and the agents", () => {
     expect(fromPolicy.told).toMatchObject({ text: "Agent-1's policy → Agent-2 · 5 bread", by: "policy", phase: "policies", from: "S00", to: "S01" });
   });
 
-  it("stands a pawn per agent on its own hex, lays it down see-through while the agent sleeps, and rings it when woken or failed", () => {
+  it("stands a meeple per agent on its stand on its own hex, lays it down see-through while the agent sleeps, and rings it when woken or failed", () => {
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
     const anchors = cityAnchors(layout, state, state, seed);
     const f = cityFrame({ layout, anchors, state, asleep: new Set(["S01"]), woken: new Set(["S02"]), failed: new Set(["S03"]),
       holdings: { S00: { bread: 12, grain: 3 } } });
-    const pawns = f.instances.filter((i) => i.model.startsWith("unit_"));
-    expect(pawns.map((p) => !!p.lying)).toEqual([false, true, false, false]); // asleep: on its side and see-through
+    const pawns = f.instances.filter((i) => i.model.startsWith("meeple_"));
+    expect(pawns.map((p) => !!p.lying)).toEqual([false, true, false, false]); // asleep: on its back and see-through
     expect(pawns.every((p) => !p.ghost)).toBe(true); // awake: upright and solid
-    // The pawn stands alone: its hex is the district's agent hex, and no building is ever placed there.
+    const stands = f.instances.filter((i) => i.model.startsWith("playerstand_"));
+    expect(pawns.map((p) => p.y > 0)).toEqual([true, true, true, true]); // on its stand; asleep, on its back on the ground
+    expect(pawns[1]!.y).toBeLessThan(pawns[0]!.y);
+    // The meeple stands on its own hex, the district's agent hex, and no building is ever placed there.
     const kinds = ["house", "farm", "bakery", "kiln", "clay pit", "woodlot", "joinery", "flax field", "weavery"];
     const full = extendLayout(emptyLayout(seats), Array.from({ length: 400 }, (_, i) => ({ id: `x${i + 1}`, owner: seats[i % 4]!, type: kinds[i % 9]! })));
     const posts = new Set(groundTiles(full).filter((t) => t.kind === "post").map((t) => `${t.x},${t.z}`));
     expect(posts.size).toBe(seats.length);
-    for (const p of pawns) expect(posts.has(`${p.x},${p.z}`)).toBe(true);
+    const onPost = (p: { x: number; z: number }, reach: number) => [...posts].some((k) => {
+      const [x, z] = k.split(",").map(Number);
+      return Math.hypot(x! - p.x, z! - p.z) < reach;
+    });
+    for (const p of [...pawns, ...stands]) expect(onPost(p, 1.2)).toBe(true);
+    // awake, on its stand; asleep, off it
+    expect(pawns.map((p) => stands.some((s) => s.x === p.x && s.z === p.z))).toEqual([true, false, true, true]);
     for (const plot of full.hexes.values()) expect(posts.has(`${plot.x},${plot.z}`)).toBe(false);
     expect(f.labels.find((l) => l.key === "pawn:S01")).toMatchObject({ title: "Agent-2", detail: "asleep" });
-    expect(pawns.map((p) => p.model)).toEqual(seats.map((s) => `unit_${seatRoof(layout, s)!.roof}_full`));
+    // Its pieces are in the board-game colour of its roof, tinted with its roof's shade.
+    expect(pawns.map((p) => p.model)).toEqual(seats.map((s) => `meeple_${seatRoof(layout, s)!.roof}`));
+    expect(pawns.map((p) => p.tint)).toEqual(seats.map((s) => seatRoof(layout, s)!.shade));
     expect(f.instances.filter((i) => i.model === "_ring").map((r) => r.tint)).toEqual([0xe2b739, 0xb3261e]);
     // A pile says its exact quantity, and the yard opens the agent's stock.
     expect(f.labels.find((l) => l.key === "pile:S00:bread")).toMatchObject({ title: "Agent-1", detail: "12 bread" });
@@ -787,11 +830,11 @@ describe("what the agents say", () => {
     expect(at(4).map((b) => b.seat)).toEqual(["S01"]); // S00's bubble is gone two phases after it spoke
     expect(at(5)).toEqual([]);
     expect(at(P.length)).toEqual([]); // the day's close: no bubbles
-    // On the stage: a bubble label over the speaker's pawn, marked when a policy sent it.
+    // On the stage: a bubble label over the speaker's meeple, marked when a policy sent it.
     const layout = emptyLayout(["S00", "S01", "S02"]);
     const state = dayState({ day: 1, prev, snapshot, events, phases: P, applied: 4 });
     const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, bubbles: at(3.5) });
-    const pawn = f.instances.find((i) => i.model.startsWith("unit_"))!;
+    const pawn = f.instances.find((i) => i.model.startsWith("meeple_"))!;
     expect(f.labels.filter((l) => l.kind === "bubble").map((l) => [l.key, l.detail, !!l.policy])).toEqual([["bubble:S00", "→ Agent-2 · +1", false],
       ["bubble:S01", "→ Agent-1 · +1", true]]);
     expect([f.labels.find((l) => l.key === "bubble:S00")!.x, f.labels.find((l) => l.key === "bubble:S00")!.z]).toEqual([pawn.x, pawn.z]);
@@ -880,5 +923,25 @@ describe("compression, landmarks and the castle's level", () => {
     expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toMatch(/^building_barracks_/);
     expect(f.warnings).toEqual([]);
     expect(groundTiles(layout).find((t) => t.q === plot.q && t.r === plot.r)!.kind).toBe("workshop");
+  });
+
+  it("draws a winery as a workshop with barrels beside it at every level, and no level-1 or level-2 house with a barrel", () => {
+    for (const level of [1, 2, 3]) {
+      const winery = buildingLook("winery", level - 1, "w").pieces, joinery = buildingLook("joinery", level - 1, "w").pieces;
+      expect(winery[0]!.model).toBe(joinery[0]!.model);
+      expect(winery.filter((p) => p.model === "barrel")).toHaveLength(level); // one barrel more each level
+      expect(joinery.some((p) => p.model === "barrel")).toBe(false);
+    }
+    for (let i = 0; i < 40; i++) for (const level of [0, 1, 2]) {
+      expect(buildingLook("house", level, `h${i}`).pieces.some((p) => p.model === "barrel")).toBe(false);
+      // nor, below level 3, the tavern, whose roof carries a great barrel
+      if (level < 2) expect(buildingLook("house", level, `h${i}`).pieces.some((p) => p.model.includes("tavern"))).toBe(false);
+    }
+    const buildings = { b1: building("b1", "winery", { level: 2, staffed: 1 }) };
+    const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
+    expect(f.warnings).toEqual([]);
+    expect(f.labels.find((l) => l.kind === "building")!.title).toBe("Winery");
   });
 });

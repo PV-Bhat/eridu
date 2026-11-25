@@ -44,7 +44,8 @@ const SPOTS: readonly (readonly [number, number])[] = [[0.7, 0.32], [0.28, 0.72]
 const props = (model: string, scale: number, n: number, gain?: Gain): Piece[] =>
   SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i, ...(gain ? { gain } : {}) }));
 
-/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels. */
+/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels
+ *  (`first`: how many props it has at level 1). */
 function workshop(
   model: string,
   tall: number,
@@ -53,10 +54,11 @@ function workshop(
   dy = 0,
   sizes: readonly [number, number, number] = [0.98, 1.16, 1.35],
   propGain?: Gain,
+  first = 0,
 ): Look {
   const level = (i: number): Piece[] => [
     { model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.1 * i, dz: -0.1 * i },
-    ...props(prop, propScale, i, propGain),
+    ...props(prop, propScale, i + first, propGain),
   ];
   return {
     kind: "processor",
@@ -72,6 +74,9 @@ function ground(pieces: readonly Piece[], prop: string, propScale: number, tall:
   return { kind: "extractor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0], height: [tall, tall, tall] };
 }
 
+/** Barrels are wine: its piles, its carts and the winery. */
+export const WINE_CASK = "barrel";
+
 const FLAX: Gain = [0.28, 0.98, 3.2]; // pulls the grain field's gold towards rich cerulean-teal flax
 const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracotta clay
 
@@ -84,10 +89,8 @@ const LOOKS: Record<string, Look> = {
     height: [1.25, 1.65, 1.98],
     levels: [
       [[{ model: RED("home_A"), scale: 1.25 }], [{ model: RED("home_B"), scale: 0.98 }]],
-      [
-        [{ model: RED("home_B"), scale: 1.32 }, { model: "barrel", scale: 1.7, dx: 0.65, dz: 0.4 }],
-        [{ model: RED("tavern"), scale: 1.08 }],
-      ],
+      // no barrel and no tavern (the house with a barrel on it): barrels are wine
+      [[{ model: RED("home_B"), scale: 1.32 }], [{ model: RED("home_A"), scale: 1.6 }]],
       [
         [{ model: RED("tavern"), scale: 1.38 }, { model: "trough", scale: 1.9, dx: 0.68, dz: 0.35 }],
       ],
@@ -97,6 +100,9 @@ const LOOKS: Record<string, Look> = {
   weavery: workshop(RED("watermill"), 1.5, "crate_long_A", 1.55, 0.3),
   kiln: workshop(RED("blacksmith"), 1.05, "resource_stone", 1.15, 0, [0.98, 1.16, 1.35], TERRACOTTA),
   joinery: workshop(RED("workshop"), 1.15, "resource_lumber", 1.3, 0, [0.82, 0.98, 1.14]),
+  // E11 castle: the winery, the joinery's workshop with barrels of wine beside it at every level (so it never reads
+  // as a joinery), one more barrel each level.
+  winery: workshop(RED("workshop"), 1.15, WINE_CASK, 1.8, 0, [0.82, 0.98, 1.14], undefined, 1),
   // E10 guild_halls: the guild hall, a barracks in the seat's colour (no other building or landmark uses it). Its
   // staffed workers give its owner policy-only actions the next day.
   "guild hall": workshop(RED("barracks"), 1.64, "crate_A_big", 1.2, 0, [0.86, 1.0, 1.14]),
@@ -194,8 +200,13 @@ export const DOCKS_MODEL = RED("docks");
 export const SHIPYARD_MODEL = RED("shipyard");
 export const WATCHTOWER_MODEL = RED("watchtower");
 export const SHIP_MODEL = "ship"; // every trader's ship is the plain one, so a ship never reads as a seat's
-export const PAWN_MODEL = (roof: Roof) => `unit_${roof}_full`; // the agent
-export const BANNER_MODEL = (roof: Roof) => `banner_${roof}_full`; // district heraldic banner behind the agent pawn
+// The agent and its district's pieces (KayKit Board Game Bits), in the board-game colour that is its roof colour. A
+// fifth seat shares a colour with a far district, and the pieces take its roof's shade as their tint, as its roofs do.
+export const MEEPLE_MODEL = (roof: Roof) => `meeple_${roof}`; // the agent
+export const MEEPLE_TALL = 1.24; // the meeple model's height, in its own units
+export const FLAG_MODEL = (roof: Roof) => `flag_A_${roof}`;
+export const TOKEN_MODEL = (roof: Roof) => `token_${roof}`;
+export const STAND_MODEL = (roof: Roof) => `playerstand_${roof}`; // the agent stands on it while awake
 export const CART_OF = (roof: Roof) => `cart_${roof}_accent`; // goods on the way, in the sender's colour
 export const MERCHANT_CART = "cart_merchant"; // goods on the way to a trader
 export const HORSES = ["horse_A", "horse_B", "horse_C"] as const;
@@ -294,8 +305,10 @@ export const NATURE = {
 } satisfies Record<string, readonly NatureLook[]>;
 export const NATURE_MODELS = Object.values(NATURE).flat().map((n) => n.model);
 
-/** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
-export interface PileLook { model: string; scale: number; lift?: number }
+/** A stockpile model: its scale, and how far to raise it so it stands on the ground. `copies`: where each copy of the
+ *  model stands, in its own units (one, in the middle, by default). */
+export interface PileLook { model: string; scale: number; lift?: number; copies?: readonly (readonly [number, number, number])[] }
+const CASKS: readonly (readonly [number, number, number])[] = [[-0.105, 0, -0.06], [0.105, 0, -0.06], [0, 0, 0.12]]; // three on the ground
 
 /**
  * Stockpiles (KayKit Resource Bits): the model for a small, a medium and a large pile of each good. The pack has no
@@ -310,6 +323,8 @@ export const PILES: Record<string, readonly [PileLook, PileLook, PileLook]> = {
   cloth: [{ model: "Textiles_A", scale: 0.7 }, { model: "Textiles_Stack_Small", scale: 0.46, lift: 0.04 }, { model: "Textiles_Stack_Large_Colored", scale: 0.6, lift: 0.04 }],
   bricks: [{ model: "Copper_Bars_Stack_Small", scale: 0.75 }, { model: "Copper_Bars_Stack_Medium", scale: 0.75 }, { model: "Copper_Bars_Stack_Large", scale: 0.6 }],
   furniture: [{ model: "Wood_Planks_Stack_Small", scale: 0.5 }, { model: "Wood_Planks_Stack_Medium", scale: 0.52 }, { model: "Wood_Planks_Stack_Large", scale: 0.6 }],
+  wine: [{ model: WINE_CASK, scale: 2.4 }, { model: WINE_CASK, scale: 2.1, copies: CASKS },
+    { model: WINE_CASK, scale: 2.1, copies: [...CASKS, [0, 0.212, 0]] }],
   coin: [{ model: "Gold_Nuggets", scale: 0.6, lift: 0.03 }, { model: "Gold_Bars_Stack_Small", scale: 0.75 }, { model: "Gold_Bars_Stack_Medium", scale: 0.75 }],
 };
 /** Goods whose pile carries the good's icon, because its model does not show the good. */
@@ -323,7 +338,7 @@ export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
   TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
-  ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
+  ...ROOFS.flatMap((r) => [MEEPLE_MODEL(r), FLAG_MODEL(r), TOKEN_MODEL(r), STAND_MODEL(r)]), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   ...ROOFS.map(HORSE_OF), HORSE_SADDLE, SACK_MODEL, NUGGET_MODEL, TREASURY_WAGON, ...GOLD,
   FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
   ...Object.values(LANDMARK_LOOKS).flatMap((l) => l.pieces.flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),

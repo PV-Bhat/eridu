@@ -70,7 +70,7 @@ export const showsIcon = (p: Particle): boolean => !p.way;
 export interface Carts {
   way(from: string, to: string): Point[] | null; // `to`: a seat, "plaza" or "gate"
   cart(seat: string, to: string): string;
-  /** A seat's riding horse (coin gifts), and the pawn that rides it. Without a horse, coin gifts go by cart like goods. */
+  /** A seat's riding horse (coin gifts), and the agent's meeple that rides it. Without a horse, coin gifts go by cart like goods. */
   horse?(seat: string): string;
   pawn?(seat: string): string;
   /** The gold model for an amount of coin: a sale's, one contributor's payout, or an order's whole payout. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
 import { cityAnchors, cityFrame, hexesNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
-import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
+import { buildingLook, DECOR, DRESSING_MODELS, LANDMARK_LOOKS, MODELS, ROOFS, roofOf } from "../src/city/looks";
 import { GOOD_COLOR } from "../src/icons";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
 import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
@@ -434,20 +434,24 @@ describe("the main view and the advanced view", () => {
 
   it("varies the houses by their hex, keeps each one's look, and still shows the level by size", () => {
     const ids = Array.from({ length: 300 }, (_, i) => `b${i + 1}`);
+    // A house's bulk: the heights of its buildings (in model units) times their scales, summed.
+    const TALL: Record<string, number> = { building_home_A_red: 0.93, building_home_B_red: 1.28, building_tower_A_red: 2.19 };
     const bulk = (level: number, id: string) => {
-      const p = buildingLook("house", level - 1, id).pieces[0]!;
-      const size = { building_home_A_red: 0.9, building_home_B_red: 1.2, building_tavern_red: 1.5, building_church_red: 1.9 }[p.model]!;
-      return { model: p.model, bulk: size * p.scale };
+      const pieces = buildingLook("house", level - 1, id).pieces;
+      return { model: pieces[0]!.model, bulk: pieces.reduce((a, p) => a + (TALL[p.model] ?? 0) * p.scale, 0),
+        homes: pieces.filter((p) => p.model.startsWith("building_")).length };
     };
-    for (const level of [1, 2, 3]) {
-      // two models at levels 1 and 2; level 3 is the tavern (the church is a landmark a district earns)
-      expect(new Set(ids.map((id) => bulk(level, id).model)).size).toBe(level === 3 ? 1 : 2);
+    for (const level of [1, 2, 3, 4]) {
+      // two looks at every level: one home at levels 1 and 2, a home and an annex at 3, a manor of three at 4
+      expect(new Set(ids.map((id) => JSON.stringify(buildingLook("house", level - 1, id).pieces))).size).toBe(2);
+      expect(new Set(ids.map((id) => bulk(level, id).homes))).toEqual(new Set([[1, 1, 2, 3][level - 1]]));
       expect(new Set(ids.map((id) => buildingLook("house", level - 1, id).turn)).size).toBe(6); // six turns
+      // no house is the tavern, a monument now
+      for (const id of ids) expect(buildingLook("house", level - 1, id).pieces.some((p) => p.model.includes("tavern"))).toBe(false);
     }
     expect(ids.map((id) => bulk(1, id))).toEqual(ids.map((id) => bulk(1, id))); // the same ID, the same look
     const range = (level: number) => ids.map((id) => bulk(level, id).bulk);
-    expect(Math.max(...range(1))).toBeLessThan(Math.min(...range(2))); // every level-2 house is bigger than every level-1 one
-    expect(Math.max(...range(2))).toBeLessThan(Math.min(...range(3)));
+    for (const level of [1, 2, 3]) expect(Math.max(...range(level))).toBeLessThan(Math.min(...range(level + 1))); // every one bigger
     // A workshop faces the front, give or take a sixth of a turn, so its mill wheel or sails show.
     expect(new Set(ids.map((id) => buildingLook("bakery", 0, id).turn))).toEqual(new Set([0, 1, 5]));
   });
@@ -925,18 +929,22 @@ describe("compression, landmarks and the castle's level", () => {
     expect(groundTiles(layout).find((t) => t.q === plot.q && t.r === plot.r)!.kind).toBe("workshop");
   });
 
-  it("draws a winery as a workshop with barrels beside it at every level, and no level-1 or level-2 house with a barrel", () => {
+  it("draws a winery as a workshop with barrels beside it at every level, and no barrel anywhere else", () => {
     for (const level of [1, 2, 3]) {
       const winery = buildingLook("winery", level - 1, "w").pieces, joinery = buildingLook("joinery", level - 1, "w").pieces;
       expect(winery[0]!.model).toBe(joinery[0]!.model);
       expect(winery.filter((p) => p.model === "barrel")).toHaveLength(level); // one barrel more each level
       expect(joinery.some((p) => p.model === "barrel")).toBe(false);
     }
-    for (let i = 0; i < 40; i++) for (const level of [0, 1, 2]) {
-      expect(buildingLook("house", level, `h${i}`).pieces.some((p) => p.model === "barrel")).toBe(false);
-      // nor, below level 3, the tavern, whose roof carries a great barrel
-      if (level < 2) expect(buildingLook("house", level, `h${i}`).pieces.some((p) => p.model.includes("tavern"))).toBe(false);
+    // Barrels are wine: no other look, landmark or dressing uses one, at any level.
+    for (const type of ["house", "farm", "flax field", "woodlot", "clay pit", "bakery", "weavery", "kiln", "joinery", "guild hall"]) {
+      for (let i = 0; i < 40; i++) for (const level of [0, 1, 2, 3]) {
+        expect(buildingLook(type, level, `h${i}`).pieces.some((p) => p.model === "barrel" || p.model.includes("tavern")), type).toBe(false);
+      }
     }
+    for (const lm of Object.values(LANDMARK_LOOKS)) expect(lm.pieces.some((p) => p.model === "barrel" || p.model.includes("tavern"))).toBe(false);
+    expect(Object.values(DECOR).flat()).not.toContain("barrel");
+    expect(DRESSING_MODELS.map((d) => d.model)).not.toContain("barrel");
     const buildings = { b1: building("b1", "winery", { level: 2, staffed: 1 }) };
     const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });

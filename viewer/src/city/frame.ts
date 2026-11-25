@@ -141,7 +141,8 @@ const HEX_SHADES = [0xffffff, 0xfbfaf5, 0xf6f7f1, 0xfdfbf4, 0xf4f6f0] as const;
 const hexTint = (q: number, r: number): number => HEX_SHADES[(((q * 73 + r * 151) % HEX_SHADES.length) + HEX_SHADES.length) % HEX_SHADES.length]!;
 
 export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
-const tier = (level: number) => Math.max(0, Math.min(2, Math.round(level) - 1));
+/** The look of a level: level 1 is the first; a level past a type's last look shows its last. */
+const tier = (type: string, level: number) => Math.max(0, Math.min(look(type).levels.length - 1, Math.round(level) - 1));
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
 /** A pile of a good on the ground, `size` times its model's scale: one model, or several copies (barrels of wine). */
@@ -310,7 +311,7 @@ export function seatRoof(layout: CityLayout, seat: string): { roof: Roof; shade:
 }
 
 function topOf(b: { type: string; level: number }): number {
-  return look(b.type).height[tier(b.level)]!;
+  return look(b.type).height[tier(b.type, b.level)]!;
 }
 
 /** One hex of a seat's buildings at a moment: the buildings of one kind that stand there (`hexShares` of the kind's
@@ -482,7 +483,8 @@ function roll(q: number, r: number, salt: number): number {
 
 /**
  * The dressing of a town hex no building stands on, by a fixed rule of its place: trees, haybales and a fence, a cart
- * and barrels, crates, a trough, a garden, or (in the core) a second well. `shrine`: the district's wayside shrine.
+ * and sacks, crates, a trough, a garden, or (in the core) a second well. No barrels: barrels are wine. `shrine`: the
+ * district's wayside shrine.
  */
 function decorate(put: ReturnType<typeof putter>, q: number, r: number, zone: Slot["zone"], roof: Roof, tint: number, shrine: boolean) {
   const { x, z } = hexPosition(q, r);
@@ -520,12 +522,12 @@ function decorate(put: ReturnType<typeof putter>, q: number, r: number, zone: Sl
     case "cart": {
       const [cx, cz] = at(0.2);
       put(DECOR.cart, cx, 0.05, cz, { scale: 1.05, rot: turn + 0.5 });
-      for (let i = 0; i < 2; i++) { const [px, pz] = at(0.62, 2.2 + i * 0.5); put(DECOR.barrel, px, 0, pz, { scale: 1.8, rot: i, layer: "detail" }); }
+      for (let i = 0; i < 2; i++) { const [px, pz] = at(0.62, 2.2 + i * 0.5); put(DECOR.sack, px, 0, pz, { scale: 2.1, rot: i + turn, layer: "detail" }); }
       break;
     }
     case "crates":
       { const [px, pz] = at(0.25); put(DECOR.crate, px, 0, pz, { scale: 1.5, rot: turn }); }
-      { const [px, pz] = at(0.55, 2); put(DECOR.barrel, px, 0, pz, { scale: 1.8, layer: "detail" }); }
+      { const [px, pz] = at(0.55, 2); put(DECOR.crate2, px, 0, pz, { scale: 1.1, rot: turn + 1, layer: "detail" }); }
       { const [px, pz] = at(0.6, 3.3); put(DECOR.sack, px, 0, pz, { scale: 2, rot: turn, layer: "detail" }); }
       break;
     case "well":
@@ -679,12 +681,12 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       put(SITE_MODELS[lk.kind], plot.x, 0, plot.z, { scale: 1.25, tint, rot: idHash(plot.key) % 4 });
     } else {
       // The hex's variant and turn come from its key, so it keeps its look as its buildings change.
-      const { pieces, turn } = buildingLook(h.kind, tier(level), plot.key);
+      const { pieces, turn } = buildingLook(h.kind, tier(h.kind, level), plot.key);
       pieces.forEach((p, i) => {
         put(inRoof(p.model, mine?.roof ?? "red"), plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0),
           { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain });
       });
-      // Quiet dressing on the hex, picked by its key: a wooden fence + gate on fields, a sack or barrel behind some
+      // Quiet dressing on the hex, picked by its key: a wooden fence + gate on fields, a sack or a wheelbarrow behind some
       // workshops. Decoration only.
       const hash = idHash(plot.key);
       if (h.kind === "farm" || h.kind === "flax field") {
@@ -693,7 +695,8 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
           put(FENCE_MODEL, plot.x, 0, plot.z, { scale: 0.94, rot: (((startSide + side) % 6) * 2) / 3, layer: "detail" });
         }
       } else if (lk.kind === "processor" && (hash >>> 16) % 3 === 0) {
-        put(DRESSING_MODELS[(hash >>> 20) % 2]!, plot.x - 0.72, 0, plot.z - 0.28, { scale: 2.3, rot: (hash >>> 22) % 4, layer: "detail" });
+        const prop = DRESSING_MODELS[(hash >>> 20) % 2]!;
+        put(prop.model, plot.x - 0.72, 0, plot.z - 0.28, { scale: prop.scale, rot: (hash >>> 22) % 4, layer: "detail" });
       }
     }
     if (bs.some((b) => b.pending)) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) });

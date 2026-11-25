@@ -32,7 +32,8 @@ its bill is met, and unfinished works are refunded on the last day. A level need
 
 ## Monuments (castle level 3)
 
-- **Kinds (decided):** a temple (the Halloween Bits `shrine` model), the toy houses (the Board Game Bits
+- **Kinds (decided):** a church (the Medieval Hexagon `church`, until now a landmark the viewer drew for ten level-3
+  houses: owner, 2026-11-25), a temple (the Halloween Bits `shrine` model), the toy houses (the Board Game Bits
   `building_<colour>` models), and one or two defence towers and buildings (the Medieval Hexagon EXTRA
   `building_tower_A`, `building_tower_B`, `building_watchtower`). Towers are decorative: no defence rules. Names of
   the kinds are the owner's to confirm.
@@ -53,7 +54,9 @@ its bill is met, and unfinished works are refunded on the last day. A level need
   the exact pieces and places come with the viewer design.
 - **The barrel leaves the house:** a level-2 house is no longer drawn as a home with a barrel. Barrels move to the
   winery, where they belong. Decided.
-- **Monuments** use the shrine, the toy houses and the towers above, near the castle.
+- **Monuments** use the church, the shrine, the toy houses and the towers above, near the castle.
+- **The church stops being an earned landmark.** Districts still earn a tavern, a market and a town hall (drawn by
+  the viewer only); a church appears only when the agents build one as a monument.
 - **Colours:** the packs have four colours (red, blue, green, yellow); purple exists only for player stands and tiles.
   A fifth agent (and larger games) needs a tint of the shared texture. Proposed: tint in the viewer, no new art.
 - Both packs are CC0 (`License.txt` in each). PROVENANCE.md will list every model the City loads, as today.

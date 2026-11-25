@@ -43,6 +43,7 @@ PUBLIC_EVENTS = {
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
     "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "machine_work", "signal_conflict", "wake_scheduled",
     "policy_evaluated", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
+    "monument_opened", "monument_progressed", "monument_completed", "monument_refunded",
 }
 
 
@@ -113,6 +114,7 @@ def snapshot(state):
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
             **({"castle": state["castle"]} if "castle" in state else {}),
+            **({"monuments": state["monuments"]} if "monuments" in state else {}),
             **({"compute_surplus": surplus} if surplus is not None else {})}
 
 

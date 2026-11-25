@@ -275,7 +275,7 @@ class StewardMachine(Bot):
         super().__init__(seat)
         self.plan = tuple(plan) if plan is not None else Steward.PLAN
 
-    def compile_machine(self):
+    def compile_machine(self, switches=None):
         """Compile Steward's strategy faithfully into deterministic E10 machine policies:
         - set chain worker priority every day;
         - complete an open castle order only when all remaining basket goods are available above 2-day house reserves;
@@ -304,7 +304,7 @@ class StewardMachine(Bot):
                 "do": [["deliver", oid, g, ["order_needs", oid, g]]],
             })
         # 2. Sell spare goods to open traders paying above reference price
-        for g in R.GOODS:
+        for g in R.goods_for(switches):
             sp = spare(g)
             policies.append({
                 "name": f"sell_{g}",
@@ -357,12 +357,142 @@ class StewardMachine(Bot):
             day1 = Steward(self.seat, self.plan).decide(state)
             settings = dict(day1.get("settings") or {})
             if not (state.get("switches") or {}).get("sleep"):          # the no-sleep arm: wake daily, change nothing
-                settings["machine"] = self.compile_machine()
+                settings["machine"] = self.compile_machine(state.get("switches"))
                 return {"actions": day1.get("actions", []), "settings": settings}
             settings["wake_policy"] = None
-            settings["machine"] = self.compile_machine()
+            settings["machine"] = self.compile_machine(state.get("switches"))
             return {"actions": day1.get("actions", []), "sleep": {"until": "wake_policy"}, "settings": settings}
         if not (state.get("switches") or {}).get("sleep"):
             return {}
         # On any free check-in wake, go right back to sleep
         return {"sleep": {"until": "wake_policy"}}
+
+
+class StewardCastle(StewardMachine):
+    """E11 reference bot for the `castle` preset: grows all production chains (including timber, furniture and
+    wineries once castle level 2 unlocks), delivers to castle levels 1-3, contributes to the market and tavern
+    monuments, and sells surplus goods and wine to traders and the tavern."""
+
+    CHAIN_ORDER = ("farm", "bakery", "woodlot", "clay pit", "kiln", "flax field", "weavery", "joinery", "winery")
+    PLAN = (
+        ("build", "woodlot"), ("build", "clay pit"), ("build", "kiln"),
+        ("build", "house"), ("build", "house"), ("build", "house"), ("build", "house"),
+        ("upgrade", "farm", 2), ("upgrade", "bakery", 2),
+        ("build", "house"), ("build", "house"), ("build", "house"),
+        ("build", "flax field"), ("build", "weavery"), ("build", "joinery"),
+        ("upgrade", "house", 2), ("upgrade", "house", 2),
+        ("upgrade", "woodlot", 2),
+        ("upgrade", "house", 2),
+        ("upgrade", "flax field", 2), ("upgrade", "weavery", 2),
+        ("upgrade", "house", 2), ("upgrade", "house", 2),
+        ("upgrade", "house", 2), ("upgrade", "house", 2),
+        ("build", "woodlot"), ("build", "farm"),
+        ("upgrade", "joinery", 2),
+        ("upgrade", "clay pit", 2), ("upgrade", "kiln", 2),
+    )
+
+    def __init__(self, seat, plan=None):
+        super().__init__(seat, self.PLAN if plan is None else plan)
+
+    def compile_machine(self, switches=None):
+        def spare(g):
+            return ["-", ["stock", g], ["*", self.RESERVE_DAYS, ["house_need", g]]]
+
+        def project_spare(g):
+            keep_base = {"timber": 10, "bricks": 10, "coin": 25}.get(g, 0)
+            if g == "coin":
+                return ["-", ["coin"], keep_base]
+            return ["-", ["stock", g], ["+", keep_base, ["*", self.RESERVE_DAYS, ["house_need", g]]]]
+
+        policies = [
+            {"name": "set_priority", "when": True, "do": [["priority", list(self.CHAIN_ORDER)]]},
+        ]
+        # 1. Build a winery as soon as castle level 2 unlocks it
+        policies.append({
+            "name": "build_winery",
+            "when": ["and", [">=", ["castle_level"], 2], ["==", ["count_ge", "winery", 1], 0],
+                     ["can_afford", "winery", 1]],
+            "do": [["build", "winery"]],
+        })
+        # 2. Grow all chains according to PLAN
+        start = {}
+        for kind, _ in R.START_BUILDINGS:
+            start[kind] = start.get(kind, 0) + 1
+        need = {}
+        prior_done = []
+        for idx, step in enumerate(self.plan, 1):
+            key = step if step[0] == "upgrade" else ("build", step[1])
+            need[key] = need.get(key, 0) + 1
+            if step[0] == "build":
+                kind = step[1]
+                target_count = start.get(kind, 0) + need[key]
+                unmet = ["<", ["count_ge", kind, 1], target_count]
+                done_cond = [">=", ["count_ge", kind, 1], target_count]
+                cond = ["and", *prior_done, unmet, ["can_afford", kind, 1]] if prior_done else ["and", unmet, ["can_afford", kind, 1]]
+                policies.append({
+                    "name": f"plan_{idx:02d}_build_{kind.replace(' ', '_')}",
+                    "when": cond,
+                    "do": [["build", kind]],
+                })
+                prior_done.append(done_cond)
+            else:
+                kind, lvl = step[1], step[2]
+                target_count = need[key]
+                unmet = ["<", ["count_ge", kind, lvl], target_count]
+                has_lower = [">", ["count", kind, lvl - 1], 0]
+                done_or_skip = ["or", [">=", ["count_ge", kind, lvl], target_count], ["==", ["count", kind, lvl - 1], 0]]
+                cond = ["and", *prior_done, unmet, has_lower, ["can_afford", kind, lvl]] if prior_done else ["and", unmet, has_lower, ["can_afford", kind, lvl]]
+                policies.append({
+                    "name": f"plan_{idx:02d}_upg_{kind.replace(' ', '_')}_L{lvl}",
+                    "when": cond,
+                    "do": [["upgrade", f"{kind} L{lvl - 1}"]],
+                })
+                prior_done.append(done_or_skip)
+        # 3. Deliver surplus to castle levels 1, 2, 3 once core production chains (through joinery) are built
+        chains_ready = [">=", ["count_ge", "joinery", 1], 1]
+        for g in ("timber", "bread", "cloth", "bricks", "furniture", "coin"):
+            sp = project_spare(g)
+            policies.append({
+                "name": f"deliver_castle_{g}",
+                "when": ["and", chains_ready, ["<", ["castle_level"], R.CASTLE_MAX_LEVEL],
+                         [">", ["castle_needs", g], 0], [">", sp, 0]],
+                "do": [["deliver", "castle", g, ["min", sp, ["castle_needs", g]]]],
+            })
+        # 4. Deliver surplus to monuments (market, then tavern), leaving room for a second contributor
+        for kind, gate, goods in (
+            ("market", [">=", ["castle_level"], 2], ("timber", "bread", "cloth", "bricks", "furniture", "coin")),
+            ("tavern", ["monument", "market"], ("timber", "bread", "cloth", "bricks", "furniture", "wine", "coin")),
+        ):
+            for g in goods:
+                sp = project_spare(g)
+                pneed = ["project_needs", kind, g]
+                cap = ["if", ["<", ["project_contributors", kind], 2], ["max", 1, ["//", pneed, 2]], pneed]
+                policies.append({
+                    "name": f"deliver_mon_{kind}_{g}",
+                    "when": ["and", gate, ["not", ["monument", kind]], [">", pneed, 0], [">", sp, 0]],
+                    "do": [["deliver", kind, g, ["min", sp, cap]]],
+                })
+        # 5. Complete open castle orders when we can finish them alone (steady coin income)
+        for g in ("bread", "cloth", "furniture"):
+            oid = ["first_order", g]
+            can_finish = [
+                "and",
+                ["exists", oid],
+                *[[">=", spare(bg), ["order_needs", oid, bg]] for bg in ("bread", "cloth", "furniture")],
+            ]
+            policies.append({
+                "name": f"deliver_{g}",
+                "when": ["and", can_finish, [">", ["order_needs", oid, g], 0]],
+                "do": [["deliver", oid, g, ["order_needs", oid, g]]],
+            })
+        # 6. Sell spare goods and wine to traders and the tavern
+        for g in R.goods_for(switches or {"castle": True}):
+            sp = project_spare(g)
+            policies.append({
+                "name": f"sell_{g}",
+                "when": ["and", ["exists", ["best_trader", g]],
+                         [">", ["trader_price", g], R.PRICE[g]],
+                         [">", sp, 0]],
+                "do": [["sell", ["best_trader", g], g, ["min", sp, ["trader_avail", g]]]],
+            })
+        return {"policies": {"set": policies}}

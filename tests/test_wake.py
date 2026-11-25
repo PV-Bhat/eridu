@@ -45,8 +45,12 @@ class TestManual(unittest.TestCase):
             self.assertIn(text, m)
         for n in range(1, R.MAX_LEVEL + 1):
             self.assertIn(f"L{n}: {R.SLOTS[n]} worker slots, {R.RATE[n]} output per worker, upkeep {R.UPKEEP[n]}", m)
+        for good in R.BASE_TRADABLE:
+            self.assertIn(f"{good} {R.PRICE[good]}", m)
+        m_castle = W.manual({"policies": 3, "tags": True, "sleep": True, "machines": True,
+                             "guild_halls": True, "castle": True})
         for good, price in R.PRICE.items():
-            self.assertIn(f"{good} {price}", m)
+            self.assertIn(f"{good} {price}", m_castle)
         self.assertIn(E._fmt(R.cost("bakery", 3)), m)
 
 

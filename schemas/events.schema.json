@@ -112,6 +112,7 @@
             "cloth",
             "bricks",
             "furniture",
+            "wine",
             "coin"
           ]
         },
@@ -1100,6 +1101,10 @@
         "qty": {
           "type": "integer",
           "minimum": 1
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -1122,6 +1127,75 @@
     "castle_refunded": {
       "required": [],
       "properties": {}
+    },
+    "monument_opened": {
+      "required": [
+        "kind",
+        "bill"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "bill": {
+          "type": "object"
+        }
+      }
+    },
+    "monument_progressed": {
+      "required": [
+        "kind",
+        "good",
+        "qty"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "good": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "monument_completed": {
+      "required": [
+        "kind",
+        "book_value",
+        "contributors",
+        "owner"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "book_value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contributors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owner": {
+          "type": "string"
+        }
+      }
+    },
+    "monument_refunded": {
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      }
     },
     "settings_changed": {
       "required": [

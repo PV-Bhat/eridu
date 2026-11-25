@@ -16,7 +16,7 @@ from . import rules as R
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
             "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
             "groups": False, "thrift": False, "compute_price": 0, "value_first": False,
-            "machines": False, "guild_halls": False,
+            "machines": False, "guild_halls": False, "castle": False,
             "shared_actions": R.ACTIONS_PER_DAY, "policy_actions": 0}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
@@ -48,7 +48,7 @@ DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",),
            "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep"),
            "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",),
            "value_first": ("thrift",), "machines": ("policies>=3", "sleep", "tags"), "policy_actions": ("machines",),
-           "guild_halls": ("machines",)}
+           "guild_halls": ("machines",), "castle": ("guild_halls",)}
 
 
 def check_switches(sw):
@@ -70,6 +70,8 @@ def check_switches(sw):
         raise ValueError("machines is true or false")
     if not isinstance(sw.get("guild_halls", False), bool):
         raise ValueError("guild_halls is true or false")
+    if not isinstance(sw.get("castle", False), bool):
+        raise ValueError("castle is true or false")
     shared = sw.get("shared_actions", R.ACTIONS_PER_DAY)
     if isinstance(shared, bool) or not isinstance(shared, int) or shared < 1:
         raise ValueError("shared_actions is a whole number of at least 1")
@@ -145,8 +147,9 @@ def _int(v, low=0, high=R.MAX_QTY):
     return v
 
 
-def _good(v, coin=True):
-    if not isinstance(v, str) or v not in (R.TRADABLE if coin else R.GOODS):
+def _good(v, coin=True, switches=None):
+    allowed = (R.tradable_for(switches) if coin else R.goods_for(switches)) if switches is not None else (R.TRADABLE if coin else R.GOODS)
+    if not isinstance(v, str) or v not in allowed:
         raise Invalid(f"unknown good {v!r}")
     return v
 

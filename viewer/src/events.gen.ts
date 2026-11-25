@@ -14,7 +14,7 @@ export interface PopulationChangedData {
 }
 
 export interface ResourceFlowData {
-  item: "grain" | "flax" | "timber" | "clay" | "bread" | "cloth" | "bricks" | "furniture" | "coin";
+  item: "grain" | "flax" | "timber" | "clay" | "bread" | "cloth" | "bricks" | "furniture" | "wine" | "coin";
   qty: number;
   cause: "tax" | "upkeep" | "production" | "processing" | "consumption" | "cost" | "refund" | "give" | "take" | "escrow_in" | "escrow_out" | "settled_escrow" | "payout" | "sale";
   building?: string;
@@ -292,6 +292,7 @@ export interface ComputeLookupData {
 export interface CastleProgressedData {
   good: string;
   qty: number;
+  level?: number;
 }
 
 export interface CastleCompletedData {
@@ -300,6 +301,28 @@ export interface CastleCompletedData {
 }
 
 export interface CastleRefundedData {
+}
+
+export interface MonumentOpenedData {
+  kind: string;
+  bill: Record<string, unknown>;
+}
+
+export interface MonumentProgressedData {
+  kind: string;
+  good: string;
+  qty: number;
+}
+
+export interface MonumentCompletedData {
+  kind: string;
+  book_value: number;
+  contributors: Array<string>;
+  owner: string;
+}
+
+export interface MonumentRefundedData {
+  kind: string;
 }
 
 export interface SettingsChangedData {
@@ -378,11 +401,15 @@ export type ObserverEvent =
   | { day: number; phase: Phase; type: "castle_progressed"; seat: string | null; data: CastleProgressedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "castle_completed"; seat: string | null; data: CastleCompletedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "castle_refunded"; seat: string | null; data: CastleRefundedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "monument_opened"; seat: string | null; data: MonumentOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "monument_progressed"; seat: string | null; data: MonumentProgressedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "monument_completed"; seat: string | null; data: MonumentCompletedData; provenance: Provenance; eid?: string; cause_eid?: string }
+  | { day: number; phase: Phase; type: "monument_refunded"; seat: string | null; data: MonumentRefundedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "settings_changed"; seat: string | null; data: SettingsChangedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_announced"; seat: string | null; data: TraderAnnouncedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_opened"; seat: string | null; data: TraderOpenedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_closed"; seat: string | null; data: TraderClosedData; provenance: Provenance; eid?: string; cause_eid?: string }
   | { day: number; phase: Phase; type: "trader_sale"; seat: string | null; data: TraderSaleData; provenance: Provenance; eid?: string; cause_eid?: string };
 
-export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
+export const EVENT_TYPES = ["day_started", "population_changed", "resource_flow", "building_placed", "building_state_changed", "staffing", "listing_changed", "subscription_changed", "action_applied", "action_refused", "reply_invalid", "message_queued", "message_expired", "post_published", "commission_opened", "commission_progressed", "commission_closed", "day_committed", "wake_opened", "attempt_recorded", "wake_resolved", "channel_delivery_checked", "day_aborted", "day_tried", "signal_evaluated", "machine_work", "signal_conflict", "signal_written", "policy_fired", "wake_scheduled", "policy_evaluated", "flag_changed", "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded", "monument_opened", "monument_progressed", "monument_completed", "monument_refunded", "settings_changed", "trader_announced", "trader_opened", "trader_closed", "trader_sale"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

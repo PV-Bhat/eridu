@@ -49,17 +49,25 @@ def model_meta(requested, usage_ids=(), init=None, found=()):
 
 
 def find_model_fields(obj, out=None):
-    """Every string value under a key named model / model_id / model_slug anywhere in a JSON event."""
+    """Every string value under a key named model / model_id / model_slug anywhere in a JSON event (iterative)."""
     out = [] if out is None else out
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k in ("model", "model_id", "model_slug", "modelId") and isinstance(v, str) and v:
-                out.append(v)
-            else:
-                find_model_fields(v, out)
-    elif isinstance(obj, list):
-        for v in obj:
-            find_model_fields(v, out)
+    stack = [("node", obj)]
+    while stack:
+        tag, cur = stack.pop()
+        if tag == "val":
+            out.append(cur)
+        elif isinstance(cur, dict):
+            children = []
+            for k, v in cur.items():
+                if k in ("model", "model_id", "model_slug", "modelId") and isinstance(v, str) and v:
+                    children.append(("val", v))
+                elif isinstance(v, (dict, list)):
+                    children.append(("node", v))
+            stack.extend(reversed(children))
+        elif isinstance(cur, list):
+            for v in reversed(cur):
+                if isinstance(v, (dict, list)):
+                    stack.append(("node", v))
     return out
 
 
@@ -400,16 +408,52 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def scrub(obj):
-    """(review round 3) Replace lone UTF-16 surrogates (a lone surrogate escape in a model reply, which json.loads accepts) with
-    U+FFFD in every string of a reply, so no UTF-8 write downstream (stream, chronicle, prayers, transcripts) can raise
-    UnicodeEncodeError. Paired surrogates are already combined into one character by json.loads."""
+    """(review round 3) Iteratively replace lone UTF-16 surrogates (a lone surrogate escape in a model reply, which
+    json.loads accepts) with U+FFFD in every string of a reply, so no UTF-8 write downstream (stream, chronicle,
+    prayers, transcripts) can raise UnicodeEncodeError. Paired surrogates are already combined into one character by
+    json.loads."""
     if isinstance(obj, str):
         return _SURROGATE.sub("\ufffd", obj)
     if isinstance(obj, dict):
-        return {scrub(k): scrub(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [scrub(v) for v in obj]
-    return obj
+        root = {}
+        stack = [(root, obj)]
+    elif isinstance(obj, (list, tuple)):
+        root = [None] * len(obj)
+        stack = [(root, obj)]
+    else:
+        return obj
+    while stack:
+        dst, src = stack.pop()
+        if isinstance(src, dict):
+            for k, v in src.items():
+                sk = _SURROGATE.sub("\ufffd", k) if isinstance(k, str) else k
+                if isinstance(v, str):
+                    dst[sk] = _SURROGATE.sub("\ufffd", v)
+                elif isinstance(v, dict):
+                    child = {}
+                    dst[sk] = child
+                    stack.append((child, v))
+                elif isinstance(v, (list, tuple)):
+                    child = [None] * len(v)
+                    dst[sk] = child
+                    stack.append((child, v))
+                else:
+                    dst[sk] = v
+        else:
+            for i, v in enumerate(src):
+                if isinstance(v, str):
+                    dst[i] = _SURROGATE.sub("\ufffd", v)
+                elif isinstance(v, dict):
+                    child = {}
+                    dst[i] = child
+                    stack.append((child, v))
+                elif isinstance(v, (list, tuple)):
+                    child = [None] * len(v)
+                    dst[i] = child
+                    stack.append((child, v))
+                else:
+                    dst[i] = v
+    return root
 
 
 def _parse(text, meta, keys=None):

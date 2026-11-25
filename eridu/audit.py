@@ -395,7 +395,7 @@ def _check_items(opened, seat, wake):
             _need(rest in opened["seat"] and rest != seat, f"{seat}: roster span {key} names no other seat")
             body = W.roster_line(opened, rest, seat)
         elif kind == "trader":
-            visit = opened.get("traders", {}).get(rest)
+            visit = T.all_visits(opened).get(rest)
             _need(visit is not None and T.visible(visit, opened["day"]), f"{seat}: trader {rest} is not announced")
             body = W.trader_line(visit, opened["day"])
         elif kind == "msig":

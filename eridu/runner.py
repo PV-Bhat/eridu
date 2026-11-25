@@ -301,7 +301,9 @@ def decode(raw, machines=False):
             if len(found) != 1:                       # none, or two candidates: which one is the reply is unclear
                 return "unparseable"
             obj = found[0]
-        return E.scrub(obj) if isinstance(obj, dict) else "unparseable"
+        if not isinstance(obj, dict) or M._check_nesting(obj, R.MAX_REPLY_DEPTH, float("inf")):
+            return "unparseable"                      # nested deeper than any valid reply can be
+        return E.scrub(obj)
     except (ValueError, RecursionError):            # not JSON, or nested too deep to walk
         return "unparseable"
 

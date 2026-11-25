@@ -531,18 +531,133 @@ def test_rule7_deeply_nested_steps_run_iteratively_without_recursion_error():
     for _ in range(depth):
         body = [["if", True, body]]
     state = E.open_day(game())
-    # Validate, type-check, and run directly on machine.py (engine.apply_reply's scrub() intentionally
-    # rejects JSON replies nested past Python's recursion limit as reply_invalid).
+    # Bypass the save-time nesting limit to prove validation, type-checking, execution, scrub, and state copy are iterative.
     M.validate_action_list(body, SW, max_nodes=depth * 4)
-    patch = M.validate_policies_patch(state, A1, {"set": [{"name": "deep", "when": True, "do": body}]})
+    patch = M.validate_policies_patch(state, A1, {"set": [{"name": "deep", "when": True, "do": body}]}, max_depth=None)
     M.check_types(state, A1, {"policies": patch})
     M.apply_policies_patch(state, A1, patch)
+    copied = E._copy_state_tree(state)
+    copied_do = copied["seat"][A1]["auto"]["machine"]["policies"]["p1"]["do"]
+    assert copied is not state and copied_do is not body
+    cur = copied_do
+    for _ in range(depth):
+        assert cur[0][0] == "if" and cur[0][1] is True
+        cur = cur[0][2]
+    assert cur == [["post", "deep_ok"]]
+    scrubbed = E.scrub({"settings": {"machine": {"policies": {"set": [{"do": body}]}}}})
+    cur = scrubbed["settings"]["machine"]["policies"]["set"][0]["do"]
+    for _ in range(depth):
+        cur = cur[0][2]
+    assert cur == [["post", "deep_ok"]]
     M.begin_day(state)
     d = E.Day(state)
     M.run_policies(d, {}, E._action, E._policy_list, E._policy_priority, E._policy_flag,
                    E._machine_policy_send, E._policy_message, E._post, E.resolve_seat)
     assert state["seat"][A1]["post"]["text"] == "deep_ok"
     assert fired(d.events, A1, "deep")[0]["outcome"] == "applied"
+
+
+def _nested_if_body(target_depth):
+    """Build a valid policy `do` list whose JSON container nesting depth is exactly `target_depth` (>= 2)."""
+    if target_depth % 2 == 0:
+        body = [["post", "deep_ok"]]                     # depth 2
+        wraps = (target_depth - 2) // 2
+    else:
+        body = [["post", ["default", "deep_ok", "deep_ok"]]]  # depth 3
+        wraps = (target_depth - 3) // 2
+    for _ in range(wraps):
+        body = [["if", True, body]]                      # +2 container levels per wrap
+    return body
+
+
+def test_review_fix1_program_nesting_limit_saves_at_limit_and_refuses_over_and_audits(tmp_path):
+    limit = R.MAX_PROGRAM_DEPTH
+    at_limit_do = _nested_if_body(limit)
+    over_limit_do = _nested_if_body(limit + 1)
+
+    # 1. Exact limit saves through E.play_day and executes on day 2 with no RecursionError
+    state = game()
+    state, events = save_and_run(state, A1, [{"name": "at_limit", "when": True, "do": at_limit_do}])
+    assert state["seat"][A1]["post"]["text"] == "deep_ok"
+    assert fired(events, A1, "at_limit")[0]["outcome"] == "applied"
+
+    # 2. One level over limit in do, when, or computed signal is refused at save naming the policy/signal
+    s_over_do, _ = E.play_day(game(), {A1: machine([], [{"name": "too_deep", "when": True, "do": over_limit_do}])})
+    logs = [r["text"] for r in s_over_do["log"][A1] if "refused machine" in r["text"]]
+    assert len(logs) == 1
+    assert "policy 'too_deep'" in logs[0] and str(limit) in logs[0]
+
+    expr_over = True
+    for _ in range(limit + 1):
+        expr_over = ["not", expr_over]
+    s_over_when, _ = E.play_day(game(), {A1: machine([], [{"name": "deep_when", "when": expr_over, "do": [["post", "x"]]}])})
+    logs_w = [r["text"] for r in s_over_when["log"][A1] if "refused machine" in r["text"]]
+    assert len(logs_w) == 1 and "policy 'deep_when'" in logs_w[0]
+
+    s_over_sig, _ = E.play_day(game(), {A1: machine([{"name": "deep_sig", "kind": "computed", "expr": expr_over}])})
+    logs_s = [r["text"] for r in s_over_sig["log"][A1] if "refused machine" in r["text"]]
+    assert len(logs_s) == 1 and "computed signal 'deep_sig'" in logs_s[0]
+
+    # 3. Full runner + audit + observer export at the exact nesting limit: no RecursionError anywhere
+    class DeepBot(B.Bot):
+        def decide(self, st):
+            if st["day"] == 1:
+                return {"settings": {"machine": {"policies": {"set": [
+                    {"name": "at_limit", "when": True, "do": at_limit_do},
+                ]}}}, "effort": "low"}
+            return {"effort": "low"}
+
+    path = tmp_path / "deep_limit.sqlite"
+    backends = {s: (DeepBot(s) if s == A1 else B.Idle(s)) for s in SEATS}
+    final = RN.play(path, SEATS, 11, backends, days=3, switches=SW)
+    assert final["seat"][A1]["post"]["text"] == "deep_ok"
+    report = audit(path, keep_states=True)
+    assert report["days"] == 3
+    exp = O.export(path, tmp_path / "export")
+    assert exp["days"] == 3
+
+
+@pytest.mark.parametrize("write_step", [
+    ["set_signal", "flag_s", True],
+    ["add_signal", "cnt_s", 1],
+    ["pulse", "pulse_s"],
+    ["clear_signal", "flag_s"],
+])
+@pytest.mark.parametrize("branch", ["do", "else"])
+def test_review_fix2_signal_write_after_return_refused_at_save(write_step, branch):
+    sigs = [
+        {"name": "flag_s", "kind": "latch"},
+        {"name": "cnt_s", "kind": "counter"},
+        {"name": "pulse_s", "kind": "pulse"},
+    ]
+    if branch == "do":
+        pol = {"name": "bad_ret_write", "when": True, "do": [["return"], write_step]}
+    else:
+        pol = {"name": "bad_ret_write", "when": False, "do": [["post", "ok"]], "else": [["return"], write_step]}
+    state, _ = E.play_day(game(), {A1: machine(sigs, [pol])})
+    logs = [r["text"] for r in state["log"][A1] if "refused machine" in r["text"]]
+    assert len(logs) == 1
+    assert "policy 'bad_ret_write'" in logs[0]
+    assert f"{branch} step 1" in logs[0]
+    assert "return" in logs[0]
+
+
+def test_review_fix2_signal_write_before_return_allowed_and_manual_documents_settle():
+    sigs = [{"name": "flag_s", "kind": "latch"}]
+    pol = {"name": "ok_write_then_ret", "when": True, "do": [
+        ["set_signal", "flag_s", True],
+        ["return"],
+        ["post", "skipped"],
+    ]}
+    state, _ = save_and_run(game(), A1, [pol], signals=sigs)
+    assert M.resolve_signal(state, A1, "flag_s")[1]["value"] is True
+    assert state["seat"][A1]["post"]["text"] == ""
+
+    # Manual's HOW THE ENGINE RUNS PROGRAMS states signal writes take effect in the settle before steps run
+    man = W.manual(SW)
+    section = " ".join(man.split("HOW THE ENGINE RUNS PROGRAMS.", 1)[1].split("PROBLEMS.", 1)[0].split())   # the manual wraps lines
+    assert "during settling, before its steps run" in section
+    assert "return" in section
 
 
 # ---------------------------------------------------------------- Rule 8: policy + step path in save refusals

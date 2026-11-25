@@ -6,7 +6,9 @@ export type BuildingKind = "house" | "processor" | "extractor" | "unknown";
 export type Gain = readonly [number, number, number];
 
 /** One model of a building, placed on the building's hex. */
-export interface Piece { model: string; scale: number; dx?: number; dy?: number; dz?: number; rot?: number; gain?: Gain }
+export interface Piece { model: string; scale: number; dx?: number; dy?: number; dz?: number; rot?: number; gain?: Gain;
+  /** Drawn at every zoom like the first piece (a monument's columns), not only zoomed in. */
+  keep?: boolean }
 
 /** The ways one level of a building may look. A building picks one from its ID and keeps it for the run. */
 export type Variants = readonly (readonly Piece[])[];
@@ -77,6 +79,7 @@ function ground(pieces: readonly Piece[], prop: string, propScale: number, tall:
 /** Barrels are wine: its piles, its carts and the winery. */
 export const WINE_CASK = "barrel";
 
+const SANDSTONE: Gain = [2.1, 1.6, 0.85]; // the Halloween pack's grey stone, warmed to sandstone
 const FLAX: Gain = [0.28, 0.98, 3.2]; // pulls the grain field's gold towards rich cerulean-teal flax
 const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracotta clay
 
@@ -169,7 +172,9 @@ export const LANDMARK_LOOKS: Record<string, { pieces: readonly Piece[]; height: 
 /** A monument's look (E11 castle), on its own hex on the castle's green (`monumentHexes` in land.ts). Civic
  *  monuments are the settlement's, red like the castle; a great house is its owner's, a board-game toy house in its
  *  colour. `height`: where its label stands. `does`: its effect in one line (docs/e11-spec.md, sections 2 and 3). */
-export interface MonumentLook { name: string; pieces: readonly Piece[]; height: number; owned?: boolean; does: string }
+export interface MonumentLook { name: string; pieces: readonly Piece[]; height: number; owned?: boolean; does: string;
+  /** Its front faces the camera, not the castle (a front that carries the look: the temple's columns). */
+  showsFront?: boolean }
 export const MONUMENT_LOOKS: Record<string, MonumentLook> = {
   market: { name: "Market", height: 1.3, does: "Trades between agents (give, take, fill) cost no action.",
     pieces: [{ model: RED("market"), scale: 1.12 }, { model: "crate_A_big", scale: 1.3, dx: 0.62, dz: 0.55 }, { model: "sack", scale: 2.1, dx: 0.2, dz: 0.8 }] },
@@ -180,9 +185,16 @@ export const MONUMENT_LOOKS: Record<string, MonumentLook> = {
   "town hall": { name: "Town hall", height: 2.3, does: "One more shared action a day for every agent.",
     pieces: [{ model: RED("townhall"), scale: 1.2 }] },
   church: { name: "Church", height: 2.45, does: "Houses can be upgraded to level 4.", pieces: [{ model: RED("church"), scale: 1.5 }] },
-  temple: { name: "Temple", height: 2.6, does: "From the day after it is built, pilgrims buy bread and wine every day.",
-    pieces: [{ model: "shrine_candles", scale: 1.1 }, { model: "shrine", scale: 0.5, dx: 0.72, dz: 0.38 },
-      { model: "shrine", scale: 0.5, dx: 0.3, dz: 0.8, rot: 1 }] },
+  // The temple: the pack's columned hall with its pediment and tiled roof, the candle shrine before it as its altar,
+  // candles and lanterns at its steps. The Halloween stone is a cold grey: warmed to a pale sandstone, so it reads as
+  // a temple, not a crypt.
+  temple: { name: "Temple", height: 2.1, showsFront: true, does: "From the day after it is built, pilgrims buy bread and wine every day.",
+    pieces: [
+      { model: "crypt", scale: 0.21, dz: -0.12, gain: SANDSTONE },
+      { model: "shrine_candles", scale: 0.42, dz: 0.78, gain: SANDSTONE, keep: true },
+      { model: "candle_triple", scale: 0.8, dx: -0.42, dz: 0.82 }, { model: "candle_triple", scale: 0.8, dx: 0.42, dz: 0.82, rot: 2 },
+      { model: "lantern_standing", scale: 0.75, dx: -0.78, dz: 0.62 }, { model: "lantern_standing", scale: 0.75, dx: 0.78, dz: 0.62 },
+    ] },
   watchtower: { name: "Watchtower", height: 1.6, does: "Trader visits are announced earlier, for each watchtower.",
     pieces: [{ model: RED("watchtower"), scale: 1.35 }] },
   "great house": { name: "Great house", height: 1.5, owned: true, does: "Counts as two level-4 houses for its owner, without a church.",

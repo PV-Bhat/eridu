@@ -697,7 +697,8 @@ function ProgramCard({ seat, data, day }: { seat: string; data: RunData; day: nu
           {shown.map((p) => {
             const w = policyWords(p);
             const loops = fired.find((f) => f.policy.slice(f.policy.lastIndexOf("/") + 1) === p.id)?.loops ?? [];
-            return <li class="fired"><b>{p.name}</b>: <span class="when">when {w.when},</span> {w.do}.<b class="fired-tag">fired today</b>
+            return <li class="fired"><b>{p.name}</b>{p.import && <span class="muted small"> <img src={iconUrl("library")} width={14}
+              height={14} alt="library" title="imported from the library" /> from {A(p.import_author ?? p.import)}</span>}: <span class="when">when {w.when},</span> {w.do}.<b class="fired-tag">fired today</b>
               {loops.map((l) => <div class="loop muted small"><img src={iconUrl("loop")} width={14} height={14} alt="loop" /> {loopWords(l)}</div>)}</li>;
           })}
         </ul>

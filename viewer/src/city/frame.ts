@@ -677,7 +677,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const owners = new Map(layout.seats.map((s) => [s, seatRoof(layout, s)]));
   for (const m of placed) {
     const at = hexPosition(m.hex[0], m.hex[1]), lk = MONUMENT_LOOKS[m.kind]!, plaza = layout.cells[0]!;
-    const yaw = Math.atan2(plaza.x - at.x, plaza.z - at.z) / (Math.PI / 2);
+    const yaw = lk.showsFront ? 0.5 : Math.atan2(plaza.x - at.x, plaza.z - at.z) / (Math.PI / 2); // the camera looks from +x and +z
     const c = Math.cos(yaw * (Math.PI / 2)), sn = Math.sin(yaw * (Math.PI / 2));
     const key = `monument:${m.kind}:${m.k}`;
     if (m.built) {
@@ -685,7 +685,8 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       lk.pieces.forEach((p, i) => {
         const dx = p.dx ?? 0, dz = p.dz ?? 0;
         put(owner ? inRoof(p.model, owner.roof) : p.model, at.x + dx * c + dz * sn, p.dy ?? 0, at.z - dx * sn + dz * c,
-          { scale: p.scale, rot: i === 0 ? yaw : yaw + (p.rot ?? 0), tint: owner?.shade ?? 0xffffff, layer: i === 0 ? "always" : "detail" });
+          { scale: p.scale, rot: i === 0 ? yaw : yaw + (p.rot ?? 0), tint: owner?.shade ?? 0xffffff, gain: p.gain,
+            layer: i === 0 || p.keep ? "always" : "detail" });
       });
       const whose = lk.owned ? `${agentName(m.built.owner)}'s · ` : "";
       labels.push({ key, kind: "building", x: at.x, y: lk.height * 0.55, z: at.z, color: owner?.swatch ?? null, title: lk.name,

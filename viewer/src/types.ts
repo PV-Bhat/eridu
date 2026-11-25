@@ -70,7 +70,12 @@ export interface AutoSnapshot {
 }
 
 /** One signal of a program: computed (from `expr`), latch, pulse or counter. `value` is the day's settled value. */
-export interface MachineSignal {
+/** E11 library: an imported signal or policy runs its author's library entry ("Agent-1/p91"); broken when the entry
+ *  is gone or no longer fits. */
+export interface ImportFields { import?: string; import_author?: string; import_version?: number; import_broken?: boolean;
+  import_error?: string }
+
+export interface MachineSignal extends ImportFields {
   id: string;
   name: string;
   kind: string;
@@ -86,7 +91,7 @@ export interface MachineSignal {
 }
 
 /** One policy: when `when` holds, run the `do` steps, else the `else` steps. */
-export interface MachinePolicy {
+export interface MachinePolicy extends ImportFields {
   id: string;
   name: string;
   version: number;
@@ -128,6 +133,8 @@ export interface Snapshot {
   /** E10 guild_halls: the castle's level and its level-1 works (the bill, what was delivered, each seat's share). */
   castle?: { level: number; bill: Record<string, number>; delivered: Record<string, number>;
     escrow: Record<string, Record<string, number>>; book_value: number };
+  /** E11 library: the published signals and policies, by entry ("Agent-1/p91"). */
+  library?: Record<string, LibraryEntry>;
   /** E11 castle: the monuments under way (one project per kind) and the ones built, in the order they were built. */
   monuments?: { projects: Record<string, MonumentProject>; built: MonumentBuilt[] };
   /** Each seat's holdings after each phase (money is coin minus debt); the close equals the snapshot. */
@@ -176,6 +183,10 @@ export interface ComputeSummary {
   per_seat: Record<string, { attempts: number; accepted: number; failed: number; seconds: number; cost_usd: number;
     input_tokens: number; output_tokens: number; reasoning_tokens: number; backend_retries: number }>;
 }
+
+/** A library entry: an author's published signal or policy, its version, and when it was published and last changed. */
+export interface LibraryEntry { entry: string; author: string; id: string; kind: "signal" | "policy"; name: string; version: number;
+  published_day: number; updated_day: number }
 
 /** A monument under way: who opened it and when, its bill, what has been delivered, and each contributor's share. */
 export interface MonumentProject {

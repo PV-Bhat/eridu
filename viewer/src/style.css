@@ -238,6 +238,9 @@ select, input { font: inherit; color: inherit; background: var(--raised); border
 .prog-signals td.num, .acts-table td.num { font-family: var(--serif); }
 .prog-policies tr.fired td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
 .prog-policies tr.paused { opacity: 0.6; }
+.prog-policies .imported, .prog-signals .imported { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.prog-lineage { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; }
+.prog-lineage li { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
 .prog-policies .loop, .policies .loop { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .programs tr.deleted { color: var(--faint); }
 .programs tr.today td { background: color-mix(in srgb, var(--gold) 10%, transparent); }

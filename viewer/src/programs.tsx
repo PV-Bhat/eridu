@@ -6,7 +6,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { iconUrl, signalIcon } from "./icons";
 import type { Run } from "./load";
 import { agentName as A } from "./names";
-import { isOn, loopWords, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
+import { isOn, libraryOf, libraryWords, loopWords, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
+import type { ImportFields } from "./types";
 import { policyWords, valueText } from "./program-words";
 import { loadAll, type RunData } from "./story";
 
@@ -51,6 +52,7 @@ export function ProgramsView({ run, day, onDay }: { run: Run; day: number; onDay
         {day < 1 ? <p class="empty">Day 0 has no programs yet.</p>
           : shown.map((s) => <AgentProgram seat={s} data={data} day={day} history={history} onDay={onDay} />)}
       </section>
+      <Library data={data} day={day} seats={seats} shown={shown} onDay={onDay} />
       <SignalGraph data={data} day={day} seats={seats} agent={agent} onDay={onDay} last={run.manifest.committed_days} />
       <Edits data={data} day={day} shown={shown} onDay={onDay} />
       <Actions data={data} day={day} shown={shown} seats={seats} onDay={onDay} />
@@ -112,7 +114,8 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
                     {g.kind === "computed" && usesVote(g.expr) && <img src={iconUrl("vote")} width={16} height={16} alt="" title="counts agents" />}
                     {claims.has(g.id) && <img src={iconUrl("claim")} width={16} height={16} alt="" title="a claim: another agent's policy holds back while it is on" />}
                     {" "}<b>{g.name}</b> <span class="muted small">{g.kind}{g.kind === "computed" && g.expr !== undefined ? `: ${policyWords({ when: g.expr, do: [], else: [] }).when}` : ""}</span>
-                    {g.broken && <span class="t-fail"> <img src={iconUrl("broken-signal")} width={14} height={14} alt="" /> broken{g.error ? `: ${g.error}` : ""}</span>}</td>
+                    {g.broken && <span class="t-fail"> <img src={iconUrl("broken-signal")} width={14} height={14} alt="" /> broken{g.error ? `: ${g.error}` : ""}</span>}
+                    <Imported item={g} /></td>
                   <td class="mono">{g.id}</td>
                   <td class={`num${isOn(g.value) ? " on" : ""}`}>{valueText(g.value)}</td>
                   <td class="num muted">{valueText(y)}</td>
@@ -138,7 +141,8 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
               return (
                 <tr class={`${p.paused ? "paused" : ""}${today ? " fired" : ""}`}>
                   <td class="num muted">{i + 1}</td>
-                  <td><b>{p.name}</b> <span class="mono muted">{p.id} v{p.version}</span>{p.paused && <span class="muted"> (paused)</span>}</td>
+                  <td><b>{p.name}</b> <span class="mono muted">{p.id} v{p.version}</span>{p.paused && <span class="muted"> (paused)</span>}
+                    <Imported item={p} /></td>
                   <td>{w.when}</td><td>{w.do}</td><td>{w.else || <span class="muted">–</span>}</td>
                   <td>{past.length ? past.map((f) => (
                     <div class={f.outcome === "refused" ? "t-fail" : ""}>
@@ -159,6 +163,66 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
         </table></div>
       ) : null}
     </div>
+  );
+}
+
+/** Where an imported signal or policy comes from: its author's library entry and the version it runs (E11 library). */
+function Imported({ item }: { item: ImportFields }) {
+  if (!item.import) return null;
+  return (
+    <div class={`imported${item.import_broken ? " t-fail" : ""}`}>
+      <img src={iconUrl("library")} width={14} height={14} alt="library" title="imported from the library" />
+      {" "}from {A(item.import_author ?? item.import.slice(0, item.import.indexOf("/")))} <span class="mono">{item.import}</span>
+      {item.import_version ? ` v${item.import_version}` : ""}{item.import_broken ? ` · broken${item.import_error ? `: ${item.import_error}` : ""}` : ""}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- library
+
+/** The library (E11): what each agent published, who imports it, and the day-by-day lineage: publishing, imports,
+ *  updates, breaks and detaches. Shown only once the run has a library. */
+function Library({ data, day, seats, shown, onDay }: { data: RunData; day: number; seats: string[]; shown: string[];
+  onDay: (d: number) => void }) {
+  const entries = libraryOf(data.snaps[day], seats)
+    .filter((e) => shown.includes(e.author) || e.importers.some((i) => shown.includes(i.seat)));
+  const notes = (data.summary.programs.library ?? []).slice(1, day + 1).flat()
+    .filter((n) => shown.includes(n.seat) || (n.author && shown.includes(n.author)) || n.importers?.some((s) => shown.includes(s)))
+    .reverse();
+  if (!entries.length && !notes.length) return null;
+  const icon = (type: string) => type === "broken" ? "broken-signal" : "library";
+  return (
+    <section>
+      <h2><img src={iconUrl("library")} width={22} height={22} alt="" /> Library</h2>
+      {entries.length ? (
+        <div class="scroll"><table class="prog-library">
+          <thead><tr><th>Entry</th><th>Author</th><th>Published</th><th>Imported by</th></tr></thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr>
+                <td>{e.kind === "signal" ? <img src={signalIcon("computed")} width={16} height={16} alt="signal" title="signal" /> : null}
+                  <b>{e.name}</b> <span class="mono muted">{e.entry} v{e.version}</span> <span class="muted small">{e.kind}</span></td>
+                <td>{A(e.author)}</td>
+                <td><a class="day-link" onClick={() => onDay(e.published_day)}>day {e.published_day}</a>
+                  {e.updated_day !== e.published_day && <span class="muted"> · changed day {e.updated_day}</span>}</td>
+                <td>{e.importers.length ? e.importers.map((i) => (
+                  <span class={i.broken ? "t-fail" : ""}>{A(i.seat)} <span class="mono muted">{i.localId}</span>{i.broken ? " (broken)" : ""} </span>
+                )) : <span class="muted">nobody yet</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      ) : <p class="muted">Nothing is published on day {day}.</p>}
+      {notes.length > 0 && (
+        <ul class="prog-lineage">
+          {notes.slice(0, 12).map((n) => (
+            <li class={n.type === "broken" ? "t-fail" : ""}><img src={iconUrl(icon(n.type))} width={14} height={14} alt="" />
+              {" "}<a class="day-link" onClick={() => onDay(n.day)}>day {n.day}</a> {libraryWords(n, A)}</li>
+          ))}
+          {notes.length > 12 && <li class="muted">and {notes.length - 12} earlier</li>}
+        </ul>
+      )}
+    </section>
   );
 }
 

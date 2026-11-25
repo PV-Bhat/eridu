@@ -1051,6 +1051,11 @@ describe("the castle's levels and the monuments (E11)", () => {
     // every monument model is loaded; only the tavern carries the pack's tavern and barrels: it is where wine goes
     const known = new Set(MODELS);
     for (const i of f.instances) expect(known.has(i.model) || i.model === "_ring", i.model).toBe(true);
+    // the temple reads as a temple: the pack's columned hall with the candle shrine as its altar, its front to the camera
+    const temple = MONUMENT_LOOKS.temple!;
+    expect(temple.pieces.map((p) => p.model)).toEqual(expect.arrayContaining(["crypt", "shrine_candles", "candle_triple", "lantern_standing"]));
+    expect(temple.showsFront).toBe(true);
+    expect(f.instances.find((i) => i.model === "crypt")).toBeUndefined(); // the temple here is still a project
     for (const [kind, lk] of Object.entries(MONUMENT_LOOKS)) {
       if (kind !== "tavern") expect(lk.pieces.some((p) => p.model === "barrel" || p.model.includes("tavern")), kind).toBe(false);
     }

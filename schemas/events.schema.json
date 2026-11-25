@@ -440,6 +440,12 @@
         "token_cap": {
           "type": "integer"
         },
+        "world_bytes": {
+          "type": "integer"
+        },
+        "world_tokens": {
+          "type": "integer"
+        },
         "omitted": {
           "type": "object"
         },

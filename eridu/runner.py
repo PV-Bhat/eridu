@@ -575,8 +575,12 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
         w = wakes[seat]
         total = system + w.prompt if w.counts_manual else w.prompt      # E10: the manual does not count
         tokens, exact = W.count_tokens(total)
-        ev("wake_opened", seat, prompt_bytes=len(total.encode("utf-8")), byte_cap=R.WAKE_BYTES, tokens=tokens,
-           tokens_exact=exact, token_cap=R.WAKE_TOKENS, omitted=w.omitted, try_no=try_no)
+        prompt_bytes = len(total.encode("utf-8"))
+        world_bytes = prompt_bytes if w.world_bytes is None else w.world_bytes
+        world_tokens = tokens if w.world_tokens is None else w.world_tokens
+        ev("wake_opened", seat, prompt_bytes=prompt_bytes, byte_cap=R.WAKE_BYTES, tokens=tokens,
+           tokens_exact=exact, token_cap=R.WAKE_TOKENS, world_bytes=world_bytes, world_tokens=world_tokens,
+           omitted=w.omitted, try_no=try_no)
         accepted_steps = []
         for k, row in enumerate(attempt_rows[seat], 1):
             rec, proved, status = row[0], row[1], row[2]

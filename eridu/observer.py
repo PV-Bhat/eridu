@@ -109,9 +109,28 @@ def snapshot(state):
     messages = {mid: {k: m[k] for k in ("id", "from", "day", "text", "broadcast", "to", "due", "delivery")}
                 | {"source": m.get("source", "manual")} | {k: m[k] for k in ("policy", "tag", "group") if k in m}
                 for mid, m in state["messages"].items()}
-    traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
-               | {k: v[k] for k in ("premium", "flat") if k in v}
-               for vid, v in state.get("traders", {}).items() if T.effective_announce(v, state) <= state["day"]}
+    traders = {}
+    castle_on = bool((state.get("switches") or {}).get("castle"))
+    for vid, v in state.get("traders", {}).items():
+        eff = T.effective_announce(v, state)
+        if eff <= state["day"]:
+            entry = {
+                "id": v["id"], "announce": eff, "open": v["open"], "close": v["close"],
+                "price": dict(v["price"]), "quota": dict(v["quota"]), "sold": dict(v["sold"]),
+            }
+            if castle_on or eff != v["announce"]:
+                entry["scheduled_announce"] = v["announce"]
+            if "premium" in v:
+                entry["premium"] = dict(v["premium"])
+            if "flat" in v:
+                entry["flat"] = v["flat"]
+            traders[vid] = entry
+    for vid, v in T.standing_visits(state).items():
+        traders[vid] = {
+            "id": v["id"], "announce": v["announce"], "open": v["open"], "close": v["close"],
+            "price": dict(v["price"]), "quota": dict(v["quota"]), "sold": dict(v["sold"]),
+            "standing": v["standing"],
+        }
     surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),

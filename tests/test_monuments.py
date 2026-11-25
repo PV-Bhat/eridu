@@ -2,18 +2,21 @@
 
 import copy
 import json
+import sqlite3
+from contextlib import closing
 import pytest
 
 from eridu import automation as A
 from eridu import bots as B
 from eridu import engine as E
+from eridu import extend as X
 from eridu import machine as M
 from eridu import observer as O
 from eridu import rules as R
 from eridu import runner as RN
 from eridu import traders as T
 from eridu import wake as W
-from eridu.audit import audit
+from eridu.audit import AuditError, audit
 from tests.test_castle_levels import fill_castle_level, machine, run_bot_score
 from tools.run_game import PRESETS
 
@@ -719,3 +722,452 @@ def test_full_100_day_castle_bot_game_builds_l3_monuments_upgrades_l4_house_and_
                 pilgrims_sales += ev["data"]["qty"]
     assert len(temple_wine_seats) >= 3
     assert pilgrims_sales > 0
+
+
+# ---------------------------------------------------------------- 9. Sol part 4 review fixes & wake sizes
+
+def test_extend_with_watchtower_emits_one_first_day_announcement_and_matches_wake_and_export(tmp_path):
+    # --- Part A1: in-progress extension with a standing watchtower clamps notice to extension's first playable day ---
+    s = reach_castle_l3(days=30, seed=1)
+    s, _ = build_monument(s, "watchtower", (A1, A2))
+    assert E.monument_count(s, "watchtower") == 1
+    while s["day"] < 28:
+        s, _ = E.play_day(s, {})
+    ext_mid = {"k": 1, "at_day": 28, "from_days": 30, "to_days": 60, "traders": X.extra_traders(s, 1, 60)}
+    assert ext_mid["traders"]["t6"]["announce"] == 31 and ext_mid["traders"]["t6"]["open"] == 36
+    X.apply(s, ext_mid)
+    assert "t6" not in O.snapshot(s)["traders"]
+    op29 = E.open_day(s)
+    ann29 = [e for e in op29["today"]["events"] if e["type"] == "trader_announced" and e["data"]["visit"] == "t6"]
+    assert len(ann29) == 1
+    wake29 = W.render(op29, A1)
+    assert "trader:t6" in wake29.spans and "opens day 36" in wake29.prompt
+    s, _ = E.resolve_day(op29, {})
+    snap29 = O.snapshot(s)
+    assert snap29["traders"]["t6"]["announce"] == 29
+    assert snap29["traders"]["t6"]["scheduled_announce"] == 31
+    assert snap29["traders"]["t6"]["open"] == 36
+    op30 = E.open_day(s)
+    assert not any(e["type"] == "trader_announced" and e["data"]["visit"] == "t6" for e in op30["today"]["events"])
+
+    # --- Part A2: mid-window watchtower completion announces next day; 2nd tower never rewrites earlier date ---
+    s2 = reach_castle_l3(days=60, seed=1)
+    assert s2["traders"]["t4"]["announce"] == 40 and s2["traders"]["t4"]["open"] == 45
+    while s2["day"] < 37:
+        s2, _ = E.play_day(s2, {})
+    s2["monuments"]["built"].append({
+        "kind": "watchtower", "completed_day": 37, "book_value": 100, "contributors": [A1, A2], "owner": A1,
+    })
+    assert "t4" not in O.snapshot(s2)["traders"]
+    op38 = E.open_day(s2)
+    assert any(e["type"] == "trader_announced" and e["data"]["visit"] == "t4" for e in op38["today"]["events"])
+    assert "trader:t4" in W.render(op38, A1).spans
+    s2, _ = E.resolve_day(op38, {})
+    snap38 = O.snapshot(s2)
+    assert snap38["traders"]["t4"]["announce"] == 38 and snap38["traders"]["t4"]["scheduled_announce"] == 40
+    s2, _ = E.play_day(s2, {})  # day 39
+    s2["monuments"]["built"].append({
+        "kind": "watchtower", "completed_day": 39, "book_value": 200, "contributors": [A2, A3], "owner": A2,
+    })
+    op40 = E.open_day(s2)
+    assert not any(e["type"] == "trader_announced" and e["data"]["visit"] == "t4" for e in op40["today"]["events"])
+    s2, _ = E.resolve_day(op40, {})
+    snap40 = O.snapshot(s2)
+    assert snap40["traders"]["t4"]["announce"] == 38 and snap40["traders"]["t4"]["scheduled_announce"] == 40
+
+    # --- Part B: full play -> extend with watchtower -> play -> audit -> export ---
+    path = tmp_path / "ext_watchtower.sqlite"
+    out = tmp_path / "ext_export"
+    final100 = RN.play(path, SEATS, 1, {seat: B.StewardCastle(seat) for seat in SEATS}, days=100, switches=CASTLE_SW)
+    assert E.monument_count(final100, "watchtower") == 1
+    ext = X.extend(path, 120)
+    assert (ext["at_day"], ext["from_days"], ext["to_days"]) == (100, 100, 120)
+    orig_opens = {vid: v["open"] for vid, v in ext["traders"].items()}
+    orig_ann = {vid: v["announce"] for vid, v in ext["traders"].items()}
+    assert orig_ann["t6"] == 101 and orig_opens["t6"] == 106
+
+    final120 = RN.play(path, SEATS, 1, {seat: B.StewardCastle(seat) for seat in SEATS}, days=120, switches=CASTLE_SW)
+    assert final120["day"] == 120
+    report = audit(path, keep_states=True)
+    assert report["days"] == 120
+    exp = O.export(path, out)
+    assert exp["days"] == 120
+
+    def snap(day):
+        return json.loads((out / "observer" / "snapshots" / f"day-{day:03d}.json").read_text(encoding="utf-8"))
+
+    ann_days = {}
+    for p in sorted((out / "observer" / "events").glob("day-*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            ev = json.loads(line)
+            if ev["type"] == "trader_announced":
+                ann_days.setdefault(ev["data"]["visit"], []).append(ev["day"])
+
+    # Base 100-day watchtower shift: t5 announced once on day 88 (scheduled 93), matching snapshot
+    assert ann_days["t5"] == [88]
+    assert "t5" not in snap(87)["traders"]
+    t5_snap = snap(88)["traders"]["t5"]
+    assert t5_snap["announce"] == 88 and t5_snap["scheduled_announce"] == 93 and t5_snap["open"] == 98
+
+    # Extended first visit t6: absent on day 100, announced once on day 101, wake and export dates match, open unchanged
+    assert "t6" not in snap(100)["traders"]
+    assert ann_days["t6"] == [101]
+    op101 = E.open_day(report["states"][100])
+    wake101 = W.render(op101, A1)
+    assert "trader:t6" in wake101.spans and f"opens day {orig_opens['t6']}" in wake101.prompt
+    t6_snap = snap(101)["traders"]["t6"]
+    assert t6_snap["announce"] == 101
+    assert t6_snap["scheduled_announce"] == orig_ann["t6"]
+    assert t6_snap["open"] == orig_opens["t6"]
+
+    # Later extended visit t8 (scheduled 107, open 112): shifted 5 days earlier to day 102
+    assert "t8" not in snap(101)["traders"] and "trader:t8" not in wake101.spans
+    assert ann_days["t8"] == [102]
+    wake102 = W.render(E.open_day(report["states"][101]), A1)
+    assert "trader:t8" in wake102.spans and f"opens day {orig_opens['t8']}" in wake102.prompt
+    t8_snap = snap(102)["traders"]["t8"]
+    assert t8_snap["announce"] == 102 and t8_snap["scheduled_announce"] == orig_ann["t8"] and t8_snap["open"] == orig_opens["t8"]
+
+    # Every extended visit announced once and keeps its unchanged opening date
+    snap120 = snap(120)
+    for vid in ext["traders"]:
+        assert len(ann_days[vid]) == 1, (vid, ann_days.get(vid))
+        assert snap120["traders"][vid]["announce"] == ann_days[vid][0]
+        assert snap120["traders"][vid]["scheduled_announce"] == orig_ann[vid]
+        assert snap120["traders"][vid]["open"] == orig_opens[vid]
+
+
+class _PilgrimSelloutBot(B.StewardCastle):
+    """StewardCastle that sells wine to pilgrims on even days and holds on odd days to test sellout + reset."""
+
+    def compile_machine(self, switches=None, seats=None):
+        out = super().compile_machine(switches=switches, seats=seats)
+        for pol in out["policies"]["set"]:
+            if pol["name"] == "sell_wine":
+                pol["when"] = list(pol["when"]) + [
+                    ["or", ["not", ["monument", "temple"]], ["==", ["%", ["day"], 2], 0]]
+                ]
+        return out
+
+
+def test_export_and_audit_pilgrim_sellout_and_next_day_reset_with_buyer_quota(tmp_path):
+    path = tmp_path / "pilgrim_sellout.sqlite"
+    out = tmp_path / "pilgrim_export"
+    final = RN.play(path, SEATS, 1, {s: _PilgrimSelloutBot(s) for s in SEATS}, days=100, switches=CASTLE_SW)
+    assert final["day"] == 100
+
+    report = audit(path)
+    assert report["days"] == 100
+    exp = O.export(path, out)
+    assert exp["days"] == 100
+
+    built = {m["kind"]: m["completed_day"] for m in final["monuments"]["built"]}
+    tavern_day, temple_day = built["tavern"], built["temple"]
+    quota = R.PILGRIMS_QUOTA_PER_SEAT * len(SEATS)
+    assert quota == 15
+
+    def snap(day):
+        return json.loads((out / "observer" / "snapshots" / f"day-{day:03d}.json").read_text(encoding="utf-8"))
+
+    # Standing buyers appear from the day after completion (not on completion day)
+    assert "tavern" not in snap(tavern_day)["traders"]
+    tav_first = snap(tavern_day + 1)["traders"]["tavern"]
+    assert tav_first["standing"] is True
+    assert tav_first["price"] == {"wine": R.TAVERN_PRICE}
+    assert tav_first["quota"] == {"wine": R.TAVERN_QUOTA_PER_SEAT * len(SEATS)}
+    assert "wine" in tav_first["sold"]
+
+    assert "pilgrims" not in snap(temple_day)["traders"]
+    assert "pilgrims" in snap(temple_day + 1)["traders"]
+
+    # Find an even day after temple completion where pilgrims' wine quota sells out completely
+    sellout_day = None
+    for d in range(temple_day + 1, 100):
+        p = snap(d)["traders"]["pilgrims"]
+        if d % 2 == 0 and p["sold"]["wine"] == quota:
+            sellout_day = d
+            break
+    assert sellout_day is not None
+
+    p_sellout = snap(sellout_day)["traders"]["pilgrims"]
+    assert p_sellout["id"] == "pilgrims" and p_sellout["standing"] is True
+    assert p_sellout["announce"] == p_sellout["open"] == p_sellout["close"] == sellout_day
+    assert p_sellout["price"] == {"bread": 7, "wine": 14}
+    assert p_sellout["quota"] == {"bread": quota, "wine": quota}
+    assert p_sellout["sold"]["wine"] == quota
+    assert p_sellout["quota"]["wine"] - p_sellout["sold"]["wine"] == 0
+
+    day_events = [
+        json.loads(line)
+        for line in (out / "observer" / "events" / f"day-{sellout_day:03d}.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    sold_events = sum(
+        ev["data"]["qty"] for ev in day_events
+        if ev["type"] == "trader_sale" and ev["data"]["visit"] == "pilgrims" and ev["data"]["good"] == "wine"
+    )
+    assert sold_events == quota
+
+    # Next day (odd day): pilgrims' daily wine quota resets to full remaining quota
+    p_next = snap(sellout_day + 1)["traders"]["pilgrims"]
+    assert p_next["standing"] is True
+    assert p_next["price"] == {"bread": 7, "wine": 14}
+    assert p_next["quota"] == {"bread": quota, "wine": quota}
+    assert p_next["sold"]["wine"] == 0
+    assert p_next["quota"]["wine"] - p_next["sold"]["wine"] == quota
+
+
+class _GreatHouseRefundBot(B.StewardCastle):
+    """Builds and feeds a great house, then opens unfinished level-3 projects so final-day refunds are audited."""
+
+    def compile_machine(self, switches=None, seats=None):
+        out = super().compile_machine(switches=switches, seats=seats)
+        skip = ("deliver_mon_town_hall_", "deliver_mon_church_", "deliver_mon_temple_", "deliver_mon_watchtower_")
+        pols = [p for p in out["policies"]["set"] if not p["name"].startswith(skip)]
+        idx = next(i for i, p in enumerate(pols) if p["name"] == "deliver_bread")
+
+        def project_spare(g):
+            keep_base = {"timber": 10, "bricks": 10, "coin": 25}.get(g, 0)
+            if g == "coin":
+                return ["-", ["coin"], keep_base]
+            return ["-", ["stock", g], ["+", keep_base, ["*", self.RESERVE_DAYS, ["house_need", g]]]]
+
+        gh_pols = []
+        for g in ("timber", "bread", "cloth", "bricks", "furniture", "wine", "coin"):
+            sp = project_spare(g)
+            pneed = ["project_needs", "great house", g]
+            cap = ["if", ["<", ["project_contributors", "great house"], 2], ["max", 1, ["//", pneed, 2]], pneed]
+            gh_pols.append({
+                "name": f"deliver_mon_great_house_{g}",
+                "when": ["and", [">=", ["castle_level"], 3], ["monument", "tavern"],
+                         ["not", ["monument", "great house"]], [">", pneed, 0], [">", sp, 0]],
+                "do": [["deliver", "great house", g, ["min", sp, cap]]],
+            })
+        if seats and self.seat == seats[0]:
+            gh_pols.append({
+                "name": "open_unfinished_watchtower",
+                "when": ["and", ["monument", "great house"], ["==", ["project_contributors", "watchtower"], 0],
+                         [">=", ["stock", "bread"], 6], [">=", ["coin"], 10]],
+                "do": [["deliver", "watchtower", "bread", 2], ["deliver", "watchtower", "coin", 2]],
+            })
+            gh_pols.append({
+                "name": "open_unfinished_church",
+                "when": ["and", ["monument", "great house"], ["==", ["project_contributors", "church"], 0],
+                         [">=", ["stock", "bread"], 6]],
+                "do": [["deliver", "church", "bread", 2]],
+            })
+        pols[idx:idx] = gh_pols
+        out["policies"]["set"] = pols
+        return out
+
+
+def test_full_game_builds_and_feeds_great_house_and_refunds_unfinished_l3_projects(tmp_path):
+    path = tmp_path / "great_house_refund.sqlite"
+    out = tmp_path / "great_house_export"
+    final = RN.play(path, SEATS, 1, {s: _GreatHouseRefundBot(s) for s in SEATS}, days=100, switches=CASTLE_SW)
+    assert final["day"] == 100
+    assert E.has_monument(final, "great house")
+    assert not E.has_monument(final, "church")
+    assert not E.has_monument(final, "watchtower")
+
+    report = audit(path)
+    assert report["days"] == 100 and report["score"] > 0
+    exp = O.export(path, out)
+    assert exp["days"] == 100
+
+    gh_wine_eaten = 0
+    refunded_kinds = set()
+    refund_flows = []
+    for p in sorted((out / "observer" / "events").glob("day-*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            ev = json.loads(line)
+            if (ev["type"] == "resource_flow" and ev["data"].get("cause") == "consumption"
+                    and ev["data"].get("building") == "great house" and ev["data"].get("item") == "wine"):
+                gh_wine_eaten -= ev["data"]["qty"]
+            elif ev["type"] == "monument_refunded" and ev["day"] == 100:
+                refunded_kinds.add(ev["data"]["kind"])
+            elif ev["type"] == "resource_flow" and ev["day"] == 100 and ev["data"].get("cause") == "escrow_out":
+                refund_flows.append((ev["seat"], ev["data"].get("order"), ev["data"]["item"], ev["data"]["qty"]))
+
+    assert gh_wine_eaten > 0
+    summary = json.loads((out / "observer" / "aggregates" / "daily_summary.json").read_text(encoding="utf-8"))
+    # No church was built, so level-4 active house slots come strictly from the fed great house
+    assert any(d["houses_by_active_level"].get("4", 0) >= 2 for d in summary["days"])
+
+    snap99 = json.loads((out / "observer" / "snapshots" / "day-099.json").read_text(encoding="utf-8"))
+    snap100 = json.loads((out / "observer" / "snapshots" / "day-100.json").read_text(encoding="utf-8"))
+    assert {"watchtower", "church"} <= set(snap99["monuments"]["projects"])
+    assert snap100["monuments"]["projects"] == {}
+    assert {"watchtower", "church"} <= refunded_kinds
+    assert (A1, "watchtower", "bread", 2) in refund_flows
+    assert (A1, "watchtower", "coin", 2) in refund_flows
+    assert (A1, "church", "bread", 2) in refund_flows
+
+
+def test_town_hall_guild_hall_and_market_combined_in_one_loop():
+    state = reach_castle_l3(days=25)
+    state, _ = build_monument(state, "market", (A1, A2))
+    state, _ = build_monument(state, "town hall", (A1, A2))
+    assert E.has_monument(state, "market") and E.has_monument(state, "town hall")
+
+    # Build a guild hall for A1 and staff it with 2 workers so it grants +2 policy actions
+    give_goods(state, A1, {"timber": 200, "bricks": 200, "coin": 50})
+    state, _ = E.play_day(state, {A1: {"actions": [["build", "guild hall"]]}})
+    gh_id = next(b["id"] for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == R.GUILD_HALL)
+    state["seat"][A1]["priority"] = [gh_id] + [b for b in state["seat"][A1]["priority"] if b != gh_id]
+
+    loop_pol = {
+        "name": "combined_loop",
+        "when": True,
+        "do": [
+            ["while", [">", ["actions_left"], 0], [
+                ["give", A5, "timber", ["actions_left"]],
+                ["build", "house"],
+            ]],
+            ["if", ["==", ["actions_left"], 0], [
+                ["for", "i", ["range", 3], [["give", A3, "timber", 1]]],
+                ["take", A2, "timber", 2],
+                ["fill", "timber", 5],
+            ]],
+            ["for", "j", ["range", 3], [["build", "house"]]],
+        ],
+    }
+    # Day N: staff guild hall (2 workers), install loop policy, send A4's request and A2's timber listing
+    state["seat"][A2]["stock"]["timber"] = 20
+    state, _ = E.play_day(state, {
+        A1: machine([], [loop_pol]),
+        A2: {"settings": {"list": [["timber", 20, 0]]}},
+        A4: {"messages": [{"to": A1, "text": "need timber", "tag": {"kind": "request", "good": "timber", "number": 2}}]},
+    })
+    assert state["buildings"][gh_id]["staffed"] == 2
+    assert any(r["day"] == state["day"] and "machine patch accepted" in r["text"] for r in state["log"][A1])
+
+    # Day N+1: 4 shared (3 + 1 town hall) + 2 policy-only + 2 guild hall = 8 total.
+    # A1 uses 1 paid manual build + 2 free manual market transfers -> 7 policy actions left!
+    a2_before = state["seat"][A2]["stock"]["timber"]
+    a3_before = state["seat"][A3]["stock"]["timber"]
+    a4_before = state["seat"][A4]["stock"]["timber"]
+    a5_before = state["seat"][A5]["stock"]["timber"]
+    houses_before = sum(1 for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == "house")
+
+    op = E.open_day(state)
+    assert A.shared_actions(op) == 4
+    assert M.hall_actions_of(op, A1) == 2
+    state, ev = E.resolve_day(op, {
+        A1: {"actions": [
+            ["build", "house"],
+            ["give", A3, "timber", 1],
+            ["take", A2, "timber", 1],
+        ]},
+    })
+
+    pf = [e["data"] for e in ev if e["type"] == "policy_fired" and e["seat"] == A1 and e["data"]["name"] == "combined_loop"][0]
+    assert pf["outcome"] == "partial"
+    assert pf["reason"] == "no actions left"
+    assert pf["allowance_left"] == 0
+    assert pf["steps_ok"] == 19
+    assert pf["steps_total"] == 20
+    assert len(pf["loops"]) == 3
+    assert pf["loops"][0]["kind"] == "while" and pf["loops"][0]["passes"] == 7 and pf["loops"][0]["ended"] == "condition"
+    assert pf["loops"][1]["kind"] == "for" and pf["loops"][1]["passes"] == 3 and pf["loops"][1]["ended"] == "condition"
+    assert pf["loops"][2]["kind"] == "for" and pf["loops"][2]["passes"] == 1 and pf["loops"][2]["ended"] == "actions"
+
+    # Live actions_left decremented 7..1 -> sum = 28 timber given to A5
+    assert state["seat"][A5]["stock"]["timber"] == a5_before + 28
+    # Free transfers ran after paid slots reached 0
+    assert state["seat"][A3]["stock"]["timber"] == a3_before + 4   # 1 manual + 3 post-zero policy gives
+    assert state["seat"][A2]["stock"]["timber"] == a2_before - 3   # 1 manual + 2 post-zero policy take
+    assert state["seat"][A4]["stock"]["timber"] == a4_before + 2   # post-zero policy fill
+    houses_after = sum(1 for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == "house")
+    assert houses_after == houses_before + 8                       # 1 manual + 7 policy builds
+
+    # Exactly one refusal recorded on the next paid action
+    next_wake = W.render(E.open_day(state), A1).prompt
+    assert "combined_loop (p1): refused once" in next_wake
+    assert "no actions left" in next_wake
+    assert "had 7 left for policies" in next_wake
+
+
+def test_manual_market_fill_and_base_actions_and_notice_wording():
+    # Manual `fill` is refused as unknown and still charges a slot even when the market stands
+    state = reach_castle_l3(days=15)
+    state, _ = build_monument(state, "market", (A1, A2))
+    state, ev = E.play_day(state, {A1: {"actions": [["fill", "bread", 1]]}})
+    ref = [e["data"] for e in ev if e["type"] == "action_refused" and e["seat"] == A1]
+    assert len(ref) == 1 and "unknown action 'fill'" in ref[0]["reason"] and ref[0]["charged"] is True
+
+    man = W.manual(CASTLE_SW)
+    assert "give and take are free\n  (0 economic actions, even when refused) by hand or by policy, and fill is a free policy action" in man
+    assert "give, take and fill\n  cost 0 economic actions (even when refused), by hand and by policy" not in man
+    assert "base actions" in man
+    assert "base shared actions" in man
+    assert "base notice of 5 days" in man
+    assert "a newly completed tower can advance notice only\n  from the next day" in man
+    assert "a newly completed tower advancing notice only from the next day" in man
+
+
+class _BigProgramBot(B.Bot):
+    """Installs a sizable machine on day 1 so 'Your machine' materially exceeds the world-only wake size."""
+
+    def decide(self, state):
+        if state["day"] == 1 and self.seat == A1:
+            sigs = [{"name": f"sig_{i}", "kind": "computed", "expr": [">", ["stock", "bread"], i]} for i in range(20)]
+            pols = [{"name": f"pol_{i}", "when": ["sig", f"sig_{i % 20}"], "do": [["post", f"status {i}"]]}
+                    for i in range(30)]
+            return machine(sigs, pols)
+        return {}
+
+
+def test_wake_opened_records_world_bytes_and_world_tokens_for_caps(tmp_path):
+    # --- Part A: machines on (castle preset) ---
+    path = tmp_path / "wake_sizes_castle.sqlite"
+    out = tmp_path / "wake_sizes_export"
+    RN.play(path, SEATS, 1, {s: _BigProgramBot(s) for s in SEATS}, days=3, switches=CASTLE_SW)
+    report = audit(path, keep_states=True)
+    assert report["days"] == 3
+    exp = O.export(path, out)
+    assert exp["days"] == 3
+
+    day2_events = [
+        json.loads(line)
+        for line in (out / "observer" / "events" / "day-002.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    w_ev = next(e["data"] for e in day2_events if e["type"] == "wake_opened" and e["seat"] == A1)
+    for k in ("prompt_bytes", "byte_cap", "tokens", "tokens_exact", "token_cap", "omitted", "try_no",
+              "world_bytes", "world_tokens"):
+        assert k in w_ev
+
+    hist = [e for e in report["events"][0] if e["type"] in ("resource_flow", "message_queued")]
+    wake2 = W.render(E.open_day(report["states"][1]), A1, hist)
+    assert w_ev["prompt_bytes"] == len(wake2.prompt.encode("utf-8"))
+    assert w_ev["tokens"] == W.count_tokens(wake2.prompt)[0]
+    assert w_ev["world_bytes"] == wake2.world_bytes
+    assert w_ev["world_tokens"] == wake2.world_tokens
+    assert 0 < w_ev["world_bytes"] < w_ev["prompt_bytes"]
+    assert 0 < w_ev["world_tokens"] < w_ev["tokens"]
+    assert w_ev["world_bytes"] <= w_ev["byte_cap"]
+    assert w_ev["world_tokens"] <= w_ev["token_cap"]
+
+    # Tampering with world_bytes in the journal is caught by audit
+    with closing(sqlite3.connect(path)) as db, db:
+        seq, rec = db.execute("SELECT seq, record FROM events WHERE record LIKE '%\"wake_opened\"%' LIMIT 1").fetchone()
+        obj = json.loads(rec)
+        obj["outcome"]["data"]["data"]["world_bytes"] += 1
+        db.execute("UPDATE events SET record = ? WHERE seq = ?", (json.dumps(obj), seq))
+    with pytest.raises(AuditError):
+        audit(path)
+
+    # --- Part B: non-machines preset (stage1) ---
+    path_s1 = tmp_path / "wake_sizes_s1.sqlite"
+    out_s1 = tmp_path / "wake_sizes_s1_export"
+    RN.play(path_s1, SEATS[:3], 1, {s: B.Idle(s) for s in SEATS[:3]}, days=2, switches=PRESETS["stage1"])
+    audit(path_s1)
+    O.export(path_s1, out_s1)
+    day1_s1 = [
+        json.loads(line)
+        for line in (out_s1 / "observer" / "events" / "day-001.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    w_s1 = [e["data"] for e in day1_s1 if e["type"] == "wake_opened"]
+    assert len(w_s1) == 3
+    for d in w_s1:
+        assert d["world_bytes"] == d["prompt_bytes"] <= d["byte_cap"]
+        assert d["world_tokens"] == d["tokens"] <= d["token_cap"]

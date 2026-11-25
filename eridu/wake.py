@@ -68,6 +68,8 @@ class Wake:
     shown: dict = field(default_factory=dict)      # what to mark as shown once the send is proved
     omitted: dict = field(default_factory=dict)    # section -> items left out
     counts_manual: bool = True                      # False under machines: the ceilings apply to the wake alone
+    world_bytes: int | None = None                  # bytes the byte cap applies to (without "Your machine" when machines is on)
+    world_tokens: int | None = None                 # tokens the token cap applies to (without "Your machine" when machines is on)
 
 
 class _Section:
@@ -213,12 +215,20 @@ def _manual_how_to_play(sw):
     """E10: how the game is played (the owner's wording, 2026-11-24, with the action split and the facts on what
     policies can do and how signals differ from messages that the owner asked for the same day)."""
     shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
-    actions = (f"Each day you have {shared + only} actions: manual actions and policies share {shared} of them, and "
-               f"the other {only} can be used only by policies." if only else
-               f"Policies and manual actions share your {shared} actions a day.")
-    if sw.get("guild_halls"):
-        actions += (" Staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them (see CASTLE"
-                    " LEVEL 1 AND GUILD HALLS).")
+    if sw.get("castle"):
+        actions = (f"By default, each day you have {shared + only} base actions: manual actions and policies share {shared} of them, and "
+                   f"the other {only} can be used only by policies." if only else
+                   f"By default, policies and manual actions share your {shared} base actions a day.")
+        actions += (f" Completing the town hall adds +{R.TOWN_HALL_ACTIONS} shared action a day for every agent from the next day, "
+                    "and staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them "
+                    "(see THE CASTLE, WINE AND MONUMENTS).")
+    else:
+        actions = (f"Each day you have {shared + only} actions: manual actions and policies share {shared} of them, and "
+                   f"the other {only} can be used only by policies." if only else
+                   f"Policies and manual actions share your {shared} actions a day.")
+        if sw.get("guild_halls"):
+            actions += (" Staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them (see CASTLE"
+                        " LEVEL 1 AND GUILD HALLS).")
     return _no_sleep(sw, "how_to_play", f"""HOW TO PLAY. You play by coordinating manual actions, writing signals and policies, compute decisions, coordination with other agents and more in pursuit of the objective. Eridu has its own programming language, and each agent writes a program in it, allowing autonomous execution and signal propagation even while you sleep or make other decisions. Every day the engine runs every agent's program, together, whether its author is awake or asleep. A program has two parts:
 - signals: named values that the program computes or holds. Examples: "need_cloth" or "bread_duty"
 - policies: when a condition holds, do these actions.
@@ -269,8 +279,9 @@ remaining on the bill so a new contributor can finish it.
 A completed monument's book value is what went into it plus {R.MONUMENT_BONUS_PCT}% (rounded down), counted in wealth.
 Civic monuments can be built once per settlement; repeatable monuments can be built multiple times, one open project per
 kind at a time, and each new copy's bill doubles (2x, 4x, 8x, ...).
-- "market" (civic; castle level 2; bill: 1x the castle level bill): while the market stands, give, take and fill
-  cost 0 economic actions (even when refused), by hand and by policy. Selling to traders and delivering still cost an action.
+- "market" (civic; castle level 2; bill: 1x the castle level bill): while the market stands, give and take are free
+  (0 economic actions, even when refused) by hand or by policy, and fill is a free policy action (0 economic actions,
+  even when refused). Selling to traders and delivering still cost an action.
 - "tavern" (civic; castle level 2; bill: 1x the castle level bill plus wine equal to the bill's bread): from the
   day after it completes, the tavern buys up to {R.TAVERN_QUOTA_PER_SEAT} x agents wine each day at {R.TAVERN_PRICE} coin
   each via ["sell", "tavern", "wine", qty] (one action).
@@ -285,9 +296,10 @@ kind at a time, and each new copy's bill doubles (2x, 4x, 8x, ...).
   {R.PILGRIMS_QUOTA_PER_SEAT} x agents bread at {R.PILGRIMS_PRICES['bread']} coin and up to
   {R.PILGRIMS_QUOTA_PER_SEAT} x agents wine at {R.PILGRIMS_PRICES['wine']} coin each day via
   ["sell", "pilgrims", good, qty] (one action).
-- "watchtower" (repeatable; castle level 3; bill: 2x the castle level bill, doubled for each copy already built): each
-  standing watchtower makes scheduled trader visits visible {T.NOTICE} days earlier than their announce day (never before
-  day 1); the visit schedule itself does not change.
+- "watchtower" (repeatable; castle level 3; bill: 2x the castle level bill, doubled for each copy already built): from
+  the day after it completes, each standing watchtower adds +{T.NOTICE} days of earlier notice on scheduled trader
+  visits beyond the {T.NOTICE}-day base notice (never before day 1); a newly completed tower can advance notice only
+  from the next day, and the visit schedule itself does not change.
 - "great house" (repeatable; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread, doubled
   for each copy already built): owned by the agent that opened the project (others may contribute). Counts as
   {R.GREAT_HOUSE_EQUIVALENT} level-4 houses for its owner (workers, tax and needs, including wine), without needing a church.
@@ -311,6 +323,8 @@ def _manual_machines(sw):
                   '["project_needs", kind, good], ["project_contributors", kind], ["project_contributed", agent?, kind]'
                   if castle_on else (', ["castle_level"], ["castle_needs", good]' if halls_on else ""))
     halls = " plus guild hall actions" if halls_on else ""
+    shared_desc = (f"your {shared} base shared actions (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes)"
+                   if castle_on else f"your {shared} shared actions")
     castle_target = '|"castle"|<monument>' if castle_on else ('|"castle"' if halls_on else "")
     market_note = "; while the market stands, give, take and fill cost 0 even when refused" if castle_on else ""
     tavern_note = " (also sees the tavern for wine and pilgrims for bread and wine once built)" if castle_on else ""
@@ -432,7 +446,7 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
 POLICIES ("settings.machine.policies": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
 Each policy: {{"id"?: "p1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
 The engine assigns policy IDs. Refer to a policy by its name or ID.
-- Economic actions (use what manual actions left of your {shared} shared actions, plus {only} policy-only actions{halls}; a refused one still counts{market_note}):
+- Economic actions (use what manual actions left of {shared_desc}, plus {only} policy-only actions{halls}; a refused one still counts{market_note}):
   ["build", type], ["upgrade", target], ["demolish", target], ["give", agent, good, qty], ["take", agent, good, qty],
   ["deliver", order{castle_target}, good, qty], ["sell", visit, good, qty], ["fill", good, max_qty] (fills the oldest
   unfilled request for that good that arrived in your inbox and asks for 1 to max_qty).
@@ -734,8 +748,14 @@ at the close. An order takes only what it still needs, and {who}s that act befor
 needs" and agree who delivers what.
 {traders}"""
     shared, only = sw_all.get("shared_actions", R.ACTIONS_PER_DAY), sw_all.get("policy_actions", 0)
-    per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
-               "that only they can use" if only else f"{shared} a day")
+    if sw_all.get("castle"):
+        per_day = (f"{shared} base shared actions a day (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes) "
+                   f"for manual actions and policies; your policies also have {only} base policy-only actions plus guild hall actions"
+                   if only else
+                   f"{shared} base actions a day (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes)")
+    else:
+        per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
+                   "that only they can use" if only else f"{shared} a day")
     refused_note = (" (except give and take while the market stands, which are free even when refused)"
                     if sw_all.get("castle") else "")
     deliver_line = ('- ["deliver", target, good, qty]: goods into one of the castle\'s orders (o1, o2, ...), '
@@ -819,7 +839,11 @@ def _manual_traders(sw, who="seat"):
                 'some goods the first units pay 1 coin more ("4 coin for the next 3, then 3").')
     else:
         vid = "t2"
-        when = (f"Each visit (t1, t2, ...) is shown in your wake {T.NOTICE} days before it opens and buys on its "
+        notice_text = (f"at a base notice of {T.NOTICE} days before it opens "
+                       f"(each standing watchtower adds +{T.NOTICE} days of earlier notice, never before day 1, "
+                       "with a newly completed tower advancing notice only from the next day)"
+                       if sw.get("castle") else f"{T.NOTICE} days before it opens")
+        when = (f"Each visit (t1, t2, ...) is shown in your wake {notice_text} and buys on its "
                 f'{T.WINDOW} open days. "15 left" is what remains for the whole visit, shared by all {who}s in turn order; '
                 "it does not reset each day.")
     text = f"""
@@ -1147,7 +1171,7 @@ def render_lookup(state, seat, targets, base_wake):
         if k not in new_spans:
             new_spans[k] = (offset + a, offset + b)
     return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted),
-                base_wake.counts_manual)
+                base_wake.counts_manual, base_wake.world_bytes, base_wake.world_tokens)
 
 
 def machine_catalog_line(state, owner, sid):
@@ -1709,7 +1733,14 @@ def render(state, seat, history=()):
                 _, author, version = key.split(":")
                 shown_posts.remove([author, int(version)])
             prompt, spans, omitted = _assemble(sections)
-    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted, not machines_on)
+    if machines_on:
+        world_text = _assemble([s for s in sections if s.title != "Your machine"])[0]
+        w_bytes, w_tokens = _b(world_text), count_tokens(world_text)[0]
+    else:
+        full_text = manual(state.get("switches")) + prompt
+        w_bytes, w_tokens = _b(full_text), count_tokens(full_text)[0]
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted,
+                not machines_on, w_bytes, w_tokens)
 
 
 # What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last

@@ -64,7 +64,7 @@ class TestDefects(unittest.TestCase):
         self.assertEqual(R.fingerprint(), fp)
 
     def test_cost_refuses_unknown_types_and_levels(self):
-        for args in (("house", 0), ("house", 4), ("castle", 1), ("house", True)):
+        for args in (("house", 0), ("house", 5), ("bakery", 4), ("castle", 1), ("house", True)):   # E11: house level 4 exists (church)
             with self.assertRaises(ValueError):
                 R.cost(*args)
 

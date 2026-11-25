@@ -121,12 +121,23 @@ def watchtower_count(state):
 
 
 def effective_announce(visit, state=None):
-    """Effective announce day for `visit`: shifted earlier by w * NOTICE for scheduled visits, never before day 1."""
-    ann = visit["announce"]
+    """Actual first-visible day for `visit`, given standing watchtowers and any extension seam (`min_announce`)."""
+    earliest = max(1, visit.get("min_announce", 1))
+    ann = max(earliest, visit["announce"])
     if state is None or visit.get("standing"):
         return ann
-    w = watchtower_count(state)
-    return max(1, ann - w * NOTICE) if w > 0 else ann
+    mons = state.get("monuments")
+    if not mons:
+        return ann
+    day = state.get("day", 0)
+    wt_days = sorted(m.get("completed_day", 0) for m in mons.get("built", ())
+                     if m["kind"] == "watchtower" and m.get("completed_day", 0) < day)
+    best = ann
+    for i, cday in enumerate(wt_days, 1):
+        cand = max(earliest, cday + 1, visit["announce"] - i * NOTICE)
+        if cand < best:
+            best = cand
+    return best
 
 
 def revenue(visit, good, qty):

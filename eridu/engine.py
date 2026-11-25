@@ -396,13 +396,9 @@ def open_day(state):
                            + sum(R.HOUSE_WORKERS[a] for a in gh_active))
         d.event("open", "population_changed", seat, workers=s["workers"])
     day = state["day"]
-    w_prev = sum(1 for m in (state.get("monuments") or {}).get("built", ())
-                 if m["kind"] == "watchtower" and m.get("completed_day", 0) < day - 1) if day > 1 else 0
     for vid in sorted(state.get("traders", {}), key=lambda v: int(v[1:])):
         v = state["traders"][vid]
-        vis_now = T.visible(v, day, state)
-        vis_prev = day > 1 and max(1, v["announce"] - w_prev * T.NOTICE) <= day - 1
-        if vis_now and not vis_prev:
+        if T.effective_announce(v, state) == day and day <= v["close"]:
             d.event("open", "trader_announced", None, visit=vid, open=v["open"], close=v["close"],
                     price=dict(v["price"]), quota=dict(v["quota"]), premium=dict(v.get("premium", {})))
         if v["open"] == day:

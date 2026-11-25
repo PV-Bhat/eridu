@@ -115,6 +115,8 @@ export interface WakeOpenedData {
   tokens: number;
   tokens_exact: boolean;
   token_cap: number;
+  world_bytes?: number;
+  world_tokens?: number;
   omitted: Record<string, unknown>;
   try_no: number;
 }

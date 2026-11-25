@@ -514,12 +514,14 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>
         <li><i class="k-cart" />a rider with a sack: coin one agent gives another</li>
         <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
+        <li><i class="k-block" />zoomed out: one block per agent; taller: more workers; faded: asleep; red: starved</li>
+        <li><i class="k-wedge" />zoomed out: goods sent, wide at the sender and pointing at the receiver, in the colour of the main good</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}
         {advanced && <li><i class="k-idle" />grey: idle</li>}
         {advanced && <li><i class="k-ring" />ring: policy gift</li>}
       </ul>
       <p>Layout and landscape are decoration: the game has no space.</p>
-      <p>Models: KayKit Medieval Hexagon and Resource Bits by Kay Lousberg (CC0)</p>
+      <p>Models: KayKit (CC0)</p>
     </div>
   );
 }

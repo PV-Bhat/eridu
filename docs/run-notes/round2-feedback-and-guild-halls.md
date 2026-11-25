@@ -70,7 +70,7 @@ Failed firings by reason (the counts from this note's own grouping of the refusa
 | 100 | 1,558 | 27 | 30 |
 
   The 5 agents have 25 shared and policy-only actions a day without halls; at day 80 the halls added 134. More actions built more houses, more houses gave more workers, and more workers staffed more halls. Neon's programs fired 995 times from day 75 to day 82 with one wake and no failures. On day 100 most halls were unstaffed (30 hall actions). The score went from 125,000 at day 80 to 506,586 at day 100.
-- **This is the rules working as written, not an engine fault:** the audit replays every day and passes. Whether guild halls should compound without a limit is a balance question for the owner.
+- **This is the rules working as written, not an engine fault:** the audit replays every day and passes. Whether guild halls should compound without a limit is a balance question for the owner. The owner decided on 2026-11-25 to keep guild halls as they are, compounding included ("keep the automation compounding").
 
 ## Transport
 

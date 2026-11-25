@@ -69,6 +69,61 @@ def tradable_for(switches=None):
     return TRADABLE if (switches or {}).get("castle") else BASE_TRADABLE
 
 
+def prices_for(switches=None):
+    return {g: PRICE[g] for g in tradable_for(switches)}
+
+
+def monument_contributor_rules(monument_kind):
+    """Contributor requirements for `monument_kind` as `(goods_or_None, min_count, label)` tuples.
+    `goods_or_None=None` means any good on the bill; a tuple of goods restricts to those goods (e.g. wine)."""
+    spec = MONUMENTS[monument_kind]
+    rules = []
+    if spec.get("min_contributors", 0) > 0:
+        rules.append((None, spec["min_contributors"], "contributor"))
+    if spec.get("min_wine_contributors", 0) > 0:
+        rules.append((("wine",), spec["min_wine_contributors"], "wine contributor"))
+    return tuple(rules)
+
+
+def monument_missing_contributors(monument_kind, escrow):
+    """List of `(missing_count, label)` for contributor rules of `monument_kind` not yet met by `escrow`."""
+    out = []
+    for pool, min_c, label in monument_contributor_rules(monument_kind):
+        if pool is None:
+            count = sum(1 for bag in escrow.values() if any(q > 0 for q in bag.values()))
+        else:
+            count = sum(1 for bag in escrow.values() if any(bag.get(g, 0) > 0 for g in pool))
+        if count < min_c:
+            out.append((min_c - count, label))
+    return out
+
+
+def monument_delivery_cap(monument_kind, bill, delivered, escrow, seat, good):
+    """Max units of `good` `seat` can deliver without locking out required future contributors.
+    Returns `(max_qty, reason_if_zero)` where `reason_if_zero` is '' unless contributor reservation capped it to 0."""
+    still = max(0, bill.get(good, 0) - delivered.get(good, 0))
+    if still == 0:
+        return 0, ""
+    cap = still
+    blocked_reason = ""
+    for pool, min_c, label in monument_contributor_rules(monument_kind):
+        if pool is not None and good not in pool:
+            continue
+        pool_goods = bill if pool is None else [g for g in pool if g in bill]
+        existing = {s for s, bag in escrow.items() if any(bag.get(g, 0) > 0 for g in pool_goods)}
+        missing_after = max(0, min_c - len(existing | {seat}))
+        if missing_after <= 0:
+            continue
+        pool_remaining = sum(max(0, bill[g] - delivered.get(g, 0)) for g in pool_goods)
+        allowed = max(0, pool_remaining - missing_after)
+        if allowed < cap:
+            cap = allowed
+            if cap == 0:
+                plural = "" if missing_after == 1 else "s"
+                blocked_reason = f"{monument_kind} project needs {missing_after} more {label}{plural}"
+    return cap, blocked_reason
+
+
 def castle_max_level(switches=None):
     sw = switches or {}
     if sw.get("castle"):
@@ -168,16 +223,18 @@ def open_orders(n_seats):
     return -(-n_seats // 3)
 
 
-def tables():
+def tables(switches=None):
     """Every rule value as a new plain copy: the fingerprint's input, and the manual's source. Changing the copy
-    changes nothing. Every value the engine reads is here, including derived ones (the order board for each N)."""
-    return {
-        "goods": {"raw": list(RAW), "processed": list(PROCESSED), "price": dict(PRICE)},
-        "extractors": dict(EXTRACTORS), "processors": {k: [list(ins), out] for k, (ins, out) in PROCESSORS.items()},
+    changes nothing. Every value the engine reads is here, including derived ones (the order board for each N).
+    When `switches` is given with `castle` off, castle/wine/monument entries are omitted."""
+    castle_on = True if switches is None else bool(switches.get("castle"))
+    processed = PROCESSED if castle_on else BASE_PROCESSED
+    price = dict(PRICE) if castle_on else prices_for(switches)
+    procs = PROCESSORS if castle_on else BASE_PROCESSORS
+    out = {
+        "goods": {"raw": list(RAW), "processed": list(processed), "price": price},
+        "extractors": dict(EXTRACTORS), "processors": {k: [list(ins), out] for k, (ins, out) in procs.items()},
         "max_level": MAX_LEVEL,
-        "castle": {"max_level": CASTLE_MAX_LEVEL, "monument_bonus_pct": MONUMENT_BONUS_PCT,
-                   "tavern": {"price": TAVERN_PRICE, "quota_per_seat": TAVERN_QUOTA_PER_SEAT},
-                   "monuments": {k: dict(v) for k, v in MONUMENTS.items()}},
         "slots": dict(SLOTS), "rate": dict(RATE), "upkeep": dict(UPKEEP),
         "house": {"needs": {k: dict(v) for k, v in HOUSE_NEEDS.items()}, "workers": dict(HOUSE_WORKERS),
                   "tax": dict(HOUSE_TAX)},
@@ -195,6 +252,11 @@ def tables():
         "days": DAYS,
         "wake": {"bytes": WAKE_BYTES, "tokens": WAKE_TOKENS, "tokenizer": TOKENIZER, "machines_count_manual": False},
     }
+    if castle_on:
+        out["castle"] = {"max_level": CASTLE_MAX_LEVEL, "monument_bonus_pct": MONUMENT_BONUS_PCT,
+                         "tavern": {"price": TAVERN_PRICE, "quota_per_seat": TAVERN_QUOTA_PER_SEAT},
+                         "monuments": {k: dict(v) for k, v in MONUMENTS.items()}}
+    return out
 
 
 def fingerprint():

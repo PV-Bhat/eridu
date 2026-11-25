@@ -1,6 +1,7 @@
 """Tests for E11 part 2: castle levels 2-3, wine, wineries, monuments (market, tavern), and the `castle` preset."""
 
 import copy
+import json
 import pytest
 
 from eridu import automation as A
@@ -174,10 +175,11 @@ def test_castle_off_stops_at_level_1():
     state["seat"][A1]["stock"]["bread"] += 10
     state, _ = E.play_day(state, {A1: {"actions": [["deliver", "castle", "bread", 5]]}})
     assert any("castle level 1 is already complete" in r["text"] for r in state["log"][A1])
-    # Winery and monuments are refused with castle off
+    # Winery and monuments do not exist with castle off (market falls through as unknown order)
     state, _ = E.play_day(state, {A1: {"actions": [["build", "winery"], ["deliver", "market", "bread", 1]]}})
     assert any("unknown building type 'winery'" in r["text"] for r in state["log"][A1])
-    assert any("monuments are switched off" in r["text"] for r in state["log"][A1])
+    assert any("no open order 'market'" in r["text"] for r in state["log"][A1])
+    assert not any("monument" in r["text"].lower() for r in state["log"][A1])
 
 
 # ---------------------------------------------------------------- 3. Castle levels 1 -> 2 -> 3
@@ -507,3 +509,694 @@ def test_full_castle_bot_game_completes_levels_and_monuments_and_audits(tmp_path
     assert report["score"] > 0
     exp = O.export(path, out)
     assert exp["days"] == 100
+    wine_made = 0
+    tavern_sales = 0
+    for p in sorted((out / "observer" / "events").glob("day-*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            ev = json.loads(line)
+            if ev["type"] == "resource_flow" and ev["data"].get("item") == "wine" and ev["data"].get("cause") == "production":
+                wine_made += ev["data"]["qty"]
+            elif ev["type"] == "trader_sale" and ev["data"].get("visit") == "tavern" and ev["data"].get("good") == "wine":
+                tavern_sales += ev["data"]["qty"]
+    assert wine_made > 0
+    assert tavern_sales > 0
+
+
+# ---------------------------------------------------------------- 9. Sol part 2 review fixes & missing tests
+
+def test_castle_off_has_no_wine_or_monuments_anywhere_and_export_clean(tmp_path):
+    # State, tables, prices and flag vocabulary omit wine/monuments for every castle-off preset
+    for name in ("stage1", "full", "machines", "guild_halls"):
+        sw = PRESETS[name]
+        s = E.new_state(SEATS, 1, days=5, switches=sw)
+        assert "monuments" not in s and "library" not in s
+        for seat in SEATS:
+            assert set(s["seat"][seat]["stock"]) == set(R.BASE_GOODS), (name, seat)
+            assert "wine" not in s["seat"][seat]["stock"]
+        assert "wine" not in R.prices_for(sw)
+        t = R.tables(sw)
+        assert "wine" not in t["goods"]["processed"] and "wine" not in t["goods"]["price"]
+        assert "winery" not in t["processors"] and "castle" not in t
+        assert "need-wine" not in A.flag_vocabulary(sw)
+
+    # Legacy `full` preset refuses wine in flags, signals, policies and tagged messages
+    full = E.new_state(SEATS, 1, days=6, switches=PRESETS["full"])
+    full, _ = E.play_day(full, {
+        A1: {
+            "settings": {
+                "flags": {"raise": ["need-wine"]},
+                "signals": [{"id": "w", "kind": "stock", "good": "wine", "op": ">", "n": 0}],
+            },
+            "messages": [{"to": A2, "text": "want wine", "tag": {"kind": "request", "good": "wine", "number": 1}}],
+        },
+        A2: {
+            "settings": {
+                "signals": [{"id": "ok", "kind": "coin", "op": ">=", "n": 0}],
+                "policies": [{"id": "reqw", "when": "ok", "trigger": "level",
+                              "do": {"send": A1, "tag": "request", "good": "wine", "number": 1}}],
+            }
+        },
+        A3: {
+            "settings": {
+                "signals": [{"id": "fw", "kind": "flag", "seat": A1, "flag": "need-wine"}],
+            }
+        },
+        A4: {
+            "settings": {
+                "signals": [{"id": "ok", "kind": "coin", "op": ">=", "n": 0}],
+                "policies": [{"id": "gw", "when": "ok", "trigger": "level",
+                              "do": {"give": A1, "good": "wine", "qty": 1}}],
+            }
+        },
+    })
+    assert full["seat"][A1]["auto"]["flag_pending"] == {}
+    assert full["seat"][A1]["auto"]["pending"] == {}
+    assert full["messages"] == {}
+    assert "policies" not in full["seat"][A2]["auto"]["pending"]
+    assert full["seat"][A3]["auto"]["pending"] == {}
+    assert "policies" not in full["seat"][A4]["auto"]["pending"]
+    assert any("unknown flag 'need-wine'" in r["text"] for r in full["log"][A1])
+    assert any("unknown good 'wine'" in r["text"] for r in full["log"][A1])
+    assert any("unknown good 'wine'" in r["text"] for r in full["log"][A2])
+
+    # Castle-off machines (`guild_halls`) refuse wine flags/reserves and monument expressions/targets
+    gh_sw = PRESETS["guild_halls"]
+    for expr in (
+        ["stock", "wine"],
+        ["flag", A1, "need-wine"],
+        ["monument", "market"],
+        ["project_needs", "market", "bread"],
+        ["project_contributors", "market"],
+        ["project_contributed", "market"],
+    ):
+        with pytest.raises(M.InvalidExpr):
+            M.validate_expr(expr, gh_sw)
+    for steps in ([["raise_flag", "need-wine"]], [["flag", "need-wine", True]], [["build", "winery"]]):
+        with pytest.raises(M.InvalidMachine):
+            M.validate_action_list(steps, gh_sw)
+    with pytest.raises(M.InvalidMachine):
+        M.validate_reserves({"wine": 1}, gh_sw)
+
+    gh = E.new_state(SEATS, 1, days=6, switches=gh_sw)
+    gh, _ = E.play_day(gh, {
+        A1: machine(
+            [{"name": "m", "kind": "computed", "expr": ["monument", "market"]}],
+            [],
+        ),
+        A2: machine([], [{"name": "dm", "when": True, "do": [["deliver", "market", "bread", 1]]}]),
+        A3: {"settings": {"flags": {"raise": ["need-wine"]}},
+             "messages": [{"to": A1, "text": "wine", "tag": {"kind": "request", "good": "wine", "number": 1}}]},
+    })
+    assert any("unknown operator 'monument'" in r["text"] for r in gh["log"][A1])
+    assert any("unknown flag 'need-wine'" in r["text"] for r in gh["log"][A3])
+    assert gh["messages"] == {}
+    gh, ev_dm = E.play_day(gh, {})
+    pf = [e["data"] for e in ev_dm if e["type"] == "policy_fired" and e["seat"] == A2 and e["data"]["name"] == "dm"][0]
+    assert pf["outcome"] == "refused" and "no open order 'market'" in pf["reason"]
+    assert "monument" not in pf["reason"].lower()
+
+    # Short `guild_halls` game through runner + audit + export has zero wine/monument leakage anywhere
+    run_dir = tmp_path / "run_gh"
+    run_dir.mkdir()
+    path = run_dir / "gh.sqlite"
+    out = tmp_path / "gh_export"
+    backends = {s: B.StewardMachine(s) for s in SEATS}
+    RN.play(path, SEATS, 1, backends, days=4, switches=gh_sw)
+    audit(path)
+    O.export(path, out)
+    manifest = json.loads((out / "observer" / "run_manifest.json").read_text(encoding="utf-8"))
+    assert set(manifest["reference_prices"]) == set(R.BASE_TRADABLE)
+    assert "castle" not in manifest["rules"]
+    for p in (out / "observer").rglob("*"):
+        if p.is_file():
+            text = p.read_text(encoding="utf-8").lower()
+            for forbidden in ("wine", "winery", "monument", "tavern"):
+                assert forbidden not in text, (p, forbidden)
+    snap0 = json.loads((out / "observer" / "snapshots" / "day-000.json").read_text(encoding="utf-8"))
+    for seat in SEATS:
+        assert set(snap0["seats"][seat]["stock"]) == set(R.BASE_GOODS)
+
+
+def test_single_agent_cannot_lock_project_and_second_contributor_rescues_it_and_wine_cap_reusable(monkeypatch):
+    state = castle_game(days=12)
+    state, _ = fill_castle_level(state, A1)
+    state, _ = fill_castle_level(state, A2)
+
+    bill = R.monument_bill("market", len(SEATS))
+    for g, q in bill.items():
+        if g == "coin":
+            state["seat"][A1]["coin"] += q + 10
+        else:
+            state["seat"][A1]["stock"][g] += q + 10
+    items = list(bill.items())
+    cap = A.shared_actions(state)
+    for i in range(0, len(items), cap):
+        state, _ = E.play_day(state, {A1: {"actions": [["deliver", "market", g, q] for g, q in items[i:i + cap]]}})
+
+    # Last unit of the bill (coin) was reserved for a second contributor
+    proj = state["monuments"]["projects"]["market"]
+    last_good = items[-1][0]
+    assert proj["delivered"][last_good] == bill[last_good] - 1
+    assert not E.has_monument(state, "market")
+
+    # A1 cannot deliver the final unit
+    state, _ = E.play_day(state, {A1: {"actions": [["deliver", "market", last_good, 1]]}})
+    assert any("market project needs 1 more contributor" in r["text"] for r in state["log"][A1])
+    assert state["monuments"]["projects"]["market"]["delivered"][last_good] == bill[last_good] - 1
+
+    # Wake shows "needs 1 more contributor" and labels monument deposits accurately
+    opened = E.open_day(state)
+    assert M.evaluate(["project_needs", "market", last_good], M.EvalContext(opened, A2)) == 1
+    wake_a1 = W.render(opened, A1).prompt
+    wake_a2 = W.render(opened, A2).prompt
+    assert "needs 1 more contributor" in wake_a2
+    assert "held in monument projects:" in wake_a1
+    assert "held in orders:" not in wake_a1
+
+    # A2 rescues the project by delivering the single remaining unit
+    if last_good == "coin":
+        state["seat"][A2]["coin"] += 5
+    else:
+        state["seat"][A2]["stock"][last_good] += 5
+    state, ev_done = E.play_day(state, {A2: {"actions": [["deliver", "market", last_good, 5]]}})
+    assert E.has_monument(state, "market")
+    comp = [e["data"] for e in ev_done if e["type"] == "monument_completed" and e["data"]["kind"] == "market"][0]
+    assert comp["contributors"] == [A1, A2]
+    assert comp["book_value"] == R.monument_book_value(bill)
+
+    # Reusable per-wine-contributor cap (for part 4 temple)
+    temple_spec = {"castle_level": 2, "multiple": 1, "needs_wine": True, "repeatable": False,
+                   "min_contributors": 2, "min_wine_contributors": 2}
+    monkeypatch.setattr(R, "MONUMENTS", {**R.MONUMENTS, "temple": temple_spec})
+    tbill = {"bread": 10, "wine": 10}
+    # A1 alone delivering wine is capped at 9 (leaving 1 wine for a second wine contributor)
+    assert R.monument_delivery_cap("temple", tbill, {}, {}, A1, "wine") == (9, "")
+    # Even after A2 delivers bread (so 2 total contributors exist), A1 still cannot fill the last wine unit
+    esc = {A1: {"wine": 9}, A2: {"bread": 10}}
+    deliv = {"wine": 9, "bread": 10}
+    assert R.monument_missing_contributors("temple", esc) == [(1, "wine contributor")]
+    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A1, "wine") == (0, "temple project needs 1 more wine contributor")
+    # A2 (a new wine contributor) CAN deliver the final wine unit
+    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A2, "wine") == (1, "")
+    assert R.monument_missing_contributors("temple", {A1: {"wine": 9}, A2: {"bread": 10, "wine": 1}}) == []
+
+
+def test_exact_wealth_through_deposit_completion_and_refund_and_unlock_timing():
+    # --- Part A: exact wealth conservation through deposit, completion (+5% bonus), and refund ---
+    s = castle_game(days=14)
+    s, _ = fill_castle_level(s, A1)
+    s, _ = fill_castle_level(s, A2)
+    assert s["castle"]["level"] == 2
+    # Remove all buildings so tax, upkeep, production and consumption are all 0
+    s["buildings"] = {}
+    for seat in SEATS:
+        s["seat"][seat]["priority"] = []
+
+    # 1. Castle L3 deposit and completion conserve total wealth exactly
+    c_bill = R.castle_bill(3, len(SEATS))
+    for g, q in c_bill.items():
+        if g == "coin":
+            s["seat"][A1]["coin"] += q
+        else:
+            s["seat"][A1]["stock"][g] += q
+    w0 = E.wealth(s)
+    a1_w0 = E.seat_wealth(s, A1)
+    c_items = list(c_bill.items())
+    # Partial deposit (first 3 goods)
+    s, _ = E.play_day(s, {A1: {"actions": [["deliver", "castle", g, q] for g, q in c_items[:3]]}})
+    assert E.wealth(s) == w0
+    assert E.seat_wealth(s, A1) == a1_w0
+    # Complete castle L3 (remaining 3 goods)
+    s, _ = E.play_day(s, {A1: {"actions": [["deliver", "castle", g, q] for g, q in c_items[3:]]}})
+    assert s["castle"]["level"] == 3
+    assert E.wealth(s) == w0
+    assert E.escrow_of(s, A1) == {}
+
+    # 2. Monument deposit (two contributors, different goods and coin) conserves wealth; completion adds exact +5%
+    m_bill = R.monument_bill("market", len(SEATS))
+    m_cost = sum(q * R.PRICE[g] for g, q in m_bill.items())
+    m_bonus = (m_cost * R.MONUMENT_BONUS_PCT) // 100
+    a1_part = [("timber", m_bill["timber"]), ("bread", m_bill["bread"]), ("coin", m_bill["coin"])]
+    a2_part = [("cloth", m_bill["cloth"]), ("bricks", m_bill["bricks"]), ("furniture", m_bill["furniture"])]
+    for g, q in a1_part:
+        if g == "coin":
+            s["seat"][A1]["coin"] += q
+        else:
+            s["seat"][A1]["stock"][g] += q
+    for g, q in a2_part:
+        s["seat"][A2]["stock"][g] += q
+    w1 = E.wealth(s)
+    # Deposit A1's goods+coin and 2 of A2's goods -> still open, wealth unchanged
+    s, _ = E.play_day(s, {
+        A1: {"actions": [["deliver", "market", g, q] for g, q in a1_part]},
+        A2: {"actions": [["deliver", "market", g, q] for g, q in a2_part[:2]]},
+    })
+    assert not E.has_monument(s, "market")
+    assert E.wealth(s) == w1
+    # Final delivery completes market -> wealth rises by exact +5% bonus
+    s, _ = E.play_day(s, {A2: {"actions": [["deliver", "market", a2_part[2][0], a2_part[2][1]]]}})
+    assert E.has_monument(s, "market")
+    assert E.wealth(s) == w1 + m_bonus
+    assert E.escrow_of(s, A1) == {} and E.escrow_of(s, A2) == {}
+
+    # 3. Unfinished monument refund on last day conserves exact wealth
+    s["days"] = s["day"] + 2
+    s["seat"][A1]["stock"]["bread"] += 10
+    s["seat"][A1]["coin"] += 10
+    s["seat"][A2]["stock"]["wine"] += 5
+    w2 = E.wealth(s)
+    s, _ = E.play_day(s, {
+        A1: {"actions": [["deliver", "tavern", "bread", 10], ["deliver", "tavern", "coin", 10]]},
+        A2: {"actions": [["deliver", "tavern", "wine", 5]]},
+    })
+    assert E.wealth(s) == w2
+    s, ev_ref = E.play_day(s, {})
+    assert any(e["type"] == "monument_refunded" and e["data"]["kind"] == "tavern" for e in ev_ref)
+    assert E.wealth(s) == w2
+    assert E.escrow_of(s, A1) == {} and E.escrow_of(s, A2) == {}
+
+    # --- Part B: an unlock cannot be used before the close of the day it finishes ---
+    u = castle_game(days=20)
+    l1_bill = R.castle_bill(1, len(SEATS))
+    for g, q in l1_bill.items():
+        if g == "coin":
+            u["seat"][A1]["coin"] += q + 20
+        else:
+            u["seat"][A1]["stock"][g] += q + 20
+    l1_items = list(l1_bill.items())
+    u, _ = E.play_day(u, {A1: {"actions": [["deliver", "castle", g, q] for g, q in l1_items[:3]]}})
+    u, _ = E.play_day(u, {A1: {"actions": [["deliver", "castle", g, q] for g, q in l1_items[3:5]]}})
+    # Finishing day of L1: deliver final item + try building guild hall on same day -> refused
+    u, _ = E.play_day(u, {A1: {"actions": [["deliver", "castle", l1_items[5][0], l1_items[5][1]], ["build", "guild hall"]]}})
+    assert u["castle"]["level"] == 1
+    assert any(r["day"] == u["day"] and "guild halls unlock at castle level 1" in r["text"] for r in u["log"][A1])
+    u, _ = E.play_day(u, {A1: {"actions": [["build", "guild hall"]]}})
+    assert any(b["type"] == "guild hall" and b["owner"] == A1 for b in u["buildings"].values())
+
+    # Finishing day of L2: winery and market are refused same day, succeed next day
+    l2_bill = R.castle_bill(2, len(SEATS))
+    for g, q in l2_bill.items():
+        if g == "coin":
+            u["seat"][A2]["coin"] += q + 20
+        else:
+            u["seat"][A2]["stock"][g] += q + 20
+    l2_items = list(l2_bill.items())
+    u, _ = E.play_day(u, {A2: {"actions": [["deliver", "castle", g, q] for g, q in l2_items[:3]]}})
+    u, _ = E.play_day(u, {A2: {"actions": [["deliver", "castle", g, q] for g, q in l2_items[3:5]]}})
+    u, _ = E.play_day(u, {A2: {"actions": [
+        ["deliver", "castle", l2_items[5][0], l2_items[5][1]],
+        ["build", "winery"],
+        ["deliver", "market", "bread", 1],
+    ]}})
+    assert u["castle"]["level"] == 2
+    assert any(r["day"] == u["day"] and "wineries unlock at castle level 2" in r["text"] for r in u["log"][A2])
+    assert any(r["day"] == u["day"] and "market unlocks at castle level 2" in r["text"] for r in u["log"][A2])
+    u, _ = E.play_day(u, {A2: {"actions": [["build", "winery"], ["deliver", "market", "bread", 1]]}})
+    assert any(b["type"] == "winery" and b["owner"] == A2 for b in u["buildings"].values())
+    assert "market" in u["monuments"]["projects"]
+
+    # Finishing day of market: 4th manual give still hits no allowance same day, succeeds next day
+    mb = R.monument_bill("market", len(SEATS))
+    for g, q in mb.items():
+        if g == "coin":
+            u["seat"][A2]["coin"] += q + 10
+        else:
+            u["seat"][A2]["stock"][g] += q + 10
+    m_items = list(mb.items())
+    for i in range(0, len(m_items), 3):
+        u, _ = E.play_day(u, {A2: {"actions": [["deliver", "market", g, q] for g, q in m_items[i:i + 3]]}})
+    last_mg = m_items[-1][0]
+    if last_mg == "coin":
+        u["seat"][A1]["coin"] += 5
+    else:
+        u["seat"][A1]["stock"][last_mg] += 5
+    u["seat"][A3]["stock"]["timber"] += 20
+    opened = E.open_day(u)
+    opened["today"]["order"] = [A1, A3, A2, A4, A5]  # A1 finishes market BEFORE A3 acts on same day
+    u, ev_mfin = E.resolve_day(opened, {
+        A1: {"actions": [["deliver", "market", last_mg, 1]]},
+        A3: {"actions": [["give", A4, "timber", 1]] * 4},
+    })
+    assert E.has_monument(u, "market")
+    assert any(e["type"] == "action_refused" and e["seat"] == A3 and e["data"]["reason"] == "no allowance" for e in ev_mfin)
+    u, ev_mnext = E.play_day(u, {A3: {"actions": [["give", A4, "timber", 1]] * 4}})
+    assert not any(e["type"] == "action_refused" and e["seat"] == A3 for e in ev_mnext)
+
+    # Finishing day of tavern: selling wine to tavern is refused same day, succeeds next day
+    tb = R.monument_bill("tavern", len(SEATS))
+    for g, q in tb.items():
+        if g == "coin":
+            u["seat"][A2]["coin"] += q + 10
+        else:
+            u["seat"][A2]["stock"][g] += q + 10
+    t_items = list(tb.items())
+    for i in range(0, len(t_items), 3):
+        u, _ = E.play_day(u, {A2: {"actions": [["deliver", "tavern", g, q] for g, q in t_items[i:i + 3]]}})
+    last_tg = t_items[-1][0]
+    if last_tg == "coin":
+        u["seat"][A1]["coin"] += 5
+    else:
+        u["seat"][A1]["stock"][last_tg] += 5
+    u["seat"][A3]["stock"]["wine"] = 5
+    opened = E.open_day(u)
+    opened["today"]["order"] = [A1, A3, A2, A4, A5]
+    u, _ = E.resolve_day(opened, {
+        A1: {"actions": [["deliver", "tavern", last_tg, 1]]},
+        A3: {"actions": [["sell", "tavern", "wine", 2]]},
+    })
+    assert E.has_monument(u, "tavern")
+    assert any(r["day"] == u["day"] and "no trader 'tavern' is buying today" in r["text"] for r in u["log"][A3])
+    u, ev_tnext = E.play_day(u, {A3: {"actions": [["sell", "tavern", "wine", 2]]}})
+    assert any(e["type"] == "trader_sale" and e["seat"] == A3 and e["data"]["visit"] == "tavern"
+               and e["data"]["qty"] == 2 for e in ev_tnext)
+
+
+def test_market_trades_after_slots_spent_refusals_keeps_reserves_and_paid_sell_deliver():
+    state = castle_game(days=20)
+    state, _ = fill_castle_level(state, A1)
+    state, _ = fill_castle_level(state, A2)
+
+    # Before market: policy `fill` costs an action slot (refused when all 3 manual + 2 policy slots are spent)
+    pre = copy.deepcopy(state)
+    pre["seat"][A1]["stock"].update({"timber": 60, "bricks": 60})
+    pre, _ = E.play_day(pre, {
+        A1: machine([], [
+            {"name": "pb1", "when": True, "do": [["build", "house"]]},
+            {"name": "pb2", "when": True, "do": [["build", "house"]]},
+            {"name": "pfill", "when": True, "do": [["fill", "timber", 5]]},
+        ]),
+        A4: {"messages": [{"to": A1, "text": "t", "tag": {"kind": "request", "good": "timber", "number": 2}}]},
+    })
+    pre, ev_pre = E.play_day(pre, {A1: {"actions": [["build", "house"]] * 3}})
+    pf_pre = {e["data"]["name"]: e["data"] for e in ev_pre if e["type"] == "policy_fired" and e["seat"] == A1}
+    assert pf_pre["pb1"]["outcome"] == "applied" and pf_pre["pb2"]["outcome"] == "applied"
+    assert pf_pre["pfill"]["outcome"] == "refused" and pf_pre["pfill"]["reason"] == "no actions left"
+
+    # Build market AND tavern (so sell always has an open buyer)
+    state, _ = build_monument(state, "market", A1, A2)
+    state, _ = build_monument(state, "tavern", A1, A2)
+
+    # Refused manual give/take while market stands are FREE (charged=False, 3 builds still succeed)
+    state["seat"][A2]["listings"].clear()
+    state["seat"][A1]["stock"].update({"timber": 60, "bricks": 60, "furniture": 0})
+    state, ev_ref_free = E.play_day(state, {A1: {"actions": [
+        ["take", A2, "timber", 1],
+        ["give", A2, "furniture", 10],
+        ["build", "house"], ["build", "house"], ["build", "house"],
+    ]}})
+    refs = [e["data"] for e in ev_ref_free if e["type"] == "action_refused" and e["seat"] == A1]
+    apps = [e["data"] for e in ev_ref_free if e["type"] == "action_applied" and e["seat"] == A1]
+    assert len(refs) == 2 and all(r["charged"] is False for r in refs)
+    assert len(apps) == 3
+
+    # Fixed-list policy give, take, fill run AFTER all 5 paid slots are spent; deliver & sell still cost a slot
+    state["seat"][A1]["stock"].update({"timber": 80, "bricks": 80, "bread": 40, "wine": 10})
+    state["seat"][A2]["stock"]["timber"] = 20
+    state["seat"][A2]["listings"]["timber"] = {"remaining": 20, "keep": 0}
+    fixed_pols = [
+        {"name": "pb1", "when": True, "do": [["build", "house"]]},
+        {"name": "pb2", "when": True, "do": [["build", "house"]]},
+        {"name": "pgive", "when": True, "do": [["give", A3, "timber", 1]]},
+        {"name": "ptake", "when": True, "do": [["take", A2, "timber", 1]]},
+        {"name": "pfill", "when": True, "do": [["fill", "timber", 5]]},
+        {"name": "pdeliver", "when": ["exists", ["first_order", "bread"]],
+         "do": [["deliver", ["first_order", "bread"], "bread", 1]]},
+        {"name": "psell", "when": ["exists", ["best_trader", "wine"]],
+         "do": [["sell", ["best_trader", "wine"], "wine", 1]]},
+    ]
+    state, _ = E.play_day(state, {
+        A1: machine([], fixed_pols),
+        A4: {"messages": [{"to": A1, "text": "need t", "tag": {"kind": "request", "good": "timber", "number": 2}}]},
+    })
+    state, ev_fixed = E.play_day(state, {A1: {"actions": [["build", "house"]] * 3}})
+    pf = {e["data"]["name"]: e["data"] for e in ev_fixed if e["type"] == "policy_fired" and e["seat"] == A1}
+    assert pf["pb1"]["outcome"] == "applied" and pf["pb2"]["outcome"] == "applied"
+    assert pf["pgive"]["outcome"] == "applied"
+    assert pf["ptake"]["outcome"] == "applied"
+    assert pf["pfill"]["outcome"] == "applied"
+    assert pf["pdeliver"]["outcome"] == "refused" and pf["pdeliver"]["reason"] == "no actions left"
+    assert pf["psell"]["outcome"] == "refused" and pf["psell"]["reason"] == "no actions left"
+
+    # Loop policy trades AFTER all 5 paid slots are spent; deliver after loop still fails on no actions left
+    state["seat"][A1]["stock"].update({"timber": 80, "bricks": 80, "bread": 40})
+    state["seat"][A2]["stock"]["timber"] = 20
+    state["seat"][A2]["listings"]["timber"] = {"remaining": 20, "keep": 0}
+    state, _ = E.play_day(state, {A1: {"settings": {"machine": {
+        "policies": {
+            "remove": ["pgive", "ptake", "pfill", "pdeliver", "psell"],
+            "set": [{
+                "name": "ploop",
+                "when": True,
+                "do": [
+                    ["for", "i", ["range", 3], [["give", A3, "timber", 1]]],
+                    ["for", "j", ["range", 2], [["take", A2, "timber", 1]]],
+                    ["deliver", ["first_order", "bread"], "bread", 1],
+                ],
+            }],
+        }
+    }}}})
+    state, ev_loop = E.play_day(state, {A1: {"actions": [["build", "house"]] * 3}})
+    pf_l = [e["data"] for e in ev_loop if e["type"] == "policy_fired" and e["seat"] == A1 and e["data"]["name"] == "ploop"][0]
+    assert pf_l["steps_ok"] == 5 and pf_l["reason"] == "no actions left"
+
+    # Listing `keep` respected by free take; policy `reserves` respected by free give and fill
+    state["seat"][A2]["stock"]["timber"] = 10
+    state["seat"][A2]["listings"]["timber"] = {"remaining": 10, "keep": 8}
+    state, ev_keep = E.play_day(state, {
+        A1: {
+            "actions": [["take", A2, "timber", 5], ["take", A2, "timber", 1]],
+            "settings": {"machine": {
+                "reserves": {"timber": 10},
+                "policies": {
+                    "remove": ["pb1", "pb2", "ploop"],
+                    "set": [
+                        {"name": "rgive", "when": True, "do": [["give", A3, "timber", 3]]},
+                        {"name": "rfill", "when": True, "do": [["fill", "timber", 5]]},
+                    ],
+                },
+            }},
+        },
+        A4: {"messages": [{"to": A1, "text": "t", "tag": {"kind": "request", "good": "timber", "number": 3}}]},
+    })
+    assert state["seat"][A2]["stock"]["timber"] == 8
+    take_ref = [e["data"] for e in ev_keep if e["type"] == "action_refused" and e["seat"] == A1]
+    assert len(take_ref) == 1 and "nothing available" in take_ref[0]["reason"] and take_ref[0]["charged"] is False
+
+    state["seat"][A1]["stock"]["timber"] = 11
+    state, ev_res = E.play_day(state, {})
+    pf_r = {e["data"]["name"]: e["data"] for e in ev_res if e["type"] == "policy_fired" and e["seat"] == A1}
+    assert pf_r["rgive"]["outcome"] == "refused" and "reserves" in pf_r["rgive"]["reason"]
+    assert pf_r["rfill"]["outcome"] == "refused" and "reserves" in pf_r["rfill"]["reason"]
+    assert state["seat"][A1]["stock"]["timber"] == 11
+
+
+def test_winery_upgrade_costs_upkeep_with_and_without_staffing_and_wine_value():
+    for lvl in (1, 2, 3):
+        assert R.cost("winery", lvl) == R.cost("bakery", lvl)
+
+    state = castle_game(days=16)
+    state, _ = fill_castle_level(state, A1)
+    state, _ = fill_castle_level(state, A2)
+
+    # Isolate A1 with 0 starting buildings (workers = SUBSISTENCE = 2, tax = 0)
+    state["buildings"] = {bid: b for bid, b in state["buildings"].items() if b["owner"] != A1}
+    state["seat"][A1]["priority"] = []
+    state["seat"][A1]["stock"].update({"timber": 3, "bricks": 2, "grain": 0, "furniture": 0, "wine": 0})
+    state["seat"][A1]["coin"] = 20
+    state["seat"][A1]["debt"] = 0
+
+    # Build L1 winery: pays exact processor L1 cost, book_value = 9
+    state, _ = E.play_day(state, {A1: {"actions": [["build", "winery"]]}})
+    assert state["seat"][A1]["stock"]["timber"] == 0 and state["seat"][A1]["stock"]["bricks"] == 0
+    winery = next(b for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == "winery")
+    wid = winery["id"]
+    assert winery["level"] == 1 and E.book_value(winery) == 9
+
+    # Staffed L1 winery missing one input (grain=10, furniture=0): makes 0 wine, still owes 1 coin upkeep
+    state["seat"][A1]["stock"].update({"grain": 10, "furniture": 0, "wine": 0})
+    state["seat"][A1]["coin"] = 20
+    state, ev_miss = E.play_day(state, {})
+    assert state["seat"][A1]["stock"]["wine"] == 0 and state["seat"][A1]["stock"]["grain"] == 10
+    assert state["seat"][A1]["coin"] == 19
+    assert any(e["type"] == "resource_flow" and e["seat"] == A1 and e["data"]["cause"] == "upkeep"
+               and e["data"]["building"] == wid and e["data"]["qty"] == -1 for e in ev_miss)
+
+    # Unstaffed winery (farm takes both subsistence workers): owes 0 upkeep
+    state["seat"][A1]["stock"].update({"timber": 3, "bricks": 1})
+    state, _ = E.play_day(state, {A1: {"actions": [["build", "farm"]]}})
+    fid = next(b["id"] for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == "farm")
+    state["seat"][A1]["priority"] = [fid, wid]
+    state["seat"][A1]["coin"] = 20
+    state["seat"][A1]["stock"].update({"grain": 10, "furniture": 10, "wine": 0})
+    state, ev_unstaff = E.play_day(state, {})
+    assert state["buildings"][wid]["staffed"] == 0
+    assert state["seat"][A1]["stock"]["wine"] == 0
+    assert state["seat"][A1]["coin"] == 19  # 1 coin for farm only
+    assert not any(e["type"] == "resource_flow" and e["seat"] == A1 and e["data"]["cause"] == "upkeep"
+                   and e["data"]["building"] == wid for e in ev_unstaff)
+
+    # Upgrade L1 -> L2: exact cost (5 timber, 6 bricks, 5 coin), book_value = 37, staffed upkeep = 2
+    state["seat"][A1]["priority"] = [wid, fid]
+    state["seat"][A1]["stock"].update({"timber": 5, "bricks": 6, "grain": 0, "furniture": 0})
+    state["seat"][A1]["coin"] = 25
+    state, _ = E.play_day(state, {A1: {"actions": [["upgrade", wid]]}})
+    assert state["buildings"][wid]["level"] == 2
+    assert state["seat"][A1]["stock"]["timber"] == 0 and state["seat"][A1]["stock"]["bricks"] == 0
+    assert state["seat"][A1]["coin"] == 19  # 25 - 5 upgrade - 1 L1 upkeep
+    assert E.book_value(state["buildings"][wid]) == 37
+    state, _ = E.play_day(state, {})
+    assert state["seat"][A1]["coin"] == 17  # -2 L2 upkeep
+
+    # Upgrade L2 -> L3: exact cost (8 timber, 10 bricks, 10 coin), book_value = 85, staffed upkeep = 3
+    state["seat"][A1]["stock"].update({"timber": 8, "bricks": 10})
+    state["seat"][A1]["coin"] = 30
+    state, _ = E.play_day(state, {A1: {"actions": [["upgrade", wid]]}})
+    assert state["buildings"][wid]["level"] == 3
+    assert state["seat"][A1]["stock"]["timber"] == 0 and state["seat"][A1]["stock"]["bricks"] == 0
+    assert state["seat"][A1]["coin"] == 18  # 30 - 10 upgrade - 2 L2 upkeep
+    assert E.book_value(state["buildings"][wid]) == 85
+    state, _ = E.play_day(state, {})
+    assert state["seat"][A1]["coin"] == 15  # -3 L3 upkeep
+
+    # Wine stock value independently equals qty * 6
+    sw0, tw0 = E.seat_wealth(state, A1), E.wealth(state)
+    state["seat"][A1]["stock"]["wine"] += 7
+    assert E.seat_wealth(state, A1) == sw0 + 42
+    assert E.wealth(state) == tw0 + 42
+
+
+def test_tavern_future_reads_after_sellout_and_on_final_day():
+    state = castle_game(days=9)
+    state, _ = fill_castle_level(state, A1)      # days 1-2
+    state, _ = fill_castle_level(state, A2)      # days 3-4
+    state, _ = build_monument(state, "tavern", A1, A2)  # days 5-6
+    assert state["day"] == 6 and E.has_monument(state, "tavern")
+
+    # Day 7: A2 installs computed signals reading tavern status (start day 8)
+    sigs = [
+        {"name": "t_open", "kind": "computed", "expr": ["trader_open", "wine"]},
+        {"name": "t_avail", "kind": "computed", "expr": ["trader_avail", "wine"]},
+        {"name": "t_ann", "kind": "computed", "expr": ["trader_announced", "wine"]},
+        {"name": "t_in", "kind": "computed", "expr": ["trader_opens_in", "wine"]},
+    ]
+    state, _ = E.play_day(state, {A2: machine(sigs, [])})
+    assert state["day"] == 7
+
+    quota = R.TAVERN_QUOTA_PER_SEAT * len(SEATS)
+    # Day 8 (non-final day): before sellout open=True, opens_in=0; after sellout open=False, avail=0, announced=True, opens_in=1
+    state["seat"][A1]["stock"]["wine"] = quota
+    op8 = E.open_day(state)
+    assert M.evaluate(["trader_announced", "wine"], M.EvalContext(op8, A2)) is True
+    assert M.evaluate(["trader_opens_in", "wine"], M.EvalContext(op8, A2)) == 0
+    state, _ = E.resolve_day(op8, {A1: {"actions": [["sell", "tavern", "wine", quota]]}})
+    assert state["day"] == 8
+    assert M.resolve_signal(state, A2, "t_open")[1]["value"] is False
+    assert M.resolve_signal(state, A2, "t_avail")[1]["value"] == 0
+    assert M.resolve_signal(state, A2, "t_ann")[1]["value"] is True
+    assert M.resolve_signal(state, A2, "t_in")[1]["value"] == 1
+
+    # Day 9 (final day): before sellout open=True, opens_in=0; after sellout announced=False, opens_in=-1
+    state["seat"][A1]["stock"]["wine"] = quota
+    op9 = E.open_day(state)
+    assert M.evaluate(["trader_open", "wine"], M.EvalContext(op9, A2)) is True
+    assert M.evaluate(["trader_avail", "wine"], M.EvalContext(op9, A2)) == quota
+    assert M.evaluate(["trader_announced", "wine"], M.EvalContext(op9, A2)) is True
+    assert M.evaluate(["trader_opens_in", "wine"], M.EvalContext(op9, A2)) == 0
+    state, _ = E.resolve_day(op9, {A1: {"actions": [["sell", "tavern", "wine", quota]]}})
+    assert state["day"] == 9
+    assert M.resolve_signal(state, A2, "t_open")[1]["value"] is False
+    assert M.resolve_signal(state, A2, "t_avail")[1]["value"] == 0
+    assert M.resolve_signal(state, A2, "t_ann")[1]["value"] is False
+    assert M.resolve_signal(state, A2, "t_in")[1]["value"] == -1
+
+
+def test_castle_manual_and_wake_wording_consistent():
+    man = W.manual(CASTLE_SW)
+    assert "castle works and monument projects" in man
+    assert "the book value of buildings, the castle and monuments" in man
+    assert "except give and take while the market stands, which are free even when refused" in man
+    assert "give, take and fill cost 0 even when refused" in man
+    assert 'or goods or coin into the castle ("castle") or a monument project ("market", "tavern")' in man
+    assert '"deliver" works only on orders' not in man
+    assert '"deliver" works on orders, the castle and monument projects' in man
+
+    # Castle-off manual stays on original wording
+    gh_man = W.manual(PRESETS["guild_halls"])
+    assert '"deliver" works only on orders' in gh_man
+    assert "monument projects" not in gh_man
+
+    # Wake labels escrow accurately: castle works, monument projects, and orders separately
+    state = castle_game(days=12)
+    state["seat"][A1]["stock"]["bread"] = 20
+    state, _ = E.play_day(state, {A1: {"actions": [["deliver", "castle", "bread", 5]]}})
+    w_castle = W.render(E.open_day(state), A1).prompt
+    assert "held in castle works: 5 bread" in w_castle
+    assert "held in orders:" not in w_castle
+
+    state, _ = fill_castle_level(state, A1)
+    state, _ = fill_castle_level(state, A2)
+    # Advance past day-6 order expiry so fresh open orders stay open on the next morning
+    state, _ = E.play_day(state, {})
+    oid = next(k for k, o in sorted(state["orders"].items()) if o["status"] == "open")
+    state["seat"][A1]["stock"]["bread"] = 20
+    state, _ = E.play_day(state, {A1: {"actions": [["deliver", "market", "bread", 4], ["deliver", oid, "bread", 3]]}})
+    w_both = W.render(E.open_day(state), A1).prompt
+    assert "held in orders: 3 bread" in w_both
+    assert "held in monument projects: 4 bread" in w_both
+    assert "held in castle works:" not in w_both
+
+
+class _MarketTraderCastle(B.StewardCastle):
+    """StewardCastle extended with free ring give/take trades once the market monument stands."""
+
+    def compile_machine(self, switches=None, seats=None):
+        out = super().compile_machine(switches=switches, seats=seats)
+        if seats and len(seats) >= 2:
+            idx = seats.index(self.seat)
+            nxt = seats[(idx + 1) % len(seats)]
+            prv = seats[(idx - 1) % len(seats)]
+            out["policies"]["set"].extend([
+                {
+                    "name": "market_list_bread",
+                    "when": ["and", ["monument", "market"], [">", ["stock", "bread"], 12]],
+                    "do": [["list", "bread", 5, 10]],
+                },
+                {
+                    "name": "market_give_bread",
+                    "when": ["and", ["monument", "market"], [">", ["stock", "bread"], 10]],
+                    "do": [["give", nxt, "bread", 1]],
+                },
+                {
+                    "name": "market_take_bread",
+                    "when": ["and", ["monument", "market"], [">", ["listing", prv, "bread"], 0]],
+                    "do": [["take", prv, "bread", 1]],
+                },
+            ])
+        return out
+
+
+def test_short_castle_bot_game_trades_through_market_and_audits(tmp_path):
+    path = tmp_path / "market_bot.sqlite"
+    out = tmp_path / "market_export"
+    backends = {s: _MarketTraderCastle(s) for s in SEATS}
+    final = RN.play(path, SEATS, 1, backends, days=65, switches=CASTLE_SW)
+    assert final["day"] == 65
+    assert E.has_monument(final, "market")
+    report = audit(path)
+    assert report["days"] == 65 and report["score"] > 0
+    exp = O.export(path, out)
+    assert exp["days"] == 65
+
+    market_day = next(m["completed_day"] for m in final["monuments"]["built"] if m["kind"] == "market")
+    gives_after = 0
+    takes_after = 0
+    for p in sorted((out / "observer" / "events").glob("day-*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            ev = json.loads(line)
+            if ev["day"] > market_day and ev["type"] == "resource_flow" and ev["data"]["qty"] > 0:
+                if ev["data"]["cause"] == "give":
+                    gives_after += 1
+                elif ev["data"]["cause"] == "take":
+                    takes_after += 1
+    assert gives_after > 0
+    assert takes_after > 0

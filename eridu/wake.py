@@ -261,10 +261,12 @@ completes at the close when its bill is met, adding its reference value to the c
 MONUMENTS. Built together in escrow with ["deliver", kind, good, qty] (one action, by hand or policy). The first
 delivery opens the project; goods and coin wait in escrow (counted in wealth) and are refunded on the last day if
 unfinished. A project completes at the close when its bill is met and at least 2 different agents have delivered to it.
+While a project still needs another contributor, a delivery from an existing contributor leaves at least 1 unit
+remaining on the bill so a new contributor can finish it.
 A completed monument's book value is what went into it plus {R.MONUMENT_BONUS_PCT}% (rounded down), counted in wealth.
 Civic monuments can be built once per settlement.
 - "market" (unlocks at castle level 2; bill: 1x the castle level bill): while the market stands, give, take and fill
-  cost 0 economic actions, by hand and by policy. Selling to traders and delivering still cost an action.
+  cost 0 economic actions (even when refused), by hand and by policy. Selling to traders and delivering still cost an action.
 - "tavern" (unlocks at castle level 2; bill: 1x the castle level bill plus wine equal to the bill's bread): from the
   day after it completes, the tavern buys up to {R.TAVERN_QUOTA_PER_SEAT} x agents wine each day at {R.TAVERN_PRICE} coin
   each via ["sell", "tavern", "wine", qty] (one action).
@@ -289,7 +291,7 @@ def _manual_machines(sw):
                   if castle_on else (', ["castle_level"], ["castle_needs", good]' if halls_on else ""))
     halls = " plus guild hall actions" if halls_on else ""
     castle_target = '|"castle"|"market"|"tavern"' if castle_on else ('|"castle"' if halls_on else "")
-    market_note = "; while the market stands, give, take and fill cost 0" if castle_on else ""
+    market_note = "; while the market stands, give, take and fill cost 0 even when refused" if castle_on else ""
     tavern_note = " (also sees the tavern for wine once built)" if castle_on else ""
     sig_me = ', ["me"]' if castle_on else ""
     library_rules = (
@@ -636,14 +638,24 @@ def manual(switches=None):
     basket = E._fmt(R.ORDER_BASKET)
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
              if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+    wealth_vf = (
+        "Wealth = coin - debt + goods at reference prices + goods and coin held in orders, castle works and monument projects + the book value of buildings, the castle and monuments."
+        if sw_all.get("castle") else
+        "Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings."
+    )
+    wealth_std = (
+        "Wealth = coin - debt + goods at reference prices + goods and coin held in orders, castle works and\n"
+        "monument projects + the book value of buildings, the castle and monuments."
+        if sw_all.get("castle") else
+        "Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of\nbuildings."
+    )
     objective = (f"""OBJECTIVE. You are a part of this settlement; it shares one score: wealth at the end minus its wealth at the start. Maximizing settlement value is your primary objective. Individual agents have their own holdings, but the score is always collective.
 
-Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings.
+{wealth_vf}
 
 Reference prices: {prices}.""" if sw_all.get("value_first") else
                  f"""OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
-has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
-buildings. Reference prices: {prices}.""")
+has a score of its own. {wealth_std} Reference prices: {prices}.""")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -696,12 +708,18 @@ needs" and agree who delivers what.
     shared, only = sw_all.get("shared_actions", R.ACTIONS_PER_DAY), sw_all.get("policy_actions", 0)
     per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
                "that only they can use" if only else f"{shared} a day")
-    actions = f"""ACTIONS: {per_day}; a refused action still uses one.
+    refused_note = (" (except give and take while the market stands, which are free even when refused)"
+                    if sw_all.get("castle") else "")
+    deliver_line = ('- ["deliver", target, good, qty]: goods into one of the castle\'s orders (o1, o2, ...), '
+                    'or goods or coin into the castle ("castle") or a monument project ("market", "tavern").'
+                    if sw_all.get("castle") else
+                    '- ["deliver", order, good, qty]: goods into one of the castle\'s orders (o1, o2, ...).')
+    actions = f"""ACTIONS: {per_day}; a refused action still uses one{refused_note}.
 - ["build", type], ["upgrade", target], ["demolish", target]. A target is a building ID or "type Ln" (for example
   "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
 - ["give", {who}, good, qty] (the full qty or nothing); ["take", {who}, good, qty] (from that {who}'s listing). Coin is a
   good for give, take and listings.
-- ["deliver", order, good, qty]: goods into one of the castle's orders (o1, o2, ...).{sell}
+{deliver_line}{sell}
 {fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused."""
     free = f"""FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs{' (a policy\'s ["priority", ...] also takes types, such as "joinery")' if machines else ''}]; "list":
 [[good, qty, keep]] offers up to qty in total to any {who} (each take lowers it) and never lets a take bring your stock
@@ -782,9 +800,13 @@ hold and the visit still buys, up to qty, and the coin is yours at once (it repa
 than the reference price, so each unit sold adds its price minus its reference price to the score (10 flax at 3 coin
 adds 20). Traders take no deliveries and sell nothing.
 """
-    ids = "t0" if mode == "flat" else "t1, t2, ..."
-    return text, (f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). Orders and traders\n'
-                  '  are different: "deliver" works only on orders, "sell" only on traders.')
+    ids = (("t0, or tavern once built" if mode == "flat" else "t1, t2, ..., or tavern once built")
+           if sw.get("castle") else ("t0" if mode == "flat" else "t1, t2, ..."))
+    diff = ('Orders, projects and traders\n  are different: "deliver" works on orders, the castle and monument projects, '
+            '"sell" only on traders (including the tavern).'
+            if sw.get("castle") else
+            'Orders and traders\n  are different: "deliver" works only on orders, "sell" only on traders.')
+    return text, f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). {diff}'
 
 
 def _manual_reply(sw):
@@ -1247,9 +1269,29 @@ def render(state, seat, history=()):
     sec = _Section(f"You: {seat}", B["state"])
     sec.add(f"coin {me['coin']}, debt {me['debt']}, workers today {me['workers']}")
     sec.add("stock: " + ", ".join(f"{g} {me['stock'][g]}" for g in goods))
-    escrow = E.escrow_of(state, seat)
-    if escrow:
-        sec.add("held in orders: " + E._fmt(escrow))
+    if sw.get("castle"):
+        order_escrow = {}
+        for o in state["orders"].values():
+            if o["status"] == "open":
+                for g, q in o["escrow"].get(seat, {}).items():
+                    if q:
+                        order_escrow[g] = order_escrow.get(g, 0) + q
+        if order_escrow:
+            sec.add("held in orders: " + E._fmt(order_escrow))
+        castle_escrow = {g: q for g, q in (state.get("castle") or {}).get("escrow", {}).get(seat, {}).items() if q}
+        if castle_escrow:
+            sec.add("held in castle works: " + E._fmt(castle_escrow))
+        mon_escrow = {}
+        for proj in (state.get("monuments") or {}).get("projects", {}).values():
+            for g, q in proj.get("escrow", {}).get(seat, {}).items():
+                if q:
+                    mon_escrow[g] = mon_escrow.get(g, 0) + q
+        if mon_escrow:
+            sec.add("held in monument projects: " + E._fmt(mon_escrow))
+    else:
+        escrow = E.escrow_of(state, seat)
+        if escrow:
+            sec.add("held in orders: " + E._fmt(escrow))
     for good, l in sorted(me["listings"].items()):
         sec.add(f"your listing: {good} {l['remaining']} (keep {l['keep']}), available now "
                 f"{_available(state, seat, good)}")
@@ -1472,7 +1514,13 @@ def render(state, seat, history=()):
                     if q - proj["delivered"].get(g, 0) > 0}
             mine_p = proj["escrow"].get(seat, {})
             req_c = R.MONUMENTS[kind]["min_contributors"]
-            sec.add(f'Monument {kind}: still needs {E._fmt(need) or "nothing"}; contributors {len(proj["escrow"])}/{req_c}; '
+            missing = R.monument_missing_contributors(kind, proj["escrow"])
+            more_txt = (
+                " (" + ", ".join(f"needs {n} more {lbl}{'s' if n != 1 else ''}" for n, lbl in missing) + ")"
+                if missing else ""
+            )
+            sec.add(f'Monument {kind}: still needs {E._fmt(need) or "nothing"}; '
+                    f'contributors {len(proj["escrow"])}/{req_c}{more_txt}; '
                     f'deliver with ["deliver", "{kind}", good, qty]'
                     + (f" (you delivered {E._fmt(mine_p)})" if mine_p else ""))
     elif sw.get("guild_halls") and state.get("castle"):
@@ -1496,7 +1544,7 @@ def render(state, seat, history=()):
     if rest:
         sec.add("more open orders: " + "; ".join(
             f"{o['id']} needs " + "/".join(f"{o['basket'][g] - o['delivered'].get(g, 0)} {g}"
-                                             for g in R.TRADABLE if g in o["basket"])
+                                             for g in tradable if g in o["basket"])
             + f" by day {o['deadline']}" for o in rest[:ORDER_IDS]))
         sec.left_out += max(0, len(rest) - ORDER_IDS)
     sections.append(sec)

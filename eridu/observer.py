@@ -390,13 +390,14 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
     final = states[-1]
     _write(obs / "aggregates" / "delivery_audit.json", _delivery(final, report))
     _write(obs / "aggregates" / "compute_summary.json", _compute(attempts))
+    sw = config.get("switches", {})
     _write(obs / "run_manifest.json", {
         "contract": CONTRACT, "run_id": path.parent.name, "seed": config["seed"], "fingerprint": report["fingerprint"],
         "rules_sha256": report["fingerprint"], "n": len(config["seats"]), "days": config["days"],
-        "seats": config["seats"], "phases": list(E.PHASES), "switches": config.get("switches", {}),
+        "seats": config["seats"], "phases": list(E.PHASES), "switches": sw,
         "stop_rules": {"failed_seats_abort": FAILED_SEATS_ABORT, "max_tries": MAX_TRIES,
                        "streak_limit": STREAK_LIMIT, "attempts_per_try": MAX_ATTEMPTS},
-        "reference_prices": dict(R.PRICE), "rules": R.tables(),
+        "reference_prices": R.prices_for(sw), "rules": R.tables(sw),
         "models": {seat: {"requested": config["models"][seat],
                           "pin_status": "mismatch" if "mismatch" in seat_status[seat] else
                           "unverified" if "unverified" in seat_status[seat] or not seat_status[seat] else "verified"}

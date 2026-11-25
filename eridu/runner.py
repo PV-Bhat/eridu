@@ -80,7 +80,7 @@ def fingerprint(switches=None):
     here = Path(__file__).resolve().parent
     sw = {**A.SWITCHES, **(switches or {})}
     parts = [R.fingerprint(), hashlib.sha256(W.manual(sw).encode("utf-8")).hexdigest(), str(CONTRACT), W.tokenizer_id(),
-             json.dumps({"auto": A.table(), "traders": T.table(), "switches": sw}, sort_keys=True)]
+             json.dumps({"auto": A.table(sw), "traders": T.table(), "switches": sw}, sort_keys=True)]
     parts += [hashlib.sha256((here / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for name in _SOURCES]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 

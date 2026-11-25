@@ -86,6 +86,7 @@ def standing_visits(state):
             "quota": {"wine": R.TAVERN_QUOTA_PER_SEAT * n},
             "sold": {"wine": sold},
             "standing": True,
+            **({"reopens": day + 1} if day < state["days"] else {}),
         }
     return out
 

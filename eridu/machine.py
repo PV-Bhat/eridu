@@ -281,6 +281,7 @@ _GOOD_ARG_POS = {
     "has_request": 1, "request_qty": 1, "request_from": 0, "inbox": 1, "inbox_from": 2,
 }
 _BTYPE_OPS = {"count", "count_ge", "pending", "can_afford"}
+_MONUMENT_OPS = frozenset({"monument", "project_needs", "project_contributors", "project_contributed"})
 _VALID_GOODS = set(R.TRADABLE)
 _VALID_TAGS = set(A.TAGS)
 _VALID_FLAGS = A.flag_vocabulary()
@@ -379,8 +380,10 @@ def _building_types(switches=None):
 def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars=None, allow_this_seat=False):
     """Iteratively validate an expression AST. Returns the total node count or raises InvalidExpr."""
     limit = MAX_EXPR_NODES if max_nodes is None else max_nodes
+    castle_on = bool((switches or {}).get("castle"))
     btypes = _building_types(switches)
     vgoods = _valid_goods(switches)
+    vflags = A.flag_vocabulary(switches)
     stack = [("node", expr)]
     nodes = 0
     loop_depth = 1 if allow_this_seat else 0
@@ -408,7 +411,7 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars
             raise InvalidExpr("expression list must start with an operator name")
         op = item[0]
         arity = OPS.get(op)
-        if arity is None:
+        if arity is None or (op in _MONUMENT_OPS and not castle_on):
             raise InvalidExpr(f"unknown operator {op!r}")
         args = item[1:]
         lo, hi = arity
@@ -450,7 +453,7 @@ def validate_expr(expr, switches=None, max_nodes=None, charge=None, defined_vars
                 raise InvalidExpr(f"{op}: unknown monument {karg!r}")
         if op in _BTYPE_OPS and isinstance(args[0], str) and args[0] not in btypes:
             raise InvalidExpr(f"{op}: unknown building type {args[0]!r}")
-        if op == "flag" and isinstance(args[1], str) and args[1] not in _VALID_FLAGS:
+        if op == "flag" and isinstance(args[1], str) and args[1] not in vflags:
             raise InvalidExpr(f"{op}: unknown flag {args[1]!r}")
         if op == "inbox" and isinstance(args[0], str) and args[0] not in _VALID_TAGS:
             raise InvalidExpr(f"{op}: unknown tag {args[0]!r}")
@@ -1557,6 +1560,8 @@ def _eval_eager(op, args, ctx, this_seat):
         if g not in vgoods:
             raise EvalError(f"castle_needs: unknown good {g!r}")
         return _castle_needs(state, g)
+    if op in _MONUMENT_OPS and not A.on(state, "castle"):
+        raise EvalError(f"unknown operator {op!r}")
     if op == "monument":
         k = _check_str(args[0], op).strip().lower()
         if k not in R.MONUMENTS:
@@ -1719,7 +1724,8 @@ def _eval_eager(op, args, ctx, this_seat):
         if g not in vgoods:
             raise EvalError(f"trader_announced: unknown good {g!r}")
         day = state["day"]
-        return any(T.visible(v, day) and g in v["quota"] and v["sold"][g] < v["quota"][g]
+        return any(T.visible(v, day) and g in v["quota"]
+                   and (v["sold"][g] < v["quota"][g] or v.get("reopens") is not None)
                    for v in T.all_visits(state).values())
     if op == "trader_opens_in":
         g = _check_str(args[0], op)
@@ -1728,8 +1734,14 @@ def _eval_eager(op, args, ctx, this_seat):
         day = state["day"]
         if _best_trader(state, g) is not None:
             return 0
-        waits = [v["open"] - day for v in T.all_visits(state).values()
-                 if T.visible(v, day) and v["open"] > day and g in v["quota"]]
+        waits = []
+        for v in T.all_visits(state).values():
+            if not (T.visible(v, day) and g in v["quota"]):
+                continue
+            if v["open"] > day:
+                waits.append(v["open"] - day)
+            elif v.get("reopens") is not None and v["reopens"] > day:
+                waits.append(v["reopens"] - day)
         return min(waits) if waits else -1
 
     # Flags
@@ -1738,7 +1750,7 @@ def _eval_eager(op, args, ctx, this_seat):
             return False
         target = ctx.resolve_seat_name(_check_str(args[0], op))
         fname = _check_str(args[1], op)
-        if fname not in _VALID_FLAGS:
+        if fname not in A.flag_vocabulary(state.get("switches")):
             raise EvalError(f"flag: unknown flag {fname!r}")
         if target is None:
             return False
@@ -3029,6 +3041,7 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
         raise InvalidMachine(f"action list exceeds {limit} steps")
     btypes = _building_types(switches)
     vgoods = _valid_goods(switches)
+    vflags = A.flag_vocabulary(switches)
     total_steps = 0
     stack = [("block", steps, 0, branch, 0, 0, frozenset(), False)]
     results = []
@@ -3204,7 +3217,7 @@ def validate_action_list(steps, switches=None, allow_empty=False, max_nodes=None
             except InvalidExpr as why:
                 raise err_step(depth, idx, step_path, f"text: {why}") from None
         elif verb in ("flag", "raise_flag", "clear_flag"):
-            if not isinstance(args[0], str) or args[0] not in _VALID_FLAGS:
+            if not isinstance(args[0], str) or args[0] not in vflags:
                 raise err_step(depth, idx, step_path, f"unknown flag {args[0]!r}")
             if verb == "flag":
                 try:
@@ -3388,7 +3401,7 @@ def apply_policies_patch(state, seat, patch, imported_out=None):
 def validate_reserves(raw, switches=None):
     if not isinstance(raw, dict):
         raise InvalidMachine("reserves must be an object {good: quantity}")
-    allowed = _valid_goods(switches) if switches is not None else _VALID_GOODS
+    allowed = _valid_goods(switches)
     out = {}
     for g, q in raw.items():
         if not isinstance(g, str) or g not in allowed:
@@ -3508,7 +3521,7 @@ def _got_there_first(d, seat, verb, args, reason):
     if verb == "deliver" and "needs no more" in reason:
         if target == "castle":
             kind, where = "castle_progressed", None
-        elif target in R.MONUMENTS:
+        elif A.on(d.state, "castle") and target in R.MONUMENTS:
             kind, where = "monument_progressed", target
         else:
             kind, where = "commission_progressed", (target if target.startswith("o") else f"o{target}")

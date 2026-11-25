@@ -222,3 +222,22 @@
   - Added `world_bytes` and `world_tokens` to `wake.Wake` (computed from the wake without `"Your machine"` under `machines`, or `manual + prompt` otherwise), emitted them on `wake_opened` in `runner.runner_events` (checked automatically by `audit.py`'s system-event replay and exported by `observer.py`), and added them as optional integer properties in `schemas/events.schema.json` while keeping all existing `wake_opened` fields unchanged. (Note: `viewer/src/events.gen.ts` was left untouched per brief; run `python tools/schema_types.py` when syncing the viewer.)
 - **Tests (`tests/test_monuments.py`)**:
   - Added tests for extending a game with a watchtower (first-day announcement, matching wake and export dates, unchanged opening dates, in-progress extension, mid-window watchtower completion, and non-retroactive second watchtower), exporting and auditing a pilgrim sellout and next-day reset with remaining quotas (plus tavern in buyer list), auditing a full game that builds and feeds a great house and refunds unfinished level-3 projects on the final day, combining town hall + guild hall + market in one loop test (live `actions_left`, free transfers after paid slots run out, and one refusal on the next paid action), market/base-action/base-notice manual wording, and `wake_opened` `world_bytes`/`world_tokens` (including audit tamper detection).
+
+## Ready for the first castle runs (Claude, 2026-11-26)
+
+Branch `e11-build` at `8bf9151`. Built by Gemini 4 Neon (engine, four parts and four fix rounds) and an Opus subagent
+(viewer); reviewed by GPT-6.2 Sol (four correctness reviews, `docs/reviews/e11-part*-sol.md`); every finding fixed or
+answered; checked by Claude.
+- Tests: 767 Python tests pass on `95e9a72` (the engine's final commit); viewer typecheck clean, 121 viewer tests pass.
+- Older presets unchanged: Steward and StewardMachine score 2,050 at day 20 and 11,650 at day 100 on `guild_halls`,
+  as before E11.
+- Castle preset baseline: StewardCastle (5 seats, seed 1) scores 2,555 at day 20 and 53,725 at day 100; castle level 3
+  and six monuments (market, tavern, town hall, church, temple, watchtower); the audit passes.
+- Delivery check (`castle_delivery_check.py`, 70 days, through the runner and transport): castle levels, wine,
+  wineries, projects, the tavern and pilgrims, the LIBRARY line, loop passes in "Your machine" and the Problems list
+  all reach the receiving agent's prompt; the journal stores exactly the prompt each backend got.
+- Pre-flight isolation passes for claude-opus-5-5, gpt-6.2-sol, gpt-6.2-astra (isolated Codex home, no AGENTS.md) and
+  gemini-4-neon (fresh home per call, every tool denied).
+- Balance (Sol's part 4 review and Claude's check): every effect is bounded by daily quotas, consumed goods or doubling
+  repeat costs; pilgrims are the strongest direct bonus (up to 180 wealth a day); all five level-3 monuments were
+  reached by day 78 in a five-agent test game.

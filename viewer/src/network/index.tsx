@@ -22,7 +22,7 @@ const GROUPS: { name: string; kinds: EdgeKind[] }[] = [
   { name: "Compute", kinds: ["compute", "compute-returned"] },
   { name: "Talk", kinds: ["talk", "unproved"] },
 ];
-const CELLS: Cell[] = ["awake", "asleep", "woke-scheduled", "woke-signal", "woke-policy", "woke-policy-message", "woke-manual-message", "woke-checkin", "failed"];
+const CELLS: Cell[] = ["awake", "asleep", "woke-scheduled", "woke-signal", "woke-policy", "woke-policy-message", "woke-manual-message", "woke-error", "woke-checkin", "failed"];
 
 type Data = RunData;
 

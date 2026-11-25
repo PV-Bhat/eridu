@@ -291,8 +291,8 @@ def test_opposite_write_orders_and_helper_pulse_loop_save_and_settle():
 
 @pytest.mark.parametrize("bad_step,expected_reason", [
     (["set_signal", "missing", True], "unknown signal"),
-    (["set_signal", "comp", True], "computed signals cannot be written"),
-    (["set_signal", "flag", 123], "invalid latch write"),
+    # A literal 123 is refused at save (static types); a value that is an integer only on day 2 fails at run time.
+    (["set_signal", "flag", ["if", ["==", ["day"], 2], 123, True]], "invalid latch write"),
     (["add_signal", "cnt", ["//", 1, 0]], "division by zero"),
 ])
 def test_local_write_error_stops_later_writes_and_queued_steps(bad_step, expected_reason):
@@ -310,6 +310,17 @@ def test_local_write_error_stops_later_writes_and_queued_steps(bad_step, expecte
     fired, = [e["data"] for e in events if e["type"] == "policy_fired" and e["seat"] == a]
     assert (fired["outcome"], fired["failed_step"], fired["steps_ok"]) == ("partial", 1, 1)
     assert expected_reason in fired["reason"]
+
+
+def test_writing_a_computed_signal_is_refused_at_save():
+    """The type check refuses a write to a computed signal at save (it used to fail at run time)."""
+    a = SEATS[0]
+    state, _ = E.play_day(game(), {a: machine(
+        [{"name": "comp", "kind": "computed", "expr": True}],
+        [policy("write_comp", True, ["set_signal", "comp", True])],
+    )})
+    assert any("refused machine" in r["text"] and "comp" in r["text"] for r in state["log"][a])
+    assert M.resolve_policy(state, a, "write_comp")[0] is None
 
 
 def test_engine_id_shaped_names_rejected_and_unused_engine_ids_not_copied():

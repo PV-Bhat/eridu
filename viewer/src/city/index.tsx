@@ -11,7 +11,7 @@ import { agentName, agentNames } from "../names";
 import { loadAll, type RunData } from "../story";
 import { AgentMind } from "../compute";
 import { Conversation } from "../talk";
-import { BuildingCard, FlowCard, MessageCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { CastleCard, FlowCard, HexCard, MessageCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
 import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
@@ -19,8 +19,8 @@ import "./city.css";
 import { appliedAt, dayFlows, goldStep, type Carts, type DayFlows, type Particle } from "./flows";
 import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
-import { emptyLayout, extendLayout, hexPosition, type CityLayout } from "./layout";
-import { CART_OF, GOLD, HORSE_OF, PAWN_MODEL, TREASURY_WAGON } from "./looks";
+import { emptyLayout, extendLayout, hexPosition, planDistricts, type CityLayout, type DistrictPlan } from "./layout";
+import { CART_OF, GOLD, HORSE_OF, LANDMARK_LOOKS, PAWN_MODEL, TREASURY_WAGON } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
@@ -41,6 +41,26 @@ const dayFile = (kind: "snapshots" | "events", day: number) =>
 
 // Per run: the layout of each day (the layout of the day before, extended).
 const layouts = new WeakMap<Run, Map<number, CityLayout>>();
+// Per run: the size of its districts' cores, from every day of the run (fixed for the run, so the map never jumps). A
+// run in progress is opened again with each new day: its plan is kept (by run id) for as long as the page is open.
+const plans = new Map<string, Promise<DistrictPlan>>();
+function planOf(run: Run): Promise<DistrictPlan> {
+  // For checks in development only: ?spacing=4 or 5 gives every district a room of that many rings (a core of 1 or 2).
+  const asked = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get("spacing")) : 0;
+  if (asked >= 4) return Promise.resolve({ core: Math.min(2, asked - 3) });
+  const m = run.manifest, live = m.status === "in progress", k = `${m.run_id}|${live ? "live" : m.status}|${m.seats.join(",")}`;
+  let p = plans.get(k);
+  if (!p) {
+    const last = m.committed_days;
+    p = Promise.all(Array.from({ length: last + 1 }, (_, d) => run.snapshot(d).then((s) => s.buildings, () => ({}))))
+      .then((days) => planDistricts(m.seats, days, live ? { now: last, last: m.days } : undefined));
+    plans.set(k, p);
+  }
+  return p;
+}
+
+const BRIDGE_DECK = 0.22; // the height of a bridge's deck, where carts drive over the river
+
 // Per run: the trades of every day up to and including a day.
 const tradeTotals = new WeakMap<Run, Map<number, Trades>>();
 
@@ -56,6 +76,22 @@ async function tradesThrough(run: Run, day: number): Promise<Trades> {
 function bareHexes(layout: CityLayout, seed: number): Set<string> {
   const yard = shipyardHex(layout, seed), market = marketHex(layout, seed);
   return new Set([...landscape(layout, seed).riverKeys, ...[yard, market].flatMap((h) => (h ? [`${h[0]},${h[1]}`] : []))]);
+}
+
+/** A run's city on day 0: every district's room, planned for the whole run. */
+async function startLayout(run: Run): Promise<CityLayout> {
+  return emptyLayout(run.manifest.seats, seaDirection(seedOf(String(run.manifest.run_id))), await planOf(run));
+}
+
+/** What each building made on some days, by good: its `production` flows. */
+function madeBy(events: readonly ObserverEvent[] | undefined): Map<string, Record<string, number>> {
+  const out = new Map<string, Record<string, number>>();
+  for (const e of events ?? []) {
+    if (e.type !== "resource_flow" || e.data.cause !== "production" || !e.data.building || e.data.qty <= 0) continue;
+    const goods = out.get(e.data.building) ?? out.set(e.data.building, {}).get(e.data.building)!;
+    goods[e.data.item] = (goods[e.data.item] ?? 0) + e.data.qty;
+  }
+  return out;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -80,7 +116,7 @@ async function loadDay(run: Run, day: number): Promise<CityDay> {
     return { status: "missing", day, message: `The snapshot of day ${day} could not be read or is incomplete (${dayFile("snapshots", day)}; it needs seats, buildings and orders), so the city of this day cannot be drawn.` };
   }
   const notes: string[] = [];
-  let layout = from >= 0 ? cache.get(from)! : emptyLayout(seats, seaDirection(seedOf(String(run.manifest.run_id))));
+  let layout = from >= 0 ? cache.get(from)! : await startLayout(run);
   const gaps: number[] = [];
   for (let d = from + 1; d <= day; d++) {
     const s = await get(d);
@@ -158,7 +194,7 @@ export function CityView(props: {
   // What is selected: the key of a district, a building, a commission or a trader. Its card is open.
   const [selected, setSelected] = useState<string | null>(null);
   const part = (prefix: string) => (selected?.startsWith(prefix) ? selected.slice(prefix.length) : null);
-  const seat = part("district:") ?? part("pawn:"), speaker = part("bubble:"), building = part("building:"), order = part("order:"), trader = part("trader:");
+  const seat = part("district:") ?? part("pawn:"), speaker = part("bubble:"), hexAt = part("hex:"), order = part("order:"), trader = part("trader:");
   const [carted, setCarted] = useState<Particle | null>(null);
   // Every snapshot of the run, for the messages on a seat's card (loaded once per run, shared with the other lenses).
   const [talk, setTalk] = useState<RunData | null>(null);
@@ -210,14 +246,16 @@ export function CityView(props: {
   // What each seat holds at this moment: its goods from the phase state, and its coin. The piles show it.
   const holdings = useMemo(() => shown && state && Object.fromEntries(shown.layout.seats.map((s) =>
     [s, { ...stockAt(shown, phases, applied, s), coin: state.seats[s]?.money ?? 0 }])), [shown, state, phases, applied]);
+  // What each building made the day before: the cards on its hex say it.
+  const made = useMemo(() => madeBy(shown?.eventsBefore), [shown]);
   // What was said today, and the speech bubbles of the phase now running and the one before it.
   const said = useMemo(() => (shown ? saidOn(shown.snapshot, shown.prev, shown.events) : []), [shown]);
   const beat = ok ? Math.min(phases.length, Math.floor(at)) : phases.length;
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
     && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
-      bare: bareHexes(shown.layout, seed) }),
-    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed]);
+      bare: bareHexes(shown.layout, seed), made }),
+    [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed, made]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour; so do the goods it
   // sells, and its cart comes back from the docks with gold. Coin it gives goes by a rider in its colour; an order's
   // payout leaves the castle on the treasury wagon. Gold is sized against the run's own amounts, in four steps.
@@ -234,6 +272,7 @@ export function CityView(props: {
     const lay = shown.layout;
     const roof = (seat: string) => seatRoof(lay, seat)?.roof ?? "red";
     const today = { sale: [] as number[], payout: [] as number[], order: [] as number[] };
+    const wet = landscape(lay, seed).riverKeys;             // a cart crosses the river on a bridge's deck
     if (!coin) for (const e of shown.events)        // until the whole run is read: the day's own amounts
       if (e.type === "resource_flow" && e.data.item === "coin" && e.data.qty > 0 && (e.data.cause === "sale" || e.data.cause === "payout"))
         today[e.data.cause].push(e.data.qty);
@@ -241,7 +280,7 @@ export function CityView(props: {
       way: (from: string, to: string) => {
         const hexes = route(lay, from, to, seed);
         if (!hexes) return null;
-        const points = hexes.map((h) => { const p = hexPosition(h[0], h[1]); return [p.x, 0, p.z] as const; });
+        const points = hexes.map((h) => { const p = hexPosition(h[0], h[1]); return [p.x, wet.has(`${h[0]},${h[1]}`) ? BRIDGE_DECK : 0, p.z] as const; });
         return from < to ? points : points.reverse(); // a route starts at the place whose name sorts first
       },
       cart: (from: string) => CART_OF(roof(from)),
@@ -388,10 +427,11 @@ export function CityView(props: {
         <MessageCard seat={speaker} layout={shown.layout} day={shown.day} onClose={close}
           said={said.filter((m) => m.from === speaker && (m.phase === null || Math.abs(phases.indexOf(m.phase) - Math.floor(at) + 0.5) <= 1))} />
       )}
-      {building && shown && state && (
-        <BuildingCard id={building} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
-          eventsBefore={shown.eventsBefore} phases={phases} applied={applied} onClose={close} />
+      {hexAt && shown && state && frame?.hexes.get(`hex:${hexAt}`) && (
+        <HexCard hex={frame.hexes.get(`hex:${hexAt}`)!} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
+          eventsBefore={shown.eventsBefore} phases={phases} applied={applied} prev={shown.prev} onClose={close} />
       )}
+      {selected === "plaza" && state?.castle && <CastleCard state={state} seats={shown?.layout.seats ?? []} onClose={close} />}
       {stockOf && shown && state && (
         <StockCard seat={stockOf} layout={shown.layout} stock={stockAt(shown, phases, applied, stockOf)} money={state.seats[stockOf]?.money ?? null}
           onClose={close} />
@@ -466,7 +506,9 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("starved")}red: starved</li>
         <li>{mark("trader")}ship: a trader (out at sea: on its way)</li>
         <li>{mark("commission")}crates in the castle: what it asks for</li>
-        <li><i class="k-path" />path: these places have traded</li>
+        <li><i class="k-path" />road: darker where more goods went</li>
+        <li><b class="k-count">×3</b>three buildings of one kind on a hex</li>
+        <li><i class="k-landmark" />{Object.values(LANDMARK_LOOKS).map((l) => l.name.toLowerCase()).join(", ")}: landmarks a district earns</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-cart" />a cart back from the docks: gold from a sale</li>
         <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>

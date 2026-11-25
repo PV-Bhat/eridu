@@ -356,8 +356,13 @@ class StewardMachine(Bot):
             # Take day 1's own Steward actions immediately while installing the machine & going to sleep
             day1 = Steward(self.seat, self.plan).decide(state)
             settings = dict(day1.get("settings") or {})
+            if not (state.get("switches") or {}).get("sleep"):          # the no-sleep arm: wake daily, change nothing
+                settings["machine"] = self.compile_machine()
+                return {"actions": day1.get("actions", []), "settings": settings}
             settings["wake_policy"] = None
             settings["machine"] = self.compile_machine()
             return {"actions": day1.get("actions", []), "sleep": {"until": "wake_policy"}, "settings": settings}
+        if not (state.get("switches") or {}).get("sleep"):
+            return {}
         # On any free check-in wake, go right back to sleep
         return {"sleep": {"until": "wake_policy"}}

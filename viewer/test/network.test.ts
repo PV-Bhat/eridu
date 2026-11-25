@@ -71,6 +71,18 @@ describe("the run summary", () => {
     const kinds = new Set(sum.activity.map((a) => a.kind));
     expect(kinds.has("wake-policy") && kinds.has("wake-manual") && kinds.has("compute-returned")).toBe(true);
   });
+
+  it("reads a wake caused by a signal that broke the day before as an early wake (E10, owner 2026-11-24)", () => {
+    const snaps = [snap(0, {}), snap(1, {}), snap(2, {})];
+    const events = [[], [tried(1)],
+      [tried(2), ev(2, "signals", "wake_gate", "S01", { woke: true, cause: "program_error:S01/s3" }),
+        ev(2, "signals", "wake_gate", "S02", { woke: false, cause: "asleep" })]];
+    const sum = summarize(SEATS, snaps, events, {});
+    expect(sum.seatDays.S01![2]!.cell).toBe("woke-error");
+    expect(sum.seatDays.S01![2]!.wake).toEqual({ cause: "program-error", signal: "S01/s3" });
+    expect(sum.seatDays.S02![2]!.cell).toBe("asleep");
+    expect(sum.totals[2]!.policyWakes).toBe(0);                // not a wake by the wake policy
+  });
 });
 
 describe("proofs in the network", () => {

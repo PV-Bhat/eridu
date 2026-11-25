@@ -85,6 +85,8 @@ def check_switches(sw):
         if not sw.get(name):
             continue
         for need in needs:
+            if need == "sleep" and name in ("thrift", "machines") and sw.get("machines"):
+                continue                       # E10 (the owner, 2026-11-24): machines and thrift may run with no sleep
             ok = sw.get("policies", 0) >= int(need[-1]) if need.startswith("policies>=") else bool(sw.get(need))
             if not ok:
                 raise ValueError(f"switch {name} needs {need}")
@@ -437,7 +439,8 @@ def signal_pass(state, d):
 
 def wake_gate(state, d):
     """Which seats wake today: at most once each. The gate reads only frozen inputs; the cause precedence is
-    scheduled, then a rising signal, then an arrival, then (E7) the free check-in. Under thrift a wake-policy wake runs at
+    scheduled, then (E10) a policy's wake action, then a rising signal, then an arrival, then (E10) a signal of the
+    seat's that broke the day before, then (E7) the free check-in. Under thrift a wake-policy wake runs at
     the wake policy's effort (low by default) for that wake only, and the message that woke a seat is its trigger, which
     the wake must show."""
     day, awake = state["day"], []
@@ -491,6 +494,13 @@ def wake_gate(state, d):
                 if by_policy:
                     a["policy_wake_day"] = day
                 break
+        if cause is None and machines and a.get("machine"):    # E10: a signal of yours broke yesterday
+            msigs = a["machine"]["signals"]
+            for b in a["machine"].get("broke", ()):
+                sig = msigs.get(b["signal"])
+                if b["day"] == day - 1 and sig is not None and sig["version"] == b["version"]:
+                    cause, effort, cause_eid = f"program_error:{seat}/{b['signal']}", policy_effort, b["eid"] or None
+                    break
         if cause is None and thrift and day - sleep["since"] >= CHECKIN_DAYS:
             cause, effort = "checkin", "low"                   # one free low-effort look after ten days asleep
         if cause:

@@ -256,7 +256,7 @@ export function hubRoles(seats: string[], snap: Snapshot, summary: Summary, day:
 
 export function cellText(c: string | undefined) {
   return ({
-    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-checkin": "free check-in after 10 days asleep", "woke-signal": "woken by its own signal", "woke-policy": "woken by its own policy's wake action",
+    awake: "awake", asleep: "asleep", "woke-scheduled": "woke on schedule", "woke-checkin": "free check-in after 10 days asleep", "woke-signal": "woken by its own signal", "woke-policy": "woken by its own policy's wake action", "woke-error": "woken because one of its signals broke",
     "woke-policy-message": "woken by another seat's policy message", "woke-manual-message": "woken by a manual message",
     failed: "failed wake", none: "no record",
   } as Record<string, string>)[c ?? "none"] ?? c ?? "";

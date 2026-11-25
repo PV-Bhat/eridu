@@ -65,7 +65,7 @@ def test_the_rate_limit_check_matches_codex_429_output_only():
     assert not llm.rate_limited(OTHER) and not llm.rate_limited("tokens used: 4290")
 
 
-# (2026-11-18) A hung Codex call is cut at 150 s and retried once with a fresh call; before, the call ran on to
+# (2026-11-18) A hung Codex call is cut at a timeout (150 s, 300 s from 2026-11-24) and retried once with a fresh call; before, the call ran on to
 # 335-374 s and the wake was lost (runs 55, 57, 59).
 
 def _timing_out(monkeypatch, outcomes):
@@ -83,8 +83,8 @@ def _timing_out(monkeypatch, outcomes):
     return llm.CodexCLI("gpt-6.2-sol"), calls
 
 
-def test_the_codex_timeout_is_150_seconds():
-    assert llm.CodexCLI("gpt-6.2-astra").timeout == 150
+def test_the_codex_timeout_is_300_seconds():
+    assert llm.CodexCLI("gpt-6.2-astra").timeout == 300     # raised from 150 s on 2026-11-24 (see CodexCLI)
 
 
 def test_a_hung_call_is_retried_once_and_the_wake_is_kept(monkeypatch):
@@ -98,7 +98,7 @@ def test_two_hangs_in_a_row_lose_the_wake_without_raising(monkeypatch):
     c, calls = _timing_out(monkeypatch, ["hang", "hang", "ok"])
     reply, meta = c("sys", "prompt")
     assert reply is None and calls == ["hang", "hang"]
-    assert meta["timed_out"] and "timed out after 150 s" in meta["error"]
+    assert meta["timed_out"] and "timed out after 300 s" in meta["error"]
 
 
 def test_run_cli_kills_the_whole_tree_on_a_timeout():

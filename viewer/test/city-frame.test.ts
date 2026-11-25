@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { daylight } from "../src/city/daylight";
 import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
-import { cityAnchors, cityFrame, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
+import { cityAnchors, cityFrame, hexesNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
 import { buildingLook, MODELS, ROOFS, roofOf } from "../src/city/looks";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, pathTiles, route, seaDirection, seedOf } from "../src/city/land";
 import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
@@ -162,7 +162,7 @@ describe("the city's state inside a day", () => {
     expect(f.counts).toMatchObject({ buildings: 3, constructing: 1 });
     expect(f.scaffolds).toHaveLength(2);
     expect(f.warnings.join(" ")).toMatch(/observatory/);
-    expect(f.warnings.join(" ")).toMatch(/1 buildings have no plot/);
+    expect(f.warnings.join(" ")).toMatch(/1 buildings have no hex/);
     expect(f.labels.find((l) => l.key === "district:A")!.detail).toContain("no seat data");
   });
 
@@ -180,12 +180,13 @@ describe("the city's state inside a day", () => {
     expect(cityFrame({ layout, anchors: cityAnchors(layout, state, state), state }).labels.filter((l) => l.kind === "order")).toHaveLength(34);
   });
 
-  it("keeps the land and the castle out of the frame that changes with the phase", async () => {
+  it("keeps the land out of the frame that changes with the phase, and draws the castle at its level there", async () => {
     const d = await fixtureDay("bot-run", 2);
     const fixed = staticFrame(d.layout);
     expect(fixed.filter((i) => i.model === "hex_grass").length).toBeGreaterThan(19 * d.layout.cells.length);
-    expect(fixed.filter((i) => i.model === "building_castle_red")).toHaveLength(1);
-    expect(d.frame(0).instances.some((i) => i.model === "hex_grass" || i.model === "building_castle_red")).toBe(false);
+    expect(fixed.filter((i) => i.model === "building_castle_red")).toHaveLength(0);
+    expect(d.frame(0).instances.some((i) => i.model === "hex_grass")).toBe(false);
+    expect(d.frame(0).instances.filter((i) => i.model === "building_castle_red")).toHaveLength(1);
   });
 
   it("shows a building's job by its model, and its level by a bigger model or one more prop", () => {
@@ -196,7 +197,7 @@ describe("the city's state inside a day", () => {
       const state = dayState({ day: 0, prev: null, snapshot, events: [], phases: PHASES, applied: 0 });
       const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, plain: true });
       return types.map((_, i) => {
-        const plot = layout.plots.get(`b${i + 1}`)!;
+        const plot = hexesNow(layout, state.buildings.values()).of.get(`b${i + 1}`)!.plot;
         return f.instances.filter((p) => Math.hypot(p.x - plot.x, p.z - plot.z) < 1);
       });
     };
@@ -413,8 +414,9 @@ describe("the main view and the advanced view", () => {
   const events = [flow("A", "production", { cause: "production", item: "grain", qty: 3, building: "b2" })];
   const state = dayState({ day: 0, prev: null, snapshot, events, phases: PHASES, applied: PHASES.length });
   const anchors = cityAnchors(layout, state, state);
+  const plotOf = (id: string) => hexesNow(layout, state.buildings.values()).of.get(id)!.plot;
   const tintOf = (f: ReturnType<typeof cityFrame>, id: string) => {
-    const plot = layout.plots.get(id)!;
+    const plot = plotOf(id);
     return f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.tint;
   };
 
@@ -429,7 +431,7 @@ describe("the main view and the advanced view", () => {
     expect(full.blocks.map((b) => b.seat)).toEqual(["A", "B"]);
   });
 
-  it("varies the houses by their ID, keeps each one's look, and still shows the level by size", () => {
+  it("varies the houses by their hex, keeps each one's look, and still shows the level by size", () => {
     const ids = Array.from({ length: 300 }, (_, i) => `b${i + 1}`);
     const bulk = (level: number, id: string) => {
       const p = buildingLook("house", level - 1, id).pieces[0]!;
@@ -437,7 +439,8 @@ describe("the main view and the advanced view", () => {
       return { model: p.model, bulk: size * p.scale };
     };
     for (const level of [1, 2, 3]) {
-      expect(new Set(ids.map((id) => bulk(level, id).model)).size).toBe(2); // two models at every level
+      // two models at levels 1 and 2; level 3 is the tavern (the church is a landmark a district earns)
+      expect(new Set(ids.map((id) => bulk(level, id).model)).size).toBe(level === 3 ? 1 : 2);
       expect(new Set(ids.map((id) => buildingLook("house", level - 1, id).turn)).size).toBe(6); // six turns
     }
     expect(ids.map((id) => bulk(1, id))).toEqual(ids.map((id) => bulk(1, id))); // the same ID, the same look
@@ -459,12 +462,12 @@ describe("the main view and the advanced view", () => {
     expect(new Set(seats.map((s) => seatRoof(big, s)!.swatch)).size).toBeGreaterThan(8); // shades tell same-colour seats apart
     const f = cityFrame({ layout, anchors, state, plain: true });
     for (const [id, seat] of [["b1", "A"], ["b3", "B"]] as const) {
-      const plot = layout.plots.get(id)!, roof = seatRoof(layout, seat)!;
+      const plot = plotOf(id), roof = seatRoof(layout, seat)!;
       expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toBe(`building_blacksmith_${roof.roof}`);
       expect(f.labels.find((l) => l.key === `district:${seat}`)!.color).toBe(roof.swatch);
     }
     expect(seatRoof(layout, "A")!.roof).not.toBe(seatRoof(layout, "B")!.roof);
-    expect(staticFrame(layout).filter((i) => i.model.startsWith("building_castle"))).toHaveLength(1); // the castle is no seat's
+    expect(f.instances.filter((i) => i.model.startsWith("building_castle"))).toHaveLength(1); // the castle is no seat's
   });
 
   it("stands one pile per good a seat holds, stepping with the quantity, and none without holdings", () => {
@@ -478,7 +481,7 @@ describe("the main view and the advanced view", () => {
     expect(f.badges.map((b) => b.item)).toEqual(["bread"]);
     expect(piles({ A: { timber: 40 }, B: { timber: 400 } }).map((i) => i.model)).toEqual(["Wood_Log_B", "Wood_Log_Stack"]);
     // The yard is its own hex: no pile stands on a building's hex.
-    for (const p of got) for (const plot of layout.plots.values()) expect(Math.hypot(p.x - plot.x, p.z - plot.z)).toBeGreaterThan(0.9);
+    for (const p of got) for (const plot of layout.hexes.values()) expect(Math.hypot(p.x - plot.x, p.z - plot.z)).toBeGreaterThan(0.9);
   });
 
   it("marks a sleeping seat on its name tag and washes its district out", () => {
@@ -518,26 +521,29 @@ describe("the land, the paths and the dressing", () => {
     expect(a.pieces.some((p) => p.model.startsWith("cloud"))).toBe(false); // nothing that moves
   });
 
-  it("wears a path between two places only once they have traded, and never takes one away", () => {
-    expect(pathTiles(layout, new Map())).toEqual([]);
+  it("lays the streets and main roads on day 0, and wears them where goods go, never taking one away", () => {
+    const base = pathTiles(layout, new Map());
+    expect(base.length).toBeGreaterThan(12 * 12); // every district's ring street, spokes and road
+    expect(base.every((t) => t.pairs.length === 0 && t.wear === 0)).toBe(true);
     const ground = new Map(groundTiles(layout).map((t) => [`${t.x},${t.z}`, t.kind]));
+    // Roads run on the districts' streets, the lanes, the meadow and the castle's gate, never on a building's hex.
+    for (const t of base) expect(["street", "lane", "meadow", "plaza"]).toContain(ground.get(`${t.x},${t.z}`));
     const events: ObserverEvent[] = [...give("S00", "S05", 4), ...give("S03", "S00", 30, "policies"),
       flow("S02", "actions", { cause: "escrow_in", item: "bread", qty: -3, order: "o1" }),
       flow("S04", "actions", { cause: "sale", item: "bread", qty: -6, visit: "t1" }), flow("S04", "actions", { cause: "sale", item: "coin", qty: 12, visit: "t1" }),
       flow("S01", "production", { cause: "production", item: "grain", qty: 5, building: "b7" })];
     const all = addTrades(new Map(), events);
     expect([...all.keys()].sort()).toEqual(["S00|S03", "S00|S05", "S02|plaza", "S04|gate"]);
-    // Phase by phase: the gift of `policies` has no path while only `open` and `actions` have happened.
+    // Phase by phase: the gift of `policies` is not on the roads while only `open` and `actions` have happened.
     const early = addTrades(new Map(), events, PHASES_7, 3);
     expect([...early.keys()].sort()).toEqual(["S00|S05", "S02|plaza", "S04|gate"]);
-    let before = new Set<string>();
+    let before = 0;
     for (const trades of [addTrades(new Map(), give("S00", "S05", 4)), early, all, addTrades(copyTrades(all), give("S07", "S09", 500))]) {
-      const tiles = pathTiles(layout, trades), now = at(tiles);
-      for (const k of before) expect(now.has(k)).toBe(true); // more trade only adds road
-      expect(now.size).toBeGreaterThan(before.size);
-      // A path runs on lanes and meadow, and through yards and doors: never on a hex a building may stand on.
-      for (const t of tiles) expect(["lane", "meadow", "yard", "door", "plaza"]).toContain(ground.get(`${t.x},${t.z}`));
-      before = now;
+      const tiles = pathTiles(layout, trades);
+      expect(at(tiles)).toEqual(at(base)); // trade adds no road: the roads were there from day 0
+      const used = tiles.filter((t) => t.pairs.length).length;
+      expect(used).toBeGreaterThan(before); // more trade only adds pairs to roads
+      before = used;
     }
     const worn = pathTiles(layout, addTrades(copyTrades(all), give("S07", "S09", 500)));
     expect(all.get("S00|S03")).toMatchObject({ qty: 30, first: 1, kinds: ["give"], moved: { "S03>S00": { bread: 30 } } });
@@ -552,24 +558,23 @@ describe("the land, the paths and the dressing", () => {
     const trades = addTrades(new Map(), [...give("S00", "S05", 10), flow("S02", "actions", { cause: "sale", item: "bread", qty: -4, visit: "t1" })]);
     const paths = pathTiles(layout, trades, 7);
     const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state, 7), state, plain: true, paths });
-    const mine = (i: { x: number; z: number }) => [...layout.plots.values()].find((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
-    const dressing = f.instances.filter((i) => /^(fence|sack|barrel)/.test(i.model));
+    const town = groundTiles(layout).filter((t) => t.kind === "core" || t.kind === "workshop");
+    const near = (list: readonly { x: number; z: number }[]) => (i: { x: number; z: number }) => list.some((p) => Math.hypot(p.x - i.x, p.z - i.z) < 1);
+    const dressing = f.instances.filter((i) => /^(fence_wood|sack|barrel|haybale|cart$|crate_A|trough|bucket|wheelbarrow)/.test(i.model));
     expect(f.instances.filter((i) => i.model.startsWith("unit_"))).toHaveLength(seats.length); // one pawn per agent
-    expect(f.instances.filter((i) => i.model.startsWith("banner_"))).toHaveLength(seats.length); // one banner per agent
+    const posts = seats.map((s) => postPosition(layout, homeCell(layout, s)!));
+    expect(f.instances.filter((i) => i.model.startsWith("banner_") && near(posts)(i))).toHaveLength(seats.length); // one banner per agent
     expect(dressing.some((i) => i.model.startsWith("fence"))).toBe(true);
-    // Each piece stands on the hex of a building that is there: it claims no other hex.
-    for (const d of dressing) expect(mine(d)).toBeDefined();
+    // Dressing stands on a building's hex or on an empty hex of the town's own ground: never on a street, yard or post.
+    for (const d of dressing) expect(near([...layout.hexes.values()])(d) || near(town)(d), `${d.model} ${d.x},${d.z}`).toBe(true);
     // Banners stand on their agent's own post hex, never on a building, yard or path hex.
-    const taken = at([...layout.plots.values()]);
+    const taken = at([...layout.hexes.values()]);
     const yards = at(seats.map((s) => yardPosition(homeCell(layout, s)!)));
-    const posts = at(seats.map((s) => postPosition(homeCell(layout, s)!)));
+    const postAt = at(posts);
     const roadHexes = at(paths);
-    for (const b of f.instances.filter((i) => i.model.startsWith("banner_"))) {
-      expect(seats.some((s) => { const p = postPosition(homeCell(layout, s)!); return Math.hypot(b.x - p.x, b.z - p.z) < 0.9; })).toBe(true);
-    }
     const land = staticFrame(layout, 7).filter((i) => i.model !== "hex_grass" && i.model !== "building_dirt" && !i.model.startsWith("fence_stone"));
     for (const i of land) {
-      expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`) || posts.has(`${i.x},${i.z}`) || roadHexes.has(`${i.x},${i.z}`)).toBe(false);
+      expect(taken.has(`${i.x},${i.z}`) || yards.has(`${i.x},${i.z}`) || postAt.has(`${i.x},${i.z}`) || roadHexes.has(`${i.x},${i.z}`)).toBe(false);
     }
     // Coast joins cover all contiguous 1- to 4-edge water masks and reject non-contiguous or empty ones.
     expect(coastTile(0b000010)).toEqual({ model: "hex_coast_A", turn: 0 });
@@ -663,7 +668,8 @@ describe("the harbour, the carts and the agents", () => {
     const [out, home] = [own[1]!, own[2]!];
     expect(home.way!.points).toEqual([...out.way!.points].reverse());
     expect(home.way!.loads).toEqual([{ from: 0, model: "Gold_Nuggets" }]);
-    expect([home.start, home.span]).toEqual([out.start + out.span, out.span]);
+    expect(home.start).toBeCloseTo(out.start + out.span, 9);
+    expect(home.span).toBeCloseTo(out.span, 9); // the same road driven the other way: equal up to rounding
     for (const p of own) {
       const copies = flows.particles.filter((c) => c.carried && c.told === p.told && c.way === p.way);
       expect(copies.map((c) => [c.phase, c.start])).toEqual(Array.from({ length: Math.min(PHASES.length - 1 - p.phase,
@@ -719,11 +725,12 @@ describe("the harbour, the carts and the agents", () => {
     expect(pawns.map((p) => !!p.lying)).toEqual([false, true, false, false]); // asleep: on its side and see-through
     expect(pawns.every((p) => !p.ghost)).toBe(true); // awake: upright and solid
     // The pawn stands alone: its hex is the district's agent hex, and no building is ever placed there.
-    const full = extendLayout(emptyLayout(seats), Array.from({ length: 200 }, (_, i) => ({ id: `x${i + 1}`, owner: seats[i % 4]! })));
+    const kinds = ["house", "farm", "bakery", "kiln", "clay pit", "woodlot", "joinery", "flax field", "weavery"];
+    const full = extendLayout(emptyLayout(seats), Array.from({ length: 400 }, (_, i) => ({ id: `x${i + 1}`, owner: seats[i % 4]!, type: kinds[i % 9]! })));
     const posts = new Set(groundTiles(full).filter((t) => t.kind === "post").map((t) => `${t.x},${t.z}`));
     expect(posts.size).toBe(seats.length);
     for (const p of pawns) expect(posts.has(`${p.x},${p.z}`)).toBe(true);
-    for (const plot of full.plots.values()) expect(posts.has(`${plot.x},${plot.z}`)).toBe(false);
+    for (const plot of full.hexes.values()) expect(posts.has(`${plot.x},${plot.z}`)).toBe(false);
     expect(f.labels.find((l) => l.key === "pawn:S01")).toMatchObject({ title: "Agent-2", detail: "asleep" });
     expect(pawns.map((p) => p.model)).toEqual(seats.map((s) => `unit_${seatRoof(layout, s)!.roof}_full`));
     expect(f.instances.filter((i) => i.model === "_ring").map((r) => r.tint)).toEqual([0xe2b739, 0xb3261e]);
@@ -797,34 +804,81 @@ describe("a city that grows", () => {
   const build = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `b${i + 1}`, owner: seats[i % 5]!, type: "farm" }));
   const at = (n: number) => extendLayout(emptyLayout(seats, seaDirection(seed)), build(n));
 
-  it("only clears the ground it takes and a one-hex ring round it; the river, the sea and the docks never move", () => {
-    const small = at(60), large = at(200);
-    expect(large.cells.length).toBeGreaterThan(small.cells.length); // annexes were added
+  it("grows inside its rooms: the land, the river, the sea, the docks and the roads never change as the city builds", () => {
+    const small = at(60), large = at(1000);
+    expect(large.hexes.size).toBeGreaterThan(small.hexes.size);
+    expect(large.cells).toEqual(small.cells); // no district is ever added or moved
     const a = landscape(small, seed), b = landscape(large, seed);
+    expect(b.pieces).toEqual(a.pieces);
     expect(b.river).toEqual(a.river);
     expect(b.sea).toEqual(a.sea);
     expect(harbour(large, seed)).toEqual(harbour(small, seed));
-    const ground = new Set(groundTiles(large).map((t) => `${t.q},${t.r}`));
-    const cleared = new Set(ground);
-    for (const k of ground) {
-      const [q, r] = k.split(",").map(Number) as [number, number];
-      for (const [dq, dr] of DIRS) cleared.add(`${q + dq},${r + dr}`);
-    }
-    const near = (p: { x: number; z: number }) => [...cleared].some((k) => {
-      const [q, r] = k.split(",").map(Number) as [number, number];
-      const c = hexPosition(q, r);
-      return Math.hypot(c.x - p.x, c.z - p.z) < 1.2;
-    });
-    const kept = new Set(b.pieces.map((p) => `${p.model}@${p.x.toFixed(3)},${p.z.toFixed(3)}`));
-    const moved = a.pieces.filter((p) => !kept.has(`${p.model}@${p.x.toFixed(3)},${p.z.toFixed(3)}`) && !near(p));
-    expect(moved).toEqual([]);
+    expect(pathTiles(large, new Map(), seed)).toEqual(pathTiles(small, new Map(), seed));
+    // the river and the sea keep out of every room
+    const wet = new Set([...a.river, ...a.sea].map((h) => `${h[0]},${h[1]}`));
+    for (const t of groundTiles(large)) if (t.kind !== "meadow" && t.kind !== "lane") expect(wet.has(`${t.q},${t.r}`)).toBe(false);
+  });
+});
+
+describe("compression, landmarks and the castle's level", () => {
+  it("draws a kind's buildings on hexCount hexes, one building each, with a badge that splits the count", () => {
+    const buildings = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`b${i + 1}`, building(`b${i + 1}`, "house", { level: i < 4 ? 3 : 1 })]));
+    const snapshot = snap({ buildings });
+    const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
+    const state = dayState({ day: 0, prev: null, snapshot, events: [], phases: PHASES, applied: 0 });
+    const now = hexesNow(layout, state.buildings.values());
+    expect(now.shown.map((h) => h.ids.length)).toEqual([3, 3, 3, 3]);
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
+    expect(f.labels.filter((l) => l.kind === "stack").map((l) => l.title)).toEqual(["×3", "×3", "×3", "×3"]);
+    const card = f.labels.find((l) => l.key === `hex:${now.shown[0]!.plot.key}`)!;
+    expect(card.title).toBe("House ×3");
+    expect(card.detail).toContain("level 3");
+    expect(card.detail).toContain("3 here of 12");
+    // its first level-3 house earned the district a tavern, and a third at level 3 is not yet half
+    expect(f.labels.filter((l) => l.key.startsWith("landmark:")).map((l) => l.title)).toEqual(["Tavern"]);
+    expect(f.counts.buildings).toBe(12);
   });
 
-  it("keeps annexes off the sea side, and the land plans the river around the districts to come", () => {
-    const away = seaDirection(seed);
-    for (const c of at(400).cells.slice(1 + seats.length)) {
-      const len = Math.hypot(c.x, c.z);
-      expect((c.x * away.x + c.z * away.z) / len).toBeLessThanOrEqual(0.5);
-    }
+  it("says what a hex of workshops made the day before", () => {
+    const buildings = { b1: building("b1", "bakery", { staffed: 2 }), b2: building("b2", "bakery", { staffed: 2 }) };
+    const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const made = new Map([["b1", { bread: 4 }], ["b2", { bread: 6 }]]);
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state, made });
+    const details = f.labels.filter((l) => l.key.startsWith("hex:")).map((l) => l.detail);
+    expect(details.join(" | ")).toMatch(/made the day before: (4|6) bread/);
+  });
+
+  it("shows the castle's works toward level 1, then a bigger castle with walls once it is reached", () => {
+    const castle = (level: number, delivered: Record<string, number>) => snap({ castle: { level, bill: { bread: 50, coin: 25 }, delivered,
+      escrow: { A: delivered }, book_value: 0 } });
+    const layout = emptyLayout(["A", "B"]);
+    const frameOf = (s: Snapshot, events: ObserverEvent[] = [], prev: Snapshot | null = null) => {
+      const state = dayState({ day: 1, prev, snapshot: s, events, phases: PHASES, applied: PHASES.length });
+      return { state, f: cityFrame({ layout, anchors: cityAnchors(layout, state, state), state }) };
+    };
+    const none = frameOf(castle(0, {})).f;
+    expect(none.instances.some((i) => i.model === "building_scaffolding")).toBe(false);
+    expect(none.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · to level 1: 0%");
+    const works = frameOf(castle(0, { bread: 30 }), [event("castle_progressed", "actions", "A", { good: "coin", qty: 10 })], castle(0, { bread: 30 }));
+    expect(works.state.castle!.delivered).toEqual({ bread: 30, coin: 10 });
+    expect(works.f.instances.some((i) => i.model === "building_scaffolding")).toBe(true);
+    expect(works.f.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · to level 1: 53%");
+    const done = frameOf(castle(1, {}), [event("castle_completed", "close", null, { level: 1, book_value: 9 })], castle(0, { bread: 50, coin: 25 }));
+    expect(done.state.castle).toMatchObject({ level: 1, news: "completed" });
+    expect(done.f.instances.some((i) => i.model === "wall_straight")).toBe(true);
+    expect(done.f.instances.find((i) => i.model === "building_castle_red")!.scale).toBeGreaterThan(none.instances.find((i) => i.model === "building_castle_red")!.scale);
+    expect(done.f.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 1");
+  });
+
+  it("draws a guild hall as its own building, in the workshop ring", () => {
+    const buildings = { b1: building("b1", "guild hall", { staffed: 2 }) };
+    const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
+    const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
+    const plot = hexesNow(layout, state.buildings.values()).of.get("b1")!.plot;
+    expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toMatch(/^building_barracks_/);
+    expect(f.warnings).toEqual([]);
+    expect(groundTiles(layout).find((t) => t.q === plot.q && t.r === plot.r)!.kind).toBe("workshop");
   });
 });

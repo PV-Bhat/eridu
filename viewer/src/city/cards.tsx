@@ -5,12 +5,13 @@
 import type { ObserverEvent } from "../events.gen";
 import { GoodIcon } from "../icons";
 import { agentName } from "../names";
-import { seatRoof } from "./frame";
+import { seatRoof, type HexInfo } from "./frame";
 import { pairOf, type Trade } from "./land";
 import type { CityLayout } from "./layout";
 import { look, typeName } from "./looks";
 import { toWhom, type Speech } from "./speech";
 import { buildingStatus, type DayState } from "./state";
+import type { Snapshot } from "../types";
 
 /** The parts of the manifest's rules the cards read. Any may be missing in an older export. */
 export interface Rules {
@@ -87,6 +88,87 @@ export function BuildingCard({ id, state, layout, rules, events, eventsBefore, p
         {needs && Object.keys(needs).length > 0 && <><dt>needs a day</dt><dd><Goods goods={needs} /></dd></>}
         {homes !== undefined && <><dt>houses</dt><dd><b>{homes}</b> workers</dd></>}
       </dl>
+    </aside>
+  );
+}
+
+/** A hex of buildings: one kind of a seat's buildings, as many as stand there (compression, `hexesNow`). Its level is
+ *  the highest there; the card says how many stand at each level, their state, workers, and what they made. A guild
+ *  hall also says the policy-only actions its staffed workers gave for today. */
+export function HexCard({ hex, state, layout, rules, events, eventsBefore, phases, applied, prev, onClose }: { hex: HexInfo; state: DayState;
+  layout: CityLayout; rules: Rules; events: readonly ObserverEvent[]; eventsBefore?: readonly ObserverEvent[];
+  phases: readonly string[]; applied: number; prev: Snapshot | null; onClose: () => void }) {
+  const bs = hex.ids.map((id) => state.buildings.get(id)).filter((b) => b !== undefined);
+  if (!bs.length) return null;
+  const kind = look(hex.kind).kind, n = bs.length;
+  const recipe = rules.processors?.[hex.kind], raw = rules.extractors?.[hex.kind];
+  const top = Math.max(...bs.map((b) => b.level));
+  const levels = new Map<number, number>();
+  for (const b of bs) levels.set(b.level, (levels.get(b.level) ?? 0) + 1);
+  const states = new Map<string, number>();
+  for (const b of bs) { const st = buildingStatus(b); states.set(st, (states.get(st) ?? 0) + 1); }
+  const staffed = bs.reduce((a, b) => a + b.staffed, 0);
+  const slots = bs.reduce((a, b) => a + (rules.slots?.[String(b.level)] ?? 0), 0);
+  const out: Record<string, number> = {};
+  let when = "";
+  if (kind !== "house") {
+    for (const b of bs) {
+      const m = made(b.id, events, eventsBefore, phases, applied);
+      if (!m) continue;
+      when = m.when;
+      for (const [g, q] of Object.entries(m.goods)) out[g] = (out[g] ?? 0) + q;
+    }
+  }
+  const hall = hex.kind === "guild hall";
+  const gave = hall && prev ? hex.ids.reduce((a, id) => a + (prev.buildings[id]?.staffed ?? 0), 0) : null;
+  return (
+    <aside class="city-card" aria-label={`${typeName(hex.kind)} of ${agentName(hex.seat)}`}>
+      <Head title={`${typeName(hex.kind)}${n > 1 ? ` ×${n}` : ""}`} sub={`level ${top}`} swatch={seatRoof(layout, hex.seat)?.swatch} onClose={onClose} />
+      <dl>
+        <dt>owner</dt><dd>{agentName(hex.seat)}</dd>
+        <dt>on this hex</dt><dd><b>{n}</b>{hex.total > n && ` of ${hex.total}`}</dd>
+        {levels.size > 1 && <><dt>levels</dt><dd>{[...levels].sort(([a], [b]) => b - a).map(([l, k]) => `${k} at ${l}`).join(", ")}</dd></>}
+        <dt>state</dt>
+        <dd class={states.has("starved") ? "bad" : ""}>{[...states].map(([st, k]) => (n > 1 ? `${k} ${st}` : st)).join(", ")}</dd>
+        {recipe && <><dt>makes</dt><dd><GoodIcon good={recipe[0]} size={18} /><span class="to">→</span><GoodIcon good={recipe[1]} size={18} /></dd></>}
+        {raw && <><dt>makes</dt><dd><GoodIcon good={raw} size={18} /></dd></>}
+        {hall && <><dt>gives</dt><dd>a policy-only action the next day for each worker staffed</dd></>}
+        {kind !== "house" && <><dt>workers</dt><dd><b>{staffed}</b>{slots > 0 && ` of ${slots}`}</dd></>}
+        {gave !== null && <><dt>gave today</dt><dd><b>{gave}</b> policy-only {gave === 1 ? "action" : "actions"}</dd></>}
+        {when && !hall && <><dt>{when}</dt><dd>{Object.keys(out).length ? <Goods goods={out} /> : "nothing"}</dd></>}
+      </dl>
+    </aside>
+  );
+}
+
+/** The castle (E10 guild_halls): its level, and the works toward level 1: what it needs, in all and per agent, what
+ *  has been delivered, and who delivered it. */
+export function CastleCard({ state, seats, onClose }: { state: DayState; seats: readonly string[]; onClose: () => void }) {
+  const c = state.castle;
+  if (!c) return null;
+  const goods = Object.keys(c.bill).sort();
+  const per = (g: string) => (seats.length ? c.bill[g]! / seats.length : c.bill[g]!);
+  return (
+    <aside class="city-card wide" aria-label="The castle">
+      <Head title="Castle" sub={`level ${c.level}`} icon="commission" onClose={onClose} />
+      {c.news === "completed" && <p class="hint">Level 1 was reached at this day's close.</p>}
+      {c.news === "refunded" && <p class="hint">The works were not finished: the goods went back to the agents.</p>}
+      {c.level >= 1 ? <p class="hint">Level 1: guild halls can be built.</p> : (
+        <>
+          <p class="hint">Level 1 needs, for {seats.length} agents ({goods.map((g) => `${num(per(g))} ${g}`).join(", ")} per agent):</p>
+          <ul class="rows">
+            {goods.map((g) => <li><GoodIcon good={g} size={18} /><b>{num(c.delivered[g] ?? 0)}</b><span>of {num(c.bill[g]!)}</span></li>)}
+          </ul>
+          {Object.keys(c.escrow).length > 0 && (
+            <ul class="rows">
+              {Object.entries(c.escrow).sort(([a], [b]) => (a < b ? -1 : 1)).map(([seat, held]) => (
+                <li><span>{agentName(seat)}</span><Goods goods={held} all /></li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <p class="hint">{state.orders.filter((o) => o.status === "open").length} orders open</p>
     </aside>
   );
 }

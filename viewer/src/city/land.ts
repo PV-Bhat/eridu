@@ -5,12 +5,13 @@
 // rim, natural woodland groves soften the transition into the settlement's meadow, a sinuous river runs down from the
 // highlands to the sea, and a smooth sandy coastline frames the harbour and open sea in front. Nothing in it moves.
 //
-// A path is a fact: it joins two places once goods have moved between them in the exported events. Paths run on the
-// lanes between districts and on the meadow, from yard to yard, and never on a hex a building or pawn stands on.
+// The roads are laid on day 0 (streets first): each district's own streets, and main roads from every district to
+// the castle and from the castle to the docks, on the lanes between districts and on the meadow. Carts drive on them,
+// and a road wears darker with the goods carted over it.
 
 import type { ObserverEvent } from "../events.gen";
-import { DIRS, DOOR_HEX, emptyLayout, groundTiles, hexDistance, hexPosition, homeCell, plannedLayout, YARD_HEX, type Cell,
-  type CityLayout } from "./layout";
+import { CASTLE_RINGS, cellHexes, DEFAULT_PLAN, DIRS, doorWay, emptyLayout, gateHex, groundTiles, hexDistance, hexPosition, placeCell,
+  roomOf, slotHex, spiral, type Cell, type CityLayout } from "./layout";
 import { NATURE, type NatureLook } from "./looks";
 
 export type Hex = readonly [number, number];
@@ -97,8 +98,8 @@ const starts = new Map<string, CityLayout>();
 
 /** The city of day 0 for any later layout of the same run: what the harbour, the routes and the land plan are made from. */
 export function startOf(layout: CityLayout): CityLayout {
-  const k = `${layout.seats.join("\u0001")}|${layout.away ? `${layout.away.x},${layout.away.z}` : ""}`;
-  return starts.get(k) ?? starts.set(k, emptyLayout(layout.seats, layout.away)).get(k)!;
+  const k = `${layout.seats.join("\u0001")}|${layout.away ? `${layout.away.x},${layout.away.z}` : ""}|${JSON.stringify(layout.plan ?? null)}`;
+  return starts.get(k) ?? starts.set(k, emptyLayout(layout.seats, layout.away, layout.plan)).get(k)!;
 }
 
 /**
@@ -168,14 +169,16 @@ interface Plan {
   sea: Hex[];
   moorings: Hex[];
   offing: Hex[];
+  /** Raised hexes (hills, mountains): a road goes round them when it can. */
+  raised: ReadonlySet<string>;
+  /** The board's radius: there is no land beyond it. */
+  radius: number;
 }
 
 const lands = new WeakMap<CityLayout, Map<number, Land>>();
 const plans = new WeakMap<CityLayout, Map<number, Plan>>();
 // The harbour's buildings and props: the clearing round the city never removes them.
 const HARBOUR_PIECES: ReadonlySet<string> = new Set(["building_docks_red", "building_shipyard_red", "building_watchtower_red", "boatrack", "anchor", "crate_long_A"]);
-// Where an annex lane crosses the river, the river tile with a crossing.
-const CROSSING: Record<string, string> = { hex_river_A: "hex_river_crossing_A", hex_river_A_curvy: "hex_river_crossing_A", hex_river_B: "hex_river_crossing_B" };
 const apart = (a: Hex, b: Hex) => hexDistance(a[0], a[1], b[0], b[1]);
 
 /**
@@ -201,8 +204,7 @@ export function landscape(layout: CityLayout, seed: number): Land {
     if (ground.has(k)) {
       const river = planned.riverTile.get(k);
       if (river) {
-        const model = ground.get(k) === "lane" ? CROSSING[river.model] ?? river.model : river.model;
-        pieces.push({ model, ...at, y: 0, turn: river.turn, scale: 1, tone: "river", detail: false });
+        pieces.push({ model: river.model, ...at, y: 0, turn: river.turn, scale: 1, tone: "river", detail: false });
       }
       continue;
     }
@@ -232,9 +234,9 @@ export function landscape(layout: CityLayout, seed: number): Land {
 }
 
 /**
- * The land of a run, planned around its day-0 city and the reserve ring of annex slots (`plannedLayout`): the reserve
- * is kept flat and dry (the river may cross its lanes and meadow, never its districts), so the city grows outwards
- * into it without the land changing. Each piece is filed under its hex, so the city can clear hex by hex.
+ * The land of a run, planned around its day-0 city: every district's room is part of the city's ground from day 0
+ * (`groundTiles`), so the sea and the river keep out of it, with a margin, and the city grows inside it without the
+ * land changing. Each piece is filed under its hex.
  */
 function plan(layout: CityLayout, seed: number): Plan {
   const cache = plans.get(layout) ?? plans.set(layout, new Map()).get(layout)!;
@@ -251,16 +253,16 @@ function plan(layout: CityLayout, seed: number): Plan {
   const steps = new Map<string, number>();
   let maxSettlementR = 0;
   let bfsRim: Hex[] = [];
-  for (const t of groundTiles(layout)) ground.add(key(t.q, t.r));
-  const reserve = new Set<string>(), reserveDistricts = new Set<string>();
-  for (const t of groundTiles(plannedLayout({ ...layout, away: layout.away ?? dir }))) { // never towards the sea
+  const lanes = new Set<string>(); // the river never runs on the city's ground (kept for the tiles it would need)
+  const riverSteps = new Map<string, number>();
+  let riverRim: Hex[] = [];
+  for (const t of groundTiles(layout)) {
     const k = key(t.q, t.r);
+    ground.add(k);
     steps.set(k, t.out);
+    riverSteps.set(k, t.out);
     maxSettlementR = Math.max(maxSettlementR, hexDistance(0, 0, t.q, t.r));
-    if (t.kind === "meadow" && t.out === 2) bfsRim.push([t.q, t.r]);
-    if (ground.has(k)) continue;
-    reserve.add(k);
-    if (t.kind !== "lane" && t.kind !== "meadow") reserveDistricts.add(k);
+    if (t.kind === "meadow" && t.out === 2 && t.cell === -1) { bfsRim.push([t.q, t.r]); riverRim.push([t.q, t.r]); }
   }
   const docksR = hexDistance(0, 0, port.docks[0], port.docks[1]);
   const border = layout.cells.length > 25 ? 6 : 8;
@@ -291,6 +293,19 @@ function plan(layout: CityLayout, seed: number): Plan {
     bfsRim = next;
   }
   const distOut = (h: Hex) => steps.get(key(h[0], h[1])) ?? worldR;
+  for (let d = 3; riverRim.length > 0; d++) {
+    const next: Hex[] = [];
+    for (const [q, r] of riverRim) {
+      for (const [dq, dr] of DIRS) {
+        const nk = key(q + dq, r + dr);
+        if (riverSteps.has(nk) || !hexes.has(nk)) continue;
+        riverSteps.set(nk, d);
+        next.push([q + dq, r + dr]);
+      }
+    }
+    riverRim = next;
+  }
+  const riverOut = (h: Hex) => riverSteps.get(key(h[0], h[1])) ?? worldR;
 
   // Natural curving coastline along the front of the hexagon; always calm and open around the docks.
   const phase1 = chance(seed, 1, 2, 11) * Math.PI * 2;
@@ -305,7 +320,7 @@ function plan(layout: CityLayout, seed: number): Plan {
     // Gentle cove curve: quiet near the harbour, organic sweep along the flanks.
     const coveFactor = Math.min(1, Math.max(0, (nearDocks - 2) / 4));
     const wave = coveFactor * (2.2 * Math.sin(perp * 0.085 + phase1) + 1.3 * Math.cos(perp * 0.17 + phase2));
-    if (a >= port.shore + wave && !reserve.has(k)) sea.set(k, h);
+    if (a >= port.shore + wave) sea.set(k, h);
   }
 
   // Smooth the coastline so every coastal land hex cleanly matches one of `hex_coast_A..D` (no isolated spikes).
@@ -319,7 +334,7 @@ function plan(layout: CityLayout, seed: number): Plan {
         if (sea.has(key(h[0] + DIRS[d]![0], h[1] + DIRS[d]![1]))) { mask |= 1 << d; wetN++; }
       }
       if (!sea.has(k)) {
-        if (wetN > 0 && !coastTile(mask) && !reserve.has(k)) toSea.push(h);
+        if (wetN > 0 && !coastTile(mask)) toSea.push(h);
       } else {
         // Fill tiny 1-hex inland puddles surrounded on 5+ sides by land.
         if (wetN <= 1 && apart(h, port.docks) > 2) toLand.push(k);
@@ -383,11 +398,11 @@ function plan(layout: CityLayout, seed: number): Plan {
     if (mouthGoals.has(hk)) { mouthReached = here; break; }
     for (const [dq, dr] of DIRS) {
       const next: Hex = [here[0] + dq, here[1] + dr], nk = key(...next);
-      if (!hexes.has(nk) || sea.has(nk) || harbourArea.has(nk) || reserveDistricts.has(nk)) continue;
+      if (!hexes.has(nk) || sea.has(nk) || harbourArea.has(nk)) continue;
       if (!mouthGoals.has(nk) && apart(next, port.docks) < 3) continue;
-      const d = distOut(next);
+      const d = riverOut(next);
       // Stay cleanly clear of the meadow (prefer d >= 4) and gently away from the very edge once inside the valley.
-      const bandPenalty = reserve.has(nk) ? 2.4 : d <= 3 ? 6 : d <= 6 ? 1.0 : 2.6;
+      const bandPenalty = d <= 3 ? 6 : d <= 6 ? 1.0 : 2.6;
       const wobble = 0.65 * chance(seed, next[0], next[1], 19);
       const nextCost = bestVal + bandPenalty + wobble;
       if (nextCost < (rCost.get(nk) ?? Infinity)) {
@@ -425,8 +440,8 @@ function plan(layout: CityLayout, seed: number): Plan {
       const nk = key(h[0] + dq, h[1] + dr);
       return sea.has(nk) || riverAt.has(nk);
     });
-    const besideReserve = reserve.has(k) || DIRS.some(([dq, dr]) => reserve.has(key(h[0] + dq, h[1] + dr)));
-    if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3 || besideReserve) {
+    // A district's room has the land's own ground (woods, rocks, hills), cleared only as the district grows near it.
+    if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3) {
       elev.set(k, 0);
       continue;
     }
@@ -448,6 +463,17 @@ function plan(layout: CityLayout, seed: number): Plan {
 
   const tiles: Plan["tiles"] = new Map();
   const riverTile: Plan["riverTile"] = new Map();
+  const riverModel = (h: Hex, ri: number) => {
+    const [q, r] = h, before = river[ri - 1];
+    const after = river[ri + 1] ?? DIRS.map(([dq, dr]) => [q + dq, r + dr] as const).find((w) => sea.has(key(...w)));
+    const sides = [before ? dirOf(h, before) : -1, after ? dirOf(h, after) : -1].filter((x) => x >= 0);
+    if (sides.length === 1) sides.push((sides[0]! + 3) % 6);
+    const tile = joinTile("river", sides.reduce((m, x) => m | (1 << x), 0));
+    let model = tile?.model ?? "hex_water";
+    if (model === "hex_river_A" && chance(seed, q, r, 31) < 0.55) model = "hex_river_A_curvy";
+    return { model, turn: tile?.turn ?? 0, tone: (tile ? "river" : "water") as LandTone };
+  };
+  for (const [k, ri] of riverAt) if (lanes.has(k)) { const m = riverModel(river[ri]!, ri); riverTile.set(k, { model: m.model, turn: m.turn }); }
   let pieces: LandPiece[] = [];
   const file = (h: Hex, kind: TileKind) => {
     const k = key(...h);
@@ -504,15 +530,9 @@ function plan(layout: CityLayout, seed: number): Plan {
     const ri = riverAt.get(k);
     file(h, ri !== undefined ? "river" : "land");
     if (ri !== undefined) {
-      const before = river[ri - 1];
-      const after = river[ri + 1] ?? DIRS.map(([dq, dr]) => [q + dq, r + dr] as const).find((w) => sea.has(key(...w)));
-      const sides = [before ? dirOf(h, before) : -1, after ? dirOf(h, after) : -1].filter((x) => x >= 0);
-      if (sides.length === 1) sides.push((sides[0]! + 3) % 6);
-      const tile = joinTile("river", sides.reduce((m, x) => m | (1 << x), 0));
-      let model = tile?.model ?? "hex_water";
-      if (model === "hex_river_A" && chance(seed, q, r, 31) < 0.55) model = "hex_river_A_curvy";
-      put(model, h, { tone: tile ? "river" : "water", turn: tile?.turn ?? 0 });
-      riverTile.set(k, { model, turn: tile?.turn ?? 0 });
+      const { model, turn: rturn, tone } = riverModel(h, ri);
+      put(model, h, { tone, turn: rturn });
+      riverTile.set(k, { model, turn: rturn });
       if (p < 0.25 && ri > 0 && ri < river.length - 1) {
         const pos = hexPosition(q, r);
         putAt(pick(["waterplant_A", "waterplant_B", "waterlily_A"], p / 0.25), pos.x + (p - 0.12) * 1.8, pos.z + 0.15,
@@ -662,7 +682,8 @@ function plan(layout: CityLayout, seed: number): Plan {
     putAt("crate_long_A", pos.x + insetX + 0.48, pos.z + insetZ - 0.35, { scale: 1.6, turn: (shoreTurn + 2) % 6, tone: "plain", detail: true });
   }
 
-  const made: Plan = { tiles, riverTile, river, sea: [...sea.values()], moorings, offing };
+  const raised = new Set([...elev].filter(([, v]) => v > 0).map(([k]) => k));
+  const made: Plan = { tiles, riverTile, river, sea: [...sea.values()], moorings, offing, raised, radius: worldR };
   cache.set(seed, made);
   return made;
 }
@@ -805,62 +826,194 @@ export function addTrades(into: Trades, events: readonly ObserverEvent[], phases
 
 export interface PathTile { q: number; r: number; x: number; z: number; model: string; turn: number; wear: 0 | 1 | 2;
   /** The pairs of places whose path uses this hex, as trade keys. */
-  pairs: string[] }
+  pairs: string[];
+  /** A bridge over the river (its model stands on the river tile). */
+  bridge?: boolean }
+
+// ---------------------------------------------------------------- the road network
+
+/** A small binary heap of [cost, value], cheapest first. */
+class Heap<T> {
+  private a: [number, T][] = [];
+  get size() { return this.a.length; }
+  push(cost: number, v: T) {
+    const a = this.a;
+    a.push([cost, v]);
+    for (let i = a.length - 1; i > 0;) {
+      const p = (i - 1) >> 1;
+      if (a[p]![0] <= a[i]![0]) break;
+      [a[p], a[i]] = [a[i]!, a[p]!];
+      i = p;
+    }
+  }
+  pop(): [number, T] {
+    const a = this.a, top = a[0]!, last = a.pop()!;
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < a.length && a[l]![0] < a[m]![0]) m = l;
+        if (r < a.length && a[r]![0] < a[m]![0]) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i]!, a[m]!];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+/** The roads of a city: every road as a walk of hexes, and which hexes each hex is joined to. */
+export interface Network { roads: Hex[][]; next: Map<string, Set<string>>; hexes: Set<string> }
+
+
+function joinRoad(net: Network, walk: Hex[]) {
+  if (walk.length < 2) return;
+  net.roads.push(walk);
+  for (let i = 0; i < walk.length; i++) {
+    const k = key(...walk[i]!);
+    net.hexes.add(k);
+    const n = net.next.get(k) ?? net.next.set(k, new Set()).get(k)!;
+    if (i > 0) n.add(key(...walk[i - 1]!));
+    if (i < walk.length - 1) n.add(key(...walk[i + 1]!));
+  }
+}
+
+/**
+ * The cheapest road from `from` to any hex `goal` accepts, along hex edges: a turn costs a little, so a road runs
+ * straight or bends gently; it follows an existing road when one is near (so roads join at junctions instead of
+ * running side by side), keeps to the lanes, goes round hills, and crosses the river only straight over one hex
+ * (a bridge). `cost` gives a hex's price, or Infinity where no road may go.
+ */
+function roadSearch(from: Hex, goal: (k: string) => boolean, cost: (h: Hex, k: string) => number, river: ReadonlySet<string>,
+  roads: ReadonlySet<string>): Hex[] | null {
+  type State = { h: Hex; d: number }; // d: the direction it arrived in (-1 at the start)
+  const sk = (h: Hex, d: number) => `${h[0]},${h[1]},${d}`;
+  const best = new Map<string, number>([[sk(from, -1), 0]]);
+  const came = new Map<string, string | null>([[sk(from, -1), null]]);
+  const heap = new Heap<State>();
+  heap.push(0, { h: from, d: -1 });
+  let end: string | null = null;
+  while (heap.size) {
+    const [c, { h, d }] = heap.pop();
+    const here = sk(h, d);
+    if (c > (best.get(here) ?? Infinity)) continue;
+    if (d >= 0 && goal(key(...h))) { end = here; break; }
+    for (let nd = 0; nd < 6; nd++) {
+      const turn = d < 0 ? 0 : Math.min(Math.abs(nd - d), 6 - Math.abs(nd - d));
+      if (turn > 1) continue;                     // no sharp turns
+      let n: Hex = [h[0] + DIRS[nd]![0], h[1] + DIRS[nd]![1]];
+      let k = key(...n), via: Hex | null = null;
+      if (river.has(k) && !roads.has(k)) {        // over the river: straight on, one hex, onto dry land
+        via = n;
+        n = [n[0] + DIRS[nd]![0], n[1] + DIRS[nd]![1]];
+        k = key(...n);
+        if (river.has(k)) continue;
+      }
+      const w = cost(n, k) + (via ? 1 + 3 : 0);
+      if (!Number.isFinite(w)) continue;
+      const nc = c + w + 0.35 * turn;
+      const ns = sk(n, nd);
+      if (nc < (best.get(ns) ?? Infinity)) {
+        best.set(ns, nc);
+        came.set(ns, via ? `${here}|${via[0]},${via[1]}` : here);
+        heap.push(nc, { h: n, d: nd });
+      }
+    }
+  }
+  if (!end) return null;
+  const walk: Hex[] = [];
+  for (let s: string | null = end; s;) {
+    const [q, r] = s.split(",").map(Number) as [number, number];
+    walk.unshift([q, r]);
+    const back: string | null = came.get(s) ?? null;
+    if (back?.includes("|")) {
+      const [prev, via] = back.split("|") as [string, string];
+      const [vq, vr] = via.split(",").map(Number) as [number, number];
+      walk.unshift([vq, vr]);
+      s = prev;
+    } else s = back;
+  }
+  return walk;
+}
+
+const networks = new WeakMap<CityLayout, Map<number, Network>>();
+
+/**
+ * The main roads of a run's city, laid on day 0: one from the castle's door to the docks, then one from each
+ * district's gate (where its door spoke leaves its room, facing the castle) to the nearest road, so every district
+ * reaches the castle and the docks and the roads meet at junctions. A road runs on the lanes and the meadow, never
+ * through a district's room or the castle's courtyard, goes round hills when it can, and crosses the river straight
+ * over one hex, on a bridge.
+ */
+export function roadNetwork(layout: CityLayout, seed: number): Network {
+  const start = startOf(layout);
+  const cache = networks.get(start) ?? networks.set(start, new Map()).get(start)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const net: Network = { roads: [], next: new Map(), hexes: new Set() };
+  const planned = plan(start, seed), port = harbour(start, seed), R = roomOf(start);
+  const river = new Set(planned.riverTile.keys()), sea = new Set(planned.sea.map((h) => key(...h)));
+  const lane = new Set(groundTiles(start).filter((t) => t.kind === "lane").map((t) => key(t.q, t.r)));
+  const plaza = start.cells[0]!, districts = start.cells.filter((c) => c.owner !== null);
+  const docks = key(...port.docks);
+  const cost = (ends: ReadonlySet<string>) => (h: Hex, k: string): number => {
+    if (ends.has(k)) return 1;
+    if (sea.has(k) || hexDistance(0, 0, h[0], h[1]) > planned.radius - 1) return Infinity;
+    if (hexDistance(plaza.q, plaza.r, h[0], h[1]) <= CASTLE_RINGS) return Infinity; // the courtyard and its wall
+    for (const c of districts) if (hexDistance(c.q, c.r, h[0], h[1]) <= R) return Infinity; // a district's room
+    if (net.hexes.has(k)) return 0.3;
+    return (lane.has(k) ? 0.8 : 1) + (planned.raised.has(k) ? 1.5 : 0);
+  };
+  const door = gateHex(start, plaza), gate = key(...port.gate);
+  const out = roadSearch(door, (k) => k === gate, cost(new Set([key(...door), gate])), river, net.hexes);
+  if (out) joinRoad(net, [...out, port.docks]);
+  const order = [...districts].sort((a, b) => hexDistance(a.q, a.r, plaza.q, plaza.r) - hexDistance(b.q, b.r, plaza.q, plaza.r) || a.index - b.index);
+  for (const c of order) {
+    const from = gateHex(start, c), k0 = key(...from);
+    if (net.hexes.has(k0)) continue;
+    const walk = roadSearch(from, (k) => net.hexes.has(k) && !river.has(k) && k !== docks, cost(new Set([k0])), river, net.hexes);
+    if (walk) joinRoad(net, walk);
+  }
+  cache.set(seed, net);
+  return net;
+}
 
 const routes = new WeakMap<CityLayout, Map<string, Hex[] | null>>();
 
 /**
- * The hexes a path takes between two places, from the one whose name sorts first: out of one yard, along lanes and
- * meadow (preferring the avenues between districts), into the other. The gate's end is the docks.
+ * The hexes a cart takes between two places, from the one whose name sorts first: out of one yard along its door
+ * spoke, along the main roads (`roadNetwork`), and in along the other's door spoke to its yard. The gate's end is the
+ * docks. Null when the roads do not join them.
  */
 export function route(layout: CityLayout, a: string, b: string, seed = 0): Hex[] | null {
-  layout = startOf(layout); // paths join homes, the plaza and the docks: all of them stand on day-0 ground
+  layout = startOf(layout); // the districts, the castle, the docks and the roads are all there on day 0
   const cache = routes.get(layout) ?? routes.set(layout, new Map()).get(layout)!;
   const k = `${seed}:${pairKey(a, b)}`;
   if (cache.has(k)) return cache.get(k)!;
-  const stepCost = new Map<string, number>();
-  for (const t of groundTiles(layout)) {
-    if (t.kind === "lane") stepCost.set(key(t.q, t.r), 1);
-    else if (t.kind === "meadow") stepCost.set(key(t.q, t.r), 1.35);
-  }
+  const net = roadNetwork(layout, seed);
   const ends = (place: string): Hex[] | null => {
     if (place === "gate") return [harbour(layout, seed).docks, harbour(layout, seed).gate];
-    const cell: Cell | undefined = place === "plaza" ? layout.cells[0] : homeCell(layout, place);
-    return cell ? [[cell.q + YARD_HEX[0], cell.r + YARD_HEX[1]], [cell.q + DOOR_HEX[0], cell.r + DOOR_HEX[1]]] : null;
+    const cell: Cell | undefined = placeCell(layout, place);
+    return cell ? doorWay(layout, cell) : null;
   };
   const [first, second] = a < b ? [a, b] : [b, a];
   const start = ends(first), goal = ends(second);
   let found: Hex[] | null = null;
   if (start && goal) {
-    const from = start[start.length - 1]!, to = goal[goal.length - 1]!;
-    stepCost.set(key(...from), 1);
-    stepCost.set(key(...to), 1);
-    const dist = new Map<string, number>([[key(...from), 0]]);
-    const came = new Map<string, Hex | null>([[key(...from), null]]);
-    const open: Hex[] = [from];
-    while (open.length) {
-      let best = 0, bestD = dist.get(key(...open[0]!))!;
-      for (let i = 1; i < open.length; i++) {
-        const d = dist.get(key(...open[i]!))!;
-        if (d < bestD) { bestD = d; best = i; }
-      }
-      const h = open.splice(best, 1)[0]!;
-      if (h[0] === to[0] && h[1] === to[1]) break;
-      for (const [dq, dr] of DIRS) {
-        const n: Hex = [h[0] + dq, h[1] + dr], nk = key(...n);
-        const w = stepCost.get(nk);
-        if (w === undefined) continue;
-        const nd = bestD + w;
-        if (nd < (dist.get(nk) ?? Infinity)) {
-          dist.set(nk, nd);
-          came.set(nk, h);
-          open.push(n);
-        }
-      }
+    const from = key(...start[start.length - 1]!), to = key(...goal[goal.length - 1]!);
+    const came = new Map<string, string | null>([[from, null]]);
+    const queue = [from];
+    for (let i = 0; i < queue.length && !came.has(to); i++) {
+      for (const n of net.next.get(queue[i]!) ?? []) if (!came.has(n)) { came.set(n, queue[i]!); queue.push(n); }
     }
-    if (came.has(key(...to))) {
-      const walk: Hex[] = [to];
-      for (let h = came.get(key(...to)); h; h = came.get(key(...h))) walk.unshift(h);
+    if (came.has(to)) {
+      const walk: Hex[] = [];
+      for (let h: string | null = to; h; h = came.get(h) ?? null) {
+        const [q, r] = h.split(",").map(Number) as [number, number];
+        walk.unshift([q, r]);
+      }
       found = [...start.slice(0, -1), ...walk, ...goal.slice(0, -1).reverse()];
     }
   }
@@ -868,31 +1021,84 @@ export function route(layout: CityLayout, a: string, b: string, seed = 0): Hex[]
   return found;
 }
 
-/**
- * The road tiles of every path. A pair of places has a path once it has traded; more trade wears it darker. The
- * same trades and layout always give the same tiles, and more trades only ever add to them.
- */
-export function pathTiles(layout: CityLayout, trades: ReadonlyMap<string, Trade>, seed = 0): PathTile[] {
-  const sides = new Map<string, { hex: Hex; mask: number; qty: number; pairs: string[] }>();
-  const mark = (h: Hex, side: number, qty: number, pair: string) => {
-    const k = key(...h), t = sides.get(k) ?? sides.set(k, { hex: h, mask: 0, qty: 0, pairs: [] }).get(k)!;
-    if (!t.pairs.includes(pair)) t.pairs.push(pair);
-    if (side >= 0) t.mask |= 1 << side;
-    t.qty = Math.max(t.qty, qty);
+/** The bridge models a main road crosses the river on. */
+export const BRIDGES = ["building_bridge_A", "building_bridge_B"] as const;
+
+const streetLinks = new WeakMap<CityLayout, Map<number, { sides: Map<string, number>; skip: Set<string> }>>();
+
+/** Every road hex of a run's city and the sides it joins (bit i: towards DIRS[i]): the main roads, and in each
+ *  district its door spoke, its ring street and its side spokes. `skip`: joined but drawn as something else (a yard,
+ *  the docks, inside the castle). */
+export function streets(layout: CityLayout, seed: number): { sides: Map<string, number>; skip: Set<string> } {
+  const start = startOf(layout);
+  const cache = streetLinks.get(start) ?? streetLinks.set(start, new Map()).get(start)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const sides = new Map<string, number>(), skip = new Set<string>();
+  const link = (a: Hex, b: Hex) => {
+    const d = dirOf(a, b);
+    if (d < 0) return;
+    sides.set(key(...a), (sides.get(key(...a)) ?? 0) | (1 << d));
+    sides.set(key(...b), (sides.get(key(...b)) ?? 0) | (1 << ((d + 3) % 6)));
   };
-  for (const [pair, { qty }] of [...trades].sort(([x], [y]) => (x < y ? -1 : 1))) {
-    const [a, b] = pair.split("|") as [string, string];
-    const walk = route(layout, a, b, seed)?.filter((h) => !(a === "gate" || b === "gate") || h !== harbour(layout, seed).docks);
-    if (!walk) continue;
-    for (let i = 0; i < walk.length; i++) {
-      if (i > 0) mark(walk[i]!, dirOf(walk[i]!, walk[i - 1]!), qty, pair);
-      if (i < walk.length - 1) mark(walk[i]!, dirOf(walk[i]!, walk[i + 1]!), qty, pair);
+  const walk = (hexes: readonly Hex[]) => { for (let i = 1; i < hexes.length; i++) link(hexes[i - 1]!, hexes[i]!); };
+  for (const road of roadNetwork(start, seed).roads) walk(road);
+  skip.add(key(...harbour(start, seed).docks));
+  const core = start.plan?.core ?? DEFAULT_PLAN.core, R = roomOf(start);
+  for (const c of start.cells) {
+    const way = doorWay(start, c);
+    walk(way);
+    skip.add(key(...way[0]!));                    // the yard (the castle: inside its wall)
+    if (c.owner === null) continue;
+    const ring = core + 1, from = core >= 2 ? 1 : ring;
+    const around = Array.from({ length: 6 * ring }, (_, i) => {
+      const [dq, dr] = spiral(cellHexes(ring - 1) + i);
+      return slotHex(c, { dq, dr });
+    });
+    walk([...around, around[0]!]);
+    for (const d of [2, 4]) {
+      const spoke: Hex[] = [];
+      for (let k = from === 1 ? 0 : from; k <= core + 2; k++) spoke.push(slotHex(c, { dq: DIRS[d]![0] * k, dr: DIRS[d]![1] * k }));
+      walk(spoke);
     }
   }
+  const made = { sides, skip };
+  cache.set(seed, made);
+  return made;
+}
+
+/**
+ * The road tiles of the city: every street and main road, laid on day 0, each tile joining its neighbours. A road
+ * wears darker with the goods carted over it, and a hex the carts of a traded pair of places pass knows the pair.
+ * Where a road crosses the river it is a bridge. The same trades and layout always give the same tiles.
+ */
+export function pathTiles(layout: CityLayout, trades: ReadonlyMap<string, Trade>, seed = 0): PathTile[] {
+  const { sides, skip } = streets(layout, seed);
+  const used = new Map<string, { qty: number; pairs: string[] }>();
+  for (const [pair, { qty }] of [...trades].sort(([x], [y]) => (x < y ? -1 : 1))) {
+    const [a, b] = pair.split("|") as [string, string];
+    for (const h of route(layout, a, b, seed) ?? []) {
+      const u = used.get(key(...h)) ?? used.set(key(...h), { qty: 0, pairs: [] }).get(key(...h))!;
+      u.qty = Math.max(u.qty, qty);
+      if (!u.pairs.includes(pair)) u.pairs.push(pair);
+    }
+  }
+  const river = plan(startOf(layout), seed).riverTile;
   const out: PathTile[] = [];
-  for (const { hex, mask, qty, pairs } of sides.values()) {
+  for (const [k, mask] of sides) {
+    if (skip.has(k)) continue;
+    const [q, r] = k.split(",").map(Number) as [number, number];
+    const u = used.get(k), qty = u?.qty ?? 0, pairs = u?.pairs ?? [];
+    const wear = qty >= 100 ? 2 : qty >= 20 ? 1 : 0;
+    const across = [0, 1, 2].find((i) => mask === ((1 << i) | (1 << (i + 3))));
+    if (river.has(k) && across !== undefined) {
+      // The bridge's span runs along its model's z axis: turned so it runs from side `across` to the side opposite.
+      const model = BRIDGES[(q * 7 + r * 13 + 1000) % 2]!;
+      out.push({ q, r, ...hexPosition(q, r), model, turn: 1.5 - across, wear, pairs, bridge: true });
+      continue;
+    }
     const tile = joinTile("road", mask);
-    if (tile) out.push({ q: hex[0], r: hex[1], ...hexPosition(hex[0], hex[1]), ...tile, wear: qty >= 100 ? 2 : qty >= 20 ? 1 : 0, pairs });
+    if (tile) out.push({ q, r, ...hexPosition(q, r), ...tile, wear, pairs });
   }
   return out;
 }

@@ -21,6 +21,9 @@
 .city-label-annex i { display: none; }
 .city-host[data-zoom="far"] .city-label-district i { width: 5px; height: 5px; }
 .city-label-annex { color: var(--muted); border-color: transparent; background: none; }
+/* several buildings of one type on a hex: one building drawn, and how many share the hex */
+.city-label-stack { padding: 0 4px; font: 600 11px var(--serif); border-color: var(--line); background: var(--raised); }
+.city-label-stack i { display: none; }
 /* A label is its title. A commission or a trader shows the rest when pointed at or selected. */
 .city-label span, .city-host[data-zoom="far"] .city-label-plaza b { display: none; }
 .city-host[data-zoom="far"] .city-label-plaza span, .city-label-order.hot span, .city-label-trader.hot span,
@@ -69,7 +72,9 @@
 .city-key .k-grow u { width: 4px; background: var(--muted); }
 .city-key .k-grow u:nth-child(1) { height: 5px; } .city-key .k-grow u:nth-child(2) { height: 9px; }
 .city-key .k-grow u:nth-child(3) { height: 14px; }
-.city-key .k-path { height: 5px; align-self: center; background: #d9b98c; border: 1px solid var(--line); }
+.city-key .k-path { height: 5px; align-self: center; background: #8a6a4e; border: 1px solid var(--line); }
+.city-key .k-count { flex: none; padding: 0 3px; font: 600 11px var(--serif); border: 1px solid var(--line); background: var(--raised); }
+.city-key .k-landmark { width: 12px; height: 14px; align-self: center; background: var(--muted); clip-path: polygon(50% 0, 100% 35%, 100% 100%, 0 100%, 0 35%); }
 .city-key .k-cart { height: 9px; align-self: center; background: var(--muted); border-bottom: 3px dotted var(--ink); }
 .city-key .k-pawn { width: 8px; margin: 0 5px; height: 14px; background: var(--muted); border-radius: 4px 4px 1px 1px; }
 .city-card.wide { width: 264px; }

@@ -47,11 +47,23 @@ export interface Visit {
 
 export interface SeatNow { workers: number | null; money: number | null; stock: number | null }
 
+/** The castle (E10 guild_halls): its level, and while it is below level 1 the works toward it. */
+export interface CastleNow {
+  level: number;
+  bill: Record<string, number>;
+  delivered: Record<string, number>;
+  escrow: Record<string, Record<string, number>>; // by seat
+  /** The day's events changed it: "completed" (level 1 reached at this day's close) or "refunded". */
+  news: "completed" | "refunded" | null;
+}
+
 export interface DayState {
   buildings: Map<string, BuildingNow>;
   orders: OrderNow[]; // open, or closed today
   seats: Record<string, SeatNow>;
   visits: { visit: Visit; open: boolean }[]; // announced or open now
+  /** Only in a game with castle levels (guild_halls). */
+  castle?: CastleNow;
 }
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
@@ -115,6 +127,9 @@ export function dayState(input: {
   for (const v of known) if ((v.close ?? Infinity) >= last) visits.set(v.id, { visit: v, open: (v.open ?? Infinity) < last });
   const workers: Record<string, number> = {};
   let staffedToday = false;
+  const c0 = base.castle;
+  const castle: CastleNow | undefined = c0 && { level: c0.level, bill: { ...c0.bill }, delivered: { ...c0.delivered },
+    escrow: Object.fromEntries(Object.entries(c0.escrow ?? {}).map(([k, v]) => [k, { ...v }])), news: null };
 
   for (const e of events) {
     if (e.type === "building_placed" && e.seat) {
@@ -154,12 +169,22 @@ export function dayState(input: {
       if (sold) sold[e.data.good] = (sold[e.data.good] ?? 0) + e.data.qty;
     } else if (e.type === "trader_closed") {
       visits.delete(e.data.visit);
+    } else if (e.type === "castle_progressed" && castle && e.seat) {
+      const { good, qty } = e.data as { good: string; qty: number };
+      castle.delivered[good] = (castle.delivered[good] ?? 0) + qty;
+      const mine = castle.escrow[e.seat] ??= {};
+      mine[good] = (mine[good] ?? 0) + qty;
+    } else if (e.type === "castle_completed" && castle) {
+      Object.assign(castle, { level: (e.data as { level?: number }).level ?? 1, delivered: {}, escrow: {}, news: "completed" });
+    } else if (e.type === "castle_refunded" && castle) {
+      Object.assign(castle, { delivered: {}, escrow: {}, news: "refunded" });
     }
   }
 
   // A staffed workshop that made nothing in its last production phase is starved.
   const made = producers(staffedToday ? events : prev ? input.eventsBefore : input.events);
-  if (made) for (const b of buildings.values()) b.starved = b.staffed > 0 && b.type !== "house" && !made.has(b.id);
+  // A guild hall makes no goods: its staffed workers give policy-only actions (E10 guild_halls), so it is never starved.
+  if (made) for (const b of buildings.values()) b.starved = b.staffed > 0 && b.type !== "house" && b.type !== "guild hall" && !made.has(b.id);
 
   // Holdings: the exported state after the last applied phase. Before the first phase, the previous close.
   const after = applied > 0 ? snapshot.phases?.[phases[Math.min(applied, phases.length) - 1] ?? ""] : undefined;
@@ -170,5 +195,5 @@ export function dayState(input: {
     seats[seat] = { workers: workers[seat] ?? base.seats[seat]?.workers ?? null,
       money: at ? at.money : s ? s.coin - s.debt : null, stock: at ? sum(at.stock) : s ? sum(s.stock) : null };
   }
-  return { buildings, orders: [...orders.values()], seats, visits: [...visits.values()] };
+  return { buildings, orders: [...orders.values()], seats, visits: [...visits.values()], ...(castle ? { castle } : {}) };
 }

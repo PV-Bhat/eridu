@@ -77,6 +77,10 @@ export interface Carts {
   gold?(kind: "sale" | "payout" | "order", coin: number): string;
   /** The treasury wagon that carries an order's payout from the castle. Without it, payouts fly as icons. */
   wagon?: string;
+  /** A seat with several districts: the district ("seat" or "seat#k") a good leaves from, and the receiver's district
+   *  nearest to a place. Without them, every district is the seat's home. */
+  from?(seat: string, item: string): string;
+  nearest?(seat: string, near: string): string;
 }
 
 /** Where `coin` stands among `amounts` (its mid-rank, 0 to 1), in quarters: 0 small, 1, 2, 3 large. With no amounts,
@@ -151,17 +155,25 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     for (let i = 1; i < points.length; i++) upTo.push(upTo[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![2] - points[i - 1]![2]));
     return upTo;
   };
-  const wayTo = (seat: string | null, to: string | undefined | null): Particle["way"] => {
-    const points = seat && to ? carts?.way(seat, to) : null;
+  // A seat with several districts: a cart leaves from the district that makes the goods (or each in turn), and
+  // whatever arrives goes to the receiver's district nearest to where it comes from.
+  const isSeat = (place: string) => place !== "plaza" && place !== "gate";
+  const fromPlace = (seat: string, item: string) => (isSeat(seat) ? carts?.from?.(seat, item) ?? seat : seat);
+  const toPlace = (seat: string, near: string) => (isSeat(seat) ? carts?.nearest?.(seat, near) ?? seat : seat);
+  const wayTo = (seat: string | null, to: string | undefined | null, item = ""): Particle["way"] => {
+    if (!seat || !to || !carts) return undefined;
+    const from = fromPlace(seat, item), dest = toPlace(to, from);
+    const points = carts.way(from, dest);
     if (!points || points.length < 2) return undefined;
-    return { points, upTo: along(points), cart: carts!.cart(seat!, to!), horse: n };
+    return { points, upTo: along(points), cart: carts.cart(seat, to), horse: n };
   };
-  /** The same road, driven the other way: from `to` back to the seat, on the seat's own cart. */
-  const wayBack = (seat: string | null, to: string): Particle["way"] => {
-    const out = wayTo(seat, to);
-    if (!out) return undefined;
-    const points = [...out.points].reverse();
-    return { ...out, points, upTo: along(points) };
+  /** A road driven towards the seat: from `from` to the seat's district nearest to it, on the seat's own cart. */
+  const wayBack = (seat: string | null, from: string): Particle["way"] => {
+    if (!seat || !carts) return undefined;
+    const points = carts.way(toPlace(seat, from), from);
+    if (!points || points.length < 2) return undefined;
+    const back = [...points].reverse();
+    return { points: back, upTo: along(back), cart: carts.cart(seat, from), horse: n };
   };
   const gold = (kind: "sale" | "payout" | "order", coin: number) => carts?.gold?.(kind, coin) ?? "Gold_Nuggets";
   // with carts: a sale's cart waiting for its coin (by seat, visit and the action that sold), and each order's wagon
@@ -256,8 +268,8 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     const coin = item === "coin" && (kind === "transfer" || kind === "auto_gift");
     // Goods a seat sends go by cart along the path: to another seat, to the castle for an order, to the docks
     // for a trader. Coin it gives goes by a rider in its colour.
-    let way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart)
-      : kind === "escrow_in" ? wayTo(e.seat, "plaza") : kind === "sale" ? wayTo(e.seat, "gate") : undefined) : undefined;
+    let way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart, item)
+      : kind === "escrow_in" ? wayTo(e.seat, "plaza", item) : kind === "sale" ? wayTo(e.seat, "gate", item) : undefined) : undefined;
     if (way && coin && carts?.horse) way = { ...way, rider: carts.horse(e.seat!), pawn: carts.pawn?.(e.seat!) };
     if (!way && kind === "escrow_out" && qty > 0 && e.seat) way = wayBack(e.seat, "plaza");
     let told: Particle["told"];
@@ -282,11 +294,11 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       const stops: number[] = [];
       let at = "plaza";
       for (const s of w.stops) {
-        const leg = carts!.way(at, s.seat);
+        const stop = toPlace(s.seat, at), leg = carts!.way(at, stop);
         if (!leg || leg.length < 2) continue;
         points = points.length ? [...points, ...leg.slice(1)] : [...leg];
         stops.push(points.length - 1);
-        at = s.seat;
+        at = stop;
       }
       if (points.length < 2) continue;
       const upTo = along(points), total = upTo.at(-1)! || 1, coin = w.stops.reduce((x, s) => x + s.qty, 0);

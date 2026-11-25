@@ -10,6 +10,7 @@ import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition,
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
 import type { RunData } from "../src/story";
 import { conversationOf } from "../src/talk";
+import { monumentEffect } from "../src/city/cards";
 import { dayState, visitsIn } from "../src/city/state";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
@@ -1072,5 +1073,58 @@ describe("the castle's levels and the monuments (E11)", () => {
     expect(works.instances.some((i) => i.model === "building_scaffolding")).toBe(true);
     expect(works.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 2 · to level 3: 33%");
     expect(three.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 3");
+  });
+});
+
+describe("the castle's level-3 monuments and their buyers (E11)", () => {
+  // the castle rules of a `castle` game's manifest (eridu/rules.py `tables`)
+  const rules = { castle: { max_level: 3, town_hall_actions: 1, watchtower_notice: 5, great_house_equivalent: 2,
+    tavern: { price: 9, quota_per_seat: 3 }, pilgrims: { price: { bread: 7, wine: 14 }, quota_per_seat: 3 },
+    monuments: { temple: { min_contributors: 2, min_wine_contributors: 3 } } } };
+
+  it("says what each monument does with the run's own numbers (docs/e11-spec.md, sections 2 and 3)", () => {
+    expect(monumentEffect("tavern", rules, 5)).toBe("Buys up to 15 wine a day, at 9 coin each.");
+    expect(monumentEffect("temple", rules, 5)).toBe("From the day after it is built, pilgrims buy up to 15 bread and 15 wine a day, at 7 and 14 coin each.");
+    expect(monumentEffect("town hall", rules, 5)).toBe("Every agent has 1 more shared action a day.");
+    expect(monumentEffect("watchtower", rules, 5)).toBe("Trader visits are announced 5 days earlier, for each watchtower.");
+    expect(monumentEffect("great house", rules, 5)).toBe("Counts as 2 level-4 houses for its owner (workers, tax and needs), without a church.");
+    expect(monumentEffect("church", rules, 5)).toBeNull(); // the look's own line: houses can reach level 4
+    expect(MONUMENT_LOOKS.church!.does).toBe("Houses can be upgraded to level 4.");
+    expect(monumentEffect("tavern", undefined, 5)).toBeNull(); // an older manifest: the look's line stands
+  });
+
+  const sale = (seat: string, visit: string, good: string, qty: number, price: number): ObserverEvent[] => [
+    flow(seat, "policies", { cause: "sale", item: good, qty: -qty, visit }),
+    flow(seat, "policies", { cause: "sale", item: "coin", qty: qty * price, visit }),
+    event("trader_sale", "policies", seat, { visit, good, qty, price }),
+  ];
+
+  it("counts what the tavern and the pilgrims bought today, apart from the traders", () => {
+    const m = { projects: {}, built: [{ kind: "tavern", completed_day: 3, book_value: 1, contributors: [], owner: "S00" },
+      { kind: "temple", completed_day: 3, book_value: 1, contributors: [], owner: "S00" }] };
+    const s = snap({ monuments: m });
+    const events = [...sale("S00", "tavern", "wine", 4, 9), ...sale("S01", "pilgrims", "bread", 2, 7), ...sale("S01", "pilgrims", "wine", 3, 14),
+      ...sale("S00", "tavern", "wine", 1, 9)];
+    const at = (applied: number) => dayState({ day: 5, prev: s, snapshot: s, events, phases: PHASES_7, applied }).monuments!.bought;
+    expect([...at(3)]).toEqual([]); // before the policies phase
+    expect(Object.fromEntries(at(PHASES_7.length))).toEqual({ tavern: { wine: 5 }, pilgrims: { bread: 2, wine: 3 } });
+  });
+
+  it("sends goods sold to the tavern or the pilgrims to the castle's green, not to the docks", () => {
+    const seats = ["S00", "S01"], layout = extendLayout(emptyLayout(seats), []), seed = seedOf("buyers");
+    const state = dayState({ day: 0, prev: null, snapshot: snap({}), events: [], phases: PHASES_7, applied: 0 });
+    const anchors = cityAnchors(layout, state, state, seed);
+    const points = (a: string, b: string) => {
+      const list = route(layout, a, b, seed)!.map((h) => [h[0] * 2 + h[1], 0, h[1]] as const);
+      return a < b ? list : list.reverse();
+    };
+    const events = [...sale("S00", "tavern", "wine", 4, 9), ...sale("S01", "pilgrims", "bread", 2, 7), ...sale("S01", "t1", "cloth", 1, 5)];
+    const own = dayFlows(events, PHASES_7, anchors, {}, { way: points, cart: (from, to) => `${from}>${to}` }).particles.filter((p) => !p.carried);
+    expect(own.map((p) => [p.way?.cart, p.told?.text])).toEqual([
+      ["S00>plaza", "Agent-1's policy → the tavern · sells 4 wine"], ["S00>plaza", "the tavern → Agent-1 · 36 coin for 4 wine"],
+      ["S01>plaza", "Agent-2's policy → the pilgrims · sells 2 bread"], ["S01>plaza", "the pilgrims → Agent-2 · 14 coin for 2 bread"],
+      ["S01>gate", "Agent-2's policy → the docks · sells 1 cloth"], ["S01>gate", "the docks → Agent-2 · 5 coin for 1 cloth"]]);
+    // the roads they wear lead to the castle
+    expect([...addTrades(new Map(), events).keys()].sort()).toEqual(["S00|plaza", "S01|gate", "S01|plaza"]);
   });
 });

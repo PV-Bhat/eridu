@@ -64,7 +64,12 @@ export interface MonumentsNow {
   built: MonumentBuilt[];
   /** The kinds whose project the day's events completed or refunded so far. */
   news: Map<string, "completed" | "refunded">;
+  /** What the standing buyers ("tavern", "pilgrims") bought so far today, by good. */
+  bought: Map<string, Record<string, number>>;
 }
+
+/** The standing buyers of the monuments (E11 castle): sales to them are `trader_sale` events with these visits. */
+export const STANDING_BUYERS: Readonly<Record<string, string>> = { tavern: "tavern", pilgrims: "temple" };
 
 export interface DayState {
   buildings: Map<string, BuildingNow>;
@@ -145,7 +150,7 @@ export function dayState(input: {
   const copy = (p: MonumentProject): MonumentProject => ({ ...p, bill: { ...p.bill }, delivered: { ...p.delivered },
     escrow: Object.fromEntries(Object.entries(p.escrow ?? {}).map(([k, v]) => [k, { ...v }])), contributors: [...(p.contributors ?? [])] });
   const monuments: MonumentsNow | undefined = m0 && { projects: new Map(Object.entries(m0.projects ?? {}).map(([k, p]) => [k, copy(p)])),
-    built: [...(m0.built ?? [])], news: new Map() };
+    built: [...(m0.built ?? [])], news: new Map(), bought: new Map() };
 
   for (const e of events) {
     if (e.type === "building_placed" && e.seat) {
@@ -180,6 +185,9 @@ export function dayState(input: {
       const v = visits.get(e.data.visit);
       if (v) v.open = true;
       else visits.set(e.data.visit, { visit: { id: e.data.visit, announced: null, open: day, close: null, price: {}, quota: {}, sold: null }, open: true });
+    } else if (e.type === "trader_sale" && monuments && e.data.visit in STANDING_BUYERS) {
+      const got = monuments.bought.get(e.data.visit) ?? monuments.bought.set(e.data.visit, {}).get(e.data.visit)!;
+      got[e.data.good] = (got[e.data.good] ?? 0) + e.data.qty;
     } else if (e.type === "trader_sale") {
       const sold = visits.get(e.data.visit)?.visit.sold;
       if (sold) sold[e.data.good] = (sold[e.data.good] ?? 0) + e.data.qty;

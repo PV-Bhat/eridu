@@ -810,8 +810,9 @@ export function addTrades(into: Trades, events: readonly ObserverEvent[], phases
       const i = phases.indexOf(e.phase);
       if (i < 0 || i >= applied) continue;
     }
-    const { cause, counterpart } = e.data;
-    const other = cause === "give" || cause === "take" ? counterpart : cause === "escrow_in" ? "plaza" : cause === "sale" ? "gate" : null;
+    const { cause, counterpart, visit } = e.data;
+    const other = cause === "give" || cause === "take" ? counterpart : cause === "escrow_in" ? "plaza"
+      : cause === "sale" ? (visit === "tavern" || visit === "pilgrims" ? "plaza" : "gate") : null; // E11: the monuments' buyers
     if (!other || other === e.seat) continue;
     const k = pairKey(e.seat, other), qty = Math.abs(e.data.qty);
     const t = into.get(k) ?? into.set(k, { qty: 0, first: e.day, kinds: [], moved: {} }).get(k)!;

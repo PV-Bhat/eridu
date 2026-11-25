@@ -180,12 +180,12 @@ export const MONUMENT_LOOKS: Record<string, MonumentLook> = {
   "town hall": { name: "Town hall", height: 2.3, does: "One more shared action a day for every agent.",
     pieces: [{ model: RED("townhall"), scale: 1.2 }] },
   church: { name: "Church", height: 2.45, does: "Houses can be upgraded to level 4.", pieces: [{ model: RED("church"), scale: 1.5 }] },
-  temple: { name: "Temple", height: 2.6, does: "Pilgrims buy bread and wine every day.",
+  temple: { name: "Temple", height: 2.6, does: "From the day after it is built, pilgrims buy bread and wine every day.",
     pieces: [{ model: "shrine_candles", scale: 1.1 }, { model: "shrine", scale: 0.5, dx: 0.72, dz: 0.38 },
       { model: "shrine", scale: 0.5, dx: 0.3, dz: 0.8, rot: 1 }] },
-  watchtower: { name: "Watchtower", height: 1.6, does: "Trader visits are announced earlier.",
+  watchtower: { name: "Watchtower", height: 1.6, does: "Trader visits are announced earlier, for each watchtower.",
     pieces: [{ model: RED("watchtower"), scale: 1.35 }] },
-  "great house": { name: "Great house", height: 1.5, owned: true, does: "Counts as two level-4 houses for its owner.",
+  "great house": { name: "Great house", height: 1.5, owned: true, does: "Counts as two level-4 houses for its owner, without a church.",
     pieces: [{ model: "building_red", scale: 1.25 }] },
 };
 /** The monuments a settlement builds once, in the order their hexes are given; the rest are repeatable. */

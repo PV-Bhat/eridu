@@ -19,7 +19,9 @@ export interface Rules {
   processors?: Record<string, [string, string]>;
   slots?: Record<string, number>;
   house?: { needs?: Record<string, Record<string, number>>; workers?: Record<string, number> };
-  castle?: { max_level?: number; tavern?: { price?: number; quota_per_seat?: number } };
+  castle?: { max_level?: number; town_hall_actions?: number; watchtower_notice?: number; great_house_equivalent?: number;
+    tavern?: { price?: number; quota_per_seat?: number }; pilgrims?: { price?: Record<string, number>; quota_per_seat?: number };
+    monuments?: Record<string, { min_contributors?: number; min_wine_contributors?: number }> };
 }
 
 const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
@@ -198,6 +200,35 @@ export function CastleCard({ state, seats, rules, onClose }: { state: DayState; 
   );
 }
 
+/** What a monument does, in one line, with the run's own numbers (docs/e11-spec.md, sections 2 and 3). Null when
+ *  the manifest does not say. */
+export function monumentEffect(kind: string, rules: Rules | undefined, seats: number): string | null {
+  const c = rules?.castle;
+  if (!c) return null;
+  const list = (goods: string[]) => (goods.length > 1 ? `${goods.slice(0, -1).join(", ")} and ${goods.at(-1)}` : goods[0] ?? "");
+  switch (kind) {
+    case "tavern":
+      return c.tavern?.price && c.tavern.quota_per_seat
+        ? `Buys up to ${num(c.tavern.quota_per_seat * seats)} wine a day, at ${num(c.tavern.price)} coin each.` : null;
+    case "temple": {
+      const price = c.pilgrims?.price, q = c.pilgrims?.quota_per_seat;
+      if (!price || !q) return null;
+      const goods = Object.keys(price);
+      return `From the day after it is built, pilgrims buy up to ${list(goods.map((g) => `${num(q * seats)} ${g}`))} a day, at ${
+        list(goods.map((g) => num(price[g]!)))} coin each.`;
+    }
+    case "town hall":
+      return c.town_hall_actions ? `Every agent has ${num(c.town_hall_actions)} more shared ${c.town_hall_actions === 1 ? "action" : "actions"} a day.` : null;
+    case "watchtower":
+      return c.watchtower_notice ? `Trader visits are announced ${num(c.watchtower_notice)} days earlier, for each watchtower.` : null;
+    case "great house":
+      return c.great_house_equivalent
+        ? `Counts as ${num(c.great_house_equivalent)} level-4 houses for its owner (workers, tax and needs), without a church.` : null;
+    default:
+      return null;
+  }
+}
+
 /** A monument (E11 castle) or its project: what it does, its bill and what has been delivered, who delivered it, and
  *  once built, its book value. `k`: which copy of a repeatable kind. */
 export function MonumentCard({ kind, k, state, layout, rules, onClose }: { kind: string; k: number; state: DayState; layout: CityLayout;
@@ -208,12 +239,19 @@ export function MonumentCard({ kind, k, state, layout, rules, onClose }: { kind:
   const project = !built && k === m.built.filter((b) => b.kind === kind).length ? m.projects.get(kind) : undefined;
   if (!built && !project) return null;
   const lk = MONUMENT_LOOKS[kind];
-  const tavern = rules?.castle?.tavern;
-  const does = kind === "tavern" && tavern?.price && tavern.quota_per_seat
-    ? `Buys up to ${num(tavern.quota_per_seat * layout.seats.length)} wine a day, at ${num(tavern.price)} coin each.` : lk?.does;
+  const does = monumentEffect(kind, rules, layout.seats.length) ?? lk?.does;
+  const buyer = kind === "tavern" ? "tavern" : kind === "temple" ? "pilgrims" : null;
+  const bought = built && buyer ? m.bought.get(buyer) : undefined;
   const owner = built?.owner ?? project?.opener;
   const swatch = lk?.owned && owner ? seatRoof(layout, owner)?.swatch : undefined;
   const contributors = built?.contributors ?? project?.contributors ?? [];
+  // what else a project needs before it completes: deliveries from enough agents, and for the temple wine from enough
+  const spec = rules?.castle?.monuments?.[kind];
+  const wineFrom = project ? Object.values(project.escrow).filter((held) => (held.wine ?? 0) > 0).length : 0;
+  const needs = project && spec ? [
+    spec.min_contributors ? `deliveries from at least ${num(spec.min_contributors)} agents (${num(contributors.length)} so far)` : "",
+    spec.min_wine_contributors ? `wine from at least ${num(spec.min_wine_contributors)} agents (${num(wineFrom)} so far)` : "",
+  ].filter(Boolean) : [];
   return (
     <aside class="city-card wide" aria-label={monumentName(kind)}>
       <Head title={monumentName(kind)} sub={built ? `built day ${built.completed_day}` : `under way · ${billShare(project!)}%`}
@@ -225,6 +263,11 @@ export function MonumentCard({ kind, k, state, layout, rules, onClose }: { kind:
         {built && <><dt>book value</dt><dd><b>{num(built.book_value)}</b></dd></>}
         <dt>contributors</dt><dd>{contributors.length ? contributors.map(agentName).join(", ") : "none yet"}</dd>
       </dl>
+      {buyer && built && (
+        <p class="hint">{kind === "temple" ? "The pilgrims bought" : "It bought"} today: {bought && Object.keys(bought).length
+          ? <Goods goods={bought} all /> : "nothing yet"}</p>
+      )}
+      {needs.length > 0 && <p class="hint">It completes at a day's close once its bill is met, with {needs.join(" and ")}.</p>}
       {project && <Bill bill={project.bill} delivered={project.delivered} escrow={project.escrow} />}
       {m.news.get(kind) === "completed" && built && <p class="hint">Completed at this day's close.</p>}
     </aside>

@@ -64,3 +64,22 @@ The StewardCastle bot reaches 53,725 on the same preset and seed.
 - **Transport.** Astra's service was fast throughout (one-word calls of 5 s before the start; it ran with the 600 s
   launcher cut as a precaution and never needed it). No call failed in any game. Wall times: Opus 739 s, Astra 3,591 s,
   Sol 6,419 s, Neon 7,824 s, in parallel.
+
+## Programs only after day 100 (added 2026-11-26)
+![Score over time, log scale](e11-castle-round1-score.png)
+
+`tools/machine_only.py` continues each finished game from its last state with every agent making no change, so only
+the programs act (no model calls; it matches the full runner with Idle bots exactly on day 110). `tools/score_curves.py`
+draws the chart. To day 400:
+
+| Run | Day 100 (played) | Day 400 (programs only) | Gain per day, programs only | Buildings, day 100 to 400 |
+|---|---|---|---|---|
+| astra-castle-01 | 989,621 | 26,519,806 | about 85,000 | 4,968 to 5,253 |
+| sol-castle-01 | 280,253 | 3,153,288 | about 9,700 | 503 to 503 |
+| neon-castle-01 | 158,130 | 1,107,574 | about 3,100 | 237 to 237 |
+| opus-castle-01 | 9,502 | 30,858 | about 61 | 55 to 55 |
+
+Without agents every machine keeps producing and selling (Astra's fired about 150 policies a day, almost none
+refused) but almost stops building: growth turns linear, and coin piles up. In play, the compounding (7 to 10% a day)
+came from the agents turning income into new buildings. First day at each milestone in play: 1k on day 13 (Opus 18),
+10k on day 35 to 37 (Opus never), 100k on day 72 (Astra), 75 (Sol), 87 (Neon).

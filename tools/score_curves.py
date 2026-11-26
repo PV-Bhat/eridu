@@ -21,11 +21,11 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter  # noqa: 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine_only as MO  # noqa: E402
 
-# Categorical slots 1 to 5 of the validated reference palette (dataviz skill), in fixed order. With --by-model each
+# Categorical slots 1 to 6 of the validated reference palette (dataviz skill), in fixed order. With --by-model each
 # model keeps its own slot in every chart.
-COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
-MODEL_ORDER = ["astra", "sol", "neon", "hydrogen", "opus", "fable"]          # panel order
-MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4}   # colour follows the model, as in round 1
+COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+MODEL_ORDER = ["astra", "sol", "neon", "hydrogen", "fable", "opus"]          # panel order
+MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4, "fable": 5}   # colour follows the model, as in round 1
 INK, INK_2, MUTED, GRID, SURFACE, BAND = "#0b0b0b", "#52514e", "#898781", "#e6e5e0", "#fcfcfb", "#f1f0ec"
 NAMES = {"astra": "GPT-6.2 Astra", "sol": "GPT-6.2 Sol", "neon": "Gemini 4 Neon", "opus": "Claude Opus 5.5",
          "hydrogen": "Gemini 4 Hydrogen", "fable": "Claude Fable 5.2"}

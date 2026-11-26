@@ -63,3 +63,17 @@ Milestone days are the first day the score reached it; in brackets, reached only
   queue instead", before either committed a day; those journals are kept in `runs/_stopped/` (not archived). The
   queued games started at 11:56. The launcher first wrote "seed 2" into hydrogen-castle-01's `APPROVAL.txt`; the
   journal is seed 1, and the file now says so with a note.
+
+## Fable 5.2 (seed 1), added later 2026-11-26
+`fable-castle-01` (claude-fable-5-2@medium, castle, seed 1, 100 days), on the owner's "I think you just run a real
+game with fable". Audit passes; 119 wakes, all answered; 1,036 s.
+
+| Run | Day 100 | 1k | 10k | 100k | Programs only, day 400 | Failed firings | Policies per agent | Monuments |
+|---|---|---|---|---|---|---|---|---|
+| fable-castle-01 | 32,109 | 13 | 52 | (247) | 171,870 | 14.0% | 14 | market, town hall, 2 watchtowers (castle level 3) |
+
+Fable sits between Opus and Hydrogen on seed 1: it reached castle level 3 but built no church, temple or tavern, and
+wrote mostly plain actions (48 `deliver`, 17 `upgrade`; 14 `try`, 12 `if`, 6 `for`). **Cost:** 2,291,039 model
+tokens, 13.69 USD at API prices (Opus castle games: about 5.50 USD). The plan meters moved from 42% to 45% (weekly,
+all models), 22% to 28% (weekly Fable) and 14% to 32% (5-hour window); another Claude Code session on Fable ran at
+the same time, so these are upper bounds for the game.

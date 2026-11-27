@@ -90,7 +90,9 @@ def by_model(args):
     top = 10 ** math.ceil(math.log10(max(max(a.values()) for _, a, _ in data.values())) + 0.15)
     cols = 3
     rows = math.ceil(len(keys) / cols)
-    fig, axes = plt.subplots(rows, cols, figsize=(13.5, 4.1 * rows + 1.6), dpi=200, sharey=True, squeeze=False)
+    most = max(len(v) for v in groups.values())             # note lines above the busiest panel
+    fig, axes = plt.subplots(rows, cols, figsize=(13.5, (4.1 + 0.16 * most) * rows + 1.6), dpi=200, sharey=True,
+                             squeeze=False)
     fig.patch.set_facecolor(SURFACE)
     for ax in axes.flat[len(keys):]:
         ax.set_visible(False)
@@ -99,6 +101,7 @@ def by_model(args):
         style(ax, args.to, last_played, top)
         notes = []
         highest = max(groups[key], key=lambda r: data[r][1][max(data[r][1])])
+        lowest = min(groups[key], key=lambda r: data[r][1][max(data[r][1])])
         for run in sorted(groups[key], key=lambda r: data[r][2]):
             real, later, seed = data[run]
             days = [d for d in sorted(real) if real[d] >= FLOOR]
@@ -110,12 +113,13 @@ def by_model(args):
                 if m >= 1000 and math.log10(m).is_integer():
                     ax.scatter([d], [real[d]], s=26, color=colour, edgecolor=SURFACE, linewidth=1.4, zorder=4)
             above = run == highest                         # the top line's label above it, the others below theirs
-            ax.annotate(f"seed {seed}", xy=(tail[-1], later[tail[-1]]), xytext=(-4, 6 if above else -6),
-                        textcoords="offset points", ha="right", va="bottom" if above else "top", color=INK_2,
-                        fontsize=8.5)
+            if run in (highest, lowest):                    # middle lines stay unlabelled: the note above names them
+                ax.annotate(f"seed {seed}", xy=(tail[-1], later[tail[-1]]), xytext=(-4, 6 if above else -6),
+                            textcoords="offset points", ha="right", va="bottom" if above else "top", color=INK_2,
+                            fontsize=8.5)
             marks = ", ".join(f"{compact(m)} day {hit[m]}" for m in (1000, 10000, 100000) if m in hit) or "under 1k"
             notes.append(f"seed {seed}: {compact(real[max(real)])} on day {max(real)} · {marks}")
-        ax.set_title(NAMES.get(key, key), loc="left", fontsize=12, weight="bold", color=INK, pad=24)
+        ax.set_title(NAMES.get(key, key), loc="left", fontsize=12, weight="bold", color=INK, pad=10 + 11 * most)
         ax.text(0, 1.02, "\n".join(notes), transform=ax.transAxes, ha="left", va="bottom", fontsize=8, color=INK_2)
     for ax in axes[:, 0]:
         ax.set_ylabel("Score (wealth gained)", color=INK_2, labelpad=6)
@@ -130,7 +134,7 @@ def by_model(args):
                labelcolor=INK_2, handlelength=1.8, columnspacing=1.4)
     fig.text(0.045, 0.012, args.note, ha="left", va="bottom", fontsize=8.5, color=MUTED)
     fig.subplots_adjust(left=0.06, right=0.985, top=0.83 if rows > 1 else 0.74, bottom=0.08 if rows > 1 else 0.14,
-                        hspace=0.62, wspace=0.08)
+                        hspace=0.5 + 0.08 * most, wspace=0.08)
     return fig
 
 

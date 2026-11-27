@@ -77,3 +77,25 @@ wrote mostly plain actions (48 `deliver`, 17 `upgrade`; 14 `try`, 12 `if`, 6 `fo
 tokens, 13.69 USD at API prices (Opus castle games: about 5.50 USD). The plan meters moved from 42% to 45% (weekly,
 all models), 22% to 28% (weekly Fable) and 14% to 32% (5-hour window); another Claude Code session on Fable ran at
 the same time, so these are upper bounds for the game.
+
+## Sol and Neon, seeds 3 and 4 (2026-11-26/27)
+Four more games on the owner's "1 sol and 1 neon in parallel, then next 2" (seed 3 pair, then seed 4 pair; Sol
+through the 600 s Codex launcher). Every audit passes, every call was answered.
+
+| Run | Day 100 | 10k | 100k | 1M | Programs only, day 400 | Failed firings | Policies per agent |
+|---|---|---|---|---|---|---|---|
+| sol-castle-03 | 268,945 | 36 | 73 | (218) | 2,118,292 | 0.1% | 14 |
+| neon-castle-03 | 267,059 | 38 | 81 | (173) | 3,273,365 | 2.6% | 21 |
+| sol-castle-04 | 531,107 | 32 | 66 | (122) | 9,373,858 | 0.2% | 16 |
+| neon-castle-04 | 213,895 | 37 | 84 | (198) | 2,640,256 | 2.6% | 17 |
+
+With four seeds each: Sol reaches 100k on day 66 to 75 (median 71) and scores 269k to 531k; Neon reaches it on day
+81 to 87 (median 85.5) and scores 158k to 267k. Every game built all five civic monuments and repeatable copies. The
+day-100 score varies by a factor of two within a model; the milestone day varies by under 10 days, and the two
+models' 100k ranges do not overlap.
+
+## Group size check (bots)
+The StewardCastle bot (one fixed strategy) on the castle preset, seed 1, 100 days: 5 agents 53,725 (10,745 per
+agent), 10 agents 107,950 (10,795), 20 agents 216,351 (10,817). The rules scale linearly with the number of agents, so
+a change in score per agent with N in model games measures coordination, not the rules. The largest wake stayed at
+about 61k to 64k characters at every size (a fixed byte budget), so each agent sees a smaller share of a larger city.

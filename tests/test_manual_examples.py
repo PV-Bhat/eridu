@@ -18,8 +18,9 @@ def fired(events, name):
 def test_every_example_is_in_the_manual():
     text = W.manual({**W.A.SWITCHES, "machines": True, "value_first": True, "thrift": True, "compute": True,
                      "policies": 3, "sleep": True, "tags": True, "flags": True})
-    for key in ("need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2", "failing",
-                "wake_failing", "lost_races", "wake_races"):
+    for key in ("need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2",
+                "room_for_houses", "housing_starts", "house_starts",
+                "failing", "wake_failing", "lost_races", "wake_races"):
         assert W.json.dumps(X[key]) in text, key
 
 
@@ -137,7 +138,8 @@ def test_the_no_sleep_manual_shows_examples_without_sleep_or_wake_and_they_save(
     from tools.run_game import PRESETS
     sw = PRESETS["machines_awake"]
     text = W.manual(sw)
-    for key in ("one_policy_awake", "need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2"):
+    for key in ("one_policy_awake", "need_cloth", "supply_a1", "bread_duty", "no_duty", "votes", "half", "fund_a2",
+                "room_for_houses", "housing_starts", "house_starts"):
         assert W.json.dumps(X[key]) in text or W.json.dumps(X[key], separators=(",", ":")) in text, key
     for key in ("one_policy", "failing", "wake_failing"):
         assert W.json.dumps(X[key]) not in text and W.json.dumps(X[key], separators=(",", ":")) not in text, key
@@ -146,5 +148,22 @@ def test_the_no_sleep_manual_shows_examples_without_sleep_or_wake_and_they_save(
                                   A2: machine([{"name": "yes", "kind": "latch"},
                                                {"name": "votes", "kind": "computed", "expr": X["votes"]}]),
                                   A3: {"settings": {"machine": X["whole_program"]}},
-                                  A4: machine([], [X["supply_a1"]])})
+                                  A4: machine([X["room_for_houses"], X["housing_starts"]],
+                                              [X["supply_a1"], X["house_starts"]])})
     assert refused(state) == []
+
+
+def test_house_starts_housing_ladder_example_runs():
+    """E11 example 7: one for-loop policy replaces the housing ladder."""
+    state = game()
+    state["seat"][A1]["stock"]["timber"] = 50
+    state["seat"][A1]["coin"] = 50
+    state, _ = E.play_day(state, {A1: machine([X["room_for_houses"], X["housing_starts"]], [X["house_starts"]])})
+    assert refused(state) == []
+    state, events = E.play_day(state, {})
+    f = fired(events, "house_starts")[0]
+    assert f["outcome"] == "applied"
+    assert f["steps_ok"] == 4
+    assert f["loops"] == [{"path": "do[0]", "kind": "for", "passes": 4, "ended": "condition", "ended_step": "do[0]"}]
+    houses = [b for b in state["buildings"].values() if b["owner"] == A1 and b["type"] == "house"]
+    assert len(houses) == 6

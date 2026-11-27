@@ -16,7 +16,7 @@ from . import rules as R
 SWITCHES = {"policies": 0, "policy_messages": False, "tags": False, "flags": False, "sleep": False,
             "compute": False, "transfers": False, "routing": False, "bank_bonus": 0, "traders": "off",
             "groups": False, "thrift": False, "compute_price": 0, "value_first": False,
-            "machines": False, "guild_halls": False,
+            "machines": False, "guild_halls": False, "castle": False,
             "shared_actions": R.ACTIONS_PER_DAY, "policy_actions": 0}
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
@@ -48,7 +48,7 @@ DEPENDS = {"policy_messages": ("policies>=3", "tags"), "tags": ("policies>=1",),
            "transfers": ("compute",), "routing": ("compute", "sleep"), "bank_bonus": ("compute", "sleep"),
            "thrift": ("compute", "sleep", "transfers", "policies>=3"), "compute_price": ("thrift",),
            "value_first": ("thrift",), "machines": ("policies>=3", "sleep", "tags"), "policy_actions": ("machines",),
-           "guild_halls": ("machines",)}
+           "guild_halls": ("machines",), "castle": ("guild_halls",)}
 
 
 def check_switches(sw):
@@ -70,6 +70,8 @@ def check_switches(sw):
         raise ValueError("machines is true or false")
     if not isinstance(sw.get("guild_halls", False), bool):
         raise ValueError("guild_halls is true or false")
+    if not isinstance(sw.get("castle", False), bool):
+        raise ValueError("castle is true or false")
     shared = sw.get("shared_actions", R.ACTIONS_PER_DAY)
     if isinstance(shared, bool) or not isinstance(shared, int) or shared < 1:
         raise ValueError("shared_actions is a whole number of at least 1")
@@ -92,9 +94,9 @@ def check_switches(sw):
                 raise ValueError(f"switch {name} needs {need}")
 
 
-def flag_vocabulary():
+def flag_vocabulary(switches=None):
     """The finite public vocabulary of flags: a flag carries no free text (no covert channel)."""
-    return set(FLAG_WORDS) | {f"{p}-{g}" for p in FLAG_PREFIXES for g in R.TRADABLE}
+    return set(FLAG_WORDS) | {f"{p}-{g}" for p in FLAG_PREFIXES for g in R.tradable_for(switches)}
 
 
 def switches(state):
@@ -102,8 +104,14 @@ def switches(state):
 
 
 def shared_actions(state):
-    """Actions a day that manual actions and policies share (E10: the owner's 3 shared + 2 policy-only, 2026-11-24)."""
-    return switches(state).get("shared_actions", R.ACTIONS_PER_DAY)
+    """Actions a day that manual actions and policies share (E10: the owner's 3 shared + 2 policy-only, 2026-11-24).
+    A completed town hall adds +1 shared action per agent from the day after it completes."""
+    base = switches(state).get("shared_actions", R.ACTIONS_PER_DAY)
+    mons = state.get("monuments")
+    if mons and any(m["kind"] == "town hall" and m.get("completed_day", 0) < state.get("day", 0)
+                    for m in mons.get("built", ())):
+        base += R.TOWN_HALL_ACTIONS
+    return base
 
 
 def policy_actions(state):
@@ -123,9 +131,9 @@ def new_auto():
             "give_policy": {}, "wake_effort": None, "trigger": None, "policy_wake_day": None, "free_wake": False}
 
 
-def table():
+def table(switches=None):
     """The stage 3 and 4 rule values, for the fingerprint."""
-    return {"kinds": list(KINDS), "tags": list(TAGS), "flags": sorted(flag_vocabulary()),
+    return {"kinds": list(KINDS), "tags": list(TAGS), "flags": sorted(flag_vocabulary(switches)),
             "max_signals": MAX_SIGNALS, "threshold": THRESHOLD, "max_policies": MAX_POLICIES, "max_flags": MAX_FLAGS, "depth": MAX_DEPTH,
             "fanin": MAX_FANIN, "outflow": POLICY_OUTFLOW, "policy_messages": POLICY_MESSAGES,
             "effort_price": dict(EFFORT_PRICE), "grant": GRANT, "balance_cap": BALANCE_CAP, "inflow_cap": INFLOW_CAP,
@@ -145,8 +153,9 @@ def _int(v, low=0, high=R.MAX_QTY):
     return v
 
 
-def _good(v, coin=True):
-    if not isinstance(v, str) or v not in (R.TRADABLE if coin else R.GOODS):
+def _good(v, coin=True, switches=None):
+    allowed = R.tradable_for(switches) if coin else R.goods_for(switches)
+    if not isinstance(v, str) or v not in allowed:
         raise Invalid(f"unknown good {v!r}")
     return v
 
@@ -157,8 +166,8 @@ def _op(v):
     return v
 
 
-def _flag(name):
-    if not isinstance(name, str) or name not in flag_vocabulary():
+def _flag(name, switches=None):
+    if not isinstance(name, str) or name not in flag_vocabulary(switches):
         raise Invalid(f"unknown flag {name!r}: flags are busy, help, ready, need-<good>, have-<good>, "
                       "supplier-<good>")
     return name
@@ -167,6 +176,7 @@ def _flag(name):
 def validate_signals(state, seat, raw, resolve_seat):
     if not isinstance(raw, list) or len(raw) > MAX_SIGNALS:
         raise Invalid(f"signals must be a list of at most {MAX_SIGNALS}")
+    sw = switches(state)
     out, ids = [], set()
     for sig in raw:
         if not isinstance(sig, dict):
@@ -182,18 +192,18 @@ def validate_signals(state, seat, raw, resolve_seat):
             raise Invalid(f"signal {sid}: unknown kind {kind!r}")
         clean = {"id": sid, "kind": kind}
         if kind in ("stock", "settlement", "order"):
-            clean.update(good=_good(sig.get("good"), coin=False), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
+            clean.update(good=_good(sig.get("good"), coin=False, switches=sw), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "coin":                               # coin minus debt can be negative: a signed threshold
             clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), -THRESHOLD, THRESHOLD))
         elif kind == "workers":
             clean.update(op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "shortage":
-            clean.update(good=_good(sig.get("good"), coin=False))
+            clean.update(good=_good(sig.get("good"), coin=False, switches=sw))
         elif kind == "listing":
             who = resolve_seat(sig.get("seat"))
             if who not in state["seat"][seat]["subscribe"]:
                 raise Invalid(f"signal {sid}: a listing signal reads only a seat you subscribe to")
-            clean.update(seat=who, good=_good(sig.get("good")), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
+            clean.update(seat=who, good=_good(sig.get("good"), switches=sw), op=_op(sig.get("op")), n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "inbox":
             if not on(state, "tags"):
                 raise Invalid("inbox signals need tags, which are switched off")
@@ -202,13 +212,13 @@ def validate_signals(state, seat, raw, resolve_seat):
             frm = sig.get("from") or []
             if not isinstance(frm, list) or len(frm) > MAX_FANIN:
                 raise Invalid(f"signal {sid}: 'from' lists at most {MAX_FANIN} seats")
-            clean.update(tag=sig["tag"], good=_good(sig["good"]) if sig.get("good") is not None else None,
+            clean.update(tag=sig["tag"], good=_good(sig["good"], switches=sw) if sig.get("good") is not None else None,
                          **{"from": sorted({resolve_seat(s) for s in frm})}, op=_op(sig.get("op")),
                          n=_int(sig.get("n"), 0, THRESHOLD))
         elif kind == "flag":
             if not on(state, "flags"):
                 raise Invalid("flag signals need flags, which are switched off")
-            clean.update(seat=resolve_seat(sig.get("seat")), flag=_flag(sig.get("flag")))
+            clean.update(seat=resolve_seat(sig.get("seat")), flag=_flag(sig.get("flag"), sw))
         else:
             of = sig.get("of")
             if (not isinstance(of, list) or not all(isinstance(x, str) for x in of) or not 2 <= len(of) <= MAX_FANIN
@@ -266,7 +276,8 @@ def _adopt(state, ref, kind):
 
 
 def validate_policies(state, seat, raw, signals, resolve_seat):
-    if switches(state).get("policies", 0) < 3:
+    sw = switches(state)
+    if sw.get("policies", 0) < 3:
         raise Invalid("policy actions are switched off")
     if not isinstance(raw, list) or len(raw) > MAX_POLICIES:
         raise Invalid(f"policies must be a list of at most {MAX_POLICIES}")
@@ -291,20 +302,20 @@ def validate_policies(state, seat, raw, signals, resolve_seat):
         if not isinstance(do, dict):
             raise Invalid(f"policy {pid}: 'do' is one action object")
         if "give" in do:
-            act = {"give": resolve_seat(do["give"]), "good": _good(do.get("good")),
+            act = {"give": resolve_seat(do["give"]), "good": _good(do.get("good"), switches=sw),
                    "qty": _int(do.get("qty"), 1, POLICY_OUTFLOW)}
             if act["give"] == seat:
                 raise Invalid(f"policy {pid}: cannot give to yourself")
         elif do.get("fill") == "request":
             if not on(state, "tags"):
                 raise Invalid("request filling needs tags, which are switched off")
-            act = {"fill": "request", "good": _good(do.get("good")), "max": _int(do.get("max"), 1, POLICY_OUTFLOW)}
+            act = {"fill": "request", "good": _good(do.get("good"), switches=sw), "max": _int(do.get("max"), 1, POLICY_OUTFLOW)}
         elif "send" in do:
             if not on(state, "policy_messages"):
                 raise Invalid("policy messages are switched off")
             if do.get("tag") not in TAGS:
                 raise Invalid(f"policy {pid}: unknown tag")
-            act = {"send": resolve_seat(do["send"]), "tag": do["tag"], "good": _good(do.get("good")),
+            act = {"send": resolve_seat(do["send"]), "tag": do["tag"], "good": _good(do.get("good"), switches=sw),
                    "number": _int(do.get("number"), 0, THRESHOLD)}
             if act["send"] == seat:
                 raise Invalid(f"policy {pid}: cannot message yourself")

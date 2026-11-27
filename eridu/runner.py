@@ -80,7 +80,7 @@ def fingerprint(switches=None):
     here = Path(__file__).resolve().parent
     sw = {**A.SWITCHES, **(switches or {})}
     parts = [R.fingerprint(), hashlib.sha256(W.manual(sw).encode("utf-8")).hexdigest(), str(CONTRACT), W.tokenizer_id(),
-             json.dumps({"auto": A.table(), "traders": T.table(), "switches": sw}, sort_keys=True)]
+             json.dumps({"auto": A.table(sw), "traders": T.table(), "switches": sw}, sort_keys=True)]
     parts += [hashlib.sha256((here / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for name in _SOURCES]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
@@ -301,7 +301,9 @@ def decode(raw, machines=False):
             if len(found) != 1:                       # none, or two candidates: which one is the reply is unclear
                 return "unparseable"
             obj = found[0]
-        return E.scrub(obj) if isinstance(obj, dict) else "unparseable"
+        if not isinstance(obj, dict) or M._check_nesting(obj, R.MAX_REPLY_DEPTH, float("inf")):
+            return "unparseable"                      # nested deeper than any valid reply can be
+        return E.scrub(obj)
     except (ValueError, RecursionError):            # not JSON, or nested too deep to walk
         return "unparseable"
 
@@ -573,8 +575,12 @@ def runner_events(day, try_no, seats, wakes, attempt_rows, replies, system, asle
         w = wakes[seat]
         total = system + w.prompt if w.counts_manual else w.prompt      # E10: the manual does not count
         tokens, exact = W.count_tokens(total)
-        ev("wake_opened", seat, prompt_bytes=len(total.encode("utf-8")), byte_cap=R.WAKE_BYTES, tokens=tokens,
-           tokens_exact=exact, token_cap=R.WAKE_TOKENS, omitted=w.omitted, try_no=try_no)
+        prompt_bytes = len(total.encode("utf-8"))
+        world_bytes = prompt_bytes if w.world_bytes is None else w.world_bytes
+        world_tokens = tokens if w.world_tokens is None else w.world_tokens
+        ev("wake_opened", seat, prompt_bytes=prompt_bytes, byte_cap=R.WAKE_BYTES, tokens=tokens,
+           tokens_exact=exact, token_cap=R.WAKE_TOKENS, world_bytes=world_bytes, world_tokens=world_tokens,
+           omitted=w.omitted, try_no=try_no)
         accepted_steps = []
         for k, row in enumerate(attempt_rows[seat], 1):
             rec, proved, status = row[0], row[1], row[2]

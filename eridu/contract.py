@@ -27,24 +27,30 @@ def _is(value, kind):
 
 def check(value, rule, where, closed=False):
     errors = []
-    kinds = rule.get("type")
-    if kinds is not None and not any(_is(value, k) for k in ([kinds] if isinstance(kinds, str) else kinds)):
-        return [f"{where}: expected {kinds}, got {type(value).__name__}"]
-    if "enum" in rule and value not in rule["enum"]:
-        errors.append(f"{where}: {value!r} is not one of {rule['enum']}")
-    if "minimum" in rule and _is(value, "number") and value < rule["minimum"]:
-        errors.append(f"{where}: {value} is below {rule['minimum']}")
-    if isinstance(value, dict) and ("properties" in rule or "required" in rule):
-        props = rule.get("properties", {})
-        errors += [f"{where}: missing {k}" for k in rule.get("required", []) if k not in value]
-        if closed or rule.get("additionalProperties") is False:
-            errors += [f"{where}: unexpected field {k}" for k in value if k not in props]
-        for k, sub in props.items():
-            if k in value:
-                errors += check(value[k], sub, f"{where}.{k}")
-    if isinstance(value, list) and "items" in rule:
-        for i, item in enumerate(value):
-            errors += check(item, rule["items"], f"{where}[{i}]")
+    stack = [(value, rule, where, closed)]
+    while stack:
+        val, r, w, cl = stack.pop()
+        kinds = r.get("type")
+        if kinds is not None and not any(_is(val, k) for k in ([kinds] if isinstance(kinds, str) else kinds)):
+            errors.append(f"{w}: expected {kinds}, got {type(val).__name__}")
+            continue
+        if "enum" in r and val not in r["enum"]:
+            errors.append(f"{w}: {val!r} is not one of {r['enum']}")
+        if "minimum" in r and _is(val, "number") and val < r["minimum"]:
+            errors.append(f"{w}: {val} is below {r['minimum']}")
+        children = []
+        if isinstance(val, dict) and ("properties" in r or "required" in r):
+            props = r.get("properties", {})
+            errors += [f"{w}: missing {k}" for k in r.get("required", []) if k not in val]
+            if cl or r.get("additionalProperties") is False:
+                errors += [f"{w}: unexpected field {k}" for k in val if k not in props]
+            for k, sub in props.items():
+                if k in val:
+                    children.append((val[k], sub, f"{w}.{k}", False))
+        if isinstance(val, list) and "items" in r:
+            for i, item in enumerate(val):
+                children.append((item, r["items"], f"{w}[{i}]", False))
+        stack.extend(reversed(children))
     return errors
 
 

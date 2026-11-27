@@ -25,9 +25,11 @@ export function ledgerTotal(l: Ledger): number {
 }
 
 /** The view's own wealth figure for a day, recomputed from the snapshot it displays: the fourth reconciliation
- *  leg (engine = snapshot = aggregate = view). */
+ *  leg (engine = snapshot = aggregate = view). Every seat's ledger, plus what the settlement owns together: the
+ *  castle's book value (E10 guild_halls) and each finished monument's (E11 castle). */
 export function viewWealth(snap: Snapshot): number {
-  return Object.values(snap.seats).reduce((sum, s) => sum + ledgerTotal(s.ledger), 0);
+  return Object.values(snap.seats).reduce((sum, s) => sum + ledgerTotal(s.ledger), 0) + (snap.castle?.book_value ?? 0)
+    + (snap.monuments?.built ?? []).reduce((sum, m) => sum + m.book_value, 0);
 }
 
 export interface Health {
@@ -122,10 +124,15 @@ export async function health(run: Run): Promise<Health> {
   });
 
   let maxBytes = 0, byteCap = 0, maxTokens = 0, tokenCap = 0, exact = true, retries = 0, failedAttempts = 0;
+  // E11: the wake's size without the agent's own machine, which is what the caps apply to when programs are on
+  let worldBytes = 0, worldTokens = 0, sized = true;
   for (const e of events) {
     if (e.type === "wake_opened") {
       maxBytes = Math.max(maxBytes, e.data.prompt_bytes);
       maxTokens = Math.max(maxTokens, e.data.tokens);
+      if (e.data.world_bytes === undefined || e.data.world_tokens === undefined) sized = false;
+      worldBytes = Math.max(worldBytes, e.data.world_bytes ?? 0);
+      worldTokens = Math.max(worldTokens, e.data.world_tokens ?? 0);
       byteCap = e.data.byte_cap;
       tokenCap = e.data.token_cap;
       exact &&= e.data.tokens_exact;
@@ -139,12 +146,24 @@ export async function health(run: Run): Promise<Health> {
   const asleep = events.filter((e) => e.type === "day_tried").reduce(
     (n, e) => n + (e.type === "day_tried" ? ((e.data as { asleep?: string[] }).asleep ?? []).length : 0), 0);
   const wakes = count("wake_opened"), expectedWakes = m.committed_days * m.seats.length - asleep;
+  // E10: with programs on, the caps hold for the wake without the agent's own machine ("Your machine" grows as needed
+  // outside them), but `prompt_bytes` and `tokens` measure the whole wake. E11 exports record the wake's size without
+  // the machine (`world_bytes`, `world_tokens`; the whole wake when programs are off): the caps are checked on that.
+  // An older export cannot show it: a larger wake there is unproved, not failed.
+  const wakeRules = m.rules?.wake as { machines_count_manual?: boolean } | undefined;
+  const machineFree = !!m.switches?.machines && wakeRules?.machines_count_manual === false;
+  const proved = sized && wakes > 0;
+  const [bytes, toks] = proved ? [worldBytes, worldTokens] : [maxBytes, maxTokens];
+  const over = bytes > byteCap || toks > tokenCap;
+  const whole = proved && (maxBytes !== worldBytes || maxTokens !== worldTokens)
+    ? ` (with the agent's own machine: ${maxBytes} bytes and ${maxTokens} tokens, outside the caps)` : "";
   items.push({
     key: "prompt", label: "Prompt headroom",
-    status: wakes < expectedWakes ? "unproved" : maxBytes > byteCap || maxTokens > tokenCap ? "fail"
-      : !exact ? "warn" : "ok",
+    status: wakes < expectedWakes ? "unproved" : over ? (machineFree && !proved ? "unproved" : "fail") : !exact ? "warn" : "ok",
     detail: wakes < expectedWakes ? `only ${wakes} of ${expectedWakes} wakes record their size`
-      : `largest wake ${maxBytes} of ${byteCap} bytes and ${maxTokens} of ${tokenCap} tokens`
+      : `largest wake ${bytes} of ${byteCap} bytes and ${toks} of ${tokenCap} tokens${whole}`
+        + (over && machineFree && !proved ? "; with programs on, the caps leave out the agent's own machine, and the export does not "
+          + "record the wake's size without it" : "")
         + (exact ? "" : "; tokens counted as bytes (no tokenizer)"),
   });
   const attempts = count("attempt_recorded");

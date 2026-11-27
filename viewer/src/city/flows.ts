@@ -25,7 +25,7 @@
 import type { ObserverEvent } from "../events.gen";
 import { agentName } from "../names";
 import type { Anchors, Point } from "./frame";
-import { idHash } from "./looks";
+import { idHash, MONUMENT_LOOKS, monumentName } from "./looks";
 
 export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
   | "payout" | "sale";
@@ -70,7 +70,7 @@ export const showsIcon = (p: Particle): boolean => !p.way;
 export interface Carts {
   way(from: string, to: string): Point[] | null; // `to`: a seat, "plaza" or "gate"
   cart(seat: string, to: string): string;
-  /** A seat's riding horse (coin gifts), and the pawn that rides it. Without a horse, coin gifts go by cart like goods. */
+  /** A seat's riding horse (coin gifts), and the agent's meeple that rides it. Without a horse, coin gifts go by cart like goods. */
   horse?(seat: string): string;
   pawn?(seat: string): string;
   /** The gold model for an amount of coin: a sale's, one contributor's payout, or an order's whole payout. */
@@ -110,6 +110,17 @@ export interface DayFlows {
 
 /** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
 export const SETTLE = 0.9;
+
+// The monuments' standing buyers (E11 castle): the tavern buys wine and the temple's pilgrims buy bread and wine. Their
+// sales go to the castle's green, where the monuments stand, not to the docks.
+const standing = (visit: string) => visit === "tavern" || visit === "pilgrims";
+const buyerName = (visit: string | null | undefined) => visit === "tavern" ? "the tavern" : visit === "pilgrims" ? "the pilgrims" : "the docks";
+
+// What a delivery to the castle is for: one of its orders, its next level ("castle"), or a monument (E11).
+const forWhat = (order: string | null | undefined) => order === "castle" ? "for the castle's next level"
+  : order && MONUMENT_LOOKS[order] ? `for the ${monumentName(order).toLowerCase()}` : `for order ${order ?? "?"}`;
+const unfinished = (order: string | null | undefined) => order === "castle" ? "the castle's works were not finished"
+  : order && MONUMENT_LOOKS[order] ? `the ${monumentName(order).toLowerCase()} was not finished` : `order ${order ?? "?"} expired`;
 
 /** How many phases have happened at a clock value (0 to the number of phases): a phase counts once it has settled. */
 export const appliedAt = (clock: number, phaseCount: number): number =>
@@ -205,7 +216,8 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       hub = to && { key: counterpart!, at: to };
     } else if (cause === "sale") {
       kind = cause;
-      hub = { key: `visit:${visit}`, at: (visit && anchors.stall.get(visit)) || anchors.gate };
+      hub = visit && standing(visit) ? { key: "plaza", at: anchors.plaza }
+        : { key: `visit:${visit}`, at: (visit && anchors.stall.get(visit)) || anchors.gate };
       ends = home && (qty < 0 ? [home, hub.at] : [hub.at, home]);
     } else if (cause === "escrow_in" || cause === "escrow_out" || cause === "payout") {
       kind = cause;
@@ -238,6 +250,7 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     // With carts, what comes back travels the roads too: a sale's coin on the cart that took the goods, an order's
     // payout on the treasury wagon (built after the loop), goods an expired order returns on the agent's own cart.
     const saleKey = `${phase}|${e.seat}|${visit ?? ""}|${e.cause_eid ?? ""}`;
+    const market = visit && standing(visit) ? "plaza" : "gate", buyer = buyerName(visit);
     if (carts && kind === "sale" && qty > 0 && e.seat) {
       const goods = saleCarts.get(saleKey);
       if (goods?.way) {
@@ -245,16 +258,16 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
         saleCarts.delete(saleKey);
         const points = [...goods.way.points].reverse();
         goods.back = { kind, item, qty, from, to, lift, way: { ...goods.way, points, upTo: along(points), loads: [{ from: 0, model: gold("sale", qty) }] },
-          told: { ...goods.told!, text: `the docks → ${agentName(e.seat)} · ${qty.toLocaleString("en")} coin for ${goods.qty.toLocaleString("en")} ${goods.item}`,
-            from: "gate", to: e.seat } };
+          told: { ...goods.told!, text: `${buyer} → ${agentName(e.seat)} · ${qty.toLocaleString("en")} coin for ${goods.qty.toLocaleString("en")} ${goods.item}`,
+            from: market, to: e.seat } };
         ribbon();
         continue;
       }
-      const back = wayBack(e.seat, "gate");
+      const back = wayBack(e.seat, market);
       if (back) {
         back.loads = [{ from: 0, model: gold("sale", qty) }];
-        perPhase[phase]!.push({ kind, item, qty, from, to, lift, way: back, told: { text: `the docks → ${agentName(e.seat)} · ${
-          qty.toLocaleString("en")} coin from a sale`, from: "gate", to: e.seat, phase: e.phase, by, visit: visit ?? undefined } });
+        perPhase[phase]!.push({ kind, item, qty, from, to, lift, way: back, told: { text: `${buyer} → ${agentName(e.seat)} · ${
+          qty.toLocaleString("en")} coin from a sale`, from: market, to: e.seat, phase: e.phase, by, visit: visit ?? undefined } });
         ribbon();
         continue;
       }
@@ -269,16 +282,16 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
     // Goods a seat sends go by cart along the path: to another seat, to the castle for an order, to the docks
     // for a trader. Coin it gives goes by a rider in its colour.
     let way = qty < 0 && e.seat ? (kind === "transfer" || kind === "auto_gift" ? wayTo(e.seat, counterpart, item)
-      : kind === "escrow_in" ? wayTo(e.seat, "plaza", item) : kind === "sale" ? wayTo(e.seat, "gate", item) : undefined) : undefined;
+      : kind === "escrow_in" ? wayTo(e.seat, "plaza", item) : kind === "sale" ? wayTo(e.seat, market, item) : undefined) : undefined;
     if (way && coin && carts?.horse) way = { ...way, rider: carts.horse(e.seat!), pawn: carts.pawn?.(e.seat!) };
     if (!way && kind === "escrow_out" && qty > 0 && e.seat) way = wayBack(e.seat, "plaza");
     let told: Particle["told"];
     if (way && e.seat) {
       const amount = `${Math.abs(qty).toLocaleString("en")} ${item}`;
       const sender = `${agentName(e.seat)}${by === "policy" ? "'s policy" : ""}`;
-      told = kind === "sale" ? { text: `${sender} → the docks · sells ${amount}`, from: e.seat, to: "gate", phase: e.phase, by, visit: visit ?? undefined }
-        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} for order ${order ?? "?"}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
-        : kind === "escrow_out" ? { text: `the castle → ${agentName(e.seat)} · returns ${amount} (order ${order ?? "?"} expired)`, from: "plaza", to: e.seat, phase: e.phase, by: "agent", order: order ?? undefined }
+      told = kind === "sale" ? { text: `${sender} → ${buyer} · sells ${amount}`, from: e.seat, to: market, phase: e.phase, by, visit: visit ?? undefined }
+        : kind === "escrow_in" ? { text: `${sender} → the castle · ${amount} ${forWhat(order)}`, from: e.seat, to: "plaza", phase: e.phase, by, order: order ?? undefined }
+        : kind === "escrow_out" ? { text: `the castle → ${agentName(e.seat)} · returns ${amount} (${unfinished(order)})`, from: "plaza", to: e.seat, phase: e.phase, by: "agent", order: order ?? undefined }
         : { text: `${sender} → ${agentName(counterpart ?? "?")} · ${amount}`, from: e.seat, to: counterpart ?? "?", phase: e.phase, by };
     }
     const flow: Pending = { kind, item, qty: Math.abs(qty), from, to, lift, way, told };

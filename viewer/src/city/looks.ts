@@ -6,19 +6,21 @@ export type BuildingKind = "house" | "processor" | "extractor" | "unknown";
 export type Gain = readonly [number, number, number];
 
 /** One model of a building, placed on the building's hex. */
-export interface Piece { model: string; scale: number; dx?: number; dy?: number; dz?: number; rot?: number; gain?: Gain }
+export interface Piece { model: string; scale: number; dx?: number; dy?: number; dz?: number; rot?: number; gain?: Gain;
+  /** Drawn at every zoom like the first piece (a monument's columns), not only zoomed in. */
+  keep?: boolean }
 
 /** The ways one level of a building may look. A building picks one from its ID and keeps it for the run. */
 export type Variants = readonly (readonly Piece[])[];
 
 export interface Look {
   kind: BuildingKind;
-  /** The looks for levels 1, 2 and 3. A higher level is a bigger model, or one more prop beside it. */
-  levels: readonly [Variants, Variants, Variants];
+  /** The looks for levels 1, 2 and 3 (houses: and 4). A higher level is a bigger model, or one more prop beside it. */
+  levels: readonly Variants[];
   /** How many sixths of a turn the building may take (1: it always faces the front). */
   turns: readonly number[];
   /** The height of each level's building, in world units: where its flows start and end. */
-  height: readonly [number, number, number];
+  height: readonly number[];
 }
 
 // The pack has each roofed building in four roof colours. A seat builds in one of them (`roofOf`). The tables name
@@ -44,7 +46,8 @@ const SPOTS: readonly (readonly [number, number])[] = [[0.7, 0.32], [0.28, 0.72]
 const props = (model: string, scale: number, n: number, gain?: Gain): Piece[] =>
   SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i, ...(gain ? { gain } : {}) }));
 
-/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels. */
+/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels
+ *  (`first`: how many props it has at level 1). */
 function workshop(
   model: string,
   tall: number,
@@ -53,10 +56,11 @@ function workshop(
   dy = 0,
   sizes: readonly [number, number, number] = [0.98, 1.16, 1.35],
   propGain?: Gain,
+  first = 0,
 ): Look {
   const level = (i: number): Piece[] => [
     { model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.1 * i, dz: -0.1 * i },
-    ...props(prop, propScale, i, propGain),
+    ...props(prop, propScale, i + first, propGain),
   ];
   return {
     kind: "processor",
@@ -72,24 +76,38 @@ function ground(pieces: readonly Piece[], prop: string, propScale: number, tall:
   return { kind: "extractor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0], height: [tall, tall, tall] };
 }
 
+/** Barrels are wine: its piles, its carts and the winery. */
+export const WINE_CASK = "barrel";
+
+const SANDSTONE: Gain = [2.1, 1.6, 0.85]; // the Halloween pack's grey stone, warmed to sandstone
 const FLAX: Gain = [0.28, 0.98, 3.2]; // pulls the grain field's gold towards rich cerulean-teal flax
 const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracotta clay
 
+// A stone garden wall on a hex edge (`fence_stone_straight` stands on edge 3): the front edges face the camera.
+const WALL = (edge: number): Piece => ({ model: "fence_stone_straight", scale: 0.96, rot: (((3 - edge + 6) % 6) * 2) / 3 });
+
 const LOOKS: Record<string, Look> = {
-  // Houses vary so a street feels lived-in. Every level-2 house is clearly larger than every level-1 house,
-  // and every level-3 house is clearly larger than every level-2 house. (The church is a landmark a district earns.)
+  // Houses vary so a street feels lived-in, and each level is clearly larger than the one below: one small home, one
+  // bigger home, a home with an annex (level 3), and a manor with a turret, a wing and a garden wall (level 4, games
+  // with the castle, once the church stands). No house is the tavern (a monument) and none has a barrel (wine).
   house: {
     kind: "house",
     turns: [0, 1, 2, 3, 4, 5],
-    height: [1.25, 1.65, 1.98],
+    height: [1.25, 1.65, 1.85, 2.25],
     levels: [
       [[{ model: RED("home_A"), scale: 1.25 }], [{ model: RED("home_B"), scale: 0.98 }]],
+      [[{ model: RED("home_B"), scale: 1.32 }], [{ model: RED("home_A"), scale: 1.6 }]],
       [
-        [{ model: RED("home_B"), scale: 1.32 }, { model: "barrel", scale: 1.7, dx: 0.65, dz: 0.4 }],
-        [{ model: RED("tavern"), scale: 1.08 }],
+        [{ model: RED("home_B"), scale: 1.4, dx: -0.2, dz: -0.22 }, { model: RED("home_A"), scale: 0.95, dx: 0.56, dz: 0.42, rot: 1 },
+          { model: "trough_long", scale: 1.8, dx: -0.42, dz: 0.66, rot: 1 }],
+        [{ model: RED("home_A"), scale: 1.55, dx: -0.12, dz: -0.24 }, { model: RED("home_B"), scale: 1.0, dx: 0.62, dz: 0.3, rot: 3 },
+          { model: "haybale", scale: 1.7, dx: -0.5, dz: 0.66, rot: 1 }],
       ],
       [
-        [{ model: RED("tavern"), scale: 1.38 }, { model: "trough", scale: 1.9, dx: 0.68, dz: 0.35 }],
+        [{ model: RED("home_B"), scale: 1.5, dx: -0.12, dz: -0.3 }, { model: RED("tower_A"), scale: 0.6, dx: -0.7, dz: 0.3 },
+          { model: RED("home_A"), scale: 1.0, dx: 0.62, dz: 0.2, rot: 3 }, WALL(0), WALL(1)],
+        [{ model: RED("home_A"), scale: 1.7, dx: -0.1, dz: -0.28 }, { model: RED("tower_A"), scale: 0.6, dx: 0.55, dz: -0.55 },
+          { model: RED("home_B"), scale: 1.05, dx: -0.62, dz: 0.4, rot: 1 }, WALL(0), WALL(1)],
       ],
     ],
   },
@@ -97,11 +115,15 @@ const LOOKS: Record<string, Look> = {
   weavery: workshop(RED("watermill"), 1.5, "crate_long_A", 1.55, 0.3),
   kiln: workshop(RED("blacksmith"), 1.05, "resource_stone", 1.15, 0, [0.98, 1.16, 1.35], TERRACOTTA),
   joinery: workshop(RED("workshop"), 1.15, "resource_lumber", 1.3, 0, [0.82, 0.98, 1.14]),
+  // E11 castle: the winery, the joinery's workshop with barrels of wine beside it at every level (so it never reads
+  // as a joinery), one more barrel each level.
+  winery: workshop(RED("workshop"), 1.15, WINE_CASK, 1.8, 0, [0.82, 0.98, 1.14], undefined, 1),
   // E10 guild_halls: the guild hall, a barracks in the seat's colour (no other building or landmark uses it). Its
   // staffed workers give its owner policy-only actions the next day.
   "guild hall": workshop(RED("barracks"), 1.64, "crate_A_big", 1.2, 0, [0.86, 1.0, 1.14]),
   farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.8, 0.4),
-  "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "barrel", 1.85, 0.4),
+  // flax sheaves: haybales pulled to the field's blue-green
+  "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "haybale", 1.8, 0.4, FLAX),
   "clay pit": {
     kind: "extractor",
     turns: [0, 1, 5],
@@ -138,13 +160,49 @@ const WELL: Piece[] = [{ model: RED("well"), scale: 1.4 }];
 /** The landmarks a district earns (`earned` in layout.ts): each takes a whole hex, larger than any house, in the
  *  seat's roof colour. `height`: where a label stands over it. */
 export const LANDMARK_LOOKS: Record<string, { pieces: readonly Piece[]; height: number; name: string; why: string }> = {
+  // An inn with a pavilion for its guests: the pack's tavern carries a barrel, and barrels are wine.
   tavern: { name: "Tavern", why: "its first level-3 house", height: 2.3, pieces: [
-    { model: RED("tavern"), scale: 1.62 }, { model: "barrel", scale: 1.8, dx: 0.74, dz: 0.36 }, { model: "barrel", scale: 1.6, dx: 0.56, dz: 0.66 },
+    { model: RED("home_B"), scale: 1.55, dx: -0.2, dz: -0.25 }, { model: RED("tent"), scale: 0.62, dx: 0.5, dz: 0.45 },
     { model: "trough_long", scale: 1.9, dx: -0.62, dz: 0.62, rot: 1 }] },
   market: { name: "Market", why: "a workshop of every kind", height: 1.2, pieces: [{ model: RED("market"), scale: 1.06 }] },
   townhall: { name: "Town hall", why: "at least half its buildings at level 3", height: 2.3, pieces: [{ model: RED("townhall"), scale: 1.18 }] },
   church: { name: "Church", why: "ten level-3 houses", height: 2.45, pieces: [{ model: RED("church"), scale: 1.46 }] },
 };
+
+/** A monument's look (E11 castle), on its own hex on the castle's green (`monumentHexes` in land.ts). Civic
+ *  monuments are the settlement's, red like the castle; a great house is its owner's, a board-game toy house in its
+ *  colour. `height`: where its label stands. `does`: its effect in one line (docs/e11-spec.md, sections 2 and 3). */
+export interface MonumentLook { name: string; pieces: readonly Piece[]; height: number; owned?: boolean; does: string;
+  /** Its front faces the camera, not the castle (a front that carries the look: the temple's columns). */
+  showsFront?: boolean }
+export const MONUMENT_LOOKS: Record<string, MonumentLook> = {
+  market: { name: "Market", height: 1.3, does: "Trades between agents (give, take, fill) cost no action.",
+    pieces: [{ model: RED("market"), scale: 1.12 }, { model: "crate_A_big", scale: 1.3, dx: 0.62, dz: 0.55 }, { model: "sack", scale: 2.1, dx: 0.2, dz: 0.8 }] },
+  // The pack's tavern, with its great barrel and barrels beside it: the one place wine goes besides the yards.
+  tavern: { name: "Tavern", height: 2.1, does: "Buys wine every day, at a fixed price.",
+    pieces: [{ model: RED("tavern"), scale: 1.3 }, { model: WINE_CASK, scale: 1.9, dx: 0.72, dz: 0.4 },
+      { model: WINE_CASK, scale: 1.7, dx: 0.5, dz: 0.72, rot: 1 }] },
+  "town hall": { name: "Town hall", height: 2.3, does: "One more shared action a day for every agent.",
+    pieces: [{ model: RED("townhall"), scale: 1.2 }] },
+  church: { name: "Church", height: 2.45, does: "Houses can be upgraded to level 4.", pieces: [{ model: RED("church"), scale: 1.5 }] },
+  // The temple: the pack's columned hall with its pediment and tiled roof, the candle shrine before it as its altar,
+  // candles and lanterns at its steps. The Halloween stone is a cold grey: warmed to a pale sandstone, so it reads as
+  // a temple, not a crypt.
+  temple: { name: "Temple", height: 2.1, showsFront: true, does: "From the day after it is built, pilgrims buy bread and wine every day.",
+    pieces: [
+      { model: "crypt", scale: 0.21, dz: -0.12, gain: SANDSTONE },
+      { model: "shrine_candles", scale: 0.42, dz: 0.78, gain: SANDSTONE, keep: true },
+      { model: "candle_triple", scale: 0.8, dx: -0.42, dz: 0.82 }, { model: "candle_triple", scale: 0.8, dx: 0.42, dz: 0.82, rot: 2 },
+      { model: "lantern_standing", scale: 0.75, dx: -0.78, dz: 0.62 }, { model: "lantern_standing", scale: 0.75, dx: 0.78, dz: 0.62 },
+    ] },
+  watchtower: { name: "Watchtower", height: 1.6, does: "Trader visits are announced earlier, for each watchtower.",
+    pieces: [{ model: RED("watchtower"), scale: 1.35 }] },
+  "great house": { name: "Great house", height: 1.5, owned: true, does: "Counts as two level-4 houses for its owner, without a church.",
+    pieces: [{ model: "building_red", scale: 1.25 }] },
+};
+/** The monuments a settlement builds once, in the order their hexes are given; the rest are repeatable. */
+export const CIVIC: readonly string[] = ["market", "tavern", "town hall", "church", "temple"];
+export const monumentName = (kind: string): string => MONUMENT_LOOKS[kind]?.name ?? typeName(kind);
 
 /** The town's own ground under its core and workshops: a dirt plot on the grass. (The pack's `hex_transition` is a
  *  tile from grass to snow, on its winter texture: not a town's ground.) */
@@ -152,7 +210,7 @@ export const TOWN_GROUND = "building_dirt";
 /** What fills a town hex no building stands on (`decorate` in frame.ts). */
 export const DECOR = {
   well: RED("well"), shrine: RED("shrine"), cart: "cart", haybale: "haybale", fence: "fence_wood_straight",
-  gate: "fence_wood_straight_gate", barrel: "barrel", crate: "crate_A_big", trough: "trough_long", bucket: "bucket_water",
+  gate: "fence_wood_straight_gate", crate: "crate_A_big", crate2: "crate_B_big", trough: "trough_long", bucket: "bucket_water",
   sack: "sack", wheelbarrow: "wheelbarrow", trees: ["tree_single_A", "tree_single_B"],
 } as const;
 const UNKNOWN: Look = { kind: "unknown", levels: [[WELL], [WELL], [WELL]], turns: [0], height: [1.2, 1.2, 1.2] };
@@ -166,7 +224,7 @@ export function idHash(id: string): number {
 
 /** The pieces of one building at a level, and its turn in sixths. The same ID always gives the same answer. */
 export function buildingLook(type: string, levelTier: number, id: string): { pieces: readonly Piece[]; turn: number } {
-  const lk = look(type), variants = lk.levels[levelTier]!, h = idHash(id);
+  const lk = look(type), variants = lk.levels[Math.min(levelTier, lk.levels.length - 1)]!, h = idHash(id);
   return { pieces: variants[h % variants.length]!, turn: lk.turns[(h >>> 8) % lk.turns.length]! };
 }
 
@@ -194,8 +252,13 @@ export const DOCKS_MODEL = RED("docks");
 export const SHIPYARD_MODEL = RED("shipyard");
 export const WATCHTOWER_MODEL = RED("watchtower");
 export const SHIP_MODEL = "ship"; // every trader's ship is the plain one, so a ship never reads as a seat's
-export const PAWN_MODEL = (roof: Roof) => `unit_${roof}_full`; // the agent
-export const BANNER_MODEL = (roof: Roof) => `banner_${roof}_full`; // district heraldic banner behind the agent pawn
+// The agent and its district's pieces (KayKit Board Game Bits), in the board-game colour that is its roof colour. A
+// fifth seat shares a colour with a far district, and the pieces take its roof's shade as their tint, as its roofs do.
+export const MEEPLE_MODEL = (roof: Roof) => `meeple_${roof}`; // the agent
+export const MEEPLE_TALL = 1.24; // the meeple model's height, in its own units
+export const FLAG_MODEL = (roof: Roof) => `flag_A_${roof}`;
+export const TOKEN_MODEL = (roof: Roof) => `token_${roof}`;
+export const STAND_MODEL = (roof: Roof) => `playerstand_${roof}`; // the agent stands on it while awake
 export const CART_OF = (roof: Roof) => `cart_${roof}_accent`; // goods on the way, in the sender's colour
 export const MERCHANT_CART = "cart_merchant"; // goods on the way to a trader
 export const HORSES = ["horse_A", "horse_B", "horse_C"] as const;
@@ -227,7 +290,7 @@ export const CART_MODEL = "wheelbarrow";
 export const PLAZA_PROPS = ["tent", "pallet", "flag_red"] as const;
 export const MARKET_TENT = "building_tent_blue"; // a docked trader's market on the shore: blue, a visitor's colour
 /** Quiet dressing beside a workshop: decoration only. */
-export const DRESSING_MODELS = ["sack", "barrel"] as const;
+export const DRESSING_MODELS = [{ model: "sack", scale: 2.3 }, { model: "wheelbarrow", scale: 1.7 }] as const;
 
 /** The land around the settlement (`land.ts`), and the coast, slope, road and river tiles in every shape. */
 const LETTERS = "ABCDEFGHIJKLM".split("");
@@ -294,8 +357,10 @@ export const NATURE = {
 } satisfies Record<string, readonly NatureLook[]>;
 export const NATURE_MODELS = Object.values(NATURE).flat().map((n) => n.model);
 
-/** A stockpile model: its scale, and how far to raise it so it stands on the ground. */
-export interface PileLook { model: string; scale: number; lift?: number }
+/** A stockpile model: its scale, and how far to raise it so it stands on the ground. `copies`: where each copy of the
+ *  model stands, in its own units (one, in the middle, by default). */
+export interface PileLook { model: string; scale: number; lift?: number; copies?: readonly (readonly [number, number, number])[] }
+const CASKS: readonly (readonly [number, number, number])[] = [[-0.105, 0, -0.06], [0.105, 0, -0.06], [0, 0, 0.12]]; // three on the ground
 
 /**
  * Stockpiles (KayKit Resource Bits): the model for a small, a medium and a large pile of each good. The pack has no
@@ -310,6 +375,8 @@ export const PILES: Record<string, readonly [PileLook, PileLook, PileLook]> = {
   cloth: [{ model: "Textiles_A", scale: 0.7 }, { model: "Textiles_Stack_Small", scale: 0.46, lift: 0.04 }, { model: "Textiles_Stack_Large_Colored", scale: 0.6, lift: 0.04 }],
   bricks: [{ model: "Copper_Bars_Stack_Small", scale: 0.75 }, { model: "Copper_Bars_Stack_Medium", scale: 0.75 }, { model: "Copper_Bars_Stack_Large", scale: 0.6 }],
   furniture: [{ model: "Wood_Planks_Stack_Small", scale: 0.5 }, { model: "Wood_Planks_Stack_Medium", scale: 0.52 }, { model: "Wood_Planks_Stack_Large", scale: 0.6 }],
+  wine: [{ model: WINE_CASK, scale: 2.4 }, { model: WINE_CASK, scale: 2.1, copies: CASKS },
+    { model: WINE_CASK, scale: 2.1, copies: [...CASKS, [0, 0.212, 0]] }],
   coin: [{ model: "Gold_Nuggets", scale: 0.6, lift: 0.03 }, { model: "Gold_Bars_Stack_Small", scale: 0.75 }, { model: "Gold_Bars_Stack_Medium", scale: 0.75 }],
 };
 /** Goods whose pile carries the good's icon, because its model does not show the good. */
@@ -323,10 +390,11 @@ export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
   TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
   SHIP_MODEL, ...Object.values(SITE_MODELS), SCAFFOLD_MODEL, ...CRATE_MODELS,
-  ...ROOFS.map(PAWN_MODEL), ...ROOFS.map(BANNER_MODEL), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
+  ...ROOFS.flatMap((r) => [MEEPLE_MODEL(r), FLAG_MODEL(r), TOKEN_MODEL(r), STAND_MODEL(r)]), ...ROOFS.map(CART_OF), MERCHANT_CART, ...HORSES,
   ...ROOFS.map(HORSE_OF), HORSE_SADDLE, SACK_MODEL, NUGGET_MODEL, TREASURY_WAGON, ...GOLD,
-  FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS,
+  FENCE_MODEL, STONE_FENCE_MODEL, CART_MODEL, ...PLAZA_PROPS, ...DRESSING_MODELS.map((d) => d.model),
   ...Object.values(LANDMARK_LOOKS).flatMap((l) => l.pieces.flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
+  ...Object.values(MONUMENT_LOOKS).flatMap((l) => l.pieces.flatMap((p) => (l.owned ? ROOFS.map((roof) => inRoof(p.model, roof)) : [p.model]))),
   TOWN_GROUND, ...Object.values(CASTLE_L1), ...Object.values(DECOR).flat().flatMap((m) => ROOFS.map((roof) => inRoof(m, roof))),
   ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),

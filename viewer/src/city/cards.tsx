@@ -5,10 +5,10 @@
 import type { ObserverEvent } from "../events.gen";
 import { GoodIcon } from "../icons";
 import { agentName } from "../names";
-import { seatRoof, type HexInfo } from "./frame";
+import { billShare, seatRoof, type HexInfo } from "./frame";
 import { pairOf, type Trade } from "./land";
 import type { CityLayout } from "./layout";
-import { look, typeName } from "./looks";
+import { look, MONUMENT_LOOKS, monumentName, typeName } from "./looks";
 import { toWhom, type Speech } from "./speech";
 import { buildingStatus, type DayState } from "./state";
 import type { Snapshot } from "../types";
@@ -19,6 +19,9 @@ export interface Rules {
   processors?: Record<string, [string, string]>;
   slots?: Record<string, number>;
   house?: { needs?: Record<string, Record<string, number>>; workers?: Record<string, number> };
+  castle?: { max_level?: number; town_hall_actions?: number; watchtower_notice?: number; great_house_equivalent?: number;
+    tavern?: { price?: number; quota_per_seat?: number }; pilgrims?: { price?: Record<string, number>; quota_per_seat?: number };
+    monuments?: Record<string, { min_contributors?: number; min_wine_contributors?: number }> };
 }
 
 const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
@@ -141,34 +144,132 @@ export function HexCard({ hex, state, layout, rules, events, eventsBefore, phase
   );
 }
 
-/** The castle (E10 guild_halls): its level, and the works toward level 1: what it needs, in all and per agent, what
- *  has been delivered, and who delivered it. */
-export function CastleCard({ state, seats, onClose }: { state: DayState; seats: readonly string[]; onClose: () => void }) {
+/** What each castle level unlocks (E10 guild_halls, E11 castle). */
+const UNLOCKS: Record<number, string> = {
+  1: "guild halls can be built",
+  2: "wineries, the market and the tavern",
+  3: "the town hall, church, temple, watchtowers and great houses",
+};
+
+/** A bill and what has been delivered toward it, good by good, and what each agent has delivered. */
+function Bill({ bill, delivered, escrow }: { bill: Record<string, number>; delivered: Record<string, number>;
+  escrow: Record<string, Record<string, number>> }) {
+  const goods = Object.keys(bill).sort();
+  return (
+    <>
+      <ul class="rows">
+        {goods.map((g) => <li><GoodIcon good={g} size={18} /><b>{num(delivered[g] ?? 0)}</b><span>of {num(bill[g]!)}</span></li>)}
+      </ul>
+      {Object.keys(escrow).length > 0 && (
+        <ul class="rows">
+          {Object.entries(escrow).sort(([a], [b]) => (a < b ? -1 : 1)).map(([seat, held]) => (
+            <li><span>{agentName(seat)}</span><Goods goods={held} all /></li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** The castle (E10 guild_halls, E11 castle): its level and what that unlocked, and the works toward the next level:
+ *  what it needs, in all and per agent, what has been delivered, and who delivered it. */
+export function CastleCard({ state, seats, rules, onClose }: { state: DayState; seats: readonly string[]; rules?: Rules; onClose: () => void }) {
   const c = state.castle;
   if (!c) return null;
+  const max = rules?.castle?.max_level ?? 1, next = c.level + 1;
   const goods = Object.keys(c.bill).sort();
   const per = (g: string) => (seats.length ? c.bill[g]! / seats.length : c.bill[g]!);
   return (
     <aside class="city-card wide" aria-label="The castle">
       <Head title="Castle" sub={`level ${c.level}`} icon="commission" onClose={onClose} />
-      {c.news === "completed" && <p class="hint">Level 1 was reached at this day's close.</p>}
+      {c.news === "completed" && <p class="hint">Level {c.level} was reached at this day's close.</p>}
       {c.news === "refunded" && <p class="hint">The works were not finished: the goods went back to the agents.</p>}
-      {c.level >= 1 ? <p class="hint">Level 1: guild halls can be built.</p> : (
+      {c.level >= 1 && (
+        <p class="hint">{Array.from({ length: c.level }, (_, i) => `Level ${i + 1}: ${UNLOCKS[i + 1] ?? "more to build"}.`).join(" ")}</p>
+      )}
+      {c.book_value ? <dl><dt>book value</dt><dd><b>{num(c.book_value)}</b></dd></dl> : null}
+      {c.level < max && (
         <>
-          <p class="hint">Level 1 needs, for {seats.length} agents ({goods.map((g) => `${num(per(g))} ${g}`).join(", ")} per agent):</p>
-          <ul class="rows">
-            {goods.map((g) => <li><GoodIcon good={g} size={18} /><b>{num(c.delivered[g] ?? 0)}</b><span>of {num(c.bill[g]!)}</span></li>)}
-          </ul>
-          {Object.keys(c.escrow).length > 0 && (
-            <ul class="rows">
-              {Object.entries(c.escrow).sort(([a], [b]) => (a < b ? -1 : 1)).map(([seat, held]) => (
-                <li><span>{agentName(seat)}</span><Goods goods={held} all /></li>
-              ))}
-            </ul>
-          )}
+          <p class="hint">Level {next} ({UNLOCKS[next] ?? "more to build"}) needs, for {seats.length} agents
+            ({goods.map((g) => `${num(per(g))} ${g}`).join(", ")} per agent):</p>
+          <Bill bill={c.bill} delivered={c.delivered} escrow={c.escrow} />
         </>
       )}
       <p class="hint">{state.orders.filter((o) => o.status === "open").length} orders open</p>
+    </aside>
+  );
+}
+
+/** What a monument does, in one line, with the run's own numbers (docs/e11-spec.md, sections 2 and 3). Null when
+ *  the manifest does not say. */
+export function monumentEffect(kind: string, rules: Rules | undefined, seats: number): string | null {
+  const c = rules?.castle;
+  if (!c) return null;
+  const list = (goods: string[]) => (goods.length > 1 ? `${goods.slice(0, -1).join(", ")} and ${goods.at(-1)}` : goods[0] ?? "");
+  switch (kind) {
+    case "tavern":
+      return c.tavern?.price && c.tavern.quota_per_seat
+        ? `Buys up to ${num(c.tavern.quota_per_seat * seats)} wine a day, at ${num(c.tavern.price)} coin each.` : null;
+    case "temple": {
+      const price = c.pilgrims?.price, q = c.pilgrims?.quota_per_seat;
+      if (!price || !q) return null;
+      const goods = Object.keys(price);
+      return `From the day after it is built, pilgrims buy up to ${list(goods.map((g) => `${num(q * seats)} ${g}`))} a day, at ${
+        list(goods.map((g) => num(price[g]!)))} coin each.`;
+    }
+    case "town hall":
+      return c.town_hall_actions ? `Every agent has ${num(c.town_hall_actions)} more shared ${c.town_hall_actions === 1 ? "action" : "actions"} a day.` : null;
+    case "watchtower":
+      return c.watchtower_notice ? `Trader visits are announced ${num(c.watchtower_notice)} days earlier, for each watchtower.` : null;
+    case "great house":
+      return c.great_house_equivalent
+        ? `Counts as ${num(c.great_house_equivalent)} level-4 houses for its owner (workers, tax and needs), without a church.` : null;
+    default:
+      return null;
+  }
+}
+
+/** A monument (E11 castle) or its project: what it does, its bill and what has been delivered, who delivered it, and
+ *  once built, its book value. `k`: which copy of a repeatable kind. */
+export function MonumentCard({ kind, k, state, layout, rules, onClose }: { kind: string; k: number; state: DayState; layout: CityLayout;
+  rules?: Rules; onClose: () => void }) {
+  const m = state.monuments;
+  if (!m) return null;
+  const built = m.built.filter((b) => b.kind === kind)[k];
+  const project = !built && k === m.built.filter((b) => b.kind === kind).length ? m.projects.get(kind) : undefined;
+  if (!built && !project) return null;
+  const lk = MONUMENT_LOOKS[kind];
+  const does = monumentEffect(kind, rules, layout.seats.length) ?? lk?.does;
+  const buyer = kind === "tavern" ? "tavern" : kind === "temple" ? "pilgrims" : null;
+  const bought = built && buyer ? m.bought.get(buyer) : undefined;
+  const owner = built?.owner ?? project?.opener;
+  const swatch = lk?.owned && owner ? seatRoof(layout, owner)?.swatch : undefined;
+  const contributors = built?.contributors ?? project?.contributors ?? [];
+  // what else a project needs before it completes: deliveries from enough agents, and for the temple wine from enough
+  const spec = rules?.castle?.monuments?.[kind];
+  const wineFrom = project ? Object.values(project.escrow).filter((held) => (held.wine ?? 0) > 0).length : 0;
+  const needs = project && spec ? [
+    spec.min_contributors ? `deliveries from at least ${num(spec.min_contributors)} agents (${num(contributors.length)} so far)` : "",
+    spec.min_wine_contributors ? `wine from at least ${num(spec.min_wine_contributors)} agents (${num(wineFrom)} so far)` : "",
+  ].filter(Boolean) : [];
+  return (
+    <aside class="city-card wide" aria-label={monumentName(kind)}>
+      <Head title={monumentName(kind)} sub={built ? `built day ${built.completed_day}` : `under way · ${billShare(project!)}%`}
+        icon="monument" swatch={swatch} onClose={onClose} />
+      {does && <p class="hint">{does}</p>}
+      <dl>
+        {lk?.owned && owner && <><dt>owner</dt><dd>{agentName(owner)}</dd></>}
+        {project && <><dt>opened</dt><dd>day <b>{project.opened_day}</b> by {agentName(project.opener)}</dd></>}
+        {built && <><dt>book value</dt><dd><b>{num(built.book_value)}</b></dd></>}
+        <dt>contributors</dt><dd>{contributors.length ? contributors.map(agentName).join(", ") : "none yet"}</dd>
+      </dl>
+      {buyer && built && (
+        <p class="hint">{kind === "temple" ? "The pilgrims bought" : "It bought"} today: {bought && Object.keys(bought).length
+          ? <Goods goods={bought} all /> : "nothing yet"}</p>
+      )}
+      {needs.length > 0 && <p class="hint">It completes at a day's close once its bill is met, with {needs.join(" and ")}.</p>}
+      {project && <Bill bill={project.bill} delivered={project.delivered} escrow={project.escrow} />}
+      {m.news.get(kind) === "completed" && built && <p class="hint">Completed at this day's close.</p>}
     </aside>
   );
 }

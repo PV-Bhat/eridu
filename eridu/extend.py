@@ -45,7 +45,12 @@ def extra_traders(state, k, to_days):
 def apply(state, ext):
     """The state after the extension `ext` (a row of the extensions table)."""
     state["days"] = ext["to_days"]
-    state["traders"].update(json.loads(json.dumps(ext["traders"])))
+    first_day = ext["at_day"] + 1
+    added = json.loads(json.dumps(ext["traders"]))
+    for v in added.values():
+        if first_day > 1:
+            v["min_announce"] = first_day
+    state["traders"].update(added)
     return state
 
 

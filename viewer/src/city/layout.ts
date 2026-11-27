@@ -18,8 +18,8 @@
 // Compression: a hex shows one kind of building. A kind with `n` buildings gets `hexCount(n)` = min(n, 1 + floor(log2 n))
 // hexes, and the buildings are split between them (a count badge says how many stand there). Each workshop kind and
 // the field that feeds it share a sixth of the district, behind a spoke. Landmarks (tavern, market, town hall,
-// church) take their own hexes in the core once the district earns them. A hex once given never moves: `extendLayout`
-// only appends.
+// church) take their own hexes in the core once the district earns them; in a game with the `castle` switch they are
+// real monuments instead, and districts earn none. A hex once given never moves: `extendLayout` only appends.
 
 export const HEX = 1; // world units from a hex's middle to the middle of a side: the KayKit hexes are 2 wide
 
@@ -85,8 +85,9 @@ export interface Slot {
   role?: "well" | Landmark | "house";
 }
 
-/** The rings of a district's core (1 or 2, sized for the run: `planDistricts`). Its room has three rings more. */
-export interface DistrictPlan { core: number }
+/** The rings of a district's core (1 or 2, sized for the run: `planDistricts`). Its room has three rings more.
+ *  `landmarks: false` (games with the `castle` switch): districts earn no landmarks, and their hexes hold houses. */
+export interface DistrictPlan { core: number; landmarks?: false }
 export const DEFAULT_PLAN: DistrictPlan = { core: 2 };
 export const roomRings = (plan: DistrictPlan = DEFAULT_PLAN) => plan.core + 3;
 
@@ -113,10 +114,10 @@ const CORE_ROLES: Record<number, readonly (readonly [number, number, NonNullable
     [2, 60, "house"], [2, 300, "house"], [2, 90, "house"], [2, 270, "house"], [2, 150, "house"], [2, 210, "house"]],
 };
 
-const plans = new Map<number, Slot[]>();
+const plans = new Map<string, Slot[]>();
 /** The hexes of a district's room, in spiral order, with the door towards direction 0. */
-export function districtPlan(core: number): Slot[] {
-  const cached = plans.get(core);
+export function districtPlan(core: number, landmarks = true): Slot[] {
+  const cached = plans.get(`${core}|${landmarks}`);
   if (cached) return cached;
   const R = core + 3, roles = CORE_ROLES[core] ?? CORE_ROLES[2]!, out: Slot[] = [];
   for (let i = 0; i < cellHexes(R); i++) {
@@ -127,11 +128,11 @@ export function districtPlan(core: number): Slot[] {
     if (zone === "core") {
       const role = roles.find(([rr, a]) => rr === ring && Math.abs(a - angle) < 1e-3)?.[2];
       if (role === "post") slot.zone = "post";
-      else slot.role = role ?? "house";
+      else slot.role = role === "well" || landmarks ? role ?? "house" : "house";
     }
     out.push(slot);
   }
-  plans.set(core, out);
+  plans.set(`${core}|${landmarks}`, out);
   return out;
 }
 
@@ -220,6 +221,7 @@ export interface CityLayout {
 /** The rings of room every district of a layout has. */
 export const roomOf = (layout: Pick<CityLayout, "plan">) => roomRings(layout.plan);
 const coreOf = (layout: Pick<CityLayout, "plan">) => layout.plan?.core ?? DEFAULT_PLAN.core;
+const planOf = (layout: Pick<CityLayout, "plan">) => districtPlan(coreOf(layout), layout.plan?.landmarks ?? true);
 
 /**
  * Balanced spiral indices for `n` districts around the castle (index 0). Complete hexagonal rings fill in full;
@@ -282,7 +284,7 @@ export function slotHex(cell: Pick<Cell, "q" | "r" | "door">, s: Pick<Slot, "dq"
 
 /** Every hex of a district's room on the map, with its plan slot. */
 export function districtHexes(layout: Pick<CityLayout, "plan">, cell: Cell): { slot: Slot; q: number; r: number }[] {
-  return districtPlan(coreOf(layout)).map((slot) => { const [q, r] = slotHex(cell, slot); return { slot, q, r }; });
+  return planOf(layout).map((slot) => { const [q, r] = slotHex(cell, slot); return { slot, q, r }; });
 }
 
 /** The number in a building or order ID ("b12" is 12). IDs without one sort last. */
@@ -324,14 +326,14 @@ export function extendLayout(layout: CityLayout, buildings: Iterable<BuildingIn>
     (bySeat.get(b.owner) ?? bySeat.set(b.owner, []).get(b.owner)!).push(b);
   }
   let hexes: Map<string, HexPlot> | null = null;
-  const plan = districtPlan(coreOf(layout));
+  const plan = planOf(layout), landmarks = layout.plan?.landmarks ?? true;
   for (const cell of layout.cells) {
     if (cell.owner === null) continue;
     const mine = (bySeat.get(cell.owner) ?? []).sort((a, b) => byId(a.id, b.id));
     const kinds = new Map<string, number>();
     for (const b of mine) { const t = b.type ?? "unknown"; kinds.set(t, (kinds.get(t) ?? 0) + 1); }
     const wants: [string, number][] = [...kinds].map(([k, n]) => [k, hexCount(n)]);
-    for (const l of earned(mine)) wants.push([`@${l}`, 1]);
+    if (landmarks) for (const l of earned(mine)) wants.push([`@${l}`, 1]);
     for (const [kind, need] of wants) {
       for (let k = 0; k < need; k++) {
         const key = `${cell.owner}|${kind}|${k}`;
@@ -373,9 +375,10 @@ export const hexesGiven = (layout: CityLayout, seat: string, kind: string): numb
  * The core of every district, from every day of a run: one ring when no seat ever needs more than three hexes
  * there for its houses and landmarks (a small game stays a hamlet), else two. A run in progress counts what its
  * seats will have if they keep building as they have (`progress`: the day reached and the run's last day).
+ * `landmarks: false`: a game with the `castle` switch, whose districts earn none.
  */
 export function planDistricts(seats: readonly string[], days: Iterable<Record<string, BuildingIn>>,
-  progress?: { now: number; last: number }): DistrictPlan {
+  progress?: { now: number; last: number }, landmarks = true): DistrictPlan {
   let most = 0;
   for (const buildings of days) {
     const bySeat = new Map<string, BuildingIn[]>();
@@ -384,10 +387,10 @@ export function planDistricts(seats: readonly string[], days: Iterable<Record<st
       const mine = bySeat.get(s) ?? [];
       const houses = mine.filter((b) => b.type === "house").length;
       const grown = progress && progress.now > 0 ? Math.ceil((houses * progress.last) / progress.now) : houses;
-      most = Math.max(most, hexCount(grown) + earned(mine).length + (progress && progress.now < progress.last ? 1 : 0));
+      most = Math.max(most, hexCount(grown) + (landmarks ? earned(mine).length : 0) + (progress && progress.now < progress.last ? 1 : 0));
     }
   }
-  return { core: most <= 3 ? 1 : 2 };
+  return { core: most <= 3 ? 1 : 2, ...(landmarks ? {} : { landmarks: false as const }) };
 }
 
 // ---------------------------------------------------------------- the ground
@@ -412,7 +415,7 @@ const MEADOW = 2; // rings of grass around the districts
 export const CASTLE_RINGS = 2; // the castle's courtyard; the rest of its room is its green
 
 const grounds = new Map<string, GroundTile[]>();
-const groundKey = (l: CityLayout) => `${l.seats.join("\u0001")}|${coreOf(l)}`;
+const groundKey = (l: CityLayout) => `${l.seats.join("\u0001")}|${coreOf(l)}|${l.plan?.landmarks ?? true}`;
 
 /**
  * Every hex of the city's ground, once: each district's room (its yard, streets, core, workshops and countryside),
@@ -506,7 +509,7 @@ export function doorWay(layout: Pick<CityLayout, "plan">, cell: Cell): [number, 
 
 /** A district's hex by its plan slot, on the map. */
 export function roleHex(layout: Pick<CityLayout, "plan">, cell: Cell, pick: (s: Slot) => boolean): [number, number] | null {
-  const s = districtPlan(coreOf(layout)).find(pick);
+  const s = planOf(layout).find(pick);
   return s ? slotHex(cell, s) : null;
 }
 

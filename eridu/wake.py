@@ -68,6 +68,8 @@ class Wake:
     shown: dict = field(default_factory=dict)      # what to mark as shown once the send is proved
     omitted: dict = field(default_factory=dict)    # section -> items left out
     counts_manual: bool = True                      # False under machines: the ceilings apply to the wake alone
+    world_bytes: int | None = None                  # bytes the byte cap applies to (without "Your machine" when machines is on)
+    world_tokens: int | None = None                 # tokens the token cap applies to (without "Your machine" when machines is on)
 
 
 class _Section:
@@ -142,6 +144,21 @@ MANUAL_EXAMPLES = {
     "wake_failing": {"signals": ["failing"], "from": "any", "source": "any"},
     "lost_races": {"name": "lost_races", "kind": "computed", "expr": [">", ["refused_all", 1, "taken"], 2]},
     "wake_races": {"signals": ["lost_races"], "from": "any", "source": "any"},
+    "room_for_houses": {"name": "room_for_houses", "kind": "computed", "expr": ["<", ["count_ge", "house", 1], 6]},
+    "housing_starts": {"name": "housing_starts", "kind": "computed",
+                       "expr": ["max", 0, ["-", 6, ["count_ge", "house", 1]]]},
+    "house_starts": {
+        "name": "house_starts",
+        "when": ["sig", "room_for_houses"],
+        "do": [["for", "i", ["range", ["sig", "housing_starts"]], [["try", [["build", "house"]]]]]],
+    },
+    "lib_policy": {
+        "name": "sell_wine",
+        "when": ["and", ["exists", ["best_trader", "wine"]], [">", ["stock", "wine"], 0]],
+        "do": [["sell", ["best_trader", "wine"], "wine", ["min", ["stock", "wine"], ["trader_avail", "wine"]]]],
+    },
+    "lib_publish": {"set": ["sell_wine"]},
+    "lib_import": {"import": "Agent-2/p1"},
 }
 
 
@@ -198,12 +215,20 @@ def _manual_how_to_play(sw):
     """E10: how the game is played (the owner's wording, 2026-11-24, with the action split and the facts on what
     policies can do and how signals differ from messages that the owner asked for the same day)."""
     shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
-    actions = (f"Each day you have {shared + only} actions: manual actions and policies share {shared} of them, and "
-               f"the other {only} can be used only by policies." if only else
-               f"Policies and manual actions share your {shared} actions a day.")
-    if sw.get("guild_halls"):
-        actions += (" Staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them (see CASTLE"
-                    " LEVEL 1 AND GUILD HALLS).")
+    if sw.get("castle"):
+        actions = (f"By default, each day you have {shared + only} base actions: manual actions and policies share {shared} of them, and "
+                   f"the other {only} can be used only by policies." if only else
+                   f"By default, policies and manual actions share your {shared} base actions a day.")
+        actions += (f" Completing the town hall adds +{R.TOWN_HALL_ACTIONS} shared action a day for every agent from the next day, "
+                    "and staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them "
+                    "(see THE CASTLE, WINE AND MONUMENTS).")
+    else:
+        actions = (f"Each day you have {shared + only} actions: manual actions and policies share {shared} of them, and "
+                   f"the other {only} can be used only by policies." if only else
+                   f"Policies and manual actions share your {shared} actions a day.")
+        if sw.get("guild_halls"):
+            actions += (" Staffing guild halls gives you more policy-only actions: one the next day for each worker staffed in them (see CASTLE"
+                        " LEVEL 1 AND GUILD HALLS).")
     return _no_sleep(sw, "how_to_play", f"""HOW TO PLAY. You play by coordinating manual actions, writing signals and policies, compute decisions, coordination with other agents and more in pursuit of the objective. Eridu has its own programming language, and each agent writes a program in it, allowing autonomous execution and signal propagation even while you sleep or make other decisions. Every day the engine runs every agent's program, together, whether its author is awake or asleep. A program has two parts:
 - signals: named values that the program computes or holds. Examples: "need_cloth" or "bread_duty"
 - policies: when a condition holds, do these actions.
@@ -217,17 +242,67 @@ Your wake's "Your machine" section shows your program, its signal values and wha
 
 
 def _manual_castle(sw):
-    """E10 guild_halls: castle level 1 and guild halls (a part of the world, shown only with guild_halls on)."""
+    """E10 guild_halls / E11 castle: castle levels, guild halls, wine, wineries and monuments."""
     if not sw.get("guild_halls"):
         return ""
     per_bill = E._fmt(R.castle_l1_bill(1))
-    return f"""
+    if not sw.get("castle"):
+        return f"""
 CASTLE LEVEL 1 AND GUILD HALLS. Deliver goods or coin to the castle with ["deliver", "castle", good, qty] (by hand or
 by policy). Castle level 1 needs ({per_bill}) per agent in the settlement. Delivered goods and coin stay in escrow
 (counted in wealth; refunded on the last day if unfinished). When the bill is met, the castle reaches level 1 at the
 close and unlocks "guild hall" (same costs, slots and upkeep as a processor). Build with ["build", "guild hall"]. Each
 worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
 so a policy cannot move workers in and out the same day).
+"""
+    h4_needs = E._fmt(R.HOUSE_NEEDS[4])
+    h4_cost = E._fmt(R.cost("house", 4))
+    return f"""
+THE CASTLE, WINE AND MONUMENTS. Deliver goods or coin to the castle with ["deliver", "castle", good, qty] (by hand or
+by policy). The castle has {R.CASTLE_MAX_LEVEL} levels; each level needs ({per_bill}) per agent in the settlement.
+Delivered goods and coin stay in escrow (counted in wealth; refunded on the last day if unfinished). Each level
+completes at the close when its bill is met, adding its reference value to the castle's book value, and opens the next.
+- Level 1 unlocks "guild hall" (same costs, slots and upkeep as a processor; build with ["build", "guild hall"]). Each
+  worker staffed in your guild halls during production gives you +1 policy-only action the next day (fixed at the open,
+  so a policy cannot move workers in and out the same day).
+- Level 2 unlocks "winery" (a processor: same costs, slots and upkeep as every processor; build with ["build", "winery"]),
+  the shared library (see THE LANGUAGE), and the level-2 monuments below. A winery turns 1 grain and 1 furniture into 1 wine (reference price {R.PRICE['wine']}),
+  up to RATE per staffed worker, limited by the scarcer input. Traders do not buy wine.
+- Level 3 unlocks the level-3 monuments below.
+
+MONUMENTS. Built together in escrow with ["deliver", kind, good, qty] (one action, by hand or policy). The first
+delivery opens the project; goods and coin wait in escrow (counted in wealth) and are refunded on the last day if
+unfinished. A project completes at the close when its bill is met and at least 2 different agents have delivered to it
+(the temple also needs wine from at least 3 different agents).
+While a project still needs another contributor, a delivery from an existing contributor leaves at least 1 unit
+remaining on the bill so a new contributor can finish it.
+A completed monument's book value is what went into it plus {R.MONUMENT_BONUS_PCT}% (rounded down), counted in wealth.
+Civic monuments can be built once per settlement; repeatable monuments can be built multiple times, one open project per
+kind at a time, and each new copy's bill doubles (2x, 4x, 8x, ...).
+- "market" (civic; castle level 2; bill: 1x the castle level bill): while the market stands, give and take are free
+  (0 economic actions, even when refused) by hand or by policy, and fill is a free policy action (0 economic actions,
+  even when refused). Selling to traders and delivering still cost an action.
+- "tavern" (civic; castle level 2; bill: 1x the castle level bill plus wine equal to the bill's bread): from the
+  day after it completes, the tavern buys up to {R.TAVERN_QUOTA_PER_SEAT} x agents wine each day at {R.TAVERN_PRICE} coin
+  each via ["sell", "tavern", "wine", qty] (one action).
+- "town hall" (civic; castle level 3; bill: 2x the castle level bill): from the day after it completes, every agent gets
+  +{R.TOWN_HALL_ACTIONS} shared action a day (shared by manual actions and policies).
+- "church" (civic; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread): unlocks upgrading
+  level-3 houses to level 4 with ["upgrade", "house L3"] (cost: {h4_cost}). A level-4 house eats {h4_needs} a day and
+  gives {R.HOUSE_WORKERS[4]} workers and {R.HOUSE_TAX[4]} tax (falling back to a lower active level if short of wine or
+  other needs). Other buildings stay at most level {R.MAX_LEVEL}.
+- "temple" (civic; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread; needs wine from at
+  least 3 different agents): from the day after it completes, a standing buyer "pilgrims" buys up to
+  {R.PILGRIMS_QUOTA_PER_SEAT} x agents bread at {R.PILGRIMS_PRICES['bread']} coin and up to
+  {R.PILGRIMS_QUOTA_PER_SEAT} x agents wine at {R.PILGRIMS_PRICES['wine']} coin each day via
+  ["sell", "pilgrims", good, qty] (one action).
+- "watchtower" (repeatable; castle level 3; bill: 2x the castle level bill, doubled for each copy already built): from
+  the day after it completes, each standing watchtower adds +{T.NOTICE} days of earlier notice on scheduled trader
+  visits beyond the {T.NOTICE}-day base notice (never before day 1); a newly completed tower can advance notice only
+  from the next day, and the visit schedule itself does not change.
+- "great house" (repeatable; castle level 3; bill: 2x the castle level bill plus wine equal to the bill's bread, doubled
+  for each copy already built): owned by the agent that opened the project (others may contribute). Counts as
+  {R.GREAT_HOUSE_EQUIVALENT} level-4 houses for its owner (workers, tax and needs, including wine), without needing a church.
 """
 
 
@@ -241,15 +316,54 @@ def _manual_machines(sw):
     shared, only = sw.get("shared_actions", R.ACTIONS_PER_DAY), sw.get("policy_actions", 0)
     group_op = '["group_message", [agents...], text], ' if sw.get("groups") else ""
     halls_on = sw.get("guild_halls")                   # castle level 1 and guild halls exist only with guild_halls
+    castle_on = sw.get("castle")
     hall_op = ' ["hall_actions"],' if halls_on else ""
     castle_title = " & castle" if halls_on else ""
-    castle_ops = ', ["castle_level"], ["castle_needs", good]' if halls_on else ""
+    castle_ops = (', ["castle_level"], ["castle_needs", good], ["monument", kind], ["monument_count", kind], '
+                  '["project_needs", kind, good], ["project_contributors", kind], ["project_contributed", agent?, kind]'
+                  if castle_on else (', ["castle_level"], ["castle_needs", good]' if halls_on else ""))
     halls = " plus guild hall actions" if halls_on else ""
-    castle_target = '|"castle"' if halls_on else ""
+    shared_desc = (f"your {shared} base shared actions (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes)"
+                   if castle_on else f"your {shared} shared actions")
+    castle_target = '|"castle"|<monument>' if castle_on else ('|"castle"' if halls_on else "")
+    market_note = "; while the market stands, give, take and fill cost 0 even when refused" if castle_on else ""
+    tavern_note = " (also sees the tavern for wine and pilgrims for bread and wine once built)" if castle_on else ""
+    sig_me = ', ["me"]' if castle_on else ""
+    library_rules = (
+        '\n- Shared library (available once castle level 2 is complete; refused before):\n'
+        '  Publish your own signals or policies with "settings.machine.publish": {"set": [ids_or_names], "remove": [ids_or_names]}\n'
+        '  (free; starts tomorrow). A published item becomes a library entry under its engine ID ("Agent-2/p7", "Agent-2/s3").\n'
+        '  Import an entry with {"import": "Agent-2/p7"} in policies.set or {"import": "Agent-2/s3"} in signals.set (with optional\n'
+        '  local "name" or "id"). It gets its own local ID and runs the author\'s current version in your program: ["me"], stock,\n'
+        '  actions, reserves and evaluation budget are yours. Signal reads in an imported item resolve as written by the author: a\n'
+        '  read of the author\'s own signal by bare name (such as ["sig", "name"]) means the author\'s signal (Agent-2/name), so an\n'
+        '  imported item reads the same signals for every importer unless it uses ["me"]-relative reads (such as\n'
+        '  ["sig", ["me"], "name"]). Bare signal writes in an imported policy (such as ["set_signal", "name", ...]) write the\n'
+        '  importer\'s own signal of that name (use bare names for portable writes; an explicit "Agent/name" write targets only\n'
+        '  that agent and is refused on import); if the importer has no valid target signal (missing or BROKEN), the save is\n'
+        '  refused. Each morning, all library updates and import changes are staged and checked together as one set so paired\n'
+        '  updates succeed together, and only imports that remain invalid become BROKEN with a Problems line naming the entry and\n'
+        '  reason (including when an author deletes or incompatibly changes a signal the published item depends on). When\n'
+        '  simultaneous changes from different agents form a genuine conflict (such as a cross-agent same-day signal loop), no\n'
+        '  seat is favoured by position: every conflicting changed import in that cycle is marked BROKEN (leaving unchanged\n'
+        '  imports intact when only newly changed imports closed the loop). When the author removes an item from the library or\n'
+        '  deletes it, imports become BROKEN; a BROKEN imported signal is treated as absent for every read (sig, prev, rose,\n'
+        '  sig_exists) and is not initialised if it breaks before its first run. Once castle level 2 is complete, a LIBRARY line\n'
+        '  in the wake lists entries by name, author and importer count; read full code (and published signals\' initial values)\n'
+        '  with {"read": [author]}.'
+        if castle_on else ""
+    )
+    lib_num = 9 if sw.get("sleep") else 8
+    lib_example = (
+        f'\n{lib_num}. Sharing a policy through the library (from castle level 2). Agent-2 saves {j["lib_policy"]} '
+        f'(engine ID p1) and publishes it with "settings.machine.publish": {j["lib_publish"]}. Another agent imports it '
+        f'in "policies.set" with {j["lib_import"]}, running Agent-2\'s current version on its own wine stock and actions.'
+        if castle_on else ""
+    )
     taken = ["the order"] + (["the castle's need"] if halls_on else []) \
         + (["the trader's quota"] if sw.get("traders", "off") != "off" else [])   # only what this game has
     taken_what = taken[0] if len(taken) == 1 else ", ".join(taken[:-1]) + " or " + taken[-1]
-    failing = (f'\n7. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
+    failing = (f'\n8. Wake me when my program keeps failing. The computed signal {j["failing"]} turns on when more'
                f' than 3 of your policy firings were refused yesterday. The wake policy {j["wake_failing"]} wakes you'
                ' at the next open after it turns on. To wake on lost races only, count one reason:'
                f' {j["lost_races"]} turns on when more than 2 firings were refused yesterday because {taken_what}'
@@ -312,15 +426,17 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
   ["listing", agent, good], ["best_listing", good], ["listing_avail", good],
   ["first_order", good], ["order_needs", order, good], ["order_needs", good], ["order_deadline", order],
   ["trader_open", good?], ["best_trader", good], ["trader_price", visit?, good], ["trader_avail", visit?, good],
-  ["trader_announced", good], ["trader_opens_in", good].
+  ["trader_announced", good], ["trader_opens_in", good]{tavern_note}.
 - Flags & messages (a sleeping agent's program reads arrived messages directly; filled requests leave the inbox cap):
   ["flag", agent, flag], ["has_request", agent|"any", good], ["request_qty", agent|"any", good], ["request_from", good],
   ["inbox", tag, good], ["inbox_from", agent|"any", tag, good].
 - Signals (your own or any other agent's, by "Agent-2/s1", "Agent-2/name", or 2-arg [op, agent, name]):
   ["sig", ref], ["prev", ref] (yesterday's value), ["rose", ref], ["sig_exists", ref].
-  Write the ID or name as literal text. In the two-argument form use a literal agent name or ["this_seat"].
+  Write the ID or name as literal text. In the two-argument form use a literal agent name{sig_me} or ["this_seat"].
   To choose a signal, put the reads inside the branches, as in ["if", cond, ["sig", "a"], ["sig", "b"]].
 - Seat selectors: ["first_seat", cond], ["count_seats", cond] (use ["this_seat"] inside cond for the candidate seat).
+- Variables (inside policy do/else): ["var", name] reads a variable set earlier in the same firing by let or by an
+  enclosing for (type-checked like signals; reading a variable before it is set is refused at save).
 - Your program's refusals (yesterday and earlier days, never today; days is at least 1; the game keeps every day):
   ["refused", policy, days, reason?] (on how many of the last days days your policy, by name or ID, was refused or
   stopped part-way), ["refused_all", days, reason?] (the same, added up over all your policies). A literal reason
@@ -330,7 +446,7 @@ EXPRESSION GRAMMAR (typed prefix-list JSON):
 POLICIES ("settings.machine.policies": {{"set": [...], "remove": [...], "order": [...]}}; start tomorrow).
 Each policy: {{"id"?: "p1", "name"?: "...", "when": bool_expr, "do": [action, ...], "else"?: [action, ...]}}.
 The engine assigns policy IDs. Refer to a policy by its name or ID.
-- Economic actions (use what manual actions left of your {shared} shared actions, plus {only} policy-only actions{halls}; a refused one still counts):
+- Economic actions (use what manual actions left of {shared_desc}, plus {only} policy-only actions{halls}; a refused one still counts{market_note}):
   ["build", type], ["upgrade", target], ["demolish", target], ["give", agent, good, qty], ["take", agent, good, qty],
   ["deliver", order{castle_target}, good, qty], ["sell", visit, good, qty], ["fill", good, max_qty] (fills the oldest
   unfilled request for that good that arrived in your inbox and asks for 1 to max_qty).
@@ -340,13 +456,27 @@ The engine assigns policy IDs. Refer to a policy by its name or ID.
   {group_op}["post", text], ["compute", agent, credits],
   ["set_signal", ref, val], ["add_signal", ref, delta], ["pulse", ref], ["clear_signal", ref],
   ["wake", effort?], ["sleep", until?].
+- Program steps (inside do and else; conditions, counts and sources read live state when reached; signal writes stay at
+  the top level of do/else, never inside if, for, while or try):
+  ["if", cond, [steps], [steps]?] (runs the first list when cond is true, otherwise the optional second list);
+  ["for", name, source, [steps]] (reads source once when reached and runs the body for each item as ["var", name];
+  sources: ["range", n] for 0..n-1, ["buildings", type, level?] for your buildings by ID, ["orders", good] for open
+  orders needing that good oldest first, ["agents", cond] with ["this_seat"] in seat order, ["listings", good] for
+  other agents offering that good in seat order);
+  ["while", cond, [steps]] (checks cond before each pass);
+  ["let", name, expr] (sets ["var", name] for the rest of this firing);
+  ["try", [steps]] (a refusal inside ends only that try list, though it still counts as a refusal of the policy);
+  ["break"] (ends the innermost for or while); ["return"] (ends this firing).
+  Every loop pass and expression node uses your daily evaluation budget; a loop ends on its condition, break, budget,
+  refusal, or when economic actions run out (recorded once, not once per pass).
 - Reserves ("settings.machine.reserves": {{"bread": 4, "coin": 10}}; 0 removes): policies refuse give/build/upgrade that
   would cross reserves, and clamp deliver/sell to stock above reserve.
-- Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).
+- Same-day pause ("settings.machine.pause": [policy_ids_or_names]): skips those policies today only (applies at once).{library_rules}
 
 HOW THE ENGINE RUNS PROGRAMS. Manual actions run first. The engine takes one snapshot of the economy. Policies and
 signals then settle across all agents' programs. A policy fires at most once a day. Its else runs only when no remaining
-writer can change the result. A fired policy's valid signal writes take effect together during settling. A local
+writer can change the result. A fired policy's valid signal writes take effect together during settling, before its
+steps run, so no step (including return) can stop them. A local
 write error stops its later writes and queued steps; a write conflict or counter overflow refuses only that signal and
 stops later queued steps. Other steps wait in a queue. Agents take their seeded turns, and each agent's policies run in
 its policy order. The engine checks each queued step when it runs. A refusal stops that policy's remaining queued
@@ -379,7 +509,9 @@ delivery policy includes {j["no_duty"]} in its condition, so it stops delivering
 5. A vote. Each agent holds a latch "yes". One computed signal counts them: {j["votes"]}. A policy can act when the
 count passes {j["half"]}.
 6. A compute request. Agent-2 sets a latch "need_compute". Agent-1's policy {j["fund_a2"]} sends credits from
-Agent-1's balance.{failing}""")
+Agent-1's balance.
+7. A housing ladder in one policy. Computed signals {j["room_for_houses"]} and {j["housing_starts"]} decide whether and
+how many houses to start, and one policy loops over them: {j["house_starts"]}.{failing}{lib_example}""")
 
 
 def _manual_automation(sw):
@@ -535,9 +667,10 @@ Compute score: the settlement's value is the first priority, and the highest val
 def manual(switches=None):
     t = R.tables()
     lv = range(1, R.MAX_LEVEL + 1)
-    prices = ", ".join(f"{g} {p}" for g, p in R.PRICE.items())
+    sw_all = {**A.SWITCHES, **(switches or {})}
+    prices = ", ".join(f"{g} {R.PRICE[g]}" for g in R.tradable_for(sw_all))
     extract = ", ".join(f"{b} makes {g}" for b, g in R.EXTRACTORS.items())
-    process = ", ".join(f"{b} turns {a} into {o}" for b, (a, o) in R.PROCESSORS.items())
+    process = ", ".join(f"{b} turns {' and '.join(ins)} into {o}" for b, (ins, o) in R.BASE_PROCESSORS.items())
     levels = "; ".join(f"L{n}: {R.SLOTS[n]} worker slots, {R.RATE[n]} output per worker, upkeep {R.UPKEEP[n]} coin"
                        for n in lv)
     house = "; ".join(f"active L{n}: eats {E._fmt(R.HOUSE_NEEDS[n]) or 'nothing'}, gives {R.HOUSE_WORKERS[n]} "
@@ -545,17 +678,26 @@ def manual(switches=None):
     costs = "; ".join(f"{k}: " + ", ".join(f"L{n} {E._fmt(c)}" for n, c in zip(lv, v))
                       for k, v in t["costs"].items())
     basket = E._fmt(R.ORDER_BASKET)
-    sw_all = {**A.SWITCHES, **(switches or {})}
     price = (f", minus {int(sw_all['compute_price'])} for every credit of thinking any seat spends (see COMPUTE)"
              if sw_all.get("thrift") and sw_all.get("compute_price") else "")
+    wealth_vf = (
+        "Wealth = coin - debt + goods at reference prices + goods and coin held in orders, castle works and monument projects + the book value of buildings, the castle and monuments."
+        if sw_all.get("castle") else
+        "Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings."
+    )
+    wealth_std = (
+        "Wealth = coin - debt + goods at reference prices + goods and coin held in orders, castle works and\n"
+        "monument projects + the book value of buildings, the castle and monuments."
+        if sw_all.get("castle") else
+        "Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of\nbuildings."
+    )
     objective = (f"""OBJECTIVE. You are a part of this settlement; it shares one score: wealth at the end minus its wealth at the start. Maximizing settlement value is your primary objective. Individual agents have their own holdings, but the score is always collective.
 
-Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of buildings.
+{wealth_vf}
 
 Reference prices: {prices}.""" if sw_all.get("value_first") else
                  f"""OBJECTIVE. The whole settlement shares one score: its wealth at the end minus its wealth at the start{price}. No seat
-has a score of its own. Wealth = coin - debt + goods at reference prices + goods held in orders + the book value of
-buildings. Reference prices: {prices}.""")
+has a score of its own. {wealth_std} Reference prices: {prices}.""")
     auto = _manual_automation(sw_all)
     groups = (f' A group message, "to": ["Agent-2", "Agent-5"], goes to 2 to {R.GROUP_MAX} named seats, never everyone but'
               f" you (at most {R.GROUPS_PER_DAY} a day; it is one of your messages). Each receives it like a direct message"
@@ -606,14 +748,27 @@ at the close. An order takes only what it still needs, and {who}s that act befor
 needs" and agree who delivers what.
 {traders}"""
     shared, only = sw_all.get("shared_actions", R.ACTIONS_PER_DAY), sw_all.get("policy_actions", 0)
-    per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
-               "that only they can use" if only else f"{shared} a day")
-    actions = f"""ACTIONS: {per_day}; a refused action still uses one.
+    if sw_all.get("castle"):
+        per_day = (f"{shared} base shared actions a day (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes) "
+                   f"for manual actions and policies; your policies also have {only} base policy-only actions plus guild hall actions"
+                   if only else
+                   f"{shared} base actions a day (+{R.TOWN_HALL_ACTIONS} from the day after the town hall completes)")
+    else:
+        per_day = (f"{shared} a day for manual actions, shared with your policies; your policies also have {only} more "
+                   "that only they can use" if only else f"{shared} a day")
+    refused_note = (" (except give and take while the market stands, which are free even when refused)"
+                    if sw_all.get("castle") else "")
+    deliver_line = ('- ["deliver", target, good, qty]: goods into one of the castle\'s orders (o1, o2, ...), '
+                    'or goods or coin into the castle ("castle") or a monument project ("market", "tavern") and '
+                    'castle level-3 monuments ("town hall", "church", "temple", "watchtower", "great house").'
+                    if sw_all.get("castle") else
+                    '- ["deliver", order, good, qty]: goods into one of the castle\'s orders (o1, o2, ...).')
+    actions = f"""ACTIONS: {per_day}; a refused action still uses one{refused_note}.
 - ["build", type], ["upgrade", target], ["demolish", target]. A target is a building ID or "type Ln" (for example
   "bakery L1": your lowest-numbered matching building with no build or upgrade under way).
 - ["give", {who}, good, qty] (the full qty or nothing); ["take", {who}, good, qty] (from that {who}'s listing). Coin is a
   good for give, take and listings.
-- ["deliver", order, good, qty]: goods into one of the castle's orders (o1, o2, ...).{sell}
+{deliver_line}{sell}
 {fills.capitalize()} move as much as is available, up to qty; if nothing is available, the action is refused."""
     free = f"""FREE SETTINGS (no action used; these apply at once, before your actions today): "priority": [building IDs{' (a policy\'s ["priority", ...] also takes types, such as "joinery")' if machines else ''}]; "list":
 [[good, qty, keep]] offers up to qty in total to any {who} (each take lowers it) and never lets a take bring your stock
@@ -684,7 +839,11 @@ def _manual_traders(sw, who="seat"):
                 'some goods the first units pay 1 coin more ("4 coin for the next 3, then 3").')
     else:
         vid = "t2"
-        when = (f"Each visit (t1, t2, ...) is shown in your wake {T.NOTICE} days before it opens and buys on its "
+        notice_text = (f"at a base notice of {T.NOTICE} days before it opens "
+                       f"(each standing watchtower adds +{T.NOTICE} days of earlier notice, never before day 1, "
+                       "with a newly completed tower advancing notice only from the next day)"
+                       if sw.get("castle") else f"{T.NOTICE} days before it opens")
+        when = (f"Each visit (t1, t2, ...) is shown in your wake {notice_text} and buys on its "
                 f'{T.WINDOW} open days. "15 left" is what remains for the whole visit, shared by all {who}s in turn order; '
                 "it does not reset each day.")
     text = f"""
@@ -694,9 +853,13 @@ hold and the visit still buys, up to qty, and the coin is yours at once (it repa
 than the reference price, so each unit sold adds its price minus its reference price to the score (10 flax at 3 coin
 adds 20). Traders take no deliveries and sell nothing.
 """
-    ids = "t0" if mode == "flat" else "t1, t2, ..."
-    return text, (f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). Orders and traders\n'
-                  '  are different: "deliver" works only on orders, "sell" only on traders.')
+    ids = (("t0, or tavern/pilgrims once built" if mode == "flat" else "t1, t2, ..., or tavern/pilgrims once built")
+           if sw.get("castle") else ("t0" if mode == "flat" else "t1, t2, ..."))
+    diff = ('Orders, projects and traders\n  are different: "deliver" works on orders, the castle and monument projects, '
+            '"sell" only on traders (including the tavern and pilgrims).'
+            if sw.get("castle") else
+            'Orders and traders\n  are different: "deliver" works only on orders, "sell" only on traders.')
+    return text, f'\n- ["sell", visit, good, qty]: goods to an OPEN trader visit for coin ({ids}). {diff}'
 
 
 def _manual_reply(sw):
@@ -825,6 +988,8 @@ def trader_line(visit, day):
     goods = "; ".join(f"{g} at {_price_text(visit, g)} ({T.available(visit, g, day)} left)"
                       if visit["open"] <= day else f"{g} at {_price_text(visit, g)} (up to {visit['quota'][g]})"
                       for g in sorted(visit["price"], key=R.GOODS.index))
+    if visit.get("standing"):
+        return f"{visit['id']} (daily, OPEN): buys {goods}"
     when = ("standing, " if visit.get("flat") else "") + f"days {visit['open']}-{visit['close']}"
     state = "OPEN" if visit["open"] <= day else f"opens day {visit['open']}"
     return f"{visit['id']} ({when}, {state}): buys {goods}"
@@ -868,11 +1033,21 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
     sig = state["seat"][owner]["auto"]["machine"]["signals"][sid]
     settled = sig.get("yesterday", sig)
     pub = f"{owner}/{sid}" if external else sid
-    head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}]"
-    if sig["broken"]:
-        val_part = f"BROKEN ({sig['error']})"
+    pub_tag = ", published" if f"{owner}/{sid}" in (state.get("library") or {}) else ""
+    if sig.get("import"):
+        if sig.get("import_broken"):
+            head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [import {sig['import']} BROKEN]"
+            val_part = f"BROKEN ({sig.get('import_error') or sig['error']})"
+        else:
+            head = (f"{'external ' if external else ''}signal {pub} ({sig['name']}) "
+                    f"[import {sig['import']} v{sig.get('import_version', 1)}; {sig['kind']} v{sig['version']}]")
+            val_part = f"BROKEN ({sig['error']})" if sig["broken"] else _fmt_val(settled["value"])
     else:
-        val_part = _fmt_val(settled["value"])
+        head = f"{'external ' if external else ''}signal {pub} ({sig['name']}) [{sig['kind']} v{sig['version']}{pub_tag}]"
+        if sig["broken"]:
+            val_part = f"BROKEN ({sig['error']})"
+        else:
+            val_part = _fmt_val(settled["value"])
     parts = [f"{head} = {val_part}"]
     if settled["prev_value"] is not None:
         parts.append(f"prev={_fmt_val(settled['prev_value'])}")
@@ -880,7 +1055,9 @@ def machine_signal_line(state, owner, sid, external=False, readers=None):
         parts.append("ROSE")
     if sig["kind"] != "computed" and sig["last_write_day"]:
         parts.append(f"written d{sig['last_write_day']}")
-    if sig["kind"] == "computed" and not external:
+    if pub_tag and not external and "initial" in sig:
+        parts.append(f"initial={_fmt_val(sig['initial'])}")
+    if sig["kind"] == "computed" and not external and not sig.get("import"):
         parts.append(f"expr={json.dumps(sig['expr'], separators=(',', ':'))}")
     if not external:
         readers = M.downstream_readers(state, owner, sid, readers)
@@ -893,14 +1070,21 @@ def machine_missing_line(owner, ref_name):
     return f"external signal {owner}/{ref_name} [BROKEN: missing]"
 
 
+def _loops_text(loops):
+    """Plain-words summary of a firing's loop passes and what ended each loop."""
+    parts = []
+    for lp in loops:
+        n = lp["passes"]
+        where = f" at {lp['ended_step']}" if lp.get("ended_step") and lp["ended_step"] != lp["path"] else ""
+        parts.append(f"{lp['kind']} {lp['path']}: {n} {'pass' if n == 1 else 'passes'}, ended by {lp['ended']}{where}")
+    return "; ".join(parts)
+
+
 def machine_policy_line(state, seat, pid):
     """Deterministic single-line summary of one E10 machine policy with its true last-3-days window (including idle days)."""
     m = state["seat"][seat]["auto"]["machine"]
     r = m["policies"][pid]
     day = state["day"]
-    when_s = json.dumps(r["when"], separators=(",", ":"))
-    do_s = json.dumps(r["do"], separators=(",", ":"))
-    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
     hist_by_day = {h["day"]: h for h in m["history"].get(pid, []) if day - 3 <= h["day"] < day}
     window = list(range(max(1, day - 3), day))
     if window:
@@ -913,12 +1097,21 @@ def machine_policy_line(state, seat, pid):
                 parts.append(
                     f"d{wd} {h['outcome']}"
                     + (f" ({h['steps_ok']}/{h['steps_total']})" if "steps_ok" in h else "")
+                    + (f" [{_loops_text(h['loops'])}]" if h.get("loops") else "")
                     + (f": {h['reason']}" if h.get("reason") else "")
                 )
         h_s = "; last 3d: " + ", ".join(parts)
     else:
         h_s = "; not fired yet"
-    return f"policy {pid} ({r['name']}) [v{r['version']}]: when={when_s}; do={do_s}{els_s}{h_s}"
+    if r.get("import"):
+        if r.get("import_broken"):
+            return f"policy {pid} ({r['name']}) [import {r['import']} BROKEN: {r.get('import_error') or 'broken'}]{h_s}"
+        return f"policy {pid} ({r['name']}) [import {r['import']} v{r.get('import_version', 1)}]{h_s}"
+    pub_tag = ", published" if f"{seat}/{pid}" in (state.get("library") or {}) else ""
+    when_s = json.dumps(r["when"], separators=(",", ":"))
+    do_s = json.dumps(r["do"], separators=(",", ":"))
+    els_s = f"; else={json.dumps(r['else'], separators=(',', ':'))}" if r["else"] else ""
+    return f"policy {pid} ({r['name']}) [v{r['version']}{pub_tag}]: when={when_s}; do={do_s}{els_s}{h_s}"
 
 
 FREE_LOOKUPS_PER_WAKE = M.FREE_LOOKUPS_PER_WAKE
@@ -978,7 +1171,7 @@ def render_lookup(state, seat, targets, base_wake):
         if k not in new_spans:
             new_spans[k] = (offset + a, offset + b)
     return Wake(seat, base_wake.day, prefix + add_text, new_spans, dict(base_wake.shown), dict(base_wake.omitted),
-                base_wake.counts_manual)
+                base_wake.counts_manual, base_wake.world_bytes, base_wake.world_tokens)
 
 
 def machine_catalog_line(state, owner, sid):
@@ -1008,8 +1201,11 @@ def machine_problem_lines(state, seat):
     out = [f"{head}:"]
     for g in sorted(groups, key=lambda g: (g["days"][0], g["name"], g["key"])):
         n = len(g["days"])
-        line = (f"{g['name']} ({g['pid']}): refused {'once' if n == 1 else f'{n} times'} ({_days_text(g['days'])}): "
-                f"{g['reason']}")
+        if g.get("kind") == "import":
+            line = f"{g['name']} ({g['pid']}, import {g['entry']}): BROKEN ({_days_text(g['days'])}): {g['reason']}"
+        else:
+            line = (f"{g['name']} ({g['pid']}): refused {'once' if n == 1 else f'{n} times'} ({_days_text(g['days'])}): "
+                    f"{g['reason']}")
         if g["first"]:
             line += "; " + ", ".join(f"{who} got there first on {k} of those days" if n > 1 else f"{who} got there first"
                                      for who, k in sorted(g["first"].items(), key=lambda kv: (-kv[1], kv[0])))
@@ -1039,9 +1235,31 @@ def _policies_text(n):
     return f"{n} {'policy' if n == 1 else 'policies'}"
 
 
+def machine_library_line(state):
+    """E11: single-line summary of the settlement library (names, author, and importer count only)."""
+    lib = state.get("library") or {}
+    if not lib:
+        return "LIBRARY: none"
+    importers = M.library_importers(state)
+    seat_idx = {s: i for i, s in enumerate(state["seats"])}
+    order = sorted(
+        lib.values(),
+        key=lambda e: (seat_idx.get(e["author"], 999999), 0 if e["kind"] == "signal" else 1,
+                       int(e["id"][1:]) if e["id"][1:].isdigit() else 999999, e["entry"]),
+    )
+    parts = []
+    for info in order:
+        n = len(importers.get(info["entry"], ()))
+        parts.append(f"{info['entry']} ({info['name']}, {info['kind']} by {info['author']}, "
+                     f"{n} {'importer' if n == 1 else 'importers'})")
+    return "LIBRARY: " + "; ".join(parts)
+
+
 def _machine_catalog(state, sec, authors):
     """E10 (the owner, 2026-11-24): other agents' signals in full lines while they fit, then every remaining signal
     by name, one line per agent. The names are never left out; a lookup shows the details."""
+    if A.on(state, "castle") and M._castle_level(state) >= 2:
+        sec.add(machine_library_line(state), force=True)
     entries = []                                    # (owner, signal name or None for the policy count, full line, key)
     for s in authors:
         mm = state["seat"][s]["auto"]["machine"]
@@ -1100,12 +1318,35 @@ def render(state, seat, history=()):
     sections.append(sec)
 
     # own state
+    sw = A.switches(state)
+    goods = R.goods_for(sw)
+    tradable = R.tradable_for(sw)
     sec = _Section(f"You: {seat}", B["state"])
     sec.add(f"coin {me['coin']}, debt {me['debt']}, workers today {me['workers']}")
-    sec.add("stock: " + ", ".join(f"{g} {me['stock'][g]}" for g in R.GOODS))
-    escrow = E.escrow_of(state, seat)
-    if escrow:
-        sec.add("held in orders: " + E._fmt(escrow))
+    sec.add("stock: " + ", ".join(f"{g} {me['stock'][g]}" for g in goods))
+    if sw.get("castle"):
+        order_escrow = {}
+        for o in state["orders"].values():
+            if o["status"] == "open":
+                for g, q in o["escrow"].get(seat, {}).items():
+                    if q:
+                        order_escrow[g] = order_escrow.get(g, 0) + q
+        if order_escrow:
+            sec.add("held in orders: " + E._fmt(order_escrow))
+        castle_escrow = {g: q for g, q in (state.get("castle") or {}).get("escrow", {}).get(seat, {}).items() if q}
+        if castle_escrow:
+            sec.add("held in castle works: " + E._fmt(castle_escrow))
+        mon_escrow = {}
+        for proj in (state.get("monuments") or {}).get("projects", {}).values():
+            for g, q in proj.get("escrow", {}).get(seat, {}).items():
+                if q:
+                    mon_escrow[g] = mon_escrow.get(g, 0) + q
+        if mon_escrow:
+            sec.add("held in monument projects: " + E._fmt(mon_escrow))
+    else:
+        escrow = E.escrow_of(state, seat)
+        if escrow:
+            sec.add("held in orders: " + E._fmt(escrow))
     for good, l in sorted(me["listings"].items()):
         sec.add(f"your listing: {good} {l['remaining']} (keep {l['keep']}), available now "
                 f"{_available(state, seat, good)}")
@@ -1129,11 +1370,14 @@ def render(state, seat, history=()):
             extra = (f"active levels {sorted(b['active'] for b in bs)}" if kind == "house"
                      else f"staffed {sum(b['staffed'] for b in bs)}/{len(bs) * R.SLOTS.get(level, 0)}")
             sec.add(f"{len(bs)} x {kind} L{level}" + (f" ({pending} pending)" if pending else "") + f": {extra}; {ids}")
+    ghs = E.great_houses_of(state, seat)
+    if ghs:
+        gh_active = [a for m in ghs for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT)]
+        sec.add(f"{len(ghs)} x great house (counts as {len(gh_active)} x house L4): active levels {sorted(gh_active)}")
     sec.add(f"note: {me['note']}" if me["note"] else "note: (empty)", key="note" if me["note"] else None,
             body=me["note"] or None)
     sections.append(sec)
 
-    sw = A.switches(state)
     if any(sw.get(k) for k in ("policies", "flags", "sleep", "compute", "tags")):
         a = me["auto"]
         sec = _Section("Your automation", B["automation"])
@@ -1176,9 +1420,11 @@ def render(state, seat, history=()):
             sec.add(line)
         hall_extra = M.hall_actions_of(state, seat)
         budget = M.seat_node_budget(state)
+        th_extra = A.shared_actions(state) - sw.get("shared_actions", R.ACTIONS_PER_DAY)
         sec.add(f"nodes used yesterday: {m.get('nodes_used_yesterday', 0)}/{budget}"
                 + (" [BUDGET HIT]" if m.get("budget_hit_yesterday") else "")
                 + "; today settles after manual actions"
+                + (f"; shared actions today: {A.shared_actions(state)} (+{th_extra} town hall)" if th_extra else "")
                 + (f"; policy-only actions today: {A.policy_actions(state)}" if A.policy_actions(state) else "")
                 + (f"; guild hall policy actions today: +{hall_extra}" if hall_extra else ""))
         for b in m.get("broke", ()):                    # E10: a signal that broke yesterday (it may have woken you)
@@ -1210,8 +1456,8 @@ def render(state, seat, history=()):
 
     # digest
     sec = _Section("Settlement", B["digest"])
-    totals = {g: sum(state["seat"][s]["stock"][g] for s in state["seats"]) for g in R.GOODS}
-    sec.add("stock: " + ", ".join(f"{g} {totals[g]}" for g in R.GOODS))
+    totals = {g: sum(state["seat"][s]["stock"][g] for s in state["seats"]) for g in goods}
+    sec.add("stock: " + ", ".join(f"{g} {totals[g]}" for g in goods))
     made, eaten = defaultdict(int), defaultdict(int)
     for e in hist["resource_flow"]:
         if e["day"] == day - 1 and e["data"]["cause"] == "production":
@@ -1227,11 +1473,17 @@ def render(state, seat, history=()):
             active[b["active"]] += 1
             for g, q in R.HOUSE_NEEDS[b["active"]].items():
                 needs[g] += q
+    for m in (state.get("monuments") or {}).get("built", ()):
+        if m["kind"] == "great house":
+            for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT):
+                active[a] += 1
+                for g, q in R.HOUSE_NEEDS[a].items():
+                    needs[g] += q
     sec.add("houses by active level: " + ", ".join(f"L{k} {v}" for k, v in sorted(active.items())))
-    short = [g for g in R.GOODS if totals[g] < needs[g]]
+    short = [g for g in goods if totals[g] < needs[g]]
     sec.add("shortages: " + (", ".join(f"{g} (stock {totals[g]}, houses eat {needs[g]})" for g in short)
                              or "none"))
-    for good in R.TRADABLE:
+    for good in tradable:
         offers = [(s, _available(state, s, good)) for s in state["seats"]
                   if good in state["seat"][s]["listings"] and s != seat]
         offers = sorted((o for o in offers if o[1] > 0), key=lambda o: (-o[1], state["seats"].index(o[0])))[:3]
@@ -1263,13 +1515,14 @@ def render(state, seat, history=()):
     sec.left_out += len(others) - len(picked)
     sections.append(sec)
 
-    # traders (E3): every visible visit, with a proof span
+    # traders (E3) and standing monument buyers (E11): every visible visit, with a proof span
     visible = [v for v in sorted(state.get("traders", {}).values(), key=lambda v: int(v["id"][1:]))
-               if T.visible(v, day)]
-    if visible:
+               if T.visible(v, day, state)]
+    standing = list(T.standing_visits(state).values())
+    if visible or standing:
         sec = _Section("Traders", B["traders"])
         sec.add('sell: ["sell", visit, good, qty] to an OPEN visit; traders are not orders')
-        for v in visible:
+        for v in visible + standing:
             sec.add(trader_line(v, day), key=f"trader:{v['id']}")
         sections.append(sec)
 
@@ -1286,6 +1539,8 @@ def render(state, seat, history=()):
                 catalog = (sec, m_authors[start:] + m_authors[:start])
                 _machine_catalog(state, sec, catalog[1])
             else:
+                if A.on(state, "castle") and M._castle_level(state) >= 2:
+                    sec.add(machine_library_line(state), force=True)
                 sec.add("no other agent has machine signals or policies yet")
         else:
             authors = [s for s in others if state["seat"][s]["auto"]["signals"] or state["seat"][s]["auto"]["policies"]]
@@ -1305,7 +1560,40 @@ def render(state, seat, history=()):
     # orders
     sec = _Section("Castle orders", B["orders"])
     sec.add('deliver: ["deliver", order, good, qty]; an order takes only what it still needs')
-    if sw.get("guild_halls") and state.get("castle"):
+    if sw.get("castle") and state.get("castle"):
+        castle = state["castle"]
+        lvl = castle["level"]
+        if lvl >= R.CASTLE_MAX_LEVEL:
+            sec.add(f"Castle level {lvl}: COMPLETE (guild halls, wineries and monuments unlocked)")
+        else:
+            need = {g: q - castle["delivered"].get(g, 0) for g, q in castle["bill"].items()
+                    if q - castle["delivered"].get(g, 0) > 0}
+            mine_c = castle["escrow"].get(seat, {})
+            sec.add(f'Castle level {lvl} -> {lvl + 1}: still needs {E._fmt(need) or "nothing"}; deliver with ["deliver", "castle", good, qty]'
+                    + (f" (you delivered {E._fmt(mine_c)})" if mine_c else ""))
+        mons = state.get("monuments") or {}
+        built = mons.get("built") or []
+        if built:
+            sec.add("Monuments built: " + ", ".join(
+                f"{m['kind']} ({m['owner']})" if m["kind"] == "great house" else m["kind"] for m in built
+            ))
+        for kind in sorted(mons.get("projects") or {}):
+            proj = mons["projects"][kind]
+            need = {g: q - proj["delivered"].get(g, 0) for g, q in proj["bill"].items()
+                    if q - proj["delivered"].get(g, 0) > 0}
+            mine_p = proj["escrow"].get(seat, {})
+            req_c = R.MONUMENTS[kind]["min_contributors"]
+            missing = R.monument_missing_contributors(kind, proj["escrow"])
+            more_txt = (
+                " (" + ", ".join(f"needs {n} more {lbl}{'s' if n != 1 else ''}" for n, lbl in missing) + ")"
+                if missing else ""
+            )
+            owner_txt = f" (owner {proj['opener']})" if kind == "great house" else ""
+            sec.add(f'Monument {kind}{owner_txt}: still needs {E._fmt(need) or "nothing"}; '
+                    f'contributors {len(proj["escrow"])}/{req_c}{more_txt}; '
+                    f'deliver with ["deliver", "{kind}", good, qty]'
+                    + (f" (you delivered {E._fmt(mine_p)})" if mine_p else ""))
+    elif sw.get("guild_halls") and state.get("castle"):
         castle = state["castle"]
         if castle["level"] >= 1:
             sec.add("Castle level 1: COMPLETE (guild halls unlocked; build with [\"build\", \"guild hall\"])")
@@ -1326,7 +1614,7 @@ def render(state, seat, history=()):
     if rest:
         sec.add("more open orders: " + "; ".join(
             f"{o['id']} needs " + "/".join(f"{o['basket'][g] - o['delivered'].get(g, 0)} {g}"
-                                             for g in R.TRADABLE if g in o["basket"])
+                                             for g in tradable if g in o["basket"])
             + f" by day {o['deadline']}" for o in rest[:ORDER_IDS]))
         sec.left_out += max(0, len(rest) - ORDER_IDS)
     sections.append(sec)
@@ -1445,7 +1733,14 @@ def render(state, seat, history=()):
                 _, author, version = key.split(":")
                 shown_posts.remove([author, int(version)])
             prompt, spans, omitted = _assemble(sections)
-    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted, not machines_on)
+    if machines_on:
+        world_text = _assemble([s for s in sections if s.title != "Your machine"])[0]
+        w_bytes, w_tokens = _b(world_text), count_tokens(world_text)[0]
+    else:
+        full_text = manual(state.get("switches")) + prompt
+        w_bytes, w_tokens = _b(full_text), count_tokens(full_text)[0]
+    return Wake(seat, day, prompt, spans, {"messages": shown_msgs, "posts": shown_posts}, omitted,
+                not machines_on, w_bytes, w_tokens)
 
 
 # What goes first when a wake is over the token ceiling: the oldest log lines, then subscribed posts (the last

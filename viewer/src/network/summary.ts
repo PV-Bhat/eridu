@@ -8,7 +8,7 @@
 // The browser computes no game rules: every value here is read or counted from the export.
 
 import type { ComputeChangedData, ObserverEvent } from "../events.gen";
-import type { MachinePolicy, MachineSignal, Snapshot } from "../types";
+import type { LibraryEntry, MachinePolicy, MachineSignal, Snapshot } from "../types";
 
 export type Cell =
   | "awake" | "asleep" | "woke-scheduled" | "woke-signal" | "woke-policy-message" | "woke-manual-message" | "woke-checkin"
@@ -42,6 +42,18 @@ export interface Firing {
   stepsTotal?: number;
   allowanceLeft?: number;
   outflows?: { cause: string; item: string; qty: number }[];
+  /** E11 program steps: each `for` or `while` loop the firing ran, its passes and what ended it. */
+  loops?: Loop[];
+}
+
+/** One loop of a policy firing (E11): its step path, `for` or `while`, its passes, and what ended it ("done",
+ *  "condition", "break", "return", "actions", "budget"...) at which step. */
+export interface Loop { path: string; kind: string; passes: number; ended: string; ended_step?: string }
+
+/** A loop in plain words: "for do[0]: 4 passes, ended by break". */
+export function loopWords(l: Loop): string {
+  const where = l.ended_step && l.ended_step !== l.path ? ` at ${l.ended_step}` : "";
+  return `${l.kind} ${l.path}: ${l.passes} ${l.passes === 1 ? "pass" : "passes"}, ended by ${l.ended}${where}`;
 }
 
 export interface Wake {
@@ -189,6 +201,8 @@ export function firingsOf(day: number, events: ObserverEvent[]): Firing[] {
       outcome: e.data.outcome, reason: e.data.reason, effects: [], reads: e.data.reads, eid: e.eid,
       name: e.data.name, branch: e.data.branch, stepsOk: e.data.steps_ok, stepsTotal: e.data.steps_total,
       allowanceLeft: e.data.allowance_left };
+    const loops = (e.data.loops ?? []).filter((l) => typeof l.path === "string" && typeof l.passes === "number") as unknown as Loop[];
+    if (loops.length) f.loops = loops;
     // each child event is its own effect: a later message never changes an earlier gift's recipient
     for (const x of children) {
       if (x.seat !== e.seat) continue;
@@ -800,6 +814,68 @@ export interface Programs {
   settle: Record<string, number>[];              // index = day: "Agent-1/s2" or "Agent-1/p3" -> the engine's settle order
   sizes: Record<string, { signals: number; policies: number }[]>;   // index = day
   readers: Record<string, string[]>[];           // index = day: owner -> the other agents whose programs read its signals
+  library: LibraryNote[][];                      // index = day: the library's events (E11)
+}
+
+/** One library event (E11): an entry published, taken out or changed by its author, or imported, broken or let go by an
+ *  importer (`seat`). */
+export interface LibraryNote {
+  day: number;
+  type: "published" | "unpublished" | "imported" | "updated" | "broken" | "detached";
+  seat: string;
+  entry: string;
+  kind: string;
+  name?: string;
+  author?: string;
+  localId?: string;
+  version?: number;
+  importers?: string[];
+  reason?: string;
+}
+
+/** Each library entry of a day with the agents that import it (their local ID, and whether the import is broken). */
+export function libraryOf(snap: Snapshot | undefined, seats: readonly string[]): (LibraryEntry & {
+  importers: { seat: string; localId: string; broken: boolean }[] })[] {
+  const out = Object.values(snap?.library ?? {}).map((e) => ({ ...e, importers: [] as { seat: string; localId: string; broken: boolean }[] }));
+  for (const seat of seats) {
+    const m = snap?.seats[seat]?.auto?.machine;
+    for (const item of [...Object.values(m?.signals ?? {}), ...Object.values(m?.policies ?? {})]) {
+      const e = item.import ? out.find((x) => x.entry === item.import) : undefined;
+      if (e) e.importers.push({ seat, localId: item.id, broken: !!item.import_broken });
+    }
+  }
+  return out.sort((a, b) => a.published_day - b.published_day || (a.entry < b.entry ? -1 : 1));
+}
+
+/** A library event in plain words. */
+export function libraryWords(n: LibraryNote, name: (seat: string) => string): string {
+  const what = `${n.kind} ${n.name ?? n.entry}`;
+  switch (n.type) {
+    case "published": return `${name(n.seat)} published ${what} (${n.entry}, v${n.version})`;
+    case "unpublished": return `${name(n.seat)} took ${n.entry} out of the library (${n.reason})`;
+    case "imported": return `${name(n.seat)} imported ${name(n.author ?? "?")}'s ${what} as ${n.localId} (v${n.version})`;
+    case "updated": return `${name(n.seat)} updated ${what} to v${n.version}${n.importers?.length
+      ? `: ${n.importers.map(name).join(", ")} run${n.importers.length === 1 ? "s" : ""} it from the next day` : ""}`;
+    case "broken": return `${name(n.seat)}'s ${n.localId} (${n.entry}) is broken: ${n.reason}`;
+    case "detached": return `${name(n.seat)}'s ${n.localId} no longer imports ${n.entry} (${n.reason})`;
+  }
+}
+
+const LIBRARY_TYPES = new Set(["library_published", "library_unpublished", "library_imported", "library_updated", "library_broken",
+  "library_detached"]);
+
+function libraryNotes(day: number, events: readonly ObserverEvent[]): LibraryNote[] {
+  const out: LibraryNote[] = [];
+  for (const e of events) {
+    if (!LIBRARY_TYPES.has(e.type) || !e.seat) continue;
+    const d = e.data as Record<string, unknown>;
+    const str = (k: string) => (typeof d[k] === "string" ? d[k] as string : undefined);
+    out.push({ day, type: e.type.slice("library_".length) as LibraryNote["type"], seat: e.seat, entry: str("entry") ?? "?",
+      kind: str("kind") ?? "item", name: str("name"), author: str("author"), localId: str("local_id"),
+      version: typeof d.version === "number" ? d.version : undefined,
+      importers: Array.isArray(d.importers) ? d.importers.filter((x): x is string => typeof x === "string") : undefined, reason: str("reason") });
+  }
+  return out;
 }
 
 const SETTINGS: Record<string, string> = {
@@ -813,7 +889,7 @@ export function programsOf(seats: string[], snaps: Snapshot[], events: ObserverE
   const shared = typeof switches.shared_actions === "number" ? switches.shared_actions : 4;
   const only = typeof switches.policy_actions === "number" ? switches.policy_actions : 0;
   const out: Programs = { machines: snaps.some((s) => seats.some((x) => !!s?.seats[x]?.auto?.machine)), reads: [],
-    lit: [], chains: [], actions: {}, edits: [], lookups: [], claims: [], settle: [], sizes: {}, readers: [] };
+    lit: [], chains: [], actions: {}, edits: [], lookups: [], claims: [], settle: [], sizes: {}, readers: [], library: [] };
   for (const s of seats) { out.actions[s] = []; out.sizes[s] = []; }
   for (let d = 0; d <= days; d++) {
     const snap = snaps[d], ev = d ? events[d] ?? [] : [];
@@ -836,6 +912,7 @@ export function programsOf(seats: string[], snaps: Snapshot[], events: ObserverE
     out.chains.push(day.chains);
     out.settle.push(day.order);
     out.edits.push(editsOf(d, ev));
+    out.library.push(libraryNotes(d, ev));
     // who actually read whose signals today: every recorded signal read of a policy or a computed signal
     const readers: Record<string, string[]> = {};
     for (const e of ev) {

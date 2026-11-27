@@ -24,22 +24,93 @@ def scrub(obj):
     if isinstance(obj, str):
         return _SURROGATE.sub("�", obj)
     if isinstance(obj, dict):
-        return {scrub(k): scrub(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [scrub(v) for v in obj]
-    return obj
+        root = {}
+        stack = [(root, obj)]
+    elif isinstance(obj, (list, tuple)):
+        root = [None] * len(obj)
+        stack = [(root, obj)]
+    else:
+        return obj
+    while stack:
+        dst, src = stack.pop()
+        if isinstance(src, dict):
+            for k, v in src.items():
+                sk = _SURROGATE.sub("\ufffd", k) if isinstance(k, str) else k
+                if isinstance(v, str):
+                    dst[sk] = _SURROGATE.sub("\ufffd", v)
+                elif isinstance(v, dict):
+                    child = {}
+                    dst[sk] = child
+                    stack.append((child, v))
+                elif isinstance(v, (list, tuple)):
+                    child = [None] * len(v)
+                    dst[sk] = child
+                    stack.append((child, v))
+                else:
+                    dst[sk] = v
+        else:
+            for i, v in enumerate(src):
+                if isinstance(v, str):
+                    dst[i] = _SURROGATE.sub("\ufffd", v)
+                elif isinstance(v, dict):
+                    child = {}
+                    dst[i] = child
+                    stack.append((child, v))
+                elif isinstance(v, (list, tuple)):
+                    child = [None] * len(v)
+                    dst[i] = child
+                    stack.append((child, v))
+                else:
+                    dst[i] = v
+    return root
 
 
 def _copy_state_tree(value):
-    """Copy journal state without a deepcopy memo for each JSON value."""
+    """Iteratively copy journal state without a deepcopy memo for each JSON value."""
     kind = type(value)
-    if kind is dict:
-        return {key: _copy_state_tree(item) for key, item in value.items()}
-    if kind is list:
-        return [_copy_state_tree(item) for item in value]
     if kind is str or kind is int or kind is bool or value is None:
         return value
-    return copy.deepcopy(value)
+    if kind is dict:
+        root = {}
+        stack = [(root, value)]
+    elif kind is list:
+        root = [None] * len(value)
+        stack = [(root, value)]
+    else:
+        return copy.deepcopy(value)
+    while stack:
+        dst, src = stack.pop()
+        if type(src) is dict:
+            for key, item in src.items():
+                ik = type(item)
+                if ik is str or ik is int or ik is bool or item is None:
+                    dst[key] = item
+                elif ik is dict:
+                    child = {}
+                    dst[key] = child
+                    stack.append((child, item))
+                elif ik is list:
+                    child = [None] * len(item)
+                    dst[key] = child
+                    stack.append((child, item))
+                else:
+                    dst[key] = copy.deepcopy(item)
+        else:
+            for i, item in enumerate(src):
+                ik = type(item)
+                if ik is str or ik is int or ik is bool or item is None:
+                    dst[i] = item
+                elif ik is dict:
+                    child = {}
+                    dst[i] = child
+                    stack.append((child, item))
+                elif ik is list:
+                    child = [None] * len(item)
+                    dst[i] = child
+                    stack.append((child, item))
+                else:
+                    dst[i] = copy.deepcopy(item)
+    return root
 
 
 PHASES = ("open", "signals", "actions", "policies", "production", "consumption", "close")
@@ -111,8 +182,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
              "switches": {**A.SWITCHES, **(switches or {})},
              "next_building": 1, "orders": {}, "next_order": 1, "messages": {}, "next_message": 1,
              "log": {n: [] for n in names}}
+    goods = R.goods_for(state["switches"])
     for name in names:
-        stock = {g: 0 for g in R.GOODS}
+        stock = {g: 0 for g in goods}
         stock.update(R.START_STOCK)
         state["seat"][name] = {"coin": R.START_COIN, "debt": 0, "stock": stock, "priority": [], "listings": {},
                                "note": "", "subscribe": [],
@@ -132,6 +204,9 @@ def new_state(seats, seed, days=R.DAYS, switches=None):
     if state["switches"].get("guild_halls"):                 # E10: castle level 1 unlocks guild halls
         state["castle"] = {"level": 0, "bill": R.castle_l1_bill(len(names)), "delivered": {},
                            "escrow": {}, "book_value": 0}
+    if state["switches"].get("castle"):                      # E11: castle levels 2-3, wine, wineries, library and monuments
+        state["monuments"] = {"projects": {}, "built": [], "daily": {}}
+        state["library"] = {}
     d = Day(state)
     _open_orders(state, d)
     state["start_wealth"] = wealth(state)
@@ -159,6 +234,28 @@ def book_value(building):
     return sum(qty * R.PRICE[good] for good, qty in building["paid"].items())
 
 
+def monument_count(state, kind):
+    mons = state.get("monuments")
+    if not mons:
+        return 0
+    return sum(1 for m in mons.get("built", ()) if m["kind"] == kind)
+
+
+def has_monument(state, kind):
+    return monument_count(state, kind) > 0
+
+
+def great_houses_of(state, seat):
+    mons = state.get("monuments")
+    if not mons:
+        return []
+    return [m for m in mons.get("built", ()) if m["kind"] == "great house" and m.get("owner") == seat]
+
+
+def great_house_active_levels(state, seat):
+    return [a for m in great_houses_of(state, seat) for a in m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT)]
+
+
 def escrow_of(state, seat):
     held = {}
     for order in state["orders"].values():
@@ -166,9 +263,14 @@ def escrow_of(state, seat):
             for good, qty in order["escrow"].get(seat, {}).items():
                 held[good] = held.get(good, 0) + qty
     castle = state.get("castle")
-    if castle and castle.get("level", 0) == 0:
+    if castle:
         for good, qty in castle.get("escrow", {}).get(seat, {}).items():
             held[good] = held.get(good, 0) + qty
+    mons = state.get("monuments")
+    if mons:
+        for proj in mons.get("projects", {}).values():
+            for good, qty in proj.get("escrow", {}).get(seat, {}).items():
+                held[good] = held.get(good, 0) + qty
     return held
 
 
@@ -185,6 +287,9 @@ def wealth(state):
     castle = state.get("castle")
     if castle:
         total += int(castle.get("book_value", 0))
+    mons = state.get("monuments")
+    if mons:
+        total += sum(int(m.get("book_value", 0)) for m in mons.get("built", ()))
     return total
 
 
@@ -275,22 +380,28 @@ def open_day(state):
                       if b["owner"] == seat and b["type"] == R.GUILD_HALL and b["level"] >= 1)
             for seat in state["seats"]
         }
+    if state.get("monuments") is not None:
+        state["monuments"]["daily"] = {}
     d = Day(state)
     d.event("open", "day_started", order=state["today"]["order"])
     for seat in state["seats"]:
         s = state["seat"][seat]
         hs = houses(state, seat)
-        tax = sum(R.HOUSE_TAX[h["active"]] for h in hs if not h["pending"])
+        gh_active = great_house_active_levels(state, seat)
+        tax = sum(R.HOUSE_TAX[h["active"]] for h in hs if not h["pending"]) + sum(R.HOUSE_TAX[a] for a in gh_active)
         repaid = receive_coin(s, tax)
         d.flow("open", seat, "coin", tax, "tax", repaid_debt=repaid)
-        s["workers"] = max(R.SUBSISTENCE, sum(R.HOUSE_WORKERS[h["active"]] for h in hs if not h["pending"]))
+        s["workers"] = max(R.SUBSISTENCE,
+                           sum(R.HOUSE_WORKERS[h["active"]] for h in hs if not h["pending"])
+                           + sum(R.HOUSE_WORKERS[a] for a in gh_active))
         d.event("open", "population_changed", seat, workers=s["workers"])
+    day = state["day"]
     for vid in sorted(state.get("traders", {}), key=lambda v: int(v[1:])):
         v = state["traders"][vid]
-        if v["announce"] == state["day"]:
+        if T.effective_announce(v, state) == day and day <= v["close"]:
             d.event("open", "trader_announced", None, visit=vid, open=v["open"], close=v["close"],
                     price=dict(v["price"]), quota=dict(v["quota"]), premium=dict(v.get("premium", {})))
-        if v["open"] == state["day"]:
+        if v["open"] == day:
             d.event("open", "trader_opened", None, visit=vid)
     A.activate(state, d)
     if A.on(state, "machines"):
@@ -337,14 +448,19 @@ def resolve_seat(state, name, sender=None):
     return found[0]
 
 
-def _good(name):
-    if not isinstance(name, str) or name.strip().lower() not in R.TRADABLE:
+def _good(name, state=None):
+    allowed = R.tradable_for(state.get("switches")) if state is not None else R.TRADABLE
+    if not isinstance(name, str) or name.strip().lower() not in allowed:
         raise Refused(f"unknown good {name!r}")
     return name.strip().lower()
 
 
 def _type(name, state=None):
-    allowed = R.ALL_TYPES if (state is not None and A.on(state, "guild_halls")) else R.TYPES
+    allowed = set(R.TYPES)
+    if state is not None and A.on(state, "guild_halls"):
+        allowed.add(R.GUILD_HALL)
+    if state is not None and A.on(state, "castle"):
+        allowed.add(R.WINERY)
     if not isinstance(name, str) or name.strip().lower() not in allowed:
         raise Refused(f"unknown building type {name!r}")
     return name.strip().lower()
@@ -405,7 +521,7 @@ def _apply_settings(d, seat, settings):
             try:
                 if not isinstance(entry, (list, tuple)) or len(entry) not in (2, 3):
                     raise Refused("use [good, quantity] or [good, quantity, keep]")
-                good, qty = _good(entry[0]), _qty(entry[1], allow_zero=True)
+                good, qty = _good(entry[0], state), _qty(entry[1], allow_zero=True)
                 keep = _qty(entry[2], allow_zero=True) if len(entry) == 3 else 0
             except Refused as why:
                 d.log(seat, f"refused listing {entry!r}: {why}")
@@ -486,7 +602,7 @@ def _auto_settings(d, seat, settings):
                 raise A.Invalid("raise and clear are short lists of flag names")
             change = dict(a["flag_pending"])
             for name, up in [(n, False) for n in downs] + [(n, True) for n in ups]:   # clears first
-                A._flag(name)
+                A._flag(name, sw)
                 if name in change:
                     raise A.Invalid(f"flag {name} already changes today")
                 change[name] = up
@@ -587,13 +703,21 @@ def _auto_settings(d, seat, settings):
             refuse("machine", "settings.machine must be an object")
         else:
             m = a["machine"]
-            unknown = sorted(set(mp) - {"signals", "policies", "reserves", "pause", "write"})
+            allowed_keys = {"signals", "policies", "reserves", "pause", "write"} | ({"publish"} if sw.get("castle") else set())
+            unknown = sorted(set(mp) - allowed_keys)
             if unknown:
                 refuse("machine", f"unknown keys {unknown}; settings.machine takes signals, policies, reserves, "
-                                  "pause and write")
+                                  "pause and write" + (", publish" if sw.get("castle") else ""))
+            if "publish" in mp and sw.get("castle"):
+                try:
+                    norm = M.validate_publish_patch(state, seat, mp["publish"])
+                    m["pending_patch"] = {**(m["pending_patch"] or {}), "publish": norm}
+                    d.log(seat, "machine publish accepted; starts tomorrow")
+                except M.InvalidMachine as why:
+                    refuse("machine_publish", why)
             if "reserves" in mp:
                 try:
-                    norm = M.validate_reserves(mp["reserves"])
+                    norm = M.validate_reserves(mp["reserves"], sw)
                     m["pending_patch"] = {**(m["pending_patch"] or {}), "reserves": norm}
                     d.log(seat, "machine reserves accepted; start tomorrow")
                 except M.InvalidMachine as why:
@@ -686,6 +810,8 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
         kind = _type(args[0], state)
         if kind == R.GUILD_HALL and (state.get("castle") or {}).get("level", 0) < 1:
             raise Refused("guild halls unlock at castle level 1")
+        if kind == R.WINERY and (state.get("castle") or {}).get("level", 0) < 2:
+            raise Refused("wineries unlock at castle level 2")
         price = R.cost(kind, 1)
         if not _has(s, price):
             raise Refused(f"not enough to build a {kind}: it needs {_fmt(price)}")
@@ -699,8 +825,11 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
     if verb == "upgrade":
         need(1)
         b = _target(state, seat, args[0])
-        if b["level"] >= R.MAX_LEVEL:
-            raise Refused(f"{b['id']} is already at level {R.MAX_LEVEL}")
+        top = R.max_level_for(b["type"], state.get("switches"))
+        if b["level"] >= top:
+            raise Refused(f"{b['id']} is already at level {top}")
+        if b["type"] == "house" and b["level"] + 1 == R.HOUSE_MAX_LEVEL and not has_monument(state, "church"):
+            raise Refused("level-4 houses unlock when the church is built")
         price = R.cost(b["type"], b["level"] + 1)
         if not _has(s, price):
             raise Refused(f"not enough to upgrade {b['id']}: it needs {_fmt(price)}")
@@ -716,7 +845,7 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
     if verb == "demolish":
         need(1)
         b = _target(state, seat, args[0])
-        refund = {g: b["paid"][g] // 2 for g in R.GOODS if b["paid"].get(g, 0) // 2}
+        refund = {g: b["paid"][g] // 2 for g in R.goods_for(state["switches"]) if b["paid"].get(g, 0) // 2}
         for g, q in refund.items():
             s["stock"][g] += q
             d.flow(phase, seat, g, q, "refund", cause_eid=cause_eid)
@@ -729,7 +858,7 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
     if verb in ("give", "take"):
         need(3)
         other = resolve_seat(state, args[0], sender=seat)
-        good, qty = _good(args[1]), _qty(args[2])
+        good, qty = _good(args[1], state), _qty(args[2])
         if verb == "give":
             src, dst, fill = seat, other, qty
             if not _has(s, {good: qty}):
@@ -773,8 +902,10 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
     if verb == "sell":
         need(3)
         vid = str(args[0]).strip().lower()
-        visit = state.get("traders", {}).get(vid)
-        good, qty = _good(args[1]), _qty(args[2])
+        standing = T.standing_visits(state)
+        is_standing = vid in standing
+        visit = standing[vid] if is_standing else state.get("traders", {}).get(vid)
+        good, qty = _good(args[1], state), _qty(args[2])
         if visit is None and vid in state["orders"]:
             raise Refused(f'{vid} is an order, not a trader: deliver to it with ["deliver", "{vid}", good, qty]')
         if visit is None or not visit["open"] <= day <= visit["close"]:
@@ -790,7 +921,11 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
                           else f"you have no spare {good}")
         price, coin = visit["price"][good], T.revenue(visit, good, fill)
         s["stock"][good] -= fill
-        visit["sold"][good] += fill
+        if is_standing:
+            daily = state["monuments"].setdefault("daily", {}).setdefault(vid, {})
+            daily[good] = daily.get(good, 0) + fill
+        else:
+            visit["sold"][good] += fill
         receive_coin(s, coin)
         d.flow(phase, seat, good, -fill, "sale", cause_eid=cause_eid, visit=vid)
         d.flow(phase, seat, "coin", coin, "sale", cause_eid=cause_eid, visit=vid)
@@ -799,22 +934,25 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
         return f"sell {fill} {good} to {vid} for {coin} coin" + (f" (asked {qty})" if fill < qty else "")
     if verb == "deliver":
         need(3)
-        if isinstance(args[0], str) and args[0].strip().lower() == "castle":
+        target = args[0].strip().lower() if isinstance(args[0], str) else ""
+        if target == "castle":
             if not A.on(state, "guild_halls") or not state.get("castle"):
                 raise Refused("castle works are switched off")
             castle = state["castle"]
-            if castle["level"] >= 1:
-                raise Refused("castle level 1 is already complete")
-            good, qty = _good(args[1]), _qty(args[2])
+            max_lvl = R.castle_max_level(state.get("switches"))
+            if castle["level"] >= max_lvl:
+                raise Refused(f"castle level {max_lvl} is already complete")
+            nxt = castle["level"] + 1
+            good, qty = _good(args[1], state), _qty(args[2])
             if good not in castle["bill"]:
-                raise Refused(f"castle level 1 does not need {good}")
+                raise Refused(f"castle level {nxt} does not need {good}")
             still = castle["bill"][good] - castle["delivered"].get(good, 0)
             held = s["coin"] if good == "coin" else s["stock"][good]
             if reserves:
                 held = max(0, held - int(reserves.get(good, 0)))
             fill = min(qty, held, still)
             if fill == 0:
-                raise Refused(f"castle level 1 needs no more {good}" if still == 0 else f"you have no {good}")
+                raise Refused(f"castle level {nxt} needs no more {good}" if still == 0 else f"you have no {good}")
             if good == "coin":
                 s["coin"] -= fill
             else:
@@ -823,10 +961,57 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
             castle["delivered"][good] = castle["delivered"].get(good, 0) + fill
             mine = castle["escrow"].setdefault(seat, {})
             mine[good] = mine.get(good, 0) + fill
-            d.event(phase, "castle_progressed", seat, cause_eid=cause_eid, good=good, qty=fill)
+            ev_extra = {"level": nxt} if A.on(state, "castle") else {}
+            d.event(phase, "castle_progressed", seat, cause_eid=cause_eid, good=good, qty=fill, **ev_extra)
             return f"deliver {fill} {good} to castle" + (f" (asked {qty})" if fill < qty else "")
+        if A.on(state, "castle") and target in R.MONUMENTS:
+            if state.get("monuments") is None:
+                raise Refused("monuments are switched off")
+            spec = R.MONUMENTS[target]
+            if (state.get("castle") or {}).get("level", 0) < spec["castle_level"]:
+                raise Refused(f"{target} unlocks at castle level {spec['castle_level']}")
+            built_n = monument_count(state, target)
+            if not spec["repeatable"] and built_n >= 1:
+                raise Refused(f"{target} is already built")
+            good, qty = _good(args[1], state), _qty(args[2])
+            projects = state["monuments"]["projects"]
+            proj = projects.get(target)
+            bill = proj["bill"] if proj is not None else R.monument_bill(target, len(state["seats"]), built_n)
+            if good not in bill:
+                raise Refused(f"{target} project does not need {good}")
+            delivered = proj["delivered"] if proj is not None else {}
+            escrow = proj["escrow"] if proj is not None else {}
+            still = bill[good] - delivered.get(good, 0)
+            cap_qty, cap_reason = R.monument_delivery_cap(target, bill, delivered, escrow, seat, good)
+            held = s["coin"] if good == "coin" else s["stock"][good]
+            if reserves:
+                held = max(0, held - int(reserves.get(good, 0)))
+            fill = min(qty, held, cap_qty)
+            if fill == 0:
+                if still == 0:
+                    raise Refused(f"{target} project needs no more {good}")
+                if cap_qty == 0 and cap_reason:
+                    raise Refused(cap_reason)
+                raise Refused(f"you have no {good}")
+            if proj is None:
+                proj = {"kind": target, "opened_day": day, "opener": seat, "bill": bill,
+                        "delivered": {}, "escrow": {}, "contributors": []}
+                projects[target] = proj
+                d.event(phase, "monument_opened", seat, cause_eid=cause_eid, kind=target, bill=dict(bill))
+            if good == "coin":
+                s["coin"] -= fill
+            else:
+                s["stock"][good] -= fill
+            d.flow(phase, seat, good, -fill, "escrow_in", cause_eid=cause_eid, order=target)
+            proj["delivered"][good] = proj["delivered"].get(good, 0) + fill
+            mine = proj["escrow"].setdefault(seat, {})
+            mine[good] = mine.get(good, 0) + fill
+            if seat not in proj["contributors"]:
+                proj["contributors"] = [x for x in state["seats"] if x in proj["escrow"]]
+            d.event(phase, "monument_progressed", seat, cause_eid=cause_eid, kind=target, good=good, qty=fill)
+            return f"deliver {fill} {good} to {target}" + (f" (asked {qty})" if fill < qty else "")
         order = _order(state, args[0])
-        good, qty = _good(args[1]), _qty(args[2])
+        good, qty = _good(args[1], state), _qty(args[2])
         if good not in order["basket"]:
             raise Refused(f"{order['id']} does not need {good}")
         still = order["basket"][good] - order["delivered"].get(good, 0)
@@ -947,7 +1132,8 @@ def _messages(d, seat, messages):
                 if kind == "group" and tag["kind"] == "request":
                     raise Refused("a request goes to one seat: a group message may carry offer, status or alert")
                 try:
-                    tag = {"kind": tag["kind"], "good": A._good(tag.get("good")), "number": A._int(tag.get("number"))}
+                    tag = {"kind": tag["kind"], "good": A._good(tag.get("good"), switches=state.get("switches")),
+                           "number": A._int(tag.get("number"))}
                 except A.Invalid as why:
                     raise Refused(f"bad tag: {why}") from None
             full = [] if kind == "all" else [r for r in recipients if _waiting(state, r) >= R.PENDING_INBOX]
@@ -1028,20 +1214,26 @@ def apply_reply(d, seat, reply, turn, lookup_usage=None):
         d.log(seat, "refused actions: they must be a list")
         actions = []
     shared = A.shared_actions(d.state)
-    d.used[seat] = min(len(actions), shared)
+    market_up = has_monument(d.state, "market")
     _auto_reply(d, seat, reply)
-    for i, act in enumerate(actions):
-        if i >= shared:
+    used_count = 0
+    for act in actions:
+        verb = act[0].strip().lower() if isinstance(act, (list, tuple)) and act and isinstance(act[0], str) else ""
+        free = market_up and verb in ("give", "take")
+        if not free and used_count >= shared:
             d.log(seat, f"refused {act!r}: no actions left (the allowance is {shared} a day)")
             d.event("actions", "action_refused", seat, action=_short(act), reason="no allowance", charged=False)
             continue
+        if not free:
+            used_count += 1
         try:
             done = _action(d, seat, act, turn)
             d.log(seat, done)
             d.event("actions", "action_applied", seat, action=_short(act), result=done)
         except Refused as why:
             d.log(seat, f"refused {_short(act)}: {why}")
-            d.event("actions", "action_refused", seat, action=_short(act), reason=str(why), charged=True)
+            d.event("actions", "action_refused", seat, action=_short(act), reason=str(why), charged=not free)
+    d.used[seat] = used_count
     if "messages" in reply:
         _messages(d, seat, reply["messages"])
     if "post" in reply:
@@ -1083,11 +1275,12 @@ def _production(d):
                 d.flow("production", seat, good, made, "production", building=b["id"])
         for b in staffed:
             if b["type"] in R.PROCESSORS:
-                src, dst = R.PROCESSORS[b["type"]]
-                made = min(b["staffed"] * R.RATE[b["level"]], s["stock"][src])
-                s["stock"][src] -= made
+                inputs, dst = R.PROCESSORS[b["type"]]
+                made = min([b["staffed"] * R.RATE[b["level"]], *(s["stock"][src] for src in inputs)])
+                for src in inputs:
+                    s["stock"][src] -= made
+                    d.flow("production", seat, src, -made, "processing", building=b["id"])
                 s["stock"][dst] += made
-                d.flow("production", seat, src, -made, "processing", building=b["id"])
                 d.flow("production", seat, dst, made, "production", building=b["id"])
 
 
@@ -1095,21 +1288,32 @@ def _consumption(d):
     state = d.state
     for seat in state["seats"]:
         s = state["seat"][seat]
-        for h in sorted((h for h in houses(state, seat) if not h["pending"] or h["pending"] == "upgrade"),
-                        key=lambda h: (-h["level"], _bnum(h["id"]))):
+        consumers = [(-h["level"], 0, _bnum(h["id"]), h, None)
+                     for h in houses(state, seat) if not h["pending"] or h["pending"] == "upgrade"]
+        for idx, m in enumerate(great_houses_of(state, seat)):
+            m.setdefault("active", [0] * R.GREAT_HOUSE_EQUIVALENT)
+            for slot in range(R.GREAT_HOUSE_EQUIVALENT):
+                consumers.append((-R.HOUSE_MAX_LEVEL, 1, idx * R.GREAT_HOUSE_EQUIVALENT + slot, m, slot))
+        consumers.sort(key=lambda item: (item[0], item[1], item[2]))
+        for neg_lvl, _, _, obj, slot in consumers:
+            built_lvl = -neg_lvl
             active = 0
-            for lvl in range(h["level"], 0, -1):
+            for lvl in range(built_lvl, 0, -1):
                 needs = R.HOUSE_NEEDS[lvl]
                 if all(s["stock"][g] >= q for g, q in needs.items()):
                     for g, q in needs.items():
                         s["stock"][g] -= q
-                        d.flow("consumption", seat, g, -q, "consumption", building=h["id"])
+                        d.flow("consumption", seat, g, -q, "consumption",
+                               building=obj["id"] if slot is None else "great house")
                     active = lvl
                     break
-            if active != h["active"]:
-                d.event("consumption", "building_state_changed", seat, building=h["id"], state="active_level",
-                        active=active)
-            h["active"] = active
+            if slot is None:
+                if active != obj["active"]:
+                    d.event("consumption", "building_state_changed", seat, building=obj["id"], state="active_level",
+                            active=active)
+                obj["active"] = active
+            else:
+                obj["active"][slot] = active
 
 
 def _open_orders(state, d):
@@ -1128,7 +1332,7 @@ def _escrow_rows(state, order):
     """(seat, good, qty) in fixed seat order and fixed goods order, never in dict order (a JSON round trip may
     reorder keys, and the ledger sequence must not change)."""
     return [(seat, g, order["escrow"][seat][g]) for seat in state["seats"] if seat in order["escrow"]
-            for g in R.GOODS if order["escrow"][seat].get(g)]
+            for g in R.goods_for(state["switches"]) if order["escrow"][seat].get(g)]
 
 
 def _settle(d, order):
@@ -1193,6 +1397,7 @@ def _close(d):
     if not last:
         _open_orders(state, d)
     _close_castle(d, last)
+    _close_monuments(d, last)
     _close_messages(d, last)
     for seat in state["seats"]:
         state["log"][seat] = [line for line in state["log"][seat] if line["day"] > day - 3]
@@ -1202,24 +1407,31 @@ def _close(d):
 
 
 def _close_castle(d, last):
-    """Settle castle level 1 when its bill is met, or refund unfinished works on the last day."""
+    """Settle the open castle level when its bill is met, or refund unfinished works on the last day."""
     state = d.state
     castle = state.get("castle")
-    if not castle or castle["level"] >= 1:
+    if not castle:
         return
+    max_lvl = R.castle_max_level(state.get("switches"))
+    if castle["level"] >= max_lvl:
+        return
+    tradable = R.tradable_for(state.get("switches"))
     complete = all(castle["delivered"].get(g, 0) >= q for g, q in castle["bill"].items())
     if complete:
+        nxt = castle["level"] + 1
         for seat in state["seats"]:
-            for g in R.TRADABLE:
+            for g in tradable:
                 q = castle["escrow"].get(seat, {}).get(g, 0)
                 if q:
                     d.flow("close", seat, g, -q, "settled_escrow", order="castle")
         bv = sum(q * R.PRICE[g] for g, q in castle["bill"].items())
-        castle.update(level=1, book_value=bv, delivered={}, escrow={})
-        d.event("close", "castle_completed", None, level=1, book_value=bv)
+        total_bv = int(castle.get("book_value", 0)) + bv
+        next_bill = R.castle_bill(nxt + 1, len(state["seats"])) if nxt < max_lvl else castle["bill"]
+        castle.update(level=nxt, book_value=total_bv, bill=next_bill, delivered={}, escrow={})
+        d.event("close", "castle_completed", None, level=nxt, book_value=total_bv)
     elif last and castle["escrow"]:
         for seat in state["seats"]:
-            for g in R.TRADABLE:
+            for g in tradable:
                 q = castle["escrow"].get(seat, {}).get(g, 0)
                 if not q:
                     continue
@@ -1230,6 +1442,54 @@ def _close_castle(d, last):
                 d.flow("close", seat, g, q, "escrow_out", order="castle")
         castle["delivered"], castle["escrow"] = {}, {}
         d.event("close", "castle_refunded", None)
+
+
+def _close_monuments(d, last):
+    """Settle open monument projects whose bill and contributor rules are met, or refund on the last day."""
+    state = d.state
+    mons = state.get("monuments")
+    if not mons:
+        return
+    tradable = R.tradable_for(state.get("switches"))
+    projects = mons["projects"]
+    for kind in sorted(list(projects)):
+        proj = projects[kind]
+        bill_met = all(proj["delivered"].get(g, 0) >= q for g, q in proj["bill"].items())
+        contributors = [seat for seat in state["seats"] if seat in proj["escrow"]]
+        if bill_met and not R.monument_missing_contributors(kind, proj["escrow"]):
+            for seat in state["seats"]:
+                for g in tradable:
+                    q = proj["escrow"].get(seat, {}).get(g, 0)
+                    if q:
+                        d.flow("close", seat, g, -q, "settled_escrow", order=kind)
+            bv = R.monument_book_value(proj["bill"])
+            entry = {
+                "kind": kind, "completed_day": d.day, "book_value": bv,
+                "contributors": contributors, "owner": proj["opener"],
+            }
+            if kind == "great house":
+                entry["active"] = [0] * R.GREAT_HOUSE_EQUIVALENT
+            mons["built"].append(entry)
+            del projects[kind]
+            d.event("close", "monument_completed", None, kind=kind, book_value=bv,
+                    contributors=contributors, owner=proj["opener"])
+            for seat in contributors:
+                d.log(seat, f"{kind} completed (book value {bv})", kind="in")
+        elif last and proj["escrow"]:
+            for seat in state["seats"]:
+                for g in tradable:
+                    q = proj["escrow"].get(seat, {}).get(g, 0)
+                    if not q:
+                        continue
+                    if g == "coin":
+                        receive_coin(state["seat"][seat], q)
+                    else:
+                        state["seat"][seat]["stock"][g] += q
+                    d.flow("close", seat, g, q, "escrow_out", order=kind)
+            del projects[kind]
+            d.event("close", "monument_refunded", None, kind=kind)
+            for seat in contributors:
+                d.log(seat, f"{kind} project unfinished: your delivered goods came back", kind="in")
 
 
 def _close_messages(d, last):
@@ -1387,7 +1647,7 @@ def _policy_send(d, seat, do):
 
 
 def _policy_list(d, seat, good, qty, keep, phase="policies", cause_eid=None):
-    good, qty, keep = _good(good), _qty(qty, allow_zero=True), _qty(keep, allow_zero=True)
+    good, qty, keep = _good(good, d.state), _qty(qty, allow_zero=True), _qty(keep, allow_zero=True)
     s = d.state["seat"][seat]
     if qty == 0:
         s["listings"].pop(good, None)
@@ -1419,7 +1679,7 @@ def _policy_priority(d, seat, items, phase="policies", cause_eid=None):
 def _policy_flag(d, seat, flag_name, up):
     if not A.on(d.state, "flags"):
         raise Refused("flags are switched off")
-    A._flag(flag_name)
+    A._flag(flag_name, A.switches(d.state))
     a = d.state["seat"][seat]["auto"]
     raised = {n for n, x in a["flags"].items() if x["raised"]}
     change = dict(a["flag_pending"])

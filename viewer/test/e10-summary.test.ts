@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allocationRows } from "../src/compute";
 import type { ObserverEvent } from "../src/events.gen";
-import { firingsOf, summarize, trace } from "../src/network/summary";
+import { firingsOf, libraryOf, libraryWords, loopWords, summarize, trace } from "../src/network/summary";
 import type { Snapshot } from "../src/types";
 
 const emptySeat = {
@@ -221,5 +221,50 @@ describe("E10 review 3 regressions", () => {
       expect(sum.computeLost["Agent-1"]![1]).toBe(1);
       expect(allocationRows(sum.ledger, SEATS, 1)[0]).toMatchObject({ medium: 0, lost: 1 });
     }
+  });
+});
+
+describe("loop passes (E11 program steps)", () => {
+  it("keeps each loop of a firing, its passes and what ended it, and says it in plain words", () => {
+    const loops = [{ path: "do[0]", kind: "for", passes: 4, ended: "done", ended_step: "do[0]" },
+      { path: "do[1]", kind: "while", passes: 1, ended: "break", ended_step: "do[1].body[0].if.then[0]" }];
+    const [f] = firingsOf(1, [fired("d1:e1", "Agent-1/p1", "applied", { loops })]);
+    expect(f!.loops).toEqual(loops);
+    expect(f!.loops!.map(loopWords)).toEqual(["for do[0]: 4 passes, ended by done", "while do[1]: 1 pass, ended by break at do[1].body[0].if.then[0]"]);
+    expect(firingsOf(1, [fired("d1:e2", "Agent-1/p2", "applied")])[0]!.loops).toBeUndefined();
+  });
+});
+
+describe("the library (E11)", () => {
+  const lib = (type: string, seat: string, data: Record<string, unknown>): ObserverEvent =>
+    ({ day: 1, phase: "open", type, seat, provenance: "engine", data }) as unknown as ObserverEvent;
+
+  it("keeps each day's library events and says them in plain words", () => {
+    const events = [lib("library_published", "Agent-1", { entry: "Agent-1/p9", kind: "policy", name: "sell_wine", version: 1 }),
+      lib("library_imported", "Agent-2", { entry: "Agent-1/p9", author: "Agent-1", local_id: "p4", name: "sell_wine", kind: "policy", version: 1 }),
+      lib("library_updated", "Agent-1", { entry: "Agent-1/p9", kind: "policy", name: "sell_wine", version: 2, importers: ["Agent-2"] }),
+      lib("library_broken", "Agent-3", { entry: "Agent-1/s2", author: "Agent-1", local_id: "s7", name: "spare", kind: "signal", reason: "the entry was removed" }),
+      lib("library_detached", "Agent-2", { entry: "Agent-1/p9", author: "Agent-1", local_id: "p4", name: "sell_wine", kind: "policy", reason: "overwritten" }),
+      lib("library_unpublished", "Agent-1", { entry: "Agent-1/p9", kind: "policy", reason: "removed" })];
+    const notes = summary1(events).programs.library[1]!;
+    expect(notes.map((n) => n.type)).toEqual(["published", "imported", "updated", "broken", "detached", "unpublished"]);
+    expect(notes.map((n) => libraryWords(n, (s) => s))).toEqual([
+      "Agent-1 published policy sell_wine (Agent-1/p9, v1)",
+      "Agent-2 imported Agent-1's policy sell_wine as p4 (v1)",
+      "Agent-1 updated policy sell_wine to v2: Agent-2 runs it from the next day",
+      "Agent-3's s7 (Agent-1/s2) is broken: the entry was removed",
+      "Agent-2's p4 no longer imports Agent-1/p9 (overwritten)",
+      "Agent-1 took Agent-1/p9 out of the library (removed)"]);
+  });
+
+  it("lists each published entry with the agents that import it", () => {
+    const withMachine = (policies: Record<string, unknown>) => ({ ...emptySeat, auto: { machine: { signals: {}, policies, policy_order: Object.keys(policies) } } });
+    const day = { ...snap(1), library: { "Agent-1/p9": { entry: "Agent-1/p9", author: "Agent-1", id: "p9", kind: "policy", name: "sell_wine", version: 1,
+      published_day: 1, updated_day: 1 } }, seats: { "Agent-1": withMachine({ p9: { id: "p9", name: "sell_wine" } }),
+      "Agent-2": withMachine({ p4: { id: "p4", name: "sell_wine", import: "Agent-1/p9", import_author: "Agent-1", import_broken: false } }),
+      "Agent-3": withMachine({ p2: { id: "p2", name: "sell_wine", import: "Agent-1/p9", import_broken: true } }) } } as unknown as Snapshot;
+    expect(libraryOf(day, SEATS).map((e) => [e.entry, e.importers])).toEqual([["Agent-1/p9",
+      [{ seat: "Agent-2", localId: "p4", broken: false }, { seat: "Agent-3", localId: "p2", broken: true }]]]);
+    expect(libraryOf(snap(1), SEATS)).toEqual([]); // no library: nothing to show
   });
 });

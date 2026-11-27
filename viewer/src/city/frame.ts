@@ -6,20 +6,23 @@
 //   hexesNow      compression: which hex each standing building is drawn on
 //   cityAnchors   where flows start and end on one day: fixed for the day
 //   cityFrame     buildings, landmarks, the dressing of empty town hexes, commissions, trader ships, stockpiles,
-//                 district blocks, pawns, banners and labels
+//                 district blocks, the agents' meeples and board-game pieces, and labels
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
-import { berth, harbour, landscape, marketHex, meadowGreenery, pairOf, seaRoute, shipyardHex, type LandTone, type PathTile } from "./land";
+import { berth, harbour, landscape, marketHex, meadowGreenery, monumentHexes, pairOf, seaRoute, shipyardHex, type Hex, type LandTone,
+  type PathTile } from "./land";
 import { bounds, byId, CASTLE_DOOR, cellReach, DIRS, districtHexes, groundTiles, HEX, hexCount, hexDistance, hexesGiven, hexPosition,
   hexShares, homeCell, postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile, type HexPlot,
   type Slot } from "./layout";
-import { BADGED, BANNER_MODEL, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS, FENCE_MODEL, LANDMARK_LOOKS, MARKET_TENT,
-  MERCHANT_CART, idHash, inRoof, knownType, look, mix, NATURE, PAWN_MODEL, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
-  SHIPYARD_MODEL, SITE_MODELS, STONE_FENCE_MODEL, TILE_MODEL, TOWN_GROUND, typeName, WELL_MODEL, CASTLE_MODEL, CASTLE_TOWERS,
-  CASTLE_BANNER, CASTLE_L1, STABLES_MODEL, YARD_MODEL, type Gain, type Roof } from "./looks";
+import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS, FENCE_MODEL, FLAG_MODEL, LANDMARK_LOOKS, MARKET_TENT,
+  MEEPLE_MODEL, MEEPLE_TALL, MERCHANT_CART, idHash, inRoof, knownType, look, mix, NATURE, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
+  SHIPYARD_MODEL, SITE_MODELS, STAND_MODEL, STONE_FENCE_MODEL, TILE_MODEL, TOKEN_MODEL, TOWN_GROUND, typeName, WELL_MODEL, CASTLE_MODEL,
+  CASTLE_TOWERS, CASTLE_BANNER, CASTLE_L1, CIVIC, MONUMENT_LOOKS, STABLES_MODEL, YARD_MODEL, type Gain, type PileLook,
+  type Roof } from "./looks";
 import type { Bubble } from "./speech";
 import { buildingStatus, type BuildingNow, type DayState, type Visit } from "./state";
+import type { MonumentBuilt, MonumentProject } from "../types";
 
 /** "near": hidden when zoomed out to the district blocks. "detail": shown only when zoomed well in. */
 export type Layer = "always" | "near" | "detail";
@@ -35,7 +38,7 @@ export interface Instance {
   gain?: Gain; // multiplies the tint; a part may be above 1
   ghost: boolean; // translucent: a trader's ship that is still on its way
   layer: Layer;
-  lying?: boolean; // on its side and a little see-through: an agent asleep
+  lying?: boolean; // on its back and a little see-through: an agent asleep
 }
 
 export interface Label {
@@ -111,6 +114,9 @@ const PLAZA_CORE: Gain = [1.02, 0.94, 3.15]; // warm travertine courtyard
 const PLAZA_RIM: Gain = [0.97, 0.91, 2.55];
 const TOWN_DIRT: Gain = [1.3, 2.0, 1.9]; // the town's ground: the plot's dirt lifted towards warm clay // the town's ground: the plot's own warm dirt, a touch paler
 
+// The agent's pieces: sizes, and the top of the player stand in its model's units.
+const MEEPLE = 0.85, STAND = 1.0, STAND_TOP = 0.375, TOKEN = 0.38;
+
 const STABLES_TURN = 0.5; // quarter turns that bring the stable's open side to face the camera
 
 const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
@@ -138,9 +144,16 @@ const HEX_SHADES = [0xffffff, 0xfbfaf5, 0xf6f7f1, 0xfdfbf4, 0xf4f6f0] as const;
 const hexTint = (q: number, r: number): number => HEX_SHADES[(((q * 73 + r * 151) % HEX_SHADES.length) + HEX_SHADES.length) % HEX_SHADES.length]!;
 
 export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
-const tier = (level: number) => Math.max(0, Math.min(2, Math.round(level) - 1));
+/** The look of a level: level 1 is the first; a level past a type's last look shows its last. */
+const tier = (type: string, level: number) => Math.max(0, Math.min(look(type).levels.length - 1, Math.round(level) - 1));
 
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
+/** A pile of a good on the ground, `size` times its model's scale: one model, or several copies (barrels of wine). */
+function putPile(put: ReturnType<typeof putter>, pile: PileLook, x: number, z: number, size: number, rot: number) {
+  const k = pile.scale * size;
+  for (const [dx, dy, dz] of pile.copies ?? [[0, 0, 0]]) put(pile.model, x + dx * k, 0.03 + ((pile.lift ?? 0) + dy) * k, z + dz * k, { scale: k, rot });
+}
+
 const putter = (instances: Instance[]) => (model: string, x: number, y: number, z: number, more: Partial<Instance> = {}) =>
   instances.push({ model, x, y, z, rot: 0, scale: 1, tint: 0xffffff, ghost: false, layer: "near", ...more });
 
@@ -232,22 +245,24 @@ export function staticFrame(layout: CityLayout, seed = 0): Instance[] {
 
 /**
  * The castle: its keep with a tower on each corner of its courtyard, banners at its gate, and its wall. At level 0 the
- * wall is a low stone curb; while the works toward level 1 go on, scaffolding stands round the keep and the goods
- * delivered so far pile in the courtyard. At level 1 the keep is bigger, the towers taller with banners, and the wall
- * is a real wall with gates. The gate (the door) and a north entry stay open.
+ * wall is a low stone curb; while the works toward the next level go on, scaffolding stands round the keep and the
+ * goods delivered so far pile in the courtyard. At level 1 the keep is bigger, the towers taller with banners, and the
+ * wall is a real wall with gates. Level 2 (E11 castle) adds two great towers either side of the gate; level 3 makes the
+ * keep and its towers bigger still, with a banner on each gate tower. The gate (the door) and a north entry stay open.
  */
 function castle(put: ReturnType<typeof putter>, layout: CityLayout, level: number, delivered: Readonly<Record<string, number>> | null,
   badges: Badge[]) {
-  const plaza = layout.cells[0]!, high = level >= 1;
-  put(CASTLE_MODEL, plaza.x, 0, plaza.z, { scale: high ? 1.32 : 1.05, layer: "always" });
+  const plaza = layout.cells[0]!, high = level >= 1, grand = level >= 3;
+  put(CASTLE_MODEL, plaza.x, 0, plaza.z, { scale: grand ? 1.5 : high ? 1.32 : 1.05, layer: "always" });
   for (let d = 0; d < 6; d++) {
     const cq = plaza.q + 2 * DIRS[d]![0], cr = plaza.r + 2 * DIRS[d]![1];
     const gateway = (cq === plaza.q + CASTLE_DOOR[0] && cr === plaza.r + CASTLE_DOOR[1]) || (cq === plaza.q && cr === plaza.r - 2);
     if (gateway) continue; // the gate and the north entry stay open
     const c = hexPosition(cq, cr);
     const len = Math.hypot(c.x - plaza.x, c.z - plaza.z), tx = c.x + ((c.x - plaza.x) / len) * 0.55, tz = c.z + ((c.z - plaza.z) / len) * 0.55;
-    put(CASTLE_TOWERS[d % 2]!, tx, 0, tz, { scale: high ? 1.05 : 0.82, rot: (d * 2) / 3, layer: "always" });
-    if (high) put(CASTLE_L1.banner, tx, (d % 2 ? 2.49 : 2.19) * 1.05, tz, { scale: 2.4, rot: (d * 2) / 3, layer: "near" });
+    const size = grand ? 1.18 : high ? 1.05 : 0.82;
+    put(CASTLE_TOWERS[d % 2]!, tx, 0, tz, { scale: size, rot: (d * 2) / 3, layer: "always" });
+    if (high) put(CASTLE_L1.banner, tx, (d % 2 ? 2.49 : 2.19) * size, tz, { scale: 2.4, rot: (d * 2) / 3, layer: "near" });
   }
   const gate = hexPosition(plaza.q + CASTLE_DOOR[0], plaza.r + CASTLE_DOOR[1]);
   const out = { x: gate.x - plaza.x, z: gate.z - plaza.z }, olen = Math.hypot(out.x, out.z);
@@ -255,6 +270,12 @@ function castle(put: ReturnType<typeof putter>, layout: CityLayout, level: numbe
   for (const s of [-1, 1]) {
     put(CASTLE_BANNER, gate.x + (out.x / olen) * 0.7 + side.x * 0.62 * s, 0, gate.z + (out.z / olen) * 0.7 + side.z * 0.62 * s,
       { scale: high ? 3 : 2.2, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail" });
+    if (level >= 2) {
+      // a great tower either side of the gate, just inside the wall
+      const tx = gate.x - (out.x / olen) * 0.35 + side.x * 1.05 * s, tz = gate.z - (out.z / olen) * 0.35 + side.z * 1.05 * s;
+      put(CASTLE_TOWERS[1], tx, 0, tz, { scale: grand ? 0.95 : 0.8, layer: "always" });
+      if (grand) put(CASTLE_L1.banner, tx, 2.49 * 0.95, tz, { scale: 2.4, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "near" });
+    }
   }
   // The wall along the outward edges of the courtyard's rim.
   const tiles = groundTiles(layout).filter((t) => t.kind === "plaza");
@@ -278,17 +299,54 @@ function castle(put: ReturnType<typeof putter>, layout: CityLayout, level: numbe
     }
   }
   if (!delivered) return;
-  // Works toward level 1: scaffolding round the keep, and the goods delivered so far piled in the courtyard.
-  put(CASTLE_L1.scaffold, plaza.x, 0, plaza.z, { scale: 1.45, layer: "always" });
+  // Works toward the next level: scaffolding round the keep, and the goods delivered so far piled in the courtyard.
+  put(CASTLE_L1.scaffold, plaza.x, 0, plaza.z, { scale: grand ? 1.6 : 1.45, layer: "always" });
   const goods = Object.entries(delivered).filter(([, q]) => q > 0).sort(([a], [b]) => (a < b ? -1 : 1));
   // In front of the keep (the camera looks from +x and +z), on an arc inside the ring of the orders' crates.
   goods.forEach(([g, q], i) => {
     const pile = PILES[g]?.[pileStep(q)];
     if (!pile) return;
     const angle = ((10 + i * 17) * Math.PI) / 180, x = plaza.x + 1.85 * Math.cos(angle), z = plaza.z + 1.85 * Math.sin(angle), size = 0.95;
-    put(pile.model, x, 0.03 + (pile.lift ?? 0) * pile.scale * size, z, { scale: pile.scale * size, rot: g === "timber" ? 1 : 0 });
+    putPile(put, pile, x, z, size, g === "timber" ? 1 : 0);
     if (BADGED.has(g)) badges.push({ x, y: 0.03 + 0.7 * size, z, item: g });
   });
+}
+
+/** How far a monument's project is: the share of its bill delivered, in whole percent. */
+export function billShare(p: Pick<MonumentProject, "bill" | "delivered">): number {
+  const need = sum(p.bill), got = Object.entries(p.bill).reduce((a, [g, q]) => a + Math.min(q, p.delivered[g] ?? 0), 0);
+  return need ? Math.floor((100 * got) / need) : 0;
+}
+
+/**
+ * Which hex of the castle's green (`monumentHexes`) a monument stands on: the civic ones each have their own, in the
+ * order of `CIVIC`; the k-th watchtower and the k-th great house take every other hex after them. Null for a kind this
+ * viewer does not know. A copy keeps its hex: its index is its place among the built copies of its kind.
+ */
+export function monumentSlot(kind: string, k: number): number | null {
+  const civic = CIVIC.indexOf(kind);
+  if (civic >= 0) return k === 0 ? civic : null;
+  if (kind === "watchtower") return CIVIC.length + 2 * k;
+  if (kind === "great house") return CIVIC.length + 2 * k + 1;
+  return null;
+}
+
+export interface MonumentShow { kind: string; k: number; hex: Hex; built?: MonumentBuilt; project?: MonumentProject }
+
+/** The monuments of a moment on their hexes: every built one, and each project under way as the next copy of its kind. */
+export function monumentsNow(state: Pick<DayState, "monuments">, hexes: readonly Hex[]): MonumentShow[] {
+  const m = state.monuments;
+  if (!m) return [];
+  const out: MonumentShow[] = [], copies = new Map<string, number>();
+  const place = (kind: string, more: Partial<MonumentShow>) => {
+    const k = copies.get(kind) ?? 0;
+    copies.set(kind, k + 1);
+    const slot = MONUMENT_LOOKS[kind] ? monumentSlot(kind, k) : null;
+    if (slot !== null && hexes[slot]) out.push({ kind, k, hex: hexes[slot]!, ...more });
+  };
+  for (const b of m.built) place(b.kind, { built: b });
+  for (const kind of [...m.projects.keys()].sort()) place(kind, { project: m.projects.get(kind)! });
+  return out;
 }
 
 /** A seat's roof colour and shade: every roofed building it owns is built in them. Decoration, from its district. */
@@ -301,7 +359,7 @@ export function seatRoof(layout: CityLayout, seat: string): { roof: Roof; shade:
 }
 
 function topOf(b: { type: string; level: number }): number {
-  return look(b.type).height[tier(b.level)]!;
+  return look(b.type).height[tier(b.type, b.level)]!;
 }
 
 /** One hex of a seat's buildings at a moment: the buildings of one kind that stand there (`hexShares` of the kind's
@@ -473,7 +531,8 @@ function roll(q: number, r: number, salt: number): number {
 
 /**
  * The dressing of a town hex no building stands on, by a fixed rule of its place: trees, haybales and a fence, a cart
- * and barrels, crates, a trough, a garden, or (in the core) a second well. `shrine`: the district's wayside shrine.
+ * and sacks, crates, a trough, a garden, or (in the core) a second well. No barrels: barrels are wine. `shrine`: the
+ * district's wayside shrine.
  */
 function decorate(put: ReturnType<typeof putter>, q: number, r: number, zone: Slot["zone"], roof: Roof, tint: number, shrine: boolean) {
   const { x, z } = hexPosition(q, r);
@@ -511,12 +570,12 @@ function decorate(put: ReturnType<typeof putter>, q: number, r: number, zone: Sl
     case "cart": {
       const [cx, cz] = at(0.2);
       put(DECOR.cart, cx, 0.05, cz, { scale: 1.05, rot: turn + 0.5 });
-      for (let i = 0; i < 2; i++) { const [px, pz] = at(0.62, 2.2 + i * 0.5); put(DECOR.barrel, px, 0, pz, { scale: 1.8, rot: i, layer: "detail" }); }
+      for (let i = 0; i < 2; i++) { const [px, pz] = at(0.62, 2.2 + i * 0.5); put(DECOR.sack, px, 0, pz, { scale: 2.1, rot: i + turn, layer: "detail" }); }
       break;
     }
     case "crates":
       { const [px, pz] = at(0.25); put(DECOR.crate, px, 0, pz, { scale: 1.5, rot: turn }); }
-      { const [px, pz] = at(0.55, 2); put(DECOR.barrel, px, 0, pz, { scale: 1.8, layer: "detail" }); }
+      { const [px, pz] = at(0.55, 2); put(DECOR.crate2, px, 0, pz, { scale: 1.1, rot: turn + 1, layer: "detail" }); }
       { const [px, pz] = at(0.6, 3.3); put(DECOR.sack, px, 0, pz, { scale: 2, rot: turn, layer: "detail" }); }
       break;
     case "well":
@@ -548,8 +607,10 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   woken?: ReadonlySet<string>; failed?: ReadonlySet<string>; bubbles?: readonly Bubble[];
   /** Hexes with no grass: the river's (`Land.riverKeys`) and the shipyard's (`shipyardHex`). */
   bare?: ReadonlySet<string>;
-  made?: ReadonlyMap<string, Readonly<Record<string, number>>> }): CityFrame {
-  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, bare, made } = input;
+  made?: ReadonlyMap<string, Readonly<Record<string, number>>>;
+  /** The run's land seed: where the monuments stand (`monumentHexes`). */
+  seed?: number }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, bare, made, seed = 0 } = input;
   const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
@@ -566,11 +627,12 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   // Grass on the city's meadow, lanes and empty countryside (and the odd bush on the meadow), off every road.
   const worn = new Set((paths ?? []).map((p) => `${p.q},${p.r}`));
   const now = hexesNow(layout, state.buildings.values());
-  const standing = new Set([...now.shown.map((h) => `${h.plot.q},${h.plot.r}`),
+  const placed = monumentsNow(state, monumentHexes(layout, seed));
+  const standing = new Set([...now.shown.map((h) => `${h.plot.q},${h.plot.r}`), ...placed.map((m) => `${m.hex[0]},${m.hex[1]}`),
     ...[...layout.hexes.values()].filter((h) => h.kind.startsWith("@")).map((h) => `${h.q},${h.r}`)]);
   for (const t of groundTiles(layout)) {
     const k = `${t.q},${t.r}`;
-    const green = t.kind === "meadow" || t.kind === "lane" || (t.kind === "country" && !standing.has(k));
+    const green = ((t.kind === "meadow" || t.kind === "lane") && !(t.cell === 0 && standing.has(k))) || (t.kind === "country" && !standing.has(k));
     if (!green || worn.has(k) || bare?.has(k)) continue;
     for (const g of meadowGreenery(t.q, t.r, t.kind !== "meadow")) put(g.model, g.x, 0, g.z, { rot: (g.turn * 2) / 3, scale: g.scale, layer: "detail", ...LAND_TONE.nature });
   }
@@ -597,17 +659,58 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       detail: `${o.status} · due day ${o.deadline} · ${sum(o.delivered)} of ${sum(o.basket)} delivered` });
   }
   // The castle, at its level; with castle levels (guild_halls) its label says the level, or how far the works are.
-  const works = state.castle && state.castle.level < 1 && Object.keys(state.castle.delivered).length ? state.castle : null;
+  const works = state.castle && Object.keys(state.castle.delivered).length ? state.castle : null;
   castle(put, layout, state.castle?.level ?? 0, works ? works.delivered : null, badges);
   const open = `${state.orders.filter((o) => o.status === "open").length} orders open`;
   const share = (c: NonNullable<DayState["castle"]>) => {
     const need = sum(c.bill), got = Object.entries(c.bill).reduce((a, [g, q]) => a + Math.min(q, c.delivered[g] ?? 0), 0);
     return need ? Math.floor((100 * got) / need) : 0;
   };
-  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: state.castle?.level ? 2.8 : 2.1, z: anchors.plaza[2], color: null,
+  const cs = state.castle, next = (cs?.level ?? 0) + 1;
+  labels.push({ key: "plaza", kind: "plaza", x: anchors.plaza[0], y: cs?.level ? (cs.level >= 3 ? 3.1 : 2.8) : 2.1, z: anchors.plaza[2], color: null,
     hit: [anchors.plaza[0], 1, anchors.plaza[2]], reach: 1.4,
-    title: !state.castle ? "Castle" : state.castle.level >= 1 ? `Castle · level ${state.castle.level}` : `Castle · to level 1: ${share(state.castle)}%`,
-    detail: state.castle && state.castle.level < 1 ? `works toward level 1 · ${open}` : open });
+    title: !cs ? "Castle" : works || !cs.level ? `Castle${cs.level ? ` · level ${cs.level}` : ""} · to level ${next}: ${share(cs)}%` : `Castle · level ${cs.level}`,
+    detail: works || (cs && !cs.level) ? `works toward level ${next} · ${open}` : open });
+
+  // Monuments on the castle's green: each built one in its look, facing the castle; a project under way as a building
+  // site in scaffolding with the goods delivered so far.
+  const owners = new Map(layout.seats.map((s) => [s, seatRoof(layout, s)]));
+  for (const m of placed) {
+    const at = hexPosition(m.hex[0], m.hex[1]), lk = MONUMENT_LOOKS[m.kind]!, plaza = layout.cells[0]!;
+    const yaw = lk.showsFront ? 0.5 : Math.atan2(plaza.x - at.x, plaza.z - at.z) / (Math.PI / 2); // the camera looks from +x and +z
+    const c = Math.cos(yaw * (Math.PI / 2)), sn = Math.sin(yaw * (Math.PI / 2));
+    const key = `monument:${m.kind}:${m.k}`;
+    if (m.built) {
+      const owner = lk.owned ? owners.get(m.built.owner) : null;
+      lk.pieces.forEach((p, i) => {
+        const dx = p.dx ?? 0, dz = p.dz ?? 0;
+        put(owner ? inRoof(p.model, owner.roof) : p.model, at.x + dx * c + dz * sn, p.dy ?? 0, at.z - dx * sn + dz * c,
+          { scale: p.scale, rot: i === 0 ? yaw : yaw + (p.rot ?? 0), tint: owner?.shade ?? 0xffffff, gain: p.gain,
+            layer: i === 0 || p.keep ? "always" : "detail" });
+      });
+      const whose = lk.owned ? `${agentName(m.built.owner)}'s · ` : "";
+      labels.push({ key, kind: "building", x: at.x, y: lk.height * 0.55, z: at.z, color: owner?.swatch ?? null, title: lk.name,
+        detail: `${whose}built day ${m.built.completed_day} · book value ${m.built.book_value.toLocaleString("en")}` });
+    } else if (m.project) {
+      put(SITE_MODELS.processor, at.x, 0, at.z, { scale: 1.25, rot: yaw });
+      scaffolds.push({ x: at.x, z: at.z, height: lk.height });
+      const goods = Object.entries(m.project.delivered).filter(([, q]) => q > 0).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 4);
+      goods.forEach(([g, q], i) => {
+        const pile = PILES[g]?.[pileStep(q)];
+        if (!pile) return;
+        const ox = -0.45 + 0.3 * i, x = at.x + ox * c + 0.72 * sn, z = at.z - ox * sn + 0.72 * c;
+        putPile(put, pile, x, z, 0.6, 0);
+        if (BADGED.has(g)) badges.push({ x, y: 0.45, z, item: g });
+      });
+      const n = m.project.contributors.length;
+      labels.push({ key, kind: "building", x: at.x, y: 1.1, z: at.z, color: null, title: `${lk.name} · ${billShare(m.project)}%`,
+        detail: `under way since day ${m.project.opened_day} · ${n} ${n === 1 ? "agent" : "agents"} delivered` });
+    }
+  }
+  if (state.monuments) {
+    const lost = state.monuments.built.length + state.monuments.projects.size - placed.length;
+    if (lost > 0) warnings.push(`${lost} monuments are not drawn: their kind is unknown to this viewer, or the castle's green is full.`);
+  }
 
   // While a trader is docked, its market stands on the shore: a tent, an unhitched cart, and the goods it buys.
   const docked = state.visits.find((v) => v.open);
@@ -670,12 +773,12 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       put(SITE_MODELS[lk.kind], plot.x, 0, plot.z, { scale: 1.25, tint, rot: idHash(plot.key) % 4 });
     } else {
       // The hex's variant and turn come from its key, so it keeps its look as its buildings change.
-      const { pieces, turn } = buildingLook(h.kind, tier(level), plot.key);
+      const { pieces, turn } = buildingLook(h.kind, tier(h.kind, level), plot.key);
       pieces.forEach((p, i) => {
         put(inRoof(p.model, mine?.roof ?? "red"), plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0),
           { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain });
       });
-      // Quiet dressing on the hex, picked by its key: a wooden fence + gate on fields, a sack or barrel behind some
+      // Quiet dressing on the hex, picked by its key: a wooden fence + gate on fields, a sack or a wheelbarrow behind some
       // workshops. Decoration only.
       const hash = idHash(plot.key);
       if (h.kind === "farm" || h.kind === "flax field") {
@@ -684,7 +787,8 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
           put(FENCE_MODEL, plot.x, 0, plot.z, { scale: 0.94, rot: (((startSide + side) % 6) * 2) / 3, layer: "detail" });
         }
       } else if (lk.kind === "processor" && (hash >>> 16) % 3 === 0) {
-        put(DRESSING_MODELS[(hash >>> 20) % 2]!, plot.x - 0.72, 0, plot.z - 0.28, { scale: 2.3, rot: (hash >>> 22) % 4, layer: "detail" });
+        const prop = DRESSING_MODELS[(hash >>> 20) % 2]!;
+        put(prop.model, plot.x - 0.72, 0, plot.z - 0.28, { scale: prop.scale, rot: (hash >>> 22) % 4, layer: "detail" });
       }
     }
     if (bs.some((b) => b.pending)) scaffolds.push({ x: plot.x, z: plot.z, height: Math.max(height, 1.2) });
@@ -790,20 +894,34 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const at = anchors.district.get(seat)!;
     labels.push({ key: `district:${seat}`, kind: "district", x: at[0], y: 2.2, z: at[2], color, title: agentName(seat),
       detail: parts.join(" · "), asleep: sleeps });
-    // The agent: a pawn in the seat's colour, alone on its own hex beside the district's door spoke, backed by a
-    // district banner. Upright and solid while the agent is awake; on its side and a little see-through while it
-    // sleeps. A gold ring under it: woken today. A red ring: its turn failed today.
-    const post = postPosition(layout, home);
-    const bannerTint = sleeps ? mix(roof?.shade ?? 0xffffff, SLEEPY, 0.55) : roof?.shade ?? 0xffffff;
-    put(PAWN_MODEL(roof?.roof ?? "red"), post.x, sleeps ? 0.4 : 0, post.z, { scale: 4.2, tint: roof?.shade ?? 0xffffff, lying: sleeps });
-    put(BANNER_MODEL(roof?.roof ?? "red"), post.x - 0.52, 0, post.z - 0.46, { scale: 2.1, rot: 0.5, tint: bannerTint, layer: "detail" });
+    // The agent: a meeple in the seat's colour on its own hex beside the district's door spoke, with the district's
+    // board-game pieces in the same colour: a player stand it stands on, a flag behind it and two stacks of tokens.
+    // While the agent sleeps, the meeple lies on its back beside the empty stand, a little see-through. A gold ring
+    // under it: woken today. A red ring: its turn failed today.
+    const post = postPosition(layout, home), colour = roof?.roof ?? "red", shade = roof?.shade ?? 0xffffff;
+    const piece = sleeps ? mix(shade, SLEEPY, 0.55) : shade;
+    // Offsets on the screen: `r` to the right, `u` up (the camera looks from +x and +z).
+    const onPost = (r: number, u: number) => ({ x: post.x + (r - u) * Math.SQRT1_2, z: post.z - (r + u) * Math.SQRT1_2 });
+    const stand = onPost(-0.15, 0.1);
+    put(STAND_MODEL(colour), stand.x, 0, stand.z, { scale: STAND, rot: 0.5, tint: piece });
+    if (sleeps) {
+      // head to the left, feet to the right, in front of the empty stand and clear of it
+      const mid = onPost(0.3, -0.55), half = (MEEPLE_TALL * MEEPLE) / 2;
+      put(MEEPLE_MODEL(colour), mid.x + half * Math.SQRT1_2, 0.2 * MEEPLE, mid.z - half * Math.SQRT1_2, { scale: MEEPLE, rot: 1.5, tint: shade, lying: true });
+    } else put(MEEPLE_MODEL(colour), stand.x, STAND_TOP * STAND, stand.z, { scale: MEEPLE, rot: 0.5, tint: shade });
+    const flag = onPost(0.45, 0.55);
+    put(FLAG_MODEL(colour), flag.x, 0, flag.z, { scale: 0.78, rot: 0.5, tint: piece, layer: "detail" });
+    for (const [r, u, n] of [[-0.78, -0.05, 3], [-0.62, -0.45, 2]] as const) {
+      const at = onPost(r, u);
+      for (let k = 0; k < n; k++) put(TOKEN_MODEL(colour), at.x, k * 0.1 * TOKEN, at.z, { scale: TOKEN, rot: k * 0.3, tint: piece, layer: "detail" });
+    }
     // What the agent is saying, over its head: the first words, who it is for, and how many more it said.
     const says = bubbles?.find((b) => b.seat === seat);
     if (says) {
-      labels.push({ key: `bubble:${seat}`, kind: "bubble", x: post.x, y: 2.3, z: post.z, color: null, title: says.text,
+      labels.push({ key: `bubble:${seat}`, kind: "bubble", x: stand.x, y: 2.3, z: stand.z, color: null, title: says.text,
         detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, policy: says.byPolicy });
     }
-    labels.push({ key: `pawn:${seat}`, kind: "pawn", x: post.x, y: 0.8, z: post.z, color: roof?.swatch ?? null, title: agentName(seat),
+    labels.push({ key: `pawn:${seat}`, kind: "pawn", x: stand.x, y: 0.8, z: stand.z, color: roof?.swatch ?? null, title: agentName(seat),
       detail: sleeps ? "asleep" : "awake", reach: 0.9 });
     const ring = failed?.has(seat) ? STARVED : woken?.has(seat) ? 0xe2b739 : null;
     if (ring !== null) put("_ring", post.x, 0.02, post.z, { tint: ring, scale: 1.5 });
@@ -823,7 +941,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
           detail: `${Math.round(holdings[seat]![g]!).toLocaleString("en")} ${g}` });
         const pile = PILES[g]![pileStep(holdings[seat]![g]!)];
         const [x, z, size] = spots[i]!;
-        put(pile.model, x, 0.03 + (pile.lift ?? 0) * pile.scale * size, z, { scale: pile.scale * size, rot: g === "timber" ? 1 : 0 });
+        putPile(put, pile, x, z, size, g === "timber" ? 1 : 0);
         if (BADGED.has(g)) badges.push({ x, y: 0.03 + 0.7 * size, z, item: g });
       });
     }

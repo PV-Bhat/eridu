@@ -77,6 +77,25 @@ describe("the bot-run fixture", () => {
     const snap = await run.snapshot(4);
     expect(viewWealth(snap)).toBe(snap.wealth);
   });
+
+  it("counts what the settlement owns together: the castle's book value and each finished monument's", async () => {
+    const owned = (t: string) => {
+      const s = JSON.parse(t);
+      s.castle = { level: 2, bill: {}, delivered: {}, escrow: {}, book_value: 880 };
+      s.monuments = { projects: {}, built: [{ kind: "market", completed_day: 3, book_value: 462, contributors: ["S00", "S01"], owner: "S00" }] };
+      s.wealth += 880 + 462;
+      return JSON.stringify(s);
+    };
+    const summed = (t: string) => {
+      const s = JSON.parse(t);
+      s.days[3].wealth += 880 + 462;
+      return JSON.stringify(s);
+    };
+    const run = await fixture({ "observer/snapshots/day-004.json": owned, "observer/aggregates/daily_summary.json": summed }).open();
+    const snap = await run.snapshot(4);
+    expect(viewWealth(snap)).toBe(snap.wealth);
+    expect((await health(run)).items.find((i) => i.key === "reconcile")!.status).toBe("ok");
+  });
 });
 
 describe("the contract check matches the Python one", () => {
@@ -119,6 +138,39 @@ describe("missing or contradictory evidence is never green (Sol, review 3)", () 
   it("fails a wake over the token cap", async () => {
     const over = { "observer/events/day-002.jsonl": (t: string) => t.replace(/"tokens": \d+/, '"tokens": 8001') };
     expect((await item(over, "prompt")).status).toBe("fail");
+  });
+
+  it("calls a larger wake unproved, not failed, when programs are on and the caps leave out the agent's own machine", async () => {
+    const over = { "observer/events/day-002.jsonl": (t: string) => t.replace(/"tokens": \d+/, '"tokens": 8001') };
+    const machines = (count: boolean) => ({ ...over, "observer/run_manifest.json": (t: string) => {
+      const m = JSON.parse(t);
+      return JSON.stringify({ ...m, switches: { ...m.switches, machines: true },
+        rules: { ...m.rules, wake: { ...(m.rules.wake ?? {}), machines_count_manual: count } } });
+    } });
+    const free = await item(machines(false), "prompt");
+    expect(free.status).toBe("unproved");
+    expect(free.detail).toMatch(/leave out the agent's own machine/);
+    expect((await item(machines(true), "prompt")).status).toBe("fail");
+  });
+
+  it("proves the caps on the wake without the agent's own machine when the export records it (E11)", async () => {
+    // every wake records its size without the machine; one wake's whole size is over the caps
+    const world = (bytes: number, tokens: number) => Object.fromEntries(events.map((f) => [f, (t: string) => t.replace(
+      /"tokens_exact": (true|false)/g, `"tokens_exact": $1, "world_bytes": ${bytes}, "world_tokens": ${tokens}`)]));
+    const machines = (t: string) => {
+      const m = JSON.parse(t);
+      return JSON.stringify({ ...m, switches: { ...m.switches, machines: true },
+        rules: { ...m.rules, wake: { ...(m.rules.wake ?? {}), machines_count_manual: false } } });
+    };
+    const big = { "observer/events/day-002.jsonl": (t: string) => t.replace(/"tokens": \d+/, '"tokens": 9000') };
+    const sized = world(1000, 400), day2 = sized["observer/events/day-002.jsonl"]!;
+    const within = { ...sized, "observer/run_manifest.json": machines,
+      "observer/events/day-002.jsonl": (t: string) => big["observer/events/day-002.jsonl"](day2(t)) };
+    const ok = await item(within, "prompt");
+    expect(ok.status).toBe("ok");
+    expect(ok.detail).toMatch(/^largest wake 1000 of \d+ bytes and 400 of \d+ tokens \(with the agent's own machine: \d+ bytes and 9000 tokens/);
+    const over = await item({ ...world(1000, 8001), "observer/run_manifest.json": machines }, "prompt");
+    expect(over.status).toBe("fail");
   });
 
   it("fails compensating errors and a missing summary day", async () => {

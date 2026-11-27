@@ -135,7 +135,7 @@ class TestConservation(unittest.TestCase):
                 self.assertLessEqual(causes, self.CREATE | self.DESTROY | self.MOVE)
                 for seat in s["seats"]:
                     mine = [e["data"] for e in flows if e["seat"] == seat]
-                    for good in R.GOODS:
+                    for good in R.goods_for(s["switches"]):         # E11: wine exists only in castle games
                         stock_flow = sum(f["qty"] for f in mine if f["item"] == good and f["cause"] != "settled_escrow")
                         self.assertEqual(after[0][seat][good] - before[0][seat][good], stock_flow, (seed, seat, good))
                         escrow_flow = (-sum(f["qty"] for f in mine if f["item"] == good

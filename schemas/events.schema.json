@@ -112,6 +112,7 @@
             "cloth",
             "bricks",
             "furniture",
+            "wine",
             "coin"
           ]
         },
@@ -437,6 +438,12 @@
           "type": "boolean"
         },
         "token_cap": {
+          "type": "integer"
+        },
+        "world_bytes": {
+          "type": "integer"
+        },
+        "world_tokens": {
           "type": "integer"
         },
         "omitted": {
@@ -848,6 +855,47 @@
           "items": {
             "type": "object"
           }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "passes",
+              "ended"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "for",
+                  "while"
+                ]
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ended": {
+                "enum": [
+                  "condition",
+                  "break",
+                  "return",
+                  "budget",
+                  "actions",
+                  "refusal"
+                ]
+              },
+              "ended_step": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -1059,6 +1107,10 @@
         "qty": {
           "type": "integer",
           "minimum": 1
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -1081,6 +1133,262 @@
     "castle_refunded": {
       "required": [],
       "properties": {}
+    },
+    "monument_opened": {
+      "required": [
+        "kind",
+        "bill"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "bill": {
+          "type": "object"
+        }
+      }
+    },
+    "monument_progressed": {
+      "required": [
+        "kind",
+        "good",
+        "qty"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "good": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "monument_completed": {
+      "required": [
+        "kind",
+        "book_value",
+        "contributors",
+        "owner"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "book_value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contributors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owner": {
+          "type": "string"
+        }
+      }
+    },
+    "monument_refunded": {
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      }
+    },
+    "library_published": {
+      "required": [
+        "entry",
+        "kind",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "library_unpublished": {
+      "required": [
+        "entry",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "removed",
+            "deleted"
+          ]
+        }
+      }
+    },
+    "library_imported": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "version"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "library_updated": {
+      "required": [
+        "entry",
+        "kind",
+        "name",
+        "version",
+        "importers"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "importers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "library_broken": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "library_detached": {
+      "required": [
+        "entry",
+        "author",
+        "local_id",
+        "name",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "policy"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "removed",
+            "overwritten",
+            "replaced"
+          ]
+        }
+      }
     },
     "settings_changed": {
       "required": [

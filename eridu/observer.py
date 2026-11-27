@@ -31,6 +31,7 @@ from . import automation as A
 from . import contract
 from . import engine as E
 from . import rules as R
+from . import traders as T
 from .audit import audit
 from .runner import CONTRACT, FAILED_SEATS_ABORT, MAX_ATTEMPTS, MAX_TRIES, STREAK_LIMIT
 
@@ -43,6 +44,8 @@ PUBLIC_EVENTS = {
     "sleep_changed", "wake_gate", "compute_transfer", "compute_changed", "compute_refund", "settings_changed",
     "trader_announced", "trader_opened", "trader_closed", "trader_sale", "signal_written", "machine_work", "signal_conflict", "wake_scheduled",
     "policy_evaluated", "compute_lookup", "castle_progressed", "castle_completed", "castle_refunded",
+    "monument_opened", "monument_progressed", "monument_completed", "monument_refunded",
+    "library_published", "library_unpublished", "library_imported", "library_updated", "library_broken", "library_detached",
 }
 
 
@@ -106,13 +109,34 @@ def snapshot(state):
     messages = {mid: {k: m[k] for k in ("id", "from", "day", "text", "broadcast", "to", "due", "delivery")}
                 | {"source": m.get("source", "manual")} | {k: m[k] for k in ("policy", "tag", "group") if k in m}
                 for mid, m in state["messages"].items()}
-    traders = {vid: {k: v[k] for k in ("id", "announce", "open", "close", "price", "quota", "sold")}
-               | {k: v[k] for k in ("premium", "flat") if k in v}
-               for vid, v in state.get("traders", {}).items() if v["announce"] <= state["day"]}
+    traders = {}
+    castle_on = bool((state.get("switches") or {}).get("castle"))
+    for vid, v in state.get("traders", {}).items():
+        eff = T.effective_announce(v, state)
+        if eff <= state["day"]:
+            entry = {
+                "id": v["id"], "announce": eff, "open": v["open"], "close": v["close"],
+                "price": dict(v["price"]), "quota": dict(v["quota"]), "sold": dict(v["sold"]),
+            }
+            if castle_on or eff != v["announce"]:
+                entry["scheduled_announce"] = v["announce"]
+            if "premium" in v:
+                entry["premium"] = dict(v["premium"])
+            if "flat" in v:
+                entry["flat"] = v["flat"]
+            traders[vid] = entry
+    for vid, v in T.standing_visits(state).items():
+        traders[vid] = {
+            "id": v["id"], "announce": v["announce"], "open": v["open"], "close": v["close"],
+            "price": dict(v["price"]), "quota": dict(v["quota"]), "sold": dict(v["sold"]),
+            "standing": v["standing"],
+        }
     surplus = E.compute_surplus(state)
     return {"day": state["day"], "seats": seats, "buildings": buildings, "orders": orders, "messages": messages,
             "traders": traders, "wealth": E.wealth(state), "score": E.score(state),
             **({"castle": state["castle"]} if "castle" in state else {}),
+            **({"monuments": state["monuments"]} if "monuments" in state else {}),
+            **({"library": state["library"]} if "library" in state else {}),
             **({"compute_surplus": surplus} if surplus is not None else {})}
 
 
@@ -234,6 +258,8 @@ def complexity(snap):
         if m:
             out["signals"] += len(m.get("signals", {}))
             out["policies"] += len(m.get("policies", {}))
+            out["adopted"] += sum("import" in x for x in list(m.get("signals", {}).values())
+                                  + list(m.get("policies", {}).values()))
             out["seats"] += bool(a["signals"] or a["policies"] or m.get("signals") or m.get("policies"))
         else:
             out["seats"] += bool(a["signals"] or a["policies"])
@@ -254,6 +280,9 @@ def analyze(snapshots, day_events):
                 components[k] += v
         houses = Counter(b["active"] for b in snap["buildings"].values() if b["type"] == "house" and not
                          b["pending"] == "build")
+        for m in (snap.get("monuments") or {}).get("built", ()):
+            if m["kind"] == "great house":
+                houses.update(m.get("active", (0,) * R.GREAT_HOUSE_EQUIVALENT))
         days.append({"day": snap["day"], "score": snap["score"], "wealth": snap["wealth"],
                      **({"compute_surplus": snap["compute_surplus"]} if "compute_surplus" in snap else {}),
                      "components": dict(components),
@@ -384,13 +413,14 @@ def _write_export(path, out, report, config, attempts, aborted, pins, stop):
     final = states[-1]
     _write(obs / "aggregates" / "delivery_audit.json", _delivery(final, report))
     _write(obs / "aggregates" / "compute_summary.json", _compute(attempts))
+    sw = config.get("switches", {})
     _write(obs / "run_manifest.json", {
         "contract": CONTRACT, "run_id": path.parent.name, "seed": config["seed"], "fingerprint": report["fingerprint"],
         "rules_sha256": report["fingerprint"], "n": len(config["seats"]), "days": config["days"],
-        "seats": config["seats"], "phases": list(E.PHASES), "switches": config.get("switches", {}),
+        "seats": config["seats"], "phases": list(E.PHASES), "switches": sw,
         "stop_rules": {"failed_seats_abort": FAILED_SEATS_ABORT, "max_tries": MAX_TRIES,
                        "streak_limit": STREAK_LIMIT, "attempts_per_try": MAX_ATTEMPTS},
-        "reference_prices": dict(R.PRICE), "rules": R.tables(),
+        "reference_prices": R.prices_for(sw), "rules": R.tables(sw),
         "models": {seat: {"requested": config["models"][seat],
                           "pin_status": "mismatch" if "mismatch" in seat_status[seat] else
                           "unverified" if "unverified" in seat_status[seat] or not seat_status[seat] else "verified"}

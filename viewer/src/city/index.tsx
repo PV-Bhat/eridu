@@ -11,7 +11,7 @@ import { agentName, agentNames } from "../names";
 import { loadAll, type RunData } from "../story";
 import { AgentMind } from "../compute";
 import { Conversation } from "../talk";
-import { CastleCard, FlowCard, HexCard, MessageCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
+import { CastleCard, FlowCard, HexCard, MessageCard, MonumentCard, OrderCard, PathCard, StockCard, TraderCard, type Rules } from "./cards";
 import { bubblesAt, saidOn } from "./speech";
 import type { Run } from "../load";
 import type { Snapshot } from "../types";
@@ -20,7 +20,7 @@ import { appliedAt, dayFlows, goldStep, type Carts, type DayFlows, type Particle
 import { cityAnchors, cityFrame, fitPoints, seatRoof, shipTracks, staticFrame, viewBounds } from "./frame";
 import { addTrades, copyTrades, landscape, marketHex, pathTiles, route, seaDirection, seedOf, shipyardHex, type Trades } from "./land";
 import { emptyLayout, extendLayout, hexPosition, planDistricts, type CityLayout, type DistrictPlan } from "./layout";
-import { CART_OF, GOLD, HORSE_OF, LANDMARK_LOOKS, PAWN_MODEL, TREASURY_WAGON } from "./looks";
+import { CART_OF, GOLD, HORSE_OF, LANDMARK_LOOKS, MEEPLE_MODEL, TREASURY_WAGON } from "./looks";
 import { CityScene } from "./scene";
 import { dayState, visitsIn, type DayState, type Visit } from "./state";
 
@@ -47,13 +47,14 @@ const plans = new Map<string, Promise<DistrictPlan>>();
 function planOf(run: Run): Promise<DistrictPlan> {
   // For checks in development only: ?spacing=4 or 5 gives every district a room of that many rings (a core of 1 or 2).
   const asked = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get("spacing")) : 0;
-  if (asked >= 4) return Promise.resolve({ core: Math.min(2, asked - 3) });
+  const landmarks = !run.manifest.switches?.castle; // with the castle, landmarks are real monuments
+  if (asked >= 4) return Promise.resolve({ core: Math.min(2, asked - 3), ...(landmarks ? {} : { landmarks: false as const }) });
   const m = run.manifest, live = m.status === "in progress", k = `${m.run_id}|${live ? "live" : m.status}|${m.seats.join(",")}`;
   let p = plans.get(k);
   if (!p) {
     const last = m.committed_days;
     p = Promise.all(Array.from({ length: last + 1 }, (_, d) => run.snapshot(d).then((s) => s.buildings, () => ({}))))
-      .then((days) => planDistricts(m.seats, days, live ? { now: last, last: m.days } : undefined));
+      .then((days) => planDistricts(m.seats, days, live ? { now: last, last: m.days } : undefined, landmarks));
     plans.set(k, p);
   }
   return p;
@@ -207,6 +208,8 @@ export function CityView(props: {
   const flowsRef = useRef<DayFlows | null>(null);
   const stockOf = part("yard:") ?? part("pile:")?.split(":")[0] ?? null; // a yard or one of its piles: that agent's stock
   const pathAt = part("path:");
+  const monument = part("monument:"), monumentKind = monument?.slice(0, monument.lastIndexOf(":")) ?? null;
+  const monumentCopy = monument ? Number(monument.slice(monument.lastIndexOf(":") + 1)) : 0;
   const [keyOpen, setKeyOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -254,7 +257,7 @@ export function CityView(props: {
   const bubbles = useMemo(() => bubblesAt(said, phases, beat), [said, phases, beat]);
   const frame = useMemo(() => shown && anchors && state && holdings && paths
     && cityFrame({ layout: shown.layout, anchors, state, asleep, plain: !advanced, holdings, paths, woken, failed, bubbles,
-      bare: bareHexes(shown.layout, seed), made }),
+      bare: bareHexes(shown.layout, seed), made, seed }),
     [shown, anchors, state, holdings, paths, asleep, advanced, woken, failed, bubbles, seed, made]);
   // Goods a seat sends ride a cart along the path between the two places, in the sender's colour; so do the goods it
   // sells, and its cart comes back from the docks with gold. Coin it gives goes by a rider in its colour; an order's
@@ -285,7 +288,7 @@ export function CityView(props: {
       },
       cart: (from: string) => CART_OF(roof(from)),
       horse: (seat: string) => HORSE_OF(roof(seat)),
-      pawn: (seat: string) => PAWN_MODEL(roof(seat)),
+      pawn: (seat: string) => MEEPLE_MODEL(roof(seat)),
       gold: (kind: "sale" | "payout" | "order", amount: number) => GOLD[goldStep(amount, (coin ?? today)[kind])]!,
       wagon: TREASURY_WAGON,
     } satisfies Carts;
@@ -416,7 +419,7 @@ export function CityView(props: {
               <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" fill="none" stroke="currentColor" stroke-width="1.5" />
             </svg>
           </button>
-          {keyOpen && <CityKey advanced={advanced} onClose={() => setKeyOpen(false)} />}
+          {keyOpen && <CityKey advanced={advanced} landmarks={!m.switches?.castle} onClose={() => setKeyOpen(false)} />}
         </div>
       )}
       {seat && shown && state && (
@@ -431,7 +434,10 @@ export function CityView(props: {
         <HexCard hex={frame.hexes.get(`hex:${hexAt}`)!} state={state} layout={shown.layout} rules={m.rules as Rules} events={shown.events}
           eventsBefore={shown.eventsBefore} phases={phases} applied={applied} prev={shown.prev} onClose={close} />
       )}
-      {selected === "plaza" && state?.castle && <CastleCard state={state} seats={shown?.layout.seats ?? []} onClose={close} />}
+      {selected === "plaza" && state?.castle && <CastleCard state={state} seats={shown?.layout.seats ?? []} rules={m.rules as Rules} onClose={close} />}
+      {monumentKind && state && shown && (
+        <MonumentCard kind={monumentKind} k={monumentCopy} state={state} layout={shown.layout} rules={m.rules as Rules} onClose={close} />
+      )}
       {stockOf && shown && state && (
         <StockCard seat={stockOf} layout={shown.layout} stock={stockAt(shown, phases, applied, stockOf)} money={state.seats[stockOf]?.money ?? null}
           onClose={close} />
@@ -493,7 +499,7 @@ function SeatCard({ seat, day, state, stock, asleep, talk, onClose }: { seat: st
 }
 
 /** The key: the few cues of the main view, and three more in the advanced one. */
-function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void }) {
+function CityKey({ advanced, landmarks, onClose }: { advanced: boolean; landmarks: boolean; onClose: () => void }) {
   const mark = (name: string) => <GoodIcon good={name} size={18} title="" />;
   return (
     <div class="city-key" role="dialog" aria-label="Key">
@@ -508,12 +514,16 @@ function CityKey({ advanced, onClose }: { advanced: boolean; onClose: () => void
         <li>{mark("commission")}crates in the castle: what it asks for</li>
         <li><i class="k-path" />road: darker where more goods went</li>
         <li><b class="k-count">×3</b>three buildings of one kind on a hex</li>
-        <li><i class="k-landmark" />{Object.values(LANDMARK_LOOKS).map((l) => l.name.toLowerCase()).join(", ")}: landmarks a district earns</li>
+        {!landmarks && <li><i class="k-castle" />castle: bigger with each level; level 2 adds great towers at its gate</li>}
+        {!landmarks && <li>{mark("monument")}near the castle: monuments the agents build together; a site in scaffolding: one under way</li>}
+        {landmarks && <li><i class="k-landmark" />{Object.values(LANDMARK_LOOKS).map((l) => l.name.toLowerCase()).join(", ")}: landmarks a district earns</li>}
+        <li>{mark("wine")}barrels: wine (in a yard, on a cart, at a winery and the tavern)</li>
         <li><i class="k-cart" />cart: goods on the way (point at it)</li>
         <li><i class="k-cart" />a cart back from the docks: gold from a sale</li>
         <li><i class="k-cart" />covered wagon from the castle: an order's payout, gold left in each yard</li>
         <li><i class="k-cart" />a rider with a sack: coin one agent gives another</li>
-        <li><i class="k-pawn" />pawn: the agent; lying down: asleep</li>
+        <li><i class="k-meeple" />meeple: the agent, on its stand; lying down: asleep</li>
+        <li><i class="k-flag" />flag and tokens beside it: the agent's own hex, in its colour</li>
         <li><i class="k-block" />zoomed out: one block per agent; taller: more workers; faded: asleep; red: starved</li>
         <li><i class="k-wedge" />zoomed out: goods sent, wide at the sender and pointing at the receiver, in the colour of the main good</li>
         {advanced && <li><i class="k-pips" />dots: workers</li>}

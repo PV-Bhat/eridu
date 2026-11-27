@@ -810,8 +810,9 @@ export function addTrades(into: Trades, events: readonly ObserverEvent[], phases
       const i = phases.indexOf(e.phase);
       if (i < 0 || i >= applied) continue;
     }
-    const { cause, counterpart } = e.data;
-    const other = cause === "give" || cause === "take" ? counterpart : cause === "escrow_in" ? "plaza" : cause === "sale" ? "gate" : null;
+    const { cause, counterpart, visit } = e.data;
+    const other = cause === "give" || cause === "take" ? counterpart : cause === "escrow_in" ? "plaza"
+      : cause === "sale" ? (visit === "tavern" || visit === "pilgrims" ? "plaza" : "gate") : null; // E11: the monuments' buyers
     if (!other || other === e.seat) continue;
     const k = pairKey(e.seat, other), qty = Math.abs(e.data.qty);
     const t = into.get(k) ?? into.set(k, { qty: 0, first: e.day, kinds: [], moved: {} }).get(k)!;
@@ -1100,5 +1101,39 @@ export function pathTiles(layout: CityLayout, trades: ReadonlyMap<string, Trade>
     const tile = joinTile("road", mask);
     if (tile) out.push({ q, r, ...hexPosition(q, r), ...tile, wear, pairs });
   }
+  return out;
+}
+
+const monumentPlots = new WeakMap<CityLayout, Map<number, Hex[]>>();
+
+/**
+ * Where monuments stand: the castle's green round its courtyard (rings 3 and out), off every main road, the river,
+ * the shipyard and the trader's market. Ring 4 first (a hex of grass between them and the castle's wall), then ring 3,
+ * then further out; in a ring, the hexes the camera sees first (the camera
+ * looks from +x and +z: the castle hides what stands behind it), and the hexes beside the castle's door last, so its
+ * gate stays clear. Fixed for a run: the same layout and seed, the same hexes.
+ */
+export function monumentHexes(layout: CityLayout, seed: number): Hex[] {
+  const start = startOf(layout);
+  const cache = monumentPlots.get(start) ?? monumentPlots.set(start, new Map()).get(start)!;
+  const cached = cache.get(seed);
+  if (cached) return cached;
+  const plaza = start.cells[0]!, roads = roadNetwork(start, seed).hexes, river = landscape(start, seed).riverKeys;
+  const taken = new Set([shipyardHex(start, seed), marketHex(start, seed)].flatMap((h) => (h ? [key(...h)] : [])));
+  const door = hexPosition(...gateHex(start, plaza)), at = hexPosition(plaza.q, plaza.r);
+  // the angle between a hex and a direction, both seen from the castle, in ten-thousandths of a radian
+  const off = (q: number, r: number, toward: number) => {
+    const p = hexPosition(q, r), a = Math.atan2(p.z - at.z, p.x - at.x) - toward;
+    return Math.round(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 1e4);
+  };
+  const doorAngle = Math.atan2(door.z - at.z, door.x - at.x), camera = Math.PI / 4;
+  const RINGS = (ring: number) => (ring === 4 ? 0 : ring === 3 ? 1 : ring);
+  const byDoor = (q: number, r: number) => (off(q, r, doorAngle) < (Math.PI / 4.5) * 1e4 ? 1 : 0); // within 40 degrees
+  const out = groundTiles(start)
+    .filter((t) => t.kind === "meadow" && t.cell === plaza.index && !roads.has(key(t.q, t.r)) && !river.has(key(t.q, t.r)) && !taken.has(key(t.q, t.r)))
+    .map((t) => ({ h: [t.q, t.r] as Hex, ring: hexDistance(plaza.q, plaza.r, t.q, t.r), door: byDoor(t.q, t.r), off: off(t.q, t.r, camera) }))
+    .sort((a, b) => RINGS(a.ring) - RINGS(b.ring) || a.door - b.door || a.off - b.off || a.h[0] - b.h[0] || a.h[1] - b.h[1])
+    .map((x) => x.h);
+  cache.set(seed, out);
   return out;
 }

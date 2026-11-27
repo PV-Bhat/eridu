@@ -23,12 +23,13 @@ import machine_only as MO  # noqa: E402
 
 # Categorical slots 1 to 6 of the validated reference palette (dataviz skill), in fixed order. With --by-model each
 # model keeps its own slot in every chart.
-COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
-MODEL_ORDER = ["astra", "sol", "neon", "hydrogen", "fable", "opus"]          # panel order
-MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4, "fable": 5}   # colour follows the model, as in round 1
+COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
+MODEL_ORDER = ["astra", "sol", "neon", "terra", "hydrogen", "fable", "opus"]          # panel order
+MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4, "fable": 5, "terra": 6}   # colour follows the model, as in round 1
 INK, INK_2, MUTED, GRID, SURFACE, BAND = "#0b0b0b", "#52514e", "#898781", "#e6e5e0", "#fcfcfb", "#f1f0ec"
 NAMES = {"astra": "GPT-6.2 Astra", "sol": "GPT-6.2 Sol", "neon": "Gemini 4 Neon", "opus": "Claude Opus 5.5",
-         "hydrogen": "Gemini 4 Hydrogen", "fable": "Claude Fable 5.2"}
+         "hydrogen": "Gemini 4 Hydrogen", "fable": "Claude Fable 5.2", "terra": "GPT-6.1 Terra",
+         "luna": "GPT-6 Luna"}
 FLOOR = 100                      # the y axis starts here: early days below it are not drawn
 
 
@@ -56,9 +57,17 @@ def label(run):
     return NAMES.get(model_key(run), model_key(run))
 
 
-def seed_of(run):
+def config_of(run):
     with MO.closing(MO.sqlite3.connect(f"file:{(Path(run) / 'run.sqlite').resolve().as_posix()}?mode=ro", uri=True)) as db:
-        return json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])["seed"]
+        return json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])
+
+
+def seed_of(run):
+    return config_of(run)["seed"]
+
+
+def seats_of(run):
+    return len(config_of(run)["seats"])
 
 
 def style(ax, to_days, last_played, top):
@@ -81,11 +90,19 @@ def style(ax, to_days, last_played, top):
 
 def by_model(args):
     """Small multiples: one panel per model, one line per seed; the panel note gives each seed's milestone days."""
+    sizes = {run: seats_of(run) for run in args.runs}
+    split = {m for m in map(model_key, args.runs)                # a model played at several sizes gets one panel per size
+             if len({sizes[r] for r in args.runs if model_key(r) == m}) > 1}
     groups = {}
     for run in args.runs:
-        groups.setdefault(model_key(run), []).append(run)
-    keys = sorted(groups, key=lambda k: MODEL_ORDER.index(k) if k in MODEL_ORDER else 99)
-    data = {run: (played(run), alone(run, args.to), seed_of(run)) for run in args.runs}
+        m = model_key(run)
+        groups.setdefault((m, sizes[run] if m in split else None), []).append(run)
+    keys = sorted(groups, key=lambda k: (MODEL_ORDER.index(k[0]) if k[0] in MODEL_ORDER else 99, k[1] or 0))
+
+    def scaled(series, n):                                       # --per-agent: the score divided by the group size
+        return {d: s / n for d, s in series.items()} if args.per_agent else series
+    data = {run: (scaled(played(run), sizes[run]), scaled(alone(run, args.to), sizes[run]), seed_of(run))
+            for run in args.runs}
     last_played = max(max(r) for r, _, _ in data.values())
     top = 10 ** math.ceil(math.log10(max(max(a.values()) for _, a, _ in data.values())) + 0.15)
     cols = 3
@@ -97,7 +114,7 @@ def by_model(args):
     for ax in axes.flat[len(keys):]:
         ax.set_visible(False)
     for ax, key in zip(axes.flat, keys):
-        colour = COLOURS[MODEL_SLOT[key]] if key in MODEL_SLOT else MUTED
+        colour = COLOURS[MODEL_SLOT[key[0]]] if key[0] in MODEL_SLOT else MUTED
         style(ax, args.to, last_played, top)
         notes = []
         highest = max(groups[key], key=lambda r: data[r][1][max(data[r][1])])
@@ -119,21 +136,21 @@ def by_model(args):
                             fontsize=8.5)
             marks = ", ".join(f"{compact(m)} day {hit[m]}" for m in (1000, 10000, 100000) if m in hit) or "under 1k"
             notes.append(f"seed {seed}: {compact(real[max(real)])} on day {max(real)} · {marks}")
-        ax.set_title(NAMES.get(key, key), loc="left", fontsize=12, weight="bold", color=INK, pad=10 + 11 * most)
+        ax.set_title(NAMES.get(key[0], key[0]) + (f" · {key[1]} agents" if key[1] else ""), loc="left", fontsize=12, weight="bold", color=INK, pad=10 + 11 * most)
         ax.text(0, 1.02, "\n".join(notes), transform=ax.transAxes, ha="left", va="bottom", fontsize=8, color=INK_2)
     for ax in axes[:, 0]:
-        ax.set_ylabel("Score (wealth gained)", color=INK_2, labelpad=6)
+        ax.set_ylabel("Score per agent" if args.per_agent else "Score (wealth gained)", color=INK_2, labelpad=6)
     for ax in axes[-1, :]:
         ax.set_xlabel("Game day", color=INK_2, labelpad=6)
     fig.text(0.045, 0.975, args.title, ha="left", va="top", fontsize=16, weight="bold", color=INK)
-    fig.text(0.045, 0.945, args.subtitle, ha="left", va="top", fontsize=10.5, color=INK_2)
+    fig.text(0.045, 0.945 if rows > 1 else 0.905, args.subtitle, ha="left", va="top", fontsize=10.5, color=INK_2)
     handles = [plt.Line2D([], [], color=MUTED, lw=2, label="Played (agents)"),
                plt.Line2D([], [], color=MUTED, lw=1.6, ls=(0, (4, 3)), label="Programs only (agents removed)"),
                plt.Line2D([], [], color=MUTED, marker="o", lw=0, markersize=5.5, label="First 1k, 10k, 100k")]
     fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.985, 0.975), ncol=3, frameon=False, fontsize=9.5,
                labelcolor=INK_2, handlelength=1.8, columnspacing=1.4)
     fig.text(0.045, 0.012, args.note, ha="left", va="bottom", fontsize=8.5, color=MUTED)
-    fig.subplots_adjust(left=0.06, right=0.985, top=0.83 if rows > 1 else 0.74, bottom=0.08 if rows > 1 else 0.14,
+    fig.subplots_adjust(left=0.06, right=0.985, top=0.83 if rows > 1 else 0.7, bottom=0.08 if rows > 1 else 0.14,
                         hspace=0.5 + 0.08 * most, wspace=0.08)
     return fig
 
@@ -157,6 +174,7 @@ def main():
     ap.add_argument("--note", default="5 agents, medium effort. Programs only: the engine continues the city with every "
                                       "agent making no change; no model calls.")
     ap.add_argument("--by-model", action="store_true", help="one panel per model, one line per seed")
+    ap.add_argument("--per-agent", action="store_true", help="with --by-model: divide every score by the group size")
     args = ap.parse_args()
 
     plt.rcParams.update({"font.family": ["Segoe UI", "Arial", "DejaVu Sans"], "font.size": 10.5,

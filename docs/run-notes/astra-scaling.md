@@ -77,9 +77,20 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
 | astra-castle-01 (5 agents, earlier) | 989,621 | 197,924 | | | | | 9.3M total | not logged | |
 | astra-castle-02 (5 agents, earlier) | 349,538 | 69,908 | | | | | 8.2M total | not logged | |
 | astra-castle-n10-01 | 1,040,915 | 104,092 | 539 | 0 | 5 | 2,279 | 14,852,562 / 469,527 | 28% of the week | 87 min |
+| astra-castle-n3-01 | 183,756 | 61,252 | 228 | 0 | 11 | 863 | 6,032,528 / 155,791 | about 10% | 36 min |
 
 **n10-01 (ended 22:20:45).** The highest city score of any Eridu game so far, but on seed 1 doubling the swarm from
 5 to 10 agents barely grew the city (989,621 -> 1,040,915), so the score per agent fell by about half. One seed only:
 the two 5-agent seeds differ about 3x. Tokens by phase: days 1-40 about 25k per agent-day, days 41-80 about 9-10k,
 days 81-100 under 5k (the agents mostly sleep while their programs run). Codex: 100% -> 72%, about 1.8% of the week
 per 1M tokens. Wakes answered in a median 19 s, slowest 107 s; none near the 600 s limit.
+
+**n3-01 (ended about 22:57) and a launcher stop.** Score 183,756 (61,252 per agent). The launcher process
+(`astra_grid2.py`) stopped without a log line between 22:55 and 22:57: its quota log ends at 22:55, and Windows
+recorded no application error or resource-exhaustion event. The game, a separate process, finished and exported on
+its own; the audit passes (100 days, 183,756). At 23:16 the stop was found and the launcher restarted at 23:17; it
+skipped the two finished games and started astra-castle-n20-01 at 23:18 with Codex at 62%. The watcher now also
+checks that the launcher process is alive.
+
+**Seed 1 so far, score per agent:** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
+5 agents scored 70k per agent, so the shape needs the second seed.

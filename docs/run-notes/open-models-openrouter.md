@@ -91,19 +91,28 @@ Both played the game normally: build, deliver, upgrade, settings, sleep, lookups
 
 ### Inkling 2 Mini
 
-| Game | Score | Score per agent | Wakes | Actions | Input / cached / output tokens | Cost | Wall time |
-|---|---|---|---|---|---|---|---|
-| n3-01 | 1,608 | 536 | 98 | 49 | 1,310,871 / 1,166,976 / 66,243 | $0.048 | 8 min |
-| n3-02 | 2,290 | 763 | 162 | 71 | 2,227,055 / 2,023,808 / 151,518 | $0.091 | 15 min |
-| n5-01 | 1,631 | 326 | | | | | 13 min |
-| n5-02 | 2,049 | 410 | | | | | 14 min |
+Numbers from `launchers/run_stats.py` (the receipts). "Accepted wakes" counts wakes; a failed attempt that was retried
+on the same day is listed under "Failed attempts".
 
-Every wake of the 3-agent games was accepted with no transport error. The low scores come from very passive play:
-in n3-01 no agent woke on 42 of the 100 days, and the three agents took 49 actions in all. For scale, Terra scored
-about 18,000 at 3 agents with about 200 wakes per game.
+| Game | Score | Per agent | Accepted wakes | Failed attempts | Days with no wake | Actions | Input / cached / output / reasoning tokens | Cost | Wall time |
+|---|---|---|---|---|---|---|---|---|---|
+| n3-01 | 1,608 | 536 | 98 | 0 | 42 | 49 | 1,310,871 / 1,166,976 / 66,243 / 60,077 | $0.048 | 8 min |
+| n3-02 | 2,290 | 763 | 162 | 0 | 36 | 71 | 2,227,055 / 2,023,808 / 151,518 / 140,355 | $0.091 | 15 min |
+| n5-01 | 1,631 | 326 | 203 | 2 (429) | 23 | 119 | 2,767,084 / 2,511,104 / 141,661 / 126,356 | $0.099 | 13 min |
+| n5-02 | 2,049 | 410 | 179 | 3 (429) | 30 | 99 | 2,444,841 / 2,143,360 / 158,950 / 146,034 | $0.102 | 14 min |
+| n10-01 | 5,570 | 557 | 224 | 0 | 12 | 140 | 3,043,893 / 2,710,016 / 142,659 / 128,209 | $0.109 | 7 min |
+| n10-02 | 5,475 | 548 | 251 | 0 | 18 | 155 | 3,402,089 / 3,071,872 / 142,581 / 127,626 | $0.114 | 7 min |
 
-**Reply detail.** 3 of 260 stored replies in the 3-agent games hold more than one JSON object (the model repeated
-its object, or added a fragment after it). The runner reads the first object; those wakes counted as accepted.
+Every accepted wake had its payload intact. The low scores come from very passive play: in n3-01 no agent woke on
+42 of the 100 days, and the three agents took 49 actions in all. For scale, Terra scored about 18,000 at 3 agents
+with about 200 wakes per game. At 10 agents each agent woke only 22-25 times in 100 days.
+
+**Rate limits.** The 5-agent games had 5 attempts fail with HTTP 429 (days 21, 35 and 49), while the Small grid
+was starting on the same key. Each was retried at once on the same day and accepted on the second attempt, so no
+agent lost a wake. No try was aborted.
+
+**Reply detail.** 10 of the stored replies in these six games hold more than one JSON object (the model repeated its
+object, or added a fragment after it). The runner reads the first object; those wakes counted as accepted.
 
 ### Inkling 2 Small
 

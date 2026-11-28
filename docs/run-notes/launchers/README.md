@@ -8,6 +8,7 @@ point at the owner's machine.
 |---|---|
 | `inkling_grid.py` | `inkling-castle-smoke-01`, `inkling-castle-n{3,5,10,20}-0{1,2}`: Inkling 2 Mini on OpenRouter, pinned to DeepInfra |
 | `small_grid.py` | `inklingsmall-castle-smoke-01`, `inklingsmall-castle-n{3,5,10,20}-0{1,2}`: Inkling 2 Small on OpenRouter, pinned to DeepInfra; spend guard and per-step cost check |
+| `gemini_grid.py` | `hydrogen-castle-n{3,10,20}-0{1,2}` and `neon-castle-n20-02`: agy, paced against the Gemini quota ($200 Ultra plan) |
 | `gemma_grid.py` | `gemma-castle-smoke-01` (stopped on day 5; in `runs/_stopped/`): Gemma 4 31B on Google AI Studio |
 | `terra_grid.py`, `scale_grid.py`, `scaling_queue.py` | Terra, Sol and Neon scaling grids (castle, 3/5/10/20 agents) |
 | `neon_step3.py`, `neon_n10_guard.py`, `neon_resume.py` | Neon scaling games paced against the Gemini 5-hour window |

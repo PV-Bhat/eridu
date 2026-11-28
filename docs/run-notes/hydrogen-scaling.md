@@ -154,3 +154,19 @@ The owner updated Antigravity at about 14:34. agy reported version 1.5.19 at 14:
 (`launchers/agy_watch.py`) flags a version change, any failed, timed-out or tool-use wake, an aborted try, a stopped
 game or a quota pause. Wakes in flight show as `interrupted` until they finish; that is the runner's placeholder, not
 a failure.
+
+
+## 8. Seeds 3 to 6 (two more grids)
+
+Started 2026-11-28 23:28. Owner: "Yes, two grids, start the small games now" (after an estimate of about 9-10% of the
+$200 Gemini week per 8-game grid, from the measured 0.12-0.14% per 100 agent-days). Launcher:
+`launchers/hydrogen_grid2.py`; quota log `runs/gemini-quota-2.csv`.
+
+- **Games:** `hydrogen-castle-n{3,5,10,20}-0{3,4,5,6}`: 16 games, 15,200 agent-days. The 5-agent games are new for
+  seeds 3-6 (seeds 1-2 used hydrogen-castle-01/02).
+- **Order, two games at a time:** 3 agents (seeds 3+4, then 5+6), 5 agents (same), then 10 and 20 agents. The 10- and
+  20-agent steps wait until astra-castle-n20-01 has finished and at least 5 GB of memory is free (the PC had 3.6 GB
+  free with Astra's 20-agent game running).
+- **Account:** agy /usage at 23:2x read 88% of the week with the Ultra account's reset time (2026-12-05 13:04:46 UTC),
+  the same as at 19:30; the watcher flags any change of the 5-hour reset time that is not the scheduled reset.
+- **Expected:** about 18-21% of the $200 week for both grids; 88% left at the start.

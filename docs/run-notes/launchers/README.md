@@ -12,6 +12,7 @@ point at the owner's machine.
 | `astra_grid2.py` | Replaced `astra_grid.py` at 21:29: adopts the running game, runs until Codex has under 2% and pauses; restart it after the reset to resume |
 | `codex_tiny.py` | Times one-word Codex calls (Astra service check before a run) |
 | `gemini_grid.py` | `hydrogen-castle-n{3,10,20}-0{1,2}` and `neon-castle-n20-02`: agy, paced against the Gemini quota ($200 Ultra plan) |
+| `hydrogen_grid2.py` | `hydrogen-castle-n{3,5,10,20}-0{3..6}`: two more Hydrogen grids, two games at a time, big games gated on Astra and free memory |
 | `gemma_grid.py` | `gemma-castle-smoke-01` (stopped on day 5; in `runs/_stopped/`): Gemma 4 31B on Google AI Studio |
 | `terra_grid.py`, `scale_grid.py`, `scaling_queue.py` | Terra, Sol and Neon scaling grids (castle, 3/5/10/20 agents) |
 | `neon_step3.py`, `neon_n10_guard.py`, `neon_resume.py` | Neon scaling games paced against the Gemini 5-hour window |

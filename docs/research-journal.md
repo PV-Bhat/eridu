@@ -55,3 +55,12 @@ Each arm reports score and compute, so the comparison shows which structure make
   on DeepInfra. Games are comparable with the closed-model games: only the backend modules differ (fingerprint parts
   compared). Details: `run-notes/open-models-openrouter.md`.
 - **Record keeping.** Every launcher is now kept in `run-notes/launchers/`, with an index of the runs it started.
+- **Folder clean-up (owner: "Yes, archive then remove").** Four spare worktrees were removed (Eridu-e10,
+  Eridu-e10-next, Eridu-e11-review, Eridu-neon; all their commits were in main). Before that, 18 games that had no
+  archive were zipped into `archive/games/` with their `run.sqlite` (the earlier archives leave it out): the thrift
+  games (`sol-thrift-01/02`, `astra-thrift-01`, `hydrogen-thrift-01/02`, `neon-thrift-01`, `terra-01`, `terra-smoke-1`,
+  `thrift-dry`, `groups-dry`, `hydrogen-thrift-02-aborted-start`) and the E10 games (`sol-machines-01`,
+  `opus-machines-01/02`, `hydrogen-machines-01`, `hydrogen-check-01`, `demo-programs`, `guild-halls-bots`). All 46 game
+  folders of Eridu-e10 were moved to `Eridu/runs/from-e10/` (local, untracked), and the ignored working files (briefs,
+  review diffs, Sol's E11 reviews) to `Eridu/old-worktree-files/`. Eridu-neon's two game folders were identical
+  copies of ones in `Eridu/runs/`.

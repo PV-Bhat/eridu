@@ -63,7 +63,7 @@ def main():
                     help="continue the finished game at --out to --days days (eridu/extend.py); same model, seats, "
                          "seed and preset, run from the commit that wrote it")
     args = ap.parse_args()
-    if "terra" in args.model:
+    if "terra" in args.model and not args.owner_approved.strip():    # the cap is for unapproved Terra tests only
         worst = args.seats * args.days * RN.MAX_ATTEMPTS * RN.MAX_TRIES
         if args.seats > TERRA_CAP["seats"] or args.days > TERRA_CAP["days"] or worst > TERRA_CAP["calls"]:
             raise SystemExit(f"over the pre-approved Terra cap {TERRA_CAP} (worst case {worst} calls)")

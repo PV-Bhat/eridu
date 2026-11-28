@@ -18,8 +18,8 @@ interesting." Does a stronger model move the peak past 10, or does the game cap 
 | astra-castle-01 | 5 | 1 | done 2026-11-26 (E11 round 1), reused as the 5-agent point |
 | astra-castle-02 | 5 | 2 | done 2026-11-26, reused |
 | astra-castle-n10-01 | 10 | 1 | started 20:53 (the measuring game) |
-| astra-castle-n20-01 | 20 | 1 | next |
-| astra-castle-n3-01 | 3 | 1 | then |
+| astra-castle-n3-01 | 3 | 1 | next (moved ahead of n20-01, 21:29) |
+| astra-castle-n20-01 | 20 | 1 | then, until Codex runs out |
 | astra-castle-n10-02, -n20-02, -n3-02 | 10, 20, 3 | 2 | after seed 1, if the quota projection fits |
 
 Model `gpt-6.2-astra@medium` (as stored in astra-castle-01/02, which carry the scaling games' fingerprint
@@ -44,6 +44,21 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
   5-agent games (about 9M) the way Sol's tokens grew with group size; at Sol's measured Codex rate (about 0.55% of
   the week per 1M tokens) the four 10- and 20-agent games come to about 40% of the week, more if Codex weighs Astra's
   tokens more heavily. The measuring game replaces this estimate.
+
+- **First readings (21:01).** 5% of the week for days 1-11 of astra-castle-n10-01 (about 3.1M tokens, 110
+  agent-days): about **1.6% of the week per 1M tokens, roughly 3x Sol's rate**. Astra also uses about 2.4x Sol's
+  tokens per agent-day over a full game (astra-castle-01/02: 16.5-18.6k; Sol 6.5-7.8k), so an Astra agent-day costs
+  about 7x a Sol agent-day in Codex quota. Early days cost more (Astra days 1-11: 24-27k tokens per agent-day).
+  Projection then: n10 about 31% of the week, n20 about 55%, n3 about 9%; seed 1 about 95%. At 21:29 (day 52 of
+  n10-01) the week was at 80%: the 10-agent game will take about 35-40%.
+- **Owner's decision (21:2x):** "I would say to keep the run going and exhaust codex and pause when finished. I will
+  use my next reset for my own use." `astra_grid.py` would have refused n20-01 on its projection, so it was stopped
+  by hand (only the launcher; the game, pid 48212, and its live export kept running) and replaced by
+  `launchers/astra_grid2.py` at 21:29. Version 2 adopts the running n10-01 by its process id, then runs n3-01 (moved
+  ahead of n20-01 so that two seed-1 games finish for certain), then n20-01, then seed 2 (n10-02, n20-02, n3-02). It
+  starts or resumes a game while Codex has at least 5% of the week, and below 2% it stops the running game (the
+  journal resumes the same game) and exits. Resume after the weekly reset (2026-12-05 19:44 UTC) by starting
+  `astra_grid2.py` again; the owner's second reset credit is not used for Eridu.
 
 ## 4. Checks before launch (2026-11-28)
 

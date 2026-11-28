@@ -132,6 +132,22 @@ object, or added a fragment after it). The runner reads the first object; those 
 |---|---|---|---|---|---|---|---|---|---|
 | n3-01 | 848 | 283 | 194 | 0 | 23 | 136 | 2,823,785 / 2,362,624 / 679,856 / 618,851 | $0.845 | 48 min |
 | n3-02 | 2,595 | 865 | 260 | 0 | 8 | 161 | 3,803,809 / 3,196,544 / 856,888 / 779,564 | $1.078 | 54 min |
+| n5-01 | 4,377 | 875 | 357 | 0 | 0 | 228 | 5,198,399 / 4,363,264 / 1,102,691 / 1,000,289 | $1.410 | 63 min |
+| n5-02 | 5,285 | 1,057 | 390 | 1 (empty reply) | 0 | 290 | 5,796,791 / 4,791,296 / 1,392,293 / 1,275,311 | $1.746 | 65 min |
+| n10-01 | 8,863 | 886 | 604 | 2 (empty reply) | 0 | 385 | 8,986,207 / 7,436,544 / 1,847,677 / 1,667,290 | $2.409 | 69 min |
+| n10-02 | 11,003 | 1,100 | 816 | 2 (empty reply) | 0 | 547 | 12,241,641 / 10,023,552 / 2,813,934 / 2,538,163 | $3.591 | 78 min |
+
+**Track done (16:45:45).** The launcher stopped before the 20-agent step: projected $14.77, with $2.86 left on the
+key (the owner's $15 cap). Median score per agent: 574 (3 agents), 966 (5), 993 (10). Total cost of the 7 Small
+games: $11.17 (smoke $0.087; 3 agents $1.92; 5 agents $3.16; 10 agents $6.00).
+
+**Empty replies.** 5 attempts failed with "openai: empty reply": the model spent 900-4,400 output tokens on
+reasoning and returned no answer text. Each was retried at once on the same day and accepted; no try was aborted
+and no agent lost a wake. Replies with more than one JSON object grew with group size (20, 25, 37, 62 per game at 5
+and 10 agents); the runner reads the first object.
+
+**Archives.** `archive/games/inklingsmall-castle-*.zip` (7 files), the same layout as the Mini archives, each with
+`machine_only.json` (programs only to day 400) except the 5-day smoke test.
 
 Small wakes more often and acts more than Mini (136-161 actions against 49-71), but its 3-agent scores are no higher
 (848 and 2,595 against Mini's 1,608 and 2,290). About 91% of its output is reasoning, which is most of its cost:

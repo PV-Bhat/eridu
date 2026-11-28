@@ -29,3 +29,29 @@ Research question: which structures let agent swarms make more economic value wi
    - economic machines plus decision models.
 
 Each arm reports score and compute, so the comparison shows which structure makes more value per unit of compute.
+
+5. **Widen the observability window (owner, 2026-11-28).** Give each agent more context about the rest of the city
+   and check whether the dip in coordination efficiency at large group sizes moves with it. Sol's score per agent
+   peaks at 10 agents and falls at 20. Neon's cross-agent signal reads fall to zero at 20. Today a wake shows a
+   bounded view (`docs/economy-spec.md`, wake prompt; check the current values in `eridu/wake.py` before designing):
+   a roster of at most 12 lines (8 contacts, 4 in rotation), contacts and own log over the last 3 days, at most 8
+   direct messages and 4 broadcasts per wake, and the top 3 listings per good. At 20 agents an agent sees each other
+   seat in its rotation only every 5 days. Hypothesis: if the dip comes from this window, a wider window moves the
+   peak to a larger group size; if it comes from coordination itself, the peak stays at 10. Design: the same model,
+   seeds and group sizes, with the window as the only change, and prompt tokens reported, since a wider window costs
+   compute.
+
+### Log of the day
+
+- **Colab GPUs unavailable.** H100, G4, A100 and L4 would not allocate (a Colab-wide shortage; colabtools issues
+  #6319-#6331). The owner moved the open-model runs to OpenRouter with an API key, and asked to keep trying for an
+  H100 for Gemma.
+- **Backend.** Commit c561761: an OpenRouter provider pin and the cost of each call in every receipt. Full test suite:
+  780 passed, 6 skipped.
+- **Gemma 4 31B dropped.** The free OpenRouter tier hit rate limits (HTTP 429). On AI Studio it accepts only "minimal"
+  and "high" thinking, and "high" returns its thinking inside the reply. The owner dropped Gemma and added Inkling 2
+  Small.
+- **Inkling grids started.** Inkling 2 Mini and Inkling 2 Small, castle, 3/5/10/20 agents, seeds 1 and 2, 100 days,
+  on DeepInfra. Games are comparable with the closed-model games: only the backend modules differ (fingerprint parts
+  compared). Details: `run-notes/open-models-openrouter.md`.
+- **Record keeping.** Every launcher is now kept in `run-notes/launchers/`, with an index of the runs it started.

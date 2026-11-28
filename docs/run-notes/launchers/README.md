@@ -1,0 +1,18 @@
+# Run launchers
+
+These are the exact scripts that started each game, kept so that every run can be traced to its launch settings. Each
+launcher reads API keys from the owner's user environment when it runs; no key value is stored here. Paths inside them
+point at the owner's machine.
+
+| Launcher | Runs |
+|---|---|
+| `inkling_grid.py` | `inkling-castle-smoke-01`, `inkling-castle-n{3,5,10,20}-0{1,2}`: Inkling 2 Mini on OpenRouter, pinned to DeepInfra |
+| `small_grid.py` | `inklingsmall-castle-smoke-01`, `inklingsmall-castle-n{3,5,10,20}-0{1,2}`: Inkling 2 Small on OpenRouter, pinned to DeepInfra; spend guard and per-step cost check |
+| `gemma_grid.py` | `gemma-castle-smoke-01` (stopped on day 5; in `runs/_stopped/`): Gemma 4 31B on Google AI Studio |
+| `terra_grid.py`, `scale_grid.py`, `scaling_queue.py` | Terra, Sol and Neon scaling grids (castle, 3/5/10/20 agents) |
+| `neon_step3.py`, `neon_n10_guard.py`, `neon_resume.py` | Neon scaling games paced against the Gemini 5-hour window |
+| `run_with_codex_timeout_e11.py` | Wraps `tools/run_game.py` for GPT models with a 600 s Codex timeout |
+| `wave1.py`, `hydrogen_pair.py`, `queue_hydrogen.py`, `chain_runs.py` | E11 castle seed waves and the Hydrogen pair |
+| `watch_run.py`, `every10.py` | Watchers that report progress during a run |
+| `bot_scale.py` | The bot group-size check (castle bot at 5, 10, 20 agents) |
+| `astra_series.py`, `milestones.py` | Analysis helpers for the score curves |

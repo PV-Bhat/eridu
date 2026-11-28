@@ -1,0 +1,116 @@
+# Open-weight models in the scaling study (Inkling 2 Mini and Small via OpenRouter)
+
+Started 2026-11-28. Living record: this file gets a new section as each game ends. Launchers:
+`launchers/inkling_grid.py`, `launchers/small_grid.py`. Price snapshot: `data/openrouter-prices-2026-11-28.json`.
+
+## 1. Question
+
+Does the group-size curve (score per agent at 3, 5, 10 and 20 agents) that GPT-6.2 Sol, Gemini 4 Neon and GPT-6.1
+Terra show also hold for small open-weight models? Same castle preset, same seeds (1 and 2), same 100 days, same
+manual. See `scaling-sol-neon.md` and `terra-scaling.md` for the closed-model results.
+
+## 2. Setup
+
+| Item | Inkling 2 Mini | Inkling 2 Small |
+|---|---|---|
+| Model name in Eridu | `oai:thinkingmachines/inkling-2-mini@medium` | `oai:thinkingmachines/inkling-2-small@medium` |
+| Size | 26.4B total, 3.4B active (looped MoE) | larger sibling (OpenRouter lists no size) |
+| Host | OpenRouter, pinned to DeepInfra, no fallback (`ERIDU_OAI_PROVIDER=deepinfra`) | same |
+| Weights served | fp4 (all OpenRouter providers serve fp4 or nvfp4) | fp4 |
+| Price at start (per 1M tokens: input / output / cached input) | $0.075 / $0.30 / $0.015 | $0.285 / $0.95 / $0.0285 |
+| Effort | `reasoning_effort=medium`, as the closed models; agents may change it in game | same |
+| Max output per wake | 32,768 tokens | same |
+| Call timeout | 600 s; 429 and 503 wait and retry | same |
+| Request | one user message, the same bytes as the Codex and agy text; no tools; no system message | same |
+
+**Backend.** `eridu/llm.py` `OpenAIHTTP` (commit 3ebb7f4, reviewed by GPT-6.2 Sol, findings fixed) plus commit c561761:
+the provider pin, OpenRouter's cost report per call (`usage.cost` -> receipt `cost_usd`), and a pre-flight check that
+refuses a call served by another provider. Every receipt records input, cached input, output and reasoning tokens,
+and cost in USD.
+
+**Comparability with the closed-model games (verified 2026-11-28).** The run fingerprint (`rules_sha256`) differs:
+`ed9774f4…` here, `5825bb0c…` in the Sol, Neon and Terra games. The fingerprint hashes every part separately, so each
+part was compared at commit f2b4d41 (the closed-model scaling games) and at the code that ran these games:
+
+| Part | Same? |
+|---|---|
+| rule tables, manual, contract, tokenizer, automation/traders/switches | same |
+| `engine.py`, `rules.py`, `wake.py`, `bots.py`, `automation.py`, `traders.py`, `machine.py` | same |
+| `llm.py`, `transport.py` | changed: the new HTTP backend only |
+| `runner.py` | changed: HTTP 503 now waits and retries like 429 |
+
+The switches stored in `inkling-castle-n3-01` and `sol-castle-n20-01` are identical. So the game, its prompts and its
+rules are the same; only the way a wake reaches the model differs.
+
+**Pre-flight (2026-11-28 12:5x).** `GET /models` lists the model; a tiny call returned `OK` from DeepInfra with 87
+prompt tokens (limit 400: no hidden context). A test wake returned valid JSON in 1.1 s for $0.0000455.
+
+## 3. Decisions and paths not taken (with reasons)
+
+1. **Colab GPUs (planned host) would not allocate.** Through the Colab MCP server, H100 and G4 creation failed with
+   "Precondition check failed" (several tries on 2026-11-27 and 2026-11-28; `SHAPE_HIGHMEM` for H100 gave "invalid
+   argument"). In the browser, an H100 request sat at "Allocating runtime" for over 6 minutes, with the page retrying
+   `CreateAssignment` about every 33 s. Public colabtools issues #6319-#6331 (2026-11-25 to 2026-11-28) report the same
+   for A100, L4, G4, H100 and TPU v6e: a Colab-wide shortage. A CPU runtime started normally. An L4 runtime was later
+   started from the owner's browser notebook; it is not used by these runs. The owner chose OpenRouter with a key
+   ("Change of plans. We will use openrouter now") and asked to keep trying for an H100 for Gemma.
+2. **Provider choice.** DeepInfra (70 tokens/s, 1.8 s latency on the OpenRouter page) over Prime Intellect's cheaper
+   tier (13 tokens/s: about 17 minutes per wake at Neon's output length) and Darkbloom (5 tokens/s). One provider for
+   every game keeps provider differences out of the curve and keeps the prompt cache warm.
+3. **Key handling.** The owner's key was first stored with angle brackets around it (HTTP 401). The launchers strip
+   `<` and `>` in memory. No key value is in any file or log.
+4. **Gemma 4 31B, tried and dropped.**
+   - OpenRouter's free Gemma 4 31B is served only by Google AI Studio; its pre-flight got HTTP 429 and one tiny wake
+     took 240.6 s of retries.
+   - With the owner's own AI Studio key (`models/gemma-4-31b-it`): `reasoning_effort` "medium" and "low" give HTTP 400
+     ("Thinking level is not supported"); "minimal" and "high" work. At "high", the thinking comes back inside the
+     reply text as `<thought>…</thought>` even with `include_thoughts: false`, and `completion_tokens` leaves the
+     thinking out. Eridu's reasoning guard does not catch `<thought>`, so "high" would need a backend change.
+   - A smoke test at the default (no thinking) started 13:06 and was still on day 5 at 13:18, throttled by AI Studio.
+     Stopped and moved to `runs/_stopped/gemma-castle-smoke-01`.
+   - The owner dropped Gemma ("I think gemma models will break the game logic. Let's stick to inkling 2 small") and
+     added Inkling 2 Small in parallel.
+5. **Spend guard (Small).** The key has a $15 limit. `small_grid.py` checks the remaining limit every 60 s and stops
+   its games (journals resume later) below $1, so a lack of credit never turns into failed wakes. Before each group
+   size it projects that step's cost from the finished Small games and does not start a step that would not fit.
+
+## 4. Smoke tests (3 agents, 5 days, seed 1)
+
+| | Inkling 2 Mini | Inkling 2 Small |
+|---|---|---|
+| Wall time | 57 s | 375 s |
+| Wakes (all transport ok, all accepted, payload intact) | 16 | 16 |
+| Input / cached / output / reasoning tokens | 207,216 / 147,456 / 16,930 / 16,057 | 213,570 / 147,072 / 67,416 / 61,929 |
+| Cost | $0.0118 | $0.0872 |
+| Score day 5 | 104 | 139 |
+| Actions in 5 days | 14 | 38 |
+
+Both played the game normally: build, deliver, upgrade, settings, sleep, lookups (`read`), messages, effort changes.
+
+## 5. Results (100 days, castle)
+
+### Inkling 2 Mini
+
+| Game | Score | Score per agent | Wakes | Actions | Input / cached / output tokens | Cost | Wall time |
+|---|---|---|---|---|---|---|---|
+| n3-01 | 1,608 | 536 | 98 | 49 | 1,310,871 / 1,166,976 / 66,243 | $0.048 | 8 min |
+| n3-02 | 2,290 | 763 | 162 | 71 | 2,227,055 / 2,023,808 / 151,518 | $0.091 | 15 min |
+| n5-01 | 1,631 | 326 | | | | | 13 min |
+| n5-02 | 2,049 | 410 | | | | | 14 min |
+
+Every wake of the 3-agent games was accepted with no transport error. The low scores come from very passive play:
+in n3-01 no agent woke on 42 of the 100 days, and the three agents took 49 actions in all. For scale, Terra scored
+about 18,000 at 3 agents with about 200 wakes per game.
+
+**Reply detail.** 3 of 260 stored replies in the 3-agent games hold more than one JSON object (the model repeated
+its object, or added a fragment after it). The runner reads the first object; those wakes counted as accepted.
+
+### Inkling 2 Small
+
+Running.
+
+## 6. Open items
+
+- Fill the empty cells (wakes, tokens, cost) for every game from the receipts when the grid ends.
+- Charts with `tools/scaling_plot.py` next to Sol, Neon and Terra.
+- Archive each game to `archive/games/*.zip` as the closed-model games.

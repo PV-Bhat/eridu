@@ -128,7 +128,19 @@ object, or added a fragment after it). The runner reads the first object; those 
 
 ### Inkling 2 Small
 
-Running.
+| Game | Score | Per agent | Accepted wakes | Failed attempts | Days with no wake | Actions | Input / cached / output / reasoning tokens | Cost | Wall time |
+|---|---|---|---|---|---|---|---|---|---|
+| n3-01 | 848 | 283 | 194 | 0 | 23 | 136 | 2,823,785 / 2,362,624 / 679,856 / 618,851 | $0.845 | 48 min |
+| n3-02 | 2,595 | 865 | 260 | 0 | 8 | 161 | 3,803,809 / 3,196,544 / 856,888 / 779,564 | $1.078 | 54 min |
+
+Small wakes more often and acts more than Mini (136-161 actions against 49-71), but its 3-agent scores are no higher
+(848 and 2,595 against Mini's 1,608 and 2,290). About 91% of its output is reasoning, which is most of its cost:
+$0.0032 per agent-day over the two games (the smoke test's $0.0058 overstated it). 9 replies per game hold more than
+one JSON object (the runner reads the first).
+
+**Budget.** The owner capped this track at the key's $15 limit ("$50 is too much ... I would instead put that same
+money into a subscription that will give us far more compute"). At 14:22 the 5-agent step was projected at $3.85
+with $12.03 left, so it started; the 10-agent step (about $7.70 at the same rate) is checked when it is due.
 
 ## 6. Open items
 

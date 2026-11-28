@@ -59,4 +59,26 @@ rules are unchanged.
 
 ## 5. Results
 
-Running.
+| Game | Score | Per agent | Accepted wakes | Failed attempts | Days with no wake | Actions | Input / output tokens | Wall time |
+|---|---|---|---|---|---|---|---|---|
+| hydrogen-castle-n3-02 | 25,840 | 8,613 | 159 | 0 | 18 | 457 | 3,970,222 / 692,645 | 49 min |
+
+agy reports no cached or reasoning tokens and no cost; quota is the measure of compute here (section 6).
+
+## 6. Quota consumption (from `runs/gemini-quota.csv`)
+
+| Window | Weekly quota used ($200 plan) | In $100-plan terms | Agent-days played | Rate per 100 agent-days |
+|---|---|---|---|---|
+| 14:08-14:55 (Hydrogen n3 pair, Neon n20 days 1-13) | 4% | 16% | 788 | 0.51% ($200) = 2.0% ($100) |
+
+The first reading at 14:14 (one 1% step over 95 agent-days) suggested 4.2% of a $100-plan week per 100 agent-days;
+with four steps the rate settled at 2.0%, close to the earlier Gemini games (about 1% of a $100 week per 100
+agent-days for a 5-agent game; early days cost more since every agent wakes). At 14:55 the rest of the queue
+(7,785 agent-days) projected to 40% of the $200 week, with 95% left.
+
+## 7. Antigravity update during the games
+
+The owner updated Antigravity at about 14:34. agy reported version 1.5.19 at 14:34. A watcher
+(`launchers/agy_watch.py`) flags a version change, any failed, timed-out or tool-use wake, an aborted try, a stopped
+game or a quota pause. Wakes in flight show as `interrupted` until they finish; that is the runner's placeholder, not
+a failure.

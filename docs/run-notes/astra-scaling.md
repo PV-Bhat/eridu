@@ -1,0 +1,60 @@
+# GPT-6.2 Astra scaling grid
+
+Started 2026-11-28 20:53 local. Living record: a new section as each game ends. Launcher: `launchers/astra_grid.py`
+(with `launchers/run_with_codex_timeout_e11.py` for the 600 s Codex timeout).
+
+## 1. Question
+
+The same group-size question as the other grids (`scaling-sol-neon.md`, `terra-scaling.md`, `hydrogen-scaling.md`,
+`open-models-openrouter.md`): score per agent at 3, 5, 10 and 20 agents, castle preset, 100 days, effort medium.
+Sol, Neon and Hydrogen all peak at 10 agents. Astra is the strongest model so far (990k and 350k at 5 agents, and its
+programs keep compounding 10-30x after day 100). The owner: "I suspect astra's behavior will be the most
+interesting." Does a stronger model move the peak past 10, or does the game cap every model there?
+
+## 2. Games and order
+
+| Game | Agents | Seed | Status |
+|---|---|---|---|
+| astra-castle-01 | 5 | 1 | done 2026-11-26 (E11 round 1), reused as the 5-agent point |
+| astra-castle-02 | 5 | 2 | done 2026-11-26, reused |
+| astra-castle-n10-01 | 10 | 1 | started 20:53 (the measuring game) |
+| astra-castle-n20-01 | 20 | 1 | next |
+| astra-castle-n3-01 | 3 | 1 | then |
+| astra-castle-n10-02, -n20-02, -n3-02 | 10, 20, 3 | 2 | after seed 1, if the quota projection fits |
+
+Model `gpt-6.2-astra@medium` (as stored in astra-castle-01/02, which carry the scaling games' fingerprint
+`5825bb0c…`). The new games run on e11-build after c561761 (fingerprint `ed9774f4…`); only `llm.py`, `transport.py`
+and `runner.py` differ from the scaling games (`open-models-openrouter.md`, section 2), not the game, manual or rules.
+
+**Order (owner).** First "Yes, start Astra" for the queue n10-01, n10-02, n20-01, n20-02, then n3-01 and n3-02; then,
+before any game started, "i suggest doing 1 seed grid first, because we are unsure how much usage we need, then seed 2
+after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same order, one game at a time (Astra's
+20-agent games are heavy and its Codex service has stalled before).
+
+## 3. Compute
+
+- **Codex.** The owner used a Codex reset credit on 2026-11-28. Codex then read 100% of the week, with the next reset
+  2026-12-05 19:44 UTC: **a reset credit starts a fresh 7-day window** (the previous window would have reset
+  2026-12-02 13:03 UTC).
+- **Measurement.** `astra_grid.py` reads the Codex weekly quota every 120 s (app-server `account/rateLimits/read`, no
+  model call) with every Astra game's day, into `runs/codex-quota.csv`. Before each game it projects the game's cost
+  from the quota the finished Astra games used per agent-day (x1.25) and does not start a game that would not fit
+  with 5% to spare. Below 3% of the week it stops the running game (the journal resumes the same game).
+- **Estimate before the games.** About 14M tokens per 10-agent game and 24M per 20-agent game, scaled from Astra's
+  5-agent games (about 9M) the way Sol's tokens grew with group size; at Sol's measured Codex rate (about 0.55% of
+  the week per 1M tokens) the four 10- and 20-agent games come to about 40% of the week, more if Codex weighs Astra's
+  tokens more heavily. The measuring game replaces this estimate.
+
+## 4. Checks before launch (2026-11-28)
+
+- **Service.** One-word calls through Codex: Astra 4.8 s three times, Sol 4.9 s (`launchers/codex_tiny.py`). In
+  astra-guild-01 (2026-11-25) Astra's service stalled for minutes per call; not today.
+- **Isolation.** `run_game.py` pre-flight: Codex seats use the isolated home `~/.armor-exchange/codex-home` with no
+  `AGENTS.md`. Day 1 wakes answered in 14-20 s each, model id `gpt-6.2-astra` in every receipt.
+- **Memory.** 3.6 GB free of 23.6 GB at launch; no other games running.
+- **Launch history.** The first launch attempt stopped at once on a syntax error in the launcher (a stray quote when
+  the owner's words were added); nothing ran. Log kept as `runs/astra-grid.syntax-error.log`.
+
+## 5. Results
+
+Running.

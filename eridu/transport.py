@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import llm
-from .llm import JSON_ONLY, NO_TOOLS, AgyCLI, ClaudeCLI, CodexCLI, GrokCLI
+from .llm import JSON_ONLY, NO_TOOLS, AgyCLI, ClaudeCLI, CodexCLI, GrokCLI, OpenAIHTTP
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class DispatchReceipt:
     dispatch_ref: str           # uuid4 hex, unique per send attempt
     seat: str
     round: int
-    backend: str                # "claude" | "codex" | "agy" | "grok" | "mock"
+    backend: str                # "claude" | "codex" | "agy" | "grok" | "openai" | "mock"
     model_requested: str
     model_ids: tuple[str, ...]  # resolved model ids reported by the backend
     system_sha256: str
@@ -58,7 +58,8 @@ def _sha(text):
 
 
 def backend_name(backend):
-    for cls, name in ((ClaudeCLI, "claude"), (CodexCLI, "codex"), (AgyCLI, "agy"), (GrokCLI, "grok")):
+    for cls, name in ((ClaudeCLI, "claude"), (CodexCLI, "codex"), (AgyCLI, "agy"), (GrokCLI, "grok"),
+                      (OpenAIHTTP, "openai")):
         if isinstance(backend, cls):
             return name
     return "mock"
@@ -69,7 +70,7 @@ def sent_text(backend, system, prompt, keys=None):
     bytes a fake subprocess receives."""
     if isinstance(backend, ClaudeCLI):                  # stdin
         return prompt if backend.structured and not keys else prompt + JSON_ONLY
-    if isinstance(backend, (CodexCLI, AgyCLI)):         # stdin (agy wraps it in one stream-json user event)
+    if isinstance(backend, (CodexCLI, AgyCLI, OpenAIHTTP)):  # stdin (agy: stream-json user event; openai: user message)
         return f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
     if isinstance(backend, GrokCLI):                    # the prompt file
         return f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
@@ -81,7 +82,7 @@ def expected_payload(name, system, prompt):
     precheck, so it never sends). The audit compares every captured payload with it: an extra or missing byte fails."""
     if name == "claude":
         return prompt + JSON_ONLY
-    if name in ("codex", "agy"):
+    if name in ("codex", "agy", "openai"):
         return f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
     if name == "grok":
         return f"# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"

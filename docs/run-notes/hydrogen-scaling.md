@@ -66,6 +66,10 @@ rules are unchanged.
 
 agy reports no cached or reasoning tokens and no cost; quota is the measure of compute here (section 6).
 
+**Chart (2026-11-28 15:2x):** `scaling-six-models.png`, every finished 100-day castle game (41 games: Sol 10, Neon 9,
+Terra 8, Hydrogen 4, Inkling 2 Mini 8, Inkling 2 Small 2), drawn with `tools/scaling_plot.py`. Hydrogen's median per
+agent: 11k at 3 agents, 15k at 5 (the 5-agent seeds differ widely: about 24k and 6k per agent).
+
 ## 6. Quota consumption (from `runs/gemini-quota.csv`)
 
 | Window | Weekly quota used ($200 plan) | In $100-plan terms | Agent-days played | Rate per 100 agent-days |

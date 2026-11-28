@@ -6,8 +6,8 @@ size, medium effort, on `e11-build` (engine unchanged since `dfae87a`). The owne
 the one before ended cleanly and passed its audit. The 5-agent games are the existing seeds 1 to 4 of each model.
 Every audit passes and every call was answered. Archives: `archive/games/{sol,neon}-castle-n*.zip`.
 
-**Neon at 20 agents is still running** (seed 1, paced against Gemini's 5-hour window; seed 2 after the weekly reset on
-Dec 3). The Neon 10-agent games were paused once (Gemini's 5-hour window at 27%, see below) and resumed the same
+**Neon at 20 agents: seed 1 is done** (2026-11-28, paced against Gemini's 5-hour window, no pause needed); seed 2
+waits for the weekly Gemini reset on Dec 3. The Neon 10-agent games were paused once (Gemini's 5-hour window at 27%, see below) and resumed the same
 journals; their `APPROVAL.txt` files record it.
 
 ![Scaling, three models](scaling-three-models.png)
@@ -25,6 +25,7 @@ journals; their `APPROVAL.txt` files record it.
 | neon-castle-n3-02 | 3 | 93,686 | 31,228 | 216 | 12 | 1.8% | 0.0 | 492 | 917,467 |
 | neon-castle-n10-01 | 10 | 464,526 | 46,452 | 768 | 8 | 2.4% | 0.6 | 2,169 | 5,108,724 |
 | neon-castle-n10-02 | 10 | 351,301 | 35,130 | 482 | 10 | 2.6% | 0.8 | 2,742 | 2,863,011 |
+| neon-castle-n20-01 | 20 | 822,787 | 41,139 | 1,283 | 8 | 1.9% | 10.1 | 0 | 7,632,333 |
 
 Medians per agent (5 agents: 4 seeds):
 
@@ -33,7 +34,7 @@ Medians per agent (5 agents: 4 seeds):
 | 3 | 6.0k | 54k | 34k |
 | 5 | 6.5k | 61k | 39k |
 | 10 | 5.0k | **78k** | **41k** |
-| 20 | 3.3k | 67k | running |
+| 20 | 3.3k | 67k | 41k (seed 1 only) |
 
 Score per 1,000 model tokens (input plus output, medians): Sol 49, 67, 102, 102; Neon 33, 37, 51; Terra 3.9, 4.0, 4.6,
 3.7 (3, 5, 10, 20 agents). Token counts come from each provider's receipts (Codex counts cached input inside input;
@@ -43,7 +44,7 @@ agy does not), so compare efficiency within a model, not across models.
 - **Group size works in opposite directions for models below and above the compounding threshold.** Terra, which never
   compounds, makes less per agent as the swarm grows (6.5k at 5 agents, 3.3k at 20). Sol and Neon, which always
   compound, make more per agent at 10 agents than at 3 or 5, on both seeds for Sol and on seed 1 for Neon (seed 2
-  level).
+  level). Both peak at 10 agents: Neon's seed 1 reads 36k, 32k, 46k, 41k per agent at 3, 5, 10, 20 agents.
 - **Sol's curve is an inverted U with its peak at 10 agents** on both seeds (seed 1: 44k, 56k, 85k, 70k per agent; seed
   2: 64k, 67k, 71k, 64k). At 20 agents it is still above 3 and 5 agents on seed 1 and level on seed 2.
 - **Bigger swarms of the compounding models are more token-efficient**: Sol makes about twice the score per token at
@@ -51,8 +52,9 @@ agy does not), so compare efficiency within a model, not across models.
   programs carry more of the work: the "more value with less compute" question, answered yes for these two models.
 - **Sol avoids the coordination costs that grow with Terra's swarms**: its failed firings stay at 0 to 0.4% at every
   size (Terra 6 to 24%), although the fixed wake size leaves out as many items (about 13 per wake at 20 agents).
-- **Neon coordinates through each other's programs**: its policies read other agents' signals 200 to 500 times in a
-  3-agent game and 2,200 to 2,700 times at 10 agents. Sol's do it almost never.
+- **Neon coordinates through each other's programs at small and middle sizes**: its policies read other agents'
+  signals 200 to 500 times in a 3-agent game and 2,200 to 2,700 times at 10 agents, but not once at 20 agents (seed 1),
+  where each agent sees a narrower slice of the city. Sol's policies almost never read other agents' signals.
 - **Programs alone** keep growing linearly at every size, and bigger cities leave bigger machines (Sol at 20 agents:
   12M to 25M by day 400). One Neon machine (3 agents, seed 1) stops adding value at day 163.
 

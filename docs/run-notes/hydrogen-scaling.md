@@ -96,6 +96,16 @@ Neon n20-02 days 17-100 (about 1,680). At the measured 12-18k tokens per agent-d
 the $200 week, with 90% left. The 5-hour window went from 100% to 64% while the week went from 100% to 90%, so one
 window is roughly a quarter of the week; the guard will pause the games when a window runs out.
 
+**Correction (15:23).** The 15:05 per-token figure was too low: the meter was still catching up. At 15:23 the
+5-hour window ran out (4%) and both lanes paused (Hydrogen n10 pair at days 8-10, Neon n20-02 at day 22); the window
+resets 18:49 UTC. Cumulative since 14:05: **22.0M tokens for 25% of the $200 week = 1.14% per 1M tokens**, so the
+week is about 88M Eridu tokens and one 5-hour window about 22M (the window ran out when the week was at 75%). The
+comparison with the $100 plan in the 15:05 note rests on an approximate history figure and should not be relied on.
+
+**Projection (15:23).** About 7,400 agent-days left (Hydrogen n10 pair about 1,840, Hydrogen n20 pair 4,000, Neon
+n20-02 days 23-100 about 1,560) at 15-17k tokens per agent-day: about 118M tokens, about 135% of the $200 week, with
+75% left. The queue does not fit this week (weekly reset 2026-12-05 13:03 UTC).
+
 ## 7. Antigravity update during the games
 
 The owner updated Antigravity at about 14:34. agy reported version 1.5.19 at 14:34. A watcher

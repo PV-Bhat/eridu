@@ -20,7 +20,7 @@ interesting." Does a stronger model move the peak past 10, or does the game cap 
 | astra-castle-n10-01 | 10 | 1 | started 20:53 (the measuring game) |
 | astra-castle-n3-01 | 3 | 1 | next (moved ahead of n20-01, 21:29) |
 | astra-castle-n20-01 | 20 | 1 | then, until Codex runs out |
-| astra-castle-n10-02, -n20-02, -n3-02 | 10, 20, 3 | 2 | after seed 1, if the quota projection fits |
+| astra-castle-n10-02, -n20-02, -n3-02 | 10, 20, 3 | 2 | after seed 1; started or resumed while Codex has 5% or more |
 
 Model `gpt-6.2-astra@medium` (as stored in astra-castle-01/02, which carry the scaling games' fingerprint
 `5825bb0c…`). The new games run on e11-build after c561761 (fingerprint `ed9774f4…`); only `llm.py`, `transport.py`

@@ -72,4 +72,14 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
 
 ## 5. Results
 
-Running.
+| Game | Score | Per agent | Accepted wakes | Failed attempts | Days with no wake | Actions | Input / output tokens | Codex used | Wall time |
+|---|---|---|---|---|---|---|---|---|---|
+| astra-castle-01 (5 agents, earlier) | 989,621 | 197,924 | | | | | 9.3M total | not logged | |
+| astra-castle-02 (5 agents, earlier) | 349,538 | 69,908 | | | | | 8.2M total | not logged | |
+| astra-castle-n10-01 | 1,040,915 | 104,092 | 539 | 0 | 5 | 2,279 | 14,852,562 / 469,527 | 28% of the week | 87 min |
+
+**n10-01 (ended 22:20:45).** The highest city score of any Eridu game so far, but on seed 1 doubling the swarm from
+5 to 10 agents barely grew the city (989,621 -> 1,040,915), so the score per agent fell by about half. One seed only:
+the two 5-agent seeds differ about 3x. Tokens by phase: days 1-40 about 25k per agent-day, days 41-80 about 9-10k,
+days 81-100 under 5k (the agents mostly sleep while their programs run). Codex: 100% -> 72%, about 1.8% of the week
+per 1M tokens. Wakes answered in a median 19 s, slowest 107 s; none near the 600 s limit.

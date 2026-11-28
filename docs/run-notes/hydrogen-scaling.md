@@ -170,3 +170,7 @@ $200 Gemini week per 8-game grid, from the measured 0.12-0.14% per 100 agent-day
 - **Account:** agy /usage at 23:2x read 88% of the week with the Ultra account's reset time (2026-12-05 13:04:46 UTC),
   the same as at 19:30; the watcher flags any change of the 5-hour reset time that is not the scheduled reset.
 - **Expected:** about 18-21% of the $200 week for both grids; 88% left at the start.
+
+**First results (seeds 3-4, 3 agents):** hydrogen-castle-n3-03 28,224 (9,408 per agent, ended 00:23:46),
+hydrogen-castle-n3-04 22,040 (7,347 per agent, ended 00:20:55). Seeds 1-2 at 3 agents: 41,017 and 25,840. Seeds 5-6
+at 3 agents started 00:24.

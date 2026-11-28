@@ -17,4 +17,5 @@ point at the owner's machine.
 | `watch_run.py`, `every10.py` | Watchers that report progress during a run |
 | `bot_scale.py` | The bot group-size check (castle bot at 5, 10, 20 agents) |
 | `astra_series.py`, `milestones.py` | Analysis helpers for the score curves |
+| `gemini_quota_log.py` | Logs agy Gemini quota and every Gemini game's day every 2 min to `runs/gemini-quota.csv`; `report` gives the rate in $200-plan and $100-plan terms |
 | `run_stats.py` | Per-game health, tokens and cost from the receipts (used for the open-model tables) |

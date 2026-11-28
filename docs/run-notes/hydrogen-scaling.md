@@ -43,6 +43,13 @@ rules are unchanged.
   game of its lane (the journal resumes the same game) and restarts at 20%. Below 5% of the week it stops for the
   owner. Quota at launch: weekly 100%, 5-hour 99-100%.
 
+- **Account confirmed (owner, 2026-11-28):** agy is signed into the Ultra account ($200 tier).
+- **Monitoring (owner: "monitor consumption rates relative to my ultra 100 plan").** `launchers/gemini_quota_log.py`
+  logs the weekly and 5-hour quota and every Gemini game's committed day every 2 minutes to `runs/gemini-quota.csv`.
+  Rates are given per 100 agent-days and per hour, in two units: % of the $200 week, and % of a $100-plan week
+  (x4, since the $200 plan has 4x the $100 plan's tokens). The meter moves in whole percents, so one step on the $200
+  plan is 4% of a $100-plan week; rates need a few steps before they mean much.
+
 ## 4. Isolation check (2026-11-28, before launch)
 
 - agy runs each wake in an empty working directory (`eridu/llm.py`, AgyCLI).

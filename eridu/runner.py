@@ -49,7 +49,8 @@ RATE_LIMIT_WAIT = 45.0    # seconds the runner waits before retrying a rate-limi
 REPLY_KEYS = {"actions", "settings", "messages", "post", "note", "sleep", "effort", "compute"}
 MACHINE_REPLY_KEYS = REPLY_KEYS | {"read"}
 CONTRACT = 1
-_RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|RESOURCE_EXHAUSTED|capacity", re.I)
+_RATE_LIMITED = re.compile(r"\b429\b|\b503\b|service unavailable|rate.?limit|too many requests|quota|"
+                           r"RESOURCE_EXHAUSTED|capacity", re.I)      # (Sol E12 #5) a plain 503 waits too
 _SOURCES = ("engine.py", "rules.py", "wake.py", "runner.py", "transport.py", "llm.py", "bots.py", "automation.py",
             "traders.py", "machine.py")
 

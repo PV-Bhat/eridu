@@ -8,6 +8,7 @@ colours as tools/score_curves.py). Tokens are the model's input plus output toke
 
 import argparse
 import json
+import math
 import sqlite3
 import statistics
 import sys
@@ -49,24 +50,33 @@ def main():
     plt.rcParams.update({"font.family": ["Segoe UI", "Arial", "DejaVu Sans"], "font.size": 10.5,
                          "axes.edgecolor": SC.GRID, "xtick.color": SC.MUTED, "ytick.color": SC.MUTED})
     panels = [("per_agent", "Score per agent", True), ("score", "City score", True),
-              ("per_ktok", "Score per 1,000 tokens", False)]
+              ("per_ktok", "Score per 1,000 tokens", True)]
     fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.9), dpi=200)
     fig.patch.set_facecolor(SC.SURFACE)
     sizes = sorted({g["n"] for g in games})
     for ax, (key, label, log) in zip(axes, panels):
         ax.set_facecolor(SC.SURFACE)
+        placed = {}   # group size -> label values already drawn on the right; a close one goes on the left
         for model in sorted({g["model"] for g in games}, key=lambda m: SC.MODEL_ORDER.index(m)
                             if m in SC.MODEL_ORDER else 99):
             colour = SC.COLOURS[SC.MODEL_SLOT[model]] if model in SC.MODEL_SLOT else SC.MUTED
             mine = [g for g in games if g["model"] == model and g[key] is not None]
             ns = sorted({g["n"] for g in mine})
             med = [statistics.median(g[key] for g in mine if g["n"] == n) for n in ns]
-            ax.plot(ns, med, color=colour, lw=2, zorder=3, label=SC.NAMES.get(model, model))
-            ax.scatter([g["n"] for g in mine], [g[key] for g in mine], s=34, color=colour, edgecolor=SC.SURFACE,
+            dashed = model in SC.DASHED
+            ax.plot(ns, med, color=colour, lw=2, zorder=3, label=SC.NAMES.get(model, model),
+                    linestyle=(0, (4, 2.5)) if dashed else "-", marker="o" if len(ns) == 1 else None,
+                    markerfacecolor=SC.SURFACE if dashed else colour)
+            ax.scatter([g["n"] for g in mine], [g[key] for g in mine], s=34,
+                       color=SC.SURFACE if dashed else colour, edgecolor=colour if dashed else SC.SURFACE,
                        linewidth=1.4, zorder=4)
             for n, m in zip(ns, med):
-                ax.annotate(SC.compact(m) if m >= 100 else f"{m:.1f}", xy=(n, m), xytext=(6, 0),
-                            textcoords="offset points", va="center", fontsize=8.5, color=SC.INK_2)
+                left = any(abs(math.log(m / v)) < math.log(1.6) for v in placed.get(n, []))
+                if not left:
+                    placed.setdefault(n, []).append(m)
+                ax.annotate(SC.compact(m) if m >= 100 else f"{m:.1f}", xy=(n, m), xytext=(-6 if left else 6, 0),
+                            textcoords="offset points", va="center", ha="right" if left else "left", fontsize=8.5,
+                            color=SC.INK_2)
         ax.set_xscale("log")
         ax.xaxis.set_major_locator(FixedLocator(sizes))
         ax.xaxis.set_minor_formatter(NullFormatter())
@@ -75,7 +85,7 @@ def main():
         if log:
             ax.set_yscale("log")
             ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))   # ticks inside one decade too
-            ax.yaxis.set_major_formatter(FuncFormatter(SC.compact))
+            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, pos: SC.compact(v, pos) if v >= 1 else f"{v:g}"))
             ax.yaxis.set_minor_formatter(NullFormatter())
         else:
             ax.set_ylim(bottom=0)

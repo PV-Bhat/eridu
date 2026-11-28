@@ -23,13 +23,15 @@ import machine_only as MO  # noqa: E402
 
 # Categorical slots 1 to 6 of the validated reference palette (dataviz skill), in fixed order. With --by-model each
 # model keeps its own slot in every chart.
-COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
-MODEL_ORDER = ["astra", "sol", "neon", "terra", "hydrogen", "fable", "opus"]          # panel order
-MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4, "fable": 5, "terra": 6}   # colour follows the model, as in round 1
+COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
+MODEL_ORDER = ["astra", "sol", "neon", "terra", "hydrogen", "fable", "opus", "inklingsmall", "inkling"]  # panel order
+MODEL_SLOT = {"astra": 0, "sol": 1, "neon": 2, "opus": 3, "hydrogen": 4, "fable": 5, "terra": 6,   # colour follows the model
+              "inkling": 7, "inklingsmall": 7}
+DASHED = {"inkling"}   # the palette has 8 slots: the two Inkling models share red; Mini is dashed with hollow dots
 INK, INK_2, MUTED, GRID, SURFACE, BAND = "#0b0b0b", "#52514e", "#898781", "#e6e5e0", "#fcfcfb", "#f1f0ec"
 NAMES = {"astra": "GPT-6.2 Astra", "sol": "GPT-6.2 Sol", "neon": "Gemini 4 Neon", "opus": "Claude Opus 5.5",
          "hydrogen": "Gemini 4 Hydrogen", "fable": "Claude Fable 5.2", "terra": "GPT-6.1 Terra",
-         "luna": "GPT-6 Luna"}
+         "luna": "GPT-6 Luna", "inkling": "Inkling 2 Mini", "inklingsmall": "Inkling 2 Small"}
 FLOOR = 100                      # the y axis starts here: early days below it are not drawn
 
 

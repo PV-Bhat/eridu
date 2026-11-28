@@ -1,16 +1,23 @@
-"""Backends that turn a wake prompt into an action dict: the Claude, Codex, agy and Grok CLIs.
+"""Backends that turn a wake prompt into an action dict: the Claude, Codex, agy and Grok CLIs, and OpenAI-compatible HTTP.
 
-Every call records the model it asked for (`model_requested`) and the model IDs the CLI says actually answered
+Every call records the model it asked for (`model_requested`) and the model IDs the backend says actually answered
 (`model_ids`, `model_id`): Claude from the stream's `result.modelUsage` keys (or the `system`/init event's `model`),
-Codex from any model field in `codex exec --json` events (else the requested name)."""
+Codex from any model field in `codex exec --json` events (else the requested name), and OpenAI HTTP from
+`response["model"]`."""
+import copy
+import http.client
 import json
+import math
 import os
 import random
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 
@@ -976,6 +983,338 @@ def grok_preflight(model, effort=None, timeout=180):
     return list(env.get("modelUsage") or {}) or [model], None
 
 
+OAI_DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
+OAI_DEFAULT_MAX_TOKENS = 32768
+OAI_CONTEXT_LIMIT = 400
+OAI_EFFORT_MODES = ("reasoning_effort", "none")
+_OAI_BUSY = re.compile(r"\b429\b|\b503\b|rate.?limit|too many requests|overload|capacity|unavailable", re.I)
+
+
+def _oai_base_url():
+    return (os.environ.get("ERIDU_OAI_BASE_URL") or OAI_DEFAULT_BASE_URL).strip().rstrip("/")
+
+
+def _oai_api_key():
+    return (os.environ.get("ERIDU_OAI_API_KEY") or "").strip()
+
+
+def _oai_max_tokens():
+    raw = (os.environ.get("ERIDU_OAI_MAX_TOKENS") or "").strip()
+    val = int(raw) if raw else OAI_DEFAULT_MAX_TOKENS
+    if val <= 0:
+        raise ValueError(f"ERIDU_OAI_MAX_TOKENS must be positive, got {val!r}")
+    return val
+
+
+def _oai_effort_mode():
+    mode = (os.environ.get("ERIDU_OAI_EFFORT_MODE") or "reasoning_effort").strip()
+    if mode not in OAI_EFFORT_MODES:
+        raise ValueError(f"unknown ERIDU_OAI_EFFORT_MODE {mode!r} (expected one of {OAI_EFFORT_MODES})")
+    return mode
+
+
+def _oai_provider():
+    """(2026-11-28) OpenRouter only: ERIDU_OAI_PROVIDER=deepinfra pins every call to that provider (no fallback), so
+    one game never mixes hosts. Empty: no pin (a local vLLM server)."""
+    return [p.strip() for p in (os.environ.get("ERIDU_OAI_PROVIDER") or "").split(",") if p.strip()]
+
+
+def _oai_routing(body, provider):
+    """Add OpenRouter's provider pin and its per-call cost report to a request body."""
+    if provider:
+        body["provider"] = {"order": provider, "allow_fallbacks": False}
+        body["usage"] = {"include": True}
+    return body
+
+
+def _oai_cost(raw):
+    """OpenRouter's usage.cost (USD), or None."""
+    cost = raw.get("cost") if isinstance(raw, dict) else None
+    ok = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0
+    return float(cost) if ok else None
+
+
+def _redact_secret(text, secret):
+    if secret and text:
+        return text.replace(secret, "[REDACTED]")
+    return text
+
+
+def _oai_usage(raw):
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    is_num = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0   # (Sol E12 #8) never inf or negative
+    if is_num(raw.get("prompt_tokens")):
+        out["input_tokens"] = raw["prompt_tokens"]
+    if is_num(raw.get("completion_tokens")):
+        out["output_tokens"] = raw["completion_tokens"]
+    pdet = raw.get("prompt_tokens_details")
+    if isinstance(pdet, dict) and is_num(pdet.get("cached_tokens")):
+        out["cached_input_tokens"] = pdet["cached_tokens"]
+    cdet = raw.get("completion_tokens_details")
+    if isinstance(cdet, dict) and is_num(cdet.get("reasoning_tokens")):
+        out["reasoning_tokens"] = cdet["reasoning_tokens"]
+    return out or None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """(Sol E12 #2) Never follow a redirect: it could forward the key or turn the POST into a bodiless GET."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OAI_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _oai_http(url, *, payload=None, api_key="", timeout=600):
+    """Send one GET or JSON POST request via urllib.request.
+
+    Returns (status_code, body_text, error_text, timed_out). Never leaks `api_key`.
+    """
+    headers = {"Accept": "application/json"}
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with _OAI_OPENER.open(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", None) or resp.getcode() or 200
+            try:
+                body = resp.read().decode("utf-8")              # (Sol E12 #7) strict: a bad byte is a failed call
+            except UnicodeDecodeError:
+                return int(status), "", "openai response was not valid UTF-8", False
+            return int(status), body, None, False
+    except urllib.error.HTTPError as e:
+        status = int(e.code)
+        try:
+            err_body = e.read().decode("utf-8", "replace")
+        except Exception:
+            err_body = ""
+        finally:
+            try:
+                e.close()
+            except Exception:
+                pass
+        detail = _redact_secret((err_body.strip() or str(e.reason or "")).strip(), api_key)
+        if api_key:                                     # (Sol E12 #1) a body may echo the key in another encoding
+            detail = ""
+        msg = f"HTTP {status}: {detail[:400]}" if detail else f"HTTP {status}"
+        return status, _redact_secret(err_body, api_key), msg, False
+    except (TimeoutError, socket.timeout):
+        return None, "", f"openai request timed out after {timeout} s", True
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            return None, "", f"openai request timed out after {timeout} s", True
+        detail = _redact_secret(str(e.reason), api_key)
+        return None, "", f"openai request failed: {detail[:400]}", False
+    except (OSError, http.client.HTTPException) as e:
+        detail = _redact_secret(str(e), api_key)
+        return None, "", f"openai request failed: {detail[:400]}", False
+
+
+_INLINE_REASONING = re.compile(r"</?think>|<\|channel\|?>|<channel\|>", re.I)
+
+
+class OpenAIHTTP:
+    """One plain HTTP POST /chat/completions call per wake against an OpenAI-compatible server (e.g. vLLM), no tools."""
+
+    RATE_LIMIT_WAITS = (30, 60, 120, 240)
+    sleep = staticmethod(time.sleep)
+    keep_raw = False          # (v9) True: meta["raw_full"] carries the model's whole reply text, untruncated
+    internal_retries = True   # Eridu's runner sets False: it makes every provider call a recorded attempt itself
+
+    def __init__(self, model, timeout=600, effort=None, base_url=None, api_key=None, max_tokens=None,
+                 effort_mode=None):
+        model_id = model[4:] if (model or "").startswith("oai:") else (model or "")
+        if not model_id:
+            raise ValueError("OpenAIHTTP requires a model id")
+        self.model_id = model_id
+        self.model = f"oai:{model_id}"
+        self.timeout = timeout
+        self.effort = effort or None
+        self.base_url = base_url.strip().rstrip("/") if base_url is not None else _oai_base_url()
+        self._api_key = api_key.strip() if api_key is not None else _oai_api_key()
+        if max_tokens is None:
+            self.max_tokens = _oai_max_tokens()
+        else:
+            self.max_tokens = int(max_tokens)
+            if self.max_tokens <= 0:
+                raise ValueError(f"max_tokens must be positive, got {self.max_tokens!r}")
+        if effort_mode is None:
+            self.effort_mode = _oai_effort_mode()
+        else:
+            if effort_mode not in OAI_EFFORT_MODES:
+                raise ValueError(f"unknown effort_mode {effort_mode!r} (expected one of {OAI_EFFORT_MODES})")
+            self.effort_mode = effort_mode
+        self.provider = _oai_provider()
+
+    def at_effort(self, effort):
+        """A copy that runs at another effort."""
+        twin = copy.copy(self)
+        twin.effort = effort or None
+        return twin
+
+    def request_body(self, text):
+        """The exact JSON object posted to {base}/chat/completions: one user message, no tools, no system message."""
+        body = {"model": self.model_id, "messages": [{"role": "user", "content": text}],
+                "max_tokens": self.max_tokens}
+        if self.effort and self.effort_mode == "reasoning_effort":
+            body["reasoning_effort"] = self.effort
+        return _oai_routing(body, self.provider)
+
+    def _call_once(self, text, keys=None):
+        t0 = time.time()
+        status, body, err, timed_out = _oai_http(f"{self.base_url}/chat/completions",
+                                                 payload=self.request_body(text), api_key=self._api_key,
+                                                 timeout=self.timeout)
+        seconds = round(time.time() - t0, 1)
+        if timed_out:
+            return None, {"seconds": seconds, "returncode": None, "retries": 0, **model_meta(self.model),
+                          "timed_out": True, "error": err, "sent": text}
+        if err is not None:
+            meta = {"seconds": seconds, "returncode": status, "retries": 0, **model_meta(self.model),
+                    "error": err, "sent": text}
+            if body:
+                meta["raw"] = body[-1500:]
+            return None, meta
+        reply, meta = self.parse(body, status=status, seconds=seconds, keys=keys)
+        meta["sent"] = text
+        return reply, meta
+
+    def __call__(self, system, prompt, keys=None):
+        waited, t0 = [], time.time()
+        text = f"{NO_TOOLS}\n\n# GAME RULES\n{system}\n\n# THIS WAKE\n{prompt}{JSON_ONLY}"
+        for wait in (*(self.RATE_LIMIT_WAITS if self.internal_retries else ()), None):
+            reply, meta = self._call_once(text, keys)
+            if reply is not None or wait is None or not _OAI_BUSY.search(meta.get("error", "")):
+                break
+            wait = round(wait * (1 + 0.25 * random.random()), 1)
+            waited.append(wait)
+            self.sleep(wait)
+        if waited:
+            meta.update(retries=len(waited), rate_limit_waits=waited, seconds=round(time.time() - t0, 1))
+        return reply, meta
+
+    def parse(self, raw_body, status=200, seconds=0.0, keys=None):
+        """Parse a chat-completions JSON response -> (reply, meta)."""
+        rc = 0 if status == 200 else status
+        meta = {"seconds": seconds, "returncode": rc, "retries": 0}
+        try:
+            resp = json.loads(raw_body)
+        except (ValueError, TypeError, RecursionError):
+            meta.update(model_meta(self.model))
+            return None, {**meta, "error": "openai response was not JSON",
+                          "raw": _redact_secret(str(raw_body), self._api_key)[-1500:]}
+        if not isinstance(resp, dict):
+            meta.update(model_meta(self.model))
+            return None, {**meta, "error": "openai response was not a JSON object",
+                          "raw": _redact_secret(str(raw_body), self._api_key)[-1500:]}
+        resp_model = resp.get("model")
+        found = [resp_model] if isinstance(resp_model, str) and resp_model else []
+        meta.update(model_meta(self.model, found=found))
+        if not found:                                   # (Sol E12 #6) the pin needs the served model's name
+            return None, {**meta, "error": "openai response named no model"}
+        usage = _oai_usage(resp.get("usage"))
+        if usage:
+            meta["usage"] = usage
+        cost = _oai_cost(resp.get("usage"))
+        if cost is not None:
+            meta["cost_usd"] = cost
+        choices = resp.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            return None, {**meta, "error": "openai response had no choices",
+                          "raw": _redact_secret(raw_body, self._api_key)[-1500:]}
+        msg = choices[0].get("message")
+        if not isinstance(msg, dict):
+            return None, {**meta, "error": "openai response had no message",
+                          "raw": _redact_secret(raw_body, self._api_key)[-1500:]}
+        tool_calls = msg.get("tool_calls")
+        if tool_calls:                                  # (Sol E12 #1) names only: arguments could echo anything
+            calls = tool_calls if isinstance(tool_calls, list) else [tool_calls]
+            names = [str(((c or {}).get("function") or {}).get("name") or (c or {}).get("type") or "tool")
+                     if isinstance(c, dict) else "tool" for c in calls]
+            meta["tool_events"] = scrub([n[:64] for n in names])
+            return None, meta
+        content = msg.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return None, {**meta, "error": "openai: empty reply", "raw": ""}
+        if _INLINE_REASONING.search(content):           # (Sol E12 #4) reasoning must never be read as the reply
+            return None, {**meta, "error": "openai: reasoning markers in the reply (the server needs its model's "
+                                           "reasoning parser)", "raw": ""}
+        if self.keep_raw and rc == 0:
+            meta["raw_full"] = scrub(content)
+        return _parse(content, meta, keys)
+
+
+def openai_preflight(model_name, timeout=120):
+    """Check GET {base}/models lists the model, then run one tiny chat completion: ([response model], None) or
+    ([], a readable error). Fails on a missing model, on tool_calls, or on prompt_tokens > OAI_CONTEXT_LIMIT."""
+    base_name, _ = split_effort(model_name)
+    model_id = base_name[4:] if base_name.startswith("oai:") else base_name
+    if not model_id:
+        return [], f"invalid openai model name {model_name!r}"
+    base, api_key = _oai_base_url(), _oai_api_key()
+    status, body, err, _ = _oai_http(f"{base}/models", api_key=api_key, timeout=timeout)
+    if err is not None or status != 200:
+        return [], f"model {model_name!r} failed the openai /models check: {err or f'HTTP {status}'}"
+    try:
+        listing = json.loads(body)
+    except ValueError:
+        return [], f"model {model_name!r}: {base}/models did not return JSON"
+    data = listing.get("data") if isinstance(listing, dict) else None
+    if not isinstance(data, list):
+        return [], f"model {model_name!r}: {base}/models response had no model list"
+    listed = [item.get("id") for item in data if isinstance(item, dict) and isinstance(item.get("id"), str)]
+    if model_id not in listed:
+        return [], (f"model {model_name!r} ({model_id!r}) is not listed by {base}/models "
+                    f"(available: {', '.join(listed[:10]) or 'none'})")
+    try:
+        max_tokens = min(_oai_max_tokens(), 1024)
+    except ValueError as e:
+        return [], f"model {model_name!r} failed the openai pre-flight check: {e}"
+    provider = _oai_provider()
+    payload = _oai_routing({"model": model_id, "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+                            "max_tokens": max_tokens}, provider)
+    status, body, err, _ = _oai_http(f"{base}/chat/completions", payload=payload, api_key=api_key, timeout=timeout)
+    if err is not None or status != 200:
+        return [], f"model {model_name!r} failed the openai pre-flight call: {err or f'HTTP {status}'}"
+    try:
+        resp = json.loads(body)
+    except ValueError:
+        return [], f"model {model_name!r} failed the openai pre-flight call: response was not JSON"
+    if not isinstance(resp, dict):
+        return [], f"model {model_name!r} failed the openai pre-flight call: response was not a JSON object"
+    choices = resp.get("choices")
+    msg = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
+    if not isinstance(msg, dict):
+        return [], f"model {model_name!r} failed the openai pre-flight call: response had no message"
+    if msg.get("tool_calls"):
+        return [], f"model {model_name!r}: the openai pre-flight call used a tool. Refusing to run."
+    content = msg.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return [], f"model {model_name!r} failed the openai pre-flight call: empty reply"
+    usage = resp.get("usage") if isinstance(resp.get("usage"), dict) else {}
+    tokens = usage.get("prompt_tokens")
+    if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens <= 0:     # (Sol E12 #3) no count proves nothing
+        return [], f"model {model_name!r} failed the openai pre-flight call: the server reported no prompt token count"
+    if tokens > OAI_CONTEXT_LIMIT:
+        return [], (f"model {model_name!r}: a minimal openai call carried {tokens} prompt tokens (more than "
+                    f"{OAI_CONTEXT_LIMIT}): the server is adding hidden context beyond its chat template. Refusing to run.")
+    served = resp.get("provider")
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    if provider and not (isinstance(served, str) and norm(served) in {norm(p) for p in provider}):
+        return [], (f"model {model_name!r}: the pre-flight call was served by {served!r}, not the pinned "
+                    f"provider {', '.join(provider)}. Refusing to run.")
+    resp_model = resp.get("model")
+    resolved = resp_model if isinstance(resp_model, str) and resp_model else model_id
+    return [resolved], None
+
+
 def split_effort(model):
     """(2026-11-13) 'claude-fable-5-2@low' -> ('claude-fable-5-2', 'low'): a seat's own effort, overriding --effort, so
     two teams can play at different efforts. A plain name -> (name, None)."""
@@ -984,10 +1323,12 @@ def split_effort(model):
 
 
 def make_backend(model, effort=None, structured=False):
-    """Pick the CLI from the model name: gpt-* -> Codex, grok-* -> Grok, gemini-* -> agy, anything else -> Claude.
-    A '@<effort>' suffix sets that seat's effort (see split_effort)."""
+    """Pick the backend from the model name: oai:* -> OpenAIHTTP, gpt-* -> Codex, grok-* -> Grok, gemini-* -> agy,
+    anything else -> Claude. A '@<effort>' suffix sets that seat's effort (see split_effort)."""
     model, own = split_effort(model)
     effort = own or effort
+    if model.startswith("oai:"):
+        return OpenAIHTTP(model[4:], effort=effort)
     if model.startswith("gpt"):
         return CodexCLI(model, effort=effort)
     if model.startswith("grok"):
@@ -998,8 +1339,8 @@ def make_backend(model, effort=None, structured=False):
 
 
 def provider_of(model):
-    return ("codex" if model.startswith("gpt") else "grok" if model.startswith("grok")
-            else "agy" if model.startswith("gemini") else "claude")
+    return ("openai" if (model or "").startswith("oai:") else "codex" if model.startswith("gpt")
+            else "grok" if model.startswith("grok") else "agy" if model.startswith("gemini") else "claude")
 
 
 def claude_preflight(model, timeout=120):
@@ -1063,7 +1404,7 @@ def previous_model_ids(runs_dir="runs"):
 
 
 def preflight(models, runs_dir="runs", call=claude_preflight, codex_check=None, agy_call=agy_preflight, effort=None,
-              grok_call=grok_preflight):
+              grok_call=grok_preflight, openai_call=openai_preflight):
     """(v7.1) One tiny call per distinct Claude model: fail fast on a name the CLI rejects, print what each resolves
     to, and warn when an alias now resolves to something other than the last recorded run's ID."""
     resolved, errors = {}, []
@@ -1076,6 +1417,14 @@ def preflight(models, runs_dir="runs", call=claude_preflight, codex_check=None, 
             print(f"pre-flight: Codex seats use the isolated home {CODEX_HOME_ISOLATED} (no AGENTS.md)", flush=True)
     for m in dict.fromkeys(models):
         base, own = split_effort(m)                         # a '@<effort>' suffix is the seat's own effort
+        if provider_of(m) == "openai":
+            ids, err = openai_call(base)
+            if err:
+                errors.append(err)
+            else:
+                resolved[m] = ids
+                print(f"pre-flight: {m} -> {', '.join(ids)} (openai: {_oai_base_url()}, no tools)", flush=True)
+            continue
         if provider_of(m) == "agy":                         # (Gemini) isolation and the hidden-context size, per model
             ids, err = agy_call(agy_model(base, own or effort))
             if err:

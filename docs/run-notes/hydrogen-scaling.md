@@ -106,6 +106,24 @@ comparison with the $100 plan in the 15:05 note rests on an approximate history 
 n20-02 days 23-100 about 1,560) at 15-17k tokens per agent-day: about 118M tokens, about 135% of the $200 week, with
 75% left. The queue does not fit this week (weekly reset 2026-12-05 13:03 UTC).
 
+**Second correction (15:35): two accounts.** The owner's Antigravity app showed 97% of the week and 90% of the
+5-hour window left while the CLI read 75% and 2%. The CLI and the app were on different Google accounts: the owner
+reported "the CLI is still on my old account" and switched it at about 15:31. The quota log shows the change: each
+account's 5-hour window has its own reset time.
+
+| Time | Account (5-hour reset) | What happened |
+|---|---|---|
+| 14:05-14:48 | the $200 Ultra account (18:04:46 UTC) | Hydrogen n3 games to days 78 and 94, Neon n20-02 to day 11: 13.4M tokens, 736 agent-days; the week went 100% -> 97%, the window 100% -> 91% |
+| 14:50-15:23 | the other account (18:49:10 UTC), after the Antigravity update at about 14:34 | the rest of the n3 games, Neon days 12-22, Hydrogen n10 days 1-10: the week went 98% -> 75%, the window ran out at 15:23 and the games paused |
+| 15:31 on | the $200 Ultra account again (97% / 91%, unchanged since 14:48) | the guard resumed all three games at 15:32 |
+
+So the 15:05 and 15:23 rates describe the other account, not the Ultra plan. **Ultra rate (14:05-14:48):** 13.4M
+tokens for 3% of the week and 9% of the 5-hour window, about **0.22% of the week per 1M tokens** (a week of about
+450M Eridu tokens; a window of about 150M). Only 3 meter steps, so approximate. The rest of the queue (about 118M
+tokens) is about a quarter of the Ultra week. The model is the same on both accounts (`gemini-4-hydrogen-medium`,
+`gemini-4-neon-medium` in every receipt), so the games' play is not affected by the account; only the quota is.
+`gemini_quota_log.py report <since>` now measures from a given time and leaves out readings from another account.
+
 ## 7. Antigravity update during the games
 
 The owner updated Antigravity at about 14:34. agy reported version 1.5.19 at 14:34. A watcher

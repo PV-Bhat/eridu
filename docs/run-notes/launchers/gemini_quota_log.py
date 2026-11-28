@@ -58,8 +58,11 @@ def log_loop():
         time.sleep(120)
 
 
-def report():
+def report(since=""):
+    """Rates from the first reading at or after `since` (ISO time). Readings whose 5-hour reset time differs from the
+    last reading's come from another account (each account's window has its own reset time) and are left out."""
     rows = [r for r in csv.DictReader(open(CSV, encoding="utf-8")) if r["weekly_pct_left"] not in ("", "None")]
+    rows = [r for r in rows if r["time"] >= since and r["five_hour_reset"] == rows[-1]["five_hour_reset"]]
     if len(rows) < 2:
         print("not enough readings yet"); return
     a, b = rows[0], rows[-1]
@@ -83,4 +86,4 @@ def report():
 
 
 if __name__ == "__main__":
-    report() if sys.argv[1:] == ["report"] else log_loop()
+    report(*sys.argv[2:3]) if sys.argv[1:2] == ["report"] else log_loop()

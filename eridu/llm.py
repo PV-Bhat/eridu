@@ -7,6 +7,7 @@ Codex from any model field in `codex exec --json` events (else the requested nam
 import copy
 import http.client
 import json
+import math
 import os
 import random
 import re
@@ -1012,6 +1013,27 @@ def _oai_effort_mode():
     return mode
 
 
+def _oai_provider():
+    """(2026-11-28) OpenRouter only: ERIDU_OAI_PROVIDER=deepinfra pins every call to that provider (no fallback), so
+    one game never mixes hosts. Empty: no pin (a local vLLM server)."""
+    return [p.strip() for p in (os.environ.get("ERIDU_OAI_PROVIDER") or "").split(",") if p.strip()]
+
+
+def _oai_routing(body, provider):
+    """Add OpenRouter's provider pin and its per-call cost report to a request body."""
+    if provider:
+        body["provider"] = {"order": provider, "allow_fallbacks": False}
+        body["usage"] = {"include": True}
+    return body
+
+
+def _oai_cost(raw):
+    """OpenRouter's usage.cost (USD), or None."""
+    cost = raw.get("cost") if isinstance(raw, dict) else None
+    ok = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0
+    return float(cost) if ok else None
+
+
 def _redact_secret(text, secret):
     if secret and text:
         return text.replace(secret, "[REDACTED]")
@@ -1129,6 +1151,7 @@ class OpenAIHTTP:
             if effort_mode not in OAI_EFFORT_MODES:
                 raise ValueError(f"unknown effort_mode {effort_mode!r} (expected one of {OAI_EFFORT_MODES})")
             self.effort_mode = effort_mode
+        self.provider = _oai_provider()
 
     def at_effort(self, effort):
         """A copy that runs at another effort."""
@@ -1142,7 +1165,7 @@ class OpenAIHTTP:
                 "max_tokens": self.max_tokens}
         if self.effort and self.effort_mode == "reasoning_effort":
             body["reasoning_effort"] = self.effort
-        return body
+        return _oai_routing(body, self.provider)
 
     def _call_once(self, text, keys=None):
         t0 = time.time()
@@ -1199,6 +1222,9 @@ class OpenAIHTTP:
         usage = _oai_usage(resp.get("usage"))
         if usage:
             meta["usage"] = usage
+        cost = _oai_cost(resp.get("usage"))
+        if cost is not None:
+            meta["cost_usd"] = cost
         choices = resp.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             return None, {**meta, "error": "openai response had no choices",
@@ -1251,8 +1277,9 @@ def openai_preflight(model_name, timeout=120):
         max_tokens = min(_oai_max_tokens(), 1024)
     except ValueError as e:
         return [], f"model {model_name!r} failed the openai pre-flight check: {e}"
-    payload = {"model": model_id, "messages": [{"role": "user", "content": "Reply with the single word OK."}],
-               "max_tokens": max_tokens}
+    provider = _oai_provider()
+    payload = _oai_routing({"model": model_id, "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+                            "max_tokens": max_tokens}, provider)
     status, body, err, _ = _oai_http(f"{base}/chat/completions", payload=payload, api_key=api_key, timeout=timeout)
     if err is not None or status != 200:
         return [], f"model {model_name!r} failed the openai pre-flight call: {err or f'HTTP {status}'}"
@@ -1278,6 +1305,11 @@ def openai_preflight(model_name, timeout=120):
     if tokens > OAI_CONTEXT_LIMIT:
         return [], (f"model {model_name!r}: a minimal openai call carried {tokens} prompt tokens (more than "
                     f"{OAI_CONTEXT_LIMIT}): the server is adding hidden context beyond its chat template. Refusing to run.")
+    served = resp.get("provider")
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    if provider and not (isinstance(served, str) and norm(served) in {norm(p) for p in provider}):
+        return [], (f"model {model_name!r}: the pre-flight call was served by {served!r}, not the pinned "
+                    f"provider {', '.join(provider)}. Refusing to run.")
     resp_model = resp.get("model")
     resolved = resp_model if isinstance(resp_model, str) and resp_model else model_id
     return [resolved], None

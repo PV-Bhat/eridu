@@ -45,6 +45,7 @@ class FakeOpenAIServer:
         self.reasoning_content = None
         self.reasoning = None
         self.tool_calls = None
+        self.served_by = None
         self.usage = {
             "prompt_tokens": 25,
             "completion_tokens": 12,
@@ -110,6 +111,7 @@ class FakeOpenAIServer:
                     reasoning = owner.reasoning
                     tool_calls = owner.tool_calls
                     usage = owner.usage
+                    served_by = owner.served_by
                 if delay_event is not None:
                     delay_event.wait(timeout=5.0)
                 if status != 200:
@@ -133,6 +135,8 @@ class FakeOpenAIServer:
                 }
                 if usage is not None:
                     resp["usage"] = usage
+                if served_by is not None:
+                    resp["provider"] = served_by
                 self._send_json(200, resp)
 
         self.server = _ThreadingServer(("127.0.0.1", 0), Handler)
@@ -154,6 +158,7 @@ def oai_server(monkeypatch):
     monkeypatch.delenv("ERIDU_OAI_API_KEY", raising=False)
     monkeypatch.delenv("ERIDU_OAI_MAX_TOKENS", raising=False)
     monkeypatch.delenv("ERIDU_OAI_EFFORT_MODE", raising=False)
+    monkeypatch.delenv("ERIDU_OAI_PROVIDER", raising=False)
     try:
         yield srv
     finally:
@@ -580,3 +585,40 @@ def test_a_plain_503_is_retried_by_the_runner():
     from eridu import runner as RN
     assert RN._RATE_LIMITED.search("HTTP 503: Service Unavailable")
     assert RN._RATE_LIMITED.search("HTTP 503")
+
+
+def test_openrouter_provider_pin_cost_and_preflight(oai_server, monkeypatch):
+    """(2026-11-28) ERIDU_OAI_PROVIDER pins OpenRouter to one host, asks for its cost report, and the pre-flight
+    refuses a call another host served. usage.cost reaches the receipt as cost_usd."""
+    monkeypatch.setenv("ERIDU_OAI_PROVIDER", "deepinfra")
+    oai_server.usage = {"prompt_tokens": 30, "completion_tokens": 5, "cost": 0.0000123}
+    b = OpenAIHTTP("thinkingmachines/Inkling-2-Mini", effort="medium")
+    b.keep_raw = True
+    receipt, text = send(b, SYSTEM, WAKE)
+    body = oai_server.requests[-1]["body"]
+    assert body["provider"] == {"order": ["deepinfra"], "allow_fallbacks": False}
+    assert body["usage"] == {"include": True}
+    assert body["messages"][0]["content"] == expected_payload("openai", SYSTEM, WAKE.prompt)
+    assert receipt.transport == "ok" and receipt.wake_intact and receipt.cost_usd == pytest.approx(0.0000123)
+
+    for bad in (float("inf"), -1.0, True, "0.1"):          # a cost that is not a finite non-negative number is dropped
+        oai_server.usage = {"prompt_tokens": 30, "completion_tokens": 5, "cost": bad}
+        receipt, _ = send(b, SYSTEM, WAKE)
+        assert receipt.cost_usd is None
+
+    oai_server.usage = {"prompt_tokens": 20, "completion_tokens": 2}
+    oai_server.content = "OK"
+    oai_server.served_by = "DeepInfra"
+    ids, err = openai_preflight("oai:thinkingmachines/Inkling-2-Mini@medium")
+    assert err is None and ids == ["thinkingmachines/Inkling-2-Mini"]
+    assert oai_server.requests[-1]["body"]["provider"] == {"order": ["deepinfra"], "allow_fallbacks": False}
+    oai_server.served_by = "PrimeIntellect"
+    ids, err = openai_preflight("oai:thinkingmachines/Inkling-2-Mini@medium")
+    assert ids == [] and "not the pinned provider" in err
+    oai_server.served_by = None
+    ids, err = openai_preflight("oai:thinkingmachines/Inkling-2-Mini@medium")
+    assert ids == [] and "not the pinned provider" in err
+
+    monkeypatch.delenv("ERIDU_OAI_PROVIDER")             # no pin (local vLLM): the body carries no routing fields
+    OpenAIHTTP("thinkingmachines/Inkling-2-Mini")(SYSTEM, WAKE.prompt)
+    assert "provider" not in oai_server.requests[-1]["body"] and "usage" not in oai_server.requests[-1]["body"]

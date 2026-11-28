@@ -62,7 +62,10 @@ def report(since=""):
     """Rates from the first reading at or after `since` (ISO time). Readings whose 5-hour reset time differs from the
     last reading's come from another account (each account's window has its own reset time) and are left out."""
     rows = [r for r in csv.DictReader(open(CSV, encoding="utf-8")) if r["weekly_pct_left"] not in ("", "None")]
-    rows = [r for r in rows if r["time"] >= since and r["five_hour_reset"] == rows[-1]["five_hour_reset"]]
+    if since:          # an explicit start time: the caller has already excluded other accounts
+        rows = [r for r in rows if r["time"] >= since]
+    else:              # no start time: keep only readings from the current 5-hour window's account
+        rows = [r for r in rows if r["five_hour_reset"] == rows[-1]["five_hour_reset"]]
     if len(rows) < 2:
         print("not enough readings yet"); return
     a, b = rows[0], rows[-1]

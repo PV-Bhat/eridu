@@ -68,7 +68,25 @@ rules are unchanged.
 
 The 10-agent "failed attempts" are the wakes in flight when the quota guard stopped the games at 15:23; each try was
 marked aborted (n10-01 day 11, n10-02 day 10) and replayed in full on resume at 15:32. No wake failed otherwise.
-Median score per agent so far: 11.1k (3 agents), 15.0k (5), 17.9k (10).
+| hydrogen-castle-n20-01 | 363,950 | 18,198 | 570 | 0 | 5 | 1,754 | 15,806,426 / 2,760,713 | 2 h 36 min |
+| hydrogen-castle-n20-02 | 248,245 | 12,412 | 676 | 0 | 0 | 2,231 | 18,273,852 / 3,032,167 | 2 h 43 min |
+| neon-castle-n20-02 | 547,380 | 27,369 | 451 | 19 (pause) | 12 | 335 | 12,646,757 / 4,518,455 | 5 h 12 min incl. 9 min paused |
+
+**Grid done (19:31).** Median score per agent, Hydrogen: 11.1k (3 agents), 14.6k (5), 17.9k (10), 15.3k (20).
+Neon with both 20-agent seeds: 33.8k (3), 39.0k (5), 40.8k (10), 34.3k (20); seed 2 at 20 agents (27.4k per agent)
+finished a third below seed 1 (41.1k). Chart: `scaling-six-models.png` (redrawn 19:3x, 50 games).
+
+**Archives.** `archive/games/hydrogen-castle-n{3,10,20}-0{1,2}.zip` and `neon-castle-n20-02.zip`: the export,
+`APPROVAL.txt`, every part log, the live-export log and `machine_only.json` (programs only to day 400), the same
+layout as the earlier archives. `run.sqlite` stays local.
+
+**Observation (a hypothesis, not a result).** Sol, Neon and Hydrogen all have their highest median score per agent
+at 10 agents and fall at 20; Terra peaks at 5 and falls; the Inkling models are flat or rise slightly. Three different
+models peaking at the same size points to something in the game rather than in the models. One candidate: the wake's
+roster shows at most 12 other seats (8 contacts plus 4 in rotation, `docs/economy-spec.md`), so with 10 agents each
+agent sees all 9 others every day, and with 20 it sees each other seat only every 5 days. The observability-window
+experiment (research journal, next experiment 5) tests this directly: widen the roster and the 3-day windows, keep
+everything else, and see whether the peak moves past 10. Two seeds per size; the 5-agent Hydrogen seeds differ 4x.
 
 agy reports no cached or reasoning tokens and no cost; quota is the measure of compute here (section 6).
 

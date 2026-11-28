@@ -55,6 +55,10 @@ Each arm reports score and compute, so the comparison shows which structure make
   on DeepInfra. Games are comparable with the closed-model games: only the backend modules differ (fingerprint parts
   compared). Details: `run-notes/open-models-openrouter.md`.
 - **Record keeping.** Every launcher is now kept in `run-notes/launchers/`, with an index of the runs it started.
+- **Scaling results so far (19:31).** Sol, Neon and Hydrogen all peak in score per agent at 10 agents and fall at
+  20; Terra peaks at 5; Inkling 2 Mini is flat and Inkling 2 Small rises slightly to 10 (20 not run, budget). The
+  shared peak at 10 matches the size at which the wake's 12-line roster still shows every other agent: a hypothesis
+  for the observability-window experiment (item 5). Hydrogen notes: `run-notes/hydrogen-scaling.md`.
 - **Folder clean-up (owner: "Yes, archive then remove").** Four spare worktrees were removed (Eridu-e10,
   Eridu-e10-next, Eridu-e11-review, Eridu-neon; all their commits were in main). Before that, 18 games that had no
   archive were zipped into `archive/games/` with their `run.sqlite` (the earlier archives leave it out): the thrift

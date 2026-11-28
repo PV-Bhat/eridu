@@ -63,8 +63,8 @@ rules are unchanged.
 |---|---|---|---|---|---|---|---|---|
 | hydrogen-castle-n3-01 | 41,017 | 13,672 | 204 | 0 | 7 | 576 | 4,957,070 / 875,106 | 60 min |
 | hydrogen-castle-n3-02 | 25,840 | 8,613 | 159 | 0 | 18 | 457 | 3,970,222 / 692,645 | 49 min |
-| hydrogen-castle-n10-01 | 136,092 | 13,609 | 437 | 9 (pause) | 3 | 1,421 | 11,683,053 / 2,008,219 | 99 min incl. 9 min paused |
-| hydrogen-castle-n10-02 | 222,431 | 22,243 | 355 | 1 (pause) | 4 | 1,186 | 9,185,793 / 1,537,726 | 98 min incl. 9 min paused |
+| hydrogen-castle-n10-01 | 136,092 | 13,609 | 437 | 9 (pause) | 3 | 1,421 | 11,683,053 / 2,008,219 | 101 min incl. 9 min paused |
+| hydrogen-castle-n10-02 | 222,431 | 22,243 | 355 | 1 (pause) | 4 | 1,186 | 9,185,793 / 1,537,726 | 100 min incl. 9 min paused |
 
 The 10-agent "failed attempts" are the wakes in flight when the quota guard stopped the games at 15:23; each try was
 marked aborted (n10-01 day 11, n10-02 day 10) and replayed in full on resume at 15:32. No wake failed otherwise.

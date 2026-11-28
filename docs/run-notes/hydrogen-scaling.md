@@ -61,6 +61,7 @@ rules are unchanged.
 
 | Game | Score | Per agent | Accepted wakes | Failed attempts | Days with no wake | Actions | Input / output tokens | Wall time |
 |---|---|---|---|---|---|---|---|---|
+| hydrogen-castle-n3-01 | 41,017 | 13,672 | 204 | 0 | 7 | 576 | 4,957,070 / 875,106 | 60 min |
 | hydrogen-castle-n3-02 | 25,840 | 8,613 | 159 | 0 | 18 | 457 | 3,970,222 / 692,645 | 49 min |
 
 agy reports no cached or reasoning tokens and no cost; quota is the measure of compute here (section 6).
@@ -70,11 +71,26 @@ agy reports no cached or reasoning tokens and no cost; quota is the measure of c
 | Window | Weekly quota used ($200 plan) | In $100-plan terms | Agent-days played | Rate per 100 agent-days |
 |---|---|---|---|---|
 | 14:08-14:55 (Hydrogen n3 pair, Neon n20 days 1-13) | 4% | 16% | 788 | 0.51% ($200) = 2.0% ($100) |
+| 14:08-15:05 (both Hydrogen n3 games done, Neon n20 day 16) | 9% (meter 99% -> 90%) | 36% | 893 | 1.01% ($200) = 4.0% ($100) |
 
 The first reading at 14:14 (one 1% step over 95 agent-days) suggested 4.2% of a $100-plan week per 100 agent-days;
 with four steps the rate settled at 2.0%, close to the earlier Gemini games (about 1% of a $100 week per 100
 agent-days for a 5-agent game; early days cost more since every agent wakes). At 14:55 the rest of the queue
 (7,785 agent-days) projected to 40% of the $200 week, with 95% left.
+
+**Per token (15:05).** The meter lags: the 14:55-15:05 step (95% -> 90% for about 1.8M tokens) carried usage from
+earlier in the hour, so rates per window mislead and the cumulative figure is the one to use. From 14:05 (100%) to
+15:05 (90%) the five Gemini games used 16.8M input plus output tokens: **0.60% of the $200 week per 1M tokens, or 2.4%
+of a $100-plan week per 1M tokens**. On the $100 plan, hydrogen-castle-01 used about 4-5% of the week for 7.2M
+tokens: about 0.62% per 1M. So, measured in Eridu tokens, **the $200 week is draining about as fast as the old $100
+week did**, not 4x slower as Google's 5x/20x multipliers suggest. Caveats: the history figure is an approximate
+reading from memory notes, not a logged meter series; the meter is in whole percents; and quota may weigh models or
+requests rather than tokens. To check: compare with the Antigravity plan page, and keep logging.
+
+**Projection (15:05).** Left in the queue: Hydrogen 10-agent pair (2,000 agent-days), Hydrogen 20-agent pair (4,000),
+Neon n20-02 days 17-100 (about 1,680). At the measured 12-18k tokens per agent-day, about 115M tokens: about 70% of
+the $200 week, with 90% left. The 5-hour window went from 100% to 64% while the week went from 100% to 90%, so one
+window is roughly a quarter of the week; the guard will pause the games when a window runs out.
 
 ## 7. Antigravity update during the games
 

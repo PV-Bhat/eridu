@@ -90,11 +90,32 @@ def style(ax, to_days, last_played, top):
     ax.tick_params(axis="both", which="both", length=0, pad=5)
 
 
+SIZE_COLOURS = {3: "#86b6ef", 5: "#3987e5", 10: "#1c5cab", 20: "#0d366b"}   # blue ramp steps 250, 400, 550, 700
+
+
+def combined(ax, runs, data, sizes):
+    """--combine-sizes: every group size of one model in one panel, coloured by size; the note gives each size's
+    day-100 scores (one per seed)."""
+    notes = []
+    for n in sorted({sizes[r] for r in runs}):
+        colour = SIZE_COLOURS.get(n, MUTED)
+        mine = sorted((r for r in runs if sizes[r] == n), key=lambda r: data[r][2])
+        for run in mine:
+            real, later, _ = data[run]
+            days = [d for d in sorted(real) if real[d] >= FLOOR]
+            ax.plot(days, [real[d] for d in days], color=colour, lw=1.8, solid_capstyle="round", zorder=3)
+            tail = sorted(later)
+            ax.plot(tail, [later[d] for d in tail], color=colour, lw=1.4, ls=(0, (4, 3)), zorder=2)
+        notes.append(f"{n} agents: " + " / ".join(compact(data[r][0][max(data[r][0])]) for r in mine) + " on day 100")
+    ax.text(0, 1.02, chr(10).join(notes), transform=ax.transAxes, ha="left", va="bottom", fontsize=8, color=INK_2)
+
+
 def by_model(args):
     """Small multiples: one panel per model, one line per seed; the panel note gives each seed's milestone days."""
     sizes = {run: seats_of(run) for run in args.runs}
-    split = {m for m in map(model_key, args.runs)                # a model played at several sizes gets one panel per size
-             if len({sizes[r] for r in args.runs if model_key(r) == m}) > 1}
+    split = set() if args.combine_sizes else {          # a model played at several sizes gets one panel per size,
+        m for m in map(model_key, args.runs)             # unless --combine-sizes puts every size in the model's panel
+        if len({sizes[r] for r in args.runs if model_key(r) == m}) > 1}
     groups = {}
     for run in args.runs:
         m = model_key(run)
@@ -107,10 +128,11 @@ def by_model(args):
             for run in args.runs}
     last_played = max(max(r) for r, _, _ in data.values())
     top = 10 ** math.ceil(math.log10(max(max(a.values()) for _, a, _ in data.values())) + 0.15)
-    cols = 3
+    cols = args.cols
     rows = math.ceil(len(keys) / cols)
-    most = max(len(v) for v in groups.values())             # note lines above the busiest panel
-    fig, axes = plt.subplots(rows, cols, figsize=(13.5, (4.1 + 0.16 * most) * rows + 1.6), dpi=200, sharey=True,
+    note_lines = (lambda runs: len({sizes[r] for r in runs})) if args.combine_sizes else len
+    most = max(note_lines(v) for v in groups.values())     # note lines above the busiest panel
+    fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, (4.1 + 0.16 * most) * rows + 1.6), dpi=200, sharey=True,
                              squeeze=False)
     fig.patch.set_facecolor(SURFACE)
     for ax in axes.flat[len(keys):]:
@@ -121,6 +143,10 @@ def by_model(args):
         notes = []
         highest = max(groups[key], key=lambda r: data[r][1][max(data[r][1])])
         lowest = min(groups[key], key=lambda r: data[r][1][max(data[r][1])])
+        if args.combine_sizes:
+            combined(ax, groups[key], data, sizes)
+            ax.set_title(NAMES.get(key[0], key[0]), loc="left", fontsize=12, weight="bold", color=INK, pad=10 + 11 * most)
+            continue
         for run in sorted(groups[key], key=lambda r: data[r][2]):
             real, later, seed = data[run]
             days = [d for d in sorted(real) if real[d] >= FLOOR]
@@ -144,16 +170,23 @@ def by_model(args):
         ax.set_ylabel("Score per agent" if args.per_agent else "Score (wealth gained)", color=INK_2, labelpad=6)
     for ax in axes[-1, :]:
         ax.set_xlabel("Game day", color=INK_2, labelpad=6)
-    fig.text(0.045, 0.975, args.title, ha="left", va="top", fontsize=16, weight="bold", color=INK)
-    fig.text(0.045, 0.945 if rows > 1 else 0.905, args.subtitle, ha="left", va="top", fontsize=10.5, color=INK_2)
+    H = fig.get_size_inches()[1]
+    y_title = 1 - 0.35 / H if rows > 1 else 0.975                   # header placed in inches on a tall grid
+    fig.text(0.045, y_title, args.title, ha="left", va="top", fontsize=16, weight="bold", color=INK)
+    fig.text(0.045, 1 - 0.8 / H if rows > 1 else 0.905, args.subtitle, ha="left", va="top", fontsize=10.5, color=INK_2)
     handles = [plt.Line2D([], [], color=MUTED, lw=2, label="Played (agents)"),
                plt.Line2D([], [], color=MUTED, lw=1.6, ls=(0, (4, 3)), label="Programs only (agents removed)"),
                plt.Line2D([], [], color=MUTED, marker="o", lw=0, markersize=5.5, label="First 1k, 10k, 100k")]
-    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.985, 0.975), ncol=3, frameon=False, fontsize=9.5,
-               labelcolor=INK_2, handlelength=1.8, columnspacing=1.4)
+    if args.combine_sizes:                          # group size is ordered: one blue ramp, light (3) to dark (20)
+        handles = handles[:2] + [plt.Line2D([], [], color=c, lw=2.4, label=f"{n} agents") for n, c in SIZE_COLOURS.items()
+                                 if n in set(sizes.values())]
+    spot = dict(loc="upper left", bbox_to_anchor=(0.04, 1 - 1.15 / H)) if args.combine_sizes and rows > 1 else         dict(loc="upper right", bbox_to_anchor=(0.985, y_title))        # the longer legend gets its own row
+    fig.legend(handles=handles, **spot, ncol=len(handles), frameon=False, fontsize=9.5, labelcolor=INK_2,
+               handlelength=1.8, columnspacing=1.4)
     fig.text(0.045, 0.012, args.note, ha="left", va="bottom", fontsize=8.5, color=MUTED)
-    fig.subplots_adjust(left=0.06, right=0.985, top=0.83 if rows > 1 else 0.7, bottom=0.08 if rows > 1 else 0.14,
-                        hspace=0.5 + 0.08 * most, wspace=0.08)
+    height = fig.get_size_inches()[1]               # margins in inches, so a tall grid keeps a tight header
+    fig.subplots_adjust(left=0.06, right=0.985, top=1 - (1.3 + 0.4 * args.combine_sizes + (10 + 11 * most) / 72 + 0.2) / height if rows > 1 else 0.7,
+                        bottom=1.35 / height if rows > 1 else 0.14, hspace=0.5 + 0.08 * most, wspace=0.08)
     return fig
 
 
@@ -177,6 +210,8 @@ def main():
                                       "agent making no change; no model calls.")
     ap.add_argument("--by-model", action="store_true", help="one panel per model, one line per seed")
     ap.add_argument("--per-agent", action="store_true", help="with --by-model: divide every score by the group size")
+    ap.add_argument("--cols", type=int, default=3, help="with --by-model: panels per row")
+    ap.add_argument("--combine-sizes", action="store_true", help="with --by-model: one panel per model, a colour per size")
     args = ap.parse_args()
 
     plt.rcParams.update({"font.family": ["Segoe UI", "Arial", "DejaVu Sans"], "font.size": 10.5,

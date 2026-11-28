@@ -99,12 +99,12 @@ def main():
     fig.text(0.045, 0.965, args.title, ha="left", va="top", fontsize=16, weight="bold", color=SC.INK)
     fig.text(0.045, 0.905, args.subtitle, ha="left", va="top", fontsize=10.5, color=SC.INK_2)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right", bbox_to_anchor=(0.985, 0.965), frameon=False, fontsize=9.5,
-               labelcolor=SC.INK_2)
+    fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(0.045, 0.045), ncol=len(labels), frameon=False,
+               fontsize=9.5, labelcolor=SC.INK_2, handlelength=2.2, columnspacing=1.6)   # one row under the panels
     fig.text(0.045, 0.015, "A fixed bot strategy earns the same per agent at every size (10,745 / 10,795 / 10,817 at "
              "5 / 10 / 20 agents), so a change per agent is coordination, not the rules.", ha="left", va="bottom",
              fontsize=8.5, color=SC.MUTED)
-    fig.subplots_adjust(left=0.06, right=0.985, top=0.74, bottom=0.17, wspace=0.22)
+    fig.subplots_adjust(left=0.06, right=0.985, top=0.78, bottom=0.22, wspace=0.22)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, facecolor=SC.SURFACE)
     print("wrote", args.out)

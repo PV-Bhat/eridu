@@ -102,6 +102,18 @@ on the same day is listed under "Failed attempts".
 | n5-02 | 2,049 | 410 | 179 | 3 (429) | 30 | 99 | 2,444,841 / 2,143,360 / 158,950 / 146,034 | $0.102 | 14 min |
 | n10-01 | 5,570 | 557 | 224 | 0 | 12 | 140 | 3,043,893 / 2,710,016 / 142,659 / 128,209 | $0.109 | 7 min |
 | n10-02 | 5,475 | 548 | 251 | 0 | 18 | 155 | 3,402,089 / 3,071,872 / 142,581 / 127,626 | $0.114 | 7 min |
+| n20-01 | 10,069 | 503 | 459 | 0 | 4 | 295 | 6,293,837 / 5,586,944 / 227,480 / 199,956 | $0.205 | 8 min |
+| n20-02 | 11,442 | 572 | 404 | 0 | 8 | 229 | 5,617,376 / 4,892,928 / 209,504 / 182,992 | $0.191 | 8 min |
+
+**Grid done (13:44:50).** Total cost $0.96 for the 8 games plus $0.012 for the smoke test. Median score per agent:
+650 (3 agents), 368 (5), 553 (10), 538 (20). Seeds agree closely at 10 and 20 agents and less at 3 and 5, where one
+passive agent moves the total. No clear group-size effect: Mini makes about the same per agent at 3, 10 and 20, with
+a dip at 5. Score per 1,000 tokens: 1.2 (n3-01), 1.0 (n3-02), 0.6 (n5-01), 0.8 (n5-02), 1.7 (n10-01), 1.5 (n10-02),
+1.5 (n20-01), 2.0 (n20-02); tokens are input plus output, as in `tools/scaling_plot.py`; the closed models: Terra about 4, Neon 33-58, Sol 49-102.
+
+**Archives.** `archive/games/inkling-castle-*.zip` (9 files): the export (observer and private, with every wake
+attempt and its receipt), `APPROVAL.txt`, the game log, the live-export log, and `machine_only.json` (programs only to
+day 400, `tools/machine_only.py`), the same layout as the closed-model archives. `run.sqlite` stays local, as before.
 
 Every accepted wake had its payload intact. The low scores come from very passive play: in n3-01 no agent woke on
 42 of the 100 days, and the three agents took 49 actions in all. For scale, Terra scored about 18,000 at 3 agents

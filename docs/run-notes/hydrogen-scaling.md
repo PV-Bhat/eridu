@@ -177,3 +177,24 @@ at 3 agents started 00:24.
 hydrogen-castle-n3-05 70,973 (23,658 per agent, ended 01:08:18), hydrogen-castle-n3-06 38,963 (12,988 per agent,
 ended 01:10:02). Hydrogen at 3 agents now spans 7.3k-23.7k per agent over six seeds. The 5-hour window reset on
 schedule at 00:04 local (weekly 86%, the same account).
+
+**Seeds 3-4, 5 agents (started 01:10):** hydrogen-castle-n5-03 78,060 (15,612 per agent, ended 02:23:42; 240 wakes, all
+accepted, 696 actions, 5.94M input / 0.99M output tokens, 10 days with no wake); hydrogen-castle-n5-04 60,262 (12,052
+per agent, ended 02:27:31; 263 wakes, all accepted, 830 actions, 6.53M / 0.96M tokens, 5 days with no wake). Both
+audits pass. The 5-agent median of seeds 1-2 was 14.6k per agent. Gemini at 02:29: weekly 84%, 5-hour 87%. Seeds 5-6
+at 5 agents started 02:27.
+
+**Archived (02:4x):** the six finished games (n3-03 to n3-06, n5-03, n5-04) as `archive/games/<game>.zip` (export,
+APPROVAL.txt, machine_only.json, logs). Programs alone from day 100 to day 400 (`tools/machine_only.py --to 400`):
+
+| Game | Day 100 | Day 400 | Growth |
+|---|---|---|---|
+| hydrogen-castle-n3-03 | 28,224 | 231,196 | 8.2x |
+| hydrogen-castle-n3-04 | 22,040 | 162,559 | 7.4x |
+| hydrogen-castle-n3-05 | 70,973 | 212,784 | 3.0x |
+| hydrogen-castle-n3-06 | 38,963 | 231,572 | 5.9x |
+| hydrogen-castle-n5-03 | 78,060 | 463,793 | 5.9x |
+| hydrogen-castle-n5-04 | 60,262 | 466,397 | 7.7x |
+
+The best 3-agent game at day 100 (n3-05) grows least after it; at day 400 the four 3-agent games sit within 1.4x of
+each other.

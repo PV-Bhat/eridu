@@ -153,6 +153,16 @@ what's left. I want to retain some usage for my work". The launcher (HOLD set, r
 n10-02 again) finishes n10-02, skips n20-02, runs n3-02 and stops. Expected Codex left after that: about 85% of the
 week. Near the reset, run n20-02 with what is left; it stops below 2% and resumes after the reset.
 
+**n20-01 programs-only run (2026-11-29).** Owner: "we NEED to run economic machine simulation for astra n20". The
+note above that it "would not fit in memory" was an untested guess and is withdrawn. `tools/machine_only.py`'s loop
+was run with a per-day log (`launchers/machine_n20.py`, log `runs/astra-castle-n20-01.machine*.log`): about 20-55 s per
+day, memory flat. Day 100 13,780,860 (72,435 buildings) -> day 110 26,887,565 (78,395) -> day 120 41,436,935
+(86,347) -> day 138 68,775,077 (93,109). Score growth fell from about 8% a day to about 2.5% a day; building growth
+fell from about 6% a day (days 90-100, agents playing) to about 0.6-1% a day. The first attempt stopped itself at day
+138 when the PC's free memory dipped under 1 GB (other processes; the run's series was saved). Restarted at 10:29 from
+day 100 (the replay is deterministic: day 101 gives the same 15,023,588), now with a state checkpoint every 5 days and
+a wait instead of a stop when memory is low.
+
 **Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
 
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at

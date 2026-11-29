@@ -136,6 +136,13 @@ The export is 1.4 GB; its zip would exceed GitHub's 100 MB file limit, so it is 
 `runs/astra-grid2.part3.log`; it is no longer a child of an agent shell). It skipped the three finished seed-1 games
 and started astra-castle-n10-02 at 05:01 with Codex at 10%; it pauses below 2%.
 
+**Codex used up: paused 05:24.** astra-castle-n10-02 played days 1-21 (210 agent-days, the costly early phase) and
+Codex fell from 10% to 1%; at 05:24:28 the launcher stopped the game (its journal resumes the same game) and exited,
+as the owner asked ("exhaust codex and pause when finished"). Resume after the weekly reset (2026-12-05 19:44 UTC)
+with `python tools/hidden_launch.py --log runs/astra-grid2.part4.log -- python <scratchpad or launchers>/astra_grid2.py`:
+it resumes n10-02 at day 22, then n20-02 and n3-02. Projection for the rest of seed 2 from seed 1: n10-02 about 20%
+more, n20-02 about 50%, n3-02 about 10%: about 80% of a fresh week.
+
 **Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
 
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at

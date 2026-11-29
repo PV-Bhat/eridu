@@ -143,6 +143,16 @@ with `python tools/hidden_launch.py --log runs/astra-grid2.part4.log -- python <
 it resumes n10-02 at day 22, then n20-02 and n3-02. Projection for the rest of seed 2 from seed 1: n10-02 about 20%
 more, n20-02 about 50%, n3-02 about 10%: about 80% of a fresh week.
 
+**Resumed on an early reset (2026-11-29).** The owner used a Codex reset credit at 07:40 UTC (new week to 2026-12-06
+07:47 UTC): "Yes, apply the fix and resume Astra". The launcher resumed n10-02 at day 21 at 08:48 (log
+`runs/astra-grid2.part4.log`); at 08:59 it was restarted to load the fixed audit, adopting the running game by its
+process id (`part5.log`).
+
+**n20-02 held (09:15).** Owner: "I suggest we pause 20 day until we're close to my reset a week from now, and use
+what's left. I want to retain some usage for my work". The launcher (HOLD set, restarted 09:15, `part6.log`, adopting
+n10-02 again) finishes n10-02, skips n20-02, runs n3-02 and stops. Expected Codex left after that: about 85% of the
+week. Near the reset, run n20-02 with what is left; it stops below 2% and resumes after the reset.
+
 **Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
 
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at

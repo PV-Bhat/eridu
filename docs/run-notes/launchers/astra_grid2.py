@@ -35,6 +35,9 @@ START_AT, STOP_AT = 5.0, 2.0
 STATE = {"left": None, "reset": None}
 ADOPT_PID = int(sys.argv[1]) if len(sys.argv) > 1 else None      # the running game process, if any
 ADOPTED = []
+# Owner 2026-11-29 09:1x: "I suggest we pause 20 day until we're close to my reset a week from now, and use what's
+# left. I want to retain some usage for my work"
+HOLD = {"astra-castle-n20-02"}
 
 
 def log(msg):
@@ -134,6 +137,8 @@ for name, seats, seed in QUEUE:
     d = day(name)
     if d == 100:
         log(f"{name}: already finished (day 100)"); continue
+    if name in HOLD:
+        log(f"{name}: held for the owner (run near the Codex reset with what is left)"); continue
     if ADOPT_PID and not ADOPTED and alive(ADOPT_PID):      # the first unfinished game is the running one
         ADOPTED.append(name)
         log(f"{name}: adopting the running game, pid {ADOPT_PID}")

@@ -116,17 +116,23 @@ def play(name, seats, seed, part):
                             stdout=open(REPO / "runs" / f"{name}.part{part}.log" if part > 1 else REPO / "runs" / f"{name}.log",
                                         "a", encoding="utf-8"), stderr=subprocess.STDOUT)
     time.sleep(20)
-    live = subprocess.Popen([sys.executable, "tools/live_export.py", str(out)], cwd=REPO, creationflags=NW,
-                            stdout=open(REPO / "runs" / f"{name}.live.log", "a", encoding="utf-8"), stderr=subprocess.STDOUT)
+    # live export is opt-in: it copies and re-exports the whole database every few seconds (1.1 GB for 20 agents).
+    # To watch a game live, create runs/<name>.watch before it starts.
+    live = None
+    if (REPO / "runs" / f"{name}.watch").exists():
+        live = subprocess.Popen([sys.executable, "tools/live_export.py", str(out)], cwd=REPO, creationflags=NW,
+                                stdout=open(REPO / "runs" / f"{name}.live.log", "a", encoding="utf-8"), stderr=subprocess.STDOUT)
     log(f"{name}: {'resumed' if part > 1 else 'started'} ({seats} agents, seed {seed}), pid {game.pid}")
     ok = guard(game.pid, name)
     if not ok:
-        live.kill()
+        if live:
+            live.kill()
         return None
-    try:
-        live.wait(timeout=600)
-    except subprocess.TimeoutExpired:
-        live.kill()
+    if live:
+        try:
+            live.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            live.kill()
     return game.returncode
 
 

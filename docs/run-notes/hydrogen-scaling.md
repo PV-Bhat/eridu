@@ -212,5 +212,12 @@ without a wake); hydrogen-castle-n10-04 176,759 (17,676 per agent, ended 06:54:3
 actions, 12.96M / 2.19M tokens, 2 days with no wake). Both audits pass. Seeds 1-2 at 10 agents: median 17.9k per
 agent. Gemini at 06:42: weekly 80%, 5-hour 88%.
 
+**Idle 06:54-08:37 on the memory gate.** The launcher waited for 5 GB of free memory before the 10-agent games of
+seeds 5-6, but with no game running the PC had 2.8 GB free (the operator's own applications held the rest of 23.6 GB).
+The 5 GB figure was set by Claude when astra-castle-n20-01 was expected to run beside these games, not by the owner.
+Seeds 3-4 at 10 agents had run with 4-5 GB free beside an Astra game. At 08:36 the idle launcher was stopped and
+restarted headless (`tools/hidden_launch.py`, log `runs/hydrogen-grid2.part2.log`) with a 2.5 GB gate; it skipped
+the finished games and started hydrogen-castle-n10-05 and -n10-06 at 08:37.
+
 The best 3-agent game at day 100 (n3-05) grows least after it; at day 400 the four 3-agent games sit within 1.4x of
 each other.

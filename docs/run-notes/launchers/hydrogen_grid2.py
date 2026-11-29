@@ -97,7 +97,7 @@ def free_gb():
 
 
 def wait_for_big():
-    while day("astra-castle-n20-01") != 100 or free_gb() < 5:
+    while day("astra-castle-n20-01") != 100 or free_gb() < 2.5:
         time.sleep(300)
 
 
@@ -150,7 +150,7 @@ threading.Thread(target=poller, daemon=True).start()
 time.sleep(20)
 for step in STEPS:
     if step[0][0] in BIG:
-        log(f"n{step[0][0]}: waiting for astra-castle-n20-01 to finish and 5 GB of free memory")
+        log(f"n{step[0][0]}: waiting for astra-castle-n20-01 to finish and 2.5 GB of free memory")
         wait_for_big()
     results, threads = {}, []
     for n, s in step:

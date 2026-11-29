@@ -45,14 +45,37 @@ def _sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def read(db):
+def read(db, with_records=True):
     """Everything the audit reads, from one connection (the caller may hold the journal's publication lock)."""
     head_day, head_state, config = db.execute("SELECT round, state, config FROM head WHERE id = 1").fetchone()
     tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     rows = db.execute("SELECT day, try, seat, attempt, receipt, prompt, spans, shown, reply, accepted, pin_status "
                       "FROM attempts ORDER BY day, try, seat, attempt").fetchall() if "attempts" in tables else []
-    records = [{**json.loads(r), "seq": seq} for seq, r in db.execute("SELECT seq, record FROM events ORDER BY seq")]
+    records = [{**json.loads(r), "seq": seq} for seq, r in db.execute("SELECT seq, record FROM events ORDER BY seq")
+               ] if with_records else None
     return head_day, json.loads(head_state), json.loads(config), rows, records
+
+
+def _split(day_records):
+    """One day's journal records as (engine events, system events), in journal order."""
+    engine, system = [], []
+    for r in day_records:
+        data = r["outcome"]["data"]
+        if data.get("provenance") == "system":
+            system.append(data)
+        else:
+            engine.append({k: v for k, v in data.items() if k != "provenance"})
+    return engine, system
+
+
+def _journal_day(db, day):
+    """Read one day's journal from the database: a game of millions of events never sits in memory at once."""
+    out = []
+    for rnd, rec in db.execute("SELECT round, record FROM events WHERE round = ? ORDER BY seq", (day,)):
+        r = json.loads(rec)
+        _need(r["day"] == rnd, f"day {day}: a journal record's day differs from its round")
+        out.append(r)
+    return _split(out)
 
 
 def audit(path, keep_states=False, db=None):
@@ -61,21 +84,26 @@ def audit(path, keep_states=False, db=None):
     if db is None:
         with closing(sqlite3.connect(path)) as conn:
             return audit(path, keep_states, conn)
-    head_day, head_state, config, rows, records = read(db)
+    head_day, head_state, config, rows, records = read(db, with_records=keep_states)
     tables = {t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     stopped = db.execute("SELECT day FROM stopped").fetchone() if "stopped" in tables else None
     _need(config.get("rules_sha256") == fingerprint(config.get("switches")),
           "the journal was written by other code or rules than this audit's (fingerprint mismatch)")
-    journal_engine, journal_system, committed_try = defaultdict(list), defaultdict(list), {}
-    _need(all(1 <= r["day"] <= head_day for r in records), "the journal has events outside its committed days")
-    for r in records:
+    committed_try = {}
+    stream = records if records is not None else (
+        json.loads(rec) for (rec,) in db.execute("SELECT record FROM events ORDER BY seq"))
+    for r in stream:                         # one record at a time unless the export asked for all of them
+        _need(1 <= r["day"] <= head_day, "the journal has events outside its committed days")
         data = r["outcome"]["data"]
-        if data.get("provenance") == "system":
-            journal_system[r["day"]].append(data)
-            if data["type"] == "day_tried":
-                committed_try[r["day"]] = data["data"]["try_no"]
-        else:
-            journal_engine[r["day"]].append({k: v for k, v in data.items() if k != "provenance"})
+        if data.get("provenance") == "system" and data["type"] == "day_tried":
+            committed_try[r["day"]] = data["data"]["try_no"]
+    if records is not None:
+        by_day = defaultdict(list)
+        for r in records:
+            by_day[r["day"]].append(r)
+        day_journal = lambda day: _split(by_day.get(day, []))
+    else:
+        day_journal = lambda day: _journal_day(db, day)
     refs = [json.loads(r[4])["dispatch_ref"] for r in rows]
     _need(len(refs) == len(set(refs)), "two attempts share a dispatch reference")
     attempts = defaultdict(list)
@@ -149,12 +177,14 @@ def audit(path, keep_states=False, db=None):
 
         state, events = E.resolve_day(opened, replies, on_phase=capture if keep_states else None, failed=failed,
                                       lookups=lookups or None)
-        _need(events == journal_engine[day], f"day {day}: replayed events differ from the journal")
+        journal_engine, journal_system = day_journal(day)
+        _need(events == journal_engine, f"day {day}: replayed events differ from the journal")
         rebuilt = runner_events(day, committed_try[day], awake, wakes, attempt_rows, replies, system,
                                 asleep=[s for s in state["seats"] if s not in awake])
-        _need(json.loads(json.dumps(rebuilt)) == journal_system[day],
+        _need(json.loads(json.dumps(rebuilt)) == journal_system,
               f"day {day}: the public proof and attempt events differ from the private record")
-        history = [e for e in history + events if e["type"] in ("resource_flow", "message_queued")]
+        history = [e for e in history + events if e["type"] in ("resource_flow", "message_queued")
+                   and e["day"] > day - 3]   # only the last 4 days are read (next day's hist): bounded memory
         if day in seams:                     # a finished game continued (eridu/extend.py): the seam's recorded waves
             ext = seams[day]
             _need(ext["traders"] == X.extra_traders(state, ext["k"], ext["to_days"]),

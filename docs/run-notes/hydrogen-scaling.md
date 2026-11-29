@@ -154,3 +154,70 @@ The owner updated Antigravity at about 14:34. agy reported version 1.5.19 at 14:
 (`launchers/agy_watch.py`) flags a version change, any failed, timed-out or tool-use wake, an aborted try, a stopped
 game or a quota pause. Wakes in flight show as `interrupted` until they finish; that is the runner's placeholder, not
 a failure.
+
+
+## 8. Seeds 3 to 6 (two more grids)
+
+Started 2026-11-28 23:28. Owner: "Yes, two grids, start the small games now" (after an estimate of about 9-10% of the
+$200 Gemini week per 8-game grid, from the measured 0.12-0.14% per 100 agent-days). Launcher:
+`launchers/hydrogen_grid2.py`; quota log `runs/gemini-quota-2.csv`.
+
+- **Games:** `hydrogen-castle-n{3,5,10,20}-0{3,4,5,6}`: 16 games, 15,200 agent-days. The 5-agent games are new for
+  seeds 3-6 (seeds 1-2 used hydrogen-castle-01/02).
+- **Order, two games at a time:** 3 agents (seeds 3+4, then 5+6), 5 agents (same), then 10 and 20 agents. The 10- and
+  20-agent steps wait until astra-castle-n20-01 has finished and at least 5 GB of memory is free (the PC had 3.6 GB
+  free with Astra's 20-agent game running).
+- **Account:** agy /usage at 23:2x read 88% of the week with the Ultra account's reset time (2026-12-05 13:04:46 UTC),
+  the same as at 19:30; the watcher flags any change of the 5-hour reset time that is not the scheduled reset.
+- **Expected:** about 18-21% of the $200 week for both grids; 88% left at the start.
+
+**First results (seeds 3-4, 3 agents):** hydrogen-castle-n3-03 28,224 (9,408 per agent, ended 00:23:46),
+hydrogen-castle-n3-04 22,040 (7,347 per agent, ended 00:20:55). Seeds 1-2 at 3 agents: 41,017 and 25,840. Seeds 5-6
+at 3 agents started 00:24.
+hydrogen-castle-n3-05 70,973 (23,658 per agent, ended 01:08:18), hydrogen-castle-n3-06 38,963 (12,988 per agent,
+ended 01:10:02). Hydrogen at 3 agents now spans 7.3k-23.7k per agent over six seeds. The 5-hour window reset on
+schedule at 00:04 local (weekly 86%, the same account).
+
+**Seeds 3-4, 5 agents (started 01:10):** hydrogen-castle-n5-03 78,060 (15,612 per agent, ended 02:23:42; 240 wakes, all
+accepted, 696 actions, 5.94M input / 0.99M output tokens, 10 days with no wake); hydrogen-castle-n5-04 60,262 (12,052
+per agent, ended 02:27:31; 263 wakes, all accepted, 830 actions, 6.53M / 0.96M tokens, 5 days with no wake). Both
+audits pass. The 5-agent median of seeds 1-2 was 14.6k per agent. Gemini at 02:29: weekly 84%, 5-hour 87%. Seeds 5-6
+at 5 agents started 02:27.
+
+**Archived (02:4x):** the six finished games (n3-03 to n3-06, n5-03, n5-04) as `archive/games/<game>.zip` (export,
+APPROVAL.txt, machine_only.json, logs). Programs alone from day 100 to day 400 (`tools/machine_only.py --to 400`):
+
+| Game | Day 100 | Day 400 | Growth |
+|---|---|---|---|
+| hydrogen-castle-n3-03 | 28,224 | 231,196 | 8.2x |
+| hydrogen-castle-n3-04 | 22,040 | 162,559 | 7.4x |
+| hydrogen-castle-n3-05 | 70,973 | 212,784 | 3.0x |
+| hydrogen-castle-n3-06 | 38,963 | 231,572 | 5.9x |
+| hydrogen-castle-n5-03 | 78,060 | 463,793 | 5.9x |
+| hydrogen-castle-n5-04 | 60,262 | 466,397 | 7.7x |
+| hydrogen-castle-n5-05 | 147,080 | 1,151,969 | 7.8x |
+| hydrogen-castle-n5-06 | 102,476 | 673,683 | 6.6x |
+| hydrogen-castle-n10-03 | 182,861 | 1,262,449 | 6.9x |
+| hydrogen-castle-n10-04 | 176,759 | 1,500,754 | 8.5x |
+
+**Seeds 5-6, 5 agents (started 02:27):** hydrogen-castle-n5-05 **147,080** (29,416 per agent, ended 04:15:27; 337
+wakes, all accepted, 1,070 actions, 8.31M / 1.68M tokens, 2 days with no wake), Hydrogen's highest castle score so
+far; hydrogen-castle-n5-06 102,476 (20,495 per agent, ended 04:03:21; 264 wakes, all accepted, 774 actions, 6.59M /
+1.02M tokens, 5 days with no wake). Both audits pass. Gemini at 04:16: weekly 83%, 5-hour 81% (the scheduled 5-hour
+reset at 04:04 local is due). The 10-agent step now waits for astra-castle-n20-01 to end and 5 GB of free memory.
+
+**Seeds 3-4, 10 agents (started 05:01, beside astra-castle-n10-02 until it paused at 05:24):** hydrogen-castle-n10-03
+182,861 (18,286 per agent, ended 06:48:11; 405 wakes, all accepted, 1,282 actions, 10.68M / 1.91M tokens, no day
+without a wake); hydrogen-castle-n10-04 176,759 (17,676 per agent, ended 06:54:33; 491 wakes, all accepted, 1,510
+actions, 12.96M / 2.19M tokens, 2 days with no wake). Both audits pass. Seeds 1-2 at 10 agents: median 17.9k per
+agent. Gemini at 06:42: weekly 80%, 5-hour 88%.
+
+**Idle 06:54-08:37 on the memory gate.** The launcher waited for 5 GB of free memory before the 10-agent games of
+seeds 5-6, but with no game running the PC had 2.8 GB free (the operator's own applications held the rest of 23.6 GB).
+The 5 GB figure was set by Claude when astra-castle-n20-01 was expected to run beside these games, not by the owner.
+Seeds 3-4 at 10 agents had run with 4-5 GB free beside an Astra game. At 08:36 the idle launcher was stopped and
+restarted headless (`tools/hidden_launch.py`, log `runs/hydrogen-grid2.part2.log`) with a 2.5 GB gate; it skipped
+the finished games and started hydrogen-castle-n10-05 and -n10-06 at 08:37.
+
+The best 3-agent game at day 100 (n3-05) grows least after it; at day 400 the four 3-agent games sit within 1.4x of
+each other.

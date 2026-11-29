@@ -2,7 +2,7 @@
 
     python tools/scaling_plot.py runs/terra-castle-* --out docs/run-notes/terra-scaling.png
 
-One dot per game (day-100 export), a line through the median of each group size, one colour per model (the same
+A line through the median of each group size, one colour per model (the same
 colours as tools/score_curves.py). Tokens are the model's input plus output tokens from the journal's receipts.
 """
 
@@ -11,6 +11,7 @@ import json
 import math
 import sqlite3
 import statistics
+import textwrap
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -43,7 +44,7 @@ def main():
     ap.add_argument("runs", nargs="+", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title", default="Does a bigger swarm make more per agent?")
-    ap.add_argument("--subtitle", default="Eridu castle preset, day 100. One dot per game (seed); the line joins the "
+    ap.add_argument("--subtitle", default="Eridu castle preset, day 100. The line joins the "
                                           "median of each group size.")
     args = ap.parse_args()
     games = [game(r) for r in args.runs]
@@ -67,9 +68,6 @@ def main():
             ax.plot(ns, med, color=colour, lw=2, zorder=3, label=SC.NAMES.get(model, model),
                     linestyle=(0, (4, 2.5)) if dashed else "-", marker="o" if len(ns) == 1 else None,
                     markerfacecolor=SC.SURFACE if dashed else colour)
-            ax.scatter([g["n"] for g in mine], [g[key] for g in mine], s=34,
-                       color=SC.SURFACE if dashed else colour, edgecolor=colour if dashed else SC.SURFACE,
-                       linewidth=1.4, zorder=4)
             for n, m in zip(ns, med):
                 left = any(abs(math.log(m / v)) < math.log(1.6) for v in placed.get(n, []))
                 if not left:
@@ -97,14 +95,14 @@ def main():
         ax.set_title(label, loc="left", fontsize=12, weight="bold", color=SC.INK, pad=10)
         ax.set_xlabel("Agents in the swarm", color=SC.INK_2, labelpad=6)
     fig.text(0.045, 0.965, args.title, ha="left", va="top", fontsize=16, weight="bold", color=SC.INK)
-    fig.text(0.045, 0.905, args.subtitle, ha="left", va="top", fontsize=10.5, color=SC.INK_2)
+    fig.text(0.045, 0.905, textwrap.fill(args.subtitle, 190), ha="left", va="top", fontsize=10.5, color=SC.INK_2)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right", bbox_to_anchor=(0.985, 0.965), frameon=False, fontsize=9.5,
-               labelcolor=SC.INK_2)
+    fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(0.045, 0.045), ncol=len(labels), frameon=False,
+               fontsize=9.5, labelcolor=SC.INK_2, handlelength=2.2, columnspacing=1.6)   # one row under the panels
     fig.text(0.045, 0.015, "A fixed bot strategy earns the same per agent at every size (10,745 / 10,795 / 10,817 at "
              "5 / 10 / 20 agents), so a change per agent is coordination, not the rules.", ha="left", va="bottom",
              fontsize=8.5, color=SC.MUTED)
-    fig.subplots_adjust(left=0.06, right=0.985, top=0.74, bottom=0.17, wspace=0.22)
+    fig.subplots_adjust(left=0.06, right=0.985, top=0.75, bottom=0.22, wspace=0.22)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, facecolor=SC.SURFACE)
     print("wrote", args.out)

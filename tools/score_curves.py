@@ -11,12 +11,13 @@ import argparse
 import json
 import math
 import sys
+import textwrap
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter  # noqa: E402
+from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, NullFormatter  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine_only as MO  # noqa: E402
@@ -33,6 +34,7 @@ NAMES = {"astra": "GPT-6.2 Astra", "sol": "GPT-6.2 Sol", "neon": "Gemini 4 Neon"
          "hydrogen": "Gemini 4 Hydrogen", "fable": "Claude Fable 5.2", "terra": "GPT-6.1 Terra",
          "luna": "GPT-6 Luna", "inkling": "Inkling 2 Mini", "inklingsmall": "Inkling 2 Small"}
 FLOOR = 100                      # the y axis starts here: early days below it are not drawn
+POWER = None                     # --power p: y axis as value**p (between log and linear), ticks at powers of 10
 
 
 def played(run):
@@ -76,10 +78,19 @@ def style(ax, to_days, last_played, top):
     ax.set_facecolor(SURFACE)
     ax.axvspan(last_played, to_days, color=BAND, zorder=0, lw=0)
     ax.axvline(last_played, color=MUTED, lw=1, zorder=1)
-    ax.set_yscale("log")
-    ax.set_ylim(FLOOR, top)
+    if POWER:
+        ax.set_yscale("function", functions=(lambda v: abs(v) ** POWER, lambda v: abs(v) ** (1 / POWER)))
+        ticks = [0]
+        for v in sorted((10 ** k for k in range(1, 12) if 10 ** k <= top * 1.001), reverse=True):
+            if (v / top) ** POWER >= 0.09 and (not ticks[1:] or (ticks[-1] / top) ** POWER - (v / top) ** POWER >= 0.09):
+                                                                       # no label overlaps another or the 0
+                ticks.append(v)
+        ax.yaxis.set_major_locator(FixedLocator(sorted(ticks)))
+    else:
+        ax.set_yscale("log")
+        ax.yaxis.set_major_locator(LogLocator(base=10))
+    ax.set_ylim(0 if POWER else FLOOR, top)
     ax.set_xlim(0, to_days)
-    ax.yaxis.set_major_locator(LogLocator(base=10))
     ax.yaxis.set_minor_formatter(NullFormatter())
     ax.yaxis.set_major_formatter(FuncFormatter(compact))
     ax.grid(axis="y", which="major", color=GRID, lw=0.9, zorder=0)
@@ -132,14 +143,14 @@ def by_model(args):
     rows = math.ceil(len(keys) / cols)
     note_lines = (lambda runs: len({sizes[r] for r in runs})) if args.combine_sizes else len
     most = max(note_lines(v) for v in groups.values())     # note lines above the busiest panel
-    fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, (4.1 + 0.16 * most) * rows + 1.6), dpi=200, sharey=True,
+    fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, (4.1 + 0.16 * most) * rows + 1.6), dpi=200, sharey=not POWER,
                              squeeze=False)
     fig.patch.set_facecolor(SURFACE)
     for ax in axes.flat[len(keys):]:
         ax.set_visible(False)
     for ax, key in zip(axes.flat, keys):
         colour = COLOURS[MODEL_SLOT[key[0]]] if key[0] in MODEL_SLOT else MUTED
-        style(ax, args.to, last_played, top)
+        style(ax, args.to, last_played, nice_top(groups[key], data) if POWER else top)   # --power: own scale per model
         notes = []
         highest = max(groups[key], key=lambda r: data[r][1][max(data[r][1])])
         lowest = min(groups[key], key=lambda r: data[r][1][max(data[r][1])])
@@ -183,11 +194,18 @@ def by_model(args):
     spot = dict(loc="upper left", bbox_to_anchor=(0.04, 1 - 1.15 / H)) if args.combine_sizes and rows > 1 else         dict(loc="upper right", bbox_to_anchor=(0.985, y_title))        # the longer legend gets its own row
     fig.legend(handles=handles, **spot, ncol=len(handles), frameon=False, fontsize=9.5, labelcolor=INK_2,
                handlelength=1.8, columnspacing=1.4)
-    fig.text(0.045, 0.012, args.note, ha="left", va="bottom", fontsize=8.5, color=MUTED)
+    fig.text(0.045, 0.012, textwrap.fill(args.note, 215), ha="left", va="bottom", fontsize=8.5, color=MUTED)
     height = fig.get_size_inches()[1]               # margins in inches, so a tall grid keeps a tight header
     fig.subplots_adjust(left=0.06, right=0.985, top=1 - (1.3 + 0.4 * args.combine_sizes + (10 + 11 * most) / 72 + 0.2) / height if rows > 1 else 0.7,
-                        bottom=1.35 / height if rows > 1 else 0.14, hspace=0.5 + 0.08 * most, wspace=0.08)
+                        bottom=1.35 / height if rows > 1 else 0.14, hspace=0.5 + 0.08 * most, wspace=0.2 if POWER else 0.08)
     return fig
+
+
+def nice_top(runs, data):
+    """The panel's top: its highest value plus 15%, rounded up to 1, 2 or 5 times a power of 10."""
+    peak = max(max(max(real.values()), max(later.values(), default=0)) for real, later, _ in (data[r] for r in runs)) * 1.15
+    k = 10 ** math.floor(math.log10(peak))
+    return next(m * k for m in (1, 2, 5, 10) if m * k >= peak)
 
 
 def compact(v, _=None):
@@ -202,6 +220,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("runs", nargs="+", type=Path)
     ap.add_argument("--to", type=int, default=400)
+    ap.add_argument("--power", type=float, help="y axis as value**p (0 < p < 1, closer to linear than log)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title", default="Score over time, log scale")
     ap.add_argument("--subtitle", default="Eridu castle preset, seed 1. Agents play days 1 to 100, then their programs "
@@ -213,6 +232,8 @@ def main():
     ap.add_argument("--cols", type=int, default=3, help="with --by-model: panels per row")
     ap.add_argument("--combine-sizes", action="store_true", help="with --by-model: one panel per model, a colour per size")
     args = ap.parse_args()
+    global POWER
+    POWER = args.power
 
     plt.rcParams.update({"font.family": ["Segoe UI", "Arial", "DejaVu Sans"], "font.size": 10.5,
                          "axes.edgecolor": GRID, "xtick.color": MUTED, "ytick.color": MUTED})

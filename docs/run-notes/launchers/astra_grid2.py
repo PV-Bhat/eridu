@@ -33,7 +33,8 @@ CSV = REPO / "runs" / "codex-quota.csv"
 NW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_AT, STOP_AT = 5.0, 2.0
 STATE = {"left": None, "reset": None}
-ADOPT_PID = int(sys.argv[1]) if len(sys.argv) > 1 else None      # the running n10-01 game process, if any
+ADOPT_PID = int(sys.argv[1]) if len(sys.argv) > 1 else None      # the running game process, if any
+ADOPTED = []
 
 
 def log(msg):
@@ -133,7 +134,8 @@ for name, seats, seed in QUEUE:
     d = day(name)
     if d == 100:
         log(f"{name}: already finished (day 100)"); continue
-    if name == "astra-castle-n10-01" and ADOPT_PID and alive(ADOPT_PID):
+    if ADOPT_PID and not ADOPTED and alive(ADOPT_PID):      # the first unfinished game is the running one
+        ADOPTED.append(name)
         log(f"{name}: adopting the running game, pid {ADOPT_PID}")
         if not guard(ADOPT_PID, name):
             sys.exit(2)

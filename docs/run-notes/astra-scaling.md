@@ -92,5 +92,13 @@ its own; the audit passes (100 days, 183,756). At 23:16 the stop was found and t
 skipped the two finished games and started astra-castle-n20-01 at 23:18 with Codex at 62%. The watcher now also
 checks that the launcher process is alive.
 
+**n20-01: play ended 03:17, export slow (2026-11-29).** The game played 100 days in 14,388 s (4 h 0 min) and then
+began its final export. Its journal is 1.72 GB. The live export (a viewer convenience, `tools/live_export.py`) took
+longer each cycle as the journal grew: 20 s per cycle at the start, 34 min for the last cycle (02:24 -> 02:58). At
+04:17 the final export was still running (game process 3.8 GB) beside the live export (2.6 GB), with 0.6 GB of memory
+free. The live export was stopped by hand at 04:18 (it only feeds the viewer; the final export is the record); free
+memory rose to 3.5 GB. Tooling note: the export cost grows faster than linearly with the journal, which matters for
+20-agent games of strong models.
+
 **Seed 1 so far, score per agent:** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
 5 agents scored 70k per agent, so the shape needs the second seed.

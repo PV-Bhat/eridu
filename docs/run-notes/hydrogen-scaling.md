@@ -195,6 +195,14 @@ APPROVAL.txt, machine_only.json, logs). Programs alone from day 100 to day 400 (
 | hydrogen-castle-n3-06 | 38,963 | 231,572 | 5.9x |
 | hydrogen-castle-n5-03 | 78,060 | 463,793 | 5.9x |
 | hydrogen-castle-n5-04 | 60,262 | 466,397 | 7.7x |
+| hydrogen-castle-n5-05 | 147,080 | 1,151,969 | 7.8x |
+| hydrogen-castle-n5-06 | 102,476 | 673,683 | 6.6x |
+
+**Seeds 5-6, 5 agents (started 02:27):** hydrogen-castle-n5-05 **147,080** (29,416 per agent, ended 04:15:27; 337
+wakes, all accepted, 1,070 actions, 8.31M / 1.68M tokens, 2 days with no wake), Hydrogen's highest castle score so
+far; hydrogen-castle-n5-06 102,476 (20,495 per agent, ended 04:03:21; 264 wakes, all accepted, 774 actions, 6.59M /
+1.02M tokens, 5 days with no wake). Both audits pass. Gemini at 04:16: weekly 83%, 5-hour 81% (the scheduled 5-hour
+reset at 04:04 local is due). The 10-agent step now waits for astra-castle-n20-01 to end and 5 GB of free memory.
 
 The best 3-agent game at day 100 (n3-05) grows least after it; at day 400 the four 3-agent games sit within 1.4x of
 each other.

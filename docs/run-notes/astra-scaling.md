@@ -78,6 +78,7 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
 | astra-castle-02 (5 agents, earlier) | 349,538 | 69,908 | | | | | 8.2M total | not logged | |
 | astra-castle-n10-01 | 1,040,915 | 104,092 | 539 | 0 | 5 | 2,279 | 14,852,562 / 469,527 | 28% of the week | 87 min |
 | astra-castle-n3-01 | 183,756 | 61,252 | 228 | 0 | 11 | 863 | 6,032,528 / 155,791 | about 10% | 36 min |
+| astra-castle-n20-01 | 13,780,860 (export; audit pending) | 689,043 | 910 | 0 | 0 | 3,357 | 25,862,496 / 1,201,794 | 51% of the week | 4 h 0 min play, 1 h 27 min export |
 
 **n10-01 (ended 22:20:45).** The highest city score of any Eridu game so far, but on seed 1 doubling the swarm from
 5 to 10 agents barely grew the city (989,621 -> 1,040,915), so the score per agent fell by about half. One seed only:
@@ -100,5 +101,42 @@ free. The live export was stopped by hand at 04:18 (it only feeds the viewer; th
 memory rose to 3.5 GB. Tooling note: the export cost grows faster than linearly with the journal, which matters for
 20-agent games of strong models.
 
-**Seed 1 so far, score per agent:** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
+**n20-01 result.** The final export ended about 04:44 and reported 100 days, score **13,780,860** (689,043 per
+agent), compute surplus 1,586: 13x the 10-agent game of the same seed and the highest Eridu score so far. All 910
+wakes accepted, no failed attempts, every agent woke on every day that had wakes. Codex 61% -> 10% (about 1.9% of the
+week per 1M tokens, the same rate as n10-01).
+
+Where the score comes from: the agents' programs kept building. Buildings and score by day (observer snapshots):
+
+| Day | 20 | 40 | 60 | 70 | 80 | 90 | 100 |
+|---|---|---|---|---|---|---|---|
+| Buildings | 197 | 403 | 1,925 | 5,056 | 14,113 | 39,563 | 72,435 |
+| Score | 13,443 | 88,899 | 345,574 | 719,489 | 1,778,982 | 4,713,157 | 13,780,860 |
+
+From day 60 the building count grows about 2.7x per 10 days. At day 100: 22,047 houses, 9,965 woodlots, 9,424
+joineries, 7,962 kilns, 7,221 clay pits, 4,817 farms, 3,481 bakeries, 2,935 guild halls. astra-castle-n10-01 ended with
+3,646 buildings; its programs alone grew the city 10-30x after day 100 (`machine_only`). The 20-agent swarm reached the
+same compounding regime about 30 days earlier, so it ran for 40 days inside the 100. The game has no limit on the
+number of buildings (no land or carrying capacity), so this is the rules working as written, not a fault found so
+far. Design question for the owner: whether an economy with no carrying capacity measures what the study wants.
+
+**Launcher stop 2 and the audit's memory.** At 04:4x both the launcher and the game process were gone with no log
+line. The game had finished its export first (its log ends with the export line). The launcher then runs
+`eridu.audit.audit` in its own process; a hand-run audit of this journal reached 9.3 GB after about 10 minutes with
+0.3 GB of the PC's memory free, and was stopped. The launcher most likely died of memory exhaustion in the audit.
+Cause in the code: the audit keeps every `resource_flow` event of every day in a list that it copies each day, but it
+reads only the last 4 days of it; with 72k buildings that list is very large. A one-line fix (keep only the last 4
+days) gives the same checks with bounded memory; `audit.py` is not in the run fingerprint, so it would not block a
+resume. Not applied: an edit to engine code while games run needs the owner's yes. The audit of n20-01 waits for that
+fix or for an idle PC. The game's own export check (days 100, score above) stands until then.
+Also: a `machine_only` extension of n20-01 to day 400 is not run (at 2.7x per 10 days it would not fit in memory).
+The export is 1.4 GB; its zip would exceed GitHub's 100 MB file limit, so it is kept local in `runs/` for now.
+
+**Seed 2 started.** The launcher was restarted headless with `tools/hidden_launch.py` at 05:00 (log
+`runs/astra-grid2.part3.log`; it is no longer a child of an agent shell). It skipped the three finished seed-1 games
+and started astra-castle-n10-02 at 05:01 with Codex at 10%; it pauses below 2%.
+
+**Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
+
+**Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
 5 agents scored 70k per agent, so the shape needs the second seed.

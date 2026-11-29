@@ -174,3 +174,6 @@ $200 Gemini week per 8-game grid, from the measured 0.12-0.14% per 100 agent-day
 **First results (seeds 3-4, 3 agents):** hydrogen-castle-n3-03 28,224 (9,408 per agent, ended 00:23:46),
 hydrogen-castle-n3-04 22,040 (7,347 per agent, ended 00:20:55). Seeds 1-2 at 3 agents: 41,017 and 25,840. Seeds 5-6
 at 3 agents started 00:24.
+hydrogen-castle-n3-05 70,973 (23,658 per agent, ended 01:08:18), hydrogen-castle-n3-06 38,963 (12,988 per agent,
+ended 01:10:02). Hydrogen at 3 agents now spans 7.3k-23.7k per agent over six seeds. The 5-hour window reset on
+schedule at 00:04 local (weekly 86%, the same account).

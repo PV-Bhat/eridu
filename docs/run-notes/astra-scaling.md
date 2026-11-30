@@ -230,3 +230,28 @@ pits, woodlots and joinery follow in each. Score equals wealth to within 0.03% i
 same machine, larger; no building type appears or dominates only at 20 agents. This does not rule out an exploit
 inside the rules (the audit replays actions against the engine rules; it does not judge whether a rule is sound). A
 trace of where the wealth enters (production, trader sales, market trades) is still to do.
+
+**Isolated-cities smoke test (2026-11-30, bots, no model calls).** Sebastian proposed N single-agent cities summed
+against one shared N-agent city. Owner: "Yes, smoke test". Launcher `docs/run-notes/launchers/bot_scale.py` (the
+StewardCastle reference bot, castle preset, 100 days, audit after each game):
+
+| Game | Seeds | Score per game | Per agent | Castle | Monuments | Buildings | Audit |
+|---|---|---|---|---|---|---|---|
+| 1 agent | 1-5 | 9,951-9,984 | same | level 3 | 0 | 20 | 100/100 days |
+| 5 agents | 1-2 | 53,725 / 53,710 | 10,745 / 10,742 | level 3 | 6 | 100 | 100/100 days |
+
+A 1-agent game runs and passes the audit. Five solo cities summed (seeds 1-5) score 49,872; one shared 5-agent city
+scores 53,725 (+7.7%). The bots follow a fixed plan, so the gap is the monuments: 6 in the shared city, 0 in each
+solo city.
+
+**Two rules make solo cities differ by more than the absence of other agents:**
+- Every monument needs at least 2 contributors (`rules.py` MONUMENTS, `min_contributors`; the temple also needs 3
+  wine contributors). A solo city can never build one, and the monuments gate the tavern and pilgrim buyers and house
+  levels 3-4.
+- Open castle orders are `ceil(N / 3)` (`rules.open_orders`): 1 for a solo city, 2 for 5 agents. Five solo cities
+  get 5 open orders between them, the shared city 2.
+- The agent manual is the same at every size: a solo agent would read about messages and other agents (13 mentions
+  of "other agent").
+
+The first rule favours the shared city, the second favours solo cities. As the rules stand, the experiment partly
+measures these two rules. Whether solo cities get matched rules is the owner's decision.

@@ -206,3 +206,27 @@ group size. Open question for a mechanism dig: what n3-02's and n10-02's program
 
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
 5 agents scored 70k per agent, so the shape needs the second seed.
+
+**Head start or faster compounding? (2026-11-30, from Sebastian Loeschcke's review.)** He asked if n20-01 leads
+because it took off earlier, not because it compounds faster. Computed from the day snapshots:
+
+| Game | 10k per agent | 30k per agent | 100k per agent | Score x, day 80-100 | Buildings x, day 80-100 |
+|---|---|---|---|---|---|
+| n3-01 | day 66 | 88 | - | 3.0 | 2.8 |
+| n3-02 | 61 | 74 | 88 | 7.6 | 7.7 |
+| 01 (5 agents) | 60 | 78 | 93 | 5.5 | 5.0 |
+| 02 (5 agents) | 64 | 87 | - | 3.1 | 3.5 |
+| n10-01 | 59 | 79 | 100 | 3.3 | 2.9 |
+| n10-02 | 57 | 74 | 91 | 5.5 | 5.2 |
+| n20-01 | 52 | 68 | 82 | 7.7 | 5.1 |
+
+n20-01 reaches each per-agent level about 6 days before the best other game. From day 80 its score grows 7.7x in 20
+days, the same as n3-02 (7.6x). At that rate 6 days is about 1.8x, close to the per-agent gap between n20-01 (689k)
+and n3-02 (394k). After day 100, on programs alone, n20-01 grows 37.7x and n3-02 189x. So the data fit a head start
+at an ordinary growth rate, not faster compounding. One 20-agent game cannot separate this from seed luck.
+
+**Composition at day 100.** Houses hold 42-43% of building book value in n3-02, 01, n10-02 and n20-01; kilns, clay
+pits, woodlots and joinery follow in each. Score equals wealth to within 0.03% in all four. The 20-agent city is the
+same machine, larger; no building type appears or dominates only at 20 agents. This does not rule out an exploit
+inside the rules (the audit replays actions against the engine rules; it does not judge whether a rule is sound). A
+trace of where the wealth enters (production, trader sales, market trades) is still to do.

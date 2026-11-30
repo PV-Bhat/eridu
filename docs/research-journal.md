@@ -5,6 +5,33 @@ Run details live in `docs/run-notes/`, and designs live in `docs/proposals/`.
 
 Research question: which structures let agent swarms make more economic value with less compute?
 
+## 2026-11-30
+
+### Next experiments (Sebastian Loeschcke's review; owner: "add everything he's suggested to our list")
+
+6. **More Astra seeds at 10 and 20 agents (3 or more each).** Two cities of the same size differ 2.5-6.4x by seed, and
+   20 agents has one game. astra-castle-n20-02 is queued for the Codex reset (2026-12-05/06).
+7. **Report takeoff day and growth rate, not only the day-100 score.** Takeoff: the day the score per agent first
+   passes 10k, 30k and 100k. Growth rate: the score multiple over a fixed span after takeoff (days 80-100), and the
+   programs-only growth to day 400. First pass for Astra: `run-notes/astra-scaling.md` (n20-01 took off about 6 days
+   earlier and then grew at the same rate as the best 3-agent game).
+8. **Trace where the wealth comes from.** Split each city's gains into production, trader sales, tavern and pilgrim
+   sales, castle orders and trades between agents. The audit replays every action against the rules; it cannot see
+   a rule that is itself exploitable. Start with astra-castle-n20-01 against n3-02 and n10-02.
+9. **Isolated cities against one shared city at equal compute.** N single-agent cities, summed, against one N-agent
+   city with the same model, seed and days. It keeps autonomous agents and equal compute, and asks whether the swarm
+   adds anything. Done: a 1-agent game runs and passes the audit (bots); monuments are buildable by 1 or 2 agents
+   (commit 01ce857). Still unequal: open castle orders are ceil(N / 3), so 5 solo cities get 5 orders and one
+   5-agent city 2; the solo agent's manual still describes messages and other agents.
+10. **Check the 10-to-20-agent drop with more seeds.** Sol, Neon and Terra fall from 10 to 20 agents on 2 seeds each;
+    Hydrogen, with 6 seeds, does not (16.3k to 18.0k per agent).
+
+### Log of the day
+
+- **Claude games before the weekly reset (owner: "Opus grid + some Fable").** Opus at 3, 10 and 20 agents (seeds 1
+  and 2) and Fable at 3 agents (seeds 1 and 2), 5 agents (seed 2) and 10 agents (seed 1). Launcher
+  `run-notes/launchers/claude_grid.py`, two phases over two 5-hour windows. Phase 1 started 23:00 local.
+
 ## 2026-11-28
 
 ### Where things stand

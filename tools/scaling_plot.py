@@ -74,7 +74,8 @@ def main():
                     placed.setdefault(n, []).append(m)
                 ax.annotate(SC.compact(m) if m >= 100 else f"{m:.1f}", xy=(n, m), xytext=(-6 if left else 6, 0),
                             textcoords="offset points", va="center", ha="right" if left else "left", fontsize=8.5,
-                            color=SC.INK_2)
+                            color=SC.INK_2, zorder=4,   # a surface-coloured box so no line strikes through a label
+                            bbox=dict(boxstyle="square,pad=0.12", fc=SC.SURFACE, ec="none"))
         ax.set_xscale("log")
         ax.xaxis.set_major_locator(FixedLocator(sizes))
         ax.xaxis.set_minor_formatter(NullFormatter())

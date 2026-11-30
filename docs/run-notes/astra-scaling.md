@@ -79,6 +79,8 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
 | astra-castle-n10-01 | 1,040,915 | 104,092 | 539 | 0 | 5 | 2,279 | 14,852,562 / 469,527 | 28% of the week | 87 min |
 | astra-castle-n3-01 | 183,756 | 61,252 | 228 | 0 | 11 | 863 | 6,032,528 / 155,791 | about 10% | 36 min |
 | astra-castle-n20-01 | 13,780,860 (export; audit pending) | 689,043 | 910 | 0 | 0 | 3,357 | 25,862,496 / 1,201,794 | 51% of the week | 4 h 0 min play, 1 h 27 min export |
+| astra-castle-n10-02 | 2,559,026 | 255,903 | 424 | 6 (runner stopped at the quota pause) | 2 | 1,629 | 11,373,970 / 502,168 | about 23% (days 1-21 about 9%, days 21-100 14%) | 23 min + 2 h 11 min |
+| astra-castle-n3-02 | 1,183,411 | 394,470 | 107 | 0 | 33 | 360 | 2,791,870 / 189,677 | about 7% | 1 h 59 min |
 
 **n10-01 (ended 22:20:45).** The highest city score of any Eridu game so far, but on seed 1 doubling the swarm from
 5 to 10 agents barely grew the city (989,621 -> 1,040,915), so the score per agent fell by about half. One seed only:
@@ -162,6 +164,43 @@ fell from about 6% a day (days 90-100, agents playing) to about 0.6-1% a day. Th
 138 when the PC's free memory dipped under 1 GB (other processes; the run's series was saved). Restarted at 10:29 from
 day 100 (the replay is deterministic: day 101 gives the same 15,023,588), now with a state checkpoint every 5 days and
 a wait instead of a stop when memory is low.
+
+**n20-01 programs-only result: day 400 519,490,949 (37.7x day 100), 152,477 buildings.** Day 200 167,040,626 (115,922
+buildings), day 300 337,309,569 (137,423), day 364 452,184,630 (146,304). Daily score growth kept falling: about 8% at day 100,
+2.5% at day 138, under 1% from day 200, 0.5% at day 400; buildings grew by 1 on the last day. 22,178 s (6 h 10 min) for
+days 100-400, 60-130 s per day late in the run. Series in `runs/astra-castle-n20-01/machine_only.json`. Other Astra
+cities grew 27-36x on the same continuation, so the 20-agent city's lead at day 100 (13x the 10-agent city of seed 1)
+stays about the same through day 400; the programs did not compound faster after the agents left.
+
+**n10-02 (ended 10:59:55 local) and n3-02 (ended about 13:00).** n10-02 **2,559,026** (255,903 per agent), 2.5x
+n10-01 on seed 1. 424 of 430 wakes accepted; the 6 others were calls in flight when the runner stopped at the Codex
+pause (05:24) and were retried on resume. n3-02 **1,183,411** (394,470 per agent), 6.4x n3-01 (183,756); the agents
+slept on 33 of 100 days while their programs ran. The hand-run audit passes (100 days, 1,183,411). Codex 100% at
+08:47 -> 79% at 12:58, about 78% left now.
+
+**Launcher stop 3 (about 12:58 local).** The launcher's quota log ends at 12:58:10 and it logged no result for n3-02.
+At about 12:58 the operator's frozen Windows Terminal (33 empty windows left by agy's consoles in the Hydrogen games)
+was ended, with the owner's yes; the launcher's console was most likely in it. The game process (no console) played
+on and exported. Nothing was lost: the queue had no game left (n20-02 held).
+
+**Seed 2 changes the picture.** Score per agent, seed 1 / seed 2: 3 agents 61k / 394k, 5 agents 198k / 70k, 10 agents
+104k / 256k, 20 agents 689k / not run. Seeds of the same size differ 2.5-6.4x, more than most size steps. Astra's
+single 20-agent game is not yet evidence of a size effect; n20-02 decides more than any other game in the queue.
+
+**Seed 2 programs-only runs (2026-11-30).** Archived as `archive/games/astra-castle-n3-02.zip` and `-n10-02.zip`.
+
+| Game | Day 100 | Day 150 | Day 200 | Day 300 | Day 400 | Growth |
+|---|---|---|---|---|---|---|
+| astra-castle-n3-01 | 183,756 | 367,108 | 899,084 | 3,041,963 | 6,543,509 | 35.6x |
+| astra-castle-n3-02 | 1,183,411 | 18,546,677 | 54,727,823 | 129,440,855 | 224,058,891 | 189x |
+| astra-castle-n10-01 | 1,040,915 | 4,207,421 | 7,587,542 | 16,606,201 | 27,700,331 | 26.6x |
+| astra-castle-n10-02 | 2,559,026 | 21,638,266 | 39,786,328 | 85,762,898 | 142,397,963 | 55.6x |
+| astra-castle-n20-01 | 13,780,860 | | 167,040,626 | 337,309,569 | 519,490,949 | 37.7x |
+
+The 3-agent city of seed 2 grows 189x on programs alone and reaches 224M at day 400: 43% of the 20-agent city, from
+3 agents. Both seed-2 cities grow smoothly (n3-02 passes 10M on day 135, 100M on day 263). Astra's programs-only
+growth now spans 27-189x: the size of the machine an Astra swarm leaves at day 100 varies by seed far more than by
+group size. Open question for a mechanism dig: what n3-02's and n10-02's programs do that n3-01's and n10-01's do not.
 
 **Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
 

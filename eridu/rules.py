@@ -86,22 +86,24 @@ def prices_for(switches=None):
     return {g: PRICE[g] for g in tradable_for(switches)}
 
 
-def monument_contributor_rules(monument_kind):
+def monument_contributor_rules(monument_kind, n_seats):
     """Contributor requirements for `monument_kind` as `(goods_or_None, min_count, label)` tuples.
-    `goods_or_None=None` means any good on the bill; a tuple of goods restricts to those goods (e.g. wine)."""
+    `goods_or_None=None` means any good on the bill; a tuple of goods restricts to those goods (e.g. wine).
+    A requirement never exceeds the number of seats, so a 1- or 2-agent settlement can build every monument
+    (owner, 2026-11-30: "allow everything to be buildable that is blocked by multiple contributors")."""
     spec = MONUMENTS[monument_kind]
     rules = []
     if spec.get("min_contributors", 0) > 0:
-        rules.append((None, spec["min_contributors"], "contributor"))
+        rules.append((None, min(spec["min_contributors"], n_seats), "contributor"))
     if spec.get("min_wine_contributors", 0) > 0:
-        rules.append((("wine",), spec["min_wine_contributors"], "wine contributor"))
+        rules.append((("wine",), min(spec["min_wine_contributors"], n_seats), "wine contributor"))
     return tuple(rules)
 
 
-def monument_missing_contributors(monument_kind, escrow):
+def monument_missing_contributors(monument_kind, escrow, n_seats):
     """List of `(missing_count, label)` for contributor rules of `monument_kind` not yet met by `escrow`."""
     out = []
-    for pool, min_c, label in monument_contributor_rules(monument_kind):
+    for pool, min_c, label in monument_contributor_rules(monument_kind, n_seats):
         if pool is None:
             count = sum(1 for bag in escrow.values() if any(q > 0 for q in bag.values()))
         else:
@@ -111,7 +113,7 @@ def monument_missing_contributors(monument_kind, escrow):
     return out
 
 
-def monument_delivery_cap(monument_kind, bill, delivered, escrow, seat, good):
+def monument_delivery_cap(monument_kind, bill, delivered, escrow, seat, good, n_seats):
     """Max units of `good` `seat` can deliver without locking out required future contributors.
     Returns `(max_qty, reason_if_zero)` where `reason_if_zero` is '' unless contributor reservation capped it to 0."""
     still = max(0, bill.get(good, 0) - delivered.get(good, 0))
@@ -119,7 +121,7 @@ def monument_delivery_cap(monument_kind, bill, delivered, escrow, seat, good):
         return 0, ""
     cap = still
     blocked_reason = ""
-    for pool, min_c, label in monument_contributor_rules(monument_kind):
+    for pool, min_c, label in monument_contributor_rules(monument_kind, n_seats):
         if pool is not None and good not in pool:
             continue
         pool_goods = bill if pool is None else [g for g in pool if g in bill]

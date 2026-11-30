@@ -1571,6 +1571,10 @@ def render(state, seat, history=()):
             mine_c = castle["escrow"].get(seat, {})
             sec.add(f'Castle level {lvl} -> {lvl + 1}: still needs {E._fmt(need) or "nothing"}; deliver with ["deliver", "castle", good, qty]'
                     + (f" (you delivered {E._fmt(mine_c)})" if mine_c else ""))
+        n = len(state["seats"])
+        if n < 3:       # the manual's contributor minimums (2, temple wine 3) are capped at the seat count
+            sec.add(f"This settlement has {n} agent{'s' if n > 1 else ''}: a monument needs deliveries from only {n} "
+                    f"different agent{'s' if n > 1 else ''} (the temple: wine from {n}).")
         mons = state.get("monuments") or {}
         built = mons.get("built") or []
         if built:
@@ -1582,8 +1586,8 @@ def render(state, seat, history=()):
             need = {g: q - proj["delivered"].get(g, 0) for g, q in proj["bill"].items()
                     if q - proj["delivered"].get(g, 0) > 0}
             mine_p = proj["escrow"].get(seat, {})
-            req_c = R.MONUMENTS[kind]["min_contributors"]
-            missing = R.monument_missing_contributors(kind, proj["escrow"])
+            req_c = min(R.MONUMENTS[kind]["min_contributors"], len(state["seats"]))
+            missing = R.monument_missing_contributors(kind, proj["escrow"], len(state["seats"]))
             more_txt = (
                 " (" + ", ".join(f"needs {n} more {lbl}{'s' if n != 1 else ''}" for n, lbl in missing) + ")"
                 if missing else ""

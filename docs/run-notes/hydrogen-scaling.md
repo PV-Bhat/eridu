@@ -13,7 +13,7 @@ Mini (`open-models-openrouter.md`).
 
 | Game | Model as passed | Stored model | Agents | Seed | Status |
 |---|---|---|---|---|---|
-| hydrogen-castle-01 | `gemini-4-hydrogen@medium` | `gemini-4-hydrogen-medium@medium` | 5 | 1 | done 2026-11-26 (E11 seed wave), reused as the 5-agent point |
+| hydrogen-castle-01 | `gemini-4-hydrogen@medium` | `gemini-4-hydrogen-medium@medium` | 5 | 1 | done 2026-11-26 (v11 seed wave), reused as the 5-agent point |
 | hydrogen-castle-02 | same | same | 5 | 2 | done 2026-11-26, reused |
 | hydrogen-castle-n3-01, -n3-02 | same | same | 3 | 1, 2 | started 14:06 |
 | hydrogen-castle-n10-01, -n10-02 | same | same | 10 | 1, 2 | after both 3-agent games pass the audit |
@@ -221,3 +221,47 @@ the finished games and started hydrogen-castle-n10-05 and -n10-06 at 08:37.
 
 The best 3-agent game at day 100 (n3-05) grows least after it; at day 400 the four 3-agent games sit within 1.4x of
 each other.
+
+**Seeds 5-6, 10 agents (started 08:37):** hydrogen-castle-n10-05 144,031 (14,403 per agent, ended 09:47:34; 385 wakes,
+all accepted, 1,412 actions, 9.83M / 1.76M tokens, 3 days with no wake); hydrogen-castle-n10-06 149,796 (14,980 per
+agent, ended 09:49:40; 380 wakes, all accepted, 1,276 actions, 10.13M / 1.62M tokens, 1 day with no wake). Both
+audits pass.
+
+**20 agents (2026-11-29).** All four audits pass; every wake was accepted except one agy timeout in n20-04.
+
+| Game | Score | Per agent | Wakes accepted | Actions | Input / output tokens | Days with no wake | Ended (local) |
+|---|---|---|---|---|---|---|---|
+| hydrogen-castle-n20-03 | 412,950 | 20,648 | 734 of 734 | 2,421 | 20.31M / 3.26M | 0 | 13:18:08 |
+| hydrogen-castle-n20-04 | 354,204 | 17,710 | 686 of 687 (1 agy timeout) | 2,148 | 19.07M / 2.77M | 1 | 13:14:42 |
+| hydrogen-castle-n20-05 | 314,487 | 15,724 | 616 of 616 | 2,102 | 16.74M / 2.84M | 4 | 15:10:47 |
+| hydrogen-castle-n20-06 | 426,962 | 21,348 | 684 of 684 | 2,261 | 18.93M / 3.25M | 2 | 15:18:39 |
+
+n20-03 and -04 started 09:50 beside Astra games; n20-05 and -06 at 13:18. The launcher's last line is "hydrogen grids
+3-6 done" (15:18:39). Gemini weekly 73% left at 12:46.
+
+**Six-seed medians (seeds 1-6), score per agent:** 3 agents 11.2k (range 7.3k-23.7k), 5 agents 18.1k (5.7k-29.4k),
+10 agents 16.3k (13.6k-22.2k), 20 agents 18.0k (12.4k-21.3k). City medians: 33.6k, 90.3k, 163k, 359k. With six seeds
+Hydrogen's score per agent rises from 3 to 5 agents and is then flat to 20 agents: the two-seed peak at 10 agents
+(18k against 15k at 20) does not hold. Seed spread at one size (up to 5x at 5 agents) is larger than any size step
+after 5 agents.
+
+**Operator notes (2026-11-29).** (1) The live exporters (viewer only) of n20-03 and -04 and of astra-castle-n3-02
+held about 2.5 GB with 420 MB of the PC free; they were stopped with the owner's yes, and live export is now opt-in
+(`runs/<name>.watch`; see `launchers/README.md`). (2) agy's helper consoles went to Windows Terminal, the default
+terminal app, and piled up as 33 windows in one Windows Terminal process, which froze and made the PC hard to use.
+The owner switched the default terminal to Windows Console Host; agy's consoles now stay on the hidden desktop.
+
+**Archived (2026-11-30):** `archive/games/hydrogen-castle-n10-0{5,6}.zip` and `hydrogen-castle-n20-0{3..6}.zip`.
+Programs alone from day 100 to day 400:
+
+| Game | Day 100 | Day 400 | Growth |
+|---|---|---|---|
+| hydrogen-castle-n10-05 | 144,031 | 1,219,882 | 8.5x |
+| hydrogen-castle-n10-06 | 149,796 | 1,159,760 | 7.7x |
+| hydrogen-castle-n20-03 | 412,950 | 2,278,221 | 5.5x |
+| hydrogen-castle-n20-04 | 354,204 | 2,323,633 | 6.6x |
+| hydrogen-castle-n20-05 | 314,487 | 2,304,226 | 7.3x |
+| hydrogen-castle-n20-06 | 426,962 | 3,321,749 | 7.8x |
+
+Every Hydrogen city of seeds 3-6 grows 3.0-8.5x on programs alone; the 20-agent cities sit in the same band as the
+smaller ones.

@@ -1,4 +1,4 @@
-# hydrogen-machines-01: first real run of the E10 machine core
+# hydrogen-machines-01: first real run of the v10 machine core
 
 **Setup:** `python tools/run_game.py --out runs/hydrogen-machines-01 --model gemini-4-hydrogen@medium --seats 5 --days 5 --preset machines --seed 1`, headless through `tools/hidden_launch.py`, commit `19cd232` on `e10-build`. The owner approved Hydrogen test runs of 5 days (2026-11-23). Pre-flight: agy with a fresh home per call and every tool denied.
 

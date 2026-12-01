@@ -1,4 +1,4 @@
-# E10 Stage 1 Build Log
+# v10 Stage 1 Build Log
 
 ## Milestone 1: value_first compute system
 
@@ -111,18 +111,18 @@
 **Open issues / questions:**
 - Castle level 1 bill uses the L2 processor upgrade step (`R.cost("bakery", 2)`) + 1 order basket per agent (88 value/agent); guild hall uses the `"processor"` cost tier. Both are derived directly from `eridu/rules.py` tables; confirm with the owner if cumulative L1+L2 processor cost or extractor tier is preferred.
 
-## Milestone 7: Manual rewrite, `StewardMachine` reference bot, and E10 mutants
+## Milestone 7: Manual rewrite, `StewardMachine` reference bot, and v10 mutants
 
 **Done:**
 - Rewrote the automation manual in `eridu/wake.py` when `machines` is switched on (`_manual_machines`, plus updated `_manual_reply` with `"read"` and `"machine"`): documents the full typed prefix-list JSON grammar, signal kinds & cross-agent SCC dependency/cycle rules, owner-only writes, all economic & free policy actions, reserves, same-day pause, sleeping message reads, in-turn machine lookups, optional castle level 1 + guild halls, and complete worked examples (including the owner's trader + request + give + wake rule and a full seller/deliverer/builder/durable-handoff machine). Non-`machines` manuals remain unchanged.
 - Added `bots.StewardMachine` in `eridu/bots.py`: compiles `Steward.PLAN`, chain priority, castle order delivery, and trader selling into E10 machine rules on day 1, then sleeps for the entire game (re-sleeping on free check-ins). Measured on 5 agents, seed 1 (`machines` preset):
   - 20 days: `Steward` = 2,115 value (0 surplus, 200 charged) vs `StewardMachine` = **2,115 value** (190 surplus, 10 charged).
   - 50 days: `Steward` = 5,715 value (0 surplus, 500 charged) vs `StewardMachine` = **5,715 value** (490 surplus, 10 charged).
-- Added all 7 E10 test files and 10 targeted `e10:` rule mutants to `tools/mutants.py`.
+- Added all 7 v10 test files and 10 targeted `e10:` rule mutants to `tools/mutants.py`.
 - Added `tests/test_e10_milestone7.py` covering manual content, manual example & worked-machine execution with zero refusals, and a 20-day `StewardMachine` vs `Steward` comparison through `runner.play` + `audit` + `observer.export`.
 
 **Tests:**
-- `tests/test_e10_milestone7.py`, `tools/mutants.py "e10:"` (10/10 E10 mutants killed), and the full Python suite.
+- `tests/test_e10_milestone7.py`, `tools/mutants.py "e10:"` (10/10 v10 mutants killed), and the full Python suite.
 
 **Open issues / questions:**
 - Stage 1 is complete. All 7 milestones committed and pushed on `e10-build`.

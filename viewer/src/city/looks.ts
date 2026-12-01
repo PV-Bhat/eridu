@@ -46,36 +46,6 @@ const SPOTS: readonly (readonly [number, number])[] = [[0.7, 0.32], [0.28, 0.72]
 const props = (model: string, scale: number, n: number, gain?: Gain): Piece[] =>
   SPOTS.slice(0, n).map(([dx, dz], i) => ({ model, scale, dx, dz, rot: i, ...(gain ? { gain } : {}) }));
 
-/** A workshop: the same model, clearly bigger each level, with job-specific props beside it for higher levels
- *  (`first`: how many props it has at level 1). */
-function workshop(
-  model: string,
-  tall: number,
-  prop: string,
-  propScale: number,
-  dy = 0,
-  sizes: readonly [number, number, number] = [0.98, 1.16, 1.35],
-  propGain?: Gain,
-  first = 0,
-): Look {
-  const level = (i: number): Piece[] => [
-    { model, scale: sizes[i]!, dy: dy * sizes[i]!, dx: -0.1 * i, dz: -0.1 * i },
-    ...props(prop, propScale, i + first, propGain),
-  ];
-  return {
-    kind: "processor",
-    levels: [[level(0)], [level(1)], [level(2)]],
-    turns: [0, 1, 5],
-    height: [tall * sizes[0], tall * sizes[1], tall * sizes[2]],
-  };
-}
-
-/** A field or a pit: a whole hex, with one more job-specific prop each level. */
-function ground(pieces: readonly Piece[], prop: string, propScale: number, tall: number, propGain?: Gain): Look {
-  const level = (i: number): Piece[] => [...pieces, ...props(prop, propScale, i, propGain)];
-  return { kind: "extractor", levels: [[level(0)], [level(1)], [level(2)]], turns: [0], height: [tall, tall, tall] };
-}
-
 /** Barrels are wine: its piles, its carts and the winery. */
 export const WINE_CASK = "barrel";
 
@@ -87,67 +57,271 @@ const TERRACOTTA: Gain = [1.42, 0.88, 0.65]; // warms stone mounds into terracot
 const WALL = (edge: number): Piece => ({ model: "fence_stone_straight", scale: 0.96, rot: (((3 - edge + 6) % 6) * 2) / 3 });
 
 const LOOKS: Record<string, Look> = {
-  // Houses vary so a street feels lived-in, and each level is clearly larger than the one below: one small home, one
-  // bigger home, a home with an annex (level 3), and a manor with a turret, a wing and a garden wall (level 4, games
-  // with the castle, once the church stands). No house is the tavern (a monument) and none has a barrel (wine).
+  // Houses vary so a street feels lived-in, and each level is clearly larger and more ornate than the one below:
+  // L1 cottage, L2 larger stone-plinth home with chimney, L3 home + annex + striped awning + chimney,
+  // L4 grand manor with turret, wing, fortified wall and garden stone walls. No house is the tavern or has a barrel.
   house: {
     kind: "house",
     turns: [0, 1, 2, 3, 4, 5],
-    height: [1.25, 1.65, 1.85, 2.25],
+    height: [1.25, 1.68, 1.92, 2.32],
     levels: [
       [[{ model: RED("home_A"), scale: 1.25 }], [{ model: RED("home_B"), scale: 0.98 }]],
-      [[{ model: RED("home_B"), scale: 1.32 }], [{ model: RED("home_A"), scale: 1.6 }]],
       [
-        [{ model: RED("home_B"), scale: 1.4, dx: -0.2, dz: -0.22 }, { model: RED("home_A"), scale: 0.95, dx: 0.56, dz: 0.42, rot: 1 },
-          { model: "trough_long", scale: 1.8, dx: -0.42, dz: 0.66, rot: 1 }],
-        [{ model: RED("home_A"), scale: 1.55, dx: -0.12, dz: -0.24 }, { model: RED("home_B"), scale: 1.0, dx: 0.62, dz: 0.3, rot: 3 },
-          { model: "haybale", scale: 1.7, dx: -0.5, dz: 0.66, rot: 1 }],
+        [
+          { model: RED("home_B"), scale: 1.32, dy: 0.08 },
+          { model: "craft_stone_plinth", scale: 0.84 },
+          { model: "craft_chimney", scale: 0.9, dx: 0.34, dz: -0.30, dy: 0.55 },
+        ],
+        [
+          { model: RED("home_A"), scale: 1.6, dy: 0.08 },
+          { model: "craft_stone_plinth", scale: 0.84 },
+          { model: "craft_chimney", scale: 0.9, dx: -0.32, dz: -0.26, dy: 0.52 },
+        ],
       ],
       [
-        [{ model: RED("home_B"), scale: 1.5, dx: -0.12, dz: -0.3 }, { model: RED("tower_A"), scale: 0.6, dx: -0.7, dz: 0.3 },
-          { model: RED("home_A"), scale: 1.0, dx: 0.62, dz: 0.2, rot: 3 }, WALL(0), WALL(1)],
-        [{ model: RED("home_A"), scale: 1.7, dx: -0.1, dz: -0.28 }, { model: RED("tower_A"), scale: 0.6, dx: 0.55, dz: -0.55 },
-          { model: RED("home_B"), scale: 1.05, dx: -0.62, dz: 0.4, rot: 1 }, WALL(0), WALL(1)],
+        [
+          { model: RED("home_B"), scale: 1.4, dx: -0.2, dz: -0.22, dy: 0.08 },
+          { model: RED("home_A"), scale: 0.95, dx: 0.56, dz: 0.42, rot: 1 },
+          { model: "craft_stone_plinth", scale: 0.92 },
+          { model: "craft_chimney", scale: 0.95, dx: -0.42, dz: -0.44, dy: 0.68 },
+          { model: "craft_awning_red", scale: 0.85, dx: -0.02, dz: 0.38 },
+          { model: "trough_long", scale: 1.8, dx: -0.42, dz: 0.66, rot: 1 },
+        ],
+        [
+          { model: RED("home_A"), scale: 1.55, dx: -0.12, dz: -0.24, dy: 0.08 },
+          { model: RED("home_B"), scale: 1.0, dx: 0.62, dz: 0.3, rot: 3 },
+          { model: "craft_stone_plinth", scale: 0.92 },
+          { model: "craft_chimney", scale: 0.95, dx: 0.12, dz: -0.48, dy: 0.62 },
+          { model: "craft_awning_red", scale: 0.85, dx: -0.36, dz: 0.32, rot: 1 },
+          { model: "haybale", scale: 1.7, dx: -0.5, dz: 0.66, rot: 1 },
+        ],
+      ],
+      [
+        [
+          { model: RED("home_B"), scale: 1.5, dx: -0.12, dz: -0.3, dy: 0.10 },
+          { model: RED("tower_A"), scale: 0.6, dx: -0.7, dz: 0.3 },
+          { model: RED("home_A"), scale: 1.0, dx: 0.62, dz: 0.2, rot: 3 },
+          { model: "craft_stone_plinth", scale: 0.98 },
+          { model: "craft_chimney", scale: 1.0, dx: 0.16, dz: -0.52, dy: 0.80 },
+          { model: "craft_fortified_wall", scale: 0.88, dx: 0.05, dz: 0.72 },
+          WALL(0), WALL(1),
+        ],
+        [
+          { model: RED("home_A"), scale: 1.7, dx: -0.1, dz: -0.28, dy: 0.10 },
+          { model: RED("tower_A"), scale: 0.6, dx: 0.55, dz: -0.55 },
+          { model: RED("home_B"), scale: 1.05, dx: -0.62, dz: 0.4, rot: 1 },
+          { model: "craft_stone_plinth", scale: 0.98 },
+          { model: "craft_chimney", scale: 1.0, dx: -0.38, dz: -0.45, dy: 0.78 },
+          { model: "craft_fortified_wall", scale: 0.88, dx: 0.12, dz: 0.72 },
+          WALL(0), WALL(1),
+        ],
       ],
     ],
   },
-  bakery: workshop(RED("windmill"), 1.9, "sack", 2.1),
-  weavery: workshop(RED("watermill"), 1.5, "crate_long_A", 1.55, 0.3),
-  kiln: workshop(RED("blacksmith"), 1.05, "resource_stone", 1.15, 0, [0.98, 1.16, 1.35], TERRACOTTA),
-  joinery: workshop(RED("workshop"), 1.15, "resource_lumber", 1.3, 0, [0.82, 0.98, 1.14]),
-  // E11 castle: the winery, the joinery's workshop with barrels of wine beside it at every level (so it never reads
-  // as a joinery), one more barrel each level.
-  winery: workshop(RED("workshop"), 1.15, WINE_CASK, 1.8, 0, [0.82, 0.98, 1.14], undefined, 1),
-  // E10 guild_halls: the guild hall, a barracks in the seat's colour (no other building or landmark uses it). Its
-  // staffed workers give its owner policy-only actions the next day.
-  "guild hall": workshop(RED("barracks"), 1.64, "crate_A_big", 1.2, 0, [0.86, 1.0, 1.14]),
-  farm: ground([{ model: "building_grain", scale: 1 }], "haybale", 1.8, 0.4),
-  // flax sheaves: haybales pulled to the field's blue-green
-  "flax field": ground([{ model: "building_grain", scale: 1, gain: FLAX }], "haybale", 1.8, 0.4, FLAX),
+  // Bakeries: L1 windmill, L2 stone plinth + granary silo + sack, L3 bigger windmill + granary silo + hearth chimney + awning + 2 sacks.
+  bakery: {
+    kind: "processor",
+    turns: [0, 1, 5],
+    height: [1.86, 2.24, 2.62],
+    levels: [
+      [[{ model: RED("windmill"), scale: 0.98 }]],
+      [[
+        { model: RED("windmill"), scale: 1.15, dx: -0.12, dz: -0.12, dy: 0.08 },
+        { model: "craft_stone_plinth", scale: 0.86 },
+        { model: "craft_granary_silo", scale: 0.88, dx: 0.54, dz: -0.28 },
+        ...props("sack", 2.1, 1),
+      ]],
+      [[
+        { model: RED("windmill"), scale: 1.32, dx: -0.18, dz: -0.18, dy: 0.10 },
+        { model: "craft_stone_plinth", scale: 0.96 },
+        { model: "craft_granary_silo", scale: 1.0, dx: 0.58, dz: -0.26 },
+        { model: "craft_chimney", scale: 0.95, dx: -0.52, dz: -0.36, dy: 0.45 },
+        { model: "craft_awning_red", scale: 0.82, dx: 0.28, dz: 0.54 },
+        ...props("sack", 2.1, 2),
+      ]],
+    ],
+  },
+  // Weaveries: L1 watermill, L2 + loom shed with draped cloth, L3 stone plinth + loom shed + awning + 2 long crates.
+  weavery: {
+    kind: "processor",
+    turns: [0, 1, 5],
+    height: [1.47, 1.78, 2.08],
+    levels: [
+      [[{ model: RED("watermill"), scale: 0.98, dy: 0.294 }]],
+      [[
+        { model: RED("watermill"), scale: 1.15, dx: -0.12, dz: -0.12, dy: 0.345 },
+        { model: "craft_loom_shed", scale: 0.92, dx: 0.50, dz: 0.34, rot: 1 },
+        ...props("crate_long_A", 1.55, 1),
+      ]],
+      [[
+        { model: RED("watermill"), scale: 1.32, dx: -0.18, dz: -0.18, dy: 0.396 },
+        { model: "craft_stone_plinth", scale: 0.94 },
+        { model: "craft_loom_shed", scale: 1.02, dx: 0.54, dz: 0.26, rot: 1 },
+        { model: "craft_awning_red", scale: 0.85, dx: -0.32, dz: 0.52 },
+        ...props("crate_long_A", 1.55, 2),
+      ]],
+    ],
+  },
+  // Kilns: L1 blacksmith, L2 + terracotta kiln smokestack with glowing hearth, L3 stone plinth + twin smokestacks.
+  kiln: {
+    kind: "processor",
+    turns: [0, 1, 5],
+    height: [1.05, 1.58, 1.88],
+    levels: [
+      [[{ model: RED("blacksmith"), scale: 0.98 }]],
+      [[
+        { model: RED("blacksmith"), scale: 1.15, dx: -0.12, dz: -0.12, dy: 0.06 },
+        { model: "craft_kiln_stack", scale: 0.92, dx: -0.48, dz: -0.34 },
+        ...props("resource_stone", 1.15, 1, TERRACOTTA),
+      ]],
+      [[
+        { model: RED("blacksmith"), scale: 1.32, dx: -0.16, dz: -0.16, dy: 0.10 },
+        { model: "craft_stone_plinth", scale: 0.96 },
+        { model: "craft_kiln_stack", scale: 1.08, dx: -0.50, dz: -0.34 },
+        { model: "craft_kiln_stack", scale: 0.82, dx: 0.48, dz: -0.36 },
+        ...props("resource_stone", 1.15, 2, TERRACOTTA),
+      ]],
+    ],
+  },
+  // Joineries: L1 workshop, L2 + timber crane & lumber stack, L3 stone plinth + crane + awning + 2 lumber stacks.
+  joinery: {
+    kind: "processor",
+    turns: [0, 1, 5],
+    height: [1.0, 1.48, 1.72],
+    levels: [
+      [[{ model: RED("workshop"), scale: 0.84 }]],
+      [[
+        { model: RED("workshop"), scale: 0.98, dx: -0.12, dz: -0.12 },
+        { model: "craft_lumber_crane", scale: 0.92, dx: 0.54, dz: -0.24, rot: 2 },
+        ...props("resource_lumber", 1.3, 1),
+      ]],
+      [[
+        { model: RED("workshop"), scale: 1.14, dx: -0.18, dz: -0.18, dy: 0.08 },
+        { model: "craft_stone_plinth", scale: 0.94 },
+        { model: "craft_lumber_crane", scale: 1.06, dx: 0.56, dz: -0.22, rot: 2 },
+        { model: "craft_awning_red", scale: 0.84, dx: -0.24, dz: 0.54 },
+        ...props("resource_lumber", 1.3, 2),
+      ]],
+    ],
+  },
+  // E11 castle: custom procedural stone press-house Winery scaled naturally (~0.72-0.78x) to sit alongside
+  // KayKit houses/workshops, with arched cellar door, trellised purple vines, press annex (L2), cellar tower (L3),
+  // and oak barrels beside it (1/2/3 per level).
+  winery: {
+    kind: "processor",
+    turns: [0, 1, 5],
+    height: [1.02, 1.24, 1.54],
+    levels: [
+      [[
+        { model: "craft_winery_L1_red", scale: 0.72 },
+        ...props(WINE_CASK, 1.75, 1),
+      ]],
+      [[
+        { model: "craft_winery_L2_red", scale: 0.76 },
+        ...props(WINE_CASK, 1.8, 2),
+      ]],
+      [[
+        { model: "craft_winery_L3_red", scale: 0.80 },
+        ...props(WINE_CASK, 1.85, 3),
+      ]],
+    ],
+  },
+  // E10 guild_halls: custom procedural stepped Command Hall in the seat's colour with glowing lantern policy crest
+  // and dedicated left/right rooftop platforms for Beacons and Receivers. Always faces front (turn 0) so rooftop mounts align cleanly.
+  "guild hall": {
+    kind: "processor",
+    turns: [0],
+    height: [1.75, 2.08, 2.42],
+    levels: [
+      [[{ model: "craft_guild_hall_L1_red", scale: 1.0 }]],
+      [[
+        { model: "craft_guild_hall_L2_red", scale: 1.04 },
+        { model: "crate_A_big", scale: 1.15, dx: 0.68, dz: 0.44, rot: 1 },
+      ]],
+      [[
+        { model: "craft_guild_hall_L3_red", scale: 1.08 },
+        { model: "crate_A_big", scale: 1.2, dx: 0.70, dz: 0.46, rot: 1 },
+        { model: "craft_road_lantern", scale: 0.78, dx: -0.66, dz: 0.56, rot: 1 },
+      ]],
+    ],
+  },
+  // Farms: L1 grain field, L2 + harvest barn + haybale, L3 + harvest barn + granary silo + 2 haybales.
+  farm: {
+    kind: "extractor",
+    turns: [0],
+    height: [0.4, 0.85, 1.35],
+    levels: [
+      [[{ model: "building_grain", scale: 1 }]],
+      [[
+        { model: "building_grain", scale: 1 },
+        { model: "craft_field_barn", scale: 0.88, dx: -0.44, dz: -0.36, rot: 1 },
+        ...props("haybale", 1.8, 1),
+      ]],
+      [[
+        { model: "building_grain", scale: 1 },
+        { model: "craft_field_barn", scale: 0.96, dx: -0.46, dz: -0.36, rot: 1 },
+        { model: "craft_granary_silo", scale: 0.86, dx: 0.44, dz: -0.38 },
+        ...props("haybale", 1.8, 2),
+      ]],
+    ],
+  },
+  // Flax fields: L1 cerulean flax field, L2 + drying barn + flax sheaf, L3 + barn + drying rack shed + 2 sheaves.
+  "flax field": {
+    kind: "extractor",
+    turns: [0],
+    height: [0.4, 0.85, 1.1],
+    levels: [
+      [[{ model: "building_grain", scale: 1, gain: FLAX }]],
+      [[
+        { model: "building_grain", scale: 1, gain: FLAX },
+        { model: "craft_field_barn", scale: 0.86, dx: -0.44, dz: -0.36, rot: 1 },
+        ...props("haybale", 1.8, 1, FLAX),
+      ]],
+      [[
+        { model: "building_grain", scale: 1, gain: FLAX },
+        { model: "craft_field_barn", scale: 0.94, dx: -0.46, dz: -0.36, rot: 1 },
+        { model: "craft_loom_shed", scale: 0.78, dx: 0.44, dz: -0.34 },
+        ...props("haybale", 1.8, 2, FLAX),
+      ]],
+    ],
+  },
+  // Clay pits: L1 mine, L2 + pithead hoist + clay mound, L3 + hoist + small brick drying stack + mound + bucket.
   "clay pit": {
     kind: "extractor",
     turns: [0, 1, 5],
-    height: [1.05, 1.18, 1.3],
+    height: [1.05, 1.32, 1.56],
     levels: [
       [[{ model: RED("mine"), scale: 0.92 }]],
-      [[{ model: RED("mine"), scale: 1.04 }, { model: "resource_stone", scale: 1.25, dx: 0.68, dz: 0.34, gain: TERRACOTTA }]],
+      [[
+        { model: RED("mine"), scale: 1.04 },
+        { model: "craft_mine_hoist", scale: 0.9, dx: -0.46, dz: 0.28 },
+        { model: "resource_stone", scale: 1.25, dx: 0.68, dz: 0.34, gain: TERRACOTTA },
+      ]],
       [[
         { model: RED("mine"), scale: 1.16 },
+        { model: "craft_mine_hoist", scale: 1.04, dx: -0.48, dz: 0.26 },
+        { model: "craft_kiln_stack", scale: 0.68, dx: 0.50, dz: -0.32 },
         { model: "resource_stone", scale: 1.25, dx: 0.68, dz: 0.34, gain: TERRACOTTA },
         { model: "bucket_empty", scale: 1.85, dx: 0.25, dz: 0.72 },
       ]],
     ],
   },
-  // Woodlots use the coloured lumbermill so they read unmistakably as owned timber camps, never as decorative woodland.
+  // Woodlots: L1 lumbermill + cut logs, L2 + lifting crane + lumber, L3 + crane + timber shed + 2 lumber stacks.
   woodlot: {
     kind: "extractor",
     turns: [0, 1, 5],
-    height: [1.0, 1.15, 1.3],
+    height: [1.0, 1.38, 1.62],
     levels: [
       [[{ model: RED("lumbermill"), scale: 0.85 }, { model: "trees_A_cut", scale: 0.62, dx: 0.35, dz: 0.48 }]],
-      [[{ model: RED("lumbermill"), scale: 1.02 }, { model: "resource_lumber", scale: 1.4, dx: 0.6, dz: 0.52 }]],
+      [[
+        { model: RED("lumbermill"), scale: 1.02 },
+        { model: "craft_lumber_crane", scale: 0.88, dx: -0.48, dz: 0.30, rot: 1 },
+        { model: "resource_lumber", scale: 1.4, dx: 0.6, dz: 0.52 },
+      ]],
       [[
         { model: RED("lumbermill"), scale: 1.2 },
+        { model: "craft_lumber_crane", scale: 1.02, dx: -0.50, dz: 0.28, rot: 1 },
+        { model: "craft_field_barn", scale: 0.82, dx: 0.48, dz: -0.36 },
         { model: "resource_lumber", scale: 1.4, dx: 0.6, dz: 0.52 },
         { model: "resource_lumber", scale: 1.35, dx: -0.08, dz: 0.78, rot: 1 },
       ]],
@@ -385,7 +559,7 @@ export const BADGED: ReadonlySet<string> = new Set(["bread"]);
 /** The size of a pile: 0 small (under 10), 1 medium (under 100), 2 large. It steps with the logarithm. */
 export const pileStep = (qty: number): 0 | 1 | 2 => (qty < 10 ? 0 : qty < 100 ? 1 : 2);
 
-/** Every model the scene may draw. They are loaded once. */
+/** Every glTF model the scene may draw. Procedural `craft_*` models are generated in `craft.ts`. */
 export const MODELS: readonly string[] = [...new Set([
   ...[...Object.values(LOOKS), UNKNOWN].flatMap((l) => l.levels.flat(2).flatMap((p) => ROOFS.map((roof) => inRoof(p.model, roof)))),
   TILE_MODEL, YARD_MODEL, MARKET_TENT, CASTLE_MODEL, ...CASTLE_TOWERS, CASTLE_BANNER, STABLES_MODEL, WELL_MODEL, DOCKS_MODEL, SHIPYARD_MODEL, WATCHTOWER_MODEL,
@@ -398,7 +572,7 @@ export const MODELS: readonly string[] = [...new Set([
   TOWN_GROUND, ...Object.values(CASTLE_L1), ...Object.values(DECOR).flat().flatMap((m) => ROOFS.map((roof) => inRoof(m, roof))),
   ...LAND_MODELS, ...NATURE_MODELS,
   ...Object.values(PILES).flat().map((p) => p.model),
-])];
+])].filter((m) => !m.startsWith("craft_"));
 
 export function mix(a: number, b: number, t: number): number {
   const ch = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);

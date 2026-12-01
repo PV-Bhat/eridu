@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { cartCargoForGood, CRAFTED_MODELS, registerCraftedModels, type CraftedPart } from "../src/city/craft";
+import { castsShadow, HEX_PICK_TIER } from "../src/city/scene";
 import { daylight } from "../src/city/daylight";
-import { appliedAt, CART_SPEED, dayFlows, endClock, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
-import { billShare, cityAnchors, cityFrame, hexesNow, monumentSlot, monumentsNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
+import { appliedAt, CART_SPEED, dayFlows, endClock, extractCitySignals, particleAt, particleSize, phaseClock, ribbonWidth, SETTLE, showsIcon, tripSpan } from "../src/city/flows";
+import { billShare, BLOCK_MAX_HEIGHT, blockHeight, cityAnchors, cityFrame, hexesNow, MAX_MAP_BUBBLES, monumentSlot, monumentsNow, seatRoof, shipTracks, staticFrame } from "../src/city/frame";
 import { buildingLook, CIVIC, DECOR, DRESSING_MODELS, LANDMARK_LOOKS, MODELS, MONUMENT_LOOKS, ROOFS, roofOf } from "../src/city/looks";
 import { GOOD_COLOR } from "../src/icons";
 import { addTrades, coastTile, copyTrades, harbour, joinTile, landscape, marketHex, monumentHexes, pathTiles, roadNetwork, route, seaDirection, seedOf,
   shipyardHex } from "../src/city/land";
-import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, yardPosition } from "../src/city/layout";
+import { DIRS, emptyLayout, extendLayout, groundTiles, hexDistance, hexPosition, homeCell, layoutThrough, postPosition, roomOf, signalTowerHex, yardPosition } from "../src/city/layout";
 import { bubblesAt, saidOn, toWhom } from "../src/city/speech";
 import type { RunData } from "../src/story";
 import { conversationOf } from "../src/talk";
@@ -605,8 +607,8 @@ describe("the land, the paths and the dressing", () => {
     const l = landscape(layout, 7);
     expect(l.pieces.some((p) => p.model.startsWith("hex_coast_"))).toBe(true);
     expect(l.pieces.some((p) => p.y > 0)).toBe(true);
-    // Every model emitted by staticFrame and cityFrame is registered in MODELS (no broken asset references).
-    const known = new Set([...MODELS, "_block", "_pip", "_ring"]);
+    // Every model emitted by staticFrame and cityFrame is registered in MODELS or CRAFTED_MODELS (no broken asset references).
+    const known = new Set([...MODELS, ...CRAFTED_MODELS, "_block", "_pip", "_ring"]);
     for (const i of [...staticFrame(layout, 7), ...f.instances]) expect(known.has(i.model), `unregistered model ${i.model}`).toBe(true);
     // Full determinism: rebuilding from scratch for the same seed produces byte-identical static and live frames.
     const layout2 = extendLayout(emptyLayout(seats), Object.values(buildings));
@@ -920,21 +922,22 @@ describe("compression, landmarks and the castle's level", () => {
     expect(done.f.labels.find((l) => l.key === "plaza")!.title).toBe("Castle · level 1");
   });
 
-  it("draws a guild hall as its own building, in the workshop ring", () => {
+  it("draws a guild hall as its own custom procedural command hall, in the workshop ring", () => {
     const buildings = { b1: building("b1", "guild hall", { staffed: 2 }) };
     const layout = extendLayout(emptyLayout(["A"]), Object.values(buildings));
     const state = dayState({ day: 0, prev: null, snapshot: snap({ buildings }), events: [], phases: PHASES, applied: 0 });
     const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state), state });
     const plot = hexesNow(layout, state.buildings.values()).of.get("b1")!.plot;
-    expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toMatch(/^building_barracks_/);
+    expect(f.instances.find((i) => i.x === plot.x && i.z === plot.z)!.model).toMatch(/^craft_guild_hall_L1_/);
     expect(f.warnings).toEqual([]);
     expect(groundTiles(layout).find((t) => t.q === plot.q && t.r === plot.r)!.kind).toBe("workshop");
   });
 
-  it("draws a winery as a workshop with barrels beside it at every level, and no barrel anywhere else", () => {
+  it("draws a winery as a custom procedural press-house with barrels beside it at every level, and no barrel anywhere else", () => {
     for (const level of [1, 2, 3]) {
       const winery = buildingLook("winery", level - 1, "w").pieces, joinery = buildingLook("joinery", level - 1, "w").pieces;
-      expect(winery[0]!.model).toBe(joinery[0]!.model);
+      expect(winery[0]!.model).toBe(`craft_winery_L${level}_red`);
+      expect(winery[0]!.model).not.toBe(joinery[0]!.model);
       expect(winery.filter((p) => p.model === "barrel")).toHaveLength(level); // one barrel more each level
       expect(joinery.some((p) => p.model === "barrel")).toBe(false);
     }
@@ -1049,7 +1052,7 @@ describe("the castle's levels and the monuments (E11)", () => {
     expect(f.labels.find((l) => l.key === "monument:great house:0")!.detail).toMatch(/^Agent-4's · built day 9/);
     expect(f.warnings).toEqual([]);
     // every monument model is loaded; only the tavern carries the pack's tavern and barrels: it is where wine goes
-    const known = new Set(MODELS);
+    const known = new Set([...MODELS, ...CRAFTED_MODELS]);
     for (const i of f.instances) expect(known.has(i.model) || i.model === "_ring", i.model).toBe(true);
     // the temple reads as a temple: the pack's columned hall with the candle shrine as its altar, its front to the camera
     const temple = MONUMENT_LOOKS.temple!;
@@ -1131,5 +1134,276 @@ describe("the castle's level-3 monuments and their buyers (E11)", () => {
       ["S01>gate", "Agent-2's policy → the docks · sells 1 cloth"], ["S01>gate", "the docks → Agent-2 · 5 coin for 1 cloth"]]);
     // the roads they wear lead to the castle
     expect([...addTrades(new Map(), events).keys()].sort()).toEqual(["S00|plaza", "S01|gate", "S01|plaza"]);
+  });
+});
+
+describe("world-craft overhaul: KayKit-atlas procedural models, outer-ring signal towers & beams, real KayKit cargo & polish", () => {
+  it("registers every CRAFTED_MODELS entry (mapped to KayKit UVs) and stepped _block plinth with valid geometry", () => {
+    const models = new Map<string, CraftedPart[]>();
+    const owned: { dispose(): void }[] = [];
+    registerCraftedModels(models, owned);
+    expect(models.has("_block")).toBe(true);
+    for (const name of CRAFTED_MODELS) {
+      const parts = models.get(name);
+      expect(parts && parts.length > 0, `missing crafted model ${name}`).toBe(true);
+      for (const p of parts!) {
+        const pos = p.geometry.getAttribute("position");
+        expect(pos.count).toBeGreaterThan(0);
+        // Atlas-mapped solid parts have `uv`; self-lit glow/color parts have `color`.
+        const uv = p.geometry.getAttribute("uv"), col = p.geometry.getAttribute("color");
+        expect(!!uv || !!col, `part of ${name} missing uv/color`).toBe(true);
+        if (uv) expect(uv.count).toBe(pos.count);
+        if (col) expect(col.count).toBe(pos.count);
+      }
+    }
+    owned.forEach((o) => o.dispose());
+  });
+
+  it("caps far-zoom district plinth heights cleanly via sqrt/log1p so giant N=20 cities never clip or bury the castle", () => {
+    expect(blockHeight(0)).toBeCloseTo(0.6);
+    expect(blockHeight(4)).toBeGreaterThan(blockHeight(0));
+    expect(blockHeight(20)).toBeGreaterThan(blockHeight(4));
+    expect(blockHeight(200)).toBeLessThanOrEqual(BLOCK_MAX_HEIGHT);
+    expect(blockHeight(10000)).toBeLessThanOrEqual(BLOCK_MAX_HEIGHT);
+  });
+
+  it("extracts ranked Beacons (max 3 with slot-3 cluster), aimed Receivers (max 3 with omni crown), and activation beams", () => {
+    const seats = ["S00", "S01", "S02", "S03", "S04"];
+    const mkSig = (id: string, name: string, kind: string, value: unknown, more: Record<string, unknown> = {}) =>
+      ({ id, name, kind, value, ...more });
+    const snapshot = snap({
+      day: 5,
+      seats: {
+        S00: {
+          workers: 6, coin: 50, debt: 0, stock: {},
+          auto: {
+            machine: {
+              signals: {
+                s1: mkSig("s1", "need_grain", "computed", true),
+                s2: mkSig("s2", "claim_order", "latch", true),
+                s3: mkSig("s3", "tick_done", "pulse", true, { rose: true }),
+                s4: mkSig("s4", "extra_a", "counter", 3),
+                s5: mkSig("s5", "extra_b", "computed", false),
+              },
+              policies: {},
+              policy_order: [],
+            },
+          },
+        },
+        S01: {
+          workers: 5, coin: 40, debt: 0, stock: {},
+          auto: {
+            machine: {
+              signals: { s1: mkSig("s1", "relay_need", "computed", true, { expr: ["sig", "S00", "need_grain"] }) },
+              policies: {
+                p1: { id: "p1", name: "feed_s00", version: 1, when: ["sig", "S00", "need_grain"], do: [], else: [] },
+              },
+              policy_order: ["p1"],
+            },
+          },
+        },
+        S02: {
+          workers: 5, coin: 40, debt: 0, stock: {},
+          auto: {
+            machine: {
+              signals: { s1: mkSig("s1", "s2_flag", "latch", true) },
+              policies: {
+                p1: { id: "p1", name: "listen_all", version: 1, when: ["and", ["sig", "S00", "need_grain"], ["sig", "S01", "relay_need"], ["sig", "S03", "s3_flag"], ["sig", "S04", "s4_flag"]], do: [], else: [] },
+              },
+              policy_order: ["p1"],
+            },
+          },
+        },
+        S03: { workers: 4, coin: 30, debt: 0, stock: {}, auto: { machine: { signals: { s1: mkSig("s1", "s3_flag", "latch", true) }, policies: {}, policy_order: [] } } },
+        S04: { workers: 4, coin: 30, debt: 0, stock: {}, auto: { machine: { signals: { s1: mkSig("s1", "s4_flag", "latch", false) }, policies: {}, policy_order: [] } } },
+      },
+      buildings: {
+        b1: building("b1", "guild hall", { owner: "S00", level: 2, staffed: 2 }),
+        b2: building("b2", "house", { owner: "S01", level: 2 }),
+      },
+    });
+    const events: ObserverEvent[] = [
+      { ...event("signal_evaluated", "signals", "S00", { signal: "S00/s1", version: 1, value: true, number: null, rose: true, name: "need_grain", kind: "computed" }), eid: "e1" },
+      { ...event("signal_evaluated", "signals", "S01", { signal: "S01/s1", version: 1, value: true, number: null, rose: true, name: "relay_need", kind: "computed", reads: [{ kind: "signal", ref: "S00/s1", value: true, value_day: 5, cause_eid: "e1" }] }), eid: "e2" },
+      { ...event("policy_fired", "policies", "S01", { policy: "p1", name: "feed_s00", version: 1, trigger: "expr", do: "give", outcome: "applied", reason: "", allowance_left: 2, outflow_value: 10, reads: [{ kind: "signal", ref: "S00/s1", value: true, value_day: 5, cause_eid: "e1" }] }), eid: "e3" },
+      { ...event("policy_fired", "policies", "S02", { policy: "p1", name: "listen_all", version: 1, trigger: "expr", do: "give", outcome: "applied", reason: "", allowance_left: 2, outflow_value: 10, reads: [{ kind: "signal", ref: "S01/s1", value: true, value_day: 5, cause_eid: "e2" }] }), eid: "e4" },
+      { ...event("policy_fired", "policies", "S03", { policy: "p9", name: "broken_pol", version: 1, trigger: "expr", do: "give", outcome: "refused", reason: "broken", allowance_left: 0, outflow_value: 0, reads: [{ kind: "signal", ref: "S00/s2", value: false, broken: true }] }), eid: "e5" },
+      event("wake_gate", "open", "S04", { woke: true, cause: "signal:S00/s1" }),
+    ];
+
+    const sigs = extractCitySignals(snapshot, events, PHASES_7);
+    // S00 has 5 signals -> capped at 3 beacons, slot 3 clustered with 3 remaining signals; need_grain (fired + external readers) ranks first!
+    expect(sigs.beacons.S00).toHaveLength(3);
+    expect(sigs.beacons.S00![0]!.name).toBe("need_grain");
+    expect(sigs.beacons.S00![2]!.clustered).toBe(3);
+    // S02 reads from 4 distinct senders -> capped at 3 receivers, slot 3 is omnidirectional crown!
+    expect(sigs.receivers.S02).toHaveLength(3);
+    expect(sigs.receivers.S02![2]!.omni).toBe(true);
+    expect(sigs.receivers.S02![2]!.senders).toHaveLength(2);
+    // Beams cover applied (gold), chain (cyan), wake (white-gold), and broken (red spark).
+    const kinds = new Set(sigs.beams.map((b) => b.kind));
+    expect(kinds).toEqual(new Set(["applied", "chain", "wake", "broken"]));
+    // Multi-hop chain beams stagger sequentially in hop order.
+    const chainBeams = sigs.beams.filter((b) => b.kind === "chain");
+    expect(chainBeams.length).toBeGreaterThanOrEqual(2);
+    expect(chainBeams.some((b) => b.hop >= 1)).toBe(true);
+
+    // Mount on the OUTER-RING Signal Tower hex for every seat (stone tower once Guild Hall built, timber post before then).
+    const layout = extendLayout(emptyLayout(seats), Object.values(snapshot.buildings));
+    const state = dayState({ day: 5, prev: null, snapshot, events: [], phases: PHASES_7, applied: PHASES_7.length });
+    const anchors = cityAnchors(layout, state, state);
+    const frame = cityFrame({ layout, anchors, state, signals: sigs });
+    const posts = frame.instances.filter((i) => i.model === "craft_signal_post");
+    const towers = frame.instances.filter((i) => i.model.startsWith("craft_signal_tower_"));
+    // S00 has a L2 Guild Hall -> outer-ring stone Signal Tower; S01..S04 have no guild hall -> outer-ring timber signal post!
+    expect(towers).toHaveLength(1);
+    expect(posts).toHaveLength(4);
+    // Verify EVERY district's Signal Tower / Beacon mount sits strictly in the OUTER RING (`hexDistance === roomOf(layout)`).
+    const outerR = roomOf(layout);
+    for (const s of seats) {
+      const home = homeCell(layout, s)!;
+      const [tq, tr] = signalTowerHex(layout, home);
+      expect(hexDistance(home.q, home.r, tq, tr)).toBe(outerR);
+      const towerPos = hexPosition(tq, tr);
+      const bAnchor = anchors.beacon!.get(s)!;
+      expect(Math.hypot(bAnchor[0] - towerPos.x, bAnchor[2] - towerPos.z)).toBeLessThan(1.0);
+    }
+    expect(frame.instances.some((i) => i.model === "craft_beacon_cluster_on")).toBe(true);
+    expect(frame.instances.some((i) => i.model === "craft_receiver_crown" || i.model === "craft_receiver_crown_hot")).toBe(true);
+    expect(frame.instances.some((i) => i.model === "craft_receiver_horn_hot")).toBe(true);
+    // Clickable beacon:<seat> and receiver:<seat> labels with hit & reach emitted cleanly for Signal Tower card.
+    const s00BeaconLabel = frame.labels.find((l) => l.key === "beacon:S00");
+    expect(s00BeaconLabel).toMatchObject({ kind: "beacon", title: "Agent-1 beacons" });
+    expect(s00BeaconLabel!.hit).toBeDefined();
+    expect(s00BeaconLabel!.reach).toBeGreaterThan(0.5);
+    const s02RecLabel = frame.labels.find((l) => l.key === "receiver:S02");
+    expect(s02RecLabel).toMatchObject({ kind: "receiver", title: "Agent-3 receivers" });
+    expect(s02RecLabel!.hit).toBeDefined();
+    // Winery scale sits naturally (~0.72-0.80x) alongside houses/workshops.
+    expect(buildingLook("winery", 0, "w").pieces[0]!.scale).toBeLessThanOrEqual(0.78);
+    expect(buildingLook("winery", 2, "w").pieces[0]!.scale).toBeLessThanOrEqual(0.82);
+    // Every emitted model is valid.
+    const known = new Set([...MODELS, ...CRAFTED_MODELS, "_block", "_pip", "_ring"]);
+    for (const inst of frame.instances) expect(known.has(inst.model), `unknown model ${inst.model}`).toBe(true);
+
+    // Passing signals to dayFlows resolves beam world coordinates from anchors.
+    const flows = dayFlows(events, PHASES_7, anchors, {}, undefined, [], sigs);
+    expect(flows.beams && flows.beams.length).toBe(sigs.beams.length);
+    expect(flows.beams!.every((b) => b.from && b.to)).toBe(true);
+    expect(flows.signalLinks && flows.signalLinks.length).toBeGreaterThan(0);
+  });
+
+  it("mounts real KayKit cargo props per good category, spaces convoys, emits active smoke/sparks only, and throttles map speech bubbles", () => {
+    expect(cartCargoForGood("grain")?.model).toBe("sack");
+    expect(cartCargoForGood("timber")?.model).toBe("resource_lumber");
+    expect(cartCargoForGood("bricks")?.model).toBe("resource_stone");
+    expect(cartCargoForGood("wine")?.model).toBe("barrel");
+    expect(cartCargoForGood("cloth")?.model).toBe("crate_long_A");
+    expect(cartCargoForGood("furniture")?.model).toBe("crate_A_big");
+    // Every cargo prop model is a real loaded KayKit GLTF asset in MODELS.
+    for (const g of ["grain", "bread", "timber", "clay", "bricks", "wine", "flax", "cloth", "furniture"]) {
+      expect(MODELS).toContain(cartCargoForGood(g)!.model);
+    }
+
+    const seats = ["S00", "S01", "S02", "S03", "S04", "S05"];
+    const bld = {
+      b1: building("b1", "bakery", { owner: "S00", staffed: 2 }),
+      b2: building("b2", "kiln", { owner: "S01", staffed: 2 }),
+      b3: building("b3", "bakery", { owner: "S02", staffed: 0 }), // idle: must emit NO smoke
+      b4: building("b4", "kiln", { owner: "S03", staffed: 2 }),   // starved (no output): must emit NO sparks/smoke
+    };
+    const layout = extendLayout(emptyLayout(seats), Object.values(bld));
+    const prodEvents = [
+      flow("S00", "production", { cause: "production", item: "bread", qty: 4, building: "b1" }),
+      flow("S01", "production", { cause: "production", item: "bricks", qty: 4, building: "b2" }),
+    ];
+    const state = dayState({ day: 1, prev: null, snapshot: snap({ buildings: bld }), events: prodEvents, phases: PHASES, applied: PHASES.length });
+    const anchors = cityAnchors(layout, state, state);
+    const points = () => [[0, 0, 0] as const, [10, 0, 0] as const, [20, 0, 0] as const];
+    const events = [
+      flow("S00", "actions", { cause: "give", item: "grain", qty: -5, counterpart: "S01" }),
+      flow("S00", "actions", { cause: "give", item: "timber", qty: -5, counterpart: "S01" }),
+      flow("S00", "actions", { cause: "give", item: "wine", qty: -5, counterpart: "S01" }),
+    ];
+    const f = dayFlows(events, PHASES, anchors, {}, { way: points, cart: (a, b) => `${a}>${b}` });
+    const own = f.particles.filter((p) => !p.carried);
+    // Consecutive wagons on the same corridor are spaced apart in start time so they don't clip into each other.
+    expect(own[1]!.start - own[0]!.start).toBeGreaterThanOrEqual(0.06);
+    expect(own[2]!.start - own[1]!.start).toBeGreaterThanOrEqual(0.06);
+
+    // Active bakery + kiln emit smoke/sparks; idle bakery emits none!
+    const bubbles = seats.map((s, i) => ({
+      seat: s,
+      text: `message from ${s}`,
+      to: i === 0 ? "all" : "Agent-1",
+      byPolicy: i === 2,
+      more: i === 4 ? 3 : 0,
+      ids: [`m${i}`],
+    }));
+    const frame = cityFrame({ layout, anchors, state, bubbles, woken: new Set(["S05"]) });
+    expect(frame.emitters?.some((e) => e.kind === "smoke")).toBe(true);
+    expect(frame.emitters?.some((e) => e.kind === "spark")).toBe(true);
+    expect(frame.emitters).toHaveLength(3); // 1 active bakery smoke + 1 active kiln spark + 1 active kiln smoke (0 from idle S02 bakery)
+    const shown = frame.labels.filter((l) => l.kind === "bubble");
+    expect(shown).toHaveLength(MAX_MAP_BUBBLES);
+    expect(shown.some((l) => l.key === "bubble:S05")).toBe(true); // woken speaker prioritized
+  });
+
+  it("gives every building meaningful procedural L2/L3 architectural upgrades and distinguishes royal highways from streets", () => {
+    const expectModelAt = (type: string, level: number, needle: string) => {
+      const models = buildingLook(type, level - 1, "b1").pieces.map((p) => p.model);
+      expect(models, `${type} L${level}`).toContain(needle);
+    };
+    expectModelAt("house", 2, "craft_chimney");
+    expectModelAt("house", 4, "craft_fortified_wall");
+    expectModelAt("bakery", 2, "craft_granary_silo");
+    expectModelAt("weavery", 2, "craft_loom_shed");
+    expectModelAt("kiln", 2, "craft_kiln_stack");
+    expectModelAt("joinery", 2, "craft_lumber_crane");
+    expectModelAt("farm", 3, "craft_granary_silo");
+    expectModelAt("flax field", 2, "craft_field_barn");
+    expectModelAt("clay pit", 2, "craft_mine_hoist");
+    expectModelAt("woodlot", 2, "craft_lumber_crane");
+    expectModelAt("guild hall", 3, "craft_guild_hall_L3_red");
+    expectModelAt("winery", 3, "craft_winery_L3_red");
+
+    const seats = ["S00", "S01", "S02", "S03"];
+    const layout = emptyLayout(seats);
+    const trades = addTrades(new Map(), [
+      flow("S00", "actions", { cause: "give", item: "bread", qty: -80, counterpart: "S02" }),
+      flow("S01", "actions", { cause: "sale", item: "grain", qty: -60, visit: "t1" }),
+    ]);
+    const tiles = pathTiles(layout, trades, 7);
+    expect(tiles.some((t) => t.highway)).toBe(true);
+    expect(tiles.some((t) => !t.highway)).toBe(true);
+    expect(tiles.some((t) => (t.traffic ?? 0) > 0.3)).toBe(true);
+    const state = dayState({ day: 1, prev: null, snapshot: snap({}), events: [], phases: PHASES, applied: 0 });
+    const f = cityFrame({ layout, anchors: cityAnchors(layout, state, state, 7), state, paths: tiles });
+    expect(f.instances.some((i) => i.model === "craft_road_lantern" || i.model === "craft_milestone")).toBe(true);
+  });
+
+  it("restricts shadow casting to tall structures & actors and orders hex picking tiers cleanly", () => {
+    for (const caster of [
+      "building_home_A_red", "building_castle_red", "craft_guild_hall_L3_blue", "craft_winery_L2_yellow",
+      "craft_signal_tower_L2_red", "craft_signal_post", "crypt", "wall_straight", "Tree_1_A_Color1",
+      "trees_A_large", "hills_A", "mountain_B", "cart_red_accent", "horse_A", "meeple_red", "ship",
+    ]) {
+      expect(castsShadow(caster), caster).toBe(true);
+    }
+    for (const nonCaster of [
+      "hex_grass", "hex_road_A", "hex_water", "hex_coast_B", "building_dirt", "building_grain",
+      "Grass_1_A_Color1", "Bush_2_A_Color1", "Rock_1_A_Color1", "rock_single_A", "fence_wood_straight",
+      "Pallet_Wood_Covered_A", "Gold_Bars_Stack_Small", "barrel", "sack", "crate_A_big", "haybale",
+      "craft_wildflowers", "craft_hedgerow", "craft_milestone", "craft_stone_plinth", "_ring", "_block", "_pip",
+    ]) {
+      expect(castsShadow(nonCaster), nonCaster).toBe(false);
+    }
+    expect(HEX_PICK_TIER.beacon).toBeLessThan(HEX_PICK_TIER.pawn);
+    expect(HEX_PICK_TIER.pawn).toBeLessThan(HEX_PICK_TIER.building);
+    expect(HEX_PICK_TIER.building).toBeLessThan(HEX_PICK_TIER.pile);
+    expect(HEX_PICK_TIER.pile).toBeLessThan(HEX_PICK_TIER.district);
+    expect(HEX_PICK_TIER.district).toBeLessThan(HEX_PICK_TIER.path);
+    expect(HEX_PICK_TIER.path).toBeLessThan(HEX_PICK_TIER.annex);
+    expect(HEX_PICK_TIER.path).toBeLessThan(HEX_PICK_TIER.stack);
   });
 });

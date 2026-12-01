@@ -1,4 +1,4 @@
-# E11 build spec: program steps, castle levels 2 and 3, wine, monuments, and the City's board-game pieces
+# v11 build spec: program steps, castle levels 2 and 3, wine, monuments, and the City's board-game pieces
 
 **Owner's decisions, 2026-11-25.** Build everything below and get to the point of a first run list. Neon builds with
 Claude (an Opus subagent may help), Sol reviews adversarially. Background: `docs/proposals/program-steps.md`,

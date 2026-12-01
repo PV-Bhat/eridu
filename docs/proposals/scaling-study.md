@@ -2,7 +2,7 @@
 
 ## How it connects to Eridu
 Eridu's question (decision E7): **do smarter swarms build coordination structures that create more economic value
-with less compute?** The castle preset (E11) gives a game where that is measurable: agents write programs, the city
+with less compute?** The castle preset (v11) gives a game where that is measurable: agents write programs, the city
 compounds when a model gets a building loop going, and every token is recorded.
 
 The scaling study asks the same question along three axes, all on the castle preset, the same seeds and the same

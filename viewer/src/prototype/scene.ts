@@ -298,7 +298,8 @@ export function mountObservatoryScene(
       shadowDirty = true;
     }
 
-    // Drive 3-Tier Zoom-Out Map Simplification (`Close < 95`, `Mid 95..280`, `Macro >= 280`)
+    // Drive 3-Tier Zoom-Out Map Simplification (`Close < 95`, `Mid 95..280`, `Macro >= 280`) + Street Per-Bucket Distance LOD
+    arch.setCameraFocus(target.x, target.z);
     arch.setLodAltitude(alt);
     motion.setLodAltitude(alt);
   }
@@ -903,26 +904,26 @@ export function mountObservatoryScene(
 
   const _splitSize = new Vector2();
   const _daySunCol = new Color(0xfff1d6);
-  const _midDuskSunCol = new Color(0xffc272);   // D250: bright crisp golden-apricot late-afternoon sunset (meanR > meanB + 25, NOT muddy sepia!)
+  const _midDuskSunCol = new Color(0xffd4a3);   // D250: crisp Mediterranean coral-gold sunset sun (warm key, ZERO olive-khaki cast!)
   const _deepDuskSunCol = new Color(0x76b8ff);  // D400: crisp high-contrast moonlit sapphire-indigo night (`meanB > meanR + 40`)!
   const _twilightSunCol = new Color(0x789cc9);
   const _dayFillCol = new Color(0x7aa4d6);
-  const _midDuskFillCol = new Color(0xe89b6e);  // Warm golden-apricot shadow fill at D250
+  const _midDuskFillCol = new Color(0x82acee);  // D250: COOL lavender-blue shadow fill -> lush green grass + golden-hour contrast!
   const _deepDuskFillCol = new Color(0x4c8dff); // Crisp moonlit sapphire fill at D400
   const _dayFogCol = new Color(0xedd9be);       // Warm golden-apricot Mediterranean atmospheric mist!
-  const _midDuskFogCol = new Color(0xdba87e);   // Light crisp golden-apricot horizon mist at D250
+  const _midDuskFogCol = new Color(0xe5c4ab);   // Cleaner lighter rose-apricot sunset horizon haze at D250
   const _deepDuskFogCol = new Color(0x162d61);  // Deep crisp sapphire-indigo twilight mist at D400!
   const _twilightFogCol = new Color(0x566c96);
   const _dayZenith = new Color(0x3b72b5);
-  const _midDuskZenith = new Color(0x35538f);   // Luminous late-afternoon cobalt zenith at D250
+  const _midDuskZenith = new Color(0x3a64a8);   // Luminous Mediterranean evening cobalt zenith at D250
   const _deepDuskZenith = new Color(0x071232);  // Deep moonlit sapphire night sky at D400
   const _twilightZenith = new Color(0x14203e);
   const _dayHorizon = new Color(0xf2d2ad);      // Warm golden-apricot mountain horizon mist!
-  const _midDuskHorizon = new Color(0xf6b97c);  // Bright golden-apricot sunset horizon band at D250
+  const _midDuskHorizon = new Color(0xf4c6a4);  // Crisp coral-apricot sunset horizon glow at D250
   const _deepDuskHorizon = new Color(0x3159a8); // Cool sapphire-indigo moonlit horizon at D400
   const _twilightHorizon = new Color(0x637a9e);
   const _daySunHalo = new Color(0xfff1d6);
-  const _midDuskSunHalo = new Color(0xffcf82);
+  const _midDuskSunHalo = new Color(0xffdbb0);
   const _deepDuskSunHalo = new Color(0x8cc0ff);
   const _tmpCol = new Color();
 
@@ -943,11 +944,11 @@ export function mountObservatoryScene(
     }
   }
   const _dayHemiSky = new Color(0x9bc4f0);
-  const _midDuskHemiSky = new Color(0xa2c0ec);   // Crisp sky-blue fill keeps D250 roofs & shadows luminous (not muddy sepia!)
+  const _midDuskHemiSky = new Color(0xa8ccf8);   // Cool cerulean sky bounce keeps D250 grass lush green & shadows crisp!
   const _deepDuskHemiSky = new Color(0x3b78f8); // Crisp high-contrast sapphire twilight sky fill!
   const _twilightHemiSky = new Color(0x5573a8);
   const _dayHemiGround = new Color(0x6b7c4a);
-  const _midDuskHemiGround = new Color(0x624a34); // Warm golden-terracotta sunset bounce at D250
+  const _midDuskHemiGround = new Color(0x6b5642); // Clean warm terracotta ground bounce at D250
   const _deepDuskHemiGround = new Color(0x122652); // Deep moonlit indigo ground bounce at D400 -> glowing plazas & emerald conduits pop!
 
   function applyMachineEraLighting() {
@@ -1017,28 +1018,35 @@ export function mountObservatoryScene(
       machineCartSpeedMult = machineEraState.regime === "stalled" ? 0.42 : 0.72;
       machineAnimSpeedMult = machineEraState.regime === "stalled" ? 0.45 : 0.78;
     } else {
-      // Distinct 3-stage Act II atmosphere (Opus P1 #2 + P2 #5):
+      // Distinct 3-stage Act II atmosphere (Round 34 Opus P2 #4a):
       //   Act I (D100): Bright sunlit Mediterranean midday (exposure 1.00, no conduits)
-      //   p = 0.0 -> 0.5 (D101 -> D250): Crisp Warm Golden-Apricot Sunset (sun 0xffc272 @ 2.25, fill 0xe89b6e @ 0.72, hemi 0.92, fog 0xdba87e @ 0.00026, exposure 1.00 -> crisp warm glow, NOT muddy sepia!)
-      //   p = 0.5 -> 1.0 (D250 -> D400): Crisp High-Contrast Moonlit Sapphire-Indigo Night (sun 0x76b8ff @ 1.65, fill 0x4c8dff @ 0.95, hemi 1.45, fog 0x162d61 @ 0.00068, exposure 0.92 -> meanB > meanR + 40!)
+      //   p = 0.0 -> 0.5 (D101 -> D250): Crisp Mediterranean Coral-Gold Sunset w/ COOL Lavender-Blue Shadow Fill
+      //     (sun 0xffd4a3 @ 2.60, fill 0x82acee @ 0.85, hemiSky 0xa8ccf8 / hemiGround 0x6b5642 @ 0.92, fog 0xe5c4ab @ 0.00020, exposure 1.04 -> meanR > meanB + 15, lush green grass!)
+      //   p = 0.5 -> 1.0 (D250 -> D400): Crisp High-Contrast Moonlit Sapphire-Indigo Night
+      //     (sun 0x76b8ff @ 1.65, fill 0x4c8dff @ 0.95, hemi 1.45, fog 0x162d61 @ 0.00068, exposure 0.92 -> meanB > meanR + 40!)
       const stage1 = clamp(p * 2.0, 0, 1);
       const stage2 = clamp((p - 0.5) * 2.0, 0, 1);
+      const mult = Math.max(
+        1,
+        Number.isFinite(machineEraState.scoreMultiplier) ? (machineEraState.scoreMultiplier as number) : 1 + p * 36,
+      );
+      const multT = clamp(Math.log10(Math.max(1, mult)) / 2.2, 0, 1);
       const lerp3 = (out: Color, a: Color, b: Color, c: Color) => {
-        if (p <= 0.5) out.copy(a).lerp(b, 0.25 + 0.75 * stage1);
+        if (p <= 0.5) out.copy(a).lerp(b, 0.28 + 0.72 * stage1);
         else out.copy(b).lerp(c, stage2);
       };
       lerp3(_tmpCol, _daySunCol, _midDuskSunCol, _deepDuskSunCol);
       lighting.sunLight.color.copy(_tmpCol);
-      lighting.sunLight.intensity = p <= 0.5 ? 3.00 - 0.75 * stage1 : 2.25 - 0.60 * stage2;
+      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.45 * stage1 : 2.60 - 0.95 * stage2;
       lerp3(lighting.fillLight.color, _dayFillCol, _midDuskFillCol, _deepDuskFillCol);
-      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.24 * stage1 : 0.72 + 0.23 * stage2;
-      renderer.toneMappingExposure = p <= 0.5 ? 1.00 : 1.00 - 0.08 * stage2;
-      // Soft crisp glow blooms on luminous arterial energy packets & plaza pools!
-      lighting.setBloomStrength(0.04 + 0.10 * p + gainBoost * 0.02);
+      lighting.fillLight.intensity = p <= 0.5 ? 0.52 + 0.33 * stage1 : 0.85 + 0.10 * stage2;
+      renderer.toneMappingExposure = p <= 0.5 ? 1.00 + 0.04 * stage1 : 1.04 - 0.12 * stage2;
+      // Soft crisp glow blooms on luminous arterial energy packets, rings & plaza pools!
+      lighting.setBloomStrength(0.04 + 0.08 * p + 0.04 * multT + gainBoost * 0.02);
       if (scene.fog && "color" in scene.fog) {
         lerp3((scene.fog as { color: Color }).color, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00029 - 0.00003 * stage1 : 0.00026 + 0.00042 * stage2;
+          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 - 0.00008 * stage1 : 0.00020 + 0.00048 * stage2;
         }
       }
       if (skyUniforms) {
@@ -1054,9 +1062,9 @@ export function mountObservatoryScene(
         lerp3(sceneHemiLight.groundColor, _dayHemiGround, _midDuskHemiGround, _deepDuskHemiGround);
         sceneHemiLight.intensity = p <= 0.5 ? 0.65 + 0.27 * stage1 : 0.92 + 0.53 * stage2;
       }
-      // Kinetic escalation driven by live progress + gainRatio (D101 1.25x -> D250 1.65x -> D400 2.15x+!)
-      machineCartSpeedMult = clamp(1.20 + 0.78 * p + gainBoost * 0.55, 1.15, 2.35);
-      machineAnimSpeedMult = clamp(1.10 + 0.55 * p + gainBoost * 0.35, 1.05, 1.95);
+      // Kinetic escalation driven by live scoreMultiplier + progress + gainRatio!
+      machineCartSpeedMult = clamp(1.18 + 0.45 * p + 0.55 * multT + gainBoost * 0.45, 1.15, 2.45);
+      machineAnimSpeedMult = clamp(1.10 + 0.35 * p + 0.45 * multT + gainBoost * 0.30, 1.05, 2.05);
     }
   }
 

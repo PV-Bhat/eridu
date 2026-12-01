@@ -14,6 +14,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  OctahedronGeometry,
   PlaneGeometry,
   Quaternion,
   Ray,
@@ -21,6 +22,7 @@ import {
   RingGeometry,
   SRGBColorSpace,
   Sphere,
+  TorusGeometry,
   Vector3,
   type Camera,
   type Material,
@@ -466,7 +468,7 @@ class AssetPool {
   readonly animMode: AnimatedPartMode | null;
   readonly lodCategory: LodCategory;
   readonly clickable: boolean;
-  readonly gridDim: 1 | 2;
+  readonly gridDim: 1 | 2 | 3;
   readonly shaderFlattens: boolean;
   readonly producerGood: Exclude<TradeProducerGood, "none" | "all"> | null;
   readonly baseBodyMat: Material;
@@ -497,7 +499,7 @@ class AssetPool {
     receiveShadow = true,
     clickable = false,
     shaderFlattens = false,
-    gridDim: 1 | 2 = 1,
+    gridDim: 1 | 2 | 3 = 1,
   ) {
     this.key = key;
     this.bundle = bundle;
@@ -515,10 +517,15 @@ class AssetPool {
 
     const splitQuadrants = gridDim > 1;
     const bucketCount = gridDim * gridDim;
-    const perBucketCap = splitQuadrants ? Math.max(48, Math.ceil(capacity * 0.56)) : capacity;
+    const perBucketCap =
+      gridDim === 3
+        ? Math.max(48, Math.ceil(capacity * 0.42))
+        : splitQuadrants
+          ? Math.max(48, Math.ceil(capacity * 0.56))
+          : capacity;
     this.buckets = [];
 
-    // Precompute Street ground-contact underside-stripped geometry (Opus P2 #1 & #2: exempt ALL parks/gardens/foliage/crops/flowers/fountains/trees/heroes!) + lightweight District/Region LOD geometry
+    // Precompute Street ground-contact underside-stripped geometry (Round 34 Sol #7: skip completely for organic/park/flower/hero pools!) + lightweight District/Region LOD geometry
     const isHero =
       key === "castle" ||
       key === "castleL3" ||
@@ -538,8 +545,8 @@ class AssetPool {
       key.startsWith("tree") ||
       key.startsWith("macroAqueduct") ||
       key.startsWith("decor");
-    this.streetBodyGeo = buildStreetOptimizedGeometry(bundle.body, isOrganicOrHero ? 0 : 0.015);
-    this.streetRoofGeo = bundle.roof ? buildStreetOptimizedGeometry(bundle.roof, 0) : null;
+    this.streetBodyGeo = isOrganicOrHero ? null : buildStreetOptimizedGeometry(bundle.body, 0.015);
+    this.streetRoofGeo = isOrganicOrHero || !bundle.roof ? null : buildStreetOptimizedGeometry(bundle.roof, 0);
     this.lodBodyGeo = isHero ? null : buildDistrictLodGeometry(bundle.body, 0.34, 0.34);
     this.lodRoofGeo = isHero || !bundle.roof ? null : buildDistrictLodGeometry(bundle.roof, 0.20, 0.52);
 
@@ -617,19 +624,38 @@ class AssetPool {
     this.syncBucketVisibility();
   }
 
-  /** Instant `<0.01ms` Street <-> District/Region LOD geometry swap (cuts ~55% District tris & ~35% Street tris with ZERO extra draw calls!). */
-  setDistrictLod(useLod: boolean) {
-    if (this.usingLodGeo === useLod) return;
-    this.usingLodGeo = useLod;
+  /**
+   * Instant `<0.01ms` Per-Bucket Distance-Aware LOD Geometry Swap:
+   *  - District/Region (`useGlobalLod = true`): all buckets use lightweight `lodBodyGeo`/`lodRoofGeo`.
+   *  - Street (`useGlobalLod = false`): foreground buckets within `<= 75u` of camera focus render 100% lush Street detail
+   *    (all gardens/flowers/eaves intact!), while far background buckets `> 75u` swap to lightweight `lodBodyGeo`/`lodRoofGeo`!
+   */
+  updateDistanceLod(focusX: number, focusZ: number, useGlobalLod: boolean) {
+    if (useGlobalLod && this.usingLodGeo) return;
+    this.usingLodGeo = useGlobalLod;
     const baseBody = this.streetBodyGeo ?? this.bundle.body;
     const baseRoof = this.streetRoofGeo ?? this.bundle.roof;
-    const nextBody = useLod && this.lodBodyGeo ? this.lodBodyGeo : baseBody;
-    const nextRoof = useLod && this.lodRoofGeo ? this.lodRoofGeo : baseRoof;
+    const lodBody = this.lodBodyGeo ?? baseBody;
+    const lodRoof = this.lodRoofGeo ?? baseRoof;
+    const canSwapFar = this.lodBodyGeo !== null && this.lodCategory !== "park";
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
+      let useLod = useGlobalLod;
+      if (!useGlobalLod && canSwapFar && b.entryIndices.length > 0) {
+        const edgeDist =
+          Math.hypot(b.sphere.center.x - focusX, b.sphere.center.z - focusZ) - b.sphere.radius * 0.62;
+        if (edgeDist > 75) useLod = true;
+      }
+      const nextBody = useLod ? lodBody : baseBody;
+      const nextRoof = useLod ? lodRoof : baseRoof;
       if (b.body.geometry !== nextBody) b.body.geometry = nextBody;
       if (b.roof && nextRoof && b.roof.geometry !== nextRoof) b.roof.geometry = nextRoof;
     }
+  }
+
+  /** Instant `<0.01ms` Street <-> District/Region LOD geometry swap. */
+  setDistrictLod(useLod: boolean) {
+    this.updateDistanceLod(0, 0, useLod);
   }
 
   disposeLod() {
@@ -715,21 +741,39 @@ class AssetPool {
 
     if (!needMatrices && !needColors) return;
 
-    // Hybrid Adaptive Spatial Frustum Bucketing (`4×4` on the 4 monster-triangle block pools, `2×2` on medium urban/workshop pools):
+    // Hybrid Adaptive Spatial Frustum Bucketing (`3×3` on top 4 monster-triangle urban pools, `2×2` on medium urban pools):
     //   - Sparse pools (`n <= 24` active instances) pack into bucket `0` ONLY -> 1 single draw call!
-    //   - Keeps Street tris <= 1.7M (`50+ FPS`) AND Split Compare draws <= 420 (`33+ FPS`)!
+    //   - Keeps Street tris <= 1.25M (`48–60 FPS`) AND District draws < 190!
     if (this.matricesDirty) {
       for (let q = 0; q < this.buckets.length; q++) {
         this.buckets[q]!.entryIndices.length = 0;
       }
       const useGrid = this.gridDim > 1 && n > 24;
+      let gMinX = Infinity, gMaxX = -Infinity, gMinZ = Infinity, gMaxZ = -Infinity;
+      if (useGrid && this.gridDim === 3) {
+        for (let i = 0; i < n; i++) {
+          const e = this.entries[i]!;
+          if (e.x < gMinX) gMinX = e.x;
+          if (e.x > gMaxX) gMaxX = e.x;
+          if (e.z < gMinZ) gMinZ = e.z;
+          if (e.z > gMaxZ) gMaxZ = e.z;
+        }
+      }
+      const spanX = Math.max(1e-3, gMaxX - gMinX);
+      const spanZ = Math.max(1e-3, gMaxZ - gMinZ);
       for (let i = 0; i < n; i++) {
         const e = this.entries[i]!;
         let q = 0;
         if (useGrid) {
-          const gx = e.x >= 0 ? 1 : 0;
-          const gz = e.z >= 0 ? 1 : 0;
-          q = gz * 2 + gx;
+          if (this.gridDim === 3) {
+            const gx = Math.min(2, Math.max(0, Math.floor(((e.x - gMinX) / spanX) * 3)));
+            const gz = Math.min(2, Math.max(0, Math.floor(((e.z - gMinZ) / spanZ) * 3)));
+            q = gz * 3 + gx;
+          } else {
+            const gx = e.x >= 0 ? 1 : 0;
+            const gz = e.z >= 0 ? 1 : 0;
+            q = gz * 2 + gx;
+          }
         }
         const b = this.buckets[q]!;
         if (b.entryIndices.length < b.capacity) {
@@ -1682,6 +1726,7 @@ export interface CityArchitecture {
   prepareSplitOverlay(view: InfoView, policyMetric: PolicyMetric): void;
   setSplitOverlayHalf(view: InfoView): void;
   setLodAltitude(altitude: number): void;
+  setCameraFocus(focusX: number, focusZ: number): void;
   getLodStats(): ArchitectureLodStats;
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
@@ -1870,7 +1915,14 @@ export function createCityArchitecture(
     "ruralOrchardPlot", "ruralWheatPatch",
   ]);
 
-  // Round 31 GPU perf: 2×2 quadrant frustum culling on the 8 heaviest urban pools cuts ~130 District draw calls (305 -> ~170) while preserving Street frustum culling!
+  // Round 34 GPU perf: `3×3` tight spatial bucketing on the 4 heaviest urban triangle pools + `2×2` on 4 secondary pools!
+  // Enables tight Street frustum culling + per-bucket `>75u` distant LOD swap while keeping District arch draws < 180!
+  const SPLIT_GRID_3X3_POOLS = new Set<string>([
+    "imperialQuarterBlock",
+    "urbanRowHouses",
+    "houseL4",
+    "houseL3",
+  ]);
   const SPLIT_GRID_POOLS = new Set<string>([
     "houseL1",
     "houseL2",
@@ -1949,7 +2001,7 @@ export function createCityArchitecture(
     bodyMatOverride?: Material,
   ): AssetPool => {
     const shaderFlattens = !bodyMatOverride && FLATTENABLE_POOL_KEYS.has(key) && Boolean(mats.assetBodyFlatMat);
-    const gridDim: 1 | 2 = SPLIT_GRID_POOLS.has(key) ? 2 : 1;
+    const gridDim: 1 | 2 | 3 = SPLIT_GRID_3X3_POOLS.has(key) ? 3 : SPLIT_GRID_POOLS.has(key) ? 2 : 1;
     const effectiveShadow = castShadow && !NO_SHADOW_SMALL_POOLS.has(key);
     const prodGood = goodForPoolKey(key);
     const producerMat = prodGood ? producerMats[prodGood] : mats.policyHeatMat;
@@ -2384,6 +2436,243 @@ export function createCityArchitecture(
   horizonHighwaysMesh.visible = false; // Shown once a real run loads -> clean empty valley on broken-run screen!
   group.add(horizonHighwaysMesh);
 
+  // ---------------------------------------------------------------- 7d. Round 34 (Opus P1 #1b): Act II Monumental Brass/Celestial Output Rings, Rising Hearth Motes & Gliding River Barges (ZERO cones!)
+  const MAX_ACT2_RINGS = 16;
+  const act2RingOuterGeo = new TorusGeometry(1.0, 0.048, 8, 32);
+  act2RingOuterGeo.rotateX(Math.PI / 2);
+  const act2RingOuterMat = new MeshBasicMaterial({
+    color: 0xf6c453,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const act2RingOuterMesh = new InstancedMesh(act2RingOuterGeo, act2RingOuterMat, MAX_ACT2_RINGS);
+  act2RingOuterMesh.name = "Act2MonumentalBrassRingMesh";
+  act2RingOuterMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  act2RingOuterMesh.castShadow = false;
+  act2RingOuterMesh.receiveShadow = false;
+  act2RingOuterMesh.frustumCulled = false;
+  act2RingOuterMesh.visible = false;
+  act2RingOuterMesh.count = 0;
+  act2RingOuterMesh.renderOrder = 11;
+  group.add(act2RingOuterMesh);
+
+  const act2RingInnerGeo = new TorusGeometry(1.0, 0.036, 8, 28);
+  act2RingInnerGeo.rotateX(Math.PI / 2);
+  const act2RingInnerMat = new MeshBasicMaterial({
+    color: 0x22f3d0,
+    transparent: true,
+    opacity: 0.0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const act2RingInnerMesh = new InstancedMesh(act2RingInnerGeo, act2RingInnerMat, MAX_ACT2_RINGS);
+  act2RingInnerMesh.name = "Act2MonumentalCelestialRingMesh";
+  act2RingInnerMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  act2RingInnerMesh.castShadow = false;
+  act2RingInnerMesh.receiveShadow = false;
+  act2RingInnerMesh.frustumCulled = false;
+  act2RingInnerMesh.visible = false;
+  act2RingInnerMesh.count = 0;
+  act2RingInnerMesh.renderOrder = 12;
+  group.add(act2RingInnerMesh);
+
+  const MAX_ACT2_MOTES = 120;
+  const act2MoteGeo = new OctahedronGeometry(0.28, 0);
+  const act2MoteMat = new MeshBasicMaterial({
+    color: 0xffd26a,
+    transparent: true,
+    opacity: 0.0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const act2MoteMesh = new InstancedMesh(act2MoteGeo, act2MoteMat, MAX_ACT2_MOTES);
+  act2MoteMesh.name = "Act2HearthOutputMotesMesh";
+  act2MoteMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  act2MoteMesh.castShadow = false;
+  act2MoteMesh.receiveShadow = false;
+  act2MoteMesh.frustumCulled = false;
+  act2MoteMesh.visible = false;
+  act2MoteMesh.count = 0;
+  act2MoteMesh.renderOrder = 12;
+  group.add(act2MoteMesh);
+
+  // Act II autonomous cargo river barge surge (glides smoothly along the river channel; ZERO effect on Act I instances!)
+  const MAX_ACT2_BARGES = 8;
+  const act2BargeBundle = assetsAny.riverBarge;
+  const act2BargeBodyMesh = act2BargeBundle
+    ? new InstancedMesh(act2BargeBundle.body, mats.assetBodyMat, MAX_ACT2_BARGES)
+    : null;
+  const act2BargeRoofMesh = act2BargeBundle?.roof
+    ? new InstancedMesh(act2BargeBundle.roof, mats.assetRoofMat, MAX_ACT2_BARGES)
+    : null;
+  if (act2BargeBodyMesh) {
+    act2BargeBodyMesh.name = "Act2RiverBargeSurgeBody";
+    act2BargeBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    act2BargeBodyMesh.castShadow = false;
+    act2BargeBodyMesh.receiveShadow = true;
+    act2BargeBodyMesh.frustumCulled = false;
+    act2BargeBodyMesh.visible = false;
+    act2BargeBodyMesh.count = 0;
+    group.add(act2BargeBodyMesh);
+  }
+  if (act2BargeRoofMesh) {
+    act2BargeRoofMesh.name = "Act2RiverBargeSurgeRoof";
+    act2BargeRoofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    act2BargeRoofMesh.castShadow = false;
+    act2BargeRoofMesh.receiveShadow = true;
+    act2BargeRoofMesh.frustumCulled = false;
+    act2BargeRoofMesh.visible = false;
+    act2BargeRoofMesh.count = 0;
+    group.add(act2BargeRoofMesh);
+  }
+
+  // ---------------------------------------------------------------- 7e. Round 34 (Opus P2 #4b): Mediterranean Pastoral River-Valley Hinterland (<= 5 Instanced Draw Calls!)
+  const MAX_PASTORAL_WHEAT = 84;
+  const MAX_PASTORAL_PLOWED = 96;
+  const MAX_PASTORAL_WALLS = 140;
+  const MAX_PASTORAL_CYPRESS = 160;
+  const MAX_PASTORAL_FARMS = 32;
+
+  const pastoralWheatGeo = new BoxGeometry(1.0, 0.22, 1.0);
+  pastoralWheatGeo.translate(0, 0.11, 0);
+  const pastoralWheatMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const pastoralWheatMesh = new InstancedMesh(pastoralWheatGeo, pastoralWheatMat, MAX_PASTORAL_WHEAT);
+  pastoralWheatMesh.name = "PastoralWheatPlotsMesh";
+  pastoralWheatMesh.castShadow = false;
+  pastoralWheatMesh.receiveShadow = true;
+  pastoralWheatMesh.frustumCulled = false;
+  pastoralWheatMesh.visible = false;
+  pastoralWheatMesh.count = 0;
+  group.add(pastoralWheatMesh);
+
+  const pastoralPlowedGeo = new BoxGeometry(1.0, 0.16, 1.0);
+  pastoralPlowedGeo.translate(0, 0.08, 0);
+  const pastoralPlowedMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const pastoralPlowedMesh = new InstancedMesh(pastoralPlowedGeo, pastoralPlowedMat, MAX_PASTORAL_PLOWED);
+  pastoralPlowedMesh.name = "PastoralPlowedAndOrchardMesh";
+  pastoralPlowedMesh.castShadow = false;
+  pastoralPlowedMesh.receiveShadow = true;
+  pastoralPlowedMesh.frustumCulled = false;
+  pastoralPlowedMesh.visible = false;
+  pastoralPlowedMesh.count = 0;
+  group.add(pastoralPlowedMesh);
+
+  const pastoralWallGeo = new BoxGeometry(1.0, 0.68, 0.44);
+  pastoralWallGeo.translate(0, 0.34, 0);
+  const pastoralWallMat = new MeshStandardMaterial({
+    color: 0xbcb19b,
+    roughness: 0.90,
+    metalness: 0.02,
+  });
+  const pastoralWallMesh = new InstancedMesh(pastoralWallGeo, pastoralWallMat, MAX_PASTORAL_WALLS);
+  pastoralWallMesh.name = "PastoralFieldWallsMesh";
+  pastoralWallMesh.castShadow = false;
+  pastoralWallMesh.receiveShadow = true;
+  pastoralWallMesh.frustumCulled = false;
+  pastoralWallMesh.visible = false;
+  pastoralWallMesh.count = 0;
+  group.add(pastoralWallMesh);
+
+  const pastoralCypressGeo = buildDistrictLodGeometry(assets.treeCypress.body, 0.34, 0.34);
+  const pastoralCypressMesh = new InstancedMesh(
+    pastoralCypressGeo ?? assets.treeCypress.body,
+    mats.assetBodyMat,
+    MAX_PASTORAL_CYPRESS,
+  );
+  pastoralCypressMesh.name = "PastoralCypressGrovesMesh";
+  pastoralCypressMesh.castShadow = false;
+  pastoralCypressMesh.receiveShadow = true;
+  pastoralCypressMesh.frustumCulled = false;
+  pastoralCypressMesh.visible = false;
+  pastoralCypressMesh.count = 0;
+  group.add(pastoralCypressMesh);
+
+  const buildPastoralFarmsteadGeo = (): BufferGeometry => {
+    // Ultra-lightweight 2-piece Mediterranean stone cottage + pitched terracotta roof (single vertex-colored BufferGeometry, 1 draw call!)
+    const base = new BoxGeometry(2.8, 1.7, 2.2).toNonIndexed();
+    base.translate(0, 0.85, 0);
+    const roof = new CylinderGeometry(0.18, 2.25, 1.25, 4).toNonIndexed();
+    roof.rotateY(Math.PI * 0.25);
+    roof.translate(0, 2.28, 0);
+    const bPos = base.getAttribute("position");
+    const rPos = roof.getAttribute("position");
+    const bNorm = base.getAttribute("normal");
+    const rNorm = roof.getAttribute("normal");
+    const total = bPos.count + rPos.count;
+    const pos = new Float32Array(total * 3);
+    const norm = new Float32Array(total * 3);
+    const col = new Float32Array(total * 3);
+    const uv = new Float32Array(total * 2);
+    for (let i = 0; i < bPos.count; i++) {
+      pos[i * 3] = bPos.getX(i);
+      pos[i * 3 + 1] = bPos.getY(i);
+      pos[i * 3 + 2] = bPos.getZ(i);
+      norm[i * 3] = bNorm.getX(i);
+      norm[i * 3 + 1] = bNorm.getY(i);
+      norm[i * 3 + 2] = bNorm.getZ(i);
+      col[i * 3] = 0.86;
+      col[i * 3 + 1] = 0.81;
+      col[i * 3 + 2] = 0.72;
+    }
+    for (let i = 0; i < rPos.count; i++) {
+      const idx = bPos.count + i;
+      pos[idx * 3] = rPos.getX(i);
+      pos[idx * 3 + 1] = rPos.getY(i);
+      pos[idx * 3 + 2] = rPos.getZ(i);
+      norm[idx * 3] = rNorm.getX(i);
+      norm[idx * 3 + 1] = rNorm.getY(i);
+      norm[idx * 3 + 2] = rNorm.getZ(i);
+      col[idx * 3] = 0.72;
+      col[idx * 3 + 1] = 0.36;
+      col[idx * 3 + 2] = 0.25;
+    }
+    base.dispose();
+    roof.dispose();
+    const out = new BufferGeometry();
+    out.setAttribute("position", new BufferAttribute(pos, 3));
+    out.setAttribute("normal", new BufferAttribute(norm, 3));
+    out.setAttribute("color", new BufferAttribute(col, 3));
+    out.setAttribute("uv", new BufferAttribute(uv, 2));
+    return out;
+  };
+  const pastoralFarmGeo = buildPastoralFarmsteadGeo();
+  const pastoralFarmMesh = new InstancedMesh(pastoralFarmGeo, mats.assetBodyMat, MAX_PASTORAL_FARMS);
+  pastoralFarmMesh.name = "PastoralHillsideFarmsteadsMesh";
+  pastoralFarmMesh.castShadow = false;
+  pastoralFarmMesh.receiveShadow = true;
+  pastoralFarmMesh.frustumCulled = false;
+  pastoralFarmMesh.visible = false;
+  pastoralFarmMesh.count = 0;
+  group.add(pastoralFarmMesh);
+
+  interface Act2CrownTarget {
+    x: number;
+    y: number;
+    z: number;
+    outerRadius: number;
+    innerRadius: number;
+    phase: number;
+    isCastle: boolean;
+  }
+  const act2CrownTargets: Act2CrownTarget[] = [];
+  const act2MoteAnchors: Array<{ x: number; y: number; z: number; radius: number; phase: number }> = [];
+  let lastFocusX = 0;
+  let lastFocusZ = 0;
+
   // Cached state
   let cachedGraph: CityRoadGraph | null = null;
   let cachedFrame: ResearchDayFrame | null = null;
@@ -2616,7 +2905,7 @@ export function createCityArchitecture(
       } else if (pool.lodCategory === "micro") {
         vis = showMicro;
       }
-      pool.setDistrictLod(useDistrictLod);
+      pool.updateDistanceLod(lastFocusX, lastFocusZ, useDistrictLod);
       pool.setVisible(vis, vis && showAnims);
       if (pool.entries.length > 0) {
         if (vis) visiblePools++;
@@ -2635,6 +2924,9 @@ export function createCityArchitecture(
     guildPlazaMesh.visible = !isMacro;
     // Hide isolated urban lot foundation pads at Region / wide_landmarks zoom (`>= 165u`) -> zero stray white pads on outlying lots!
     cityBlockPadMesh.visible = tier === "street_full" || tier === "district_clean";
+    const showAct2Barges = machineEraVisual.active && activeView === "city" && altitude < 185;
+    if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showAct2Barges && act2BargeBodyMesh.count > 0;
+    if (act2BargeRoofMesh) act2BargeRoofMesh.visible = showAct2Barges && act2BargeRoofMesh.count > 0;
 
     // At Tier-3 Macro, boost monumental Tier-4/5 Citadels, Sovereign Ziggurats & Castle L3 by 1.65x so they command the regional skyline!
     // Keep bridges & aqueduct viaducts/cisterns at true 1.0x architectural scale with shared far-zoom visibility (`aqueductPlinthMesh` stays visible too!).
@@ -2658,6 +2950,19 @@ export function createCityArchitecture(
 
     lastVisibleMeshCount = visiblePools + (isMacro ? 1 : 3);
     lastCulledDetailPools = culledDetail;
+  }
+
+  function setCameraFocus(focusX: number, focusZ: number) {
+    const dx = focusX - lastFocusX;
+    const dz = focusZ - lastFocusZ;
+    if (dx * dx + dz * dz < 16) return;
+    lastFocusX = focusX;
+    lastFocusZ = focusZ;
+    if (currentLodTier === "street_full") {
+      for (const pool of pools.values()) {
+        pool.updateDistanceLod(lastFocusX, lastFocusZ, false);
+      }
+    }
   }
 
   function getLodStats(): ArchitectureLodStats {
@@ -2694,17 +2999,29 @@ export function createCityArchitecture(
     return placedQuarterBlocks;
   }
 
+  function setPastoralVisible(show: boolean) {
+    pastoralWheatMesh.visible = show && pastoralWheatMesh.count > 0;
+    pastoralPlowedMesh.visible = show && pastoralPlowedMesh.count > 0;
+    pastoralWallMesh.visible = show && pastoralWallMesh.count > 0;
+    pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
+    pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
+  }
+
   function applyView(view: InfoView, policyMetric: PolicyMetric) {
     activeView = view;
     cachedMetric = policyMetric;
     if (!cachedGraph || !cachedFrame) return;
     updatePlazasAndBlocks(view, policyMetric);
     const isWhiteout = view !== "city";
+    setPastoralVisible(!isWhiteout);
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
+    const useDistrictLod = currentLodTier !== "street_full";
     for (const pool of pools.values()) {
       pool.setWhiteoutHidden(isWhiteout && WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key));
       pool.commit(view, seatPolicyT, seatAwakeKind, boost, tradeProducerGood);
+      pool.updateDistanceLod(lastFocusX, lastFocusZ, useDistrictLod);
     }
+    syncAct2SpectacleVisibility();
   }
 
   /** Pre-build right-half Split Compare overlays (`blockHeatMesh` / `awakeColumnMesh`) ONCE when Split Compare is toggled or metric changes. */
@@ -2719,6 +3036,7 @@ export function createCityArchitecture(
     blockHeatMesh.visible = view === "policies" || view === "awake";
     awakeColumnMesh.visible = view === "awake";
     const isWhiteout = view !== "city";
+    setPastoralVisible(!isWhiteout);
     for (const pool of pools.values()) {
       if (WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key)) {
         pool.setWhiteoutHidden(isWhiteout);
@@ -3318,6 +3636,152 @@ export function createCityArchitecture(
           phase: c + r,
         });
       }
+    }
+
+    // 1d. Round 34 (Opus P2 #4b): Mediterranean Pastoral River-Valley Hinterland (<= 5 Instanced Draw Calls!)
+    // Strictly OUTSIDE active city footprint, roads, river & aqueduct corridors -> turns bare outer green valley into a pastoral Mediterranean landscape!
+    {
+      let wheatIdx = 0;
+      let plowedIdx = 0;
+      let wallIdx = 0;
+      let cypIdx = 0;
+      let farmIdx = 0;
+      const innerR = Math.max(122, graph.cityExtentRadius + 22);
+      const outerR = Math.max(innerR + 135, flatRadius + 42);
+      const pastoralCenters: Array<{ x: number; z: number; r: number }> = [];
+      const isClearPastoralSpot = (px: number, pz: number, clearance: number): boolean => {
+        if (isInRiver(px, pz, clearance + 13.5)) return false;
+        if (hitsAqueductLine(px, pz, clearance + 12.0)) return false;
+        if (Math.hypot(px, pz) < innerR) return false;
+        const ty = sampleValleyHeight(px, pz, flatRadius);
+        if (ty > 11.0) return false;
+        // Keep clear of the 4 regional horizon highway corridors (E/W z≈15±26, N/S east riverbank)
+        const riverEast = riverCenterX(pz) + riverHalfWidth(pz) + 14;
+        if (Math.abs(px - riverEast) < clearance + 9.5) return false;
+        if (Math.abs(px) > innerR * 0.85 && Math.abs(pz - 16) < clearance + 12.0) return false;
+        for (let i = 0; i < farmCenters.length; i++) {
+          const fc = farmCenters[i]!;
+          if ((px - fc.x) ** 2 + (pz - fc.z) ** 2 < (fc.r + clearance + 6.0) ** 2) return false;
+        }
+        for (let i = 0; i < pastoralCenters.length; i++) {
+          const pc = pastoralCenters[i]!;
+          if ((px - pc.x) ** 2 + (pz - pc.z) ** 2 < (pc.r + clearance) ** 2) return false;
+        }
+        return true;
+      };
+
+      const plotRings = [innerR + 16, innerR + 54, innerR + 94, outerR - 14];
+      let pSeed = 101;
+      for (let ri = 0; ri < plotRings.length; ri++) {
+        const ringR = plotRings[ri]!;
+        const countOnRing = 24 + ri * 8;
+        for (let k = 0; k < countOnRing; k++) {
+          pSeed++;
+          if (wheatIdx >= MAX_PASTORAL_WHEAT && plowedIdx >= MAX_PASTORAL_PLOWED) break;
+          const ang = (k / countOnRing) * Math.PI * 2 + ri * 0.37 + (hash01(pSeed * 17) - 0.5) * 0.14;
+          const dist = ringR + (hash01(pSeed * 23) - 0.5) * 18;
+          const cx = Math.cos(ang) * dist;
+          const cz = Math.sin(ang) * dist;
+          const pw = 18 + hash01(pSeed * 31) * 18;
+          const pd = 14 + hash01(pSeed * 37) * 14;
+          const boundR = Math.hypot(pw, pd) * 0.52 + 2.5;
+          if (!isClearPastoralSpot(cx, cz, boundR)) continue;
+
+          const ty = sampleValleyHeight(cx, cz, flatRadius);
+          const yaw = Math.floor(hash01(pSeed * 43) * 4) * (Math.PI * 0.25) + (hash01(pSeed * 47) - 0.5) * 0.24;
+          pastoralCenters.push({ x: cx, z: cz, r: boundR });
+
+          const kindRoll = hash01(pSeed * 53);
+          if (kindRoll < 0.44 && wheatIdx < MAX_PASTORAL_WHEAT) {
+            // Golden wheat harvest plot
+            _pos.set(cx, ty + 0.03, cz);
+            _quat.setFromAxisAngle(_up, yaw);
+            _scale.set(pw, 1.0, pd);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralWheatMesh.setMatrixAt(wheatIdx, _mat4);
+            _col.setHex(kindRoll < 0.22 ? 0xd9bf5e : 0xcab050);
+            pastoralWheatMesh.setColorAt(wheatIdx, _col);
+            wheatIdx++;
+          } else if (plowedIdx < MAX_PASTORAL_PLOWED) {
+            // Alternating warm ochre plowed strips & sage terraced olive/vineyard orchards
+            _pos.set(cx, ty + 0.03, cz);
+            _quat.setFromAxisAngle(_up, yaw);
+            _scale.set(pw, 1.0, pd);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralPlowedMesh.setMatrixAt(plowedIdx, _mat4);
+            const isOrchard = kindRoll > 0.72;
+            _col.setHex(isOrchard ? (pSeed % 2 === 0 ? 0x678349 : 0x738e53) : (pSeed % 2 === 0 ? 0xa98854 : 0x9b7c4a));
+            pastoralPlowedMesh.setColorAt(plowedIdx, _col);
+            plowedIdx++;
+          }
+
+          // Low Mediterranean dry-stone field boundary walls along two adjoining sides
+          const cos = Math.cos(yaw);
+          const sin = Math.sin(yaw);
+          if (wallIdx < MAX_PASTORAL_WALLS) {
+            const wx = cx - sin * (pd * 0.5 + 0.45);
+            const wz = cz + cos * (pd * 0.5 + 0.45);
+            _pos.set(wx, sampleValleyHeight(wx, wz, flatRadius) + 0.02, wz);
+            _quat.setFromAxisAngle(_up, yaw);
+            _scale.set(pw + 0.6, 1.0, 1.0);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
+          }
+          if (wallIdx < MAX_PASTORAL_WALLS && pSeed % 2 === 0) {
+            const wx2 = cx + cos * (pw * 0.5 + 0.45);
+            const wz2 = cz + sin * (pw * 0.5 + 0.45);
+            _pos.set(wx2, sampleValleyHeight(wx2, wz2, flatRadius) + 0.02, wz2);
+            _quat.setFromAxisAngle(_up, yaw + Math.PI * 0.5);
+            _scale.set(pd + 0.6, 1.0, 1.0);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
+          }
+
+          // Cypress windbreak rows tucked cleanly along field borders
+          if (cypIdx + 3 <= MAX_PASTORAL_CYPRESS && pSeed % 2 === 0) {
+            const rowCount = 2 + (pSeed % 3);
+            for (let t = 0; t < rowCount && cypIdx < MAX_PASTORAL_CYPRESS; t++) {
+              const along = ((t / Math.max(1, rowCount - 1)) - 0.5) * (pw * 0.78);
+              const tx = cx + cos * along + sin * (pd * 0.5 + 1.8);
+              const tz = cz + sin * along - cos * (pd * 0.5 + 1.8);
+              if (isInRiver(tx, tz, 11.0)) continue;
+              const ts = 1.65 + hash01(pSeed * 61 + t * 13) * 0.95;
+              _pos.set(tx, Math.max(0, sampleValleyHeight(tx, tz, flatRadius) - 0.1), tz);
+              _quat.setFromAxisAngle(_up, hash01(pSeed * 67 + t) * Math.PI * 2);
+              _scale.set(ts, ts * 1.12, ts);
+              _mat4.compose(_pos, _quat, _scale);
+              pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
+            }
+          }
+
+          // Occasional tiny hillside stone farmstead cottage nestled beside a cypress grove
+          if (farmIdx < MAX_PASTORAL_FARMS && pSeed % 5 === 0) {
+            const fx = cx - cos * (pw * 0.5 + 4.2);
+            const fz = cz - sin * (pw * 0.5 + 4.2);
+            if (!isInRiver(fx, fz, 12.0) && !hitsAqueductLine(fx, fz, 12.0)) {
+              const fs = 1.18 + hash01(pSeed * 79) * 0.36;
+              _pos.set(fx, Math.max(0, sampleValleyHeight(fx, fz, flatRadius) - 0.05), fz);
+              _quat.setFromAxisAngle(_up, yaw);
+              _scale.set(fs, fs, fs);
+              _mat4.compose(_pos, _quat, _scale);
+              pastoralFarmMesh.setMatrixAt(farmIdx++, _mat4);
+            }
+          }
+        }
+      }
+
+      pastoralWheatMesh.count = wheatIdx;
+      pastoralWheatMesh.instanceMatrix.needsUpdate = true;
+      if (pastoralWheatMesh.instanceColor) pastoralWheatMesh.instanceColor.needsUpdate = true;
+      pastoralPlowedMesh.count = plowedIdx;
+      pastoralPlowedMesh.instanceMatrix.needsUpdate = true;
+      if (pastoralPlowedMesh.instanceColor) pastoralPlowedMesh.instanceColor.needsUpdate = true;
+      pastoralWallMesh.count = wallIdx;
+      pastoralWallMesh.instanceMatrix.needsUpdate = true;
+      pastoralCypressMesh.count = cypIdx;
+      pastoralCypressMesh.instanceMatrix.needsUpdate = true;
+      pastoralFarmMesh.count = farmIdx;
+      pastoralFarmMesh.instanceMatrix.needsUpdate = true;
     }
 
     // 2. Arched Stone River Bridges + Solid Submerged Limestone Pier Footings (`y = -1.8 -> +0.2` into sunken river!)
@@ -5329,8 +5793,54 @@ export function createCityArchitecture(
     agentBeamMesh.instanceMatrix.needsUpdate = true;
     if (agentBeamMesh.instanceColor) agentBeamMesh.instanceColor.needsUpdate = true;
 
-    // Populate Act II Autonomous Machine Era flat ground plaza light pools (scaled progressively with `scoreMultiplier` + `progress`!)
+    // Collect Act II Monumental Output Ring Crowns (Castle + top Ziggurats/Citadels/Guild Halls) & Rising Hearth Mote Anchors!
+    act2CrownTargets.length = 0;
+    act2MoteAnchors.length = 0;
+    const castleAnchor = graph.nodes[0];
+    if (castleAnchor) {
+      const castleTopY = useCastleL3 ? 25.8 : 16.5;
+      act2CrownTargets.push({
+        x: castleAnchor.x,
+        y: castleTopY,
+        z: castleCenterZ,
+        outerRadius: 9.8,
+        innerRadius: 6.8,
+        phase: 0,
+        isCastle: true,
+      });
+      act2MoteAnchors.push({ x: castleAnchor.x, y: 3.2, z: castleCenterZ, radius: 10.5, phase: 0 });
+    }
+    const landmarkPools = ["apexZiggurat", "citadelGuild", "citadelWorkshop", "megaGuild", "guildHallL3", "guildHallL2"];
+    const crownedSeats = new Set<number>();
+    for (let li = 0; li < landmarkPools.length && act2CrownTargets.length < MAX_ACT2_RINGS; li++) {
+      const lp = pools.get(landmarkPools[li]!);
+      if (!lp) continue;
+      const topH = lp.bundle.bounds.height;
+      const rad = Math.max(lp.bundle.bounds.width, lp.bundle.bounds.depth) * 0.56;
+      for (let ei = 0; ei < lp.entries.length && act2CrownTargets.length < MAX_ACT2_RINGS; ei++) {
+        const e = lp.entries[ei]!;
+        if (e.seatIndex >= 0 && crownedSeats.has(e.seatIndex)) continue;
+        if (e.seatIndex >= 0) crownedSeats.add(e.seatIndex);
+        act2CrownTargets.push({
+          x: e.x,
+          y: e.y + topH * e.sy + 1.8,
+          z: e.z,
+          outerRadius: Math.max(4.6, Math.min(8.2, rad * e.sx * 1.18)),
+          innerRadius: Math.max(3.2, Math.min(5.8, rad * e.sx * 0.84)),
+          phase: act2CrownTargets.length * 0.85,
+          isCastle: false,
+        });
+      }
+    }
+    for (let ai = 0; ai < frame.agents.length; ai++) {
+      const n = graph.nodes[ai + 1];
+      if (!n) continue;
+      act2MoteAnchors.push({ x: n.x, y: 2.2, z: n.z, radius: 8.5, phase: (ai + 1) * 1.17 });
+    }
+
+    // Populate Act II Autonomous Machine Era flat ground plaza light pools + monumental rings/motes/barges!
     syncMachineGlowMatrices(graph, frame, machineEraVisual.progress, machineEraVisual.gainRatio, machineEraVisual.scoreMultiplier);
+    updateAct2Spectacle(lastAnimClockSec);
 
     // REAL INDEPENDENT POST-REBUILD AUDIT: scan EVERY rendered lot across ALL pools against `prevPlacedLotKeys`, `prevLotPositions` & `prevCoordToSlot` BEFORE overwriting them!
     const renderedLotAudit: RisingLotAuditEntry[] = [];
@@ -5452,6 +5962,147 @@ export function createCityArchitecture(
     return Math.max(1, Math.round(total / Math.max(1, renderedBuildingStructures)));
   }
 
+  function act2MultParams() {
+    const p = Math.max(0, Math.min(1, machineEraVisual.progress));
+    const mult = Math.max(
+      1,
+      Number.isFinite(machineEraVisual.scoreMultiplier) ? (machineEraVisual.scoreMultiplier as number) : 1 + p * 36,
+    );
+    const multT = Math.max(0, Math.min(1, Math.log10(Math.max(1, mult)) / 2.2));
+    const isCold =
+      machineEraVisual.regime === "stalled" ||
+      machineEraVisual.regime === "decelerating" ||
+      machineEraVisual.regime === "reversal" ||
+      machineEraVisual.regime === "incomplete" ||
+      machineEraVisual.regime === "undefined";
+    const isLate = !isCold && p > 0.65;
+    return { p, mult, multT, isCold, isLate };
+  }
+
+  function syncAct2SpectacleVisibility() {
+    const show = machineEraVisual.active && activeView === "city";
+    const { multT, isCold } = act2MultParams();
+    act2RingOuterMesh.visible = show && act2CrownTargets.length > 0;
+    // Inner counter-rotating celestial ring unlocks once multiplier scales beyond early baseline (and stays subdued when stalled)
+    act2RingInnerMesh.visible = show && act2CrownTargets.length > 0 && (!isCold || multT > 0.32);
+    act2MoteMesh.visible = show && act2MoteAnchors.length > 0;
+    const showBarges = show && currentAltitude < 185;
+    if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showBarges && act2BargeBodyMesh.count > 0;
+    if (act2BargeRoofMesh) act2BargeRoofMesh.visible = showBarges && act2BargeRoofMesh.count > 0;
+  }
+
+  function updateAct2Spectacle(elapsedSec: number) {
+    const show = machineEraVisual.active && activeView === "city";
+    if (!show) {
+      act2RingOuterMesh.visible = false;
+      act2RingInnerMesh.visible = false;
+      act2MoteMesh.visible = false;
+      if (act2BargeBodyMesh) act2BargeBodyMesh.visible = false;
+      if (act2BargeRoofMesh) act2BargeRoofMesh.visible = false;
+      return;
+    }
+
+    const { multT, isCold, isLate } = act2MultParams();
+    const ringScale = isCold ? 0.78 + 0.14 * multT : 0.84 + 0.36 * multT;
+    const spinSpeed = isCold ? 0.18 : isLate ? 0.58 + 0.65 * multT : 0.36 + 0.48 * multT;
+    // Scale crowned landmark count cleanly with multiplier (stalled: Castle + top 3; D250: up to 10; D400: all up to 16!)
+    const activeRingCount = Math.min(
+      act2CrownTargets.length,
+      isCold ? Math.min(4, act2CrownTargets.length) : Math.max(4, Math.round(4 + multT * 12)),
+    );
+
+    act2RingOuterMat.color.setHex(isCold ? 0xd9822b : isLate ? 0xf6c95e : 0xf4bc4b);
+    act2RingOuterMat.opacity = isCold ? 0.38 + 0.14 * multT : isLate ? 0.68 + 0.24 * multT : 0.52 + 0.26 * multT;
+    act2RingInnerMat.color.setHex(isCold ? 0xf59e0b : isLate ? 0x22f3d0 : 0x56f0c8);
+    act2RingInnerMat.opacity = isCold ? 0.24 : isLate ? 0.66 + 0.26 * multT : 0.44 + 0.28 * multT;
+
+    for (let i = 0; i < activeRingCount; i++) {
+      const c = act2CrownTargets[i]!;
+      const bob = Math.sin(elapsedSec * (isCold ? 1.0 : 1.9) + c.phase) * 0.32;
+      const rOut = c.outerRadius * ringScale;
+      _pos.set(c.x, c.y + bob, c.z);
+      _quat.setFromAxisAngle(_up, elapsedSec * spinSpeed + c.phase);
+      _scale.set(rOut, 1.0 + 0.35 * multT, rOut);
+      _mat4.compose(_pos, _quat, _scale);
+      act2RingOuterMesh.setMatrixAt(i, _mat4);
+
+      const rIn = c.innerRadius * ringScale;
+      _pos.set(c.x, c.y + 1.05 - bob * 0.7, c.z);
+      _quat.setFromAxisAngle(_up, -elapsedSec * spinSpeed * 1.35 + c.phase * 1.4);
+      _scale.set(rIn, 1.0 + 0.25 * multT, rIn);
+      _mat4.compose(_pos, _quat, _scale);
+      act2RingInnerMesh.setMatrixAt(i, _mat4);
+    }
+    act2RingOuterMesh.count = activeRingCount;
+    act2RingOuterMesh.instanceMatrix.needsUpdate = true;
+    act2RingInnerMesh.count = !isCold || multT > 0.32 ? activeRingCount : 0;
+    act2RingInnerMesh.instanceMatrix.needsUpdate = true;
+
+    // Lightweight instanced warm hearth/spark output motes rising gently above active workshop/guild plazas!
+    if (act2MoteAnchors.length > 0) {
+      const moteCount = Math.min(
+        MAX_ACT2_MOTES,
+        isCold ? 28 : Math.max(44, Math.round(40 + multT * 80)),
+      );
+      const riseSpeed = isCold ? 0.08 : isLate ? 0.22 + 0.16 * multT : 0.16 + 0.12 * multT;
+      const maxRise = isCold ? 9.5 : 14.5 + 8.0 * multT;
+      act2MoteMat.color.setHex(isCold ? 0xe07b2e : isLate ? 0xffe278 : 0xffcb5c);
+      act2MoteMat.opacity = isCold ? 0.36 : isLate ? 0.72 + 0.20 * multT : 0.56 + 0.22 * multT;
+      for (let i = 0; i < moteCount; i++) {
+        const anchor = act2MoteAnchors[i % act2MoteAnchors.length]!;
+        const seed = i * 0.61803398875 + anchor.phase;
+        const frac = ((seed + elapsedSec * riseSpeed) % 1 + 1) % 1;
+        const swirlAng = seed * 6.283 + elapsedSec * (isCold ? 0.45 : 0.95);
+        const rad = anchor.radius * (0.22 + 0.62 * hash01(i * 37 + 11)) * (1.0 - frac * 0.28);
+        const mx = anchor.x + Math.cos(swirlAng) * rad;
+        const mz = anchor.z + Math.sin(swirlAng) * rad;
+        const my = anchor.y + frac * maxRise;
+        const envelope = Math.sin(frac * Math.PI);
+        const ms = (isCold ? 0.58 : 0.78 + 0.52 * multT) * Math.max(0.15, envelope);
+        _pos.set(mx, my, mz);
+        _quat.setFromAxisAngle(_up, swirlAng);
+        _scale.set(ms, ms * 1.25, ms);
+        _mat4.compose(_pos, _quat, _scale);
+        act2MoteMesh.setMatrixAt(i, _mat4);
+      }
+      act2MoteMesh.count = moteCount;
+      act2MoteMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Score-scaled Act II autonomous river cargo barge surge gliding cleanly along the river channel!
+    if (act2BargeBodyMesh) {
+      const bargeCount = Math.min(
+        MAX_ACT2_BARGES,
+        isCold ? 2 : Math.max(4, Math.round(3 + multT * 5)),
+      );
+      const bargeSpeed = isCold ? 1.8 : isLate ? 5.6 + 3.2 * multT : 3.8 + 2.4 * multT;
+      for (let i = 0; i < bargeCount; i++) {
+        const dir = i % 2 === 0 ? 1 : -1;
+        const span = 180;
+        const raw = ((i * 29.3 + elapsedSec * bargeSpeed * dir) % span + span) % span;
+        const bz = raw - 90;
+        const laneOff = dir * Math.min(4.2, riverHalfWidth(bz) * 0.34);
+        const bx = riverCenterX(bz) + laneOff;
+        const tangentX = (riverCenterX(bz + 3) - riverCenterX(bz - 3)) / 6;
+        const bYaw = Math.atan2(tangentX, 1) + (dir > 0 ? 0 : Math.PI);
+        _pos.set(bx, -0.82, bz);
+        _quat.setFromAxisAngle(_up, bYaw);
+        _scale.set(1.06, 1.06, 1.06);
+        _mat4.compose(_pos, _quat, _scale);
+        act2BargeBodyMesh.setMatrixAt(i, _mat4);
+        if (act2BargeRoofMesh) act2BargeRoofMesh.setMatrixAt(i, _mat4);
+      }
+      act2BargeBodyMesh.count = bargeCount;
+      act2BargeBodyMesh.instanceMatrix.needsUpdate = true;
+      if (act2BargeRoofMesh) {
+        act2BargeRoofMesh.count = bargeCount;
+        act2BargeRoofMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    syncAct2SpectacleVisibility();
+  }
+
   function setMachineEraVisual(visual: MachineEraVisualState) {
     const wasActive = machineEraVisual.active;
     machineEraVisual = { ...visual };
@@ -5484,6 +6135,7 @@ export function createCityArchitecture(
       machineGlowMat.opacity = 0;
       twilightPoolMat.opacity = 0;
     }
+    updateAct2Spectacle(lastAnimClockSec);
   }
 
   function setSelectedBuilding(building: SelectedBuilding | null) {
@@ -5576,6 +6228,7 @@ export function createCityArchitecture(
       twilightPoolMat.opacity =
         (isCold ? 0.22 + 0.12 * multT : isLate ? 0.30 + 0.36 * multT : 0.22 + 0.26 * multT) +
         wave * (isCold ? 0.02 : 0.05);
+      updateAct2Spectacle(elapsedSec);
     }
 
     // 1. Smooth 0.65s day-advance spring-rise on newly built/upgraded buildings (ZERO CPU once settled!)
@@ -5663,6 +6316,20 @@ export function createCityArchitecture(
     coolRadialGlowTex?.dispose();
     radialGlowTex?.dispose();
     horizonHighwaysGeo.dispose();
+    act2RingOuterGeo.dispose();
+    act2RingOuterMat.dispose();
+    act2RingInnerGeo.dispose();
+    act2RingInnerMat.dispose();
+    act2MoteGeo.dispose();
+    act2MoteMat.dispose();
+    pastoralWheatGeo.dispose();
+    pastoralWheatMat.dispose();
+    pastoralPlowedGeo.dispose();
+    pastoralPlowedMat.dispose();
+    pastoralWallGeo.dispose();
+    pastoralWallMat.dispose();
+    pastoralCypressGeo?.dispose();
+    pastoralFarmGeo.dispose();
     for (const pool of pools.values()) pool.disposeLod();
     for (const good of PRODUCER_GOODS) producerMats[good].dispose();
   }
@@ -5674,6 +6341,7 @@ export function createCityArchitecture(
     prepareSplitOverlay,
     setSplitOverlayHalf,
     setLodAltitude: applyLodVisibility,
+    setCameraFocus,
     getLodStats,
     setShowAgentPawns,
     setTradeProducerGood,

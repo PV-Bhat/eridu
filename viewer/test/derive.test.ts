@@ -1991,4 +1991,141 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(archMismatch.scoreText).toBe("525M");
     expect(archMismatch.badgeLabel).toBe("Mismatch");
   });
+
+  it("ROUND 34 DUAL SHIP: 100% identical server vs browser classifier on all 3 Sol boundary cases, exact ±1 baseline & 0.0015 accel tolerance, HTTP-500 Archive/Findings failure propagation & Day 68 unverified provenance", async () => {
+    const comparePaths = async (
+      name: string,
+      rawPayload: { to: number; series: Record<string, number> },
+      expectedD100Score: number,
+    ) => {
+      const server = classifyAfterlifeSeries(name, rawPayload, { expectedD100Score, expectedTargetDay: 400 })!;
+      const rechecked = applyExpectedD100Baseline(
+        classifyAfterlifeSeries(name, rawPayload)! as unknown as ResearchDayFrame["afterlife"] & {
+          contiguous?: boolean;
+          valid?: boolean;
+          malformedReason?: string;
+        },
+        expectedD100Score,
+        400,
+      );
+      const origFetch = globalThis.fetch;
+      let browserRes: Awaited<ReturnType<typeof loadRunAfterlifeResult>>;
+      try {
+        clearAfterlifeCache(name);
+        globalThis.fetch = (async () =>
+          new Response(JSON.stringify(rawPayload), { status: 200 })) as typeof fetch;
+        browserRes = await loadRunAfterlifeResult(name, { expectedD100Score, expectedTargetDay: 400 });
+      } finally {
+        clearAfterlifeCache(name);
+        globalThis.fetch = origFetch;
+      }
+      expect(browserRes.status).toBe("ok");
+      const browser = browserRes.series as unknown as typeof server;
+      for (const candidate of [rechecked as unknown as typeof server, browser]) {
+        expect(candidate.valid).toBe(server.valid);
+        expect(candidate.contiguous).toBe(server.contiguous);
+        expect(candidate.targetDay).toBe(server.targetDay);
+        expect(candidate.lastDay).toBe(server.lastDay);
+        expect(candidate.regime).toBe(server.regime);
+        expect(candidate.stallVerified).toBe(server.stallVerified);
+        expect(candidate.accelRatio).toBe(server.accelRatio);
+        expect(candidate.malformedReason).toBe(server.malformedReason);
+      }
+      return server;
+    };
+
+    // Boundary 1: Declared `to: 450`, contiguous growth `100..400`
+    const s1Raw: Record<string, number> = {};
+    for (let d = 100; d <= 400; d++) s1Raw[String(d)] = 100_000 + (d - 100) * 5_000;
+    const b1 = await comparePaths("r34-to450-end400", { to: 450, series: s1Raw }, 100_000);
+    expect(b1.valid).toBe(true);
+    expect(b1.targetDay).toBe(400);
+    expect(b1.regime).toBe("linear");
+
+    // Boundary 2: Declared `to: 110`, 10 flat days ending at D110 (`100..110`)
+    const s2Raw: Record<string, number> = { "100": 50_000 };
+    for (let d = 101; d <= 110; d++) s2Raw[String(d)] = 50_000 + (d - 100) * 10; // +0.02%/day -> 10 consecutive flat days at D110
+    const b2 = await comparePaths("r34-to110-flat10", { to: 110, series: s2Raw }, 50_000);
+    expect(b2.valid).toBe(true);
+    expect(b2.stallVerified).toBe(true);
+    expect(b2.regime).toBe("stalled");
+    expect(b2.targetDay).toBe(400);
+
+    // Boundary 3: Declared `to: 400`, low fractional scores strictly above `0.1%/day` (`10.00, 10.02, 10.04, ...`)
+    const s3Raw: Record<string, number> = {};
+    for (let d = 100; d <= 400; d++) s3Raw[String(d)] = Number((10 + (d - 100) * 0.02).toFixed(4));
+    const b3 = await comparePaths("r34-fractional-low", { to: 400, series: s3Raw }, 10);
+    expect(b3.valid).toBe(true);
+    expect(b3.regime).toBe("linear");
+    expect(b3.malformedReason).toBeUndefined();
+
+    // 2. Exact ±1 Day 100 baseline tolerance & 0.0015 accelDrift tolerance
+    const driftBy2 = classifyAfterlifeSeries(
+      "r34-d100-drift2",
+      { to: 400, series: s1Raw },
+      { expectedD100Score: 100_002, expectedTargetDay: 400 },
+    )!;
+    expect(driftBy2.valid).toBe(false);
+    expect(driftBy2.malformedReason).toBe("d100_baseline_mismatch");
+    const driftBy1 = classifyAfterlifeSeries(
+      "r34-d100-drift1",
+      { to: 400, series: s1Raw },
+      { expectedD100Score: 100_001, expectedTargetDay: 400 },
+    )!;
+    expect(driftBy1.valid).toBe(true);
+
+    const astraRun = enrichRunOption({
+      id: "runs/astra-castle-n20-01/export",
+      name: "astra-castle-n20-01",
+      kind: "real",
+      agents: 20,
+      days: 100,
+      status: "complete",
+      modelId: "gpt-6.2-astra",
+      finalScore: 100_000,
+      afterlifeLastDay: 400,
+      afterlifeLastScore: b1.lastScore,
+      afterlifeEarlyGain: b1.earlyMeanGain,
+      afterlifeLateGain: b1.lateMeanGain,
+      afterlifeAccel: 1.003, // 0.003 drift vs b1.accelRatio (1.000) -> caught by 0.0015 tolerance!
+      afterlifeRegime: "linear",
+    });
+    expect(resolvePublishedContinuationSummary(astraRun, b1).catalogMismatch).toBe(true);
+
+    // 3. Sol P1 #2: HTTP 500 continuation load failure propagates into Archive, Fig. 2, Fig. 3, CSV & JSON (NEVER stale 519M!)
+    const failedMap = new Map([[astraRun.name, "HTTP 500 loading continuation"]]);
+    const archFailed = resolveArchiveRunDisplay(astraRun, null, failedMap.get(astraRun.name));
+    expect(archFailed.loadFailed).toBe(true);
+    expect(archFailed.scoreText).toBe("—");
+    expect(archFailed.badgeLabel).toBe("Load failed");
+    const fig3Failed = computeFig3RegimeData([astraRun], undefined, failedMap);
+    expect(fig3Failed.plotted).toHaveLength(0);
+    expect(fig3Failed.excluded).toHaveLength(1);
+    expect(fig3Failed.excluded[0]!.badge).toBe("Load failed");
+    expect(selectFig2RepresentativeRuns([astraRun], undefined, failedMap)).toHaveLength(0);
+    const csvFailed = buildFindingsCsvRow(astraRun, undefined, null, failedMap.get(astraRun.name));
+    expect(csvFailed).toContain(",load_error,false,load_error");
+    expect(csvFailed).not.toContain(String(b1.lastScore));
+    const jsonFailed = buildFindingsJsonRecord(astraRun, undefined, null, failedMap.get(astraRun.name));
+    expect(jsonFailed.afterlifeLastScore).toBeNull();
+    expect(jsonFailed.afterlifeRegime).toBe("load_error");
+    expect(jsonFailed.exclusionReason).toBe("load_error");
+
+    // 4. Opus P2 #1: Provenance at Day 68 with catalog unavailable (no `day100Score`) NEVER uses Day 68 `614k` as Day 100 baseline!
+    const provUnverifiedD68 = buildFullProvenanceText({
+      runName: "astra-castle-n20-01",
+      title: "GPT-6.2 Astra · Castle",
+      labName: "OpenAI",
+      rawModel: "gpt-6.2-astra",
+      agents: 20,
+      days: 100,
+      day: 68,
+      score: 614_498,
+      afterlifeSeries: b1,
+    });
+    expect(provUnverifiedD68).toContain("Observed Day 68 Score: 614,498");
+    expect(provUnverifiedD68).toContain(`Afterlife D400: ${b1.lastScore.toLocaleString("en-US")} (Near-Linear)`);
+    expect(provUnverifiedD68).toContain("(Day 100 baseline unverified — catalog unavailable)");
+    expect(provUnverifiedD68).not.toContain("Invalid");
+  });
 });

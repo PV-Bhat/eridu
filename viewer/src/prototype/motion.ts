@@ -57,7 +57,7 @@ function commodityHexFor(good: string, fallback = 0xf59e0b): number {
   return fallback;
 }
 
-const MAX_CARTS = 52;
+const MAX_CARTS = 76;
 const MAX_GIFT_RIDERS = 36;
 const MAX_WALKERS = 160;
 const MAX_OVERLAY_SEGS = 4800;
@@ -852,9 +852,29 @@ export function createCityMotion(
   cartRingMesh.renderOrder = 15;
   group.add(cartRingMesh);
 
-  // Round 31/32 (Opus P1 #2 + P2 #5): Saturated Data-Driven Act II Arterial Trade-Flow Conduits (NormalBlending base ribbons + AdditiveBlending bright energy pulses!)
+  // Round 31/32/34 (Opus P1 #1): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
   const MAX_CONDUIT_SEGS = 360;
-  const MAX_CONDUIT_PULSES = 160;
+  const MAX_CONDUIT_PULSES = 280;
+  const convoyLanternGeo = new OctahedronGeometry(0.42, 0);
+  const convoyLanternMat = new MeshBasicMaterial({
+    color: 0xffd66b,
+    transparent: true,
+    opacity: 0.88,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const convoyLanternMesh = new InstancedMesh(convoyLanternGeo, convoyLanternMat, MAX_CARTS);
+  convoyLanternMesh.name = "Act2ConvoyLanterns";
+  convoyLanternMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  convoyLanternMesh.castShadow = false;
+  convoyLanternMesh.receiveShadow = false;
+  convoyLanternMesh.frustumCulled = false;
+  convoyLanternMesh.visible = false;
+  convoyLanternMesh.count = 0;
+  convoyLanternMesh.renderOrder = 13;
+  group.add(convoyLanternMesh);
+
   const conduitRibbonGeo = new PlaneGeometry(1.0, 1.0);
   conduitRibbonGeo.rotateX(-Math.PI / 2);
   const conduitRibbonMat = new MeshBasicMaterial({
@@ -1049,34 +1069,56 @@ export function createCityMotion(
       1,
       Number.isFinite(machineEraVisual.scoreMultiplier) ? (machineEraVisual.scoreMultiplier as number) : 1 + p * 36,
     );
-    // Universal cohort log-scale (`log10(1 + mult) / log10(201)`): scales cleanly across 1.8× Neon, 18.1× D250, 37.7× D400 & 189.3× N=3!
-    const multT = Math.max(0, Math.min(1, Math.log10(1 + mult) / Math.log10(201)));
+    // Score-scaled throughput factor (`log10(max(1, mult)) / 2.2` -> D105 ~0.12, D250 18x ~0.57, D400 38x ~0.72, N=3 189x ~1.00!)
+    const multT = Math.max(0, Math.min(1, Math.log10(Math.max(1, mult)) / 2.2));
+    const gainBoost = Math.max(0, Math.min(0.45, ((machineEraVisual.gainRatio ?? 1) - 0.85) * 0.32));
     const isCold =
       machineEraVisual.regime === "stalled" ||
       machineEraVisual.regime === "decelerating" ||
       machineEraVisual.regime === "reversal" ||
       machineEraVisual.regime === "incomplete" ||
       machineEraVisual.regime === "undefined";
-    return { p, mult, multT, isCold };
+    return { p, mult, multT, gainBoost, isCold };
+  }
+
+  function computeTargetFreightCap(frame: ResearchDayFrame): number {
+    const baseCap = frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : 38;
+    if (!machineEraVisual.active) return Math.min(MAX_CARTS, baseCap);
+    const { multT, isCold } = machineConduitParams();
+    if (isCold) {
+      // Stalled/decelerating Act II visibly throttles autonomous freight convoys down to ~22 slower amber carts!
+      return Math.min(MAX_CARTS, Math.max(16, Math.round(22 + multT * 4)));
+    }
+    // Active Act II freight surge driven directly by real scoreMultiplier (D100 ~38 -> D250 18x ~55 -> D400 38x ~62–66 -> N=3 189x ~68!)
+    return Math.min(MAX_CARTS - 4, Math.round(38 + multT * 30));
   }
 
   function syncMachineConduits(rebuildRibbons: boolean) {
     const show = machineEraVisual.active && conduitView === "city" && conduitSegs.length > 0;
     conduitRibbonMesh.visible = show;
     conduitPulseMesh.visible = show;
-    if (!show) return;
+    if (!show) {
+      convoyLanternMesh.visible = false;
+      return;
+    }
 
-    const { p, multT, isCold } = machineConduitParams();
+    const { p, multT, gainBoost, isCold } = machineConduitParams();
     const isLateStage = !isCold && p > 0.65;
-    const ribbonW = isCold ? 1.45 : isLateStage ? 1.60 + 1.10 * multT : 1.18 + 0.78 * multT;
-    const wave = Math.sin(conduitClock * (isCold ? 1.4 : isLateStage ? 3.2 : 2.3));
-    // Rich saturated NormalBlending conduits: amber-orange (`0xff8c38`, >=0.55 opacity) on Stalled Neon D163, sunset turquoise (`0x00c2b8`) at D250, vivid emerald-cyan (`0x00f5be`) at D400!
-    conduitRibbonMat.color.setHex(isCold ? 0xff8c38 : isLateStage ? 0x00f5be : 0x00c2b8);
+    const ribbonW = isCold
+      ? 1.38
+      : isLateStage
+        ? 1.65 + 1.15 * multT + 0.18 * gainBoost
+        : 1.24 + 0.86 * multT + 0.14 * gainBoost;
+    const wave = Math.sin(conduitClock * (isCold ? 1.3 : isLateStage ? 3.4 : 2.5));
+    // Regime-coded arterial conduits: amber standby (stalled), gold-emerald (active D250), radiant cyan-gold nocturnal arteries (D400)!
+    conduitRibbonMat.color.setHex(isCold ? 0xf59e0b : isLateStage ? 0x00f5be : 0x18d49c);
     conduitRibbonMat.opacity =
-      (isCold ? 0.56 + 0.14 * multT : isLateStage ? 0.68 + 0.20 * multT : 0.40 + 0.24 * multT) +
-      wave * (isCold ? 0.025 : 0.04);
-    conduitPulseMat.color.setHex(isCold ? 0xffb84d : isLateStage ? 0x90ffe8 : 0x68f7e8);
-    conduitPulseMat.opacity = isCold ? 0.74 + 0.12 * multT : isLateStage ? 0.86 + 0.12 * multT : 0.60 + 0.22 * multT;
+      (isCold ? 0.50 + 0.12 * multT : isLateStage ? 0.68 + 0.22 * multT : 0.44 + 0.28 * multT) +
+      wave * (isCold ? 0.025 : 0.045);
+    conduitPulseMat.color.setHex(isCold ? 0xffb84d : isLateStage ? 0x8efeff : 0xffe066);
+    conduitPulseMat.opacity = isCold ? 0.66 + 0.12 * multT : isLateStage ? 0.88 + 0.10 * multT : 0.68 + 0.24 * multT;
+    convoyLanternMat.color.setHex(isCold ? 0xf59e0b : isLateStage ? 0x78ffe8 : 0xffd066);
+    convoyLanternMat.opacity = isCold ? 0.58 : isLateStage ? 0.92 : 0.80;
 
     if (rebuildRibbons) {
       const n = Math.min(MAX_CONDUIT_SEGS, conduitSegs.length);
@@ -1092,18 +1134,29 @@ export function createCityMotion(
       conduitRibbonMesh.instanceMatrix.needsUpdate = true;
     }
 
-    const pulseSpeed = isCold ? 0.22 : isLateStage ? 0.55 + 0.85 * multT : 0.34 + 0.52 * multT;
-    const pulseLen = isCold ? 2.8 : isLateStage ? 3.6 + 2.6 * multT : 2.6 + 1.8 * multT;
-    const pulseW = isCold ? 1.55 : isLateStage ? 1.85 + 1.10 * multT : 1.35 + 0.75 * multT;
-    const pulseCount = Math.min(MAX_CONDUIT_PULSES, conduitSegs.length);
+    const pulseSpeed = isCold
+      ? 0.20
+      : isLateStage
+        ? 0.60 + 0.95 * multT + 0.35 * gainBoost
+        : 0.38 + 0.62 * multT + 0.22 * gainBoost;
+    const pulseLen = isCold ? 2.5 : isLateStage ? 3.8 + 2.8 * multT : 2.8 + 2.0 * multT;
+    const pulseW = isCold ? 1.48 : isLateStage ? 1.92 + 1.12 * multT : 1.44 + 0.82 * multT;
+    // Density of traveling light-packets/dashes visibly scales with scoreMultiplier (stalled ~0.35x -> D250 ~1.05x -> D400 ~1.65x)!
+    const densityMult = isCold ? 0.36 : isLateStage ? 1.18 + 0.58 * multT : 0.72 + 0.55 * multT;
+    const pulseCount = Math.min(
+      MAX_CONDUIT_PULSES,
+      Math.max(12, Math.round(conduitSegs.length * densityMult)),
+    );
     for (let i = 0; i < pulseCount; i++) {
       const s = conduitSegs[i % conduitSegs.length]!;
-      const phase = ((i * 0.61803398875 + conduitClock * pulseSpeed * (22 / Math.max(8, s.len))) % 1 + 1) % 1;
+      const lanePass = Math.floor(i / Math.max(1, conduitSegs.length));
+      const phase =
+        (((i * 0.61803398875 + lanePass * 0.47 + conduitClock * pulseSpeed * (22 / Math.max(8, s.len))) % 1) + 1) % 1;
       const px = s.ux + (s.vx - s.ux) * phase;
       const pz = s.uz + (s.vz - s.uz) * phase;
-      _pos.set(px, s.y + 0.12, pz);
+      _pos.set(px, s.y + 0.13, pz);
       _quat.setFromAxisAngle(_up, s.angle);
-      _scale.set(pulseW, 1.0, Math.min(pulseLen, s.len * 0.72));
+      _scale.set(pulseW, 1.0, Math.min(pulseLen, s.len * 0.68));
       _mat4.compose(_pos, _quat, _scale);
       conduitPulseMesh.setMatrixAt(i, _mat4);
     }
@@ -1111,9 +1164,20 @@ export function createCityMotion(
     conduitPulseMesh.instanceMatrix.needsUpdate = true;
   }
 
+  let lastAppliedFreightCap = -1;
+
   function setMachineEraVisual(visual: MachineEraVisualState) {
+    const wasActive = machineEraVisual.active;
     machineEraVisual = { ...visual };
     syncMachineConduits(true);
+    if (cachedGraph && cachedFrame) {
+      const nextCap = computeTargetFreightCap(cachedFrame);
+      if (wasActive !== visual.active || Math.abs(nextCap - lastAppliedFreightCap) >= 4) {
+        syncCartsForFrame(cachedGraph, cachedFrame, true);
+      } else {
+        syncCartMeshes();
+      }
+    }
   }
 
   /**
@@ -1122,9 +1186,9 @@ export function createCityMotion(
    *   - Routes peer-to-peer gift / inter-agent transfers (`fromSeat/toSeat` both agents) onto sleek `walkerHorseRider` couriers tinted per sender!
    *   - Guarantees load-time `>= MIN_CART_HEADWAY` spacing + 100% persistent in-flight completion across adjacent day ticks!
    */
-  function syncCartsForFrame(graph: CityRoadGraph, frame: ResearchDayFrame) {
+  function syncCartsForFrame(graph: CityRoadGraph, frame: ResearchDayFrame, forceRescale = false) {
     const sameRun = lastSourceId === frame.sourceId && lastAgentCount === frame.agentCount;
-    const isAdjacentAdvance = sameRun && frame.day === lastDay + 1;
+    const isAdjacentAdvance = !forceRescale && sameRun && frame.day === lastDay + 1;
 
     lastSourceId = frame.sourceId;
     lastAgentCount = frame.agentCount;
@@ -1151,15 +1215,15 @@ export function createCityMotion(
       else freightTrips.push(trip);
     }
 
-    // Dynamic era-aware freight cap: Day 9 (~10-14 wagons), Mid (~22-26), Day 68-100 (~34-38 wagons — ZERO Castle-gate conga jams!)
-    const targetFreightCap =
-      frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : Math.min(MAX_CARTS, 38);
+    // Dynamic era-aware freight cap: Act I (`14..38`), Act II scaled by real `scoreMultiplier` (`~22` stalled, `~55` D250, `~64-68` D400)!
+    const targetFreightCap = computeTargetFreightCap(frame);
+    lastAppliedFreightCap = targetFreightCap;
     const targetRiderCap =
       frame.totalBuildings < 120 ? 10 : frame.totalBuildings < 1000 ? 18 : Math.min(MAX_GIFT_RIDERS, 28);
 
     // Consolidate redundant same-route freight trips via round-robin across routes so all active districts & goods stay represented!
-    const selectBalancedTrips = (trips: readonly CartTrip[], cap: number): CartTrip[] => {
-      if (trips.length <= cap) return [...trips];
+    const selectBalancedTrips = (trips: readonly CartTrip[], cap: number, allowAct2Cycle = false): CartTrip[] => {
+      if (trips.length === 0) return [];
       const byRoute = new Map<string, CartTrip[]>();
       for (const t of trips) {
         const rk = `${t.fromSeat}->${t.toSeat}`;
@@ -1173,9 +1237,14 @@ export function createCityMotion(
       while (out.length < cap) {
         let added = false;
         for (let r = 0; r < routeLists.length && out.length < cap; r++) {
-          const item = routeLists[r]![round];
+          const list = routeLists[r]!;
+          const item = list[round];
           if (item) {
             out.push(item);
+            added = true;
+          } else if (allowAct2Cycle && list.length > 0) {
+            const base = list[round % list.length]!;
+            out.push({ ...base, id: `${base.id}-surge-${out.length}` });
             added = true;
           }
         }
@@ -1185,8 +1254,8 @@ export function createCityMotion(
       return out;
     };
 
-    const chosenFreight = selectBalancedTrips(freightTrips, targetFreightCap);
-    const chosenRiders = selectBalancedTrips(peerGiftTrips, targetRiderCap);
+    const chosenFreight = selectBalancedTrips(freightTrips, targetFreightCap, machineEraVisual.active);
+    const chosenRiders = selectBalancedTrips(peerGiftTrips, targetRiderCap, false);
 
     // Route real inter-agent signal couriers onto horseback riders when no peer gift carts fired today (100% real observer facts!)
     if (chosenRiders.length === 0 && frame.signalEdges.length > 0) {
@@ -1796,6 +1865,12 @@ export function createCityMotion(
 
     // Zero-alloc count reset across all 7 commodity pools
     for (const kind of ALL_CART_KINDS) _poolCounts.set(kind, 0);
+    const showLanterns =
+      machineEraVisual.active &&
+      conduitView === "city" &&
+      !analysisHideTraffic &&
+      currentAltitude < 175;
+    let lanternIdx = 0;
 
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
@@ -1834,12 +1909,25 @@ export function createCityMotion(
       }
       _poolCounts.set(c.cargoKind, idx + 1);
 
+      if (showLanterns && lanternIdx < MAX_CARTS) {
+        const lPulse = 0.88 + 0.16 * Math.sin(simClock * 6.0 + c.runtimeId * 1.3);
+        _pos.set(c.worldX, y + 1.52, c.worldZ);
+        _quat.identity();
+        _scale.set(lPulse, lPulse, lPulse);
+        _mat4.compose(_pos, _quat, _scale);
+        convoyLanternMesh.setMatrixAt(lanternIdx++, _mat4);
+      }
+
       if (isSel) {
         cartRingMesh.position.set(c.worldX, y + 0.14, c.worldZ);
         cartRingMesh.visible = true;
         foundSelected = true;
       }
     }
+
+    convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
+    convoyLanternMesh.count = lanternIdx;
+    if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
     if (!foundSelected) cartRingMesh.visible = false;
 
@@ -3082,7 +3170,12 @@ export function createCityMotion(
       if (pool.roof) pool.roof.visible = showWalkers;
     }
     syncContactShadows();
-    if (!showVehicles) cartRingMesh.visible = false;
+    if (!showVehicles) {
+      cartRingMesh.visible = false;
+      convoyLanternMesh.visible = false;
+    } else if (machineEraVisual.active && conduitView === "city") {
+      syncCartMeshes();
+    }
   }
 
   function setAnalysisTrafficHidden(hidden: boolean) {
@@ -3301,6 +3394,8 @@ export function createCityMotion(
     conduitRibbonMat.dispose();
     conduitPulseGeo.dispose();
     conduitPulseMat.dispose();
+    convoyLanternGeo.dispose();
+    convoyLanternMat.dispose();
   }
 
   void (null as unknown as Material);

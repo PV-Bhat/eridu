@@ -200,6 +200,17 @@ function attachEriduMiddleware(middlewares: {
   ) => void;
 }) {
   middlewares.use("/runs.json", createRunsJsonHandler());
+  middlewares.use("/corpus/eridu-v11-corpus.json", (_req, res) => {
+    const corpusPath = path.resolve(repo, "docs", "eridu-v11-corpus.json");
+    if (!fs.existsSync(corpusPath)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    fs.createReadStream(corpusPath).pipe(res);
+  });
   middlewares.use("/afterlife/", (req, res) => {
     const raw = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
     const runName = raw.replace(/\.json$/i, "");
@@ -243,6 +254,14 @@ export default defineConfig({
       },
       configurePreviewServer(server) {
         attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
+      },
+      writeBundle(options) {
+        const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
+        if (!fs.existsSync(corpusSrc)) return;
+        const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
+        const corpusDestDir = path.join(outDir, "corpus");
+        fs.mkdirSync(corpusDestDir, { recursive: true });
+        fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));
       },
     },
   ],

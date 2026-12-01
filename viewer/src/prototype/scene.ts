@@ -1414,7 +1414,7 @@ export function mountObservatoryScene(
       renderFrame();
       fpsAccum = 0;
       fpsFrames = 0;
-      currentFps = 60;
+      currentFps = 0;
       lastTs = performance.now();
     }
     emitProjectedLabels();

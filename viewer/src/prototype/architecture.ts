@@ -458,6 +458,8 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
 class AssetPool {
   readonly key: string;
   readonly bundle: AssetBundle;
+  readonly meshHalfX: number;
+  readonly meshHalfZ: number;
   readonly buckets: PoolBucket[];
   readonly streetBodyGeo: BufferGeometry | null;
   readonly streetRoofGeo: BufferGeometry | null;
@@ -503,6 +505,20 @@ class AssetPool {
   ) {
     this.key = key;
     this.bundle = bundle;
+    bundle.body.computeBoundingBox();
+    const bodyBB = bundle.body.boundingBox;
+    bundle.roof?.computeBoundingBox();
+    const roofBB = bundle.roof?.boundingBox ?? null;
+    this.meshHalfX = Math.max(
+      bundle.bounds.width * 0.5,
+      bodyBB ? Math.max(Math.abs(bodyBB.min.x), Math.abs(bodyBB.max.x)) : 0,
+      roofBB ? Math.max(Math.abs(roofBB.min.x), Math.abs(roofBB.max.x)) : 0,
+    );
+    this.meshHalfZ = Math.max(
+      bundle.bounds.depth * 0.5,
+      bodyBB ? Math.max(Math.abs(bodyBB.min.z), Math.abs(bodyBB.max.z)) : 0,
+      roofBB ? Math.max(Math.abs(roofBB.min.z), Math.abs(roofBB.max.z)) : 0,
+    );
     this.baseBodyMat = bodyMat;
     this.baseRoofMat = roofMat;
     this.producerHighlightMat = producerHighlightMat;
@@ -1719,6 +1735,20 @@ function roleDisplayName(role: BuildingRole, tierLabel: string): string {
     .join(" ");
 }
 
+/** Shader field-grid rotation angle (matches `mat2(cos(a), -sin(a), sin(a), cos(a))` in `materials.ts`). */
+export const PASTORAL_FIELD_SHADER_ANGLE = 0.314;
+/** Exact Three.js Y-rotation aligning local `+X = (cos(yaw), -sin(yaw))` with the shader's inverse painted field `+X` axis (`0.0°` error!). */
+export const PASTORAL_LANDMARK_YAW = -PASTORAL_FIELD_SHADER_ANGLE;
+
+export interface BuildingRoadFootprint {
+  poolKey: string;
+  x: number;
+  z: number;
+  yaw: number;
+  halfW: number;
+  halfD: number;
+}
+
 export interface CityArchitecture {
   group: Group;
   rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean;
@@ -1732,6 +1762,7 @@ export interface CityArchitecture {
   setTradeProducerGood(good: TradeProducerGood): void;
   getAgentPawnPositions(): Map<string, { x: number; y: number; z: number }>;
   getQuarterBlockPlacements(): ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; yaw: number }>;
+  getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint>;
   setSelectedBuilding(building: SelectedBuilding | null): void;
   pickBuilding(ray: Ray): SelectedBuilding | null;
   getSampleClickableBuilding(): SelectedBuilding | null;
@@ -2946,6 +2977,40 @@ export function createCityArchitecture(
     return placedQuarterBlocks;
   }
 
+  function getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint> {
+    const out: BuildingRoadFootprint[] = [];
+    for (const pool of pools.values()) {
+      if (
+        pool.key === "agentMeeple" ||
+        pool.key === "bridgeArch" ||
+        pool.key === "harbor" ||
+        pool.key === "riverBarge" ||
+        pool.key === "castle" ||
+        pool.key === "castleL3"
+      ) {
+        continue;
+      }
+      if (pool.key.startsWith("decorAqueduct") || pool.key.startsWith("macroAqueduct")) continue;
+      if (pool.lodCategory !== "building" && pool.lodCategory !== "landmark" && pool.lodCategory !== "macro_landmark") {
+        continue;
+      }
+      const hx = pool.meshHalfX;
+      const hz = pool.meshHalfZ;
+      for (let i = 0; i < pool.entries.length; i++) {
+        const e = pool.entries[i]!;
+        out.push({
+          poolKey: pool.key,
+          x: e.x,
+          z: e.z,
+          yaw: e.ry,
+          halfW: hx * e.sx,
+          halfD: hz * e.sz,
+        });
+      }
+    }
+    return out;
+  }
+
   function setPastoralVisible(show: boolean) {
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
@@ -3582,17 +3647,17 @@ export function createCityArchitecture(
       }
     }
 
-    // 1d. Round 37 (Opus P2-1): Sync terrain agricultural countryside boundary (`uCityRadius`) + place PURE Organic 3D Countryside Landmarks (2 Draw Calls — ZERO diagonal walls!)
+    // 1d. Round 38 (Sol P2 + Opus P2-2): Sync tight city perimeter (`uCityRadius`) + place PURE Organic 3D Countryside Landmarks with exact `0.0°` inverse shader yaw (`PASTORAL_LANDMARK_YAW = -0.314`)!
     const terrainCityRadiusUniform = (
       terrainMat.userData as { uCityRadius?: { value: number } } | undefined
     )?.uCityRadius;
     if (terrainCityRadiusUniform) {
-      terrainCityRadiusUniform.value = Math.max(102, graph.cityExtentRadius + 2);
+      terrainCityRadiusUniform.value = Math.max(86, graph.cityExtentRadius * 0.84);
     }
     {
       let cypIdx = 0;
       let farmIdx = 0;
-      const estateR = Math.max(124, Math.min(flatRadius + 22, graph.cityExtentRadius + 18));
+      const estateR = Math.max(120, Math.min(flatRadius + 22, graph.cityExtentRadius + 16));
 
       const isClearLandmarkSpot = (cx: number, cz: number, boundR: number): { ok: boolean; y: number } => {
         if (isInRiver(cx, cz, boundR + 11.0)) return { ok: false, y: 0 };
@@ -3619,8 +3684,8 @@ export function createCityArchitecture(
       // 14 distributed Mediterranean countryside villa hamlets & cypress/olive groves across the painted farmland valley!
       const riverNorthZ = -Math.max(142, graph.cityExtentRadius + 12);
       const riverSouthZ = Math.max(142, graph.cityExtentRadius + 12);
-      // Matches shader's ~18deg rotated field orientation using exact Three.js Y-rotation basis: +X -> (cos yaw, -sin yaw), +Z -> (sin yaw, cos yaw)!
-      const fieldYaw = 0.314;
+      // Exact inverse of `materials.ts` `mat2(cos(a), -sin(a), sin(a), cos(a))`: Three.js Y-rotation by `-0.314` maps local `+X` -> `(cos(0.314), +sin(0.314))` (`0.0°` error!)
+      const fieldYaw = PASTORAL_LANDMARK_YAW;
       const estateAnchors: readonly { x: number; z: number; yaw: number }[] = [
         { x: riverCenterX(riverNorthZ) - 52, z: riverNorthZ, yaw: fieldYaw },
         { x: riverCenterX(riverNorthZ - 34) - 86, z: riverNorthZ - 34, yaw: fieldYaw },
@@ -5775,6 +5840,164 @@ export function createCityArchitecture(
     syncMachineGlowMatrices(graph, frame, machineEraVisual.progress, machineEraVisual.gainRatio, machineEraVisual.scoreMultiplier);
     updateAct2Spectacle(lastAnimClockSec);
 
+    // Round 38 (Pruthvi's #1 Catch): Universal Exact 3D Mesh-Bounds-vs-Paved-Roads Clearance Enforcer!
+    // Guarantees EVERY placed building (across ALL growth tiers & pools) has ALL 4 rotated actual 3D mesh corners
+    // (body + roof bounding box) clearing EVERY paved road+curb OBB by >= 0.28u — preserving grand vertical `sy`!
+    {
+      const ROAD_CLEAR_PAD = 0.28;
+      const roadCircles = pavedRoadOBBs.map((ro) => ({
+        ro,
+        r: Math.hypot(ro.halfW, ro.halfD),
+      }));
+      const hitsAnyRoad = (
+        x: number,
+        z: number,
+        yaw: number,
+        halfW: number,
+        halfD: number,
+        pad: number,
+      ): OBB2D | null => {
+        const testOBB: OBB2D = { x, z, yaw, halfW, halfD };
+        const testR = Math.hypot(halfW + pad, halfD + pad);
+        for (let r = 0; r < roadCircles.length; r++) {
+          const rc = roadCircles[r]!;
+          const maxR = testR + rc.r;
+          const dx = x - rc.ro.x;
+          const dz = z - rc.ro.z;
+          if (dx * dx + dz * dz > maxR * maxR) continue;
+          if (obbsOverlap(testOBB, rc.ro, pad)) return rc.ro;
+        }
+        return null;
+      };
+      const isRoadCheckedBuildingPool = (pool: AssetPool): boolean => {
+        if (
+          pool.key === "agentMeeple" ||
+          pool.key === "bridgeArch" ||
+          pool.key === "harbor" ||
+          pool.key === "riverBarge" ||
+          pool.key === "castle" ||
+          pool.key === "castleL3"
+        ) {
+          return false;
+        }
+        if (pool.key.startsWith("decorAqueduct") || pool.key.startsWith("macroAqueduct")) return false;
+        if (pool.lodCategory === "building" || pool.lodCategory === "landmark" || pool.lodCategory === "macro_landmark") {
+          return true;
+        }
+        return false;
+      };
+
+      for (const pool of pools.values()) {
+        if (!isRoadCheckedBuildingPool(pool) || pool.entries.length === 0) continue;
+        const hx = pool.meshHalfX;
+        const hz = pool.meshHalfZ;
+        if (hx <= 0.01 || hz <= 0.01) continue;
+
+        const writeEntries: AssetEntry[] = [];
+        for (let ei = 0; ei < pool.entries.length; ei++) {
+          const e = pool.entries[ei]!;
+          const firstHit = hitsAnyRoad(e.x, e.z, e.ry, hx * e.sx, hz * e.sz, ROAD_CLEAR_PAD);
+          if (!firstHit) {
+            writeEntries.push(e);
+            continue;
+          }
+
+          // Step 1: Try clamping ONLY X or ONLY Z first (preserves building fullness along the parallel street axis & keeps `(x, z)` stationary for D80->81->82 determinism!)
+          const solveAxis = (clampX: boolean, clampZ: boolean): number => {
+            if (hitsAnyRoad(e.x, e.z, e.ry, clampX ? hx * e.sx * 0.32 : hx * e.sx, clampZ ? hz * e.sz * 0.32 : hz * e.sz, ROAD_CLEAR_PAD)) {
+              return -1;
+            }
+            let lo = 0.32;
+            let hi = 1.0;
+            for (let it = 0; it < 12; it++) {
+              const mid = (lo + hi) * 0.5;
+              const tw = clampX ? hx * e.sx * mid : hx * e.sx;
+              const td = clampZ ? hz * e.sz * mid : hz * e.sz;
+              if (hitsAnyRoad(e.x, e.z, e.ry, tw, td, ROAD_CLEAR_PAD)) hi = mid;
+              else lo = mid;
+            }
+            return lo;
+          };
+
+          const kX = solveAxis(true, false);
+          const kZ = solveAxis(false, true);
+          const kBoth = solveAxis(true, true);
+
+          let resolved = false;
+          if (kX >= 0.62 && kX >= kZ && kX >= kBoth) {
+            e.sx *= kX;
+            resolved = true;
+          } else if (kZ >= 0.62 && kZ >= kBoth) {
+            e.sz *= kZ;
+            resolved = true;
+          } else if (kBoth >= 0.52) {
+            e.sx *= kBoth;
+            e.sz *= kBoth;
+            resolved = true;
+          } else {
+            // Step 2: Lot center sits extremely close to or inside a curb -> gently shift inward away from road normal (or corner diagonal) up to 2.6u, then clamp!
+            const rCos = Math.cos(firstHit.yaw);
+            const rSin = Math.sin(firstHit.yaw);
+            const relX = (e.x - firstHit.x) * rCos - (e.z - firstHit.z) * rSin;
+            const pushSign = relX >= 0 ? 1 : -1;
+            const dirs: readonly [number, number][] = [
+              [rCos * pushSign, -rSin * pushSign],
+              [-rCos * pushSign, rSin * pushSign],
+              [rSin, rCos],
+              [-rSin, -rCos],
+            ];
+            outerShift: for (const step of [0.45, 0.90, 1.45, 2.10, 2.60]) {
+              for (let di = 0; di < dirs.length; di++) {
+                const [dx, dz] = dirs[di]!;
+                const cx = e.x + dx * step;
+                const cz = e.z + dz * step;
+                if (isInRiver(cx, cz, 2.5)) continue;
+                if (!hitsAnyRoad(cx, cz, e.ry, hx * e.sx, hz * e.sz, ROAD_CLEAR_PAD)) {
+                  e.x = cx;
+                  e.z = cz;
+                  resolved = true;
+                  break outerShift;
+                }
+                if (!hitsAnyRoad(cx, cz, e.ry, hx * e.sx * 0.50, hz * e.sz * 0.50, ROAD_CLEAR_PAD)) {
+                  let lo = 0.50;
+                  let hi = 1.0;
+                  for (let it = 0; it < 12; it++) {
+                    const mid = (lo + hi) * 0.5;
+                    if (hitsAnyRoad(cx, cz, e.ry, hx * e.sx * mid, hz * e.sz * mid, ROAD_CLEAR_PAD)) hi = mid;
+                    else lo = mid;
+                  }
+                  e.x = cx;
+                  e.z = cz;
+                  e.sx *= lo;
+                  e.sz *= lo;
+                  resolved = true;
+                  break outerShift;
+                }
+              }
+            }
+            if (!resolved && kBoth >= 0.32) {
+              e.sx *= kBoth;
+              e.sz *= kBoth;
+              resolved = true;
+            }
+          }
+
+          // If a lot is completely trapped inside a paved road intersection (no valid clear placement), prune it cleanly instead of clipping pavement!
+          if (!resolved) continue;
+
+          if (e.selectable) {
+            e.selectable.worldPos = [e.x, e.y, e.z];
+            e.selectable.footprintRadius = Math.max(hx * e.sx, hz * e.sz);
+          }
+          writeEntries.push(e);
+        }
+        if (writeEntries.length !== pool.entries.length) {
+          pool.entries.length = 0;
+          for (let wi = 0; wi < writeEntries.length; wi++) pool.entries.push(writeEntries[wi]!);
+        }
+      }
+    }
+
     // REAL INDEPENDENT POST-REBUILD AUDIT: scan EVERY rendered lot across ALL pools against `prevPlacedLotKeys`, `prevLotPositions` & `prevCoordToSlot` BEFORE overwriting them!
     const renderedLotAudit: RisingLotAuditEntry[] = [];
     const nextLotPositions = new Map<string, { x: number; z: number }>();
@@ -6286,6 +6509,7 @@ export function createCityArchitecture(
     setTradeProducerGood,
     getAgentPawnPositions,
     getQuarterBlockPlacements,
+    getBuildingRoadFootprints,
     setSelectedBuilding,
     pickBuilding,
     getSampleClickableBuilding,

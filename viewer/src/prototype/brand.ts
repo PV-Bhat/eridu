@@ -278,6 +278,11 @@ export function classifyAfterlifeSeries(
   // Sol P1-2 & R32: Strictly require contiguity + within declaredTargetDay + no D100 mismatch + no continuation past an earlier 10-day stop!
   const continuedPastStop = firstStallDay !== null && firstStallDay < lastDay;
   const stallVerified = contiguous && !exceedsTarget && !d100Mismatch && !continuedPastStop && endedEarly && firstStallDay === lastDay;
+  // R38 (Sol P2 + Opus P3-1): Distinguish verified 10-day declining early stop ("reversal") from flat plateau ("stalled")!
+  const terminalDeclining =
+    stallVerified &&
+    entries.length >= 11 &&
+    entries[entries.length - 1]![1] < entries[entries.length - 11]![1];
   const stalledAtCeiling = stallVerified;
   // Sol P1 #3: Prevent truncated payloads from shortening protocol target (e.g. `to: 130` vs expected `400` without verified stall!)
   const truncatedBeforeProtocol =
@@ -345,7 +350,7 @@ export function classifyAfterlifeSeries(
     earlyMeanGain = hasExactAnchors ? (byDay.get(e1Day)! - byDay.get(e0Day)!) / (e1Day - e0Day) : 0;
     lateMeanGain = hasExactAnchors ? (byDay.get(l1Day)! - byDay.get(l0Day)!) / (l1Day - l0Day) : 0;
     accelRatio = null;
-    regime = stallVerified ? "stalled" : "incomplete";
+    regime = stallVerified ? (terminalDeclining ? "reversal" : "stalled") : "incomplete";
   } else {
     earlyMeanGain = (byDay.get(e1Day)! - byDay.get(e0Day)!) / (e1Day - e0Day);
     lateMeanGain = (byDay.get(l1Day)! - byDay.get(l0Day)!) / (l1Day - l0Day);

@@ -6,6 +6,13 @@ medium effort, headless (start this with tools/hidden_launch.py).
 
     python claude_grid.py 1      window 1, now: steps run one after another, the games of a step in parallel
     python claude_grid.py 2      window 2: waits for the 5-hour reset at 02:50 UTC, then its steps
+    python claude_grid.py 2 --now   phase 2 at once (phase 1 used 34% of the 5-hour window, 5% of the week)
+    python claude_grid.py 3 --now; then 4   wave 3 (owner 2026-12-01 ~00:10: "Yes, add wave 3 if it fits before the reset"):
+        Sebastian Loeschcke's isolated cities with Opus (5 one-agent cities on seed 1, 5 on seed 2, to compare with
+        opus-castle-01/02, one 5-agent city each), then fable-castle-n10-02 and fable-castle-n20-01.
+
+With one seat a failed wake cannot abort a day (the runner aborts at 2 failed seats), so a usage limit would let a
+solo game run on without its agent: check every solo game's failed wakes before using it.
 
 The launcher cannot read Claude usage. The operator checks it between phases (this script exits after each phase).
 A usage limit fails every seat; the runner then aborts the day (never commits it) and stops after 3 tries, so a
@@ -31,6 +38,10 @@ PHASES = {
           [("fable-castle-n3-01", FABLE, 3, 1), ("fable-castle-n3-02", FABLE, 3, 2)]],
     "2": [[("opus-castle-n20-02", OPUS, 20, 2), ("fable-castle-02", FABLE, 5, 2)],
           [("fable-castle-n10-01", FABLE, 10, 1)]],
+    # phase 2 used 48% of the 5-hour window (Fable ~2.7% of a window and ~0.5% of the week per agent-game, Opus
+    # ~0.4% and ~0.05%), so wave 3 is split: the solo Opus cities now (3 --now), the Fable games after the reset (4)
+    "3": [[(f"opus-solo-01-{c}", OPUS, 1, 1) for c in "abcde"], [(f"opus-solo-02-{c}", OPUS, 1, 2) for c in "abcde"]],
+    "4": [[("fable-castle-n10-02", FABLE, 10, 2), ("fable-castle-n20-01", FABLE, 20, 1)]],
 }
 WINDOW2 = datetime(2026, 12, 1, 2, 50, tzinfo=timezone.utc)
 LAST_START = datetime(2026, 12, 1, 5, 30, tzinfo=timezone.utc)
@@ -74,7 +85,9 @@ def play(name, model, seats, seed, results):
 
 
 phase = sys.argv[1]
-if phase == "2" and now() < WINDOW2:
+if phase in ("3", "4"):
+    YES = '2026-12-01 owner: "Yes, add wave 3 if it fits before the reset"'
+if phase in ("2", "3", "4") and now() < WINDOW2 and "--now" not in sys.argv:   # --now: phase 1 left room in this window
     log(f"waiting for the 5-hour reset ({WINDOW2:%H:%M} UTC)")
     while now() < WINDOW2:
         time.sleep(60)

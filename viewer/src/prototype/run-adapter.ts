@@ -607,18 +607,22 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
         const msg = err instanceof Error ? err.message : String(err ?? "network error");
         throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
       }
-      if (!res.ok) {
-        throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
-      }
       let list: RawRunEntry[];
-      try {
-        list = (await res.json()) as RawRunEntry[];
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
-        throw new RunLoadError("runs.json", 0, `Malformed /runs.json response: ${msg}`);
-      }
-      if (!Array.isArray(list)) {
-        throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
+      if (res.status === 404) {
+        // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate tracked corpus!
+        list = [];
+      } else if (!res.ok) {
+        throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
+      } else {
+        try {
+          list = (await res.json()) as RawRunEntry[];
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
+          throw new RunLoadError("runs.json", 0, `Malformed /runs.json response: ${msg}`);
+        }
+        if (!Array.isArray(list)) {
+          throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
+        }
       }
       const real: RunOption[] = [];
       for (const r of list) {
@@ -2606,11 +2610,18 @@ async function loadResearchDayInternal(
 export function resolveInitialSource(
   runs: RunOption[],
   requested: string,
-): { sourceId: string; defaultDay: number } {
+): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
     const exact = runs.find((r) => r.id === req || r.name === req);
     if (exact) {
+      if (isCorpusOnlyRun(exact)) {
+        return {
+          sourceId: resolveAutoRunId(runs),
+          defaultDay: 18,
+          corpusOnlyRunName: exact.name,
+        };
+      }
       return {
         sourceId: exact.id,
         defaultDay: exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),

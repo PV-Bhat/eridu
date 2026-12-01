@@ -256,9 +256,12 @@ export default defineConfig({
         attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
       },
       writeBundle(options) {
+        const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
+        fs.mkdirSync(outDir, { recursive: true });
+        // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
+        fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
         const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
         if (!fs.existsSync(corpusSrc)) return;
-        const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
         const corpusDestDir = path.join(outDir, "corpus");
         fs.mkdirSync(corpusDestDir, { recursive: true });
         fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));

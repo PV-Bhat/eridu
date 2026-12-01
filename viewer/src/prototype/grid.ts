@@ -189,8 +189,27 @@ export interface LocalStreetSegment {
   length: number;
 }
 
+export interface CastleForumBounds {
+  siteIndex: number;
+  name: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  cx: number;
+  cz: number;
+}
+
+export interface JunctionClearanceCircle {
+  x: number;
+  z: number;
+  r: number;
+}
+
 export interface CityRoadGraph {
   seed: number;
+  /** Seeded inland 2×2 Royal Citadel Forum bounds (strictly clear of riverfront curves & bridge landings!). */
+  castleForum: CastleForumBounds;
   nodes: readonly HexNode[];
   byId: ReadonlyMap<string, number>;
   byCoord: ReadonlyMap<string, number>;
@@ -229,6 +248,79 @@ export function seedOf(name: string): number {
 function hash01(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
+}
+
+/** Deterministic 32-bit seeded PRNG (Mulberry32) for per-run Castle & Agent layout variety with 100% same-run invariance. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Exact 2D OBB-vs-Circle intersection test (matching Three.js Y-rotation local +X = (cos, -sin), +Z = (sin, cos)). */
+export function obbIntersectsCircle(
+  obb: OBB2D,
+  cx: number,
+  cz: number,
+  radius: number,
+  pad = 0,
+): boolean {
+  const dx = cx - obb.x;
+  const dz = cz - obb.z;
+  const c = Math.cos(obb.yaw);
+  const s = Math.sin(obb.yaw);
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const qx = Math.max(-obb.halfW, Math.min(obb.halfW, lx));
+  const qz = Math.max(-obb.halfD, Math.min(obb.halfD, lz));
+  const ex = lx - qx;
+  const ez = lz - qz;
+  const effR = radius + pad;
+  return ex * ex + ez * ez < effR * effR;
+}
+
+/**
+ * Compute exact curved-junction curb fillet clearance circles for every multi-edge paved road intersection
+ * (`pavedDeg >= 3` or non-collinear `pavedDeg === 2` bend/corner) so NO building or Castle OBB clips curved curbs!
+ */
+export function computePavedJunctionCircles(
+  roadNodes: readonly UnifiedRoadNode[],
+  roadSegments: readonly UnifiedRoadSegment[],
+): JunctionClearanceCircle[] {
+  const out: JunctionClearanceCircle[] = [];
+  for (let i = 0; i < roadNodes.length; i++) {
+    const rn = roadNodes[i]!;
+    const pavedDirs: Array<[number, number]> = [];
+    let maxHalfWithCurb = 0;
+    for (let k = 0; k < rn.segments.length; k++) {
+      const seg = roadSegments[rn.segments[k]!];
+      if (!seg || seg.tier === "lane") continue;
+      const otherId = seg.u === rn.id ? seg.v : seg.u;
+      const other = roadNodes[otherId];
+      if (!other) continue;
+      const dx = other.x - rn.x;
+      const dz = other.z - rn.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      pavedDirs.push([dx / len, dz / len]);
+      const edge = seg.width * 0.5 + curbWidthForTier(seg.tier);
+      if (edge > maxHalfWithCurb) maxHalfWithCurb = edge;
+    }
+    if (pavedDirs.length < 2) continue;
+    if (pavedDirs.length === 2) {
+      const [ax, az] = pavedDirs[0]!;
+      const [bx, bz] = pavedDirs[1]!;
+      // Skip straight collinear pass-throughs (angle within ~15° of 180° -> no curved fillet!)
+      if (ax * bx + az * bz < -0.965) continue;
+    }
+    const r = Math.max(maxHalfWithCurb + 1.15, maxHalfWithCurb * 1.42);
+    out.push({ x: rn.x, z: rn.z, r });
+  }
+  return out;
 }
 
 export function townLocalToWorld(node: Pick<HexNode, "x" | "z" | "rotY">, lx: number, lz: number): Point2D {
@@ -549,18 +641,53 @@ function blockCenterZ(bz: number): number {
   return GRID_Z0 + (bz + 0.5) * GRID_DZ;
 }
 
-function isCastlePrecinctBlock(bx: number, bz: number): boolean {
-  // Castle sits at (16, -4): occupies bx=0 (x in [3, 29]), bz in [-2, -1] — leave bx=1 right beside Castle buildable downtown!
-  return bx === 0 && (bz === -2 || bz === -1);
+/**
+ * Four distinct clean INLAND 2×2 Royal Citadel Forum superblocks (`52u × 44u`):
+ *   - Every site stays >= 13.5u inland from the curved Riverfront Boulevards and >= 22u clear of every bridge landing!
+ *   - None straddles a bridge Z-line (`gz = 0, ±5`), giving a dedicated 4-sided orthogonal royal forum with ZERO road clipping.
+ */
+const CASTLE_FORUM_SITES: readonly { name: string; cBx: number; cBz: number }[] = [
+  { name: "East Royal Forum", cBx: 1, cBz: -3 },          // x in [+29, +81], z in [-48, -4],  center (+55, -26)
+  { name: "North Acropolis Terrace", cBx: 0, cBz: -4 },   // x in [+3,  +55], z in [-70, -26], center (+29, -48)
+  { name: "South-West Sovereign Plaza", cBx: -4, cBz: 1 }, // x in [-101,-49], z in [+40, +84], center (-75, +62)
+  { name: "South-East Imperial Citadel", cBx: 2, cBz: 1 }, // x in [+55,+107], z in [+40, +84], center (+81, +62)
+];
+
+function selectCastleForumSite(seed: number): { siteIndex: number; name: string; cBx: number; cBz: number } {
+  const mixed = Math.imul((seed ^ (seed >>> 16)) >>> 0, 0x45d9f3b) >>> 0;
+  const siteIndex = mixed % CASTLE_FORUM_SITES.length;
+  const site = CASTLE_FORUM_SITES[siteIndex]!;
+  return { siteIndex, ...site };
 }
 
 export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityRoadGraph {
   const byId = new Map<string, number>();
   const byCoord = new Map<string, number>();
 
-  // 1. Place Castle Core, River Harbor (cantilevered cleanly over East Quay water edge, ZERO road underneath!), & Grid-Snapped Districts
-  const castleX = 16.0;
-  const castleZ = -4.0;
+  // 1. Seeded Inland 2×2 Royal Citadel Forum (away from bridge landings & riverside curves!) + River Harbor + Seeded Agent Anchors
+  const castleSite = selectCastleForumSite(seed);
+  const cBx = castleSite.cBx;
+  const cBz = castleSite.cBz;
+  const isCastlePrecinctBlock = (bx: number, bz: number): boolean =>
+    bx >= cBx && bx <= cBx + 1 && bz >= cBz && bz <= cBz + 1;
+
+  const forumMinX = gridLineX(cBx);
+  const forumMaxX = gridLineX(cBx + 2);
+  const forumMinZ = gridLineZ(cBz);
+  const forumMaxZ = gridLineZ(cBz + 2);
+  const castleX = (forumMinX + forumMaxX) * 0.5;
+  const castleZ = (forumMinZ + forumMaxZ) * 0.5;
+  const castleForum: CastleForumBounds = {
+    siteIndex: castleSite.siteIndex,
+    name: castleSite.name,
+    minX: forumMinX,
+    maxX: forumMaxX,
+    minZ: forumMinZ,
+    maxZ: forumMaxZ,
+    cx: castleX,
+    cz: castleZ,
+  };
+
   const harborZ = -15.0;
   const harborX = riverCenterX(harborZ) + riverHalfWidth(harborZ) + 1.35;
   const bankOffset = 11.5;
@@ -579,25 +706,48 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
       id: "castle",
       q: 0,
       r: 0,
-      bx: 0,
-      bz: -1,
+      bx: cBx,
+      bz: cBz,
       x: castleX,
       z: castleZ,
       rotY: 0,
     },
   ];
 
-  const usedCivicBlocks = new Set<string>(["0,-1", "0,-2"]);
+  const usedCivicBlocks = new Set<string>([
+    `${cBx},${cBz}`,
+    `${cBx + 1},${cBz}`,
+    `${cBx},${cBz + 1}`,
+    `${cBx + 1},${cBz + 1}`,
+  ]);
   const minDistrictDist = seats.length > 40 ? 64.0 : 62.0;
 
+  // Deterministically seed agent starting anchor permutation & angular/quadrant orientation per run seed
+  // (100% invariant across Days 1..100..400 of the same run; distinct organic layouts across different runs!)
+  const anchorRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+  const spiralSlots = Array.from({ length: seats.length }, (_, idx) => idx + 1);
+  for (let idx = spiralSlots.length - 1; idx > 0; idx--) {
+    const swapIdx = Math.floor(anchorRng() * (idx + 1));
+    const tmp = spiralSlots[idx]!;
+    spiralSlots[idx] = spiralSlots[swapIdx]!;
+    spiralSlots[swapIdx] = tmp;
+  }
+  const layoutAngle = anchorRng() * Math.PI * 2;
+  const layoutCos = Math.cos(layoutAngle);
+  const layoutSin = Math.sin(layoutAngle);
+  const layoutBiasX = castleX * 0.25;
+  const layoutBiasZ = castleZ * 0.25;
+
   for (let i = 0; i < seats.length; i++) {
-    const [q, r] = hexSpiral(i + 1);
-    const base = axialToWorld(q, r);
+    const [q, r] = hexSpiral(spiralSlots[i]!);
+    const rawBase = axialToWorld(q, r);
+    const rotX = rawBase.x * layoutCos - rawBase.z * layoutSin + layoutBiasX;
+    const rotZ = rawBase.x * layoutSin + rawBase.z * layoutCos + layoutBiasZ;
     // Deterministic seeded offset so different runs pick distinct master-grid superblocks!
-    const jx = (hash01(seed * 0.017 + i * 37 + 11) - 0.5) * 24;
-    const jz = (hash01(seed * 0.023 + i * 53 + 29) - 0.5) * 20;
-    const targetX = base.x + jx;
-    const targetZ = base.z + jz;
+    const jx = (anchorRng() - 0.5) * 28;
+    const jz = (anchorRng() - 0.5) * 24;
+    const targetX = rotX + jx;
+    const targetZ = rotZ + jz;
 
     const baseBx = Math.round((targetX - GRID_X0) / GRID_DX - 0.5);
     const baseBz = Math.round((targetZ - GRID_Z0) / GRID_DZ - 0.5);
@@ -607,7 +757,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     let bestBz = baseBz;
     let found = false;
 
-    for (let rad = 0; rad <= 10 && !found; rad++) {
+    for (let rad = 0; rad <= 12 && !found; rad++) {
       let bestScore = Infinity;
       for (let dbx = -rad; dbx <= rad; dbx++) {
         for (let dbz = -rad; dbz <= rad; dbz++) {
@@ -626,7 +776,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
           let tooClose = false;
           for (let k = 0; k < placed.length; k++) {
             const o = placed[k]!;
-            const req = k === 0 ? 52.0 : minDistrictDist;
+            const req = k === 0 ? 58.0 : minDistrictDist;
             if ((cx - o.x) ** 2 + (cz - o.z) ** 2 < req * req) {
               tooClose = true;
               break;
@@ -649,15 +799,15 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const cx = blockCenterX(bestBx);
     const cz = blockCenterZ(bestBz);
     // Consistent cardinal alignment (0 = Guild Hall faces South onto the front E-W avenue; PI = faces North when south of Castle!)
-    const rotY = cz > 32 ? Math.PI : 0;
+    const rotY = cz > castleZ + 28 ? Math.PI : 0;
     placed.push({ id: seats[i]!, q, r, bx: bestBx, bz: bestBz, x: cx, z: cz, rotY });
   }
 
   // 2. Collect ALL Active Urban City Blocks (Inside & Continuously Filling ALL Spaces Between Districts!)
-  let minBx = -4;
-  let maxBx = 4;
-  let minBz = -4;
-  let maxBz = 4;
+  let minBx = Math.min(-4, cBx - 2);
+  let maxBx = Math.max(4, cBx + 3);
+  let minBz = Math.min(-4, cBz - 2);
+  let maxBz = Math.max(4, cBz + 3);
   for (const p of placed) {
     if (p.bx - 2 < minBx) minBx = p.bx - 2;
     if (p.bx + 2 > maxBx) maxBx = p.bx + 2;
@@ -833,9 +983,9 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     return id;
   };
 
-  // Track exact grid Z range spanned by active blocks
-  let activeMinGz = -2;
-  let activeMaxGz = 1;
+  // Track exact grid Z range spanned by active blocks & seeded inland Castle Forum
+  let activeMinGz = Math.min(-2, cBz);
+  let activeMaxGz = Math.max(1, cBz + 2);
   for (const blk of activeBlockMap.values()) {
     if (blk.bz < activeMinGz) activeMinGz = blk.bz;
     if (blk.bz + 1 > activeMaxGz) activeMaxGz = blk.bz + 1;
@@ -914,13 +1064,15 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
   for (const blk of activeBlockMap.values()) {
     registerBlockEdges(blk.bx, blk.bz, blk.ownerIdx);
   }
-  // Castle Core perimeter bounding avenues (x in [3, 55], z in [-26, +18]) — NEVER cuts inside Castle Keep!
-  hEdges.set("0,-2", { gx: 0, gz: -2, ownerIdx: 0 });
-  hEdges.set("1,-2", { gx: 1, gz: -2, ownerIdx: 0 });
-  hEdges.set("0,0", { gx: 0, gz: 0, ownerIdx: 0 });
-  hEdges.set("1,0", { gx: 1, gz: 0, ownerIdx: 0 });
-  vEdges.set("2,-2", { gx: 2, gz: -2, ownerIdx: 0 });
-  vEdges.set("2,-1", { gx: 2, gz: -1, ownerIdx: 0 });
+  // Seeded Inland 2×2 Castle Royal Forum perimeter avenues (4-sided orthogonal boundary — ZERO interior roads cut through the Citadel!)
+  hEdges.set(`${cBx},${cBz}`, { gx: cBx, gz: cBz, ownerIdx: 0 });
+  hEdges.set(`${cBx + 1},${cBz}`, { gx: cBx + 1, gz: cBz, ownerIdx: 0 });
+  hEdges.set(`${cBx},${cBz + 2}`, { gx: cBx, gz: cBz + 2, ownerIdx: 0 });
+  hEdges.set(`${cBx + 1},${cBz + 2}`, { gx: cBx + 1, gz: cBz + 2, ownerIdx: 0 });
+  vEdges.set(`${cBx},${cBz}`, { gx: cBx, gz: cBz, ownerIdx: 0 });
+  vEdges.set(`${cBx},${cBz + 1}`, { gx: cBx, gz: cBz + 1, ownerIdx: 0 });
+  vEdges.set(`${cBx + 2},${cBz}`, { gx: cBx + 2, gz: cBz, ownerIdx: 0 });
+  vEdges.set(`${cBx + 2},${cBz + 1}`, { gx: cBx + 2, gz: cBz + 1, ownerIdx: 0 });
 
   // Helper: map a grid intersection `(gx, gz)` cleanly, rejecting points inside the river channel or too close to Riverbank Boulevards!
   const minBankClear = 5.5;
@@ -1010,48 +1162,29 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     }
   }
 
-  // Connect Castle Gate (`(16, +18)`) & Harbor Quay (`(harborX+3, -15)`) cleanly into the Royal Highway & East Bank Boulevard!
-  const castleGateNodeId = getOrAddNode(castleX, 18.0, 0);
+  // Castle Gate sits cleanly ON the seeded Royal Forum's South Perimeter Avenue (`(cBx+1, cBz+2)` = `(castleX, forumMaxZ)`) — ZERO road spurs enter the Castle Forum!
+  const castleGateNodeId = gridNodeAt(cBx + 1, cBz + 2, 0) ?? getOrAddNode(castleX, forumMaxZ, 0);
   const eastRoyalPromId = eastPromNodes.get(0)!;
-  const castleEastCornerId = gridNodeAt(1, 0, 0) ?? gridNodeAt(2, 0, 0);
-  // Replace direct eastRoyalProm -> castleEastCorner with eastRoyalProm -> castleGate -> castleEastCorner so Castle Gate sits ON the Royal Highway!
-  if (castleEastCornerId !== null) {
-    // Remove direct shortcut if present
-    const lo = Math.min(eastRoyalPromId, castleEastCornerId);
-    const hi = Math.max(eastRoyalPromId, castleEastCornerId);
-    const directIdx = roadSegments.findIndex((s) => Math.min(s.u, s.v) === lo && Math.max(s.u, s.v) === hi);
-    if (directIdx >= 0) {
-      const rem = roadSegments[directIdx]!;
-      rem.u = eastRoyalPromId;
-      rem.v = castleGateNodeId;
-      const nu = roadNodes[rem.u]!;
-      const nv = roadNodes[rem.v]!;
-      rem.length = Math.hypot(nv.x - nu.x, nv.z - nu.z);
-      rem.angle = Math.atan2(nv.z - nu.z, nv.x - nu.x);
-      // Clean neighbor lists & re-link cleanly
-      roadNodes[castleEastCornerId]!.segments = roadNodes[castleEastCornerId]!.segments.filter((id) => id !== rem.id);
-      roadNodes[castleEastCornerId]!.neighbors = roadNodes[castleEastCornerId]!.neighbors.filter((n) => n !== eastRoyalPromId);
-      roadNodes[eastRoyalPromId]!.neighbors = roadNodes[eastRoyalPromId]!.neighbors.filter((n) => n !== castleEastCornerId);
-      roadNodes[eastRoyalPromId]!.neighbors.push(castleGateNodeId);
-      roadNodes[castleGateNodeId]!.segments.push(rem.id);
-      roadNodes[castleGateNodeId]!.neighbors.push(eastRoyalPromId);
-      segPairSet.delete(`${lo}|${hi}`);
-      segPairSet.add(`${Math.min(rem.u, rem.v)}|${Math.max(rem.u, rem.v)}`);
-      addUnifiedSeg(castleGateNodeId, castleEastCornerId, "avenue", 3.4, 0, null, "guild");
-    } else {
-      addUnifiedSeg(eastRoyalPromId, castleGateNodeId, "avenue", 3.4, 0, null, "guild");
-      addUnifiedSeg(castleGateNodeId, castleEastCornerId, "avenue", 3.4, 0, null, "guild");
-    }
-  } else {
-    addUnifiedSeg(eastRoyalPromId, castleGateNodeId, "avenue", 3.4, 0, null, "guild");
-  }
-  // Castle Gate sits cleanly ON the Royal South Boulevard (`(castleX, 18.0)`) — ZERO road spurs enter the Castle Forum!
   // Harbor Warehouse sits cleanly beside the smooth East Riverfront Boulevard midpoint node (`gz = -2`, `z = -15.0`) — ZERO diagonal Harbor spurs!
   const harborVertexId = eastPromMidNodes.get(-2) ?? eastPromNodes.get(-1) ?? eastRoyalPromId;
 
-  // 3d. Guarantee 100% single connected component across all dry grid islands (never crossing river!)
+  // 3d. Guarantee 100% single connected component across all dry grid islands (never crossing river OR cutting through the Castle Forum!)
+  const crossesCastleForum = (ax: number, az: number, bx: number, bz: number): boolean => {
+    const pad = 1.0;
+    const minX = forumMinX + pad;
+    const maxX = forumMaxX - pad;
+    const minZ = forumMinZ + pad;
+    const maxZ = forumMaxZ - pad;
+    for (let s = 1; s <= 7; s++) {
+      const t = s / 8;
+      const sx = ax + (bx - ax) * t;
+      const sz = az + (bz - az) * t;
+      if (sx > minX && sx < maxX && sz > minZ && sz < maxZ) return true;
+    }
+    return false;
+  };
   const ensureConnected = () => {
-    for (let attempt = 0; attempt < 16; attempt++) {
+    for (let attempt = 0; attempt < 24; attempt++) {
       const visited = new Uint8Array(roadNodes.length);
       const q: number[] = [castleGateNodeId];
       visited[castleGateNodeId] = 1;
@@ -1073,7 +1206,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
           const b = roadNodes[j]!;
           if (Math.sign(b.x - riverCenterX(b.z)) !== aSide) continue;
           const dSq = (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
-          if (dSq < bestDSq && !isInRiver((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, 2.0)) {
+          if (
+            dSq < bestDSq &&
+            !isInRiver((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, 2.0) &&
+            !crossesCastleForum(a.x, a.z, b.x, b.z)
+          ) {
             bestDSq = dSq;
             bestU = i;
             bestV = j;
@@ -1118,7 +1255,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
         z: p.z,
         rotY: p.rotY,
         gateX: castleX,
-        gateZ: 18.0,
+        gateZ: forumMaxZ,
         gateVertexId: castleGateNodeId,
         civicRoadNodeId: castleGateNodeId,
         neighbors,
@@ -1340,15 +1477,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     roadSegGrid.insert(i, nu.x, nu.z, nv.x, nv.z, seg.width * 0.5 + cw + 1.0);
   }
 
-  const junctionDiscs: { x: number; z: number; r: number }[] = [];
+  const junctionDiscs = computePavedJunctionCircles(roadNodes, roadSegments);
   const juncGrid = new SegmentSpatialGrid(24);
-  for (const rn of roadNodes) {
-    if (rn.segments.length >= 3) {
-      const r = rn.isHighway ? 4.1 : 2.6;
-      const jid = junctionDiscs.length;
-      junctionDiscs.push({ x: rn.x, z: rn.z, r });
-      juncGrid.insert(jid, rn.x, rn.z, rn.x, rn.z, r + 1.0);
-    }
+  for (let jid = 0; jid < junctionDiscs.length; jid++) {
+    const jd = junctionDiscs[jid]!;
+    juncGrid.insert(jid, jd.x, jd.z, jd.x, jd.z, jd.r + 1.0);
   }
 
   const maxClearNear = (wx: number, wz: number, fallbackHalf: number): number => {
@@ -1376,8 +1509,15 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
   const tryPlaceParcel = (cand: ZoneParcel): boolean => {
     const maxHalf = Math.max(cand.width, cand.depth) * 0.5;
     if (isInRiver(cand.x, cand.z, maxHalf + 3.0)) return false;
-    // Never encroach onto Castle Keep & Monuments courtyard (tightened so downtown blocks right beside Castle fill cleanly!)
-    if (Math.abs(cand.x - castleX) < 15.5 && Math.abs(cand.z - castleZ) < 15.5) return false;
+    // Never encroach onto the seeded inland 2×2 Royal Citadel Forum courtyard!
+    if (
+      cand.x + maxHalf > forumMinX - 0.5 &&
+      cand.x - maxHalf < forumMaxX + 0.5 &&
+      cand.z + maxHalf > forumMinZ - 0.5 &&
+      cand.z - maxHalf < forumMaxZ + 0.5
+    ) {
+      return false;
+    }
 
     const obb: OBB2D = {
       x: cand.x,
@@ -1402,10 +1542,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const nearJuncs = juncGrid.query(cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
     for (let k = 0; k < nearJuncs.length; k++) {
       const jd = junctionDiscs[nearJuncs[k]!]!;
-      const minD = jd.r + Math.min(cand.width, cand.depth) * 0.34;
-      const dx = cand.x - jd.x;
-      const dz = cand.z - jd.z;
-      if (dx * dx + dz * dz < minD * minD) return false;
+      if (obbIntersectsCircle(obb, jd.x, jd.z, jd.r, 0.04)) return false;
     }
 
     const nearParcels = parcelGrid.query(cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
@@ -1698,6 +1835,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
 
   return {
     seed,
+    castleForum,
     nodes,
     byId,
     byCoord,

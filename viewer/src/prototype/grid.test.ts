@@ -14,12 +14,15 @@ import {
   DISTRICT_LOCAL_STREETS,
   ROLE_SLOTS,
   buildCityRoadGraph,
+  computePavedJunctionCircles,
   findSeatRoadPath,
   intersectSegments2D,
   isInRiver,
+  obbIntersectsCircle,
   obbsOverlap,
   pickHexIdAt,
   riverCenterX,
+  riverHalfWidth,
   seedOf,
   segmentToOBB,
   type OBB2D,
@@ -1540,11 +1543,11 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     expect(errDegX, "Three.js local +X axis must align with shader painted parcel +X within 0.001°").toBeLessThan(1e-3);
     expect(errDegZ, "Three.js local +Z axis must align with shader painted parcel +Z within 0.001°").toBeLessThan(1e-3);
 
-    // 2. Pruthvi's #1 Catch: ZERO actual 3D building mesh OBBs (body + roof bounding boxes) intersect ANY paved road segment!
-    const assertZeroRoadClipping = (
+    // 2. Pruthvi's #1 Catch + Sol P2 Curved-Junction Curb Clearance + Castle Inland Inclusion across Days 20, 50, 80 & 100!
+    const assertZeroRoadAndJunctionClipping = (
       label: string,
       g: ReturnType<typeof buildCityRoadGraph>,
-      frame: ReturnType<typeof generateSyntheticResearchFrame>,
+      frames: readonly { dayLabel: string; frame: ReturnType<typeof generateSyntheticResearchFrame> }[],
     ) => {
       const std = new MeshStandardMaterial();
       const bas = new MeshBasicMaterial();
@@ -1573,11 +1576,6 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       const assets = createAssetRegistry();
       const arch = createCityArchitecture(stubMats, assets);
       try {
-        arch.setLodAltitude(72);
-        arch.rebuild(g, frame, "city", "policies");
-        const footprints = arch.getBuildingRoadFootprints();
-        expect(footprints.length, `${label} must place buildings`).toBeGreaterThan(200);
-
         const pavedRoads: OBB2D[] = [];
         for (const seg of g.roadSegments) {
           if (seg.tier === "lane") continue;
@@ -1586,28 +1584,57 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
           const cw = curbWidthForTier(seg.tier);
           pavedRoads.push(segmentToOBB(nu.x, nu.z, nv.x, nv.z, seg.width + cw * 2, 0));
         }
+        const junctionCircles = computePavedJunctionCircles(g.roadNodes, g.roadSegments);
+        expect(junctionCircles.length, `${label} must have curved junction fillet circles`).toBeGreaterThan(20);
 
-        const collisions: string[] = [];
-        for (let i = 0; i < footprints.length; i++) {
-          const b = footprints[i]!;
-          const bObb: OBB2D = { x: b.x, z: b.z, yaw: b.yaw, halfW: b.halfW, halfD: b.halfD };
-          const bRad = Math.hypot(b.halfW, b.halfD);
-          for (let r = 0; r < pavedRoads.length; r++) {
-            const ro = pavedRoads[r]!;
-            const maxR = bRad + Math.hypot(ro.halfW, ro.halfD);
-            const dx = b.x - ro.x;
-            const dz = b.z - ro.z;
-            if (dx * dx + dz * dz > maxR * maxR) continue;
-            if (obbsOverlap(bObb, ro, 0)) {
-              collisions.push(`${b.poolKey}@(${b.x.toFixed(1)},${b.z.toFixed(1)}) hw=${b.halfW.toFixed(2)} hd=${b.halfD.toFixed(2)}`);
-              break;
+        for (const { dayLabel, frame } of frames) {
+          arch.setLodAltitude(72);
+          arch.rebuild(g, frame, "city", "policies");
+          const footprints = arch.getBuildingRoadFootprints();
+          expect(footprints.length, `${label} ${dayLabel} must place buildings`).toBeGreaterThan(100);
+          expect(
+            footprints.some((f) => f.poolKey === "castle" || f.poolKey === "castleL3"),
+            `${label} ${dayLabel} must include Castle/CastleL3 in road-clearance verification`,
+          ).toBe(true);
+
+          const roadCollisions: string[] = [];
+          const juncCollisions: string[] = [];
+          for (let i = 0; i < footprints.length; i++) {
+            const b = footprints[i]!;
+            const bObb: OBB2D = { x: b.x, z: b.z, yaw: b.yaw, halfW: b.halfW, halfD: b.halfD };
+            const bRad = Math.hypot(b.halfW, b.halfD);
+            for (let r = 0; r < pavedRoads.length; r++) {
+              const ro = pavedRoads[r]!;
+              const maxR = bRad + Math.hypot(ro.halfW, ro.halfD);
+              const dx = b.x - ro.x;
+              const dz = b.z - ro.z;
+              if (dx * dx + dz * dz > maxR * maxR) continue;
+              if (obbsOverlap(bObb, ro, 0)) {
+                roadCollisions.push(`${b.poolKey}@(${b.x.toFixed(1)},${b.z.toFixed(1)}) hw=${b.halfW.toFixed(2)} hd=${b.halfD.toFixed(2)}`);
+                break;
+              }
+            }
+            for (let j = 0; j < junctionCircles.length; j++) {
+              const jc = junctionCircles[j]!;
+              const maxR = bRad + jc.r;
+              const dx = b.x - jc.x;
+              const dz = b.z - jc.z;
+              if (dx * dx + dz * dz > maxR * maxR) continue;
+              if (obbIntersectsCircle(bObb, jc.x, jc.z, jc.r, 0)) {
+                juncCollisions.push(`${b.poolKey}@(${b.x.toFixed(1)},${b.z.toFixed(1)}) vs junc@(${jc.x.toFixed(1)},${jc.z.toFixed(1)},r=${jc.r.toFixed(2)})`);
+                break;
+              }
             }
           }
+          expect(
+            roadCollisions,
+            `${label} ${dayLabel}: ZERO building/Castle OBBs may intersect paved roads (found ${roadCollisions.length}: ${roadCollisions.slice(0, 5).join("; ")})`,
+          ).toEqual([]);
+          expect(
+            juncCollisions,
+            `${label} ${dayLabel}: ZERO building/Castle OBBs may intersect curved-junction fillet curbs (found ${juncCollisions.length}: ${juncCollisions.slice(0, 5).join("; ")})`,
+          ).toEqual([]);
         }
-        expect(
-          collisions,
-          `${label}: ZERO actual 3D building mesh OBBs may intersect paved roads (found ${collisions.length}: ${collisions.slice(0, 5).join("; ")})`,
-        ).toEqual([]);
       } finally {
         arch.dispose();
         disposeAssetRegistry(assets);
@@ -1616,15 +1643,85 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       }
     };
 
-    // Unconditional check on Synthetic N=100 Day 100 (runs on every fresh clone without runs/!)
-    const syn100 = generateSyntheticResearchFrame(100, 100);
+    // Unconditional check on Synthetic N=100 across Growth Stages Days 20, 50, 80, 100 (runs on every fresh clone without runs/!)
+    const synFrames = [20, 50, 80, 100].map((d) => ({
+      dayLabel: `D${d}`,
+      frame: generateSyntheticResearchFrame(100, d),
+    }));
     const syn100Graph = buildCityRoadGraph(
-      syn100.agents.map((a) => a.seat),
-      seedOf(syn100.runName || syn100.sourceId),
+      synFrames[0]!.frame.agents.map((a) => a.seat),
+      seedOf(synFrames[0]!.frame.runName || synFrames[0]!.frame.sourceId),
     );
-    assertZeroRoadClipping("Synthetic N=100 D100", syn100Graph, syn100);
+    assertZeroRoadAndJunctionClipping("Synthetic N=100", syn100Graph, synFrames);
 
-    // Real Astra N=20 Day 100 check when local `runs/` fixtures are present (or ERIDU_REQUIRE_FIXTURES=1)
+    // 3. Seeded Inland Castle Forum Clearance (>= 10u clear of bridges & river curves) + Per-Run Castle & Agent Diversity + Same-Run Invariance!
+    const probeRunNames = [
+      "astra-castle-n20-01",
+      "synthetic-n100",
+      "eridu-alpha-run",
+      "eridu-beta-run",
+      "eridu-gamma-run",
+      "eridu-delta-run",
+      "eridu-epsilon-run",
+      "eridu-zeta-run",
+    ];
+    const seenCastleSites = new Set<number>();
+    const probeGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
+    for (let gi = 0; gi < probeGraphs.length; gi++) {
+      const g = probeGraphs[gi]!;
+      const f = g.castleForum;
+      seenCastleSites.add(f.siteIndex);
+      // Verify Castle center & forum edges stay >= 10u clear of EVERY bridge landing!
+      for (const b of g.bridges) {
+        const halfSpan = b.span * 0.5;
+        for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
+          const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
+          const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
+          const forumToBridge = Math.hypot(dx, dz);
+          expect(
+            forumToBridge,
+            `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
+          ).toBeGreaterThanOrEqual(10.0);
+        }
+      }
+      // Verify Castle Forum stays >= 10u inland from the curved Riverfront Boulevards!
+      for (let t = 0; t <= 8; t++) {
+        const z = f.minZ + ((f.maxZ - f.minZ) * t) / 8;
+        const westProm = riverCenterX(z) - riverHalfWidth(z) - 11.5;
+        const eastProm = riverCenterX(z) + riverHalfWidth(z) + 11.5;
+        const clear = f.minX > eastProm ? f.minX - eastProm : westProm - f.maxX;
+        expect(
+          clear,
+          `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u inland from Riverfront Boulevard at z=${z.toFixed(1)}`,
+        ).toBeGreaterThanOrEqual(10.0);
+      }
+      // Verify ZERO paved road segments cut across the interior of the Castle Forum!
+      for (const seg of g.roadSegments) {
+        if (seg.tier === "lane") continue;
+        const nu = g.roadNodes[seg.u]!;
+        const nv = g.roadNodes[seg.v]!;
+        const mx = (nu.x + nv.x) * 0.5;
+        const mz = (nu.z + nv.z) * 0.5;
+        const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
+        expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Castle Forum`).toBe(false);
+      }
+    }
+    expect(seenCastleSites.size, "Different run seeds must showcase distinct inland Castle Forum sites").toBeGreaterThanOrEqual(3);
+
+    // Distinct seeds produce distinct Castle AND distinct Agent starting positions; identical seed is 100% invariant!
+    const gRunA = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+    const gRunARepeat = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+    const gRunB = probeGraphs.find((g) => g.castleForum.siteIndex !== gRunA.castleForum.siteIndex)!;
+    expect(gRunB, "Must find a run seed on a different Castle Forum site").toBeDefined();
+    expect(Math.hypot(gRunA.nodes[0]!.x - gRunB.nodes[0]!.x, gRunA.nodes[0]!.z - gRunB.nodes[0]!.z)).toBeGreaterThan(20);
+    const movedAgents = gRunA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gRunB.nodes[idx + 1]!.x, n.z - gRunB.nodes[idx + 1]!.z) > 10).length;
+    expect(movedAgents, "Different run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
+    for (let idx = 0; idx < gRunA.nodes.length; idx++) {
+      expect(gRunARepeat.nodes[idx]!.x).toBe(gRunA.nodes[idx]!.x);
+      expect(gRunARepeat.nodes[idx]!.z).toBe(gRunA.nodes[idx]!.z);
+    }
+
+    // Real Astra N=20 Days 20, 50, 80, 100 check when local `runs/` fixtures are present (or ERIDU_REQUIRE_FIXTURES=1)
     const fsModName = "node:" + "fs";
     const pathModName = "node:" + "path";
     const fs = (await import(/* @vite-ignore */ fsModName)) as {
@@ -1643,10 +1740,17 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     if (requireFixtures || hasLocalRuns) {
       expect(hasLocalRuns, `Required real fixture missing (ERIDU_REQUIRE_FIXTURES=1): ${exportRoot}`).toBe(true);
       const manifest = JSON.parse(fs.readFileSync(path.join(exportRoot, "run_manifest.json"), "utf8"));
-      const snap100 = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-100.json"), "utf8")) as Snapshot;
       const stubRun = { manifest } as unknown as Run;
-      const astra100 = buildFrameFromRealDay("runs/astra-castle-n20-01/export", "astra-castle-n20-01", stubRun, 100, snap100, null, []);
-      assertZeroRoadClipping("Astra N=20 D100", sharedG20, astra100);
+      const astraFrames = [20, 50, 80, 100].map((d) => {
+        const snap = JSON.parse(
+          fs.readFileSync(path.join(exportRoot, "snapshots", `day-${String(d).padStart(3, "0")}.json`), "utf8"),
+        ) as Snapshot;
+        return {
+          dayLabel: `D${d}`,
+          frame: buildFrameFromRealDay("runs/astra-castle-n20-01/export", "astra-castle-n20-01", stubRun, d, snap, null, []),
+        };
+      });
+      assertZeroRoadAndJunctionClipping("Astra N=20", sharedG20, astraFrames);
     }
   }, 30000);
 });

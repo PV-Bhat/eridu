@@ -50,7 +50,17 @@ import {
   type TimelineMilestone,
   type ZoomTier,
 } from "./types";
-import { clearAfterlifeCache, clearResearchDayCache, listAvailableRuns, loadResearchDay, loadRunAfterlife, loadRunAfterlifeResult, resolveInitialSource, RunLoadError } from "./run-adapter";
+import {
+  clearAfterlifeCache,
+  clearResearchDayCache,
+  isCorpusOnlyRun,
+  listAvailableRuns,
+  loadResearchDay,
+  loadRunAfterlife,
+  loadRunAfterlifeResult,
+  resolveInitialSource,
+  RunLoadError,
+} from "./run-adapter";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
 import "./prototype.css";
 
@@ -395,7 +405,7 @@ export function formatRegimeBadge(
   if (regime === "accelerating") return { label: "Accelerating", cls: "reg-compound" };
   if (regime === "linear") return { label: "Near-Linear", cls: "reg-steady" };
   if (regime === "decelerating") return { label: "Decelerating", cls: "reg-decay" };
-  if (regime === "reversal") return { label: "Reversal", cls: "reg-stalled" };
+  if (regime === "reversal") return { label: lastDay && lastDay < 400 ? `Reversal D${lastDay}` : "Reversal", cls: "reg-stalled" };
   if (regime === "stalled") return { label: lastDay ? `Stalled D${lastDay}` : "Stalled", cls: "reg-stalled" };
   if (regime === "incomplete") return { label: lastDay ? `Incomplete · Last recorded D${lastDay}` : "Incomplete", cls: "reg-undef" };
   if (regime === "undefined") return { label: "Undefined", cls: "reg-undef" };
@@ -419,6 +429,14 @@ export interface MachineDayDisplay {
   catalogFinalScore: number | null;
   errorMessage: string | null;
   errorReason?: string | null;
+}
+
+/** ONE shared predicate gating numeric Act II telemetry (`0 LLM calls` / `LLM Calls 0`) across Banner, Overview, and Bottom Dock. */
+export function hasValidAfterlifeTelemetry(
+  machineDisplay: Pick<MachineDayDisplay, "status">,
+  validSeries: MaybeValidatedSeries | null | undefined,
+): boolean {
+  return Boolean(validSeries && machineDisplay.status === "ok");
 }
 
 /**
@@ -746,7 +764,9 @@ export function applyAfterlifeLoadToPersistedMaps(
 /**
  * Strictly prefix-invariant causal Act II 3D visual state derived ONLY from `series.points` observed at or before `afterlifeDay`
  * (NEVER reads `series.lastDay`, `series.stallVerified`, `series.regime`, or any point `> afterlifeDay`!).
- * Emits `"stalled"` IF AND ONLY IF the observed trailing contiguous `<0.1%/day` flat streak up to `afterlifeDay` is `>= 10`.
+ * When the observed trailing contiguous `<0.1%/day` streak up to `afterlifeDay` reaches `>= 10`:
+ *   - emits `"reversal"` if net change over those 10 days is negative (`score[last] < score[last - 10]`),
+ *   - emits `"stalled"` otherwise (flat / non-negative plateau).
  */
 export function computeCausalAct2VisualState(
   series: Pick<AfterlifeSeries, "points" | "d100Score">,
@@ -1083,7 +1103,9 @@ export function resolvePublishedContinuationSummary(
       !stallVerified &&
       (!isValid || loadedSeries.regime === "incomplete" || loadedSeries.lastDay < targetDay);
     const regime: AfterlifeRegime = stallVerified
-      ? "stalled"
+      ? loadedSeries.regime === "reversal"
+        ? "reversal"
+        : "stalled"
       : isIncomplete
         ? "incomplete"
         : loadedSeries.regime === "stalled"
@@ -1154,7 +1176,9 @@ export function resolvePublishedContinuationSummary(
   const regime: AfterlifeRegime = !hasContinuation
     ? "none"
     : stallVerified
-      ? "stalled"
+      ? rawEff === "reversal"
+        ? "reversal"
+        : "stalled"
       : isIncomplete
         ? "incomplete"
         : rawEff;
@@ -1269,12 +1293,15 @@ export function computeFig3RegimeData(
         badge: isMissing ? "Missing (404)" : "Load failed",
       });
     } else if (pub.stallVerified || pub.regime === "stalled") {
+      const isDecliningStop = pub.regime === "reversal";
       excluded.push({
         run: r,
         perAgent,
-        regime: "stalled",
-        reason: `10 consecutive days <0.1%/day — stopped at D${pub.lastDay ?? "?"}`,
-        badge: `Stalled D${pub.lastDay ?? "?"}`,
+        regime: isDecliningStop ? "reversal" : "stalled",
+        reason: isDecliningStop
+          ? `10 consecutive declining days — stopped at D${pub.lastDay ?? "?"}`
+          : `10 consecutive days <0.1%/day — stopped at D${pub.lastDay ?? "?"}`,
+        badge: isDecliningStop ? `Reversal D${pub.lastDay ?? "?"}` : `Stalled D${pub.lastDay ?? "?"}`,
       });
     } else if (!pub.isValid || pub.isIncomplete || pub.regime === "incomplete") {
       excluded.push({
@@ -1367,7 +1394,8 @@ export function formatDockMachineChipBadge(
     return { text: "Invalid", cls: "reg-stalled", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: false, stallVerified: false, isIncomplete: pub.isIncomplete };
   }
   if (pub.stallVerified) {
-    return { text: `Stalled D${pub.lastDay ?? "?"}`, cls: "reg-stalled", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: true, stallVerified: true, isIncomplete: false };
+    const lbl = pub.regime === "reversal" ? "Reversal" : "Stalled";
+    return { text: `${lbl} D${pub.lastDay ?? "?"}`, cls: "reg-stalled", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: true, stallVerified: true, isIncomplete: false };
   }
   if (pub.isIncomplete) {
     return { text: `Inc. D${pub.lastDay ?? "?"}`, cls: "reg-undef", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: true, stallVerified: false, isIncomplete: true };
@@ -3776,6 +3804,15 @@ function RunArchiveModal({
                                 {r.modelName}
                               </button>
                               {isActive && <span class="rc-active-pill">ACTIVE</span>}
+                              {isCorpusOnlyRun(r) && (
+                                <span
+                                  class="rc-tag scenario"
+                                  data-corpus-badge="true"
+                                  title="Benchmark metrics hydrated from tracked docs/eridu-v11-corpus.json (download local runs/ for 3D replay)"
+                                >
+                                  Corpus
+                                </span>
+                              )}
                               {r.isSmoke && <span class="rc-smoke-pill">Smoke</span>}
                               {r.scenario && r.scenario !== "Castle" && <span class="rc-tag scenario">{r.scenario}</span>}
                             </div>
@@ -5839,7 +5876,7 @@ function ScoresModal({
                       <div class="vk-top">
                         <div>
                           <small>
-                            Machine Score (Day {selectedDisplayDay} · {machineDisplay.status === "ok" ? "0 LLM calls" : "Machine protocol · 0-LLM"})
+                            Machine Score (Day {selectedDisplayDay} · {hasValidAfterlifeTelemetry(machineDisplay, afterlife) ? "0 LLM calls" : "Machine protocol · 0-LLM"})
                           </small>
                           <b data-act2-score="overview">{machineDisplay.dayScoreText}</b>
                         </div>
@@ -8322,6 +8359,7 @@ export function PrototypeApp() {
   const afterlifeSeries = afterlifeLoad.status === "ok" ? afterlifeLoad.series : null;
   const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => initMetaRef.current?.machineDay ?? null);
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
+  const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [endOfRun, setEndOfRun] = useState(false);
   const [selectedCartSnap, setSelectedCartSnap] = useState<{ cart: CartTrip; dayCaptured: number } | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
@@ -8867,6 +8905,13 @@ export function PrototypeApp() {
   }, []);
 
   const selectRunOption = useCallback((run: RunOption) => {
+    if (isCorpusOnlyRun(run)) {
+      setCorpusNotice(
+        `Recorded 3D replay requires local runs/${run.name}/ — showing benchmark metrics from tracked corpus`,
+      );
+      return;
+    }
+    setCorpusNotice(null);
     const resolved = resolveInitialSource(runsRef.current, run.id);
     setFocusMessageId(null);
     patchState({
@@ -9364,6 +9409,7 @@ export function PrototypeApp() {
           );
           const stopDay = vSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? null;
           const isAlertState = machineDisplay.status === "error" || machineDisplay.status === "invalid" || Boolean(activeAfterlifeUnavailable);
+          const validAct2Telemetry = hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries);
           const showClampedPill = Boolean(clampedNotice && !isAlertState && !isStalledStop);
           const showIncompletePill = Boolean(
             !isAlertState && !showClampedPill && vSeries && !vSeries.stallVerified && vSeries.regime === "incomplete",
@@ -9376,7 +9422,7 @@ export function PrototypeApp() {
                 <b>Machine Simulation Day {effectiveAfterlifeDay}</b>
                 {` / ${protocolTargetDay}`}
                 {isStalledStop && stopDay ? ` · Stopped at D${stopDay}` : ""}{" "}
-                <em>{validAfterlifeSeries && !isAlertState ? "(0 LLM calls)" : "(Machine protocol · 0-LLM)"}</em>
+                <em>{validAct2Telemetry ? "(0 LLM calls)" : "(Machine protocol · 0-LLM)"}</em>
               </span>
               {showClampedPill && <span class="obs-clamped-notice">{clampedNotice}</span>}
               {showIncompletePill && vSeries && (
@@ -9415,6 +9461,21 @@ export function PrototypeApp() {
             </div>
           );
         })()}
+
+        {/* Non-Error Corpus-Only Replay Notice (when clicking a tracked-corpus run on a fresh clone without local runs/) */}
+        {!state.cinema && corpusNotice && (
+          <div class="obs-afterlife-banner" role="status" aria-live="polite" data-corpus-notice="true">
+            <span class="ab-tag">Tracked Corpus</span>
+            <span class="ab-sep">·</span>
+            <span class="ab-main">{corpusNotice}</span>
+            <button type="button" class="ab-btn primary" onClick={() => { setCorpusNotice(null); openFindingsModal(); }}>
+              Open Findings
+            </button>
+            <button type="button" class="ab-btn" onClick={() => setCorpusNotice(null)} aria-label="Dismiss corpus notice">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Explicit Retryable Event-404 Banner (NEVER silently shows fake 0 carts/messages when events HTTP fails!) */}
         {!state.cinema && frame && eventsUnavailable && (
@@ -10228,7 +10289,7 @@ export function PrototypeApp() {
                     </div>
                     <div class="obs-telem-cell" data-telem="act2-llm-calls">
                       <small>LLM Calls</small>
-                      <b>{validAfterlifeSeries && machineDisplay.status === "ok" ? "0" : "—"}</b>
+                      <b>{hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}</b>
                     </div>
                   </div>
                 </div>

@@ -1576,26 +1576,29 @@ float eriduFbm3(vec2 p) {
           vec3 finalTint = mix(hillTint, painterlyTint, meadowZone);
           vec3 litBase = diffuseColor.rgb * finalTint;
 
-          // Round 37 (Opus P2-3): Tighter organic agricultural countryside hugging the city perimeter + warm mottled Mediterranean pasture greenbelt (ZERO sterile putting-green moat!)
+          // Round 38 (Opus P2-2): Multi-octave organic boundary warp (±36u — ZERO elliptical lawn moat!) + rich peri-urban pasture contrast readable from Region altitude!
           float radialDist = length(tp);
-          float edgeOrganicWarp = (eriduFbm3(tp * 0.0085 + vec2(9.1, -4.3)) - 0.5) * 32.0;
+          float warpCoarse = eriduFbm3(tp * 0.0065 + vec2(9.1, -4.3)) - 0.5;
+          float warpMed = eriduFbm3(tp * 0.0155 + vec2(-7.8, 12.4)) - 0.5;
+          float edgeOrganicWarp = warpCoarse * 52.0 + warpMed * 20.0;
           float organicDist = radialDist + edgeOrganicWarp;
-          float agroRadial = smoothstep(uCityRadius - 30.0, uCityRadius - 2.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
+          float agroRadial = smoothstep(uCityRadius - 36.0, uCityRadius - 6.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
           float agroElev = 1.0 - smoothstep(3.5, 13.5, max(0.0, vTerrainWorldPos.y));
-          float estateCluster = smoothstep(0.18, 0.50, eriduFbm3(tp * 0.0044 + vec2(-3.1, 7.4)));
-          float agroMask = agroRadial * agroElev * (0.68 + 0.32 * estateCluster) * (1.0 - uWhiteout);
+          float estateCluster = smoothstep(0.14, 0.46, eriduFbm3(tp * 0.0044 + vec2(-3.1, 7.4)));
+          float agroMask = agroRadial * agroElev * (0.74 + 0.26 * estateCluster) * (1.0 - uWhiteout);
 
-          // Enrich immediate peri-urban greenbelt with warm mottled Mediterranean hay meadows & olive pastures (keeps inner city blocks clean!)
-          float greenbeltRing = smoothstep(uCityRadius - 56.0, uCityRadius - 14.0, organicDist) * (1.0 - agroMask * 0.85) * agroElev * (1.0 - uWhiteout);
+          // Rich low-frequency (24-45u) grazing-pasture golden hay, olive pasture & warm sunlit loam across the peri-urban valley floor!
+          float greenbeltRing = smoothstep(uCityRadius - 68.0, uCityRadius - 22.0, organicDist) * (1.0 - agroMask * 0.78) * agroElev * (1.0 - uWhiteout);
           if (greenbeltRing > 0.005) {
-            float gPatch = eriduFbm3(tp * 0.011 + vec2(-5.4, 8.2));
-            float gDetail = eriduFbm3(tp * 0.028 + vec2(12.3, -7.1));
-            vec3 hayMeadow = vec3(0.35, 0.31, 0.082);    // Warm golden sunlit Mediterranean hay meadow
-            vec3 olivePasture = vec3(0.105, 0.205, 0.042); // Rich deep olive-clover pasture
-            vec3 dryEarth = vec3(0.28, 0.19, 0.072);      // Subtle warm loam field-path patches
-            vec3 beltCol = mix(olivePasture, hayMeadow, smoothstep(0.28, 0.72, gPatch));
-            beltCol = mix(beltCol, dryEarth, smoothstep(0.62, 0.84, gDetail) * 0.45);
-            litBase = mix(litBase, beltCol, greenbeltRing * 0.62);
+            float gPatch = eriduFbm3(tp * 0.016 + vec2(-5.4, 8.2));
+            float gMacro = eriduFbm3(tp * 0.0082 + vec2(14.1, -9.6));
+            float gDetail = eriduFbm3(tp * 0.030 + vec2(12.3, -7.1));
+            vec3 hayMeadow = vec3(0.44, 0.34, 0.085);     // Sunlit golden-ochre hay meadow (clearly visible at Region 260u!)
+            vec3 olivePasture = vec3(0.082, 0.175, 0.036); // Rich deep olive grazing pasture
+            vec3 warmLoam = vec3(0.34, 0.20, 0.068);       // Warm sunlit loam & fallow earth patches
+            vec3 beltCol = mix(olivePasture, hayMeadow, smoothstep(0.24, 0.72, 0.58 * gPatch + 0.42 * gMacro));
+            beltCol = mix(beltCol, warmLoam, smoothstep(0.56, 0.80, gDetail) * 0.52);
+            litBase = mix(litBase, beltCol, greenbeltRing * 0.80);
           }
 
           if (agroMask > 0.005) {

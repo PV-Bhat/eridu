@@ -53,6 +53,7 @@ import {
   formatRegimeBadge,
   formatValidationReason,
   globalLogBarPct,
+  hasValidAfterlifeTelemetry,
   humanizeIdentifier,
   humanizePolicyName,
   initialObservatoryStateFromSearch,
@@ -98,6 +99,8 @@ import {
   buildFrameFromRealDay,
   clearAfterlifeCache,
   clearResearchDayCache,
+  hydrateCorpusRuns,
+  isCorpusOnlyRun,
   listAvailableRuns,
   loadResearchDay,
   loadRunAfterlifeResult,
@@ -1143,10 +1146,16 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       resolve(...parts: string[]): string;
       join(...parts: string[]): string;
     };
-    const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
+    const cwd = ((globalThis as { process?: { cwd?: () => string; env?: Record<string, string | undefined> } }).process?.cwd?.()) ?? ".";
+    const requireFixtures =
+      (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ERIDU_REQUIRE_FIXTURES === "1";
     const exportRoot = path.resolve(cwd, "..", "runs", "astra-castle-n20-01", "export", "observer");
     const manifestPath = path.join(exportRoot, "run_manifest.json");
-    expect(fs.existsSync(manifestPath), `Missing real Astra manifest: ${manifestPath}`).toBe(true);
+    const hasLocalRuns = fs.existsSync(manifestPath);
+    if (requireFixtures) {
+      expect(hasLocalRuns, `ERIDU_REQUIRE_FIXTURES=1 set but missing real Astra manifest: ${manifestPath}`).toBe(true);
+    }
+    if (!hasLocalRuns) return;
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     const snap99 = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-099.json"), "utf8")) as Snapshot;
     const snap100 = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-100.json"), "utf8")) as Snapshot;
@@ -1409,8 +1418,13 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       resolve(...parts: string[]): string;
       join(...parts: string[]): string;
     };
-    const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
+    const cwd = ((globalThis as { process?: { cwd?: () => string; env?: Record<string, string | undefined> } }).process?.cwd?.()) ?? ".";
+    const requireFixtures =
+      (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ERIDU_REQUIRE_FIXTURES === "1";
     const runsRoot = path.resolve(cwd, "..", "runs");
+    if (requireFixtures) {
+      expect(fs.existsSync(runsRoot), `ERIDU_REQUIRE_FIXTURES=1 set but missing runs/: ${runsRoot}`).toBe(true);
+    }
     if (fs.existsSync(runsRoot)) {
       const dirs = fs.readdirSync(runsRoot, { withFileTypes: true }).filter((d) => d.isDirectory());
       let checked = 0;
@@ -2724,5 +2738,147 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(fallD140).toEqual(fallD140Prefix);
     expect(fallD140.regime).toBe("reversal");
     expect(fallD140.regime).not.toBe("stalled");
+  });
+
+  it("ROUND 38 FRESH-CLONE CORPUS & UNIFIED EARLY-STOP REVERSAL: 200 [] hydrates all 98 runs & 76 continuations from tracked corpus with zero /afterlife/ 404s, 10-day falling early stop emits unified 'reversal' across all surfaces, and hasValidAfterlifeTelemetry stays synchronized", async () => {
+    const fsSpec = "node:" + "fs";
+    const viteCfgSpec = "../vite.config" + ".ts";
+    const nodeFs = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (p: URL | string, enc: string) => string;
+    };
+    const viteCfg = (await import(/* @vite-ignore */ viteCfgSpec)) as {
+      summarizeAfterlifeRaw: (
+        runName: string,
+        raw: { to?: number; series?: Record<string, number> },
+        expectedD100Score?: number,
+      ) => {
+        afterlife_regime: string;
+        afterlife_stall_verified: boolean;
+        afterlife_valid: boolean;
+        afterlife_last_day: number | null;
+      } | null;
+    };
+
+    // 1. Sol P1: Fresh git clone (`/runs.json` -> `200 []`) hydrates Findings & Archive from `/corpus/eridu-v11-corpus.json` with ZERO `/afterlife/` network requests!
+    const rawCorpusText = nodeFs.readFileSync(new URL("../../docs/eridu-v11-corpus.json", import.meta.url), "utf8");
+    const origFetch = globalThis.fetch;
+    let afterlifeNetworkHits = 0;
+    try {
+      resetRunListCache();
+      clearAfterlifeCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/runs.json")) {
+          return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("/corpus/eridu-v11-corpus.json")) {
+          return new Response(rawCorpusText, { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("/afterlife/")) {
+          afterlifeNetworkHits++;
+          return new Response("Not Found", { status: 404 });
+        }
+        return new Response("Not Found", { status: 404 });
+      }) as typeof fetch;
+
+      const hydrated = await listAvailableRuns();
+      const summary = countRuns(hydrated);
+      expect(summary.aiLabRuns).toHaveLength(98);
+      expect(summary.withAfterlife).toHaveLength(76);
+      expect(summary.aiLabRuns.every((r) => isCorpusOnlyRun(r))).toBe(true);
+      expect(summary.benchmarkRuns.some((r) => r.id === "synthetic:n100")).toBe(true);
+      expect(resolveAutoRunId(hydrated)).toBe("synthetic:n100");
+
+      // Findings Fig. 3 & sensitivity reproduce exact 7/52/15/2 & 10/55/9/2 counts directly from hydrated corpus!
+      const fig3 = computeFig3RegimeData(summary.withAfterlife);
+      const sens = computeRegimeSensitivity(summary.withAfterlife);
+      expect(fig3.plotted).toHaveLength(74);
+      expect(fig3.excluded).toHaveLength(2);
+      expect(fig3.excluded.every((e) => e.regime === "stalled")).toBe(true);
+      expect(sens.primary).toEqual({ accelerating: 7, nearLinear: 52, decelerating: 15 });
+      expect(sens.symmetric).toEqual({ accelerating: 10, nearLinear: 55, decelerating: 9 });
+
+      // Loading flagship continuation hits pre-seeded corpus memory cache with ZERO `/afterlife/*.json` fetches!
+      const astraHydrated = await loadRunAfterlifeResult("astra-castle-n20-01", {
+        expectedD100Score: 13_780_860,
+        expectedTargetDay: 400,
+      });
+      expect(astraHydrated.status).toBe("ok");
+      expect(astraHydrated.series?.lastScore).toBe(519_490_949);
+      expect(afterlifeNetworkHits).toBe(0);
+      expect(hydrateCorpusRuns({ runs: [] })).toEqual([]);
+    } finally {
+      resetRunListCache();
+      clearAfterlifeCache();
+      globalThis.fetch = origFetch;
+    }
+
+    // 2. Sol P2 + Opus P3-1: Continuation ending strictly on 10th consecutive falling day -> unified "reversal" + stallVerified: true across ALL surfaces!
+    const fallStopSeries: Record<string, number> = { "100": 100_000 };
+    let sc = 100_000;
+    for (let d = 101; d <= 130; d++) { sc += 5_000; fallStopSeries[String(d)] = sc; }
+    for (let d = 131; d <= 140; d++) { sc -= 1_000; fallStopSeries[String(d)] = sc; } // 10 consecutive falling days ending D140!
+    const fallPayload = { to: 400, series: fallStopSeries };
+
+    const clsFall = classifyAfterlifeSeries("r38-fall-stop", fallPayload, { expectedD100Score: 100_000, expectedTargetDay: 400 })!;
+    expect(clsFall.valid).toBe(true);
+    expect(clsFall.stallVerified).toBe(true);
+    expect(clsFall.regime).toBe("reversal");
+
+    const srvFall = viteCfg.summarizeAfterlifeRaw("r38-fall-stop", fallPayload, 100_000)!;
+    expect(srvFall.afterlife_valid).toBe(true);
+    expect(srvFall.afterlife_stall_verified).toBe(true);
+    expect(srvFall.afterlife_regime).toBe("reversal");
+    expect(srvFall.afterlife_last_day).toBe(140);
+
+    const causalFall = computeCausalAct2VisualState(clsFall, 140, 100);
+    expect(causalFall.regime).toBe("reversal");
+
+    const fallRun = enrichRunOption({
+      id: "runs/r38-fall-stop/export",
+      name: "r38-fall-stop",
+      kind: "real",
+      agents: 5,
+      days: 100,
+      status: "complete",
+      modelId: "gpt-6.1-terra",
+      finalScore: 100_000,
+      afterlifeLastDay: clsFall.lastDay,
+      afterlifeLastScore: clsFall.lastScore,
+      afterlifeRegime: clsFall.regime,
+      afterlifeStallVerified: clsFall.stallVerified,
+    });
+    const pubFall = resolvePublishedContinuationSummary(fallRun, clsFall);
+    expect(pubFall.regime).toBe("reversal");
+    expect(pubFall.exportRegime).toBe("reversal");
+    expect(pubFall.stallVerified).toBe(true);
+    expect(pubFall.isValid).toBe(true);
+
+    const archFall = resolveArchiveRunDisplay(fallRun, clsFall);
+    expect(archFall.badgeLabel).toBe("Reversal D140");
+    expect(archFall.isValid).toBe(true);
+
+    const dockFall = formatDockMachineChipBadge(fallRun, clsFall);
+    expect(dockFall.text).toBe("Reversal D140");
+
+    const fig3Fall = computeFig3RegimeData([fallRun], new Map([[fallRun.name, clsFall]]));
+    expect(fig3Fall.plotted).toHaveLength(0);
+    expect(fig3Fall.excluded).toHaveLength(1);
+    expect(fig3Fall.excluded[0]!.regime).toBe("reversal");
+    expect(fig3Fall.excluded[0]!.badge).toBe("Reversal D140");
+
+    const csvFall = buildFindingsCsvRow(fallRun, undefined, clsFall);
+    expect(csvFall).toContain(",reversal,true,early_stop_day_140");
+    const jsonFall = buildFindingsJsonRecord(fallRun, undefined, clsFall);
+    expect(jsonFall.afterlifeRegime).toBe("reversal");
+    expect(jsonFall.afterlifeStallVerified).toBe(true);
+    expect(jsonFall.exclusionReason).toBe("early_stop_day_140");
+
+    // 3. Opus P3-3: Single shared `hasValidAfterlifeTelemetry` helper stays synchronized across Banner, Overview & Dock!
+    expect(hasValidAfterlifeTelemetry({ status: "ok" }, clsFall)).toBe(true);
+    expect(hasValidAfterlifeTelemetry({ status: "error" }, clsFall)).toBe(false);
+    expect(hasValidAfterlifeTelemetry({ status: "invalid" }, clsFall)).toBe(false);
+    expect(hasValidAfterlifeTelemetry({ status: "missing" }, null)).toBe(false);
+    expect(hasValidAfterlifeTelemetry({ status: "ok" }, null)).toBe(false);
   });
 });

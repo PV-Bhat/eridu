@@ -3,7 +3,13 @@ import { naturalCompare, openCachedRun, type Run } from "../load";
 import { agentName } from "../names";
 import { exprText, policyWords, stepText, valueText } from "../program-words";
 import type { MachinePolicy, MachineSignal, Snapshot } from "../types";
-import { applyExpectedD100Baseline, classifyAfterlifeSeries, formatRunDisplay, resolveModelBrand } from "./brand";
+import {
+  applyExpectedD100Baseline,
+  classifyAfterlifeSeries,
+  formatRunDisplay,
+  resolveModelBrand,
+  type CorpusRunRecord,
+} from "./brand";
 import { hexSpiral } from "./grid";
 import { MUTED_ROOF_PALETTE } from "./materials";
 import {
@@ -474,7 +480,120 @@ export function resetRunListCache(): void {
   cachedRunsPromise = null;
 }
 
-/** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. Throws `RunLoadError` on `/runs.json` failure (ZERO silent fallback!). */
+export type CorpusRunOption = RunOption & { corpusOnly?: boolean };
+
+/** True iff this run entry was hydrated from the tracked corpus JSON (no local 3D `runs/<id>/` folder present). */
+export function isCorpusOnlyRun(run?: RunOption | null): boolean {
+  return Boolean(run && (run as CorpusRunOption).corpusOnly === true);
+}
+
+/** Pre-seed in-memory continuation payload from tracked `docs/eridu-v11-corpus.json` (zero 404 requests to `/afterlife/*.json`!). */
+export function seedCorpusAfterlifeSeries(
+  runName: string,
+  raw: { to: number; series: Record<string, number> },
+): void {
+  const clean = runName.trim();
+  if (!clean) return;
+  afterlifeRawCache.set(clean, Promise.resolve({ status: "ok", raw }));
+  afterlifeLastErrorByRun.delete(clean);
+}
+
+/**
+ * Hydrate all tracked corpus runs (`docs/eridu-v11-corpus.json`) into `RunOption[]` tagged with `corpusOnly: true`,
+ * AND seed all 76 full daily continuation series directly into `afterlifeRawCache` so Findings (Fig. 1/2/3, CSV/JSON/BibTeX)
+ * and Archive work 100% identically on a fresh git clone with zero `runs/` directory!
+ */
+export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] }): CorpusRunOption[] {
+  const records = Array.isArray(corpus?.runs) ? corpus.runs : [];
+  const out: CorpusRunOption[] = [];
+  for (const r of records) {
+    if (!r?.name) continue;
+    const days = Math.max(1, r.committed_days ?? r.days ?? 100);
+    const agents = typeof r.n === "number" && r.n > 0 ? r.n : undefined;
+    const rawModel = r.raw_model || r.model || "";
+    const brand = resolveModelBrand(rawModel, r.name);
+    const fmt = formatRunDisplay({
+      name: r.name,
+      model: rawModel,
+      agents,
+      seed: r.seed ?? undefined,
+      kind: "real",
+      days,
+    });
+    const score = typeof r.score === "number" && Number.isFinite(r.score) ? Math.round(r.score) : undefined;
+    let afterlifeFields: Partial<RunOption> = {
+      afterlifeLastDay: null,
+      afterlifeAccel: null,
+      afterlifeRegime: "none",
+      afterlifeStalled: false,
+      afterlifeStallVerified: false,
+    };
+    if (r.afterlife && Array.isArray(r.afterlife.series) && r.afterlife.series.length > 0) {
+      const seriesObj: Record<string, number> = {};
+      for (const [d, v] of r.afterlife.series) seriesObj[String(d)] = v;
+      const rawMo = { to: r.afterlife.to ?? 400, series: seriesObj };
+      seedCorpusAfterlifeSeries(r.name, rawMo);
+      const cls = classifyAfterlifeSeries(r.name, rawMo, {
+        expectedD100Score: score && score > 0 ? score : undefined,
+        expectedTargetDay: 400,
+      });
+      if (cls && cls.valid) {
+        afterlifeFields = {
+          afterlifeLastDay: cls.lastDay,
+          afterlifeTargetDay: cls.targetDay,
+          afterlifeD100: cls.d100Score,
+          afterlifeD399: cls.d399Score ?? undefined,
+          afterlifeLastScore: cls.lastScore,
+          afterlifeGainD101: cls.gainD101,
+          afterlifeGainPreEnd: cls.gainPreEnd,
+          afterlifeEarlyGain: cls.earlyMeanGain,
+          afterlifeLateGain: cls.lateMeanGain,
+          afterlifeAccel: cls.accelRatio,
+          afterlifeRegime: cls.regime,
+          afterlifeStalled: cls.stallVerified,
+          afterlifeStallVerified: cls.stallVerified,
+        };
+      }
+    }
+    out.push({
+      id: `runs/${r.name}/export`,
+      name: r.name,
+      kind: "real",
+      agents,
+      days,
+      status: "complete",
+      modelId: brand.rawModelId,
+      rawModel: rawModel || brand.rawModelId,
+      modelName: brand.modelName,
+      labId: brand.labId,
+      labName: brand.labName,
+      labLogo: brand.logoUrl,
+      labColor: brand.accentHex,
+      displayTitle: fmt.title,
+      scenario: fmt.scenario,
+      seed: r.seed ?? undefined,
+      finalScore: score,
+      isSmoke: fmt.isSmoke,
+      rulesSha: r.rules_sha256 ?? undefined,
+      fingerprint: r.fingerprint ?? undefined,
+      pinStatus: r.pin_status ?? undefined,
+      pinId: r.pin_id ?? undefined,
+      ...afterlifeFields,
+      corpusOnly: true,
+    });
+  }
+  out.sort((a, b) => {
+    if (a.name === "astra-castle-n20-01") return -1;
+    if (b.name === "astra-castle-n20-01") return 1;
+    const aN = a.agents ?? 0;
+    const bN = b.agents ?? 0;
+    if (aN !== bN) return bN - aN;
+    return (b.finalScore ?? -1) - (a.finalScore ?? -1) || naturalCompare(a.name, b.name);
+  });
+  return out;
+}
+
+/** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. On a fresh clone (`200 []`), hydrates Findings & Archive from `/corpus/eridu-v11-corpus.json`. */
 export async function listAvailableRuns(): Promise<RunOption[]> {
   if (!cachedRunsPromise) {
     const p = (async () => {
@@ -572,6 +691,21 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
         if (aScore !== bScore) return bScore - aScore;
         return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
       });
+      if (real.length === 0) {
+        // Fresh git clone (no local `runs/` folder): hydrate all 98 AI-lab runs & 76 full daily continuations from tracked `/corpus/eridu-v11-corpus.json`!
+        try {
+          const corpusRes = await fetch("/corpus/eridu-v11-corpus.json", { cache: "no-store" });
+          if (corpusRes.ok) {
+            const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
+            const corpusRuns = hydrateCorpusRuns(corpusDoc);
+            if (corpusRuns.length > 0) {
+              return [...corpusRuns, ...SYNTHETIC_RUNS];
+            }
+          }
+        } catch {
+          // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to bundled Stress Benchmarks.
+        }
+      }
       return [...real, ...SYNTHETIC_RUNS];
     })();
     p.catch(() => {
@@ -582,14 +716,15 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
   return cachedRunsPromise;
 }
 
-/** Choose the best default run (preferring complete N=20 real runs like astra-castle-n20-01). */
+/** Choose the best default locally playable run (preferring complete N=20 real runs; skips `corpusOnly` runs cleanly -> `"synthetic:n100"` on fresh clones!). */
 export function resolveAutoRunId(runs: readonly RunOption[]): string {
+  const playableReal = (r: RunOption) => r.kind === "real" && !isCorpusOnlyRun(r);
   const preferred = [
-    (r: RunOption) => r.kind === "real" && r.name === "astra-castle-n20-01",
-    (r: RunOption) => r.kind === "real" && r.name === "sol-castle-n20-01",
-    (r: RunOption) => r.kind === "real" && r.name.includes("n20") && r.days >= 10,
-    (r: RunOption) => r.kind === "real" && r.days >= 5,
-    (r: RunOption) => r.kind === "real",
+    (r: RunOption) => playableReal(r) && r.name === "astra-castle-n20-01",
+    (r: RunOption) => playableReal(r) && r.name === "sol-castle-n20-01",
+    (r: RunOption) => playableReal(r) && r.name.includes("n20") && r.days >= 10,
+    (r: RunOption) => playableReal(r) && r.days >= 5,
+    (r: RunOption) => playableReal(r),
   ];
   for (const pred of preferred) {
     const found = runs.find(pred);

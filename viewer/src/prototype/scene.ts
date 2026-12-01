@@ -1408,8 +1408,14 @@ export function mountObservatoryScene(
       } else {
         applyCameraPreset(state.zoom, true);
       }
-      // Pre-warm all shader variants (including whiteout/flatten/shadow-suppressed materials) once at boot -> ZERO first-toggle stalls!
+      // Pre-warm all shader variants, GPU buffers, shadow map & EffectComposer pipelines synchronously BEFORE first interactive FPS sample (Opus P3-3 + Sol P2!)
       renderer.compile(scene, camera);
+      renderFrame();
+      renderFrame();
+      fpsAccum = 0;
+      fpsFrames = 0;
+      currentFps = 60;
+      lastTs = performance.now();
     }
     emitProjectedLabels();
     emitSpeechBubbles();

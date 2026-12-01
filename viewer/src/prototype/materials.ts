@@ -1576,12 +1576,28 @@ float eriduFbm3(vec2 p) {
           vec3 finalTint = mix(hillTint, painterlyTint, meadowZone);
           vec3 litBase = diffuseColor.rgb * finalTint;
 
-          // Round 36 (Opus P1): Sweeping Seamless Mediterranean Agricultural Countryside Tapestry directly on valley terrain (+0 draw calls, ZERO box slabs!)
+          // Round 37 (Opus P2-3): Tighter organic agricultural countryside hugging the city perimeter + warm mottled Mediterranean pasture greenbelt (ZERO sterile putting-green moat!)
           float radialDist = length(tp);
-          float agroRadial = smoothstep(uCityRadius - 6.0, uCityRadius + 24.0, radialDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
+          float edgeOrganicWarp = (eriduFbm3(tp * 0.0085 + vec2(9.1, -4.3)) - 0.5) * 32.0;
+          float organicDist = radialDist + edgeOrganicWarp;
+          float agroRadial = smoothstep(uCityRadius - 30.0, uCityRadius - 2.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
           float agroElev = 1.0 - smoothstep(3.5, 13.5, max(0.0, vTerrainWorldPos.y));
-          float estateCluster = smoothstep(0.22, 0.54, eriduFbm3(tp * 0.0044 + vec2(-3.1, 7.4)));
-          float agroMask = agroRadial * agroElev * (0.50 + 0.50 * estateCluster) * (1.0 - uWhiteout);
+          float estateCluster = smoothstep(0.18, 0.50, eriduFbm3(tp * 0.0044 + vec2(-3.1, 7.4)));
+          float agroMask = agroRadial * agroElev * (0.68 + 0.32 * estateCluster) * (1.0 - uWhiteout);
+
+          // Enrich immediate peri-urban greenbelt with warm mottled Mediterranean hay meadows & olive pastures (keeps inner city blocks clean!)
+          float greenbeltRing = smoothstep(uCityRadius - 56.0, uCityRadius - 14.0, organicDist) * (1.0 - agroMask * 0.85) * agroElev * (1.0 - uWhiteout);
+          if (greenbeltRing > 0.005) {
+            float gPatch = eriduFbm3(tp * 0.011 + vec2(-5.4, 8.2));
+            float gDetail = eriduFbm3(tp * 0.028 + vec2(12.3, -7.1));
+            vec3 hayMeadow = vec3(0.35, 0.31, 0.082);    // Warm golden sunlit Mediterranean hay meadow
+            vec3 olivePasture = vec3(0.105, 0.205, 0.042); // Rich deep olive-clover pasture
+            vec3 dryEarth = vec3(0.28, 0.19, 0.072);      // Subtle warm loam field-path patches
+            vec3 beltCol = mix(olivePasture, hayMeadow, smoothstep(0.28, 0.72, gPatch));
+            beltCol = mix(beltCol, dryEarth, smoothstep(0.62, 0.84, gDetail) * 0.45);
+            litBase = mix(litBase, beltCol, greenbeltRing * 0.62);
+          }
+
           if (agroMask > 0.005) {
             // Hand-surveyed ~18deg rotated field grid with gentle organic curvature & natural 2-way parcel subdivision
             vec2 fWarp = vec2(

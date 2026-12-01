@@ -526,11 +526,11 @@ async function waitForCondition(cdp, expr, timeoutMs = 25000, pollMs = 200) {
 async function captureSuite(opts) {
   const browserPath = await findBrowser();
   await fs.mkdir(opts.out, { recursive: true });
-  const tag = opts.suite === "r36" ? "r36" : opts.suite === "r35" ? "r35" : opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
+  const tag = opts.suite === "r37" ? "r37" : opts.suite === "r36" ? "r36" : opts.suite === "r35" ? "r35" : opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
 
   let tscPreflight = { skipped: true, passed: false };
-  if (tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
-    // Round 15-36 NEVER skip tsc preflight!
+  if (tag === "r37" || tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
+    // Round 15-37 NEVER skip tsc preflight!
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
   } else if ((tag === "r14" || tag === "redteam") && !opts.skipTsc) {
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
@@ -11304,7 +11304,8 @@ async function captureSuite(opts) {
     //  9. Fig 1 & Fig 2 GPT-6.2 Sol dashed stroke vs Astra solid stroke in charts & legends
     // 10. Far-zoom (460u+) aqueduct parity + 4-angle camera sweep + 1440/1280 Region
     // -------------------------------------------------------------------------
-    const isR36 = tag === "r36";
+    const isR37 = tag === "r37";
+    const isR36 = tag === "r36" || isR37;
     const isR35 = tag === "r35" || isR36;
     const isR34 = tag === "r34" || isR35;
     const isR33 = tag === "r33" || isR34;
@@ -12556,6 +12557,7 @@ async function captureSuite(opts) {
               triangles: tel.triangles ?? 0,
               activeCarts: tel.activeCarts ?? 0,
               d250ConvoySurgeOk: ${JSON.stringify(isR35)} ? ((tel.activeCarts ?? 0) >= 44) : ((tel.activeCarts ?? 0) >= 48),
+              validLlmCallsZeroOk: (document.querySelector("[data-telem='act2-llm-calls'] b")?.textContent || "").trim() === "0" && /\\(0\\s+LLM\\s+calls\\)/i.test(bannerTxt),
               bannerMapKeyGap,
               dockChipZeroCollision: chip1440.dockChipZeroCollision,
               ariaRangeOk: Number.isFinite(aMin) && Number.isFinite(aNow) && Number.isFinite(aMax) && aMin <= aNow && aNow <= aMax,
@@ -12703,7 +12705,8 @@ async function captureSuite(opts) {
             (isR30 && (!d250ChipOk(d250Info.chip1440) || !d250ChipOk(d250Chip1280))) ||
             (isR31 && (!d250Info.ariaRangeOk || !r31D250ChipOk(d250Info.chip1440) || !r31D250ChipOk(d250Chip1280) || d250Info.drawCalls > (isR34 ? 245 : 220) || d250Info.triangles > 1550000)) ||
             (isR32 && (!act2HomeKeyCheck?.homeLandsOnAriaMin100 || !d250PixelScan?.warmSunsetOk)) ||
-            (isR34 && !d250Info.d250ConvoySurgeOk)
+            (isR34 && !d250Info.d250ConvoySurgeOk) ||
+            (isR37 && !d250Info.validLlmCallsZeroOk)
           ) {
             r28Checks.failures.push(`Act II D250 / Home key / warm sunset / GPU perf / 11px chip / live card / ARIA gate failed: ${JSON.stringify(d250Info)}`);
           }
@@ -12860,6 +12863,20 @@ async function captureSuite(opts) {
             const d100MeanLuma = ${JSON.stringify(r28Checks.dynamicGroundTruth?.d100PixelScan?.meanLuma ?? 138.0)};
             const lumaRatioVsD100 = d100MeanLuma > 0 ? Number((meanLuma / d100MeanLuma).toFixed(3)) : 1;
             const darkNightOk = meanLuma <= d100MeanLuma * 0.78;
+            // R37 Opus P2-2 + Sol Visual Note: Sample central bridge deck box (620..670 x 448..470) to guarantee ZERO pale mint-white washout (< 165 max channel)!
+            const brData = ctx.getImageData(620, 448, 50, 22).data;
+            let brR = 0, brG = 0, brB = 0;
+            const brCount = brData.length / 4;
+            for (let i = 0; i < brData.length; i += 4) {
+              brR += brData[i];
+              brG += brData[i + 1];
+              brB += brData[i + 2];
+            }
+            const bridgeMeanR = Number((brR / brCount).toFixed(2));
+            const bridgeMeanG = Number((brG / brCount).toFixed(2));
+            const bridgeMeanB = Number((brB / brCount).toFixed(2));
+            const bridgeMaxMeanChannel = Number(Math.max(bridgeMeanR, bridgeMeanG, bridgeMeanB).toFixed(2));
+            const bridgeAntiWashoutOk = bridgeMaxMeanChannel < 165;
             return {
               meanR,
               meanG,
@@ -12867,8 +12884,9 @@ async function captureSuite(opts) {
               meanLuma,
               bMinusR,
               ...( ${JSON.stringify(isR36)} ? { bOverR, d100MeanLuma, lumaRatioVsD100, darkNightOk } : {} ),
+              ...( ${JSON.stringify(isR37)} ? { bridgeMeanR, bridgeMeanG, bridgeMeanB, bridgeMaxMeanChannel, bridgeAntiWashoutOk } : {} ),
               coolTwilightOk: ${JSON.stringify(isR36)}
-                ? (bMinusR >= 25 && bOverR >= 1.45 && darkNightOk)
+                ? (bMinusR >= 25 && bOverR >= 1.45 && darkNightOk && (!${JSON.stringify(isR37)} || bridgeAntiWashoutOk))
                 : (${JSON.stringify(isR34)} ? (meanB > meanR + 40) : (${JSON.stringify(isR33)} ? (meanB > meanR + 35) : (${JSON.stringify(isR32)} ? (meanB > meanR + 25) : (meanB >= meanR)))),
             };
           })()`);
@@ -13451,6 +13469,7 @@ async function captureSuite(opts) {
             const bannerTxt = bannerEl?.innerText || "";
             const badgeTxt = document.querySelector(".obs-act2-canvas-badge")?.innerText || "";
             const dockHasRetry = Array.from(document.querySelectorAll(".obs-bottom-dock button")).some((b) => /Retry/i.test((b.textContent || "").trim()));
+            const llmCellVal = (document.querySelector("[data-telem='act2-llm-calls'] b")?.textContent || "").trim();
             return {
               playing: Boolean(window.__ERIDU_PROTO__.getState?.()?.playing),
               zero519mDockBannerBadge: !/519M/i.test(dockTxt + " " + bannerTxt + " " + badgeTxt),
@@ -13461,6 +13480,7 @@ async function captureSuite(opts) {
               bannerShowsDash: /—/.test(bannerTxt),
               dockShowsDash: /—/.test(document.querySelector("[data-act2-score='dock']")?.textContent || dockTxt),
               bannerMapKeyGap,
+              ...( ${JSON.stringify(isR37)} ? { faultedLlmLabelOk: /Machine protocol\\s*·\\s*0-LLM/i.test(bannerTxt) && !/\\(0\\s+LLM\\s+calls\\)/i.test(bannerTxt) && llmCellVal === "—" } : {} ),
             };
           })()`);
 
@@ -13727,6 +13747,45 @@ async function captureSuite(opts) {
             await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await sleep(200);
             popExpectedFault(n302Fault);
+            let recoveryAfterRetryOk = true;
+            let recoveredDockTxt = null;
+            let recoveredArchRowTxt = null;
+            if (isR37) {
+              // R37 Sol Audit #4: Un-mock 404 route, switch back to astra-castle-n3-02 in Archive, click Retry, verify live recovery to 224M / Accelerating!
+              activeFetchMock = null;
+              await cdp.send("Fetch.disable");
+              await cdp.evaluate(`document.querySelector(".obs-active-run-pill")?.click()`);
+              await sleep(350);
+              await cdp.evaluate(`(() => {
+                const row = document.querySelector("tr[data-archive-run='astra-castle-n3-02']");
+                const btn = row?.querySelector(".arch-row-btn") || row;
+                if (btn) btn.click();
+              })()`);
+              await waitForCondition(
+                cdp,
+                `window.__ERIDU_PROTO__?.getFrame?.()?.runName === "astra-castle-n3-02" && Boolean(document.querySelector(".obs-act2-retry-btn, .obs-afterlife-banner button"))`,
+                15000
+              );
+              await sleep(250);
+              await cdp.evaluate(`(document.querySelector(".obs-act2-retry-btn") || Array.from(document.querySelectorAll(".obs-bottom-dock button, .obs-afterlife-banner button")).find((b) => /^Retry$/i.test((b.textContent || "").trim())))?.click()`);
+              await waitForCondition(
+                cdp,
+                `/224M/i.test(document.querySelector(".obs-bottom-dock")?.innerText || "")`,
+                15000
+              );
+              await sleep(300);
+              recoveredDockTxt = await cdp.evaluate(`(document.querySelector(".obs-bottom-dock")?.innerText || "").replace(/\\s+/g, " ").trim()`);
+              await cdp.evaluate(`document.querySelector(".obs-active-run-pill")?.click()`);
+              await sleep(350);
+              recoveredArchRowTxt = await cdp.evaluate(`(document.querySelector("tr[data-archive-run='astra-castle-n3-02']")?.innerText || "").replace(/\\s+/g, " ").trim()`);
+              await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+              await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+              await sleep(200);
+              recoveryAfterRetryOk = Boolean(
+                /224M/i.test(recoveredDockTxt) && !/Missing/i.test(recoveredDockTxt) &&
+                /224M/i.test(recoveredArchRowTxt) && /Accelerating/i.test(recoveredArchRowTxt) && !/Missing/i.test(recoveredArchRowTxt)
+              );
+            }
             activeFetchMock = contMock;
             await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/afterlife/astra-castle-n20-01.json*" }] });
             solP1Http404RunSwitchPersist = {
@@ -13736,7 +13795,8 @@ async function captureSuite(opts) {
               rowBefore: archBefore.rowTxt,
               rowAfter: archAfter.rowTxt,
               ...findPersist,
-              ok: Boolean(n302Mock.hits > 0 && archBefore.ok && archAfter.ok && findPersist.excludedFromFig3Scatter && findPersist.csvOk && findPersist.jsonOk),
+              ...(isR37 ? { recoveryAfterRetryOk, recoveredArchRowTxt: (recoveredArchRowTxt || "").slice(0, 140) } : {}),
+              ok: Boolean(n302Mock.hits > 0 && archBefore.ok && archAfter.ok && findPersist.excludedFromFig3Scatter && findPersist.csvOk && findPersist.jsonOk && recoveryAfterRetryOk),
             };
           }
 
@@ -13769,6 +13829,7 @@ async function captureSuite(opts) {
             (isR34 && !solP1Http500Parity?.ok) ||
             (isR35 && !solP1Http404Parity?.ok) ||
             (isR36 && !solP1Http404RunSwitchPersist?.ok) ||
+            (isR37 && !cont500.faultedLlmLabelOk) ||
             extraAct1AfterlifeHits !== 0
           ) {
             r28Checks.failures.push(`Independent Catalog 500 or Continuation 500 zero-leak/zero-spam gate failed: ${JSON.stringify(r28Checks.solCompleteFaultsAndStaleExports)}`);
@@ -13985,7 +14046,8 @@ async function captureSuite(opts) {
             const playBtn = document.querySelector(".obs-bottom-dock .obs-play-circle, .obs-bottom-dock .obs-play-btn, .obs-bottom-dock button[aria-label*='Play']");
             const playDisabled = Boolean(playBtn && (playBtn.disabled || playBtn.getAttribute("aria-disabled") === "true"));
             const statusPillCount = bannerEl ? bannerEl.querySelectorAll(".obs-clamped-notice").length : 0;
-            return { bannerTxt, dockTxt, afChipTxt, hasInvalidCurve, playDisabled, statusPillCount };
+            const llmCellVal = (document.querySelector("[data-telem='act2-llm-calls'] b")?.textContent || "").trim();
+            return { bannerTxt, dockTxt, afChipTxt, hasInvalidCurve, playDisabled, statusPillCount, llmCellVal };
           })()`);
           let invalidCannotPlayTrunc = null;
           if (isR33) {
@@ -14084,6 +14146,7 @@ async function captureSuite(opts) {
                   : (/Incomplete\\s*·\\s*Last recorded D130/i.test(bannerTxt) && /Validation failed/i.test(bannerTxt) && /truncated_before_protocol_target/i.test(bannerTxt) && !/519M|Linear/i.test(bannerTxt))),
               statusPillCount: ${JSON.stringify(truncChrome.statusPillCount)},
               dedupBannerStatusOk: ${JSON.stringify(truncChrome.statusPillCount === 1)},
+              ...( ${JSON.stringify(isR37)} ? { faultedLlmLabelOk: /Machine protocol\\s*·\\s*0-LLM/i.test(bannerTxt) && !/\\(0\\s+LLM\\s+calls\\)/i.test(bannerTxt) && ${JSON.stringify(truncChrome.llmCellVal === "—")} } : {} ),
               trajValidationHumanReadableOk: ${JSON.stringify(trajInvalidCheck?.ok ?? true)},
               zeroRawSnakeCase: !/truncated_before_protocol_target|d100_baseline_mismatch|continued_past_protocol_stop|exceeds_target_day/i.test(bannerTxt + " " + dockTxt + " " + runSpecTxt),
               invalidCannotPlay: ${JSON.stringify(invalidCannotPlayTrunc)},
@@ -14127,6 +14190,7 @@ async function captureSuite(opts) {
             (isR32 && (!solP1TruncTo130.bannerAndStepperMatch400 || !solP1TruncTo130.dockChipTrunc400InvalidNoCurve || !solP1TruncTo130.runSpecHasD400NotD130 || !solP1TruncTo130.badgeHiddenDuringRunSpec)) ||
             (isR33 && (!solP1TruncTo130.zeroRawSnakeCase || !solP1TruncTo130.invalidCannotPlay)) ||
             (isR34 && (!solP1TruncTo130.dedupBannerStatusOk || !solP1TruncTo130.trajValidationHumanReadableOk)) ||
+            (isR37 && !solP1TruncTo130.faultedLlmLabelOk) ||
             !solP1TruncTo130.fig2PromotesCompleteAstra || !solP1TruncTo130.fig3MovedToStrip || !solP1TruncTo130.csvOk || !solP1TruncTo130.jsonOk
           ) {
             r28Checks.failures.push(`Sol P1 3-edge-case continuation validation gate failed: ${JSON.stringify(all3SolP1)}`);
@@ -14676,7 +14740,7 @@ async function captureSuite(opts) {
       },
     ];
 
-    const shots = (tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
+    const shots = (tag === "r37" || tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
       {
         id: `${tag}_01_unified_city_wide`,
         filename: `${tag}_01_unified_city_wide.png`,
@@ -15041,6 +15105,15 @@ async function captureSuite(opts) {
         frameMeta,
       };
       shotResults.push(record);
+      if (isR37 && shot.id === `${tag}_01_root_hero_day100`) {
+        if (r28Checks.rootHeroAndColdBubbles) {
+          r28Checks.rootHeroAndColdBubbles.coldHeroMeasuredFps = record.measuredFps;
+          r28Checks.rootHeroAndColdBubbles.coldHeroFpsOk = record.measuredFps >= 36;
+        }
+        if (record.measuredFps < 36) {
+          r28Checks.failures.push(`Cold Hero D100 FPS below 36 (shader pre-warm gate): measuredFps=${record.measuredFps}`);
+        }
+      }
       if (isR32) {
         const expectedDisplayDays = {
           [`${tag}_01_root_hero_day100`]: 100,
@@ -15067,8 +15140,8 @@ async function captureSuite(opts) {
     }
 
     const webglEvents = await cdp.evaluate(`window.__QA_WEBGL_EVENTS__ || []`);
-    const provenance = (tag === "r34" || tag === "r35" || tag === "r36") ? await collectProvenanceBlock() : null;
-    if ((tag === "r35" || tag === "r36") && !provenance?.corpusFingerprint?.corpusMatchesTrackedJson) {
+    const provenance = (tag === "r34" || tag === "r35" || tag === "r36" || tag === "r37") ? await collectProvenanceBlock() : null;
+    if ((tag === "r35" || tag === "r36" || tag === "r37") && !provenance?.corpusFingerprint?.corpusMatchesTrackedJson) {
       r28Checks.failures.push(`Corpus fullSeriesSha256 mismatch vs docs/eridu-v11-corpus.json: ${JSON.stringify(provenance?.corpusFingerprint)}`);
     }
 
@@ -15107,6 +15180,7 @@ async function captureSuite(opts) {
       ...(tag === "r34" ? { r34Checks: r28Checks } : {}),
       ...(tag === "r35" ? { r35Checks: r28Checks } : {}),
       ...(tag === "r36" ? { r36Checks: r28Checks } : {}),
+      ...(tag === "r37" ? { r37Checks: r28Checks } : {}),
       atlasesLoaded: true,
       captureApiOk,
       consoleErrors,
@@ -15135,7 +15209,7 @@ async function captureSuite(opts) {
         (tag !== "r25" || r25Checks.failures.length === 0) &&
         (tag !== "r26" || r26Checks.failures.length === 0) &&
         (tag !== "r27" || r27Checks.failures.length === 0) &&
-        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34" && tag !== "r35" && tag !== "r36") || r28Checks.failures.length === 0),
+        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34" && tag !== "r35" && tag !== "r36" && tag !== "r37") || r28Checks.failures.length === 0),
     };
 
     const reportName = `${opts.prefix}${tag}_qa-report.json`;
@@ -15148,7 +15222,7 @@ async function captureSuite(opts) {
     }
     console.log(`[qa-${tag}] Report saved to ${reportPath}`);
     console.log(
-      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
+      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36" || tag === "r37") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
     );
 
     if (!report.passed) {
@@ -15169,7 +15243,7 @@ async function captureSuite(opts) {
       if (tag === "r25" && r25Checks.failures.length) console.error(`[qa-${tag}] R25 gate failures:`, r25Checks.failures);
       if (tag === "r26" && r26Checks.failures.length) console.error(`[qa-${tag}] R26 gate failures:`, r26Checks.failures);
       if (tag === "r27" && r27Checks.failures.length) console.error(`[qa-${tag}] R27 gate failures:`, r27Checks.failures);
-      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
+      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36" || tag === "r37") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
       process.exitCode = 1;
     }
   } finally {

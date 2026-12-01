@@ -98,9 +98,12 @@ import {
   buildFrameFromRealDay,
   clearAfterlifeCache,
   clearResearchDayCache,
+  listAvailableRuns,
   loadResearchDay,
   loadRunAfterlifeResult,
   parseDayEventsJsonlFast,
+  resetRunListCache,
+  resolveAutoRunId,
 } from "../src/prototype/run-adapter";
 import type { Snapshot } from "../src/types";
 import { applyRelativeCamera, CameraLockController, compareMetrics, projectCamera } from "../src/split";
@@ -2650,5 +2653,76 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     );
     expect(persisted.unavailable[astraN3Run.name]).toEqual({ kind: "error", message: "HTTP 500" });
     expect(persisted.loaded[astraN3Run.name]).toBeUndefined();
+  });
+
+  it("ROUND 37 FINAL POLISH: fresh-clone missing runs/ returns 200 [] -> bundled Stress Benchmarks, ENOTDIR still throws, and 10 consecutive falling days emit 'reversal' not 'stalled'", async () => {
+    const fsSpec = "node:" + "fs";
+    const osSpec = "node:" + "os";
+    const pathSpec = "node:" + "path";
+    const viteCfgSpec = "../vite.config" + ".ts";
+    const nodeFs = (await import(/* @vite-ignore */ fsSpec)) as {
+      mkdtempSync: (prefix: string) => string;
+      writeFileSync: (p: string, data: string, enc: string) => void;
+      rmSync: (p: string, opts: { recursive?: boolean; force?: boolean }) => void;
+    };
+    const nodeOs = (await import(/* @vite-ignore */ osSpec)) as { tmpdir: () => string };
+    const nodePath = (await import(/* @vite-ignore */ pathSpec)) as { join: (...parts: string[]) => string };
+    const viteCfg = (await import(/* @vite-ignore */ viteCfgSpec)) as {
+      listRuns: (dirOverride?: string) => unknown[];
+    };
+
+    const tmpRoot = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "eridu-r37-"));
+    const origFetch = globalThis.fetch;
+    try {
+      // 1a. Missing runs/ directory (fresh git clone -> ENOENT) returns `[]` cleanly!
+      const missingDir = nodePath.join(tmpRoot, "does-not-exist-runs");
+      const emptyRuns = viteCfg.listRuns(missingDir);
+      expect(emptyRuns).toEqual([]);
+
+      // 1b. Client receives `200 []` from `/runs.json` -> returns bundled Stress Benchmarks & auto-resolves cleanly!
+      resetRunListCache();
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify(emptyRuns), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
+      const available = await listAvailableRuns();
+      expect(available.length).toBeGreaterThanOrEqual(2);
+      expect(available.some((r) => r.id === "synthetic:n100")).toBe(true);
+      expect(available.some((r) => r.id === "synthetic:n37")).toBe(true);
+      expect(resolveAutoRunId(available)).toBe("synthetic:n100");
+
+      // 1c. Existing unreadable path (a file passed as dir -> ENOTDIR) MUST still throw!
+      const notADir = nodePath.join(tmpRoot, "not-a-dir.txt");
+      nodeFs.writeFileSync(notADir, "x", "utf8");
+      expect(() => viteCfg.listRuns(notADir)).toThrow();
+    } finally {
+      resetRunListCache();
+      globalThis.fetch = origFetch;
+      nodeFs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+
+    // 2. Opus P3-1: 10 consecutive falling days MUST emit "reversal" (NOT "stalled") while staying 100% prefix-invariant!
+    const fallingPts: Array<{ day: number; score: number; dailyGain: number }> = [];
+    let score = 100_000;
+    fallingPts.push({ day: 100, score, dailyGain: 0 });
+    for (let d = 101; d <= 130; d++) {
+      score += 5_000;
+      fallingPts.push({ day: d, score, dailyGain: 5_000 });
+    }
+    for (let d = 131; d <= 145; d++) {
+      score -= 1_000;
+      fallingPts.push({ day: d, score, dailyGain: -1_000 });
+    }
+    const fallingSeries = { points: fallingPts, d100Score: 100_000 };
+    const fallD140 = computeCausalAct2VisualState(fallingSeries, 140, 100);
+    const fallD140Prefix = computeCausalAct2VisualState(
+      { points: fallingPts.filter((p) => p.day <= 140), d100Score: 100_000 },
+      140,
+      100,
+    );
+    expect(fallD140).toEqual(fallD140Prefix);
+    expect(fallD140.regime).toBe("reversal");
+    expect(fallD140.regime).not.toBe("stalled");
   });
 });

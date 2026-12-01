@@ -90,8 +90,16 @@ export function listRuns(dirOverride?: string) {
     afterlife_valid?: boolean;
     afterlife_malformed_reason?: string;
   }[] = [];
-  // NEVER silently return `200 []` when `runsDir` is unreadable; propagate error so `/runs.json` returns HTTP 500!
-  const names = fs.readdirSync(dir);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch (err) {
+    // Fresh git clones have no local `runs/` directory (multi-GB replays are gitignored) -> return `200 []`
+    // so the viewer launches immediately into bundled Stress Benchmarks (`synthetic:n100` / `synthetic:n37`).
+    // Strictly propagate all non-ENOENT errors (`EACCES`, `EPERM`, `ENOTDIR`, `EIO`, etc.) so unreadable catalogs return HTTP 500!
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw err;
+  }
   for (const name of names) {
     for (const kind of ["export", "live"]) {
       const man = path.join(dir, name, kind, "observer", "run_manifest.json");

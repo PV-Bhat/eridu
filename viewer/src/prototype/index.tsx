@@ -6913,10 +6913,10 @@ function TimelineScrubTrack({
         onBlur={() => { draggingRef.current = false; setHoverState(null); }}
         onKeyDown={(e) => {
           if (disabled) return;
-          if (e.key === "ArrowLeft") { e.preventDefault(); onScrubDay(Math.max(1, clampedDay - 1)); }
-          else if (e.key === "ArrowRight") { e.preventDefault(); onScrubDay(Math.min(safeTotal, clampedDay + 1)); }
-          else if (e.key === "Home") { e.preventDefault(); onScrubDay(1); }
-          else if (e.key === "End") { e.preventDefault(); onScrubDay(safeTotal); }
+          if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); onScrubDay(Math.max(1, clampedDay - 1)); }
+          else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); onScrubDay(Math.min(safeTotal, clampedDay + 1)); }
+          else if (e.key === "Home") { e.preventDefault(); e.stopPropagation(); onScrubDay(1); }
+          else if (e.key === "End") { e.preventDefault(); e.stopPropagation(); onScrubDay(safeTotal); }
         }}
       >
         <svg class="obs-scrub-svg" viewBox={`0 0 ${curve.W} ${curve.H}`} preserveAspectRatio="none" aria-hidden="true">
@@ -7053,6 +7053,7 @@ function TimelineScrubTrack({
               const target = act2SliderKeyTarget(e.key, cur, safeTotal, maxAfterDay);
               if (!target) return;
               e.preventDefault();
+              e.stopPropagation();
               if (target.kind === "act1") onScrubDay(target.day);
               else onScrubAfterlifeDay(target.day);
             }}
@@ -8831,9 +8832,11 @@ export function PrototypeApp() {
         return;
       }
       if (anyModalOpen) return;
+      if (e.defaultPrevented) return;
       const target = e.target instanceof Element ? e.target : document.body;
       if (target.closest("input, select, textarea")) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const onInteractiveControl = Boolean(target.closest("[role='slider'], [role='separator']"));
       const k = e.key.toLowerCase();
       if (k === "1") patchState({ view: "city" });
       else if (k === "2") patchState({ view: "policies" });
@@ -8878,6 +8881,7 @@ export function PrototypeApp() {
         setState((prev) => ({ ...prev, cinema: false }));
       }
       else if (e.key === "ArrowRight") {
+        if (onInteractiveControl) return;
         e.preventDefault();
         if (loadErrorRef.current || !frameRef.current) return;
         const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
@@ -8895,6 +8899,7 @@ export function PrototypeApp() {
         }
       }
       else if (e.key === "ArrowLeft") {
+        if (onInteractiveControl) return;
         e.preventDefault();
         if (loadErrorRef.current || !frameRef.current) return;
         const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
@@ -8906,12 +8911,14 @@ export function PrototypeApp() {
         }
       }
       else if (e.key === "Home") {
+        if (onInteractiveControl) return;
         if (loadErrorRef.current || !frameRef.current) return;
         e.preventDefault();
         setAfterlifeDay(null);
         patchState({ day: 1, playing: false });
       }
       else if (e.key === "End") {
+        if (onInteractiveControl) return;
         if (loadErrorRef.current || !frameRef.current) return;
         e.preventDefault();
         const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
@@ -9441,10 +9448,10 @@ export function PrototypeApp() {
               }}
               onPointerCancel={() => { splitDraggingRef.current = false; }}
               onKeyDown={(e) => {
-                if (e.key === "ArrowLeft") { e.preventDefault(); patchState({ splitRatio: clampSplitRatio(splitRatio - 0.04) }); }
-                else if (e.key === "ArrowRight") { e.preventDefault(); patchState({ splitRatio: clampSplitRatio(splitRatio + 0.04) }); }
-                else if (e.key === "Home") { e.preventDefault(); patchState({ splitRatio: 0.22 }); }
-                else if (e.key === "End") { e.preventDefault(); patchState({ splitRatio: 0.78 }); }
+                if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: clampSplitRatio(splitRatio - 0.04) }); }
+                else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: clampSplitRatio(splitRatio + 0.04) }); }
+                else if (e.key === "Home") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: 0.22 }); }
+                else if (e.key === "End") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: 0.78 }); }
               }}
               title="Drag to resize Split Compare panes (Left / Right arrow keys)"
             >

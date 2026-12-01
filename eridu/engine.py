@@ -982,7 +982,8 @@ def _action(d, seat, act, turn, phase="actions", cause_eid=None, reserves=None, 
             delivered = proj["delivered"] if proj is not None else {}
             escrow = proj["escrow"] if proj is not None else {}
             still = bill[good] - delivered.get(good, 0)
-            cap_qty, cap_reason = R.monument_delivery_cap(target, bill, delivered, escrow, seat, good)
+            cap_qty, cap_reason = R.monument_delivery_cap(target, bill, delivered, escrow, seat, good,
+                                                          len(state["seats"]))
             held = s["coin"] if good == "coin" else s["stock"][good]
             if reserves:
                 held = max(0, held - int(reserves.get(good, 0)))
@@ -1456,7 +1457,7 @@ def _close_monuments(d, last):
         proj = projects[kind]
         bill_met = all(proj["delivered"].get(g, 0) >= q for g, q in proj["bill"].items())
         contributors = [seat for seat in state["seats"] if seat in proj["escrow"]]
-        if bill_met and not R.monument_missing_contributors(kind, proj["escrow"]):
+        if bill_met and not R.monument_missing_contributors(kind, proj["escrow"], len(state["seats"])):
             for seat in state["seats"]:
                 for g in tradable:
                     q = proj["escrow"].get(seat, {}).get(g, 0)

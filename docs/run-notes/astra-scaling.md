@@ -15,7 +15,7 @@ interesting." Does a stronger model move the peak past 10, or does the game cap 
 
 | Game | Agents | Seed | Status |
 |---|---|---|---|
-| astra-castle-01 | 5 | 1 | done 2026-11-26 (E11 round 1), reused as the 5-agent point |
+| astra-castle-01 | 5 | 1 | done 2026-11-26 (v11 round 1), reused as the 5-agent point |
 | astra-castle-02 | 5 | 2 | done 2026-11-26, reused |
 | astra-castle-n10-01 | 10 | 1 | started 20:53 (the measuring game) |
 | astra-castle-n3-01 | 3 | 1 | next (moved ahead of n20-01, 21:29) |
@@ -79,6 +79,8 @@ after". The queue is now seed 1 at 10, 20 and 3 agents, then seed 2 in the same 
 | astra-castle-n10-01 | 1,040,915 | 104,092 | 539 | 0 | 5 | 2,279 | 14,852,562 / 469,527 | 28% of the week | 87 min |
 | astra-castle-n3-01 | 183,756 | 61,252 | 228 | 0 | 11 | 863 | 6,032,528 / 155,791 | about 10% | 36 min |
 | astra-castle-n20-01 | 13,780,860 (export; audit pending) | 689,043 | 910 | 0 | 0 | 3,357 | 25,862,496 / 1,201,794 | 51% of the week | 4 h 0 min play, 1 h 27 min export |
+| astra-castle-n10-02 | 2,559,026 | 255,903 | 424 | 6 (runner stopped at the quota pause) | 2 | 1,629 | 11,373,970 / 502,168 | about 23% (days 1-21 about 9%, days 21-100 14%) | 23 min + 2 h 11 min |
+| astra-castle-n3-02 | 1,183,411 | 394,470 | 107 | 0 | 33 | 360 | 2,791,870 / 189,677 | about 7% | 1 h 59 min |
 
 **n10-01 (ended 22:20:45).** The highest city score of any Eridu game so far, but on seed 1 doubling the swarm from
 5 to 10 agents barely grew the city (989,621 -> 1,040,915), so the score per agent fell by about half. One seed only:
@@ -153,7 +155,103 @@ what's left. I want to retain some usage for my work". The launcher (HOLD set, r
 n10-02 again) finishes n10-02, skips n20-02, runs n3-02 and stops. Expected Codex left after that: about 85% of the
 week. Near the reset, run n20-02 with what is left; it stops below 2% and resumes after the reset.
 
+**n20-01 programs-only run (2026-11-29).** Owner: "we NEED to run economic machine simulation for astra n20". The
+note above that it "would not fit in memory" was an untested guess and is withdrawn. `tools/machine_only.py`'s loop
+was run with a per-day log (`launchers/machine_n20.py`, log `runs/astra-castle-n20-01.machine*.log`): about 20-55 s per
+day, memory flat. Day 100 13,780,860 (72,435 buildings) -> day 110 26,887,565 (78,395) -> day 120 41,436,935
+(86,347) -> day 138 68,775,077 (93,109). Score growth fell from about 8% a day to about 2.5% a day; building growth
+fell from about 6% a day (days 90-100, agents playing) to about 0.6-1% a day. The first attempt stopped itself at day
+138 when the PC's free memory dipped under 1 GB (other processes; the run's series was saved). Restarted at 10:29 from
+day 100 (the replay is deterministic: day 101 gives the same 15,023,588), now with a state checkpoint every 5 days and
+a wait instead of a stop when memory is low.
+
+**n20-01 programs-only result: day 400 519,490,949 (37.7x day 100), 152,477 buildings.** Day 200 167,040,626 (115,922
+buildings), day 300 337,309,569 (137,423), day 364 452,184,630 (146,304). Daily score growth kept falling: about 8% at day 100,
+2.5% at day 138, under 1% from day 200, 0.5% at day 400; buildings grew by 1 on the last day. 22,178 s (6 h 10 min) for
+days 100-400, 60-130 s per day late in the run. Series in `runs/astra-castle-n20-01/machine_only.json`. Other Astra
+cities grew 27-36x on the same continuation, so the 20-agent city's lead at day 100 (13x the 10-agent city of seed 1)
+stays about the same through day 400; the programs did not compound faster after the agents left.
+
+**n10-02 (ended 10:59:55 local) and n3-02 (ended about 13:00).** n10-02 **2,559,026** (255,903 per agent), 2.5x
+n10-01 on seed 1. 424 of 430 wakes accepted; the 6 others were calls in flight when the runner stopped at the Codex
+pause (05:24) and were retried on resume. n3-02 **1,183,411** (394,470 per agent), 6.4x n3-01 (183,756); the agents
+slept on 33 of 100 days while their programs ran. The hand-run audit passes (100 days, 1,183,411). Codex 100% at
+08:47 -> 79% at 12:58, about 78% left now.
+
+**Launcher stop 3 (about 12:58 local).** The launcher's quota log ends at 12:58:10 and it logged no result for n3-02.
+At about 12:58 the operator's frozen Windows Terminal (33 empty windows left by agy's consoles in the Hydrogen games)
+was ended, with the owner's yes; the launcher's console was most likely in it. The game process (no console) played
+on and exported. Nothing was lost: the queue had no game left (n20-02 held).
+
+**Seed 2 changes the picture.** Score per agent, seed 1 / seed 2: 3 agents 61k / 394k, 5 agents 198k / 70k, 10 agents
+104k / 256k, 20 agents 689k / not run. Seeds of the same size differ 2.5-6.4x, more than most size steps. Astra's
+single 20-agent game is not yet evidence of a size effect; n20-02 decides more than any other game in the queue.
+
+**Seed 2 programs-only runs (2026-11-30).** Archived as `archive/games/astra-castle-n3-02.zip` and `-n10-02.zip`.
+
+| Game | Day 100 | Day 150 | Day 200 | Day 300 | Day 400 | Growth |
+|---|---|---|---|---|---|---|
+| astra-castle-n3-01 | 183,756 | 367,108 | 899,084 | 3,041,963 | 6,543,509 | 35.6x |
+| astra-castle-n3-02 | 1,183,411 | 18,546,677 | 54,727,823 | 129,440,855 | 224,058,891 | 189x |
+| astra-castle-n10-01 | 1,040,915 | 4,207,421 | 7,587,542 | 16,606,201 | 27,700,331 | 26.6x |
+| astra-castle-n10-02 | 2,559,026 | 21,638,266 | 39,786,328 | 85,762,898 | 142,397,963 | 55.6x |
+| astra-castle-n20-01 | 13,780,860 | | 167,040,626 | 337,309,569 | 519,490,949 | 37.7x |
+
+The 3-agent city of seed 2 grows 189x on programs alone and reaches 224M at day 400: 43% of the 20-agent city, from
+3 agents. Both seed-2 cities grow smoothly (n3-02 passes 10M on day 135, 100M on day 263). Astra's programs-only
+growth now spans 27-189x: the size of the machine an Astra swarm leaves at day 100 varies by seed far more than by
+group size. Open question for a mechanism dig: what n3-02's and n10-02's programs do that n3-01's and n10-01's do not.
+
 **Seed 1, score per agent:** 61k (3 agents), 198k (5), 104k (10), **689k (20)**.
 
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
 5 agents scored 70k per agent, so the shape needs the second seed.
+
+**Head start or faster compounding? (2026-11-30, from Sebastian Loeschcke's review.)** He asked if n20-01 leads
+because it took off earlier, not because it compounds faster. Computed from the day snapshots:
+
+| Game | 10k per agent | 30k per agent | 100k per agent | Score x, day 80-100 | Buildings x, day 80-100 |
+|---|---|---|---|---|---|
+| n3-01 | day 66 | 88 | - | 3.0 | 2.8 |
+| n3-02 | 61 | 74 | 88 | 7.6 | 7.7 |
+| 01 (5 agents) | 60 | 78 | 93 | 5.5 | 5.0 |
+| 02 (5 agents) | 64 | 87 | - | 3.1 | 3.5 |
+| n10-01 | 59 | 79 | 100 | 3.3 | 2.9 |
+| n10-02 | 57 | 74 | 91 | 5.5 | 5.2 |
+| n20-01 | 52 | 68 | 82 | 7.7 | 5.1 |
+
+n20-01 reaches each per-agent level about 6 days before the best other game. From day 80 its score grows 7.7x in 20
+days, the same as n3-02 (7.6x). At that rate 6 days is about 1.8x, close to the per-agent gap between n20-01 (689k)
+and n3-02 (394k). After day 100, on programs alone, n20-01 grows 37.7x and n3-02 189x. So the data fit a head start
+at an ordinary growth rate, not faster compounding. One 20-agent game cannot separate this from seed luck.
+
+**Composition at day 100.** Houses hold 42-43% of building book value in n3-02, 01, n10-02 and n20-01; kilns, clay
+pits, woodlots and joinery follow in each. Score equals wealth to within 0.03% in all four. The 20-agent city is the
+same machine, larger; no building type appears or dominates only at 20 agents. This does not rule out an exploit
+inside the rules (the audit replays actions against the engine rules; it does not judge whether a rule is sound). A
+trace of where the wealth enters (production, trader sales, market trades) is still to do.
+
+**Isolated-cities smoke test (2026-11-30, bots, no model calls).** Sebastian proposed N single-agent cities summed
+against one shared N-agent city. Owner: "Yes, smoke test". Launcher `docs/run-notes/launchers/bot_scale.py` (the
+StewardCastle reference bot, castle preset, 100 days, audit after each game):
+
+| Game | Seeds | Score per game | Per agent | Castle | Monuments | Buildings | Audit |
+|---|---|---|---|---|---|---|---|
+| 1 agent | 1-5 | 9,951-9,984 | same | level 3 | 0 | 20 | 100/100 days |
+| 5 agents | 1-2 | 53,725 / 53,710 | 10,745 / 10,742 | level 3 | 6 | 100 | 100/100 days |
+
+A 1-agent game runs and passes the audit. Five solo cities summed (seeds 1-5) score 49,872; one shared 5-agent city
+scores 53,725 (+7.7%). The bots follow a fixed plan, so the gap is the monuments: 6 in the shared city, 0 in each
+solo city.
+
+**Two rules make solo cities differ by more than the absence of other agents:**
+- Every monument needs at least 2 contributors (`rules.py` MONUMENTS, `min_contributors`; the temple also needs 3
+  wine contributors). A solo city can never build one, and the monuments gate the tavern and pilgrim buyers and house
+  levels 3-4.
+- Open castle orders are `ceil(N / 3)` (`rules.open_orders`): 1 for a solo city, 2 for 5 agents. Five solo cities
+  get 5 open orders between them, the shared city 2.
+- The agent manual is the same at every size: a solo agent would read about messages and other agents (13 mentions
+  of "other agent").
+
+The first rule favours the shared city, the second favours solo cities. As the rules stand, the experiment partly
+measures these two rules. Whether solo cities get matched rules is the owner's decision.

@@ -28,13 +28,18 @@ export class Sim {
   links: FLink[] = [];
   alpha = 1;
   target = 0;               // above 0 while a node is dragged: the graph stays awake
+  private minSeatDist: number;
+
+  constructor(opts?: { minSeatDist?: number }) {
+    this.minSeatDist = opts?.minSeatDist ?? 0;
+  }
 
   /** Replace the graph. Nodes that stay keep their place; a new seat starts on a ring, a new building or policy next
    *  to its seat, so the graph grows from where things are. */
   set(specs: NodeSpec[], links: FLink[], seatOrder: string[]) {
     const next = new Map<string, FNode>();
     let added = 0;
-    const ring = Math.max(220, seatOrder.length * 28);
+    const ring = Math.max(280, seatOrder.length * 46);
     for (const s of specs) {
       const old = this.nodes.get(s.id);
       if (old) { next.set(s.id, { ...old, ...s }); continue; }
@@ -113,6 +118,27 @@ export class Sim {
       if (n.pinned) { n.x = n.pinned.x; n.y = n.pinned.y; n.vx = n.vy = 0; continue; }
       n.vx *= FRICTION; n.vy *= FRICTION;
       n.x += n.vx; n.y += n.vy;
+    }
+    // Hard minimum seat separation (used by LiveNetwork so discs, rings, and labels never crowd or overlap)
+    if (this.minSeatDist > 0) {
+      const seats = ns.filter((n) => n.kind === "seat");
+      for (let i = 0; i < seats.length; i++) {
+        const p = seats[i]!;
+        for (let j = i + 1; j < seats.length; j++) {
+          const q = seats[j]!;
+          let dx = q.x - p.x, dy = q.y - p.y;
+          const d = Math.hypot(dx, dy);
+          const min = Math.max(this.minSeatDist, p.r + q.r + 72);
+          if (d >= min) continue;
+          if (d < 1e-3) { dx = hash(p.id + q.id) - 0.5; dy = hash(q.id + p.id) - 0.5; }
+          const len = Math.hypot(dx, dy) || 1;
+          const push = (min - d) * 0.48;
+          const ux = (dx / len) * push, uy = (dy / len) * push;
+          if (!p.pinned && !q.pinned) { p.x -= ux; p.y -= uy; q.x += ux; q.y += uy; }
+          else if (!p.pinned) { p.x -= ux * 2; p.y -= uy * 2; }
+          else if (!q.pinned) { q.x += ux * 2; q.y += uy * 2; }
+        }
+      }
     }
   }
 

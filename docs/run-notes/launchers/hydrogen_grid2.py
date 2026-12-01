@@ -118,9 +118,13 @@ def play(name, seats, seed, results):
                                 stdout=open(REPO / "runs" / f"{name}.part{part}.log", "w", encoding="utf-8"),
                                 stderr=subprocess.STDOUT)
         time.sleep(20)
-        live = subprocess.Popen([sys.executable, "tools/live_export.py", str(out)], cwd=REPO, creationflags=NW,
-                                stdout=open(REPO / "runs" / f"{name}.live.log", "a", encoding="utf-8"),
-                                stderr=subprocess.STDOUT)
+        # live export is opt-in: it copies and re-exports the whole database every few seconds (1.1 GB for 20 agents).
+        # To watch a game live, create runs/<name>.watch before it starts.
+        live = None
+        if (REPO / "runs" / f"{name}.watch").exists():
+            live = subprocess.Popen([sys.executable, "tools/live_export.py", str(out)], cwd=REPO, creationflags=NW,
+                                    stdout=open(REPO / "runs" / f"{name}.live.log", "a", encoding="utf-8"),
+                                    stderr=subprocess.STDOUT)
         log(f"{name}: part {part} started, pid {game.pid}")
         paused = False
         while game.poll() is None:
@@ -128,15 +132,17 @@ def play(name, seats, seed, results):
             if low():
                 log(f"{name}: pausing (Gemini 5-hour {QUOTA['five']}%, weekly {QUOTA['week']}%)")
                 subprocess.run(["taskkill", "/PID", str(game.pid), "/T", "/F"], capture_output=True, creationflags=NW)
-                live.kill(); paused = True
+                if live: live.kill()
+                paused = True
                 break
         if paused:
             continue
         rc = game.returncode
-        try:
-            live.wait(timeout=600)
-        except subprocess.TimeoutExpired:
-            live.kill()
+        if live:
+            try:
+                live.wait(timeout=600)
+            except subprocess.TimeoutExpired:
+                live.kill()
         try:
             rep = audit(out / "run.sqlite")
             log(f"{name} ended rc={rc}; audit days {rep['days']} score {rep['score']}")

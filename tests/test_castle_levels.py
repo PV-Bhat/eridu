@@ -690,15 +690,15 @@ def test_single_agent_cannot_lock_project_and_second_contributor_rescues_it_and_
     monkeypatch.setattr(R, "MONUMENTS", {**R.MONUMENTS, "temple": temple_spec})
     tbill = {"bread": 10, "wine": 10}
     # A1 alone delivering wine is capped at 9 (leaving 1 wine for a second wine contributor)
-    assert R.monument_delivery_cap("temple", tbill, {}, {}, A1, "wine") == (9, "")
+    assert R.monument_delivery_cap("temple", tbill, {}, {}, A1, "wine", 5) == (9, "")
     # Even after A2 delivers bread (so 2 total contributors exist), A1 still cannot fill the last wine unit
     esc = {A1: {"wine": 9}, A2: {"bread": 10}}
     deliv = {"wine": 9, "bread": 10}
-    assert R.monument_missing_contributors("temple", esc) == [(1, "wine contributor")]
-    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A1, "wine") == (0, "temple project needs 1 more wine contributor")
+    assert R.monument_missing_contributors("temple", esc, 5) == [(1, "wine contributor")]
+    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A1, "wine", 5) == (0, "temple project needs 1 more wine contributor")
     # A2 (a new wine contributor) CAN deliver the final wine unit
-    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A2, "wine") == (1, "")
-    assert R.monument_missing_contributors("temple", {A1: {"wine": 9}, A2: {"bread": 10, "wine": 1}}) == []
+    assert R.monument_delivery_cap("temple", tbill, deliv, esc, A2, "wine", 5) == (1, "")
+    assert R.monument_missing_contributors("temple", {A1: {"wine": 9}, A2: {"bread": 10, "wine": 1}}, 5) == []
 
 
 def test_exact_wealth_through_deposit_completion_and_refund_and_unlock_timing():

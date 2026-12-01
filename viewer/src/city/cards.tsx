@@ -3,8 +3,13 @@
 // events.
 
 import type { ObserverEvent } from "../events.gen";
-import { GoodIcon } from "../icons";
+import { GoodIcon, iconUrl, signalIcon } from "../icons";
+import { naturalSort } from "../load";
 import { agentName } from "../names";
+import { isOn, programOf, signalNamed } from "../network/summary";
+import { exprText, valueText } from "../program-words";
+import type { RunData } from "../story";
+import type { CitySignals } from "./flows";
 import { billShare, seatRoof, type HexInfo } from "./frame";
 import { pairOf, type Trade } from "./land";
 import type { CityLayout } from "./layout";
@@ -162,7 +167,7 @@ function Bill({ bill, delivered, escrow }: { bill: Record<string, number>; deliv
       </ul>
       {Object.keys(escrow).length > 0 && (
         <ul class="rows">
-          {Object.entries(escrow).sort(([a], [b]) => (a < b ? -1 : 1)).map(([seat, held]) => (
+          {naturalSort(Object.entries(escrow), ([a]) => a).map(([seat, held]) => (
             <li><span>{agentName(seat)}</span><Goods goods={held} all /></li>
           ))}
         </ul>
@@ -405,6 +410,147 @@ export function MessageCard({ seat, layout, said, day, onClose }: { seat: string
         ))}
         {said.length === 0 && <p class="none">nothing</p>}
       </div>
+    </aside>
+  );
+}
+
+/** Signal Tower Card: opened by clicking a district's Beacon (`beacon:<seat>`) or Receiver (`receiver:<seat>`).
+ *  Shows owned beacons (formula/kind, live value, readers), external receivers (sender, value, reading policies),
+ *  and today's activation light beams. */
+export function SignalTowerCard({
+  seat,
+  focus,
+  day,
+  snapshot,
+  layout,
+  signals,
+  data,
+  onClose,
+  onOpenCharacter,
+}: {
+  seat: string;
+  focus: "beacon" | "receiver";
+  day: number;
+  snapshot: Snapshot;
+  layout: CityLayout;
+  signals?: CitySignals;
+  data: RunData | null;
+  onClose: () => void;
+  onOpenCharacter: (seat: string) => void;
+}) {
+  const swatch = seatRoof(layout, seat)?.swatch;
+  const prog = programOf(snapshot, seat);
+  const reads = data?.summary.programs?.reads[day] ?? [];
+  const beacons = prog?.signals ?? [];
+
+  // External receivers: unique external signals read by `seat`
+  const recvMap = new Map<string, { owner: string; sid: string; name: string; kind: string; negated: boolean; readers: string[] }>();
+  for (const r of reads) {
+    if (r.reader !== seat || r.owner === seat) continue;
+    const k = `${r.owner}/${r.sid}`;
+    const cur = recvMap.get(k) ?? { owner: r.owner, sid: r.sid, name: r.name, kind: r.kind, negated: r.negated, readers: [] };
+    cur.negated ||= r.negated;
+    if (!cur.readers.includes(r.label)) cur.readers.push(r.label);
+    recvMap.set(k, cur);
+  }
+  const receivers = naturalSort([...recvMap.values()], (x) => `${x.owner}/${x.name}`);
+
+  // Today's beam activations touching this seat
+  const beams = (signals?.beams ?? []).filter((b) => b.fromSeat === seat || b.toSeat === seat);
+  const title = focus === "beacon" ? `${agentName(seat)} · Beacons` : `${agentName(seat)} · Receivers`;
+
+  const renderBeacons = () => (
+    <section class={`sig-tower-sec${focus === "beacon" ? " focused" : ""}`}>
+      <h4>Owned Beacons <span class="muted">{beacons.length}</span></h4>
+      {beacons.length === 0 ? <p class="hint">No owned signals on day {day}.</p> : (
+        <ul class="sig-tower-list">
+          {beacons.map((g) => {
+            const extReaders = naturalSort([...new Set(reads.filter((r) => r.owner === seat && r.sid === g.id && r.reader !== seat).map((r) => r.reader))]);
+            const on = isOn(g.value);
+            return (
+              <li class={`st-item${on ? " on" : ""}${g.broken ? " broken" : ""}`}>
+                <img src={signalIcon(g.kind)} width={15} height={15} alt={g.kind} title={g.kind} />
+                <div class="st-main">
+                  <div class="st-top">
+                    <b>{g.name}</b>
+                    <span class="st-kind">{g.kind}</span>
+                    <span class={`st-val${on ? " on" : ""}${g.broken ? " bad" : ""}`}>{g.broken ? "broken" : valueText(g.value)}</span>
+                  </div>
+                  {g.kind === "computed" && g.expr !== undefined && (
+                    <div class="st-formula">{exprText(g.expr)}</div>
+                  )}
+                  <div class="st-sub">
+                    {extReaders.length > 0 ? `read by ${extReaders.map(agentName).join(", ")}` : "local only (no external readers)"}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
+  const renderReceivers = () => (
+    <section class={`sig-tower-sec${focus === "receiver" ? " focused" : ""}`}>
+      <h4>External Receivers <span class="muted">{receivers.length}</span></h4>
+      {receivers.length === 0 ? <p class="hint">Reads no external signals on day {day}.</p> : (
+        <ul class="sig-tower-list">
+          {receivers.map((r) => {
+            const ownerSig = signalNamed(programOf(snapshot, r.owner), r.sid);
+            const on = ownerSig ? isOn(ownerSig.value) : false;
+            return (
+              <li class={`st-item${on ? " on" : ""}`}>
+                <img src={signalIcon(r.kind)} width={15} height={15} alt={r.kind} title={r.kind} />
+                <div class="st-main">
+                  <div class="st-top">
+                    <b>{agentName(r.owner)}/{r.name}</b>
+                    {ownerSig && <span class={`st-val${on ? " on" : ""}`}>{valueText(ownerSig.value)}</span>}
+                    {r.negated && <span class="st-kind">not / claim</span>}
+                  </div>
+                  <div class="st-sub">read by {r.readers.join(", ")}</div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
+  return (
+    <aside class="city-card signal-tower-card" data-seat={seat} aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+      <Head title={title} sub={`day ${day}`} swatch={swatch} onClose={onClose} />
+      <div class="st-body">
+        {focus === "beacon" ? <>{renderBeacons()}{renderReceivers()}</> : <>{renderReceivers()}{renderBeacons()}</>}
+        <section class="sig-tower-sec">
+          <h4>Today's Beam Activations <span class="muted">{beams.length}</span></h4>
+          {beams.length === 0 ? <p class="hint">Quiet today — no signal beams fired.</p> : (
+            <ul class="sig-tower-beams">
+              {beams.map((b) => {
+                const outgoing = b.fromSeat === seat;
+                return (
+                  <li class={`st-beam k-${b.kind}`}>
+                    <span class={`st-beam-tag k-${b.kind}`}>
+                      {b.kind === "chain" ? `CHAIN #${b.hop + 1}` : b.kind.toUpperCase()}
+                    </span>
+                    <span class="st-beam-txt">
+                      <b>{outgoing ? `→ ${agentName(b.toSeat)}` : `← ${agentName(b.fromSeat)}`}</b>
+                      {" "}{b.signalName}
+                      {b.policyName ? <span class="muted"> ({b.policyName})</span> : null}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+      <footer class="st-foot">
+        <button type="button" class="st-open-char" onClick={() => onOpenCharacter(seat)}>
+          <img src={iconUrl("program")} width={14} height={14} alt="" /> Open {agentName(seat)} Character Sheet →
+        </button>
+      </footer>
     </aside>
   );
 }

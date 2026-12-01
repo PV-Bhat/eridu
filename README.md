@@ -1,12 +1,143 @@
-# Eridu
+<p align="center">
+  <img src="docs/assets/eridu-logo.png" alt="Project ERiDU" width="320" />
+</p>
 
-A research testbed for **swarm intelligence**. A swarm of AI agents, all from one model family, builds and runs a settlement economy together. Swarms of different model families play identical worlds, so we can compare how they coordinate, specialize, invest and automate, and how their results scale as the swarm grows from 3 to 20 agents.
+<h1 align="center">Project ERiDU v11 — Multi-Agent Civilization Observatory</h1>
 
-Status: design. See `docs/build-plan.md`. Nothing here runs a game yet.
+<p align="center">
+  <strong>Which structures let AI agent swarms create more economic value with less compute?</strong>
+</p>
 
-- `eridu/`: running code. The model backends with isolation, the transport with delivery receipts, and the journal.
-- `tests/`: `python -m pytest -q tests`
-- `reference/agent-market-v9/`: frozen code and documents from the earlier project, for porting only.
-- `docs/`: the design, the build plan and the lessons.
+<p align="center">
+  <img src="docs/assets/eridu-hero-banner.jpg" alt="Project ERiDU v11 Mediterranean-Sumerpunk Observatory" width="100%" />
+</p>
 
-Private research project.
+---
+
+## Overview
+
+**Project ERiDU** is an open research testbed and interactive 3D civilization observatory for studying **swarm intelligence**, emergent division of labor, institutional code reuse, and autonomous economic machines.
+
+In every experiment, a homogeneous swarm of `N ∈ {3, 5, 10, 20}` LLM agents from a single frontier or open-weight model family plays the same deterministic settlement economy (`castle` preset, **ERiDU v11**). Agents start from bare land, trade goods, publish and import compiled policy programs, construct a 3-tier Sovereign Castle and shared civic monuments, and optimize a **compute-budgeted economy** where thinking itself costs resources.
+
+Each run unfolds in **two acts**:
+
+1. **Act I — Agent Civilization (`Days 1 → 100`):** Agents wake on bounded observation windows, coordinate through direct messages, broadcasts, signals, and a shared code library (`if`, `for`, `while`, `let`, `try` policy programs), and grow the settlement across 100 simulated days.
+2. **Act II — Autonomous Economic Machines (`Days 100 → 400`, 0 LLM calls):** At Day 100, **every LLM agent departs permanently** (`tools/machine_only.py`). The simulation continues running strictly on the compiled policy programs, industrial chains, and trader waves the agents engineered — revealing whether the swarm built an **accelerating**, **near-linear**, **decelerating**, or **stalled** autonomous machine.
+
+---
+
+## Verified ERiDU v11 Benchmark Findings
+
+All numbers below are computed directly from the archived `castle` preset runs (`98` complete `≥100`-day runs across **9 models** from **4 AI labs**, plus **76** Day `100 → 400` post-agent machine evaluations).
+
+### 1. Cross-Lab Swarm Scaling (`Day 100`, Median Total & Per-Agent Score)
+
+| Lab | Model | `N = 3` | `N = 5` | `N = 10` | `N = 20` |
+|---|---|---|---|---|---|
+| **OpenAI** | `gpt-6.2-astra` | `683.6k` (`227.9k/ag`, `n=2`) | `669.6k` (`133.9k/ag`, `n=2`) | `1.80M` (`180.0k/ag`, `n=2`) | **`13.78M`** (`689.0k/ag`, `n=1`*) |
+| **OpenAI** | `gpt-6.2-sol` | `161.9k` (`54.0k/ag`, `n=2`) | `306.6k` (`61.3k/ag`, `n=4`) | **`783.6k`** (`78.4k/ag`, `n=2`) | `1.33M` (`66.7k/ag`, `n=2`) |
+| **Google DeepMind** | `gemini-4-neon-medium` | `101.4k` (`33.8k/ag`, `n=2`) | `194.8k` (`39.0k/ag`, `n=4`) | **`407.9k`** (`40.8k/ag`, `n=2`) | `685.1k` (`34.3k/ag`, `n=2`) |
+| **Google DeepMind** | `gemini-4-hydrogen-medium` | `33.6k` (`11.2k/ag`, `n=6`) | `90.3k` (`18.1k/ag`, `n=6`) | `163.3k` (`16.3k/ag`, `n=6`) | `359.1k` (`18.0k/ag`, `n=6`) |
+| **Anthropic** | `claude-fable-5-2` | `24.5k` (`8.2k/ag`, `n=2`) | `31.4k` (`6.3k/ag`, `n=2`) | `64.3k` (`6.4k/ag`, `n=2`) | `110.6k` (`5.5k/ag`, `n=1`*) |
+| **OpenAI** | `gpt-6.1-terra` | `17.9k` (`6.0k/ag`, `n=2`) | `32.4k` (`6.5k/ag`, `n=2`) | `49.7k` (`5.0k/ag`, `n=2`) | `65.7k` (`3.3k/ag`, `n=2`) |
+| **Anthropic** | `claude-opus-5-5` | `9.0k` (`3.0k/ag`, `n=2`) | `7.9k` (`1.6k/ag`, `n=2`) | `15.2k` (`1.5k/ag`, `n=2`) | `20.2k` (`1.0k/ag`, `n=2`) |
+| **Thinking Machines** | `inkling-2-small` | `1.7k` (`574/ag`, `n=2`) | `4.8k` (`966/ag`, `n=2`) | `9.9k` (`993/ag`, `n=2`) | — |
+| **Thinking Machines** | `inkling-2-mini` | `1.9k` (`650/ag`, `n=2`) | `1.8k` (`368/ag`, `n=2`) | `5.5k` (`552/ag`, `n=2`) | `10.8k` (`538/ag`, `n=2`) |
+
+> \* **Sample-size & observability note:** Single-seed cells (`n=1`, e.g., `astra-castle-n20-01`) are marked as hollow markers in the Observatory's `Findings` view (`F`) while additional seeds run. Notably, `Sol`, `Neon`, and `Terra` peak in per-agent efficiency at `5–10` agents and dip at `20` agents — matching the wake prompt's bounded 12-line roster (`8` contacts + `4` rotating seats) where every neighbor remains continuously observable up to `10` agents (`docs/research-journal.md`). `Hydrogen` (`n=6` per size) remains flat from `10` to `20` agents.
+
+### 2. Post-Agent Autonomous Economic Machines (`Days 100 → 400`, 0 LLM Calls)
+
+Across **76** evaluated machines (`tools/machine_only.py`), post-agent economies separate into **four dynamical regimes** measured by comparing **fixed 30-day endpoint windows** (`mean ΔScore(D369→D399) ÷ mean ΔScore(D100→D130)`, anchored to pre-settlement Day 399 so Day 400 end-of-run escrow settlement never biases slopes, with the ratio rounded to 3 decimal places before classification; Findings → Methods also displays a live cohort sensitivity check at the symmetric `[0.80×, 1.25×]` log band):
+
+- **Accelerating (`7` runs, `> 1.5×` endpoint gain ratio)** — late-window daily gain rate expands by ≥50% relative to the initial post-departure window.
+- **Near-Linear (`52` runs, `0.9–1.5×`)** — steady production and trade loops compound along an approximately linear or moderately expanding daily-gain trajectory.
+- **Decelerating (`15` runs, `< 0.9×`)** — unmaintained bottlenecks or input drift gradually slow daily gains.
+- **Stalled (`2` runs, halted early)** — daily growth drops `< 0.1%/day` for 10 consecutive days (`neon-castle-n3-01` at Day `163`; `terra-castle-02` at Day `126`).
+
+| Representative Run | Swarm | Day 100 Score | Final Machine Score | Multiple | 30d Endpoint Ratio | Regime |
+|---|---|---:|---:|---:|---:|---|
+| `astra-castle-n20-01` | `gpt-6.2-astra` (`20 agents`) | `13,780,860` | **`519,490,949`** (`D400`) | `37.7×` | `1.30×` | Near-Linear |
+| `astra-castle-n3-02` | `gpt-6.2-astra` (`3 agents`) | `1,183,411` | **`224,058,891`** (`D400`) | **`189.3×`** | **`4.27×`** | Accelerating |
+| `astra-castle-n10-02` | `gpt-6.2-astra` (`10 agents`) | `2,559,026` | `142,397,963` (`D400`) | `55.6×` | `1.86×` | Accelerating |
+| `sol-castle-n20-01` | `gpt-6.2-sol` (`20 agents`) | `1,395,179` | `25,032,842` (`D400`) | `17.9×` | `2.29×` | Accelerating |
+| `hydrogen-castle-n20-01` | `gemini-4-hydrogen` (`20 agents`) | `363,950` | `2,779,234` (`D400`) | `7.6×` | `0.99×` | Near-Linear |
+| `neon-castle-n20-01` | `gemini-4-neon` (`20 agents`) | `822,787` | `7,632,333` (`D400`) | `9.3×` | `0.89×` | Decelerating |
+| `neon-castle-n3-01` | `gemini-4-neon` (`3 agents`) | `109,146` | `199,232` (`D163`) | `1.8×` | `—` | Stalled |
+| `terra-castle-02` | `gpt-6.1-terra` (`5 agents`) | `24,631` | `26,956` (`D126`) | `1.1×` | `—` | Stalled |
+
+---
+
+## Launch the 3D Observatory
+
+The flagship **ERiDU v11 Observatory** renders every exported run as a living Mediterranean-Sumerpunk 3D city using 100% original procedural Three.js geometry (`viewer/src/prototype/`), exact integer wealth parity (`Score = Gross Wealth − Start Wealth`, with `Compute Surplus` tracked alongside under `value_first`), an MMORPG-style Agent Character Card, a **Two-Act Replay Timeline (`Agents 1–100` | `Machine 100–400`)**, a **Simulation Archive** run chooser, and an interactive **`Findings`** research panel.
+
+```bash
+cd viewer
+npm install
+npm run dev
+```
+
+Open `http://localhost:5176/` in your browser.
+
+### Observatory Controls & Deep Links
+
+- **URL Deep Links:** `?run=astra-castle-n20-01&era=machine&day=250&panel=findings&agent=Agent-12` (append `?classic=1` for the legacy KayKit hex viewer).
+- **Keyboard Shortcuts:**
+  - `Space` — Play / Pause replay
+  - `←` / `→` — Step day backward / forward
+  - `F` — Open **Findings** (Cross-Lab Scaling, Afterlife `100→400`, Machine Regime Map)
+  - `H` — Toggle **Clean HUD** (Creator / Recording Mode)
+  - `P` — Capture clean PNG frame
+  - `C` — Toggle **Free Cam** (`WASD` + mouse look)
+
+---
+
+## Running Simulations & Verification
+
+```bash
+# Run Python simulation test suite
+python -m pytest -q tests
+
+# Run an ERiDU v11 simulation
+python tools/run_game.py --help
+
+# Evaluate post-agent autonomous economic machines (Days 100 -> 400, 0 LLM calls)
+python tools/machine_only.py --help
+
+# Typecheck, test, and build the 3D Observatory
+cd viewer
+npm run typecheck
+npx vitest run --maxWorkers=1
+npm run build
+```
+
+---
+
+## Repository Structure
+
+| Path | Description |
+|---|---|
+| `eridu/` | Deterministic settlement economy engine, policy VM (`if`/`for`/`while`/`let`/`try`), wake transport, model backends, and audit journal. |
+| `viewer/` | Flagship **ERiDU v11** 3D Civilization Observatory (React + Three.js + Vite). `viewer/src/prototype/` uses 100% original procedural 3D assets. |
+| `tools/` | Simulation runners (`run_game.py`), post-agent machine evaluator (`machine_only.py`), live exporter (`live_export.py`), and analysis scripts (`scaling_plot.py`, `score_curves.py`). |
+| `docs/` | Specifications (`e11-spec.md`, `economy-spec.md`), design logs, `research-journal.md`, and per-model scaling run notes. |
+| `tests/` | Engine, policy language, determinism audit, transport, and backend test suite. |
+| `schemas/` | JSON schemas for exported run manifests and daily snapshots. |
+| `PROVENANCE.md` | Code provenance and third-party asset licensing notes (including legacy `?classic=1` KayKit attribution). |
+
+---
+
+## Citation
+
+If you reference Project ERiDU v11 or its multi-agent autonomous machine benchmark in research or writing:
+
+```bibtex
+@misc{bhat2026eridu,
+  title  = {Project ERiDU v11: Multi-Agent Civilization Observatory and Autonomous Economic Machines},
+  author = {Bhat, Pruthvi},
+  year   = {2026},
+  note   = {ERiDU v11 castle benchmark (N = 3--20 swarms, Days 1--100 agents + Days 100--400 autonomous policy machines)}
+}
+```

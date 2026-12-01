@@ -67,7 +67,8 @@ button.link { background: none; border: none; color: var(--accent); cursor: poin
 .n-policy.fired-applied circle { fill: var(--ok); stroke: var(--ok); }
 .n-policy.fired-refused circle { fill: var(--fail); stroke: var(--fail); }
 .node.picked circle, .node.picked rect { stroke-width: 4; }
-.seat-label { font: 600 11px system-ui, sans-serif; fill: var(--ink); text-anchor: middle; pointer-events: none; }
+.seat-label { font: 600 11px system-ui, sans-serif; fill: var(--ink); text-anchor: middle; pointer-events: none;
+  paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
 .mini-label { font: 10px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; pointer-events: none; }
 .mini-label.left { text-anchor: start; pointer-events: auto; }
 .flag-label { font: 10px system-ui, sans-serif; fill: var(--wake); text-anchor: middle; pointer-events: none; }

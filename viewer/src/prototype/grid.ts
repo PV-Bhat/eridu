@@ -1,0 +1,2035 @@
+import type { BuildingRole } from "./types";
+import {
+  curbWidthForTier,
+  type RoadBridgeSpan,
+  type RoadTier,
+  type UnifiedRoadNode,
+  type UnifiedRoadSegment,
+} from "./road-mesh";
+
+export type { RoadBridgeSpan, RoadTier, UnifiedRoadNode, UnifiedRoadSegment };
+
+/**
+ * Project Eridu — Round 9 Coherent Urban Master Grid, Traffic-Emergent Highways & Voronoi Metropolis Blocks
+ *
+ * - Coherent River-Aligned Orthogonal Master Grid + Twin Curved Riverfront Boulevards:
+ *     - Eliminates chaotic acute (<45°) diagonal ray shards and barren triangular dead zones!
+ *     - Clean rectangular city blocks (`GRID_DX = 26u × GRID_DZ = 22u`) continuously spanning
+ *       inside AND between all districts, joining the twin curved Riverbank Boulevards and
+ *       2–6 scenic bank-to-bank Arched Stone River Bridges (`bridges[0]` = Central Royal Bridge).
+ * - ALL-ROAD *Cities: Skylines* Pathfinding + 2-Pass Traffic-Emergent Highways:
+ *     - Top ~18% highest-traffic continuous corridors naturally upgrade into `5.0u` Arterial
+ *       Highways (`roadHighwayMat`, raised limestone curbs + wayside cypresses), mid-traffic into
+ *       `3.4u` Avenues, residential cross-streets into `2.5u` Cobblestones, and outer farm tracks
+ *       into `2.0u` Dirt Lanes (`roadDirtMat`).
+ * - Voronoi-Owned Curb-Snapped `ZoneParcel` City Blocks + Dedicated `megaSlot` Footprints:
+ *     - Every block in the valley is Voronoi-assigned to its nearest Agent District and ordered
+ *       outward by `distFromGuild`, enabling organic Early Village (Day 15) -> Thriving Town
+ *       (Day 68) -> Wall-to-Wall Endgame Metropolis (Day 100, 72.4k buildings) growth!
+ *     - Recomputed AFTER emergent widths are finalized + pruned via O(1) spatial-hashed 2D SAT
+ *       OBB checks so ZERO buildings overlap ANY road, junction, river, or neighbor parcel.
+ * - Exports exact `cityExtentRadius` so `architecture.ts` guarantees a 100% flat alluvial valley
+ *   floor (`y = 0`) everywhere within `cityExtentRadius + 65u` (ZERO mountain clipping!).
+ */
+
+export const CITY_TOWN = {
+  /** Coherent grid cell dimensions (street-to-street). */
+  gridDX: 26.0,
+  gridDZ: 22.0,
+  /** Approximate spacing between neighboring agent Guild Civic Squares. */
+  spacing: 78,
+  /** Urban paved multi-block half-extent. */
+  urbanRadius: 24.0,
+  /** Full district picking radius. */
+  territoryRadius: 38.0,
+  gridStep: 11,
+  gateDist: 11.0,
+} as const;
+
+export const CITY_HEX = {
+  radius: 44,
+  inradius: 38,
+  spacing: CITY_TOWN.spacing,
+  innerLoopRadius: 9.5,
+} as const;
+
+export const HEX_DIRS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [0, -1],
+  [1, -1],
+];
+
+export interface Point2D {
+  x: number;
+  z: number;
+}
+
+export interface OBB2D {
+  x: number;
+  z: number;
+  /** Orientation angle around Y (radians): local +X = (cos(yaw), -sin(yaw)), local +Z = (sin(yaw), cos(yaw)). */
+  yaw: number;
+  halfW: number;
+  halfD: number;
+}
+
+export type ParcelZone = "guild" | "residential" | "workshop" | "rural";
+
+export interface ZoneParcel {
+  districtIndex: number;
+  zone: ParcelZone;
+  roleHint?: BuildingRole;
+  /** True for large `2×2` prime avenue/core lots reserved for `×100 / ×1,000` Megacomplexes! */
+  megaSlot?: boolean;
+  /** Distance from owning agent's Guild Hall (drives Day 15 -> Day 68 -> Day 100 outward sprawl!). */
+  distFromGuild: number;
+  x: number;
+  z: number;
+  lx: number;
+  lz: number;
+  /** World Y rotation so the building's front (+Z) faces straight onto its street curb! */
+  yaw: number;
+  localRotY: number;
+  width: number;
+  depth: number;
+  priority: number;
+}
+
+export interface CityBlockInfo {
+  districtIndex: number;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  isCivicPlaza: boolean;
+  distFromGuild: number;
+}
+
+export interface LocalStreetDef {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  width: number;
+  tier: "avenue" | "street";
+  zoneHint: "guild" | "residential" | "workshop" | "rural" | "none";
+}
+
+/** Reference local block perimeter streets around a Civic Superblock (kept for tests & overlays). */
+export const DISTRICT_LOCAL_STREETS: readonly LocalStreetDef[] = [
+  { ax: -13.0, az: -11.0, bx: 13.0, bz: -11.0, width: 3.4, tier: "avenue", zoneHint: "residential" },
+  { ax: -13.0, az: 11.0, bx: 13.0, bz: 11.0, width: 3.4, tier: "avenue", zoneHint: "workshop" },
+  { ax: -13.0, az: -11.0, bx: -13.0, bz: 11.0, width: 2.5, tier: "street", zoneHint: "workshop" },
+  { ax: 13.0, az: -11.0, bx: 13.0, bz: 11.0, width: 2.5, tier: "street", zoneHint: "workshop" },
+  { ax: -39.0, az: -11.0, bx: -13.0, bz: -11.0, width: 2.5, tier: "street", zoneHint: "residential" },
+  { ax: 13.0, az: -11.0, bx: 39.0, bz: -11.0, width: 2.5, tier: "street", zoneHint: "residential" },
+  { ax: -13.0, az: -33.0, bx: 13.0, bz: -33.0, width: 2.5, tier: "street", zoneHint: "residential" },
+];
+
+export interface HexNode {
+  id: string;
+  index: number; // 0 = castle, 1..N = agents
+  q: number;
+  r: number;
+  ring: number;
+  x: number;
+  z: number;
+  rotY: number;
+  gateX: number;
+  gateZ: number;
+  gateVertexId: number;
+  civicRoadNodeId: number;
+  neighbors: readonly [number, number, number, number, number, number];
+  gateVertexIds: readonly [number];
+}
+
+export interface HighwayVertex {
+  id: number;
+  x: number;
+  z: number;
+  edges: number[];
+  neighbors: number[];
+}
+
+export interface RiverBridge {
+  x: number;
+  z: number;
+  angle: number;
+  span: number;
+}
+
+export interface HighwayEdge {
+  id: number;
+  u: number;
+  v: number;
+  ux: number;
+  uz: number;
+  vx: number;
+  vz: number;
+  midX: number;
+  midZ: number;
+  angle: number;
+  length: number;
+  shared: boolean;
+  arterial: boolean;
+  bridge: RiverBridge | null;
+}
+
+export interface LocalStreetSegment {
+  nodeIndex: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  width: number;
+  angle: number;
+  length: number;
+}
+
+export interface CityRoadGraph {
+  seed: number;
+  nodes: readonly HexNode[];
+  byId: ReadonlyMap<string, number>;
+  byCoord: ReadonlyMap<string, number>;
+  /** ONE Unified Planar RoadGraph (`roadNodes` + `roadSegments`) with emergent traffic-driven tiers! */
+  roadNodes: readonly UnifiedRoadNode[];
+  roadSegments: readonly UnifiedRoadSegment[];
+  /** Post-emergence, Voronoi-owned, dynamically curb-snapped & OBB-pruned ZoneBlock parcels! */
+  zoneParcels: readonly ZoneParcel[];
+  districtParcels: readonly (readonly ZoneParcel[])[];
+  /** Active rectangular city blocks (for Macro massing, Info-View heatmaps & inner-block courtyard trees!). */
+  cityBlocks: readonly CityBlockInfo[];
+  /** Backward-compatible views derived directly from the unified graph. */
+  highwayVertices: readonly HighwayVertex[];
+  highways: readonly HighwayEdge[];
+  localStreets: readonly LocalStreetSegment[];
+  roads: readonly HighwayEdge[];
+  bridges: readonly RiverBridge[];
+  harborPos: Point2D;
+  harborVertexId: number;
+  outerRadius: number;
+  /** Exact bounding radius of ALL roads, parcels & districts (guarantees flat valley within +65u!). */
+  cityExtentRadius: number;
+}
+
+// ---------------------------------------------------------------- Deterministic Utilities & 2D Geometry Math
+
+export function seedOf(name: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 1337;
+}
+
+function hash01(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+export function townLocalToWorld(node: Pick<HexNode, "x" | "z" | "rotY">, lx: number, lz: number): Point2D {
+  const c = Math.cos(node.rotY);
+  const s = Math.sin(node.rotY);
+  return {
+    x: node.x + lx * c + lz * s,
+    z: node.z - lx * s + lz * c,
+  };
+}
+
+export function worldToTownLocal(node: Pick<HexNode, "x" | "z" | "rotY">, wx: number, wz: number): Point2D {
+  const dx = wx - node.x;
+  const dz = wz - node.z;
+  const c = Math.cos(node.rotY);
+  const s = Math.sin(node.rotY);
+  return {
+    x: dx * c - dz * s,
+    z: dx * s + dz * c,
+  };
+}
+
+/** Exact 2D Separating Axis Theorem (SAT) overlap test between two Oriented Bounding Boxes. */
+export function obbsOverlap(a: OBB2D, b: OBB2D, margin = 0): boolean {
+  const aCx = Math.cos(a.yaw);
+  const aSx = Math.sin(a.yaw);
+  const bCx = Math.cos(b.yaw);
+  const bSx = Math.sin(b.yaw);
+
+  const axes: readonly [number, number][] = [
+    [aCx, -aSx],
+    [aSx, aCx],
+    [bCx, -bSx],
+    [bSx, bCx],
+  ];
+
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const aW = a.halfW + margin;
+  const aD = a.halfD + margin;
+  const bW = b.halfW;
+  const bD = b.halfD;
+
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = axes[i]!;
+    const dist = Math.abs(dx * ax + dz * az);
+    const rA = Math.abs(aCx * ax - aSx * az) * aW + Math.abs(aSx * ax + aCx * az) * aD;
+    const rB = Math.abs(bCx * ax - bSx * az) * bW + Math.abs(bSx * ax + bCx * az) * bD;
+    if (dist >= rA + rB) return false;
+  }
+  return true;
+}
+
+export function segmentToOBB(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  totalW: number,
+  endPad = 0,
+): OBB2D {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dz) || 1;
+  return {
+    x: (ax + bx) * 0.5,
+    z: (az + bz) * 0.5,
+    yaw: -Math.atan2(dz, dx),
+    halfW: len * 0.5 + endPad,
+    halfD: totalW * 0.5,
+  };
+}
+
+export function intersectSegments2D(
+  ax: number, az: number, bx: number, bz: number,
+  cx: number, cz: number, dx: number, dz: number,
+): { t: number; u: number; x: number; z: number } | null {
+  const rx = bx - ax;
+  const rz = bz - az;
+  const sx = dx - cx;
+  const sz = dz - cz;
+  const denom = rx * sz - rz * sx;
+  if (Math.abs(denom) < 1e-8) return null;
+  const qpx = cx - ax;
+  const qpz = cz - az;
+  const t = (qpx * sz - qpz * sx) / denom;
+  const u = (qpx * rz - qpz * rx) / denom;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { t, u, x: ax + rx * t, z: az + rz * t };
+}
+
+function pointToSegmentDistSq(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-8) return (px - ax) ** 2 + (pz - az) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+  const cx = ax + dx * t;
+  const cz = az + dz * t;
+  return (px - cx) ** 2 + (pz - cz) ** 2;
+}
+
+export function axialDistance(q1: number, r1: number, q2: number, r2: number): number {
+  return (Math.abs(q1 - q2) + Math.abs(r1 - r2) + Math.abs(q1 + r1 - q2 - r2)) * 0.5;
+}
+
+export function hexSpiral(index: number): [number, number] {
+  if (index <= 0) return [0, 0];
+  let ring = 1;
+  let first = 1;
+  while (index >= first + 6 * ring) {
+    first += 6 * ring;
+    ring++;
+  }
+  const k = index - first;
+  const side = Math.floor(k / ring);
+  const step = k % ring;
+  const corner = HEX_DIRS[side]!;
+  const along = HEX_DIRS[(side + 2) % 6]!;
+  return [corner[0] * ring + along[0] * step, corner[1] * ring + along[1] * step];
+}
+
+export function axialToWorld(q: number, r: number): Point2D {
+  const rad = CITY_TOWN.spacing / Math.sqrt(3);
+  return {
+    x: rad * Math.sqrt(3) * (q + r * 0.5),
+    z: rad * 1.5 * r,
+  };
+}
+
+export function worldToAxial(x: number, z: number): [number, number] {
+  const rad = CITY_TOWN.spacing / Math.sqrt(3);
+  const rf = z / (rad * 1.5);
+  const qf = x / (rad * Math.sqrt(3)) - rf * 0.5;
+  const sf = -qf - rf;
+  let rq = Math.round(qf);
+  let rr = Math.round(rf);
+  const rs = Math.round(sf);
+  const dq = Math.abs(rq - qf);
+  const dr = Math.abs(rr - rf);
+  const ds = Math.abs(rs - sf);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return [rq || 0, rr || 0];
+}
+
+// ---------------------------------------------------------------- Winding Mediterranean Valley River
+
+export function riverCenterX(z: number): number {
+  return -34.0 + Math.sin(z * 0.0048) * 68 + Math.sin(z * 0.0115 + 0.65) * 22;
+}
+
+export function riverHalfWidth(z: number): number {
+  return 11.5 + Math.sin(z * 0.009 + 1.1) * 1.8;
+}
+
+export function isInRiver(x: number, z: number, margin = 0): boolean {
+  return Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + margin;
+}
+
+export function detectRiverBridge(ax: number, az: number, bx: number, bz: number): RiverBridge | null {
+  const steps = 28;
+  let firstT = -1;
+  let lastT = -1;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = ax + (bx - ax) * t;
+    const z = az + (bz - az) * t;
+    if (isInRiver(x, z, 0.5)) {
+      if (firstT < 0) firstT = t;
+      lastT = t;
+    }
+  }
+  if (firstT < 0 || lastT <= firstT) return null;
+  const totalLen = Math.hypot(bx - ax, bz - az);
+  const wetSpan = (lastT - firstT) * totalLen;
+  if (wetSpan < 5.0) return null;
+  const midT = (firstT + lastT) * 0.5;
+  const span = Math.max(18, wetSpan + 6.5);
+  return {
+    x: ax + (bx - ax) * midT,
+    z: az + (bz - az) * midT,
+    angle: Math.atan2(bz - az, bx - ax),
+    span,
+  };
+}
+
+// ---------------------------------------------------------------- MinHeap & Zero-Allocation Spatial Grid
+
+class MinHeap<T> {
+  private a: [number, T][] = [];
+  get size() {
+    return this.a.length;
+  }
+  push(cost: number, v: T) {
+    const a = this.a;
+    a.push([cost, v]);
+    for (let i = a.length - 1; i > 0; ) {
+      const p = (i - 1) >> 1;
+      if (a[p]![0] <= a[i]![0]) break;
+      const tmp = a[p]!;
+      a[p] = a[i]!;
+      a[i] = tmp;
+      i = p;
+    }
+  }
+  pop(): [number, T] {
+    const a = this.a;
+    const top = a[0]!;
+    const last = a.pop()!;
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ; ) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l]![0] < a[m]![0]) m = l;
+        if (r < a.length && a[r]![0] < a[m]![0]) m = r;
+        if (m === i) break;
+        const tmp = a[m]!;
+        a[m] = a[i]!;
+        a[i] = tmp;
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+class SegmentSpatialGrid {
+  private cells = new Map<number, number[]>();
+  private cellSize: number;
+  private seenStamp = new Int32Array(256);
+  private curStamp = 0;
+
+  constructor(cellSize = 26) {
+    this.cellSize = cellSize;
+  }
+
+  private key(gx: number, gz: number): number {
+    return ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+  }
+
+  insert(id: number, ax: number, az: number, bx: number, bz: number, pad = 2.0) {
+    if (id >= this.seenStamp.length) {
+      let next = this.seenStamp.length * 2;
+      while (next <= id) next *= 2;
+      const grown = new Int32Array(next);
+      grown.set(this.seenStamp);
+      this.seenStamp = grown;
+    }
+    const cs = this.cellSize;
+    const minX = Math.floor((Math.min(ax, bx) - pad) / cs);
+    const maxX = Math.floor((Math.max(ax, bx) + pad) / cs);
+    const minZ = Math.floor((Math.min(az, bz) - pad) / cs);
+    const maxZ = Math.floor((Math.max(az, bz) + pad) / cs);
+    for (let gx = minX; gx <= maxX; gx++) {
+      for (let gz = minZ; gz <= maxZ; gz++) {
+        const k = this.key(gx, gz);
+        let list = this.cells.get(k);
+        if (!list) {
+          list = [];
+          this.cells.set(k, list);
+        }
+        list.push(id);
+      }
+    }
+  }
+
+  query(ax: number, az: number, bx: number, bz: number, pad = 2.0): number[] {
+    const stamp = ++this.curStamp;
+    const seen = this.seenStamp;
+    const cs = this.cellSize;
+    const minX = Math.floor((Math.min(ax, bx) - pad) / cs);
+    const maxX = Math.floor((Math.max(ax, bx) + pad) / cs);
+    const minZ = Math.floor((Math.min(az, bz) - pad) / cs);
+    const maxZ = Math.floor((Math.max(az, bz) + pad) / cs);
+    const out: number[] = [];
+    for (let gx = minX; gx <= maxX; gx++) {
+      for (let gz = minZ; gz <= maxZ; gz++) {
+        const list = this.cells.get(this.key(gx, gz));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const id = list[i]!;
+          if (seen[id] !== stamp) {
+            seen[id] = stamp;
+            out.push(id);
+          }
+        }
+      }
+    }
+    return out;
+  }
+}
+
+// ---------------------------------------------------------------- Round 9 Coherent Urban Master Grid Builder
+
+const GRID_DX = CITY_TOWN.gridDX; // 26.0
+const GRID_DZ = CITY_TOWN.gridDZ; // 22.0
+/** Anchor Z so `gz = 0` sits on `z = +18.0` (Central Royal Bridge & Castle South Boulevard!). */
+const GRID_Z0 = 18.0;
+/** Anchor X so Castle sits cleanly centered in `x ∈ [0, 32]`. */
+const GRID_X0 = 3.0;
+
+function gridLineX(gx: number): number {
+  return GRID_X0 + gx * GRID_DX;
+}
+
+function gridLineZ(gz: number): number {
+  return GRID_Z0 + gz * GRID_DZ;
+}
+
+function blockCenterX(bx: number): number {
+  return GRID_X0 + (bx + 0.5) * GRID_DX;
+}
+
+function blockCenterZ(bz: number): number {
+  return GRID_Z0 + (bz + 0.5) * GRID_DZ;
+}
+
+function isCastlePrecinctBlock(bx: number, bz: number): boolean {
+  // Castle sits at (16, -4): occupies bx=0 (x in [3, 29]), bz in [-2, -1] — leave bx=1 right beside Castle buildable downtown!
+  return bx === 0 && (bz === -2 || bz === -1);
+}
+
+export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityRoadGraph {
+  const byId = new Map<string, number>();
+  const byCoord = new Map<string, number>();
+
+  // 1. Place Castle Core, River Harbor (cantilevered cleanly over East Quay water edge, ZERO road underneath!), & Grid-Snapped Districts
+  const castleX = 16.0;
+  const castleZ = -4.0;
+  const harborZ = -15.0;
+  const harborX = riverCenterX(harborZ) + riverHalfWidth(harborZ) + 1.35;
+  const bankOffset = 11.5;
+
+  const placed: {
+    id: string;
+    q: number;
+    r: number;
+    bx: number;
+    bz: number;
+    x: number;
+    z: number;
+    rotY: number;
+  }[] = [
+    {
+      id: "castle",
+      q: 0,
+      r: 0,
+      bx: 0,
+      bz: -1,
+      x: castleX,
+      z: castleZ,
+      rotY: 0,
+    },
+  ];
+
+  const usedCivicBlocks = new Set<string>(["0,-1", "0,-2"]);
+  const minDistrictDist = seats.length > 40 ? 64.0 : 62.0;
+
+  for (let i = 0; i < seats.length; i++) {
+    const [q, r] = hexSpiral(i + 1);
+    const base = axialToWorld(q, r);
+    // Deterministic seeded offset so different runs pick distinct master-grid superblocks!
+    const jx = (hash01(seed * 0.017 + i * 37 + 11) - 0.5) * 24;
+    const jz = (hash01(seed * 0.023 + i * 53 + 29) - 0.5) * 20;
+    const targetX = base.x + jx;
+    const targetZ = base.z + jz;
+
+    const baseBx = Math.round((targetX - GRID_X0) / GRID_DX - 0.5);
+    const baseBz = Math.round((targetZ - GRID_Z0) / GRID_DZ - 0.5);
+
+    // Search expanding ring of grid blocks for the nearest clean dry Civic Superblock!
+    let bestBx = baseBx;
+    let bestBz = baseBz;
+    let found = false;
+
+    for (let rad = 0; rad <= 10 && !found; rad++) {
+      let bestScore = Infinity;
+      for (let dbx = -rad; dbx <= rad; dbx++) {
+        for (let dbz = -rad; dbz <= rad; dbz++) {
+          if (rad > 0 && Math.abs(dbx) < rad && Math.abs(dbz) < rad) continue;
+          const cbx = baseBx + dbx;
+          const cbz = baseBz + dbz;
+          const bk = `${cbx},${cbz}`;
+          if (usedCivicBlocks.has(bk) || isCastlePrecinctBlock(cbx, cbz)) continue;
+          const cx = blockCenterX(cbx);
+          const cz = blockCenterZ(cbz);
+          // Must stay completely clear of winding river + Riverbank Boulevard (`hw + bankOffset + halfBlockW + 4`)!
+          const minRiverClear = riverHalfWidth(cz) + bankOffset + GRID_DX * 0.5 + 3.5;
+          if (Math.abs(cx - riverCenterX(cz)) < minRiverClear) continue;
+
+          // Respect clean spacing from Castle & already-placed agent Civic Squares
+          let tooClose = false;
+          for (let k = 0; k < placed.length; k++) {
+            const o = placed[k]!;
+            const req = k === 0 ? 52.0 : minDistrictDist;
+            if ((cx - o.x) ** 2 + (cz - o.z) ** 2 < req * req) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (tooClose) continue;
+
+          const score = (cx - targetX) ** 2 + (cz - targetZ) ** 2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestBx = cbx;
+            bestBz = cbz;
+            found = true;
+          }
+        }
+      }
+    }
+
+    usedCivicBlocks.add(`${bestBx},${bestBz}`);
+    const cx = blockCenterX(bestBx);
+    const cz = blockCenterZ(bestBz);
+    // Consistent cardinal alignment (0 = Guild Hall faces South onto the front E-W avenue; PI = faces North when south of Castle!)
+    const rotY = cz > 32 ? Math.PI : 0;
+    placed.push({ id: seats[i]!, q, r, bx: bestBx, bz: bestBz, x: cx, z: cz, rotY });
+  }
+
+  // 2. Collect ALL Active Urban City Blocks (Inside & Continuously Filling ALL Spaces Between Districts!)
+  let minBx = -4;
+  let maxBx = 4;
+  let minBz = -4;
+  let maxBz = 4;
+  for (const p of placed) {
+    if (p.bx - 2 < minBx) minBx = p.bx - 2;
+    if (p.bx + 2 > maxBx) maxBx = p.bx + 2;
+    if (p.bz - 2 < minBz) minBz = p.bz - 2;
+    if (p.bz + 2 > maxBz) maxBz = p.bz + 2;
+  }
+
+  // An organic settled footprint: every dry grid block within `blockReach` of any district or Castle!
+  const blockReach = seats.length > 40 ? 52.0 : 44.0;
+  const activeBlockMap = new Map<string, { bx: number; bz: number; ownerIdx: number; distFromGuild: number; isCivicPlaza: boolean }>();
+
+  for (let bx = minBx; bx <= maxBx; bx++) {
+    for (let bz = minBz; bz <= maxBz; bz++) {
+      if (isCastlePrecinctBlock(bx, bz)) continue;
+      const cx = blockCenterX(bx);
+      const cz = blockCenterZ(bz);
+      // Skip blocks overlapping the river channel (keep waterfront blocks right up to the Riverbank Boulevards!)
+      if (Math.abs(cx - riverCenterX(cz)) < riverHalfWidth(cz) + bankOffset + 1.6) continue;
+
+      // Find nearest agent district (1..N) AND nearest settlement anchor (0..N)
+      let nearestAgent = 1;
+      let nearestAgentDistSq = Infinity;
+      let nearestAnyDistSq = (cx - castleX) ** 2 + (cz - castleZ) ** 2;
+      for (let i = 1; i < placed.length; i++) {
+        const p = placed[i]!;
+        const dSq = (cx - p.x) ** 2 + (cz - p.z) ** 2;
+        if (dSq < nearestAgentDistSq) {
+          nearestAgentDistSq = dSq;
+          nearestAgent = i;
+        }
+        if (dSq < nearestAnyDistSq) nearestAnyDistSq = dSq;
+      }
+
+      if (nearestAnyDistSq > blockReach * blockReach) continue;
+
+      const owner = placed[nearestAgent]!;
+      const isCivicPlaza = owner.bx === bx && owner.bz === bz;
+      activeBlockMap.set(`${bx},${bz}`, {
+        bx,
+        bz,
+        ownerIdx: nearestAgent,
+        distFromGuild: Math.sqrt(nearestAgentDistSq),
+        isCivicPlaza,
+      });
+    }
+  }
+
+  // Ensure every district's own Civic Superblock + its 4 adjacent neighbor blocks (where dry) are always active!
+  for (let i = 1; i < placed.length; i++) {
+    const p = placed[i]!;
+    const bk = `${p.bx},${p.bz}`;
+    if (!activeBlockMap.has(bk)) {
+      activeBlockMap.set(bk, { bx: p.bx, bz: p.bz, ownerIdx: i, distFromGuild: 0, isCivicPlaza: true });
+    }
+  }
+
+  // Round 13 Topological Interior Hole-Filler: fill any dry interior downtown block bounded on >= 2 opposite or >= 3 cardinal sides
+  // (eliminates the empty West Royal Bridgehead & East South-Bridge green squares so Day 100 has ZERO naked downtown holes!)
+  for (let pass = 0; pass < 2; pass++) {
+    const toAdd: Array<{ bx: number; bz: number; ownerIdx: number; distFromGuild: number }> = [];
+    for (let bx = minBx; bx <= maxBx; bx++) {
+      for (let bz = minBz; bz <= maxBz; bz++) {
+        const bk = `${bx},${bz}`;
+        if (activeBlockMap.has(bk) || isCastlePrecinctBlock(bx, bz)) continue;
+        const cx = blockCenterX(bx);
+        const cz = blockCenterZ(bz);
+        if (Math.abs(cx - riverCenterX(cz)) < riverHalfWidth(cz) + bankOffset + 1.6) continue;
+        const hasN = activeBlockMap.has(`${bx},${bz - 1}`) || isCastlePrecinctBlock(bx, bz - 1);
+        const hasS = activeBlockMap.has(`${bx},${bz + 1}`) || isCastlePrecinctBlock(bx, bz + 1);
+        const hasW = activeBlockMap.has(`${bx - 1},${bz}`) || isCastlePrecinctBlock(bx - 1, bz);
+        const hasE = activeBlockMap.has(`${bx + 1},${bz}`) || isCastlePrecinctBlock(bx + 1, bz);
+        const adjCount = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
+        const isRiverfrontPocket =
+          Math.abs(cx - riverCenterX(cz)) < riverHalfWidth(cz) + bankOffset + GRID_DX * 1.15 &&
+          ((hasN && hasS) || (adjCount >= 2 && Math.hypot(cx - castleX, cz - castleZ) < 92));
+        if (adjCount >= 3 || isRiverfrontPocket) {
+          let nearestAgent = 1;
+          let nearestDistSq = Infinity;
+          for (let i = 1; i < placed.length; i++) {
+            const p = placed[i]!;
+            const dSq = (cx - p.x) ** 2 + (cz - p.z) ** 2;
+            if (dSq < nearestDistSq) {
+              nearestDistSq = dSq;
+              nearestAgent = i;
+            }
+          }
+          toAdd.push({ bx, bz, ownerIdx: nearestAgent, distFromGuild: Math.sqrt(nearestDistSq) });
+        }
+      }
+    }
+    for (const item of toAdd) {
+      activeBlockMap.set(`${item.bx},${item.bz}`, { ...item, isCivicPlaza: false });
+    }
+  }
+
+  // 3. Build ONE Coherent Planar RoadGraph (`roadNodes` + `roadSegments`) Directly From the Orthogonal Master Grid + Riverfront Boulevards!
+  const roadNodes: UnifiedRoadNode[] = [];
+  const roadSegments: UnifiedRoadSegment[] = [];
+  const segPairSet = new Set<string>();
+  const weldCells = new Map<number, number[]>();
+  const WELD_R = 2.6;
+  const WELD_CELL = 6.0;
+
+  const weldKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+
+  const getOrAddNode = (x: number, z: number, districtIndex = -1): number => {
+    const gx = Math.floor(x / WELD_CELL);
+    const gz = Math.floor(z / WELD_CELL);
+    let bestId = -1;
+    let bestDSq = WELD_R * WELD_R;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = weldCells.get(weldKey(gx + dx, gz + dz));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const nid = list[i]!;
+          const rn = roadNodes[nid]!;
+          const dSq = (rn.x - x) ** 2 + (rn.z - z) ** 2;
+          if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestId = nid;
+          }
+        }
+      }
+    }
+    if (bestId >= 0) return bestId;
+    const id = roadNodes.length;
+    roadNodes.push({ id, x, z, segments: [], neighbors: [], districtIndex, isHighway: false });
+    const k = weldKey(gx, gz);
+    let list = weldCells.get(k);
+    if (!list) { list = []; weldCells.set(k, list); }
+    list.push(id);
+    return id;
+  };
+
+  const addUnifiedSeg = (
+    u: number,
+    v: number,
+    tier: RoadTier,
+    width: number,
+    districtIndex: number,
+    bridge: RiverBridge | null = null,
+    zoneHint: UnifiedRoadSegment["zoneHint"] = "none",
+  ): number => {
+    if (u === v) return -1;
+    const lo = Math.min(u, v);
+    const hi = Math.max(u, v);
+    const pk = `${lo}|${hi}`;
+    if (segPairSet.has(pk)) return -1;
+    const nu = roadNodes[u]!;
+    const nv = roadNodes[v]!;
+    const len = Math.hypot(nv.x - nu.x, nv.z - nu.z);
+    if (len < 1.2) return -1;
+    segPairSet.add(pk);
+    const id = roadSegments.length;
+    roadSegments.push({
+      id,
+      u,
+      v,
+      tier,
+      width,
+      length: len,
+      angle: Math.atan2(nv.z - nu.z, nv.x - nu.x),
+      districtIndex,
+      bridge,
+      trafficFlow: 0,
+      zoneHint,
+    });
+    nu.segments.push(id);
+    nv.segments.push(id);
+    nu.neighbors.push(v);
+    nv.neighbors.push(u);
+    return id;
+  };
+
+  // Track exact grid Z range spanned by active blocks
+  let activeMinGz = -2;
+  let activeMaxGz = 1;
+  for (const blk of activeBlockMap.values()) {
+    if (blk.bz < activeMinGz) activeMinGz = blk.bz;
+    if (blk.bz + 1 > activeMaxGz) activeMaxGz = blk.bz + 1;
+  }
+
+  // 3a. Smooth Subdivided Twin Curved Riverfront Boulevards (`segLen <= 11u` hugging BOTH banks!)
+  const westPromNodes = new Map<number, number>();
+  const eastPromNodes = new Map<number, number>();
+  const eastPromMidNodes = new Map<number, number>();
+  const westPromX = new Map<number, number>();
+  const eastPromX = new Map<number, number>();
+
+  for (let gz = activeMinGz; gz <= activeMaxGz; gz++) {
+    const z = gridLineZ(gz);
+    const wx = riverCenterX(z) - riverHalfWidth(z) - bankOffset;
+    const ex = riverCenterX(z) + riverHalfWidth(z) + bankOffset;
+    westPromX.set(gz, wx);
+    eastPromX.set(gz, ex);
+    westPromNodes.set(gz, getOrAddNode(wx, z, -1));
+    eastPromNodes.set(gz, getOrAddNode(ex, z, -1));
+  }
+  for (let gz = activeMinGz; gz < activeMaxGz; gz++) {
+    const zMid = (gridLineZ(gz) + gridLineZ(gz + 1)) * 0.5;
+    const wxMid = riverCenterX(zMid) - riverHalfWidth(zMid) - bankOffset;
+    const exMid = riverCenterX(zMid) + riverHalfWidth(zMid) + bankOffset;
+    const wMidNode = getOrAddNode(wxMid, zMid, -1);
+    const eMidNode = getOrAddNode(exMid, zMid, -1);
+    eastPromMidNodes.set(gz, eMidNode);
+    addUnifiedSeg(westPromNodes.get(gz)!, wMidNode, "avenue", 3.4, -1, null, "none");
+    addUnifiedSeg(wMidNode, westPromNodes.get(gz + 1)!, "avenue", 3.4, -1, null, "none");
+    addUnifiedSeg(eastPromNodes.get(gz)!, eMidNode, "avenue", 3.4, -1, null, "none");
+    addUnifiedSeg(eMidNode, eastPromNodes.get(gz + 1)!, "avenue", 3.4, -1, null, "none");
+  }
+
+  // 3b. Scenic Shared Arched Stone River Bridges (`bridges[0]` = Central Royal Bridge at `gz = 0` (`z = +18.0`)!)
+  const bridgeGzsOrdered: number[] = [0];
+  const bridgeStepGz = seats.length > 40 ? 6 : 5;
+  for (let gz = -bridgeStepGz; gz >= activeMinGz + 1; gz -= bridgeStepGz) bridgeGzsOrdered.push(gz);
+  for (let gz = bridgeStepGz; gz <= activeMaxGz - 1; gz += bridgeStepGz) bridgeGzsOrdered.push(gz);
+
+  const bridges: RiverBridge[] = [];
+  for (const gz of bridgeGzsOrdered) {
+    const z = gridLineZ(gz);
+    const wx = westPromX.get(gz)!;
+    const ex = eastPromX.get(gz)!;
+    const bridge: RiverBridge = {
+      x: (wx + ex) * 0.5,
+      z,
+      angle: 0,
+      span: Math.max(18, ex - wx - 6.0),
+    };
+    bridges.push(bridge);
+    addUnifiedSeg(westPromNodes.get(gz)!, eastPromNodes.get(gz)!, "highway", 5.0, -1, bridge, "none");
+  }
+
+  // 3c. Emit ALL Orthogonal Master Grid Horizontal & Vertical Edges Bounding Active City Blocks (+ Castle Perimeter!)
+  // Collect all dry orthogonal horizontal edges `(gx, gx+1, gz)` and vertical edges `(gx, gz, gz+1)`!
+  const hEdges = new Map<string, { gx: number; gz: number; ownerIdx: number }>();
+  const vEdges = new Map<string, { gx: number; gz: number; ownerIdx: number }>();
+
+  const registerBlockEdges = (bx: number, bz: number, ownerIdx: number) => {
+    const addH = (gx: number, gz: number) => {
+      const k = `${gx},${gz}`;
+      if (!hEdges.has(k)) hEdges.set(k, { gx, gz, ownerIdx });
+    };
+    const addV = (gx: number, gz: number) => {
+      const k = `${gx},${gz}`;
+      if (!vEdges.has(k)) vEdges.set(k, { gx, gz, ownerIdx });
+    };
+    addH(bx, bz);
+    addH(bx, bz + 1);
+    addV(bx, bz);
+    addV(bx + 1, bz);
+  };
+
+  for (const blk of activeBlockMap.values()) {
+    registerBlockEdges(blk.bx, blk.bz, blk.ownerIdx);
+  }
+  // Castle Core perimeter bounding avenues (x in [3, 55], z in [-26, +18]) — NEVER cuts inside Castle Keep!
+  hEdges.set("0,-2", { gx: 0, gz: -2, ownerIdx: 0 });
+  hEdges.set("1,-2", { gx: 1, gz: -2, ownerIdx: 0 });
+  hEdges.set("0,0", { gx: 0, gz: 0, ownerIdx: 0 });
+  hEdges.set("1,0", { gx: 1, gz: 0, ownerIdx: 0 });
+  vEdges.set("2,-2", { gx: 2, gz: -2, ownerIdx: 0 });
+  vEdges.set("2,-1", { gx: 2, gz: -1, ownerIdx: 0 });
+
+  // Helper: map a grid intersection `(gx, gz)` cleanly, rejecting points inside the river channel or too close to Riverbank Boulevards!
+  const minBankClear = 5.5;
+  const gridNodeAt = (gx: number, gz: number, ownerIdx: number): number | null => {
+    const x = gridLineX(gx);
+    const z = gridLineZ(gz);
+    const wx = westPromX.get(gz) ?? (riverCenterX(z) - riverHalfWidth(z) - bankOffset);
+    const ex = eastPromX.get(gz) ?? (riverCenterX(z) + riverHalfWidth(z) + bankOffset);
+    if (x > wx - minBankClear && x < ex + minBankClear) return null;
+    return getOrAddNode(x, z, ownerIdx);
+  };
+
+  // Emit dry horizontal E-W grid segments AND cleanly tie the innermost west/east grid nodes into the Riverfront Boulevards!
+  const rowWestAttach = new Map<number, { gx: number; nid: number }>();
+  const rowEastAttach = new Map<number, { gx: number; nid: number }>();
+
+  for (const { gx, gz, ownerIdx } of hEdges.values()) {
+    const z = gridLineZ(gz);
+    const wx = westPromX.get(gz) ?? (riverCenterX(z) - riverHalfWidth(z) - bankOffset);
+    const ex = eastPromX.get(gz) ?? (riverCenterX(z) + riverHalfWidth(z) + bankOffset);
+    const x0 = gridLineX(gx);
+    const x1 = gridLineX(gx + 1);
+    const n0 = gridNodeAt(gx, gz, ownerIdx);
+    const n1 = gridNodeAt(gx + 1, gz, ownerIdx);
+
+    if (n0 !== null && n1 !== null) {
+      // Never bridge across river directly via an hEdge (bridges are handled cleanly in 3b!)
+      if ((x0 < wx && x1 > ex) || (x0 > ex && x1 < wx)) continue;
+      addUnifiedSeg(n0, n1, "street", 3.4, ownerIdx, null, "residential");
+    }
+    // Track closest dry node on the West side & East side of each E-W row to stitch cleanly to the Riverbank Boulevards!
+    if (n0 !== null && x0 <= wx - minBankClear) {
+      const cur = rowWestAttach.get(gz);
+      if (!cur || gx > cur.gx) rowWestAttach.set(gz, { gx, nid: n0 });
+    }
+    if (n1 !== null && x1 <= wx - minBankClear) {
+      const cur = rowWestAttach.get(gz);
+      if (!cur || gx + 1 > cur.gx) rowWestAttach.set(gz, { gx: gx + 1, nid: n1 });
+    }
+    if (n0 !== null && x0 >= ex + minBankClear) {
+      const cur = rowEastAttach.get(gz);
+      if (!cur || gx < cur.gx) rowEastAttach.set(gz, { gx, nid: n0 });
+    }
+    if (n1 !== null && x1 >= ex + minBankClear) {
+      const cur = rowEastAttach.get(gz);
+      if (!cur || gx + 1 < cur.gx) rowEastAttach.set(gz, { gx: gx + 1, nid: n1 });
+    }
+  }
+
+  // Emit dry vertical N-S grid segments (strictly outside river channel & Riverbank Boulevards -> ZERO crossing segments!)
+  for (const { gx, gz, ownerIdx } of vEdges.values()) {
+    const n0 = gridNodeAt(gx, gz, ownerIdx);
+    const n1 = gridNodeAt(gx, gz + 1, ownerIdx);
+    if (n0 === null || n1 === null) continue;
+    const rn0 = roadNodes[n0]!;
+    const rn1 = roadNodes[n1]!;
+    // Ensure both endpoints sit on the SAME side of the river AND mid-segment stays outside riverbanks!
+    const z0 = rn0.z;
+    const z1 = rn1.z;
+    const wx0 = westPromX.get(gz) ?? (riverCenterX(z0) - riverHalfWidth(z0) - bankOffset);
+    const ex0 = eastPromX.get(gz) ?? (riverCenterX(z0) + riverHalfWidth(z0) + bankOffset);
+    const wx1 = westPromX.get(gz + 1) ?? (riverCenterX(z1) - riverHalfWidth(z1) - bankOffset);
+    const ex1 = eastPromX.get(gz + 1) ?? (riverCenterX(z1) + riverHalfWidth(z1) + bankOffset);
+    const bothWest = rn0.x < wx0 - 4.0 && rn1.x < wx1 - 4.0;
+    const bothEast = rn0.x > ex0 + 4.0 && rn1.x > ex1 + 4.0;
+    if (!bothWest && !bothEast) continue;
+    // Also check midpoint against curved riverbank
+    const midZ = (z0 + z1) * 0.5;
+    const midX = (rn0.x + rn1.x) * 0.5;
+    if (Math.abs(midX - riverCenterX(midZ)) < riverHalfWidth(midZ) + bankOffset + 2.5) continue;
+    addUnifiedSeg(n0, n1, "street", 3.4, ownerIdx, null, "workshop");
+  }
+
+  // Stitch every active E-W row cleanly into the West Bank & East Bank Riverfront Boulevards at 90° T-junctions!
+  for (const [gz, { nid }] of rowWestAttach) {
+    const promNid = westPromNodes.get(gz);
+    if (promNid !== undefined) {
+      const d = Math.hypot(roadNodes[nid]!.x - roadNodes[promNid]!.x, roadNodes[nid]!.z - roadNodes[promNid]!.z);
+      if (d < 46.0) addUnifiedSeg(nid, promNid, "avenue", 3.4, -1, null, "none");
+    }
+  }
+  for (const [gz, { nid }] of rowEastAttach) {
+    const promNid = eastPromNodes.get(gz);
+    if (promNid !== undefined) {
+      const d = Math.hypot(roadNodes[nid]!.x - roadNodes[promNid]!.x, roadNodes[nid]!.z - roadNodes[promNid]!.z);
+      if (d < 46.0) addUnifiedSeg(nid, promNid, "avenue", 3.4, -1, null, "none");
+    }
+  }
+
+  // Connect Castle Gate (`(16, +18)`) & Harbor Quay (`(harborX+3, -15)`) cleanly into the Royal Highway & East Bank Boulevard!
+  const castleGateNodeId = getOrAddNode(castleX, 18.0, 0);
+  const eastRoyalPromId = eastPromNodes.get(0)!;
+  const castleEastCornerId = gridNodeAt(1, 0, 0) ?? gridNodeAt(2, 0, 0);
+  // Replace direct eastRoyalProm -> castleEastCorner with eastRoyalProm -> castleGate -> castleEastCorner so Castle Gate sits ON the Royal Highway!
+  if (castleEastCornerId !== null) {
+    // Remove direct shortcut if present
+    const lo = Math.min(eastRoyalPromId, castleEastCornerId);
+    const hi = Math.max(eastRoyalPromId, castleEastCornerId);
+    const directIdx = roadSegments.findIndex((s) => Math.min(s.u, s.v) === lo && Math.max(s.u, s.v) === hi);
+    if (directIdx >= 0) {
+      const rem = roadSegments[directIdx]!;
+      rem.u = eastRoyalPromId;
+      rem.v = castleGateNodeId;
+      const nu = roadNodes[rem.u]!;
+      const nv = roadNodes[rem.v]!;
+      rem.length = Math.hypot(nv.x - nu.x, nv.z - nu.z);
+      rem.angle = Math.atan2(nv.z - nu.z, nv.x - nu.x);
+      // Clean neighbor lists & re-link cleanly
+      roadNodes[castleEastCornerId]!.segments = roadNodes[castleEastCornerId]!.segments.filter((id) => id !== rem.id);
+      roadNodes[castleEastCornerId]!.neighbors = roadNodes[castleEastCornerId]!.neighbors.filter((n) => n !== eastRoyalPromId);
+      roadNodes[eastRoyalPromId]!.neighbors = roadNodes[eastRoyalPromId]!.neighbors.filter((n) => n !== castleEastCornerId);
+      roadNodes[eastRoyalPromId]!.neighbors.push(castleGateNodeId);
+      roadNodes[castleGateNodeId]!.segments.push(rem.id);
+      roadNodes[castleGateNodeId]!.neighbors.push(eastRoyalPromId);
+      segPairSet.delete(`${lo}|${hi}`);
+      segPairSet.add(`${Math.min(rem.u, rem.v)}|${Math.max(rem.u, rem.v)}`);
+      addUnifiedSeg(castleGateNodeId, castleEastCornerId, "avenue", 3.4, 0, null, "guild");
+    } else {
+      addUnifiedSeg(eastRoyalPromId, castleGateNodeId, "avenue", 3.4, 0, null, "guild");
+      addUnifiedSeg(castleGateNodeId, castleEastCornerId, "avenue", 3.4, 0, null, "guild");
+    }
+  } else {
+    addUnifiedSeg(eastRoyalPromId, castleGateNodeId, "avenue", 3.4, 0, null, "guild");
+  }
+  // Castle Gate sits cleanly ON the Royal South Boulevard (`(castleX, 18.0)`) — ZERO road spurs enter the Castle Forum!
+  // Harbor Warehouse sits cleanly beside the smooth East Riverfront Boulevard midpoint node (`gz = -2`, `z = -15.0`) — ZERO diagonal Harbor spurs!
+  const harborVertexId = eastPromMidNodes.get(-2) ?? eastPromNodes.get(-1) ?? eastRoyalPromId;
+
+  // 3d. Guarantee 100% single connected component across all dry grid islands (never crossing river!)
+  const ensureConnected = () => {
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const visited = new Uint8Array(roadNodes.length);
+      const q: number[] = [castleGateNodeId];
+      visited[castleGateNodeId] = 1;
+      for (let h = 0; h < q.length; h++) {
+        const cur = q[h]!;
+        for (const nb of roadNodes[cur]!.neighbors) {
+          if (!visited[nb]) { visited[nb] = 1; q.push(nb); }
+        }
+      }
+      let bestU = -1;
+      let bestV = -1;
+      let bestDSq = Infinity;
+      for (let i = 0; i < roadNodes.length; i++) {
+        if (visited[i]) continue;
+        const a = roadNodes[i]!;
+        const aSide = Math.sign(a.x - riverCenterX(a.z));
+        for (let j = 0; j < roadNodes.length; j++) {
+          if (!visited[j]) continue;
+          const b = roadNodes[j]!;
+          if (Math.sign(b.x - riverCenterX(b.z)) !== aSide) continue;
+          const dSq = (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+          if (dSq < bestDSq && !isInRiver((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, 2.0)) {
+            bestDSq = dSq;
+            bestU = i;
+            bestV = j;
+          }
+        }
+      }
+      if (bestU < 0 || bestV < 0) break;
+      addUnifiedSeg(bestU, bestV, "avenue", 3.4, -1, null, "none");
+    }
+  };
+  ensureConnected();
+
+  // Finalize HexNode descriptors
+  const findNearestNode = (wx: number, wz: number): number => {
+    let bestId = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < roadNodes.length; i++) {
+      const rn = roadNodes[i]!;
+      const d = (rn.x - wx) ** 2 + (rn.z - wz) ** 2;
+      if (d < bestD) { bestD = d; bestId = i; }
+    }
+    return bestId;
+  };
+
+  placed.forEach((p, idx) => {
+    byId.set(p.id, idx);
+    byCoord.set(`${p.q},${p.r}`, idx);
+  });
+
+  const nodes: HexNode[] = placed.map((p, index) => {
+    const neighbors = HEX_DIRS.map(([dq, dr]) => byCoord.get(`${p.q + dq},${p.r + dr}`) ?? -1) as [
+      number, number, number, number, number, number,
+    ];
+    if (index === 0) {
+      return {
+        id: p.id,
+        index: 0,
+        q: p.q,
+        r: p.r,
+        ring: 0,
+        x: p.x,
+        z: p.z,
+        rotY: p.rotY,
+        gateX: castleX,
+        gateZ: 18.0,
+        gateVertexId: castleGateNodeId,
+        civicRoadNodeId: castleGateNodeId,
+        neighbors,
+        gateVertexIds: [castleGateNodeId],
+      };
+    }
+    const frontW = townLocalToWorld(p, 0.0, GRID_DZ * 0.5);
+    const civicId = findNearestNode(frontW.x, frontW.z);
+    const gn = roadNodes[civicId]!;
+    return {
+      id: p.id,
+      index,
+      q: p.q,
+      r: p.r,
+      ring: axialDistance(0, 0, p.q, p.r),
+      x: p.x,
+      z: p.z,
+      rotY: p.rotY,
+      gateX: gn.x,
+      gateZ: gn.z,
+      gateVertexId: civicId,
+      civicRoadNodeId: civicId,
+      neighbors,
+      gateVertexIds: [civicId],
+    };
+  });
+
+  // 4. ALL-ROAD *CITIES: SKYLINES* PATHFINDING + 2-PASS TRAFFIC-EMERGENT HIGHWAYS!
+  const runSingleSource = (
+    srcNodeId: number,
+    segCostFn: (seg: UnifiedRoadSegment) => number,
+  ): { prevNode: Int32Array; prevSeg: Int32Array } => {
+    const n = roadNodes.length;
+    const dist = new Float64Array(n).fill(Infinity);
+    const prevNode = new Int32Array(n).fill(-1);
+    const prevSeg = new Int32Array(n).fill(-1);
+    const heap = new MinHeap<number>();
+    dist[srcNodeId] = 0;
+    heap.push(0, srcNodeId);
+
+    while (heap.size > 0) {
+      const [c, cur] = heap.pop();
+      if (c > dist[cur]!) continue;
+      const rn = roadNodes[cur]!;
+      for (let i = 0; i < rn.segments.length; i++) {
+        const sid = rn.segments[i]!;
+        const seg = roadSegments[sid]!;
+        if (seg.tier === "lane") continue;
+        const next = seg.u === cur ? seg.v : seg.u;
+        const nc = c + segCostFn(seg);
+        if (nc < dist[next]!) {
+          dist[next] = nc;
+          prevNode[next] = cur;
+          prevSeg[next] = sid;
+          heap.push(nc, next);
+        }
+      }
+    }
+    return { prevNode, prevSeg };
+  };
+
+  const traceBackFlow = (
+    targetNodeId: number,
+    prevNode: Int32Array,
+    prevSeg: Int32Array,
+    weight: number,
+    flowOut: Float64Array,
+  ) => {
+    let cur = targetNodeId;
+    let guard = 0;
+    while (cur !== -1 && guard++ < roadNodes.length) {
+      const sid = prevSeg[cur]!;
+      if (sid >= 0) flowOut[sid] = (flowOut[sid] ?? 0) + weight;
+      cur = prevNode[cur]!;
+    }
+  };
+
+  const hubIndices: number[] = [];
+  const hubStep = Math.max(1, Math.floor((nodes.length - 1) / 20));
+  for (let i = 1; i < nodes.length; i += hubStep) hubIndices.push(i);
+
+  const hubPeers = new Map<number, number[]>();
+  for (const hi of hubIndices) {
+    const hn = nodes[hi]!;
+    const peers = nodes
+      .slice(1)
+      .filter((o) => o.index !== hi)
+      .map((o) => ({
+        idx: o.index,
+        d: Math.hypot(o.x - hn.x, o.z - hn.z),
+        opp: Math.sign(o.x - riverCenterX(o.z)) !== Math.sign(hn.x - riverCenterX(hn.z)),
+      }));
+    peers.sort((a, b) => a.d - b.d);
+    const chosen: number[] = [];
+    for (let k = 0; k < Math.min(2, peers.length); k++) chosen.push(peers[k]!.idx);
+    const opp = peers.find((p) => p.opp);
+    if (opp && !chosen.includes(opp.idx)) chosen.push(opp.idx);
+    hubPeers.set(hi, chosen);
+  }
+
+  const accumulateTraffic = (segCostFn: (seg: UnifiedRoadSegment) => number): Float64Array => {
+    const flow = new Float64Array(roadSegments.length);
+    const fromCastle = runSingleSource(castleGateNodeId, segCostFn);
+    for (let i = 1; i < nodes.length; i++) {
+      traceBackFlow(nodes[i]!.civicRoadNodeId, fromCastle.prevNode, fromCastle.prevSeg, 2.6, flow);
+    }
+    const fromHarbor = runSingleSource(harborVertexId, segCostFn);
+    for (let i = 1; i < nodes.length; i++) {
+      traceBackFlow(nodes[i]!.civicRoadNodeId, fromHarbor.prevNode, fromHarbor.prevSeg, 1.5, flow);
+    }
+    for (const hi of hubIndices) {
+      const res = runSingleSource(nodes[hi]!.civicRoadNodeId, segCostFn);
+      for (const peerIdx of hubPeers.get(hi) ?? []) {
+        traceBackFlow(nodes[peerIdx]!.civicRoadNodeId, res.prevNode, res.prevSeg, 1.3, flow);
+      }
+    }
+    return flow;
+  };
+
+  const flowPass1 = accumulateTraffic((seg) => seg.length);
+  const nonZero1 = Array.from(flowPass1).filter((v) => v > 0).sort((a, b) => a - b);
+  const p85 = nonZero1.length > 0 ? nonZero1[Math.floor(nonZero1.length * 0.85)]! : 1;
+
+  const flowPass2 = accumulateTraffic((seg) => {
+    const norm = Math.min(1.0, (flowPass1[seg.id] ?? 0) / Math.max(1e-3, p85));
+    return seg.length / (1.0 + 0.65 * norm);
+  });
+
+  const positiveFlows = Array.from(flowPass2).filter((v) => v > 0).sort((a, b) => a - b);
+  const highwayCutoff =
+    positiveFlows.length > 0 ? positiveFlows[Math.floor(positiveFlows.length * 0.80)]! : Infinity;
+  const avenueCutoff =
+    positiveFlows.length > 0 ? positiveFlows[Math.floor(positiveFlows.length * 0.45)]! : Infinity;
+
+  for (let i = 0; i < roadSegments.length; i++) {
+    const seg = roadSegments[i]!;
+    const f = flowPass2[i] ?? 0;
+    seg.trafficFlow = Math.round(f * 10) / 10;
+    if (seg.bridge !== null || (f > 0 && f >= highwayCutoff)) {
+      seg.tier = "highway";
+      seg.width = 5.6;
+    } else if ((f > 0 && f >= avenueCutoff) || seg.zoneHint === "guild") {
+      seg.tier = "avenue";
+      seg.width = 4.4;
+    } else {
+      seg.tier = "street";
+      seg.width = 3.4;
+    }
+  }
+
+  // Smooth 1-hop highway continuity
+  const highwayDeg = new Int32Array(roadNodes.length);
+  for (const seg of roadSegments) {
+    if (seg.tier === "highway") {
+      highwayDeg[seg.u]!++;
+      highwayDeg[seg.v]!++;
+    }
+  }
+  for (const seg of roadSegments) {
+    if (
+      seg.tier !== "highway" &&
+      (seg.trafficFlow ?? 0) >= avenueCutoff * 0.85 &&
+      highwayDeg[seg.u]! > 0 &&
+      highwayDeg[seg.v]! > 0
+    ) {
+      seg.tier = "highway";
+      seg.width = 5.6;
+    }
+  }
+
+  // Emit authentic countryside packed-earth `"lane"` dirt tracks radiating cleanly from outer perimeter street nodes into the surrounding valley!
+  const outerLaneNodes: number[] = [];
+  for (let i = 0; i < roadNodes.length; i++) {
+    const rn = roadNodes[i]!;
+    if (rn.segments.length !== 2 && rn.segments.length !== 3) continue;
+    const d = Math.hypot(rn.x, rn.z);
+    if (d < 56 || isInRiver(rn.x, rn.z, 18.0)) continue;
+    // Outermost nodes along perimeter
+    let hasFurtherOut = false;
+    for (const nbId of rn.neighbors) {
+      const nb = roadNodes[nbId]!;
+      if (Math.hypot(nb.x, nb.z) > d + 8.0) { hasFurtherOut = true; break; }
+    }
+    if (!hasFurtherOut) outerLaneNodes.push(i);
+  }
+  const laneStep = Math.max(1, Math.floor(outerLaneNodes.length / 18));
+  for (let k = 0; k < outerLaneNodes.length; k += laneStep) {
+    const srcId = outerLaneNodes[k]!;
+    const src = roadNodes[srcId]!;
+    const dist = Math.hypot(src.x, src.z) || 1;
+    const ox = src.x / dist;
+    const oz = src.z / dist;
+    const spurLen = 22.0 + hash01(srcId * 43 + 7) * 18.0;
+    const tx = src.x + ox * spurLen;
+    const tz = src.z + oz * spurLen;
+    if (isInRiver(tx, tz, 14.0) || isInRiver((src.x + tx) * 0.5, (src.z + tz) * 0.5, 14.0)) continue;
+    const endId = getOrAddNode(tx, tz, -1);
+    if (endId !== srcId) {
+      addUnifiedSeg(srcId, endId, "lane", 2.1, -1, null, "rural");
+    }
+  }
+
+  for (const rn of roadNodes) {
+    rn.isHighway = rn.segments.some((sid) => roadSegments[sid]?.tier === "highway");
+  }
+
+  // 5. POST-EMERGENCE VORONOI-OWNED CURB-SNAPPED ZoneBlock PARCELS + DEDICATED `megaSlot` FOOTPRINTS!
+  const roadOBBs: OBB2D[] = [];
+  const roadOBBRadii: number[] = [];
+  const roadSegGrid = new SegmentSpatialGrid(24);
+  for (let i = 0; i < roadSegments.length; i++) {
+    const seg = roadSegments[i]!;
+    const nu = roadNodes[seg.u]!;
+    const nv = roadNodes[seg.v]!;
+    const cw = curbWidthForTier(seg.tier);
+    const ro = segmentToOBB(nu.x, nu.z, nv.x, nv.z, seg.width + cw * 2 + 0.3, 0.2);
+    roadOBBs.push(ro);
+    roadOBBRadii.push(Math.hypot(ro.halfW, ro.halfD));
+    roadSegGrid.insert(i, nu.x, nu.z, nv.x, nv.z, seg.width * 0.5 + cw + 1.0);
+  }
+
+  const junctionDiscs: { x: number; z: number; r: number }[] = [];
+  const juncGrid = new SegmentSpatialGrid(24);
+  for (const rn of roadNodes) {
+    if (rn.segments.length >= 3) {
+      const r = rn.isHighway ? 4.1 : 2.6;
+      const jid = junctionDiscs.length;
+      junctionDiscs.push({ x: rn.x, z: rn.z, r });
+      juncGrid.insert(jid, rn.x, rn.z, rn.x, rn.z, r + 1.0);
+    }
+  }
+
+  const maxClearNear = (wx: number, wz: number, fallbackHalf: number): number => {
+    let maxC = fallbackHalf;
+    const near = roadSegGrid.query(wx, wz, wx, wz, 4.5);
+    for (let k = 0; k < near.length; k++) {
+      const seg = roadSegments[near[k]!]!;
+      const nu = roadNodes[seg.u]!;
+      const nv = roadNodes[seg.v]!;
+      if (pointToSegmentDistSq(wx, wz, nu.x, nu.z, nv.x, nv.z) < 4.2 * 4.2) {
+        const c = seg.width * 0.5 + curbWidthForTier(seg.tier);
+        if (c > maxC) maxC = c;
+      }
+    }
+    return maxC;
+  };
+
+  const allParcels: ZoneParcel[] = [];
+  const districtParcels: ZoneParcel[][] = nodes.map(() => []);
+  const acceptedOBBs: OBB2D[] = [];
+  const acceptedOBBRadii: number[] = [];
+  const parcelGrid = new SegmentSpatialGrid(24);
+  const cityBlocks: CityBlockInfo[] = [];
+
+  const tryPlaceParcel = (cand: ZoneParcel): boolean => {
+    const maxHalf = Math.max(cand.width, cand.depth) * 0.5;
+    if (isInRiver(cand.x, cand.z, maxHalf + 3.0)) return false;
+    // Never encroach onto Castle Keep & Monuments courtyard (tightened so downtown blocks right beside Castle fill cleanly!)
+    if (Math.abs(cand.x - castleX) < 15.5 && Math.abs(cand.z - castleZ) < 15.5) return false;
+
+    const obb: OBB2D = {
+      x: cand.x,
+      z: cand.z,
+      yaw: cand.yaw,
+      halfW: cand.width * 0.5,
+      halfD: cand.depth * 0.5,
+    };
+    const obbRad = Math.hypot(obb.halfW, obb.halfD);
+
+    const nearRoads = roadSegGrid.query(cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
+    for (let k = 0; k < nearRoads.length; k++) {
+      const rIdx = nearRoads[k]!;
+      const ro = roadOBBs[rIdx]!;
+      const maxR = obbRad + roadOBBRadii[rIdx]! + 0.1;
+      const dx = cand.x - ro.x;
+      const dz = cand.z - ro.z;
+      if (dx * dx + dz * dz > maxR * maxR) continue;
+      if (obbsOverlap(obb, ro, 0.04)) return false;
+    }
+
+    const nearJuncs = juncGrid.query(cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
+    for (let k = 0; k < nearJuncs.length; k++) {
+      const jd = junctionDiscs[nearJuncs[k]!]!;
+      const minD = jd.r + Math.min(cand.width, cand.depth) * 0.34;
+      const dx = cand.x - jd.x;
+      const dz = cand.z - jd.z;
+      if (dx * dx + dz * dz < minD * minD) return false;
+    }
+
+    const nearParcels = parcelGrid.query(cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
+    for (let k = 0; k < nearParcels.length; k++) {
+      const pIdx = nearParcels[k]!;
+      const other = acceptedOBBs[pIdx]!;
+      const maxR = obbRad + acceptedOBBRadii[pIdx]! + 0.25;
+      const dx = cand.x - other.x;
+      const dz = cand.z - other.z;
+      if (dx * dx + dz * dz > maxR * maxR) continue;
+      if (obbsOverlap(obb, other, 0.12)) return false;
+    }
+
+    const pid = acceptedOBBs.length;
+    acceptedOBBs.push(obb);
+    acceptedOBBRadii.push(obbRad);
+    parcelGrid.insert(pid, cand.x, cand.z, cand.x, cand.z, obbRad + 0.4);
+    allParcels.push(cand);
+    districtParcels[cand.districtIndex]!.push(cand);
+    return true;
+  };
+
+  // Walk ALL active Voronoi city blocks (sorted closest to Guild Squares first so inner cores get highest priority!)
+  const sortedBlocks = Array.from(activeBlockMap.values()).sort(
+    (a, b) => a.distFromGuild - b.distFromGuild || a.bx - b.bx || a.bz - b.bz,
+  );
+
+  const WORKSHOP_ROLES: readonly BuildingRole[] = ["bakery", "weavery", "kiln", "joinery", "winery"];
+  const EXTRACTOR_ROLES: readonly BuildingRole[] = ["farm", "flax field", "clay pit", "woodlot"];
+
+  for (const blk of sortedBlocks) {
+    const owner = nodes[blk.ownerIdx]!;
+    const x0 = gridLineX(blk.bx);
+    const x1 = gridLineX(blk.bx + 1);
+    const z0 = gridLineZ(blk.bz);
+    const z1 = gridLineZ(blk.bz + 1);
+    const cx = (x0 + x1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+
+    // Query ACTUAL finalized curb offsets on all 4 bounding sides of this block!
+    const clearN = maxClearNear(cx, z0, 1.61);
+    const clearS = maxClearNear(cx, z1, 1.61);
+    const clearW = maxClearNear(x0, cz, 1.61);
+    const clearE = maxClearNear(x1, cz, 1.61);
+
+    const innerMinX = x0 + clearW + 0.35;
+    const innerMaxX = x1 - clearE - 0.35;
+    const innerMinZ = z0 + clearN + 0.35;
+    const innerMaxZ = z1 - clearS - 0.35;
+    const innerW = innerMaxX - innerMinX;
+    const innerD = innerMaxZ - innerMinZ;
+    if (innerW < 10.0 || innerD < 9.0) continue;
+
+    cityBlocks.push({
+      districtIndex: blk.ownerIdx,
+      x: (innerMinX + innerMaxX) * 0.5,
+      z: (innerMinZ + innerMaxZ) * 0.5,
+      width: innerW,
+      depth: innerD,
+      isCivicPlaza: blk.isCivicPlaza,
+      distFromGuild: blk.distFromGuild,
+    });
+
+    const addWorldParcel = (
+      zone: ParcelZone,
+      roleHint: BuildingRole | undefined,
+      wx: number,
+      wz: number,
+      yaw: number,
+      width: number,
+      depth: number,
+      priority: number,
+      megaSlot = false,
+    ) => {
+      const loc = worldToTownLocal(owner, wx, wz);
+      tryPlaceParcel({
+        districtIndex: blk.ownerIdx,
+        zone,
+        roleHint,
+        megaSlot,
+        distFromGuild: Math.hypot(wx - owner.x, wz - owner.z),
+        x: wx,
+        z: wz,
+        lx: loc.x,
+        lz: loc.z,
+        yaw,
+        localRotY: yaw - owner.rotY,
+        width,
+        depth,
+        priority,
+      });
+    };
+
+    // Case 1: Agent Guild Civic Superblock (Guild Hall centerpiece + flanking residential/workshop frontage!)
+    if (blk.isCivicPlaza) {
+      const guildW = Math.min(9.2, innerW - 3.0);
+      const guildD = Math.min(8.2, innerD - 3.6);
+      const shiftZ = owner.rotY === 0 ? -1.4 : 1.4;
+      addWorldParcel("guild", "guild hall", cx, cz + shiftZ, owner.rotY, guildW, guildD, 100, true);
+      continue;
+    }
+
+    // Relative block offset `(dbx, dbz)` from owner's Guild Civic Square determines coherent urban zoning!
+    const dbx = blk.bx - placed[blk.ownerIdx]!.bx;
+    const dbz = blk.bz - placed[blk.ownerIdx]!.bz;
+    const manhattan = Math.abs(dbx) + Math.abs(dbz);
+
+    // Block directly North (or South) of Civic Square -> Prime Residential + Great House + Residential MegaSlot!
+    if (dbx === 0 && Math.abs(dbz) === 1) {
+      // Great House or Mega Residential anchor in center-north of block, flanked by shoulder-to-shoulder houses!
+      const megaZ = innerMinZ + 3.4;
+      addWorldParcel("residential", "great house", cx, megaZ, Math.PI, 6.6, 6.2, 92, true);
+      // Flanking houses on North curb
+      const sideXOff = Math.min(7.2, innerW * 0.5 - 2.6);
+      addWorldParcel("residential", "house", cx - sideXOff, innerMinZ + 2.45, Math.PI, 4.9, 4.5, 84, false);
+      addWorldParcel("residential", "house", cx + sideXOff, innerMinZ + 2.45, Math.PI, 4.9, 4.5, 84, false);
+      // Full shoulder-to-shoulder row of 3–4 houses along South curb facing the Guild Civic Square!
+      const southZ = innerMaxZ - 2.45;
+      for (const ox of [-7.6, -2.55, 2.55, 7.6]) {
+        if (cx + ox - 2.45 >= innerMinX && cx + ox + 2.45 <= innerMaxX) {
+          addWorldParcel("residential", "house", cx + ox, southZ, 0.0, 4.85, 4.5, 86, false);
+        }
+      }
+      continue;
+    }
+
+    // Blocks directly East or West of Civic Square -> Prime Artisan Workshop Block + Workshop MegaSlot!
+    if (Math.abs(dbx) === 1 && dbz === 0) {
+      const rolesOrder = dbx > 0
+        ? (["bakery", "kiln", "winery", "bakery"] as const)
+        : (["weavery", "joinery", "winery", "weavery"] as const);
+      // Prime 2×2 MegaSlot workshop lot on inner side nearest Guild Square + 2–3 standard workshops!
+      const megaX = dbx > 0 ? innerMinX + 3.5 : innerMaxX - 3.5;
+      const otherX = dbx > 0 ? innerMaxX - 3.3 : innerMinX + 3.3;
+      const rowN = innerMinZ + 3.1;
+      const rowS = innerMaxZ - 3.1;
+      addWorldParcel("workshop", rolesOrder[0], megaX, rowS, 0.0, 6.5, 6.0, 82, true);
+      addWorldParcel("workshop", rolesOrder[1], megaX, rowN, Math.PI, 6.2, 5.6, 80, false);
+      addWorldParcel("workshop", rolesOrder[2], otherX, rowS, 0.0, 6.0, 5.6, 78, false);
+      addWorldParcel("workshop", rolesOrder[3], otherX, rowN, Math.PI, 6.0, 5.6, 76, false);
+      continue;
+    }
+
+    // Diagonal Corner Blocks (`|dbx| === 1 && |dbz| === 1`) -> Mixed MegaSlot + Dense Residential / Rural Extractor Frontage!
+    if (Math.abs(dbx) === 1 && Math.abs(dbz) === 1) {
+      const extRole = EXTRACTOR_ROLES[((dbx > 0 ? 0 : 1) + (dbz > 0 ? 0 : 2)) % 4]!;
+      const wsRole = WORKSHOP_ROLES[(blk.ownerIdx + (dbx > 0 ? 0 : 2) + (dbz > 0 ? 1 : 0)) % 5]!;
+      const nearX = dbx > 0 ? innerMinX + 3.5 : innerMaxX - 3.5;
+      const farX = dbx > 0 ? innerMaxX - 3.5 : innerMinX + 3.5;
+      const rowN = innerMinZ + 3.1;
+      const rowS = innerMaxZ - 3.1;
+      // Prime MegaSlot (extractor or residential!) on outer side + dense curb-snapped houses & workshop!
+      addWorldParcel("rural", extRole, farX, dbz > 0 ? rowS : rowN, dbz > 0 ? 0.0 : Math.PI, 6.6, 6.0, 74, true);
+      addWorldParcel("workshop", wsRole, nearX, dbz > 0 ? rowN : rowS, dbz > 0 ? Math.PI : 0.0, 6.0, 5.4, 72, false);
+      // Fill opposite curb with shoulder-to-shoulder Mediterranean houses!
+      const houseRowZ = dbz > 0 ? innerMaxZ - 2.4 : innerMinZ + 2.4;
+      const houseYaw = dbz > 0 ? 0.0 : Math.PI;
+      for (const ox of [-7.5, -2.5, 2.5, 7.5]) {
+        if (cx + ox - 2.4 >= innerMinX && cx + ox + 2.4 <= innerMaxX) {
+          addWorldParcel("residential", "house", cx + ox, houseRowZ, houseYaw, 4.8, 4.4, 68, false);
+        }
+      }
+      continue;
+    }
+
+    // ALL Outer & Inter-District Infill Blocks (`manhattan >= 2`):
+    // Pack BOTH North & South curbs shoulder-to-shoulder so Day 100 (`72.4k` buildings) fills the ENTIRE valley seamlessly!
+    const blockHash = Math.abs(blk.bx * 31 + blk.bz * 73 + blk.ownerIdx * 17);
+    const isRuralBand = manhattan >= 3 && blockHash % 3 === 0;
+    const isWorkshopBand = !isRuralBand && blockHash % 4 === 1;
+
+    if (isRuralBand) {
+      const extA = EXTRACTOR_ROLES[blockHash % 4]!;
+      const extB = EXTRACTOR_ROLES[(blockHash + 1) % 4]!;
+      const rowN = innerMinZ + 3.3;
+      const rowS = innerMaxZ - 3.3;
+      const colW = innerMinX + 3.8;
+      const colE = innerMaxX - 3.8;
+      addWorldParcel("rural", extA, colW, rowS, 0.0, 6.6, 6.0, 58, true);
+      addWorldParcel("rural", extB, colE, rowS, 0.0, 6.6, 6.0, 56, false);
+      addWorldParcel("rural", EXTRACTOR_ROLES[(blockHash + 2) % 4]!, colW, rowN, Math.PI, 6.6, 6.0, 54, false);
+      addWorldParcel("rural", EXTRACTOR_ROLES[(blockHash + 3) % 4]!, colE, rowN, Math.PI, 6.6, 6.0, 52, false);
+    } else if (isWorkshopBand) {
+      const rowN = innerMinZ + 3.0;
+      const rowS = innerMaxZ - 3.0;
+      const colW = innerMinX + 3.6;
+      const colE = innerMaxX - 3.6;
+      addWorldParcel("workshop", WORKSHOP_ROLES[blockHash % 5]!, colW, rowS, 0.0, 6.4, 5.8, 62, true);
+      addWorldParcel("workshop", WORKSHOP_ROLES[(blockHash + 1) % 5]!, colE, rowS, 0.0, 6.0, 5.4, 60, false);
+      addWorldParcel("workshop", WORKSHOP_ROLES[(blockHash + 2) % 5]!, colW, rowN, Math.PI, 6.0, 5.4, 58, false);
+      addWorldParcel("workshop", WORKSHOP_ROLES[(blockHash + 3) % 5]!, colE, rowN, Math.PI, 6.0, 5.4, 56, false);
+    } else {
+      // Dense *Caesar IV* Residential City Block: optional corner MegaSlot + 2 full street rows + inner courtyard infill!
+      const allowMega = blockHash % 2 === 0;
+      const northZ = innerMinZ + 2.4;
+      const southZ = innerMaxZ - 2.4;
+      if (allowMega) {
+        addWorldParcel("residential", "house", innerMinX + 3.5, innerMinZ + 3.2, Math.PI, 6.5, 6.0, 64, true);
+      }
+      for (const ox of [-7.6, -2.55, 2.55, 7.6]) {
+        if (cx + ox - 2.4 >= innerMinX && cx + ox + 2.4 <= innerMaxX) {
+          addWorldParcel("residential", "house", cx + ox, southZ, 0.0, 4.8, 4.4, 60, false);
+          addWorldParcel("residential", "house", cx + ox, northZ, Math.PI, 4.8, 4.4, 58, false);
+        }
+      }
+    }
+
+    // Inner-block courtyard townhouse infill (lower priority = 42 -> fills ONLY after street curbs on Day 68-100 metropolis!)
+    if (innerD >= 13.5 && innerW >= 14.0) {
+      const midZ = (innerMinZ + innerMaxZ) * 0.5;
+      for (const ox of [-6.8, -1.7, 3.4, 7.8]) {
+        if (cx + ox - 2.2 >= innerMinX && cx + ox + 2.2 <= innerMaxX) {
+          addWorldParcel("residential", "house", cx + ox, midZ, ox < 0 ? 0.0 : Math.PI, 4.4, 4.0, 42, false);
+        }
+      }
+    }
+  }
+
+  // Sort every district's Voronoi parcels by concentric ring outward, filling street frontages BEFORE inner courtyards!
+  for (let i = 1; i < districtParcels.length; i++) {
+    districtParcels[i]!.sort(
+      (a, b) =>
+        Math.floor(a.distFromGuild / 26) - Math.floor(b.distFromGuild / 26) ||
+        b.priority - a.priority ||
+        a.distFromGuild - b.distFromGuild,
+    );
+  }
+
+  // 6. Compute Exact `cityExtentRadius` & `outerRadius` Across ALL Roads, Parcels & Districts (Guarantees ZERO Mountain Clipping!)
+  let cityExtentRadius = 115;
+  for (const rn of roadNodes) {
+    const d = Math.hypot(rn.x, rn.z) + 8.0;
+    if (d > cityExtentRadius) cityExtentRadius = d;
+  }
+  for (const p of allParcels) {
+    const d = Math.hypot(p.x, p.z) + Math.max(p.width, p.depth) * 0.5 + 4.0;
+    if (d > cityExtentRadius) cityExtentRadius = d;
+  }
+  for (const n of nodes) {
+    const d = Math.hypot(n.x, n.z) + 26.0;
+    if (d > cityExtentRadius) cityExtentRadius = d;
+  }
+  const outerRadius = cityExtentRadius;
+
+  // 7. Derive Backward-Compatible Views from the Unified Planar RoadGraph
+  const highwayVertices: HighwayVertex[] = roadNodes.map((rn) => ({
+    id: rn.id,
+    x: rn.x,
+    z: rn.z,
+    edges: [...rn.segments],
+    neighbors: [...rn.neighbors],
+  }));
+
+  const highways: HighwayEdge[] = [];
+  const localStreets: LocalStreetSegment[] = [];
+
+  for (const seg of roadSegments) {
+    const nu = roadNodes[seg.u]!;
+    const nv = roadNodes[seg.v]!;
+    if (seg.tier === "highway") {
+      highways.push({
+        id: seg.id,
+        u: seg.u,
+        v: seg.v,
+        ux: nu.x,
+        uz: nu.z,
+        vx: nv.x,
+        vz: nv.z,
+        midX: (nu.x + nv.x) * 0.5,
+        midZ: (nu.z + nv.z) * 0.5,
+        angle: seg.angle,
+        length: seg.length,
+        shared: true,
+        arterial: true,
+        bridge: seg.bridge,
+      });
+    } else if (seg.tier !== "lane") {
+      localStreets.push({
+        nodeIndex: seg.districtIndex,
+        ax: nu.x,
+        az: nu.z,
+        bx: nv.x,
+        bz: nv.z,
+        width: seg.width,
+        angle: seg.angle,
+        length: seg.length,
+      });
+    }
+  }
+
+  return {
+    seed,
+    nodes,
+    byId,
+    byCoord,
+    roadNodes,
+    roadSegments,
+    zoneParcels: allParcels,
+    districtParcels,
+    cityBlocks,
+    highwayVertices,
+    highways,
+    localStreets,
+    roads: highways,
+    bridges,
+    harborPos: { x: harborX, z: harborZ },
+    harborVertexId,
+    outerRadius,
+    cityExtentRadius,
+  };
+}
+
+// ---------------------------------------------------------------- ALL-ROAD Cities: Skylines Pathfinding!
+
+export function findUnifiedRoadNodePath(
+  graph: CityRoadGraph,
+  startNodeId: number,
+  goalNodeId: number,
+): number[] {
+  const n = graph.roadNodes.length;
+  if (n === 0 || startNodeId < 0 || startNodeId >= n || goalNodeId < 0 || goalNodeId >= n) return [];
+  if (startNodeId === goalNodeId) return [startNodeId];
+
+  const dist = new Float64Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const heap = new MinHeap<number>();
+
+  dist[startNodeId] = 0;
+  heap.push(0, startNodeId);
+
+  while (heap.size > 0) {
+    const [cost, cur] = heap.pop();
+    if (cost > dist[cur]!) continue;
+    if (cur === goalNodeId) break;
+
+    const rn = graph.roadNodes[cur]!;
+    for (let i = 0; i < rn.segments.length; i++) {
+      const seg = graph.roadSegments[rn.segments[i]!]!;
+      if (seg.tier === "lane") continue;
+      const next = seg.u === cur ? seg.v : seg.u;
+      const tierMult = seg.tier === "highway" ? 0.60 : seg.tier === "avenue" ? 0.95 : 1.25;
+      const nextCost = cost + seg.length * tierMult;
+      if (nextCost < dist[next]!) {
+        dist[next] = nextCost;
+        prev[next] = cur;
+        heap.push(nextCost, next);
+      }
+    }
+  }
+
+  if (prev[goalNodeId] === -1) return [];
+  const path: number[] = [];
+  let cur = goalNodeId;
+  while (cur !== -1) {
+    path.push(cur);
+    cur = prev[cur]!;
+  }
+  path.reverse();
+  return path;
+}
+
+/**
+ * Round sharp polyline intersection corners with smooth quadratic Bézier fillets so carts,
+ * horseback gift riders & sidewalk walkers glide smoothly around 90° corners with continuous
+ * tangent yaw (ZERO instant 90° yaw snapping or inner-curb cutting!).
+ */
+export function smoothRoadPolyline(points: readonly Point2D[], cornerRadius = 2.6, subdivisions = 4): Point2D[] {
+  if (points.length < 3) return points.map((p) => ({ x: p.x, z: p.z }));
+  const out: Point2D[] = [{ x: points[0]!.x, z: points[0]!.z }];
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1]!;
+    const cur = points[i]!;
+    const next = points[i + 1]!;
+    const dx1 = cur.x - prev.x;
+    const dz1 = cur.z - prev.z;
+    const dx2 = next.x - cur.x;
+    const dz2 = next.z - cur.z;
+    const len1 = Math.hypot(dx1, dz1);
+    const len2 = Math.hypot(dx2, dz2);
+    if (len1 < 0.4 || len2 < 0.4) {
+      out.push({ x: cur.x, z: cur.z });
+      continue;
+    }
+    const ux1 = dx1 / len1;
+    const uz1 = dz1 / len1;
+    const ux2 = dx2 / len2;
+    const uz2 = dz2 / len2;
+    const dot = ux1 * ux2 + uz1 * uz2;
+    if (dot > 0.978) {
+      out.push({ x: cur.x, z: cur.z });
+      continue;
+    }
+    const r = Math.min(cornerRadius, len1 * 0.38, len2 * 0.38);
+    const p0x = cur.x - ux1 * r;
+    const p0z = cur.z - uz1 * r;
+    const p2x = cur.x + ux2 * r;
+    const p2z = cur.z + uz2 * r;
+
+    for (let s = 0; s <= subdivisions; s++) {
+      const t = s / subdivisions;
+      const mt = 1 - t;
+      const bx = mt * mt * p0x + 2 * mt * t * cur.x + t * t * p2x;
+      const bz = mt * mt * p0z + 2 * mt * t * cur.z + t * t * p2z;
+      const last = out[out.length - 1]!;
+      if (Math.hypot(bx - last.x, bz - last.z) > 0.15) {
+        out.push({ x: bx, z: bz });
+      }
+    }
+  }
+
+  const end = points[points.length - 1]!;
+  const last = out[out.length - 1]!;
+  if (Math.hypot(end.x - last.x, end.z - last.z) > 0.15) {
+    out.push({ x: end.x, z: end.z });
+  }
+  return out;
+}
+
+export function findSeatRoadPath(
+  graph: CityRoadGraph,
+  fromId: string,
+  toId: string,
+  laneOffset = 0,
+): Point2D[] {
+  const resolveNode = (id: string) => (id === "harbor" ? 0 : graph.byId.get(id) ?? -1);
+  const startIdx = resolveNode(fromId);
+  const goalIdx = resolveNode(toId);
+  if (startIdx < 0 || goalIdx < 0) return [];
+
+  const startNode = graph.nodes[startIdx]!;
+  const goalNode = graph.nodes[goalIdx]!;
+
+  if (fromId === toId) return [{ x: startNode.gateX, z: startNode.gateZ }];
+
+  const startRoadId = fromId === "harbor" ? graph.harborVertexId : startNode.civicRoadNodeId;
+  const goalRoadId = toId === "harbor" ? graph.harborVertexId : goalNode.civicRoadNodeId;
+
+  const nodePath = findUnifiedRoadNodePath(graph, startRoadId, goalRoadId);
+  if (nodePath.length === 0) return [];
+
+  // Start & end STRICTLY on road curb nodes (NEVER push `(node.x, node.z)` inside Guild Halls, Apex Ziggurats, Castle walls, or Harbor warehouse!)
+  const raw: Point2D[] = [];
+  if (fromId === "harbor") {
+    const hStart = graph.roadNodes[startRoadId];
+    if (hStart) raw.push({ x: hStart.x - 0.9, z: hStart.z });
+  }
+
+  for (const nid of nodePath) {
+    const rn = graph.roadNodes[nid]!;
+    const last = raw[raw.length - 1];
+    if (!last || Math.hypot(rn.x - last.x, rn.z - last.z) > 0.35) {
+      raw.push({ x: rn.x, z: rn.z });
+    }
+  }
+
+  if (toId === "harbor") {
+    const hRoad = graph.roadNodes[goalRoadId];
+    if (hRoad) {
+      const hx = hRoad.x - 0.9;
+      const hz = hRoad.z;
+      const last = raw[raw.length - 1];
+      if (!last || Math.hypot(hx - last.x, hz - last.z) > 0.3) {
+        raw.push({ x: hx, z: hz });
+      }
+    }
+  }
+
+  if (raw.length < 2) {
+    const rn = graph.roadNodes[startRoadId];
+    if (rn) raw.push({ x: rn.x + 1.5, z: rn.z });
+  }
+
+  // Compute per-segment lane offset clamped strictly inside each street's half-width BEFORE Bézier corner filleting!
+  // Prevents curb overhang on 3.2u local streets (P0 #6) AND prevents inner left-turn self-intersection (P1 #4)!
+  const segHalfWidthBetween = (uId: number, vId: number): number => {
+    const rn = graph.roadNodes[uId];
+    if (!rn) return 1.6;
+    for (let k = 0; k < rn.segments.length; k++) {
+      const seg = graph.roadSegments[rn.segments[k]!]!;
+      if ((seg.u === uId && seg.v === vId) || (seg.u === vId && seg.v === uId)) {
+        return seg.width * 0.5;
+      }
+    }
+    return 1.6;
+  };
+
+  if (Math.abs(laneOffset) < 1e-4 || raw.length < 2) {
+    return smoothRoadPolyline(raw, 2.75, 4);
+  }
+
+  const offsetSign = Math.sign(laneOffset);
+  const absReqLane = Math.abs(laneOffset);
+  const preOffset: Point2D[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i]!;
+    const prev = raw[Math.max(0, i - 1)]!;
+    const next = raw[Math.min(raw.length - 1, i + 1)]!;
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len;
+    const nz = dx / len;
+    // Clamp lane offset strictly inside carriageway (`segHw - 0.72` -> zero curb overhang on 3.2u local streets!)
+    const nodeIdxA = Math.min(nodePath.length - 1, Math.max(0, i - (fromId === "harbor" ? 1 : 0)));
+    const nodeIdxB = Math.min(nodePath.length - 1, nodeIdxA + 1);
+    const segHw =
+      nodeIdxA !== nodeIdxB ? segHalfWidthBetween(nodePath[nodeIdxA]!, nodePath[nodeIdxB]!) : 1.6;
+    const effLane = Math.min(absReqLane, Math.max(0.32, segHw - 0.72)) * offsetSign;
+    preOffset.push({ x: p.x + nx * effLane, z: p.z + nz * effLane });
+  }
+
+  return smoothRoadPolyline(preOffset, 2.85, 4);
+}
+
+export const findRoadPath = findSeatRoadPath;
+
+export function pickHexIdAt(graph: CityRoadGraph, x: number, z: number): string | null {
+  let bestId: string | null = null;
+  let bestDistSq = (CITY_TOWN.territoryRadius + 16) ** 2;
+  for (const node of graph.nodes) {
+    const dx = x - node.x;
+    const dz = z - node.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestId = node.id;
+    }
+  }
+  return bestId;
+}
+
+const _polylineCumCache = new WeakMap<readonly Point2D[], Float32Array>();
+
+function getPolylineCumLengths(points: readonly Point2D[]): Float32Array {
+  let cum = _polylineCumCache.get(points);
+  if (cum && cum.length === points.length) return cum;
+  cum = new Float32Array(points.length);
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    total += Math.hypot(b.x - a.x, b.z - a.z);
+    cum[i] = total;
+  }
+  _polylineCumCache.set(points, cum);
+  return cum;
+}
+
+function sampleAtDist(points: readonly Point2D[], cum: Float32Array, dist: number): { x: number; z: number; segIdx: number } {
+  const n = points.length;
+  const total = cum[n - 1] ?? 0;
+  if (total <= 1e-6) return { x: points[0]!.x, z: points[0]!.z, segIdx: 0 };
+  const d = Math.max(0, Math.min(total, dist));
+  // Binary search for segment containing `d` (`O(log n)`)
+  let lo = 0;
+  let hi = n - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid + 1]! < d) lo = mid + 1;
+    else hi = mid;
+  }
+  const a = points[lo]!;
+  const b = points[lo + 1]!;
+  const leg = cum[lo + 1]! - cum[lo]!;
+  const f = leg > 1e-6 ? Math.max(0, Math.min(1, (d - cum[lo]!) / leg)) : 0;
+  return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, segIdx: lo };
+}
+
+export function samplePolyline(points: readonly Point2D[], t: number): { x: number; z: number; yaw: number } {
+  if (points.length < 2) return { x: points[0]?.x ?? 0, z: points[0]?.z ?? 0, yaw: 0 };
+  const cum = getPolylineCumLengths(points);
+  const total = cum[points.length - 1] ?? 0;
+  const clamped = Math.max(0, Math.min(1, t));
+  const dist = clamped * total;
+  const p = sampleAtDist(points, cum, dist);
+  // Look-ahead tangent (`+1.1u` along arc, falling back to `-1.1u` near path end) for silky smooth corner yaw!
+  const look = Math.min(1.1, total * 0.25);
+  let dx = 0;
+  let dz = 0;
+  if (dist + look <= total) {
+    const p2 = sampleAtDist(points, cum, dist + look);
+    dx = p2.x - p.x;
+    dz = p2.z - p.z;
+  } else if (dist - look >= 0) {
+    const p0 = sampleAtDist(points, cum, dist - look);
+    dx = p.x - p0.x;
+    dz = p.z - p0.z;
+  }
+  if (dx * dx + dz * dz < 1e-8) {
+    const a = points[p.segIdx]!;
+    const b = points[Math.min(points.length - 1, p.segIdx + 1)]!;
+    dx = b.x - a.x;
+    dz = b.z - a.z;
+  }
+  return { x: p.x, z: p.z, yaw: Math.atan2(dx, dz) };
+}
+
+// ---------------------------------------------------------------- Canonical Role Slot Reference
+
+export interface RoleSlotSpec {
+  lx: number;
+  lz: number;
+  rotY: number;
+  radius: number;
+}
+
+export const ROLE_SLOTS: Record<BuildingRole, readonly RoleSlotSpec[]> = {
+  "guild hall": [{ lx: 0.0, lz: -1.4, rotY: 0.0, radius: 4.5 }],
+  "great house": [{ lx: 0.0, lz: -22.0, rotY: Math.PI, radius: 3.3 }],
+  house: [
+    { lx: -7.6, lz: -16.0, rotY: 0.0, radius: 2.4 },
+    { lx: -2.55, lz: -16.0, rotY: 0.0, radius: 2.4 },
+    { lx: 2.55, lz: -16.0, rotY: 0.0, radius: 2.4 },
+    { lx: 7.6, lz: -16.0, rotY: 0.0, radius: 2.4 },
+  ],
+  bakery: [{ lx: 22.0, lz: 4.0, rotY: 0.0, radius: 3.0 }],
+  kiln: [{ lx: 22.0, lz: -4.0, rotY: Math.PI, radius: 3.0 }],
+  weavery: [{ lx: -22.0, lz: 4.0, rotY: 0.0, radius: 3.0 }],
+  joinery: [{ lx: -22.0, lz: -4.0, rotY: Math.PI, radius: 3.0 }],
+  winery: [{ lx: 28.0, lz: 4.0, rotY: 0.0, radius: 3.0 }],
+  farm: [{ lx: 26.0, lz: 22.0, rotY: 0.0, radius: 3.3 }],
+  "flax field": [{ lx: -26.0, lz: 22.0, rotY: 0.0, radius: 3.3 }],
+  "clay pit": [{ lx: 26.0, lz: -22.0, rotY: Math.PI, radius: 3.3 }],
+  woodlot: [{ lx: -26.0, lz: -22.0, rotY: Math.PI, radius: 3.3 }],
+};

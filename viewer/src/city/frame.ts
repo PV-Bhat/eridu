@@ -10,10 +10,12 @@
 //   fitPoints     the ground points the camera frames
 
 import { agentName } from "../names";
+import { SIGNAL_TOWER_PLATFORMS } from "./craft";
+import { extractCitySignals, type CityBeacon, type CitySignals } from "./flows";
 import { berth, harbour, landscape, marketHex, meadowGreenery, monumentHexes, pairOf, seaRoute, shipyardHex, type Hex, type LandTone,
   type PathTile } from "./land";
 import { bounds, byId, CASTLE_DOOR, cellReach, DIRS, districtHexes, groundTiles, HEX, hexCount, hexDistance, hexesGiven, hexPosition,
-  hexShares, homeCell, postPosition, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile, type HexPlot,
+  hexShares, homeCell, postPosition, signalTowerHex, yardPosition, type Bounds, type Cell, type CityLayout, type GroundTile, type HexPlot,
   type Slot } from "./layout";
 import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS, FENCE_MODEL, FLAG_MODEL, LANDMARK_LOOKS, MARKET_TENT,
   MEEPLE_MODEL, MEEPLE_TALL, MERCHANT_CART, idHash, inRoof, knownType, look, mix, NATURE, PILES, pileStep, ROOF_COLOR, roofOf, seatColor,
@@ -23,6 +25,8 @@ import { BADGED, buildingLook, CART_MODEL, CRATE_MODELS, DECOR, DRESSING_MODELS,
 import type { Bubble } from "./speech";
 import { buildingStatus, type BuildingNow, type DayState, type Visit } from "./state";
 import type { MonumentBuilt, MonumentProject } from "../types";
+
+export { extractCitySignals, type CitySignals };
 
 /** "near": hidden when zoomed out to the district blocks. "detail": shown only when zoomed well in. */
 export type Layer = "always" | "near" | "detail";
@@ -39,11 +43,13 @@ export interface Instance {
   ghost: boolean; // translucent: a trader's ship that is still on its way
   layer: Layer;
   lying?: boolean; // on its back and a little see-through: an agent asleep
+  /** Subtle deterministic playback animation tag (beacon bob/spin, brazier flicker, banner flutter, windmill sway, or pop-in). */
+  animate?: "beacon" | "brazier" | "pulse" | "pop" | "banner" | "windmill";
 }
 
 export interface Label {
   key: string;
-  kind: "district" | "annex" | "stack" | "order" | "plaza" | "trader" | "building" | "pile" | "path" | "pawn" | "bubble";
+  kind: "district" | "annex" | "stack" | "order" | "plaza" | "trader" | "building" | "pile" | "path" | "pawn" | "bubble" | "beacon" | "receiver";
   policy?: boolean; // a speech bubble: the message was sent by a policy
   /** Where a pointer picks it, when that is not where the label stands, and how far around, in world units. */
   hit?: Point;
@@ -80,10 +86,16 @@ export interface Anchors {
   plaza: Point;
   gate: Point;
   crate: number; // scale of a commission's crates: smaller when the plaza is full
+  /** Signal tower rooftop (or early-tech signal post) mount points for activation light beams. */
+  beacon?: Map<string, Point>;
+  receiver?: Map<string, Point>;
 }
 
 /** A hex of buildings as the cards show it: what stands there, at the shown moment. */
 export interface HexInfo { key: string; seat: string; kind: string; ids: string[]; total: number }
+
+/** A rising smoke or kiln-spark particle emitter on an active (staffed, non-starved) workshop. */
+export interface Emitter { x: number; y: number; z: number; kind: "smoke" | "spark" }
 
 export interface CityFrame {
   instances: Instance[];
@@ -96,6 +108,8 @@ export interface CityFrame {
   counts: { buildings: number; constructing: number; idle: number; starved: number };
   /** The hexes of buildings drawn, by their label key ("hex:seat|kind|k"). */
   hexes: Map<string, HexInfo>;
+  /** Active workshop smoke & spark emitters (idle/starved buildings emit nothing so economic health reads from motion). */
+  emitters?: Emitter[];
 }
 
 const GREY = 0x8d8d8d;
@@ -134,16 +148,91 @@ const LAND_TONE: Record<LandTone, { gain?: Gain; tint?: number }> = {
   plain: {},
 };
 
-// Roads: grass edge blends with the meadow/lanes while the sandy path stands out clearly and darkens with trade volume.
-// The road tiles' way is the atlas's warm earth (`roadVerge` in scene.ts): these gains keep its verge the city's grass
-// and the road earthen; more goods carted over a road darken it.
-const WEAR: readonly Gain[] = [[0.76, 0.9, 0.92], [0.68, 0.8, 0.82], [0.58, 0.68, 0.7]];
+// Smooth trade-wear gain: dressed stone/cobble for royal highways, warm earth for district streets.
+function pathGain(p: PathTile): Gain {
+  const t = p.traffic ?? (p.wear === 2 ? 1 : p.wear === 1 ? 0.5 : 0);
+  if (p.highway) {
+    // Dressed travertine-cobble highway: crisp stone contrast against meadow grass, darkening gently with traffic.
+    return [0.85 - 0.19 * t, 0.87 - 0.19 * t, 0.94 - 0.20 * t];
+  }
+  // District streets: warm earthen clay darkening smoothly with traffic.
+  return [0.77 - 0.20 * t, 0.90 - 0.22 * t, 0.91 - 0.22 * t];
+}
 
 // Subtle deterministic per-hex warmth variation so flat hex fields read as handcrafted terrain.
 const HEX_SHADES = [0xffffff, 0xfbfaf5, 0xf6f7f1, 0xfdfbf4, 0xf4f6f0] as const;
 const hexTint = (q: number, r: number): number => HEX_SHADES[(((q * 73 + r * 151) % HEX_SHADES.length) + HEX_SHADES.length) % HEX_SHADES.length]!;
 
-export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2; // far zoom: a district block's height
+export const BLOCK_BASE = 0.6, BLOCK_PER_WORKER = 0.2, BLOCK_MAX_HEIGHT = 4.4;
+/** Far-zoom district plinth height: smooth capped sqrt/log1p curve so huge N=20 districts never clip the viewport or bury the castle. */
+export function blockHeight(workers: number): number {
+  const w = Math.max(0, workers);
+  const rise = Math.min(BLOCK_MAX_HEIGHT - BLOCK_BASE, 0.55 * Math.sqrt(w) + 0.25 * Math.log1p(w));
+  return Math.round((BLOCK_BASE + rise) * 1000) / 1000;
+}
+/** Maximum simultaneous map speech bubbles drawn at once (keeps N=20 Day 1 clean and readable). */
+export const MAX_MAP_BUBBLES = 3;
+
+interface SignalMount {
+  /** Highest built Guild Hall level (0 when no Guild Hall is built yet -> timber signal post; 1..3 -> outer-ring Signal Tower). */
+  hallLevel: number;
+  q: number;
+  r: number;
+  baseX: number;
+  baseZ: number;
+  beacon: Point;
+  receiver: Point;
+}
+
+/**
+ * Where a seat's Beacons and Receivers mount: ALWAYS strictly on the district's dedicated outer-ring Signal Tower hex
+ * (`signalTowerHex`, on the castle-facing edge of the outer ring — never inside the core or inner workshop ring).
+ * Upgrades from a timber signal post (before a Guild Hall exists) to a stepped KayKit-textured stone Signal Tower (L1–L3).
+ */
+function signalMountFor(layout: CityLayout, seat: string, state: Pick<DayState, "buildings">): SignalMount | null {
+  const home = homeCell(layout, seat);
+  if (!home) return null;
+  let hallLevel = 0;
+  for (const b of state.buildings.values()) {
+    if (b.owner === seat && b.type === "guild hall" && b.pending !== "build") {
+      hallLevel = Math.max(hallLevel, Math.max(1, b.level));
+    }
+  }
+  const [q, r] = signalTowerHex(layout, home);
+  const at = hexPosition(q, r);
+  if (hallLevel >= 1) {
+    const idx = Math.min(SIGNAL_TOWER_PLATFORMS.length - 1, hallLevel - 1);
+    const scale = 1 + idx * 0.04;
+    const plat = SIGNAL_TOWER_PLATFORMS[idx]!;
+    return {
+      hallLevel,
+      q,
+      r,
+      baseX: at.x,
+      baseZ: at.z,
+      beacon: [at.x + plat.beacon[0] * scale, plat.beacon[1] * scale, at.z + plat.beacon[2] * scale],
+      receiver: [at.x + plat.receiver[0] * scale, plat.receiver[1] * scale, at.z + plat.receiver[2] * scale],
+    };
+  }
+  // Early-tech timber signal post standing on the same outer-ring signal hex.
+  return {
+    hallLevel: 0,
+    q,
+    r,
+    baseX: at.x,
+    baseZ: at.z,
+    beacon: [at.x - 0.34, 1.08, at.z],
+    receiver: [at.x + 0.34, 1.08, at.z],
+  };
+}
+
+function beaconModel(b: CityBeacon): { model: string; animate?: Instance["animate"] } {
+  if (b.broken) return { model: "craft_beacon_broken" };
+  if (b.clustered && b.clustered > 1) return { model: b.on ? "craft_beacon_cluster_on" : "craft_beacon_cluster_off", animate: b.on ? "beacon" : undefined };
+  if (b.kind === "latch") return { model: b.on ? "craft_beacon_latch_on" : "craft_beacon_latch_off", animate: b.on ? "brazier" : undefined };
+  if (b.kind === "pulse" || b.kind === "counter") return { model: b.on || b.rose ? "craft_beacon_pulse_on" : "craft_beacon_pulse_off", animate: b.on || b.rose ? "pulse" : undefined };
+  return { model: b.on ? "craft_beacon_computed_on" : "craft_beacon_computed_off", animate: b.on ? "beacon" : undefined };
+}
 /** The look of a level: level 1 is the first; a level past a type's last look shows its last. */
 const tier = (type: string, level: number) => Math.max(0, Math.min(look(type).levels.length - 1, Math.round(level) - 1));
 
@@ -168,17 +257,15 @@ export function viewBounds(layout: CityLayout): Bounds {
   return bounds(layout);
 }
 
-/** Points around every district, the castle, the docks and the nearest moorings: what the camera fits on the stage. */
+/** Points around every district, the castle, and the docks pier: tightly framed so N=5..N=10 open in crisp near zoom even in Split View. */
 export function fitPoints(layout: CityLayout, seed = 0): [number, number][] {
-  const out: [number, number][] = [], reach = cellReach(layout) + 1.4 * HEX;
+  const out: [number, number][] = [], reach = cellReach(layout) + 0.4 * HEX;
   for (const c of layout.cells) {
     for (let i = 0; i < 12; i++) out.push([c.x + reach * Math.cos((i * Math.PI) / 6), c.z + reach * Math.sin((i * Math.PI) / 6)]);
   }
   const port = harbour(layout, seed);
-  for (const h of [port.docks, ...landscape(layout, seed).moorings.slice(0, 3)]) {
-    const at = hexPosition(h[0], h[1]);
-    out.push([at.x - HEX, at.z - HEX], [at.x + HEX, at.z + HEX]);
-  }
+  const at = hexPosition(port.docks[0], port.docks[1]);
+  out.push([at.x - HEX, at.z - HEX], [at.x + HEX, at.z + HEX]);
   return out;
 }
 
@@ -262,19 +349,24 @@ function castle(put: ReturnType<typeof putter>, layout: CityLayout, level: numbe
     const len = Math.hypot(c.x - plaza.x, c.z - plaza.z), tx = c.x + ((c.x - plaza.x) / len) * 0.55, tz = c.z + ((c.z - plaza.z) / len) * 0.55;
     const size = grand ? 1.18 : high ? 1.05 : 0.82;
     put(CASTLE_TOWERS[d % 2]!, tx, 0, tz, { scale: size, rot: (d * 2) / 3, layer: "always" });
-    if (high) put(CASTLE_L1.banner, tx, (d % 2 ? 2.49 : 2.19) * size, tz, { scale: 2.4, rot: (d * 2) / 3, layer: "near" });
+    if (high) put(CASTLE_L1.banner, tx, (d % 2 ? 2.49 : 2.19) * size, tz, { scale: 2.4, rot: (d * 2) / 3, layer: "near", animate: "banner" });
   }
   const gate = hexPosition(plaza.q + CASTLE_DOOR[0], plaza.r + CASTLE_DOOR[1]);
   const out = { x: gate.x - plaza.x, z: gate.z - plaza.z }, olen = Math.hypot(out.x, out.z);
   const side = { x: -out.z / olen, z: out.x / olen };
   for (const s of [-1, 1]) {
     put(CASTLE_BANNER, gate.x + (out.x / olen) * 0.7 + side.x * 0.62 * s, 0, gate.z + (out.z / olen) * 0.7 + side.z * 0.62 * s,
-      { scale: high ? 3 : 2.2, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail" });
+      { scale: high ? 3 : 2.2, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail", animate: "banner" });
+    if (high) {
+      // Warm courtyard gate lanterns framing the fortified castle entrance
+      put("craft_road_lantern", gate.x + (out.x / olen) * 0.35 + side.x * 0.92 * s, 0, gate.z + (out.z / olen) * 0.35 + side.z * 0.92 * s,
+        { scale: 0.78, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "detail" });
+    }
     if (level >= 2) {
       // a great tower either side of the gate, just inside the wall
       const tx = gate.x - (out.x / olen) * 0.35 + side.x * 1.05 * s, tz = gate.z - (out.z / olen) * 0.35 + side.z * 1.05 * s;
       put(CASTLE_TOWERS[1], tx, 0, tz, { scale: grand ? 0.95 : 0.8, layer: "always" });
-      if (grand) put(CASTLE_L1.banner, tx, 2.49 * 0.95, tz, { scale: 2.4, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "near" });
+      if (grand) put(CASTLE_L1.banner, tx, 2.49 * 0.95, tz, { scale: 2.4, rot: Math.atan2(out.x, out.z) / (Math.PI / 2), layer: "near", animate: "banner" });
     }
   }
   // The wall along the outward edges of the courtyard's rim.
@@ -420,9 +512,16 @@ export function cityAnchors(layout: CityLayout, start: DayState, end: DayState, 
     }
   }
   const district = new Map<string, Point>();
+  const beacon = new Map<string, Point>();
+  const receiver = new Map<string, Point>();
   for (const seat of layout.seats) {
     const home = homeCell(layout, seat)!;
     district.set(seat, [home.x, 0.6, home.z]);
+    const mount = signalMountFor(layout, seat, end) ?? signalMountFor(layout, seat, start);
+    if (mount) {
+      beacon.set(seat, [mount.beacon[0], mount.beacon[1] + 0.45, mount.beacon[2]]);
+      receiver.set(seat, [mount.receiver[0], mount.receiver[1] + 0.45, mount.receiver[2]]);
+    }
   }
   const plazaCell = layout.cells[0]!;
   const ids = [...new Set([...start.orders, ...end.orders].map((o) => o.id))].sort(byId);
@@ -465,7 +564,7 @@ export function cityAnchors(layout: CityLayout, start: DayState, end: DayState, 
     goods: [m.x + toGate.x * 0.72, 1.15, m.z + toGate.z * 0.72] as Point,
   };
   return { building, district, order, stall, offing, voyage, berthYaw: pier.yaw, market, plaza: [plazaCell.x, 0.4, plazaCell.z], gate,
-    crate: ids.length > 16 ? 1.5 : 2.4 };
+    crate: ids.length > 16 ? 1.5 : 2.4, beacon, receiver };
 }
 
 /**
@@ -609,8 +708,13 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   bare?: ReadonlySet<string>;
   made?: ReadonlyMap<string, Readonly<Record<string, number>>>;
   /** The run's land seed: where the monuments stand (`monumentHexes`). */
-  seed?: number }): CityFrame {
-  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, bare, made, seed = 0 } = input;
+  seed?: number;
+  /** Extracted per-seat Beacons & Receivers (`extractCitySignals`). Optional, backward-compatible. */
+  signals?: CitySignals;
+  /** Optional set of building IDs newly completed today (renders with gentle pop-in animation). */
+  newBuildings?: ReadonlySet<string> }): CityFrame {
+  const { layout, anchors, state, asleep, plain = false, holdings, paths, woken, failed, bubbles, bare, made, seed = 0,
+    signals, newBuildings } = input;
   const badges: Badge[] = [];
   const instances: Instance[] = [];
   const blocks: Block[] = [];
@@ -620,6 +724,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const warnings: string[] = [];
   const counts = { buildings: 0, constructing: 0, idle: 0, starved: 0 };
   const hexes = new Map<string, HexInfo>();
+  const emitters: Emitter[] = [];
   const put = putter(instances);
 
   // Roads: a road tile, just above the grass hex it lies on (a bridge on the river). They show at every zoom.
@@ -630,6 +735,17 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const placed = monumentsNow(state, monumentHexes(layout, seed));
   const standing = new Set([...now.shown.map((h) => `${h.plot.q},${h.plot.r}`), ...placed.map((m) => `${m.hex[0]},${m.hex[1]}`),
     ...[...layout.hexes.values()].filter((h) => h.kind.startsWith("@")).map((h) => `${h.q},${h.r}`)]);
+  if (signals) {
+    for (const seat of layout.seats) {
+      if ((signals.beacons[seat]?.length ?? 0) > 0 || (signals.receivers[seat]?.length ?? 0) > 0) {
+        const home = homeCell(layout, seat);
+        if (home) {
+          const [tq, tr] = signalTowerHex(layout, home);
+          standing.add(`${tq},${tr}`);
+        }
+      }
+    }
+  }
   for (const t of groundTiles(layout)) {
     const k = `${t.q},${t.r}`;
     const green = ((t.kind === "meadow" || t.kind === "lane") && !(t.cell === 0 && standing.has(k))) || (t.kind === "country" && !standing.has(k));
@@ -638,7 +754,19 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   }
   for (const p of paths ?? []) {
     if (p.bridge) put(p.model, p.x, 0, p.z, { rot: (p.turn * 2) / 3, layer: "always" });
-    else put(p.model, p.x, 0.06, p.z, { rot: (p.turn * 2) / 3, gain: WEAR[p.wear], layer: "always" }); // its trough (0.05 deep) above the grass
+    else {
+      put(p.model, p.x, 0.06, p.z, { rot: (p.turn * 2) / 3, gain: pathGain(p), layer: "always" }); // its trough (0.05 deep) above the grass
+      // Wayside lanterns at royal highway junctions & stone milestones along busy stretches.
+      if (p.highway) {
+        const h = (((p.q * 73 + p.r * 151) % 6) + 6) % 6;
+        const ang = (h * Math.PI) / 3 + 0.4;
+        if (p.junction && (p.q + p.r) % 2 === 0) {
+          put("craft_road_lantern", p.x + Math.cos(ang) * 0.78, 0, p.z + Math.sin(ang) * 0.78, { scale: 0.72, rot: (h * 2) / 3, layer: "detail" });
+        } else if (p.wear >= 1 && (((p.q * 31 + p.r * 17) % 3) + 3) % 3 === 0) {
+          put("craft_milestone", p.x + Math.cos(ang) * 0.76, 0, p.z + Math.sin(ang) * 0.76, { scale: 0.85, rot: (h * 2) / 3, layer: "detail" });
+        }
+      }
+    }
     if (!p.pairs.length) continue;
     const [a, b] = pairOf(p.pairs[0]!);
     labels.push({ key: `path:${p.q},${p.r}`, kind: "path", x: p.x, y: 0.1, z: p.z, color: null, reach: 0.8,
@@ -712,12 +840,15 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     if (lost > 0) warnings.push(`${lost} monuments are not drawn: their kind is unknown to this viewer, or the castle's green is full.`);
   }
 
-  // While a trader is docked, its market stands on the shore: a tent, an unhitched cart, and the goods it buys.
+  // While a trader is docked, its market stands on the shore: a tent, an unhitched cart, warm glowing pier lanterns, and the goods it buys.
   const docked = state.visits.find((v) => v.open);
   if (docked) {
     const m = anchors.market;
     put(MARKET_TENT, m.tent[0], 0, m.tent[2], { scale: 0.85, rot: m.cartYaw / (Math.PI / 2), layer: "near" });
     put(MERCHANT_CART, m.cart[0], 0.05, m.cart[2], { scale: 1.15, rot: m.cartYaw / (Math.PI / 2) + 1, layer: "near" });
+    const sx = -Math.sin(m.cartYaw), sz = Math.cos(m.cartYaw);
+    put("craft_road_lantern", m.tent[0] + sx * 0.72, 0, m.tent[2] + sz * 0.72, { scale: 0.82, rot: m.cartYaw / (Math.PI / 2), layer: "near" });
+    put("craft_road_lantern", m.tent[0] - sx * 0.72, 0, m.tent[2] - sz * 0.72, { scale: 0.82, rot: m.cartYaw / (Math.PI / 2) + 2, layer: "near" });
     const goods = Object.keys(docked.visit.price);
     goods.forEach((item, i) => badges.push({ x: m.goods[0] + (i - (goods.length - 1) / 2) * 0.45, y: m.goods[1], z: m.goods[2], item }));
   }
@@ -774,10 +905,21 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     } else {
       // The hex's variant and turn come from its key, so it keeps its look as its buildings change.
       const { pieces, turn } = buildingLook(h.kind, tier(h.kind, level), plot.key);
+      const isNew = !!newBuildings && bs.some((b) => newBuildings.has(b.id));
+      const activeWork = built.length > 0 && !idle && !starved;
       pieces.forEach((p, i) => {
+        const anim: Instance["animate"] = isNew ? "pop" : (i === 0 && h.kind === "bakery" && activeWork) ? "windmill" : undefined;
         put(inRoof(p.model, mine?.roof ?? "red"), plot.x + (p.dx ?? 0), p.dy ?? 0, plot.z + (p.dz ?? 0),
-          { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain });
+          { scale: p.scale, rot: i === 0 ? (turn * 2) / 3 : p.rot ?? 0, tint, gain: p.gain, ...(anim ? { animate: anim } : {}) });
       });
+      // Living economic cues: active bakeries emit gentle hearth smoke and active kilns emit warm sparks + smoke
+      // (idle or starved workshops stay visibly still so economic health reads immediately from motion).
+      if (activeWork && h.kind === "bakery") {
+        emitters.push({ x: plot.x - 0.15, y: height * 0.92, z: plot.z - 0.15, kind: "smoke" });
+      } else if (activeWork && h.kind === "kiln") {
+        emitters.push({ x: plot.x - 0.35, y: height * 0.88, z: plot.z - 0.25, kind: "spark" });
+        emitters.push({ x: plot.x - 0.35, y: height * 0.95, z: plot.z - 0.25, kind: "smoke" });
+      }
       // Quiet dressing on the hex, picked by its key: a wooden fence + gate on fields, a sack or a wheelbarrow behind some
       // workshops. Decoration only.
       const hash = idHash(plot.key);
@@ -872,7 +1014,20 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     }
   }
 
-  // Districts: the far-zoom blocks (height: workers, tinted with the seat's roof colour + warm clay) and the labels.
+  // Throttle simultaneous map speech bubbles to the top MAX_MAP_BUBBLES highest-signal messages per beat
+  // so N=20 Day 1 stays readable instead of burying every district under overlapping dark bars.
+  const shownBubbles = new Map<string, Bubble>();
+  if (bubbles?.length) {
+    const score = (b: Bubble) =>
+      (woken?.has(b.seat) ? 8 : 0)
+      + (b.byPolicy ? 4 : 0)
+      + (b.to !== "all" && b.to !== "its board" ? 3 : 0)
+      + Math.min(2, b.more);
+    const ranked = [...bubbles].sort((a, b) => score(b) - score(a) || (a.seat < b.seat ? -1 : a.seat > b.seat ? 1 : 0));
+    for (const b of ranked.slice(0, MAX_MAP_BUBBLES)) shownBubbles.set(b.seat, b);
+  }
+
+  // Districts: the far-zoom blocks (capped stepped plinths), signal towers/beacons/receivers, meeples and labels.
   layout.seats.forEach((seat, i) => {
     const roof = roofs.get(seat);
     const color = roof?.swatch ?? seatColor(i);
@@ -885,7 +1040,7 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
     const baseHue = mix(color, CLAY, 0.45);
     const body = sleeps ? mix(baseHue, SLEEPY, 0.72) : baseHue;
     const home = homeCell(layout, seat)!;
-    blocks.push({ seat, x: home.x, z: home.z, size: cellReach(layout) + 0.7 * HEX, height: BLOCK_BASE + BLOCK_PER_WORKER * (s?.workers ?? 0),
+    blocks.push({ seat, x: home.x, z: home.z, size: cellReach(layout) + 0.7 * HEX, height: blockHeight(s?.workers ?? 0),
       tint: plain ? mix(body, STARVED, 0.8 * share) : mix(body, GREY, 0.85 * share) });
     const parts = [`${mine.n} buildings`];
     if (mine.idle) parts.push(`${mine.idle} idle or starved`);
@@ -910,13 +1065,98 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
       put(MEEPLE_MODEL(colour), mid.x + half * Math.SQRT1_2, 0.2 * MEEPLE, mid.z - half * Math.SQRT1_2, { scale: MEEPLE, rot: 1.5, tint: shade, lying: true });
     } else put(MEEPLE_MODEL(colour), stand.x, STAND_TOP * STAND, stand.z, { scale: MEEPLE, rot: 0.5, tint: shade });
     const flag = onPost(0.45, 0.55);
-    put(FLAG_MODEL(colour), flag.x, 0, flag.z, { scale: 0.78, rot: 0.5, tint: piece, layer: "detail" });
+    put(FLAG_MODEL(colour), flag.x, 0, flag.z, { scale: 0.78, rot: 0.5, tint: piece, layer: "detail", animate: "banner" });
     for (const [r, u, n] of [[-0.78, -0.05, 3], [-0.62, -0.45, 2]] as const) {
       const at = onPost(r, u);
       for (let k = 0; k < n; k++) put(TOKEN_MODEL(colour), at.x, k * 0.1 * TOKEN, at.z, { scale: TOKEN, rot: k * 0.3, tint: piece, layer: "detail" });
     }
-    // What the agent is saying, over its head: the first words, who it is for, and how many more it said.
-    const says = bubbles?.find((b) => b.seat === seat);
+    // Outer-Ring Signal Tower: up to 3 Beacons (owned signals) and up to 3 Receivers (external signal listeners),
+    // ALWAYS mounted strictly on the district's outer-ring signal hex (stone Signal Tower once a Guild Hall is built,
+    // or a compact timber signal post before then).
+    const seatBeacons = signals?.beacons[seat] ?? [];
+    const seatReceivers = signals?.receivers[seat] ?? [];
+    if (seatBeacons.length || seatReceivers.length) {
+      const mount = signalMountFor(layout, seat, state);
+      if (mount) {
+        if (mount.hallLevel >= 1) {
+          const lvl = Math.min(3, mount.hallLevel);
+          put(inRoof(`craft_signal_tower_L${lvl}_red`, colour), mount.baseX, 0, mount.baseZ, {
+            scale: 1 + (lvl - 1) * 0.04,
+            tint: piece,
+          });
+        } else {
+          put("craft_signal_post", mount.baseX, 0, mount.baseZ, { scale: 0.96, tint: piece });
+        }
+        const slotOffsets: readonly (readonly [number, number])[] = seatBeacons.length === 1
+          ? [[0, 0]]
+          : seatBeacons.length === 2
+            ? [[-0.11, 0.08], [0.11, -0.08]]
+            : [[0, -0.11], [-0.12, 0.10], [0.12, 0.10]];
+        seatBeacons.slice(0, 3).forEach((b, bi) => {
+          const [ox, oz] = slotOffsets[bi]!;
+          const bm = beaconModel(b);
+          put(bm.model, mount.beacon[0] + ox, mount.beacon[1], mount.beacon[2] + oz, {
+            scale: mount.hallLevel >= 1 ? 0.92 : 0.80,
+            tint: b.broken ? 0xffffff : shade,
+            animate: bm.animate,
+          });
+        });
+        const recOffsets: readonly (readonly [number, number])[] = seatReceivers.length === 1
+          ? [[0, 0]]
+          : seatReceivers.length === 2
+            ? [[-0.10, 0.08], [0.10, -0.08]]
+            : [[0, -0.10], [-0.12, 0.10], [0.12, 0.10]];
+        seatReceivers.slice(0, 3).forEach((r, ri) => {
+          const [ox, oz] = recOffsets[ri]!;
+          const rx = mount.receiver[0] + ox, ry = mount.receiver[1], rz = mount.receiver[2] + oz;
+          if (r.omni) {
+            put(r.activeToday ? "craft_receiver_crown_hot" : "craft_receiver_crown", rx, ry, rz, {
+              scale: mount.hallLevel >= 1 ? 0.90 : 0.78,
+              tint: r.broken ? mix(0xffffff, STARVED, 0.65) : 0xffffff,
+            });
+          } else {
+            const target = homeCell(layout, r.sender);
+            const yaw = target ? Math.atan2(target.x - rx, target.z - rz) : 0;
+            put(r.activeToday ? "craft_receiver_horn_hot" : "craft_receiver_horn", rx, ry, rz, {
+              scale: mount.hallLevel >= 1 ? 0.90 : 0.78,
+              rot: yaw / (Math.PI / 2),
+              tint: r.broken ? mix(0xffffff, STARVED, 0.65) : 0xffffff,
+            });
+          }
+        });
+        // Clickable Beacon & Receiver labels (`beacon:<seat>` / `receiver:<seat>`) so clicking opens the Signal Tower Card.
+        if (seatBeacons.length) {
+          labels.push({
+            key: `beacon:${seat}`,
+            kind: "beacon",
+            x: mount.beacon[0],
+            y: mount.beacon[1] + 0.68,
+            z: mount.beacon[2],
+            hit: [mount.beacon[0], mount.beacon[1] + 0.35, mount.beacon[2]],
+            reach: 0.95,
+            color: roof?.swatch ?? null,
+            title: `${agentName(seat)} beacons`,
+            detail: seatBeacons.map((b) => `${b.name}${b.on ? " (on)" : ""}`).join(", "),
+          });
+        }
+        if (seatReceivers.length) {
+          labels.push({
+            key: `receiver:${seat}`,
+            kind: "receiver",
+            x: mount.receiver[0],
+            y: mount.receiver[1] + 0.68,
+            z: mount.receiver[2],
+            hit: [mount.receiver[0], mount.receiver[1] + 0.35, mount.receiver[2]],
+            reach: 0.95,
+            color: roof?.swatch ?? null,
+            title: `${agentName(seat)} receivers`,
+            detail: `listens to ${seatReceivers.map((r) => (r.omni ? `${r.senders?.length ?? 0} seats` : agentName(r.sender))).join(", ")}`,
+          });
+        }
+      }
+    }
+    // What the agent is saying, over its head: top 3 highest-signal bubbles per beat.
+    const says = shownBubbles.get(seat);
     if (says) {
       labels.push({ key: `bubble:${seat}`, kind: "bubble", x: stand.x, y: 2.3, z: stand.z, color: null, title: says.text,
         detail: `→ ${says.to}${says.more ? ` · +${says.more}` : ""}`, policy: says.byPolicy });
@@ -950,5 +1190,6 @@ export function cityFrame(input: { layout: CityLayout; anchors: Anchors; state: 
   const strangers = Object.keys(state.seats).filter((s) => !layout.seats.includes(s));
   if (strangers.length) warnings.push(`Seats in the snapshot but not in the manifest, not drawn: ${strangers.sort().join(", ")}.`);
 
-  return { instances, blocks, scaffolds, pips, badges, labels, warnings, counts, hexes };
+  return { instances, blocks, scaffolds, pips, badges, labels, warnings, counts, hexes,
+    ...(emitters.length ? { emitters } : {}) };
 }

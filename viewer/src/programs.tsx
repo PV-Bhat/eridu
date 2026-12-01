@@ -1,10 +1,10 @@
-// Advanced, Programs: the agents' programs in full (docs/proposals/viewer-programs.md). Programs by agent, edits, the
-// signal graph with the engine's settle order, actions, lookups, wakes and program growth. Everything comes from the
-// run summary (network/summary.ts): the snapshots' programs and the day's events. Nothing here evaluates an expression.
+// Advanced, Programs: the agents' programs in full (docs/proposals/viewer-programs.md).
+// Includes top Program Complexity KPI bar, search/refused/looping/cross-agent filters, collapsible cards,
+// and hover-highlighted Signal Graph.
 
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { iconUrl, signalIcon } from "./icons";
-import type { Run } from "./load";
+import { naturalSort, type Run } from "./load";
 import { agentName as A } from "./names";
 import { isOn, libraryOf, libraryWords, loopWords, programOf, signalNamed, type Firing, type ProgramView, type SignalRead } from "./network/summary";
 import type { ImportFields } from "./types";
@@ -16,44 +16,151 @@ const tailOf = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
 const usesVote = (expr: unknown): boolean => Array.isArray(expr)
   && (expr[0] === "count_seats" || expr.some((x) => usesVote(x)));
 
+export interface ProgramComplexityKpis {
+  signals: number;
+  policies: number;
+  loopPassesToday: number;
+  refusalPctToday: number | null;
+  firedToday: number;
+  refusedToday: number;
+  crossReads: number;
+  libraryImports: number;
+}
+
+/** Pure derivation of top-level Program Complexity KPIs for `day`. */
+export function programComplexityKpis(data: RunData, day: number, seats: readonly string[]): ProgramComplexityKpis {
+  const snap = data.snaps[day];
+  let signals = 0, policies = 0, libraryImports = 0;
+  for (const s of seats) {
+    const p = programOf(snap, s);
+    if (!p) continue;
+    signals += p.signals.length;
+    policies += p.policies.length;
+    for (const g of p.signals) if (g.import) libraryImports++;
+    for (const pol of p.policies) if (pol.import) libraryImports++;
+  }
+  const firings = data.summary.firings[day] ?? [];
+  let firedToday = 0, refusedToday = 0, loopPassesToday = 0;
+  for (const f of firings) {
+    firedToday++;
+    if (f.outcome === "refused") refusedToday++;
+    for (const l of f.loops ?? []) loopPassesToday += l.passes;
+  }
+  const crossReads = (data.summary.programs?.reads[day] ?? []).filter((r) => r.owner !== r.reader).length;
+  const refusalPctToday = firedToday > 0 ? (refusedToday / firedToday) * 100 : null;
+  return { signals, policies, loopPassesToday, refusalPctToday, firedToday, refusedToday, crossReads, libraryImports };
+}
+
 export function ProgramsView({ run, day, onDay }: { run: Run; day: number; onDay: (d: number) => void }) {
   const [data, setData] = useState<RunData | null>(null);
   const [agent, setAgent] = useState<string>(ALL);
+  const [query, setQuery] = useState("");
+  const [crossOnly, setCrossOnly] = useState(false);
+  const [refusedOnly, setRefusedOnly] = useState(false);
+  const [loopingOnly, setLoopingOnly] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   useEffect(() => { let live = true; loadAll(run).then((d) => live && setData(d)); return () => { live = false; }; }, [run]);
-  // every firing of each policy, by "Agent-1/p3", oldest first
   const history = useMemo(() => {
     const out = new Map<string, Firing[]>();
-    for (const day of data?.summary.firings ?? [])
-      for (const f of day) {
+    for (const d of data?.summary.firings ?? [])
+      for (const f of d) {
         const k = f.policy.includes("/") ? f.policy : `${f.seat}/${f.policy}`;
         (out.get(k) ?? out.set(k, []).get(k)!).push(f);
       }
     return out;
   }, [data]);
-  if (!data) return <p class="muted">Reading the run…</p>;
+  const seats = useMemo(() => naturalSort(run.manifest.seats), [run.manifest.seats]);
+  const kpis = useMemo(() => (data ? programComplexityKpis(data, day, seats) : null), [data, day, seats]);
+  if (!data || !kpis) return <p class="muted">Reading the run…</p>;
   const P = data.summary.programs;
-  const seats = run.manifest.seats;
   if (!P?.machines) {
     return <section><p class="empty">No agent has a program in this run (the machines switch is off, or the export is from
       before programs). The Network detail tab shows the older policies and signals.</p></section>;
   }
   const shown = agent === ALL ? seats : [agent];
+  const hasFilter = query.trim().length > 0 || refusedOnly || loopingOnly;
+  const defaultOpen = shown.length <= 4 || hasFilter;
+  const isOpen = (s: string) => (s in expanded ? expanded[s]! : defaultOpen);
+  const setAllOpen = (open: boolean) => setExpanded(Object.fromEntries(seats.map((s) => [s, open])));
+
   return (
     <div class="programs">
+      {/* Program Complexity KPI Bar */}
+      <section class="kpi-strip" aria-label="Program complexity">
+        <div class="kpi-card">
+          <span class="kpi-label">Signals (D{day})</span>
+          <b class="kpi-val">{kpis.signals}</b>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Policies</span>
+          <b class="kpi-val">{kpis.policies}</b>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Loop Passes Today</span>
+          <b class="kpi-val">{kpis.loopPassesToday}</b>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Refusal % Today</span>
+          <b class={`kpi-val${(kpis.refusalPctToday ?? 0) > 10 ? " t-fail" : (kpis.refusalPctToday ?? 0) > 0 ? " t-warn" : ""}`}
+            title={`${kpis.refusedToday} refused of ${kpis.firedToday} firings`}>
+            {kpis.refusalPctToday === null ? "—" : `${kpis.refusalPctToday.toFixed(1)}%`}
+          </b>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Cross-Agent Reads</span>
+          <b class="kpi-val">{kpis.crossReads}</b>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Library Imports</span>
+          <b class="kpi-val">{kpis.libraryImports}</b>
+        </div>
+      </section>
+
+      {/* Search & Filter Toolbar */}
       <section class="prog-head">
         <label>Agent <select value={agent} onChange={(e) => setAgent((e.target as HTMLSelectElement).value)}>
-          <option value={ALL}>All agents</option>
+          <option value={ALL}>All agents ({seats.length})</option>
           {seats.map((s) => <option value={s}>{A(s)}</option>)}
         </select></label>
-        <span class="muted">day {day}: the programs as they ran that day</span>
+        <input
+          type="search"
+          class="prog-search"
+          placeholder="Search signals & policies…"
+          aria-label="Search signals and policies"
+          value={query}
+          onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
+        />
+        <label class="prog-toggle">
+          <input type="checkbox" checked={crossOnly} onChange={(e) => setCrossOnly((e.target as HTMLInputElement).checked)} />
+          Cross-agent only
+        </label>
+        <label class="prog-toggle">
+          <input type="checkbox" checked={refusedOnly} onChange={(e) => setRefusedOnly((e.target as HTMLInputElement).checked)} />
+          Refused only
+        </label>
+        <label class="prog-toggle">
+          <input type="checkbox" checked={loopingOnly} onChange={(e) => setLoopingOnly((e.target as HTMLInputElement).checked)} />
+          Looping only
+        </label>
+        {shown.length > 1 && (
+          <span class="prog-head-actions">
+            <button type="button" class="chip" onClick={() => setAllOpen(true)}>Expand all</button>
+            <button type="button" class="chip" onClick={() => setAllOpen(false)}>Collapse all</button>
+          </span>
+        )}
       </section>
+
       <section>
         <h2><img src={iconUrl("program")} width={22} height={22} alt="" /> Programs by agent</h2>
         {day < 1 ? <p class="empty">Day 0 has no programs yet.</p>
-          : shown.map((s) => <AgentProgram seat={s} data={data} day={day} history={history} onDay={onDay} />)}
+          : shown.map((s) => (
+            <AgentProgram seat={s} data={data} day={day} history={history} onDay={onDay}
+              query={query} crossOnly={crossOnly} refusedOnly={refusedOnly} loopingOnly={loopingOnly}
+              open={isOpen(s)} onToggle={(open) => setExpanded((prev) => ({ ...prev, [s]: open }))} />
+          ))}
       </section>
       <Library data={data} day={day} seats={seats} shown={shown} onDay={onDay} />
-      <SignalGraph data={data} day={day} seats={seats} agent={agent} onDay={onDay} last={run.manifest.committed_days} />
+      <SignalGraph data={data} day={day} seats={seats} agent={agent} crossOnly={crossOnly} onDay={onDay} last={run.manifest.committed_days} />
       <Edits data={data} day={day} shown={shown} onDay={onDay} />
       <Actions data={data} day={day} shown={shown} seats={seats} onDay={onDay} />
       <Lookups data={data} shown={shown} onDay={onDay} />
@@ -65,7 +172,6 @@ export function ProgramsView({ run, day, onDay }: { run: Run; day: number; onDay
 
 // ---------------------------------------------------------------- 1. programs by agent
 
-/** Signals and policies the agent had on an earlier day and no longer has today, with the last day each was there. */
 function deletedOf(data: RunData, seat: string, day: number, now: ProgramView | null) {
   const sigs = new Map<string, { name: string; kind: string; last: number }>();
   const pols = new Map<string, { name: string; last: number }>();
@@ -79,8 +185,11 @@ function deletedOf(data: RunData, seat: string, day: number, now: ProgramView | 
   return { sigs: [...sigs.entries()], pols: [...pols.entries()] };
 }
 
-function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data: RunData; day: number;
-  history: Map<string, Firing[]>; onDay: (d: number) => void }) {
+function AgentProgram({ seat, data, day, history, onDay, query, crossOnly, refusedOnly, loopingOnly, open, onToggle }: {
+  seat: string; data: RunData; day: number; history: Map<string, Firing[]>; onDay: (d: number) => void;
+  query: string; crossOnly: boolean; refusedOnly: boolean; loopingOnly: boolean;
+  open: boolean; onToggle: (open: boolean) => void;
+}) {
   const snap = data.snaps[day];
   const prog = programOf(snap, seat);
   const before = programOf(data.snaps[day - 1], seat);
@@ -90,83 +199,130 @@ function AgentProgram({ seat, data, day, history, onDay }: { seat: string; data:
   const auto = snap?.seats[seat]?.auto;
   const wake = auto?.wake_policy;
   const readers = (sid: string) => reads.filter((r) => r.owner === seat && r.sid === sid && !(r.reader === seat && r.by === "signal" && r.id === sid));
+  const externalReaders = (sid: string) => readers(sid).filter((r) => r.reader !== seat);
   const word = (r: SignalRead) => `${r.reader === seat ? "its own" : `${A(r.reader)}'s`} ${r.by === "policy" ? "policy" : "signal"} ${r.label}${r.negated ? " (under not)" : ""}`;
+
+  const q = query.trim().toLowerCase();
+  const signalsShown = (prog?.signals ?? []).filter((g) => {
+    if (refusedOnly || loopingOnly) return false;
+    if (crossOnly && externalReaders(g.id).length === 0) return false;
+    if (!q) return true;
+    const exprStr = g.kind === "computed" && g.expr !== undefined ? policyWords({ when: g.expr, do: [], else: [] }).when : "";
+    return `${g.name} ${g.id} ${g.kind} ${exprStr}`.toLowerCase().includes(q);
+  });
+
+  const policiesShown = (prog?.policies ?? []).filter((p) => {
+    const past = (history.get(`${seat}/${p.id}`) ?? []).filter((f) => f.day <= day);
+    const todayFirings = past.filter((f) => f.day === day);
+    if (refusedOnly && !todayFirings.some((f) => f.outcome === "refused")) return false;
+    if (loopingOnly && !todayFirings.some((f) => (f.loops?.length ?? 0) > 0)) return false;
+    if (!q) return true;
+    const w = policyWords(p);
+    return `${p.name} ${p.id} ${w.when} ${w.do} ${w.else}`.toLowerCase().includes(q);
+  });
+
+  // Hide empty agents when an active search/filter excludes all their items
+  const filtering = q.length > 0 || refusedOnly || loopingOnly;
+  if (filtering && signalsShown.length === 0 && policiesShown.length === 0) return null;
+
+  const firedToday = (data.summary.firings[day] ?? []).filter((f) => f.seat === seat && f.outcome !== "refused").length;
+  const refusedToday = (data.summary.firings[day] ?? []).filter((f) => f.seat === seat && f.outcome === "refused").length;
+  const crossCount = (prog?.signals ?? []).filter((g) => externalReaders(g.id).length > 0).length;
+
   return (
-    <div class="prog-agent">
-      <h3>{A(seat)} <span class="muted">{prog ? `${prog.signals.length} signals · ${prog.policies.length} policies` : "no program"}
-        {wake && (wake.signals.length || (Array.isArray(wake.from) ? wake.from.length : true))
-          ? ` · wake policy: ${[...wake.signals.map((x) => `signal ${x}`), ...(wake.from === "any" ? ["messages from anyone"]
-            : wake.from.length ? [`messages from ${wake.from.map(A).join(", ")}`] : [])].join(", ")}${wake.effort ? ` (${wake.effort} effort)` : ""}`
-          : ""}
-        {prog && Object.keys(prog.reserves).length ? ` · reserves: ${Object.entries(prog.reserves).map(([g, n]) => `${n} ${g}`).join(", ")}` : ""}
-      </span></h3>
-      {prog?.signals.length || gone.sigs.length ? (
-        <div class="scroll"><table class="prog-signals">
-          <thead><tr><th>Signal</th><th>ID</th><th class="num">Today</th><th class="num">Yesterday</th>
-            <th><img src={iconUrl("signal-link")} width={14} height={14} alt="" /> Read by</th></tr></thead>
-          <tbody>
-            {(prog?.signals ?? []).map((g) => {
-              const y = g.yesterday?.value ?? signalNamed(before, g.id)?.value;
-              const rs = readers(g.id);
-              return (
-                <tr>
-                  <td><img src={signalIcon(g.kind)} width={16} height={16} alt="" title={g.kind} />
-                    {g.kind === "computed" && usesVote(g.expr) && <img src={iconUrl("vote")} width={16} height={16} alt="" title="counts agents" />}
-                    {claims.has(g.id) && <img src={iconUrl("claim")} width={16} height={16} alt="" title="a claim: another agent's policy holds back while it is on" />}
-                    {" "}<b>{g.name}</b> <span class="muted small">{g.kind}{g.kind === "computed" && g.expr !== undefined ? `: ${policyWords({ when: g.expr, do: [], else: [] }).when}` : ""}</span>
-                    {g.broken && <span class="t-fail"> <img src={iconUrl("broken-signal")} width={14} height={14} alt="" /> broken{g.error ? `: ${g.error}` : ""}</span>}
-                    <Imported item={g} /></td>
-                  <td class="mono">{g.id}</td>
-                  <td class={`num${isOn(g.value) ? " on" : ""}`}>{valueText(g.value)}</td>
-                  <td class="num muted">{valueText(y)}</td>
-                  <td>{rs.length ? rs.map(word).join("; ") : <span class="muted">nobody</span>}</td>
-                </tr>
-              );
-            })}
-            {gone.sigs.map(([id, g]) => (
-              <tr class="deleted"><td><img src={signalIcon(g.kind)} width={16} height={16} alt="" /> <s>{g.name}</s></td>
-                <td class="mono"><s>{id}</s></td><td colSpan={3} class="muted">deleted (last there on day {g.last})</td></tr>
-            ))}
-          </tbody>
-        </table></div>
-      ) : null}
-      {prog || gone.pols.length ? (
-        <div class="scroll"><table class="prog-policies">
-          <thead><tr><th class="num">#</th><th>Policy</th><th>When</th><th>Do</th><th>Else</th><th>Last firings</th></tr></thead>
-          <tbody>
-            {(prog?.policies ?? []).map((p, i) => {
-              const w = policyWords(p);
-              const past = (history.get(`${seat}/${p.id}`) ?? []).filter((f) => f.day <= day).slice(-3).reverse();
-              const today = past[0]?.day === day;
-              return (
-                <tr class={`${p.paused ? "paused" : ""}${today ? " fired" : ""}`}>
-                  <td class="num muted">{i + 1}</td>
-                  <td><b>{p.name}</b> <span class="mono muted">{p.id} v{p.version}</span>{p.paused && <span class="muted"> (paused)</span>}
-                    <Imported item={p} /></td>
-                  <td>{w.when}</td><td>{w.do}</td><td>{w.else || <span class="muted">–</span>}</td>
-                  <td>{past.length ? past.map((f) => (
-                    <div class={f.outcome === "refused" ? "t-fail" : ""}>
-                      <a class="day-link" onClick={() => onDay(f.day)}>day {f.day}</a> {f.outcome}
-                      {f.stepsTotal !== undefined ? `, ${f.stepsOk ?? 0} of ${f.stepsTotal} steps` : ""}{f.branch === "else" ? " (else)" : ""}
-                      {f.reason ? `: ${f.reason}` : ""}
-                      {f.loops?.map((l) => <div class="loop"><img src={iconUrl("loop")} width={14} height={14} alt="loop" title="loop" /> {loopWords(l)}</div>)}
-                    </div>
-                  )) : <span class="muted">never</span>}</td>
-                </tr>
-              );
-            })}
-            {gone.pols.map(([id, p]) => (
-              <tr class="deleted"><td /><td><s>{p.name}</s> <span class="mono muted"><s>{id}</s></span></td>
-                <td colSpan={4} class="muted">deleted (last there on day {p.last})</td></tr>
-            ))}
-          </tbody>
-        </table></div>
-      ) : null}
-    </div>
+    <details class="prog-agent prog-card" open={open}
+      onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary class="prog-agent-summary">
+        <span class="prog-chev" aria-hidden="true">{open ? "▾" : "▸"}</span>
+        <b>{A(seat)}</b>
+        <span class="muted">
+          {prog ? `${prog.signals.length} signals · ${prog.policies.length} policies` : "no program"}
+          {crossCount > 0 ? ` · ${crossCount} cross-read` : ""}
+        </span>
+        {firedToday > 0 && <span class="prog-pill fired">{firedToday} fired</span>}
+        {refusedToday > 0 && <span class="prog-pill refused">{refusedToday} refused</span>}
+        {wake && (wake.signals.length || (Array.isArray(wake.from) ? wake.from.length : true)) && (
+          <span class="muted small prog-meta">
+            wake: {[...wake.signals.map((x) => `signal ${x}`), ...(wake.from === "any" ? ["messages from anyone"]
+              : wake.from.length ? [`messages from ${wake.from.map(A).join(", ")}`] : [])].join(", ")}{wake.effort ? ` (${wake.effort})` : ""}
+          </span>
+        )}
+        {prog && Object.keys(prog.reserves).length > 0 && (
+          <span class="muted small prog-meta">reserves: {Object.entries(prog.reserves).map(([g, n]) => `${n} ${g}`).join(", ")}</span>
+        )}
+      </summary>
+      {open && (
+        <div class="prog-agent-body">
+          {signalsShown.length || (!crossOnly && !filtering && gone.sigs.length) ? (
+            <div class="scroll"><table class="prog-signals">
+              <thead><tr><th>Signal</th><th>ID</th><th class="num">Today</th><th class="num">Yesterday</th>
+                <th><img src={iconUrl("signal-link")} width={14} height={14} alt="" /> Read by</th></tr></thead>
+              <tbody>
+                {signalsShown.map((g) => {
+                  const y = g.yesterday?.value ?? signalNamed(before, g.id)?.value;
+                  const rs = crossOnly ? externalReaders(g.id) : readers(g.id);
+                  return (
+                    <tr>
+                      <td><img src={signalIcon(g.kind)} width={16} height={16} alt="" title={g.kind} />
+                        {g.kind === "computed" && usesVote(g.expr) && <img src={iconUrl("vote")} width={16} height={16} alt="" title="counts agents" />}
+                        {claims.has(g.id) && <img src={iconUrl("claim")} width={16} height={16} alt="" title="a claim: another agent's policy holds back while it is on" />}
+                        {" "}<b>{g.name}</b> <span class="muted small">{g.kind}{g.kind === "computed" && g.expr !== undefined ? `: ${policyWords({ when: g.expr, do: [], else: [] }).when}` : ""}</span>
+                        {g.broken && <span class="t-fail"> <img src={iconUrl("broken-signal")} width={14} height={14} alt="" /> broken{g.error ? `: ${g.error}` : ""}</span>}
+                        <Imported item={g} /></td>
+                      <td class="mono">{g.id}</td>
+                      <td class={`num${isOn(g.value) ? " on" : ""}`}>{valueText(g.value)}</td>
+                      <td class="num muted">{valueText(y)}</td>
+                      <td>{rs.length ? rs.map(word).join("; ") : <span class="muted">nobody</span>}</td>
+                    </tr>
+                  );
+                })}
+                {!crossOnly && !filtering && gone.sigs.map(([id, g]) => (
+                  <tr class="deleted"><td><img src={signalIcon(g.kind)} width={16} height={16} alt="" /> <s>{g.name}</s></td>
+                    <td class="mono"><s>{id}</s></td><td colSpan={3} class="muted">deleted (last there on day {g.last})</td></tr>
+                ))}
+              </tbody>
+            </table></div>
+          ) : crossOnly && !filtering && prog?.signals.length ? (
+            <p class="muted small">No signals of {A(seat)} are read by other agents on day {day}.</p>
+          ) : null}
+          {policiesShown.length || (!filtering && gone.pols.length) ? (
+            <div class="scroll"><table class="prog-policies">
+              <thead><tr><th class="num">#</th><th>Policy</th><th>When</th><th>Do</th><th>Else</th><th>Last firings</th></tr></thead>
+              <tbody>
+                {policiesShown.map((p, i) => {
+                  const w = policyWords(p);
+                  const past = (history.get(`${seat}/${p.id}`) ?? []).filter((f) => f.day <= day).slice(-3).reverse();
+                  const today = past[0]?.day === day;
+                  return (
+                    <tr class={`${p.paused ? "paused" : ""}${today ? " fired" : ""}`}>
+                      <td class="num muted">{i + 1}</td>
+                      <td><b>{p.name}</b> <span class="mono muted">{p.id} v{p.version}</span>{p.paused && <span class="muted"> (paused)</span>}
+                        <Imported item={p} /></td>
+                      <td>{w.when}</td><td>{w.do}</td><td>{w.else || <span class="muted">–</span>}</td>
+                      <td>{past.length ? past.map((f) => (
+                        <div class={f.outcome === "refused" ? "t-fail" : ""}>
+                          <a class="day-link" onClick={() => onDay(f.day)}>day {f.day}</a> {f.outcome}
+                          {f.stepsTotal !== undefined ? `, ${f.stepsOk ?? 0} of ${f.stepsTotal} steps` : ""}{f.branch === "else" ? " (else)" : ""}
+                          {f.reason ? `: ${f.reason}` : ""}
+                          {f.loops?.map((l) => <div class="loop"><img src={iconUrl("loop")} width={14} height={14} alt="loop" title="loop" /> {loopWords(l)}</div>)}
+                        </div>
+                      )) : <span class="muted">never</span>}</td>
+                    </tr>
+                  );
+                })}
+                {!filtering && gone.pols.map(([id, p]) => (
+                  <tr class="deleted"><td /><td><s>{p.name}</s> <span class="mono muted"><s>{id}</s></span></td>
+                    <td colSpan={4} class="muted">deleted (last there on day {p.last})</td></tr>
+                ))}
+              </tbody>
+            </table></div>
+          ) : null}
+        </div>
+      )}
+    </details>
   );
 }
 
-/** Where an imported signal or policy comes from: its author's library entry and the version it runs (E11 library). */
 function Imported({ item }: { item: ImportFields }) {
   if (!item.import) return null;
   return (
@@ -178,10 +334,6 @@ function Imported({ item }: { item: ImportFields }) {
   );
 }
 
-// ---------------------------------------------------------------- library
-
-/** The library (E11): what each agent published, who imports it, and the day-by-day lineage: publishing, imports,
- *  updates, breaks and detaches. Shown only once the run has a library. */
 function Library({ data, day, seats, shown, onDay }: { data: RunData; day: number; seats: string[]; shown: string[];
   onDay: (d: number) => void }) {
   const entries = libraryOf(data.snaps[day], seats)
@@ -226,8 +378,6 @@ function Library({ data, day, seats, shown, onDay }: { data: RunData; day: numbe
   );
 }
 
-// ---------------------------------------------------------------- 2. edits
-
 function Edits({ data, day, shown, onDay }: { data: RunData; day: number; shown: string[]; onDay: (d: number) => void }) {
   const rows = data.summary.programs.edits.slice(1, day + 1).flat().filter((e) => shown.includes(e.seat)).reverse();
   const icon: Record<string, string> = { conflict: "conflict", broken: "broken-signal", write: "manual-action",
@@ -251,13 +401,11 @@ function Edits({ data, day, shown, onDay }: { data: RunData; day: number; shown:
   );
 }
 
-// ---------------------------------------------------------------- 3. the signal graph
-
 interface GNode { id: string; seat: string; kind: "signal" | "policy" | "wake"; label: string; sub: string; icon: string;
   on?: boolean; fired?: "applied" | "partial" | "refused"; rank: number; row: number }
 interface GEdge { from: string; to: string; not?: boolean; cross: boolean }
 
-function graphOf(data: RunData, day: number, seats: string[]) {
+function graphOf(data: RunData, day: number, seats: string[], crossOnly: boolean) {
   const snap = data.snaps[day];
   const nodes = new Map<string, GNode>();
   const edges: GEdge[] = [];
@@ -296,57 +444,90 @@ function graphOf(data: RunData, day: number, seats: string[]) {
       edges.push({ from: `${s}/${g.id}`, to: k, cross: false });
     }
   }
-  const live = edges.filter((e) => nodes.has(e.from) && nodes.has(e.to) && e.from !== e.to);
-  // columns by the longest path from a source (a cycle stops after as many passes as there are nodes)
-  for (let pass = 0; pass < nodes.size; pass++) {
+  let live = edges.filter((e) => nodes.has(e.from) && nodes.has(e.to) && e.from !== e.to);
+  let activeNodes = [...nodes.values()];
+  if (crossOnly) {
+    live = live.filter((e) => e.cross);
+    const keep = new Set<string>();
+    for (const e of live) { keep.add(e.from); keep.add(e.to); }
+    activeNodes = activeNodes.filter((n) => keep.has(n.id));
+  }
+  const byId = new Map(activeNodes.map((n) => [n.id, n]));
+  for (let pass = 0; pass < activeNodes.length; pass++) {
     let moved = false;
     for (const e of live) {
-      const a = nodes.get(e.from)!, b = nodes.get(e.to)!;
+      const a = byId.get(e.from)!, b = byId.get(e.to)!;
       if (b.rank < a.rank + 1) { b.rank = a.rank + 1; moved = true; }
     }
     if (!moved) break;
   }
   const order = (n: GNode) => seats.indexOf(n.seat) * 1e6 + (Number(n.id.replace(/^.*\/\D*/, "")) || 999999);
   const cols = new Map<number, GNode[]>();
-  for (const n of nodes.values()) (cols.get(n.rank) ?? cols.set(n.rank, []).get(n.rank)!).push(n);
+  for (const n of activeNodes) (cols.get(n.rank) ?? cols.set(n.rank, []).get(n.rank)!).push(n);
   for (const col of cols.values()) col.sort((a, b) => order(a) - order(b)).forEach((n, i) => { n.row = i; });
-  return { nodes: [...nodes.values()], edges: live, cols: cols.size, rows: Math.max(1, ...[...cols.values()].map((c) => c.length)) };
+  return { nodes: activeNodes, edges: live, cols: cols.size, rows: Math.max(1, ...[...cols.values()].map((c) => c.length)) };
 }
 
-function SignalGraph({ data, day, seats, agent, onDay, last }: { data: RunData; day: number; seats: string[]; agent: string;
-  onDay: (d: number) => void; last: number }) {
-  const g = useMemo(() => (day >= 1 ? graphOf(data, day, seats) : null), [data, day, seats]);
+function SignalGraph({ data, day, seats, agent, crossOnly, onDay, last }: { data: RunData; day: number; seats: string[]; agent: string;
+  crossOnly: boolean; onDay: (d: number) => void; last: number }) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const g = useMemo(() => (day >= 1 ? graphOf(data, day, seats, crossOnly) : null), [data, day, seats, crossOnly]);
   const settle = data.summary.programs.settle[day] ?? {};
   const COL = 220, ROW = 44, PAD = 26;
   const pos = (n: GNode) => ({ x: PAD + n.rank * COL, y: PAD + n.row * ROW });
   const byId = new Map(g?.nodes.map((n) => [n.id, n]) ?? []);
   const touched = (seat: string) => agent === ALL || seat === agent;
+
+  const hoverSet = useMemo(() => {
+    if (!hovered || !g) return null;
+    const set = new Set<string>([hovered]);
+    for (const e of g.edges) {
+      if (e.from === hovered) set.add(e.to);
+      if (e.to === hovered) set.add(e.from);
+    }
+    return set;
+  }, [hovered, g]);
+  const hoveredNode = hovered ? byId.get(hovered) : undefined;
+
   return (
     <section>
       <h2>Signal graph <span class="day-step">
         <button class="icon-btn" disabled={day <= 1} onClick={() => onDay(day - 1)} aria-label="Day before">‹</button>
         day {day}
-        <button class="icon-btn" disabled={day >= last} onClick={() => onDay(day + 1)} aria-label="Next day">›</button></span></h2>
-      <p class="muted small">Every agent's signals and the policies that read or write them: signal → policy that reads it →
-        signal it writes, across agents. Gold: fired on this day; red: refused. A number is the order the engine settled the
-        node that day. Dashed: read under "not". Lapis: read across agents.</p>
-      {!g || !g.nodes.length ? <p class="empty">No signals on this day.</p> : (
+        <button class="icon-btn" disabled={day >= last} onClick={() => onDay(day + 1)} aria-label="Next day">›</button></span>
+        {crossOnly && <span class="prog-pill cross">cross-agent only</span>}
+      </h2>
+      <p class="muted small">
+        {hoveredNode
+          ? <><b>{A(hoveredNode.seat)}</b> · {hoveredNode.label} ({hoveredNode.sub}){hoveredNode.fired ? ` — ${hoveredNode.fired} today` : ""}</>
+          : <>Every agent's signals and the policies that read or write them: signal → policy that reads it → signal it writes, across agents.
+            Gold: fired on this day; red: refused. Hover a node to trace its connections.</>}
+      </p>
+      {!g || !g.nodes.length ? <p class="empty">{crossOnly ? "No cross-agent signal reads on this day." : "No signals on this day."}</p> : (
         <div class="scroll graph-scroll">
-          <svg class="sig-graph" width={PAD * 2 + g.cols * COL} height={PAD * 2 + g.rows * ROW}>
+          <svg class="sig-graph" width={PAD * 2 + g.cols * COL} height={PAD * 2 + g.rows * ROW}
+            onMouseLeave={() => setHovered(null)}>
             {g.edges.map((e) => {
               const a = byId.get(e.from)!, b = byId.get(e.to)!;
               const p = pos(a), q = pos(b);
               const x1 = p.x + 10, x2 = q.x - 10, mid = (x1 + x2) / 2;
               const lit = b.fired === "applied" || b.fired === "partial" || (a.fired && a.fired !== "refused");
-              return <path class={`g-edge${e.cross ? " cross" : ""}${e.not ? " not" : ""}${lit ? " lit" : ""}${touched(a.seat) || touched(b.seat) ? "" : " dim"}`}
+              const inHover = !hoverSet || (e.from === hovered || e.to === hovered);
+              const dim = !(touched(a.seat) || touched(b.seat)) || !inHover;
+              const hot = !!hovered && (e.from === hovered || e.to === hovered);
+              return <path class={`g-edge${e.cross ? " cross" : ""}${e.not ? " not" : ""}${lit ? " lit" : ""}${hot ? " hot" : ""}${dim ? " dim" : ""}`}
                 d={`M${x1} ${p.y}C${mid} ${p.y} ${mid} ${q.y} ${x2} ${q.y}`} />;
             })}
             {g.nodes.map((n) => {
               const p = pos(n);
               const k = n.kind === "wake" ? undefined : settle[n.id];
+              const dim = !touched(n.seat) || (!!hoverSet && !hoverSet.has(n.id));
+              const isHot = hovered === n.id;
               return (
-                <g class={`g-node k-${n.kind}${n.on ? " on" : ""}${n.fired ? ` f-${n.fired}` : ""}${touched(n.seat) ? "" : " dim"}`}
-                  transform={`translate(${p.x} ${p.y})`}>
+                <g class={`g-node k-${n.kind}${n.on ? " on" : ""}${n.fired ? ` f-${n.fired}` : ""}${isHot ? " hot" : ""}${dim ? " dim" : ""}`}
+                  transform={`translate(${p.x} ${p.y})`}
+                  onMouseEnter={() => setHovered(n.id)}
+                  onMouseLeave={() => setHovered((cur) => (cur === n.id ? null : cur))}>
                   <title>{`${A(n.seat)}'s ${n.kind === "signal" ? "signal" : n.kind === "wake" ? "wake policy" : "policy"} ${n.label} (${n.sub})${
                     n.fired ? `: ${n.fired} today` : ""}${k ? `; settled ${ordinal(k)}` : ""}`}</title>
                   {n.kind === "signal" ? <circle r={10} class="bg" /> : <rect x={-10} y={-10} width={20} height={20} class="bg" transform="rotate(45)" />}
@@ -366,8 +547,6 @@ function SignalGraph({ data, day, seats, agent, onDay, last }: { data: RunData; 
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
-// ---------------------------------------------------------------- 4. actions
-
 function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: number; shown: string[]; seats: string[];
   onDay: (d: number) => void }) {
   const acts = data.summary.programs.actions;
@@ -382,9 +561,7 @@ function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: numbe
         <img src={iconUrl("policy")} width={14} height={14} alt="" /> shared actions used by policies ·{" "}
         <img src={iconUrl("policy-only-action")} width={14} height={14} alt="" /> policy-only actions used ·{" "}
         <img src={iconUrl("effort-medium")} width={14} height={14} alt="" /> the effort the agent thought at
-        {first ? ` (each agent has ${first.shared} shared and ${first.only} policy-only actions a day${first.halls ? ", plus guild hall actions" : ""})` : ""}.
-        Policy use is read from the actions each policy left; policy-only is what the policies used beyond the shared actions the
-        hand left.</p>
+        {first ? ` (each agent has ${first.shared} shared and ${first.only} policy-only actions a day${first.halls ? ", plus guild hall actions" : ""})` : ""}.</p>
       <div class="scroll"><table class="acts-table">
         <thead>
           {one ? <tr><th class="num">Day</th><th>Effort</th><th class="num">By hand</th><th class="num">Shared, by policies</th>
@@ -420,13 +597,10 @@ function Actions({ data, day, shown, seats, onDay }: { data: RunData; day: numbe
   );
 }
 
-/** The effort an agent thought at: one candle (low), two (medium), a candelabra (high and above). */
 function EffortIcon({ effort }: { effort: string }) {
   const name = effort === "low" ? "effort-low" : effort === "medium" ? "effort-medium" : "effort-high";
   return <img src={iconUrl(name)} width={16} height={16} alt={effort} title={`${effort} effort`} />;
 }
-
-// ---------------------------------------------------------------- 5. lookups
 
 function Lookups({ data, shown, onDay }: { data: RunData; shown: string[]; onDay: (d: number) => void }) {
   const rows = data.summary.programs.lookups.filter((l) => shown.includes(l.seat) || l.targets.some((t) => shown.includes(t)));
@@ -438,15 +612,13 @@ function Lookups({ data, shown, onDay }: { data: RunData; shown: string[]; onDay
           <thead><tr><th class="num">Day</th><th>Agent</th><th>Read the programs of</th><th class="num">Steps</th><th class="num">Credits</th></tr></thead>
           <tbody>{rows.map((l) => (
             <tr><td class="num"><a class="day-link" onClick={() => onDay(l.day)}>{l.day}</a></td><td>{A(l.seat)}</td>
-              <td>{l.targets.map(A).join(", ")}</td><td class="num">{l.steps}</td><td class="num">{l.credits}</td></tr>
+              <td>{naturalSort(l.targets).map(A).join(", ")}</td><td class="num">{l.steps}</td><td class="num">{l.credits}</td></tr>
           ))}</tbody>
         </table></div>
       )}
     </section>
   );
 }
-
-// ---------------------------------------------------------------- 6. wakes
 
 function Wakes({ data, day, shown, onDay }: { data: RunData; day: number; shown: string[]; onDay: (d: number) => void }) {
   const rows: { d: number; s: string; what: string }[] = [];
@@ -488,8 +660,6 @@ function policyWord(data: RunData, d: number, seat: string, ref: string) {
   const p = programOf(data.snaps[d], seat)?.policies.find((x) => x.id === tailOf(ref));
   return p ? `${p.name} (${p.id})` : ref;
 }
-
-// ---------------------------------------------------------------- 7. program growth
 
 function Growth({ data, day, shown }: { data: RunData; day: number; shown: string[] }) {
   const sizes = data.summary.programs.sizes;

@@ -12856,6 +12856,7 @@ async function captureSuite(opts) {
             const meanB = Number((bSum / count).toFixed(2));
             const meanLuma = Number((0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB).toFixed(2));
             const bMinusR = Number((meanB - meanR).toFixed(2));
+            const bOverR = Number((meanB / Math.max(1, meanR)).toFixed(3));
             const d100MeanLuma = ${JSON.stringify(r28Checks.dynamicGroundTruth?.d100PixelScan?.meanLuma ?? 138.0)};
             const lumaRatioVsD100 = d100MeanLuma > 0 ? Number((meanLuma / d100MeanLuma).toFixed(3)) : 1;
             const darkNightOk = meanLuma <= d100MeanLuma * 0.78;
@@ -12865,9 +12866,9 @@ async function captureSuite(opts) {
               meanB,
               meanLuma,
               bMinusR,
-              ...( ${JSON.stringify(isR36)} ? { d100MeanLuma, lumaRatioVsD100, darkNightOk } : {} ),
+              ...( ${JSON.stringify(isR36)} ? { bOverR, d100MeanLuma, lumaRatioVsD100, darkNightOk } : {} ),
               coolTwilightOk: ${JSON.stringify(isR36)}
-                ? (bMinusR >= 30 && darkNightOk)
+                ? (bMinusR >= 25 && bOverR >= 1.45 && darkNightOk)
                 : (${JSON.stringify(isR34)} ? (meanB > meanR + 40) : (${JSON.stringify(isR33)} ? (meanB > meanR + 35) : (${JSON.stringify(isR32)} ? (meanB > meanR + 25) : (meanB >= meanR)))),
             };
           })()`);

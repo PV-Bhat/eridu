@@ -2530,63 +2530,10 @@ export function createCityArchitecture(
     group.add(act2BargeRoofMesh);
   }
 
-  // ---------------------------------------------------------------- 7e. Round 35 (Opus P2-3): Sweeping Mediterranean Valley Farmland Estates (<= 6 Instanced Draw Calls!)
-  // Solid skirted earthen terrace boxes (height 1.2, top flush at y=0, plunging -1.2 downward -> mathematically IMPOSSIBLE to clip into terrain!)
-  const MAX_PASTORAL_WHEAT = 110;
-  const MAX_PASTORAL_PLOWED = 120;
-  const MAX_PASTORAL_STRIPES = 220;
-  const MAX_PASTORAL_WALLS = 220;
-  const MAX_PASTORAL_CYPRESS = 260;
+  // ---------------------------------------------------------------- 7e. Round 36 (Opus P1): Pure 3D Mediterranean Countryside Landmarks atop Seamless Terrain Tapestry (3 Instanced Draw Calls — ZERO floating box slabs!)
+  const MAX_PASTORAL_WALLS = 180;
+  const MAX_PASTORAL_CYPRESS = 320;
   const MAX_PASTORAL_FARMS = 48;
-
-  const pastoralWheatGeo = new BoxGeometry(1.0, 1.2, 1.0);
-  pastoralWheatGeo.translate(0, -0.6, 0);
-  const pastoralWheatMat = new MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.94,
-    metalness: 0.0,
-  });
-  const pastoralWheatMesh = new InstancedMesh(pastoralWheatGeo, pastoralWheatMat, MAX_PASTORAL_WHEAT);
-  pastoralWheatMesh.name = "PastoralWheatPlotsMesh";
-  pastoralWheatMesh.castShadow = false;
-  pastoralWheatMesh.receiveShadow = true;
-  pastoralWheatMesh.frustumCulled = false;
-  pastoralWheatMesh.visible = false;
-  pastoralWheatMesh.count = 0;
-  group.add(pastoralWheatMesh);
-
-  const pastoralPlowedGeo = new BoxGeometry(1.0, 1.2, 1.0);
-  pastoralPlowedGeo.translate(0, -0.6, 0);
-  const pastoralPlowedMat = new MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.95,
-    metalness: 0.0,
-  });
-  const pastoralPlowedMesh = new InstancedMesh(pastoralPlowedGeo, pastoralPlowedMat, MAX_PASTORAL_PLOWED);
-  pastoralPlowedMesh.name = "PastoralPlowedAndOrchardMesh";
-  pastoralPlowedMesh.castShadow = false;
-  pastoralPlowedMesh.receiveShadow = true;
-  pastoralPlowedMesh.frustumCulled = false;
-  pastoralPlowedMesh.visible = false;
-  pastoralPlowedMesh.count = 0;
-  group.add(pastoralPlowedMesh);
-
-  // Subtle crop-furrow / harvest-row striping sitting cleanly +0.05 above wheat & plowed plots (6th pastoral draw call -> readable agricultural texture at Region zoom!)
-  const pastoralStripeGeo = new BoxGeometry(1.0, 0.08, 1.0);
-  pastoralStripeGeo.translate(0, 0.04, 0);
-  const pastoralStripeMat = new MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.96,
-    metalness: 0.0,
-  });
-  const pastoralStripeMesh = new InstancedMesh(pastoralStripeGeo, pastoralStripeMat, MAX_PASTORAL_STRIPES);
-  pastoralStripeMesh.name = "PastoralCropFurrowsMesh";
-  pastoralStripeMesh.castShadow = false;
-  pastoralStripeMesh.receiveShadow = true;
-  pastoralStripeMesh.frustumCulled = false;
-  pastoralStripeMesh.visible = false;
-  pastoralStripeMesh.count = 0;
-  group.add(pastoralStripeMesh);
 
   const pastoralWallGeo = new BoxGeometry(1.0, 1.15, 0.52);
   pastoralWallGeo.translate(0, -0.15, 0);
@@ -3017,9 +2964,6 @@ export function createCityArchitecture(
   }
 
   function setPastoralVisible(show: boolean) {
-    pastoralWheatMesh.visible = show && pastoralWheatMesh.count > 0;
-    pastoralPlowedMesh.visible = show && pastoralPlowedMesh.count > 0;
-    pastoralStripeMesh.visible = show && pastoralStripeMesh.count > 0;
     pastoralWallMesh.visible = show && pastoralWallMesh.count > 0;
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
@@ -3656,257 +3600,160 @@ export function createCityArchitecture(
       }
     }
 
-    // 1d. Round 35 (Opus P2-3): Sweeping, Readable Mediterranean Valley Farmland Belts (6 Instanced Draw Calls!)
-    // Placed STRICTLY on flat river-valley floor (`maxCornerY - minCornerY <= 0.16` & `maxCornerY <= 0.95`), hugging upper/lower river banks & outer city flanks
-    // with solid skirted earthen terraces (top at `maxCornerY + 0.18`, skirt plunging `-1.2` downward -> ZERO clipped slivers anywhere!)
+    // 1d. Round 36 (Opus P1): Sync terrain agricultural countryside boundary (`uCityRadius`) + place PURE 3D Countryside Landmarks (3 Draw Calls — ZERO floating box slabs!)
+    const terrainCityRadiusUniform = (
+      terrainMat.userData as { uCityRadius?: { value: number } } | undefined
+    )?.uCityRadius;
+    if (terrainCityRadiusUniform) {
+      terrainCityRadiusUniform.value = Math.max(106, graph.cityExtentRadius + 10);
+    }
     {
-      let wheatIdx = 0;
-      let plowedIdx = 0;
-      let stripeIdx = 0;
       let wallIdx = 0;
       let cypIdx = 0;
       let farmIdx = 0;
-      const estateR = Math.max(124, Math.min(flatRadius - 8, graph.cityExtentRadius + 12));
+      const estateR = Math.max(126, Math.min(flatRadius + 24, graph.cityExtentRadius + 22));
       const pastoralCenters: Array<{ x: number; z: number; r: number }> = [];
 
-      const checkFlatPlotTerrain = (
-        cx: number,
-        cz: number,
-        pw: number,
-        pd: number,
-        yaw: number,
-      ): { ok: boolean; maxY: number } => {
-        const cos = Math.cos(yaw);
-        const sin = Math.sin(yaw);
-        const hw = pw * 0.52;
-        const hd = pd * 0.52;
-        const samplePts: readonly [number, number][] = [
-          [cx, cz],
-          [cx + cos * hw - sin * hd, cz + sin * hw + cos * hd],
-          [cx - cos * hw - sin * hd, cz - sin * hw + cos * hd],
-          [cx + cos * hw + sin * hd, cz + sin * hw - cos * hd],
-          [cx - cos * hw + sin * hd, cz - sin * hw - cos * hd],
-        ];
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i < samplePts.length; i++) {
-          const [sx, sz] = samplePts[i]!;
-          const y = sampleValleyHeight(sx, sz, flatRadius);
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-        if (maxY > 0.95 || maxY - minY > 0.16) return { ok: false, maxY };
-        return { ok: true, maxY };
-      };
-
-      const isClearPastoralPlot = (
-        cx: number,
-        cz: number,
-        pw: number,
-        pd: number,
-        yaw: number,
-        allowOwnEstateIdx: number,
-        ownEstateCenters: ReadonlyArray<{ x: number; z: number; r: number }>,
-      ): { ok: boolean; maxY: number } => {
-        const boundR = Math.hypot(pw, pd) * 0.5 + 1.2;
-        if (isInRiver(cx, cz, boundR + 10.5)) return { ok: false, maxY: 0 };
-        if (hitsAqueductLine(cx, cz, boundR + 10.0)) return { ok: false, maxY: 0 };
-        // Keep strictly clear of every active city block!
+      const isClearLandmarkSpot = (cx: number, cz: number, boundR: number): { ok: boolean; y: number } => {
+        if (isInRiver(cx, cz, boundR + 11.0)) return { ok: false, y: 0 };
+        if (hitsAqueductLine(cx, cz, boundR + 10.0)) return { ok: false, y: 0 };
         for (let i = 0; i < graph.cityBlocks.length; i++) {
           const blk = graph.cityBlocks[i]!;
-          const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 8.5;
-          if ((cx - blk.x) ** 2 + (cz - blk.z) ** 2 < blkR * blkR) return { ok: false, maxY: 0 };
+          const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 9.0;
+          if ((cx - blk.x) ** 2 + (cz - blk.z) ** 2 < blkR * blkR) return { ok: false, y: 0 };
         }
-        // Keep clear of the 4 regional horizon highway corridors
         const riverEast = riverCenterX(cz) + riverHalfWidth(cz) + 14;
-        if (Math.abs(cx - riverEast) < boundR + 8.0) return { ok: false, maxY: 0 };
-        if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 9.5) {
-          return { ok: false, maxY: 0 };
+        if (Math.abs(cx - riverEast) < boundR + 8.5) return { ok: false, y: 0 };
+        if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 10.0) {
+          return { ok: false, y: 0 };
         }
+        const y = sampleValleyHeight(cx, cz, flatRadius);
+        if (y > 9.5) return { ok: false, y };
         for (let i = 0; i < farmCenters.length; i++) {
           const fc = farmCenters[i]!;
-          if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + boundR + 4.5) ** 2) return { ok: false, maxY: 0 };
+          if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + boundR + 4.5) ** 2) return { ok: false, y: 0 };
         }
-        for (let i = 0; i < pastoralCenters.length; i++) {
-          if (i === allowOwnEstateIdx) continue;
-          const pc = pastoralCenters[i]!;
-          if ((cx - pc.x) ** 2 + (cz - pc.z) ** 2 < (pc.r + boundR + 2.0) ** 2) return { ok: false, maxY: 0 };
-        }
-        for (let i = 0; i < ownEstateCenters.length; i++) {
-          const oc = ownEstateCenters[i]!;
-          if ((cx - oc.x) ** 2 + (cz - oc.z) ** 2 < (oc.r + boundR - 2.5) ** 2) return { ok: false, maxY: 0 };
-        }
-        return checkFlatPlotTerrain(cx, cz, pw, pd, yaw);
+        return { ok: true, y };
       };
 
-      // 10 sweeping Mediterranean valley farming hamlets hugging the flat riverbanks (N & S floodplains!) & outer city flanks!
-      const riverNorthZ = -Math.max(138, graph.cityExtentRadius + 8);
-      const riverSouthZ = Math.max(142, graph.cityExtentRadius + 10);
+      // 14 distributed Mediterranean countryside villa hamlets, dry-stone hedgerows & cypress/olive groves across the painted farmland valley!
+      const riverNorthZ = -Math.max(145, graph.cityExtentRadius + 14);
+      const riverSouthZ = Math.max(145, graph.cityExtentRadius + 14);
       const estateAnchors: readonly { x: number; z: number; yaw: number }[] = [
-        // 1. North-West Riverbank Floodplain
-        { x: riverCenterX(riverNorthZ) - 42, z: riverNorthZ, yaw: 0.14 },
-        // 2. North-East Riverbank Floodplain
-        { x: riverCenterX(riverNorthZ - 14) + 52, z: riverNorthZ - 14, yaw: -0.12 },
-        // 3. West Flank Agricultural Belt (upper)
-        { x: Math.cos(-2.45) * (estateR * 0.96), z: Math.sin(-2.45) * (estateR * 0.96), yaw: 0.20 },
-        // 4. West Flank Agricultural Belt (lower)
-        { x: Math.cos(2.74) * (estateR * 0.94), z: Math.sin(2.74) * (estateR * 0.94), yaw: -0.14 },
-        // 5. South-West Valley Apron
-        { x: Math.cos(2.12) * (estateR * 0.96), z: Math.sin(2.12) * (estateR * 0.96), yaw: 0.16 },
-        // 6. South-West Riverbank Floodplain
-        { x: riverCenterX(riverSouthZ) - 44, z: riverSouthZ, yaw: 0.10 },
-        // 7. South-East Riverbank Floodplain
-        { x: riverCenterX(riverSouthZ + 12) + 54, z: riverSouthZ + 12, yaw: -0.15 },
-        // 8. South-East Valley Flank
-        { x: Math.cos(1.02) * (estateR * 0.94), z: Math.sin(1.02) * (estateR * 0.94), yaw: -0.18 },
-        // 9. East Flank Agricultural Belt
-        { x: Math.cos(0.46) * (estateR * 0.94), z: Math.sin(0.46) * (estateR * 0.94), yaw: 0.12 },
-        // 10. North-East Valley Flank
-        { x: Math.cos(-0.64) * (estateR * 0.96), z: Math.sin(-0.64) * (estateR * 0.96), yaw: -0.22 },
-      ];
-      // Sweeping 6-plot tiled agricultural patchwork template per estate (`[localX, localZ, width, depth, kind]`)
-      // kind: 0 = bright golden wheat (#d8b250), 1 = rich warm ochre plowed (#a47446), 2 = deep sage-olive orchard (#486935)
-      const plotTemplates: readonly [number, number, number, number, 0 | 1 | 2][] = [
-        [-16.0, -12.0, 29.0, 21.0, 0],
-        [15.0, -12.0, 28.0, 21.0, 1],
-        [-16.0, 11.5, 29.0, 21.5, 2],
-        [15.0, 11.5, 28.0, 21.5, 0],
-        [-45.0, 0.0, 24.0, 28.0, 1],
-        [43.5, 0.0, 24.0, 28.0, 2],
+        { x: riverCenterX(riverNorthZ) - 52, z: riverNorthZ, yaw: 0.31 },
+        { x: riverCenterX(riverNorthZ - 34) - 86, z: riverNorthZ - 34, yaw: 0.31 },
+        { x: riverCenterX(riverNorthZ - 16) + 64, z: riverNorthZ - 16, yaw: 0.31 },
+        { x: riverCenterX(riverNorthZ - 48) + 92, z: riverNorthZ - 48, yaw: 0.31 },
+        { x: Math.cos(-2.48) * (estateR * 1.02), z: Math.sin(-2.48) * (estateR * 1.02), yaw: 0.31 },
+        { x: Math.cos(-2.82) * (estateR * 1.18), z: Math.sin(-2.82) * (estateR * 1.18), yaw: 0.31 },
+        { x: Math.cos(2.72) * (estateR * 1.04), z: Math.sin(2.72) * (estateR * 1.04), yaw: 0.31 },
+        { x: Math.cos(2.14) * (estateR * 1.06), z: Math.sin(2.14) * (estateR * 1.06), yaw: 0.31 },
+        { x: riverCenterX(riverSouthZ) - 54, z: riverSouthZ, yaw: 0.31 },
+        { x: riverCenterX(riverSouthZ + 14) + 62, z: riverSouthZ + 14, yaw: 0.31 },
+        { x: Math.cos(1.04) * (estateR * 1.04), z: Math.sin(1.04) * (estateR * 1.04), yaw: 0.31 },
+        { x: Math.cos(0.48) * (estateR * 1.06), z: Math.sin(0.48) * (estateR * 1.06), yaw: 0.31 },
+        { x: Math.cos(-0.56) * (estateR * 1.06), z: Math.sin(-0.56) * (estateR * 1.06), yaw: 0.31 },
+        { x: Math.cos(-0.92) * (estateR * 1.18), z: Math.sin(-0.92) * (estateR * 1.18), yaw: 0.31 },
       ];
 
       for (let ei = 0; ei < estateAnchors.length; ei++) {
         const anchor = estateAnchors[ei]!;
-        const ex = anchor.x;
-        const ez = anchor.z;
-        const estateYaw = anchor.yaw;
-        const cosE = Math.cos(estateYaw);
-        const sinE = Math.sin(estateYaw);
-        const placedInEstate: Array<{ x: number; z: number; r: number }> = [];
-        const estateIdx = pastoralCenters.length;
-        pastoralCenters.push({ x: ex, z: ez, r: 34 });
+        const cosE = Math.cos(anchor.yaw);
+        const sinE = Math.sin(anchor.yaw);
+        const centerClear = isClearLandmarkSpot(anchor.x, anchor.z, 10.0);
+        if (!centerClear.ok) continue;
+        pastoralCenters.push({ x: anchor.x, z: anchor.z, r: 24 });
 
-        let farmsteadPlaced = 0;
-        for (let pi = 0; pi < plotTemplates.length; pi++) {
-          const [lx, lz, pw, pd, baseKind] = plotTemplates[pi]!;
-          const px = ex + cosE * lx - sinE * lz;
-          const pz = ez + sinE * lx + cosE * lz;
-          const flatCheck = isClearPastoralPlot(px, pz, pw, pd, estateYaw, estateIdx, placedInEstate);
-          if (!flatCheck.ok) continue;
+        // 2–3 clustered terracotta-roofed Mediterranean stone villas/barns per hamlet
+        const villaOffsets: readonly [number, number, number][] = [
+          [0, 0, 1.88],
+          [7.2, 3.8, 1.54],
+          [-6.4, 5.2, 1.46],
+        ];
+        for (let vi = 0; vi < villaOffsets.length && farmIdx < MAX_PASTORAL_FARMS; vi++) {
+          const [ox, oz, fs] = villaOffsets[vi]!;
+          const fx = anchor.x + cosE * ox - sinE * oz;
+          const fz = anchor.z + sinE * ox + cosE * oz;
+          const fCheck = isClearLandmarkSpot(fx, fz, 3.5);
+          if (!fCheck.ok) continue;
+          _pos.set(fx, Math.max(0, fCheck.y - 0.08), fz);
+          _quat.setFromAxisAngle(_up, anchor.yaw + (vi === 1 ? Math.PI * 0.5 : 0));
+          _scale.set(fs, fs, fs);
+          _mat4.compose(_pos, _quat, _scale);
+          pastoralFarmMesh.setMatrixAt(farmIdx++, _mat4);
+        }
 
-          const topY = flatCheck.maxY + 0.18;
-          const kind = ((baseKind + ei) % 3) as 0 | 1 | 2;
-          placedInEstate.push({ x: px, z: pz, r: Math.hypot(pw, pd) * 0.45 });
+        // Low embedded dry-stone boundary walls framing the hamlet courtyard & field edges
+        const wallOffsets: readonly [number, number, number, number][] = [
+          [0, -9.5, 24.0, 0],
+          [16.0, 6.0, 20.0, Math.PI * 0.5],
+          [-16.0, -4.0, 20.0, Math.PI * 0.5],
+        ];
+        for (let wi = 0; wi < wallOffsets.length && wallIdx < MAX_PASTORAL_WALLS; wi++) {
+          const [ox, oz, wLen, rotOff] = wallOffsets[wi]!;
+          const wx = anchor.x + cosE * ox - sinE * oz;
+          const wz = anchor.z + sinE * ox + cosE * oz;
+          const wCheck = isClearLandmarkSpot(wx, wz, 4.0);
+          if (!wCheck.ok) continue;
+          const wYaw = anchor.yaw + rotOff;
+          // Verify wall stays flat along its length so it never floats on slopes
+          const yA = sampleValleyHeight(wx + Math.cos(wYaw) * wLen * 0.45, wz + Math.sin(wYaw) * wLen * 0.45, flatRadius);
+          const yB = sampleValleyHeight(wx - Math.cos(wYaw) * wLen * 0.45, wz - Math.sin(wYaw) * wLen * 0.45, flatRadius);
+          if (Math.abs(yA - yB) > 0.35) continue;
+          _pos.set(wx, Math.max(yA, yB) + 0.34, wz);
+          _quat.setFromAxisAngle(_up, wYaw);
+          _scale.set(wLen, 1.0, 1.0);
+          _mat4.compose(_pos, _quat, _scale);
+          pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
+        }
 
-          if (kind === 0 && wheatIdx < MAX_PASTORAL_WHEAT) {
-            _pos.set(px, topY, pz);
-            _quat.setFromAxisAngle(_up, estateYaw);
-            _scale.set(pw, 1.0, pd);
-            _mat4.compose(_pos, _quat, _scale);
-            pastoralWheatMesh.setMatrixAt(wheatIdx, _mat4);
-            _col.setHex((ei + pi) % 2 === 0 ? 0xdcb652 : 0xcfa542);
-            pastoralWheatMesh.setColorAt(wheatIdx, _col);
-            wheatIdx++;
-          } else if (plowedIdx < MAX_PASTORAL_PLOWED) {
-            _pos.set(px, topY, pz);
-            _quat.setFromAxisAngle(_up, estateYaw);
-            _scale.set(pw, 1.0, pd);
-            _mat4.compose(_pos, _quat, _scale);
-            pastoralPlowedMesh.setMatrixAt(plowedIdx, _mat4);
-            _col.setHex(
-              kind === 2
-                ? ((ei + pi) % 2 === 0 ? 0x486935 : 0x54783e)
-                : ((ei + pi) % 2 === 0 ? 0xa47446 : 0x92643b),
-            );
-            pastoralPlowedMesh.setColorAt(plowedIdx, _col);
-            plowedIdx++;
-          }
-
-          // Subtle agricultural furrow / harvest-row striping across wheat & plowed fields (reads cleanly from Region zoom!)
-          if (kind !== 2 && stripeIdx + 3 <= MAX_PASTORAL_STRIPES) {
-            for (let sr = -1; sr <= 1; sr++) {
-              const off = sr * (pd * 0.28);
-              const sx = px - sinE * off;
-              const sz = pz + cosE * off;
-              _pos.set(sx, topY + 0.02, sz);
-              _quat.setFromAxisAngle(_up, estateYaw);
-              _scale.set(pw * 0.88, 1.0, pd * 0.11);
-              _mat4.compose(_pos, _quat, _scale);
-              pastoralStripeMesh.setMatrixAt(stripeIdx, _mat4);
-              _col.setHex(kind === 0 ? 0xc09638 : 0x7d5330);
-              pastoralStripeMesh.setColorAt(stripeIdx, _col);
-              stripeIdx++;
-            }
-          }
-
-          // Neat Mediterranean dry-stone walls framing the outer terrace borders (embedded cleanly downward!)
-          if (wallIdx < MAX_PASTORAL_WALLS) {
-            const wx = px - sinE * (pd * 0.5 + 0.35);
-            const wz = pz + cosE * (pd * 0.5 + 0.35);
-            _pos.set(wx, topY + 0.28, wz);
-            _quat.setFromAxisAngle(_up, estateYaw);
-            _scale.set(pw + 0.6, 1.0, 1.0);
-            _mat4.compose(_pos, _quat, _scale);
-            pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
-          }
-          if (wallIdx < MAX_PASTORAL_WALLS && (pi === 0 || pi === 1 || pi === 4 || pi === 5)) {
-            const wx2 = px + cosE * (pw * 0.5 + 0.35);
-            const wz2 = pz + sinE * (pw * 0.5 + 0.35);
-            _pos.set(wx2, topY + 0.28, wz2);
-            _quat.setFromAxisAngle(_up, estateYaw + Math.PI * 0.5);
-            _scale.set(pd + 0.6, 1.0, 1.0);
-            _mat4.compose(_pos, _quat, _scale);
-            pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
-          }
-
-          // Dense cypress windbreak rows along field edges (and structured olive/orchard grids on orchard plots!)
-          const treeCount = kind === 2 ? 6 : 4;
-          for (let t = 0; t < treeCount && cypIdx < MAX_PASTORAL_CYPRESS; t++) {
-            const along = ((t / Math.max(1, treeCount - 1)) - 0.5) * (pw * 0.82);
-            const sideOff = kind === 2 ? ((t % 2 === 0 ? -1 : 1) * pd * 0.24) : (pd * 0.5 + 1.65);
-            const tx = px + cosE * along + sinE * sideOff;
-            const tz = pz + sinE * along - cosE * sideOff;
-            if (isInRiver(tx, tz, 10.5)) continue;
-            const ty = sampleValleyHeight(tx, tz, flatRadius);
-            if (ty > 2.4) continue;
-            const ts =
-              kind === 2
-                ? 1.45 + hash01(ei * 97 + pi * 19 + t) * 0.50
-                : 2.05 + hash01(ei * 73 + pi * 17 + t) * 0.90;
-            _pos.set(tx, Math.max(0, ty - 0.08), tz);
-            _quat.setFromAxisAngle(_up, hash01(ei * 61 + pi * 23 + t) * Math.PI * 2);
-            _scale.set(ts, ts * 1.18, ts);
-            _mat4.compose(_pos, _quat, _scale);
-            pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
-          }
-
-          // 2–3 clustered terracotta-roofed Mediterranean stone farmsteads per estate (sized crisply for Region altitude!)
-          if (farmsteadPlaced < 3 && farmIdx < MAX_PASTORAL_FARMS && (pi === 0 || pi === 2 || pi === 3)) {
-            const fx = px - cosE * (pw * 0.5 + 3.8);
-            const fz = pz - sinE * (pw * 0.5 + 3.8);
-            const fy = sampleValleyHeight(fx, fz, flatRadius);
-            if (fy <= 1.2 && !isInRiver(fx, fz, 11.5) && !hitsAqueductLine(fx, fz, 11.5)) {
-              const fs = 1.72 + (farmsteadPlaced === 0 ? 0.28 : 0.0);
-              _pos.set(fx, Math.max(0, fy - 0.04), fz);
-              _quat.setFromAxisAngle(_up, estateYaw + (farmsteadPlaced === 1 ? Math.PI * 0.5 : 0));
-              _scale.set(fs, fs, fs);
-              _mat4.compose(_pos, _quat, _scale);
-              pastoralFarmMesh.setMatrixAt(farmIdx++, _mat4);
-              farmsteadPlaced++;
-            }
-          }
+        // Dense Italian cypress windbreak avenue + orchard tree cluster framing every hamlet!
+        const avenueTrees = 12;
+        for (let t = 0; t < avenueTrees && cypIdx < MAX_PASTORAL_CYPRESS; t++) {
+          const isSecondRow = t >= 7;
+          const along = isSecondRow
+            ? ((t - 7) / 4 - 0.5) * 34.0
+            : (t / 6 - 0.5) * 44.0;
+          const side = isSecondRow ? 14.5 : -13.5;
+          const tx = anchor.x + cosE * along - sinE * side;
+          const tz = anchor.z + sinE * along + cosE * side;
+          const tCheck = isClearLandmarkSpot(tx, tz, 2.0);
+          if (!tCheck.ok) continue;
+          const ts = 2.15 + hash01(ei * 73 + t * 17) * 0.95;
+          _pos.set(tx, Math.max(0, tCheck.y - 0.12), tz);
+          _quat.setFromAxisAngle(_up, hash01(ei * 61 + t * 23) * Math.PI * 2);
+          _scale.set(ts, ts * 1.20, ts);
+          _mat4.compose(_pos, _quat, _scale);
+          pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
         }
       }
 
-      pastoralWheatMesh.count = wheatIdx;
-      pastoralWheatMesh.instanceMatrix.needsUpdate = true;
-      if (pastoralWheatMesh.instanceColor) pastoralWheatMesh.instanceColor.needsUpdate = true;
-      pastoralPlowedMesh.count = plowedIdx;
-      pastoralPlowedMesh.instanceMatrix.needsUpdate = true;
-      if (pastoralPlowedMesh.instanceColor) pastoralPlowedMesh.instanceColor.needsUpdate = true;
-      pastoralStripeMesh.count = stripeIdx;
-      pastoralStripeMesh.instanceMatrix.needsUpdate = true;
-      if (pastoralStripeMesh.instanceColor) pastoralStripeMesh.instanceColor.needsUpdate = true;
+      // Scattered organic cypress & olive woodland hedgerows across the sweeping painted farmland valley
+      for (let g = 0; g < 26 && cypIdx + 5 <= MAX_PASTORAL_CYPRESS; g++) {
+        const ang = (g / 26) * Math.PI * 2 + 0.17;
+        const dist = estateR + 18 + (g % 3) * 36 + hash01(g * 41) * 18;
+        const gx = Math.cos(ang) * dist;
+        const gz = Math.sin(ang) * dist;
+        const gCheck = isClearLandmarkSpot(gx, gz, 8.0);
+        if (!gCheck.ok) continue;
+        const rowYaw = 0.31 + (g % 2) * (Math.PI * 0.5);
+        const cR = Math.cos(rowYaw);
+        const sR = Math.sin(rowYaw);
+        for (let k = 0; k < 5 && cypIdx < MAX_PASTORAL_CYPRESS; k++) {
+          const step = (k - 2) * 5.8 + (hash01(g * 19 + k) - 0.5) * 1.4;
+          const tx = gx + cR * step;
+          const tz = gz + sR * step;
+          const tc = isClearLandmarkSpot(tx, tz, 2.0);
+          if (!tc.ok) continue;
+          const ts = 1.95 + hash01(g * 53 + k * 13) * 0.95;
+          _pos.set(tx, Math.max(0, tc.y - 0.12), tz);
+          _quat.setFromAxisAngle(_up, hash01(g * 29 + k) * Math.PI * 2);
+          _scale.set(ts, ts * 1.18, ts);
+          _mat4.compose(_pos, _quat, _scale);
+          pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
+        }
+      }
+
       pastoralWallMesh.count = wallIdx;
       pastoralWallMesh.instanceMatrix.needsUpdate = true;
       pastoralCypressMesh.count = cypIdx;
@@ -6465,12 +6312,6 @@ export function createCityArchitecture(
     act2RingInnerMat.dispose();
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
-    pastoralWheatGeo.dispose();
-    pastoralWheatMat.dispose();
-    pastoralPlowedGeo.dispose();
-    pastoralPlowedMat.dispose();
-    pastoralStripeGeo.dispose();
-    pastoralStripeMat.dispose();
     pastoralWallGeo.dispose();
     pastoralWallMat.dispose();
     pastoralCypressGeo?.dispose();

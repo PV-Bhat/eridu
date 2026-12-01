@@ -81,7 +81,12 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5176/` in your browser.
+Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/vite.config.ts`; pass `--port 5176` if you prefer an alternate port).
+
+### Clean-Checkout Data & Reproducibility
+
+- **Works out of the box on a fresh clone:** the Observatory launches immediately with interactive Stress Benchmarks (`Synthetic N=37` / `N=100`), and the full tracked score & continuation corpus lives in [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (`98` complete runs, `76` continuations, `22,365` daily points, SHA-256 verified by `npm test` without requiring `runs/`).
+- **Full 3D replays of recorded runs** (including flagship `astra-castle-n20-01`) read exported observer folders from `runs/<run-id>/export/observer/` and `runs/<run-id>/machine_only.json`. The multi-GB `runs/` replay directory is gitignored locally; populate `runs/` from the published benchmark archive or by running simulations locally via `python tools/run_game.py` and `python tools/machine_only.py`.
 
 ### Observatory Controls & Deep Links
 

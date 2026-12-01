@@ -10,6 +10,7 @@ import { programComplexityKpis } from "../src/programs";
 import {
   act2SliderKeyTarget,
   aggregateCityEconomy,
+  applyAfterlifeLoadToPersistedMaps,
   buildBibtexCitation,
   buildDeepLinkUrl,
   buildFindingsCsvRow,
@@ -2428,8 +2429,9 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const neonD120 = computeCausalAct2VisualState(neonSeries, 120, 100);
     expect(neonD120.regime).not.toBe("stalled");
     expect(neonD120.regime).toBe("linear");
+    // R36 strictly prefix-invariant causal stall: Day 155 has only 2 flat days -> NOT stalled yet!
     const neonD155 = computeCausalAct2VisualState(neonSeries, 155, 100);
-    expect(neonD155.regime).toBe("stalled");
+    expect(neonD155.regime).not.toBe("stalled");
     const neonD163 = computeCausalAct2VisualState(neonSeries, 163, 100);
     expect(neonD163.regime).toBe("stalled");
 
@@ -2455,5 +2457,198 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const altD400 = computeCausalAct2VisualState(sAlt, 400, 100);
     expect(altD400.regime).toBe(sAlt.regime);
     expect(altD400.gainRatio).toBe(sAlt.accelRatio);
+  });
+
+  it("ROUND 36 PERFECTION: strict prefix-invariant causal stall on tracked Neon/Terra/Astra corpus runs + persisted HTTP 500/404 continuation failures across run switches & recovery clearing", async () => {
+    const fsSpec = "node:" + "fs";
+    const nodeFs = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (p: URL | string, enc: string) => string;
+    };
+    const corpusDoc = JSON.parse(
+      nodeFs.readFileSync(new URL("../../docs/eridu-v11-corpus.json", import.meta.url), "utf8"),
+    ) as { runs: CorpusRunRecord[] };
+
+    const seriesFromCorpus = (runName: string) => {
+      const rec = corpusDoc.runs.find((r) => r.name === runName);
+      expect(rec?.afterlife).toBeTruthy();
+      const raw: Record<string, number> = {};
+      for (const [d, s] of rec!.afterlife!.series) raw[String(d)] = s;
+      return classifyAfterlifeSeries(
+        runName,
+        { to: rec!.afterlife!.to, series: raw },
+        { expectedD100Score: rec!.score > 0 ? rec!.score : undefined, expectedTargetDay: 400 },
+      )!;
+    };
+    const prefixUpTo = (s: ReturnType<typeof seriesFromCorpus>, maxDay: number) => ({
+      ...s,
+      points: s.points.filter((p) => p.day <= maxDay),
+    });
+
+    // 1. Strict prefix invariance on real tracked Neon D155/D163, Terra D117/D126, and Astra D250/D400!
+    const neon = seriesFromCorpus("neon-castle-n3-01");
+    const terra = seriesFromCorpus("terra-castle-02");
+    const astra = seriesFromCorpus("astra-castle-n20-01");
+    const astraN3 = seriesFromCorpus("astra-castle-n3-02");
+
+    const neon155Full = computeCausalAct2VisualState(neon, 155, 100);
+    expect(neon155Full).toEqual(computeCausalAct2VisualState(prefixUpTo(neon, 155), 155, 100));
+    expect(neon155Full.regime).toBe("decelerating");
+
+    const neon163Full = computeCausalAct2VisualState(neon, 163, 100);
+    expect(neon163Full).toEqual(computeCausalAct2VisualState(prefixUpTo(neon, 163), 163, 100));
+    expect(neon163Full.regime).toBe("stalled");
+
+    const terra117Full = computeCausalAct2VisualState(terra, 117, 100);
+    expect(terra117Full).toEqual(computeCausalAct2VisualState(prefixUpTo(terra, 117), 117, 100));
+    expect(terra117Full.regime).toBe("decelerating");
+
+    const terra126Full = computeCausalAct2VisualState(terra, 126, 100);
+    expect(terra126Full).toEqual(computeCausalAct2VisualState(prefixUpTo(terra, 126), 126, 100));
+    expect(terra126Full.regime).toBe("stalled");
+
+    const astra250Full = computeCausalAct2VisualState(astra, 250, 100);
+    expect(astra250Full).toEqual(computeCausalAct2VisualState(prefixUpTo(astra, 250), 250, 100));
+    expect(astra250Full.regime).toBe("linear");
+
+    const astra400Full = computeCausalAct2VisualState(astra, 400, 100);
+    expect(astra400Full).toEqual(computeCausalAct2VisualState(prefixUpTo(astra, 400), 400, 100));
+    expect(astra400Full.regime).toBe(astra.regime);
+    expect(astra400Full.gainRatio).toBe(astra.accelRatio);
+
+    // 2. Sol P1 #2: Persist observed HTTP 404 & HTTP 500 failures across run switches & clear ONLY on successful Retry!
+    const astraN3Run = enrichRunOption({
+      id: "runs/astra-castle-n3-02/export",
+      name: "astra-castle-n3-02",
+      kind: "real",
+      agents: 3,
+      days: 100,
+      status: "complete",
+      modelId: "gpt-6.2-astra",
+      finalScore: 1_183_411,
+      afterlifeLastDay: astraN3.lastDay,
+      afterlifeLastScore: astraN3.lastScore,
+      afterlifeEarlyGain: astraN3.earlyMeanGain,
+      afterlifeLateGain: astraN3.lateMeanGain,
+      afterlifeAccel: astraN3.accelRatio,
+      afterlifeRegime: astraN3.regime,
+      afterlifeStallVerified: astraN3.stallVerified,
+    });
+    const astraN20Run = enrichRunOption({
+      id: "runs/astra-castle-n20-01/export",
+      name: "astra-castle-n20-01",
+      kind: "real",
+      agents: 20,
+      days: 100,
+      status: "complete",
+      modelId: "gpt-6.2-astra",
+      finalScore: 13_780_860,
+      afterlifeLastDay: astra.lastDay,
+      afterlifeLastScore: astra.lastScore,
+      afterlifeEarlyGain: astra.earlyMeanGain,
+      afterlifeLateGain: astra.lateMeanGain,
+      afterlifeAccel: astra.accelRatio,
+      afterlifeRegime: astra.regime,
+      afterlifeStallVerified: astra.stallVerified,
+    });
+
+    const asFrameAfterlife = (s: ReturnType<typeof seriesFromCorpus>) =>
+      s as unknown as NonNullable<ResearchDayFrame["afterlife"]>;
+    const astraFrame = asFrameAfterlife(astra);
+    const astraN3Frame = asFrameAfterlife(astraN3);
+
+    // Step A: astra-castle-n3-02 returns HTTP 404 ("missing") while catalog advertised continuation -> persisted!
+    let persisted = applyAfterlifeLoadToPersistedMaps(
+      { loaded: { [astraN3Run.name]: astraN3Frame }, unavailable: {} },
+      astraN3Run.name,
+      { status: "missing", series: null },
+      isCatalogAdvertisedContinuation(astraN3Run),
+    );
+    expect(persisted.unavailable[astraN3Run.name]).toEqual({
+      kind: "missing",
+      message: "HTTP 404 continuation missing",
+    });
+    expect(persisted.loaded[astraN3Run.name]).toBeUndefined();
+
+    // Step B: Switch active run to astra-castle-n20-01 (loads HTTP 200 ok) -> astra-castle-n3-02 MUST stay Missing!
+    persisted = applyAfterlifeLoadToPersistedMaps(
+      persisted,
+      astraN20Run.name,
+      { status: "ok", series: astraFrame },
+      isCatalogAdvertisedContinuation(astraN20Run),
+    );
+    expect(persisted.unavailable[astraN3Run.name]?.kind).toBe("missing");
+    expect(persisted.loaded[astraN20Run.name]).toBeTruthy();
+
+    const loadedMapAfterSwitch = new Map(Object.entries(persisted.loaded));
+    const failedMapAfterSwitch = new Map(Object.entries(persisted.unavailable));
+
+    const archN3AfterSwitch = resolveArchiveRunDisplay(
+      astraN3Run,
+      loadedMapAfterSwitch.get(astraN3Run.name),
+      failedMapAfterSwitch.get(astraN3Run.name),
+    );
+    expect(archN3AfterSwitch.loadFailed).toBe(true);
+    expect(archN3AfterSwitch.scoreText).toBe("—");
+    expect(archN3AfterSwitch.badgeLabel).toBe("Missing");
+
+    const fig3AfterSwitch = computeFig3RegimeData([astraN3Run, astraN20Run], loadedMapAfterSwitch, failedMapAfterSwitch);
+    expect(fig3AfterSwitch.plotted.map((p) => p.run.name)).toEqual(["astra-castle-n20-01"]);
+    expect(fig3AfterSwitch.excluded.map((e) => [e.run.name, e.badge])).toEqual([["astra-castle-n3-02", "Missing (404)"]]);
+
+    const csvN3AfterSwitch = buildFindingsCsvRow(
+      astraN3Run,
+      undefined,
+      loadedMapAfterSwitch.get(astraN3Run.name),
+      failedMapAfterSwitch.get(astraN3Run.name),
+    );
+    expect(csvN3AfterSwitch).toContain(",missing_artifact,false,missing_artifact");
+    expect(csvN3AfterSwitch).not.toContain("224058891");
+
+    const provN3AfterSwitch = buildFullProvenanceText({
+      runName: astraN3Run.name,
+      title: "GPT-6.2 Astra · Castle",
+      labName: "OpenAI",
+      rawModel: "gpt-6.2-astra",
+      agents: 3,
+      days: 100,
+      day: 100,
+      score: 1_183_411,
+      day100Score: 1_183_411,
+      afterlifeLastDay: 400,
+      afterlifeLastScore: 224_058_891,
+      afterlifeRegime: "accelerating",
+      afterlifeSeries: loadedMapAfterSwitch.get(astraN3Run.name) ?? null,
+      afterlifeUnavailable: failedMapAfterSwitch.get(astraN3Run.name) ?? null,
+    });
+    expect(provN3AfterSwitch).toContain("Afterlife: Missing (HTTP 404 — endpoint withheld)");
+    expect(provN3AfterSwitch).not.toContain("224,058,891");
+
+    // Step C: Retry succeeds (`status === "ok"`) -> clears persisted failure and restores 224M Accelerating!
+    persisted = applyAfterlifeLoadToPersistedMaps(
+      persisted,
+      astraN3Run.name,
+      { status: "ok", series: astraN3Frame },
+      isCatalogAdvertisedContinuation(astraN3Run),
+    );
+    expect(persisted.unavailable[astraN3Run.name]).toBeUndefined();
+    expect(persisted.loaded[astraN3Run.name]).toBe(astraN3Frame);
+    const archN3Recovered = resolveArchiveRunDisplay(
+      astraN3Run,
+      persisted.loaded[astraN3Run.name],
+      persisted.unavailable[astraN3Run.name],
+    );
+    expect(archN3Recovered.loadFailed).toBe(false);
+    expect(archN3Recovered.scoreText).toBe("224M");
+    expect(archN3Recovered.badgeLabel).toBe("Accelerating");
+
+    // Step D: HTTP 500 error also persists across run switch & clears cleanly on recovery!
+    persisted = applyAfterlifeLoadToPersistedMaps(
+      persisted,
+      astraN3Run.name,
+      { status: "error", series: null, error: "HTTP 500" },
+      true,
+    );
+    expect(persisted.unavailable[astraN3Run.name]).toEqual({ kind: "error", message: "HTTP 500" });
+    expect(persisted.loaded[astraN3Run.name]).toBeUndefined();
   });
 });

@@ -1415,14 +1415,29 @@ export function createObservatoryMaterials(
     envMapIntensity: 0.4,
   });
   const terrainInfoCol = new Color(0xd7dce0);
-  // Warm golden-apricot Mediterranean atmospheric horizon haze (replaces cool grey-beige horizon mist!)
+  // Warm golden-apricot Mediterranean atmospheric horizon haze + Round 36 procedural countryside & era-grade uniforms!
   const horizonHazeUniform = { value: new Color(0xf2d2ad) };
+  const cityRadiusUniform = { value: 132.0 };
+  const eraWarmthUniform = { value: 0.0 };
+  const eraNightUniform = { value: 0.0 };
+  const eraCopperUniform = { value: 0.0 };
+  const eraOvercastUniform = { value: 0.0 };
   meadowTerrainMat.userData.uHorizonHazeCol = horizonHazeUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v7";
+  meadowTerrainMat.userData.uCityRadius = cityRadiusUniform;
+  meadowTerrainMat.userData.uEraWarmth = eraWarmthUniform;
+  meadowTerrainMat.userData.uEraNight = eraNightUniform;
+  meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
+  meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v8";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
     shader.uniforms.uHorizonHazeCol = horizonHazeUniform;
+    shader.uniforms.uCityRadius = cityRadiusUniform;
+    shader.uniforms.uEraWarmth = eraWarmthUniform;
+    shader.uniforms.uEraNight = eraNightUniform;
+    shader.uniforms.uEraCopper = eraCopperUniform;
+    shader.uniforms.uEraOvercast = eraOvercastUniform;
     shader.vertexShader =
       "uniform float uWhiteout;\nvarying vec3 vTerrainWorldPos;\nvarying float vCamDist;\n" +
       shader.vertexShader
@@ -1461,6 +1476,11 @@ export function createObservatoryMaterials(
       `uniform float uWhiteout;
 uniform vec3 uInfoTerCol;
 uniform vec3 uHorizonHazeCol;
+uniform float uCityRadius;
+uniform float uEraWarmth;
+uniform float uEraNight;
+uniform float uEraCopper;
+uniform float uEraOvercast;
 varying vec3 vTerrainWorldPos;
 varying float vCamDist;
 float eriduHash21(vec2 p) {
@@ -1555,8 +1575,88 @@ float eriduFbm3(vec2 p) {
 
           vec3 finalTint = mix(hillTint, painterlyTint, meadowZone);
           vec3 litBase = diffuseColor.rgb * finalTint;
-          // Warm apricot-gold atmospheric horizon haze blends distant mountains seamlessly into Mediterranean sky!
-          float horizonDist = smoothstep(290.0, 1080.0, length(tp));
+
+          // Round 36 (Opus P1): Sweeping Seamless Mediterranean Agricultural Countryside Tapestry directly on valley terrain (+0 draw calls, ZERO box slabs!)
+          float radialDist = length(tp);
+          float agroRadial = smoothstep(uCityRadius - 6.0, uCityRadius + 24.0, radialDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
+          float agroElev = 1.0 - smoothstep(3.5, 13.5, max(0.0, vTerrainWorldPos.y));
+          float estateCluster = smoothstep(0.22, 0.54, eriduFbm3(tp * 0.0044 + vec2(-3.1, 7.4)));
+          float agroMask = agroRadial * agroElev * (0.50 + 0.50 * estateCluster) * (1.0 - uWhiteout);
+          if (agroMask > 0.005) {
+            // Hand-surveyed ~18deg rotated field grid with gentle organic curvature & natural 2-way parcel subdivision
+            vec2 fWarp = vec2(
+              eriduFbm3(tp * 0.0036 + vec2(4.2, -2.7)) - 0.5,
+              eriduFbm3(tp * 0.0036 + vec2(-6.5, 5.1)) - 0.5
+            ) * 14.0;
+            vec2 rotP = mat2(0.951, -0.309, 0.309, 0.951) * (tp + fWarp);
+            vec2 gridScale = vec2(66.0, 50.0);
+            vec2 pCell = floor(rotP / gridScale);
+            vec2 pLocal = fract(rotP / gridScale);
+            float splitRoll = eriduHash21(pCell + vec2(11.7, 3.3));
+            vec2 subId = pCell * 2.0;
+            vec2 subUv = pLocal;
+            float longAxisX = 1.0;
+            if (splitRoll < 0.35) {
+              float halfX = step(0.5, pLocal.x);
+              subId.x += halfX;
+              subUv.x = fract(pLocal.x * 2.0);
+              longAxisX = 0.0;
+            } else if (splitRoll < 0.70) {
+              float halfY = step(0.5, pLocal.y);
+              subId.y += halfY;
+              subUv.y = fract(pLocal.y * 2.0);
+              longAxisX = 1.0;
+            }
+            float cropRoll = eriduHash21(subId * 1.37 + vec2(4.1, -7.3));
+            float shadeRoll = eriduHash21(subId * 2.11 + vec2(-9.4, 5.8));
+            // Exact linear-space Mediterranean palette (golden harvest wheat, warm terracotta-ochre plowed earth, olive-sage orchards & pastures!)
+            vec3 wheatCol = mix(vec3(0.54, 0.36, 0.068), vec3(0.68, 0.48, 0.115), shadeRoll);
+            vec3 plowedCol = mix(vec3(0.28, 0.135, 0.044), vec3(0.38, 0.195, 0.068), shadeRoll);
+            vec3 orchardCol = mix(vec3(0.095, 0.185, 0.038), vec3(0.145, 0.245, 0.054), shadeRoll);
+            vec3 pastureCol = mix(vec3(0.165, 0.275, 0.062), vec3(0.225, 0.315, 0.075), shadeRoll);
+            vec3 fieldCol = cropRoll < 0.36 ? wheatCol : (cropRoll < 0.62 ? plowedCol : (cropRoll < 0.84 ? orchardCol : pastureCol));
+            // Anti-aliased harvest-row / furrow striping & planted olive-tree canopy stipple
+            float stripeFade = 1.0 - smoothstep(260.0, 560.0, vCamDist);
+            float furrowCoord = mix(subUv.x, subUv.y, longAxisX);
+            float furrowWave = sin(furrowCoord * 44.0) * 0.5 + 0.5;
+            if (cropRoll < 0.62) {
+              float amp = (cropRoll < 0.36 ? 0.11 : 0.15) * stripeFade;
+              fieldCol *= (1.0 - amp) + (2.0 * amp) * furrowWave;
+            } else if (cropRoll < 0.84) {
+              float treeDot = (sin(subUv.x * 26.0) * 0.5 + 0.5) * (sin(subUv.y * 26.0) * 0.5 + 0.5);
+              fieldCol *= 0.88 + 0.24 * treeDot * stripeFade;
+            }
+            // Subtle sunlit cloud/soil variation across parcels so no two fields look flat
+            fieldCol *= 0.90 + 0.20 * fbmBroad;
+            // Crisp thin cypress hedgerow & dry-stone border separating adjacent fields
+            float edgeDist = min(min(subUv.x, 1.0 - subUv.x), min(subUv.y, 1.0 - subUv.y));
+            float borderMask = 1.0 - smoothstep(0.016, 0.048, edgeDist);
+            vec3 hedgeCol = mix(vec3(0.048, 0.072, 0.022), vec3(0.24, 0.20, 0.13), step(0.65, shadeRoll));
+            fieldCol = mix(fieldCol, hedgeCol, borderMask * 0.78);
+            litBase = mix(litBase, fieldCol, agroMask * 0.86);
+          }
+
+          // Round 36 (Opus P2 + Sol Visual Note): Era atmosphere grading on valley & far-field terrain!
+          // 1. D250 Golden-Hour Sunset warmth (eliminates far-field olive cast -> warm golden-apricot everywhere!)
+          if (uEraWarmth > 0.001) {
+            litBase *= mix(vec3(1.0), vec3(1.30, 0.86, 0.56), uEraWarmth * 0.78);
+          }
+          // 2. Decelerating warm copper-ochre steady dusk
+          if (uEraCopper > 0.001) {
+            litBase *= mix(vec3(1.0), vec3(1.12, 0.92, 0.74), uEraCopper * 0.58);
+          }
+          // 3. Stalled subdued overcast cool-twilight (immediate standstill mood at Neon D163!)
+          if (uEraOvercast > 0.001) {
+            float lumaO = dot(litBase, vec3(0.299, 0.587, 0.114));
+            litBase = mix(litBase, vec3(lumaO) * vec3(0.66, 0.74, 0.88), uEraOvercast * 0.56);
+          }
+          // 4. D400 TRUE Cities: Skylines After Dark midnight sapphire-indigo darkening (~48% darker terrain -> conduits/rings pop!)
+          if (uEraNight > 0.001) {
+            litBase *= mix(vec3(1.0), vec3(0.30, 0.40, 0.62), uEraNight * 0.90);
+          }
+
+          // Warm apricot-gold / sapphire-night atmospheric horizon haze blends distant mountains seamlessly into sky!
+          float horizonDist = smoothstep(290.0, 1080.0, radialDist);
           float lowHorizonMask = 1.0 - smoothstep(45.0, 185.0, vTerrainWorldPos.y);
           float hazeT = horizonDist * (0.42 + 0.42 * lowHorizonMask) * (1.0 - uWhiteout);
           litBase = mix(litBase, uHorizonHazeCol, clamp(hazeT, 0.0, 0.78));

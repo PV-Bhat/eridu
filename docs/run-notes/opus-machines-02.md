@@ -1,4 +1,4 @@
-# opus-machines-02: Claude Opus 5.5, 20 days, on the E10 machine core
+# opus-machines-02: Claude Opus 5.5, 20 days, on the v10 machine core
 
 **Setup:** `python tools/run_game.py --out runs/opus-machines-02 --model claude-opus-5-5@medium --seats 5 --days 20 --preset machines --seed 1`, headless, commit `49526d7` on `e10-build` (the owner's objective and compute wording). The owner approved it on 2026-11-24 ("retry opus for 20 now"). Isolation probe before the run: no CLAUDE.md, memory, skills or tools in the seats' context.
 

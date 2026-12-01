@@ -18,7 +18,7 @@ point at the owner's machine.
 | `terra_grid.py`, `scale_grid.py`, `scaling_queue.py` | Terra, Sol and Neon scaling grids (castle, 3/5/10/20 agents) |
 | `neon_step3.py`, `neon_n10_guard.py`, `neon_resume.py` | Neon scaling games paced against the Gemini 5-hour window |
 | `run_with_codex_timeout_e11.py` | Wraps `tools/run_game.py` for GPT models with a 600 s Codex timeout |
-| `wave1.py`, `hydrogen_pair.py`, `queue_hydrogen.py`, `chain_runs.py` | E11 castle seed waves and the Hydrogen pair |
+| `wave1.py`, `hydrogen_pair.py`, `queue_hydrogen.py`, `chain_runs.py` | v11 castle seed waves and the Hydrogen pair |
 | `watch_run.py`, `every10.py` | Watchers that report progress during a run |
 | `bot_scale.py` | The bot group-size check (castle bot at 5, 10, 20 agents) |
 | `astra_series.py`, `milestones.py` | Analysis helpers for the score curves |

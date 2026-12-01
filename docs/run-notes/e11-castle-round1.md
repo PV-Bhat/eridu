@@ -1,4 +1,4 @@
-# E11 round 1: the castle preset (program steps, castle levels 2 and 3, wine, library, monuments)
+# v11 round 1: the castle preset (program steps, castle levels 2 and 3, wine, library, monuments)
 
 **Setup:** five games on `e11-build` at `dfae87a`, preset `castle` (guild halls plus everything in
 `docs/e11-spec.md`), 5 agents, seed 1, medium effort, headless. The owner approved the list on 2026-11-26 ("Yes, run

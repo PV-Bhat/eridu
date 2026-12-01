@@ -15,7 +15,7 @@ interesting." Does a stronger model move the peak past 10, or does the game cap 
 
 | Game | Agents | Seed | Status |
 |---|---|---|---|
-| astra-castle-01 | 5 | 1 | done 2026-11-26 (E11 round 1), reused as the 5-agent point |
+| astra-castle-01 | 5 | 1 | done 2026-11-26 (v11 round 1), reused as the 5-agent point |
 | astra-castle-02 | 5 | 2 | done 2026-11-26, reused |
 | astra-castle-n10-01 | 10 | 1 | started 20:53 (the measuring game) |
 | astra-castle-n3-01 | 3 | 1 | next (moved ahead of n20-01, 21:29) |

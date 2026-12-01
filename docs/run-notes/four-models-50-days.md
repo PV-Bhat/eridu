@@ -39,5 +39,5 @@ Same setup for all: 5 agents, 50 days, thrift at price 1, seed 1, the E8 manual,
 ## What this says about the research question
 
 - The two leaders saved compute in opposite ways: Neon by sleeping and keeping quiet, Sol by sleeping plus a little automation. Astra automated the most but saved nothing, because its policies could only give fixed gifts while selling, delivering and building still needed a wake.
-- No model raised its effort, and none built a machine that runs the economy: today's policies cannot carry that (they cannot build, deliver, sell or compute amounts). Proposal E10 (`docs/proposals/economic-machines.md`) gives policies that power, per the owner's intent; these four runs are the baseline it should beat.
+- No model raised its effort, and none built a machine that runs the economy: today's policies cannot carry that (they cannot build, deliver, sell or compute amounts). Proposal v10 (`docs/proposals/economic-machines.md`) gives policies that power, per the owner's intent; these four runs are the baseline it should beat.
 - One game per model on one seed: the order of Neon, Sol and Astra (within 15 % of each other) is not established; Hydrogen's gap is large.

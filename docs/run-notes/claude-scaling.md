@@ -23,13 +23,16 @@ changes play at 3 or more agents. Every game reached day 100 and passed the audi
 | fable-castle-01 | 5 | 32,109 | 6,421 | 119 | 129,184 | 13.69 | 2,345 |
 | fable-castle-02 | 5 | 30,739 | 6,147 | 194 | 187,269 | 22.18 | 1,386 |
 | fable-castle-n10-01 | 10 | 61,134 | 6,113 | 274 | 229,928 | 26.73 | 2,287 |
+| fable-castle-n10-02 | 10 | 67,540 | 6,754 | 274 | 249,137 | 30.69 | 2,201 |
+| fable-castle-n20-01 | 20 | 110,585 | 5,529 | 462 | 406,595 | 48.52 | 2,279 |
 
 Cost is the CLI's own cost_usd per call (cache reads included), the best compute measure for Claude games.
 
 **Opus loses score per agent as the group grows**, on both seeds: about 3.0k (3 agents), 1.6k (5), 1.5k (10) and
 1.0k (20). All of it is far below the StewardCastle bot (about 10.7k per agent). Opus wakes rarely (83-287 wakes for
-300-2,000 agent-days) and writes short replies. Fable holds about 6.1k per agent from 5 to 10 agents; its two
-3-agent seeds differ 3x.
+300-2,000 agent-days) and writes short replies. Fable holds about 6.1-6.8k per agent from 5 to 10 agents and
+5.5k at 20 (one seed); its two 3-agent seeds differ 3x. Fable's score per dollar is flat across sizes (about
+2,200-2,300 from 5 to 20 agents, seed 1).
 
 ## Isolated cities (Sebastian Loeschcke's proposal)
 
@@ -51,3 +54,10 @@ for five solo cities against 53,725 for one 5-agent city.
 **Inequalities that remain:** five solo cities get 5 open castle orders, the shared city 2 (`ceil(N / 3)`); the solo
 manual still describes other agents. The shared 5-agent games are 2 seeds; more seeds and another model (Astra,
 which builds every monument in shared cities) are needed before calling this a property of swarms rather than of Opus.
+
+## Usage
+
+Weekly Claude usage went from 69% to 95% over the four phases (Fable bucket 40% to 80%). Measured per agent-game:
+Fable about 0.5% of the week and 2.7% of a 5-hour window, Opus about 0.05% and 0.4%. The 5-hour window, not the
+week, set the pace: phase 2 used 48% of one window, so the Fable 10- and 20-agent games waited for the 03:50 reset.
+The 20-agent Fable game seed 2 was not run (it would have passed the weekly limit).

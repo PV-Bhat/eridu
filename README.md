@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/eridu-hero-banner.jpg" alt="Project ERiDU v11 Mediterranean-Sumerpunk Observatory" width="100%" />
+  <img src="docs/assets/eridu-hero-banner.jpg" alt="Project ERiDU v11 Mediterranean 3D Civilization Observatory" width="100%" />
 </p>
 
 ---
@@ -73,7 +73,7 @@ Across **76** evaluated machines (`tools/machine_only.py`), post-agent economies
 
 ## Launch the 3D Observatory
 
-The flagship **ERiDU v11 Observatory** renders every exported run as a living Mediterranean-Sumerpunk 3D city using 100% original procedural Three.js geometry (`viewer/src/prototype/`), exact integer wealth parity (`Score = Gross Wealth − Start Wealth`, with `Compute Surplus` tracked alongside under `value_first`), an MMORPG-style Agent Character Card, a **Two-Act Replay Timeline (`Agents 1–100` | `Machine 100–400`)**, a **Simulation Archive** run chooser, and an interactive **`Findings`** research panel.
+The flagship **ERiDU v11 Observatory** renders every exported run as a living Mediterranean 3D city using 100% original procedural Three.js geometry (`viewer/src/prototype/`), exact integer wealth parity (`Score = Gross Wealth − Start Wealth`, with `Compute Surplus` tracked alongside under `value_first`), an MMORPG-style Agent Character Card, a **Two-Act Replay Timeline (`Agents 1–100` | `Machine 100–400`)**, a **Simulation Archive** run chooser, and an interactive **`Findings`** research panel.
 
 ```bash
 cd viewer
@@ -83,9 +83,9 @@ npm run dev
 
 Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/vite.config.ts`; pass `--port 5176` if you prefer an alternate port).
 
-### Clean-Checkout Data & Reproducibility
+### Clean-Checkout Data, Static Hosting & Reproducibility
 
-- **Works out of the box on a fresh clone:** the Observatory launches immediately with interactive Stress Benchmarks (`Synthetic N=37` / `N=100`), and the full tracked score & continuation corpus lives in [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (`98` complete runs, `76` continuations, `22,365` daily points, SHA-256 verified by `npm test` without requiring `runs/`).
+- **Works out of the box on a fresh clone (and plain static hosting):** both `npm run dev` and static `dist/` builds (`npm run build`, which emits `dist/runs.json` and `dist/corpus/eridu-v11-corpus.json`) launch immediately with interactive Stress Benchmarks (`Synthetic N=37` / `N=100`) and hydrate the complete tracked benchmark corpus in [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (`98` complete runs, `76` continuations, `22,365` daily points, SHA-256 verified by `npm test` without requiring `runs/`) directly into **Findings** (`F`) and CSV/JSON/BibTeX exports.
 - **Full 3D replays of recorded runs** (including flagship `astra-castle-n20-01`) read exported observer folders from `runs/<run-id>/export/observer/` and `runs/<run-id>/machine_only.json`. The multi-GB `runs/` replay directory is gitignored locally; populate `runs/` from the published benchmark archive or by running simulations locally via `python tools/run_game.py` and `python tools/machine_only.py`.
 
 ### Observatory Controls & Deep Links
@@ -104,16 +104,22 @@ Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/
 ## Running Simulations & Verification
 
 ```bash
-# Run Python simulation test suite
-python -m pytest -q tests
+# Install the Python engine package & test dependencies (Python 3.11+)
+pip install -e ".[dev]"
 
-# Run an ERiDU v11 simulation
+# Run the full Python simulation test suite (780+ tests)
+pytest -q
+
+# Run the zero-API-key end-to-end smoke test (play -> audit -> export -> machine_only)
+python tools/smoke_test.py
+
+# Run an ERiDU v11 simulation with an LLM backend
 python tools/run_game.py --help
 
 # Evaluate post-agent autonomous economic machines (Days 100 -> 400, 0 LLM calls)
 python tools/machine_only.py --help
 
-# Typecheck, test, and build the 3D Observatory
+# Typecheck, test (runs cleanly on fresh clones without runs/), and build the 3D Observatory
 cd viewer
 npm run typecheck
 npx vitest run --maxWorkers=1
@@ -126,19 +132,25 @@ npm run build
 
 | Path | Description |
 |---|---|
-| `eridu/` | Deterministic settlement economy engine, policy VM (`if`/`for`/`while`/`let`/`try`), wake transport, model backends, and audit journal. |
-| `viewer/` | Flagship **ERiDU v11** 3D Civilization Observatory (React + Three.js + Vite). `viewer/src/prototype/` uses 100% original procedural 3D assets. |
-| `tools/` | Simulation runners (`run_game.py`), post-agent machine evaluator (`machine_only.py`), live exporter (`live_export.py`), and analysis scripts (`scaling_plot.py`, `score_curves.py`). |
+| `eridu/` | Deterministic settlement economy engine, E-10 policy VM (`if`/`for`/`while`/`let`/`try`), wake transport, model backends, and audit journal. |
+| `viewer/` | Flagship **ERiDU v11** 3D Civilization Observatory (Preact + Three.js + Vite). `viewer/src/prototype/` uses 100% original procedural 3D assets. |
+| `tools/` | Simulation runners (`run_game.py`), offline end-to-end smoke test (`smoke_test.py`), post-agent machine evaluator (`machine_only.py`), live exporter (`live_export.py`), and analysis scripts (`scaling_plot.py`, `score_curves.py`). |
 | `docs/` | Specifications (`e11-spec.md`, `economy-spec.md`), design logs, `research-journal.md`, per-model scaling notes, and [`eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (versioned 98-run / 76-continuation full-series corpus with canonical SHA-256 verification). |
-| `tests/` | Engine, policy language, determinism audit, transport, and backend test suite. |
+| `tests/` | Engine, E-10 policy language, determinism audit, transport, and backend test suite (`pytest -q`). |
 | `schemas/` | JSON schemas for exported run manifests and daily snapshots. |
-| `PROVENANCE.md` | Code provenance and third-party asset licensing notes (including legacy `?classic=1` KayKit attribution). |
+| `PROVENANCE.md` | Code provenance, procedural asset details, and third-party asset licensing notes (including legacy `?classic=1` KayKit attribution). |
 
 ---
 
+## Contributing, Security & License
+
+- **Contributing & Engine Fingerprint Policy:** See [`CONTRIBUTING.md`](CONTRIBUTING.md) (including why `eridu/_SOURCES` files stay frozen to preserve exact `rules_sha256` audit reproducibility).
+- **Security & Data Privacy:** See [`SECURITY.md`](SECURITY.md) for the `viewer/data-guard.js` privacy allowlist (`observer/` vs `private/`).
+- **License:** Released under the [MIT License](LICENSE). Third-party asset notices are listed in [`PROVENANCE.md`](PROVENANCE.md).
+
 ## Citation
 
-If you reference Project ERiDU v11 or its multi-agent autonomous machine benchmark in research or writing:
+Machine-readable citation metadata are included in [`CITATION.cff`](CITATION.cff). If you reference Project ERiDU v11 or its multi-agent autonomous machine benchmark in research or writing:
 
 ```bibtex
 @misc{bhat2026eridu,

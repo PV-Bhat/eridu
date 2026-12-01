@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-engine:
+    name: Python Engine & Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python package and test dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Run ERiDU engine test suite
+        run: pytest -q
+      - name: Run end-to-end offline game, audit, export & machine smoke test
+        run: python tools/smoke_test.py
+
+  observatory-viewer:
+    name: 3D Observatory Viewer (Fresh-Clone & Static Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: viewer/package-lock.json
+      - name: Install viewer dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Run Vitest suite (fresh clone without runs/)
+        run: npx vitest run --maxWorkers=1
+      - name: Production build & static corpus artifact check
+        run: |
+          npm run build
+          test -f dist/runs.json
+          test -f dist/corpus/eridu-v11-corpus.json

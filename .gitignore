@@ -8,3 +8,6 @@ REVIEW_BRIEF.md
 PROPOSAL_BRIEF.md
 review-media/
 viewer/fixtures/scale-run/
+*.egg-info/
+*_REVIEW_LOG.txt
+

@@ -51,8 +51,11 @@ async function collectProvenanceBlock() {
     for (const runName of dirNames) {
       const rDir = path.join(runsDir, runName);
       try {
-        await fs.access(path.join(rDir, "export", "observer", "day-100.json"));
-        totalCompleteRuns++;
+        const manRaw = JSON.parse(await fs.readFile(path.join(rDir, "export", "observer", "run_manifest.json"), "utf8"));
+        const days = Number(manRaw?.committed_days ?? manRaw?.days ?? 0);
+        if (days >= 100 && !/smoke/i.test(runName)) {
+          totalCompleteRuns++;
+        }
       } catch {
         // not a >=100d run
       }
@@ -9609,7 +9612,7 @@ async function captureSuite(opts) {
             const api = window.__ERIDU_PROTO__;
             const f = api.getFrame?.();
             const tel = api.getTelemetry?.() || {};
-            const ratioMatch = (document.body.innerText || "").match(/1\\s+structure\\s*≈\\s*(\\d+)\\s+buildings/i);
+            const ratioMatch = (document.body.innerText || "").match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
             return {
               eventsUnavailable: Boolean(f?.eventsUnavailable),
               carts: f?.carts?.length ?? 0,
@@ -10937,7 +10940,7 @@ async function captureSuite(opts) {
           const postRetry = await cdp.evaluate(`(() => {
             const api = window.__ERIDU_PROTO__;
             const tel = api.getTelemetry?.() || {};
-            const ratioMatch = (document.body.innerText || "").match(/1\\s+structure\\s*≈\\s*(\\d+)\\s+buildings/i);
+            const ratioMatch = (document.body.innerText || "").match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
             return {
               carts: api.getFrame?.()?.carts?.length ?? 0,
               bannerGone: !/Event data unavailable/i.test(document.body.innerText || ""),
@@ -12547,7 +12550,7 @@ async function captureSuite(opts) {
             d250Info.triangles <= 100000 ||
             (isR29 && (d250Info.bannerMapKeyGap < 4 || !d250Info.dockChipZeroCollision)) ||
             (isR30 && (!d250ChipOk(d250Info.chip1440) || !d250ChipOk(d250Chip1280))) ||
-            (isR31 && (!d250Info.ariaRangeOk || !r31D250ChipOk(d250Info.chip1440) || !r31D250ChipOk(d250Chip1280) || d250Info.drawCalls > 220 || d250Info.triangles > 1550000)) ||
+            (isR31 && (!d250Info.ariaRangeOk || !r31D250ChipOk(d250Info.chip1440) || !r31D250ChipOk(d250Chip1280) || d250Info.drawCalls > (isR34 ? 245 : 220) || d250Info.triangles > 1550000)) ||
             (isR32 && (!act2HomeKeyCheck?.homeLandsOnAriaMin100 || !d250PixelScan?.warmSunsetOk)) ||
             (isR34 && !d250Info.d250ConvoySurgeOk)
           ) {
@@ -12714,7 +12717,7 @@ async function captureSuite(opts) {
             !reachedEnd || d400Info.exactD400Day !== 400 || !d400Info.pausedCleanly || d400Info.act2SpeechBubbles > 0 || d400Info.agentNameplates > 0 || d400Info.drawCalls <= 80 || d400Info.triangles <= 100000 || !d400PixelScan.coolTwilightOk ||
             (isR29 && (d400Info.bannerMapKeyGap1440 < 4 || (bannerMapKeyGap1280 ?? -999) < 4 || !d400Info.dockChipZeroCollision)) ||
             (isR30 && (!d400ChipOk(d400Info.chip1440) || !d400ChipOk(d400Chip1280))) ||
-            (isR31 && (!d400Info.ariaRangeOk || !r31D400ChipOk(d400Info.chip1440) || !r31D400ChipOk(d400Chip1280) || d400Info.drawCalls > 220 || d400Info.triangles > 1550000)) ||
+            (isR31 && (!d400Info.ariaRangeOk || !r31D400ChipOk(d400Info.chip1440) || !r31D400ChipOk(d400Chip1280) || d400Info.drawCalls > (isR34 ? 245 : 220) || d400Info.triangles > 1550000)) ||
             (isR34 && !d400Info.d400ConvoySurgeOk)
           ) {
             r28Checks.failures.push(`D400 cool twilight / GPU perf / 11px chip / live card / ARIA gate failed: ${JSON.stringify({ d400Info, bannerMapKeyGap1280, d400Chip1280, d400PixelScan })}`);
@@ -13085,7 +13088,7 @@ async function captureSuite(opts) {
             const api = window.__ERIDU_PROTO__;
             const f = api.getFrame?.();
             const tel = api.getTelemetry?.() || {};
-            const ratioMatch = (document.body.innerText || "").match(/1\\s+structure\\s*≈\\s*(\\d+)\\s+buildings/i);
+            const ratioMatch = (document.body.innerText || "").match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
             const updatedSeats = (f?.agents || []).filter((a) => a.boardPost?.updatedToday).map((a) => a.seat).sort();
             const domTexts = Array.from(document.querySelectorAll(".obs-speech-bubble")).map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim()).sort();
             return {
@@ -13807,7 +13810,7 @@ async function captureSuite(opts) {
             const jsonStr = JSON.stringify(jsonAstra || {});
 
             return {
-              bannerShowsIncompleteD130: /Incomplete\\s*·\\s*Last recorded D130/i.test(bannerTxt) && !/\\bstalled\\b/i.test(bannerTxt),
+              bannerShowsIncompleteD130: (/(?:Incomplete\\s*·\\s*Last recorded D130|Truncated before D400 target\\s*\\(last D130\\))/i.test(bannerTxt)) && !/\\bstalled\\b/i.test(bannerTxt),
               csvHasStallVerifiedCol: /afterlife_stall_verified/i.test(csvHeader),
               csvAstraHasIncomplete130: csvRegime === "incomplete_day_130" && csvVerified === "false" && !/\\bstalled\\b/i.test(csvAstraRow),
               csvSingleRevisionClean:

@@ -412,6 +412,28 @@ export function formatRegimeBadge(
   return { label: "—", cls: "reg-none" };
 }
 
+/** Unified Figure 2 tooltip + legend status formatter honoring declining vs flat verified early stops (`Reversal D140` vs `Stalled D163`). */
+export function formatFig2SeriesStatus(
+  series: Pick<AfterlifeSeries, "regime" | "stallVerified" | "lastDay" | "targetDay" | "multToEnd">,
+): { effRegime: AfterlifeRegime; tooltipRegimeLabel: string; legendLabel: string; isVerifiedStall: boolean; isIncomplete: boolean } {
+  const isVerifiedStall = series.stallVerified === true;
+  const isIncomplete = !isVerifiedStall && (series.regime === "incomplete" || series.lastDay < series.targetDay);
+  const effRegime: AfterlifeRegime = isVerifiedStall
+    ? series.regime === "reversal"
+      ? "reversal"
+      : "stalled"
+    : isIncomplete || series.regime === "stalled"
+      ? "incomplete"
+      : series.regime;
+  const tooltipRegimeLabel = formatRegimeBadge(effRegime, series.lastDay).label;
+  const legendLabel = isVerifiedStall
+    ? tooltipRegimeLabel
+    : isIncomplete
+      ? `Incomplete · Last recorded D${series.lastDay}`
+      : `${series.multToEnd.toFixed(1)}×`;
+  return { effRegime, tooltipRegimeLabel, legendLabel, isVerifiedStall, isIncomplete };
+}
+
 export type AfterlifeLoadState =
   | { status: "idle"; series: null; error?: undefined }
   | { status: "loading"; series: null; error?: undefined }
@@ -4839,15 +4861,9 @@ function FindingsModal({
                       const lastPt = sampled[sampled.length - 1];
                       const lx = lastPt ? f2X(lastPt.day) : f2X(400);
                       const ly = lastPt ? f2Y(fig2Indexed ? lastPt.score / base : lastPt.score) : PT;
-                      const isVerifiedStall = series.stallVerified === true;
-                      const isIncomplete = !isVerifiedStall && (series.regime === "incomplete" || series.lastDay < series.targetDay);
-                      const effRegime: AfterlifeRegime = isVerifiedStall
-                        ? "stalled"
-                        : series.regime === "stalled"
-                          ? "incomplete"
-                          : series.regime;
+                      const { isVerifiedStall, isIncomplete, tooltipRegimeLabel } = formatFig2SeriesStatus(series);
                       const tipTitle = `${run.modelName} (${run.name})`;
-                      const tipDetail = `D100 ${fmtStat(series.d100Score)} → D${series.lastDay} ${fmtStat(series.lastScore)} (${series.multToEnd.toFixed(1)}× · ${formatRegimeBadge(effRegime, series.lastDay).label})`;
+                      const tipDetail = `D100 ${fmtStat(series.d100Score)} → D${series.lastDay} ${fmtStat(series.lastScore)} (${series.multToEnd.toFixed(1)}× · ${tooltipRegimeLabel})`;
                       const probe = `${run.modelName} ${run.modelShort}`.toLowerCase();
                       const isInkling2M = /inkling.*mini|\b2m\b/.test(probe);
                       const isInkling2S = /inkling.*small|\b2s\b/.test(probe);
@@ -5124,13 +5140,7 @@ function FindingsModal({
                               />
                             </svg>
                             <span>{run.modelShort} ({run.agents} ag)</span>
-                            <em>
-                              {isVerifiedStall
-                                ? `Stalled D${series.lastDay}`
-                                : isIncomplete
-                                  ? `Incomplete · Last recorded D${series.lastDay}`
-                                  : `${series.multToEnd.toFixed(1)}×`}
-                            </em>
+                            <em>{formatFig2SeriesStatus(series).legendLabel}</em>
                           </button>
                         );
                       })}
@@ -8479,10 +8489,17 @@ export function PrototypeApp() {
         setCatalogError(null);
         const resolved = resolveInitialSource(list, stateRef.current.sourceId);
         const searchHasDay = new URLSearchParams(location.search).has("day");
+        if (resolved.corpusOnlyRunName) {
+          setLoadError(null);
+          setAfterlifeDay(null);
+          setCorpusNotice(
+            `Recorded 3D replay requires local runs/${resolved.corpusOnlyRunName}/ — showing benchmark metrics from tracked corpus`,
+          );
+        }
         setState((prev) => ({
           ...prev,
           sourceId: resolved.sourceId,
-          day: searchHasDay ? prev.day : resolved.defaultDay,
+          day: resolved.corpusOnlyRunName ? resolved.defaultDay : (searchHasDay ? prev.day : resolved.defaultDay),
         }));
       })
       .catch((err) => {

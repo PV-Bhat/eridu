@@ -29,12 +29,15 @@ import {
 } from "three";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
 import {
+  computePavedJunctionCircles,
   isInRiver,
+  obbIntersectsCircle,
   obbsOverlap,
   riverCenterX,
   riverHalfWidth,
   segmentToOBB,
   townLocalToWorld,
+  type CastleForumBounds,
   type CityRoadGraph,
   type OBB2D,
   type ZoneParcel,
@@ -1628,18 +1631,19 @@ function buildRiverAndQuayGeometries(): {
 }
 
 /**
- * Custom Curved-West *Caesar IV* Imperial Civic Forum Terrace Geometry:
- *   - Follows the exact curved East Riverfront Boulevard (`eastPromX(z) + 2.4`) on the West,
- *     and aligns crisply with the orthogonal avenues on North (`-23.4`), South (`+15.0`), & East (`+26.8`).
- *   - Guarantees ZERO road or curb overlap around the Castle Imperial Forum!
+ * Dynamic Inland *Caesar IV* Imperial Civic Forum Terrace Geometry:
+ *   - Dynamically frames ANY seeded inland 2×2 Castle Forum (`graph.castleForum`) with a crisp `3.6u`
+ *     setback from all 4 orthogonal perimeter avenues (clearing even `5.0u` highways + curbs + junction fillets!).
+ *   - Guarantees ZERO road or curved-curb overlap around the Sovereign Castle Forum!
  */
-function buildCastleForumGeometry(): BufferGeometry {
-  const zMin = -23.4;
-  const zMax = 15.0;
-  const xEast = 26.8;
+function buildCastleForumGeometry(forum?: CastleForumBounds): BufferGeometry {
+  const inset = 3.6;
+  const xMin = (forum ? forum.minX : 29.0) + inset;
+  const xMax = (forum ? forum.maxX : 81.0) - inset;
+  const zMin = (forum ? forum.minZ : -48.0) + inset;
+  const zMax = (forum ? forum.maxZ : -4.0) - inset;
   const topY = 0.085;
   const botY = -0.02;
-  const segs = 20;
   const pos: number[] = [];
   const norm: number[] = [];
   const uv: number[] = [];
@@ -1655,24 +1659,23 @@ function buildCastleForumGeometry(): BufferGeometry {
     uv.push(au, av, bu, bv, cu, cv);
   };
 
-  const westX = (z: number) => Math.max(-4.5, riverCenterX(z) + riverHalfWidth(z) + 11.5 + 2.45);
   const uvScale = 0.22;
+  // Top paved terrace (+Y upward winding)
+  pushTri(xMin, topY, zMin, xMin * uvScale, zMin * uvScale, xMin, topY, zMax, xMin * uvScale, zMax * uvScale, xMax, topY, zMax, xMax * uvScale, zMax * uvScale, 0, 1, 0);
+  pushTri(xMin, topY, zMin, xMin * uvScale, zMin * uvScale, xMax, topY, zMax, xMax * uvScale, zMax * uvScale, xMax, topY, zMin, xMax * uvScale, zMin * uvScale, 0, 1, 0);
+  // West edge curb skirt (-X)
+  pushTri(xMin, botY, zMin, zMin * uvScale, 0, xMin, topY, zMax, zMax * uvScale, 1, xMin, botY, zMax, zMax * uvScale, 0, -1, 0, 0);
+  pushTri(xMin, botY, zMin, zMin * uvScale, 0, xMin, topY, zMin, zMin * uvScale, 1, xMin, topY, zMax, zMax * uvScale, 1, -1, 0, 0);
+  // East edge curb skirt (+X)
+  pushTri(xMax, botY, zMin, zMin * uvScale, 0, xMax, botY, zMax, zMax * uvScale, 0, xMax, topY, zMax, zMax * uvScale, 1, 1, 0, 0);
+  pushTri(xMax, botY, zMin, zMin * uvScale, 0, xMax, topY, zMax, zMax * uvScale, 1, xMax, topY, zMin, zMin * uvScale, 1, 1, 0, 0);
+  // North edge curb skirt (-Z)
+  pushTri(xMin, botY, zMin, xMin * uvScale, 0, xMax, botY, zMin, xMax * uvScale, 0, xMax, topY, zMin, xMax * uvScale, 1, 0, 0, -1);
+  pushTri(xMin, botY, zMin, xMin * uvScale, 0, xMax, topY, zMin, xMax * uvScale, 1, xMin, topY, zMin, xMin * uvScale, 1, 0, 0, -1);
+  // South edge curb skirt (+Z)
+  pushTri(xMin, botY, zMax, xMin * uvScale, 0, xMax, topY, zMax, xMax * uvScale, 1, xMax, botY, zMax, xMax * uvScale, 0, 0, 0, 1);
+  pushTri(xMin, botY, zMax, xMin * uvScale, 0, xMin, topY, zMax, xMin * uvScale, 1, xMax, topY, zMax, xMax * uvScale, 1, 0, 0, 1);
 
-  for (let i = 0; i < segs; i++) {
-    const z0 = zMin + ((zMax - zMin) * i) / segs;
-    const z1 = zMin + ((zMax - zMin) * (i + 1)) / segs;
-    const w0 = westX(z0);
-    const w1 = westX(z1);
-    // Top paved terrace (+Y upward winding)
-    pushTri(w0, topY, z0, w0 * uvScale, z0 * uvScale, w1, topY, z1, w1 * uvScale, z1 * uvScale, xEast, topY, z1, xEast * uvScale, z1 * uvScale, 0, 1, 0);
-    pushTri(w0, topY, z0, w0 * uvScale, z0 * uvScale, xEast, topY, z1, xEast * uvScale, z1 * uvScale, xEast, topY, z0, xEast * uvScale, z0 * uvScale, 0, 1, 0);
-    // Crisp stone West edge curb skirt
-    pushTri(w0, botY, z0, z0 * uvScale, 0, w1, topY, z1, z1 * uvScale, 1, w1, botY, z1, z1 * uvScale, 0, -1, 0, 0);
-    pushTri(w0, botY, z0, z0 * uvScale, 0, w0, topY, z0, z0 * uvScale, 1, w1, topY, z1, z1 * uvScale, 1, -1, 0, 0);
-    // Crisp stone East edge curb skirt
-    pushTri(xEast, botY, z0, z0 * uvScale, 0, xEast, botY, z1, z1 * uvScale, 0, xEast, topY, z1, z1 * uvScale, 1, 1, 0, 0);
-    pushTri(xEast, botY, z0, z0 * uvScale, 0, xEast, topY, z1, z1 * uvScale, 1, xEast, topY, z0, z0 * uvScale, 1, 1, 0, 0);
-  }
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute("normal", new BufferAttribute(new Float32Array(norm), 3));
@@ -1857,7 +1860,8 @@ export function createCityArchitecture(
   guildPlazaMesh.frustumCulled = false;
   group.add(guildPlazaMesh);
 
-  const castlePlazaGeo = buildCastleForumGeometry();
+  let castlePlazaGeo = buildCastleForumGeometry();
+  let lastCastleForumKey = "";
   const castlePlazaMesh = new Mesh(castlePlazaGeo, mats.courtyardStoneMat);
   castlePlazaMesh.receiveShadow = true;
   castlePlazaMesh.visible = false; // Hidden until a real run loads -> zero forum stub peeking under broken-run modal!
@@ -2984,9 +2988,7 @@ export function createCityArchitecture(
         pool.key === "agentMeeple" ||
         pool.key === "bridgeArch" ||
         pool.key === "harbor" ||
-        pool.key === "riverBarge" ||
-        pool.key === "castle" ||
-        pool.key === "castleL3"
+        pool.key === "riverBarge"
       ) {
         continue;
       }
@@ -3156,6 +3158,15 @@ export function createCityArchitecture(
     quayWallMesh.visible = true;
     castlePlazaMesh.visible = true;
     horizonHighwaysMesh.visible = true;
+    const cf = graph.castleForum;
+    const nextForumKey = `${cf.minX},${cf.maxX},${cf.minZ},${cf.maxZ}`;
+    if (nextForumKey !== lastCastleForumKey) {
+      lastCastleForumKey = nextForumKey;
+      const nextForumGeo = buildCastleForumGeometry(cf);
+      castlePlazaMesh.geometry = nextForumGeo;
+      castlePlazaGeo.dispose();
+      castlePlazaGeo = nextForumGeo;
+    }
     const nextPlacedLotKeys = new Set<string>();
     let placedBuildingMeshCount = 0;
 
@@ -3177,7 +3188,7 @@ export function createCityArchitecture(
     agentHaloSpots.length = 0;
     placedQuarterBlocks.length = 0;
 
-    // Precompute exact paved-road OBBs ONCE per rebuild for strict 8-point Quarter-Block curb & road clearance!
+    // Precompute exact paved-road OBBs & curved-junction fillet clearance circles ONCE per rebuild!
     const pavedRoadOBBs: OBB2D[] = [];
     for (let s = 0; s < graph.roadSegments.length; s++) {
       const seg = graph.roadSegments[s]!;
@@ -3187,6 +3198,7 @@ export function createCityArchitecture(
       const cw = curbWidthForTier(seg.tier);
       pavedRoadOBBs.push(segmentToOBB(nu.x, nu.z, nv.x, nv.z, seg.width + cw * 2 + 0.14, 0));
     }
+    const pavedJunctionCircles = computePavedJunctionCircles(graph.roadNodes, graph.roadSegments);
 
     const fitQuarterBlockInsideBlock = (
       blk: CityRoadGraph["cityBlocks"][number],
@@ -3246,6 +3258,19 @@ export function createCityArchitecture(
           if (obbsOverlap(testOBB, ro, 0)) {
             roadHit = true;
             break;
+          }
+        }
+        if (!roadHit) {
+          for (let j = 0; j < pavedJunctionCircles.length; j++) {
+            const jc = pavedJunctionCircles[j]!;
+            const maxR = testR + jc.r;
+            const dx = testOBB.x - jc.x;
+            const dz = testOBB.z - jc.z;
+            if (dx * dx + dz * dz > maxR * maxR) continue;
+            if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, 0)) {
+              roadHit = true;
+              break;
+            }
           }
         }
         if (!roadHit) {
@@ -3859,7 +3884,7 @@ export function createCityArchitecture(
       : useCastleL3
         ? 1.38
         : 0.98 + Math.min(3, Math.max(0, frame.castle.level)) * 0.12;
-    const castleCenterZ = castleNode.z + 0.8;
+    const castleCenterZ = castleNode.z + 5.0;
     pools.get(useCastleL3 ? "castleL3" : "castle")!.push({
       x: castleNode.x, y: 0.44, z: castleCenterZ, ry: 0.0,
       sx: castleScale, sy: castleScale, sz: castleScale,
@@ -3927,14 +3952,14 @@ export function createCityArchitecture(
       }
     }
 
-    // 3c. Symmetric 2×3 *Caesar IV* Imperial Civic Forum Colonnade Wings (crisp clearance around `1.14x` Castle L3 `±9.8u`, ZERO road overlap!)
+    // 3c. Symmetric 2×3 *Caesar IV* Imperial Civic Forum Colonnade Wings (crisp clearance inside seeded 52u×44u inland forum, ZERO road/curb overlap!)
     const monumentSlots: readonly [number, number, number][] = [
-      [-7.2, -12.4, 0.0],
-      [0.0, -12.4, 0.0],
-      [7.2, -12.4, 0.0],
-      [-7.2, -17.2, 0.0],
-      [0.0, -17.2, 0.0],
-      [7.2, -17.2, 0.0],
+      [-7.4, -9.8, 0.0],
+      [0.0, -9.8, 0.0],
+      [7.4, -9.8, 0.0],
+      [-7.4, -14.0, 0.0],
+      [0.0, -14.0, 0.0],
+      [7.4, -14.0, 0.0],
     ];
     const allMonuments = [...frame.castle.monumentsBuilt, ...frame.castle.monumentsInProgress];
     for (let m = 0; m < Math.min(monumentSlots.length, allMonuments.length); m++) {
@@ -5840,15 +5865,18 @@ export function createCityArchitecture(
     syncMachineGlowMatrices(graph, frame, machineEraVisual.progress, machineEraVisual.gainRatio, machineEraVisual.scoreMultiplier);
     updateAct2Spectacle(lastAnimClockSec);
 
-    // Round 38 (Pruthvi's #1 Catch): Universal Exact 3D Mesh-Bounds-vs-Paved-Roads Clearance Enforcer!
-    // Guarantees EVERY placed building (across ALL growth tiers & pools) has ALL 4 rotated actual 3D mesh corners
-    // (body + roof bounding box) clearing EVERY paved road+curb OBB by >= 0.28u — preserving grand vertical `sy`!
+    // Round 38 + Phase 1: Universal Exact 3D Mesh-Bounds-vs-Paved-Roads & Curved-Junction Curb Clearance Enforcer!
+    // Guarantees EVERY placed building (including Castle & Castle L3 across ALL growth tiers & pools) has ALL 4 rotated
+    // actual 3D mesh corners clearing EVERY paved road+curb OBB AND EVERY curved-junction fillet circle by >= 0.28u!
     {
       const ROAD_CLEAR_PAD = 0.28;
       const roadCircles = pavedRoadOBBs.map((ro) => ({
         ro,
         r: Math.hypot(ro.halfW, ro.halfD),
       }));
+      type RoadHit =
+        | { kind: "road"; ro: OBB2D }
+        | { kind: "junction"; x: number; z: number };
       const hitsAnyRoad = (
         x: number,
         z: number,
@@ -5856,7 +5884,7 @@ export function createCityArchitecture(
         halfW: number,
         halfD: number,
         pad: number,
-      ): OBB2D | null => {
+      ): RoadHit | null => {
         const testOBB: OBB2D = { x, z, yaw, halfW, halfD };
         const testR = Math.hypot(halfW + pad, halfD + pad);
         for (let r = 0; r < roadCircles.length; r++) {
@@ -5865,7 +5893,17 @@ export function createCityArchitecture(
           const dx = x - rc.ro.x;
           const dz = z - rc.ro.z;
           if (dx * dx + dz * dz > maxR * maxR) continue;
-          if (obbsOverlap(testOBB, rc.ro, pad)) return rc.ro;
+          if (obbsOverlap(testOBB, rc.ro, pad)) return { kind: "road", ro: rc.ro };
+        }
+        for (let j = 0; j < pavedJunctionCircles.length; j++) {
+          const jc = pavedJunctionCircles[j]!;
+          const maxR = testR + jc.r;
+          const dx = x - jc.x;
+          const dz = z - jc.z;
+          if (dx * dx + dz * dz > maxR * maxR) continue;
+          if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, pad)) {
+            return { kind: "junction", x: jc.x, z: jc.z };
+          }
         }
         return null;
       };
@@ -5874,9 +5912,7 @@ export function createCityArchitecture(
           pool.key === "agentMeeple" ||
           pool.key === "bridgeArch" ||
           pool.key === "harbor" ||
-          pool.key === "riverBarge" ||
-          pool.key === "castle" ||
-          pool.key === "castleL3"
+          pool.key === "riverBarge"
         ) {
           return false;
         }
@@ -5935,18 +5971,34 @@ export function createCityArchitecture(
             e.sz *= kBoth;
             resolved = true;
           } else {
-            // Step 2: Lot center sits extremely close to or inside a curb -> gently shift inward away from road normal (or corner diagonal) up to 2.6u, then clamp!
-            const rCos = Math.cos(firstHit.yaw);
-            const rSin = Math.sin(firstHit.yaw);
-            const relX = (e.x - firstHit.x) * rCos - (e.z - firstHit.z) * rSin;
-            const pushSign = relX >= 0 ? 1 : -1;
-            const dirs: readonly [number, number][] = [
-              [rCos * pushSign, -rSin * pushSign],
-              [-rCos * pushSign, rSin * pushSign],
-              [rSin, rCos],
-              [-rSin, -rCos],
-            ];
-            outerShift: for (const step of [0.45, 0.90, 1.45, 2.10, 2.60]) {
+            // Step 2: Lot center sits extremely close to a curb or curved junction fillet -> gently shift inward away from road/junction up to 3.0u, then clamp!
+            let dirs: readonly [number, number][];
+            if (firstHit.kind === "road") {
+              const rCos = Math.cos(firstHit.ro.yaw);
+              const rSin = Math.sin(firstHit.ro.yaw);
+              const relX = (e.x - firstHit.ro.x) * rCos - (e.z - firstHit.ro.z) * rSin;
+              const pushSign = relX >= 0 ? 1 : -1;
+              dirs = [
+                [rCos * pushSign, -rSin * pushSign],
+                [-rCos * pushSign, rSin * pushSign],
+                [rSin, rCos],
+                [-rSin, -rCos],
+              ];
+            } else {
+              const vx = e.x - firstHit.x;
+              const vz = e.z - firstHit.z;
+              const vLen = Math.hypot(vx, vz) || 1;
+              const ux = vx / vLen;
+              const uz = vz / vLen;
+              dirs = [
+                [ux, uz],
+                [ux * 0.707 - uz * 0.707, ux * 0.707 + uz * 0.707],
+                [ux * 0.707 + uz * 0.707, -ux * 0.707 + uz * 0.707],
+                [-uz, ux],
+                [uz, -ux],
+              ];
+            }
+            outerShift: for (const step of [0.45, 0.90, 1.45, 2.10, 2.85]) {
               for (let di = 0; di < dirs.length; di++) {
                 const [dx, dz] = dirs[di]!;
                 const cx = e.x + dx * step;

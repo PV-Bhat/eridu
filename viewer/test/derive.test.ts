@@ -49,6 +49,7 @@ import {
   formatDeliveryLabel,
   formatDistrictCompass,
   formatDockMachineChipBadge,
+  formatFig2SeriesStatus,
   formatProtocolContinuationSuffix,
   formatRegimeBadge,
   formatValidationReason,
@@ -107,6 +108,7 @@ import {
   parseDayEventsJsonlFast,
   resetRunListCache,
   resolveAutoRunId,
+  resolveInitialSource,
 } from "../src/prototype/run-adapter";
 import type { Snapshot } from "../src/types";
 import { applyRelativeCamera, CameraLockController, compareMetrics, projectCamera } from "../src/split";
@@ -2880,5 +2882,85 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(hasValidAfterlifeTelemetry({ status: "invalid" }, clsFall)).toBe(false);
     expect(hasValidAfterlifeTelemetry({ status: "missing" }, null)).toBe(false);
     expect(hasValidAfterlifeTelemetry({ status: "ok" }, null)).toBe(false);
+  });
+
+  it("FINAL OSS POLISH: HTTP 404 on /runs.json hydrates 98 corpus runs while HTTP 500 still throws, ?run=corpus-id resolves cleanly to corpus notice while nonexistent run stays broken-run error, and Fig. 2 tooltip/legend emit 'Reversal D140'", async () => {
+    const fsSpec = "node:" + "fs";
+    const nodeFs = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (p: URL | string, enc: string) => string;
+    };
+    const rawCorpusText = nodeFs.readFileSync(new URL("../../docs/eridu-v11-corpus.json", import.meta.url), "utf8");
+    const origFetch = globalThis.fetch;
+    try {
+      // 1a. Plain static hosting where `/runs.json` returns HTTP 404 -> cleanly hydrates all 98 corpus runs!
+      resetRunListCache();
+      clearAfterlifeCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/runs.json")) return new Response("Not Found", { status: 404 });
+        if (url.includes("/corpus/eridu-v11-corpus.json")) {
+          return new Response(rawCorpusText, { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return new Response("Not Found", { status: 404 });
+      }) as typeof fetch;
+
+      const staticRuns = await listAvailableRuns();
+      expect(countRuns(staticRuns).aiLabRuns).toHaveLength(98);
+      expect(resolveAutoRunId(staticRuns)).toBe("synthetic:n100");
+
+      // 2. Corpus-only share links (?run=astra-castle-n20-01) resolve cleanly to synthetic:n100 + corpusOnlyRunName,
+      //    while genuine nonexistent IDs (?run=nonexistent-test-run-404) stay broken-run targets!
+      const corpusLinkByName = resolveInitialSource(staticRuns, "astra-castle-n20-01");
+      expect(corpusLinkByName).toEqual({
+        sourceId: "synthetic:n100",
+        defaultDay: 18,
+        corpusOnlyRunName: "astra-castle-n20-01",
+      });
+      const corpusLinkById = resolveInitialSource(staticRuns, "runs/astra-castle-n20-01/export");
+      expect(corpusLinkById).toEqual({
+        sourceId: "synthetic:n100",
+        defaultDay: 18,
+        corpusOnlyRunName: "astra-castle-n20-01",
+      });
+      const nonexistentLink = resolveInitialSource(staticRuns, "nonexistent-test-run-404");
+      expect(nonexistentLink).toEqual({
+        sourceId: "nonexistent-test-run-404",
+        defaultDay: 100,
+      });
+      expect(nonexistentLink.corpusOnlyRunName).toBeUndefined();
+
+      // 1b. HTTP 500 on `/runs.json` MUST still throw loudly (genuine catalog failure)!
+      resetRunListCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        if (String(input).includes("/runs.json")) return new Response("Server Error", { status: 500 });
+        return new Response("Not Found", { status: 404 });
+      }) as typeof fetch;
+      await expect(listAvailableRuns()).rejects.toThrow(/HTTP 500/);
+    } finally {
+      resetRunListCache();
+      clearAfterlifeCache();
+      globalThis.fetch = origFetch;
+    }
+
+    // 3. Fig. 2 tooltip & legend emit "Reversal D140" for a verified 10-day falling early stop and "Stalled D163" for Neon!
+    const fallStopRaw: Record<string, number> = { "100": 100_000 };
+    let sc = 100_000;
+    for (let d = 101; d <= 130; d++) { sc += 5_000; fallStopRaw[String(d)] = sc; }
+    for (let d = 131; d <= 140; d++) { sc -= 1_000; fallStopRaw[String(d)] = sc; }
+    const fallSeries = classifyAfterlifeSeries("r38-fig2-fall", { to: 400, series: fallStopRaw }, { expectedD100Score: 100_000, expectedTargetDay: 400 })!;
+    const fig2Fall = formatFig2SeriesStatus(fallSeries);
+    expect(fig2Fall.effRegime).toBe("reversal");
+    expect(fig2Fall.tooltipRegimeLabel).toBe("Reversal D140");
+    expect(fig2Fall.legendLabel).toBe("Reversal D140");
+
+    const flatStopRaw: Record<string, number> = { "100": 100_000 };
+    let fs2 = 100_000;
+    for (let d = 101; d <= 153; d++) { fs2 += 1_000; flatStopRaw[String(d)] = fs2; }
+    for (let d = 154; d <= 163; d++) { fs2 += 10; flatStopRaw[String(d)] = fs2; }
+    const flatSeries = classifyAfterlifeSeries("r38-fig2-flat", { to: 400, series: flatStopRaw }, { expectedD100Score: 100_000, expectedTargetDay: 400 })!;
+    const fig2Flat = formatFig2SeriesStatus(flatSeries);
+    expect(fig2Flat.effRegime).toBe("stalled");
+    expect(fig2Flat.tooltipRegimeLabel).toBe("Stalled D163");
+    expect(fig2Flat.legendLabel).toBe("Stalled D163");
   });
 });

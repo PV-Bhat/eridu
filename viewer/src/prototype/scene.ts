@@ -355,8 +355,9 @@ export function mountObservatoryScene(
       desiredPitch = 0.48;
       desiredYaw = 0.50;
     } else {
-      // "district" | "hero": Classic sunlit Caesar III / PT City vista framing Castle, river bridges & perimeter highways
-      desiredTarget.set(-4, 0, 4);
+      // "district" | "hero": Classic sunlit Caesar III / PT City vista framing seeded inland Castle, river bridges & perimeter highways
+      const cn = graph?.nodes[0];
+      desiredTarget.set(cn ? cn.x * 0.38 : -4, 0, cn ? cn.z * 0.38 : 4);
       desiredDist = clamp(outer * 0.86, 175, 255);
       desiredPitch = 0.60;
       desiredYaw = 0.54;
@@ -917,7 +918,7 @@ export function mountObservatoryScene(
   let elapsedSec = 0;
   let fpsAccum = 0;
   let fpsFrames = 0;
-  let currentFps = 60;
+  let currentFps = 0;
   let lastLabelEmit = 0;
   let lastTelemetryEmit = 0;
   let renderPaused = false;

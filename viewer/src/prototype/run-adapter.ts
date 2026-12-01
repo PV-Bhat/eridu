@@ -67,7 +67,7 @@ interface RawRunEntry {
   switches?: Record<string, boolean | number | string>;
   afterlife_last_day?: number | null;
   afterlife_target_day?: number;
-  afterlife_d100?: number;
+  afterlife_d100?: number | null;
   afterlife_d399?: number | null;
   afterlife_score?: number | null;
   afterlife_last_score?: number | null;
@@ -541,9 +541,9 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
           fingerprint: r.fingerprint,
           pinStatus: r.pin_status,
           pinId: r.pin_id,
-          afterlifeLastDay: r.afterlife_last_day ?? null,
+          afterlifeLastDay: r.afterlife_valid === false ? null : (r.afterlife_last_day ?? null),
           afterlifeTargetDay: r.afterlife_target_day,
-          afterlifeD100: r.afterlife_d100,
+          afterlifeD100: r.afterlife_valid === false ? undefined : (r.afterlife_d100 ?? undefined),
           afterlifeD399: r.afterlife_valid === false ? undefined : (r.afterlife_d399 ?? undefined),
           afterlifeLastScore:
             r.afterlife_valid === false ? undefined : (r.afterlife_last_score ?? r.afterlife_score ?? undefined),
@@ -2201,31 +2201,37 @@ export const parseAfterlifeSeries = classifyAfterlifeSeries;
 
 export type { AfterlifeLoadResult };
 
-const afterlifeCache = new Map<string, Promise<AfterlifeLoadResult>>();
+type RawAfterlifeFetchResult =
+  | { status: "ok"; raw: unknown }
+  | { status: "missing" }
+  | { status: "error"; error: string };
+
+const afterlifeRawCache = new Map<string, Promise<RawAfterlifeFetchResult>>();
 // Per-run memo of last continuation failure so Act I day-stepping NEVER spams failed `/afterlife/` 500s
-// while direct `loadRunAfterlifeResult()` / Retry calls still evict `afterlifeCache` and re-fetch cleanly!
+// while direct `loadRunAfterlifeResult()` / Retry calls still evict `afterlifeRawCache` and re-fetch cleanly!
 const afterlifeLastErrorByRun = new Map<string, AfterlifeLoadResult>();
 const afterlifeOkByRun = new Map<string, AfterlifeLoadResult>();
 
 /** Clear cached continuation (`machine_only.json`) results (used by explicit Retry & fault-injection tests). */
 export function clearAfterlifeCache(runName?: string): void {
   if (!runName) {
-    afterlifeCache.clear();
+    afterlifeRawCache.clear();
     afterlifeLastErrorByRun.clear();
     afterlifeOkByRun.clear();
     return;
   }
   const clean = runName.trim();
-  afterlifeCache.delete(clean);
+  afterlifeRawCache.delete(clean);
   afterlifeLastErrorByRun.delete(clean);
   afterlifeOkByRun.delete(clean);
 }
 
 /**
  * Load a run's Days 100->400 machine-only continuation series with explicit `{ status, series, error }`:
+ *   - Caches the raw unrounded JSON payload and runs `classifyAfterlifeSeries(clean, raw, { expectedD100Score, expectedTargetDay: opts?.expectedTargetDay ?? 400 })`
+ *     directly on ONE single path identical to `vite.config.ts` (ZERO pre-classification divergence!).
  *   - HTTP 404 -> `{ status: "missing", series: null }`
  *   - HTTP 500 / network / parse error -> `{ status: "error", series: null, error }` AND immediately evicted from cache so Retry re-fetches!
- *   - Valid 200 JSON -> `{ status: "ok", series }`
  */
 export function loadRunAfterlifeResult(
   runName: string,
@@ -2235,63 +2241,82 @@ export function loadRunAfterlifeResult(
   if (!clean || clean.startsWith("synthetic:") || !/^[a-zA-Z0-9._-]+$/.test(clean)) {
     return Promise.resolve({ status: "missing", series: null });
   }
-  const applyBaselineCheck = (res: AfterlifeLoadResult): AfterlifeLoadResult => {
-    if (res.status !== "ok" || !res.series) return res;
-    if (opts?.expectedD100Score === undefined && opts?.expectedTargetDay === undefined) return res;
-    const checked = applyExpectedD100Baseline(res.series, opts?.expectedD100Score, opts?.expectedTargetDay);
-    return checked === res.series ? res : { status: "ok", series: checked };
+  const classifyRaw = (fetched: RawAfterlifeFetchResult): AfterlifeLoadResult => {
+    if (fetched.status === "missing") return { status: "missing", series: null };
+    if (fetched.status === "error") return { status: "error", series: null, error: fetched.error };
+    const parsed = classifyAfterlifeSeries(clean, fetched.raw, {
+      expectedD100Score: opts?.expectedD100Score,
+      expectedTargetDay: opts?.expectedTargetDay ?? 400,
+    });
+    if (!parsed) {
+      return { status: "error", series: null, error: "Invalid continuation series payload" };
+    }
+    return { status: "ok", series: parsed as unknown as AfterlifeSeries };
   };
-  const existing = afterlifeCache.get(clean);
-  if (existing) return existing.then(applyBaselineCheck);
-  const p = (async (): Promise<AfterlifeLoadResult> => {
+  const existing = afterlifeRawCache.get(clean);
+  if (existing) {
+    return existing.then((fetched) => {
+      const res = classifyRaw(fetched);
+      if (res.status === "ok") {
+        afterlifeLastErrorByRun.delete(clean);
+        afterlifeOkByRun.set(clean, res);
+      }
+      return res;
+    });
+  }
+  const p = (async (): Promise<RawAfterlifeFetchResult> => {
     if (typeof fetch !== "function") {
-      return { status: "missing", series: null };
+      return { status: "missing" };
     }
     let res: Response;
     try {
       res = await fetch(`/afterlife/${encodeURIComponent(clean)}.json`, { cache: "no-store" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? "network error");
-      return { status: "error", series: null, error: `Failed to fetch continuation: ${msg}` };
+      return { status: "error", error: `Failed to fetch continuation: ${msg}` };
     }
     if (res.status === 404) {
-      return { status: "missing", series: null };
+      return { status: "missing" };
     }
     if (!res.ok) {
-      return { status: "error", series: null, error: `HTTP ${res.status} loading continuation` };
+      return { status: "error", error: `HTTP ${res.status} loading continuation` };
     }
     let raw: unknown;
     try {
       raw = (await res.json()) as unknown;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
-      return { status: "error", series: null, error: `Malformed continuation JSON: ${msg}` };
+      return { status: "error", error: `Malformed continuation JSON: ${msg}` };
     }
-    const parsed = parseAfterlifeSeries(clean, raw);
-    if (!parsed) {
-      return { status: "error", series: null, error: "Invalid continuation series payload" };
-    }
-    return { status: "ok", series: parsed as unknown as AfterlifeSeries };
+    return { status: "ok", raw };
   })();
-  p.then((res) => {
-    // Sol #1: NEVER cache a failed continuation fetch in `afterlifeCache` so explicit Retry genuinely re-fetches,
+  p.then((fetched) => {
+    // Sol #1: NEVER cache a failed continuation fetch in `afterlifeRawCache` so explicit Retry genuinely re-fetches,
     // while recording `afterlifeLastErrorByRun` so Act I day-stepping does not spam repeated 500s!
-    if (res.status === "error") {
-      afterlifeLastErrorByRun.set(clean, res);
+    if (fetched.status === "error") {
+      afterlifeLastErrorByRun.set(clean, { status: "error", series: null, error: fetched.error });
       afterlifeOkByRun.delete(clean);
-      if (afterlifeCache.get(clean) === p) afterlifeCache.delete(clean);
-    } else if (res.status === "ok") {
-      afterlifeLastErrorByRun.delete(clean);
-      afterlifeOkByRun.set(clean, res);
-    } else {
+      if (afterlifeRawCache.get(clean) === p) afterlifeRawCache.delete(clean);
+    } else if (fetched.status === "missing") {
       afterlifeLastErrorByRun.delete(clean);
       afterlifeOkByRun.delete(clean);
     }
   }).catch(() => {
-    if (afterlifeCache.get(clean) === p) afterlifeCache.delete(clean);
+    if (afterlifeRawCache.get(clean) === p) afterlifeRawCache.delete(clean);
   });
-  afterlifeCache.set(clean, p);
-  return p.then(applyBaselineCheck);
+  afterlifeRawCache.set(clean, p);
+  return p.then((fetched) => {
+    const res = classifyRaw(fetched);
+    if (res.status === "error") {
+      afterlifeLastErrorByRun.set(clean, res);
+      afterlifeOkByRun.delete(clean);
+      if (afterlifeRawCache.get(clean) === p) afterlifeRawCache.delete(clean);
+    } else if (res.status === "ok") {
+      afterlifeLastErrorByRun.delete(clean);
+      afterlifeOkByRun.set(clean, res);
+    }
+    return res;
+  });
 }
 
 /** Backward-compatible helper returning the parsed `AfterlifeSeries | null`. */

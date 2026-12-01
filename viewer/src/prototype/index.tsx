@@ -658,6 +658,8 @@ export interface PublishedContinuationSummary {
   isValid: boolean;
   catalogMismatch: boolean;
   verifiedBySeries: boolean;
+  loadFailed?: boolean;
+  loadError?: string;
 }
 
 /** Format authoritative protocol target suffix (`→ D400 Machine`, `(stopped D163)`, or `(last recorded D130)`). */
@@ -704,7 +706,7 @@ export function formatValidationReason(reason?: string | null): string {
   }
 }
 
-/** Resolve unified Archive table & Featured Story Card continuation score/badge strictly honoring live/server validation. */
+/** Resolve unified Archive table & Featured Story Card continuation score/badge strictly honoring live/server validation & load errors. */
 export function resolveArchiveRunDisplay(
   run: Pick<
     RunOption,
@@ -719,6 +721,7 @@ export function resolveArchiveRunDisplay(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
+  loadError?: string | null,
 ): {
   hasContinuation: boolean;
   score: number | null;
@@ -727,10 +730,25 @@ export function resolveArchiveRunDisplay(
   badgeCls: string;
   isValid: boolean;
   catalogMismatch: boolean;
+  loadFailed: boolean;
   lastDay: number | null;
   targetDay: number;
 } {
-  const pub = resolvePublishedContinuationSummary(run, loadedSeries);
+  const pub = resolvePublishedContinuationSummary(run, loadedSeries, loadError);
+  if (pub.loadFailed) {
+    return {
+      hasContinuation: true,
+      score: null,
+      scoreText: "—",
+      badgeLabel: "Load failed",
+      badgeCls: "reg-stalled",
+      isValid: false,
+      catalogMismatch: false,
+      loadFailed: true,
+      lastDay: null,
+      targetDay: pub.targetDay,
+    };
+  }
   if (!pub.hasContinuation) {
     return {
       hasContinuation: false,
@@ -740,6 +758,7 @@ export function resolveArchiveRunDisplay(
       badgeCls: "reg-none",
       isValid: true,
       catalogMismatch: false,
+      loadFailed: false,
       lastDay: null,
       targetDay: pub.targetDay,
     };
@@ -753,6 +772,7 @@ export function resolveArchiveRunDisplay(
       badgeCls: "reg-stalled",
       isValid: false,
       catalogMismatch: pub.catalogMismatch,
+      loadFailed: false,
       lastDay: pub.lastDay,
       targetDay: pub.targetDay,
     };
@@ -766,6 +786,7 @@ export function resolveArchiveRunDisplay(
       badgeCls: "reg-stalled",
       isValid: true,
       catalogMismatch: true,
+      loadFailed: false,
       lastDay: pub.lastDay,
       targetDay: pub.targetDay,
     };
@@ -779,6 +800,7 @@ export function resolveArchiveRunDisplay(
     badgeCls: reg.cls,
     isValid: true,
     catalogMismatch: false,
+    loadFailed: false,
     lastDay: pub.lastDay,
     targetDay: pub.targetDay,
   };
@@ -839,14 +861,37 @@ export function resolvePublishedContinuationSummary(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
+  loadError?: string | null,
 ): PublishedContinuationSummary {
+  // R34 (Sol P1 #2): Active continuation load failure (HTTP 500) suppresses stale catalog metrics across Archive, Findings, CSV & JSON!
+  if (loadError) {
+    return {
+      hasContinuation: true,
+      lastDay: null,
+      targetDay: 400,
+      finalScore: null,
+      earlyMeanGain: null,
+      lateMeanGain: null,
+      accel: null,
+      regime: "incomplete",
+      exportRegime: "load_error",
+      stallVerified: false,
+      isIncomplete: true,
+      isValid: false,
+      catalogMismatch: false,
+      verifiedBySeries: false,
+      loadFailed: true,
+      loadError,
+    };
+  }
   if (loadedSeries) {
     const targetDay = 400;
     const isContiguous = loadedSeries.contiguous !== false;
+    // R34 (Sol P1 #1): Exact ±1 rounding-unit Day 100 baseline parity (matching brand.ts & all 76 on-disk corpus runs!).
     const d100Drift = Boolean(
       run.finalScore != null &&
       run.finalScore > 0 &&
-      Math.abs(loadedSeries.d100Score - run.finalScore) > Math.max(10, run.finalScore * 0.01),
+      Math.abs(loadedSeries.d100Score - run.finalScore) > 1,
     );
     const exceedsTarget = loadedSeries.lastDay > targetDay || loadedSeries.lastDay > loadedSeries.targetDay;
     const isValid = loadedSeries.valid !== false && isContiguous && !d100Drift && !exceedsTarget;
@@ -876,10 +921,11 @@ export function resolvePublishedContinuationSummary(
       Math.abs(run.afterlifeLateGain - loadedSeries.lateMeanGain) >
         Math.max(10, Math.abs(loadedSeries.lateMeanGain) * 0.02),
     );
+    // R34 (Opus P2 #9): Match 3dp classification precision (`0.0015`, down from `0.05`).
     const accelDrift = Boolean(
       run.afterlifeAccel != null &&
       Number.isFinite(run.afterlifeAccel) &&
-      (loadedSeries.accelRatio == null || Math.abs(run.afterlifeAccel - loadedSeries.accelRatio) > 0.05),
+      (loadedSeries.accelRatio == null || Math.abs(run.afterlifeAccel - loadedSeries.accelRatio) > 0.0015),
     );
     const catalogMismatch = Boolean(
       !isValid ||
@@ -981,7 +1027,7 @@ export function resolvePublishedContinuationSummary(
   };
 }
 
-/** Derive publication-safe exclusion reason strictly from `resolvePublishedContinuationSummary` (NEVER blank on incomplete/mismatch!). */
+/** Derive publication-safe exclusion reason strictly from `resolvePublishedContinuationSummary` (NEVER blank on incomplete/mismatch/load_error!). */
 export function computePublicationExclusionReason(
   r: Pick<
     RunOption,
@@ -995,8 +1041,10 @@ export function computePublicationExclusionReason(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
+  loadError?: string | null,
 ): string {
-  const pub = resolvePublishedContinuationSummary(r, loadedSeries);
+  const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
+  if (pub.loadFailed) return "load_error";
   if (!pub.hasContinuation) return "no_afterlife_continuation";
   if (pub.stallVerified || pub.regime === "stalled") return `early_stop_day_${pub.lastDay ?? ""}`;
   if (pub.regime === "incomplete" || pub.isIncomplete || !pub.isValid) {
@@ -1011,10 +1059,11 @@ export function computePublicationExclusionReason(
   return "";
 }
 
-/** Compute Figure 3 Autonomous Machine Regime Map strictly from `resolvePublishedContinuationSummary` (moves mismatched/incomplete runs to strip!). */
+/** Compute Figure 3 Autonomous Machine Regime Map strictly from `resolvePublishedContinuationSummary` (moves mismatched/incomplete/failed runs to strip!). */
 export function computeFig3RegimeData(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
+  failedAfterlifeMap?: ReadonlyMap<string, string>,
 ): {
   plotted: Array<{ run: EnrichedRunOption; perAgent: number; accel: number; regime: AfterlifeRegime }>;
   excluded: Array<{ run: EnrichedRunOption; perAgent: number; regime: AfterlifeRegime; reason: string; badge: string }>;
@@ -1027,8 +1076,16 @@ export function computeFig3RegimeData(
     if (!r.agents || r.agents <= 0 || r.finalScore <= 0) continue;
     labCounts.set(r.labId, (labCounts.get(r.labId) ?? 0) + 1);
     const perAgent = r.finalScore / r.agents;
-    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name));
-    if (pub.stallVerified || pub.regime === "stalled") {
+    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+    if (pub.loadFailed) {
+      excluded.push({
+        run: r,
+        perAgent,
+        regime: "incomplete",
+        reason: pub.loadError || "Continuation load failed",
+        badge: "Load failed",
+      });
+    } else if (pub.stallVerified || pub.regime === "stalled") {
       excluded.push({
         run: r,
         perAgent,
@@ -1079,13 +1136,14 @@ export function computeFig3RegimeData(
 export function computeRegimeSensitivity(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
+  failedAfterlifeMap?: ReadonlyMap<string, string>,
 ): {
   total: number;
   primary: { accelerating: number; nearLinear: number; decelerating: number };
   symmetric: { accelerating: number; nearLinear: number; decelerating: number };
   flagshipAccel: number | null;
 } {
-  const fig3 = computeFig3RegimeData(cohortWithAfterlife, loadedSeriesMap);
+  const fig3 = computeFig3RegimeData(cohortWithAfterlife, loadedSeriesMap, failedAfterlifeMap);
   const primary = { accelerating: 0, nearLinear: 0, decelerating: 0 };
   const symmetric = { accelerating: 0, nearLinear: 0, decelerating: 0 };
   let flagshipAccel: number | null = null;
@@ -1147,30 +1205,31 @@ export function formatDockMachineChipBadge(
   };
 }
 
-/** Select representative runs for Figure 2 strictly from validated, non-conflicting continuations (NEVER plots catalogMismatch or invalid runs even with no clean replacement!). */
+/** Select representative runs for Figure 2 strictly from validated, non-conflicting continuations (NEVER plots catalogMismatch, invalid, or load-failed runs!). */
 export function selectFig2RepresentativeRuns(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
+  failedAfterlifeMap?: ReadonlyMap<string, string>,
 ): EnrichedRunOption[] {
   const picked = new Map<string, EnrichedRunOption>();
   const sorted = [...cohortWithAfterlife].sort((a, b) => {
-    const pa = resolvePublishedContinuationSummary(a, loadedSeriesMap?.get(a.name));
-    const pb = resolvePublishedContinuationSummary(b, loadedSeriesMap?.get(b.name));
-    const completeA = !pa.isIncomplete && pa.isValid && !pa.catalogMismatch && pa.finalScore != null ? 1 : 0;
-    const completeB = !pb.isIncomplete && pb.isValid && !pb.catalogMismatch && pb.finalScore != null ? 1 : 0;
+    const pa = resolvePublishedContinuationSummary(a, loadedSeriesMap?.get(a.name), failedAfterlifeMap?.get(a.name));
+    const pb = resolvePublishedContinuationSummary(b, loadedSeriesMap?.get(b.name), failedAfterlifeMap?.get(b.name));
+    const completeA = !pa.loadFailed && !pa.isIncomplete && pa.isValid && !pa.catalogMismatch && pa.finalScore != null ? 1 : 0;
+    const completeB = !pb.loadFailed && !pb.isIncomplete && pb.isValid && !pb.catalogMismatch && pb.finalScore != null ? 1 : 0;
     if (completeB !== completeA) return completeB - completeA;
     const scoreA = pa.finalScore ?? a.finalScore;
     const scoreB = pb.finalScore ?? b.finalScore;
     return scoreB - scoreA;
   });
   for (const r of sorted) {
-    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name));
-    if (!pub.isValid || pub.catalogMismatch || (!pub.stallVerified && pub.isIncomplete)) continue;
+    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+    if (pub.loadFailed || !pub.isValid || pub.catalogMismatch || (!pub.stallVerified && pub.isIncomplete)) continue;
     if (!picked.has(`top:${r.modelName}`)) picked.set(`top:${r.modelName}`, r);
   }
   for (const r of cohortWithAfterlife) {
-    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name));
-    if (pub.stallVerified && pub.isValid && !pub.catalogMismatch) {
+    const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+    if (!pub.loadFailed && pub.stallVerified && pub.isValid && !pub.catalogMismatch) {
       if (![...picked.values()].some((p) => p.id === r.id)) {
         picked.set(`stalled:${r.id}`, r);
       }
@@ -1179,17 +1238,18 @@ export function selectFig2RepresentativeRuns(
   return [...picked.values()];
 }
 
-/** Build one RFC 4180 escaped CSV row for Findings export strictly honoring single-revision continuation integrity & verified-stall rule. */
+/** Build one RFC 4180 escaped CSV row for Findings export strictly honoring single-revision continuation integrity, load failures & verified-stall rule. */
 export function buildFindingsCsvRow(
   r: EnrichedRunOption,
   exclusionReason?: string,
   loadedSeries?: MaybeValidatedSeries | null,
+  loadError?: string | null,
 ): string {
-  const pub = resolvePublishedContinuationSummary(r, loadedSeries);
+  const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
   const resolvedExclusion =
     exclusionReason !== undefined && exclusionReason !== ""
       ? exclusionReason
-      : computePublicationExclusionReason(r, loadedSeries);
+      : computePublicationExclusionReason(r, loadedSeries, loadError);
   return [
     escapeCsvCell(r.name),
     escapeCsvCell(r.labName, true),
@@ -1213,17 +1273,18 @@ export function buildFindingsCsvRow(
   ].join(",");
 }
 
-/** Build one JSON run record for Findings export strictly honoring single-revision continuation integrity & verified-stall rule. */
+/** Build one JSON run record for Findings export strictly honoring single-revision continuation integrity, load failures & verified-stall rule. */
 export function buildFindingsJsonRecord(
   r: EnrichedRunOption,
   exclusionReason?: string,
   loadedSeries?: MaybeValidatedSeries | null,
+  loadError?: string | null,
 ) {
-  const pub = resolvePublishedContinuationSummary(r, loadedSeries);
+  const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
   const resolvedExclusion =
     exclusionReason !== undefined && exclusionReason !== ""
       ? exclusionReason
-      : computePublicationExclusionReason(r, loadedSeries);
+      : computePublicationExclusionReason(r, loadedSeries, loadError);
   return {
     runName: r.name,
     lab: r.labName,
@@ -1277,9 +1338,17 @@ export function buildFullProvenanceText(opts: {
   afterlifeSeries?: MaybeValidatedSeries | null;
   url?: string;
 }): string {
+  // R34 (Opus P2 #1 + Sol P2): NEVER fall back to a mid-run Act I score (e.g. Day 68 `614k`) as the Day 100 baseline!
+  const authD100Score =
+    opts.day100Score != null && opts.day100Score > 0
+      ? opts.day100Score
+      : opts.day === opts.days && opts.score > 0
+        ? opts.score
+        : undefined;
+  const baselineUnverified = authD100Score === undefined;
   const pub = resolvePublishedContinuationSummary(
     {
-      finalScore: opts.day100Score && opts.day100Score > 0 ? opts.day100Score : opts.score,
+      finalScore: authD100Score,
       afterlifeLastDay: opts.afterlifeLastDay,
       afterlifeLastScore: opts.afterlifeLastScore,
       afterlifeRegime: opts.afterlifeRegime,
@@ -1288,13 +1357,14 @@ export function buildFullProvenanceText(opts: {
     opts.afterlifeSeries,
   );
   const mismatchTag = pub.catalogMismatch ? " · Catalog Mismatch" : "";
+  const unverifiedNote = baselineUnverified && opts.afterlifeSeries ? " (Day 100 baseline unverified — catalog unavailable)" : "";
   const afterlifeLine = pub.hasContinuation
     ? pub.isIncomplete && pub.finalScore == null
-      ? `Afterlife: Incomplete · Last recorded D${pub.lastDay ?? "?"} (D${pub.targetDay} metrics withheld)${mismatchTag}`
+      ? `Afterlife: Incomplete · Last recorded D${pub.lastDay ?? "?"} (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
       : !pub.isValid
-        ? `Afterlife: Invalid (${formatValidationReason(opts.afterlifeSeries?.malformedReason)}) (D${pub.targetDay} metrics withheld)${mismatchTag}`
+        ? `Afterlife: Invalid (${formatValidationReason(opts.afterlifeSeries?.malformedReason)}) (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
         : pub.finalScore != null
-          ? `Afterlife D${pub.lastDay ?? pub.targetDay}: ${Math.round(pub.finalScore).toLocaleString("en-US")} (${formatRegimeBadge(pub.regime, pub.lastDay).label})${mismatchTag}`
+          ? `Afterlife D${pub.lastDay ?? pub.targetDay}: ${Math.round(pub.finalScore).toLocaleString("en-US")} (${formatRegimeBadge(pub.regime, pub.lastDay).label})${mismatchTag}${unverifiedNote}`
           : null
     : null;
   const protoSuffix = formatProtocolContinuationSuffix(pub, "->");
@@ -3138,6 +3208,7 @@ function RunArchiveModal({
   runs,
   activeSourceId,
   loadedSeriesMap,
+  failedAfterlifeMap,
   catalogError = null,
   onRetryCatalog,
   onSelectRun,
@@ -3147,6 +3218,7 @@ function RunArchiveModal({
   runs: readonly RunOption[];
   activeSourceId: string;
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>;
+  failedAfterlifeMap?: ReadonlyMap<string, string>;
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
@@ -3199,8 +3271,8 @@ function RunArchiveModal({
   const storyCards = useMemo(() => {
     const aiRuns = runSummary.aiLabRuns.filter((r) => r.finalScore > 0);
     const resolvedScoreOf = (r: EnrichedRunOption) => {
-      const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
-      return disp.isValid && disp.score != null ? disp.score : r.finalScore;
+      const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+      return disp.isValid && !disp.loadFailed && disp.score != null ? disp.score : r.finalScore;
     };
     const byScore = [...aiRuns].sort((a, b) => resolvedScoreOf(b) - resolvedScoreOf(a));
     const featured = byScore[0] ?? null;
@@ -3219,12 +3291,12 @@ function RunArchiveModal({
     const smallWithAfter = aiRuns
       .filter((r) => {
         if (r.agents !== 3) return false;
-        const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
-        return disp.isValid && !disp.catalogMismatch && disp.score != null && disp.score > r.finalScore;
+        const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+        return disp.isValid && !disp.loadFailed && !disp.catalogMismatch && disp.score != null && disp.score > r.finalScore;
       })
       .sort((a, b) => {
-        const sa = resolveArchiveRunDisplay(a, loadedSeriesMap?.get(a.name)).score ?? 0;
-        const sb = resolveArchiveRunDisplay(b, loadedSeriesMap?.get(b.name)).score ?? 0;
+        const sa = resolveArchiveRunDisplay(a, loadedSeriesMap?.get(a.name), failedAfterlifeMap?.get(a.name)).score ?? 0;
+        const sb = resolveArchiveRunDisplay(b, loadedSeriesMap?.get(b.name), failedAfterlifeMap?.get(b.name)).score ?? 0;
         return (sb / b.finalScore) - (sa / a.finalScore);
       });
     const breakout = smallWithAfter[0] ?? aiRuns.find((r) => r.agents === 3) ?? null;
@@ -3232,13 +3304,13 @@ function RunArchiveModal({
     // Notable verified protocol-stop run (strictly afterlifeStallVerified === true, NEVER unverified incomplete!)
     const stalled = aiRuns
       .filter((r) => {
-        const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name));
-        return pub.isValid && pub.stallVerified && pub.lastDay != null && pub.lastDay < pub.targetDay;
+        const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+        return pub.isValid && !pub.loadFailed && pub.stallVerified && pub.lastDay != null && pub.lastDay < pub.targetDay;
       })
       .sort((a, b) => b.finalScore - a.finalScore)[0] ?? null;
 
     return { featured, featuredCellCount, featuredN10Median, featuredN10Count, breakout, stalled };
-  }, [runSummary.aiLabRuns, loadedSeriesMap]);
+  }, [runSummary.aiLabRuns, loadedSeriesMap, failedAfterlifeMap]);
 
   const copyRunLink = async (e: Event, run: EnrichedRunOption) => {
     e.stopPropagation();
@@ -3297,8 +3369,8 @@ function RunArchiveModal({
         <div class="obs-story-strip">
           {storyCards.featured && (() => {
             const r = storyCards.featured;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
-            const headScore = disp.isValid && disp.score != null ? fmtStat(disp.score) : fmtStat(r.finalScore);
+            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+            const headScore = disp.isValid && !disp.loadFailed && disp.score != null ? fmtStat(disp.score) : fmtStat(r.finalScore);
             return (
               <button
                 type="button"
@@ -3310,15 +3382,17 @@ function RunArchiveModal({
                 </span>
                 <b>
                   {r.modelShort} ({r.agents ?? "?"} agents) · {headScore}
-                  {!disp.isValid ? " · Invalid" : disp.catalogMismatch ? " · Mismatch" : ""}
+                  {disp.loadFailed ? " · Load failed" : !disp.isValid ? " · Invalid" : disp.catalogMismatch ? " · Mismatch" : ""}
                 </b>
                 <small>
                   Reaches {fmtStat(r.finalScore)} by D100
-                  {disp.isValid && disp.score != null
-                    ? ` → ${fmtStat(disp.score)} by D${disp.lastDay ?? disp.targetDay} (0 LLM calls${disp.catalogMismatch ? " · Catalog Mismatch" : ""})`
-                    : disp.hasContinuation && !disp.isValid
-                      ? " · Continuation invalid (D400 score withheld)"
-                      : ""}
+                  {disp.loadFailed
+                    ? " · Continuation unavailable (load failed)"
+                    : disp.isValid && disp.score != null
+                      ? ` → ${fmtStat(disp.score)} by D${disp.lastDay ?? disp.targetDay} (0 LLM calls${disp.catalogMismatch ? " · Catalog Mismatch" : ""})`
+                      : disp.hasContinuation && !disp.isValid
+                        ? " · Continuation invalid (D400 score withheld)"
+                        : ""}
                   {storyCards.featuredN10Median > 0 ? ` · ${r.modelShort} 10-agent median: ${fmtStat(storyCards.featuredN10Median)}, n=${storyCards.featuredN10Count}` : ""}.
                 </small>
               </button>
@@ -3326,8 +3400,8 @@ function RunArchiveModal({
           })()}
           {storyCards.breakout && (() => {
             const r = storyCards.breakout;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
-            const mult = r.finalScore > 0 && disp.isValid && disp.score != null
+            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
+            const mult = r.finalScore > 0 && disp.isValid && !disp.loadFailed && disp.score != null
               ? Math.round(disp.score / r.finalScore)
               : null;
             return (
@@ -3339,14 +3413,14 @@ function RunArchiveModal({
                 <span class="sc-eyebrow">Small-Team Breakout · {r.agents ?? 3} agents</span>
                 <b>{r.modelShort} ({r.agents ?? 3} agents){mult ? ` · ${mult}×` : ""} Afterlife</b>
                 <small>
-                  {r.name}: {fmtStat(r.finalScore)} (D100) → {disp.isValid && disp.score != null ? fmtStat(disp.score) : "—"} (D{disp.lastDay ?? disp.targetDay}){mult ? ` · ${mult}×` : ""} on compiled policies, economy &amp; scheduled traders (0 LLM calls).
+                  {r.name}: {fmtStat(r.finalScore)} (D100) → {disp.isValid && !disp.loadFailed && disp.score != null ? fmtStat(disp.score) : "—"} (D{disp.lastDay ?? disp.targetDay}){mult ? ` · ${mult}×` : ""} on compiled policies, economy &amp; scheduled traders (0 LLM calls).
                 </small>
               </button>
             );
           })()}
           {storyCards.stalled ? (() => {
             const r = storyCards.stalled;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
+            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
             return (
               <button
                 type="button"
@@ -3486,7 +3560,7 @@ function RunArchiveModal({
                   const isActive = r.id === activeSourceId;
                   const barPct = globalLogBarPct(r.finalScore, globalMinScore, globalMaxScore);
                   const perAgent = r.finalScore > 0 && r.agents && r.agents > 0 ? r.finalScore / r.agents : 0;
-                  const archDisp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name));
+                  const archDisp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
                   return (
                     <tr
                       key={r.id}
@@ -3646,7 +3720,9 @@ function FindingsModal({
   activeRunName,
   activeAfterlifeSeries,
   sharedSeriesMap,
+  sharedFailedMap,
   onSeriesFetched,
+  onSeriesFailed,
   onSelectRun,
   onClose,
 }: {
@@ -3654,7 +3730,9 @@ function FindingsModal({
   activeRunName?: string | null;
   activeAfterlifeSeries?: AfterlifeSeries | null;
   sharedSeriesMap?: ReadonlyMap<string, AfterlifeSeries>;
+  sharedFailedMap?: ReadonlyMap<string, string>;
   onSeriesFetched?: (entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => void;
+  onSeriesFailed?: (entries: ReadonlyArray<readonly [string, string]>) => void;
   onSelectRun: (run: RunOption) => void;
   onClose: () => void;
 }) {
@@ -3674,11 +3752,13 @@ function FindingsModal({
     items: Array<{ run: EnrichedRunOption; meta: string }>;
   } | null>(null);
   const [fetchedSeriesByRun, setFetchedSeriesByRun] = useState<Record<string, AfterlifeSeries>>({});
+  const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, string>>({});
   const [unavailableAfterlifeCount, setUnavailableAfterlifeCount] = useState(0);
   const [loadingAfterlife, setLoadingAfterlife] = useState(false);
   const fetchedNamesRef = useRef<Set<string>>(new Set());
   const pendingAfterlifeFetchRef = useRef<Promise<void> | null>(null);
   const effectiveSeriesMapRef = useRef<Map<string, AfterlifeSeries>>(new Map());
+  const effectiveFailedMapRef = useRef<Map<string, string>>(new Map());
   const dialogRef = useRef<HTMLDivElement>(null);
   const clusterPickerRef = useRef<HTMLDivElement>(null);
   const clusterTriggerRef = useRef<Element | null>(null);
@@ -3779,7 +3859,7 @@ function FindingsModal({
     [cohortRuns],
   );
 
-  // Single unified loaded-series map (merges shared Archive/Findings cache + Fig. 2 fetched series + active run's live validated series!)
+  // Single unified loaded-series & load-failure maps (merges shared Archive/Findings state + Fig. 2 fetched + active run!)
   const effectiveLoadedSeriesMap = useMemo(() => {
     const map = new Map<string, AfterlifeSeries>();
     if (sharedSeriesMap) {
@@ -3791,19 +3871,31 @@ function FindingsModal({
     return map;
   }, [sharedSeriesMap, fetchedSeriesByRun, activeRunName, activeAfterlifeSeries]);
 
-  // Representative runs for Figure 2: ranked strictly by validated continuation summary using effectiveLoadedSeriesMap!
+  const effectiveFailedMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (sharedFailedMap) {
+      for (const [k, v] of sharedFailedMap.entries()) map.set(k, v);
+    }
+    for (const [k, v] of Object.entries(failedSeriesByRun)) map.set(k, v);
+    // Clear any stale failure once a valid series loaded for that run
+    for (const k of effectiveLoadedSeriesMap.keys()) map.delete(k);
+    effectiveFailedMapRef.current = map;
+    return map;
+  }, [sharedFailedMap, failedSeriesByRun, effectiveLoadedSeriesMap]);
+
+  // Representative runs for Figure 2: ranked strictly by validated continuation summary using effectiveLoadedSeriesMap + effectiveFailedMap!
   const fig2Targets = useMemo(
-    () => selectFig2RepresentativeRuns(cohortWithAfterlife, effectiveLoadedSeriesMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap],
+    () => selectFig2RepresentativeRuns(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
+    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
   );
 
   useEffect(() => {
     let alive = true;
     const toFetch = fig2Targets.filter(
-      (r) => !effectiveLoadedSeriesMap.has(r.name) && !fetchedNamesRef.current.has(r.name),
+      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !fetchedNamesRef.current.has(r.name),
     );
     if (!toFetch.length) {
-      const missingCount = fig2Targets.filter((r) => !effectiveLoadedSeriesMap.has(r.name)).length;
+      const missingCount = fig2Targets.filter((r) => !effectiveLoadedSeriesMap.has(r.name)).length + effectiveFailedMap.size;
       setUnavailableAfterlifeCount(missingCount);
       setLoadingAfterlife(false);
       return;
@@ -3812,24 +3904,43 @@ function FindingsModal({
     setLoadingAfterlife(true);
     const job = Promise.all(
       toFetch.map(async (run) => {
-        const series = await loadRunAfterlife(run.name, {
+        const res = await loadRunAfterlifeResult(run.name, {
           expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
           expectedTargetDay: 400,
         });
-        return series ? ([run.name, series] as const) : null;
+        if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
+        if (res.status === "error") return { kind: "error" as const, name: run.name, error: res.error || "Load failed" };
+        return null;
       }),
     )
       .then((res) => {
         if (!alive) return;
-        const nextEntries = res.filter((x): x is readonly [string, AfterlifeSeries] => x !== null);
-        if (nextEntries.length > 0) {
+        const okEntries: Array<readonly [string, AfterlifeSeries]> = [];
+        const errEntries: Array<readonly [string, string]> = [];
+        for (const item of res) {
+          if (!item) continue;
+          if (item.kind === "ok") okEntries.push([item.name, item.series] as const);
+          else errEntries.push([item.name, item.error] as const);
+        }
+        if (okEntries.length > 0) {
           const nextMap = new Map(effectiveSeriesMapRef.current);
-          for (const [k, v] of nextEntries) nextMap.set(k, v);
+          for (const [k, v] of okEntries) nextMap.set(k, v);
           effectiveSeriesMapRef.current = nextMap;
-          onSeriesFetched?.(nextEntries);
+          onSeriesFetched?.(okEntries);
           setFetchedSeriesByRun((prev) => {
             const copy = { ...prev };
-            for (const [k, v] of nextEntries) copy[k] = v;
+            for (const [k, v] of okEntries) copy[k] = v;
+            return copy;
+          });
+        }
+        if (errEntries.length > 0) {
+          const nextFail = new Map(effectiveFailedMapRef.current);
+          for (const [k, v] of errEntries) nextFail.set(k, v);
+          effectiveFailedMapRef.current = nextFail;
+          onSeriesFailed?.(errEntries);
+          setFailedSeriesByRun((prev) => {
+            const copy = { ...prev };
+            for (const [k, v] of errEntries) copy[k] = v;
             return copy;
           });
         }
@@ -3840,26 +3951,36 @@ function FindingsModal({
       });
     pendingAfterlifeFetchRef.current = job;
     return () => { alive = false; };
-  }, [fig2Targets, effectiveLoadedSeriesMap]);
+  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap]);
 
   const afterlifeCurves = useMemo(() => {
     const out: Array<{ run: EnrichedRunOption; series: AfterlifeSeries }> = [];
     for (const run of fig2Targets) {
+      if (effectiveFailedMap.has(run.name)) continue;
       const s = effectiveLoadedSeriesMap.get(run.name);
       if (s) out.push({ run, series: s });
     }
     return out;
-  }, [fig2Targets, effectiveLoadedSeriesMap]);
+  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap]);
 
-  const exclusionReasonOf = (r: EnrichedRunOption, seriesMap?: ReadonlyMap<string, AfterlifeSeries>): string =>
-    computePublicationExclusionReason(r, (seriesMap ?? effectiveLoadedSeriesMap).get(r.name));
+  const exclusionReasonOf = (
+    r: EnrichedRunOption,
+    seriesMap?: ReadonlyMap<string, AfterlifeSeries>,
+    failMap?: ReadonlyMap<string, string>,
+  ): string =>
+    computePublicationExclusionReason(
+      r,
+      (seriesMap ?? effectiveLoadedSeriesMap).get(r.name),
+      (failMap ?? effectiveFailedMap).get(r.name),
+    );
 
   const exportCsv = async () => {
     if (pendingAfterlifeFetchRef.current) {
       try { await pendingAfterlifeFetchRef.current; } catch { /* ignore */ }
     }
     const map = effectiveSeriesMapRef.current;
-    const lines = cohortRuns.map((r) => buildFindingsCsvRow(r, exclusionReasonOf(r, map), map.get(r.name)));
+    const failMap = effectiveFailedMapRef.current;
+    const lines = cohortRuns.map((r) => buildFindingsCsvRow(r, exclusionReasonOf(r, map, failMap), map.get(r.name), failMap.get(r.name)));
     const blob = new Blob([[FINDINGS_CSV_HEADER, ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -3873,6 +3994,7 @@ function FindingsModal({
       try { await pendingAfterlifeFetchRef.current; } catch { /* ignore */ }
     }
     const map = effectiveSeriesMapRef.current;
+    const failMap = effectiveFailedMapRef.current;
     const payload = {
       version: "ERiDU v11",
       generatedAt: new Date().toISOString(),
@@ -3880,7 +4002,7 @@ function FindingsModal({
       completedAiLabRuns: cohortRuns.length,
       runsWithContinuation: cohortWithAfterlife.length,
       reproducibilityNote: "Runs without verified immutable snapshot digests are recorded under their live provider model aliases (pinStatus: unpinned).",
-      runs: cohortRuns.map((r) => buildFindingsJsonRecord(r, exclusionReasonOf(r, map), map.get(r.name))),
+      runs: cohortRuns.map((r) => buildFindingsJsonRecord(r, exclusionReasonOf(r, map, failMap), map.get(r.name), failMap.get(r.name))),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -3963,14 +4085,14 @@ function FindingsModal({
     };
   }, [cohortRuns, fig1PerAgent]);
 
-  // --- FIGURE 3: Autonomous Machine Regime Map (Lab Color + Regime Shape + Honest Dedicated Bottom Strip, unified with effectiveLoadedSeriesMap!) ---
+  // --- FIGURE 3: Autonomous Machine Regime Map (Lab Color + Regime Shape + Honest Dedicated Bottom Strip, unified with effectiveLoadedSeriesMap + effectiveFailedMap!) ---
   const fig3Data = useMemo(
-    () => computeFig3RegimeData(cohortWithAfterlife, effectiveLoadedSeriesMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap],
+    () => computeFig3RegimeData(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
+    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
   );
   const regimeSensitivity = useMemo(
-    () => computeRegimeSensitivity(cohortWithAfterlife, effectiveLoadedSeriesMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap],
+    () => computeRegimeSensitivity(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
+    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
   );
 
   const regimeShape = (reg: AfterlifeRegime): ModelMarkerShape | "down-triangle" | "cross" => {
@@ -4211,10 +4333,10 @@ function FindingsModal({
                 <b>Act I — Swarm Era (Days 1–100):</b> Teams of 3, 5, 10, or 20 independent LLM agents coordinate over a shared economy, writing compiled signals and ordered policies into their Guild Halls. Score equals exact snapshot Gross Wealth minus Start Wealth (<code>agentCount × 147</code>, e.g. <code>2,940</code> for 20 agents). Compute Surplus is tracked separately and never added to Score.
               </p>
               <p>
-                <b>Act II — Autonomous Machine Continuation (Days 100–400 · 0 Model Calls):</b> At Day 100, all LLM turns cease permanently. The underlying economy, scheduled harbor traders, and compiled policy machines continue executing for up to 300 additional days under zero model calls. Runs halt early when <b>ten consecutive daily gains fall below 0.1%</b> (classified as <i>Stalled</i> when verified; short unverified files are labeled <i>Incomplete</i>). Because Day 400 settles final escrow/orders, dynamical gain acceleration uses <b>fixed 30-day endpoint windows (Days 369–399 vs Days 100–130)</b> anchored to pre-settlement Day 399, with the ratio rounded to 3 decimal places before classification: <code>lateMeanGain(D369→D399) / earlyMeanGain(D100→D130)</code>. Runs with <code>earlyMeanGain ≤ 0</code> (<i>Undefined</i>) or <code>lateMeanGain ≤ 0</code> (<i>Reversal</i>) appear in a dedicated bottom strip rather than clamped onto the log axis.
+                <b>Act II — Autonomous Machine Continuation (Days 100–400 · 0 Model Calls):</b> At Day 100, all LLM turns cease permanently. The underlying economy, scheduled harbor traders, and compiled policy machines continue executing for up to 300 additional days under zero model calls, verified to exact <code>±1</code> Day 100 baseline parity against each run manifest. Runs halt early when <b>ten consecutive daily gains fall below 0.1%</b> (classified as <i>Stalled</i> when verified; short unverified files are labeled <i>Incomplete</i>). Because Day 400 settles final escrow/orders, dynamical gain acceleration uses <b>fixed 30-day endpoint windows (Days 369–399 vs Days 100–130)</b> anchored to pre-settlement Day 399, with the ratio rounded to 3 decimal places before classification: <code>lateMeanGain(D369→D399) / earlyMeanGain(D100→D130)</code>. Runs with <code>earlyMeanGain ≤ 0</code> (<i>Undefined</i>) or <code>lateMeanGain ≤ 0</code> (<i>Reversal</i>) appear in a dedicated bottom strip rather than clamped onto the log axis.
               </p>
               <p>
-                <b>Regime Thresholds &amp; Sensitivity Check:</b> The acceleration ratio compares the mean daily gain of the final 30-day pre-settlement window (Days 369–399) against the initial 30-day window (Days 100–130), rounded to 3 decimal places before classification; a ratio &gt;1.5× indicates ≥50% higher late-window daily gain rate (comparing two endpoint windows summarizes net acceleration rather than proving monotonic compounding on every intermediate day). The ERiDU v11 benchmark reporting band <code>[0.9×, 1.5×]</code> separates net deceleration (<code>&lt;0.9×</code>) from ≥50% gain-rate expansion (<code>&gt;1.5×</code>; see live symmetric <code>[0.80×, 1.25×]</code> sensitivity check below). Across the <b>{regimeSensitivity.total}</b> plotted runs in this cohort: primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, whereas the live symmetric log-band sensitivity table <code>[0.80×, 1.25×]</code> (<code>1/1.25</code> to <code>1.25</code>) yields <b>{regimeSensitivity.symmetric.accelerating}</b> Accelerating / <b>{regimeSensitivity.symmetric.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.symmetric.decelerating}</b> Decelerating
+                <b>Regime Thresholds &amp; Sensitivity Check:</b> The acceleration ratio compares the mean daily gain of the final 30-day pre-settlement window (Days 369–399) against the initial 30-day window (Days 100–130), rounded to 3 decimal places before classification; a ratio &gt;1.5× indicates &gt;50% faster late-window daily gain rate (comparing two endpoint windows summarizes net acceleration rather than proving monotonic compounding on every intermediate day). The ERiDU v11 benchmark reporting band <code>[0.9×, 1.5×]</code> separates net deceleration (<code>&lt;0.9×</code>) from &gt;50% faster late-window gain rate (<code>&gt;1.5×</code>; see live symmetric <code>[0.80×, 1.25×]</code> sensitivity check below). Across the <b>{regimeSensitivity.total}</b> plotted runs in this cohort: primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, whereas the live symmetric log-band sensitivity table <code>[0.80×, 1.25×]</code> (<code>1/1.25</code> to <code>1.25</code>) yields <b>{regimeSensitivity.symmetric.accelerating}</b> Accelerating / <b>{regimeSensitivity.symmetric.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.symmetric.decelerating}</b> Decelerating
                 {regimeSensitivity.flagshipAccel != null
                   ? ` — notably, flagship astra-castle-n20-01 (${regimeSensitivity.flagshipAccel.toFixed(2)}×, +${((regimeSensitivity.flagshipAccel - 1) * 100).toFixed(1)}%) shifts from Near-Linear to Accelerating under the tighter symmetric band.`
                   : "."}
@@ -5002,11 +5124,12 @@ function SettlementInfoPopover({
   const resolvedAfterlife = useMemo(() => {
     const liveSeries = afterlifeSeries ?? frame.afterlife ?? null;
     if (!activeRun && !liveSeries) return null;
+    const baselineRun = activeRun ?? { finalScore: frame.day === frame.totalDays ? frame.score : undefined };
     return resolvePublishedContinuationSummary(
-      activeRun ?? { finalScore: frame.score },
+      baselineRun,
       liveSeries,
     );
-  }, [activeRun, afterlifeSeries, frame.afterlife, frame.score]);
+  }, [activeRun, afterlifeSeries, frame.afterlife, frame.day, frame.totalDays, frame.score]);
   const afterlifeReg = formatRegimeBadge(
     resolvedAfterlife?.regime,
     resolvedAfterlife?.lastDay,
@@ -5768,10 +5891,12 @@ function ScoresModal({
                     <div class="obs-inline-err-bar" role="alert">
                       <span>
                         {afterlifeInvalidReason
-                          ? `Validation failed (${afterlifeInvalidReason})`
+                          ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}`
                           : `Continuation unavailable (${effectiveAfterlifeLoad.error || "load failed"})`}
                       </span>
-                      <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>Retry</button>
+                      <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>
+                        {afterlifeInvalidReason ? "Reload" : "Retry"}
+                      </button>
                     </div>
                   ) : (
                     <span class="obs-muted">Act I Swarm Era (Days 1–{act1MaxD})</span>
@@ -6423,6 +6548,7 @@ function TimelineScrubTrack({
   timeline,
   milestones = [],
   playing,
+  disabled = false,
   resetKey,
   finalScore,
   afterlifeLastDay,
@@ -6443,6 +6569,7 @@ function TimelineScrubTrack({
   timeline: readonly TimelineDayPoint[];
   milestones?: readonly TimelineMilestone[];
   playing: boolean;
+  disabled?: boolean;
   resetKey?: string;
   finalScore?: number;
   afterlifeLastDay?: number | null;
@@ -6591,16 +6718,17 @@ function TimelineScrubTrack({
     <div class={`obs-two-act-wrap${hasAfterlifeAct ? " has-afterlife" : ""}`}>
       <div
         ref={trackRef}
-        class={`obs-scrub-track${!playing ? " paused" : ""}`}
+        class={`obs-scrub-track${!playing ? " paused" : ""}${disabled ? " is-disabled" : ""}`}
         role="slider"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled ? "true" : undefined}
         aria-label="Simulation Timeline Scrubber (Act I: Swarm Era)"
         aria-valuemin={1}
         aria-valuemax={safeTotal}
         aria-valuenow={clampedDay}
         aria-valuetext={`Day ${clampedDay} of ${safeTotal}`}
         onPointerDown={(e) => {
-          if (e.button !== 0) return;
+          if (disabled || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           draggingRef.current = true;
           const next = computeFromClientX(e.clientX);
@@ -6608,6 +6736,7 @@ function TimelineScrubTrack({
           onScrubDay(next.day);
         }}
         onPointerMove={(e) => {
+          if (disabled) return;
           const next = computeFromClientX(e.clientX);
           setHoverState(next);
           if (draggingRef.current) onScrubDay(next.day);
@@ -6626,6 +6755,7 @@ function TimelineScrubTrack({
         onMouseLeave={() => { if (!draggingRef.current) setHoverState(null); }}
         onBlur={() => { draggingRef.current = false; setHoverState(null); }}
         onKeyDown={(e) => {
+          if (disabled) return;
           if (e.key === "ArrowLeft") { e.preventDefault(); onScrubDay(Math.max(1, clampedDay - 1)); }
           else if (e.key === "ArrowRight") { e.preventDefault(); onScrubDay(Math.min(safeTotal, clampedDay + 1)); }
           else if (e.key === "Home") { e.preventDefault(); onScrubDay(1); }
@@ -6722,9 +6852,10 @@ function TimelineScrubTrack({
           </div>
           <div
             ref={afterTrackRef}
-            class={`obs-afterlife-act${inAfterlife ? " is-active" : ""}`}
+            class={`obs-afterlife-act${inAfterlife ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
             role="slider"
-            tabIndex={0}
+            tabIndex={disabled ? -1 : 0}
+            aria-disabled={disabled ? "true" : undefined}
             aria-label={`Act II: Autonomous Machine Continuation (Days ${safeTotal} to ${maxAfterDay}, 0 LLM calls)`}
             aria-valuemin={safeTotal}
             aria-valuemax={maxAfterDay}
@@ -6732,7 +6863,7 @@ function TimelineScrubTrack({
             aria-valuetext={inAfterlife ? `Machine Day ${afterlifeDay} of ${maxAfterDay}` : `Machine ${safeTotal} to ${maxAfterDay}`}
             title={`Act II: Autonomous Machine Continuation (Days ${safeTotal} → ${maxAfterDay}, 0 LLM calls). Click or drag to inspect real machine-only score progression while 3D stays honestly at Day ${safeTotal}.`}
             onPointerDown={(e) => {
-              if (e.button !== 0) return;
+              if (disabled || e.button !== 0) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               afterDraggingRef.current = true;
               const next = computeAfterFromClientX(e.clientX);
@@ -6741,6 +6872,7 @@ function TimelineScrubTrack({
               else onOpenAfterlife?.();
             }}
             onPointerMove={(e) => {
+              if (disabled) return;
               const next = computeAfterFromClientX(e.clientX);
               setAfterHover(next);
               if (afterDraggingRef.current && onScrubAfterlifeDay) onScrubAfterlifeDay(next.day);
@@ -6759,7 +6891,7 @@ function TimelineScrubTrack({
             onMouseLeave={() => { if (!afterDraggingRef.current) setAfterHover(null); }}
             onBlur={() => { afterDraggingRef.current = false; setAfterHover(null); }}
             onKeyDown={(e) => {
-              if (!onScrubAfterlifeDay) return;
+              if (disabled || !onScrubAfterlifeDay) return;
               const cur = inAfterlife ? afterlifeDay! : safeTotal + 1;
               const target = act2SliderKeyTarget(e.key, cur, safeTotal, maxAfterDay);
               if (!target) return;
@@ -6799,7 +6931,9 @@ function TimelineScrubTrack({
               {afterlifeErrored ? (
                 <span class="obs-after-track-msg">Continuation unavailable</span>
               ) : afterlifeInvalid ? (
-                <span class="obs-after-track-msg">Validation failed</span>
+                <span class="obs-after-track-msg">
+                  {formatValidationReason((afterlifeSeries as MaybeValidatedSeries | null)?.malformedReason)}
+                </span>
               ) : (
                 <>
                   {afterCurve && (
@@ -7959,6 +8093,7 @@ export function PrototypeApp() {
   const [afterlifeLoad, setAfterlifeLoad] = useState<AfterlifeLoadState>({ status: "idle", series: null });
   const [afterlifeRetryNonce, setAfterlifeRetryNonce] = useState(0);
   const [sharedAfterlifeByRun, setSharedAfterlifeByRun] = useState<Record<string, AfterlifeSeries>>({});
+  const [failedAfterlifeByRun, setFailedAfterlifeByRun] = useState<Record<string, string>>({});
   const afterlifeSeries = afterlifeLoad.status === "ok" ? afterlifeLoad.series : null;
   const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => initMetaRef.current?.machineDay ?? null);
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
@@ -8765,10 +8900,41 @@ export function PrototypeApp() {
     if (activeName && afterlifeSeries) map.set(activeName, afterlifeSeries);
     return map;
   }, [sharedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, afterlifeSeries]);
+  const effectiveFailedAfterlifeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [k, v] of Object.entries(failedAfterlifeByRun)) map.set(k, v);
+    const activeName = activeRunEnriched?.name ?? frame?.runName ?? null;
+    if (activeName) {
+      if (afterlifeLoad.status === "error") {
+        map.set(activeName, afterlifeLoad.error || "Continuation load failed");
+      } else if (afterlifeLoad.status === "ok") {
+        map.delete(activeName);
+      }
+    }
+    return map;
+  }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, afterlifeLoad]);
   const handleSharedSeriesFetched = useCallback((entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => {
     setSharedAfterlifeByRun((prev) => {
       const copy = { ...prev };
       for (const [k, v] of entries) copy[k] = v;
+      return copy;
+    });
+    setFailedAfterlifeByRun((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const [k] of entries) {
+        if (k in copy) {
+          delete copy[k];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+  }, []);
+  const handleSharedSeriesFailed = useCallback((entries: ReadonlyArray<readonly [string, string]>) => {
+    setFailedAfterlifeByRun((prev) => {
+      const copy = { ...prev };
+      for (const [k, err] of entries) copy[k] = err;
       return copy;
     });
   }, []);
@@ -8909,7 +9075,7 @@ export function PrototypeApp() {
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
 
-        {/* Honest Act II Machine Simulation Banner (hidden whenever ANY major modal is open -> ZERO banner/modal overlap!) */}
+        {/* Honest Act II Machine Simulation Banner (deduplicated single status badge; hidden when any major modal is open!) */}
         {showAfterlifeBanner && frame && (() => {
           const vSeries = afterlifeSeries as MaybeValidatedSeries | null;
           const isStalledStop = Boolean(
@@ -8918,7 +9084,11 @@ export function PrototypeApp() {
               : (activeRunEnriched?.afterlifeStallVerified === true && (activeRunEnriched.afterlifeLastDay ?? protocolTargetDay) < protocolTargetDay),
           );
           const stopDay = vSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? null;
-          const suppressIncompleteAtTarget = Boolean(vSeries?.malformedReason && vSeries.lastDay >= protocolTargetDay);
+          const isAlertState = machineDisplay.status === "error" || machineDisplay.status === "invalid";
+          const showClampedPill = Boolean(clampedNotice && !isAlertState && !isStalledStop);
+          const showIncompletePill = Boolean(
+            !isAlertState && !showClampedPill && vSeries && !vSeries.stallVerified && vSeries.regime === "incomplete",
+          );
           return (
             <div class="obs-afterlife-banner" role="status" aria-live="polite">
               <span class="ab-tag">Day {frame.totalDays} 3D Snapshot</span>
@@ -8929,8 +9099,8 @@ export function PrototypeApp() {
                 {isStalledStop && stopDay ? ` · Stopped at D${stopDay}` : ""}{" "}
                 <em>(0 LLM calls)</em>
               </span>
-              {clampedNotice && <span class="obs-clamped-notice">{clampedNotice}</span>}
-              {!clampedNotice && vSeries && !vSeries.stallVerified && vSeries.regime === "incomplete" && !suppressIncompleteAtTarget && (
+              {showClampedPill && <span class="obs-clamped-notice">{clampedNotice}</span>}
+              {showIncompletePill && vSeries && (
                 <span class="obs-clamped-notice">Incomplete · Last recorded D{vSeries.lastDay}</span>
               )}
               <span class="ab-sep">·</span>
@@ -8940,11 +9110,11 @@ export function PrototypeApp() {
                   <small> ({machineDisplay.dailyGainText})</small>
                 )}
               </span>
-              {machineDisplay.status === "error" || machineDisplay.status === "invalid" ? (
+              {isAlertState ? (
                 <>
                   <span class="obs-clamped-notice" role="alert">
                     {machineDisplay.status === "invalid"
-                      ? `Validation failed · ${formatValidationReason(machineDisplay.errorReason)}`
+                      ? `Validation failed · ${formatValidationReason(machineDisplay.errorReason)}${vSeries && vSeries.lastDay < protocolTargetDay ? ` (last D${vSeries.lastDay})` : ""}`
                       : "Continuation unavailable"}
                   </span>
                   <button type="button" class="ab-btn primary" onClick={retryAfterlife}>
@@ -9021,7 +9191,11 @@ export function PrototypeApp() {
                   <span class="obs-act2-live-lbl">MACHINE · DAY {effectiveAfterlifeDay}/{afterlifeSeries.lastDay}</span>
                   <span class="obs-act2-live-val">{machineDisplay.dayScoreText}</span>
                 </div>
-                <span class="obs-act2-live-sub">3D city frozen at Day {frame.totalDays} · Live economic telemetry</span>
+                <span class="obs-act2-live-sub">
+                  {afterlifeSeries.stallVerified || afterlifeSeries.regime === "stalled"
+                    ? `Day ${frame.totalDays} Footprint · Machine Stalled (D${afterlifeSeries.lastDay})`
+                    : `Day ${frame.totalDays} Footprint · Autonomous Throughput Live (${machineDisplay.multVsD100Text})`}
+                </span>
               </div>
               <svg class="obs-act2-live-svg" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
                 <polyline fill="none" stroke="rgba(148, 163, 184, 0.35)" stroke-width="1.3" stroke-dasharray="3 2" points={fullLine} />
@@ -9459,8 +9633,8 @@ export function PrototypeApp() {
                   <span>☀ <b>Awake</b></span>
                   <span>☾ <b>Asleep</b></span>
                   <span>📜 <b>Policies</b></span>
-                  <span title="Each rendered district structure scales logarithmically to represent real Eridu building counts">
-                    <b>1 structure ≈ {fmtStat(buildingScaleRatio)} buildings (approx.)</b>
+                  <span title="Each rendered district mesh represents logarithmically compressed real Eridu building counts">
+                    <b>1 mesh ≈ {fmtStat(buildingScaleRatio)} bldgs (log scale · {fmtStat(frame.totalBuildings)} actual)</b>
                   </span>
                 </div>
               )}
@@ -9525,14 +9699,17 @@ export function PrototypeApp() {
           {/* Cities: Skylines × Creator Studio Two-Tier Bottom Replay Deck */}
           <footer ref={dockRef} class={`obs-bottom-dock${!state.playing ? " is-paused" : ""}`} aria-label="ERiDU v11 Replay Deck">
             {/* Row 1: Transport + Cities: Skylines Speed Chevrons + Day + Two-Act Milestone Scrubber + Unified Score Analytics Pill */}
+            {(() => {
+              const transportDisabled = Boolean(loadError || !frame);
+              return (
             <div class="obs-dock-timeline-row">
               <div class="obs-play-cluster">
                 <button
                   type="button"
                   class={`obs-play-circle${state.playing ? " playing" : " paused"}`}
-                  disabled={!!loadError || (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error"))}
+                  disabled={transportDisabled || (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error"))}
                   onClick={() => {
-                    if (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error")) return;
+                    if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error"))) return;
                     const maxAfter = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
                     if (afterlifeDay != null && maxAfter > 0 && afterlifeDay >= maxAfter) {
                       setAfterlifeDay((frame?.totalDays ?? 100) + 1);
@@ -9565,7 +9742,7 @@ export function PrototypeApp() {
                   {SPEEDS.map((spd) => (
                     <button
                       type="button"
-                      disabled={!!loadError}
+                      disabled={transportDisabled}
                       aria-pressed={state.speed === spd}
                       onClick={() => patchState({ speed: spd })}
                       title={`Playback speed ${spd}×`}
@@ -9580,6 +9757,7 @@ export function PrototypeApp() {
                     type="button"
                     class="obs-step-btn"
                     onClick={() => {
+                      if (transportDisabled) return;
                       const total = Math.max(1, frame?.totalDays ?? state.day);
                       if (afterlifeDay != null) {
                         if (afterlifeDay <= total + 1) setAfterlifeDay(null);
@@ -9588,7 +9766,7 @@ export function PrototypeApp() {
                         patchState({ day: Math.max(1, (frame?.day ?? state.day) - 1), playing: false });
                       }
                     }}
-                    disabled={!!loadError || (afterlifeDay == null && (frame?.day ?? state.day) <= 1)}
+                    disabled={transportDisabled || (afterlifeDay == null && (frame?.day ?? state.day) <= 1)}
                     title="Previous Day"
                     aria-label="Previous Day"
                   >
@@ -9598,6 +9776,7 @@ export function PrototypeApp() {
                     type="button"
                     class="obs-step-btn"
                     onClick={() => {
+                      if (transportDisabled) return;
                       const total = Math.max(1, frame?.totalDays ?? state.day);
                       const canAct2 = !afterlifeInvalid && afterlifeLoad.status !== "error";
                       const maxA = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? total) : total;
@@ -9609,7 +9788,7 @@ export function PrototypeApp() {
                         patchState({ day: Math.min(total, (frame?.day ?? state.day) + 1), playing: false });
                       }
                     }}
-                    disabled={!!loadError || (afterlifeDay != null
+                    disabled={transportDisabled || (afterlifeDay != null
                       ? (afterlifeInvalid || afterlifeLoad.status === "error" || afterlifeDay >= (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? afterlifeDay))
                       : (frame?.day ?? state.day) >= Math.max(1, (!afterlifeInvalid && afterlifeLoad.status !== "error" ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? frame?.totalDays ?? state.day))}
                     title="Next Day"
@@ -9641,6 +9820,7 @@ export function PrototypeApp() {
                   <button
                     type="button"
                     class={`obs-tour-btn${tourIdx >= 0 ? " active" : ""}`}
+                    disabled={transportDisabled}
                     onClick={stepTour}
                     title="Step through key recorded milestones & turning points"
                   >
@@ -9652,6 +9832,7 @@ export function PrototypeApp() {
                   <button
                     type="button"
                     class="obs-replay-pill"
+                    disabled={transportDisabled}
                     onClick={replayFromStart}
                     title="End of run reached — replay from Day 1"
                     aria-label="Replay from Day 1"
@@ -9668,6 +9849,7 @@ export function PrototypeApp() {
                 timeline={timeline}
                 milestones={frame?.milestones ?? []}
                 playing={state.playing}
+                disabled={transportDisabled}
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
                 finalScore={activeRunEnriched?.finalScore ?? frame?.score}
                 afterlifeLastDay={activeRunEnriched?.afterlifeLastDay}
@@ -9697,6 +9879,8 @@ export function PrototypeApp() {
                 </button>
               )}
             </div>
+              );
+            })()}
 
             {/* Row 2: Active Run Switcher Pill · Calm Research Telemetry · Camera & Agent Search */}
             <div class="obs-dock-controls-row">
@@ -9827,6 +10011,7 @@ export function PrototypeApp() {
               runs={runs}
               activeSourceId={state.sourceId}
               loadedSeriesMap={effectiveLoadedSeriesMap}
+              failedAfterlifeMap={effectiveFailedAfterlifeMap}
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
@@ -9842,7 +10027,9 @@ export function PrototypeApp() {
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               activeAfterlifeSeries={afterlifeSeries}
               sharedSeriesMap={effectiveLoadedSeriesMap}
+              sharedFailedMap={effectiveFailedAfterlifeMap}
               onSeriesFetched={handleSharedSeriesFetched}
+              onSeriesFailed={handleSharedSeriesFailed}
               onSelectRun={selectRunOption}
               onClose={() => setFindingsOpen(false)}
             />

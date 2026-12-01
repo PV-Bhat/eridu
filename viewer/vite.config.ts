@@ -23,12 +23,12 @@ function summarizeAfterlife(runName: string, moPath: string, expectedD100Score?:
     expectedTargetDay: 400,
   });
   if (!s) return null;
-  // R33 (Sol P1 #3): Never republish rejected continuation scores or gains when `valid === false`!
+  // R34 (Sol P1 #1 / P1 #3): Never republish rejected continuation scores, gains, or invalid endpoint days (e.g. D450) when `valid === false`!
   const ok = s.valid === true;
   return {
-    afterlife_last_day: s.lastDay,
+    afterlife_last_day: ok ? s.lastDay : null,
     afterlife_target_day: s.targetDay,
-    afterlife_d100: s.d100Score,
+    afterlife_d100: ok ? s.d100Score : null,
     afterlife_d399: ok ? s.d399Score : null,
     afterlife_score: ok ? s.lastScore : null,
     afterlife_last_score: ok ? s.lastScore : null,
@@ -71,7 +71,7 @@ export function listRuns(dirOverride?: string) {
     switches?: Record<string, boolean | number | string>;
     afterlife_last_day?: number | null;
     afterlife_target_day?: number;
-    afterlife_d100?: number;
+    afterlife_d100?: number | null;
     afterlife_d399?: number | null;
     afterlife_score?: number | null;
     afterlife_last_score?: number | null;

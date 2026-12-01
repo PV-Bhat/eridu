@@ -51,10 +51,12 @@ All numbers below are computed directly from the archived `castle` preset runs (
 
 Across **76** evaluated machines (`tools/machine_only.py`), post-agent economies separate into **four dynamical regimes** measured by comparing **fixed 30-day endpoint windows** (`mean ΔScore(D369→D399) ÷ mean ΔScore(D100→D130)`, anchored to pre-settlement Day 399 so Day 400 end-of-run escrow settlement never biases slopes, with the ratio rounded to 3 decimal places before classification; Findings → Methods also displays a live cohort sensitivity check at the symmetric `[0.80×, 1.25×]` log band):
 
-- **Accelerating (`7` runs, `> 1.5×` endpoint gain ratio)** — late-window daily gain rate expands by ≥50% relative to the initial post-departure window.
+- **Accelerating (`7` runs, `> 1.5×` endpoint gain ratio)** — late-window daily gain rate expands by >50% relative to the initial post-departure window.
 - **Near-Linear (`52` runs, `0.9–1.5×`)** — steady production and trade loops compound along an approximately linear or moderately expanding daily-gain trajectory.
-- **Decelerating (`15` runs, `< 0.9×`)** — unmaintained bottlenecks or input drift gradually slow daily gains.
+- **Decelerating (`15` runs, `< 0.9×`)** — late-window daily gains slow relative to the initial post-departure window; hypothesized drivers include resource bottlenecks or input-ratio drift (the endpoint gain ratio measures rate change alone and cannot establish cause).
 - **Stalled (`2` runs, halted early)** — daily growth drops `< 0.1%/day` for 10 consecutive days (`neon-castle-n3-01` at Day `163`; `terra-castle-02` at Day `126`).
+
+*Representative runs selected by highest Day 100 score per family with a valid continuation, plus notable multi-seed accelerating and early-stalled highlights.*
 
 | Representative Run | Swarm | Day 100 Score | Final Machine Score | Multiple | 30d Endpoint Ratio | Regime |
 |---|---|---:|---:|---:|---:|---|
@@ -62,7 +64,7 @@ Across **76** evaluated machines (`tools/machine_only.py`), post-agent economies
 | `astra-castle-n3-02` | `gpt-6.2-astra` (`3 agents`) | `1,183,411` | **`224,058,891`** (`D400`) | **`189.3×`** | **`4.27×`** | Accelerating |
 | `astra-castle-n10-02` | `gpt-6.2-astra` (`10 agents`) | `2,559,026` | `142,397,963` (`D400`) | `55.6×` | `1.86×` | Accelerating |
 | `sol-castle-n20-01` | `gpt-6.2-sol` (`20 agents`) | `1,395,179` | `25,032,842` (`D400`) | `17.9×` | `2.29×` | Accelerating |
-| `hydrogen-castle-n20-01` | `gemini-4-hydrogen` (`20 agents`) | `363,950` | `2,779,234` (`D400`) | `7.6×` | `0.99×` | Near-Linear |
+| `hydrogen-castle-n20-06` | `gemini-4-hydrogen` (`20 agents`) | `426,962` | `3,321,749` (`D400`) | `7.8×` | `0.99×` | Near-Linear |
 | `neon-castle-n20-01` | `gemini-4-neon` (`20 agents`) | `822,787` | `7,632,333` (`D400`) | `9.3×` | `0.89×` | Decelerating |
 | `neon-castle-n3-01` | `gemini-4-neon` (`3 agents`) | `109,146` | `199,232` (`D163`) | `1.8×` | `—` | Stalled |
 | `terra-castle-02` | `gpt-6.1-terra` (`5 agents`) | `24,631` | `26,956` (`D126`) | `1.1×` | `—` | Stalled |

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-eridu"
+version = "11.1.0"
+description = "Project ERiDU v11 — Multi-Agent Civilization Benchmark, Autonomous Economic Machines & 3D Observatory"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Pruthvi Bhat", email = "pruthvi.bhat2002@gmail.com" },
+]
+keywords = [
+  "multi-agent",
+  "llm-agents",
+  "swarm-intelligence",
+  "benchmark",
+  "economic-simulation",
+  "threejs",
+]
+dependencies = [
+  "tiktoken>=0.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["eridu*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

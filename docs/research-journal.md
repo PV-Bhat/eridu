@@ -30,6 +30,12 @@ The viewer is being finished as "ERiDU v11".
   all audited. Opus loses score per agent as the group grows (about 3.0k at 3 agents to 1.0k at 20). Five isolated
   Opus cities, summed, made 6-12x one shared 5-agent Opus city, at about 1.75x the cost: the shared Opus cities built
   no monument. Weekly Claude usage went from 69% to 95%.
+- **Engine fingerprint immutability (`eridu/_SOURCES`) & OSS release prep**: Legacy `E10:`/`E11:` code comments inside
+  the ten fingerprinted engine modules (`eridu/runner.py:_SOURCES`) are deliberately left untouched so `rules_sha256`
+  stays bit-for-bit identical (`bb110f46...` for `v11.1` castle) and every archived journal passes `eridu/audit.py`.
+  Merged the flagship ERiDU v11 3D Observatory, tracked benchmark corpus (`docs/eridu-v11-corpus.json`, 98 complete runs,
+  76 continuations, 22,365 daily points), offline end-to-end smoke test (`tools/smoke_test.py`), and OSS packaging
+  (`LICENSE`, `pyproject.toml`, `CITATION.cff`, `CONTRIBUTING.md`, `SECURITY.md`, GitHub Actions CI) onto `main`.
 
 ## 2026-11-30
 

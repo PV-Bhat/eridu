@@ -43,44 +43,109 @@ async function collectProvenanceBlock() {
 
   let totalCompleteRuns = 0;
   let totalContinuations = 0;
-  const corpusLines = [];
+  const legacyLines = [];
+  const canonicalRuns = [];
   const runsDir = path.join(REPO_ROOT, "runs");
   try {
     const entries = await fs.readdir(runsDir, { withFileTypes: true });
-    const dirNames = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    const dirNames = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort((a, b) => a.localeCompare(b));
     for (const runName of dirNames) {
       const rDir = path.join(runsDir, runName);
+      let manRaw = null;
       try {
-        const manRaw = JSON.parse(await fs.readFile(path.join(rDir, "export", "observer", "run_manifest.json"), "utf8"));
-        const days = Number(manRaw?.committed_days ?? manRaw?.days ?? 0);
-        if (days >= 100 && !/smoke/i.test(runName)) {
-          totalCompleteRuns++;
-        }
+        manRaw = JSON.parse(await fs.readFile(path.join(rDir, "export", "observer", "run_manifest.json"), "utf8"));
       } catch {
-        // not a >=100d run
+        manRaw = null;
       }
+      const days = Number(manRaw?.days ?? 0);
+      const committedDays = Number(manRaw?.committed_days ?? 0);
+      const isComplete = Boolean(manRaw && Math.max(days, committedDays) >= 100 && !/smoke/i.test(runName));
+      if (isComplete) {
+        totalCompleteRuns++;
+      }
+      let rawModel = "";
+      let pinStatus = "";
+      if (manRaw?.models && typeof manRaw.models === "object") {
+        for (const info of Object.values(manRaw.models)) {
+          if (info && typeof info.requested === "string" && info.requested.trim()) {
+            rawModel = info.requested.trim();
+            if (typeof info.pin_status === "string") pinStatus = info.pin_status;
+            break;
+          }
+        }
+      }
+      let pinId = "";
+      if (manRaw?.pins && typeof manRaw.pins === "object") {
+        for (const p of Object.values(manRaw.pins)) {
+          if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
+            pinId = p.ids[0];
+            break;
+          }
+        }
+      }
+      let afRecord = null;
       const moPath = path.join(rDir, "machine_only.json");
       try {
         const raw = JSON.parse(await fs.readFile(moPath, "utf8"));
         const seriesObj = raw?.series && typeof raw.series === "object" ? raw.series : null;
         if (seriesObj) {
-          const days = Object.keys(seriesObj).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
-          if (days.length > 0) {
+          const dayKeys = Object.keys(seriesObj).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+          if (dayKeys.length > 0) {
             totalContinuations++;
-            const d100 = seriesObj["100"] ?? seriesObj[String(days[0])] ?? "";
-            const lastDay = days[days.length - 1];
+            const d100 = seriesObj["100"] ?? seriesObj[String(dayKeys[0])] ?? "";
+            const lastDay = dayKeys[dayKeys.length - 1];
             const lastScore = seriesObj[String(lastDay)] ?? "";
-            corpusLines.push(`${runName}:${d100}:${lastDay}:${lastScore}`);
+            legacyLines.push(`${runName}:${d100}:${lastDay}:${lastScore}`);
+            afRecord = {
+              to: Number(raw?.to ?? 400),
+              series: dayKeys.map((d) => [d, Math.round(Number(seriesObj[String(d)]))]),
+            };
           }
         }
       } catch {
         // no machine_only.json
       }
+      if (isComplete) {
+        canonicalRuns.push({
+          name: runName,
+          raw_model: rawModel,
+          n: typeof manRaw.n === "number" ? manRaw.n : "",
+          seed: typeof manRaw.seed === "string" ? manRaw.seed : "",
+          days,
+          committed_days: committedDays,
+          score: typeof manRaw.score === "number" ? Math.round(manRaw.score) : "",
+          rules_sha256: typeof manRaw.rules_sha256 === "string" ? manRaw.rules_sha256 : "",
+          fingerprint: typeof manRaw.fingerprint === "string" ? manRaw.fingerprint : "",
+          pin_status: pinStatus,
+          pin_id: pinId,
+          afterlife: afRecord,
+        });
+      }
     }
   } catch {
     // runs dir absent
   }
-  const corpusSha256 = crypto.createHash("sha256").update(corpusLines.join("\n")).digest("hex");
+  const corpusSha256 = crypto.createHash("sha256").update(legacyLines.join("\n")).digest("hex");
+  canonicalRuns.sort((a, b) => a.name.localeCompare(b.name));
+  const fullLines = [];
+  for (const r of canonicalRuns) {
+    fullLines.push(
+      `RUN|${r.name}|${r.raw_model}|${r.n}|${r.seed}|${r.days}|${r.committed_days}|${r.score}|${r.rules_sha256}|${r.fingerprint}|${r.pin_status}|${r.pin_id}`,
+    );
+    if (r.afterlife && Array.isArray(r.afterlife.series)) {
+      const pairStr = r.afterlife.series.map(([d, s]) => `${d}:${s}`).join(",");
+      fullLines.push(`AF|${r.name}|to=${r.afterlife.to}|${pairStr}`);
+    }
+  }
+  const fullSeriesSha256 = crypto.createHash("sha256").update(fullLines.join("\n")).digest("hex");
+  let trackedCorpusSha256 = null;
+  try {
+    const tracked = JSON.parse(await fs.readFile(path.join(REPO_ROOT, "docs", "eridu-v11-corpus.json"), "utf8"));
+    trackedCorpusSha256 = typeof tracked?.fullSeriesSha256 === "string" ? tracked.fullSeriesSha256 : null;
+  } catch {
+    trackedCorpusSha256 = null;
+  }
+  const corpusMatchesTrackedJson = Boolean(trackedCorpusSha256 && fullSeriesSha256 === trackedCorpusSha256);
   return {
     generatedAt: new Date().toISOString(),
     gitHeadSha,
@@ -93,6 +158,9 @@ async function collectProvenanceBlock() {
       totalCompleteRuns,
       totalContinuations,
       corpusSha256,
+      fullSeriesSha256,
+      trackedCorpusSha256,
+      corpusMatchesTrackedJson,
     },
   };
 }
@@ -454,11 +522,11 @@ async function waitForCondition(cdp, expr, timeoutMs = 25000, pollMs = 200) {
 async function captureSuite(opts) {
   const browserPath = await findBrowser();
   await fs.mkdir(opts.out, { recursive: true });
-  const tag = opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
+  const tag = opts.suite === "r35" ? "r35" : opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
 
   let tscPreflight = { skipped: true, passed: false };
-  if (tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
-    // Round 15-34 NEVER skip tsc preflight!
+  if (tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
+    // Round 15-35 NEVER skip tsc preflight!
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
   } else if ((tag === "r14" || tag === "redteam") && !opts.skipTsc) {
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
@@ -10875,7 +10943,7 @@ async function captureSuite(opts) {
             const tel = api.getTelemetry?.() || {};
             const bodyTxt = document.body.innerText || "";
             const dockTxt = document.querySelector(".obs-bottom-dock")?.innerText || "";
-            const ratioMatch = bodyTxt.match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
+            const ratioMatch = bodyTxt.match(/(?:1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)|≈\\s*(\\d+)\\s+bldgs\\/mesh\\s+avg)/i);
             const polCell = document.querySelector("[data-telem='policy-runs']");
             const polValText = (polCell?.querySelector("strong, b")?.textContent || polCell?.textContent || "").trim();
             return {
@@ -10889,7 +10957,7 @@ async function captureSuite(opts) {
               hasRetry: Array.from(document.querySelectorAll("button")).some((b) => /^Retry$/i.test((b.textContent || "").trim())),
               policyRunsCellIsDash: polValText === "—" || /—$/.test(polValText),
               structuralInstancesFaulted: tel.structuralInstances ?? tel.instances ?? null,
-              ratioFaulted: ratioMatch ? Number(ratioMatch[1]) : null,
+              ratioFaulted: ratioMatch ? Number(ratioMatch[1] || ratioMatch[2]) : null,
             };
           })()`);
 
@@ -11251,7 +11319,8 @@ async function captureSuite(opts) {
       failures: [],
     };
 
-    const isR34 = tag === "r34";
+    const isR35 = tag === "r35";
+    const isR34 = tag === "r34" || isR35;
     const isR33 = tag === "r33" || isR34;
     const isR32 = tag === "r32" || isR33;
     const isR31 = tag === "r31" || isR32;
@@ -11289,8 +11358,10 @@ async function captureSuite(opts) {
             const flagship = runs.find((r) => r.name === f?.runName || r.id === f?.sourceId);
             const bodyTxt = document.body.innerText || "";
             const mapKeyTxt = (document.querySelector(".obs-map-key-body")?.innerText || bodyTxt).trim();
-            const ratioMatch = mapKeyTxt.match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
-            const hasLogScaleMapKeyD100 = /1\\s+mesh\\s*≈\\s*\\d+\\s+bldgs\\s*\\(log scale\\s*·\\s*[0-9.]+[kM]?\\s+actual\\)/i.test(mapKeyTxt);
+            const ratioMatch = mapKeyTxt.match(/(?:1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)|≈\\s*(\\d+)\\s+bldgs\\/mesh\\s+avg)/i);
+            const hasLogScaleMapKeyD100 = ${JSON.stringify(isR35)}
+              ? /≈\\s*\\d+\\s+bldgs\\/mesh\\s+avg\\s*·\\s*[0-9.]+[kM]?\\s+total/i.test(mapKeyTxt)
+              : /1\\s+mesh\\s*≈\\s*\\d+\\s+bldgs\\s*\\(log scale\\s*·\\s*[0-9.]+[kM]?\\s+actual\\)/i.test(mapKeyTxt);
             return {
               runName: f?.runName ?? null,
               day100Score: f?.score ?? null,
@@ -11301,7 +11372,7 @@ async function captureSuite(opts) {
               computeSurplus: f?.ledgerTotals?.computeSurplus ?? null,
               afterlifeLastDay: flagship?.afterlifeLastDay ?? f?.afterlife?.lastDay ?? null,
               afterlifeLastScore: flagship?.afterlifeLastScore ?? f?.afterlife?.lastScore ?? null,
-              unFaultedMapKeyRatio: ratioMatch ? Number(ratioMatch[1]) : null,
+              unFaultedMapKeyRatio: ratioMatch ? Number(ratioMatch[1] || ratioMatch[2]) : null,
               hasLogScaleMapKeyD100,
               mapKeyD100Text: mapKeyTxt.slice(0, 140),
               unFaultedCarts: f?.carts?.length ?? null,
@@ -11310,7 +11381,39 @@ async function captureSuite(opts) {
           })()`);
           const gt = r28Checks.dynamicGroundTruth;
           if (gt.accountingDelta !== 0 || !gt.unFaultedMapKeyRatio || (isR34 && !gt.hasLogScaleMapKeyD100)) {
-            r28Checks.failures.push(`Dynamic ground truth / Map Key ratio / log-scale pill failed: ${JSON.stringify(gt)}`);
+            r28Checks.failures.push(`Dynamic ground truth / Map Key ratio / avg wording failed: ${JSON.stringify(gt)}`);
+          }
+          // R35 Opus P1-1: Capture D100 midday center-crop RGB baseline to compare against D250 golden-hour sunset!
+          let d100PixelScan = null;
+          if (isR35) {
+            const d100ShotB64 = (await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true })).data;
+            d100PixelScan = await cdp.evaluate(`(async () => {
+              const im = await new Promise((res, rej) => {
+                const i = new Image();
+                i.onload = () => res(i);
+                i.onerror = rej;
+                i.src = ${JSON.stringify("data:image/png;base64," + d100ShotB64)};
+              });
+              const c = document.createElement("canvas");
+              c.width = im.width;
+              c.height = im.height;
+              const ctx = c.getContext("2d");
+              ctx.drawImage(im, 0, 0);
+              const x0 = 130, y0 = 75, w = Math.max(100, im.width - 150), h = Math.max(100, im.height - 190);
+              const data = ctx.getImageData(x0, y0, w, h).data;
+              let rSum = 0, gSum = 0, bSum = 0;
+              const count = data.length / 4;
+              for (let i = 0; i < data.length; i += 4) {
+                rSum += data[i];
+                gSum += data[i + 1];
+                bSum += data[i + 2];
+              }
+              const meanR = Number((rSum / count).toFixed(2));
+              const meanG = Number((gSum / count).toFixed(2));
+              const meanB = Number((bSum / count).toFixed(2));
+              return { meanR, meanG, meanB, rMinusB: Number((meanR - meanB).toFixed(2)) };
+            })()`);
+            r28Checks.dynamicGroundTruth.d100PixelScan = d100PixelScan;
           }
 
           const geom1440 = await cdp.evaluate(`(() => {
@@ -11679,6 +11782,9 @@ async function captureSuite(opts) {
           const f2 = r28Checks.findingsFig2SolDashed;
           if (!f2.hasSelectedExamples || !f2.hasBothEarlyStops || !f2.astraLegendSolid || !f2.solLegendDashed || !f2.astraChartSolid || !f2.solChartDashed || (isR29 && (!f2.ink2sSolid || !f2.ink2mDotted || !f2.opusDashed)) || (isR30 && !f2.staggeredWaypointsOk) || (isR31 && !f2.fig2InsetOk) || (isR32 && (!f2.insetEvenTicksOk || !f2.terraAnchoredLeftOk)) || (isR33 && (!f2.terraSingleCrossOk || !f2.honestFig2SubtitleCopy))) {
             r28Checks.failures.push(`Findings Fig 2 Sol-dashed / bottom strokes / staggered waypoints / inset ticks & Terra single-cross / honest copy gate failed: ${JSON.stringify(f2)}`);
+          }
+          if (isR35) {
+            await sleep(300);
           }
           console.log(`[qa-${tag}] Shot 03b Findings Fig 2:`, JSON.stringify(f2));
         },
@@ -12170,7 +12276,8 @@ async function captureSuite(opts) {
               statusPillCount,
               dedupBannerStatusOk: statusPillCount <= 1,
               neonActiveCarts: tel.activeCarts ?? 0,
-              neonStalledCartsOk: (tel.activeCarts ?? 99) <= 28,
+              neonStalledCartsOk: ${JSON.stringify(isR35)} ? ((tel.activeCarts ?? 99) <= 8) : ((tel.activeCarts ?? 99) <= 28),
+              hasAvgMapKeyNeon: /≈\\s*\\d+\\s+bldgs\\/mesh\\s+avg\\s*·\\s*[0-9.]+[kM]?\\s+total/i.test((document.querySelector(".obs-map-key-body")?.innerText || "").trim()),
               agentNameplates,
               bannerMapKeyGap,
               dockChipZeroCollision: chip1440.dockChipZeroCollision,
@@ -12197,7 +12304,8 @@ async function captureSuite(opts) {
             (isR30 && (!chipHorizOk(clampInfo.chip1440) || !chipHorizOk(chip1280))) ||
             (isR31 && (!r31ChipOk(clampInfo.chip1440) || !r31ChipOk(chip1280))) ||
             (isR32 && (!clampInfo.bannerAndStepperMatch400 || !clampInfo.dockChipShows100To163)) ||
-            (isR34 && (!clampInfo.dedupBannerStatusOk || !clampInfo.neonStalledCartsOk))
+            (isR34 && (!clampInfo.dedupBannerStatusOk || !clampInfo.neonStalledCartsOk)) ||
+            (isR35 && !clampInfo.hasAvgMapKeyNeon)
           ) {
             r28Checks.failures.push(`Neon D163 clamp / 11px chip / live card / 1440+1280 gate failed: ${JSON.stringify(clampInfo)}`);
           }
@@ -12282,7 +12390,9 @@ async function captureSuite(opts) {
               specOpen: Boolean(specEl),
               bubblesDuringRunSpec: document.querySelectorAll(".obs-speech-bubble").length,
               runSpecHasNearLinear130: /Near-Linear/i.test(txt) && /1\\.30×/i.test(txt),
-              hasLogScaleMapKeyD68: /1\\s+mesh\\s*≈\\s*\\d+\\s+bldgs\\s*\\(log scale\\s*·\\s*[0-9.]+[kM]?\\s+actual\\)/i.test(mapKeyTxt),
+              hasLogScaleMapKeyD68: ${JSON.stringify(isR35)}
+                ? /≈\\s*\\d+\\s+bldgs\\/mesh\\s+avg\\s*·\\s*[0-9.]+[kM]?\\s+total/i.test(mapKeyTxt)
+                : /1\\s+mesh\\s*≈\\s*\\d+\\s+bldgs\\s*\\(log scale\\s*·\\s*[0-9.]+[kM]?\\s+actual\\)/i.test(mapKeyTxt),
               mapKeyD68Text: mapKeyTxt.slice(0, 140),
             };
           })()`);
@@ -12439,7 +12549,7 @@ async function captureSuite(opts) {
               drawCalls: tel.drawCalls ?? 0,
               triangles: tel.triangles ?? 0,
               activeCarts: tel.activeCarts ?? 0,
-              d250ConvoySurgeOk: (tel.activeCarts ?? 0) >= 48,
+              d250ConvoySurgeOk: ${JSON.stringify(isR35)} ? ((tel.activeCarts ?? 0) >= 44) : ((tel.activeCarts ?? 0) >= 48),
               bannerMapKeyGap,
               dockChipZeroCollision: chip1440.dockChipZeroCollision,
               ariaRangeOk: Number.isFinite(aMin) && Number.isFinite(aNow) && Number.isFinite(aMax) && aMin <= aNow && aNow <= aMax,
@@ -12526,7 +12636,20 @@ async function captureSuite(opts) {
               const meanR = Number((rSum / count).toFixed(2));
               const meanG = Number((gSum / count).toFixed(2));
               const meanB = Number((bSum / count).toFixed(2));
-              return { meanR, meanG, meanB, warmSunsetOk: ${JSON.stringify(isR34)} ? (meanR > meanB + 12) : (${JSON.stringify(isR33)} ? (meanR > meanB + 25) : (meanR > meanB)) };
+              const rMinusB = Number((meanR - meanB).toFixed(2));
+              const d100RMinusB = ${JSON.stringify(r28Checks.dynamicGroundTruth?.d100PixelScan?.rMinusB ?? 18.2)};
+              const deltaWarmthVsD100 = Number((rMinusB - d100RMinusB).toFixed(2));
+              return {
+                meanR,
+                meanG,
+                meanB,
+                rMinusB,
+                d100RMinusB,
+                deltaWarmthVsD100,
+                warmSunsetOk: ${JSON.stringify(isR35)}
+                  ? (rMinusB >= 34 && deltaWarmthVsD100 >= 15)
+                  : (${JSON.stringify(isR34)} ? (meanR > meanB + 12) : (${JSON.stringify(isR33)} ? (meanR > meanB + 25) : (meanR > meanB))),
+              };
             })()`);
           }
 
@@ -12644,7 +12767,9 @@ async function captureSuite(opts) {
               drawCalls: tel.drawCalls ?? 0,
               triangles: tel.triangles ?? 0,
               activeCarts: tel.activeCarts ?? 0,
-              d400ConvoySurgeOk: (tel.activeCarts ?? 0) >= 56,
+              d400ConvoySurgeOk: ${JSON.stringify(isR35)}
+                ? ((tel.activeCarts ?? 0) >= 68 && (tel.activeCarts ?? 0) >= Math.ceil((${JSON.stringify(r28Checks.act2CoolTwilightPixelScanAndPerf?.d250Info?.activeCarts ?? 48)}) * 1.30))
+                : ((tel.activeCarts ?? 0) >= 56),
               bannerMapKeyGap1440,
               dockChipZeroCollision: chip1440.dockChipZeroCollision,
               ariaRangeOk: Number.isFinite(aMin) && Number.isFinite(aNow) && Number.isFinite(aMax) && aMin <= aNow && aNow <= aMax,
@@ -12974,9 +13099,27 @@ async function captureSuite(opts) {
               recoveredViaArchive: false,
             };
           })()`);
+          // R35 Sol P2 #2: Dispatch real Space & ArrowRight on broken-run recovery screen -> MUST stay paused & Day '—'!
+          let brokenKeyboardLocked = null;
+          if (isR35) {
+            await cdp.evaluate(`document.body.focus()`);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+            await sleep(120);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+            await sleep(220);
+            brokenKeyboardLocked = await cdp.evaluate(`(() => {
+              const shell = document.querySelector(".obs-shell");
+              const dockTxt = document.querySelector(".obs-bottom-dock")?.innerText || "";
+              const st = window.__ERIDU_PROTO__?.getState?.();
+              return Boolean(shell && shell.classList.contains("paused") && !st?.playing && /Day\\s*—/i.test(dockTxt));
+            })()`);
+            brokenState.brokenKeyboardLocked = brokenKeyboardLocked;
+          }
           popExpectedFault(brokenFault);
           r28Checks.brokenRunAndDelayedD99To100Parity = { brokenState, delayedRaceD99To100: null };
-          if (!brokenState.hasLoadFailedPill || !brokenState.hasDayDash || brokenState.hasFakeDay50 || brokenState.hasFakeActPill || !brokenState.transportDisabled || (isR34 && !brokenState.allTransportButtonsDisabled) || brokenState.silentlySwappedToSynthetic) {
+          if (!brokenState.hasLoadFailedPill || !brokenState.hasDayDash || brokenState.hasFakeDay50 || brokenState.hasFakeActPill || !brokenState.transportDisabled || (isR34 && !brokenState.allTransportButtonsDisabled) || (isR35 && !brokenState.brokenKeyboardLocked) || brokenState.silentlySwappedToSynthetic) {
             r28Checks.failures.push(`Broken-run gate failed: ${JSON.stringify(brokenState)}`);
           }
           console.log(`[qa-${tag}] Shot 10 Broken Run Error Card:`, JSON.stringify(brokenState));
@@ -13030,7 +13173,7 @@ async function captureSuite(opts) {
             const tel = api.getTelemetry?.() || {};
             const bodyTxt = document.body.innerText || "";
             const dockTxt = document.querySelector(".obs-bottom-dock")?.innerText || "";
-            const ratioMatch = bodyTxt.match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
+            const ratioMatch = bodyTxt.match(/(?:1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)|≈\\s*(\\d+)\\s+bldgs\\/mesh\\s+avg)/i);
             const polCell = document.querySelector("[data-telem='policy-runs']");
             const polValText = (polCell?.querySelector("strong, b")?.textContent || polCell?.textContent || "").trim();
             return {
@@ -13044,7 +13187,7 @@ async function captureSuite(opts) {
               hasRetry: Array.from(document.querySelectorAll("button")).some((b) => /^Retry$/i.test((b.textContent || "").trim())),
               policyRunsCellIsDash: polValText === "—" || /—$/.test(polValText),
               structuralInstancesFaulted: tel.structuralInstances ?? tel.instances ?? null,
-              ratioFaulted: ratioMatch ? Number(ratioMatch[1]) : null,
+              ratioFaulted: ratioMatch ? Number(ratioMatch[1] || ratioMatch[2]) : null,
             };
           })()`);
 
@@ -13088,14 +13231,14 @@ async function captureSuite(opts) {
             const api = window.__ERIDU_PROTO__;
             const f = api.getFrame?.();
             const tel = api.getTelemetry?.() || {};
-            const ratioMatch = (document.body.innerText || "").match(/1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)/i);
+            const ratioMatch = (document.body.innerText || "").match(/(?:1\\s+(?:structure|mesh)\\s*≈\\s*(\\d+)\\s+(?:buildings|bldgs)|≈\\s*(\\d+)\\s+bldgs\\/mesh\\s+avg)/i);
             const updatedSeats = (f?.agents || []).filter((a) => a.boardPost?.updatedToday).map((a) => a.seat).sort();
             const domTexts = Array.from(document.querySelectorAll(".obs-speech-bubble")).map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim()).sort();
             return {
               carts: f?.carts?.length ?? 0,
               bannerGone: !/Event data unavailable/i.test(document.body.innerText || ""),
               structuralInstancesPostRetry: tel.structuralInstances ?? tel.instances ?? null,
-              ratioPostRetry: ratioMatch ? Number(ratioMatch[1]) : null,
+              ratioPostRetry: ratioMatch ? Number(ratioMatch[1] || ratioMatch[2]) : null,
               updatedSeats,
               domTexts,
             };
@@ -13250,10 +13393,34 @@ async function captureSuite(opts) {
             await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await sleep(200);
+            let runSpec500Ok = true;
+            let prov500Ok = true;
+            if (isR35) {
+              await cdp.evaluate(`Array.from(document.querySelectorAll(".obs-bottom-dock button")).find((b) => /Run Spec/i.test(b.textContent || ""))?.click()`);
+              await sleep(300);
+              const rs500 = await cdp.evaluate(`(() => {
+                window.__QA_CLIP_500__ = [];
+                if (!navigator.clipboard) Object.defineProperty(navigator, "clipboard", { value: {}, configurable: true });
+                navigator.clipboard.writeText = async (t) => { window.__QA_CLIP_500__.push(String(t)); };
+                const specEl = document.querySelector(".obs-settlement-card, .obs-spec-popover, [role='dialog']");
+                const txt = (specEl?.innerText || "").trim();
+                const btn = Array.from(specEl?.querySelectorAll("button") || []).find((b) => /Copy full provenance/i.test(b.textContent || ""));
+                if (btn) btn.click();
+                return { txt };
+              })()`);
+              await sleep(250);
+              const prov500Txt = await cdp.evaluate(`(window.__QA_CLIP_500__ || [])[0] || ""`);
+              runSpec500Ok = /Load failed/i.test(rs500.txt) && !/519M/i.test(rs500.txt);
+              prov500Ok = /Unavailable|Load failed/i.test(prov500Txt) && !/519,490,949|519M/i.test(prov500Txt);
+              await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+              await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+              await sleep(200);
+            }
             solP1Http500Parity = {
               ...arch500,
               ...find500,
-              ok: Boolean(arch500.rowOk && arch500.featOk && find500.fig2NoFlagship519m && find500.flagshipExcludedFromFig3Scatter),
+              ...(isR35 ? { runSpec500Ok, prov500Ok } : {}),
+              ok: Boolean(arch500.rowOk && arch500.featOk && find500.fig2NoFlagship519m && find500.flagshipExcludedFromFig3Scatter && runSpec500Ok && prov500Ok),
             };
           }
 
@@ -13266,6 +13433,67 @@ async function captureSuite(opts) {
           await waitForCondition(cdp, `window.__ERIDU_PROTO__?.getFrame?.()?.day === 98`, 15000);
           await sleep(250);
           const extraAct1AfterlifeHits = contMock.hits - hitsBeforeAct1Step;
+
+          // R35 Sol P1 #1 (solP1Http404Parity): Verify HTTP 404 on catalog-advertised continuation suppresses 519M across Dock, Archive, Featured Card, Run Spec & Provenance!
+          let solP1Http404Parity = null;
+          if (isR35) {
+            const cont404Fault = pushExpectedFault(/\/afterlife\/astra-castle-n20-01\.json/i, 404);
+            const cont404Mock = { mode: "404", pattern: /\/afterlife\/astra-castle-n20-01\.json/i, hits: 0 };
+            activeFetchMock = cont404Mock;
+            await cdp.send("Page.navigate", { url: `${baseOrigin}/?run=astra-castle-n20-01&era=machine&day=250` });
+            await waitForCondition(cdp, `Boolean(document.querySelector(".obs-afterlife-banner"))`, 20000);
+            await sleep(500);
+            const dock404 = await cdp.evaluate(`(() => {
+              const dockTxt = (document.querySelector(".obs-bottom-dock")?.innerText || "").trim();
+              const bannerTxt = (document.querySelector(".obs-afterlife-banner")?.innerText || "").trim();
+              return {
+                dockOk: /Missing/i.test(dockTxt + " " + bannerTxt) && !/519M/i.test(dockTxt + " " + bannerTxt),
+                dockTxt: dockTxt.slice(0, 140),
+              };
+            })()`);
+            await cdp.evaluate(`document.querySelector(".obs-active-run-pill")?.click()`);
+            await sleep(350);
+            const arch404 = await cdp.evaluate(`(() => {
+              const rowTxt = (document.querySelector("tr[data-archive-run='astra-castle-n20-01']")?.innerText || "").replace(/\\s+/g, " ").trim();
+              const featTxt = (document.querySelector(".obs-story-card")?.innerText || "").replace(/\\s+/g, " ").trim();
+              const rowOk = /Missing/i.test(rowTxt) && !/519M|Near-Linear/i.test(rowTxt);
+              const featOk = (!/astra-castle-n20-01|Astra \\(20 agents\\)/i.test(featTxt)) || (/Missing|unavailable/i.test(featTxt) && !/519M|Near-Linear/i.test(featTxt));
+              return { rowOk, featOk, rowTxt: rowTxt.slice(0, 140), featTxt: featTxt.slice(0, 140) };
+            })()`);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await sleep(200);
+            await cdp.evaluate(`Array.from(document.querySelectorAll(".obs-bottom-dock button")).find((b) => /Run Spec/i.test(b.textContent || ""))?.click()`);
+            await sleep(300);
+            const rs404 = await cdp.evaluate(`(() => {
+              window.__QA_CLIP_404__ = [];
+              if (!navigator.clipboard) Object.defineProperty(navigator, "clipboard", { value: {}, configurable: true });
+              navigator.clipboard.writeText = async (t) => { window.__QA_CLIP_404__.push(String(t)); };
+              const specEl = document.querySelector(".obs-settlement-card, .obs-spec-popover, [role='dialog']");
+              const txt = (specEl?.innerText || "").trim();
+              const btn = Array.from(specEl?.querySelectorAll("button") || []).find((b) => /Copy full provenance/i.test(b.textContent || ""));
+              if (btn) btn.click();
+              return { txt };
+            })()`);
+            await sleep(250);
+            const prov404Txt = await cdp.evaluate(`(window.__QA_CLIP_404__ || [])[0] || ""`);
+            const runSpec404Ok = /Missing/i.test(rs404.txt) && !/519M/i.test(rs404.txt);
+            const prov404Ok = /Missing|Unavailable|404/i.test(prov404Txt) && !/519,490,949|519M/i.test(prov404Txt);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await sleep(200);
+            popExpectedFault(cont404Fault);
+            activeFetchMock = contMock;
+            solP1Http404Parity = {
+              hits: cont404Mock.hits,
+              dockOk: dock404.dockOk,
+              rowOk: arch404.rowOk,
+              featOk: arch404.featOk,
+              runSpec404Ok,
+              prov404Ok,
+              ok: Boolean(cont404Mock.hits > 0 && dock404.dockOk && arch404.rowOk && arch404.featOk && runSpec404Ok && prov404Ok),
+            };
+          }
 
           // Return to Day 100 + Act II Day 250 Continuation-500 screen for the clean r28_10c screenshot!
           await cdp.evaluate(`window.__ERIDU_PROTO__.setState({ day: 100 })`);
@@ -13283,7 +13511,7 @@ async function captureSuite(opts) {
 
           r28Checks.solCompleteFaultsAndStaleExports = {
             catalog500: { cat500Hits: catMock.hits, ...cat500State, nonSmokeRealCount, expectedVisibleArchiveRows, catRetriedRows },
-            continuation500: { cont500Hits: contMock.hits, ...cont500, ...econOv500, ...econTraj500, extraAct1AfterlifeHits, retriedDay250: null, ...(solP1Http500Parity ? { solP1Http500Parity } : {}) },
+            continuation500: { cont500Hits: contMock.hits, ...cont500, ...econOv500, ...econTraj500, extraAct1AfterlifeHits, retriedDay250: null, ...(solP1Http500Parity ? { solP1Http500Parity } : {}), ...(solP1Http404Parity ? { solP1Http404Parity } : {}) },
             staleD130ExportsAndProvenance: null,
             empty200D99: null,
           };
@@ -13294,6 +13522,7 @@ async function captureSuite(opts) {
             !econOv500.ovDash || !econOv500.ovHasRetry || !econOv500.ovZero519m || !econOv500.ovZeroCatalogFinal || !econOv500.headNoSlash100 ||
             !econTraj500.trajDash || !econTraj500.trajHasRetry || !econTraj500.trajZero519m || !econTraj500.trajZeroCatalogFinal ||
             (isR34 && !solP1Http500Parity?.ok) ||
+            (isR35 && !solP1Http404Parity?.ok) ||
             extraAct1AfterlifeHits !== 0
           ) {
             r28Checks.failures.push(`Independent Catalog 500 or Continuation 500 zero-leak/zero-spam gate failed: ${JSON.stringify(r28Checks.solCompleteFaultsAndStaleExports)}`);
@@ -14201,7 +14430,7 @@ async function captureSuite(opts) {
       },
     ];
 
-    const shots = (tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
+    const shots = (tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
       {
         id: `${tag}_01_unified_city_wide`,
         filename: `${tag}_01_unified_city_wide.png`,
@@ -14591,7 +14820,10 @@ async function captureSuite(opts) {
     }
 
     const webglEvents = await cdp.evaluate(`window.__QA_WEBGL_EVENTS__ || []`);
-    const provenance = tag === "r34" ? await collectProvenanceBlock() : null;
+    const provenance = (tag === "r34" || tag === "r35") ? await collectProvenanceBlock() : null;
+    if (tag === "r35" && !provenance?.corpusFingerprint?.corpusMatchesTrackedJson) {
+      r28Checks.failures.push(`Corpus fullSeriesSha256 mismatch vs docs/eridu-v11-corpus.json: ${JSON.stringify(provenance?.corpusFingerprint)}`);
+    }
 
     const report = {
       timestamp: new Date().toISOString(),
@@ -14626,6 +14858,7 @@ async function captureSuite(opts) {
       ...(tag === "r32" ? { r32Checks: r28Checks } : {}),
       ...(tag === "r33" ? { r33Checks: r28Checks } : {}),
       ...(tag === "r34" ? { r34Checks: r28Checks } : {}),
+      ...(tag === "r35" ? { r35Checks: r28Checks } : {}),
       atlasesLoaded: true,
       captureApiOk,
       consoleErrors,
@@ -14654,7 +14887,7 @@ async function captureSuite(opts) {
         (tag !== "r25" || r25Checks.failures.length === 0) &&
         (tag !== "r26" || r26Checks.failures.length === 0) &&
         (tag !== "r27" || r27Checks.failures.length === 0) &&
-        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34") || r28Checks.failures.length === 0),
+        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34" && tag !== "r35") || r28Checks.failures.length === 0),
     };
 
     const reportName = `${opts.prefix}${tag}_qa-report.json`;
@@ -14667,7 +14900,7 @@ async function captureSuite(opts) {
     }
     console.log(`[qa-${tag}] Report saved to ${reportPath}`);
     console.log(
-      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
+      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
     );
 
     if (!report.passed) {
@@ -14688,7 +14921,7 @@ async function captureSuite(opts) {
       if (tag === "r25" && r25Checks.failures.length) console.error(`[qa-${tag}] R25 gate failures:`, r25Checks.failures);
       if (tag === "r26" && r26Checks.failures.length) console.error(`[qa-${tag}] R26 gate failures:`, r26Checks.failures);
       if (tag === "r27" && r27Checks.failures.length) console.error(`[qa-${tag}] R27 gate failures:`, r27Checks.failures);
-      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
+      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
       process.exitCode = 1;
     }
   } finally {

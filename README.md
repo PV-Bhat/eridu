@@ -18,7 +18,7 @@
 
 **Project ERiDU** is an open research testbed and interactive 3D civilization observatory for studying **swarm intelligence**, emergent division of labor, institutional code reuse, and autonomous economic machines.
 
-In every experiment, a homogeneous swarm of `N ∈ {3, 5, 10, 20}` LLM agents from a single frontier or open-weight model family plays the same deterministic settlement economy (`castle` preset, **ERiDU v11**). Agents start from bare land, trade goods, publish and import compiled policy programs, construct a 3-tier Sovereign Castle and shared civic monuments, and optimize a **compute-budgeted economy** where thinking itself costs resources.
+In every experiment, a homogeneous swarm of `N ∈ {3, 5, 10, 20}` LLM agents (plus `10` single-agent `N = 1` baselines; `98` complete `≥100`-day runs total, with `88` multi-agent runs plotted in Figure 1's scaling plot and `10` `N = 1` runs excluded) from a single frontier or open-weight model family plays the same deterministic settlement economy (`castle` preset, **ERiDU v11**). Agents start from bare land, trade goods, publish and import compiled policy programs, construct a 3-tier Sovereign Castle and shared civic monuments, and optimize a **compute-budgeted economy** where thinking itself costs resources.
 
 Each run unfolds in **two acts**:
 
@@ -29,7 +29,7 @@ Each run unfolds in **two acts**:
 
 ## Verified ERiDU v11 Benchmark Findings
 
-All numbers below are computed directly from the archived `castle` preset runs (`98` complete `≥100`-day runs across **9 models** from **4 AI labs**, plus **76** Day `100 → 400` post-agent machine evaluations).
+All numbers below are computed directly from the archived `castle` preset runs (`98` complete `≥100`-day runs across **9 models** from **4 AI labs**, plus **76** Day `100 → 400` post-agent machine evaluations), also published in git as the versioned, full-series SHA-256 verified benchmark corpus [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json).
 
 ### 1. Cross-Lab Swarm Scaling (`Day 100`, Median Total & Per-Agent Score)
 
@@ -56,7 +56,7 @@ Across **76** evaluated machines (`tools/machine_only.py`), post-agent economies
 - **Decelerating (`15` runs, `< 0.9×`)** — late-window daily gains slow relative to the initial post-departure window; hypothesized drivers include resource bottlenecks or input-ratio drift (the endpoint gain ratio measures rate change alone and cannot establish cause).
 - **Stalled (`2` runs, halted early)** — daily growth drops `< 0.1%/day` for 10 consecutive days (`neon-castle-n3-01` at Day `163`; `terra-castle-02` at Day `126`).
 
-*Representative runs selected by highest Day 100 score per family with a valid continuation, plus notable multi-seed accelerating and early-stalled highlights.*
+*Representative runs selected by highest post-agent continuation endpoint per model family, matching Figure 2, plus top-multiple and early-stalled highlights.*
 
 | Representative Run | Swarm | Day 100 Score | Final Machine Score | Multiple | 30d Endpoint Ratio | Regime |
 |---|---|---:|---:|---:|---:|---|
@@ -124,7 +124,7 @@ npm run build
 | `eridu/` | Deterministic settlement economy engine, policy VM (`if`/`for`/`while`/`let`/`try`), wake transport, model backends, and audit journal. |
 | `viewer/` | Flagship **ERiDU v11** 3D Civilization Observatory (React + Three.js + Vite). `viewer/src/prototype/` uses 100% original procedural 3D assets. |
 | `tools/` | Simulation runners (`run_game.py`), post-agent machine evaluator (`machine_only.py`), live exporter (`live_export.py`), and analysis scripts (`scaling_plot.py`, `score_curves.py`). |
-| `docs/` | Specifications (`e11-spec.md`, `economy-spec.md`), design logs, `research-journal.md`, and per-model scaling run notes. |
+| `docs/` | Specifications (`e11-spec.md`, `economy-spec.md`), design logs, `research-journal.md`, per-model scaling notes, and [`eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (versioned 98-run / 76-continuation full-series corpus with canonical SHA-256 verification). |
 | `tests/` | Engine, policy language, determinism audit, transport, and backend test suite. |
 | `schemas/` | JSON schemas for exported run manifests and daily snapshots. |
 | `PROVENANCE.md` | Code provenance and third-party asset licensing notes (including legacy `?classic=1` KayKit attribution). |

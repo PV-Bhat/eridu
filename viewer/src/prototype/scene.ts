@@ -262,6 +262,34 @@ export function mountObservatoryScene(
   let dist = 215;
   let desiredDist = 215;
   let hasInitialCameraFramed = false;
+  let machineEraState: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1 };
+  let lastSunElevKey = -1;
+
+  function syncSunPositionForTarget() {
+    // Slightly lower sun elevation during D250 golden-hour sunset (`p ≈ 0.5`) so buildings cast unmistakable long golden-hour shadows!
+    let sunsetBell = 0;
+    if (
+      machineEraState.active &&
+      machineEraState.regime !== "stalled" &&
+      machineEraState.regime !== "reversal" &&
+      machineEraState.regime !== "incomplete" &&
+      machineEraState.regime !== "undefined"
+    ) {
+      const p = clamp(machineEraState.progress, 0, 1);
+      sunsetBell = Math.sin(p * Math.PI); // Peaks cleanly at p = 0.5 (D250)!
+    }
+    const sunX = 175 + sunsetBell * 52;
+    const sunY = 235 - sunsetBell * 112;
+    const sunZ = 135 + sunsetBell * 28;
+    lighting.sunLight.position.set(target.x + sunX, sunY, target.z + sunZ);
+    lighting.sunLight.target.position.set(target.x, 0, target.z);
+    lighting.sunLight.target.updateMatrixWorld();
+    const qKey = Math.round(sunY);
+    if (qKey !== lastSunElevKey) {
+      lastSunElevKey = qKey;
+      shadowDirty = true;
+    }
+  }
 
   function syncCameraFromSpherical() {
     const horiz = Math.cos(pitch) * dist;
@@ -291,9 +319,7 @@ export function mountObservatoryScene(
       lastLodTier = tier;
       lastShadowTarget.copy(target);
       lastShadowDist = dist;
-      lighting.sunLight.position.set(target.x + 175, 235, target.z + 135);
-      lighting.sunLight.target.position.set(target.x, 0, target.z);
-      lighting.sunLight.target.updateMatrixWorld();
+      syncSunPositionForTarget();
       lighting.setShadowExtent(clamp(dist * 0.92, 85, 520));
       shadowDirty = true;
     }
@@ -895,7 +921,6 @@ export function mountObservatoryScene(
   let lastLabelEmit = 0;
   let lastTelemetryEmit = 0;
   let renderPaused = false;
-  let machineEraState: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1 };
   let machineCartSpeedMult = 1.0;
   let machineAnimSpeedMult = 1.0;
   const terrainHorizonHazeUniform = (
@@ -904,26 +929,31 @@ export function mountObservatoryScene(
 
   const _splitSize = new Vector2();
   const _daySunCol = new Color(0xfff1d6);
-  const _midDuskSunCol = new Color(0xffd4a3);   // D250: crisp Mediterranean coral-gold sunset sun (warm key, ZERO olive-khaki cast!)
-  const _deepDuskSunCol = new Color(0x76b8ff);  // D400: crisp high-contrast moonlit sapphire-indigo night (`meanB > meanR + 40`)!
-  const _twilightSunCol = new Color(0x789cc9);
+  const _midDuskSunCol = new Color(0xffa042);   // D250 (Opus P1-1): rich golden-amber Mediterranean sunset sun!
+  const _deepDuskSunCol = new Color(0x76b8ff);  // D400: crisp high-contrast moonlit sapphire-indigo night (`meanB - meanR >= 44`)!
+  const _twilightSunCol = new Color(0x789cc9);  // Stalled: muted steel twilight
+  const _decelSunCol = new Color(0xf0a65c);     // Decelerating (Opus P2-1): warm copper-ochre steady dusk!
   const _dayFillCol = new Color(0x7aa4d6);
-  const _midDuskFillCol = new Color(0x82acee);  // D250: COOL lavender-blue shadow fill -> lush green grass + golden-hour contrast!
+  const _midDuskFillCol = new Color(0xea8b52);  // D250: warm rose-apricot sunset fill (NO blue cancellation -> R-B >= 36, R >= G + 2!)
   const _deepDuskFillCol = new Color(0x4c8dff); // Crisp moonlit sapphire fill at D400
+  const _decelFillCol = new Color(0xbc825e);    // Decelerating: warm bronze-copper shadow fill
   const _dayFogCol = new Color(0xedd9be);       // Warm golden-apricot Mediterranean atmospheric mist!
-  const _midDuskFogCol = new Color(0xe5c4ab);   // Cleaner lighter rose-apricot sunset horizon haze at D250
+  const _midDuskFogCol = new Color(0xf0a464);   // Warm golden-apricot sunset horizon mist at D250
   const _deepDuskFogCol = new Color(0x162d61);  // Deep crisp sapphire-indigo twilight mist at D400!
   const _twilightFogCol = new Color(0x566c96);
+  const _decelFogCol = new Color(0xc79874);     // Decelerating: warm dusty copper haze
   const _dayZenith = new Color(0x3b72b5);
-  const _midDuskZenith = new Color(0x3a64a8);   // Luminous Mediterranean evening cobalt zenith at D250
+  const _midDuskZenith = new Color(0x304580);   // Deep golden-hour evening cobalt zenith at D250
   const _deepDuskZenith = new Color(0x071232);  // Deep moonlit sapphire night sky at D400
   const _twilightZenith = new Color(0x14203e);
+  const _decelZenith = new Color(0x2c3c66);
   const _dayHorizon = new Color(0xf2d2ad);      // Warm golden-apricot mountain horizon mist!
-  const _midDuskHorizon = new Color(0xf4c6a4);  // Crisp coral-apricot sunset horizon glow at D250
+  const _midDuskHorizon = new Color(0xff9044);  // Vivid coral-gold Mediterranean sunset horizon at D250
   const _deepDuskHorizon = new Color(0x3159a8); // Cool sapphire-indigo moonlit horizon at D400
   const _twilightHorizon = new Color(0x637a9e);
+  const _decelHorizon = new Color(0xdca06d);
   const _daySunHalo = new Color(0xfff1d6);
-  const _midDuskSunHalo = new Color(0xffdbb0);
+  const _midDuskSunHalo = new Color(0xffc862);
   const _deepDuskSunHalo = new Color(0x8cc0ff);
   const _tmpCol = new Color();
 
@@ -944,12 +974,14 @@ export function mountObservatoryScene(
     }
   }
   const _dayHemiSky = new Color(0x9bc4f0);
-  const _midDuskHemiSky = new Color(0xa8ccf8);   // Cool cerulean sky bounce keeps D250 grass lush green & shadows crisp!
+  const _midDuskHemiSky = new Color(0xffc486);   // D250: warm peach-gold sunset sky bounce (zero olive cast, unmistakable golden hour!)
   const _deepDuskHemiSky = new Color(0x3b78f8); // Crisp high-contrast sapphire twilight sky fill!
   const _twilightHemiSky = new Color(0x5573a8);
+  const _decelHemiSky = new Color(0xe4b282);
   const _dayHemiGround = new Color(0x6b7c4a);
-  const _midDuskHemiGround = new Color(0x6b5642); // Clean warm terracotta ground bounce at D250
+  const _midDuskHemiGround = new Color(0x7c462c); // Warm terracotta sunset ground bounce at D250
   const _deepDuskHemiGround = new Color(0x122652); // Deep moonlit indigo ground bounce at D400 -> glowing plazas & emerald conduits pop!
+  const _decelHemiGround = new Color(0x684832);
 
   function applyMachineEraLighting() {
     if (state.view !== "city" && !state.splitCompare) return;
@@ -979,17 +1011,18 @@ export function mountObservatoryScene(
       }
       machineCartSpeedMult = 1.0;
       machineAnimSpeedMult = 1.0;
+      syncSunPositionForTarget();
       return;
     }
     const p = clamp(machineEraState.progress, 0, 1);
     const gainBoost = clamp((machineEraState.gainRatio - 0.8) * 0.35, 0, 0.55);
-    const isStalledOrCold =
+    const isStalled =
       machineEraState.regime === "stalled" ||
-      machineEraState.regime === "decelerating" ||
       machineEraState.regime === "reversal" ||
       machineEraState.regime === "incomplete" ||
       machineEraState.regime === "undefined";
-    if (isStalledOrCold) {
+    const isDecelerating = machineEraState.regime === "decelerating";
+    if (isStalled) {
       const blend = 0.35 + 0.65 * p;
       _tmpCol.copy(_daySunCol).lerp(_twilightSunCol, blend);
       lighting.sunLight.color.copy(_tmpCol);
@@ -1015,15 +1048,43 @@ export function mountObservatoryScene(
         sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_deepDuskHemiGround, blend * 0.7);
         sceneHemiLight.intensity = 0.56 + 0.24 * blend;
       }
-      machineCartSpeedMult = machineEraState.regime === "stalled" ? 0.42 : 0.72;
-      machineAnimSpeedMult = machineEraState.regime === "stalled" ? 0.45 : 0.78;
+      machineCartSpeedMult = 0.35;
+      machineAnimSpeedMult = 0.40;
+    } else if (isDecelerating) {
+      // Opus P2-1: Decelerating has its OWN distinct warm copper-ochre steady dusk (distinct from BOTH stalled AND thriving!)
+      const blend = 0.40 + 0.60 * p;
+      lighting.sunLight.color.copy(_daySunCol).lerp(_decelSunCol, blend);
+      lighting.sunLight.intensity = 2.85 - 0.55 * p;
+      lighting.fillLight.color.copy(_dayFillCol).lerp(_decelFillCol, blend);
+      lighting.fillLight.intensity = 0.56 + 0.16 * p;
+      renderer.toneMappingExposure = 0.98 - 0.04 * p;
+      lighting.setBloomStrength(0.03 + 0.04 * p);
+      if (scene.fog && "color" in scene.fog) {
+        (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol).lerp(_decelFogCol, blend);
+        if (typeof (scene.fog as { density?: number }).density === "number") {
+          (scene.fog as { density: number }).density = 0.00030 + 0.00010 * p;
+        }
+      }
+      if (skyUniforms) {
+        skyUniforms.uZenithColor?.value.copy(_dayZenith).lerp(_decelZenith, blend);
+        skyUniforms.uHorizonColor?.value.copy(_dayHorizon).lerp(_decelHorizon, blend);
+        skyUniforms.uSunColor?.value.copy(_daySunHalo).lerp(_decelSunCol, blend);
+      }
+      terrainHorizonHazeUniform?.value.copy(_dayHorizon).lerp(_decelHorizon, blend);
+      if (sceneHemiLight) {
+        sceneHemiLight.color.copy(_dayHemiSky).lerp(_decelHemiSky, blend);
+        sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_decelHemiGround, blend);
+        sceneHemiLight.intensity = 0.72 + 0.18 * p;
+      }
+      machineCartSpeedMult = 0.85;
+      machineAnimSpeedMult = 0.85;
     } else {
-      // Distinct 3-stage Act II atmosphere (Round 34 Opus P2 #4a):
-      //   Act I (D100): Bright sunlit Mediterranean midday (exposure 1.00, no conduits)
-      //   p = 0.0 -> 0.5 (D101 -> D250): Crisp Mediterranean Coral-Gold Sunset w/ COOL Lavender-Blue Shadow Fill
-      //     (sun 0xffd4a3 @ 2.60, fill 0x82acee @ 0.85, hemiSky 0xa8ccf8 / hemiGround 0x6b5642 @ 0.92, fog 0xe5c4ab @ 0.00020, exposure 1.04 -> meanR > meanB + 15, lush green grass!)
+      // Distinct 3-stage Act II atmosphere (Round 35 Opus P1-1):
+      //   Act I (D100): Bright sunlit Mediterranean midday (R-B ≈ 18, exposure 1.00)
+      //   p = 0.0 -> 0.5 (D101 -> D250): Unmistakable Rich Golden-Hour Sunset w/ Warm Rose-Apricot Fill & Lower Sun Elevation
+      //     (sun 0xffa042 @ 2.80, fill 0xea8b52 @ 0.62, hemiSky 0xffc486 / hemiGround 0x7c462c @ 0.86, fog 0xf0a464 @ 0.00028, exposure 1.00 -> R-B >= 36, R >= G + 2!)
       //   p = 0.5 -> 1.0 (D250 -> D400): Crisp High-Contrast Moonlit Sapphire-Indigo Night
-      //     (sun 0x76b8ff @ 1.65, fill 0x4c8dff @ 0.95, hemi 1.45, fog 0x162d61 @ 0.00068, exposure 0.92 -> meanB > meanR + 40!)
+      //     (sun 0x76b8ff @ 1.65, fill 0x4c8dff @ 0.95, hemi 1.45, fog 0x162d61 @ 0.00068, exposure 0.92 -> B-R >= 44!)
       const stage1 = clamp(p * 2.0, 0, 1);
       const stage2 = clamp((p - 0.5) * 2.0, 0, 1);
       const mult = Math.max(
@@ -1032,21 +1093,21 @@ export function mountObservatoryScene(
       );
       const multT = clamp(Math.log10(Math.max(1, mult)) / 2.2, 0, 1);
       const lerp3 = (out: Color, a: Color, b: Color, c: Color) => {
-        if (p <= 0.5) out.copy(a).lerp(b, 0.28 + 0.72 * stage1);
+        if (p <= 0.5) out.copy(a).lerp(b, 0.30 + 0.70 * stage1);
         else out.copy(b).lerp(c, stage2);
       };
       lerp3(_tmpCol, _daySunCol, _midDuskSunCol, _deepDuskSunCol);
       lighting.sunLight.color.copy(_tmpCol);
-      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.45 * stage1 : 2.60 - 0.95 * stage2;
+      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.25 * stage1 : 2.80 - 1.15 * stage2;
       lerp3(lighting.fillLight.color, _dayFillCol, _midDuskFillCol, _deepDuskFillCol);
-      lighting.fillLight.intensity = p <= 0.5 ? 0.52 + 0.33 * stage1 : 0.85 + 0.10 * stage2;
-      renderer.toneMappingExposure = p <= 0.5 ? 1.00 + 0.04 * stage1 : 1.04 - 0.12 * stage2;
+      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.14 * stage1 : 0.62 + 0.33 * stage2;
+      renderer.toneMappingExposure = p <= 0.5 ? 1.00 : 1.00 - 0.08 * stage2;
       // Soft crisp glow blooms on luminous arterial energy packets, rings & plaza pools!
-      lighting.setBloomStrength(0.04 + 0.08 * p + 0.04 * multT + gainBoost * 0.02);
+      lighting.setBloomStrength(0.04 + 0.09 * p + 0.04 * multT + gainBoost * 0.02);
       if (scene.fog && "color" in scene.fog) {
         lerp3((scene.fog as { color: Color }).color, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 - 0.00008 * stage1 : 0.00020 + 0.00048 * stage2;
+          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00040 * stage2;
         }
       }
       if (skyUniforms) {
@@ -1060,12 +1121,13 @@ export function mountObservatoryScene(
       if (sceneHemiLight) {
         lerp3(sceneHemiLight.color, _dayHemiSky, _midDuskHemiSky, _deepDuskHemiSky);
         lerp3(sceneHemiLight.groundColor, _dayHemiGround, _midDuskHemiGround, _deepDuskHemiGround);
-        sceneHemiLight.intensity = p <= 0.5 ? 0.65 + 0.27 * stage1 : 0.92 + 0.53 * stage2;
+        sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.22 * stage1 : 0.86 + 0.59 * stage2;
       }
       // Kinetic escalation driven by live scoreMultiplier + progress + gainRatio!
       machineCartSpeedMult = clamp(1.18 + 0.45 * p + 0.55 * multT + gainBoost * 0.45, 1.15, 2.45);
       machineAnimSpeedMult = clamp(1.10 + 0.35 * p + 0.45 * multT + gainBoost * 0.30, 1.05, 2.05);
     }
+    syncSunPositionForTarget();
   }
 
   function setMachineEraVisual(visual: MachineEraVisualState) {

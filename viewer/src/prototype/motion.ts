@@ -57,7 +57,7 @@ function commodityHexFor(good: string, fallback = 0xf59e0b): number {
   return fallback;
 }
 
-const MAX_CARTS = 76;
+const MAX_CARTS = 92;
 const MAX_GIFT_RIDERS = 36;
 const MAX_WALKERS = 160;
 const MAX_OVERLAY_SEGS = 4800;
@@ -852,9 +852,9 @@ export function createCityMotion(
   cartRingMesh.renderOrder = 15;
   group.add(cartRingMesh);
 
-  // Round 31/32/34 (Opus P1 #1): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
+  // Round 31/32/34/35 (Opus P1-2): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
   const MAX_CONDUIT_SEGS = 360;
-  const MAX_CONDUIT_PULSES = 280;
+  const MAX_CONDUIT_PULSES = 420;
   const convoyLanternGeo = new OctahedronGeometry(0.42, 0);
   const convoyLanternMat = new MeshBasicMaterial({
     color: 0xffd66b,
@@ -1069,28 +1069,35 @@ export function createCityMotion(
       1,
       Number.isFinite(machineEraVisual.scoreMultiplier) ? (machineEraVisual.scoreMultiplier as number) : 1 + p * 36,
     );
-    // Score-scaled throughput factor (`log10(max(1, mult)) / 2.2` -> D105 ~0.12, D250 18x ~0.57, D400 38x ~0.72, N=3 189x ~1.00!)
     const multT = Math.max(0, Math.min(1, Math.log10(Math.max(1, mult)) / 2.2));
     const gainBoost = Math.max(0, Math.min(0.45, ((machineEraVisual.gainRatio ?? 1) - 0.85) * 0.32));
-    const isCold =
+    const isStalled =
       machineEraVisual.regime === "stalled" ||
-      machineEraVisual.regime === "decelerating" ||
       machineEraVisual.regime === "reversal" ||
       machineEraVisual.regime === "incomplete" ||
       machineEraVisual.regime === "undefined";
-    return { p, mult, multT, gainBoost, isCold };
+    const isDecelerating = machineEraVisual.regime === "decelerating";
+    return { p, mult, multT, gainBoost, isStalled, isDecelerating };
   }
 
   function computeTargetFreightCap(frame: ResearchDayFrame): number {
-    const baseCap = frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : 38;
-    if (!machineEraVisual.active) return Math.min(MAX_CARTS, baseCap);
-    const { multT, isCold } = machineConduitParams();
-    if (isCold) {
-      // Stalled/decelerating Act II visibly throttles autonomous freight convoys down to ~22 slower amber carts!
-      return Math.min(MAX_CARTS, Math.max(16, Math.round(22 + multT * 4)));
+    const d100Base = frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : 38;
+    if (!machineEraVisual.active) return Math.min(MAX_CARTS, d100Base);
+    const { mult, isStalled, isDecelerating } = machineConduitParams();
+    if (isStalled) {
+      // Opus P1-2: Stalled Act II collapses active convoys to <= 25% of D100 baseline (`5–6` slow dim amber carts on Neon D163, <= 8 max!)
+      return Math.max(4, Math.min(8, Math.round(d100Base * 0.22)));
     }
-    // Active Act II freight surge driven directly by real scoreMultiplier (D100 ~38 -> D250 18x ~55 -> D400 38x ~62–66 -> N=3 189x ~68!)
-    return Math.min(MAX_CARTS - 4, Math.round(38 + multT * 30));
+    if (isDecelerating) {
+      // Opus P2-1: Decelerating has its own moderate steady convoy volume (~78% of D100 baseline)
+      return Math.max(12, Math.min(MAX_CARTS - 4, Math.round(d100Base * 0.78)));
+    }
+    // Thriving (`linear` / `accelerating`): steep non-saturated scaling so 18.1× (D250 ~50) vs 37.7× (D400 ~78–83) separates by >= +45%!
+    const surgeFactor = Math.min(
+      1.20,
+      Math.pow(Math.max(0, mult - 1) / 36, 1.85) * 1.06 + Math.min(0.10, Math.max(0, mult - 1) * 0.02),
+    );
+    return Math.min(MAX_CARTS - 4, Math.round(d100Base * (1.0 + surgeFactor)));
   }
 
   function syncMachineConduits(rebuildRibbons: boolean) {
@@ -1102,23 +1109,43 @@ export function createCityMotion(
       return;
     }
 
-    const { p, multT, gainBoost, isCold } = machineConduitParams();
-    const isLateStage = !isCold && p > 0.65;
-    const ribbonW = isCold
-      ? 1.38
-      : isLateStage
-        ? 1.65 + 1.15 * multT + 0.18 * gainBoost
-        : 1.24 + 0.86 * multT + 0.14 * gainBoost;
-    const wave = Math.sin(conduitClock * (isCold ? 1.3 : isLateStage ? 3.4 : 2.5));
-    // Regime-coded arterial conduits: amber standby (stalled), gold-emerald (active D250), radiant cyan-gold nocturnal arteries (D400)!
-    conduitRibbonMat.color.setHex(isCold ? 0xf59e0b : isLateStage ? 0x00f5be : 0x18d49c);
+    const { p, mult, multT, gainBoost, isStalled, isDecelerating } = machineConduitParams();
+    const isLateStage = !isStalled && !isDecelerating && (p > 0.65 || mult >= 28);
+    const ribbonW = isStalled
+      ? 1.12
+      : isDecelerating
+        ? 1.42
+        : isLateStage
+          ? 2.05 + 0.95 * multT + 0.18 * gainBoost
+          : 1.32 + 0.62 * multT + 0.12 * gainBoost;
+    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.8 : 2.4));
+    // Distinct 4-state conduit coding: dim amber (stalled), warm copper-amber (decelerating), gold-emerald (D250), blazing cyan-gold (D400)!
+    conduitRibbonMat.color.setHex(
+      isStalled ? 0xd97706 : isDecelerating ? 0xe09048 : isLateStage ? 0x00f5be : 0x22c88e,
+    );
     conduitRibbonMat.opacity =
-      (isCold ? 0.50 + 0.12 * multT : isLateStage ? 0.68 + 0.22 * multT : 0.44 + 0.28 * multT) +
-      wave * (isCold ? 0.025 : 0.045);
-    conduitPulseMat.color.setHex(isCold ? 0xffb84d : isLateStage ? 0x8efeff : 0xffe066);
-    conduitPulseMat.opacity = isCold ? 0.66 + 0.12 * multT : isLateStage ? 0.88 + 0.10 * multT : 0.68 + 0.24 * multT;
-    convoyLanternMat.color.setHex(isCold ? 0xf59e0b : isLateStage ? 0x78ffe8 : 0xffd066);
-    convoyLanternMat.opacity = isCold ? 0.58 : isLateStage ? 0.92 : 0.80;
+      (isStalled
+        ? 0.36
+        : isDecelerating
+          ? 0.52 + 0.10 * multT
+          : isLateStage
+            ? 0.74 + 0.20 * multT
+            : 0.44 + 0.22 * multT) +
+      wave * (isStalled ? 0.02 : 0.045);
+    conduitPulseMat.color.setHex(
+      isStalled ? 0xf59e0b : isDecelerating ? 0xf6b872 : isLateStage ? 0x98ffff : 0xffe066,
+    );
+    conduitPulseMat.opacity = isStalled
+      ? 0.46
+      : isDecelerating
+        ? 0.68
+        : isLateStage
+          ? 0.92 + 0.06 * multT
+          : 0.70 + 0.18 * multT;
+    convoyLanternMat.color.setHex(
+      isStalled ? 0xd97706 : isDecelerating ? 0xe89c54 : isLateStage ? 0x78ffe8 : 0xffd066,
+    );
+    convoyLanternMat.opacity = isStalled ? 0.46 : isDecelerating ? 0.72 : isLateStage ? 0.94 : 0.80;
 
     if (rebuildRibbons) {
       const n = Math.min(MAX_CONDUIT_SEGS, conduitSegs.length);
@@ -1134,24 +1161,32 @@ export function createCityMotion(
       conduitRibbonMesh.instanceMatrix.needsUpdate = true;
     }
 
-    const pulseSpeed = isCold
-      ? 0.20
-      : isLateStage
-        ? 0.60 + 0.95 * multT + 0.35 * gainBoost
-        : 0.38 + 0.62 * multT + 0.22 * gainBoost;
-    const pulseLen = isCold ? 2.5 : isLateStage ? 3.8 + 2.8 * multT : 2.8 + 2.0 * multT;
-    const pulseW = isCold ? 1.48 : isLateStage ? 1.92 + 1.12 * multT : 1.44 + 0.82 * multT;
-    // Density of traveling light-packets/dashes visibly scales with scoreMultiplier (stalled ~0.35x -> D250 ~1.05x -> D400 ~1.65x)!
-    const densityMult = isCold ? 0.36 : isLateStage ? 1.18 + 0.58 * multT : 0.72 + 0.55 * multT;
+    const pulseSpeed = isStalled
+      ? 0.16
+      : isDecelerating
+        ? 0.32
+        : isLateStage
+          ? 0.72 + 1.05 * multT + 0.35 * gainBoost
+          : 0.40 + 0.55 * multT + 0.20 * gainBoost;
+    const pulseLen = isStalled ? 2.1 : isDecelerating ? 2.6 : isLateStage ? 4.2 + 2.8 * multT : 2.8 + 1.8 * multT;
+    const pulseW = isStalled ? 1.25 : isDecelerating ? 1.50 : isLateStage ? 2.25 + 1.05 * multT : 1.48 + 0.72 * multT;
+    // Dramatic pulse density escalation: stalled ~0.24x -> decelerating ~0.55x -> D250 ~1.00x -> D400 double-density ~2.15x!
+    const densityMult = isStalled
+      ? 0.24
+      : isDecelerating
+        ? 0.55
+        : isLateStage
+          ? 1.75 + 0.65 * multT
+          : 0.72 + 0.48 * multT;
     const pulseCount = Math.min(
       MAX_CONDUIT_PULSES,
-      Math.max(12, Math.round(conduitSegs.length * densityMult)),
+      Math.max(10, Math.round(conduitSegs.length * densityMult)),
     );
     for (let i = 0; i < pulseCount; i++) {
       const s = conduitSegs[i % conduitSegs.length]!;
       const lanePass = Math.floor(i / Math.max(1, conduitSegs.length));
       const phase =
-        (((i * 0.61803398875 + lanePass * 0.47 + conduitClock * pulseSpeed * (22 / Math.max(8, s.len))) % 1) + 1) % 1;
+        (((i * 0.61803398875 + lanePass * 0.37 + conduitClock * pulseSpeed * (22 / Math.max(8, s.len))) % 1) + 1) % 1;
       const px = s.ux + (s.vx - s.ux) * phase;
       const pz = s.uz + (s.vz - s.uz) * phase;
       _pos.set(px, s.y + 0.13, pz);
@@ -1165,6 +1200,7 @@ export function createCityMotion(
   }
 
   let lastAppliedFreightCap = -1;
+  let lastAppliedRegime = "none";
 
   function setMachineEraVisual(visual: MachineEraVisualState) {
     const wasActive = machineEraVisual.active;
@@ -1172,7 +1208,12 @@ export function createCityMotion(
     syncMachineConduits(true);
     if (cachedGraph && cachedFrame) {
       const nextCap = computeTargetFreightCap(cachedFrame);
-      if (wasActive !== visual.active || Math.abs(nextCap - lastAppliedFreightCap) >= 4) {
+      if (
+        wasActive !== visual.active ||
+        visual.regime !== lastAppliedRegime ||
+        Math.abs(nextCap - lastAppliedFreightCap) >= 3
+      ) {
+        lastAppliedRegime = visual.regime ?? "none";
         syncCartsForFrame(cachedGraph, cachedFrame, true);
       } else {
         syncCartMeshes();
@@ -1305,13 +1346,15 @@ export function createCityMotion(
       let delay = spawnDelay;
       if (delay <= 0) {
         let clear = false;
-        for (let tries = 0; tries < 10; tries++) {
+        const maxTries = machineEraVisual.active ? 20 : 10;
+        const initMinDist = machineEraVisual.active ? MIN_CART_HEADWAY * 0.80 : MIN_CART_HEADWAY * 0.96;
+        for (let tries = 0; tries < maxTries; tries++) {
           const cand = samplePolyline(path, useT);
-          if (isClearOfExistingVehicles(cand.x, cand.z, MIN_CART_HEADWAY * 0.96)) {
+          if (isClearOfExistingVehicles(cand.x, cand.z, initMinDist)) {
             clear = true;
             break;
           }
-          useT = ((useT + 0.092) % 0.88) + 0.04;
+          useT = ((useT + 0.0618) % 0.88) + 0.04;
         }
         if (!clear) {
           useT = 0.0;

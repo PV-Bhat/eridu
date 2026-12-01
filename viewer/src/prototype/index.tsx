@@ -460,7 +460,7 @@ export function resolveMachineDayDisplay(
       multVsD100: null,
       multVsD100Text: "—",
       d100BaseScore: d100Score,
-      catalogFinalScore: safeCatalogFinal,
+      catalogFinalScore: null,
       errorMessage: "No post-agent continuation recorded",
       errorReason: null,
     };
@@ -643,6 +643,117 @@ export function exportAfterlifeRegimeValue(
   return eff;
 }
 
+export interface UnavailableContinuationInfo {
+  kind: "error" | "missing";
+  message: string;
+}
+
+export type UnavailableContinuationArg = string | UnavailableContinuationInfo | null | undefined;
+
+export function normalizeUnavailableContinuation(
+  arg?: UnavailableContinuationArg,
+): UnavailableContinuationInfo | null {
+  if (!arg) return null;
+  if (typeof arg === "string") {
+    const trimmed = arg.trim();
+    return trimmed ? { kind: "error", message: trimmed } : null;
+  }
+  return {
+    kind: arg.kind === "missing" ? "missing" : "error",
+    message: arg.message || (arg.kind === "missing" ? "HTTP 404 continuation missing" : "Continuation load failed"),
+  };
+}
+
+/** True iff the catalog advertised a post-agent continuation for this run (distinct from genuine non-continued runs!). */
+export function isCatalogAdvertisedContinuation(
+  run?: Pick<RunOption, "afterlifeLastDay" | "afterlifeRegime"> | null,
+): boolean {
+  if (!run) return false;
+  return Boolean(
+    (run.afterlifeLastDay != null && run.afterlifeLastDay > 100) ||
+    (run.afterlifeRegime != null && run.afterlifeRegime !== "none"),
+  );
+}
+
+/**
+ * Resolve the authoritative Day 100 baseline score strictly from catalog or exact Day `totalDays` data.
+ * NEVER substitutes an earlier Act I frame score (e.g. Day 68 `614,498`) as `finalScore` / `day100Score`!
+ */
+export function resolveAuthoritativeDay100Score(
+  activeRunFinalScore: number | null | undefined,
+  frameDay: number | null | undefined,
+  frameTotalDays: number | null | undefined,
+  frameScore: number | null | undefined,
+  timeline?: readonly TimelineDayPoint[] | null,
+): number | undefined {
+  if (activeRunFinalScore != null && Number.isFinite(activeRunFinalScore) && activeRunFinalScore > 0) {
+    return activeRunFinalScore;
+  }
+  if (
+    frameTotalDays != null &&
+    frameTotalDays > 0 &&
+    frameDay === frameTotalDays &&
+    frameScore != null &&
+    Number.isFinite(frameScore) &&
+    frameScore > 0
+  ) {
+    return frameScore;
+  }
+  if (timeline && timeline.length > 0 && frameTotalDays != null && frameTotalDays > 0) {
+    const endPt = timeline.find((p) => p.day === frameTotalDays && Number.isFinite(p.score) && p.score > 0);
+    if (endPt) return endPt.score;
+  }
+  return undefined;
+}
+
+/**
+ * Strictly causal Act II 3D visual state derived ONLY from `series.points` observed at or before `afterlifeDay`
+ * (zero future lookahead; only emits `"stalled"` during the final 10-day verified stall window; at D400 matches full-run endpoint ratio).
+ */
+export function computeCausalAct2VisualState(
+  series: Pick<AfterlifeSeries, "points" | "lastDay" | "d100Score" | "stallVerified">,
+  afterlifeDay: number,
+  act1TotalDays = 100,
+): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number } {
+  const protoSpan = Math.max(1, 400 - act1TotalDays);
+  const progress = Math.max(0, Math.min(1, (afterlifeDay - act1TotalDays) / protoSpan));
+  const byDay = new Map<number, number>();
+  for (const p of series.points) {
+    if (p.day <= afterlifeDay) byDay.set(p.day, p.score);
+  }
+  const d100Base = Math.max(1, byDay.get(act1TotalDays) ?? series.d100Score ?? 1);
+  const exactScore = byDay.get(afterlifeDay);
+  const scoreMultiplier = exactScore != null ? Math.max(1, exactScore / d100Base) : 1;
+
+  if (series.stallVerified === true && afterlifeDay >= series.lastDay - 9) {
+    return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier };
+  }
+
+  const preCapDay = afterlifeDay === 400 && byDay.has(399) ? 399 : afterlifeDay;
+  const elapsed = Math.max(1, preCapDay - act1TotalDays);
+  const earlyEnd = Math.min(preCapDay, act1TotalDays + 30);
+  const win = Math.min(30, elapsed);
+  const recentStart = Math.max(act1TotalDays, preCapDay - win);
+
+  const sStart = byDay.get(act1TotalDays) ?? d100Base;
+  const sEarlyEnd = byDay.get(earlyEnd) ?? exactScore ?? sStart;
+  const sRecStart = byDay.get(recentStart) ?? sStart;
+  const sRecEnd = byDay.get(preCapDay) ?? exactScore ?? sStart;
+
+  const earlyMean = (sEarlyEnd - sStart) / Math.max(1, earlyEnd - act1TotalDays);
+  const recentMean = (sRecEnd - sRecStart) / Math.max(1, preCapDay - recentStart);
+
+  if (!Number.isFinite(earlyMean) || earlyMean <= 0) {
+    return { progress, regime: "undefined", gainRatio: 0.5, scoreMultiplier };
+  }
+  if (!Number.isFinite(recentMean) || recentMean <= 0) {
+    return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+  }
+  const ratio = Math.round((recentMean / earlyMean) * 1000) / 1000;
+  const regime: AfterlifeRegime = ratio > 1.5 ? "accelerating" : ratio >= 0.9 ? "linear" : "decelerating";
+  return { progress, regime, gainRatio: ratio, scoreMultiplier };
+}
+
 export interface PublishedContinuationSummary {
   hasContinuation: boolean;
   lastDay: number | null;
@@ -659,6 +770,7 @@ export interface PublishedContinuationSummary {
   catalogMismatch: boolean;
   verifiedBySeries: boolean;
   loadFailed?: boolean;
+  unavailableKind?: "error" | "missing";
   loadError?: string;
 }
 
@@ -721,7 +833,7 @@ export function resolveArchiveRunDisplay(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
-  loadError?: string | null,
+  loadError?: UnavailableContinuationArg,
 ): {
   hasContinuation: boolean;
   score: number | null;
@@ -731,6 +843,7 @@ export function resolveArchiveRunDisplay(
   isValid: boolean;
   catalogMismatch: boolean;
   loadFailed: boolean;
+  unavailableKind?: "error" | "missing";
   lastDay: number | null;
   targetDay: number;
 } {
@@ -740,11 +853,12 @@ export function resolveArchiveRunDisplay(
       hasContinuation: true,
       score: null,
       scoreText: "—",
-      badgeLabel: "Load failed",
+      badgeLabel: pub.unavailableKind === "missing" ? "Missing" : "Load failed",
       badgeCls: "reg-stalled",
       isValid: false,
       catalogMismatch: false,
       loadFailed: true,
+      unavailableKind: pub.unavailableKind,
       lastDay: null,
       targetDay: pub.targetDay,
     };
@@ -861,10 +975,12 @@ export function resolvePublishedContinuationSummary(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
-  loadError?: string | null,
+  loadError?: UnavailableContinuationArg,
 ): PublishedContinuationSummary {
-  // R34 (Sol P1 #2): Active continuation load failure (HTTP 500) suppresses stale catalog metrics across Archive, Findings, CSV & JSON!
-  if (loadError) {
+  // R34/R35 (Sol P1 #1): Active continuation load failure (HTTP 500) OR catalog-advertised HTTP 404 suppresses stale catalog metrics across ALL surfaces!
+  const unavailable = normalizeUnavailableContinuation(loadError);
+  if (unavailable) {
+    const isMissing = unavailable.kind === "missing";
     return {
       hasContinuation: true,
       lastDay: null,
@@ -874,14 +990,15 @@ export function resolvePublishedContinuationSummary(
       lateMeanGain: null,
       accel: null,
       regime: "incomplete",
-      exportRegime: "load_error",
+      exportRegime: isMissing ? "missing_artifact" : "load_error",
       stallVerified: false,
       isIncomplete: true,
       isValid: false,
       catalogMismatch: false,
       verifiedBySeries: false,
       loadFailed: true,
-      loadError,
+      unavailableKind: unavailable.kind,
+      loadError: unavailable.message,
     };
   }
   if (loadedSeries) {
@@ -1041,10 +1158,10 @@ export function computePublicationExclusionReason(
     | "afterlifeStallVerified"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
-  loadError?: string | null,
+  loadError?: UnavailableContinuationArg,
 ): string {
   const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
-  if (pub.loadFailed) return "load_error";
+  if (pub.loadFailed) return pub.unavailableKind === "missing" ? "missing_artifact" : "load_error";
   if (!pub.hasContinuation) return "no_afterlife_continuation";
   if (pub.stallVerified || pub.regime === "stalled") return `early_stop_day_${pub.lastDay ?? ""}`;
   if (pub.regime === "incomplete" || pub.isIncomplete || !pub.isValid) {
@@ -1059,11 +1176,11 @@ export function computePublicationExclusionReason(
   return "";
 }
 
-/** Compute Figure 3 Autonomous Machine Regime Map strictly from `resolvePublishedContinuationSummary` (moves mismatched/incomplete/failed runs to strip!). */
+/** Compute Figure 3 Autonomous Machine Regime Map strictly from `resolvePublishedContinuationSummary` (moves mismatched/incomplete/failed/missing runs to strip!). */
 export function computeFig3RegimeData(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
-  failedAfterlifeMap?: ReadonlyMap<string, string>,
+  failedAfterlifeMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>,
 ): {
   plotted: Array<{ run: EnrichedRunOption; perAgent: number; accel: number; regime: AfterlifeRegime }>;
   excluded: Array<{ run: EnrichedRunOption; perAgent: number; regime: AfterlifeRegime; reason: string; badge: string }>;
@@ -1078,12 +1195,13 @@ export function computeFig3RegimeData(
     const perAgent = r.finalScore / r.agents;
     const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
     if (pub.loadFailed) {
+      const isMissing = pub.unavailableKind === "missing";
       excluded.push({
         run: r,
         perAgent,
         regime: "incomplete",
-        reason: pub.loadError || "Continuation load failed",
-        badge: "Load failed",
+        reason: pub.loadError || (isMissing ? "Continuation artifact missing (HTTP 404)" : "Continuation load failed"),
+        badge: isMissing ? "Missing (404)" : "Load failed",
       });
     } else if (pub.stallVerified || pub.regime === "stalled") {
       excluded.push({
@@ -1136,7 +1254,7 @@ export function computeFig3RegimeData(
 export function computeRegimeSensitivity(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
-  failedAfterlifeMap?: ReadonlyMap<string, string>,
+  failedAfterlifeMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>,
 ): {
   total: number;
   primary: { accelerating: number; nearLinear: number; decelerating: number };
@@ -1209,7 +1327,7 @@ export function formatDockMachineChipBadge(
 export function selectFig2RepresentativeRuns(
   cohortWithAfterlife: readonly EnrichedRunOption[],
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>,
-  failedAfterlifeMap?: ReadonlyMap<string, string>,
+  failedAfterlifeMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>,
 ): EnrichedRunOption[] {
   const picked = new Map<string, EnrichedRunOption>();
   const sorted = [...cohortWithAfterlife].sort((a, b) => {
@@ -1243,7 +1361,7 @@ export function buildFindingsCsvRow(
   r: EnrichedRunOption,
   exclusionReason?: string,
   loadedSeries?: MaybeValidatedSeries | null,
-  loadError?: string | null,
+  loadError?: UnavailableContinuationArg,
 ): string {
   const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
   const resolvedExclusion =
@@ -1278,7 +1396,7 @@ export function buildFindingsJsonRecord(
   r: EnrichedRunOption,
   exclusionReason?: string,
   loadedSeries?: MaybeValidatedSeries | null,
-  loadError?: string | null,
+  loadError?: UnavailableContinuationArg,
 ) {
   const pub = resolvePublishedContinuationSummary(r, loadedSeries, loadError);
   const resolvedExclusion =
@@ -1336,15 +1454,11 @@ export function buildFullProvenanceText(opts: {
   afterlifeRegime?: AfterlifeRegime;
   afterlifeStallVerified?: boolean;
   afterlifeSeries?: MaybeValidatedSeries | null;
+  afterlifeUnavailable?: UnavailableContinuationArg;
   url?: string;
 }): string {
-  // R34 (Opus P2 #1 + Sol P2): NEVER fall back to a mid-run Act I score (e.g. Day 68 `614k`) as the Day 100 baseline!
-  const authD100Score =
-    opts.day100Score != null && opts.day100Score > 0
-      ? opts.day100Score
-      : opts.day === opts.days && opts.score > 0
-        ? opts.score
-        : undefined;
+  // R34/R35 (Opus P2 #1 + Sol P2 #1): NEVER fall back to a mid-run Act I score (e.g. Day 68 `614k`) as the Day 100 baseline!
+  const authD100Score = resolveAuthoritativeDay100Score(opts.day100Score, opts.day, opts.days, opts.score);
   const baselineUnverified = authD100Score === undefined;
   const pub = resolvePublishedContinuationSummary(
     {
@@ -1355,18 +1469,23 @@ export function buildFullProvenanceText(opts: {
       afterlifeStallVerified: opts.afterlifeStallVerified,
     },
     opts.afterlifeSeries,
+    opts.afterlifeUnavailable,
   );
   const mismatchTag = pub.catalogMismatch ? " · Catalog Mismatch" : "";
   const unverifiedNote = baselineUnverified && opts.afterlifeSeries ? " (Day 100 baseline unverified — catalog unavailable)" : "";
-  const afterlifeLine = pub.hasContinuation
-    ? pub.isIncomplete && pub.finalScore == null
-      ? `Afterlife: Incomplete · Last recorded D${pub.lastDay ?? "?"} (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
-      : !pub.isValid
-        ? `Afterlife: Invalid (${formatValidationReason(opts.afterlifeSeries?.malformedReason)}) (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
-        : pub.finalScore != null
-          ? `Afterlife D${pub.lastDay ?? pub.targetDay}: ${Math.round(pub.finalScore).toLocaleString("en-US")} (${formatRegimeBadge(pub.regime, pub.lastDay).label})${mismatchTag}${unverifiedNote}`
-          : null
-    : null;
+  const afterlifeLine = pub.loadFailed
+    ? pub.unavailableKind === "missing"
+      ? `Afterlife: Missing (HTTP 404 — endpoint withheld)`
+      : `Afterlife: Unavailable (Load failed — endpoint withheld)`
+    : pub.hasContinuation
+      ? pub.isIncomplete && pub.finalScore == null
+        ? `Afterlife: Incomplete · Last recorded D${pub.lastDay ?? "?"} (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
+        : !pub.isValid
+          ? `Afterlife: Invalid (${formatValidationReason(opts.afterlifeSeries?.malformedReason)}) (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
+          : pub.finalScore != null
+            ? `Afterlife D${pub.lastDay ?? pub.targetDay}: ${Math.round(pub.finalScore).toLocaleString("en-US")} (${formatRegimeBadge(pub.regime, pub.lastDay).label})${mismatchTag}${unverifiedNote}`
+            : null
+      : null;
   const protoSuffix = formatProtocolContinuationSuffix(pub, "->");
   return [
     `Project ERiDU v11 — Run Provenance`,
@@ -3218,7 +3337,7 @@ function RunArchiveModal({
   runs: readonly RunOption[];
   activeSourceId: string;
   loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>;
-  failedAfterlifeMap?: ReadonlyMap<string, string>;
+  failedAfterlifeMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>;
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
@@ -3382,12 +3501,16 @@ function RunArchiveModal({
                 </span>
                 <b>
                   {r.modelShort} ({r.agents ?? "?"} agents) · {headScore}
-                  {disp.loadFailed ? " · Load failed" : !disp.isValid ? " · Invalid" : disp.catalogMismatch ? " · Mismatch" : ""}
+                  {disp.loadFailed
+                    ? disp.unavailableKind === "missing" ? " · Missing (404)" : " · Load failed"
+                    : !disp.isValid ? " · Invalid" : disp.catalogMismatch ? " · Mismatch" : ""}
                 </b>
                 <small>
                   Reaches {fmtStat(r.finalScore)} by D100
                   {disp.loadFailed
-                    ? " · Continuation unavailable (load failed)"
+                    ? disp.unavailableKind === "missing"
+                      ? " · Continuation missing (HTTP 404)"
+                      : " · Continuation unavailable (load failed)"
                     : disp.isValid && disp.score != null
                       ? ` → ${fmtStat(disp.score)} by D${disp.lastDay ?? disp.targetDay} (0 LLM calls${disp.catalogMismatch ? " · Catalog Mismatch" : ""})`
                       : disp.hasContinuation && !disp.isValid
@@ -3730,9 +3853,9 @@ function FindingsModal({
   activeRunName?: string | null;
   activeAfterlifeSeries?: AfterlifeSeries | null;
   sharedSeriesMap?: ReadonlyMap<string, AfterlifeSeries>;
-  sharedFailedMap?: ReadonlyMap<string, string>;
+  sharedFailedMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>;
   onSeriesFetched?: (entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => void;
-  onSeriesFailed?: (entries: ReadonlyArray<readonly [string, string]>) => void;
+  onSeriesFailed?: (entries: ReadonlyArray<readonly [string, UnavailableContinuationInfo]>) => void;
   onSelectRun: (run: RunOption) => void;
   onClose: () => void;
 }) {
@@ -3752,13 +3875,13 @@ function FindingsModal({
     items: Array<{ run: EnrichedRunOption; meta: string }>;
   } | null>(null);
   const [fetchedSeriesByRun, setFetchedSeriesByRun] = useState<Record<string, AfterlifeSeries>>({});
-  const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, string>>({});
+  const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const [unavailableAfterlifeCount, setUnavailableAfterlifeCount] = useState(0);
   const [loadingAfterlife, setLoadingAfterlife] = useState(false);
   const fetchedNamesRef = useRef<Set<string>>(new Set());
   const pendingAfterlifeFetchRef = useRef<Promise<void> | null>(null);
   const effectiveSeriesMapRef = useRef<Map<string, AfterlifeSeries>>(new Map());
-  const effectiveFailedMapRef = useRef<Map<string, string>>(new Map());
+  const effectiveFailedMapRef = useRef<Map<string, UnavailableContinuationInfo>>(new Map());
   const dialogRef = useRef<HTMLDivElement>(null);
   const clusterPickerRef = useRef<HTMLDivElement>(null);
   const clusterTriggerRef = useRef<Element | null>(null);
@@ -3872,9 +3995,12 @@ function FindingsModal({
   }, [sharedSeriesMap, fetchedSeriesByRun, activeRunName, activeAfterlifeSeries]);
 
   const effectiveFailedMap = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, UnavailableContinuationInfo>();
     if (sharedFailedMap) {
-      for (const [k, v] of sharedFailedMap.entries()) map.set(k, v);
+      for (const [k, v] of sharedFailedMap.entries()) {
+        const norm = normalizeUnavailableContinuation(v);
+        if (norm) map.set(k, norm);
+      }
     }
     for (const [k, v] of Object.entries(failedSeriesByRun)) map.set(k, v);
     // Clear any stale failure once a valid series loaded for that run
@@ -3909,18 +4035,23 @@ function FindingsModal({
           expectedTargetDay: 400,
         });
         if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
-        if (res.status === "error") return { kind: "error" as const, name: run.name, error: res.error || "Load failed" };
+        if (res.status === "error") {
+          return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
+        }
+        if (res.status === "missing") {
+          return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
+        }
         return null;
       }),
     )
       .then((res) => {
         if (!alive) return;
         const okEntries: Array<readonly [string, AfterlifeSeries]> = [];
-        const errEntries: Array<readonly [string, string]> = [];
+        const errEntries: Array<readonly [string, UnavailableContinuationInfo]> = [];
         for (const item of res) {
           if (!item) continue;
           if (item.kind === "ok") okEntries.push([item.name, item.series] as const);
-          else errEntries.push([item.name, item.error] as const);
+          else errEntries.push([item.name, item.info] as const);
         }
         if (okEntries.length > 0) {
           const nextMap = new Map(effectiveSeriesMapRef.current);
@@ -3966,7 +4097,7 @@ function FindingsModal({
   const exclusionReasonOf = (
     r: EnrichedRunOption,
     seriesMap?: ReadonlyMap<string, AfterlifeSeries>,
-    failMap?: ReadonlyMap<string, string>,
+    failMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>,
   ): string =>
     computePublicationExclusionReason(
       r,
@@ -5094,7 +5225,9 @@ function FindingsModal({
 function SettlementInfoPopover({
   frame,
   activeRun,
+  timeline,
   afterlifeSeries,
+  afterlifeUnavailable = null,
   currentUrl,
   railLeftOffset,
   onOpenFindings,
@@ -5103,7 +5236,9 @@ function SettlementInfoPopover({
 }: {
   frame: ResearchDayFrame;
   activeRun: EnrichedRunOption | null;
+  timeline?: readonly TimelineDayPoint[];
   afterlifeSeries?: AfterlifeSeries | null;
+  afterlifeUnavailable?: UnavailableContinuationInfo | null;
   currentUrl: string;
   railLeftOffset: number;
   onOpenFindings: () => void;
@@ -5121,15 +5256,22 @@ function SettlementInfoPopover({
   const pinId = activeRun?.pinId;
   const rulesSha = frame.rulesSha ?? activeRun?.rulesSha;
   const rawModel = activeRun?.rawModel ?? frame.modelId ?? brand.rawModelId;
+  const authD100Score = useMemo(
+    () => resolveAuthoritativeDay100Score(activeRun?.finalScore, frame.day, frame.totalDays, frame.score, timeline),
+    [activeRun?.finalScore, frame.day, frame.totalDays, frame.score, timeline],
+  );
   const resolvedAfterlife = useMemo(() => {
     const liveSeries = afterlifeSeries ?? frame.afterlife ?? null;
-    if (!activeRun && !liveSeries) return null;
-    const baselineRun = activeRun ?? { finalScore: frame.day === frame.totalDays ? frame.score : undefined };
+    if (!activeRun && !liveSeries && !afterlifeUnavailable) return null;
+    const baselineRun = activeRun
+      ? { ...activeRun, finalScore: authD100Score }
+      : { finalScore: authD100Score };
     return resolvePublishedContinuationSummary(
       baselineRun,
       liveSeries,
+      afterlifeUnavailable,
     );
-  }, [activeRun, afterlifeSeries, frame.afterlife, frame.day, frame.totalDays, frame.score]);
+  }, [activeRun, authD100Score, afterlifeSeries, frame.afterlife, afterlifeUnavailable]);
   const afterlifeReg = formatRegimeBadge(
     resolvedAfterlife?.regime,
     resolvedAfterlife?.lastDay,
@@ -5179,12 +5321,13 @@ function SettlementInfoPopover({
       fingerprint: frame.fingerprint ?? activeRun?.fingerprint,
       day: frame.day,
       score: frame.score,
-      day100Score: activeRun?.finalScore && activeRun.finalScore > 0 ? activeRun.finalScore : undefined,
+      day100Score: authD100Score,
       afterlifeLastDay: activeRun?.afterlifeLastDay,
       afterlifeLastScore: activeRun?.afterlifeLastScore,
       afterlifeRegime: activeRun ? effectiveRunAfterlifeRegime(activeRun) : undefined,
       afterlifeStallVerified: activeRun ? isVerifiedStallRun(activeRun) : undefined,
       afterlifeSeries: afterlifeSeries ?? frame.afterlife ?? null,
+      afterlifeUnavailable,
       url: currentUrl,
     });
     try {
@@ -5245,7 +5388,11 @@ function SettlementInfoPopover({
                 <dt>Afterlife</dt>
                 <dd>
                   <b>{resolvedAfterlife.finalScore != null ? formatCompact(resolvedAfterlife.finalScore) : "—"}</b>{" "}
-                  {!resolvedAfterlife.isValid ? (
+                  {resolvedAfterlife.loadFailed ? (
+                    <span class="obs-regime-badge reg-stalled" data-spec-unavailable={resolvedAfterlife.unavailableKind ?? "error"}>
+                      {resolvedAfterlife.unavailableKind === "missing" ? "Missing (404)" : "Load failed"}
+                    </span>
+                  ) : !resolvedAfterlife.isValid ? (
                     <span class="obs-regime-badge reg-stalled" data-spec-invalid="true">
                       Invalid · {formatValidationReason(liveSeriesMeta?.malformedReason)}
                     </span>
@@ -5319,6 +5466,7 @@ function ScoresModal({
   timeline,
   afterlifeDay = null,
   afterlifeLoad,
+  catalogAdvertisedAfterlife = false,
   catalogFinalScore = null,
   onRetryAfterlife,
   initialTab = "overview",
@@ -5332,6 +5480,7 @@ function ScoresModal({
   timeline: readonly TimelineDayPoint[];
   afterlifeDay?: number | null;
   afterlifeLoad?: AfterlifeLoadState;
+  catalogAdvertisedAfterlife?: boolean;
   catalogFinalScore?: number | null;
   onRetryAfterlife?: () => void;
   initialTab?: ObservatoryModalTab;
@@ -5586,7 +5735,7 @@ function ScoresModal({
               <small>
                 {frame.runName} ·{" "}
                 {afterlifeDay != null && afterlifeDay > frame.totalDays && !afterlifeAvailable
-                  ? `Day ${selectedDisplayDay} · ${afterlifeInvalidReason ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}` : effectiveAfterlifeLoad.status === "error" ? "Continuation unavailable" : effectiveAfterlifeLoad.status === "loading" ? "Loading continuation…" : "No continuation"}`
+                  ? `Day ${selectedDisplayDay} · ${afterlifeInvalidReason ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}` : effectiveAfterlifeLoad.status === "error" ? "Continuation unavailable" : effectiveAfterlifeLoad.status === "missing" && catalogAdvertisedAfterlife ? "Missing (404)" : effectiveAfterlifeLoad.status === "loading" ? "Loading continuation…" : "No continuation"}`
                   : `Day ${selectedDisplayDay}/${afterlifeAvailable ? afterlife!.lastDay : frame.totalDays}`}{" "}
                 · {frame.agentCount} agents
               </small>
@@ -5627,12 +5776,14 @@ function ScoresModal({
                           <small>Machine Score (Day {selectedDisplayDay} · 0 LLM calls)</small>
                           <b data-act2-score="overview">{machineDisplay.dayScoreText}</b>
                         </div>
-                        {machineDisplay.status === "error" || machineDisplay.status === "invalid" ? (
+                        {machineDisplay.status === "error" || machineDisplay.status === "invalid" || (machineDisplay.status === "missing" && catalogAdvertisedAfterlife) ? (
                           <div class="obs-inline-err-bar" role="alert">
                             <span>
                               {machineDisplay.status === "invalid"
                                 ? `Validation failed · ${formatValidationReason(machineDisplay.errorReason)}`
-                                : "Continuation unavailable"}
+                                : machineDisplay.status === "missing"
+                                  ? "Missing (404)"
+                                  : "Continuation unavailable"}
                             </span>
                             <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>
                               {machineDisplay.status === "invalid" ? "Reload" : "Retry"}
@@ -5646,11 +5797,13 @@ function ScoresModal({
                         D{frame.totalDays} Base {fmtStat(econ.score)}
                         {afterlife
                           ? ` · Final D${afterlife.lastDay} ${fmtStat(afterlife.lastScore)} · Peak ${fmtStat(scorePeakInView)}`
-                          : machineDisplay.status !== "error" && machineDisplay.status !== "invalid" && machineDisplay.catalogFinalScore != null
-                            ? ` · Catalog Final ${fmtStat(machineDisplay.catalogFinalScore)}`
-                            : machineDisplay.status === "missing"
-                              ? " · No post-agent continuation recorded"
-                              : ""}
+                          : machineDisplay.status === "missing" && catalogAdvertisedAfterlife
+                            ? " · Continuation artifact missing (HTTP 404)"
+                            : machineDisplay.status !== "error" && machineDisplay.status !== "invalid" && machineDisplay.catalogFinalScore != null
+                              ? ` · Catalog Final ${fmtStat(machineDisplay.catalogFinalScore)}`
+                              : machineDisplay.status === "missing"
+                                ? " · No post-agent continuation recorded"
+                                : ""}
                       </span>
                     </div>
                   </div>
@@ -5887,12 +6040,14 @@ function ScoresModal({
                         Full (1–{afterlife!.lastDay})
                       </button>
                     </div>
-                  ) : effectiveAfterlifeLoad.status === "error" || afterlifeInvalidReason ? (
+                  ) : effectiveAfterlifeLoad.status === "error" || (effectiveAfterlifeLoad.status === "missing" && catalogAdvertisedAfterlife) || afterlifeInvalidReason ? (
                     <div class="obs-inline-err-bar" role="alert">
                       <span>
                         {afterlifeInvalidReason
                           ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}`
-                          : `Continuation unavailable (${effectiveAfterlifeLoad.error || "load failed"})`}
+                          : effectiveAfterlifeLoad.status === "missing"
+                            ? "Missing (404)"
+                            : `Continuation unavailable (${effectiveAfterlifeLoad.error || "load failed"})`}
                       </span>
                       <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>
                         {afterlifeInvalidReason ? "Reload" : "Retry"}
@@ -6713,6 +6868,8 @@ function TimelineScrubTrack({
     : effectiveRunAfterlifeRegime({ afterlifeRegime, afterlifeStallVerified });
   const regBadge = formatRegimeBadge(effectiveAfterRegime, afterlifeLastDay);
   const afterlifeErrored = afterlifeLoad?.status === "error";
+  const afterlifeMissing = afterlifeLoad?.status === "missing" && hasAfterlifeAct;
+  const afterlifeUnavailable = afterlifeErrored || afterlifeMissing;
 
   return (
     <div class={`obs-two-act-wrap${hasAfterlifeAct ? " has-afterlife" : ""}`}>
@@ -6900,10 +7057,10 @@ function TimelineScrubTrack({
               else onScrubAfterlifeDay(target.day);
             }}
           >
-            {afterlifeErrored ? (
+            {afterlifeUnavailable ? (
               <span class="af-top">
                 <b class="af-lbl">Machine {safeTotal}–{Math.max(400, maxAfterDay)}</b>
-                <em class="af-reg reg-stalled">Unavailable</em>
+                <em class="af-reg reg-stalled">{afterlifeMissing ? "Missing (404)" : "Unavailable"}</em>
               </span>
             ) : (() => {
               const chip = formatDockMachineChipBadge(
@@ -6928,8 +7085,8 @@ function TimelineScrubTrack({
             })()}
             {/* Dedicated 12px lower sparkline + scrubber track — cursor line NEVER crosses text! */}
             <div class="obs-after-track">
-              {afterlifeErrored ? (
-                <span class="obs-after-track-msg">Continuation unavailable</span>
+              {afterlifeUnavailable ? (
+                <span class="obs-after-track-msg">{afterlifeMissing ? "Continuation missing (404)" : "Continuation unavailable"}</span>
               ) : afterlifeInvalid ? (
                 <span class="obs-after-track-msg">
                   {formatValidationReason((afterlifeSeries as MaybeValidatedSeries | null)?.malformedReason)}
@@ -6948,7 +7105,7 @@ function TimelineScrubTrack({
                 </>
               )}
             </div>
-            {afterHover && !afterlifeErrored && validAfterlife && (
+            {afterHover && !afterlifeUnavailable && validAfterlife && (
               <div class="obs-scrub-tooltip after-tip" style={`left:${Math.max(12, Math.min(88, afterHover.pct)).toFixed(2)}%`}>
                 <em>Preview</em>
                 <b>Machine Day {afterHover.day}</b>
@@ -6959,7 +7116,7 @@ function TimelineScrubTrack({
               </div>
             )}
           </div>
-          {(afterlifeErrored || afterlifeInvalid) && onRetryAfterlife ? (
+          {(afterlifeUnavailable || afterlifeInvalid) && onRetryAfterlife ? (
             <button
               type="button"
               class="obs-act2-end-btn obs-act2-retry-btn"
@@ -8093,7 +8250,7 @@ export function PrototypeApp() {
   const [afterlifeLoad, setAfterlifeLoad] = useState<AfterlifeLoadState>({ status: "idle", series: null });
   const [afterlifeRetryNonce, setAfterlifeRetryNonce] = useState(0);
   const [sharedAfterlifeByRun, setSharedAfterlifeByRun] = useState<Record<string, AfterlifeSeries>>({});
-  const [failedAfterlifeByRun, setFailedAfterlifeByRun] = useState<Record<string, string>>({});
+  const [failedAfterlifeByRun, setFailedAfterlifeByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const afterlifeSeries = afterlifeLoad.status === "ok" ? afterlifeLoad.series : null;
   const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => initMetaRef.current?.machineDay ?? null);
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
@@ -8173,6 +8330,8 @@ export function PrototypeApp() {
   runsRef.current = runs;
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  const loadErrorRef = useRef(loadError);
+  loadErrorRef.current = loadError;
   const loadingRef = useRef(loading);
   loadingRef.current = loading;
 
@@ -8560,16 +8719,10 @@ export function PrototypeApp() {
       sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 });
       return;
     }
-    // R33 (Opus P2 #5): Normalize Act II lighting progress on the 300-day protocol span (`total -> 400`) so Neon D163 gets early dusk (`p = 0.21`), NOT midnight (`p = 1.0`)!
-    const protoSpan = Math.max(1, 400 - total);
-    const progress = Math.max(0, Math.min(1, (afterlifeDay - total) / protoSpan));
-    const regime: AfterlifeRegime = validAfter.regime ?? "linear";
-    const gainRatio = validAfter.accelRatio ?? (regime === "stalled" ? 0.1 : 1);
-    const exactPt = validAfter.points.find((p) => p.day === afterlifeDay);
-    const d100Base = Math.max(1, validAfter.d100Score ?? frame?.score ?? 1);
-    const scoreMultiplier = exactPt ? Math.max(1, exactPt.score / d100Base) : 1;
-    sc.setMachineEraVisual({ active: true, progress, regime, gainRatio, scoreMultiplier });
-  }, [afterlifeDay, afterlifeSeries, frame?.totalDays, frame?.score]);
+    // R35 (Opus P2-1): Strictly causal Act II visual state derived ONLY from observed points `<= afterlifeDay` (zero future lookahead; matches full-run endpoint ratio at D400!).
+    const causal = computeCausalAct2VisualState(validAfter, afterlifeDay, total);
+    sc.setMachineEraVisual({ active: true, ...causal });
+  }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
 
   const jumpToSeat = useCallback((seat: string, tab?: CharacterCardTab, msgId?: string | null) => {
     if (tab) setCharacterInitialTab(tab);
@@ -8726,9 +8879,10 @@ export function PrototypeApp() {
       }
       else if (e.key === "ArrowRight") {
         e.preventDefault();
-        const total = Math.max(1, frameRef.current?.totalDays ?? stateRef.current.day);
+        if (loadErrorRef.current || !frameRef.current) return;
+        const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
         const curRun = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
-        const liveAfter = frameRef.current?.afterlife ?? null;
+        const liveAfter = frameRef.current.afterlife ?? null;
         const canStepAct2 = !liveAfter || isValidAfterlifeSeries(liveAfter);
         const maxA = canStepAct2 ? (liveAfter?.lastDay ?? curRun?.afterlifeLastDay ?? total) : total;
         if (afterlifeDayRef.current != null) {
@@ -8742,7 +8896,8 @@ export function PrototypeApp() {
       }
       else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        const total = Math.max(1, frameRef.current?.totalDays ?? stateRef.current.day);
+        if (loadErrorRef.current || !frameRef.current) return;
+        const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
         if (afterlifeDayRef.current != null) {
           if (afterlifeDayRef.current <= total + 1) setAfterlifeDay(null);
           else setAfterlifeDay(afterlifeDayRef.current - 1);
@@ -8750,9 +8905,23 @@ export function PrototypeApp() {
           patchState({ day: Math.max(1, stateRef.current.day - 1), playing: false });
         }
       }
+      else if (e.key === "Home") {
+        if (loadErrorRef.current || !frameRef.current) return;
+        e.preventDefault();
+        setAfterlifeDay(null);
+        patchState({ day: 1, playing: false });
+      }
+      else if (e.key === "End") {
+        if (loadErrorRef.current || !frameRef.current) return;
+        e.preventDefault();
+        const total = Math.max(1, frameRef.current.totalDays ?? stateRef.current.day);
+        setAfterlifeDay(null);
+        patchState({ day: total, playing: false });
+      }
       else if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       else if (e.key === " " && !target.closest("button")) {
         e.preventDefault();
+        if (loadErrorRef.current || !frameRef.current) return;
         setState((prev) => ({ ...prev, playing: !prev.playing }));
       }
     };
@@ -8815,11 +8984,11 @@ export function PrototypeApp() {
         displayTitle: frame.displayTitle,
         scenario: frame.scenario,
         seed: frame.seed,
-        finalScore: frame.score,
+        finalScore: resolveAuthoritativeDay100Score(undefined, frame.day, frame.totalDays, frame.score, timeline),
       });
     }
     return null;
-  }, [runs, state.sourceId, frame]);
+  }, [runs, state.sourceId, frame, timeline]);
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
@@ -8843,7 +9012,7 @@ export function PrototypeApp() {
       .then((res) => {
         if (!alive) return;
         setAfterlifeLoad(res);
-        if (res.status === "error" && afterlifeDayRef.current != null) {
+        if ((res.status === "error" || res.status === "missing") && afterlifeDayRef.current != null) {
           setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         }
         setFrame((prev) => {
@@ -8900,19 +9069,29 @@ export function PrototypeApp() {
     if (activeName && afterlifeSeries) map.set(activeName, afterlifeSeries);
     return map;
   }, [sharedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, afterlifeSeries]);
+  const activeCatalogAdvertisedAfterlife = isCatalogAdvertisedContinuation(activeRunEnriched);
+  const activeAfterlifeUnavailable: UnavailableContinuationInfo | null = useMemo(() => {
+    if (afterlifeLoad.status === "error") {
+      return { kind: "error", message: afterlifeLoad.error || "Continuation load failed" };
+    }
+    if (afterlifeLoad.status === "missing" && activeCatalogAdvertisedAfterlife) {
+      return { kind: "missing", message: "HTTP 404 continuation missing" };
+    }
+    return null;
+  }, [afterlifeLoad, activeCatalogAdvertisedAfterlife]);
   const effectiveFailedAfterlifeMap = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, UnavailableContinuationInfo>();
     for (const [k, v] of Object.entries(failedAfterlifeByRun)) map.set(k, v);
     const activeName = activeRunEnriched?.name ?? frame?.runName ?? null;
     if (activeName) {
-      if (afterlifeLoad.status === "error") {
-        map.set(activeName, afterlifeLoad.error || "Continuation load failed");
+      if (activeAfterlifeUnavailable) {
+        map.set(activeName, activeAfterlifeUnavailable);
       } else if (afterlifeLoad.status === "ok") {
         map.delete(activeName);
       }
     }
     return map;
-  }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, afterlifeLoad]);
+  }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, activeAfterlifeUnavailable, afterlifeLoad.status]);
   const handleSharedSeriesFetched = useCallback((entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => {
     setSharedAfterlifeByRun((prev) => {
       const copy = { ...prev };
@@ -8931,10 +9110,10 @@ export function PrototypeApp() {
       return changed ? copy : prev;
     });
   }, []);
-  const handleSharedSeriesFailed = useCallback((entries: ReadonlyArray<readonly [string, string]>) => {
+  const handleSharedSeriesFailed = useCallback((entries: ReadonlyArray<readonly [string, UnavailableContinuationInfo]>) => {
     setFailedAfterlifeByRun((prev) => {
       const copy = { ...prev };
-      for (const [k, err] of entries) copy[k] = err;
+      for (const [k, info] of entries) copy[k] = info;
       return copy;
     });
   }, []);
@@ -9084,7 +9263,7 @@ export function PrototypeApp() {
               : (activeRunEnriched?.afterlifeStallVerified === true && (activeRunEnriched.afterlifeLastDay ?? protocolTargetDay) < protocolTargetDay),
           );
           const stopDay = vSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? null;
-          const isAlertState = machineDisplay.status === "error" || machineDisplay.status === "invalid";
+          const isAlertState = machineDisplay.status === "error" || machineDisplay.status === "invalid" || Boolean(activeAfterlifeUnavailable);
           const showClampedPill = Boolean(clampedNotice && !isAlertState && !isStalledStop);
           const showIncompletePill = Boolean(
             !isAlertState && !showClampedPill && vSeries && !vSeries.stallVerified && vSeries.regime === "incomplete",
@@ -9115,7 +9294,9 @@ export function PrototypeApp() {
                   <span class="obs-clamped-notice" role="alert">
                     {machineDisplay.status === "invalid"
                       ? `Validation failed · ${formatValidationReason(machineDisplay.errorReason)}${vSeries && vSeries.lastDay < protocolTargetDay ? ` (last D${vSeries.lastDay})` : ""}`
-                      : "Continuation unavailable"}
+                      : activeAfterlifeUnavailable?.kind === "missing"
+                        ? "Missing (404)"
+                        : "Continuation unavailable"}
                   </span>
                   <button type="button" class="ab-btn primary" onClick={retryAfterlife}>
                     {machineDisplay.status === "invalid" ? "Reload" : "Retry"}
@@ -9633,8 +9814,8 @@ export function PrototypeApp() {
                   <span>☀ <b>Awake</b></span>
                   <span>☾ <b>Asleep</b></span>
                   <span>📜 <b>Policies</b></span>
-                  <span title="Each rendered district mesh represents logarithmically compressed real Eridu building counts">
-                    <b>1 mesh ≈ {fmtStat(buildingScaleRatio)} bldgs (log scale · {fmtStat(frame.totalBuildings)} actual)</b>
+                  <span title="Average recorded Eridu buildings represented per rendered district mesh (logarithmic mesh cap per district)">
+                    <b>≈{fmtStat(buildingScaleRatio)} bldgs/mesh avg · {fmtStat(frame.totalBuildings)} total</b>
                   </span>
                 </div>
               )}
@@ -9646,7 +9827,9 @@ export function PrototypeApp() {
             <SettlementInfoPopover
               frame={frame}
               activeRun={activeRunEnriched}
+              timeline={timeline}
               afterlifeSeries={afterlifeSeries}
+              afterlifeUnavailable={activeAfterlifeUnavailable}
               currentUrl={currentCanonicalUrl}
               railLeftOffset={216}
               onOpenFindings={openFindingsModal}
@@ -9707,9 +9890,9 @@ export function PrototypeApp() {
                 <button
                   type="button"
                   class={`obs-play-circle${state.playing ? " playing" : " paused"}`}
-                  disabled={transportDisabled || (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error"))}
+                  disabled={transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))}
                   onClick={() => {
-                    if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || afterlifeLoad.status === "error"))) return;
+                    if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
                     const maxAfter = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
                     if (afterlifeDay != null && maxAfter > 0 && afterlifeDay >= maxAfter) {
                       setAfterlifeDay((frame?.totalDays ?? 100) + 1);
@@ -9778,7 +9961,7 @@ export function PrototypeApp() {
                     onClick={() => {
                       if (transportDisabled) return;
                       const total = Math.max(1, frame?.totalDays ?? state.day);
-                      const canAct2 = !afterlifeInvalid && afterlifeLoad.status !== "error";
+                      const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
                       const maxA = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? total) : total;
                       if (afterlifeDay != null) {
                         if (canAct2 && afterlifeDay < maxA) setAfterlifeDay(afterlifeDay + 1);
@@ -9789,8 +9972,8 @@ export function PrototypeApp() {
                       }
                     }}
                     disabled={transportDisabled || (afterlifeDay != null
-                      ? (afterlifeInvalid || afterlifeLoad.status === "error" || afterlifeDay >= (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? afterlifeDay))
-                      : (frame?.day ?? state.day) >= Math.max(1, (!afterlifeInvalid && afterlifeLoad.status !== "error" ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? frame?.totalDays ?? state.day))}
+                      ? (afterlifeInvalid || Boolean(activeAfterlifeUnavailable) || afterlifeDay >= (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? afterlifeDay))
+                      : (frame?.day ?? state.day) >= Math.max(1, (!afterlifeInvalid && !activeAfterlifeUnavailable ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? frame?.totalDays ?? state.day))}
                     title="Next Day"
                     aria-label="Next Day"
                   >
@@ -9851,7 +10034,7 @@ export function PrototypeApp() {
                 playing={state.playing}
                 disabled={transportDisabled}
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
-                finalScore={activeRunEnriched?.finalScore ?? frame?.score}
+                finalScore={resolveAuthoritativeDay100Score(activeRunEnriched?.finalScore, frame?.day, frame?.totalDays, frame?.score, timeline)}
                 afterlifeLastDay={activeRunEnriched?.afterlifeLastDay}
                 afterlifeLastScore={activeRunEnriched?.afterlifeLastScore}
                 afterlifeRegime={activeRunEnriched?.afterlifeRegime}
@@ -10043,6 +10226,7 @@ export function PrototypeApp() {
               timeline={timeline}
               afterlifeDay={effectiveAfterlifeDay}
               afterlifeLoad={afterlifeLoad}
+              catalogAdvertisedAfterlife={activeCatalogAdvertisedAfterlife}
               catalogFinalScore={activeRunEnriched?.afterlifeLastScore ?? null}
               onRetryAfterlife={retryAfterlife}
               initialTab={scoresTab}

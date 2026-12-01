@@ -15,15 +15,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
 const roots = [path.join(repo, "runs"), path.join(here, "fixtures")];
 
-function summarizeAfterlife(runName: string, moPath: string, expectedD100Score?: number) {
-  let raw: unknown;
-  try { raw = JSON.parse(fs.readFileSync(moPath, "utf8")); } catch { return null; }
+export function summarizeAfterlifeRaw(runName: string, raw: unknown, expectedD100Score?: number) {
   const s = classifyAfterlifeSeries(runName, raw, {
     expectedD100Score: expectedD100Score !== undefined && Number.isFinite(expectedD100Score) && expectedD100Score > 0 ? expectedD100Score : undefined,
     expectedTargetDay: 400,
   });
   if (!s) return null;
-  // R34 (Sol P1 #1 / P1 #3): Never republish rejected continuation scores, gains, or invalid endpoint days (e.g. D450) when `valid === false`!
+  // R34/R35 (Sol P1 #1 / P1 #3): Never republish rejected continuation scores, gains, or invalid endpoint days (e.g. D450) when `valid === false`!
   const ok = s.valid === true;
   return {
     afterlife_last_day: ok ? s.lastDay : null,
@@ -43,6 +41,12 @@ function summarizeAfterlife(runName: string, moPath: string, expectedD100Score?:
     afterlife_valid: ok,
     ...(s.malformedReason ? { afterlife_malformed_reason: s.malformedReason } : {}),
   };
+}
+
+export function summarizeAfterlife(runName: string, moPath: string, expectedD100Score?: number) {
+  let raw: unknown;
+  try { raw = JSON.parse(fs.readFileSync(moPath, "utf8")); } catch { return null; }
+  return summarizeAfterlifeRaw(runName, raw, expectedD100Score);
 }
 
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,

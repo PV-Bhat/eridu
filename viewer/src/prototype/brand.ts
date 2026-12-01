@@ -406,6 +406,54 @@ export function classifyAfterlifeSeries(
   return out;
 }
 
+export interface CorpusAfterlifeEntry {
+  to: number;
+  lastDay: number;
+  d100Score: number;
+  lastScore: number;
+  accelRatio: number | null;
+  regime: AfterlifeRegime;
+  stallVerified: boolean;
+  series: ReadonlyArray<readonly [number, number]>;
+}
+
+export interface CorpusRunRecord {
+  name: string;
+  model: string;
+  raw_model: string;
+  lab: string;
+  n: number;
+  seed: string | null;
+  days: number;
+  committed_days: number;
+  score: number;
+  rules_sha256: string | null;
+  fingerprint: string | null;
+  pin_status: string | null;
+  pin_id: string | null;
+  afterlife?: CorpusAfterlifeEntry | null;
+}
+
+/**
+ * Deterministic canonical serialization over sorted run manifests AND EVERY SINGLE `(day, score)` pair
+ * of every continuation series — changing even 1 point at Day 399 changes the SHA-256 digest!
+ */
+export function canonicalCorpusFullSeriesString(runs: readonly CorpusRunRecord[]): string {
+  const sorted = [...runs].sort((a, b) => a.name.localeCompare(b.name));
+  const lines: string[] = [];
+  for (const r of sorted) {
+    lines.push(
+      `RUN|${r.name}|${r.raw_model}|${r.n}|${r.seed ?? ""}|${r.days}|${r.committed_days}|${r.score}|${r.rules_sha256 ?? ""}|${r.fingerprint ?? ""}|${r.pin_status ?? ""}|${r.pin_id ?? ""}`,
+    );
+    if (r.afterlife && Array.isArray(r.afterlife.series)) {
+      const pts = [...r.afterlife.series].sort((a, b) => a[0] - b[0]);
+      const pairStr = pts.map(([d, s]) => `${d}:${s}`).join(",");
+      lines.push(`AF|${r.name}|to=${r.afterlife.to}|${pairStr}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function titleCaseWords(raw: string): string {
   return raw
     .replace(/^[^/]+\//, "")

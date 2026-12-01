@@ -777,6 +777,11 @@ export function computeCausalAct2VisualState(
     }
   }
   if (flatStreak >= 10) {
+    const lastPt = observed[observed.length - 1]!;
+    const tenAgo = observed[observed.length - 11]!;
+    if (lastPt.score < tenAgo.score) {
+      return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+    }
     return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier };
   }
 
@@ -5833,7 +5838,9 @@ function ScoresModal({
                     <div class="obs-vis-kpi hero" style="grid-column: 1 / -1;">
                       <div class="vk-top">
                         <div>
-                          <small>Machine Score (Day {selectedDisplayDay} · 0 LLM calls)</small>
+                          <small>
+                            Machine Score (Day {selectedDisplayDay} · {machineDisplay.status === "ok" ? "0 LLM calls" : "Machine protocol · 0-LLM"})
+                          </small>
                           <b data-act2-score="overview">{machineDisplay.dayScoreText}</b>
                         </div>
                         {machineDisplay.status === "error" || machineDisplay.status === "invalid" || (machineDisplay.status === "missing" && catalogAdvertisedAfterlife) ? (
@@ -9369,7 +9376,7 @@ export function PrototypeApp() {
                 <b>Machine Simulation Day {effectiveAfterlifeDay}</b>
                 {` / ${protocolTargetDay}`}
                 {isStalledStop && stopDay ? ` · Stopped at D${stopDay}` : ""}{" "}
-                <em>(0 LLM calls)</em>
+                <em>{validAfterlifeSeries && !isAlertState ? "(0 LLM calls)" : "(Machine protocol · 0-LLM)"}</em>
               </span>
               {showClampedPill && <span class="obs-clamped-notice">{clampedNotice}</span>}
               {showIncompletePill && vSeries && (
@@ -10219,7 +10226,10 @@ export function PrototypeApp() {
                       <small>vs D{frame.totalDays}</small>
                       <b>{machineDisplay.multVsD100Text}</b>
                     </div>
-                    <div class="obs-telem-cell"><small>LLM Calls</small><b>0</b></div>
+                    <div class="obs-telem-cell" data-telem="act2-llm-calls">
+                      <small>LLM Calls</small>
+                      <b>{validAfterlifeSeries && machineDisplay.status === "ok" ? "0" : "—"}</b>
+                    </div>
                   </div>
                 </div>
               ) : frame && (

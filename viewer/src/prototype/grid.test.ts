@@ -1123,7 +1123,9 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       join(...parts: string[]): string;
     };
 
-    // 1. Sol P0-1a: Unreadable runs catalog -> HTTP 500 `{ error }` (NEVER `200 []`!)
+    // 1. Sol P0-1a + R37 Sol P1: Missing `runs/` (`ENOENT`) -> HTTP `200 []` (fresh clone falls back to Stress Benchmarks);
+    //    unreadable non-directory runs catalog (`ENOTDIR`) -> HTTP `500 { error }` (NEVER `200 []`!)
+    const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
     const viteCfgMod = "../../vite." + "config";
     const { createRunsJsonHandler } = (await import(/* @vite-ignore */ viteCfgMod)) as {
       createRunsJsonHandler: (dir?: string) => (
@@ -1131,7 +1133,13 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
         res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
       ) => void;
     };
-    const handler500 = createRunsJsonHandler("C:/nonexistent-eridu-runs-catalog-r25-404");
+    const handlerMissing = createRunsJsonHandler("C:/nonexistent-eridu-runs-catalog-r37-enoent");
+    const mockRes200 = { statusCode: 200, headers: {} as Record<string, string>, body: "", setHeader(k: string, v: string) { this.headers[k] = v; }, end(b?: string) { this.body = b ?? ""; } };
+    handlerMissing({}, mockRes200);
+    expect(mockRes200.statusCode).toBe(200);
+    expect(JSON.parse(mockRes200.body)).toEqual([]);
+
+    const handler500 = createRunsJsonHandler(path.resolve(cwd, "package.json"));
     const mockRes = { statusCode: 200, headers: {} as Record<string, string>, body: "", setHeader(k: string, v: string) { this.headers[k] = v; }, end(b?: string) { this.body = b ?? ""; } };
     handler500({}, mockRes);
     expect(mockRes.statusCode).toBe(500);
@@ -1142,7 +1150,6 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     await expect(missingRun.dayEvents(10, true)).rejects.toThrow(/missing/);
 
     // 3. Sol P0-1c: `loadResearchDay` distinguishes HTTP 404 (`eventsUnavailable: true`) vs valid empty `200 ""` (`eventsUnavailable: false`)!
-    const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
     const exportRoot = path.resolve(cwd, "..", "runs", "astra-castle-n20-01", "export", "observer");
     const manifest = JSON.parse(fs.readFileSync(path.join(exportRoot, "run_manifest.json"), "utf8"));
     const snap100 = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-100.json"), "utf8")) as Snapshot;

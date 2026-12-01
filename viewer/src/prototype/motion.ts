@@ -896,12 +896,11 @@ export function createCityMotion(
   conduitRibbonMesh.renderOrder = 11;
   group.add(conduitRibbonMesh);
 
-  const conduitPulseGeo = new BoxGeometry(1.0, 0.16, 1.0);
+  const conduitPulseGeo = new BoxGeometry(1.0, 0.12, 1.0);
   const conduitPulseMat = new MeshBasicMaterial({
-    color: 0xb2fff0,
+    color: 0x10b981,
     transparent: true,
     opacity: 0.0,
-    blending: AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
   });
@@ -1115,38 +1114,39 @@ export function createCityMotion(
 
     const { p, mult, multT, gainBoost, isStalled, isDecelerating } = machineConduitParams();
     const isLateStage = !isStalled && !isDecelerating && (p > 0.65 || mult >= 28);
-    // Round 36: Sleek translucent deep-emerald/gold filaments at D400 night (NO washed-out white-cyan road glare!)
+    // Round 37 (Opus P2-2 + Sol Visual Note): Sleek, narrow center-lane dark-emerald filament + refined jewel beads (NormalBlending — ZERO pale mint-white road blowout!)
     const ribbonW = isStalled
-      ? 1.05
+      ? 0.42
       : isDecelerating
-        ? 1.32
+        ? 0.48
         : isLateStage
-          ? 1.48 + 0.56 * multT + 0.14 * gainBoost
-          : 1.24 + 0.50 * multT + 0.10 * gainBoost;
-    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.6 : 2.4));
-    // Distinct 4-state conduit coding: dim amber (stalled), warm copper-amber (decelerating), gold-emerald (D250), sleek deep-emerald filament (D400)!
+          ? 0.50 + 0.08 * multT
+          : 0.48 + 0.06 * multT;
+    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.4 : 2.4));
+    // Distinct 4-state sleek filament coding: dim amber (stalled), warm copper (decelerating), emerald trace (D250), deep dark-emerald night filament (D400)!
     conduitRibbonMat.color.setHex(
-      isStalled ? 0xb45309 : isDecelerating ? 0xd9823c : isLateStage ? 0x059669 : 0x16a37a,
+      isStalled ? 0xb45309 : isDecelerating ? 0xc26d2d : isLateStage ? 0x047857 : 0x059669,
     );
     conduitRibbonMat.opacity =
       (isStalled
-        ? 0.30
+        ? 0.26
         : isDecelerating
-          ? 0.42 + 0.08 * multT
+          ? 0.36
           : isLateStage
-            ? 0.40 + 0.08 * multT
-            : 0.36 + 0.14 * multT) +
-      wave * (isStalled ? 0.015 : 0.03);
+            ? 0.34 + 0.04 * multT
+            : 0.30 + 0.08 * multT) +
+      wave * (isStalled ? 0.015 : 0.025);
+    // Refined jewel-like freight beads (`NormalBlending`, warm gold / deep jewel-emerald — NEVER pale mint-white!)
     conduitPulseMat.color.setHex(
-      isStalled ? 0xf59e0b : isDecelerating ? 0xf6b872 : isLateStage ? 0x5efce8 : 0xffe066,
+      isStalled ? 0xd97706 : isDecelerating ? 0xe59244 : isLateStage ? 0x10b981 : 0xf59e0b,
     );
     conduitPulseMat.opacity = isStalled
-      ? 0.44
+      ? 0.54
       : isDecelerating
-        ? 0.66
+        ? 0.70
         : isLateStage
-          ? 0.88 + 0.08 * multT
-          : 0.68 + 0.18 * multT;
+          ? 0.78
+          : 0.74;
     convoyLanternMat.color.setHex(
       isStalled ? 0xd97706 : isDecelerating ? 0xe89c54 : isLateStage ? 0xffcf5c : 0xffd066,
     );
@@ -1158,7 +1158,7 @@ export function createCityMotion(
         const s = conduitSegs[i]!;
         _pos.set((s.ux + s.vx) * 0.5, s.y, (s.uz + s.vz) * 0.5);
         _quat.setFromAxisAngle(_up, s.angle);
-        _scale.set(ribbonW, 1, s.len + 0.4);
+        _scale.set(ribbonW, 1, s.len + 0.25);
         _mat4.compose(_pos, _quat, _scale);
         conduitRibbonMesh.setMatrixAt(i, _mat4);
       }
@@ -1173,8 +1173,8 @@ export function createCityMotion(
         : isLateStage
           ? 0.72 + 1.05 * multT + 0.35 * gainBoost
           : 0.40 + 0.55 * multT + 0.20 * gainBoost;
-    const pulseLen = isStalled ? 2.1 : isDecelerating ? 2.6 : isLateStage ? 3.8 + 2.2 * multT : 2.8 + 1.6 * multT;
-    const pulseW = isStalled ? 1.18 : isDecelerating ? 1.38 : isLateStage ? 1.48 + 0.65 * multT : 1.32 + 0.55 * multT;
+    const pulseLen = isStalled ? 0.95 : isDecelerating ? 1.05 : isLateStage ? 1.18 : 1.10;
+    const pulseW = isStalled ? 0.30 : isDecelerating ? 0.34 : isLateStage ? 0.38 : 0.35;
     // Dramatic pulse density escalation: stalled ~0.24x -> decelerating ~0.55x -> D250 ~1.00x -> D400 double-density ~2.15x!
     const densityMult = isStalled
       ? 0.24

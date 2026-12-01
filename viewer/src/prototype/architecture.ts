@@ -2530,26 +2530,9 @@ export function createCityArchitecture(
     group.add(act2BargeRoofMesh);
   }
 
-  // ---------------------------------------------------------------- 7e. Round 36 (Opus P1): Pure 3D Mediterranean Countryside Landmarks atop Seamless Terrain Tapestry (3 Instanced Draw Calls — ZERO floating box slabs!)
-  const MAX_PASTORAL_WALLS = 180;
+  // ---------------------------------------------------------------- 7e. Round 37 (Opus P2-1): Pure Organic 3D Countryside Landmarks atop Seamless Terrain Tapestry (2 Instanced Draw Calls — ZERO walls or box slabs!)
   const MAX_PASTORAL_CYPRESS = 320;
   const MAX_PASTORAL_FARMS = 48;
-
-  const pastoralWallGeo = new BoxGeometry(1.0, 1.15, 0.52);
-  pastoralWallGeo.translate(0, -0.15, 0);
-  const pastoralWallMat = new MeshStandardMaterial({
-    color: 0xa6977d,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
-  const pastoralWallMesh = new InstancedMesh(pastoralWallGeo, pastoralWallMat, MAX_PASTORAL_WALLS);
-  pastoralWallMesh.name = "PastoralFieldWallsMesh";
-  pastoralWallMesh.castShadow = false;
-  pastoralWallMesh.receiveShadow = true;
-  pastoralWallMesh.frustumCulled = false;
-  pastoralWallMesh.visible = false;
-  pastoralWallMesh.count = 0;
-  group.add(pastoralWallMesh);
 
   const pastoralCypressGeo = buildDistrictLodGeometry(assets.treeCypress.body, 0.34, 0.34);
   const pastoralCypressMesh = new InstancedMesh(
@@ -2964,7 +2947,6 @@ export function createCityArchitecture(
   }
 
   function setPastoralVisible(show: boolean) {
-    pastoralWallMesh.visible = show && pastoralWallMesh.count > 0;
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
   }
@@ -3600,19 +3582,17 @@ export function createCityArchitecture(
       }
     }
 
-    // 1d. Round 36 (Opus P1): Sync terrain agricultural countryside boundary (`uCityRadius`) + place PURE 3D Countryside Landmarks (3 Draw Calls — ZERO floating box slabs!)
+    // 1d. Round 37 (Opus P2-1): Sync terrain agricultural countryside boundary (`uCityRadius`) + place PURE Organic 3D Countryside Landmarks (2 Draw Calls — ZERO diagonal walls!)
     const terrainCityRadiusUniform = (
       terrainMat.userData as { uCityRadius?: { value: number } } | undefined
     )?.uCityRadius;
     if (terrainCityRadiusUniform) {
-      terrainCityRadiusUniform.value = Math.max(106, graph.cityExtentRadius + 10);
+      terrainCityRadiusUniform.value = Math.max(102, graph.cityExtentRadius + 2);
     }
     {
-      let wallIdx = 0;
       let cypIdx = 0;
       let farmIdx = 0;
-      const estateR = Math.max(126, Math.min(flatRadius + 24, graph.cityExtentRadius + 22));
-      const pastoralCenters: Array<{ x: number; z: number; r: number }> = [];
+      const estateR = Math.max(124, Math.min(flatRadius + 22, graph.cityExtentRadius + 18));
 
       const isClearLandmarkSpot = (cx: number, cz: number, boundR: number): { ok: boolean; y: number } => {
         if (isInRiver(cx, cz, boundR + 11.0)) return { ok: false, y: 0 };
@@ -3636,24 +3616,26 @@ export function createCityArchitecture(
         return { ok: true, y };
       };
 
-      // 14 distributed Mediterranean countryside villa hamlets, dry-stone hedgerows & cypress/olive groves across the painted farmland valley!
-      const riverNorthZ = -Math.max(145, graph.cityExtentRadius + 14);
-      const riverSouthZ = Math.max(145, graph.cityExtentRadius + 14);
+      // 14 distributed Mediterranean countryside villa hamlets & cypress/olive groves across the painted farmland valley!
+      const riverNorthZ = -Math.max(142, graph.cityExtentRadius + 12);
+      const riverSouthZ = Math.max(142, graph.cityExtentRadius + 12);
+      // Matches shader's ~18deg rotated field orientation using exact Three.js Y-rotation basis: +X -> (cos yaw, -sin yaw), +Z -> (sin yaw, cos yaw)!
+      const fieldYaw = 0.314;
       const estateAnchors: readonly { x: number; z: number; yaw: number }[] = [
-        { x: riverCenterX(riverNorthZ) - 52, z: riverNorthZ, yaw: 0.31 },
-        { x: riverCenterX(riverNorthZ - 34) - 86, z: riverNorthZ - 34, yaw: 0.31 },
-        { x: riverCenterX(riverNorthZ - 16) + 64, z: riverNorthZ - 16, yaw: 0.31 },
-        { x: riverCenterX(riverNorthZ - 48) + 92, z: riverNorthZ - 48, yaw: 0.31 },
-        { x: Math.cos(-2.48) * (estateR * 1.02), z: Math.sin(-2.48) * (estateR * 1.02), yaw: 0.31 },
-        { x: Math.cos(-2.82) * (estateR * 1.18), z: Math.sin(-2.82) * (estateR * 1.18), yaw: 0.31 },
-        { x: Math.cos(2.72) * (estateR * 1.04), z: Math.sin(2.72) * (estateR * 1.04), yaw: 0.31 },
-        { x: Math.cos(2.14) * (estateR * 1.06), z: Math.sin(2.14) * (estateR * 1.06), yaw: 0.31 },
-        { x: riverCenterX(riverSouthZ) - 54, z: riverSouthZ, yaw: 0.31 },
-        { x: riverCenterX(riverSouthZ + 14) + 62, z: riverSouthZ + 14, yaw: 0.31 },
-        { x: Math.cos(1.04) * (estateR * 1.04), z: Math.sin(1.04) * (estateR * 1.04), yaw: 0.31 },
-        { x: Math.cos(0.48) * (estateR * 1.06), z: Math.sin(0.48) * (estateR * 1.06), yaw: 0.31 },
-        { x: Math.cos(-0.56) * (estateR * 1.06), z: Math.sin(-0.56) * (estateR * 1.06), yaw: 0.31 },
-        { x: Math.cos(-0.92) * (estateR * 1.18), z: Math.sin(-0.92) * (estateR * 1.18), yaw: 0.31 },
+        { x: riverCenterX(riverNorthZ) - 52, z: riverNorthZ, yaw: fieldYaw },
+        { x: riverCenterX(riverNorthZ - 34) - 86, z: riverNorthZ - 34, yaw: fieldYaw },
+        { x: riverCenterX(riverNorthZ - 16) + 64, z: riverNorthZ - 16, yaw: fieldYaw },
+        { x: riverCenterX(riverNorthZ - 48) + 92, z: riverNorthZ - 48, yaw: fieldYaw },
+        { x: Math.cos(-2.48) * (estateR * 1.00), z: Math.sin(-2.48) * (estateR * 1.00), yaw: fieldYaw },
+        { x: Math.cos(-2.82) * (estateR * 1.16), z: Math.sin(-2.82) * (estateR * 1.16), yaw: fieldYaw },
+        { x: Math.cos(2.72) * (estateR * 1.02), z: Math.sin(2.72) * (estateR * 1.02), yaw: fieldYaw },
+        { x: Math.cos(2.14) * (estateR * 1.04), z: Math.sin(2.14) * (estateR * 1.04), yaw: fieldYaw },
+        { x: riverCenterX(riverSouthZ) - 54, z: riverSouthZ, yaw: fieldYaw },
+        { x: riverCenterX(riverSouthZ + 14) + 62, z: riverSouthZ + 14, yaw: fieldYaw },
+        { x: Math.cos(1.04) * (estateR * 1.02), z: Math.sin(1.04) * (estateR * 1.02), yaw: fieldYaw },
+        { x: Math.cos(0.48) * (estateR * 1.04), z: Math.sin(0.48) * (estateR * 1.04), yaw: fieldYaw },
+        { x: Math.cos(-0.56) * (estateR * 1.04), z: Math.sin(-0.56) * (estateR * 1.04), yaw: fieldYaw },
+        { x: Math.cos(-0.92) * (estateR * 1.16), z: Math.sin(-0.92) * (estateR * 1.16), yaw: fieldYaw },
       ];
 
       for (let ei = 0; ei < estateAnchors.length; ei++) {
@@ -3662,9 +3644,8 @@ export function createCityArchitecture(
         const sinE = Math.sin(anchor.yaw);
         const centerClear = isClearLandmarkSpot(anchor.x, anchor.z, 10.0);
         if (!centerClear.ok) continue;
-        pastoralCenters.push({ x: anchor.x, z: anchor.z, r: 24 });
 
-        // 2–3 clustered terracotta-roofed Mediterranean stone villas/barns per hamlet
+        // 2–3 clustered terracotta-roofed Mediterranean stone villas/barns per hamlet (exact Three.js Y-rotation tangent!)
         const villaOffsets: readonly [number, number, number][] = [
           [0, 0, 1.88],
           [7.2, 3.8, 1.54],
@@ -3672,8 +3653,8 @@ export function createCityArchitecture(
         ];
         for (let vi = 0; vi < villaOffsets.length && farmIdx < MAX_PASTORAL_FARMS; vi++) {
           const [ox, oz, fs] = villaOffsets[vi]!;
-          const fx = anchor.x + cosE * ox - sinE * oz;
-          const fz = anchor.z + sinE * ox + cosE * oz;
+          const fx = anchor.x + cosE * ox + sinE * oz;
+          const fz = anchor.z - sinE * ox + cosE * oz;
           const fCheck = isClearLandmarkSpot(fx, fz, 3.5);
           if (!fCheck.ok) continue;
           _pos.set(fx, Math.max(0, fCheck.y - 0.08), fz);
@@ -3683,31 +3664,7 @@ export function createCityArchitecture(
           pastoralFarmMesh.setMatrixAt(farmIdx++, _mat4);
         }
 
-        // Low embedded dry-stone boundary walls framing the hamlet courtyard & field edges
-        const wallOffsets: readonly [number, number, number, number][] = [
-          [0, -9.5, 24.0, 0],
-          [16.0, 6.0, 20.0, Math.PI * 0.5],
-          [-16.0, -4.0, 20.0, Math.PI * 0.5],
-        ];
-        for (let wi = 0; wi < wallOffsets.length && wallIdx < MAX_PASTORAL_WALLS; wi++) {
-          const [ox, oz, wLen, rotOff] = wallOffsets[wi]!;
-          const wx = anchor.x + cosE * ox - sinE * oz;
-          const wz = anchor.z + sinE * ox + cosE * oz;
-          const wCheck = isClearLandmarkSpot(wx, wz, 4.0);
-          if (!wCheck.ok) continue;
-          const wYaw = anchor.yaw + rotOff;
-          // Verify wall stays flat along its length so it never floats on slopes
-          const yA = sampleValleyHeight(wx + Math.cos(wYaw) * wLen * 0.45, wz + Math.sin(wYaw) * wLen * 0.45, flatRadius);
-          const yB = sampleValleyHeight(wx - Math.cos(wYaw) * wLen * 0.45, wz - Math.sin(wYaw) * wLen * 0.45, flatRadius);
-          if (Math.abs(yA - yB) > 0.35) continue;
-          _pos.set(wx, Math.max(yA, yB) + 0.34, wz);
-          _quat.setFromAxisAngle(_up, wYaw);
-          _scale.set(wLen, 1.0, 1.0);
-          _mat4.compose(_pos, _quat, _scale);
-          pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
-        }
-
-        // Dense Italian cypress windbreak avenue + orchard tree cluster framing every hamlet!
+        // Dense Italian cypress windbreak avenue + orchard tree cluster framing every hamlet (aligned to exact Three.js Y-rotation basis!)
         const avenueTrees = 12;
         for (let t = 0; t < avenueTrees && cypIdx < MAX_PASTORAL_CYPRESS; t++) {
           const isSecondRow = t >= 7;
@@ -3715,8 +3672,8 @@ export function createCityArchitecture(
             ? ((t - 7) / 4 - 0.5) * 34.0
             : (t / 6 - 0.5) * 44.0;
           const side = isSecondRow ? 14.5 : -13.5;
-          const tx = anchor.x + cosE * along - sinE * side;
-          const tz = anchor.z + sinE * along + cosE * side;
+          const tx = anchor.x + cosE * along + sinE * side;
+          const tz = anchor.z - sinE * along + cosE * side;
           const tCheck = isClearLandmarkSpot(tx, tz, 2.0);
           if (!tCheck.ok) continue;
           const ts = 2.15 + hash01(ei * 73 + t * 17) * 0.95;
@@ -3731,18 +3688,18 @@ export function createCityArchitecture(
       // Scattered organic cypress & olive woodland hedgerows across the sweeping painted farmland valley
       for (let g = 0; g < 26 && cypIdx + 5 <= MAX_PASTORAL_CYPRESS; g++) {
         const ang = (g / 26) * Math.PI * 2 + 0.17;
-        const dist = estateR + 18 + (g % 3) * 36 + hash01(g * 41) * 18;
+        const dist = estateR + 14 + (g % 3) * 36 + hash01(g * 41) * 18;
         const gx = Math.cos(ang) * dist;
         const gz = Math.sin(ang) * dist;
         const gCheck = isClearLandmarkSpot(gx, gz, 8.0);
         if (!gCheck.ok) continue;
-        const rowYaw = 0.31 + (g % 2) * (Math.PI * 0.5);
+        const rowYaw = fieldYaw + (g % 2) * (Math.PI * 0.5);
         const cR = Math.cos(rowYaw);
         const sR = Math.sin(rowYaw);
         for (let k = 0; k < 5 && cypIdx < MAX_PASTORAL_CYPRESS; k++) {
           const step = (k - 2) * 5.8 + (hash01(g * 19 + k) - 0.5) * 1.4;
           const tx = gx + cR * step;
-          const tz = gz + sR * step;
+          const tz = gz - sR * step;
           const tc = isClearLandmarkSpot(tx, tz, 2.0);
           if (!tc.ok) continue;
           const ts = 1.95 + hash01(g * 53 + k * 13) * 0.95;
@@ -3754,8 +3711,6 @@ export function createCityArchitecture(
         }
       }
 
-      pastoralWallMesh.count = wallIdx;
-      pastoralWallMesh.instanceMatrix.needsUpdate = true;
       pastoralCypressMesh.count = cypIdx;
       pastoralCypressMesh.instanceMatrix.needsUpdate = true;
       pastoralFarmMesh.count = farmIdx;
@@ -6312,8 +6267,6 @@ export function createCityArchitecture(
     act2RingInnerMat.dispose();
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
-    pastoralWallGeo.dispose();
-    pastoralWallMat.dispose();
     pastoralCypressGeo?.dispose();
     pastoralFarmGeo.dispose();
     for (const pool of pools.values()) pool.disposeLod();

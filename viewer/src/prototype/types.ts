@@ -1,0 +1,603 @@
+/**
+ * Project Eridu — Real Research Observatory Shared Contract
+ *
+ * Strictly grounded in established Project Eridu vocabulary:
+ *   - 11 real building types (house, great house, farm, flax field, clay pit, woodlot,
+ *     bakery, weavery, kiln, joinery, winery, guild hall) + Castle, Harbor, Civic Monuments.
+ *   - Real agent programs (signals, ordered policies, library imports, firings, refusals, loops).
+ *   - Real goods/coin cart flows on flat ground-level roads & river bridges.
+ *   - Real awake/asleep deliberation states & Cities: Skylines / Caesar III info-views.
+ */
+
+import type { ModelLabId } from "./brand";
+
+export type InfoView = "city" | "policies" | "signals" | "trade" | "awake";
+export type PolicyMetric = "policies" | "firings" | "loops" | "refusals" | "imports";
+export type ZoomTier = "street" | "district" | "macro";
+
+export const BUILDING_ROLES = [
+  "house",
+  "great house",
+  "farm",
+  "flax field",
+  "clay pit",
+  "woodlot",
+  "bakery",
+  "weavery",
+  "kiln",
+  "joinery",
+  "winery",
+  "guild hall",
+] as const;
+
+export type BuildingRole = (typeof BUILDING_ROLES)[number];
+
+export type RoleZone = "core" | "workshop" | "extractor" | "guild";
+
+export const ROLE_ZONE: Record<BuildingRole, RoleZone> = {
+  house: "core",
+  "great house": "core",
+  bakery: "workshop",
+  weavery: "workshop",
+  kiln: "workshop",
+  joinery: "workshop",
+  winery: "workshop",
+  farm: "extractor",
+  "flax field": "extractor",
+  "clay pit": "extractor",
+  woodlot: "extractor",
+  "guild hall": "guild",
+};
+
+export interface RoleAggregate {
+  role: BuildingRole;
+  count: number;
+  maxLevel: number;
+  working: number;
+  starved: number;
+  idle: number;
+  pending: number;
+}
+
+export interface PolicySignalInput {
+  ownerSeat: string;
+  signalName: string;
+  mode: string; // "sig" | "prev" | "rose" | "sig_exists"
+  valueText: string;
+  broken?: boolean;
+}
+
+export interface PolicyBroadcast {
+  kind: "signal" | "pulse" | "flag" | "tell" | "broadcast";
+  name: string;
+  targetSeats: string[]; // subscribers or direct recipients
+  summary: string;
+}
+
+export interface PolicyActionItem {
+  verb: string; // "give" | "take" | "fill" | "deliver" | "sell" | "build" | "upgrade" | "wake" | "sleep" | ...
+  targetSeat?: string; // destination seat, "castle", "harbor", or own seat
+  targetRole?: BuildingRole;
+  good?: string;
+  qty?: number;
+  summary: string;
+  executedToday: boolean;
+}
+
+export interface PolicyRecord {
+  id: string;
+  seat: string;
+  name: string;
+  version: number;
+  orderIndex: number;
+  whenText: string;
+  doText: string;
+  elseText: string;
+  importRef?: string;
+  importBroken?: boolean;
+  paused: boolean;
+  firedToday: number;
+  refusedToday: number;
+  loopPassesToday: number;
+  outcomeToday: "applied" | "partial" | "refused" | "idle";
+  reasonToday?: string;
+  inwardSignals: PolicySignalInput[];
+  outwardBroadcasts: PolicyBroadcast[];
+  actions: PolicyActionItem[];
+}
+
+export interface SignalRecord {
+  id: string;
+  seat: string;
+  name: string;
+  kind: "computed" | "latch" | "pulse" | "counter";
+  valueText: string;
+  on: boolean;
+  rose: boolean;
+  broken: boolean;
+  importRef?: string;
+  readers: string[]; // seats reading this signal
+}
+
+export type SignalEdgeKind = "signal" | "market" | "order" | "trader" | "import";
+
+export interface SignalEdge {
+  fromSeat: string;
+  toSeat: string;
+  signals: string[];
+  activeToday: boolean;
+  broken: boolean;
+  kind?: SignalEdgeKind;
+  count?: number;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  day: number;
+  from: string;
+  to: string[];
+  broadcast: boolean;
+  text: string;
+  byPolicy: boolean;
+  delivery: Record<string, string>;
+}
+
+export interface AgentBoardPost {
+  seat: string;
+  displayName: string;
+  version: number;
+  text: string;
+  readers: string[];
+  updatedToday: boolean;
+  day: number;
+}
+
+export interface AgentActionLogItem {
+  day: number;
+  source: "hand" | "auto";
+  sourceLabel: string;
+  kind:
+    | "built"
+    | "upgraded"
+    | "removed"
+    | "transfer"
+    | "policy-new"
+    | "policy-edit"
+    | "policy-del"
+    | "message"
+    | "refused"
+    | "other";
+  detail: string;
+  reason?: string;
+}
+
+export interface SpeechBubbleAnchor {
+  seat: string;
+  displayName: string;
+  text: string;
+  toLabel: string;
+  kind: "direct" | "broadcast" | "post";
+  byPolicy: boolean;
+  day: number;
+  isToday: boolean;
+  moreCount: number;
+  x: number;
+  y: number;
+  visible: boolean;
+  colorCss: string;
+}
+
+export interface CartTrip {
+  id: string;
+  fromSeat: string;
+  toSeat: string; // seat id, or "castle", or "harbor"
+  toKind: "agent" | "castle" | "harbor";
+  good: string;
+  qty: number;
+  by: "policy" | "hand";
+  policyId?: string;
+  policyName?: string;
+  label: string;
+}
+
+export interface AgentDistrictData {
+  seat: string;
+  displayName: string;
+  index: number;
+  /** Axial Mega-Hex coordinates (q, r) around central Castle hex (0, 0). */
+  q: number;
+  r: number;
+  /** Distinct muted roof/banner color (hex number). */
+  colorHex: number;
+  /** Real wealth / coin / workers / debt from snapshot. */
+  coin: number;
+  wealth: number;
+  workers: number;
+  stock: Record<string, number>;
+  /** Real awake/asleep deliberation status. */
+  awake: boolean;
+  wakeCause?: string;
+  sleepUntil?: number | string | null;
+  effort: string;
+  computeSpentToday: number;
+  computeBalance: number;
+  /** Real aggregated building counts & levels per role (driven by policies!). */
+  roles: Record<BuildingRole, RoleAggregate>;
+  totalBuildings: number;
+  guildHallCount: number;
+  maxHouseLevel: number;
+  /** Real automation / policy metrics. */
+  signals: SignalRecord[];
+  policies: PolicyRecord[];
+  policyCount: number;
+  firingsToday: number;
+  refusalsToday: number;
+  loopPassesToday: number;
+  libraryImports: number;
+  /** Dominant economic specialization label derived from actual buildings (e.g. "Farming & Bakery", "Kiln & Bricks", "Guild Compounding"). */
+  specialization: string;
+  /** Round 17: Real board post, action log, construction counters, RPG archetype, home building & wealth ledger. */
+  boardPost?: AgentBoardPost | null;
+  recentActions?: AgentActionLogItem[];
+  pendingBuildsToday?: number;
+  pendingUpgradesToday?: number;
+  homeBuildingName?: string;
+  homeBuildingKind?: "ziggurat" | "citadel" | "mega" | "guild" | "house";
+  archetype?: string;
+  /** Round 18: Guild leadership rank kept separate from industry archetype (e.g. "Grand Guildmaster"). */
+  rankTitle?: string;
+  ledger?: { coin: number; debt: number; stock: number; escrow: number; buildings: number };
+}
+
+/** Round 25: 10 perceptually distinct commodity colors (min pairwise CIE ΔE2000 = 21.18 >= 20.0!) shared by 3D Trade & HUD. */
+export const COMMODITY_HEX: Record<string, number> = {
+  grain: 0xfacc15,
+  bread: 0xfb923c,
+  bricks: 0xb91c1c,
+  clay: 0xf472b6,
+  timber: 0x15803d,
+  wood: 0x15803d,
+  furniture: 0x06b6d4,
+  flax: 0xa3e635,
+  cloth: 0x1e3a8a,
+  wine: 0xc026d3,
+  coin: 0xf8fafc,
+  signal: 0x0ea5e9,
+};
+
+export interface CastleCoreData {
+  level: number;
+  monumentsBuilt: string[];
+  monumentsInProgress: string[];
+  openOrders: number;
+  openTraders: number;
+}
+
+export type AfterlifeRegime =
+  | "accelerating"
+  | "linear"
+  | "decelerating"
+  | "reversal"
+  | "stalled"
+  | "incomplete"
+  | "undefined"
+  | "none";
+
+export interface AfterlifePoint {
+  day: number;
+  score: number;
+  dailyGain: number;
+}
+
+export interface AfterlifeSeries {
+  runName: string;
+  targetDay: number;
+  lastDay: number;
+  stalledAtCeiling: boolean;
+  /** True when the series strictly hit the 10-day `<0.1%/day` ceiling from `tools/machine_only.py`. */
+  stallVerified: boolean;
+  d100Score: number;
+  d399Score: number;
+  lastScore: number;
+  multToEnd: number;
+  gainD101: number;
+  gainPreEnd: number;
+  /** Unrounded 30-day (or 20% window) early mean daily gain `(score(D130) - score(D100)) / 30`. */
+  earlyMeanGain: number;
+  /** Unrounded 30-day (or 20% window) late pre-settlement mean daily gain `(score(D399) - score(D369)) / 30`. */
+  lateMeanGain: number;
+  /** `lateMeanGain / earlyMeanGain` (`null` whenever `stalled`, `incomplete`, or `earlyMeanGain <= 0` -> `"undefined"`!). */
+  accelRatio: number | null;
+  regime: AfterlifeRegime;
+  points: AfterlifePoint[];
+}
+
+export interface AfterlifeLoadResult {
+  status: "ok" | "missing" | "error";
+  series: AfterlifeSeries | null;
+  error?: string;
+}
+
+export interface TimelineMilestone {
+  day: number;
+  kind: "castle" | "monument" | "wealth" | "policy";
+  title: string;
+  detail: string;
+  seat?: string;
+}
+
+export interface MachineEraVisualState {
+  active: boolean;
+  progress: number;
+  regime: AfterlifeRegime;
+  gainRatio: number;
+  /** Optional real score multiplier vs Day 100 baseline (e.g. 1.0 -> 18.1 @ D250 -> 37.7 @ D400, 1.8 @ Neon D163). */
+  scoreMultiplier?: number;
+}
+
+export interface RisingLotDebug {
+  risingCount: number;
+  retainedRisingCount: number;
+  newRisingCount: number;
+  /** Independent audit: lots whose `slotKey` existed yesterday and shifted world `(x, z)` by `> 0.05` units. */
+  movedRetainedCount: number;
+  /** Independent audit: lots placed at yesterday's `(x, z)` coordinate under a different `slotKey`. */
+  reusedCoordNewSlotCount: number;
+  retainedRisingIds: string[];
+  movedRetainedIds: string[];
+  newRisingIds: string[];
+  sampleIds: string[];
+}
+
+export interface ResearchDayFrame {
+  sourceId: string;
+  runName: string;
+  isSynthetic: boolean;
+  day: number;
+  totalDays: number;
+  agentCount: number;
+  score: number;
+  totalBuildings: number;
+  awakeCount: number;
+  asleepCount: number;
+  totalPolicies: number;
+  totalFiringsToday: number;
+  totalRefusalsToday: number;
+  totalLoopPassesToday: number;
+  castle: CastleCoreData;
+  agents: AgentDistrictData[];
+  signalEdges: SignalEdge[];
+  carts: CartTrip[];
+  /** Round 17/18: Real chat messages, board posts & 100%-reconciled settlement wealth ledger totals. */
+  messages?: AgentChatMessage[];
+  messagesTodayCount?: number;
+  boardPosts?: AgentBoardPost[];
+  ledgerTotals?: {
+    coin: number;
+    debt: number;
+    stock: number;
+    escrow: number;
+    buildings: number;
+    computeSurplus: number;
+    publicWorks: number;
+    totalWealth?: number;
+  };
+  /** Public Launch ERiDU v11 model branding & run spec metadata. */
+  modelId?: string;
+  modelName?: string;
+  labId?: ModelLabId;
+  labName?: string;
+  labLogo?: string;
+  labColor?: string;
+  displayTitle?: string;
+  scenario?: string;
+  seed?: string;
+  pinStatus?: string;
+  eriduVersion?: string;
+  rulesSha?: string;
+  fingerprint?: string;
+  afterlife?: AfterlifeSeries | null;
+  /** Explicit continuation load status (`"ok" | "missing" | "error"`) so HTTP 500/network failures are NEVER confused with missing 404! */
+  afterlifeResult?: AfterlifeLoadResult;
+  /** Independent rules/manifest Day-0 starting wealth (`agentCount * 147`) and compute cost (`0` under value_first). */
+  startWealth?: number;
+  computeCost?: number;
+  /** Independent reconciliation check: `(totalWealth - startWealth - computeCost) - score` (MUST be `0` on valid runs!). */
+  accountingDelta?: number;
+  /** True when the day's event file returned a non-2xx HTTP status or network error (distinct from a valid empty 200 ""). */
+  eventsUnavailable?: boolean;
+  /** Explicit error message if day events failed to load (never silently swallowed). */
+  eventsLoadError?: string | null;
+  /** Real recorded Act I timeline milestones (Castle L1/L2/L3, wealth crossings, monuments, policy surge). */
+  milestones?: TimelineMilestone[];
+}
+
+export interface RunOption {
+  id: string; // e.g. "runs/astra-castle-n20-01/export" or "synthetic:n100"
+  name: string;
+  kind: "real" | "synthetic";
+  agents?: number;
+  days: number;
+  status: string;
+  /** Public Launch ERiDU v11 Simulation Archive metadata (enriched from run_manifest.json + machine_only.json). */
+  modelId?: string;
+  rawModel?: string;
+  modelName?: string;
+  labId?: ModelLabId;
+  labName?: string;
+  labLogo?: string;
+  labColor?: string;
+  displayTitle?: string;
+  scenario?: string;
+  seed?: string;
+  finalScore?: number;
+  isSmoke?: boolean;
+  mtime?: number;
+  runDate?: string;
+  rulesSha?: string;
+  fingerprint?: string;
+  pinStatus?: string;
+  pinId?: string;
+  afterlifeLastDay?: number | null;
+  afterlifeTargetDay?: number;
+  afterlifeD100?: number;
+  afterlifeD399?: number;
+  afterlifeLastScore?: number;
+  afterlifeGainD101?: number;
+  afterlifeGainPreEnd?: number;
+  afterlifeEarlyGain?: number;
+  afterlifeLateGain?: number;
+  afterlifeAccel?: number | null;
+  afterlifeRegime?: AfterlifeRegime;
+  afterlifeStalled?: boolean;
+  afterlifeStallVerified?: boolean;
+}
+
+export interface SelectedBuilding {
+  id: string;
+  kind: "role" | "castle" | "harbor" | "monument";
+  seat?: string;
+  displayName: string;
+  role?: BuildingRole;
+  monumentName?: string;
+  level: number;
+  /** How many real Eridu buildings this single placed mesh/complex represents (e.g. 1, 10, 100, 1000). */
+  countRepresented: number;
+  /** Total real count of this role across the owning agent's district. */
+  totalRoleCount: number;
+  /** Human-readable architectural tier (e.g. "Single", "×10 Compound", "×100 Megacomplex", "×1,000 Citadel"). */
+  tierLabel: string;
+  working: number;
+  starved: number;
+  idle: number;
+  worldPos: [number, number, number];
+  footprintRadius: number;
+}
+
+export interface ObservatoryState {
+  sourceId: string;
+  day: number;
+  view: InfoView;
+  policyMetric: PolicyMetric;
+  zoom: ZoomTier;
+  playing: boolean;
+  speed: number;
+  splitCompare: boolean;
+  /** Split Compare vertical divider ratio in `[0.2, 0.8]` (default `0.5`). */
+  splitRatio: number;
+  /** Trade & Carts filter synced between HUD and 3D Trade map. */
+  cartFilter: "all" | "policy" | "hand";
+  selectedSeat: string | null;
+  selectedPolicyId: string | null;
+  selectedCartId: string | null;
+  selectedBuilding: SelectedBuilding | null;
+  showLabels: boolean;
+  cinema: boolean;
+  /** Search filter for jumping to any agent in N=100 cities. */
+  searchQuery: string;
+  /** Round 17: Agent pawns, speech bubbles, analysis traffic toggle, signal layer filter & Trade producer highlight. */
+  showAgentPawns: boolean;
+  showSpeechBubbles: boolean;
+  showTrafficInAnalysis: boolean;
+  signalFilter: "all" | "direct" | "market";
+  tradeProducerGood: "none" | "all" | "grain" | "bread" | "cloth" | "bricks" | "timber" | "wine";
+}
+
+export interface ProjectedLabel {
+  id: string;
+  kind: "agent" | "castle" | "harbor";
+  text: string;
+  subtext: string;
+  x: number;
+  y: number;
+  visible: boolean;
+  colorCss: string;
+  awake?: boolean;
+  selected?: boolean;
+  policyCount?: number;
+}
+
+export interface ObservatoryTelemetry {
+  fps: number;
+  drawCalls: number;
+  triangles: number;
+  instances: number;
+  cameraAltitude: number;
+  detectedZoom: ZoomTier;
+  agentCount: number;
+  activeCarts: number;
+  giftRiderCount?: number;
+  activeWalkers?: number;
+  overlaySegments?: number;
+  overlayArrows?: number;
+  signalsEdgesTotal?: number;
+  signalsEdgesDrawn?: number;
+  atlasesLoaded: boolean;
+}
+
+export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
+  sourceId: "auto",
+  day: 12,
+  view: "city",
+  policyMetric: "policies",
+  zoom: "district",
+  playing: true,
+  speed: 1,
+  splitCompare: false,
+  splitRatio: 0.5,
+  cartFilter: "all",
+  selectedSeat: null,
+  selectedPolicyId: null,
+  selectedCartId: null,
+  selectedBuilding: null,
+  showLabels: true,
+  cinema: false,
+  searchQuery: "",
+  showAgentPawns: true,
+  showSpeechBubbles: true,
+  showTrafficInAnalysis: false,
+  signalFilter: "all",
+  tradeProducerGood: "none",
+};
+
+/** Public QA & debug hook on window.__ERIDU_PROTO__ for deterministic verification. */
+export interface ObservatoryDebugApi {
+  setState: (patch: Partial<ObservatoryState>) => void;
+  getState: () => ObservatoryState;
+  getFrame: () => ResearchDayFrame | null;
+  getTelemetry: () => ObservatoryTelemetry;
+  getRuns: () => RunOption[];
+  focusSeat: (seat: string) => void;
+  setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge") => void;
+  setCameraPose: (pos: [number, number, number], target: [number, number, number]) => void;
+  captureDataUrl: () => string | null;
+  /** Optional Round 9/15/16 QA hooks for verifying persistent carts+riders, live world coords & deadlock-free wait times. */
+  getActiveCarts?: () => Array<{
+    id: string;
+    kind: "cart" | "rider";
+    runtimeId: number;
+    daySpawned: number;
+    good: string;
+    t: number;
+    fromSeat: string;
+    toSeat: string;
+    worldX: number;
+    worldZ: number;
+    waitSec: number;
+  }>;
+  pickBuildingAt?: (ndcX: number, ndcY: number) => SelectedBuilding | null;
+  getSampleBuildingScreenPos?: () => { x: number; y: number; building: SelectedBuilding } | null;
+  /** Round 20/22/23: Prefetch await, rebuild time (ms), rising lot debug, scale ratio & Act II machine era visuals. */
+  awaitPrefetch?: (day: number) => Promise<void>;
+  getLastBuildMs?: () => number;
+  getRisingLotCount?: () => number;
+  getRisingLotDebug?: () => RisingLotDebug;
+  getBuildingScaleRatio?: () => number;
+  setMachineEraVisual?: (state: MachineEraVisualState) => void;
+}
+
+declare global {
+  interface Window {
+    __ERIDU_PROTO__?: ObservatoryDebugApi;
+  }
+}

@@ -1,26 +1,39 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { health, type Health, type Status } from "./health";
-import type { FetchText, Run } from "./load";
-import { CityView } from "./city";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { CityView, ClockBus } from "./city";
 import { endClock, phaseClock } from "./city/flows";
+import { ComputeView } from "./compute";
+import { health, type Health, type Status } from "./health";
+import { naturalCompare, registerRun, type FetchText, type Run } from "./load";
+import { agentName } from "./names";
 import { NetworkView } from "./network";
 import { LiveNetwork } from "./network/live";
-import { agentName } from "./names";
+import { ProgramsView } from "./programs";
+import { SplitView } from "./split";
 import { loadAll, story, type Line, type RunData } from "./story";
 import { Talk } from "./talk";
-import { ComputeView } from "./compute";
 import { CommunicationView, EconomyView, HealthView, InspectorView } from "./views";
-import { ProgramsView } from "./programs";
 
-const LENSES = ["City", "Network", "Advanced"] as const;
+const LENSES = ["City", "Network", "Split", "Advanced"] as const;
 type Lens = (typeof LENSES)[number];
 const ADVANCED = ["Network detail", "City detail", "Programs", "Audit", "Economy", "Communication", "Compute", "Agents"] as const;
 type Advanced = (typeof ADVANCED)[number];
-const DAY_SECONDS = 1.6; // the Network lens plays one day in this time; the City plays a day's phases
-const SPEEDS = [0.5, 1, 2, 4];
+const DAY_SECONDS = 1.6;
+export const SPEEDS = [0.5, 1, 2, 4, 10, 25];
 
 /** One openable run, from the dev server's /runs.json (newest first, a run in progress first). */
 export interface RunEntry { base: string; name: string; live: boolean; status: string; committed_days: number; days: number }
+
+/** Filter out blank/invalid run entries and sort cleanly (live runs first, then natural numeric order). */
+export function validSortedRuns(runs: readonly RunEntry[] | undefined): RunEntry[] {
+  if (!Array.isArray(runs)) return [];
+  return runs
+    .filter((r): r is RunEntry => !!r && typeof r.base === "string" && r.base.trim().length > 0 && typeof r.name === "string" && r.name.trim().length > 0)
+    .sort((a, b) => {
+      const aLive = a.live || a.status === "in progress" ? 0 : 1;
+      const bLive = b.live || b.status === "in progress" ? 0 : 1;
+      return aLive - bLive || naturalCompare(a.name, b.name);
+    });
+}
 
 export function App({ run, fetchText, runs, base }: { run: Run; fetchText: FetchText; runs?: RunEntry[]; base?: string }) {
   const m = run.manifest;
@@ -31,12 +44,19 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
   const [data, setData] = useState<RunData | null>(null);
   const [lens, setLens] = useState<Lens>("City");
   const [adv, setAdv] = useState<Advanced>("Network detail");
+  const [inspectSeat, setInspectSeat] = useState<string | null>(null);
   const [day, setDay] = useState(last);
   const [clock, setClock] = useState(end);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [cinema, setCinema] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  const cleanRuns = useMemo(() => validSortedRuns(runs), [runs]);
+  const clockBus = useMemo(() => new ClockBus(), []);
+
+  useEffect(() => { if (base) registerRun(base, run); }, [base, run]);
   useEffect(() => { health(run).then(setH); }, [run]);
-  // A live run gained days: a viewer that waited on the old last day plays the new days.
   const seen = useRef(last);
   useEffect(() => {
     const before = seen.current;
@@ -45,8 +65,7 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
   }, [last]);
   useEffect(() => { loadAll(run).then(setData, () => undefined); }, [run]);
 
-  const city = lens === "City" || (lens === "Advanced" && adv === "City detail");
-  // Without a City on screen, play moves a day at a time; the City moves on when its day's phases have played.
+  const city = lens === "City" || lens === "Split" || (lens === "Advanced" && adv === "City detail");
   useEffect(() => {
     if (!playing || city) return;
     const t = setInterval(() => setDay((d) => {
@@ -57,58 +76,108 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
   }, [playing, city, speed, last]);
   const dayDone = () => {
     if (day >= last) { setPlaying(false); return; }
-    setDay(day + 1);
+    const nextDay = day + 1;
+    clockBus.emit(nextDay, 0, phases.length);
+    setDay(nextDay);
     setClock(0);
   };
   const play = () => {
-    if (playing) { setPlaying(false); return; }
-    if (!city) setClock(end);                 // the Network plays whole days: the playhead steps from day end to day end
-    if (day >= last && (!city || clock >= end)) { setDay(Math.min(1, last)); setClock(0); }
-    else if (clock >= end) setClock(0);
+    if (playing) {
+      setPlaying(false);
+      // Sync React clock state to exact imperative 60Hz frame when pausing mid-throttle.
+      if (city && clockBus.liveDay === day) setClock(clockBus.liveClock);
+      return;
+    }
+    if (!city) setClock(end);
+    if (day >= last && (!city || clock >= end)) {
+      const d0 = Math.min(1, last);
+      clockBus.emit(d0, 0, phases.length);
+      setDay(d0);
+      setClock(0);
+    } else if (clock >= end) {
+      clockBus.emit(day, 0, phases.length);
+      setClock(0);
+    }
     setPlaying(true);
   };
-  const pick = (d: number) => { setPlaying(false); setDay(d); setClock(end); };
-  const pickPhase = (i: number | null) => { setPlaying(false); setClock(i === null ? end : phaseClock(i)); };
-  /** The scrubber: a day and a time in it (0 to the number of phases; the number of phases is the day's close). */
-  const scrub = (d: number, c: number) => { setPlaying(false); setDay(d); setClock(d < 1 ? end : c); };
+  const pick = (d: number) => {
+    setPlaying(false);
+    clockBus.emit(d, end, phases.length);
+    setDay(d);
+    setClock(end);
+  };
+  const pickPhase = (i: number | null) => {
+    setPlaying(false);
+    const next = i === null ? end : phaseClock(i);
+    clockBus.emit(day, next, phases.length);
+    setClock(next);
+  };
+  const scrub = (d: number, c: number) => {
+    setPlaying(false);
+    const next = d < 1 ? end : c;
+    clockBus.emit(d, next, phases.length);
+    setDay(d);
+    setClock(next);
+  };
+  const cycleSpeed = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!);
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const t = e.target instanceof Element ? e.target : document.body;   // a key sent to the window has no element
-      if (t.closest("input, select, textarea, .spine")) return; // the timeline has its own keys when it has focus
+      const t = e.target instanceof Element ? e.target : document.body;
+      if (t.closest("input, select, textarea, .spine")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === " " && !t.closest("button, [role=button]")) { e.preventDefault(); play(); }
-      if (e.key === "ArrowRight") pick(Math.min(last, day + 1));
-      if (e.key === "ArrowLeft") pick(Math.max(0, day - 1));
+      else if (e.key === "ArrowRight") pick(Math.min(last, day + 1));
+      else if (e.key === "ArrowLeft") pick(Math.max(0, day - 1));
+      else if (e.key === "c" || e.key === "C") { e.preventDefault(); setCinema((v) => !v); }
+      else if (e.key === "1") { setCinema(false); setLens("City"); }
+      else if (e.key === "2") { setCinema(false); setLens("Network"); }
+      else if (e.key === "3") { setCinema(false); setLens("Split"); }
+      else if (e.key === "4") { setCinema(false); setLens("Advanced"); }
+      else if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
+      else if (e.key === "Escape" && helpOpen) setHelpOpen(false);
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   });
 
+  const dayWealth = useMemo(() => run.summary.find((s) => s.day === day)?.wealth, [run.summary, day]);
+  const storyLines = useMemo(() => (data ? story(data, day) : []), [data, day]);
+
   return (
-    <div class="shell">
-      <header class="top">
-        <div class="brand">
-          <h1>Eridu</h1>
-          {runs && runs.length > 1 ? (
-            <select class="run" aria-label="Run" value={base}
-              onChange={(e) => { location.search = `?run=${(e.currentTarget as HTMLSelectElement).value}`; }}>
-              {!runs.some((r) => r.base === base) && <option value={base}>{m.run_id}</option>}
-              {runs.map((r) => (
-                <option value={r.base}>
-                  {r.name} · {r.status === "in progress" ? `live, day ${r.committed_days} of ${r.days}` : `${r.days} days`}
-                </option>
-              ))}
-            </select>
-          ) : <span class="run">{m.run_id} · {m.n} agents{m.status !== "complete" ? ` · ${m.status}` : ""}</span>}
-        </div>
-        <div class="lens" role="tablist" aria-label="View">
-          {LENSES.map((l) => (
-            <button role="tab" aria-selected={lens === l} class={l === "Advanced" ? "adv" : ""} onClick={() => setLens(l)}>{l}</button>
-          ))}
-        </div>
-        <div class="tools">
-          <AuditMark h={h} onOpen={() => { setLens("Advanced"); setAdv("Audit"); }} />
-        </div>
-      </header>
+    <div class={`shell${cinema ? " cinema" : ""}`}>
+      {!cinema && (
+        <header class="top">
+          <div class="brand">
+            <h1>Eridu</h1>
+            {cleanRuns.length > 1 ? (
+              <select class="run" aria-label="Run" value={base}
+                onChange={(e) => { location.search = `?run=${(e.currentTarget as HTMLSelectElement).value}`; }}>
+                {base && !cleanRuns.some((r) => r.base === base) && <option value={base}>{m.run_id}</option>}
+                {cleanRuns.map((r) => (
+                  <option value={r.base}>
+                    {r.name} · {r.status === "in progress" ? `live, day ${r.committed_days} of ${r.days}` : `${r.days} days`}
+                  </option>
+                ))}
+              </select>
+            ) : <span class="run">{m.run_id} · {m.n} agents{m.status !== "complete" ? ` · ${m.status}` : ""}</span>}
+          </div>
+          <div class="lens" role="tablist" aria-label="View">
+            {LENSES.map((l, idx) => (
+              <button role="tab" aria-selected={lens === l} class={l === "Advanced" ? "adv" : ""} title={`${l} (${idx + 1})`}
+                onClick={() => setLens(l)}>{l}</button>
+            ))}
+          </div>
+          <div class="tools">
+            <a class="proto-pill" href="/?prototype=1" title="Open Project Eridu Research Observatory Prototype">Observatory Prototype</a>
+            <button type="button" class="help-btn" aria-expanded={helpOpen} onClick={() => setHelpOpen((v) => !v)} title="Keyboard shortcuts (?)">?</button>
+            <button type="button" class="cinema-btn" aria-pressed={cinema} onClick={() => setCinema(true)} title="Cinema / Time-lapse mode (C)">
+              Cinema
+            </button>
+            <AuditMark h={h} onOpen={() => { setLens("Advanced"); setAdv("Audit"); }} />
+          </div>
+        </header>
+      )}
       {run.breaks.length > 0 && (
         <div class="banner" role="alert">
           {run.breaks.length} events break the contract and are not shown. First: {run.breaks[0]!.file} line{" "}
@@ -117,15 +186,15 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
       )}
       {m.status === "stopped" && <div class="banner" role="alert">The run stopped: {m.stop_reason}</div>}
 
-      {lens === "Advanced" ? (
+      {lens === "Advanced" && !cinema ? (
         <main class="advanced">
           <nav class="adv-tabs" role="tablist">
             {ADVANCED.map((a) => <button role="tab" aria-selected={adv === a} onClick={() => setAdv(a)}>{a}</button>)}
           </nav>
           {adv === "City detail" ? (
             <div class="stage adv-stage">
-              <CityView run={run} day={day} clock={clock} setClock={setClock} playing={playing} speed={speed}
-                onDayDone={dayDone} advanced />
+              <CityView run={run} data={data} day={day} clock={clock} setClock={setClock} playing={playing} speed={speed}
+                onDayDone={dayDone} clockBus={clockBus} advanced />
             </div>
           ) : (
             <div class="adv-body">
@@ -134,31 +203,78 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
               {adv === "Audit" && <HealthView run={run} h={h} />}
               {adv === "Economy" && <EconomyView run={run} day={day} />}
               {adv === "Communication" && <CommunicationView run={run} day={day} />}
-              {adv === "Compute" && <ComputeView run={run} day={day} />}
-              {adv === "Agents" && <InspectorView run={run} day={day} fetchText={fetchText} />}
+              {adv === "Compute" && (
+                <ComputeView run={run} day={day} onDay={pick}
+                  onInspect={(seat, d) => { pick(d); setInspectSeat(seat); setAdv("Agents"); }} />
+              )}
+              {adv === "Agents" && <InspectorView run={run} day={day} fetchText={fetchText} initialSeat={inspectSeat} />}
             </div>
           )}
         </main>
+      ) : lens === "Split" ? (
+        <main class="stage">
+          <SplitView run={run} data={data} runs={cleanRuns} base={base} day={day} clock={clock} setClock={setClock}
+            playing={playing} speed={speed} onDayDone={dayDone} clockBus={clockBus} />
+        </main>
       ) : (
         <main class="stage">
-          {lens === "City" && <CityView run={run} day={day} clock={clock} setClock={setClock} playing={playing}
-            speed={speed} onDayDone={dayDone} />}
-          {lens === "Network" && <LiveNetwork run={run} day={day} />}
-          {data && <Story lines={story(data, day)} />}
-          {data && <Talk data={data} day={day} />}
+          {(lens === "City" || (lens === "Advanced" && cinema)) && (
+            <CityView run={run} data={data} day={day} clock={clock} setClock={setClock} playing={playing}
+              speed={speed} onDayDone={dayDone} clockBus={clockBus} />
+          )}
+          {lens === "Network" && <LiveNetwork run={run} data={data} day={day} />}
+          {!cinema && data && <Story lines={storyLines} />}
+          {!cinema && data && <Talk data={data} day={day} />}
         </main>
       )}
 
-      <Timeline run={run} data={data} day={day} playing={playing} onPlay={play} onDay={pick} onScrub={scrub} allPhases={phases}
-        pos={(city || !playing) && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
-        glide={playing && !city ? (DAY_SECONDS * 1000) / speed : 0}
-        phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
-        speed={speed} onSpeed={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} />
+      {helpOpen && (
+        <div class="shortcut-popover" role="dialog" aria-label="Keyboard shortcuts">
+          <header>
+            <h3>Keyboard Shortcuts</h3>
+            <button type="button" class="icon-btn close" aria-label="Close" onClick={() => setHelpOpen(false)}>×</button>
+          </header>
+          <dl>
+            <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Switch City / Network / Split / Advanced</dd>
+            <dt><kbd>Space</kbd></dt><dd>Play / Pause playback</dd>
+            <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous / Next day</dd>
+            <dt><kbd>C</kbd></dt><dd>Toggle Cinema / Time-lapse mode</dd>
+            <dt><kbd>0</kbd> / <kbd>+</kbd> <kbd>-</kbd></dt><dd>Reset view / Zoom in City canvas</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close open card or popover</dd>
+            <dt><kbd>?</kbd></dt><dd>Toggle this shortcut sheet</dd>
+          </dl>
+        </div>
+      )}
+
+      {cinema ? (
+        <div class="cinema-hud" role="region" aria-label="Cinema overlay">
+          <div class="cinema-info">
+            <strong class="cinema-title">Eridu</strong>
+            <span class="cinema-run">{m.run_id}</span>
+            <span class="cinema-sep">·</span>
+            <span class="cinema-day">Day {day} / {last}</span>
+            <span class="cinema-sep">·</span>
+            <span class="cinema-wealth">{dayWealth === undefined ? "–" : Math.round(dayWealth).toLocaleString("en-US")} wealth</span>
+            <AuditMark h={h} onOpen={() => { setCinema(false); setLens("Advanced"); setAdv("Audit"); }} />
+          </div>
+          <div class="cinema-controls">
+            <button type="button" onClick={play} aria-label={playing ? "Pause" : "Play"}>{playing ? "Pause" : "Play"}</button>
+            <button type="button" onClick={cycleSpeed} title="Playback speed">{speed}×</button>
+            <button type="button" onClick={() => setCinema(false)} title="Exit Cinema mode (C)">Exit (C)</button>
+          </div>
+        </div>
+      ) : (
+        <Timeline run={run} data={data} day={day} playing={playing} city={city} clockBus={clockBus}
+          onPlay={play} onDay={pick} onScrub={scrub} allPhases={phases}
+          pos={(city || !playing) && day >= 1 && clock < end ? day - 1 + clock / Math.max(1, end) : day}
+          glide={playing && !city ? (DAY_SECONDS * 1000) / speed : 0}
+          phases={lens === "Advanced" && adv === "City detail" && day >= 1 ? phases : []} clock={clock} onPhase={pickPhase}
+          speed={speed} onSpeed={cycleSpeed} />
+      )}
     </div>
   );
 }
 
-/** The day in at most three sentences, over the picture. */
 function Story({ lines }: { lines: Line[] }) {
   return (
     <div class="story" aria-live="polite">
@@ -169,7 +285,6 @@ function Story({ lines }: { lines: Line[] }) {
   );
 }
 
-/** The integrity checks in one mark: green only when nothing failed, nothing is unproved and nothing warns. */
 function AuditMark({ h, onOpen }: { h: Health | null; onOpen: () => void }) {
   if (!h) return <button class="audit" onClick={onOpen}>Checking…</button>;
   const count = (s: Status) => h.items.filter((i) => i.status === s).length;
@@ -184,22 +299,23 @@ function AuditMark({ h, onOpen }: { h: Health | null; onOpen: () => void }) {
   );
 }
 
-/** Under the wealth line: each day's economic actions, by hand (dark) and by policies (lapis; policy-only lighter). */
 function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W: number; x: (d: number) => number;
   onDay: (d: number) => void }) {
-  const acts = data.summary.programs?.actions ?? {};
-  const per = Array.from({ length: days + 1 }, (_, d) => {
-    let hand = 0, pol = 0, only = 0;
-    for (const a of Object.values(acts)) {
-      const u = a[d];
-      if (!u) continue;
-      hand += u.manual;
-      pol += u.sharedByPolicy;
-      only += u.onlyUsed + u.hallUsed;
-    }
-    return { hand, pol, only };
-  });
-  const most = Math.max(...per.slice(1).map((p) => p.hand + p.pol + p.only), 0);
+  const { per, most } = useMemo(() => {
+    const acts = data.summary.programs?.actions ?? {};
+    const rows = Array.from({ length: days + 1 }, (_, d) => {
+      let hand = 0, pol = 0, only = 0;
+      for (const a of Object.values(acts)) {
+        const u = a[d];
+        if (!u) continue;
+        hand += u.manual;
+        pol += u.sharedByPolicy;
+        only += u.onlyUsed + u.hallUsed;
+      }
+      return { hand, pol, only };
+    });
+    return { per: rows, most: Math.max(...rows.slice(1).map((p) => p.hand + p.pol + p.only), 0) };
+  }, [data, days]);
   if (!most) return null;
   const H = 12, w = Math.max(2, (W / Math.max(1, days)) * 0.55);
   const h = (n: number) => (n / most) * H;
@@ -207,7 +323,7 @@ function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W
     <svg class="act-bar" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Actions by hand and by policies, per day">
       {per.map((p, d) => {
         if (!d || p.hand + p.pol + p.only === 0) return null;
-        const x0 = x(d - 0.5) - w / 2;          // day d is the stretch from d - 1 to d, as the playhead crosses it
+        const x0 = x(d - 0.5) - w / 2;
         return (
           <g onClick={() => onDay(d)}>
             <title>{`day ${d}: ${p.hand} actions by hand, ${p.pol + p.only} by policies${p.only ? ` (${p.only} of them policy-only)` : ""}`}</title>
@@ -223,24 +339,17 @@ function ActionBar({ data, days, W, x, onDay }: { data: RunData; days: number; W
 
 interface Mark { day: number; kind: "trader" | "commission" | "failed" | "aborted"; title: string }
 
-/** The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. */
-/**
- * The run's spine: play, the day, and the settlement's wealth across every day, with a few event marks. It is a
- * scrubber: day d is the stretch from d - 1 to d, and each day is its phases in turn, so dragging the playhead moves
- * through the phases and the time in each (the City's carts move with it). Click to jump, drag to move live (one
- * update a frame). With focus: Left and Right step a phase, Shift a day, Home and End the first and last day, Space
- * plays.
- */
-function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub, allPhases, phases, clock, onPhase, speed, onSpeed }: {
-  run: Run; data: RunData | null; day: number; pos: number; glide: number; playing: boolean; onPlay: () => void; onDay: (d: number) => void;
+function Timeline({ run, data, day, pos, glide, playing, city, clockBus, onPlay, onDay, onScrub, allPhases, phases, clock, onPhase, speed, onSpeed }: {
+  run: Run; data: RunData | null; day: number; pos: number; glide: number; playing: boolean; city: boolean; clockBus: ClockBus;
+  onPlay: () => void; onDay: (d: number) => void;
   onScrub: (day: number, clock: number) => void; allPhases: readonly string[];
   phases: readonly string[]; clock: number; onPhase: (i: number | null) => void; speed: number; onSpeed: () => void }) {
   const m = run.manifest;
   const days = m.committed_days;
   const [traders, setTraders] = useState<Mark[]>([]);
-  // The cursor moves continuously: in the City it follows the day's phases (pos); while play steps a day at a time
-  // (the Network), it glides from this day to the next over the step's length (glide, in ms).
   const [frac, setFrac] = useState(0);
+  const cursorLineRef = useRef<SVGLineElement>(null);
+  const dragRef = useRef<number | null>(null);
   useEffect(() => {
     setFrac(0);
     if (!glide || day >= days) return;
@@ -250,8 +359,19 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [glide, day, days]);
-  // the scrubber: a time T from 0 to `days`; day d covers (d - 1, d], its phases in order
   const end = Math.max(1, allPhases.length);
+  const W = 1000, H = 48, TOP = 12;
+  // Imperatively move the scrubber playhead at 60fps during City/Split playback with zero Preact re-renders.
+  useEffect(() => {
+    if (!playing || !city || !days) return;
+    return clockBus.subscribe((d, c, pLen) => {
+      if (dragRef.current !== null || !cursorLineRef.current || d < 1) return;
+      const t = Math.min(days, d - 1 + c / Math.max(1, pLen || end));
+      const cx = ((t / days) * W).toFixed(2);
+      cursorLineRef.current.setAttribute("x1", cx);
+      cursorLineRef.current.setAttribute("x2", cx);
+    });
+  }, [playing, city, clockBus, days, end]);
   const toTime = (d: number, c: number) => (d < 1 ? 0 : d - 1 + Math.min(end, Math.max(0, c)) / end);
   const fromTime = (t: number): [number, number] => {
     const T = Math.max(0, Math.min(days, t));
@@ -261,11 +381,12 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
     return [d, c > end - 1e-3 ? end : c];
   };
   const phaseName = (c: number) => (c >= end ? "close of day" : allPhases[Math.min(end - 1, Math.floor(c))] ?? "");
-  const [drag, setDrag] = useState<number | null>(null);      // the time under the pointer while dragging
+  const [drag, setDrag] = useState<number | null>(null);
+  dragRef.current = drag;
   const [hover, setHover] = useState<number | null>(null);
   const pending = useRef<number | null>(null), frame = useRef(0);
   const spine = useRef<SVGSVGElement>(null);
-  const [px, setPx] = useState(600);                          // the spine's width on screen: phase ticks when there is room
+  const [px, setPx] = useState(600);
   useLayoutEffect(() => {
     if (!spine.current) return;
     const ro = new ResizeObserver(([e]) => e && setPx(e.contentRect.width));
@@ -277,7 +398,7 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
     const r = spine.current!.getBoundingClientRect();
     return ((ev.clientX - r.left) / Math.max(1, r.width)) * days;
   };
-  const apply = (t: number) => {                              // at most one update of the view a frame
+  const apply = (t: number) => {
     pending.current = t;
     if (frame.current) return;
     frame.current = requestAnimationFrame(() => {
@@ -286,7 +407,7 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
     });
   };
   const onKey = (ev: KeyboardEvent) => {
-    const stops = allPhases.map((_, i) => phaseClock(i)).concat(end); // early in each phase, and the day's close
+    const stops = allPhases.map((_, i) => phaseClock(i)).concat(end);
     let next: [number, number] | null = null;
     if (ev.key === "ArrowRight" && ev.shiftKey) next = [Math.min(days, day + 1), clock];
     else if (ev.key === "ArrowLeft" && ev.shiftKey) next = [Math.max(0, day - 1), clock];
@@ -319,29 +440,30 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
     }, () => undefined);
     return () => { live = false; };
   }, [run]);
-  const byDay = new Map(run.summary.map((s) => [s.day, s]));
-  const series = Array.from({ length: days + 1 }, (_, d) => byDay.get(d)?.wealth ?? null);
-  const known = series.filter((v): v is number => v !== null);
-  const lo = Math.min(...known), hi = Math.max(...known);
-  const W = 1000, H = 48, TOP = 12;
   const x = (d: number) => (days ? (d / days) * W : 0);
-  const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 6 - TOP);
-  // a missing day breaks the line instead of being drawn as zero
-  const runs: string[] = [];
-  let cur: string[] = [];
-  series.forEach((v, d) => {
-    if (v === null) { if (cur.length) runs.push(cur.join(" ")); cur = []; return; }
-    cur.push(`${x(d).toFixed(1)},${y(v).toFixed(1)}`);
-  });
-  if (cur.length) runs.push(cur.join(" "));
-  const marks: Mark[] = [
-    ...traders,
-    ...run.summary.filter((s) => s.orders_settled > 0)
-      .map((s) => ({ day: s.day, kind: "commission" as const, title: `the castle took ${s.orders_settled} order${s.orders_settled > 1 ? "s" : ""}` })),
-    ...run.summary.filter((s) => s.failed_seats.length)
-      .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.map(agentName).join(", ")}` })),
-    ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),
-  ];
+  const { series, runs, marks } = useMemo(() => {
+    const byDay = new Map(run.summary.map((s) => [s.day, s]));
+    const ser = Array.from({ length: days + 1 }, (_, d) => byDay.get(d)?.wealth ?? null);
+    const known = ser.filter((v): v is number => v !== null);
+    const lo = Math.min(...known), hi = Math.max(...known);
+    const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 6 - TOP);
+    const segs: string[] = [];
+    let cur: string[] = [];
+    ser.forEach((v, d) => {
+      if (v === null) { if (cur.length) segs.push(cur.join(" ")); cur = []; return; }
+      cur.push(`${x(d).toFixed(1)},${y(v).toFixed(1)}`);
+    });
+    if (cur.length) segs.push(cur.join(" "));
+    const mk: Mark[] = [
+      ...traders,
+      ...run.summary.filter((s) => s.orders_settled > 0)
+        .map((s) => ({ day: s.day, kind: "commission" as const, title: `the castle took ${s.orders_settled} order${s.orders_settled > 1 ? "s" : ""}` })),
+      ...run.summary.filter((s) => s.failed_seats.length)
+        .map((s) => ({ day: s.day, kind: "failed" as const, title: `failed turns: ${s.failed_seats.map(agentName).join(", ")}` })),
+      ...m.aborted_tries.map((a) => ({ day: a.day, kind: "aborted" as const, title: `a day was replayed: ${a.reason}` })),
+    ];
+    return { series: ser, runs: segs, marks: mk };
+  }, [run.summary, days, traders, m.aborted_tries]);
   const phase = Math.min(phases.length - 1, Math.floor(clock));
   const ended = clock >= phases.length;
   const value = series[day];
@@ -403,7 +525,7 @@ function Timeline({ run, data, day, pos, glide, playing, onPlay, onDay, onScrub,
             <title>{`day ${k.day}: ${k.title}`}</title>
           </line>
         ))}
-        <line class="cursor-line" x1={x(at)} x2={x(at)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
+        <line ref={cursorLineRef} class="cursor-line" x1={x(at)} x2={x(at)} y1={0} y2={H} vector-effect="non-scaling-stroke" />
       </svg>
       {data && <ActionBar data={data} days={days} W={W} x={x} onDay={onDay} />}
       </div>

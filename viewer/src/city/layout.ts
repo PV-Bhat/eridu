@@ -53,6 +53,22 @@ export function hexPosition(q: number, r: number): { x: number; z: number } {
   return { x: round(2 * HEX * (q + r / 2)), z: round(Math.sqrt(3) * HEX * r) };
 }
 
+/** Exact axial hex `(q, r)` containing world ground coordinates `(x, z)` (cube-rounded inverse of `hexPosition`). */
+export function hexAt(x: number, z: number): [number, number] {
+  const rf = z / (Math.sqrt(3) * HEX);
+  const qf = x / (2 * HEX) - rf / 2;
+  const sf = -qf - rf;
+  let rq = Math.round(qf);
+  let rr = Math.round(rf);
+  const rs = Math.round(sf);
+  const dq = Math.abs(rq - qf);
+  const dr = Math.abs(rr - rf);
+  const ds = Math.abs(rs - sf);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return [rq || 0, rr || 0];
+}
+
 /** A hex offset turned by `k` sixths of a turn (direction i becomes direction i + k). */
 export function turnHex(q: number, r: number, k: number): [number, number] {
   let a = q, b = r;
@@ -173,10 +189,12 @@ function suits(kind: string, s: Slot): number {
   }
   const zone = zoneOf(kind), sector = SECTOR[kind];
   const rank = s.zone === zone ? 0 : s.zone === "core" ? 2 : 1;
-  if (!sector) return rank * 1000 + arc(s.angle, 0);
+  // Keep the castle-facing outer-ring signal-tower hex (`dq === R, dr === -1`) clear for the district's Signal Tower.
+  const towerReserve = s.zone === "country" && s.dr === -1 && s.dq === s.ring ? 500 : 0;
+  if (!sector) return rank * 1000 + arc(s.angle, 0) + towerReserve;
   const [spoke, toward] = sector, mid = (spoke + toward) / 2;
   const inside = arc(s.angle, mid) < 30 + 1e-6;
-  return rank * 1000 + (inside ? arc(s.angle, spoke) : 400 + arc(s.angle, mid));
+  return rank * 1000 + (inside ? arc(s.angle, spoke) : 400 + arc(s.angle, mid)) + towerReserve;
 }
 
 // ---------------------------------------------------------------- the city
@@ -516,6 +534,11 @@ export function roleHex(layout: Pick<CityLayout, "plan">, cell: Cell, pick: (s: 
 /** World position of a district's agent hex (in the core, beside its door spoke). */
 export function postPosition(layout: Pick<CityLayout, "plan">, cell: Cell): { x: number; z: number } {
   return hexPosition(...roleHex(layout, cell, (s) => s.zone === "post")!);
+}
+
+/** Outer-ring hex reserved for a district's Signal Tower (max-3 Beacons + max-3 Receivers), on the castle-facing edge of the outer ring. */
+export function signalTowerHex(layout: Pick<CityLayout, "plan">, cell: Cell): [number, number] {
+  return slotHex(cell, { dq: roomOf(layout), dr: -1 });
 }
 
 /** World position of a district's yard: its middle hex. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Run } from "../src/load";
 import { Sim, type NodeSpec } from "../src/network/force";
+import { buildLiveModel, computeLayoutPositions, policyHaloOf, specializationOf } from "../src/network/live";
 import { loadAll } from "../src/story";
 
 const files = import.meta.glob("../fixtures/proto-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
@@ -81,5 +82,66 @@ describe("goods flows in the run summary", () => {
       const policy = (data.summary.flows[d] ?? []).filter((f) => f.by === "policy");
       expect(policy.map((f) => [f.from, f.to, f.item, f.qty, f.policy])).toEqual(gifts.map((f) => [f.seat, f.to, f.item, f.qty, f.policy]));
     }
+  });
+});
+
+describe("overhauled Live Network: seat-only physics, Specialization Rings, and Policy Circuit Halos", () => {
+  it("simulates only N seat nodes even when Buildings and Policies toggles are ON", async () => {
+    const run = await proto();
+    const data = await loadAll(run);
+    const day = run.manifest.committed_days;
+    const layers = new Set(["Buildings", "Policies", "Programs", "Goods", "Messages", "History"] as const);
+    const model = buildLiveModel(run, data, day, layers);
+    expect(model.specs.length).toBe(run.manifest.seats.length);
+    expect(model.specs.every((s) => s.kind === "seat")).toBe(true);
+    // Deduplicated springs: at most one spring per undirected seat pair so nodes spread out cleanly
+    const pairs = new Set(model.links.map((l) => (l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`)));
+    expect(model.links.length).toBe(pairs.size);
+
+    const seat = run.manifest.seats[0]!;
+    const spec = specializationOf(data.snaps[day], seat, run.manifest.rules as { extractors?: Record<string, string>; processors?: Record<string, [string, string]> });
+    if (spec.total > 0) {
+      const shareSum = spec.segments.reduce((acc, s) => acc + s.share, 0);
+      expect(shareSum).toBeCloseTo(1, 5);
+    }
+
+    const halo = policyHaloOf(data.snaps[day], data, day, seat, run.manifest.seats);
+    expect(halo.total).toBe(halo.arcs.length);
+    expect(halo.fired).toBeLessThanOrEqual(halo.total);
+  });
+
+  it("enforces hard minSeatDist separation and generates non-overlapping Ring and Roles layouts", async () => {
+    const run = await proto();
+    const data = await loadAll(run);
+    const day = run.manifest.committed_days;
+    const seatList = run.manifest.seats;
+    const rules = run.manifest.rules as { extractors?: Record<string, string>; processors?: Record<string, [string, string]> };
+
+    // Ring layout: every seat pair well separated with zero overlap
+    const ring = computeLayoutPositions("ring", seatList, data.snaps[day], rules);
+    expect(ring.positions.size).toBe(seatList.length);
+    const pts = [...ring.positions.values()];
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        expect(Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y)).toBeGreaterThan(80);
+      }
+    }
+
+    // Roles layout: groups seats into industry columns with column headers
+    const roles = computeLayoutPositions("roles", seatList, data.snaps[day], rules);
+    expect(roles.positions.size).toBe(seatList.length);
+    expect(roles.columns.length).toBeGreaterThan(0);
+
+    // Sim with minSeatDist keeps seats strictly separated even under strong spring attraction
+    const sim = new Sim({ minSeatDist: 140 });
+    const four = ["S00", "S01", "S02", "S03"];
+    sim.set(
+      four.map((s) => ({ id: `seat:${s}`, kind: "seat", owner: s, r: 20, charge: 1200 })),
+      [{ a: "seat:S00", b: "seat:S01", length: 20, strength: 0.9 }],
+      four,
+    );
+    sim.settle(200);
+    const a = sim.nodes.get("seat:S00")!, b = sim.nodes.get("seat:S01")!;
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(120);
   });
 });

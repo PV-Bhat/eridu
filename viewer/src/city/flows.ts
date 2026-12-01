@@ -24,8 +24,472 @@
 
 import type { ObserverEvent } from "../events.gen";
 import { agentName } from "../names";
+import type { MachineSignal, Snapshot } from "../types";
 import type { Anchors, Point } from "./frame";
 import { idHash, MONUMENT_LOOKS, monumentName } from "./looks";
+
+// ---------------------------------------------------------------- signal towers & activation beams
+
+export type BeaconKind = "computed" | "latch" | "pulse" | "counter";
+
+export interface CityBeacon {
+  id: string;
+  name: string;
+  kind: BeaconKind;
+  on: boolean;
+  rose: boolean;
+  broken: boolean;
+  firedToday: boolean;
+  externalReaders: number;
+  /** Present on slot 3 when an agent owns >3 signals: how many signals are grouped into this cluster. */
+  clustered?: number;
+  extraNames?: string[];
+}
+
+export interface CityReceiver {
+  /** Sender seat ID, or "*" for an omnidirectional crown receiver covering 3+ distinct senders. */
+  sender: string;
+  signals: string[];
+  omni?: boolean;
+  senders?: string[];
+  activeToday: boolean;
+  broken: boolean;
+}
+
+export type SignalBeamKind = "applied" | "chain" | "wake" | "broken";
+
+export interface SignalBeam {
+  id: string;
+  phase: number;
+  fromSeat: string;
+  toSeat: string;
+  signalName: string;
+  policyName?: string;
+  kind: SignalBeamKind;
+  hop: number;
+  start: number;
+  span: number;
+  from?: Point;
+  to?: Point;
+}
+
+export interface SignalLink {
+  fromSeat: string;
+  toSeat: string;
+  signals: string[];
+  from?: Point;
+  to?: Point;
+}
+
+export interface CitySignals {
+  beacons: Record<string, CityBeacon[]>;
+  receivers: Record<string, CityReceiver[]>;
+  beams: SignalBeam[];
+  links: SignalLink[];
+}
+
+const SIGNAL_OPS = new Set(["sig", "prev", "rose", "sig_exists"]);
+
+const isSignalOn = (v: unknown): boolean => v === true || (typeof v === "number" && v !== 0);
+
+function normalizeBeaconKind(raw: string | undefined): BeaconKind {
+  if (raw === "latch" || raw === "pulse" || raw === "counter" || raw === "computed") return raw;
+  return "computed";
+}
+
+function collectExprSignalRefs(
+  expr: unknown,
+  ownSeat: string,
+  out: { owner: string | null; name: string }[],
+) {
+  if (!Array.isArray(expr) || !expr.length) return;
+  const [op, ...args] = expr as unknown[];
+  if (typeof op !== "string") {
+    for (const x of expr) collectExprSignalRefs(x, ownSeat, out);
+    return;
+  }
+  const last = args.at(-1);
+  if (SIGNAL_OPS.has(op) && typeof last === "string") {
+    if (args.length === 1) {
+      const cut = last.indexOf("/");
+      out.push(cut > 0 ? { owner: last.slice(0, cut), name: last.slice(cut + 1) } : { owner: ownSeat, name: last });
+    } else if (typeof args[0] === "string") {
+      out.push({ owner: args[0], name: last });
+    } else if (Array.isArray(args[0]) && args[0][0] === "this_seat") {
+      out.push({ owner: null, name: last });
+    }
+  }
+  for (const a of args) collectExprSignalRefs(a, ownSeat, out);
+}
+
+function matchSeat(raw: string, seats: readonly string[]): string | null {
+  const k = raw.replace(/^@/, "").trim().toLowerCase();
+  return seats.find((s) => s.toLowerCase() === k) ?? null;
+}
+
+function parseSignalRef(ref: string, seats: readonly string[]): { owner: string; sig: string } | null {
+  const cut = ref.indexOf("/");
+  if (cut < 1) return null;
+  const owner = matchSeat(ref.slice(0, cut), seats);
+  if (!owner) return null;
+  return { owner, sig: ref.slice(cut + 1) };
+}
+
+/**
+ * Extract per-seat ranked Beacons (max 3), Receivers (max 3 grouped by sender), static sightline links,
+ * and animated activation light beams from exported observer snapshot + day events. Pure, deterministic.
+ */
+export function extractCitySignals(
+  snapshot: Snapshot | null | undefined,
+  events: readonly ObserverEvent[],
+  phases: readonly string[] = ["open", "signals", "actions", "policies", "production", "consumption", "close"],
+): CitySignals {
+  const beacons: Record<string, CityBeacon[]> = {};
+  const receivers: Record<string, CityReceiver[]> = {};
+  const beams: SignalBeam[] = [];
+  const links: SignalLink[] = [];
+  if (!snapshot) return { beacons, receivers, beams, links };
+
+  const seats = Object.keys(snapshot.seats).sort();
+  if (!seats.length) return { beacons, receivers, beams, links };
+
+  // 1. Gather every seat's owned signals (E10/E11 machine signals, with fallback to legacy auto.signals).
+  const owned = new Map<string, Map<string, { id: string; name: string; kind: BeaconKind; on: boolean; rose: boolean; broken: boolean }>>();
+  const findSig = (owner: string, ref: string) => {
+    const map = owned.get(owner);
+    if (!map) return null;
+    if (map.has(ref)) return map.get(ref)!;
+    for (const s of map.values()) if (s.name === ref) return s;
+    return null;
+  };
+  for (const seat of seats) {
+    const map = new Map<string, { id: string; name: string; kind: BeaconKind; on: boolean; rose: boolean; broken: boolean }>();
+    owned.set(seat, map);
+    const auto = snapshot.seats[seat]?.auto;
+    if (!auto) continue;
+    const machine = auto.machine;
+    if (machine?.signals) {
+      for (const s of Object.values(machine.signals) as MachineSignal[]) {
+        map.set(s.id, {
+          id: s.id,
+          name: s.name || s.id,
+          kind: normalizeBeaconKind(s.kind),
+          on: isSignalOn(s.value),
+          rose: !!s.rose,
+          broken: !!(s.broken || s.import_broken),
+        });
+      }
+    } else if (auto.signals?.length) {
+      const roseSet = new Set(auto.rose ?? []);
+      for (const s of auto.signals) {
+        const val = auto.values?.[s.id];
+        map.set(s.id, {
+          id: s.id,
+          name: typeof s.name === "string" ? s.name : s.id,
+          kind: normalizeBeaconKind(s.kind),
+          on: val ? (val.value || (val.number !== null && val.number !== 0)) : false,
+          rose: roseSet.has(s.id),
+          broken: false,
+        });
+      }
+    }
+  }
+
+  // 2. Track static & dynamic external signal reads: owner/sig -> readers, and reader -> sender -> signals.
+  const extReaders = new Map<string, Set<string>>(); // "owner/sigId" -> Set<readerSeat>
+  const firedSignals = new Set<string>();            // "owner/sigId"
+  const activeSenderPair = new Set<string>();        // "reader|sender"
+  const brokenSenderPair = new Set<string>();        // "reader|sender"
+  const pairSignals = new Map<string, Set<string>>(); // "reader|sender" -> Set<sigName>
+
+  const recordRead = (reader: string, owner: string, sigId: string, sigName: string) => {
+    if (reader === owner) return;
+    const sk = `${owner}/${sigId}`;
+    (extReaders.get(sk) ?? extReaders.set(sk, new Set()).get(sk)!).add(reader);
+    const pk = `${reader}|${owner}`;
+    (pairSignals.get(pk) ?? pairSignals.set(pk, new Set()).get(pk)!).add(sigName);
+  };
+
+  for (const seat of seats) {
+    const auto = snapshot.seats[seat]?.auto;
+    if (!auto) continue;
+    const refs: { owner: string | null; name: string }[] = [];
+    if (auto.machine) {
+      for (const s of Object.values(auto.machine.signals ?? {})) {
+        if (s.kind === "computed" && s.expr !== undefined) collectExprSignalRefs(s.expr, seat, refs);
+      }
+      for (const p of Object.values(auto.machine.policies ?? {})) {
+        collectExprSignalRefs([p.when, p.do, p.else], seat, refs);
+      }
+    }
+    for (const r of refs) {
+      const owners = r.owner === null ? seats : [matchSeat(r.owner, seats)].filter((x): x is string => !!x);
+      for (const owner of owners) {
+        if (owner === seat) continue;
+        const sig = findSig(owner, r.name);
+        if (sig) recordRead(seat, owner, sig.id, sig.name);
+      }
+    }
+    // Wake policy signal subscriptions also count as external reads
+    for (const ref of auto.wake_policy?.signals ?? []) {
+      const parsed = parseSignalRef(ref, seats);
+      if (parsed && parsed.owner !== seat) {
+        const sig = findSig(parsed.owner, parsed.sig);
+        recordRead(seat, parsed.owner, sig?.id ?? parsed.sig, sig?.name ?? parsed.sig);
+      }
+    }
+  }
+
+  // 3. Walk today's events for live state, same-day causal hop depths, and activation beams.
+  const signalsPhase = Math.max(0, phases.indexOf("signals") >= 0 ? phases.indexOf("signals") : 1);
+  const policiesPhase = Math.max(0, phases.indexOf("policies") >= 0 ? phases.indexOf("policies") : Math.min(phases.length - 1, 3));
+  const openPhase = Math.max(0, phases.indexOf("open"));
+
+  // Map event eid -> { seat, hop } so multi-hop same-day causal chains stagger sequentially.
+  const eidHop = new Map<string, { seat: string; hop: number }>();
+  const beamSeen = new Set<string>();
+  let beamSeq = 0;
+
+  const pushBeam = (
+    phase: number,
+    fromSeat: string,
+    toSeat: string,
+    signalName: string,
+    kind: SignalBeamKind,
+    hop: number,
+    policyName?: string,
+  ) => {
+    if (fromSeat === toSeat) return;
+    const dedup = `${phase}|${fromSeat}|${toSeat}|${signalName}|${kind}|${hop}`;
+    if (beamSeen.has(dedup)) return;
+    beamSeen.add(dedup);
+    beamSeq++;
+    // Stagger multi-hop chains clearly in hop order so each jump ignites -> leaps -> impacts before the next hop launches.
+    const stagger = kind === "chain"
+      ? Math.min(0.62, 0.04 + hop * 0.24)
+      : kind === "wake"
+        ? 0.10
+        : Math.min(0.52, 0.05 + ((beamSeq - 1) % 5) * 0.09);
+    const span = kind === "broken" ? 0.28 : kind === "wake" ? 0.56 : kind === "chain" ? 0.38 : 0.40;
+    beams.push({
+      id: `beam:${beamSeq}`,
+      phase,
+      fromSeat,
+      toSeat,
+      signalName,
+      ...(policyName ? { policyName } : {}),
+      kind,
+      hop,
+      start: stagger,
+      span,
+    });
+  };
+
+  for (const e of events) {
+    const phaseIdx = phases.indexOf(e.phase);
+    const effPhase = phaseIdx >= 0 ? phaseIdx : (e.type === "signal_evaluated" ? signalsPhase : policiesPhase);
+
+    if (e.type === "signal_evaluated" && e.seat) {
+      const tail = e.data.signal.includes("/") ? e.data.signal.split("/").at(-1)! : e.data.signal;
+      const sig = findSig(e.seat, tail);
+      if (sig) {
+        sig.on = e.data.value || (e.data.number !== null && e.data.number !== 0);
+        if (e.data.rose) sig.rose = true;
+        if (e.data.broken) sig.broken = true;
+        if (e.data.rose) firedSignals.add(`${e.seat}/${sig.id}`);
+      }
+      let myHop = 0;
+      for (const r of e.data.reads ?? []) {
+        if (r.kind !== "signal" || typeof r.ref !== "string") continue;
+        const parsed = parseSignalRef(r.ref, seats);
+        if (!parsed || parsed.owner === e.seat) continue;
+        const srcSig = findSig(parsed.owner, parsed.sig);
+        const sName = srcSig?.name ?? parsed.sig;
+        recordRead(e.seat, parsed.owner, srcSig?.id ?? parsed.sig, sName);
+        if (r.broken || r.missing) {
+          brokenSenderPair.add(`${e.seat}|${parsed.owner}`);
+          pushBeam(effPhase, parsed.owner, e.seat, sName, "broken", 0);
+        } else if (isSignalOn(r.value)) {
+          const prev = typeof r.cause_eid === "string" ? eidHop.get(r.cause_eid) : undefined;
+          const hop = prev ? prev.hop + 1 : 0;
+          myHop = Math.max(myHop, hop + 1);
+          activeSenderPair.add(`${e.seat}|${parsed.owner}`);
+          firedSignals.add(`${parsed.owner}/${srcSig?.id ?? parsed.sig}`);
+          if (hop >= 1 || prev) {
+            pushBeam(effPhase, parsed.owner, e.seat, sName, "chain", hop);
+          }
+        }
+      }
+      if (e.eid) eidHop.set(e.eid, { seat: e.seat, hop: myHop });
+    } else if (e.type === "signal_written" && e.seat) {
+      const tail = e.data.signal.includes("/") ? e.data.signal.split("/").at(-1)! : e.data.signal;
+      const sig = findSig(e.seat, tail);
+      if (sig) {
+        sig.on = isSignalOn(e.data.new_value);
+        sig.rose = true;
+        firedSignals.add(`${e.seat}/${sig.id}`);
+      }
+      const prev = e.cause_eid ? eidHop.get(e.cause_eid) : undefined;
+      if (e.eid) eidHop.set(e.eid, { seat: e.seat, hop: prev ? prev.hop + 1 : 0 });
+    } else if (e.type === "policy_fired" && e.seat) {
+      const pName = e.data.name ?? e.data.policy;
+      let maxHop = 0;
+      const extReads: { owner: string; sigId: string; sigName: string; hop: number; broken: boolean; active: boolean }[] = [];
+      for (const r of e.data.reads ?? []) {
+        if (r.kind !== "signal" || typeof r.ref !== "string") continue;
+        const parsed = parseSignalRef(r.ref, seats);
+        if (!parsed || parsed.owner === e.seat) continue;
+        const srcSig = findSig(parsed.owner, parsed.sig);
+        const sName = srcSig?.name ?? parsed.sig;
+        recordRead(e.seat, parsed.owner, srcSig?.id ?? parsed.sig, sName);
+        const prev = typeof r.cause_eid === "string" ? eidHop.get(r.cause_eid) : undefined;
+        const hop = prev ? prev.hop : 0;
+        if (hop > maxHop) maxHop = hop;
+        extReads.push({
+          owner: parsed.owner,
+          sigId: srcSig?.id ?? parsed.sig,
+          sigName: sName,
+          hop,
+          broken: !!(r.broken || r.missing),
+          active: isSignalOn(r.value),
+        });
+      }
+      if (e.eid) eidHop.set(e.eid, { seat: e.seat, hop: maxHop + 1 });
+      for (const rd of extReads) {
+        if (rd.broken || e.data.outcome === "refused") {
+          brokenSenderPair.add(`${e.seat}|${rd.owner}`);
+          pushBeam(effPhase, rd.owner, e.seat, rd.sigName, "broken", rd.hop, pName);
+        } else {
+          activeSenderPair.add(`${e.seat}|${rd.owner}`);
+          firedSignals.add(`${rd.owner}/${rd.sigId}`);
+          const kind: SignalBeamKind = rd.hop >= 1 ? "chain" : "applied";
+          pushBeam(effPhase, rd.owner, e.seat, rd.sigName, kind, rd.hop, pName);
+        }
+      }
+    } else if (e.type === "policy_evaluated" && e.seat) {
+      for (const r of e.data.reads ?? []) {
+        if (r.kind !== "signal" || typeof r.ref !== "string") continue;
+        const parsed = parseSignalRef(r.ref, seats);
+        if (!parsed || parsed.owner === e.seat) continue;
+        const srcSig = findSig(parsed.owner, parsed.sig);
+        const sName = srcSig?.name ?? parsed.sig;
+        recordRead(e.seat, parsed.owner, srcSig?.id ?? parsed.sig, sName);
+        if (r.broken || r.missing) {
+          brokenSenderPair.add(`${e.seat}|${parsed.owner}`);
+          pushBeam(effPhase, parsed.owner, e.seat, sName, "broken", 0, e.data.name ?? e.data.policy);
+        }
+      }
+    } else if (e.type === "wake_gate" && e.data.woke && e.seat) {
+      // Find who woke this sleeping agent from cause string (e.g. "signal:Agent-1/s2" or "message:m12")
+      const cause = String(e.data.cause ?? "");
+      let fromSeat: string | null = null;
+      let label = cause;
+      const slash = cause.indexOf("/");
+      if (slash > 0) {
+        const prefix = cause.slice(0, slash).replace(/^signal:/, "").trim();
+        fromSeat = matchSeat(prefix, seats);
+        label = cause.slice(slash + 1);
+      } else {
+        // Check if cause names a message ID in snapshot.messages
+        const msgId = cause.replace(/^message:/, "").trim();
+        const msg = snapshot.messages?.[msgId];
+        if (msg && msg.from && msg.from !== e.seat) {
+          fromSeat = msg.from;
+          label = msg.source === "policy" ? "policy wake" : "message wake";
+        }
+      }
+      if (fromSeat && fromSeat !== e.seat) {
+        activeSenderPair.add(`${e.seat}|${fromSeat}`);
+        pushBeam(phaseIdx >= 0 ? phaseIdx : openPhase, fromSeat, e.seat, label, "wake", 0);
+      }
+    }
+  }
+
+  // 4. Rank Beacons per seat (max 3): fired today -> external reader count -> active -> stable ID.
+  for (const seat of seats) {
+    const map = owned.get(seat)!;
+    if (!map.size) continue;
+    const all: CityBeacon[] = [...map.values()].map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+      on: s.on,
+      rose: s.rose,
+      broken: s.broken,
+      firedToday: firedSignals.has(`${seat}/${s.id}`),
+      externalReaders: extReaders.get(`${seat}/${s.id}`)?.size ?? 0,
+    }));
+    all.sort((a, b) =>
+      Number(b.firedToday) - Number(a.firedToday)
+      || b.externalReaders - a.externalReaders
+      || Number(b.on) - Number(a.on)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (all.length <= 3) {
+      beacons[seat] = all;
+    } else {
+      const rest = all.slice(2);
+      beacons[seat] = [
+        all[0]!,
+        all[1]!,
+        {
+          id: `cluster:${rest.map((r) => r.id).join("+")}`,
+          name: `${rest[0]!.name} +${rest.length - 1}`,
+          kind: rest[0]!.kind,
+          on: rest.some((r) => r.on),
+          rose: rest.some((r) => r.rose),
+          broken: rest.some((r) => r.broken),
+          firedToday: rest.some((r) => r.firedToday),
+          externalReaders: rest.reduce((n, r) => n + r.externalReaders, 0),
+          clustered: rest.length,
+          extraNames: rest.map((r) => r.name),
+        },
+      ];
+    }
+  }
+
+  // 5. Rank Receivers per seat (max 3, grouped by distinct sender district) + static sightline links.
+  for (const reader of seats) {
+    const bySender: CityReceiver[] = [];
+    for (const sender of seats) {
+      if (sender === reader) continue;
+      const pk = `${reader}|${sender}`;
+      const sigs = pairSignals.get(pk);
+      if (!sigs?.size) continue;
+      const sigList = [...sigs].sort();
+      links.push({ fromSeat: sender, toSeat: reader, signals: sigList });
+      bySender.push({
+        sender,
+        signals: sigList,
+        activeToday: activeSenderPair.has(pk),
+        broken: brokenSenderPair.has(pk),
+      });
+    }
+    if (!bySender.length) continue;
+    bySender.sort((a, b) =>
+      Number(b.activeToday) - Number(a.activeToday)
+      || b.signals.length - a.signals.length
+      || (a.sender < b.sender ? -1 : a.sender > b.sender ? 1 : 0));
+    if (bySender.length <= 3) {
+      receivers[reader] = bySender;
+    } else {
+      const rest = bySender.slice(2);
+      receivers[reader] = [
+        bySender[0]!,
+        bySender[1]!,
+        {
+          sender: "*",
+          omni: true,
+          senders: rest.map((r) => r.sender),
+          signals: rest.flatMap((r) => r.signals),
+          activeToday: rest.some((r) => r.activeToday),
+          broken: rest.some((r) => r.broken),
+        },
+      ];
+    }
+  }
+
+  return { beacons, receivers, beams, links };
+}
 
 export type FlowKind = "production" | "processing" | "consumption" | "transfer" | "auto_gift" | "escrow_in" | "escrow_out"
   | "payout" | "sale";
@@ -54,8 +518,8 @@ export interface Particle {
   span: number; // in phases: a cart's can be more than 1, and the trip carries on into the next phases
   /** A copy of a trip that began in an earlier phase (or on the day before): it only drives on. */
   carried?: boolean;
-  /** Goods on a cart: the ground points the cart drives through, the length up to each, and the cart's model.
-   *  `rider`: coin on a horse of that model (no cart). `loads`: what rides on the bed from a share (0 to 1) of the way
+  /** Goods on a cart: the ground points the cart drives through, the length up to each, and the real KayKit cart model.
+   *  `rider`: coin on a horse of that model (no cart). `loads`: what rides in the bed from a share (0 to 1) of the way
    *  on ("" for nothing). `drops`: gold left at each stop, from the share of the way where the stop is. */
   way?: { points: Point[]; upTo: number[]; cart: string; horse: number; rider?: string; pawn?: string;
     loads?: { from: number; model: string }[]; drops?: { at: number; point: Point; model: string }[] };
@@ -106,6 +570,10 @@ export interface DayFlows {
   unplaced: number; // flow events whose building, seat or phase is not in the layout: not drawn
   /** Trips still on the road when the day ends: they finish in the next day's first phases (`dayFlows`' `carriedIn`). */
   carriedOut: Particle[];
+  /** Signal activation light beams resolved to world beacon/receiver anchors. */
+  beams?: SignalBeam[];
+  /** Static signal sightlines (subtle hover overlay when idle). */
+  signalLinks?: SignalLink[];
 }
 
 /** The fraction of a phase after which every particle has landed. The view shows the phase's results from here. */
@@ -154,7 +622,8 @@ const MIN_TRIP = 0.12; // a very short trip still shows for a moment
 export const tripSpan = (length: number): number => Math.max(MIN_TRIP, length / CART_SPEED);
 
 export function dayFlows(events: readonly ObserverEvent[], phases: readonly string[], anchors: Anchors,
-  prices: Readonly<Record<string, number>> = {}, carts?: Carts, carriedIn: readonly Particle[] = []): DayFlows {
+  prices: Readonly<Record<string, number>> = {}, carts?: Carts, carriedIn: readonly Particle[] = [],
+  signals?: CitySignals): DayFlows {
   const drawn: Record<string, number> = {};
   const notAnimated: Record<string, number> = {};
   let unplaced = 0;
@@ -338,17 +807,23 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
       else if (copy.phase - phases.length < phases.length) carriedOut.push({ ...copy, phase: copy.phase - phases.length, start: copy.start });
     }
   };
+  const CONVOY_GAP = 0.065; // ~1.6 world units between consecutive wagons departing the same corridor
   perPhase.forEach((list, phase) => {
     const first = particles.length;
     particles.push(...carried[phase]!);
-    // Carts leave close together early in their phase and drive at one speed (`tripSpan`). A sale's cart comes back
-    // with the gold as soon as it reaches the docks.
+    // Track per-corridor departure count so multi-wagon convoys space out cleanly along polylines and corners.
+    const corridorCount = new Map<string, number>();
     list.forEach(({ back, ...f }, i) => {
       if (!f.way) {
         particles.push({ ...f, phase, start: LEAD + WINDOW * (i / list.length), span: f.lift ? ARC : PULSE });
         return;
       }
-      const start = LEAD + CART_WINDOW * (i / list.length), span = tripSpan(f.way.upTo.at(-1)!);
+      const key = f.told ? `${f.told.from}>${f.told.to}` : f.way.cart;
+      const slot = corridorCount.get(key) ?? 0;
+      corridorCount.set(key, slot + 1);
+      const baseStart = LEAD + CART_WINDOW * (i / list.length);
+      const start = Math.max(baseStart, LEAD + slot * CONVOY_GAP);
+      const span = tripSpan(f.way.upTo.at(-1)!);
       drive({ ...f, phase, start, span });
       if (back?.way) drive({ ...back, phase, start: start + span, span: tripSpan(back.way.upTo.at(-1)!) });
     });
@@ -356,7 +831,31 @@ export function dayFlows(events: readonly ObserverEvent[], phases: readonly stri
   });
   const ribbons = bundles.map((m) => [...m.values()].map(({ from, to, value, item }) => ({ from, to, value, item })));
   const ribbonMax = Math.max(0, ...ribbons.flat().map((r) => r.value));
-  return { particles, ranges, ribbons, ribbonMax, drawn, notAnimated, unplaced, carriedOut };
+  // Resolve signal beams and static sightlines to world beacon/receiver coordinates.
+  const beaconOf = (seat: string): Point | undefined => {
+    const b = anchors.beacon?.get(seat);
+    if (b) return b;
+    const d = anchors.district.get(seat);
+    return d ? [d[0], d[1] + 2.0, d[2]] : undefined;
+  };
+  const receiverOf = (seat: string): Point | undefined => {
+    const r = anchors.receiver?.get(seat);
+    if (r) return r;
+    const d = anchors.district.get(seat);
+    return d ? [d[0], d[1] + 2.0, d[2]] : undefined;
+  };
+  const beams: SignalBeam[] = [];
+  for (const b of signals?.beams ?? []) {
+    const from = beaconOf(b.fromSeat), to = receiverOf(b.toSeat);
+    if (from && to) beams.push({ ...b, from, to });
+  }
+  const signalLinks: SignalLink[] = [];
+  for (const l of signals?.links ?? []) {
+    const from = beaconOf(l.fromSeat), to = receiverOf(l.toSeat);
+    if (from && to) signalLinks.push({ ...l, from, to });
+  }
+  return { particles, ranges, ribbons, ribbonMax, drawn, notAnimated, unplaced, carriedOut,
+    ...(beams.length ? { beams } : {}), ...(signalLinks.length ? { signalLinks } : {}) };
 }
 
 /**

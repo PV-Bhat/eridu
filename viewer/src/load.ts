@@ -13,6 +13,35 @@ export interface ContractBreak {
   problems: string[];
 }
 
+const CHUNK = /(\d+)/;
+
+/** Natural numeric comparison: "Agent-2" < "Agent-10", "o2" < "o10", "S02" < "S10". */
+export function naturalCompare(a: string, b: string): number {
+  if (a === b) return 0;
+  const ap = a.split(CHUNK);
+  const bp = b.split(CHUNK);
+  const len = Math.min(ap.length, bp.length);
+  for (let i = 0; i < len; i++) {
+    const x = ap[i]!, y = bp[i]!;
+    if (x === y) continue;
+    const xn = i % 2 === 1, yn = i % 2 === 1;
+    if (xn && yn) {
+      const diff = Number(x) - Number(y);
+      if (diff !== 0) return diff;
+    }
+    const xl = x.toLowerCase(), yl = y.toLowerCase();
+    if (xl !== yl) return xl < yl ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return ap.length - bp.length;
+}
+
+/** Return a new array sorted in natural numeric order (by string value or key extractor). */
+export function naturalSort<T>(items: readonly T[], key?: (item: T) => string): T[] {
+  const by = key ?? ((x: T) => String(x));
+  return [...items].sort((a, b) => naturalCompare(by(a), by(b)));
+}
+
 export class Run {
   manifest!: Manifest;
   summary!: DaySummary[];
@@ -23,6 +52,7 @@ export class Run {
   missing: string[] = [];
   // promises, not results: two views asking for the same day at once share one fetch
   private snapshots = new Map<number, Promise<Snapshot>>();
+  private resolvedSnapshots = new Map<number, Snapshot>();
   private events = new Map<number, Promise<ObserverEvent[]>>();
 
   constructor(private fetchText: FetchText) {}
@@ -41,18 +71,38 @@ export class Run {
     return this;
   }
 
+  /** Synchronously return a previously resolved snapshot if already cached. */
+  peekSnapshot(day: number): Snapshot | undefined {
+    return this.resolvedSnapshots.get(day);
+  }
+
   snapshot(day: number): Promise<Snapshot> {
     let p = this.snapshots.get(day);
     if (!p) {
-      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`).then(renamedKeys);
+      p = this.json<Snapshot>(`observer/snapshots/day-${String(day).padStart(3, "0")}.json`)
+        .then(renamedKeys)
+        .then((snap) => {
+          this.resolvedSnapshots.set(day, snap);
+          return snap;
+        });
       p.catch(() => this.snapshots.delete(day));            // a failed fetch can be tried again
       this.snapshots.set(day, p);
     }
     return p;
   }
 
-  /** Every event of a committed day. A line that breaks the contract is kept out and recorded in `breaks`. */
-  dayEvents(day: number): Promise<ObserverEvent[]> {
+  /** Every event of a committed day. When `strict` is true, throws on missing/null fetch (NEVER swallows 404 into `[]`!); genuinely empty `200 ""` returns `[]`. */
+  dayEvents(day: number, strict = false): Promise<ObserverEvent[]> {
+    if (strict) {
+      const file = `observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
+      return this.fetchText(file).then((text) => {
+        if (text === null) {
+          if (!this.missing.includes(file)) this.missing.push(file);
+          throw new Error(`missing ${file}`);
+        }
+        return this.parse(file, text);
+      });
+    }
     let p = this.events.get(day);
     if (!p) {
       const file = `observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
@@ -60,6 +110,7 @@ export class Run {
         if (text === null) this.missing.push(file);
         return this.parse(file, text ?? "");
       });
+      p.catch(() => this.events.delete(day));
       this.events.set(day, p);
     }
     return p;
@@ -94,6 +145,37 @@ export class Run {
     });
     return out;
   }
+}
+
+// Shared cache of opened runs by base path so Split Viewer and tab switches never refetch 101 snapshots redundantly.
+const runCache = new Map<string, Promise<Run>>();
+
+/** Register an already-opened Run under its base path so Split Viewer reuses its snapshot/summary caches. */
+export function registerRun(base: string, run: Run) {
+  if (!base) return;
+  runCache.set(base, Promise.resolve(run));
+}
+
+/** Open (or return cached) Run for `base` using `/data/<base>/...` (or a custom fetcher in tests). */
+export function openCachedRun(base: string, makeFetch?: (base: string) => FetchText): Promise<Run> {
+  let p = runCache.get(base);
+  if (!p) {
+    const fetcher: FetchText = makeFetch
+      ? makeFetch(base)
+      : async (path: string) => {
+          const res = await fetch(`/data/${base}/${path}`, { cache: "no-store" });
+          return res.ok ? await res.text() : null;
+        };
+    p = new Run(fetcher).open();
+    p.catch(() => runCache.delete(base));
+    runCache.set(base, p);
+  }
+  return p;
+}
+
+/** Clear the shared run cache (useful for tests). */
+export function clearRunCache() {
+  runCache.clear();
 }
 
 /** Exports from before the wake policy rename keep a seat's wake policy under `wake_rule`, and a program's policies

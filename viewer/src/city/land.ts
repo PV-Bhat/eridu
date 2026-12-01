@@ -434,30 +434,43 @@ function plan(layout: CityLayout, seed: number): Plan {
   //   0: valley & woodland, 1: rolling foothills terrace (y = 0.45), 2: back alpine ridge (y = 0.9).
   const elev = new Map<string, 0 | 1 | 2>();
   const backThreshold = port.shore - 5;
+  const wetOrHarbour = new Set<string>();
   for (const h of dryHexes) {
     const k = key(...h);
     const touchesWet = DIRS.some(([dq, dr]) => {
       const nk = key(h[0] + dq, h[1] + dr);
       return sea.has(nk) || riverAt.has(nk);
     });
-    // A district's room has the land's own ground (woods, rocks, hills), cleared only as the district grows near it.
     if (riverAt.has(k) || touchesWet || harbourArea.has(k) || apart(h, port.gate) <= 3) {
+      wetOrHarbour.add(k);
       elev.set(k, 0);
       continue;
     }
     const rHex = hexDistance(0, 0, h[0], h[1]);
     const d = distOut(h);
     const p = hexPosition(h[0], h[1]);
-    const n = smoothNoise(seed, p.x, p.z, 9.5, 21);
-    const ridge = smoothNoise(seed, p.x, p.z, 13, 41); // where the ranges run: a few stretches of the rim, never all of it
+    // Multi-octave coherent ridge noise so foothills and alpine ridges form sculpted chains along the inland rim.
+    const n = 0.65 * smoothNoise(seed, p.x, p.z, 10.5, 21) + 0.35 * smoothNoise(seed, p.x, p.z, 4.8, 22);
+    const ridge = 0.72 * smoothNoise(seed, p.x, p.z, 14, 41) + 0.28 * smoothNoise(seed, p.x, p.z, 6.5, 42);
     const inland = alongPos(p.x, p.z) < backThreshold;
     const rim = rHex >= worldR - 2;
-    if (inland && d >= 5 && rim && ridge > 0.6) {
+    if (inland && d >= 5 && rim && ridge > 0.56) {
       elev.set(k, 2);
-    } else if (inland && d >= 4 && ((rHex >= worldR - 3 && ridge > 0.47) || (d >= 5 && n > 0.66))) {
+    } else if (inland && d >= 4 && ((rHex >= worldR - 3 && ridge > 0.43) || (d >= 5 && n > 0.63))) {
       elev.set(k, 1);
     } else {
       elev.set(k, 0);
+    }
+  }
+  // Ensure every tier-2 alpine ridge hex sits inside a coherent tier-1 foothill apron (no abrupt sheer drops to valley).
+  for (const h of dryHexes) {
+    const k = key(...h);
+    if (elev.get(k) !== 2) continue;
+    for (const [dq, dr] of DIRS) {
+      const nk = key(h[0] + dq, h[1] + dr);
+      if (elev.get(nk) === 0 && !wetOrHarbour.has(nk) && distOut([h[0] + dq, h[1] + dr]) >= 4) {
+        elev.set(nk, 1);
+      }
     }
   }
 
@@ -533,17 +546,19 @@ function plan(layout: CityLayout, seed: number): Plan {
       const { model, turn: rturn, tone } = riverModel(h, ri);
       put(model, h, { tone, turn: rturn });
       riverTile.set(k, { model, turn: rturn });
-      if (p < 0.25 && ri > 0 && ri < river.length - 1) {
+      if (p < 0.38 && ri > 0 && ri < river.length - 1) {
         const pos = hexPosition(q, r);
-        putAt(pick(["waterplant_A", "waterplant_B", "waterlily_A"], p / 0.25), pos.x + (p - 0.12) * 1.8, pos.z + 0.15,
+        putAt(pick(["waterplant_A", "waterplant_B", "waterplant_C", "waterlily_A", "waterlily_B"], p / 0.38),
+          pos.x + (p - 0.19) * 1.4, pos.z + (chance(seed, q, r, 33) - 0.5) * 0.45,
           { y: -0.09, scale: 2.2, turn, detail: true });
       }
       continue;
     }
 
-    // Regions, from low-frequency fields: woods, rocky ground, lush ground, and which kind of tree a wood grows.
+    // Regions, from low-frequency fields: woods, sunlit glades, rocky ground, lush ground, and stand species.
     const pos = hexPosition(q, r);
     const forest = 0.65 * smoothNoise(seed, pos.x, pos.z, 8.5, 25) + 0.35 * smoothNoise(seed, pos.x, pos.z, 3.8, 26);
+    const clearing = smoothNoise(seed, pos.x, pos.z, 6.2, 29); // organic sunlit forest clearings
     const rocky = 0.7 * smoothNoise(seed, pos.x, pos.z, 7, 51) + 0.3 * smoothNoise(seed, pos.x, pos.z, 2.6, 52);
     const nearRiver = DIRS.some(([dq, dr]) => riverAt.has(key(q + dq, r + dr)));
     const lush = smoothNoise(seed, pos.x, pos.z, 5.5, 61) + (nearRiver ? 0.25 : 0);
@@ -551,13 +566,19 @@ function plan(layout: CityLayout, seed: number): Plan {
     const stand = (roll: number) => pick(roll < 0.8 ? (kind < 0.5 ? NATURE.broadleaf : NATURE.tall) : (kind < 0.5 ? NATURE.tall : NATURE.broadleaf), roll < 0.8 ? roll / 0.8 : (roll - 0.8) / 0.2);
     // A rock cluster: mostly pebbles and stones round one or two larger rocks; boulders only on very rocky ground.
     const rocks = (h: Hex, count: number, salt: number, more: Parameters<typeof scatter>[4] = {}) =>
-      scatter(h, (roll, i) => pick(i === 0 && rocky > 0.66 ? NATURE.boulders : i < 2 ? NATURE.stones : NATURE.pebbles, roll),
+      scatter(h, (roll, i) => pick(i === 0 && rocky > 0.64 ? NATURE.boulders : i < 2 ? NATURE.stones : NATURE.pebbles, roll),
         count, salt, { sizes: [0.65, 1.4], ...more });
     const greenery = (h: Hex, salt: number, more: Parameters<typeof scatter>[4] = {}) => {
       const tufts = lush > 0.6 ? 5 : lush > 0.4 ? 4 : 3;
       scatter(h, NATURE.grass, tufts, salt, { sizes: [0.9, 1.6], ...more });
       const g = chance(seed, q, r, salt + 90);
       if (g < 0.45 + lush * 0.45) scatter(h, NATURE.bushes, g < 0.3 ? 2 : 1, salt + 50, { inner: 0.3, sizes: [0.8, 1.5], ...more });
+      // Meadow wildflowers on lush open ground and sunlit glades
+      if (lush > 0.52 && g > 0.48 && g < 0.82) {
+        const wy = more.y ?? 0;
+        putAt("craft_wildflowers", pos.x + (chance(seed, q, r, salt + 91) - 0.5) * 0.9, pos.z + (chance(seed, q, r, salt + 92) - 0.5) * 0.9,
+          { y: wy, scale: 0.85 + g * 0.4, turn: (turn + 1) % 6, tone: "plain", detail: true });
+      }
     };
 
     // Coastal transition tile (`hex_coast_A..E`) whenever a land hex meets the sea.
@@ -638,10 +659,11 @@ function plan(layout: CityLayout, seed: number): Plan {
         put("hex_grass_sloped_low", h, { y: 0, tone: "highland", turn: slopeTurn });
         continue;
       }
-      // Woods grow in patches of one kind of tree, old and young together; their edges thin out; open ground is
-      // grass and bushes, with rocks only where the ground is rocky and reeds along the river.
+      // Woods grow in cohesive patches with sunlit glades; their edges thin out into wildflower meadows and hedgerows;
+      // rocky outcrops cluster where rocky noise peaks, and lush reeds line the riverbanks.
       const groveBoost = nearRiver ? 0.08 : d <= 3 ? -0.12 : 0.04;
-      const density = forest + groveBoost;
+      const gladeCut = clearing > 0.78 ? -0.22 : 0; // natural forest clearing
+      const density = forest + groveBoost + gladeCut;
       const isWoodland = density > 0.58 && !harbourArea.has(k);
       put("hex_grass", h, { tone: isWoodland ? "forest" : "meadow" });
       if (harbourArea.has(k)) continue;
@@ -656,9 +678,17 @@ function plan(layout: CityLayout, seed: number): Plan {
         scatter(h, stand, 1, 150, { inner: 0.1, outer: 0.5, sizes: [0.6, 1.25] });
         greenery(h, 160);
       } else {
-        if (nearRiver) scatter(h, NATURE.reeds, 3, 190, { inner: 0.35, sizes: [0.7, 1.3] });
+        if (nearRiver) {
+          scatter(h, NATURE.reeds, 4, 190, { inner: 0.32, outer: 0.78, sizes: [0.75, 1.35] });
+          if (rocky > 0.58) rocks(h, 2, 195, { inner: 0.3, outer: 0.65 });
+        }
         greenery(h, 200);
-        if (rocky > 0.64 && p < 0.55) rocks(h, 1 + Math.floor(p * 4), 220, { inner: 0.3 });
+        if (rocky > 0.62 && p < 0.55) {
+          rocks(h, 2 + Math.floor(p * 4), 220, { inner: 0.25 });
+        } else if (!nearRiver && d >= 3 && d <= 5 && p > 0.82) {
+          // Countryside stone-and-bush hedgerow framing the outer meadow
+          put("craft_hedgerow", h, { scale: 0.95, turn, tone: "plain", detail: true });
+        }
       }
     }
   }
@@ -829,7 +859,14 @@ export interface PathTile { q: number; r: number; x: number; z: number; model: s
   /** The pairs of places whose path uses this hex, as trade keys. */
   pairs: string[];
   /** A bridge over the river (its model stands on the river tile). */
-  bridge?: boolean }
+  bridge?: boolean;
+  /** Main royal highway (castle ↔ districts ↔ docks) vs warm earthen district street. */
+  highway?: boolean;
+  /** Continuous trade wear (0..1, log-scaled from trade volume) for smooth visual darkening. */
+  traffic?: number;
+  /** Road junction (3+ connected sides): candidate for a wayside lantern or milestone. */
+  junction?: boolean;
+}
 
 // ---------------------------------------------------------------- the road network
 
@@ -1084,22 +1121,30 @@ export function pathTiles(layout: CityLayout, trades: ReadonlyMap<string, Trade>
       if (!u.pairs.includes(pair)) u.pairs.push(pair);
     }
   }
-  const river = plan(startOf(layout), seed).riverTile;
+  const start = startOf(layout);
+  const river = plan(start, seed).riverTile;
+  const mainRoads = roadNetwork(start, seed).hexes;
   const out: PathTile[] = [];
   for (const [k, mask] of sides) {
     if (skip.has(k)) continue;
     const [q, r] = k.split(",").map(Number) as [number, number];
     const u = used.get(k), qty = u?.qty ?? 0, pairs = u?.pairs ?? [];
     const wear = qty >= 100 ? 2 : qty >= 20 ? 1 : 0;
+    const traffic = qty > 0 ? Math.min(1, Math.log1p(qty) / Math.log1p(300)) : 0;
+    const highway = mainRoads.has(k);
+    // Count connected sides to spot junctions (3+ edges)
+    let degree = 0;
+    for (let bit = 0; bit < 6; bit++) if (mask & (1 << bit)) degree++;
+    const junction = degree >= 3;
     const across = [0, 1, 2].find((i) => mask === ((1 << i) | (1 << (i + 3))));
     if (river.has(k) && across !== undefined) {
       // The bridge's span runs along its model's z axis: turned so it runs from side `across` to the side opposite.
       const model = BRIDGES[(q * 7 + r * 13 + 1000) % 2]!;
-      out.push({ q, r, ...hexPosition(q, r), model, turn: 1.5 - across, wear, pairs, bridge: true });
+      out.push({ q, r, ...hexPosition(q, r), model, turn: 1.5 - across, wear, pairs, bridge: true, highway, traffic, junction });
       continue;
     }
     const tile = joinTile("road", mask);
-    if (tile) out.push({ q, r, ...hexPosition(q, r), ...tile, wear, pairs });
+    if (tile) out.push({ q, r, ...hexPosition(q, r), ...tile, wear, pairs, highway, traffic, junction });
   }
   return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bounds, byId, cellHexes, districtHexes, districtPlan, DIRS, earned, emptyLayout, extendLayout, gateHex, groundTiles, hexCount,
-  hexDistance, hexesGiven, hexShares, homeCell, homeSpiralIndices, layoutThrough, planDistricts, roomRings, spiral, turnHex,
+import { bounds, byId, cellHexes, districtHexes, districtPlan, DIRS, earned, emptyLayout, extendLayout, gateHex, groundTiles, hexAt, hexCount,
+  hexDistance, hexesGiven, hexPosition, hexShares, homeCell, homeSpiralIndices, layoutThrough, planDistricts, roomRings, spiral, turnHex,
   yardPosition, zoneOf, type BuildingIn, type CityLayout } from "../src/city/layout";
 import { Run } from "../src/load";
 
@@ -222,6 +222,18 @@ describe("the city layout", () => {
     expect(planDistricts(["A"], small)).toEqual({ core: 1 });
     const grown = Array.from({ length: 8 }, (_, i) => ({ id: `b${i + 1}`, owner: "A", type: "house", level: 1 }));
     expect(planDistricts(["A"], [Object.fromEntries(grown.map((b) => [b.id, b]))])).toEqual({ core: 2 });
+  });
+
+  it("inverts hexPosition exactly with hexAt across axial rings and off-center interior clicks", () => {
+    for (let q = -10; q <= 10; q++) {
+      for (let r = -10; r <= 10; r++) {
+        const { x, z } = hexPosition(q, r);
+        expect(hexAt(x, z)).toEqual([q, r]);
+        for (const [dx, dz] of [[0.45, 0.25], [-0.45, -0.25], [0.35, -0.4], [-0.35, 0.4]] as const) {
+          expect(hexAt(x + dx, z + dz)).toEqual([q, r]);
+        }
+      }
+    }
   });
 
   it("lays out the bot-run fixture, each day extending the day before", async () => {

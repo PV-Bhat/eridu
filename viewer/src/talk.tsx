@@ -1,12 +1,28 @@
 // The Talk panel: what the agents said on a day, as a short feed over the picture. Messages (to one agent or to
 // everyone) and posts (an agent's public board), from the day's snapshot. Delivery states stay in Advanced.
 
-import { useState } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import { iconUrl } from "./icons";
+import { naturalSort } from "./load";
 import { agentName } from "./names";
 import type { RunData } from "./story";
 
-interface Said { id: string; from: string; to: string; text: string; byPolicy: boolean; kind: "message" | "post" }
+export interface Said { id: string; from: string; to: string; text: string; byPolicy: boolean; kind: "message" | "post" }
+
+/** One chat-bubble item for the RPG Character Card's Talk tab: messages sent/received and board posts, with delivery proof. */
+export interface BubbleItem {
+  id: string;
+  day: number;
+  direction: "out" | "in";
+  kind: "direct" | "broadcast" | "post";
+  from: string;
+  toLabel: string;
+  text: string;
+  byPolicy: boolean;
+  /** Proved delivery status from snapshot (`"shown"` = proved in prompt, `"queued"`, `"expired"`, `"not shown"`, etc.). */
+  delivery: "proved" | "partial" | "queued" | "unproved" | "post";
+  deliveryDetail: string;
+}
 
 /** Messages sent and posts published on `day`, in the order they were sent. */
 export function talkOf(data: RunData, day: number): Said[] {
@@ -16,8 +32,8 @@ export function talkOf(data: RunData, day: number): Said[] {
     .filter((m) => m.day === day)
     .sort((a, b) => Number(a.id.replace(/\D+/g, "")) - Number(b.id.replace(/\D+/g, "")))
     .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byPolicy: m.source === "policy",
-      to: m.broadcast ? "everyone" : m.to.map(agentName).join(", ") }));
-  for (const [seat, s] of Object.entries(snap.seats)) {
+      to: m.broadcast ? "everyone" : naturalSort(m.to).map(agentName).join(", ") }));
+  for (const [seat, s] of naturalSort(Object.entries(snap.seats), ([k]) => k)) {
     const before = prev?.seats[seat]?.post;
     if (s.post?.text && s.post.version !== before?.version)
       out.push({ id: `post:${seat}`, from: seat, to: "its board", text: s.post.text, byPolicy: false, kind: "post" });
@@ -25,10 +41,94 @@ export function talkOf(data: RunData, day: number): Said[] {
   return out;
 }
 
+/** Build an agent's RPG chat-bubble history through `day` (most recent first, capped at `limit` items). */
+export function agentBubbles(data: RunData, day: number, seat: string, limit = 60): BubbleItem[] {
+  const snap = data.snaps[day];
+  if (!snap || day < 1) return [];
+  const items: (BubbleItem & { sortKey: number })[] = [];
+
+  // Messages sent by `seat` or delivered/addressed to `seat` on or before `day`
+  for (const m of Object.values(snap.messages)) {
+    if (m.day > day) continue;
+    const isOut = m.from === seat;
+    const isIn = !isOut && (m.broadcast || m.to.includes(seat) || seat in m.delivery);
+    if (!isOut && !isIn) continue;
+
+    const states = Object.entries(m.delivery);
+    let delivery: BubbleItem["delivery"] = "unproved";
+    let deliveryDetail = "";
+    if (isIn) {
+      const st = m.delivery[seat];
+      if (st === "shown") { delivery = "proved"; deliveryDetail = "proved in prompt"; }
+      else if (st === "queued") { delivery = "queued"; deliveryDetail = "queued"; }
+      else { delivery = "unproved"; deliveryDetail = st ?? "not shown"; }
+    } else {
+      const shownCount = states.filter(([, st]) => st === "shown").length;
+      const queuedCount = states.filter(([, st]) => st === "queued").length;
+      if (states.length > 0 && shownCount === states.length) {
+        delivery = "proved";
+        deliveryDetail = states.length === 1 ? "proved" : `proved (${shownCount}/${states.length})`;
+      } else if (shownCount > 0) {
+        delivery = "partial";
+        deliveryDetail = `${shownCount}/${states.length} proved`;
+      } else if (queuedCount > 0) {
+        delivery = "queued";
+        deliveryDetail = `${queuedCount} queued`;
+      } else {
+        delivery = "unproved";
+        deliveryDetail = states[0]?.[1] ?? "unproved";
+      }
+    }
+
+    const numId = Number(m.id.replace(/\D+/g, "")) || 0;
+    items.push({
+      id: m.id,
+      day: m.day,
+      direction: isOut ? "out" : "in",
+      kind: m.broadcast ? "broadcast" : "direct",
+      from: m.from,
+      toLabel: m.broadcast ? "everyone" : naturalSort(m.to).map(agentName).join(", "),
+      text: m.text,
+      byPolicy: m.source === "policy",
+      delivery,
+      deliveryDetail,
+      sortKey: m.day * 1e6 + numId,
+    });
+  }
+
+  // Board post updates by `seat` up to `day`
+  let lastVersion = 0;
+  for (let d = 1; d <= day; d++) {
+    const post = data.snaps[d]?.seats[seat]?.post;
+    if (post?.text && post.version > lastVersion) {
+      lastVersion = post.version;
+      const readers = post.readers[String(post.version)] ?? [];
+      items.push({
+        id: `post:${seat}:v${post.version}`,
+        day: d,
+        direction: "out",
+        kind: "post",
+        from: seat,
+        toLabel: `board v${post.version}`,
+        text: post.text,
+        byPolicy: false,
+        delivery: readers.length > 0 ? "proved" : "post",
+        deliveryDetail: readers.length > 0 ? `proved to ${readers.length} reader${readers.length === 1 ? "" : "s"}` : "board post",
+        sortKey: d * 1e6 + 900000 + post.version,
+      });
+    }
+  }
+
+  return items
+    .sort((a, b) => b.sortKey - a.sortKey)
+    .slice(0, limit)
+    .map(({ sortKey: _k, ...rest }) => rest);
+}
+
 export function Talk({ data, day }: { data: RunData; day: number }) {
   const [open, setOpen] = useState(true);
   const [full, setFull] = useState<string | null>(null);
-  const said = talkOf(data, day);
+  const said = useMemo(() => talkOf(data, day), [data, day]);
   if (day < 1) return null;
   return (
     <aside class={`talk${open ? "" : " closed"}`} aria-label="What the agents said today">
@@ -67,7 +167,7 @@ export function conversationOf(data: RunData, day: number, seat: string): { said
     .filter((m) => m.from !== seat && m.delivery[seat] === "shown" && prev?.messages[m.id]?.delivery[seat] !== "shown")
     .sort((a, b) => Number(b.id.replace(/\D+/g, "")) - Number(a.id.replace(/\D+/g, "")))
     .map((m) => ({ id: m.id, from: m.from, kind: "message" as const, text: m.text, byPolicy: m.source === "policy",
-      to: m.broadcast ? "everyone" : m.to.map(agentName).join(", ") }));
+      to: m.broadcast ? "everyone" : naturalSort(m.to).map(agentName).join(", ") }));
   return { said: said.reverse(), heard };
 }
 

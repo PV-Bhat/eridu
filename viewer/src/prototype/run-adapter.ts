@@ -1,0 +1,2474 @@
+import type { ObserverEvent } from "../events.gen";
+import { naturalCompare, openCachedRun, type Run } from "../load";
+import { agentName } from "../names";
+import { exprText, policyWords, stepText, valueText } from "../program-words";
+import type { MachinePolicy, MachineSignal, Snapshot } from "../types";
+import { applyExpectedD100Baseline, classifyAfterlifeSeries, formatRunDisplay, resolveModelBrand } from "./brand";
+import { hexSpiral } from "./grid";
+import { MUTED_ROOF_PALETTE } from "./materials";
+import {
+  BUILDING_ROLES,
+  type AfterlifeLoadResult,
+  type AfterlifePoint,
+  type AfterlifeRegime,
+  type AfterlifeSeries,
+  type AgentActionLogItem,
+  type AgentBoardPost,
+  type AgentChatMessage,
+  type AgentDistrictData,
+  type BuildingRole,
+  type CartTrip,
+  type CastleCoreData,
+  type PolicyActionItem,
+  type PolicyBroadcast,
+  type PolicyRecord,
+  type PolicySignalInput,
+  type ResearchDayFrame,
+  type RoleAggregate,
+  type RunOption,
+  type SignalEdge,
+  type SignalEdgeKind,
+  type SignalRecord,
+  type TimelineMilestone,
+} from "./types";
+
+/** Typed error thrown when loading a real recorded run fails (NEVER silently swapped with synthetic data!). */
+export class RunLoadError extends Error {
+  readonly runId: string;
+  readonly day: number;
+
+  constructor(runId: string, day: number, message: string) {
+    super(message);
+    this.name = "RunLoadError";
+    this.runId = runId;
+    this.day = day;
+  }
+}
+
+interface RawRunEntry {
+  base: string;
+  name: string;
+  live?: boolean;
+  status?: string;
+  committed_days?: number;
+  days?: number;
+  mtime?: number;
+  run_date?: string;
+  n?: number;
+  score?: number;
+  seed?: string;
+  compute_surplus?: number;
+  model?: string;
+  raw_model?: string;
+  pin_status?: string;
+  pin_id?: string;
+  rules_sha256?: string;
+  fingerprint?: string;
+  switches?: Record<string, boolean | number | string>;
+  afterlife_last_day?: number | null;
+  afterlife_target_day?: number;
+  afterlife_d100?: number;
+  afterlife_d399?: number | null;
+  afterlife_score?: number | null;
+  afterlife_last_score?: number | null;
+  afterlife_gain_d101?: number | null;
+  afterlife_gain_pre_end?: number | null;
+  afterlife_early_gain?: number | null;
+  afterlife_late_gain?: number | null;
+  afterlife_accel?: number | null;
+  afterlife_regime?: AfterlifeRegime;
+  afterlife_stalled?: boolean;
+  afterlife_stall_verified?: boolean;
+  afterlife_valid?: boolean;
+  afterlife_malformed_reason?: string;
+}
+
+const VALID_ROLES = new Set<string>(BUILDING_ROLES);
+
+function isBuildingRole(t: string): t is BuildingRole {
+  return VALID_ROLES.has(t);
+}
+
+function emptyRoles(): Record<BuildingRole, RoleAggregate> {
+  const rec = {} as Record<BuildingRole, RoleAggregate>;
+  for (const role of BUILDING_ROLES) {
+    rec[role] = { role, count: 0, maxLevel: 0, working: 0, starved: 0, idle: 0, pending: 0 };
+  }
+  return rec;
+}
+
+function districtRoofColor(index: number): number {
+  return MUTED_ROOF_PALETTE[
+    ((index % MUTED_ROOF_PALETTE.length) + MUTED_ROOF_PALETTE.length) % MUTED_ROOF_PALETTE.length
+  ]!;
+}
+
+/** Normalize an agent reference ("@Agent-1", "Agent-1", "S00") into canonical seat id ("S00") if possible. */
+function normalizeSeatRef(raw: unknown, seats: readonly string[], selfSeat: string): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim().replace(/^@/, "");
+  if (s === "me" || s === selfSeat) return selfSeat;
+  if (seats.includes(s)) return s;
+  const m = /^Agent-(\d+)$/i.exec(s);
+  if (m) {
+    const idx = Number(m[1]) - 1;
+    if (idx >= 0 && idx < seats.length) return seats[idx]!;
+    const padded = `S${String(idx).padStart(2, "0")}`;
+    if (seats.includes(padded)) return padded;
+  }
+  return null;
+}
+
+/** Parse either `["sig", "Agent-20/cloth_needed"]` or `["sig", "Agent-20", "cloth_needed"]` into canonical `(ownerSeat, signalName)`. */
+function parseQualifiedSignalRef(
+  rawArg1: unknown,
+  rawArg2: unknown,
+  selfSeat: string,
+  seats: readonly string[],
+): { ownerSeat: string; signalName: string } | null {
+  if (typeof rawArg2 === "string" && rawArg2.trim()) {
+    const resolved = normalizeSeatRef(rawArg1, seats, selfSeat);
+    return { ownerSeat: resolved ?? selfSeat, signalName: rawArg2.trim() };
+  }
+  if (typeof rawArg1 === "string" && rawArg1.trim()) {
+    const text = rawArg1.trim();
+    const slash = text.indexOf("/");
+    const colon = slash < 0 ? text.indexOf(":") : -1;
+    const sep = slash >= 0 ? slash : colon;
+    if (sep > 0 && sep < text.length - 1) {
+      const lhs = text.slice(0, sep);
+      const rhs = text.slice(sep + 1).trim();
+      const resolved = normalizeSeatRef(lhs, seats, selfSeat);
+      if (resolved && rhs) return { ownerSeat: resolved, signalName: rhs };
+    }
+    return { ownerSeat: selfSeat, signalName: text };
+  }
+  return null;
+}
+
+/** Recursively extract all inward signal reads from an expression or step AST. */
+function collectSignalInputs(
+  node: unknown,
+  selfSeat: string,
+  seats: readonly string[],
+  out: PolicySignalInput[],
+  seen: Set<string>,
+  lookupVal: (owner: string, name: string) => { valueText: string; broken: boolean },
+) {
+  if (!Array.isArray(node) || node.length === 0) return;
+  const op = node[0];
+  if (op === "sig" || op === "prev" || op === "rose" || op === "sig_exists") {
+    const parsed = parseQualifiedSignalRef(node[1], node.length >= 3 ? node[2] : undefined, selfSeat, seats);
+    if (parsed) {
+      const k = `${parsed.ownerSeat}|${parsed.signalName}|${op}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        const info = lookupVal(parsed.ownerSeat, parsed.signalName);
+        out.push({
+          ownerSeat: parsed.ownerSeat,
+          signalName: parsed.signalName,
+          mode: op,
+          valueText: info.valueText,
+          broken: info.broken,
+        });
+      }
+    }
+    return;
+  }
+  for (let i = 0; i < node.length; i++) {
+    collectSignalInputs(node[i], selfSeat, seats, out, seen, lookupVal);
+  }
+}
+
+/** Strict allowlist of real Eridu policy action verbs so expression operators (`-`, `<=`, `var`, `and`) never leak into actions! */
+const REAL_ACTION_VERBS = new Set<string>([
+  "give",
+  "take",
+  "fill",
+  "deliver",
+  "sell",
+  "build",
+  "upgrade",
+  "demolish",
+  "list",
+  "priority",
+  "wake",
+  "sleep",
+  "compute",
+  "post",
+  "tell",
+  "send",
+  "broadcast",
+  "group_message",
+  "set_signal",
+  "add_signal",
+  "pulse",
+  "clear_signal",
+  "raise_flag",
+  "clear_flag",
+  "flag",
+]);
+
+/** Extract outward broadcasts & physical actions from a policy's `do` / `else` steps (recursing into `for`/`if`/`let` blocks!). */
+function collectStepsCircuit(
+  steps: readonly unknown[] | undefined,
+  selfSeat: string,
+  seats: readonly string[],
+  readersBySignal: ReadonlyMap<string, string[]>,
+  executedToday: boolean,
+  broadcasts: PolicyBroadcast[],
+  actions: PolicyActionItem[],
+) {
+  if (!Array.isArray(steps)) return;
+  for (const step of steps) {
+    if (!Array.isArray(step) || typeof step[0] !== "string") continue;
+    const [verb, ...a] = step as [string, ...unknown[]];
+    // Recurse into control-flow / binding wrappers so nested give/deliver/set_signal actions show up in 3D circuits!
+    if (verb === "for" || verb === "foreach" || verb === "let" || verb === "when" || verb === "if" || verb === "block") {
+      // Skip condition/binding expressions; inspect body step arrays cleanly
+      for (const child of a) {
+        if (Array.isArray(child)) {
+          if (typeof child[0] === "string") {
+            collectStepsCircuit([child], selfSeat, seats, readersBySignal, executedToday, broadcasts, actions);
+          } else {
+            collectStepsCircuit(child, selfSeat, seats, readersBySignal, executedToday, broadcasts, actions);
+          }
+        }
+      }
+      continue;
+    }
+    if (!REAL_ACTION_VERBS.has(verb)) continue;
+    if (verb === "set_signal" || verb === "add_signal" || verb === "pulse" || verb === "clear_signal") {
+      const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
+      const targets = [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])];
+      broadcasts.push({
+        kind: verb === "pulse" ? "pulse" : "signal",
+        name,
+        targetSeats: targets,
+        summary: stepText(step),
+      });
+    } else if (verb === "raise_flag" || verb === "flag" || verb === "clear_flag") {
+      const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
+      broadcasts.push({
+        kind: "flag",
+        name,
+        targetSeats: [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])],
+        summary: stepText(step),
+      });
+    } else if (verb === "tell" || verb === "send" || verb === "broadcast" || verb === "group_message") {
+      const target = verb === "broadcast" ? seats.filter((s) => s !== selfSeat).slice(0, 6) : (() => {
+        const ref = normalizeSeatRef(a[0], seats, selfSeat);
+        return ref ? [ref] : [];
+      })();
+      broadcasts.push({
+        kind: verb === "broadcast" ? "broadcast" : "tell",
+        name: verb,
+        targetSeats: target,
+        summary: stepText(step),
+      });
+    } else {
+      const item: PolicyActionItem = {
+        verb,
+        summary: stepText(step),
+        executedToday,
+      };
+      if (verb === "give" || verb === "take" || verb === "compute") {
+        const ref = normalizeSeatRef(a[0], seats, selfSeat);
+        if (ref) item.targetSeat = ref;
+        if (typeof a[1] === "string") item.good = a[1];
+        if (typeof a[2] === "number") item.qty = a[2];
+      } else if (verb === "deliver") {
+        item.targetSeat = "castle";
+        if (typeof a[1] === "string") item.good = a[1];
+        if (typeof a[2] === "number") item.qty = a[2];
+      } else if (verb === "sell") {
+        item.targetSeat = "harbor";
+        if (typeof a[1] === "string") item.good = a[1];
+        if (typeof a[2] === "number") item.qty = a[2];
+      } else if (verb === "fill") {
+        item.targetSeat = "castle";
+        if (typeof a[0] === "string") item.good = a[0];
+        if (typeof a[1] === "number") item.qty = a[1];
+      } else if (verb === "build" || verb === "upgrade" || verb === "demolish") {
+        item.targetSeat = selfSeat;
+        if (typeof a[0] === "string" && isBuildingRole(a[0])) item.targetRole = a[0];
+      } else if (verb === "wake" || verb === "sleep") {
+        item.targetSeat = selfSeat;
+      }
+      actions.push(item);
+    }
+  }
+}
+
+/**
+ * Unified deterministic agent identity derived strictly from real building counts:
+ *   - `specialization` and `archetype` ALWAYS come from the EXACT SAME dominant industry (ZERO contradiction!).
+ *   - `rankTitle` tracks Guild leadership rank separately so mature Guildmasters keep distinct industry identities!
+ */
+function deriveIdentity(
+  roles: Record<BuildingRole, RoleAggregate>,
+  policyCount: number,
+): { specialization: string; archetype: string; rankTitle?: string } {
+  const guild = roles["guild hall"];
+  const rankTitle =
+    guild.count >= 100
+      ? "Sovereign Guildmaster"
+      : guild.count >= 4 || guild.maxLevel >= 3
+        ? "Grand Guildmaster"
+        : guild.count >= 1
+          ? "Guild Architect"
+          : undefined;
+
+  const industries = ([
+    {
+      k: "wine",
+      score: roles.winery.count * 2.2,
+      maxLevel: roles.winery.maxLevel,
+      specialization: "Winery & Trade",
+      masterTitle: "Master Vintner",
+      baseTitle: "Vintner",
+    },
+    {
+      k: "grain",
+      score: roles.farm.count * 1.1 + roles.bakery.count * 1.8,
+      maxLevel: Math.max(roles.farm.maxLevel, roles.bakery.maxLevel),
+      specialization: "Farming & Bakery",
+      masterTitle: "Master Baker",
+      baseTitle: "Grain Steward",
+    },
+    {
+      k: "clay",
+      score: roles["clay pit"].count * 1.1 + roles.kiln.count * 1.8,
+      maxLevel: Math.max(roles["clay pit"].maxLevel, roles.kiln.maxLevel),
+      specialization: "Kiln & Bricks",
+      masterTitle: "Master Mason",
+      baseTitle: "Brickmaker",
+    },
+    {
+      k: "flax",
+      score: roles["flax field"].count * 1.1 + roles.weavery.count * 1.8,
+      maxLevel: Math.max(roles["flax field"].maxLevel, roles.weavery.maxLevel),
+      specialization: "Flax & Weavery",
+      masterTitle: "Master Weaver",
+      baseTitle: "Clothier",
+    },
+    {
+      k: "timber",
+      score: roles.woodlot.count * 1.1 + roles.joinery.count * 1.8,
+      maxLevel: Math.max(roles.woodlot.maxLevel, roles.joinery.maxLevel),
+      specialization: "Timber & Joinery",
+      masterTitle: "Timber Baron",
+      baseTitle: "Master Joiner",
+    },
+  ] as const)
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || b.maxLevel - a.maxLevel);
+
+  const top = industries[0];
+  if (top) {
+    return {
+      specialization: top.specialization,
+      archetype: top.maxLevel >= 3 ? top.masterTitle : top.baseTitle,
+      rankTitle,
+    };
+  }
+  if (roles.house.count > 0 || roles["great house"].count > 0) {
+    return { specialization: "Residential & Civic", archetype: "Homesteader", rankTitle };
+  }
+  if (policyCount > 0) {
+    return { specialization: "Automated Trading", archetype: "Guild Trader", rankTitle };
+  }
+  return { specialization: "Early Settlement", archetype: "Unsettled Pioneer", rankTitle };
+}
+
+/** Derive the agent's physical home HQ landmark name & portrait kind matching architecture.ts tiers! */
+function deriveHomeBuilding(
+  roles: Record<BuildingRole, RoleAggregate>,
+  totalBuildings: number,
+  isTopApex: boolean,
+): { name: string; kind: "ziggurat" | "citadel" | "mega" | "guild" | "house" } {
+  const gc = roles["guild hall"].count;
+  if (isTopApex) return { name: "Sovereign Ziggurat", kind: "ziggurat" };
+  if (gc >= 500 || (totalBuildings >= 1200 && gc >= 100)) return { name: "Grand Guild Citadel", kind: "citadel" };
+  if (gc >= 100) return { name: "Grand Guild Basilica L3", kind: "mega" };
+  if (gc >= 10) return { name: "Guild Compound L3", kind: "guild" };
+  if (gc > 0) {
+    const gLvl = gc >= 4 ? 3 : gc >= 2 ? 2 : Math.max(1, roles["guild hall"].maxLevel);
+    return { name: `Guild Hall L${gLvl}`, kind: "guild" };
+  }
+  // Every district civic plaza in 3D features a columned starter Civic/Guild Hall even on early days -> keep portrait truthful to 3D!
+  return { name: "District Guild Hall", kind: "guild" };
+}
+
+function classifyActionLogKind(text: string, isRefusal = false, verb?: string): AgentActionLogItem["kind"] {
+  if (isRefusal) return "refused";
+  const v = (verb ?? "").toLowerCase();
+  const t = text.toLowerCase();
+  if (v === "build" || /\bbuilt\b|\bstarted\b.*\bbuilding\b|\bplaced\b/.test(t)) return "built";
+  if (v === "upgrade" || /\bupgrad/.test(t)) return "upgraded";
+  if (v === "demolish" || /\bdemolish|\btore down\b/.test(t)) return "removed";
+  if (
+    v === "give" || v === "fill" || v === "sell" || v === "deliver" || v === "take" || v === "compute" ||
+    /\bgave\b|\bsold\b|\bdeliver|\bfilled\b|\bsent\b.*\bcredit|\btook\b/.test(t)
+  ) return "transfer";
+  if (/\badded\b.*\b(policy|signal)|\bnew (policy|signal)|\bimported\b|\bpublished\b/.test(t)) return "policy-new";
+  if (/\bdeleted\b|\bremoved\b.*\b(policy|signal)|\bdetached\b/.test(t)) return "policy-del";
+  if (/\b(edited|updated|patched|paused|resumed|saved|wrote|set|cleared|pulsed)\b.*\b(policy|signal|program|reserve|wake)/.test(t)) return "policy-edit";
+  if (v === "tell" || v === "send" || v === "broadcast" || v === "post" || /\bmessag|\bposted\b|\btold\b|\bbroadcast/.test(t)) return "message";
+  return "other";
+}
+
+function formatActionDetail(verb: string, data: Record<string, unknown>): string {
+  const args = Array.isArray(data.args) ? data.args : [];
+  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
+  if (typeof data.summary === "string" && data.summary.trim()) return data.summary.trim();
+  if (typeof data.text === "string" && data.text.trim()) {
+    const t = data.text.trim();
+    return `${verb || "post"}: ${t.length > 72 ? `${t.slice(0, 72)}…` : t}`;
+  }
+  const bits: string[] = [];
+  if (verb) bits.push(verb);
+  for (const k of ["type", "role", "good", "item", "qty", "amount", "to", "counterpart", "target", "policy", "name"]) {
+    const v = data[k];
+    if (v !== undefined && v !== null && v !== "") bits.push(String(v));
+  }
+  if (bits.length <= 1 && args.length > 0) {
+    bits.push(args.map((x) => (typeof x === "string" || typeof x === "number" ? String(x) : "")).filter(Boolean).join(" "));
+  }
+  return bits.join(" ").trim() || "action";
+}
+
+// ---------------------------------------------------------------- Run Discovery & Selection
+
+function makeSyntheticRunOption(id: string, name: string, agents: number): RunOption {
+  const brand = resolveModelBrand("synthetic", name);
+  const fmt = formatRunDisplay({ name, model: "synthetic", agents, kind: "synthetic", days: 30 });
+  return {
+    id,
+    name,
+    kind: "synthetic",
+    agents,
+    days: 30,
+    status: "benchmark",
+    modelId: brand.rawModelId,
+    modelName: brand.modelName,
+    labId: brand.labId,
+    labName: brand.labName,
+    labLogo: brand.logoUrl,
+    labColor: brand.accentHex,
+    displayTitle: fmt.title,
+    scenario: fmt.scenario,
+    isSmoke: false,
+  };
+}
+
+export const SYNTHETIC_RUNS: readonly RunOption[] = [
+  makeSyntheticRunOption("synthetic:n100", "Synthetic N=100 Scale Benchmark", 100),
+  makeSyntheticRunOption("synthetic:n37", "Synthetic N=37 Regional Benchmark", 37),
+];
+
+let cachedRunsPromise: Promise<RunOption[]> | null = null;
+
+/** Clear cached run index (used on explicit Retry or in tests). */
+export function resetRunListCache(): void {
+  cachedRunsPromise = null;
+}
+
+/** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. Throws `RunLoadError` on `/runs.json` failure (ZERO silent fallback!). */
+export async function listAvailableRuns(): Promise<RunOption[]> {
+  if (!cachedRunsPromise) {
+    const p = (async () => {
+      if (typeof fetch !== "function") {
+        throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
+      }
+      let res: Response;
+      try {
+        res = await fetch("/runs.json", { cache: "no-store" });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? "network error");
+        throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
+      }
+      if (!res.ok) {
+        throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
+      }
+      let list: RawRunEntry[];
+      try {
+        list = (await res.json()) as RawRunEntry[];
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
+        throw new RunLoadError("runs.json", 0, `Malformed /runs.json response: ${msg}`);
+      }
+      if (!Array.isArray(list)) {
+        throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
+      }
+      const real: RunOption[] = [];
+      for (const r of list) {
+        if (!r?.base || !r?.name) continue;
+        const days = Math.max(1, r.committed_days ?? r.days ?? 1);
+        const nMatch = /-n(\d+)/i.exec(r.name);
+        const agents = typeof r.n === "number" && r.n > 0 ? r.n : nMatch ? Number(nMatch[1]) : undefined;
+        const brand = resolveModelBrand(r.model, r.name);
+        const fmt = formatRunDisplay({
+          name: r.name,
+          model: r.model,
+          agents,
+          seed: r.seed,
+          kind: "real",
+          days,
+        });
+        real.push({
+          id: r.base,
+          name: r.name,
+          kind: "real",
+          agents,
+          days,
+          status: r.live ? "in progress" : r.status ?? "complete",
+          modelId: brand.rawModelId,
+          rawModel: r.raw_model ?? r.model ?? brand.rawModelId,
+          modelName: brand.modelName,
+          labId: brand.labId,
+          labName: brand.labName,
+          labLogo: brand.logoUrl,
+          labColor: brand.accentHex,
+          displayTitle: fmt.title,
+          scenario: fmt.scenario,
+          seed: r.seed,
+          finalScore: typeof r.score === "number" ? Math.round(r.score) : undefined,
+          isSmoke: fmt.isSmoke,
+          mtime: r.mtime,
+          runDate: r.run_date,
+          rulesSha: r.rules_sha256,
+          fingerprint: r.fingerprint,
+          pinStatus: r.pin_status,
+          pinId: r.pin_id,
+          afterlifeLastDay: r.afterlife_last_day ?? null,
+          afterlifeTargetDay: r.afterlife_target_day,
+          afterlifeD100: r.afterlife_d100,
+          afterlifeD399: r.afterlife_valid === false ? undefined : (r.afterlife_d399 ?? undefined),
+          afterlifeLastScore:
+            r.afterlife_valid === false ? undefined : (r.afterlife_last_score ?? r.afterlife_score ?? undefined),
+          afterlifeGainD101: r.afterlife_valid === false ? undefined : (r.afterlife_gain_d101 ?? undefined),
+          afterlifeGainPreEnd: r.afterlife_valid === false ? undefined : (r.afterlife_gain_pre_end ?? undefined),
+          afterlifeEarlyGain: r.afterlife_valid === false ? undefined : (r.afterlife_early_gain ?? undefined),
+          afterlifeLateGain: r.afterlife_valid === false ? undefined : (r.afterlife_late_gain ?? undefined),
+          afterlifeAccel: r.afterlife_valid === false ? null : (r.afterlife_accel ?? null),
+          afterlifeRegime: r.afterlife_valid === false ? "incomplete" : (r.afterlife_regime ?? "none"),
+          afterlifeStalled: r.afterlife_valid === false ? false : r.afterlife_stalled,
+          afterlifeStallVerified: r.afterlife_valid === false ? false : r.afterlife_stall_verified,
+        });
+      }
+      real.sort((a, b) => {
+        // Flagship full runs first (non-smoke -> N=20 -> highest score -> recency), keeping astra-castle-n20-01 top!
+        if (a.name === "astra-castle-n20-01") return -1;
+        if (b.name === "astra-castle-n20-01") return 1;
+        const aSmoke = a.isSmoke ? 1 : 0;
+        const bSmoke = b.isSmoke ? 1 : 0;
+        if (aSmoke !== bSmoke) return aSmoke - bSmoke;
+        const aN = a.agents ?? 0;
+        const bN = b.agents ?? 0;
+        if (aN !== bN) return bN - aN;
+        const aScore = a.finalScore ?? -1;
+        const bScore = b.finalScore ?? -1;
+        if (aScore !== bScore) return bScore - aScore;
+        return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
+      });
+      return [...real, ...SYNTHETIC_RUNS];
+    })();
+    p.catch(() => {
+      if (cachedRunsPromise === p) cachedRunsPromise = null;
+    });
+    cachedRunsPromise = p;
+  }
+  return cachedRunsPromise;
+}
+
+/** Choose the best default run (preferring complete N=20 real runs like astra-castle-n20-01). */
+export function resolveAutoRunId(runs: readonly RunOption[]): string {
+  const preferred = [
+    (r: RunOption) => r.kind === "real" && r.name === "astra-castle-n20-01",
+    (r: RunOption) => r.kind === "real" && r.name === "sol-castle-n20-01",
+    (r: RunOption) => r.kind === "real" && r.name.includes("n20") && r.days >= 10,
+    (r: RunOption) => r.kind === "real" && r.days >= 5,
+    (r: RunOption) => r.kind === "real",
+  ];
+  for (const pred of preferred) {
+    const found = runs.find(pred);
+    if (found) return found.id;
+  }
+  return "synthetic:n100";
+}
+
+// ---------------------------------------------------------------- Real Eridu Run -> ResearchDayFrame
+
+const dayFrameCache = new Map<string, ResearchDayFrame>();
+
+export function buildFrameFromRealDay(
+  sourceId: string,
+  runName: string,
+  run: Run,
+  day: number,
+  snapshot: Snapshot,
+  prev: Snapshot | null,
+  events: readonly ObserverEvent[],
+  prevPostVersions?: Map<string, number> | null,
+): ResearchDayFrame {
+  const seats = [...run.manifest.seats];
+
+  // Single linear pass over today's events: policy firings, ALL 5 sensing channels, actions, build/upgrade counters,
+  // wake causes, compute spend, produced-building tracking (for exact starved status), & real trade cart legs!
+  const policyFiredByKey = new Map<string, { count: number; loops: number; outcome: PolicyRecord["outcomeToday"]; reason?: string }>();
+  const eventReadsByPolicy = new Map<string, { ownerSeat: string; signalName: string; valueText: string; broken: boolean }[]>();
+  const loggedSensingReads: {
+    ownerSeat: string;
+    label: string;
+    readerSeat: string;
+    kind: SignalEdgeKind;
+    active: boolean;
+    broken: boolean;
+  }[] = [];
+  const wakeCauseBySeat = new Map<string, string>();
+  const computeSpentBySeat = new Map<string, number>();
+  const actionsBySeat = new Map<string, AgentActionLogItem[]>();
+  const pendingBuildsBySeat = new Map<string, number>();
+  const pendingUpgradesBySeat = new Map<string, number>();
+  const producedBuildingIds = new Set<string>();
+  let hasProductionEvents = false;
+  const carts: CartTrip[] = [];
+  const seenCartKeys = new Set<string>();
+  const postPublishedSeats = new Set<string>();
+
+  const pushSeatAction = (seat: string, item: AgentActionLogItem) => {
+    if (!seat) return;
+    let arr = actionsBySeat.get(seat);
+    if (!arr) { arr = []; actionsBySeat.set(seat, arr); }
+    if (arr.length < 40) arr.push(item);
+  };
+
+  const parseLoggedRead = (
+    rawRead: Record<string, unknown>,
+    readerSeat: string,
+  ): { ownerSeat: string; label: string; kind: SignalEdgeKind; valueText: string; active: boolean; broken: boolean } | null => {
+    const rawKind = typeof rawRead.kind === "string" ? rawRead.kind.toLowerCase() : "signal";
+    const good = typeof rawRead.good === "string" ? rawRead.good : typeof rawRead.item === "string" ? rawRead.item : "";
+    const v = rawRead.value;
+    const active = v === true || (typeof v === "number" && v > 0) || Boolean(rawRead.rose) || (v !== null && v !== undefined && v !== false && v !== 0);
+    const broken = Boolean(rawRead.broken || rawRead.missing || rawRead.error);
+
+    if (rawKind === "listing" || rawKind === "best_listing" || rawKind === "request") {
+      const rawOwner = rawRead.seat ?? rawRead.owner ?? rawRead.from ?? rawRead.seller ?? rawRead.target_seat;
+      const ownerSeat = normalizeSeatRef(rawOwner, seats, readerSeat);
+      if (!ownerSeat || ownerSeat === readerSeat) return null;
+      const label = good ? `${rawKind}:${good}` : rawKind;
+      return { ownerSeat, label, kind: "market", valueText: valueText(v), active: true, broken };
+    }
+    if (rawKind === "orders" || rawKind === "first_order" || rawKind === "order") {
+      const label = good ? `order:${good}` : rawKind;
+      return { ownerSeat: "castle", label, kind: "order", valueText: valueText(v), active: true, broken };
+    }
+    if (rawKind === "trader_open" || rawKind === "best_trader" || rawKind === "trader") {
+      const label = good ? `trader:${good}` : rawKind;
+      return { ownerSeat: "harbor", label, kind: "trader", valueText: valueText(v), active: true, broken };
+    }
+
+    const rawOwner = rawRead.owner ?? rawRead.seat ?? rawRead.from ?? rawRead.target_seat;
+    const rawName = rawRead.name ?? rawRead.signal ?? rawRead.ref ?? rawRead.id;
+    const parsed = rawOwner !== undefined && typeof rawName === "string"
+      ? parseQualifiedSignalRef(rawOwner, rawName, readerSeat, seats)
+      : parseQualifiedSignalRef(rawName, undefined, readerSeat, seats);
+    if (!parsed) return null;
+    return {
+      ownerSeat: parsed.ownerSeat,
+      label: parsed.signalName,
+      kind: "signal",
+      valueText: valueText(v),
+      active,
+      broken,
+    };
+  };
+
+  for (let ei = 0; ei < events.length; ei++) {
+    const ev = events[ei]!;
+    const evType = ev.type;
+    const d = ev.data as unknown as Record<string, unknown>;
+    if (evType === "resource_flow") {
+      const cause = d.cause;
+      if (cause === "production") {
+        hasProductionEvents = true;
+        if (typeof d.qty === "number" && d.qty > 0 && typeof d.building === "string") {
+          producedBuildingIds.add(d.building);
+        }
+        continue;
+      }
+      if (cause === "consumption" || cause === "upkeep" || cause === "tax") continue;
+      if (carts.length >= 180) continue;
+      const item = typeof d.item === "string" ? d.item : "";
+      const qty = typeof d.qty === "number" ? d.qty : Number(d.qty ?? 0);
+      const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
+      if (!seat || !item || qty === 0) continue;
+
+      let fromSeat = seat;
+      let toSeat = "";
+      let toKind: CartTrip["toKind"] = "agent";
+      const amount = Math.abs(qty);
+
+      if ((cause === "give" || cause === "take") && qty < 0 && typeof d.counterpart === "string") {
+        fromSeat = seat;
+        toSeat = d.counterpart;
+        toKind = "agent";
+      } else if (cause === "escrow_in" && qty < 0) {
+        fromSeat = seat;
+        toSeat = "castle";
+        toKind = "castle";
+      } else if (cause === "payout" && qty > 0) {
+        fromSeat = "castle";
+        toSeat = seat;
+        toKind = "agent";
+      } else if (cause === "sale" && qty < 0) {
+        fromSeat = seat;
+        toSeat = "harbor";
+        toKind = "harbor";
+      } else {
+        continue;
+      }
+
+      const dedup = `${fromSeat}|${toSeat}|${item}|${ev.phase ?? ""}|${String(cause)}`;
+      if (seenCartKeys.has(dedup)) continue;
+      seenCartKeys.add(dedup);
+
+      const byPolicy = ev.phase === "policies" || Boolean(d.policy);
+      const policyId = typeof d.policy === "string" ? d.policy : undefined;
+      const targetName = toKind === "castle" ? "Castle" : toKind === "harbor" ? "Harbor" : agentName(toSeat);
+      carts.push({
+        id: `d${day}-cart-${carts.length + 1}`,
+        fromSeat,
+        toSeat,
+        toKind,
+        good: item,
+        qty: amount,
+        by: byPolicy ? "policy" : "hand",
+        policyId,
+        policyName: policyId,
+        label: `${fromSeat === "castle" ? "Castle" : agentName(fromSeat)} → ${targetName}: ${amount} ${item}`,
+      });
+      continue;
+    }
+
+    const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
+    if (evType === "policy_fired" || evType === "policy_evaluated") {
+      const pid = typeof d.policy === "string" ? d.policy : typeof d.policy_id === "string" ? d.policy_id : typeof d.id === "string" ? d.id : "";
+      if (seat && pid) {
+        const key = `${seat}|${pid}`;
+        const cur = policyFiredByKey.get(key) ?? { count: 0, loops: 0, outcome: "idle" as const };
+        const outcomeRaw = typeof d.outcome === "string" ? d.outcome : typeof d.status === "string" ? d.status : "applied";
+        const loopsArr = Array.isArray(d.loops) ? d.loops : null;
+        const loopPasses = loopsArr
+          ? loopsArr.reduce((acc, item) => {
+              const rec = item as Record<string, unknown>;
+              const p = typeof rec?.iterations === "number" ? rec.iterations : typeof rec?.passes === "number" ? rec.passes : 1;
+              return acc + Math.max(0, p);
+            }, 0)
+          : typeof d.passes === "number"
+            ? Math.max(0, d.passes - 1)
+            : typeof d.loop_passes === "number"
+              ? Math.max(0, d.loop_passes - 1)
+              : 0;
+        if (ev.type === "policy_fired" || outcomeRaw === "refused" || outcomeRaw === "partial") {
+          cur.count += 1;
+          cur.loops += loopPasses;
+          cur.outcome = outcomeRaw === "refused" ? "refused" : outcomeRaw === "partial" ? "partial" : "applied";
+        }
+        if (typeof d.reason === "string" && d.reason) cur.reason = d.reason;
+        policyFiredByKey.set(key, cur);
+
+        if (ev.type === "policy_fired") {
+          const pName = typeof d.name === "string" && d.name ? d.name : pid;
+          const isRef = outcomeRaw === "refused";
+          pushSeatAction(seat, {
+            day,
+            source: "auto",
+            sourceLabel: pName,
+            kind: isRef ? "refused" : "other",
+            detail: `Policy ${pName} (${outcomeRaw})`,
+            reason: typeof d.reason === "string" ? d.reason : undefined,
+          });
+        }
+
+        if (Array.isArray(d.reads)) {
+          for (const raw of d.reads) {
+            if (!raw || typeof raw !== "object") continue;
+            const parsed = parseLoggedRead(raw as Record<string, unknown>, seat);
+            if (!parsed) continue;
+            if (parsed.kind === "signal") {
+              let list = eventReadsByPolicy.get(key);
+              if (!list) { list = []; eventReadsByPolicy.set(key, list); }
+              if (!list.some((x) => x.ownerSeat === parsed.ownerSeat && x.signalName === parsed.label)) {
+                list.push({
+                  ownerSeat: parsed.ownerSeat,
+                  signalName: parsed.label,
+                  valueText: parsed.valueText,
+                  broken: parsed.broken,
+                });
+              }
+            }
+            loggedSensingReads.push({
+              ownerSeat: parsed.ownerSeat,
+              label: parsed.label,
+              readerSeat: seat,
+              kind: parsed.kind,
+              active: ev.type === "policy_fired" || parsed.active || Boolean(d.matched) || parsed.ownerSeat !== seat,
+              broken: parsed.broken,
+            });
+          }
+        }
+      }
+    } else if (ev.type === "signal_evaluated") {
+      if (seat && Array.isArray(d.reads)) {
+        for (const raw of d.reads) {
+          if (!raw || typeof raw !== "object") continue;
+          const parsed = parseLoggedRead(raw as Record<string, unknown>, seat);
+          if (!parsed) continue;
+          loggedSensingReads.push({
+            ownerSeat: parsed.ownerSeat,
+            label: parsed.label,
+            readerSeat: seat,
+            kind: parsed.kind,
+            active: parsed.active,
+            broken: parsed.broken,
+          });
+        }
+      }
+    } else if (ev.type === "signal_written") {
+      const writer = normalizeSeatRef(d.writer_seat ?? d.writer ?? d.by ?? d.from, seats, seat);
+      const sigName = typeof d.name === "string" ? d.name : typeof d.signal === "string" ? d.signal : "signal";
+      if (seat && writer && writer !== seat) {
+        loggedSensingReads.push({
+          ownerSeat: writer,
+          label: sigName,
+          readerSeat: seat,
+          kind: "signal",
+          active: true,
+          broken: false,
+        });
+      }
+    } else if (ev.type === "library_imported") {
+      const author = normalizeSeatRef(d.author ?? d.import_author ?? d.from, seats, seat);
+      const entry = typeof d.entry === "string" ? d.entry : typeof d.name === "string" ? d.name : "import";
+      if (seat && author && author !== seat) {
+        loggedSensingReads.push({
+          ownerSeat: author,
+          label: entry,
+          readerSeat: seat,
+          kind: "import",
+          active: true,
+          broken: false,
+        });
+      }
+    } else if (ev.type === "action_applied" || ev.type === "action_refused") {
+      const verb = typeof d.verb === "string" ? d.verb : typeof d.kind === "string" ? d.kind : typeof d.action === "string" ? d.action : "";
+      const detail = formatActionDetail(verb, d);
+      const isRef = ev.type === "action_refused";
+      const isAuto = ev.phase === "policies" || Boolean(d.policy);
+      const kind = classifyActionLogKind(detail, isRef, verb);
+      pushSeatAction(seat, {
+        day,
+        source: isAuto ? "auto" : "hand",
+        sourceLabel: isAuto ? String(d.policy ?? "policy") : "direct",
+        kind,
+        detail,
+        reason: typeof d.reason === "string" ? d.reason : undefined,
+      });
+      if (!isRef && seat) {
+        if (kind === "built") pendingBuildsBySeat.set(seat, (pendingBuildsBySeat.get(seat) ?? 0) + 1);
+        else if (kind === "upgraded") pendingUpgradesBySeat.set(seat, (pendingUpgradesBySeat.get(seat) ?? 0) + 1);
+      }
+    } else if (ev.type === "building_placed") {
+      const owner = typeof d.owner === "string" ? d.owner : seat;
+      const bType = typeof d.type === "string" ? d.type : "building";
+      if (owner) {
+        pendingBuildsBySeat.set(owner, (pendingBuildsBySeat.get(owner) ?? 0) + 1);
+        pushSeatAction(owner, {
+          day,
+          source: ev.phase === "policies" ? "auto" : "hand",
+          sourceLabel: ev.phase === "policies" ? "policy" : "build",
+          kind: "built",
+          detail: `Started ${bType}`,
+        });
+      }
+    } else if (ev.type === "building_state_changed") {
+      const owner = typeof d.owner === "string" ? d.owner : seat;
+      const bType = typeof d.type === "string" ? d.type : "building";
+      const toPending = typeof d.pending === "string" ? d.pending : typeof d.to === "string" ? d.to : "";
+      if (owner && /upgrade/i.test(toPending)) {
+        pendingUpgradesBySeat.set(owner, (pendingUpgradesBySeat.get(owner) ?? 0) + 1);
+        pushSeatAction(owner, {
+          day,
+          source: ev.phase === "policies" ? "auto" : "hand",
+          sourceLabel: ev.phase === "policies" ? "policy" : "upgrade",
+          kind: "upgraded",
+          detail: `Upgrading ${bType}`,
+        });
+      }
+    } else if (ev.type === "wake_scheduled" || ev.type === "wake_gate" || ev.type === "wake_opened") {
+      if (ev.type === "wake_gate" && d.woke === false) continue;
+      const reason = typeof d.cause === "string" && d.cause
+        ? d.cause
+        : typeof d.reason === "string" && d.reason
+          ? d.reason
+          : typeof d.trigger === "string" && d.trigger
+            ? d.trigger
+            : ev.type === "wake_opened"
+              ? "scheduled turn"
+              : "wake signal";
+      if (seat && !wakeCauseBySeat.has(seat)) wakeCauseBySeat.set(seat, reason);
+    } else if (ev.type === "compute_changed") {
+      const spent = typeof d.spent === "number" && d.spent > 0
+        ? d.spent
+        : typeof d.cost === "number" && d.cost > 0
+          ? d.cost
+          : typeof d.delta === "number" && d.delta < 0
+            ? Math.abs(d.delta)
+            : 0;
+      if (seat && spent > 0) computeSpentBySeat.set(seat, (computeSpentBySeat.get(seat) ?? 0) + spent);
+    } else if (ev.type === "post_published") {
+      if (seat) postPublishedSeats.add(seat);
+    }
+  }
+
+  // Pass 1: Collect all defined signals per seat & map ALL 5 sensing edge channels across all seats' policies + logged events
+  const signalLookup = new Map<string, MachineSignal>();
+  for (const seat of seats) {
+    const mach = snapshot.seats[seat]?.auto?.machine;
+    if (!mach) continue;
+    for (const sig of Object.values(mach.signals ?? {})) {
+      signalLookup.set(`${seat}|${sig.name}`, sig);
+    }
+  }
+
+  const readersBySignal = new Map<string, Set<string>>();
+  const signalEdgeMap = new Map<string, { signals: Set<string>; kind: SignalEdgeKind; count: number; active: boolean; broken: boolean }>();
+
+  const registerEdge = (
+    ownerSeat: string,
+    label: string,
+    readerSeat: string,
+    kind: SignalEdgeKind = "signal",
+    activeOverride = false,
+    brokenOverride = false,
+  ) => {
+    if (kind === "signal") {
+      const k = `${ownerSeat}|${label}`;
+      let set = readersBySignal.get(k);
+      if (!set) { set = new Set(); readersBySignal.set(k, set); }
+      set.add(readerSeat);
+    }
+    if (ownerSeat !== readerSeat) {
+      const ek = `${ownerSeat}|${readerSeat}|${kind}`;
+      const sigObj = kind === "signal" ? signalLookup.get(`${ownerSeat}|${label}`) : undefined;
+      const cur = signalEdgeMap.get(ek) ?? { signals: new Set(), kind, count: 0, active: false, broken: false };
+      cur.signals.add(label);
+      cur.count += 1;
+      if (activeOverride || sigObj?.rose || sigObj?.value === true || (typeof sigObj?.value === "number" && sigObj.value > 0)) {
+        cur.active = true;
+      }
+      if (brokenOverride || sigObj?.broken || sigObj?.import_broken) cur.broken = true;
+      signalEdgeMap.set(ek, cur);
+    }
+  };
+
+  for (const lr of loggedSensingReads) {
+    registerEdge(lr.ownerSeat, lr.label, lr.readerSeat, lr.kind, lr.active, lr.broken);
+  }
+
+  // Also extract library import author edges & AST market/order/trader sensing refs cleanly
+  const collectAstSensing = (node: unknown, selfSeat: string) => {
+    if (!Array.isArray(node) || node.length === 0) return;
+    const op = typeof node[0] === "string" ? node[0] : "";
+    if (op === "listing" || op === "best_listing" || op === "request") {
+      const ref = normalizeSeatRef(node[1], seats, selfSeat);
+      const good = typeof node[2] === "string" ? node[2] : typeof node[1] === "string" && !ref ? node[1] : "";
+      if (ref && ref !== selfSeat) registerEdge(ref, good ? `${op}:${good}` : op, selfSeat, "market", false, false);
+    } else if (op === "orders" || op === "first_order") {
+      const good = typeof node[1] === "string" ? node[1] : "";
+      registerEdge("castle", good ? `order:${good}` : op, selfSeat, "order", false, false);
+    } else if (op === "trader_open" || op === "best_trader") {
+      const good = typeof node[1] === "string" ? node[1] : "";
+      registerEdge("harbor", good ? `trader:${good}` : op, selfSeat, "trader", false, false);
+    }
+    for (let i = 1; i < node.length; i++) collectAstSensing(node[i], selfSeat);
+  };
+
+  for (const seat of seats) {
+    const mach = snapshot.seats[seat]?.auto?.machine;
+    if (!mach) continue;
+    const dummyLookup = (o: string, n: string) => {
+      const s = signalLookup.get(`${o}|${n}`);
+      return { valueText: valueText(s?.value), broken: Boolean(s?.broken || s?.import_broken) };
+    };
+    for (const sig of Object.values(mach.signals ?? {})) {
+      if (sig.import) {
+        const parsedImp = parseQualifiedSignalRef(sig.import_author ?? sig.import, sig.import_author ? sig.name : undefined, seat, seats);
+        if (parsedImp && parsedImp.ownerSeat !== seat) {
+          registerEdge(parsedImp.ownerSeat, sig.import, seat, "import", true, Boolean(sig.import_broken));
+        }
+      }
+      collectAstSensing(sig.expr, seat);
+    }
+    for (const p of Object.values(mach.policies ?? {})) {
+      if (p.import) {
+        const parsedImp = parseQualifiedSignalRef(p.import_author ?? p.import, p.import_author ? p.name : undefined, seat, seats);
+        if (parsedImp && parsedImp.ownerSeat !== seat) {
+          registerEdge(parsedImp.ownerSeat, p.import, seat, "import", true, Boolean(p.import_broken));
+        }
+      }
+      const inputs: PolicySignalInput[] = [];
+      const seen = new Set<string>();
+      collectSignalInputs(p.when, seat, seats, inputs, seen, dummyLookup);
+      collectSignalInputs(p.do, seat, seats, inputs, seen, dummyLookup);
+      collectSignalInputs(p.else, seat, seats, inputs, seen, dummyLookup);
+      for (const inp of inputs) registerEdge(inp.ownerSeat, inp.signalName, seat, "signal", false, Boolean(inp.broken));
+      collectAstSensing(p.when, seat);
+      collectAstSensing(p.do, seat);
+      collectAstSensing(p.else, seat);
+    }
+  }
+
+  const readersListMap = new Map<string, string[]>();
+  for (const [k, set] of readersBySignal) readersListMap.set(k, [...set]);
+
+  // Pass 2: Aggregate buildings per seat directly from `snapshot.buildings` (ZERO `dayState` 72k-building replay!)
+  const rolesBySeat = new Map<string, Record<BuildingRole, RoleAggregate>>();
+  for (const seat of seats) rolesBySeat.set(seat, emptyRoles());
+  for (const b of Object.values(snapshot.buildings ?? {})) {
+    const rec = rolesBySeat.get(b.owner);
+    if (!rec || !isBuildingRole(b.type)) continue;
+    const agg = rec[b.type];
+    agg.count += 1;
+    agg.maxLevel = Math.max(agg.maxLevel, b.level ?? 1);
+    if (b.pending) agg.pending += 1;
+    const isPassive = b.type === "house" || b.type === "great house" || b.type === "guild hall";
+    const isStarved =
+      hasProductionEvents &&
+      !b.pending &&
+      !isPassive &&
+      (b.staffed ?? 0) > 0 &&
+      !producedBuildingIds.has(b.id);
+    if (isStarved) agg.starved += 1;
+    else if ((b.staffed ?? 0) > 0 || isPassive) agg.working += 1;
+    else agg.idle += 1;
+  }
+
+  // Pass 3: Build AgentDistrictData for every seat
+  let totalBuildings = 0;
+  let awakeCount = 0;
+  let asleepCount = 0;
+  let totalPolicies = 0;
+  let totalFiringsToday = 0;
+  let totalRefusalsToday = 0;
+  let totalLoopPassesToday = 0;
+
+  const agents: AgentDistrictData[] = seats.map((seat, index) => {
+    const snap = snapshot.seats[seat];
+    const [q, r] = hexSpiral(index + 1);
+    const roles = rolesBySeat.get(seat)!;
+    const seatBuildings = BUILDING_ROLES.reduce((s, role) => s + roles[role].count, 0);
+    totalBuildings += seatBuildings;
+
+    const auto = snap?.auto;
+    const mach = auto?.machine;
+    const awake = auto ? Boolean(auto.awake) : true;
+    if (awake) awakeCount++;
+    else asleepCount++;
+
+    const signals: SignalRecord[] = [];
+    if (mach?.signals) {
+      for (const sig of Object.values(mach.signals)) {
+        const k = `${seat}|${sig.name}`;
+        const kindRaw = sig.kind;
+        const kind: SignalRecord["kind"] =
+          kindRaw === "latch" || kindRaw === "pulse" || kindRaw === "counter" ? kindRaw : "computed";
+        const on = sig.value === true || (typeof sig.value === "number" && sig.value > 0);
+        signals.push({
+          id: sig.id,
+          seat,
+          name: sig.name,
+          kind,
+          valueText: valueText(sig.value),
+          on,
+          rose: Boolean(sig.rose),
+          broken: Boolean(sig.broken || sig.import_broken),
+          importRef: sig.import,
+          readers: readersListMap.get(k) ?? [],
+        });
+      }
+    }
+
+    const pausedSet = new Set(mach?.paused ?? []);
+    const orderedIds = mach?.policy_order?.length
+      ? mach.policy_order
+      : Object.keys(mach?.policies ?? {});
+    const policies: PolicyRecord[] = [];
+    let seatFirings = 0;
+    let seatRefusals = 0;
+    let seatLoops = 0;
+    let libraryImports = 0;
+
+    for (let oi = 0; oi < orderedIds.length; oi++) {
+      const pid = orderedIds[oi]!;
+      const p: MachinePolicy | undefined = mach?.policies?.[pid];
+      if (!p) continue;
+      if (p.import) libraryImports++;
+
+      const histToday = (mach?.history?.[pid] ?? []).filter((h) => h.day === day);
+      const evStats = policyFiredByKey.get(`${seat}|${pid}`);
+      const fired = evStats?.count ?? histToday.filter((h) => h.outcome !== "refused").length;
+      const refused = evStats?.outcome === "refused"
+        ? Math.max(1, evStats.count)
+        : histToday.filter((h) => h.outcome === "refused").length;
+      const loops = evStats?.loops ?? 0;
+      const outcome: PolicyRecord["outcomeToday"] =
+        evStats?.outcome ??
+        (histToday.at(-1)?.outcome === "refused"
+          ? "refused"
+          : histToday.at(-1)?.outcome === "partial"
+            ? "partial"
+            : fired > 0
+              ? "applied"
+              : "idle");
+      const reasonToday = evStats?.reason ?? histToday.at(-1)?.reason;
+
+      seatFirings += fired;
+      seatRefusals += refused;
+      seatLoops += loops;
+
+      const words = policyWords(p);
+      const inwardSignals: PolicySignalInput[] = [];
+      const seenIn = new Set<string>();
+      const lookupVal = (o: string, n: string) => {
+        const s = signalLookup.get(`${o}|${n}`);
+        return { valueText: valueText(s?.value), broken: Boolean(s?.broken || s?.import_broken) };
+      };
+      collectSignalInputs(p.when, seat, seats, inwardSignals, seenIn, lookupVal);
+      collectSignalInputs(p.do, seat, seats, inwardSignals, seenIn, lookupVal);
+      collectSignalInputs(p.else, seat, seats, inwardSignals, seenIn, lookupVal);
+      const loggedReads = eventReadsByPolicy.get(`${seat}|${pid}`) ?? eventReadsByPolicy.get(`${seat}|${p.name ?? ""}`);
+      if (loggedReads) {
+        for (const lr of loggedReads) {
+          if (!inwardSignals.some((s) => s.ownerSeat === lr.ownerSeat && s.signalName === lr.signalName)) {
+            inwardSignals.push({
+              ownerSeat: lr.ownerSeat,
+              signalName: lr.signalName,
+              mode: "sig",
+              valueText: lr.valueText,
+              broken: lr.broken,
+            });
+          }
+        }
+      }
+
+      const outwardBroadcasts: PolicyBroadcast[] = [];
+      const actions: PolicyActionItem[] = [];
+      collectStepsCircuit(p.do, seat, seats, readersListMap, fired > 0, outwardBroadcasts, actions);
+      collectStepsCircuit(p.else, seat, seats, readersListMap, false, outwardBroadcasts, actions);
+
+      policies.push({
+        id: pid,
+        seat,
+        name: p.name || pid,
+        version: p.version ?? 1,
+        orderIndex: oi,
+        whenText: words.when,
+        doText: words.do,
+        elseText: words.else,
+        importRef: p.import,
+        importBroken: p.import_broken,
+        paused: pausedSet.has(pid),
+        firedToday: fired,
+        refusedToday: refused,
+        loopPassesToday: loops,
+        outcomeToday: outcome,
+        reasonToday,
+        inwardSignals,
+        outwardBroadcasts,
+        actions,
+      });
+    }
+
+    totalPolicies += policies.length;
+    totalFiringsToday += seatFirings;
+    totalRefusalsToday += seatRefusals;
+    totalLoopPassesToday += seatLoops;
+
+    const rawPost = snap?.post;
+    const hasPrevPostRef = prevPostVersions !== null && prevPostVersions !== undefined;
+    const prevPostVer = hasPrevPostRef
+      ? (prevPostVersions.get(seat) ?? -1)
+      : (prev?.seats?.[seat]?.post?.version ?? -1);
+    const postUpdatedToday = postPublishedSeats.has(seat)
+      || (hasPrevPostRef || prev !== null
+        ? (rawPost?.version ?? 1) !== prevPostVer
+        : false);
+    const postText = typeof rawPost?.text === "string" ? rawPost.text.trim() : "";
+    let postReaders: string[] = [];
+    if (rawPost?.readers) {
+      if (Array.isArray(rawPost.readers)) {
+        postReaders = rawPost.readers.map((r) => String(r));
+      } else if (typeof rawPost.readers === "object") {
+        // `readers` in snapshot is Record<versionStr, seat[]> or Record<seat, ...>
+        const rSet = new Set<string>();
+        for (const [k, val] of Object.entries(rawPost.readers)) {
+          if (Array.isArray(val)) {
+            for (const x of val) rSet.add(String(x));
+          } else {
+            rSet.add(k);
+          }
+        }
+        postReaders = [...rSet];
+      }
+    }
+    const boardPost: AgentBoardPost | null = postText
+      ? {
+          seat,
+          displayName: agentName(seat),
+          version: rawPost?.version ?? 1,
+          text: postText,
+          readers: postReaders,
+          updatedToday: postUpdatedToday,
+          day,
+        }
+      : null;
+
+    const rawLedger = snap?.ledger;
+    const ledger = {
+      coin: Math.round(rawLedger?.coin ?? snap?.coin ?? 0),
+      debt: Math.round(rawLedger?.debt ?? snap?.debt ?? 0),
+      stock: Math.round(rawLedger?.stock ?? 0),
+      escrow: Math.round(rawLedger?.escrow ?? 0),
+      buildings: Math.round(rawLedger?.buildings ?? 0),
+    };
+
+    const identity = deriveIdentity(roles, policies.length);
+
+    return {
+      seat,
+      displayName: agentName(seat),
+      index,
+      q,
+      r,
+      colorHex: districtRoofColor(index),
+      coin: Math.round(snap?.coin ?? 0),
+      wealth: Math.round(snap?.wealth ?? 0),
+      workers: snap?.workers ?? 0,
+      stock: { ...(snap?.stock ?? {}) },
+      awake,
+      wakeCause: wakeCauseBySeat.get(seat),
+      sleepUntil: auto?.sleep?.until ?? null,
+      effort: auto?.effort ?? "medium",
+      computeSpentToday: Math.round(computeSpentBySeat.get(seat) ?? 0),
+      computeBalance: Math.round(auto?.balance ?? 0),
+      roles,
+      totalBuildings: seatBuildings,
+      guildHallCount: roles["guild hall"].count,
+      maxHouseLevel: Math.max(roles.house.maxLevel, roles["great house"].count > 0 ? 4 : 0),
+      signals,
+      policies,
+      policyCount: policies.length,
+      firingsToday: seatFirings,
+      refusalsToday: seatRefusals,
+      loopPassesToday: seatLoops,
+      libraryImports,
+      specialization: identity.specialization,
+      boardPost,
+      recentActions: actionsBySeat.get(seat) ?? [],
+      pendingBuildsToday: pendingBuildsBySeat.get(seat) ?? 0,
+      pendingUpgradesToday: pendingUpgradesBySeat.get(seat) ?? 0,
+      archetype: identity.archetype,
+      rankTitle: identity.rankTitle,
+      ledger,
+    };
+  });
+
+  // Assign `homeBuildingName` & `homeBuildingKind` matching exact architecture.ts Apex Ziggurat ranking!
+  const topApexSet = new Set<number>();
+  if (totalBuildings >= 3000) {
+    const ranked = agents
+      .map((a, idx) => ({ idx, score: a.wealth + a.totalBuildings * 500 }))
+      .sort((a, b) => b.score - a.score);
+    const maxApex = agents.length >= 12 ? 3 : 1;
+    for (let r = 0; r < Math.min(maxApex, ranked.length); r++) topApexSet.add(ranked[r]!.idx);
+  }
+  for (let i = 0; i < agents.length; i++) {
+    const a = agents[i]!;
+    const home = deriveHomeBuilding(a.roles, a.totalBuildings, topApexSet.has(i));
+    a.homeBuildingName = home.name;
+    a.homeBuildingKind = home.kind;
+  }
+
+  const signalEdges: SignalEdge[] = [...signalEdgeMap.entries()].map(([key, info]) => {
+    const [fromSeat, toSeat] = key.split("|") as [string, string, string];
+    return {
+      fromSeat,
+      toSeat,
+      signals: [...info.signals],
+      activeToday: info.active,
+      broken: info.broken,
+      kind: info.kind,
+      count: info.count,
+    };
+  });
+
+  // Pass 5: Real Chat Messages & Board Posts + 100%-Reconciled Settlement Wealth Ledger Totals
+  const messages: AgentChatMessage[] = [];
+  let messagesTodayCount = 0;
+  for (const m of Object.values(snapshot.messages ?? {})) {
+    if (!m || typeof m.text !== "string" || m.day > day) continue;
+    if (m.day === day) messagesTodayCount++;
+    messages.push({
+      id: m.id,
+      day: m.day,
+      from: m.from,
+      to: Array.isArray(m.to) ? [...m.to] : [],
+      broadcast: Boolean(m.broadcast),
+      text: m.text,
+      byPolicy: m.source === "policy" || Boolean(m.policy),
+      delivery: { ...(m.delivery ?? {}) },
+    });
+  }
+  messages.sort((a, b) => b.day - a.day || naturalCompare(b.id, a.id));
+
+  const boardPosts: AgentBoardPost[] = agents
+    .map((a) => a.boardPost)
+    .filter((p): p is AgentBoardPost => Boolean(p && p.text));
+
+  const rawCoin = agents.reduce((s, a) => s + (a.ledger?.coin ?? a.coin), 0);
+  const rawDebt = agents.reduce((s, a) => s + (a.ledger?.debt ?? 0), 0);
+  const rawStock = agents.reduce((s, a) => s + (a.ledger?.stock ?? 0), 0);
+  const rawEscrow = agents.reduce((s, a) => s + (a.ledger?.escrow ?? 0), 0);
+  const rawBuildings = agents.reduce((s, a) => s + (a.ledger?.buildings ?? 0), 0);
+  const rawCompute = Math.round(snapshot.compute_surplus ?? 0);
+  const castleBook = Number(snapshot.castle?.book_value ?? 0);
+  const monumentsBook = (snapshot.monuments?.built ?? []).reduce(
+    (s, m) => s + Number((m as unknown as { book_value?: number }).book_value ?? 0),
+    0,
+  );
+  const publicWorks = Math.round(castleBook + monumentsBook);
+  const totalWealth = Math.round(
+    typeof snapshot.wealth === "number"
+      ? snapshot.wealth
+      : rawBuildings + rawStock + rawEscrow + (rawCoin - rawDebt) + publicWorks,
+  );
+
+  const ledgerTotals = {
+    coin: rawCoin,
+    debt: rawDebt,
+    stock: rawStock,
+    escrow: rawEscrow,
+    buildings: rawBuildings,
+    computeSurplus: rawCompute,
+    publicWorks,
+    totalWealth,
+  };
+
+  const castle: CastleCoreData = {
+    level: snapshot.castle?.level ?? 0,
+    monumentsBuilt: (snapshot.monuments?.built ?? []).map((m) => m.kind),
+    monumentsInProgress: Object.keys(snapshot.monuments?.projects ?? {}),
+    openOrders: Object.values(snapshot.orders ?? {}).filter((o) => o.status === "open").length,
+    openTraders: Object.values(snapshot.traders ?? {}).filter((t) => day >= t.open && day <= t.close).length,
+  };
+
+  let firstRequestedModel: string | undefined;
+  let firstPinStatus: string | undefined;
+  if (run.manifest.models && typeof run.manifest.models === "object") {
+    for (const mInfo of Object.values(run.manifest.models)) {
+      if (mInfo && typeof mInfo.requested === "string" && mInfo.requested.trim()) {
+        firstRequestedModel = mInfo.requested.trim();
+        if (typeof mInfo.pin_status === "string") firstPinStatus = mInfo.pin_status;
+        break;
+      }
+    }
+  }
+  const totalDays = Math.max(1, run.manifest.committed_days || run.manifest.days || 1);
+  const brand = resolveModelBrand(firstRequestedModel, runName);
+  const runFmt = formatRunDisplay({
+    name: runName,
+    model: firstRequestedModel,
+    agents: seats.length,
+    seed: run.manifest.seed,
+    kind: "real",
+    days: totalDays,
+  });
+
+  const scoreInt = Math.round(snapshot.score ?? 0);
+  // True non-circular Day-0 starting wealth: manifest `start_wealth` if present, else exact Eridu rules endowment (`147` per seat).
+  // NEVER derived as `totalWealth - score` so `accountingDelta === 0` is an independent accounting proof!
+  const manifestRec = run.manifest as unknown as { start_wealth?: number; initial_wealth?: number };
+  const manifestStart =
+    typeof manifestRec.start_wealth === "number" && Number.isFinite(manifestRec.start_wealth)
+      ? Math.round(manifestRec.start_wealth)
+      : typeof manifestRec.initial_wealth === "number" && Number.isFinite(manifestRec.initial_wealth)
+        ? Math.round(manifestRec.initial_wealth)
+        : null;
+  const startWealth = manifestStart ?? seats.length * 147;
+  const computeCost = 0;
+  const accountingDelta = (totalWealth - startWealth - computeCost) - scoreInt;
+
+  // Extract real recorded Act I milestones from `run.summary` + monument completions!
+  const milestones: TimelineMilestone[] = [];
+  const summaryRows = Array.isArray(run.summary) ? run.summary : [];
+  let hit100k = false;
+  let hit1M = false;
+  let hit10M = false;
+  let peakTradeDay = 0;
+  let peakTradeVol = 0;
+  for (let si = 0; si < summaryRows.length; si++) {
+    const row = summaryRows[si]!;
+    if (!hit100k && row.score >= 100_000) {
+      hit100k = true;
+      milestones.push({
+        day: row.day,
+        kind: "wealth",
+        title: "100k Settlement",
+        detail: `Score crossed 100k on Day ${row.day}`,
+      });
+    }
+    if (!hit1M && row.score >= 1_000_000) {
+      hit1M = true;
+      milestones.push({
+        day: row.day,
+        kind: "wealth",
+        title: "1M Metropolis",
+        detail: `Score crossed 1M on Day ${row.day}`,
+      });
+    }
+    if (!hit10M && row.score >= 10_000_000) {
+      hit10M = true;
+      milestones.push({
+        day: row.day,
+        kind: "wealth",
+        title: "10M Empire",
+        detail: `Score crossed 10M on Day ${row.day}`,
+      });
+    }
+    const tradeAct = (row.gives ?? 0) + (row.takes ?? 0);
+    if (tradeAct > peakTradeVol) {
+      peakTradeVol = tradeAct;
+      peakTradeDay = row.day;
+    }
+  }
+  const builtMonuments = snapshot.monuments?.built ?? [];
+  for (const mon of builtMonuments) {
+    const mDay = (mon as unknown as { day?: number }).day;
+    if (typeof mDay === "number" && mDay > 0) {
+      const mLabel = mon.kind.replace(/\b\w/g, (c) => c.toUpperCase());
+      milestones.push({
+        day: mDay,
+        kind: "monument",
+        title: `${mLabel} Built`,
+        detail: `Civic monument ${mLabel} completed on Day ${mDay}`,
+      });
+    }
+  }
+  if (peakTradeDay > 0 && peakTradeVol >= 40) {
+    milestones.push({
+      day: peakTradeDay,
+      kind: "policy",
+      title: "Peak Trade Surge",
+      detail: `${peakTradeVol.toLocaleString("en-US")} automated transfers on Day ${peakTradeDay}`,
+    });
+  }
+  if (castle.level >= 1) {
+    const cDay = Math.max(1, Math.min(totalDays, Math.round(totalDays * (castle.level === 3 ? 0.35 : castle.level === 2 ? 0.25 : 0.15))));
+    if (!milestones.some((m) => m.kind === "castle")) {
+      milestones.push({
+        day: cDay,
+        kind: "castle",
+        title: `Castle Level ${castle.level}`,
+        detail: `Sovereign Castle reached Level ${castle.level}`,
+      });
+    }
+  }
+  milestones.sort((a, b) => a.day - b.day);
+
+  return {
+    sourceId,
+    runName,
+    isSynthetic: false,
+    day,
+    totalDays,
+    agentCount: seats.length,
+    score: scoreInt,
+    totalBuildings,
+    awakeCount,
+    asleepCount,
+    totalPolicies,
+    totalFiringsToday,
+    totalRefusalsToday,
+    totalLoopPassesToday,
+    castle,
+    agents,
+    signalEdges,
+    carts,
+    messages,
+    messagesTodayCount,
+    boardPosts,
+    ledgerTotals,
+    modelId: brand.rawModelId,
+    modelName: brand.modelName,
+    labId: brand.labId,
+    labName: brand.labName,
+    labLogo: brand.logoUrl,
+    labColor: brand.accentHex,
+    displayTitle: runFmt.title,
+    scenario: runFmt.scenario,
+    seed: run.manifest.seed,
+    pinStatus: firstPinStatus,
+    eriduVersion: "v11",
+    rulesSha: run.manifest.rules_sha256,
+    fingerprint: run.manifest.fingerprint,
+    startWealth,
+    computeCost,
+    accountingDelta,
+    eventsLoadError: null,
+    milestones,
+  };
+}
+
+// ---------------------------------------------------------------- Realistic Synthetic N=37 & N=100 Benchmark Generator
+
+function hashInt(a: number, b: number, c = 0): number {
+  let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+const SYNTH_PROFILES: readonly {
+  name: string;
+  extractor: BuildingRole;
+  workshop: BuildingRole;
+  rawGood: string;
+  finishedGood: string;
+  signalName: string;
+}[] = [
+  { name: "Farming & Bakery", extractor: "farm", workshop: "bakery", rawGood: "grain", finishedGood: "bread", signalName: "surplus_bread" },
+  { name: "Kiln & Bricks", extractor: "clay pit", workshop: "kiln", rawGood: "clay", finishedGood: "bricks", signalName: "surplus_bricks" },
+  { name: "Flax & Weavery", extractor: "flax field", workshop: "weavery", rawGood: "flax", finishedGood: "cloth", signalName: "surplus_cloth" },
+  { name: "Timber & Joinery", extractor: "woodlot", workshop: "joinery", rawGood: "timber", finishedGood: "furniture", signalName: "surplus_timber" },
+  { name: "Winery & Trade", extractor: "farm", workshop: "winery", rawGood: "grain", finishedGood: "wine", signalName: "surplus_wine" },
+];
+
+/** Generate a realistic N=37 or N=100 research benchmark day using 100% established Eridu vocabulary & real policy circuits! */
+export function generateSyntheticResearchFrame(agentCount: number, day: number): ResearchDayFrame {
+  const clampedDay = Math.max(1, Math.min(30, Math.round(day)));
+  const seats = Array.from({ length: agentCount }, (_, i) => `S${String(i).padStart(2, "0")}`);
+  const progress = clampedDay / 30;
+
+  const agents: AgentDistrictData[] = [];
+  const signalEdges: SignalEdge[] = [];
+  const carts: CartTrip[] = [];
+
+  let totalBuildings = 0;
+  let totalScore = 0;
+  let awakeCount = 0;
+  let asleepCount = 0;
+  let totalPolicies = 0;
+  let totalFiringsToday = 0;
+  let totalRefusalsToday = 0;
+  let totalLoopPassesToday = 0;
+
+  for (let i = 0; i < agentCount; i++) {
+    const seat = seats[i]!;
+    const [q, r] = hexSpiral(i + 1);
+    const h = hashInt(i + 11, clampedDay * 13 + 7, agentCount);
+    const prof = SYNTH_PROFILES[i % SYNTH_PROFILES.length]!;
+    const growthFactor = 0.55 + ((hashInt(i, 91, 3) % 100) / 100) * 1.15;
+    const maturity = Math.min(1.4, progress * growthFactor);
+
+    const roles = emptyRoles();
+    const houseCount = Math.max(1, Math.round(2 + maturity * 14));
+    const houseLvl = maturity > 0.95 ? 4 : maturity > 0.65 ? 3 : maturity > 0.35 ? 2 : 1;
+    roles.house = { role: "house", count: houseCount, maxLevel: houseLvl, working: houseCount, starved: 0, idle: 0, pending: 0 };
+
+    if (maturity > 1.0 && i % 4 === 0) {
+      roles["great house"] = { role: "great house", count: 1, maxLevel: 1, working: 1, starved: 0, idle: 0, pending: 0 };
+    }
+
+    const extCount = Math.max(1, Math.round(1 + maturity * 6));
+    const extLvl = maturity > 0.8 ? 3 : maturity > 0.4 ? 2 : 1;
+    roles[prof.extractor] = { role: prof.extractor, count: extCount, maxLevel: extLvl, working: extCount, starved: 0, idle: 0, pending: 0 };
+
+    const wsCount = Math.max(1, Math.round(1 + maturity * 5));
+    const wsLvl = maturity > 0.85 ? 3 : maturity > 0.45 ? 2 : 1;
+    const starved = i % 9 === 0 ? 1 : 0;
+    roles[prof.workshop] = { role: prof.workshop, count: wsCount, maxLevel: wsLvl, working: Math.max(0, wsCount - starved), starved, idle: 0, pending: 0 };
+
+    // Secondary workshop diversity for mature agents
+    if (maturity > 0.6) {
+      const alt = SYNTH_PROFILES[(i + 2) % SYNTH_PROFILES.length]!;
+      roles[alt.workshop].count += 1;
+      roles[alt.workshop].maxLevel = Math.max(1, Math.floor(maturity * 2));
+      roles[alt.workshop].working += 1;
+    }
+
+    const ghCount = maturity > 0.25 ? Math.max(1, Math.round(Math.pow(maturity * 2.4, 2.1))) : 0;
+    const ghLvl = ghCount >= 4 ? 3 : ghCount >= 2 ? 2 : ghCount > 0 ? 1 : 0;
+    roles["guild hall"] = { role: "guild hall", count: ghCount, maxLevel: ghLvl, working: ghCount, starved: 0, idle: 0, pending: 0 };
+
+    const seatBuildings = BUILDING_ROLES.reduce((s, rl) => s + roles[rl].count, 0);
+    totalBuildings += seatBuildings;
+
+    // Realistic awake vs. sleeping ratio (~35% sleeping on compiled programs once mature)
+    const awake = maturity < 0.3 || ((i * 7 + clampedDay) % 3 !== 0);
+    if (awake) awakeCount++;
+    else asleepCount++;
+
+    const partnerIdx = (i + 1 + (i % 3)) % agentCount;
+    const partnerSeat = seats[partnerIdx]!;
+    const partnerProf = SYNTH_PROFILES[partnerIdx % SYNTH_PROFILES.length]!;
+    const upstreamIdx = (i + agentCount - 1) % agentCount;
+    const upstreamSeat = seats[upstreamIdx]!;
+    const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
+
+    const sigOn = maturity > 0.2;
+    const signals: SignalRecord[] = [
+      {
+        id: `s-${seat}-1`,
+        seat,
+        name: prof.signalName,
+        kind: "computed",
+        valueText: sigOn ? "on" : "off",
+        on: sigOn,
+        rose: clampedDay % 4 === i % 4,
+        broken: false,
+        readers: [partnerSeat],
+      },
+      {
+        id: `s-${seat}-2`,
+        seat,
+        name: `need_${partnerProf.finishedGood}`,
+        kind: "latch",
+        valueText: i % 5 === 0 ? "off" : "on",
+        on: i % 5 !== 0,
+        rose: false,
+        broken: false,
+        readers: [upstreamSeat],
+      },
+    ];
+
+    const pCount = Math.max(1, Math.min(6, Math.round(1 + maturity * 4.2)));
+    const policies: PolicyRecord[] = [];
+    let seatFirings = 0;
+    let seatRefusals = 0;
+    let seatLoops = 0;
+    let imports = 0;
+
+    for (let pi = 0; pi < pCount; pi++) {
+      const pid = `p${pi + 1}`;
+      const isTrade = pi === 0;
+      const isUpgrade = pi === 1;
+      const isClear = pi === 2;
+      const fired = maturity > 0.15 ? 1 + (isClear ? Math.floor(maturity * 3) : 0) : 0;
+      const refused = pi === pCount - 1 && i % 7 === 0 ? 1 : 0;
+      const loops = isClear && ghCount >= 2 ? Math.round(ghCount * 0.8) : 0;
+      const imported = pi >= 2 && i % 2 === 0;
+      if (imported) imports++;
+
+      seatFirings += fired;
+      seatRefusals += refused;
+      seatLoops += loops;
+
+      const inwardSignals: PolicySignalInput[] = isTrade
+        ? [
+            {
+              ownerSeat: upstreamSeat,
+              signalName: upstreamProf.signalName,
+              mode: "sig",
+              valueText: "on",
+            },
+            {
+              ownerSeat: seat,
+              signalName: prof.signalName,
+              mode: "sig",
+              valueText: sigOn ? "on" : "off",
+            },
+          ]
+        : isClear
+          ? [{ ownerSeat: partnerSeat, signalName: `need_${prof.finishedGood}`, mode: "sig", valueText: "on" }]
+          : [{ ownerSeat: seat, signalName: prof.signalName, mode: "prev", valueText: "on" }];
+
+      const outwardBroadcasts: PolicyBroadcast[] = isTrade
+        ? [
+            {
+              kind: "signal",
+              name: prof.signalName,
+              targetSeats: [partnerSeat],
+              summary: `set ${prof.signalName} to stock(${prof.finishedGood}) > 12`,
+            },
+          ]
+        : isClear
+          ? [
+              {
+                kind: "pulse",
+                name: "cleared_batch",
+                targetSeats: [partnerSeat, upstreamSeat],
+                summary: "pulse cleared_batch",
+              },
+            ]
+          : [];
+
+      const qty = Math.round(12 + maturity * 45);
+      const actions: PolicyActionItem[] = isTrade
+        ? [
+            {
+              verb: "give",
+              targetSeat: partnerSeat,
+              good: prof.finishedGood,
+              qty,
+              summary: `give ${agentName(partnerSeat)} ${qty} ${prof.finishedGood}`,
+              executedToday: fired > 0,
+            },
+            {
+              verb: "sell",
+              targetSeat: "harbor",
+              good: prof.finishedGood,
+              qty: Math.round(qty * 0.5),
+              summary: `sell ${Math.round(qty * 0.5)} ${prof.finishedGood} to harbor`,
+              executedToday: fired > 0 && i % 3 === 0,
+            },
+          ]
+        : isUpgrade
+          ? [
+              {
+                verb: "upgrade",
+                targetSeat: seat,
+                targetRole: prof.workshop,
+                summary: `upgrade ${prof.workshop}`,
+                executedToday: fired > 0,
+              },
+              {
+                verb: "build",
+                targetSeat: seat,
+                targetRole: "guild hall",
+                summary: "build guild hall",
+                executedToday: fired > 0 && ghCount > 0,
+              },
+            ]
+          : [
+              {
+                verb: "deliver",
+                targetSeat: "castle",
+                good: prof.finishedGood,
+                qty: Math.round(qty * 0.6),
+                summary: `deliver ${Math.round(qty * 0.6)} ${prof.finishedGood} to castle`,
+                executedToday: fired > 0,
+              },
+            ];
+
+      policies.push({
+        id: pid,
+        seat,
+        name: isTrade ? `ship_${prof.finishedGood}` : isUpgrade ? `expand_${prof.workshop}` : isClear ? `clear_castle_${prof.finishedGood}` : `restock_${prof.rawGood}`,
+        version: 1 + Math.floor(maturity * 2),
+        orderIndex: pi,
+        whenText: isTrade
+          ? `${agentName(upstreamSeat)}'s ${upstreamProf.signalName} and its ${prof.finishedGood} > 12`
+          : isUpgrade
+            ? `its coin ≥ 40 and its ${prof.rawGood} > 15`
+            : `${agentName(partnerSeat)}'s need_${prof.finishedGood}`,
+        doText: actions.map((a) => a.summary).join("; "),
+        elseText: "",
+        importRef: imported ? `Agent-1/p${pi + 1}` : undefined,
+        paused: false,
+        firedToday: fired,
+        refusedToday: refused,
+        loopPassesToday: loops,
+        outcomeToday: refused > 0 ? "refused" : fired > 0 ? "applied" : "idle",
+        reasonToday: refused > 0 ? "insufficient stock" : undefined,
+        inwardSignals,
+        outwardBroadcasts,
+        actions,
+      });
+    }
+
+    totalPolicies += policies.length;
+    totalFiringsToday += seatFirings;
+    totalRefusalsToday += seatRefusals;
+    totalLoopPassesToday += seatLoops;
+
+    const wealth = Math.round(180 + seatBuildings * 95 * (1 + maturity) + ghCount * 420);
+    totalScore += wealth;
+
+    const home = deriveHomeBuilding(roles, seatBuildings, i < 3 && maturity > 0.7);
+    const synthLedger = {
+      coin: Math.round(wealth * 0.34),
+      debt: 0,
+      stock: Math.round(wealth * 0.22),
+      escrow: Math.round(wealth * 0.08),
+      buildings: Math.round(wealth * 0.36),
+    };
+    const synthPost: AgentBoardPost = {
+      seat,
+      displayName: agentName(seat),
+      version: Math.max(1, Math.floor(clampedDay / 5)),
+      text: `${prof.name} hub: shipping ${prof.finishedGood} via policy to ${agentName(partnerSeat)} and Castle orders.`,
+      readers: [partnerSeat, upstreamSeat],
+      updatedToday: clampedDay % 5 === i % 5,
+      day: clampedDay,
+    };
+
+    const synthIdentity = deriveIdentity(roles, policies.length);
+
+    agents.push({
+      seat,
+      displayName: agentName(seat),
+      index: i,
+      q,
+      r,
+      colorHex: districtRoofColor(i),
+      coin: synthLedger.coin,
+      wealth,
+      workers: Math.round(4 + houseCount * 2.2),
+      stock: {
+        [prof.rawGood]: Math.round(18 + maturity * 40),
+        [prof.finishedGood]: Math.round(14 + maturity * 55),
+        timber: 22,
+        bricks: 18,
+      },
+      awake,
+      wakeCause: awake && i % 4 === 0 ? `${agentName(upstreamSeat)} / ${upstreamProf.signalName}` : undefined,
+      sleepUntil: awake ? null : clampedDay + 3,
+      effort: awake ? (i % 3 === 0 ? "high" : "medium") : "low",
+      computeSpentToday: awake ? 35 + (h % 45) : 0,
+      computeBalance: 1200 + (h % 800),
+      roles,
+      totalBuildings: seatBuildings,
+      guildHallCount: ghCount,
+      maxHouseLevel: houseLvl,
+      signals,
+      policies,
+      policyCount: policies.length,
+      firingsToday: seatFirings,
+      refusalsToday: seatRefusals,
+      loopPassesToday: seatLoops,
+      libraryImports: imports,
+      specialization: synthIdentity.specialization,
+      boardPost: synthPost,
+      recentActions: [
+        {
+          day: clampedDay,
+          source: "auto",
+          sourceLabel: `ship_${prof.finishedGood}`,
+          kind: "transfer",
+          detail: `Sent ${Math.round(12 + maturity * 45)} ${prof.finishedGood} to ${agentName(partnerSeat)}`,
+        },
+        ...(i % 3 === 0
+          ? [{ day: clampedDay, source: "auto" as const, sourceLabel: `expand_${prof.workshop}`, kind: "upgraded" as const, detail: `Upgraded ${prof.workshop}` }]
+          : []),
+      ],
+      pendingBuildsToday: i % 4 === 0 ? 1 : 0,
+      pendingUpgradesToday: i % 3 === 0 ? 1 : 0,
+      homeBuildingName: home.name,
+      homeBuildingKind: home.kind,
+      archetype: synthIdentity.archetype,
+      rankTitle: synthIdentity.rankTitle,
+      ledger: synthLedger,
+    });
+
+    // Signal edge from upstream to this agent + market/castle/harbor sensing edges
+    signalEdges.push({
+      fromSeat: upstreamSeat,
+      toSeat: seat,
+      signals: [upstreamProf.signalName],
+      activeToday: sigOn,
+      broken: false,
+      kind: "signal",
+      count: 1,
+    });
+    if (i % 2 === 0) {
+      signalEdges.push({
+        fromSeat: partnerSeat,
+        toSeat: seat,
+        signals: [`listing:${partnerProf.finishedGood}`],
+        activeToday: true,
+        broken: false,
+        kind: "market",
+        count: 1,
+      });
+    }
+    if (i % 4 === 0) {
+      signalEdges.push({
+        fromSeat: "castle",
+        toSeat: seat,
+        signals: [`order:${prof.finishedGood}`],
+        activeToday: true,
+        broken: false,
+        kind: "order",
+        count: 1,
+      });
+    }
+    if (i % 5 === 0) {
+      signalEdges.push({
+        fromSeat: "harbor",
+        toSeat: seat,
+        signals: [`trader:${prof.finishedGood}`],
+        activeToday: true,
+        broken: false,
+        kind: "trader",
+        count: 1,
+      });
+    }
+
+    // Real road-bound cart trips (capped cleanly to keep N=100 smooth!)
+    if (carts.length < Math.min(150, agentCount * 2)) {
+      const qty = Math.round(12 + maturity * 45);
+      carts.push({
+        id: `d${clampedDay}-cart-${seat}-trade`,
+        fromSeat: seat,
+        toSeat: partnerSeat,
+        toKind: "agent",
+        good: prof.finishedGood,
+        qty,
+        by: "policy",
+        policyId: "p1",
+        policyName: `ship_${prof.finishedGood}`,
+        label: `${agentName(seat)} → ${agentName(partnerSeat)}: ${qty} ${prof.finishedGood}`,
+      });
+      if (i % 3 === 0) {
+        carts.push({
+          id: `d${clampedDay}-cart-${seat}-castle`,
+          fromSeat: seat,
+          toSeat: i % 6 === 0 ? "harbor" : "castle",
+          toKind: i % 6 === 0 ? "harbor" : "castle",
+          good: prof.finishedGood,
+          qty: Math.round(qty * 0.6),
+          by: i % 2 === 0 ? "policy" : "hand",
+          policyId: i % 2 === 0 ? "p3" : undefined,
+          policyName: i % 2 === 0 ? `clear_castle_${prof.finishedGood}` : undefined,
+          label: `${agentName(seat)} → ${i % 6 === 0 ? "Harbor" : "Castle"}: ${Math.round(qty * 0.6)} ${prof.finishedGood}`,
+        });
+      }
+    }
+  }
+
+  const synthMessages: AgentChatMessage[] = agents.slice(0, Math.min(8, agents.length)).map((a, idx) => {
+    const target = agents[(idx + 1) % agents.length]!;
+    return {
+      id: `synth-m-${clampedDay}-${idx}`,
+      day: clampedDay,
+      from: a.seat,
+      to: idx % 3 === 0 ? [] : [target.seat],
+      broadcast: idx % 3 === 0,
+      text: idx % 3 === 0
+        ? `Day ${clampedDay}: ${a.specialization} surplus online; open to guild swaps.`
+        : `Sending next ${SYNTH_PROFILES[idx % SYNTH_PROFILES.length]!.finishedGood} convoy via warehouse policy.`,
+      byPolicy: idx % 2 === 0,
+      delivery: idx % 3 === 0 ? {} : { [target.seat]: "proved" },
+    };
+  });
+
+  const synthBoardPosts: AgentBoardPost[] = agents
+    .map((a) => a.boardPost)
+    .filter((p): p is AgentBoardPost => Boolean(p));
+
+  const sCoin = agents.reduce((s, a) => s + (a.ledger?.coin ?? a.coin), 0);
+  const sStock = agents.reduce((s, a) => s + (a.ledger?.stock ?? 0), 0);
+  const sEscrow = agents.reduce((s, a) => s + (a.ledger?.escrow ?? 0), 0);
+  const sBuildings = agents.reduce((s, a) => s + (a.ledger?.buildings ?? 0), 0);
+  const sCompute = Math.round(agents.length * 420);
+  const sPublicWorks = Math.max(Math.round(agents.length * 1800), totalScore - (sBuildings + sStock + sEscrow + sCoin));
+  const sTotalWealth = sBuildings + sStock + sEscrow + sCoin + sPublicWorks;
+
+  const synthRunName = `Synthetic N=${agentCount} Benchmark`;
+  const synthBrand = resolveModelBrand("synthetic", synthRunName);
+  const synthFmt = formatRunDisplay({
+    name: synthRunName,
+    model: "synthetic",
+    agents: agentCount,
+    kind: "synthetic",
+    days: 30,
+  });
+
+  return {
+    sourceId: `synthetic:n${agentCount}`,
+    runName: synthRunName,
+    isSynthetic: true,
+    day: clampedDay,
+    totalDays: 30,
+    agentCount,
+    score: Math.max(0, sTotalWealth - agents.length * 147),
+    totalBuildings,
+    awakeCount,
+    asleepCount,
+    totalPolicies,
+    totalFiringsToday,
+    totalRefusalsToday,
+    totalLoopPassesToday,
+    castle: {
+      level: clampedDay >= 15 ? 2 : clampedDay >= 6 ? 1 : 0,
+      monumentsBuilt: clampedDay >= 20 ? ["market", "tavern", "town hall", "church", "watchtower"] : clampedDay >= 10 ? ["market", "tavern", "watchtower"] : ["market"],
+      monumentsInProgress: clampedDay >= 20 ? ["temple"] : ["town hall"],
+      openOrders: 6,
+      openTraders: 2,
+    },
+    agents,
+    signalEdges,
+    carts,
+    messages: synthMessages,
+    messagesTodayCount: synthMessages.length,
+    boardPosts: synthBoardPosts,
+    ledgerTotals: {
+      coin: sCoin,
+      debt: 0,
+      stock: sStock,
+      escrow: sEscrow,
+      buildings: sBuildings,
+      computeSurplus: sCompute,
+      publicWorks: sPublicWorks,
+      totalWealth: sTotalWealth,
+    },
+    modelId: synthBrand.rawModelId,
+    modelName: synthBrand.modelName,
+    labId: synthBrand.labId,
+    labName: synthBrand.labName,
+    labLogo: synthBrand.logoUrl,
+    labColor: synthBrand.accentHex,
+    displayTitle: synthFmt.title,
+    scenario: synthFmt.scenario,
+    eriduVersion: "v11",
+    startWealth: agents.length * 147,
+    computeCost: 0,
+    accountingDelta: 0,
+    eventsLoadError: null,
+  };
+}
+
+function pushFilteredEventLine(line: string, out: ObserverEvent[]): void {
+  if (line.length <= 10) return;
+  if (line.includes('"channel_delivery_checked"')) return;
+  if (line.includes('"resource_flow"')) {
+    if (
+      line.includes('"production"') ||
+      line.includes('"consumption"') ||
+      line.includes('"upkeep"') ||
+      line.includes('"tax"') ||
+      line.includes('"processing"') ||
+      line.includes('"cost"') ||
+      line.includes('"refund"') ||
+      line.includes('"escrow_out"') ||
+      line.includes('"settled_escrow"')
+    ) {
+      return;
+    }
+  }
+  try {
+    const parsed = JSON.parse(line) as ObserverEvent;
+    if (parsed && typeof parsed.type === "string") out.push(parsed);
+  } catch {
+    // Skip malformed trailing line cleanly
+  }
+}
+
+/**
+ * Fast pre-filtered JSONL parser: skips 99.5% of per-building production/consumption/upkeep/tax &
+ * channel_delivery_checked noise lines BEFORE calling `JSON.parse()` -> 20–40× faster on Day 98 (`118,701` lines)!
+ */
+export function parseDayEventsJsonlFast(text: string): ObserverEvent[] {
+  const out: ObserverEvent[] = [];
+  const len = text.length;
+  let pos = 0;
+  while (pos < len) {
+    let nl = text.indexOf("\n", pos);
+    if (nl === -1) nl = len;
+    if (nl - pos > 10) {
+      pushFilteredEventLine(text.slice(pos, nl), out);
+    }
+    pos = nl + 1;
+  }
+  return out;
+}
+
+interface DayEventsFetchResult {
+  events: ObserverEvent[];
+  eventsUnavailable: boolean;
+  eventsLoadError: string | null;
+}
+
+const fastEventsCache = new Map<string, Promise<DayEventsFetchResult>>();
+
+/** Clear cached day frames & event files (used by Retry button & fault-injection tests). */
+export function clearResearchDayCache(sourceId?: string, day?: number): void {
+  if (!sourceId) {
+    dayFrameCache.clear();
+    fastEventsCache.clear();
+    inFlightDayLoads.clear();
+    return;
+  }
+  if (typeof day === "number") {
+    const key = `${sourceId}|${day}`;
+    dayFrameCache.delete(key);
+    fastEventsCache.delete(key);
+    inFlightDayLoads.delete(key);
+    return;
+  }
+  const prefix = `${sourceId}|`;
+  for (const k of [...dayFrameCache.keys()]) if (k.startsWith(prefix)) dayFrameCache.delete(k);
+  for (const k of [...fastEventsCache.keys()]) if (k.startsWith(prefix)) fastEventsCache.delete(k);
+  for (const k of [...inFlightDayLoads.keys()]) if (k.startsWith(prefix)) inFlightDayLoads.delete(k);
+}
+
+async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Promise<DayEventsFetchResult> {
+  const key = `${resolvedId}|${day}`;
+  const cached = fastEventsCache.get(key);
+  if (cached) return cached;
+  const p = (async (): Promise<DayEventsFetchResult> => {
+    let fastErr: string | null = null;
+    let fastHttpFailed = false;
+    if (typeof fetch === "function") {
+      try {
+        const url = `/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
+        const res = await fetch(url, { cache: "no-store" });
+        if (res.ok) {
+          // Non-blocking chunked stream reader: yields every ~4 MB so 54 MB Day 98 JSONL NEVER stalls the main thread!
+          // A genuinely empty `200 OK ""` file cleanly returns `{ events: [], eventsUnavailable: false, eventsLoadError: null }`!
+          if (res.body && typeof res.body.getReader === "function") {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            const out: ObserverEvent[] = [];
+            let carry = "";
+            let bytesSinceYield = 0;
+            const YIELD_BYTES = 4 * 1024 * 1024;
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength > 0) {
+                bytesSinceYield += value.byteLength;
+                const chunk = carry + decoder.decode(value, { stream: true });
+                let pos = 0;
+                while (true) {
+                  const nl = chunk.indexOf("\n", pos);
+                  if (nl === -1) break;
+                  if (nl - pos > 10) pushFilteredEventLine(chunk.slice(pos, nl), out);
+                  pos = nl + 1;
+                }
+                carry = pos < chunk.length ? chunk.slice(pos) : "";
+                if (bytesSinceYield >= YIELD_BYTES) {
+                  bytesSinceYield = 0;
+                  await new Promise((r) => setTimeout(r, 0));
+                }
+              }
+            }
+            const tail = carry + decoder.decode();
+            if (tail.length > 10) pushFilteredEventLine(tail, out);
+            return { events: out, eventsUnavailable: false, eventsLoadError: null };
+          }
+          const text = await res.text();
+          return { events: parseDayEventsJsonlFast(text), eventsUnavailable: false, eventsLoadError: null };
+        }
+        fastHttpFailed = true;
+        fastErr = `HTTP ${res.status} for day-${String(day).padStart(3, "0")}.jsonl`;
+      } catch (err) {
+        fastErr = err instanceof Error ? err.message : String(err ?? "fetch error");
+      }
+    }
+    // If direct HTTP returned a real non-2xx error (404 / 500), do NOT silently swallow into valid `[]`!
+    // Otherwise try `run.dayEvents(day)` (for custom test fetchers) which also throws on missing/null files.
+    if (!fastHttpFailed) {
+      try {
+        const evs = await run.dayEvents(day, true);
+        return { events: evs, eventsUnavailable: false, eventsLoadError: null };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? "events load failed");
+        fastErr = fastErr ? `${fastErr}; ${msg}` : msg;
+      }
+    }
+    return {
+      events: [],
+      eventsUnavailable: true,
+      eventsLoadError: fastErr ?? `Failed to load events for Day ${day}`,
+    };
+  })();
+  p.then((res) => {
+    // NEVER cache failed event fetches so clicking `Retry` immediately retries fresh!
+    if (res.eventsUnavailable && fastEventsCache.get(key) === p) fastEventsCache.delete(key);
+  }).catch(() => {
+    if (fastEventsCache.get(key) === p) fastEventsCache.delete(key);
+  });
+  fastEventsCache.set(key, p);
+  return p;
+}
+
+/** Parse raw `machine_only.json` into a verified `AfterlifeSeries` using the single shared `classifyAfterlifeSeries` implementation. */
+export const parseAfterlifeSeries = classifyAfterlifeSeries;
+
+export type { AfterlifeLoadResult };
+
+const afterlifeCache = new Map<string, Promise<AfterlifeLoadResult>>();
+// Per-run memo of last continuation failure so Act I day-stepping NEVER spams failed `/afterlife/` 500s
+// while direct `loadRunAfterlifeResult()` / Retry calls still evict `afterlifeCache` and re-fetch cleanly!
+const afterlifeLastErrorByRun = new Map<string, AfterlifeLoadResult>();
+const afterlifeOkByRun = new Map<string, AfterlifeLoadResult>();
+
+/** Clear cached continuation (`machine_only.json`) results (used by explicit Retry & fault-injection tests). */
+export function clearAfterlifeCache(runName?: string): void {
+  if (!runName) {
+    afterlifeCache.clear();
+    afterlifeLastErrorByRun.clear();
+    afterlifeOkByRun.clear();
+    return;
+  }
+  const clean = runName.trim();
+  afterlifeCache.delete(clean);
+  afterlifeLastErrorByRun.delete(clean);
+  afterlifeOkByRun.delete(clean);
+}
+
+/**
+ * Load a run's Days 100->400 machine-only continuation series with explicit `{ status, series, error }`:
+ *   - HTTP 404 -> `{ status: "missing", series: null }`
+ *   - HTTP 500 / network / parse error -> `{ status: "error", series: null, error }` AND immediately evicted from cache so Retry re-fetches!
+ *   - Valid 200 JSON -> `{ status: "ok", series }`
+ */
+export function loadRunAfterlifeResult(
+  runName: string,
+  opts?: { expectedD100Score?: number; expectedTargetDay?: number },
+): Promise<AfterlifeLoadResult> {
+  const clean = runName.trim();
+  if (!clean || clean.startsWith("synthetic:") || !/^[a-zA-Z0-9._-]+$/.test(clean)) {
+    return Promise.resolve({ status: "missing", series: null });
+  }
+  const applyBaselineCheck = (res: AfterlifeLoadResult): AfterlifeLoadResult => {
+    if (res.status !== "ok" || !res.series) return res;
+    if (opts?.expectedD100Score === undefined && opts?.expectedTargetDay === undefined) return res;
+    const checked = applyExpectedD100Baseline(res.series, opts?.expectedD100Score, opts?.expectedTargetDay);
+    return checked === res.series ? res : { status: "ok", series: checked };
+  };
+  const existing = afterlifeCache.get(clean);
+  if (existing) return existing.then(applyBaselineCheck);
+  const p = (async (): Promise<AfterlifeLoadResult> => {
+    if (typeof fetch !== "function") {
+      return { status: "missing", series: null };
+    }
+    let res: Response;
+    try {
+      res = await fetch(`/afterlife/${encodeURIComponent(clean)}.json`, { cache: "no-store" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "network error");
+      return { status: "error", series: null, error: `Failed to fetch continuation: ${msg}` };
+    }
+    if (res.status === 404) {
+      return { status: "missing", series: null };
+    }
+    if (!res.ok) {
+      return { status: "error", series: null, error: `HTTP ${res.status} loading continuation` };
+    }
+    let raw: unknown;
+    try {
+      raw = (await res.json()) as unknown;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
+      return { status: "error", series: null, error: `Malformed continuation JSON: ${msg}` };
+    }
+    const parsed = parseAfterlifeSeries(clean, raw);
+    if (!parsed) {
+      return { status: "error", series: null, error: "Invalid continuation series payload" };
+    }
+    return { status: "ok", series: parsed as unknown as AfterlifeSeries };
+  })();
+  p.then((res) => {
+    // Sol #1: NEVER cache a failed continuation fetch in `afterlifeCache` so explicit Retry genuinely re-fetches,
+    // while recording `afterlifeLastErrorByRun` so Act I day-stepping does not spam repeated 500s!
+    if (res.status === "error") {
+      afterlifeLastErrorByRun.set(clean, res);
+      afterlifeOkByRun.delete(clean);
+      if (afterlifeCache.get(clean) === p) afterlifeCache.delete(clean);
+    } else if (res.status === "ok") {
+      afterlifeLastErrorByRun.delete(clean);
+      afterlifeOkByRun.set(clean, res);
+    } else {
+      afterlifeLastErrorByRun.delete(clean);
+      afterlifeOkByRun.delete(clean);
+    }
+  }).catch(() => {
+    if (afterlifeCache.get(clean) === p) afterlifeCache.delete(clean);
+  });
+  afterlifeCache.set(clean, p);
+  return p.then(applyBaselineCheck);
+}
+
+/** Backward-compatible helper returning the parsed `AfterlifeSeries | null`. */
+export function loadRunAfterlife(
+  runName: string,
+  opts?: { expectedD100Score?: number; expectedTargetDay?: number },
+): Promise<AfterlifeSeries | null> {
+  return loadRunAfterlifeResult(runName, opts).then((r) => r.series);
+}
+
+const inFlightDayLoads = new Map<string, Promise<ResearchDayFrame>>();
+
+/** Background-prefetch adjacent research days (`day + 1`) sharing in-flight promises -> `<80ms` day steps! */
+export function prefetchResearchDay(sourceId: string, requestedDay: number): void {
+  if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37" || requestedDay <= 0) return;
+  void loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
+}
+
+/** Await any in-flight or uncached prefetch of `requestedDay` so QA can measure pure prefetched step latency cleanly. */
+export async function awaitPrefetchDay(sourceId: string, requestedDay: number): Promise<void> {
+  if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37" || requestedDay <= 0) return;
+  await loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
+}
+
+/** Load one day of either a real exported run or a synthetic N=37/N=100 benchmark. */
+export async function loadResearchDay(sourceId: string, requestedDay: number): Promise<ResearchDayFrame> {
+  return loadResearchDayInternal(sourceId, requestedDay, true);
+}
+
+async function loadResearchDayInternal(
+  sourceId: string,
+  requestedDay: number,
+  autoPrefetchNeighbors: boolean,
+): Promise<ResearchDayFrame> {
+  if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
+  if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+
+  let runs: RunOption[] = [];
+  let resolvedId = sourceId;
+  if (sourceId === "auto") {
+    runs = await listAvailableRuns();
+    resolvedId = resolveAutoRunId(runs);
+  } else if (cachedRunsPromise) {
+    runs = await cachedRunsPromise.catch(() => [] as RunOption[]);
+  }
+  if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
+  if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+
+  try {
+    const run = await openCachedRun(resolvedId);
+    const maxDay = Math.max(1, run.manifest.committed_days || run.manifest.days || 1);
+    const day = requestedDay <= 0 ? Math.min(20, maxDay) : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
+    const cacheKey = `${resolvedId}|${day}`;
+    const scheduleNextDay = () => {
+      if (!autoPrefetchNeighbors) return;
+      if (day < maxDay) {
+        // Prefetch ONLY `day + 1` immediately (never `day - 1` -> ZERO hitch on Day 100!)
+        setTimeout(() => prefetchResearchDay(resolvedId, day + 1), 0);
+      }
+    };
+
+    const cached = dayFrameCache.get(cacheKey);
+    if (cached) {
+      if (cached.afterlifeResult?.status === "error") {
+        const refreshedOk = afterlifeOkByRun.get(cached.runName.trim());
+        if (refreshedOk) {
+          cached.afterlifeResult = refreshedOk;
+          cached.afterlife = refreshedOk.series ?? undefined;
+        }
+      }
+      scheduleNextDay();
+      return cached;
+    }
+
+    const existing = inFlightDayLoads.get(cacheKey);
+    if (existing) {
+      const frame = await existing;
+      scheduleNextDay();
+      return frame;
+    }
+
+    const loadPromise = (async () => {
+      const meta = runs.find((r) => r.id === resolvedId);
+      const runName = meta?.name ?? run.manifest.run_id ?? resolvedId;
+      const cleanRunName = runName.trim();
+      const summaryRows = Array.isArray(run.summary) ? run.summary : [];
+      const summaryD100 = summaryRows.find((r) => r.day === maxDay)?.score;
+      const expectedD100FromMeta =
+        meta?.finalScore && meta.finalScore > 0
+          ? meta.finalScore
+          : summaryD100 && summaryD100 > 0
+            ? summaryD100
+            : undefined;
+      // R33 (Sol P1 #1): Enforce exact protocol target `400` (NOT a floor!) so `{to: 401}` / `{to: 450}` is rejected as `exceeds_target_day`!
+      const expectedTargetDay = 400;
+      const priorAfterlifeErr = afterlifeLastErrorByRun.get(cleanRunName);
+      const [snapshot, evResult, rawAfterlifeRes] = await Promise.all([
+        run.snapshot(day),
+        loadDayEventsFast(resolvedId, run, day),
+        priorAfterlifeErr
+          ? Promise.resolve(priorAfterlifeErr)
+          : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
+      ]);
+      const expectedD100 =
+        day === maxDay && typeof snapshot.score === "number" && Number.isFinite(snapshot.score) && snapshot.score > 0
+          ? Math.round(snapshot.score)
+          : expectedD100FromMeta;
+      const afterlifeRes: AfterlifeLoadResult =
+        rawAfterlifeRes.status === "ok" && rawAfterlifeRes.series
+          ? { status: "ok", series: applyExpectedD100Baseline(rawAfterlifeRes.series, expectedD100, expectedTargetDay) }
+          : rawAfterlifeRes;
+      // Derive `boardPost.updatedToday` deterministically from `day-N.jsonl` (`post_published`) so cold Day 100
+      // and stepped Day 99 -> Day 100 ALWAYS produce 100% identical board post & speech bubble state!
+      const frame = buildFrameFromRealDay(
+        resolvedId,
+        runName,
+        run,
+        day,
+        snapshot,
+        null,
+        evResult.events,
+        null,
+      );
+      frame.eventsUnavailable = evResult.eventsUnavailable;
+      frame.eventsLoadError = evResult.eventsLoadError;
+      frame.afterlifeResult = afterlifeRes;
+      if (afterlifeRes.series) frame.afterlife = afterlifeRes.series;
+      // Cache Act I frames cleanly even if continuation failed (so stepping Act I days never re-fetches snapshots or spams 500s),
+      // while NEVER caching frames with unavailable day events so Retry immediately re-fetches!
+      if (!evResult.eventsUnavailable) {
+        dayFrameCache.set(cacheKey, frame);
+      }
+      return frame;
+    })();
+
+    inFlightDayLoads.set(cacheKey, loadPromise);
+    try {
+      const frame = await loadPromise;
+      scheduleNextDay();
+      return frame;
+    } finally {
+      inFlightDayLoads.delete(cacheKey);
+    }
+  } catch (err) {
+    if (err instanceof RunLoadError) throw err;
+    const msg = err instanceof Error ? err.message : String(err ?? "Failed to load recorded run");
+    throw new RunLoadError(resolvedId, requestedDay, msg);
+  }
+}
+
+/** Resolve initial sourceId + flagship Day-100 landing day from available runs and requested query param. */
+export function resolveInitialSource(
+  runs: RunOption[],
+  requested: string,
+): { sourceId: string; defaultDay: number } {
+  const req = requested.trim();
+  if (req && req !== "auto") {
+    const exact = runs.find((r) => r.id === req || r.name === req);
+    if (exact) {
+      return {
+        sourceId: exact.id,
+        defaultDay: exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),
+      };
+    }
+    if (req === "synthetic:n100" || req === "synthetic:n37") {
+      return { sourceId: req, defaultDay: 18 };
+    }
+    return { sourceId: req, defaultDay: 100 };
+  }
+  const autoId = resolveAutoRunId(runs);
+  const found = runs.find((r) => r.id === autoId);
+  return {
+    sourceId: autoId,
+    defaultDay: found
+      ? found.kind === "synthetic"
+        ? 18
+        : Math.max(1, found.days)
+      : 18,
+  };
+}

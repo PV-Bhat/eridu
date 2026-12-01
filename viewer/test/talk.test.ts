@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Run } from "../src/load";
 import { loadAll } from "../src/story";
-import { conversationOf, talkOf } from "../src/talk";
+import { agentBubbles, conversationOf, talkOf } from "../src/talk";
 
 const files = import.meta.glob("../fixtures/proto-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
   Record<string, string>;
@@ -21,6 +21,25 @@ describe("talk", () => {
           expect(h.from).not.toBe(seat);
           expect(m.delivery[seat]).toBe("shown");
           expect(data.snaps[day - 1]?.messages[h.id]?.delivery[seat]).not.toBe("shown");   // shown today, not before
+        }
+      }
+    }
+  });
+
+  it("builds RPG chat bubbles with truthful proved-delivery badges", async () => {
+    const data = await loadAll(await proto());
+    const last = data.snaps.length - 1;
+    const seat = data.summary.seats[0]!;
+    const bubbles = agentBubbles(data, last, seat);
+    for (const b of bubbles) {
+      expect(b.day).toBeLessThanOrEqual(last);
+      if (b.kind !== "post") {
+        const raw = data.snaps[last]!.messages[b.id]!;
+        if (b.direction === "out") expect(raw.from).toBe(seat);
+        else expect(raw.from).not.toBe(seat);
+        if (b.delivery === "proved") {
+          if (b.direction === "in") expect(raw.delivery[seat]).toBe("shown");
+          else expect(Object.values(raw.delivery).every((st) => st === "shown")).toBe(true);
         }
       }
     }

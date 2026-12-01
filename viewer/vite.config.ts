@@ -9,26 +9,148 @@ import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 // @ts-expect-error: a plain ES module, tested by test/guard.test.js
 import { allowedFile } from "./data-guard.js";
+import { classifyAfterlifeSeries } from "./src/prototype/brand";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
 const roots = [path.join(repo, "runs"), path.join(here, "fixtures")];
 
+function summarizeAfterlife(runName: string, moPath: string, expectedD100Score?: number) {
+  let raw: unknown;
+  try { raw = JSON.parse(fs.readFileSync(moPath, "utf8")); } catch { return null; }
+  const s = classifyAfterlifeSeries(runName, raw, {
+    expectedD100Score: expectedD100Score !== undefined && Number.isFinite(expectedD100Score) && expectedD100Score > 0 ? expectedD100Score : undefined,
+    expectedTargetDay: 400,
+  });
+  if (!s) return null;
+  // R33 (Sol P1 #3): Never republish rejected continuation scores or gains when `valid === false`!
+  const ok = s.valid === true;
+  return {
+    afterlife_last_day: s.lastDay,
+    afterlife_target_day: s.targetDay,
+    afterlife_d100: s.d100Score,
+    afterlife_d399: ok ? s.d399Score : null,
+    afterlife_score: ok ? s.lastScore : null,
+    afterlife_last_score: ok ? s.lastScore : null,
+    afterlife_gain_d101: ok ? s.gainD101 : null,
+    afterlife_gain_pre_end: ok ? s.gainPreEnd : null,
+    afterlife_early_gain: ok ? Math.round(s.earlyMeanGain) : null,
+    afterlife_late_gain: ok ? Math.round(s.lateMeanGain) : null,
+    afterlife_accel: ok ? s.accelRatio : null,
+    afterlife_regime: s.regime,
+    afterlife_stalled: ok ? s.stalledAtCeiling : false,
+    afterlife_stall_verified: ok ? s.stallVerified : false,
+    afterlife_valid: ok,
+    ...(s.malformedReason ? { afterlife_malformed_reason: s.malformedReason } : {}),
+  };
+}
+
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,
 // or its live export while the run plays. Only names and manifest counts leave the server.
-function listRuns() {
-  const dir = path.join(repo, "runs");
-  const out: { base: string; name: string; live: boolean; status: string; committed_days: number; days: number;
-               mtime: number }[] = [];
-  let names: string[] = [];
-  try { names = fs.readdirSync(dir); } catch { return out; }
+export function listRuns(dirOverride?: string) {
+  const dir = dirOverride ?? path.join(repo, "runs");
+  const out: {
+    base: string;
+    name: string;
+    live: boolean;
+    status: string;
+    committed_days: number;
+    days: number;
+    mtime: number;
+    run_date?: string;
+    n?: number;
+    score?: number;
+    seed?: string;
+    compute_surplus?: number;
+    model?: string;
+    raw_model?: string;
+    pin_status?: string;
+    pin_id?: string;
+    rules_sha256?: string;
+    fingerprint?: string;
+    switches?: Record<string, boolean | number | string>;
+    afterlife_last_day?: number | null;
+    afterlife_target_day?: number;
+    afterlife_d100?: number;
+    afterlife_d399?: number | null;
+    afterlife_score?: number | null;
+    afterlife_last_score?: number | null;
+    afterlife_gain_d101?: number | null;
+    afterlife_gain_pre_end?: number | null;
+    afterlife_early_gain?: number | null;
+    afterlife_late_gain?: number | null;
+    afterlife_accel?: number | null;
+    afterlife_regime?: string;
+    afterlife_stalled?: boolean;
+    afterlife_stall_verified?: boolean;
+    afterlife_valid?: boolean;
+    afterlife_malformed_reason?: string;
+  }[] = [];
+  // NEVER silently return `200 []` when `runsDir` is unreadable; propagate error so `/runs.json` returns HTTP 500!
+  const names = fs.readdirSync(dir);
   for (const name of names) {
     for (const kind of ["export", "live"]) {
       const man = path.join(dir, name, kind, "observer", "run_manifest.json");
-      let m: { status?: string; committed_days?: number; days?: number };
+      let m: {
+        status?: string;
+        committed_days?: number;
+        days?: number;
+        n?: number;
+        score?: number;
+        seed?: string;
+        compute_surplus?: number;
+        rules_sha256?: string;
+        fingerprint?: string;
+        models?: Record<string, { requested?: string; pin_status?: string }>;
+        pins?: Record<string, { ids?: string[]; source?: string }>;
+        switches?: Record<string, boolean | number | string>;
+      };
       try { m = JSON.parse(fs.readFileSync(man, "utf8")); } catch { continue; }
-      const entry = { base: `runs/${name}/${kind}`, name, live: kind === "live", status: m.status ?? "complete",
-                      committed_days: m.committed_days ?? 0, days: m.days ?? 0, mtime: fs.statSync(man).mtimeMs };
+      let model: string | undefined;
+      let pinStatus: string | undefined;
+      if (m.models && typeof m.models === "object") {
+        for (const info of Object.values(m.models)) {
+          if (info && typeof info.requested === "string" && info.requested.trim()) {
+            model = info.requested.trim();
+            if (typeof info.pin_status === "string") pinStatus = info.pin_status;
+            break;
+          }
+        }
+      }
+      let pinId: string | undefined;
+      if (m.pins && typeof m.pins === "object") {
+        for (const p of Object.values(m.pins)) {
+          if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
+            pinId = p.ids[0];
+            break;
+          }
+        }
+      }
+      const mtimeMs = fs.statSync(man).mtimeMs;
+      const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
+      const afterlife = summarizeAfterlife(name, path.join(dir, name, "machine_only.json"), manifestScore);
+      const entry = {
+        base: `runs/${name}/${kind}`,
+        name,
+        live: kind === "live",
+        status: m.status ?? "complete",
+        committed_days: m.committed_days ?? 0,
+        days: m.days ?? 0,
+        mtime: mtimeMs,
+        run_date: new Date(mtimeMs).toISOString().slice(0, 10),
+        n: typeof m.n === "number" ? m.n : undefined,
+        score: typeof m.score === "number" ? Math.round(m.score) : undefined,
+        seed: typeof m.seed === "string" ? m.seed : undefined,
+        compute_surplus: typeof m.compute_surplus === "number" ? Math.round(m.compute_surplus) : undefined,
+        model,
+        raw_model: model,
+        pin_status: pinStatus,
+        pin_id: pinId,
+        rules_sha256: typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined,
+        fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
+        switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
+        ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
+      };
       const twin = out.find((r) => r.name === name);
       if (!twin) out.push(entry);
       else if (twin.live && !entry.live) Object.assign(twin, entry);   // a finished run: its final export wins
@@ -39,29 +161,76 @@ function listRuns() {
   return out.sort((a, b) => playing(b) - playing(a) || b.mtime - a.mtime);
 }
 
+export function createRunsJsonHandler(dirOverride?: string) {
+  return (
+    _req: { url?: string },
+    res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
+  ) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    try {
+      res.end(JSON.stringify(listRuns(dirOverride)));
+    } catch (err) {
+      res.statusCode = 500;
+      const message = err instanceof Error ? err.message : String(err ?? "Failed to read runs catalog");
+      res.end(JSON.stringify({ error: message }));
+    }
+  };
+}
+
+function attachEriduMiddleware(middlewares: {
+  use: (
+    route: string,
+    handler: (
+      req: { url?: string },
+      res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void } & NodeJS.WritableStream,
+    ) => void,
+  ) => void;
+}) {
+  middlewares.use("/runs.json", createRunsJsonHandler());
+  middlewares.use("/afterlife/", (req, res) => {
+    const raw = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    const runName = raw.replace(/\.json$/i, "");
+    if (!/^[a-zA-Z0-9._-]+$/.test(runName) || runName.includes("..")) {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    const runsRoot = path.resolve(repo, "runs");
+    const target = path.resolve(runsRoot, runName, "machine_only.json");
+    if (!target.startsWith(runsRoot + path.sep) || !fs.existsSync(target)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    fs.createReadStream(target).pipe(res);
+  });
+  middlewares.use("/data/", (req, res) => {
+    const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1");
+    if (!file) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", file.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8");
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
 export default defineConfig({
   plugins: [
     preact(),
     {
       name: "eridu-data",
       configureServer(server) {
-        server.middlewares.use("/runs.json", (_req, res) => {
-          res.setHeader("Cache-Control", "no-store");
-          res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify(listRuns()));
-        });
-        server.middlewares.use("/data/", (req, res) => {
-          const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
-          const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1");
-          if (!file) {
-            res.statusCode = 404;
-            res.end();
-            return;
-          }
-          res.setHeader("Cache-Control", "no-store");
-          res.setHeader("Content-Type", file.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8");
-          fs.createReadStream(file).pipe(res);
-        });
+        attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
+      },
+      configurePreviewServer(server) {
+        attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
       },
     },
   ],

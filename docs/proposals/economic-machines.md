@@ -1,4 +1,4 @@
-# Proposal E10: economic machines (policies with full power, the castle and guild halls)
+# Proposal v10: economic machines (policies with full power, the castle and guild halls)
 
 The owner's idea, 2026-11-23. Claude's notes. Status: **idea, not agreed.** It changes the rules, so Sol and Neon must agree on how to build it before it is built.
 
@@ -41,7 +41,7 @@ Reviews: `docs/reviews/e10-machines-sol-6.2-high.md` and `docs/reviews/e10-machi
 - **The wake grows as needed.** An agent's own machine is shown in full; no fixed wake ceiling.
 - **Limits are the owner's machine's reasonable compute, nothing else.** Runs are at most 20 agents.
 - **Measured on that machine** (16-core Intel, Python 3.12): the engine resolves a 20-agent day in about 4 ms (median, 50-day bot game); a simple typed-JSON policy interpreter evaluates about 6 million expression nodes a second. A model call takes 8 to 35 s. So the only real bound is an evaluation budget per day that keeps engine time small next to one model call, set from this measurement when the interpreter exists (and measured again then), and far above any machine a model writes by hand.
-- **No cap on the number of signals or policies** beyond that budget. (Today's cap of 8 signals and 6 policies is staging, and E10 removes it.)
+- **No cap on the number of signals or policies** beyond that budget. (Today's cap of 8 signals and 6 policies is staging, and v10 removes it.)
 
 **The owner's decisions (2026-11-23, third round): signal networks and the castle's own machine.**
 - **The old limits are not reasonable.** At N = 20 they allowed 160 signal evaluations and 120 policy firings a day, thousands of times below what the owner's machine evaluates in a second. They were staging and contradict the study.
@@ -80,7 +80,7 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 
 **The owner's decision (2026-11-23, fourth round):** the castle keeps a limit (up to 5 policies and signals), because otherwise it would give unlimited signals and policies at no cost. The point of the castle is a **common treasury that does not depend on any agent.** Every other policy and signal is owned by an agent.
 
-**Is the castle machine worth building? (Claude, the owner asked.)** In a swarm that shares one score, most of it can be done by an ordinary agent's policies: an agent can hold deposits and run bounty and feeding policies as a "bank". What only the castle gives: **commitment** (its policies change only by majority, so other agents' machines can build on them; a bank agent can rewrite or delete its policies at any time), **independence** (the treasury is in no agent's stock, reserves or needs), and a bounded capacity of its own. So the castle machine tests institutions, a different question from the core one, and it is the costliest part of E10 to build. Claude's recommendation: build in stages, (1) agents' machines with full power, public signal networks with tracing, guild halls and castle level 1; (2) the castle machine (level 2) when runs show swarms appointing a bank or planner agent whose changing policies hurt the others. Level 2 stays designed here.
+**Is the castle machine worth building? (Claude, the owner asked.)** In a swarm that shares one score, most of it can be done by an ordinary agent's policies: an agent can hold deposits and run bounty and feeding policies as a "bank". What only the castle gives: **commitment** (its policies change only by majority, so other agents' machines can build on them; a bank agent can rewrite or delete its policies at any time), **independence** (the treasury is in no agent's stock, reserves or needs), and a bounded capacity of its own. So the castle machine tests institutions, a different question from the core one, and it is the costliest part of v10 to build. Claude's recommendation: build in stages, (1) agents' machines with full power, public signal networks with tracing, guild halls and castle level 1; (2) the castle machine (level 2) when runs show swarms appointing a bank or planner agent whose changing policies hurt the others. Level 2 stays designed here.
 
 **The owner's decision (2026-11-23, fifth round): castle level 2 is shelved.** "We are introducing structure. Let them make their own logic." The castle's machine, treasury and votes stay designed above and are not built.
 
@@ -125,7 +125,7 @@ Reviews: `docs/reviews/e10-draft3-sol-6.2-high.md`, `docs/reviews/e10-draft3-neo
 - **Guild halls are the only way to raise the daily action count, and only for policies.** Hand actions stay at 4.
 - **Policies like the owner's example must be writable,** and the manual must teach them clearly, with worked examples: "if a trader is here and Agent-4 has asked for cloth, give Agent-4 6 cloth and wake me".
 
-What today's policies cannot do in that example (so E10 must add it):
+What today's policies cannot do in that example (so v10 must add it):
 1. **No trader signal:** a signal cannot see that a trader is open, its prices or its quota.
 2. **"Agent-4 asked" only works while awake:** an inbox signal counts tagged messages *shown in a wake*, so it reads 0 while the agent sleeps. A machine must read messages that arrived, awake or not.
 3. **One action per policy:** "give and wake" is two actions.

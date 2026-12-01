@@ -1,4 +1,4 @@
-# E11 castle preset: seed 2 (wave 1) and Hydrogen (seeds 1 and 2)
+# v11 castle preset: seed 2 (wave 1) and Hydrogen (seeds 1 and 2)
 
 **Setup:** six games on `e11-build` at `33cfd52` (engine unchanged since round 1's `dfae87a`), preset `castle`,
 5 agents, medium effort, 100 days, headless. The owner approved wave 1 on 2026-11-26 ("wave 1 only": Astra, Sol, Neon

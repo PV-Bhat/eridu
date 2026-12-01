@@ -13,7 +13,7 @@ Mini (`open-models-openrouter.md`).
 
 | Game | Model as passed | Stored model | Agents | Seed | Status |
 |---|---|---|---|---|---|
-| hydrogen-castle-01 | `gemini-4-hydrogen@medium` | `gemini-4-hydrogen-medium@medium` | 5 | 1 | done 2026-11-26 (E11 seed wave), reused as the 5-agent point |
+| hydrogen-castle-01 | `gemini-4-hydrogen@medium` | `gemini-4-hydrogen-medium@medium` | 5 | 1 | done 2026-11-26 (v11 seed wave), reused as the 5-agent point |
 | hydrogen-castle-02 | same | same | 5 | 2 | done 2026-11-26, reused |
 | hydrogen-castle-n3-01, -n3-02 | same | same | 3 | 1, 2 | started 14:06 |
 | hydrogen-castle-n10-01, -n10-02 | same | same | 10 | 1, 2 | after both 3-agent games pass the audit |

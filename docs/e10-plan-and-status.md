@@ -1,8 +1,8 @@
-# E10 economic machines: plan and status
+# v10 economic machines: plan and status
 
 Last updated 2026-11-23. Branch `e10-build` (worktree `Desktop/Eridu-e10`). Nothing is merged into `stage1` or `main`.
 
-## What E10 is
+## What v10 is
 
 Agents transfer their intelligence into machines (signals and policies) that run every day, also while the agents sleep. The machines can do anything an agent can do. Together they form a program across agents that no single agent has to understand, and every step is traced. The score is settlement value first and the swarm's compute surplus second.
 

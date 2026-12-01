@@ -2530,13 +2530,14 @@ export function createCityArchitecture(
     group.add(act2BargeRoofMesh);
   }
 
-  // ---------------------------------------------------------------- 7e. Round 34 (Opus P2 #4b): Mediterranean Pastoral River-Valley Estates (<= 5 Instanced Draw Calls!)
+  // ---------------------------------------------------------------- 7e. Round 35 (Opus P2-3): Sweeping Mediterranean Valley Farmland Estates (<= 6 Instanced Draw Calls!)
   // Solid skirted earthen terrace boxes (height 1.2, top flush at y=0, plunging -1.2 downward -> mathematically IMPOSSIBLE to clip into terrain!)
-  const MAX_PASTORAL_WHEAT = 84;
-  const MAX_PASTORAL_PLOWED = 96;
-  const MAX_PASTORAL_WALLS = 140;
-  const MAX_PASTORAL_CYPRESS = 160;
-  const MAX_PASTORAL_FARMS = 32;
+  const MAX_PASTORAL_WHEAT = 110;
+  const MAX_PASTORAL_PLOWED = 120;
+  const MAX_PASTORAL_STRIPES = 220;
+  const MAX_PASTORAL_WALLS = 220;
+  const MAX_PASTORAL_CYPRESS = 260;
+  const MAX_PASTORAL_FARMS = 48;
 
   const pastoralWheatGeo = new BoxGeometry(1.0, 1.2, 1.0);
   pastoralWheatGeo.translate(0, -0.6, 0);
@@ -2569,6 +2570,23 @@ export function createCityArchitecture(
   pastoralPlowedMesh.visible = false;
   pastoralPlowedMesh.count = 0;
   group.add(pastoralPlowedMesh);
+
+  // Subtle crop-furrow / harvest-row striping sitting cleanly +0.05 above wheat & plowed plots (6th pastoral draw call -> readable agricultural texture at Region zoom!)
+  const pastoralStripeGeo = new BoxGeometry(1.0, 0.08, 1.0);
+  pastoralStripeGeo.translate(0, 0.04, 0);
+  const pastoralStripeMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const pastoralStripeMesh = new InstancedMesh(pastoralStripeGeo, pastoralStripeMat, MAX_PASTORAL_STRIPES);
+  pastoralStripeMesh.name = "PastoralCropFurrowsMesh";
+  pastoralStripeMesh.castShadow = false;
+  pastoralStripeMesh.receiveShadow = true;
+  pastoralStripeMesh.frustumCulled = false;
+  pastoralStripeMesh.visible = false;
+  pastoralStripeMesh.count = 0;
+  group.add(pastoralStripeMesh);
 
   const pastoralWallGeo = new BoxGeometry(1.0, 1.15, 0.52);
   pastoralWallGeo.translate(0, -0.15, 0);
@@ -3001,6 +3019,7 @@ export function createCityArchitecture(
   function setPastoralVisible(show: boolean) {
     pastoralWheatMesh.visible = show && pastoralWheatMesh.count > 0;
     pastoralPlowedMesh.visible = show && pastoralPlowedMesh.count > 0;
+    pastoralStripeMesh.visible = show && pastoralStripeMesh.count > 0;
     pastoralWallMesh.visible = show && pastoralWallMesh.count > 0;
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
@@ -3637,16 +3656,17 @@ export function createCityArchitecture(
       }
     }
 
-    // 1d. Round 34 (Opus P2 #4b): Cohesive Mediterranean Pastoral Valley Estates (<= 5 Instanced Draw Calls!)
-    // Placed STRICTLY on flat river-valley floor (`maxCornerY - minCornerY <= 0.16` & `maxCornerY <= 0.95`), clustered into 6 natural farming hamlets
-    // with skirted earthen terraces (top at `maxCornerY + 0.18`, skirt plunging `-1.2` downward -> ZERO clipped half-triangles anywhere!)
+    // 1d. Round 35 (Opus P2-3): Sweeping, Readable Mediterranean Valley Farmland Belts (6 Instanced Draw Calls!)
+    // Placed STRICTLY on flat river-valley floor (`maxCornerY - minCornerY <= 0.16` & `maxCornerY <= 0.95`), hugging upper/lower river banks & outer city flanks
+    // with solid skirted earthen terraces (top at `maxCornerY + 0.18`, skirt plunging `-1.2` downward -> ZERO clipped slivers anywhere!)
     {
       let wheatIdx = 0;
       let plowedIdx = 0;
+      let stripeIdx = 0;
       let wallIdx = 0;
       let cypIdx = 0;
       let farmIdx = 0;
-      const estateR = Math.max(128, Math.min(flatRadius + 4, graph.cityExtentRadius + 16));
+      const estateR = Math.max(124, Math.min(flatRadius - 8, graph.cityExtentRadius + 12));
       const pastoralCenters: Array<{ x: number; z: number; r: number }> = [];
 
       const checkFlatPlotTerrain = (
@@ -3688,66 +3708,83 @@ export function createCityArchitecture(
         allowOwnEstateIdx: number,
         ownEstateCenters: ReadonlyArray<{ x: number; z: number; r: number }>,
       ): { ok: boolean; maxY: number } => {
-        const boundR = Math.hypot(pw, pd) * 0.5 + 1.5;
-        if (isInRiver(cx, cz, boundR + 11.5)) return { ok: false, maxY: 0 };
-        if (hitsAqueductLine(cx, cz, boundR + 10.5)) return { ok: false, maxY: 0 };
+        const boundR = Math.hypot(pw, pd) * 0.5 + 1.2;
+        if (isInRiver(cx, cz, boundR + 10.5)) return { ok: false, maxY: 0 };
+        if (hitsAqueductLine(cx, cz, boundR + 10.0)) return { ok: false, maxY: 0 };
         // Keep strictly clear of every active city block!
         for (let i = 0; i < graph.cityBlocks.length; i++) {
           const blk = graph.cityBlocks[i]!;
-          const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 10.5;
+          const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 8.5;
           if ((cx - blk.x) ** 2 + (cz - blk.z) ** 2 < blkR * blkR) return { ok: false, maxY: 0 };
         }
         // Keep clear of the 4 regional horizon highway corridors
         const riverEast = riverCenterX(cz) + riverHalfWidth(cz) + 14;
-        if (Math.abs(cx - riverEast) < boundR + 8.5) return { ok: false, maxY: 0 };
-        if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 10.5) {
+        if (Math.abs(cx - riverEast) < boundR + 8.0) return { ok: false, maxY: 0 };
+        if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 9.5) {
           return { ok: false, maxY: 0 };
         }
         for (let i = 0; i < farmCenters.length; i++) {
           const fc = farmCenters[i]!;
-          if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + boundR + 5.0) ** 2) return { ok: false, maxY: 0 };
+          if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + boundR + 4.5) ** 2) return { ok: false, maxY: 0 };
         }
         for (let i = 0; i < pastoralCenters.length; i++) {
           if (i === allowOwnEstateIdx) continue;
           const pc = pastoralCenters[i]!;
-          if ((cx - pc.x) ** 2 + (cz - pc.z) ** 2 < (pc.r + boundR + 2.5) ** 2) return { ok: false, maxY: 0 };
+          if ((cx - pc.x) ** 2 + (cz - pc.z) ** 2 < (pc.r + boundR + 2.0) ** 2) return { ok: false, maxY: 0 };
         }
         for (let i = 0; i < ownEstateCenters.length; i++) {
           const oc = ownEstateCenters[i]!;
-          if ((cx - oc.x) ** 2 + (cz - oc.z) ** 2 < (oc.r + boundR - 2.0) ** 2) return { ok: false, maxY: 0 };
+          if ((cx - oc.x) ** 2 + (cz - oc.z) ** 2 < (oc.r + boundR - 2.5) ** 2) return { ok: false, maxY: 0 };
         }
         return checkFlatPlotTerrain(cx, cz, pw, pd, yaw);
       };
 
-      // 6 cohesive Mediterranean valley farming hamlets positioned around the flat valley apron & river floodplain (NW, W, SW, NE, E, SE)
-      const estateSpecs: readonly [number, number, number][] = [
-        [-2.38, estateR * 0.96, 0.22],
-        [2.64, estateR * 0.98, -0.18],
-        [2.02, estateR * 0.94, 0.14],
-        [-0.78, estateR * 0.96, -0.20],
-        [0.44, estateR * 0.98, 0.16],
-        [1.08, estateR * 0.94, -0.14],
+      // 10 sweeping Mediterranean valley farming hamlets hugging the flat riverbanks (N & S floodplains!) & outer city flanks!
+      const riverNorthZ = -Math.max(138, graph.cityExtentRadius + 8);
+      const riverSouthZ = Math.max(142, graph.cityExtentRadius + 10);
+      const estateAnchors: readonly { x: number; z: number; yaw: number }[] = [
+        // 1. North-West Riverbank Floodplain
+        { x: riverCenterX(riverNorthZ) - 42, z: riverNorthZ, yaw: 0.14 },
+        // 2. North-East Riverbank Floodplain
+        { x: riverCenterX(riverNorthZ - 14) + 52, z: riverNorthZ - 14, yaw: -0.12 },
+        // 3. West Flank Agricultural Belt (upper)
+        { x: Math.cos(-2.45) * (estateR * 0.96), z: Math.sin(-2.45) * (estateR * 0.96), yaw: 0.20 },
+        // 4. West Flank Agricultural Belt (lower)
+        { x: Math.cos(2.74) * (estateR * 0.94), z: Math.sin(2.74) * (estateR * 0.94), yaw: -0.14 },
+        // 5. South-West Valley Apron
+        { x: Math.cos(2.12) * (estateR * 0.96), z: Math.sin(2.12) * (estateR * 0.96), yaw: 0.16 },
+        // 6. South-West Riverbank Floodplain
+        { x: riverCenterX(riverSouthZ) - 44, z: riverSouthZ, yaw: 0.10 },
+        // 7. South-East Riverbank Floodplain
+        { x: riverCenterX(riverSouthZ + 12) + 54, z: riverSouthZ + 12, yaw: -0.15 },
+        // 8. South-East Valley Flank
+        { x: Math.cos(1.02) * (estateR * 0.94), z: Math.sin(1.02) * (estateR * 0.94), yaw: -0.18 },
+        // 9. East Flank Agricultural Belt
+        { x: Math.cos(0.46) * (estateR * 0.94), z: Math.sin(0.46) * (estateR * 0.94), yaw: 0.12 },
+        // 10. North-East Valley Flank
+        { x: Math.cos(-0.64) * (estateR * 0.96), z: Math.sin(-0.64) * (estateR * 0.96), yaw: -0.22 },
       ];
-      // Cohesive tiled 5-plot patchwork template per estate (`[localX, localZ, width, depth, kind]`)
-      // kind: 0 = golden wheat (#c49d48), 1 = warm terracotta plowed (#8f6740), 2 = olive-sage orchard (#4f6e3c)
+      // Sweeping 6-plot tiled agricultural patchwork template per estate (`[localX, localZ, width, depth, kind]`)
+      // kind: 0 = bright golden wheat (#d8b250), 1 = rich warm ochre plowed (#a47446), 2 = deep sage-olive orchard (#486935)
       const plotTemplates: readonly [number, number, number, number, 0 | 1 | 2][] = [
-        [-11.5, -8.8, 20.5, 15.2, 0],
-        [10.5, -8.8, 19.5, 15.2, 1],
-        [-11.5, 8.8, 20.5, 15.6, 2],
-        [10.5, 8.8, 19.5, 15.6, 0],
-        [30.5, 0.0, 16.5, 20.0, 1],
+        [-16.0, -12.0, 29.0, 21.0, 0],
+        [15.0, -12.0, 28.0, 21.0, 1],
+        [-16.0, 11.5, 29.0, 21.5, 2],
+        [15.0, 11.5, 28.0, 21.5, 0],
+        [-45.0, 0.0, 24.0, 28.0, 1],
+        [43.5, 0.0, 24.0, 28.0, 2],
       ];
 
-      for (let ei = 0; ei < estateSpecs.length; ei++) {
-        const [ang, baseR, yawOff] = estateSpecs[ei]!;
-        const ex = Math.cos(ang) * baseR;
-        const ez = Math.sin(ang) * baseR;
-        const estateYaw = Math.atan2(ex, ez) + yawOff;
+      for (let ei = 0; ei < estateAnchors.length; ei++) {
+        const anchor = estateAnchors[ei]!;
+        const ex = anchor.x;
+        const ez = anchor.z;
+        const estateYaw = anchor.yaw;
         const cosE = Math.cos(estateYaw);
         const sinE = Math.sin(estateYaw);
         const placedInEstate: Array<{ x: number; z: number; r: number }> = [];
         const estateIdx = pastoralCenters.length;
-        pastoralCenters.push({ x: ex, z: ez, r: 30 });
+        pastoralCenters.push({ x: ex, z: ez, r: 34 });
 
         let farmsteadPlaced = 0;
         for (let pi = 0; pi < plotTemplates.length; pi++) {
@@ -3759,7 +3796,7 @@ export function createCityArchitecture(
 
           const topY = flatCheck.maxY + 0.18;
           const kind = ((baseKind + ei) % 3) as 0 | 1 | 2;
-          placedInEstate.push({ x: px, z: pz, r: Math.hypot(pw, pd) * 0.48 });
+          placedInEstate.push({ x: px, z: pz, r: Math.hypot(pw, pd) * 0.45 });
 
           if (kind === 0 && wheatIdx < MAX_PASTORAL_WHEAT) {
             _pos.set(px, topY, pz);
@@ -3767,7 +3804,7 @@ export function createCityArchitecture(
             _scale.set(pw, 1.0, pd);
             _mat4.compose(_pos, _quat, _scale);
             pastoralWheatMesh.setMatrixAt(wheatIdx, _mat4);
-            _col.setHex((ei + pi) % 2 === 0 ? 0xc49d48 : 0xb8903e);
+            _col.setHex((ei + pi) % 2 === 0 ? 0xdcb652 : 0xcfa542);
             pastoralWheatMesh.setColorAt(wheatIdx, _col);
             wheatIdx++;
           } else if (plowedIdx < MAX_PASTORAL_PLOWED) {
@@ -3776,56 +3813,80 @@ export function createCityArchitecture(
             _scale.set(pw, 1.0, pd);
             _mat4.compose(_pos, _quat, _scale);
             pastoralPlowedMesh.setMatrixAt(plowedIdx, _mat4);
-            _col.setHex(kind === 2 ? ((ei + pi) % 2 === 0 ? 0x4f6e3c : 0x5a7a44) : ((ei + pi) % 2 === 0 ? 0x8f6740 : 0x805b38));
+            _col.setHex(
+              kind === 2
+                ? ((ei + pi) % 2 === 0 ? 0x486935 : 0x54783e)
+                : ((ei + pi) % 2 === 0 ? 0xa47446 : 0x92643b),
+            );
             pastoralPlowedMesh.setColorAt(plowedIdx, _col);
             plowedIdx++;
+          }
+
+          // Subtle agricultural furrow / harvest-row striping across wheat & plowed fields (reads cleanly from Region zoom!)
+          if (kind !== 2 && stripeIdx + 3 <= MAX_PASTORAL_STRIPES) {
+            for (let sr = -1; sr <= 1; sr++) {
+              const off = sr * (pd * 0.28);
+              const sx = px - sinE * off;
+              const sz = pz + cosE * off;
+              _pos.set(sx, topY + 0.02, sz);
+              _quat.setFromAxisAngle(_up, estateYaw);
+              _scale.set(pw * 0.88, 1.0, pd * 0.11);
+              _mat4.compose(_pos, _quat, _scale);
+              pastoralStripeMesh.setMatrixAt(stripeIdx, _mat4);
+              _col.setHex(kind === 0 ? 0xc09638 : 0x7d5330);
+              pastoralStripeMesh.setColorAt(stripeIdx, _col);
+              stripeIdx++;
+            }
           }
 
           // Neat Mediterranean dry-stone walls framing the outer terrace borders (embedded cleanly downward!)
           if (wallIdx < MAX_PASTORAL_WALLS) {
             const wx = px - sinE * (pd * 0.5 + 0.35);
             const wz = pz + cosE * (pd * 0.5 + 0.35);
-            _pos.set(wx, topY + 0.25, wz);
+            _pos.set(wx, topY + 0.28, wz);
             _quat.setFromAxisAngle(_up, estateYaw);
-            _scale.set(pw + 0.5, 1.0, 1.0);
+            _scale.set(pw + 0.6, 1.0, 1.0);
             _mat4.compose(_pos, _quat, _scale);
             pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
           }
-          if (wallIdx < MAX_PASTORAL_WALLS && (pi === 0 || pi === 1 || pi === 4)) {
+          if (wallIdx < MAX_PASTORAL_WALLS && (pi === 0 || pi === 1 || pi === 4 || pi === 5)) {
             const wx2 = px + cosE * (pw * 0.5 + 0.35);
             const wz2 = pz + sinE * (pw * 0.5 + 0.35);
-            _pos.set(wx2, topY + 0.25, wz2);
+            _pos.set(wx2, topY + 0.28, wz2);
             _quat.setFromAxisAngle(_up, estateYaw + Math.PI * 0.5);
-            _scale.set(pd + 0.5, 1.0, 1.0);
+            _scale.set(pd + 0.6, 1.0, 1.0);
             _mat4.compose(_pos, _quat, _scale);
             pastoralWallMesh.setMatrixAt(wallIdx++, _mat4);
           }
 
-          // Dense cypress windbreak rows along field edges (and orchard interior rows for olive/vineyard plots!)
-          const treeCount = kind === 2 ? 5 : 4;
+          // Dense cypress windbreak rows along field edges (and structured olive/orchard grids on orchard plots!)
+          const treeCount = kind === 2 ? 6 : 4;
           for (let t = 0; t < treeCount && cypIdx < MAX_PASTORAL_CYPRESS; t++) {
             const along = ((t / Math.max(1, treeCount - 1)) - 0.5) * (pw * 0.82);
-            const sideOff = kind === 2 ? ((t % 2 === 0 ? -1 : 1) * pd * 0.24) : (pd * 0.5 + 1.55);
+            const sideOff = kind === 2 ? ((t % 2 === 0 ? -1 : 1) * pd * 0.24) : (pd * 0.5 + 1.65);
             const tx = px + cosE * along + sinE * sideOff;
             const tz = pz + sinE * along - cosE * sideOff;
-            if (isInRiver(tx, tz, 11.0)) continue;
+            if (isInRiver(tx, tz, 10.5)) continue;
             const ty = sampleValleyHeight(tx, tz, flatRadius);
-            if (ty > 2.2) continue;
-            const ts = kind === 2 ? 1.25 + hash01(ei * 97 + pi * 19 + t) * 0.45 : 1.75 + hash01(ei * 73 + pi * 17 + t) * 0.85;
+            if (ty > 2.4) continue;
+            const ts =
+              kind === 2
+                ? 1.45 + hash01(ei * 97 + pi * 19 + t) * 0.50
+                : 2.05 + hash01(ei * 73 + pi * 17 + t) * 0.90;
             _pos.set(tx, Math.max(0, ty - 0.08), tz);
             _quat.setFromAxisAngle(_up, hash01(ei * 61 + pi * 23 + t) * Math.PI * 2);
-            _scale.set(ts, ts * 1.15, ts);
+            _scale.set(ts, ts * 1.18, ts);
             _mat4.compose(_pos, _quat, _scale);
             pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
           }
 
-          // 1–2 charming terracotta-roofed stone farmsteads nestled right beside the estate crossroads!
-          if (farmsteadPlaced < 2 && farmIdx < MAX_PASTORAL_FARMS && (pi === 0 || pi === 3)) {
-            const fx = px - cosE * (pw * 0.5 + 3.4);
-            const fz = pz - sinE * (pw * 0.5 + 3.4);
+          // 2–3 clustered terracotta-roofed Mediterranean stone farmsteads per estate (sized crisply for Region altitude!)
+          if (farmsteadPlaced < 3 && farmIdx < MAX_PASTORAL_FARMS && (pi === 0 || pi === 2 || pi === 3)) {
+            const fx = px - cosE * (pw * 0.5 + 3.8);
+            const fz = pz - sinE * (pw * 0.5 + 3.8);
             const fy = sampleValleyHeight(fx, fz, flatRadius);
-            if (fy <= 1.2 && !isInRiver(fx, fz, 12.0) && !hitsAqueductLine(fx, fz, 12.0)) {
-              const fs = 1.38 + (farmsteadPlaced === 0 ? 0.22 : 0.0);
+            if (fy <= 1.2 && !isInRiver(fx, fz, 11.5) && !hitsAqueductLine(fx, fz, 11.5)) {
+              const fs = 1.72 + (farmsteadPlaced === 0 ? 0.28 : 0.0);
               _pos.set(fx, Math.max(0, fy - 0.04), fz);
               _quat.setFromAxisAngle(_up, estateYaw + (farmsteadPlaced === 1 ? Math.PI * 0.5 : 0));
               _scale.set(fs, fs, fs);
@@ -3843,6 +3904,9 @@ export function createCityArchitecture(
       pastoralPlowedMesh.count = plowedIdx;
       pastoralPlowedMesh.instanceMatrix.needsUpdate = true;
       if (pastoralPlowedMesh.instanceColor) pastoralPlowedMesh.instanceColor.needsUpdate = true;
+      pastoralStripeMesh.count = stripeIdx;
+      pastoralStripeMesh.instanceMatrix.needsUpdate = true;
+      if (pastoralStripeMesh.instanceColor) pastoralStripeMesh.instanceColor.needsUpdate = true;
       pastoralWallMesh.count = wallIdx;
       pastoralWallMesh.instanceMatrix.needsUpdate = true;
       pastoralCypressMesh.count = cypIdx;
@@ -6036,22 +6100,22 @@ export function createCityArchitecture(
       Number.isFinite(machineEraVisual.scoreMultiplier) ? (machineEraVisual.scoreMultiplier as number) : 1 + p * 36,
     );
     const multT = Math.max(0, Math.min(1, Math.log10(Math.max(1, mult)) / 2.2));
-    const isCold =
+    const isStalled =
       machineEraVisual.regime === "stalled" ||
-      machineEraVisual.regime === "decelerating" ||
       machineEraVisual.regime === "reversal" ||
       machineEraVisual.regime === "incomplete" ||
       machineEraVisual.regime === "undefined";
-    const isLate = !isCold && p > 0.65;
-    return { p, mult, multT, isCold, isLate };
+    const isDecelerating = machineEraVisual.regime === "decelerating";
+    const isLate = !isStalled && !isDecelerating && (p > 0.65 || mult >= 28);
+    return { p, mult, multT, isStalled, isDecelerating, isLate };
   }
 
   function syncAct2SpectacleVisibility() {
     const show = machineEraVisual.active && activeView === "city";
-    const { multT, isCold } = act2MultParams();
+    const { isLate } = act2MultParams();
     act2RingOuterMesh.visible = show && act2CrownTargets.length > 0;
-    // Inner counter-rotating celestial ring unlocks once multiplier scales beyond early baseline (and stays subdued when stalled)
-    act2RingInnerMesh.visible = show && act2CrownTargets.length > 0 && (!isCold || multT > 0.32);
+    // Dual counter-rotating cyan inner halo ring unlocks exclusively in late/high-multiplier thriving Act II (D400 37.7×!) vs single-tier brass at D250 (18.1×)!
+    act2RingInnerMesh.visible = show && act2CrownTargets.length > 0 && isLate;
     act2MoteMesh.visible = show && act2MoteAnchors.length > 0;
     const showBarges = show && currentAltitude < 185;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showBarges && act2BargeBodyMesh.count > 0;
@@ -6069,23 +6133,31 @@ export function createCityArchitecture(
       return;
     }
 
-    const { multT, isCold, isLate } = act2MultParams();
-    const ringScale = isCold ? 0.78 + 0.14 * multT : 0.84 + 0.36 * multT;
-    const spinSpeed = isCold ? 0.18 : isLate ? 0.58 + 0.65 * multT : 0.36 + 0.48 * multT;
-    // Scale crowned landmark count cleanly with multiplier (stalled: Castle + top 3; D250: up to 10; D400: all up to 16!)
+    const { multT, isStalled, isDecelerating, isLate } = act2MultParams();
+    const ringScale = isStalled ? 0.72 : isDecelerating ? 0.84 : isLate ? 1.06 + 0.24 * multT : 0.88 + 0.18 * multT;
+    const spinSpeed = isStalled ? 0.12 : isDecelerating ? 0.26 : isLate ? 0.65 + 0.65 * multT : 0.36 + 0.42 * multT;
+    // Dramatic 4-state landmark crown count: stalled (Castle + 2) -> decelerating (6 copper) -> D250 (9 brass single-tier) -> D400 (all 16 dual brass+cyan!)
     const activeRingCount = Math.min(
       act2CrownTargets.length,
-      isCold ? Math.min(4, act2CrownTargets.length) : Math.max(4, Math.round(4 + multT * 12)),
+      isStalled ? Math.min(3, act2CrownTargets.length) : isDecelerating ? Math.min(6, act2CrownTargets.length) : isLate ? act2CrownTargets.length : Math.min(9, act2CrownTargets.length),
     );
 
-    act2RingOuterMat.color.setHex(isCold ? 0xd9822b : isLate ? 0xf6c95e : 0xf4bc4b);
-    act2RingOuterMat.opacity = isCold ? 0.38 + 0.14 * multT : isLate ? 0.68 + 0.24 * multT : 0.52 + 0.26 * multT;
-    act2RingInnerMat.color.setHex(isCold ? 0xf59e0b : isLate ? 0x22f3d0 : 0x56f0c8);
-    act2RingInnerMat.opacity = isCold ? 0.24 : isLate ? 0.66 + 0.26 * multT : 0.44 + 0.28 * multT;
+    act2RingOuterMat.color.setHex(
+      isStalled ? 0xa3662c : isDecelerating ? 0xe0924a : isLate ? 0xf6ce64 : 0xf4bc4b,
+    );
+    act2RingOuterMat.opacity = isStalled
+      ? 0.30
+      : isDecelerating
+        ? 0.48
+        : isLate
+          ? 0.76 + 0.20 * multT
+          : 0.56 + 0.20 * multT;
+    act2RingInnerMat.color.setHex(0x22f3d0);
+    act2RingInnerMat.opacity = isLate ? 0.74 + 0.22 * multT : 0.0;
 
     for (let i = 0; i < activeRingCount; i++) {
       const c = act2CrownTargets[i]!;
-      const bob = Math.sin(elapsedSec * (isCold ? 1.0 : 1.9) + c.phase) * 0.32;
+      const bob = Math.sin(elapsedSec * (isStalled ? 0.8 : isDecelerating ? 1.3 : 2.0) + c.phase) * 0.32;
       const rOut = c.outerRadius * ringScale;
       _pos.set(c.x, c.y + bob, c.z);
       _quat.setFromAxisAngle(_up, elapsedSec * spinSpeed + c.phase);
@@ -6093,39 +6165,43 @@ export function createCityArchitecture(
       _mat4.compose(_pos, _quat, _scale);
       act2RingOuterMesh.setMatrixAt(i, _mat4);
 
-      const rIn = c.innerRadius * ringScale;
-      _pos.set(c.x, c.y + 1.05 - bob * 0.7, c.z);
-      _quat.setFromAxisAngle(_up, -elapsedSec * spinSpeed * 1.35 + c.phase * 1.4);
-      _scale.set(rIn, 1.0 + 0.25 * multT, rIn);
-      _mat4.compose(_pos, _quat, _scale);
-      act2RingInnerMesh.setMatrixAt(i, _mat4);
+      if (isLate) {
+        const rIn = c.innerRadius * ringScale;
+        _pos.set(c.x, c.y + 1.15 - bob * 0.7, c.z);
+        _quat.setFromAxisAngle(_up, -elapsedSec * spinSpeed * 1.4 + c.phase * 1.4);
+        _scale.set(rIn, 1.0 + 0.28 * multT, rIn);
+        _mat4.compose(_pos, _quat, _scale);
+        act2RingInnerMesh.setMatrixAt(i, _mat4);
+      }
     }
     act2RingOuterMesh.count = activeRingCount;
     act2RingOuterMesh.instanceMatrix.needsUpdate = true;
-    act2RingInnerMesh.count = !isCold || multT > 0.32 ? activeRingCount : 0;
+    act2RingInnerMesh.count = isLate ? activeRingCount : 0;
     act2RingInnerMesh.instanceMatrix.needsUpdate = true;
 
     // Lightweight instanced warm hearth/spark output motes rising gently above active workshop/guild plazas!
     if (act2MoteAnchors.length > 0) {
       const moteCount = Math.min(
         MAX_ACT2_MOTES,
-        isCold ? 28 : Math.max(44, Math.round(40 + multT * 80)),
+        isStalled ? 16 : isDecelerating ? 36 : isLate ? MAX_ACT2_MOTES : 64,
       );
-      const riseSpeed = isCold ? 0.08 : isLate ? 0.22 + 0.16 * multT : 0.16 + 0.12 * multT;
-      const maxRise = isCold ? 9.5 : 14.5 + 8.0 * multT;
-      act2MoteMat.color.setHex(isCold ? 0xe07b2e : isLate ? 0xffe278 : 0xffcb5c);
-      act2MoteMat.opacity = isCold ? 0.36 : isLate ? 0.72 + 0.20 * multT : 0.56 + 0.22 * multT;
+      const riseSpeed = isStalled ? 0.06 : isDecelerating ? 0.11 : isLate ? 0.24 + 0.16 * multT : 0.16 + 0.10 * multT;
+      const maxRise = isStalled ? 8.0 : isDecelerating ? 12.0 : isLate ? 18.0 + 7.5 * multT : 14.0 + 4.5 * multT;
+      act2MoteMat.color.setHex(
+        isStalled ? 0xc76b28 : isDecelerating ? 0xeaa05a : isLate ? 0x98ffe8 : 0xffcb5c,
+      );
+      act2MoteMat.opacity = isStalled ? 0.28 : isDecelerating ? 0.48 : isLate ? 0.80 + 0.16 * multT : 0.58 + 0.18 * multT;
       for (let i = 0; i < moteCount; i++) {
         const anchor = act2MoteAnchors[i % act2MoteAnchors.length]!;
         const seed = i * 0.61803398875 + anchor.phase;
         const frac = ((seed + elapsedSec * riseSpeed) % 1 + 1) % 1;
-        const swirlAng = seed * 6.283 + elapsedSec * (isCold ? 0.45 : 0.95);
+        const swirlAng = seed * 6.283 + elapsedSec * (isStalled ? 0.35 : isDecelerating ? 0.60 : 1.0);
         const rad = anchor.radius * (0.22 + 0.62 * hash01(i * 37 + 11)) * (1.0 - frac * 0.28);
         const mx = anchor.x + Math.cos(swirlAng) * rad;
         const mz = anchor.z + Math.sin(swirlAng) * rad;
         const my = anchor.y + frac * maxRise;
         const envelope = Math.sin(frac * Math.PI);
-        const ms = (isCold ? 0.58 : 0.78 + 0.52 * multT) * Math.max(0.15, envelope);
+        const ms = (isStalled ? 0.50 : isDecelerating ? 0.68 : isLate ? 0.92 + 0.45 * multT : 0.78 + 0.32 * multT) * Math.max(0.15, envelope);
         _pos.set(mx, my, mz);
         _quat.setFromAxisAngle(_up, swirlAng);
         _scale.set(ms, ms * 1.25, ms);
@@ -6136,13 +6212,13 @@ export function createCityArchitecture(
       act2MoteMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Score-scaled Act II autonomous river cargo barge surge gliding cleanly along the river channel!
+    // Score-scaled Act II autonomous river cargo barge surge: 1 stalled -> 3 decelerating -> 4-5 D250 -> 7 glowing D400!
     if (act2BargeBodyMesh) {
       const bargeCount = Math.min(
         MAX_ACT2_BARGES,
-        isCold ? 2 : Math.max(4, Math.round(3 + multT * 5)),
+        isStalled ? 1 : isDecelerating ? 3 : isLate ? 7 : 5,
       );
-      const bargeSpeed = isCold ? 1.8 : isLate ? 5.6 + 3.2 * multT : 3.8 + 2.4 * multT;
+      const bargeSpeed = isStalled ? 1.0 : isDecelerating ? 2.6 : isLate ? 6.0 + 3.0 * multT : 3.8 + 2.2 * multT;
       for (let i = 0; i < bargeCount; i++) {
         const dir = i % 2 === 0 ? 1 : -1;
         const span = 180;
@@ -6393,6 +6469,8 @@ export function createCityArchitecture(
     pastoralWheatMat.dispose();
     pastoralPlowedGeo.dispose();
     pastoralPlowedMat.dispose();
+    pastoralStripeGeo.dispose();
+    pastoralStripeMat.dispose();
     pastoralWallGeo.dispose();
     pastoralWallMat.dispose();
     pastoralCypressGeo?.dispose();

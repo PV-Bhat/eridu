@@ -23,6 +23,7 @@ import {
   commodityColor,
   commodityMixOf,
   computeArchiveCounts,
+  computeCausalAct2VisualState,
   computeFig3RegimeData,
   computeGiniAndTopShare,
   computeMedian,
@@ -55,6 +56,7 @@ import {
   humanizePolicyName,
   initialObservatoryStateFromSearch,
   initialPanelAndEraFromSearch,
+  isCatalogAdvertisedContinuation,
   isLabelInHudSafeZone,
   isValidAfterlifeSeries,
   isVerifiedStallRun,
@@ -66,6 +68,7 @@ import {
   policyMetricStats,
   rankAgentsByMetric,
   resolveArchiveRunDisplay,
+  resolveAuthoritativeDay100Score,
   resolveMachineDayDisplay,
   resolvePublishedContinuationSummary,
   resolveSelectedCartState,
@@ -78,9 +81,18 @@ import {
   trendLogTransform,
   wealthCompositionOf,
   zoomTierLabel,
+  type UnavailableContinuationInfo,
 } from "../src/prototype";
 import type { ResearchDayFrame, RunOption } from "../src/prototype/types";
-import { applyExpectedD100Baseline, classifyAfterlifeSeries, fmtStat, formatRunDisplay, resolveModelBrand } from "../src/prototype/brand";
+import {
+  applyExpectedD100Baseline,
+  canonicalCorpusFullSeriesString,
+  classifyAfterlifeSeries,
+  fmtStat,
+  formatRunDisplay,
+  resolveModelBrand,
+  type CorpusRunRecord,
+} from "../src/prototype/brand";
 import {
   buildFrameFromRealDay,
   clearAfterlifeCache,
@@ -2127,5 +2139,321 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(provUnverifiedD68).toContain(`Afterlife D400: ${b1.lastScore.toLocaleString("en-US")} (Near-Linear)`);
     expect(provUnverifiedD68).toContain("(Day 100 baseline unverified — catalog unavailable)");
     expect(provUnverifiedD68).not.toContain("Invalid");
+  });
+
+  it("ROUND 35 FINAL KNOCKOUT: tracked corpus SHA-256 + 7/52/15/2 & 10/55/9/2 verification, real vite.config summarizeAfterlife parity + accelerating fractional fixture, HTTP 500 & 404 suppression across all 7 surfaces, authoritative Day 100 fallback & causal Act II visuals", async () => {
+    const sha256Hex = async (text: string): Promise<string> => {
+      const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+    };
+
+    // 1. Tracked docs/eridu-v11-corpus.json verification (runs strictly from git without needing runs/!)
+    const fsSpec = "node:" + "fs";
+    const nodeFs = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (p: URL | string, enc: string) => string;
+    };
+    const corpusUrl = new URL("../../docs/eridu-v11-corpus.json", import.meta.url);
+    const corpusDoc = JSON.parse(nodeFs.readFileSync(corpusUrl, "utf8")) as {
+      schemaVersion: string;
+      totalCompleteRuns: number;
+      totalContinuations: number;
+      fullSeriesSha256: string;
+      regimeCounts: {
+        primary: { accelerating: number; linear: number; decelerating: number; stalled: number };
+        symmetric: { accelerating: number; linear: number; decelerating: number; stalled: number };
+      };
+      runs: CorpusRunRecord[];
+    };
+    expect(corpusDoc.schemaVersion).toBe("eridu-v11-corpus-1.0");
+    expect(corpusDoc.totalCompleteRuns).toBe(98);
+    expect(corpusDoc.runs).toHaveLength(98);
+    expect(corpusDoc.totalContinuations).toBe(76);
+
+    const recomputedSha = await sha256Hex(canonicalCorpusFullSeriesString(corpusDoc.runs));
+    expect(recomputedSha).toBe(corpusDoc.fullSeriesSha256);
+
+    // Mutating ONE Day-399 point changes the full-series SHA-256 digest!
+    const mutatedRuns: CorpusRunRecord[] = corpusDoc.runs.map((r) => {
+      if (r.name !== "astra-castle-n20-01" || !r.afterlife) return r;
+      return {
+        ...r,
+        afterlife: {
+          ...r.afterlife,
+          series: r.afterlife.series.map(([d, v]) => (d === 399 ? ([d, v + 1] as const) : ([d, v] as const))),
+        },
+      };
+    });
+    const mutatedSha = await sha256Hex(canonicalCorpusFullSeriesString(mutatedRuns));
+    expect(mutatedSha).not.toBe(corpusDoc.fullSeriesSha256);
+
+    // Re-classify all 76 continuations directly from corpus series -> exact 7/52/15/2 & 10/55/9/2 counts!
+    const primary = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
+    const symmetric = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
+    let contCount = 0;
+    for (const r of corpusDoc.runs) {
+      if (!r.afterlife) continue;
+      contCount++;
+      const seriesObj: Record<string, number> = {};
+      for (const [d, v] of r.afterlife.series) seriesObj[String(d)] = v;
+      const cls = classifyAfterlifeSeries(
+        r.name,
+        { to: r.afterlife.to, series: seriesObj },
+        { expectedD100Score: r.score > 0 ? r.score : undefined, expectedTargetDay: 400 },
+      )!;
+      expect(cls.valid).toBe(true);
+      expect(cls.regime).toBe(r.afterlife.regime);
+      expect(cls.stallVerified).toBe(r.afterlife.stallVerified);
+      if (cls.stallVerified) {
+        primary.stalled++;
+        symmetric.stalled++;
+      } else if (cls.accelRatio != null) {
+        if (cls.accelRatio > 1.5) primary.accelerating++;
+        else if (cls.accelRatio >= 0.9) primary.linear++;
+        else primary.decelerating++;
+        if (cls.accelRatio > 1.25) symmetric.accelerating++;
+        else if (cls.accelRatio >= 0.8) symmetric.linear++;
+        else symmetric.decelerating++;
+      }
+    }
+    expect(contCount).toBe(76);
+    expect(primary).toEqual({ accelerating: 7, linear: 52, decelerating: 15, stalled: 2 });
+    expect(symmetric).toEqual({ accelerating: 10, linear: 55, decelerating: 9, stalled: 2 });
+
+    // 2. Real vite.config.ts summarizeAfterlifeRaw / summarizeAfterlife parity across all 3 Sol boundaries + accelerating fractional fixture + invalid D450 nulling!
+    const viteCfgSpec = "../vite.config" + ".ts";
+    const viteCfg = (await import(/* @vite-ignore */ viteCfgSpec)) as {
+      summarizeAfterlife: (runName: string, moPath: string, expectedD100Score?: number) => Record<string, unknown> | null;
+      summarizeAfterlifeRaw: (
+        runName: string,
+        raw: { to?: number; series?: Record<string, number> },
+        expectedD100Score?: number,
+      ) => {
+        afterlife_last_day: number | null;
+        afterlife_target_day: number;
+        afterlife_d100: number | null;
+        afterlife_score: number | null;
+        afterlife_early_gain: number | null;
+        afterlife_late_gain: number | null;
+        afterlife_accel: number | null;
+        afterlife_regime: string;
+        afterlife_stall_verified: boolean;
+        afterlife_valid: boolean;
+      } | null;
+    };
+    const { summarizeAfterlife, summarizeAfterlifeRaw } = viteCfg;
+    expect(typeof summarizeAfterlife).toBe("function");
+    const assertServerBrowserParity = async (
+      name: string,
+      payload: { to: number; series: Record<string, number> },
+      expectedD100Score: number,
+    ) => {
+      const serverSum = summarizeAfterlifeRaw(name, payload, expectedD100Score)!;
+      const origFetch = globalThis.fetch;
+      let browserRes: Awaited<ReturnType<typeof loadRunAfterlifeResult>>;
+      try {
+        clearAfterlifeCache(name);
+        globalThis.fetch = (async () =>
+          new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+        browserRes = await loadRunAfterlifeResult(name, { expectedD100Score, expectedTargetDay: 400 });
+      } finally {
+        clearAfterlifeCache(name);
+        globalThis.fetch = origFetch;
+      }
+      expect(browserRes.status).toBe("ok");
+      const bs = browserRes.series as unknown as {
+        valid?: boolean;
+        lastDay: number;
+        lastScore: number;
+        d100Score: number;
+        regime: string;
+        stallVerified: boolean;
+        accelRatio: number | null;
+      };
+      expect(serverSum.afterlife_valid).toBe(bs.valid !== false);
+      expect(serverSum.afterlife_regime).toBe(bs.regime);
+      expect(serverSum.afterlife_stall_verified).toBe(bs.stallVerified);
+      expect(serverSum.afterlife_accel).toBe(bs.accelRatio);
+      if (bs.valid !== false) {
+        expect(serverSum.afterlife_last_day).toBe(bs.lastDay);
+        expect(serverSum.afterlife_score).toBe(bs.lastScore);
+        expect(serverSum.afterlife_d100).toBe(bs.d100Score);
+      } else {
+        expect(serverSum.afterlife_last_day).toBeNull();
+        expect(serverSum.afterlife_d100).toBeNull();
+        expect(serverSum.afterlife_score).toBeNull();
+      }
+      return serverSum;
+    };
+
+    // Boundary A: to:450 ending D400
+    const sA: Record<string, number> = {};
+    for (let d = 100; d <= 400; d++) sA[String(d)] = 100_000 + (d - 100) * 5_000;
+    const sumA = await assertServerBrowserParity("r35-to450-d400", { to: 450, series: sA }, 100_000);
+    expect(sumA.afterlife_valid).toBe(true);
+    expect(sumA.afterlife_regime).toBe("linear");
+
+    // Boundary B: to:110 flat 10d stop
+    const sB: Record<string, number> = { "100": 50_000 };
+    for (let d = 101; d <= 110; d++) sB[String(d)] = 50_000 + (d - 100) * 10;
+    const sumB = await assertServerBrowserParity("r35-to110-stall", { to: 110, series: sB }, 50_000);
+    expect(sumB.afterlife_valid).toBe(true);
+    expect(sumB.afterlife_stall_verified).toBe(true);
+    expect(sumB.afterlife_regime).toBe("stalled");
+
+    // Boundary C: fractional linear (10.00, 10.02...)
+    const sC: Record<string, number> = {};
+    for (let d = 100; d <= 400; d++) sC[String(d)] = Number((10 + (d - 100) * 0.02).toFixed(4));
+    const sumC = await assertServerBrowserParity("r35-frac-linear", { to: 400, series: sC }, 10);
+    expect(sumC.afterlife_valid).toBe(true);
+    expect(sumC.afterlife_regime).toBe("linear");
+
+    // NEW Accelerating fractional fixture (10.00 growing +0.02/day early, accelerating to +0.03158/day late -> 1.579x; integer rounding would falsely trigger 10-day <0.1% stop!)
+    const sAccelFrac: Record<string, number> = { "100": 10 };
+    let val = 10;
+    for (let d = 101; d <= 130; d++) { val += 0.02; sAccelFrac[String(d)] = Number(val.toFixed(5)); }
+    for (let d = 131; d <= 369; d++) { val += 0.025; sAccelFrac[String(d)] = Number(val.toFixed(5)); }
+    for (let d = 370; d <= 400; d++) { val += 0.03158; sAccelFrac[String(d)] = Number(val.toFixed(5)); }
+    const sumAccelFrac = await assertServerBrowserParity("r35-frac-accel", { to: 400, series: sAccelFrac }, 10);
+    expect(sumAccelFrac.afterlife_valid).toBe(true);
+    expect(sumAccelFrac.afterlife_regime).toBe("accelerating");
+    expect(sumAccelFrac.afterlife_accel).toBe(1.579);
+
+    // Invalid D450 overrun -> null metrics in server summary!
+    const sOver: Record<string, number> = {};
+    for (let d = 100; d <= 450; d++) sOver[String(d)] = 100_000 + (d - 100) * 5_000;
+    const sumOver = await assertServerBrowserParity("r35-overrun-d450", { to: 450, series: sOver }, 100_000);
+    expect(sumOver.afterlife_valid).toBe(false);
+    expect(sumOver.afterlife_last_day).toBeNull();
+    expect(sumOver.afterlife_d100).toBeNull();
+    expect(sumOver.afterlife_score).toBeNull();
+
+    // 3. Sol P1 #1: HTTP 500 AND HTTP 404 suppression across ALL 7 surfaces (NEVER leaks stale 519M / 519,490,949!)
+    const astra519 = enrichRunOption({
+      id: "runs/astra-castle-n20-01/export",
+      name: "astra-castle-n20-01",
+      kind: "real",
+      agents: 20,
+      days: 100,
+      status: "complete",
+      modelId: "gpt-6.2-astra",
+      finalScore: 13_780_860,
+      afterlifeLastDay: 400,
+      afterlifeLastScore: 519_490_949,
+      afterlifeEarlyGain: 1_420_000,
+      afterlifeLateGain: 1_848_840,
+      afterlifeAccel: 1.302,
+      afterlifeRegime: "linear",
+      afterlifeStallVerified: false,
+    });
+    expect(isCatalogAdvertisedContinuation(astra519)).toBe(true);
+
+    const errInfo: UnavailableContinuationInfo = { kind: "error", message: "HTTP 500" };
+    const missInfo: UnavailableContinuationInfo = { kind: "missing", message: "HTTP 404" };
+
+    for (const [info, expCode, expBadge, expFig3Badge, expProv] of [
+      [errInfo, "load_error", "Load failed", "Load failed", "Afterlife: Unavailable (Load failed — endpoint withheld)"],
+      [missInfo, "missing_artifact", "Missing", "Missing (404)", "Afterlife: Missing (HTTP 404 — endpoint withheld)"],
+    ] as const) {
+      const failMap = new Map<string, UnavailableContinuationInfo>([[astra519.name, info]]);
+      const pub = resolvePublishedContinuationSummary(astra519, null, info);
+      expect(pub.loadFailed).toBe(true);
+      expect(pub.finalScore).toBeNull();
+      expect(pub.exportRegime).toBe(expCode);
+
+      const arch = resolveArchiveRunDisplay(astra519, null, info);
+      expect(arch.score).toBeNull();
+      expect(arch.scoreText).toBe("—");
+      expect(arch.badgeLabel).toBe(expBadge);
+
+      const fig3 = computeFig3RegimeData([astra519], undefined, failMap);
+      expect(fig3.plotted).toHaveLength(0);
+      expect(fig3.excluded).toHaveLength(1);
+      expect(fig3.excluded[0]!.badge).toBe(expFig3Badge);
+
+      expect(selectFig2RepresentativeRuns([astra519], undefined, failMap)).toHaveLength(0);
+
+      const csv = buildFindingsCsvRow(astra519, undefined, null, info);
+      expect(csv).toContain(`,${expCode},false,${expCode}`);
+      expect(csv).not.toContain("519490949");
+
+      const json = buildFindingsJsonRecord(astra519, undefined, null, info);
+      expect(json.afterlifeLastScore).toBeNull();
+      expect(json.afterlifeRegime).toBe(expCode);
+      expect(json.exclusionReason).toBe(expCode);
+
+      const prov = buildFullProvenanceText({
+        runName: astra519.name,
+        title: "GPT-6.2 Astra · Castle",
+        labName: "OpenAI",
+        rawModel: "gpt-6.2-astra",
+        agents: 20,
+        days: 100,
+        day: 100,
+        score: 13_780_860,
+        day100Score: 13_780_860,
+        afterlifeLastDay: 400,
+        afterlifeLastScore: 519_490_949,
+        afterlifeRegime: "linear",
+        afterlifeSeries: null,
+        afterlifeUnavailable: info,
+      });
+      expect(prov).toContain(expProv);
+      expect(prov).not.toContain("519,490,949");
+    }
+
+    // resolveMachineDayDisplay on HTTP 404 NEVER leaks catalogFinalScore 519M!
+    const missingDisp = resolveMachineDayDisplay({ status: "missing", series: null }, 250, 13_780_860, 519_490_949);
+    expect(missingDisp.dayScore).toBeNull();
+    expect(missingDisp.catalogFinalScore).toBeNull();
+
+    // 4. Sol P2 #1: resolveAuthoritativeDay100Score NEVER returns Day 68 frame.score (614,498) as finalScore!
+    expect(resolveAuthoritativeDay100Score(undefined, 68, 100, 614_498, [])).toBeUndefined();
+    expect(resolveAuthoritativeDay100Score(13_780_860, 68, 100, 614_498, [])).toBe(13_780_860);
+    expect(resolveAuthoritativeDay100Score(undefined, 100, 100, 13_780_860, [])).toBe(13_780_860);
+    expect(
+      resolveAuthoritativeDay100Score(undefined, 68, 100, 614_498, [
+        { day: 68, score: 614_498, wealth: 0, buildingsValue: 0, workers: 0, policies: 0, ordersSettled: 0, refusals: 0 },
+        { day: 100, score: 13_780_860, wealth: 0, buildingsValue: 0, workers: 0, policies: 0, ordersSettled: 0, refusals: 0 },
+      ]),
+    ).toBe(13_780_860);
+
+    // 5. Opus P2-1: Causal Act II visual state — ZERO future lookahead on Neon D120 or Astra D250, exact endpoint parity at D400!
+    // (a) Neon-like stalled series ending D163 (growing D100..D153, flat <0.1%/day D154..D163)
+    const neonRaw: Record<string, number> = { "100": 1_000_000 };
+    for (let d = 101; d <= 153; d++) neonRaw[String(d)] = 1_000_000 + (d - 100) * 40_000;
+    const peakNeon = neonRaw["153"]!;
+    for (let d = 154; d <= 163; d++) neonRaw[String(d)] = peakNeon + (d - 153) * 100;
+    const neonSeries = classifyAfterlifeSeries("neon-causal-01", { to: 400, series: neonRaw }, { expectedD100Score: 1_000_000, expectedTargetDay: 400 })!;
+    expect(neonSeries.stallVerified).toBe(true);
+    const neonD120 = computeCausalAct2VisualState(neonSeries, 120, 100);
+    expect(neonD120.regime).not.toBe("stalled");
+    expect(neonD120.regime).toBe("linear");
+    const neonD155 = computeCausalAct2VisualState(neonSeries, 155, 100);
+    expect(neonD155.regime).toBe("stalled");
+    const neonD163 = computeCausalAct2VisualState(neonSeries, 163, 100);
+    expect(neonD163.regime).toBe("stalled");
+
+    // (b) Mutating Days 251..400 has ZERO effect on Day 250 causal visual state; Day 400 matches full-run endpoint ratio!
+    const d400Base: Record<string, number> = { "100": 100_000 };
+    let vBase = 100_000;
+    for (let d = 101; d <= 250; d++) { vBase += 5_000; d400Base[String(d)] = vBase; }
+    for (let d = 251; d <= 400; d++) { vBase += 9_000; d400Base[String(d)] = vBase; } // accelerates AFTER Day 250 -> 1.8x at D400!
+    const d400Alt: Record<string, number> = { ...d400Base };
+    let vAlt = d400Base["250"]!;
+    for (let d = 251; d <= 400; d++) { vAlt += 2_000; d400Alt[String(d)] = vAlt; } // decelerates AFTER Day 250 -> 0.4x at D400!
+    const sBase = classifyAfterlifeSeries("causal-base", { to: 400, series: d400Base }, { expectedD100Score: 100_000, expectedTargetDay: 400 })!;
+    const sAlt = classifyAfterlifeSeries("causal-alt", { to: 400, series: d400Alt }, { expectedD100Score: 100_000, expectedTargetDay: 400 })!;
+
+    const baseD250 = computeCausalAct2VisualState(sBase, 250, 100);
+    const altD250 = computeCausalAct2VisualState(sAlt, 250, 100);
+    expect(baseD250).toEqual(altD250);
+    expect(baseD250.regime).toBe("linear");
+
+    const baseD400 = computeCausalAct2VisualState(sBase, 400, 100);
+    expect(baseD400.regime).toBe(sBase.regime);
+    expect(baseD400.gainRatio).toBe(sBase.accelRatio);
+    const altD400 = computeCausalAct2VisualState(sAlt, 400, 100);
+    expect(altD400.regime).toBe(sAlt.regime);
+    expect(altD400.gainRatio).toBe(sAlt.accelRatio);
   });
 });

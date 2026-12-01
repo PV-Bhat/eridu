@@ -706,34 +706,94 @@ export function resolveAuthoritativeDay100Score(
   return undefined;
 }
 
+export interface PersistedAfterlifeState {
+  loaded: Record<string, AfterlifeSeries>;
+  unavailable: Record<string, UnavailableContinuationInfo>;
+}
+
 /**
- * Strictly causal Act II 3D visual state derived ONLY from `series.points` observed at or before `afterlifeDay`
- * (zero future lookahead; only emits `"stalled"` during the final 10-day verified stall window; at D400 matches full-run endpoint ratio).
+ * Persist an observed continuation load outcome (ok / HTTP 500 error / catalog-advertised HTTP 404 missing)
+ * across run switches so Archive, Run Spec, and Findings NEVER revert to stale catalog scores after switching runs.
+ * Clears a persisted failure ONLY when a subsequent load/Retry succeeds with `status === "ok"`.
+ */
+export function applyAfterlifeLoadToPersistedMaps(
+  prev: PersistedAfterlifeState,
+  runName: string,
+  result: AfterlifeLoadResult,
+  catalogAdvertised: boolean,
+): PersistedAfterlifeState {
+  if (result.status === "ok" && result.series) {
+    const nextLoaded = { ...prev.loaded, [runName]: result.series };
+    if (!(runName in prev.unavailable)) return { loaded: nextLoaded, unavailable: prev.unavailable };
+    const nextUnavail = { ...prev.unavailable };
+    delete nextUnavail[runName];
+    return { loaded: nextLoaded, unavailable: nextUnavail };
+  }
+  if (result.status === "error" || (result.status === "missing" && catalogAdvertised)) {
+    const info: UnavailableContinuationInfo =
+      result.status === "missing"
+        ? { kind: "missing", message: "HTTP 404 continuation missing" }
+        : { kind: "error", message: result.error || "Continuation load failed" };
+    const nextUnavail = { ...prev.unavailable, [runName]: info };
+    if (!(runName in prev.loaded)) return { loaded: prev.loaded, unavailable: nextUnavail };
+    const nextLoaded = { ...prev.loaded };
+    delete nextLoaded[runName];
+    return { loaded: nextLoaded, unavailable: nextUnavail };
+  }
+  return prev;
+}
+
+/**
+ * Strictly prefix-invariant causal Act II 3D visual state derived ONLY from `series.points` observed at or before `afterlifeDay`
+ * (NEVER reads `series.lastDay`, `series.stallVerified`, `series.regime`, or any point `> afterlifeDay`!).
+ * Emits `"stalled"` IF AND ONLY IF the observed trailing contiguous `<0.1%/day` flat streak up to `afterlifeDay` is `>= 10`.
  */
 export function computeCausalAct2VisualState(
-  series: Pick<AfterlifeSeries, "points" | "lastDay" | "d100Score" | "stallVerified">,
+  series: Pick<AfterlifeSeries, "points" | "d100Score">,
   afterlifeDay: number,
   act1TotalDays = 100,
 ): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number } {
   const protoSpan = Math.max(1, 400 - act1TotalDays);
   const progress = Math.max(0, Math.min(1, (afterlifeDay - act1TotalDays) / protoSpan));
+  const observed = series.points
+    .filter((p) => p.day <= afterlifeDay)
+    .sort((a, b) => a.day - b.day);
   const byDay = new Map<number, number>();
-  for (const p of series.points) {
-    if (p.day <= afterlifeDay) byDay.set(p.day, p.score);
-  }
-  const d100Base = Math.max(1, byDay.get(act1TotalDays) ?? series.d100Score ?? 1);
+  for (const p of observed) byDay.set(p.day, p.score);
+
+  const d100Base = Math.max(1, byDay.get(act1TotalDays) ?? observed[0]?.score ?? series.d100Score ?? 1);
   const exactScore = byDay.get(afterlifeDay);
   const scoreMultiplier = exactScore != null ? Math.max(1, exactScore / d100Base) : 1;
 
-  if (series.stallVerified === true && afterlifeDay >= series.lastDay - 9) {
+  // Strictly causal trailing contiguous `<0.1%/day` flat streak computed ONLY from `observed` (zero future lookahead!).
+  let flatStreak = 0;
+  for (let i = observed.length - 1; i >= 1; i--) {
+    const cur = observed[i]!;
+    const prev = observed[i - 1]!;
+    if (cur.day === prev.day + 1 && prev.score > 0 && cur.score < prev.score * 1.001) {
+      flatStreak++;
+    } else {
+      break;
+    }
+  }
+  if (flatStreak >= 10) {
     return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier };
   }
 
   const preCapDay = afterlifeDay === 400 && byDay.has(399) ? 399 : afterlifeDay;
   const elapsed = Math.max(1, preCapDay - act1TotalDays);
-  const earlyEnd = Math.min(preCapDay, act1TotalDays + 30);
-  const win = Math.min(30, elapsed);
-  const recentStart = Math.max(act1TotalDays, preCapDay - win);
+  const earlyEnd =
+    elapsed >= 30
+      ? act1TotalDays + 30
+      : elapsed >= 2
+        ? act1TotalDays + Math.floor(elapsed / 2)
+        : preCapDay;
+  const recentStart =
+    elapsed >= 30
+      ? Math.max(act1TotalDays, preCapDay - 30)
+      : elapsed >= 2
+        ? earlyEnd
+        : act1TotalDays;
 
   const sStart = byDay.get(act1TotalDays) ?? d100Base;
   const sEarlyEnd = byDay.get(earlyEnd) ?? exactScore ?? sStart;
@@ -9001,6 +9061,43 @@ export function PrototypeApp() {
   const wantAfterlife = Boolean(
     activeRunEnriched?.kind === "real" && (activeRunEnriched.afterlifeLastDay || afterlifeDay != null),
   );
+  const activeCatalogAdvertisedAfterlife = isCatalogAdvertisedContinuation(activeRunEnriched);
+  const handleSharedSeriesFetched = useCallback((entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => {
+    setSharedAfterlifeByRun((prev) => {
+      const copy = { ...prev };
+      for (const [k, v] of entries) copy[k] = v;
+      return copy;
+    });
+    setFailedAfterlifeByRun((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const [k] of entries) {
+        if (k in copy) {
+          delete copy[k];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+  }, []);
+  const handleSharedSeriesFailed = useCallback((entries: ReadonlyArray<readonly [string, UnavailableContinuationInfo]>) => {
+    setFailedAfterlifeByRun((prev) => {
+      const copy = { ...prev };
+      for (const [k, info] of entries) copy[k] = info;
+      return copy;
+    });
+    setSharedAfterlifeByRun((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const [k] of entries) {
+        if (k in copy) {
+          delete copy[k];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+  }, []);
   useEffect(() => {
     const runName = wantAfterlife && activeRunEnriched ? activeRunEnriched.name : null;
     if (!runName) {
@@ -9009,6 +9106,7 @@ export function PrototypeApp() {
     }
     let alive = true;
     setAfterlifeLoad({ status: "loading", series: null });
+    const catalogAdvertised = activeCatalogAdvertisedAfterlife;
     const expectedD100Score =
       activeRunEnriched?.finalScore && activeRunEnriched.finalScore > 0
         ? activeRunEnriched.finalScore
@@ -9019,6 +9117,14 @@ export function PrototypeApp() {
       .then((res) => {
         if (!alive) return;
         setAfterlifeLoad(res);
+        // R36 (Sol P1 #2): Persist observed HTTP 500 & catalog-advertised HTTP 404 failures across run switches; clear ONLY on `status === "ok"`!
+        if (res.status === "ok" && res.series) {
+          handleSharedSeriesFetched([[runName, res.series]]);
+        } else if (res.status === "error") {
+          handleSharedSeriesFailed([[runName, { kind: "error", message: res.error || "Continuation load failed" }]]);
+        } else if (res.status === "missing" && catalogAdvertised) {
+          handleSharedSeriesFailed([[runName, { kind: "missing", message: "HTTP 404 continuation missing" }]]);
+        }
         if ((res.status === "error" || res.status === "missing") && afterlifeDayRef.current != null) {
           setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         }
@@ -9035,14 +9141,16 @@ export function PrototypeApp() {
       })
       .catch((err) => {
         if (!alive) return;
-        const errRes: AfterlifeLoadResult = { status: "error", series: null, error: err instanceof Error ? err.message : String(err) };
+        const msg = err instanceof Error ? err.message : String(err);
+        const errRes: AfterlifeLoadResult = { status: "error", series: null, error: msg };
         setAfterlifeLoad(errRes);
+        handleSharedSeriesFailed([[runName, { kind: "error", message: msg || "Continuation load failed" }]]);
         if (afterlifeDayRef.current != null) {
           setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         }
       });
     return () => { alive = false; };
-  }, [activeRunEnriched?.kind, activeRunEnriched?.name, wantAfterlife, afterlifeRetryNonce]);
+  }, [activeRunEnriched?.kind, activeRunEnriched?.name, wantAfterlife, activeCatalogAdvertisedAfterlife, afterlifeRetryNonce, handleSharedSeriesFetched, handleSharedSeriesFailed]);
 
   const retryAfterlife = useCallback(() => {
     const runName = activeRunEnriched?.name ?? frameRef.current?.runName;
@@ -9076,7 +9184,6 @@ export function PrototypeApp() {
     if (activeName && afterlifeSeries) map.set(activeName, afterlifeSeries);
     return map;
   }, [sharedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, afterlifeSeries]);
-  const activeCatalogAdvertisedAfterlife = isCatalogAdvertisedContinuation(activeRunEnriched);
   const activeAfterlifeUnavailable: UnavailableContinuationInfo | null = useMemo(() => {
     if (afterlifeLoad.status === "error") {
       return { kind: "error", message: afterlifeLoad.error || "Continuation load failed" };
@@ -9084,8 +9191,12 @@ export function PrototypeApp() {
     if (afterlifeLoad.status === "missing" && activeCatalogAdvertisedAfterlife) {
       return { kind: "missing", message: "HTTP 404 continuation missing" };
     }
+    const activeName = activeRunEnriched?.name ?? frame?.runName ?? null;
+    if (afterlifeLoad.status !== "ok" && activeName && failedAfterlifeByRun[activeName]) {
+      return failedAfterlifeByRun[activeName]!;
+    }
     return null;
-  }, [afterlifeLoad, activeCatalogAdvertisedAfterlife]);
+  }, [afterlifeLoad, activeCatalogAdvertisedAfterlife, activeRunEnriched?.name, frame?.runName, failedAfterlifeByRun]);
   const effectiveFailedAfterlifeMap = useMemo(() => {
     const map = new Map<string, UnavailableContinuationInfo>();
     for (const [k, v] of Object.entries(failedAfterlifeByRun)) map.set(k, v);
@@ -9099,31 +9210,6 @@ export function PrototypeApp() {
     }
     return map;
   }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, activeAfterlifeUnavailable, afterlifeLoad.status]);
-  const handleSharedSeriesFetched = useCallback((entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => {
-    setSharedAfterlifeByRun((prev) => {
-      const copy = { ...prev };
-      for (const [k, v] of entries) copy[k] = v;
-      return copy;
-    });
-    setFailedAfterlifeByRun((prev) => {
-      let changed = false;
-      const copy = { ...prev };
-      for (const [k] of entries) {
-        if (k in copy) {
-          delete copy[k];
-          changed = true;
-        }
-      }
-      return changed ? copy : prev;
-    });
-  }, []);
-  const handleSharedSeriesFailed = useCallback((entries: ReadonlyArray<readonly [string, UnavailableContinuationInfo]>) => {
-    setFailedAfterlifeByRun((prev) => {
-      const copy = { ...prev };
-      for (const [k, info] of entries) copy[k] = info;
-      return copy;
-    });
-  }, []);
   const protocolTargetDay = 400;
   const showEndOfRun = endOfRun || (!!frame && frame.totalDays > 1 && state.day >= frame.totalDays);
   const hudScoreTrack = useMemo(() => {

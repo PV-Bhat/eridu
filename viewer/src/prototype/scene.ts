@@ -923,9 +923,20 @@ export function mountObservatoryScene(
   let renderPaused = false;
   let machineCartSpeedMult = 1.0;
   let machineAnimSpeedMult = 1.0;
-  const terrainHorizonHazeUniform = (
-    mats.meadowTerrainMat.userData as { uHorizonHazeCol?: { value: Color } } | undefined
-  )?.uHorizonHazeCol;
+  const terrainUserData = mats.meadowTerrainMat.userData as {
+    uHorizonHazeCol?: { value: Color };
+    uEraWarmth?: { value: number };
+    uEraNight?: { value: number };
+    uEraCopper?: { value: number };
+    uEraOvercast?: { value: number };
+  } | undefined;
+  const terrainHorizonHazeUniform = terrainUserData?.uHorizonHazeCol;
+  const setTerrainEraUniforms = (warmth: number, night: number, copper: number, overcast: number) => {
+    if (terrainUserData?.uEraWarmth) terrainUserData.uEraWarmth.value = warmth;
+    if (terrainUserData?.uEraNight) terrainUserData.uEraNight.value = night;
+    if (terrainUserData?.uEraCopper) terrainUserData.uEraCopper.value = copper;
+    if (terrainUserData?.uEraOvercast) terrainUserData.uEraOvercast.value = overcast;
+  };
 
   const _splitSize = new Vector2();
   const _daySunCol = new Color(0xfff1d6);
@@ -1011,6 +1022,7 @@ export function mountObservatoryScene(
       }
       machineCartSpeedMult = 1.0;
       machineAnimSpeedMult = 1.0;
+      setTerrainEraUniforms(0, 0, 0, 0);
       syncSunPositionForTarget();
       return;
     }
@@ -1023,18 +1035,19 @@ export function mountObservatoryScene(
       machineEraState.regime === "undefined";
     const isDecelerating = machineEraState.regime === "decelerating";
     if (isStalled) {
-      const blend = 0.35 + 0.65 * p;
+      // Round 36 (Opus P2): Immediate subdued overcast cool-twilight standstill atmosphere even at early p = 0.21 (Neon D163)!
+      const blend = 0.76 + 0.24 * p;
       _tmpCol.copy(_daySunCol).lerp(_twilightSunCol, blend);
       lighting.sunLight.color.copy(_tmpCol);
-      lighting.sunLight.intensity = 3.15 - 1.45 * blend;
-      lighting.fillLight.color.copy(_dayFillCol).lerp(_deepDuskFillCol, blend * 0.65);
-      lighting.fillLight.intensity = 0.42 + 0.25 * blend;
-      renderer.toneMappingExposure = 0.94 - 0.08 * p;
+      lighting.sunLight.intensity = 1.62 - 0.32 * p;
+      lighting.fillLight.color.copy(_dayFillCol).lerp(_deepDuskFillCol, blend * 0.55);
+      lighting.fillLight.intensity = 0.60 + 0.10 * p;
+      renderer.toneMappingExposure = 0.86 - 0.04 * p;
       lighting.setBloomStrength(0.0);
       if (scene.fog && "color" in scene.fog) {
         (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol).lerp(_twilightFogCol, blend);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = 0.00034 + 0.00014 * p;
+          (scene.fog as { density: number }).density = 0.00044 + 0.00010 * p;
         }
       }
       if (skyUniforms) {
@@ -1045,24 +1058,25 @@ export function mountObservatoryScene(
       terrainHorizonHazeUniform?.value.copy(_dayHorizon).lerp(_twilightHorizon, blend);
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_twilightHemiSky, blend);
-        sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_deepDuskHemiGround, blend * 0.7);
-        sceneHemiLight.intensity = 0.56 + 0.24 * blend;
+        sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_deepDuskHemiGround, blend * 0.72);
+        sceneHemiLight.intensity = 0.66 + 0.12 * p;
       }
+      setTerrainEraUniforms(0, 0, 0, blend);
       machineCartSpeedMult = 0.35;
       machineAnimSpeedMult = 0.40;
     } else if (isDecelerating) {
       // Opus P2-1: Decelerating has its OWN distinct warm copper-ochre steady dusk (distinct from BOTH stalled AND thriving!)
-      const blend = 0.40 + 0.60 * p;
+      const blend = 0.52 + 0.48 * p;
       lighting.sunLight.color.copy(_daySunCol).lerp(_decelSunCol, blend);
-      lighting.sunLight.intensity = 2.85 - 0.55 * p;
+      lighting.sunLight.intensity = 2.72 - 0.48 * p;
       lighting.fillLight.color.copy(_dayFillCol).lerp(_decelFillCol, blend);
-      lighting.fillLight.intensity = 0.56 + 0.16 * p;
-      renderer.toneMappingExposure = 0.98 - 0.04 * p;
-      lighting.setBloomStrength(0.03 + 0.04 * p);
+      lighting.fillLight.intensity = 0.56 + 0.14 * p;
+      renderer.toneMappingExposure = 0.96 - 0.04 * p;
+      lighting.setBloomStrength(0.025 + 0.025 * p);
       if (scene.fog && "color" in scene.fog) {
         (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol).lerp(_decelFogCol, blend);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = 0.00030 + 0.00010 * p;
+          (scene.fog as { density: number }).density = 0.00032 + 0.00008 * p;
         }
       }
       if (skyUniforms) {
@@ -1074,17 +1088,16 @@ export function mountObservatoryScene(
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_decelHemiSky, blend);
         sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_decelHemiGround, blend);
-        sceneHemiLight.intensity = 0.72 + 0.18 * p;
+        sceneHemiLight.intensity = 0.72 + 0.14 * p;
       }
+      setTerrainEraUniforms(0, 0, blend, 0);
       machineCartSpeedMult = 0.85;
       machineAnimSpeedMult = 0.85;
     } else {
-      // Distinct 3-stage Act II atmosphere (Round 35 Opus P1-1):
-      //   Act I (D100): Bright sunlit Mediterranean midday (R-B ≈ 18, exposure 1.00)
-      //   p = 0.0 -> 0.5 (D101 -> D250): Unmistakable Rich Golden-Hour Sunset w/ Warm Rose-Apricot Fill & Lower Sun Elevation
-      //     (sun 0xffa042 @ 2.80, fill 0xea8b52 @ 0.62, hemiSky 0xffc486 / hemiGround 0x7c462c @ 0.86, fog 0xf0a464 @ 0.00028, exposure 1.00 -> R-B >= 36, R >= G + 2!)
-      //   p = 0.5 -> 1.0 (D250 -> D400): Crisp High-Contrast Moonlit Sapphire-Indigo Night
-      //     (sun 0x76b8ff @ 1.65, fill 0x4c8dff @ 0.95, hemi 1.45, fog 0x162d61 @ 0.00068, exposure 0.92 -> B-R >= 44!)
+      // Distinct 3-stage Act II atmosphere (Round 36 Grand Finale):
+      //   Act I (D100): Bright sunlit Mediterranean midday (exposure 1.00)
+      //   p = 0.0 -> 0.5 (D101 -> D250): Unmistakable Rich Golden-Hour Sunset + uEraWarmth far-field grade (ZERO olive!)
+      //   p = 0.5 -> 1.0 (D250 -> D400): GENUINE Cities: Skylines After Dark Night (sun 0.85, fill 0.42, hemi 0.52, exp 0.78, bloom 0.04, uEraNight 1.0 -> d400MeanLuma <= 0.74 * d100!)
       const stage1 = clamp(p * 2.0, 0, 1);
       const stage2 = clamp((p - 0.5) * 2.0, 0, 1);
       const mult = Math.max(
@@ -1098,16 +1111,16 @@ export function mountObservatoryScene(
       };
       lerp3(_tmpCol, _daySunCol, _midDuskSunCol, _deepDuskSunCol);
       lighting.sunLight.color.copy(_tmpCol);
-      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.25 * stage1 : 2.80 - 1.15 * stage2;
+      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.25 * stage1 : 2.80 - 1.95 * stage2;
       lerp3(lighting.fillLight.color, _dayFillCol, _midDuskFillCol, _deepDuskFillCol);
-      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.14 * stage1 : 0.62 + 0.33 * stage2;
-      renderer.toneMappingExposure = p <= 0.5 ? 1.00 : 1.00 - 0.08 * stage2;
-      // Soft crisp glow blooms on luminous arterial energy packets, rings & plaza pools!
-      lighting.setBloomStrength(0.04 + 0.09 * p + 0.04 * multT + gainBoost * 0.02);
+      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.14 * stage1 : 0.62 - 0.20 * stage2;
+      renderer.toneMappingExposure = p <= 0.5 ? 1.00 : 1.00 - 0.22 * stage2;
+      // Crisp restrained bloom (0.04 at D400 -> zero frost/softened detail; conduits & rings pop cleanly!)
+      lighting.setBloomStrength(p <= 0.5 ? 0.03 + 0.02 * stage1 : 0.05 - 0.01 * stage2);
       if (scene.fog && "color" in scene.fog) {
         lerp3((scene.fog as { color: Color }).color, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00040 * stage2;
+          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00030 * stage2;
         }
       }
       if (skyUniforms) {
@@ -1121,8 +1134,11 @@ export function mountObservatoryScene(
       if (sceneHemiLight) {
         lerp3(sceneHemiLight.color, _dayHemiSky, _midDuskHemiSky, _deepDuskHemiSky);
         lerp3(sceneHemiLight.groundColor, _dayHemiGround, _midDuskHemiGround, _deepDuskHemiGround);
-        sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.22 * stage1 : 0.86 + 0.59 * stage2;
+        sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.22 * stage1 : 0.86 - 0.34 * stage2;
       }
+      const warmthFactor = p <= 0.5 ? 0.35 + 0.65 * stage1 : 1.0 - stage2;
+      const nightFactor = p <= 0.5 ? 0.0 : stage2;
+      setTerrainEraUniforms(warmthFactor, nightFactor, 0, 0);
       // Kinetic escalation driven by live scoreMultiplier + progress + gainRatio!
       machineCartSpeedMult = clamp(1.18 + 0.45 * p + 0.55 * multT + gainBoost * 0.45, 1.15, 2.45);
       machineAnimSpeedMult = clamp(1.10 + 0.35 * p + 0.45 * multT + gainBoost * 0.30, 1.05, 2.05);

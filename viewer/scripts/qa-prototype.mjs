@@ -34,12 +34,15 @@ async function collectProvenanceBlock() {
   const gitHeadSha = runGit(["rev-parse", "HEAD"]);
   const gitBranch = runGit(["rev-parse", "--abbrev-ref", "HEAD"]);
   const gitCommitDate = runGit(["show", "-s", "--format=%cI", "HEAD"]);
-  const porcelainRaw = runGit(["status", "--porcelain", "--", "viewer", "README.md", "docs"]) || "";
+  const porcelainRaw = runGit(["status", "--porcelain"]) || "";
   const gitPorcelain = porcelainRaw
     ? porcelainRaw.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean)
     : [];
-  const filteredPorcelain = gitPorcelain.filter((l) => !/SOL_E12_REVIEW_LOG\.txt$/i.test(l));
-  const gitTrackedDirty = filteredPorcelain.length > 0;
+  const gitUntrackedFiles = gitPorcelain
+    .filter((l) => l.startsWith("?? "))
+    .map((l) => l.slice(3).trim());
+  const gitTrackedDirty = gitPorcelain.some((l) => !l.startsWith("?? "));
+  const gitDirty = gitTrackedDirty || gitUntrackedFiles.length > 0;
 
   let totalCompleteRuns = 0;
   let totalContinuations = 0;
@@ -151,8 +154,9 @@ async function collectProvenanceBlock() {
     gitHeadSha,
     gitBranch,
     gitCommitDate,
-    gitDirty: gitTrackedDirty,
+    gitDirty,
     gitTrackedDirty,
+    gitUntrackedFiles,
     gitPorcelain,
     corpusFingerprint: {
       totalCompleteRuns,
@@ -522,11 +526,11 @@ async function waitForCondition(cdp, expr, timeoutMs = 25000, pollMs = 200) {
 async function captureSuite(opts) {
   const browserPath = await findBrowser();
   await fs.mkdir(opts.out, { recursive: true });
-  const tag = opts.suite === "r35" ? "r35" : opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
+  const tag = opts.suite === "r36" ? "r36" : opts.suite === "r35" ? "r35" : opts.suite === "r34" ? "r34" : opts.suite === "r33" ? "r33" : opts.suite === "r32" ? "r32" : opts.suite === "r31" ? "r31" : opts.suite === "r30" ? "r30" : opts.suite === "r29" ? "r29" : opts.suite === "r28" ? "r28" : opts.suite === "r27" ? "r27" : opts.suite === "r26" ? "r26" : opts.suite === "r25" ? "r25" : opts.suite === "r24" ? "r24" : opts.suite === "r23" ? "r23" : opts.suite === "r22" ? "r22" : opts.suite === "r21" ? "r21" : opts.suite === "r20" ? "r20" : opts.suite === "r19" ? "r19" : opts.suite === "r18" ? "r18" : opts.suite === "r17" ? "r17" : opts.suite === "r16" ? "r16" : opts.suite === "r15" ? "r15" : opts.suite === "r14" ? "r14" : opts.suite === "ui" ? "ui" : opts.suite === "redteam" ? "redteam" : opts.suite === "r12" ? "r12" : opts.suite === "r10" ? "r10" : opts.suite === "r9" ? "r9" : opts.suite === "r4" ? "r4" : opts.suite === "r5" ? "r5" : opts.suite === "r6" ? "r6" : opts.suite === "r7" ? "r7" : "r8";
 
   let tscPreflight = { skipped: true, passed: false };
-  if (tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
-    // Round 15-35 NEVER skip tsc preflight!
+  if (tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28" || tag === "r27" || tag === "r26" || tag === "r25" || tag === "r24" || tag === "r23" || tag === "r22" || tag === "r21" || tag === "r20" || tag === "r19" || tag === "r18" || tag === "r17" || tag === "r16" || tag === "r15") {
+    // Round 15-36 NEVER skip tsc preflight!
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
   } else if ((tag === "r14" || tag === "redteam") && !opts.skipTsc) {
     tscPreflight = { skipped: false, ...runTypecheckPreflight(tag) };
@@ -11300,6 +11304,15 @@ async function captureSuite(opts) {
     //  9. Fig 1 & Fig 2 GPT-6.2 Sol dashed stroke vs Astra solid stroke in charts & legends
     // 10. Far-zoom (460u+) aqueduct parity + 4-angle camera sweep + 1440/1280 Region
     // -------------------------------------------------------------------------
+    const isR36 = tag === "r36";
+    const isR35 = tag === "r35" || isR36;
+    const isR34 = tag === "r34" || isR35;
+    const isR33 = tag === "r33" || isR34;
+    const isR32 = tag === "r32" || isR33;
+    const isR31 = tag === "r31" || isR32;
+    const isR30 = tag === "r30" || isR31;
+    const isR29 = tag === "r29" || isR30;
+    const act2PerfKey = isR36 ? "act2AtmosphereAndPerf" : "act2CoolTwilightPixelScanAndPerf";
     const r28Checks = {
       tscPreflight,
       dynamicGroundTruth: null,
@@ -11311,21 +11324,13 @@ async function captureSuite(opts) {
       day80To82RealUiLotIdentity: null,
       characterCardPolPlainAndReset: null,
       neonD163ClampAndRunSpec: null,
-      act2CoolTwilightPixelScanAndPerf: null,
+      [act2PerfKey]: null,
       economyHonestScreenPxAndScroll1280: null,
       brokenRunAndDelayedD99To100Parity: null,
       solCompleteFaultsAndStaleExports: null,
       cleanHudFarZoomSweepAndRegion: null,
       failures: [],
     };
-
-    const isR35 = tag === "r35";
-    const isR34 = tag === "r34" || isR35;
-    const isR33 = tag === "r33" || isR34;
-    const isR32 = tag === "r32" || isR33;
-    const isR31 = tag === "r31" || isR32;
-    const isR30 = tag === "r30" || isR31;
-    const isR29 = tag === "r29" || isR30;
     const suiteLabel = tag.toUpperCase();
     const r28Shots = [
       {
@@ -11411,7 +11416,8 @@ async function captureSuite(opts) {
               const meanR = Number((rSum / count).toFixed(2));
               const meanG = Number((gSum / count).toFixed(2));
               const meanB = Number((bSum / count).toFixed(2));
-              return { meanR, meanG, meanB, rMinusB: Number((meanR - meanB).toFixed(2)) };
+              const meanLuma = Number((0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB).toFixed(2));
+              return { meanR, meanG, meanB, rMinusB: Number((meanR - meanB).toFixed(2)), meanLuma };
             })()`);
             r28Checks.dynamicGroundTruth.d100PixelScan = d100PixelScan;
           }
@@ -12636,19 +12642,41 @@ async function captureSuite(opts) {
               const meanR = Number((rSum / count).toFixed(2));
               const meanG = Number((gSum / count).toFixed(2));
               const meanB = Number((bSum / count).toFixed(2));
+              const meanLuma = Number((0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB).toFixed(2));
               const rMinusB = Number((meanR - meanB).toFixed(2));
               const d100RMinusB = ${JSON.stringify(r28Checks.dynamicGroundTruth?.d100PixelScan?.rMinusB ?? 18.2)};
               const deltaWarmthVsD100 = Number((rMinusB - d100RMinusB).toFixed(2));
+              // R36 Opus P2: Also scan top-band far-field (y = 8%..26%) to verify ZERO far-field olive mud!
+              const topY0 = Math.round(im.height * 0.08);
+              const topH = Math.max(40, Math.round(im.height * 0.18));
+              const topData = ctx.getImageData(x0, topY0, w, topH).data;
+              let trSum = 0, tgSum = 0, tbSum = 0;
+              const tCount = topData.length / 4;
+              for (let i = 0; i < topData.length; i += 4) {
+                trSum += topData[i];
+                tgSum += topData[i + 1];
+                tbSum += topData[i + 2];
+              }
+              const topMeanR = Number((trSum / tCount).toFixed(2));
+              const topMeanG = Number((tgSum / tCount).toFixed(2));
+              const topMeanB = Number((tbSum / tCount).toFixed(2));
+              const topRMinusG = Number((topMeanR - topMeanG).toFixed(2));
+              const topRMinusB = Number((topMeanR - topMeanB).toFixed(2));
+              const topBandWarmOk = topMeanR > topMeanG + 4 && topRMinusB >= 22;
               return {
                 meanR,
                 meanG,
                 meanB,
+                meanLuma,
                 rMinusB,
                 d100RMinusB,
                 deltaWarmthVsD100,
-                warmSunsetOk: ${JSON.stringify(isR35)}
-                  ? (rMinusB >= 34 && deltaWarmthVsD100 >= 15)
-                  : (${JSON.stringify(isR34)} ? (meanR > meanB + 12) : (${JSON.stringify(isR33)} ? (meanR > meanB + 25) : (meanR > meanB))),
+                ...( ${JSON.stringify(isR36)} ? { topBand: { meanR: topMeanR, meanG: topMeanG, meanB: topMeanB, rMinusG: topRMinusG, rMinusB: topRMinusB, topBandWarmOk } } : {} ),
+                warmSunsetOk: ${JSON.stringify(isR36)}
+                  ? (rMinusB >= 34 && deltaWarmthVsD100 >= 15 && topBandWarmOk)
+                  : (${JSON.stringify(isR35)}
+                    ? (rMinusB >= 34 && deltaWarmthVsD100 >= 15)
+                    : (${JSON.stringify(isR34)} ? (meanR > meanB + 12) : (${JSON.stringify(isR33)} ? (meanR > meanB + 25) : (meanR > meanB)))),
               };
             })()`);
           }
@@ -12658,7 +12686,7 @@ async function captureSuite(opts) {
           if (d250PixelScan) d250Info.d250PixelScan = d250PixelScan;
           const d250ChipOk = (c) => Boolean(c && c.afTopScrollOk && c.afRegScrollOk && c.afRegRightOk && c.dockChipZeroCollision && c.singleLine);
           const r31D250ChipOk = (c) => Boolean(d250ChipOk(c) && c.font11Ok && c.liveCardPresent && c.liveCardZeroOverlap && c.liveCardHasFrozenNote && c.liveCardHas181x);
-          r28Checks.act2CoolTwilightPixelScanAndPerf = { crossedTo101, d250Info, d250PixelScan, d400Info: null, d400PixelScan: null };
+          r28Checks[act2PerfKey] = { crossedTo101, d250Info, d250PixelScan, d400Info: null, d400PixelScan: null, ...(isR36 ? { d400DeceleratingCopper: null } : {}) };
           if (
             !crossedTo101 ||
             Math.abs(d250Info.day - 250) > 2 ||
@@ -12768,7 +12796,7 @@ async function captureSuite(opts) {
               triangles: tel.triangles ?? 0,
               activeCarts: tel.activeCarts ?? 0,
               d400ConvoySurgeOk: ${JSON.stringify(isR35)}
-                ? ((tel.activeCarts ?? 0) >= 68 && (tel.activeCarts ?? 0) >= Math.ceil((${JSON.stringify(r28Checks.act2CoolTwilightPixelScanAndPerf?.d250Info?.activeCarts ?? 48)}) * 1.30))
+                ? ((tel.activeCarts ?? 0) >= 68 && (tel.activeCarts ?? 0) >= Math.ceil((${JSON.stringify(r28Checks[act2PerfKey]?.d250Info?.activeCarts ?? 48)}) * 1.30))
                 : ((tel.activeCarts ?? 0) >= 56),
               bannerMapKeyGap1440,
               dockChipZeroCollision: chip1440.dockChipZeroCollision,
@@ -12826,17 +12854,27 @@ async function captureSuite(opts) {
             const meanR = Number((rSum / count).toFixed(2));
             const meanG = Number((gSum / count).toFixed(2));
             const meanB = Number((bSum / count).toFixed(2));
+            const meanLuma = Number((0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB).toFixed(2));
+            const bMinusR = Number((meanB - meanR).toFixed(2));
+            const d100MeanLuma = ${JSON.stringify(r28Checks.dynamicGroundTruth?.d100PixelScan?.meanLuma ?? 138.0)};
+            const lumaRatioVsD100 = d100MeanLuma > 0 ? Number((meanLuma / d100MeanLuma).toFixed(3)) : 1;
+            const darkNightOk = meanLuma <= d100MeanLuma * 0.78;
             return {
               meanR,
               meanG,
               meanB,
-              coolTwilightOk: ${JSON.stringify(isR34)} ? (meanB > meanR + 40) : (${JSON.stringify(isR33)} ? (meanB > meanR + 35) : (${JSON.stringify(isR32)} ? (meanB > meanR + 25) : (meanB >= meanR))),
+              meanLuma,
+              bMinusR,
+              ...( ${JSON.stringify(isR36)} ? { d100MeanLuma, lumaRatioVsD100, darkNightOk } : {} ),
+              coolTwilightOk: ${JSON.stringify(isR36)}
+                ? (bMinusR >= 30 && darkNightOk)
+                : (${JSON.stringify(isR34)} ? (meanB > meanR + 40) : (${JSON.stringify(isR33)} ? (meanB > meanR + 35) : (${JSON.stringify(isR32)} ? (meanB > meanR + 25) : (meanB >= meanR)))),
             };
           })()`);
 
-          if (r28Checks.act2CoolTwilightPixelScanAndPerf) {
-            r28Checks.act2CoolTwilightPixelScanAndPerf.d400Info = { reachedEnd: Boolean(reachedEnd), ...d400Info, bannerMapKeyGap1280, chip1280: d400Chip1280 };
-            r28Checks.act2CoolTwilightPixelScanAndPerf.d400PixelScan = d400PixelScan;
+          if (r28Checks[act2PerfKey]) {
+            r28Checks[act2PerfKey].d400Info = { reachedEnd: Boolean(reachedEnd), ...d400Info, bannerMapKeyGap1280, chip1280: d400Chip1280 };
+            r28Checks[act2PerfKey].d400PixelScan = d400PixelScan;
           }
           if (
             !reachedEnd || d400Info.exactD400Day !== 400 || !d400Info.pausedCleanly || d400Info.act2SpeechBubbles > 0 || d400Info.agentNameplates > 0 || d400Info.drawCalls <= 80 || d400Info.triangles <= 100000 || !d400PixelScan.coolTwilightOk ||
@@ -12845,16 +12883,115 @@ async function captureSuite(opts) {
             (isR31 && (!d400Info.ariaRangeOk || !r31D400ChipOk(d400Info.chip1440) || !r31D400ChipOk(d400Chip1280) || d400Info.drawCalls > (isR34 ? 245 : 220) || d400Info.triangles > 1550000)) ||
             (isR34 && !d400Info.d400ConvoySurgeOk)
           ) {
-            r28Checks.failures.push(`D400 cool twilight / GPU perf / 11px chip / live card / ARIA gate failed: ${JSON.stringify({ d400Info, bannerMapKeyGap1280, d400Chip1280, d400PixelScan })}`);
+            r28Checks.failures.push(`D400 cool twilight / dark night luminance / GPU perf / 11px chip / live card / ARIA gate failed: ${JSON.stringify({ d400Info, bannerMapKeyGap1280, d400Chip1280, d400PixelScan })}`);
           }
-          console.log(`[qa-${tag}] Shot 08b Cool Sapphire-Indigo D400 (draws=${d400Info.drawCalls}, tris=${d400Info.triangles}, gap1440=${d400Info.bannerMapKeyGap1440}px):`, JSON.stringify({ d400Info, d400PixelScan }));
+          console.log(`[qa-${tag}] Shot 08b Cool Sapphire-Indigo D400 (draws=${d400Info.drawCalls}, tris=${d400Info.triangles}, luma=${d400PixelScan.meanLuma}/${d400PixelScan.d100MeanLuma ?? "-"}, gap1440=${d400Info.bannerMapKeyGap1440}px):`, JSON.stringify({ d400Info, d400PixelScan }));
         },
       },
+      ...(isR36 ? [{
+        id: `${tag}_08c_decelerating_copper`,
+        filename: `${tag}_08c_decelerating_copper.png`,
+        description: `${suiteLabel} Real Decelerating Run (hydrogen-castle-n3-05 D400) — warm copper-ochre dusk (meanR > meanB + 12), Decelerating/Throughput caption & activeCarts > 5`,
+        run: async () => {
+          const baseOrigin = new URL(opts.url).origin;
+          let targetRun = "hydrogen-castle-n3-05";
+          try {
+            await fs.access(path.join(REPO_ROOT, "runs", targetRun, "export", "observer"));
+          } catch {
+            targetRun = "neon-castle-n20-01";
+          }
+          await cdp.send("Page.navigate", { url: `${baseOrigin}/?run=${targetRun}&era=machine&day=400` });
+          await waitForCondition(
+            cdp,
+            `window.__ERIDU_PROTO__?.getFrame?.()?.runName === ${JSON.stringify(targetRun)} && Boolean(document.querySelector(".obs-afterlife-banner"))`,
+            20000
+          );
+          await cdp.evaluate(`(() => {
+            const api = window.__ERIDU_PROTO__;
+            api.setState({ playing: false, view: "city", zoom: "district", showLabels: true, showSpeechBubbles: false });
+            api.setCameraPreset("hero");
+          })()`);
+          await waitForCondition(cdp, `(window.__ERIDU_PROTO__?.getTelemetry?.()?.activeCarts ?? 0) > 5`, 10000);
+          await sleep(600);
+          const copperShotB64 = (await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true })).data;
+          const copperAudit = await cdp.evaluate(`(async () => {
+            const im = await new Promise((res, rej) => {
+              const i = new Image();
+              i.onload = () => res(i);
+              i.onerror = rej;
+              i.src = ${JSON.stringify("data:image/png;base64," + copperShotB64)};
+            });
+            const c = document.createElement("canvas");
+            c.width = im.width;
+            c.height = im.height;
+            const ctx = c.getContext("2d");
+            ctx.drawImage(im, 0, 0);
+            const x0 = 130, y0 = 75, w = Math.max(100, im.width - 150), h = Math.max(100, im.height - 190);
+            const data = ctx.getImageData(x0, y0, w, h).data;
+            let rSum = 0, gSum = 0, bSum = 0;
+            const count = data.length / 4;
+            for (let i = 0; i < data.length; i += 4) {
+              rSum += data[i];
+              gSum += data[i + 1];
+              bSum += data[i + 2];
+            }
+            const meanR = Number((rSum / count).toFixed(2));
+            const meanG = Number((gSum / count).toFixed(2));
+            const meanB = Number((bSum / count).toFixed(2));
+            const meanLuma = Number((0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB).toFixed(2));
+            const rMinusB = Number((meanR - meanB).toFixed(2));
+            const tel = window.__ERIDU_PROTO__.getTelemetry?.() || {};
+            const liveCardTxt = (document.querySelector(".obs-act2-live-card")?.innerText || "").replace(/\\s+/g, " ").trim();
+            const bannerTxt = (document.querySelector(".obs-afterlife-banner")?.innerText || "").replace(/\\s+/g, " ").trim();
+            const dockTxt = (document.querySelector(".obs-bottom-dock")?.innerText || "").replace(/\\s+/g, " ").trim();
+            const combinedHud = liveCardTxt + " " + bannerTxt + " " + dockTxt;
+            const activeCarts = tel.activeCarts ?? 0;
+            return {
+              runName: window.__ERIDU_PROTO__.getFrame?.()?.runName ?? null,
+              meanR,
+              meanG,
+              meanB,
+              meanLuma,
+              rMinusB,
+              copperDuskOk: meanR > meanB + 12,
+              activeCarts,
+              cartsDistinctFromStalled: activeCarts > 5,
+              captionOk: /Decelerating|Throughput/i.test(combinedHud),
+              liveCardTxt: liveCardTxt.slice(0, 140),
+              drawCalls: tel.drawCalls ?? 0,
+              triangles: tel.triangles ?? 0,
+            };
+          })()`);
+          if (r28Checks[act2PerfKey]) {
+            r28Checks[act2PerfKey].d400DeceleratingCopper = copperAudit;
+          }
+          if (!copperAudit.copperDuskOk || !copperAudit.cartsDistinctFromStalled || !copperAudit.captionOk) {
+            r28Checks.failures.push(`Decelerating copper dusk (Shot 08c) gate failed: ${JSON.stringify(copperAudit)}`);
+          }
+          console.log(`[qa-${tag}] Shot 08c Decelerating Copper Dusk (${copperAudit.runName}, R-B=${copperAudit.rMinusB}, carts=${copperAudit.activeCarts}):`, JSON.stringify(copperAudit));
+        },
+      }] : []),
       {
         id: `${tag}_09_economy_trajectory_400`,
         filename: `${tag}_09_economy_trajectory_400.png`,
         description: `${suiteLabel} Honest On-Screen Trajectory Font (>=11px) & Cursor Clearance (>=6px above Agents leave pill) at BOTH 1440x900 & 1280x720`,
         run: async () => {
+          if (isR36) {
+            // Restore flagship Astra Act II D400 cleanly after Shot 08c decelerating run capture!
+            const baseOrigin = new URL(opts.url).origin;
+            await cdp.send("Page.navigate", { url: `${baseOrigin}/?run=astra-castle-n20-01&era=machine&day=400` });
+            await waitForCondition(
+              cdp,
+              `window.__ERIDU_PROTO__?.getFrame?.()?.runName === "astra-castle-n20-01" && Boolean(document.querySelector(".obs-afterlife-banner"))`,
+              20000
+            );
+            await cdp.evaluate(`(() => {
+              const api = window.__ERIDU_PROTO__;
+              api.setState({ playing: false, view: "city", zoom: "district", showLabels: true, showSpeechBubbles: false });
+              api.setCameraPreset("hero");
+            })()`);
+            await sleep(450);
+          }
           await cdp.evaluate(`document.querySelector(".obs-dock-score-pill")?.click()`);
           await sleep(400);
           await cdp.evaluate(`Array.from(document.querySelectorAll(".obs-modal button, [role='dialog'] button")).find((b) => /Trajectory/i.test(b.textContent || ""))?.click()`);
@@ -13495,6 +13632,113 @@ async function captureSuite(opts) {
             };
           }
 
+          // R36 Sol P1 #2 (solP1Http404RunSwitchPersist): Persistent HTTP 404 on astra-castle-n3-02 MUST survive in-SPA run switch to astra-castle-n20-01 (HTTP 200) across Archive & Findings CSV/JSON!
+          let solP1Http404RunSwitchPersist = null;
+          if (isR36) {
+            const n302Fault = pushExpectedFault(/\/afterlife\/astra-castle-n3-02\.json/i, 404);
+            const n302Mock = { mode: "404", pattern: /\/afterlife\/astra-castle-n3-02\.json/i, hits: 0 };
+            activeFetchMock = n302Mock;
+            await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/afterlife/astra-castle-n3-02.json*" }] });
+            await cdp.send("Page.navigate", { url: `${baseOrigin}/?run=astra-castle-n3-02&era=machine&day=250` });
+            await waitForCondition(
+              cdp,
+              `window.__ERIDU_PROTO__?.getFrame?.()?.runName === "astra-castle-n3-02" && Boolean(document.querySelector(".obs-afterlife-banner"))`,
+              20000
+            );
+            await sleep(450);
+            await cdp.evaluate(`document.querySelector(".obs-active-run-pill")?.click()`);
+            await sleep(350);
+            const archBefore = await cdp.evaluate(`(() => {
+              const rowTxt = (document.querySelector("tr[data-archive-run='astra-castle-n3-02']")?.innerText || "").replace(/\\s+/g, " ").trim();
+              return { ok: /Missing/i.test(rowTxt) && !/224M|Accelerating/i.test(rowTxt), rowTxt: rowTxt.slice(0, 140) };
+            })()`);
+            // Switch IN-SPA (no reload!) via Archive click to flagship astra-castle-n20-01 (HTTP 200!)
+            await cdp.evaluate(`(() => {
+              const row = document.querySelector("tr[data-archive-run='astra-castle-n20-01']");
+              const btn = row?.querySelector(".arch-row-btn") || row;
+              if (btn) btn.click();
+            })()`);
+            await waitForCondition(
+              cdp,
+              `window.__ERIDU_PROTO__?.getFrame?.()?.runName === "astra-castle-n20-01" && (window.__ERIDU_PROTO__?.getFrame?.()?.afterlife?.points?.length || 0) > 50`,
+              20000
+            );
+            await sleep(350);
+            await cdp.evaluate(`document.querySelector(".obs-active-run-pill")?.click()`);
+            await sleep(350);
+            const archAfter = await cdp.evaluate(`(() => {
+              const rowTxt = (document.querySelector("tr[data-archive-run='astra-castle-n3-02']")?.innerText || "").replace(/\\s+/g, " ").trim();
+              return { ok: /Missing/i.test(rowTxt) && !/224M|Accelerating/i.test(rowTxt), rowTxt: rowTxt.slice(0, 140) };
+            })()`);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await sleep(200);
+            // Open Findings & capture CSV + JSON exports to verify astra-castle-n3-02 stays missing_artifact (ZERO 224M / 224058891)!
+            await cdp.evaluate(`(() => {
+              window.__QA_EXPORTS_404P__ = { blobs: [] };
+              const origCreate = URL.createObjectURL.bind(URL);
+              URL.createObjectURL = (blob) => {
+                if (blob && typeof blob.text === "function") {
+                  blob.text().then((t) => window.__QA_EXPORTS_404P__.blobs.push({ type: blob.type || "", text: t }));
+                }
+                return origCreate(blob);
+              };
+              const origClick = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function () {
+                if (this.download) return;
+                return origClick.apply(this, arguments);
+              };
+            })()`);
+            await cdp.evaluate(`document.querySelector(".obs-rail-btn.v-findings")?.click()`);
+            await sleep(950);
+            await cdp.evaluate(`(() => {
+              const modal = document.querySelector(".obs-findings-modal");
+              const btns = modal ? Array.from(modal.querySelectorAll("button")) : [];
+              btns.find((b) => /Export CSV/i.test(b.textContent || ""))?.click();
+              btns.find((b) => /Export JSON/i.test(b.textContent || ""))?.click();
+            })()`);
+            await waitForCondition(cdp, `(window.__QA_EXPORTS_404P__?.blobs?.length || 0) >= 2`, 8000);
+            await sleep(250);
+            const findPersist = await cdp.evaluate(`(() => {
+              const modal = document.querySelector(".obs-findings-modal");
+              const cards = modal ? Array.from(modal.querySelectorAll(".obs-fig-card")) : [];
+              const fig3Card = cards[2] || modal;
+              const fig3Svg = fig3Card?.querySelector("svg");
+              const excludedFromFig3Scatter = !fig3Svg?.querySelector("[data-run-id='astra-castle-n3-02']");
+              const ex = window.__QA_EXPORTS_404P__ || { blobs: [] };
+              const csvBlob = ex.blobs.find((b) => /csv/i.test(b.type) || b.text.includes("afterlife_stall_verified"));
+              const jsonBlob = ex.blobs.find((b) => /json/i.test(b.type) || b.text.trim().startsWith("{"));
+              const csvRow = (csvBlob?.text || "").split(/\\r?\\n/).find((l) => l.includes("astra-castle-n3-02")) || "";
+              let jsonRow = null;
+              try {
+                const parsed = JSON.parse(jsonBlob?.text || "{}");
+                jsonRow = (parsed.runs || []).find((r) => r.runName === "astra-castle-n3-02") || null;
+              } catch { /* ignore */ }
+              const jsonStr = JSON.stringify(jsonRow || {});
+              return {
+                excludedFromFig3Scatter,
+                csvOk: /missing_artifact/i.test(csvRow) && !/224058891|accelerating/i.test(csvRow),
+                jsonOk: Boolean(jsonRow && (jsonRow.afterlifeRegime === "missing_artifact" || jsonRow.exclusionReason === "missing_artifact") && !/224058891|accelerating/i.test(jsonStr)),
+                csvRow: csvRow.slice(0, 180),
+              };
+            })()`);
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await sleep(200);
+            popExpectedFault(n302Fault);
+            activeFetchMock = contMock;
+            await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/afterlife/astra-castle-n20-01.json*" }] });
+            solP1Http404RunSwitchPersist = {
+              hits: n302Mock.hits,
+              archBeforeSwitchOk: archBefore.ok,
+              archAfterSwitchOk: archAfter.ok,
+              rowBefore: archBefore.rowTxt,
+              rowAfter: archAfter.rowTxt,
+              ...findPersist,
+              ok: Boolean(n302Mock.hits > 0 && archBefore.ok && archAfter.ok && findPersist.excludedFromFig3Scatter && findPersist.csvOk && findPersist.jsonOk),
+            };
+          }
+
           // Return to Day 100 + Act II Day 250 Continuation-500 screen for the clean r28_10c screenshot!
           await cdp.evaluate(`window.__ERIDU_PROTO__.setState({ day: 100 })`);
           await waitForCondition(cdp, `window.__ERIDU_PROTO__?.getFrame?.()?.day === 100`, 15000);
@@ -13511,7 +13755,7 @@ async function captureSuite(opts) {
 
           r28Checks.solCompleteFaultsAndStaleExports = {
             catalog500: { cat500Hits: catMock.hits, ...cat500State, nonSmokeRealCount, expectedVisibleArchiveRows, catRetriedRows },
-            continuation500: { cont500Hits: contMock.hits, ...cont500, ...econOv500, ...econTraj500, extraAct1AfterlifeHits, retriedDay250: null, ...(solP1Http500Parity ? { solP1Http500Parity } : {}), ...(solP1Http404Parity ? { solP1Http404Parity } : {}) },
+            continuation500: { cont500Hits: contMock.hits, ...cont500, ...econOv500, ...econTraj500, extraAct1AfterlifeHits, retriedDay250: null, ...(solP1Http500Parity ? { solP1Http500Parity } : {}), ...(solP1Http404Parity ? { solP1Http404Parity } : {}), ...(solP1Http404RunSwitchPersist ? { solP1Http404RunSwitchPersist } : {}) },
             staleD130ExportsAndProvenance: null,
             empty200D99: null,
           };
@@ -13523,6 +13767,7 @@ async function captureSuite(opts) {
             !econTraj500.trajDash || !econTraj500.trajHasRetry || !econTraj500.trajZero519m || !econTraj500.trajZeroCatalogFinal ||
             (isR34 && !solP1Http500Parity?.ok) ||
             (isR35 && !solP1Http404Parity?.ok) ||
+            (isR36 && !solP1Http404RunSwitchPersist?.ok) ||
             extraAct1AfterlifeHits !== 0
           ) {
             r28Checks.failures.push(`Independent Catalog 500 or Continuation 500 zero-leak/zero-spam gate failed: ${JSON.stringify(r28Checks.solCompleteFaultsAndStaleExports)}`);
@@ -14430,7 +14675,7 @@ async function captureSuite(opts) {
       },
     ];
 
-    const shots = (tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
+    const shots = (tag === "r36" || tag === "r35" || tag === "r34" || tag === "r33" || tag === "r32" || tag === "r31" || tag === "r30" || tag === "r29" || tag === "r28") ? r28Shots : tag === "r27" ? r27Shots : tag === "r26" ? r26Shots : tag === "r25" ? r25Shots : tag === "r24" ? r24Shots : tag === "r23" ? r23Shots : tag === "r22" ? r22Shots : tag === "r21" ? r21Shots : (tag === "r20" || tag === "r19" || tag === "r18") ? r18Shots : tag === "r17" ? r17Shots : tag === "r16" ? r16Shots : tag === "r15" ? r15Shots : tag === "r14" ? r14Shots : tag === "ui" ? uiShots : tag === "redteam" ? redteamShots : tag === "r12" ? r12Shots : tag === "r10" ? r10Shots : tag === "r9" ? r9Shots : [
       {
         id: `${tag}_01_unified_city_wide`,
         filename: `${tag}_01_unified_city_wide.png`,
@@ -14803,6 +15048,7 @@ async function captureSuite(opts) {
           [`${tag}_07_run_spec_and_d68_baseline`]: 68,
           [`${tag}_08_act2_d250`]: 250,
           [`${tag}_08b_act2_d400`]: 400,
+          ...(isR36 ? { [`${tag}_08c_decelerating_copper`]: 400 } : {}),
           [`${tag}_10d_inverse_mismatch`]: 130,
           [`${tag}_13_region_1440`]: 100,
           [`${tag}_13b_region_1280`]: 100,
@@ -14820,8 +15066,8 @@ async function captureSuite(opts) {
     }
 
     const webglEvents = await cdp.evaluate(`window.__QA_WEBGL_EVENTS__ || []`);
-    const provenance = (tag === "r34" || tag === "r35") ? await collectProvenanceBlock() : null;
-    if (tag === "r35" && !provenance?.corpusFingerprint?.corpusMatchesTrackedJson) {
+    const provenance = (tag === "r34" || tag === "r35" || tag === "r36") ? await collectProvenanceBlock() : null;
+    if ((tag === "r35" || tag === "r36") && !provenance?.corpusFingerprint?.corpusMatchesTrackedJson) {
       r28Checks.failures.push(`Corpus fullSeriesSha256 mismatch vs docs/eridu-v11-corpus.json: ${JSON.stringify(provenance?.corpusFingerprint)}`);
     }
 
@@ -14859,6 +15105,7 @@ async function captureSuite(opts) {
       ...(tag === "r33" ? { r33Checks: r28Checks } : {}),
       ...(tag === "r34" ? { r34Checks: r28Checks } : {}),
       ...(tag === "r35" ? { r35Checks: r28Checks } : {}),
+      ...(tag === "r36" ? { r36Checks: r28Checks } : {}),
       atlasesLoaded: true,
       captureApiOk,
       consoleErrors,
@@ -14887,7 +15134,7 @@ async function captureSuite(opts) {
         (tag !== "r25" || r25Checks.failures.length === 0) &&
         (tag !== "r26" || r26Checks.failures.length === 0) &&
         (tag !== "r27" || r27Checks.failures.length === 0) &&
-        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34" && tag !== "r35") || r28Checks.failures.length === 0),
+        ((tag !== "r28" && tag !== "r29" && tag !== "r30" && tag !== "r31" && tag !== "r32" && tag !== "r33" && tag !== "r34" && tag !== "r35" && tag !== "r36") || r28Checks.failures.length === 0),
     };
 
     const reportName = `${opts.prefix}${tag}_qa-report.json`;
@@ -14900,7 +15147,7 @@ async function captureSuite(opts) {
     }
     console.log(`[qa-${tag}] Report saved to ${reportPath}`);
     console.log(
-      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
+      `[qa-${tag}] SUMMARY: passed=${report.passed} | captureApiOk=${captureApiOk} | consoleErrors=${consoleErrors.length} | pageExceptions=${pageExceptions.length} | networkFailures=${networkFailures.length} | webglErrors=${report.webglErrors.length} | loreViolations=${loreViolations.length}${tag === "r14" ? ` | r14Failures=${r14Checks.failures.length}` : ""}${tag === "r15" ? ` | r15Failures=${r15Checks.failures.length}` : ""}${tag === "r16" ? ` | r16Failures=${r16Checks.failures.length}` : ""}${tag === "r17" ? ` | r17Failures=${r17Checks.failures.length}` : ""}${(tag === "r18" || tag === "r19" || tag === "r20") ? ` | ${tag}Failures=${r18Checks.failures.length}` : ""}${tag === "r21" ? ` | r21Failures=${r21Checks.failures.length}` : ""}${tag === "r22" ? ` | r22Failures=${r22Checks.failures.length}` : ""}${tag === "r23" ? ` | r23Failures=${r23Checks.failures.length}` : ""}${tag === "r24" ? ` | r24Failures=${r24Checks.failures.length}` : ""}${tag === "r25" ? ` | r25Failures=${r25Checks.failures.length}` : ""}${tag === "r26" ? ` | r26Failures=${r26Checks.failures.length}` : ""}${tag === "r27" ? ` | r27Failures=${r27Checks.failures.length}` : ""}${(tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36") ? ` | ${tag}Failures=${r28Checks.failures.length}` : ""}`
     );
 
     if (!report.passed) {
@@ -14921,7 +15168,7 @@ async function captureSuite(opts) {
       if (tag === "r25" && r25Checks.failures.length) console.error(`[qa-${tag}] R25 gate failures:`, r25Checks.failures);
       if (tag === "r26" && r26Checks.failures.length) console.error(`[qa-${tag}] R26 gate failures:`, r26Checks.failures);
       if (tag === "r27" && r27Checks.failures.length) console.error(`[qa-${tag}] R27 gate failures:`, r27Checks.failures);
-      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
+      if ((tag === "r28" || tag === "r29" || tag === "r30" || tag === "r31" || tag === "r32" || tag === "r33" || tag === "r34" || tag === "r35" || tag === "r36") && r28Checks.failures.length) console.error(`[qa-${tag}] ${tag.toUpperCase()} gate failures:`, r28Checks.failures);
       process.exitCode = 1;
     }
   } finally {

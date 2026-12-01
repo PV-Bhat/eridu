@@ -1080,16 +1080,20 @@ export function createCityMotion(
     return { p, mult, multT, gainBoost, isStalled, isDecelerating };
   }
 
+  // Round 36 (Opus P3): Track each run's actual observed Day 100 visible freight cart count for honest Act II ratios!
+  const observedD100CartsByRun = new Map<string, number>();
+
   function computeTargetFreightCap(frame: ResearchDayFrame): number {
-    const d100Base = frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : 38;
-    if (!machineEraVisual.active) return Math.min(MAX_CARTS, d100Base);
+    const fallbackBase = frame.totalBuildings < 120 ? 14 : frame.totalBuildings < 1000 ? 24 : 38;
+    if (!machineEraVisual.active) return Math.min(MAX_CARTS, fallbackBase);
+    const d100Base = observedD100CartsByRun.get(frame.sourceId) ?? fallbackBase;
     const { mult, isStalled, isDecelerating } = machineConduitParams();
     if (isStalled) {
-      // Opus P1-2: Stalled Act II collapses active convoys to <= 25% of D100 baseline (`5–6` slow dim amber carts on Neon D163, <= 8 max!)
+      // Opus P1-2: Stalled Act II collapses active convoys to <= 25% of observed D100 baseline (`5–6` slow dim amber carts on Neon D163, <= 8 max!)
       return Math.max(4, Math.min(8, Math.round(d100Base * 0.22)));
     }
     if (isDecelerating) {
-      // Opus P2-1: Decelerating has its own moderate steady convoy volume (~78% of D100 baseline)
+      // Opus P2-1: Decelerating has its own moderate steady convoy volume (~78% of observed D100 baseline)
       return Math.max(12, Math.min(MAX_CARTS - 4, Math.round(d100Base * 0.78)));
     }
     // Thriving (`linear` / `accelerating`): steep non-saturated scaling so 18.1× (D250 ~50) vs 37.7× (D400 ~78–83) separates by >= +45%!
@@ -1111,39 +1115,40 @@ export function createCityMotion(
 
     const { p, mult, multT, gainBoost, isStalled, isDecelerating } = machineConduitParams();
     const isLateStage = !isStalled && !isDecelerating && (p > 0.65 || mult >= 28);
+    // Round 36: Sleek translucent deep-emerald/gold filaments at D400 night (NO washed-out white-cyan road glare!)
     const ribbonW = isStalled
-      ? 1.12
+      ? 1.05
       : isDecelerating
-        ? 1.42
+        ? 1.32
         : isLateStage
-          ? 2.05 + 0.95 * multT + 0.18 * gainBoost
-          : 1.32 + 0.62 * multT + 0.12 * gainBoost;
-    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.8 : 2.4));
-    // Distinct 4-state conduit coding: dim amber (stalled), warm copper-amber (decelerating), gold-emerald (D250), blazing cyan-gold (D400)!
+          ? 1.48 + 0.56 * multT + 0.14 * gainBoost
+          : 1.24 + 0.50 * multT + 0.10 * gainBoost;
+    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.6 : 2.4));
+    // Distinct 4-state conduit coding: dim amber (stalled), warm copper-amber (decelerating), gold-emerald (D250), sleek deep-emerald filament (D400)!
     conduitRibbonMat.color.setHex(
-      isStalled ? 0xd97706 : isDecelerating ? 0xe09048 : isLateStage ? 0x00f5be : 0x22c88e,
+      isStalled ? 0xb45309 : isDecelerating ? 0xd9823c : isLateStage ? 0x059669 : 0x16a37a,
     );
     conduitRibbonMat.opacity =
       (isStalled
-        ? 0.36
+        ? 0.30
         : isDecelerating
-          ? 0.52 + 0.10 * multT
+          ? 0.42 + 0.08 * multT
           : isLateStage
-            ? 0.74 + 0.20 * multT
-            : 0.44 + 0.22 * multT) +
-      wave * (isStalled ? 0.02 : 0.045);
+            ? 0.40 + 0.08 * multT
+            : 0.36 + 0.14 * multT) +
+      wave * (isStalled ? 0.015 : 0.03);
     conduitPulseMat.color.setHex(
-      isStalled ? 0xf59e0b : isDecelerating ? 0xf6b872 : isLateStage ? 0x98ffff : 0xffe066,
+      isStalled ? 0xf59e0b : isDecelerating ? 0xf6b872 : isLateStage ? 0x5efce8 : 0xffe066,
     );
     conduitPulseMat.opacity = isStalled
-      ? 0.46
+      ? 0.44
       : isDecelerating
-        ? 0.68
+        ? 0.66
         : isLateStage
-          ? 0.92 + 0.06 * multT
-          : 0.70 + 0.18 * multT;
+          ? 0.88 + 0.08 * multT
+          : 0.68 + 0.18 * multT;
     convoyLanternMat.color.setHex(
-      isStalled ? 0xd97706 : isDecelerating ? 0xe89c54 : isLateStage ? 0x78ffe8 : 0xffd066,
+      isStalled ? 0xd97706 : isDecelerating ? 0xe89c54 : isLateStage ? 0xffcf5c : 0xffd066,
     );
     convoyLanternMat.opacity = isStalled ? 0.46 : isDecelerating ? 0.72 : isLateStage ? 0.94 : 0.80;
 
@@ -1168,8 +1173,8 @@ export function createCityMotion(
         : isLateStage
           ? 0.72 + 1.05 * multT + 0.35 * gainBoost
           : 0.40 + 0.55 * multT + 0.20 * gainBoost;
-    const pulseLen = isStalled ? 2.1 : isDecelerating ? 2.6 : isLateStage ? 4.2 + 2.8 * multT : 2.8 + 1.8 * multT;
-    const pulseW = isStalled ? 1.25 : isDecelerating ? 1.50 : isLateStage ? 2.25 + 1.05 * multT : 1.48 + 0.72 * multT;
+    const pulseLen = isStalled ? 2.1 : isDecelerating ? 2.6 : isLateStage ? 3.8 + 2.2 * multT : 2.8 + 1.6 * multT;
+    const pulseW = isStalled ? 1.18 : isDecelerating ? 1.38 : isLateStage ? 1.48 + 0.65 * multT : 1.32 + 0.55 * multT;
     // Dramatic pulse density escalation: stalled ~0.24x -> decelerating ~0.55x -> D250 ~1.00x -> D400 double-density ~2.15x!
     const densityMult = isStalled
       ? 0.24
@@ -1473,6 +1478,14 @@ export function createCityMotion(
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
+    // Record real observed Day 100 visible freight cart baseline per run for honest Act II ratios!
+    if (!machineEraVisual.active && frame.day >= frame.totalDays) {
+      let visFreight = 0;
+      for (let i = 0; i < activeCarts.length; i++) if (activeCarts[i]!.visible) visFreight++;
+      if (visFreight >= 8) {
+        observedD100CartsByRun.set(frame.sourceId, visFreight);
+      }
+    }
   }
 
   // Connected active sidewalk adjacency map built from `selectEraActiveRoadSegments` for TRUE multi-block walker pathfinding!

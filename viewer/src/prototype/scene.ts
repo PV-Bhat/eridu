@@ -1442,6 +1442,7 @@ export function mountObservatoryScene(
       regime: visual.regime ?? "none",
       gainRatio: Number.isFinite(visual.gainRatio) ? visual.gainRatio : 1,
       scoreMultiplier: Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier : undefined,
+      peakScoreMultiplier: Number.isFinite(visual.peakScoreMultiplier) ? visual.peakScoreMultiplier : undefined,
     };
     arch.setMachineEraVisual(machineEraState);
     motion.setMachineEraVisual(machineEraState);

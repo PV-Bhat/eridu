@@ -195,6 +195,24 @@ export interface SpeechBubbleAnchor {
   colorCss: string;
 }
 
+export interface CartPolicyRef {
+  seat: string;
+  policyId: string;
+  policyName: string;
+  qty: number;
+  eventId?: string;
+}
+
+export interface CartLedgerLeg {
+  qty: number;
+  cause: string;
+  eventId?: string;
+  causeEid?: string;
+  policySeat?: string;
+  policyId?: string;
+  policyName?: string;
+}
+
 export interface CartTrip {
   id: string;
   fromSeat: string;
@@ -203,8 +221,16 @@ export interface CartTrip {
   good: string;
   qty: number;
   by: "policy" | "hand";
+  /** Number of counted ledger resource_flow legs aggregated into this route. */
+  eventCount?: number;
+  /** Primary policy owner seat (may differ from fromSeat on pull/"take" policies!). */
+  policySeat?: string;
   policyId?: string;
   policyName?: string;
+  /** All distinct policy references contributing to this aggregated route. */
+  policyRefs?: CartPolicyRef[];
+  /** Individual ledger legs contributing to this aggregated route. */
+  legs?: CartLedgerLeg[];
   label: string;
 }
 
@@ -341,6 +367,8 @@ export interface MachineEraVisualState {
   gainRatio: number;
   /** Optional real score multiplier vs Day 100 baseline (e.g. 1.0 -> 18.1 @ D250 -> 37.7 @ D400, 1.8 @ Neon D163). */
   scoreMultiplier?: number;
+  /** Strictly causal high-water peak multiplier observed over [D100..selectedDay] (never leaks future days on rewind!). */
+  peakScoreMultiplier?: number;
 }
 
 export interface RisingLotDebug {

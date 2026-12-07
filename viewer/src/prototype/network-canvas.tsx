@@ -19,7 +19,8 @@
  */
 
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { COMMODITY_HEX, type AgentDistrictData, type PolicyRecord, type ResearchDayFrame } from "./types";
+import { fmtStat } from "./brand";
+import { COMMODITY_HEX, type AgentDistrictData, type CartTrip, type PolicyRecord, type ResearchDayFrame } from "./types";
 import {
   MannequinAvatarSvg,
   agentSeatNumber,
@@ -121,11 +122,117 @@ function hexToCss(hex: number | undefined, fallback = "#0ea5e9"): string {
 }
 
 function fmtCompact(v: number): string {
-  const abs = Math.abs(v);
-  if (abs >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
-  return String(Math.round(v));
+  return fmtStat(v);
+}
+
+export interface TradeCorridorSummary {
+  key: string;
+  from: string;
+  to: string;
+  qty: number;
+  routeCount: number;
+  legCount: number;
+  policyCount: number;
+  policyRoutes: number;
+  primaryGood: string;
+  goods: string[];
+  detail: string;
+  volumeLabel: string;
+}
+
+/**
+ * Aggregate CartTrip routes into directed Trade Web corridors with exact unit hierarchy:
+ * corridor -> routes (grouped by good & mode) -> ledger legs (`sum(eventCount ?? 1)`) -> distinct policies.
+ */
+export function summarizeTradeCorridors(
+  carts: readonly CartTrip[],
+  cartFilter: "all" | "policy" | "hand" = "all",
+): TradeCorridorSummary[] {
+  const pairMap = new Map<
+    string,
+    {
+      from: string;
+      to: string;
+      qty: number;
+      routeCount: number;
+      legCount: number;
+      policyRoutes: number;
+      policyKeys: Set<string>;
+      primaryGood: string;
+      maxGoodQty: number;
+      goods: Set<string>;
+    }
+  >();
+
+  for (const c of carts) {
+    if (cartFilter === "policy" && c.by !== "policy") continue;
+    if (cartFilter === "hand" && c.by !== "hand") continue;
+    if (c.fromSeat === c.toSeat) continue;
+    const k = `${c.fromSeat}->${c.toSeat}`;
+    const legs = Math.max(1, c.eventCount ?? 1);
+    let rec = pairMap.get(k);
+    if (!rec) {
+      rec = {
+        from: c.fromSeat,
+        to: c.toSeat,
+        qty: 0,
+        routeCount: 0,
+        legCount: 0,
+        policyRoutes: 0,
+        policyKeys: new Set<string>(),
+        primaryGood: c.good,
+        maxGoodQty: -1,
+        goods: new Set<string>(),
+      };
+      pairMap.set(k, rec);
+    }
+    rec.qty += c.qty;
+    rec.routeCount += 1;
+    rec.legCount += legs;
+    rec.goods.add(c.good);
+    if (c.by === "policy") rec.policyRoutes += 1;
+    if (c.policyRefs && c.policyRefs.length > 0) {
+      for (const ref of c.policyRefs) {
+        if (ref.policyId) rec.policyKeys.add(`${ref.seat}|${ref.policyId}`);
+      }
+    } else if (c.policyId) {
+      rec.policyKeys.add(`${c.policySeat ?? c.fromSeat}|${c.policyId}`);
+    }
+    if (c.qty > rec.maxGoodQty) {
+      rec.maxGoodQty = c.qty;
+      rec.primaryGood = c.good;
+    }
+  }
+
+  const out: TradeCorridorSummary[] = [];
+  for (const [k, v] of pairMap.entries()) {
+    const unit = v.goods.size === 1 ? v.primaryGood.toLowerCase() : "goods";
+    const goodDesc = v.goods.size > 1 ? `goods (mostly ${v.primaryGood})` : v.primaryGood;
+    const routeWord = v.routeCount === 1 ? "route" : "routes";
+    const legWord = v.legCount === 1 ? "ledger leg" : "ledger legs";
+    const policyCount = v.policyKeys.size;
+    const polSuffix =
+      policyCount > 0
+        ? ` · ${policyCount} ${policyCount === 1 ? "policy" : "policies"}`
+        : v.policyRoutes > 0
+          ? ` · ${v.policyRoutes} policy-driven`
+          : "";
+    out.push({
+      key: k,
+      from: v.from,
+      to: v.to,
+      qty: v.qty,
+      routeCount: v.routeCount,
+      legCount: v.legCount,
+      policyCount,
+      policyRoutes: v.policyRoutes,
+      primaryGood: v.primaryGood,
+      goods: [...v.goods],
+      detail: `${fmtStat(v.qty)} ${goodDesc} transferred today · ${v.routeCount} ${routeWord} (${v.legCount} ${legWord})${polSuffix}`,
+      volumeLabel: `${fmtStat(v.qty)} ${unit}`,
+    });
+  }
+  return out;
 }
 
 function humanizeName(s: string): string {
@@ -395,11 +502,19 @@ export function NetworkCanvas({
       for (const m of frame.messages ?? []) {
         if (m.day > frame.day) continue;
         if (msgScope === "today" && m.day !== frame.day) continue;
-        const recipients = m.broadcast
-          ? frame.agents.map((a) => a.seat).filter((s) => s !== m.from).slice(0, 8)
-          : m.to;
-        for (const target of recipients) {
-          if (!target || target === m.from) continue;
+        const recipientSet = new Set<string>();
+        for (const t of m.to ?? []) {
+          if (t && t !== m.from) recipientSet.add(t);
+        }
+        for (const k of Object.keys(m.delivery ?? {})) {
+          if (k && k !== m.from) recipientSet.add(k);
+        }
+        if (m.broadcast && recipientSet.size === 0) {
+          for (const a of frame.agents) {
+            if (a.seat && a.seat !== m.from) recipientSet.add(a.seat);
+          }
+        }
+        for (const target of recipientSet) {
           const k = `${m.from}->${target}`;
           const prev = pairMap.get(k);
           if (prev) {
@@ -491,52 +606,22 @@ export function NetworkCanvas({
         });
       }
     } else {
-      // Trade mode
-      const pairMap = new Map<string, { from: string; to: string; qty: number; trips: number; primaryGood: string; maxGoodQty: number; policyTrips: number; goods: Set<string> }>();
-      for (const c of frame.carts) {
-        if (cartFilter === "policy" && c.by !== "policy") continue;
-        if (cartFilter === "hand" && c.by !== "hand") continue;
-        if (c.fromSeat === c.toSeat) continue;
-        const k = `${c.fromSeat}->${c.toSeat}`;
-        const prev = pairMap.get(k);
-        if (prev) {
-          prev.qty += c.qty;
-          prev.trips += 1;
-          prev.goods.add(c.good);
-          if (c.by === "policy") prev.policyTrips += 1;
-          if (c.qty > prev.maxGoodQty) {
-            prev.maxGoodQty = c.qty;
-            prev.primaryGood = c.good;
-          }
-        } else {
-          pairMap.set(k, {
-            from: c.fromSeat,
-            to: c.toSeat,
-            qty: c.qty,
-            trips: 1,
-            primaryGood: c.good,
-            maxGoodQty: c.qty,
-            policyTrips: c.by === "policy" ? 1 : 0,
-            goods: new Set([c.good]),
-          });
-        }
-      }
-      for (const [k, v] of pairMap.entries()) {
+      // Trade mode — directed corridors with exact route, ledger-leg & multi-policy counts
+      for (const v of summarizeTradeCorridors(frame.carts, cartFilter)) {
         markEndpoints(v.from, v.to);
         const col =
           tradeScheme === "commodity"
             ? hexToCss(COMMODITY_HEX[v.primaryGood.toLowerCase()], CS.gold)
             : CS.jade;
-        const unit = v.goods.size === 1 ? v.primaryGood.toLowerCase() : "goods";
         outEdges.push({
-          id: `trd:${k}`,
+          id: `trd:${v.key}`,
           from: v.from,
           to: v.to,
           weight: v.qty,
           color: col,
           label: `${nameWithCanonical(v.from)} → ${nameWithCanonical(v.to)}`,
-          detail: `${fmtCompact(v.qty)} ${v.goods.size > 1 ? `goods (mostly ${v.primaryGood})` : v.primaryGood} transferred today · ${v.trips} transfer${v.trips > 1 ? "s" : ""}${v.policyTrips > 0 ? ` · ${v.policyTrips} auto` : ""}`,
-          volumeLabel: `${fmtCompact(v.qty)} ${unit}`,
+          detail: v.detail,
+          volumeLabel: v.volumeLabel,
           kind: v.primaryGood,
         });
       }
@@ -550,18 +635,19 @@ export function NetworkCanvas({
       roles.set(id, o && d ? "both" : o ? "origin" : d ? "destination" : "none");
     }
 
-    // Keep the 90 strongest corridors so N=20..100 stays crisp and fast
+    // Keep ALL corridors sorted by descending volume BEFORE applying the Top Corridors display slider
+    // so edge volume, inbound/outbound traffic rings, and link counts reconcile 100% with the event log.
     outEdges.sort((a, b) => b.weight - a.weight);
     return {
-      edges: outEdges.slice(0, 90),
+      edges: outEdges,
       roleByNode: roles,
       includeCastle: hasCastle,
       includeHarbor: hasHarbor,
     };
   }, [frame, mode, msgScope, cartFilter, tradeScheme, identities]);
 
-  const W = 1080;
-  const H = 568;
+  const W = 1280;
+  const H = 480;
   const activeLayout: NetworkLayout = mode === "policies" ? "circle" : layout;
 
   // Node positions + per-layout geometry metadata
@@ -614,16 +700,16 @@ export function NetworkCanvas({
     if (activeLayout === "circle") {
       const cx = W * 0.5;
       const cy = H * 0.5;
-      const rx = 368;
-      const ry = 202;
-      const r = total > 24 ? 15 : total > 14 ? 18 : 21;
+      const rx = 464;
+      const ry = 180;
+      const r = total > 24 ? 14 : total > 14 ? 16 : 20;
       return {
         nodes: rawList.map<GraphNode>((n, i) => {
           const theta = -Math.PI * 0.5 + (i / total) * Math.PI * 2;
           const cosT = Math.cos(theta);
           const sinT = Math.sin(theta);
           const plate: PlateSide =
-            cosT > 0.55 ? "right" : cosT < -0.55 ? "left" : sinT < 0 ? "above" : "below";
+            cosT > 0.52 ? "right" : cosT < -0.52 ? "left" : sinT < 0 ? "above" : "below";
           return { ...n, x: cx + cosT * rx, y: cy + sinT * ry, plate };
         }),
         nodeR: r,
@@ -667,12 +753,12 @@ export function NetworkCanvas({
     const per = Math.max(1, groupA.length, groupB.length);
 
     if (activeLayout === "columns") {
-      const top = 94;
-      const bottom = H - 36;
+      const top = 86;
+      const bottom = H - 30;
       const spacing = per > 1 ? (bottom - top) / (per - 1) : 0;
-      const r = per > 1 ? clamp(spacing * 0.3, 11, 20) : 20;
-      const xA = 264;
-      const xB = W - 264;
+      const r = per > 1 ? clamp(spacing * 0.3, 11, 19) : 19;
+      const xA = 310;
+      const xB = W - 310;
       const place = (arr: RawNode[], x: number, plate: PlateSide): GraphNode[] => {
         const offset = ((per - arr.length) * spacing) / 2;
         return arr.map((n, i) => ({ ...n, x, y: per > 1 ? top + offset + i * spacing : (top + bottom) / 2, plate }));
@@ -681,8 +767,8 @@ export function NetworkCanvas({
         nodes: [...place(groupA, xA, "left"), ...place(groupB, xB, "right")],
         nodeR: r,
         headers: [
-          { x: xA, y: 30, title: titleA, sub: subA },
-          { x: xB, y: 30, title: titleB, sub: subB },
+          { x: xA, y: 26, title: titleA, sub: subA },
+          { x: xB, y: 26, title: titleB, sub: subB },
         ],
         ring: null,
       };
@@ -692,9 +778,9 @@ export function NetworkCanvas({
     const left = 96;
     const right = W - 96;
     const spacing = per > 1 ? (right - left) / (per - 1) : 0;
-    const r = per > 1 ? clamp(spacing * 0.26, 12, 20) : 20;
-    const yA = 122;
-    const yB = H - 116;
+    const r = per > 1 ? clamp(spacing * 0.26, 12, 19) : 19;
+    const yA = 114;
+    const yB = H - 108;
     const placeRow = (arr: RawNode[], y: number, plate: PlateSide): GraphNode[] => {
       const offset = ((per - arr.length) * spacing) / 2;
       return arr.map((n, i) => ({ ...n, x: per > 1 ? left + offset + i * spacing : W / 2, y, plate }));
@@ -704,7 +790,7 @@ export function NetworkCanvas({
       nodeR: r,
       headers: [
         { x: W / 2, y: 22, title: titleA, sub: subA },
-        { x: W / 2, y: H - 40, title: titleB, sub: subB },
+        { x: W / 2, y: H - 36, title: titleB, sub: subB },
       ],
       ring: null,
     };
@@ -712,28 +798,36 @@ export function NetworkCanvas({
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n] as const)), [nodes]);
 
-  /** Every corridor whose endpoints are on screen (volume scale is computed here so density changes never rescale). */
+  /** Every corridor whose endpoints are currently on screen (subset when N>36 caps displayed nodes). */
   const drawableEdges = useMemo(
     () => edges.filter((e) => nodeById.has(e.from) && nodeById.has(e.to)),
     [edges, nodeById],
   );
-  const volScale = useMemo(() => makeVolumeScale(drawableEdges.map((e) => e.weight)), [drawableEdges]);
+  /** Volume scale computed across ALL logged corridors (before N>36 node cap and Top Corridors slider). */
+  const volScale = useMemo(() => makeVolumeScale(edges.map((e) => e.weight)), [edges]);
 
-  const effectiveDensity = densityPct ?? (drawableEdges.length > 36 ? 45 : 100);
+  const autoDensity =
+    drawableEdges.length > 60
+      ? Math.max(10, Math.min(45, Math.round(((36 / drawableEdges.length) * 100) / 5) * 5))
+      : drawableEdges.length > 36
+        ? 45
+        : 100;
+  const effectiveDensity = densityPct ?? autoDensity;
   const visibleEdges = useMemo(() => {
     const keep = Math.max(1, Math.ceil((drawableEdges.length * effectiveDensity) / 100));
     return drawableEdges.filter(
       (e, i) =>
         i < keep ||
         (selectedSeat !== null && (e.from === selectedSeat || e.to === selectedSeat)) ||
+        (hoveredNodeId !== null && (e.from === hoveredNodeId || e.to === hoveredNodeId)) ||
         e.id === pinnedEdgeId,
     );
-  }, [drawableEdges, effectiveDensity, selectedSeat, pinnedEdgeId]);
+  }, [drawableEdges, effectiveDensity, selectedSeat, hoveredNodeId, pinnedEdgeId]);
 
-  /** Per-node traffic (in / out volume) for the hub rings. */
+  /** Per-node traffic (in / out volume) computed across ALL logged corridors BEFORE the N>36 node display cap. */
   const traffic = useMemo(() => {
     const map = new Map<string, { out: number; in: number }>();
-    for (const e of drawableEdges) {
+    for (const e of edges) {
       const a = map.get(e.from) ?? { out: 0, in: 0 };
       a.out += e.weight;
       map.set(e.from, a);
@@ -744,7 +838,7 @@ export function NetworkCanvas({
     let max = 0;
     for (const v of map.values()) max = Math.max(max, v.out + v.in);
     return { map, max };
-  }, [drawableEdges]);
+  }, [edges]);
 
   const focusNode = hoveredNodeId ?? selectedSeat;
   const activeEdgeId = hoveredEdgeId ?? pinnedEdgeId;
@@ -921,7 +1015,7 @@ export function NetworkCanvas({
   /* ---------------------------------------------------------------------------
    * Graph geometry & focus states (pure render-time computation — no animation)
    * ------------------------------------------------------------------------- */
-  const ringGap = 5.5;
+  const ringGap = 4.5;
   const edgeKeys = new Set(visibleEdges.map((e) => `${e.from}->${e.to}`));
   const center: Pt = ring ? { x: ring.cx, y: ring.cy } : { x: W / 2, y: H / 2 };
   const ringR = ring ? (ring.rx + ring.ry) / 2 : W / 2;
@@ -982,10 +1076,10 @@ export function NetworkCanvas({
     if (placedBadges.length >= MAX_BADGES) break;
     const [num, ...rest] = r.e.volumeLabel.split(" ");
     const unit = rest.join(" ");
-    const bw = Math.max(38, (num ?? "").length * 6.4 + unit.length * 5.6 + 20);
+    const bw = Math.max(46, (num ?? "").length * 7.6 + unit.length * 6.8 + 24);
     const x = clamp(r.geom.mid.x, bw / 2 + 12, W - bw / 2 - 12);
-    const y = clamp(r.geom.mid.y, 16, H - 16);
-    const clash = placedBadges.some((p) => Math.abs(p.x - x) < (p.w + bw) / 2 + 4 && Math.abs(p.y - y) < 20);
+    const y = clamp(r.geom.mid.y, 18, H - 18);
+    const clash = placedBadges.some((p) => Math.abs(p.x - x) < (p.w + bw) / 2 + 5 && Math.abs(p.y - y) < 24);
     if (!clash) placedBadges.push({ x, y, w: bw, r });
   }
 
@@ -999,7 +1093,11 @@ export function NetworkCanvas({
 
   const unitWord = mode === "messages" ? "msgs" : mode === "trade" ? "units" : "vol";
   const densityShown = visibleEdges.length;
-  const densityTotal = drawableEdges.length;
+  /** Full-civilization corridor total across ALL agents (never truncated by the 36-node display cap). */
+  const densityTotal = edges.length;
+  const totalAgents = frame.agents.length;
+  const renderedAgentCount = Math.min(36, totalAgents);
+  const isNodeCapped = totalAgents > 36;
   const tradeEndpoints = mode === "trade" && tradeScheme === "endpoints";
   const commodityLegend =
     mode === "trade" && tradeScheme === "commodity"
@@ -1069,6 +1167,14 @@ export function NetworkCanvas({
         </div>
 
         <div class="eridu-net-toolbar-right">
+          {isNodeCapped && (
+            <span
+              class="eridu-net-e2-note"
+              title={`Showing top ${renderedAgentCount} of ${totalAgents} citizens by connectivity; node traffic rings and total corridor counts reconcile all ${densityTotal} recorded corridors`}
+            >
+              Top {renderedAgentCount} of {totalAgents} agents rendered · {densityTotal} total {mode === "trade" ? "trade corridors" : "corridors"}
+            </span>
+          )}
           {mode === "trade" && (
             <span
               class="eridu-net-e2-note"
@@ -1089,7 +1195,7 @@ export function NetworkCanvas({
           )}
           <span class="eridu-net-day-pill">
             Day <b>{frame.day}</b> · <b>{densityShown}</b>
-            {densityShown !== densityTotal ? ` of ${densityTotal}` : ""} {mode === "trade" ? "transfers" : "links"}
+            {densityShown !== densityTotal ? ` of ${densityTotal}` : ""} {mode === "trade" ? "corridors" : "links"}
           </span>
         </div>
       </div>
@@ -1208,9 +1314,15 @@ export function NetworkCanvas({
             })}
           </g>
 
-          {/* Agent headshot & landmark nodes with traffic-volume rings */}
+          {/* Agent headshot & landmark nodes with traffic-volume rings (focused/selected painted last on top) */}
           <g class="eridu-net-nodes">
-            {nodes.map((n) => {
+            {[...nodes]
+              .sort((a, b) => {
+                const ra = a.id === selectedSeat || a.id === focusNode ? 1 : 0;
+                const rb = b.id === selectedSeat || b.id === focusNode ? 1 : 0;
+                return ra - rb;
+              })
+              .map((n) => {
               const isSel = selectedSeat === n.id;
               const isFocus = focusNode === n.id;
               const dimmed =
@@ -1224,16 +1336,27 @@ export function NetworkCanvas({
               const inLen = tr.tot > 0 ? (tr.inn / tr.tot) * C : 0;
               const outer = ringRad + tr.w / 2;
               const volStr = tr.tot > 0 ? fmtCompact(tr.tot) : "";
-              const pw = Math.max(52, n.label.length * 6.0 + (volStr ? volStr.length * 5.4 + 9 : 0) + 16);
-              const ph = 18;
+              const canonStr = n.kind === "agent" && (isSel || isFocus) ? canonicalOf(n.id) : "";
+              const showCanon = Boolean(canonStr && canonStr !== n.label);
+              const pw = Math.max(
+                62,
+                n.label.length * 7.8 +
+                  (showCanon ? canonStr.length * 6.6 + 14 : 0) +
+                  (volStr ? volStr.length * 6.8 + 10 : 0) +
+                  20,
+              );
+              const ph = 22;
               const gap = 5;
               let px = -pw / 2;
               let py = outer + gap;
               if (n.plate === "above") py = -(outer + gap + ph);
               else if (n.plate === "left") { px = -(outer + gap + pw); py = -ph / 2; }
               else if (n.plate === "right") { px = outer + gap; py = -ph / 2; }
-              const textX = px + (volStr ? 9 : pw / 2);
-              const anchor = volStr ? "start" : "middle";
+              // Keep focused/expanded pills strictly inside the SVG viewport
+              px = clamp(px, 6 - n.x, W - 6 - pw - n.x);
+              py = clamp(py, 4 - n.y, H - 4 - ph - n.y);
+              const textX = px + (volStr || showCanon ? 10 : pw / 2);
+              const anchor = volStr || showCanon ? "start" : "middle";
               const showRole = (mode === "trade" || mode === "policies") && n.roleBadge && n.roleBadge !== "none";
               return (
                 <g
@@ -1325,10 +1448,13 @@ export function NetworkCanvas({
                       style="stroke: var(--cs-bg-1, #101117); stroke-width: 1.5px"
                     />
                   )}
-                  {/* Glass nameplate with traffic volume */}
+                  {/* Glass nameplate with traffic volume (+ canonical Agent-N on focus/hover) */}
                   <rect class="nn-plate" x={px} y={py} width={pw} height={ph} rx={ph / 2} />
-                  <text x={textX} y={py + 12.4} text-anchor={anchor} class="nn-label">
+                  <text x={textX} y={py + 15.2} text-anchor={anchor} class="nn-label">
                     {n.label}
+                    {showCanon && (
+                      <tspan class="nn-canon" dx="5">· {canonStr}</tspan>
+                    )}
                     {volStr && (
                       <tspan class="nn-vol" dx="6">{volStr}</tspan>
                     )}
@@ -1346,11 +1472,11 @@ export function NetworkCanvas({
               const col = tradeEndpoints ? CS.gold : r.e.color;
               return (
                 <g key={`b-${r.e.id}`} class="eridu-net-badge" transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}>
-                  <rect x={-bw / 2} y={-9.5} width={bw} height={19} rx={9.5} stroke={col} stroke-opacity={0.6} />
-                  <circle cx={-bw / 2 + 8} cy={0} r={2.6} fill={col} />
-                  <text x={-bw / 2 + 14} y={3.6}>
+                  <rect x={-bw / 2} y={-11} width={bw} height={22} rx={11} stroke={col} stroke-opacity={0.65} />
+                  <circle cx={-bw / 2 + 9} cy={0} r={3} fill={col} />
+                  <text x={-bw / 2 + 16} y={4.2}>
                     {num}
-                    <tspan class="nb-unit" dx="3">{unit}</tspan>
+                    <tspan class="nb-unit" dx="3.5">{unit}</tspan>
                   </text>
                 </g>
               );
@@ -1360,7 +1486,7 @@ export function NetworkCanvas({
 
         {visibleEdges.length === 0 && (
           <div class="eridu-net-empty-pill">
-            No active {mode} links on Day {frame.day}. Scrub the timeline below to watch connections form over time.
+            No active {mode === "trade" ? "trade corridors" : `${mode} links`} on Day {frame.day}. Scrub the timeline below to watch connections form over time.
           </div>
         )}
       </div>
@@ -1452,23 +1578,31 @@ export function NetworkCanvas({
               <span class="nb-vol">{activeEdge.volumeLabel}</span> — {activeEdge.detail}
             </span>
           ) : selectedSeat ? (
-            <div class="eridu-net-sel-actions">
-              <span>
-                Selected: <b>{nameOf(selectedSeat)}</b>{" "}
-                <span class="eridu-canonical-id sm" title="Canonical agent ID in simulation logs">{canonicalOf(selectedSeat)}</span>
-              </span>
-              <button type="button" class="eridu-pill-btn sm primary" onClick={() => onOpenPlayerCard(selectedSeat, false)}>
-                Player Card
-              </button>
-              <button type="button" class="eridu-pill-btn sm" onClick={() => onOpenPlayerCard(selectedSeat, true)}>
-                Chats
-              </button>
-              {mode === "policies" && (
-                <button type="button" class="eridu-pill-btn sm" onClick={() => setPolicySubMode("single")}>
-                  Inspect Policies
-                </button>
-              )}
-            </div>
+            (() => {
+              const st = traffic.map.get(selectedSeat);
+              return (
+                <div class="eridu-net-sel-actions">
+                  <span>
+                    Selected: <b>{nameOf(selectedSeat)}</b>{" "}
+                    <span class="eridu-canonical-id sm" title="Canonical agent ID in simulation logs">{canonicalOf(selectedSeat)}</span>
+                    {st && (st.out > 0 || st.in > 0) && (
+                      <span class="nb-vol">Out {fmtCompact(st.out)} · In {fmtCompact(st.in)}</span>
+                    )}
+                  </span>
+                  <button type="button" class="eridu-pill-btn sm primary" onClick={() => onOpenPlayerCard(selectedSeat, false)}>
+                    Player Card
+                  </button>
+                  <button type="button" class="eridu-pill-btn sm" onClick={() => onOpenPlayerCard(selectedSeat, true)}>
+                    Chats
+                  </button>
+                  {mode === "policies" && (
+                    <button type="button" class="eridu-pill-btn sm" onClick={() => setPolicySubMode("single")}>
+                      Inspect Policies
+                    </button>
+                  )}
+                </div>
+              );
+            })()
           ) : (
             <span class="eridu-muted-sub">Hover or click a citizen or corridor to light it up · thickness = volume · double-click opens the Player Card</span>
           )}

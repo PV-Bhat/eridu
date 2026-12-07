@@ -16,8 +16,8 @@ import { classifyAfterlifeSeries } from "./src/prototype/brand";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
 const roots = [path.join(repo, "runs"), path.join(here, "fixtures")];
-const GAME_CACHE_DIR = path.join(here, ".eridu-cache", "events-v1");
-const GAME_CACHE_VERSION = 1;
+const GAME_CACHE_DIR = path.join(here, ".eridu-cache", "events-v3");
+const GAME_CACHE_VERSION = 3;
 
 interface CachedRunCatalog {
   dirKey: string;
@@ -27,23 +27,17 @@ interface CachedRunCatalog {
 }
 let runsCatalogMemo: CachedRunCatalog | null = null;
 
+const NON_TRANSFER_CAUSE_RE =
+  /"cause"\s*:\s*"(?:production|consumption|upkeep|tax|processing|cost|refund|escrow_out|settled_escrow)"/;
+const PRODUCTION_CAUSE_RE = /"cause"\s*:\s*"production"/;
+const BUILDING_ID_RE = /"building"\s*:\s*"([^"]+)"/;
+const POSITIVE_QTY_RE = /"qty"\s*:\s*([1-9]\d*(?:\.\d+)?|0\.[0-9]*[1-9]\d*)/;
+
 function shouldKeepEventLine(line: string): boolean {
   if (line.length <= 10) return false;
   if (line.includes('"channel_delivery_checked"')) return false;
-  if (line.includes('"resource_flow"')) {
-    if (
-      line.includes('"production"') ||
-      line.includes('"consumption"') ||
-      line.includes('"upkeep"') ||
-      line.includes('"tax"') ||
-      line.includes('"processing"') ||
-      line.includes('"cost"') ||
-      line.includes('"refund"') ||
-      line.includes('"escrow_out"') ||
-      line.includes('"settled_escrow"')
-    ) {
-      return false;
-    }
+  if (line.includes('"resource_flow"') && NON_TRANSFER_CAUSE_RE.test(line)) {
+    return false;
   }
   return true;
 }
@@ -70,11 +64,21 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
   }
 
   const events: unknown[] = [];
+  const producedBuildings = new Set<string>();
+  let hasProductionEvents = false;
   const rl = readline.createInterface({
     input: fs.createReadStream(srcFile, { encoding: "utf8", highWaterMark: 256 * 1024 }),
     crlfDelay: Infinity,
   });
   for await (const line of rl) {
+    if (line.includes('"resource_flow"') && PRODUCTION_CAUSE_RE.test(line)) {
+      hasProductionEvents = true;
+      if (POSITIVE_QTY_RE.test(line)) {
+        const bm = BUILDING_ID_RE.exec(line);
+        if (bm && bm[1]) producedBuildings.add(bm[1]);
+      }
+      continue;
+    }
     if (!shouldKeepEventLine(line)) continue;
     try {
       const obj = JSON.parse(line) as { type?: unknown };
@@ -82,6 +86,12 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
     } catch {
       // Skip trailing truncated line cleanly
     }
+  }
+  if (hasProductionEvents) {
+    events.push({
+      type: "_eridu_produced_buildings",
+      data: { ids: Array.from(producedBuildings) },
+    });
   }
 
   const payload = JSON.stringify({

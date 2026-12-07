@@ -33,6 +33,8 @@ import {
   type AgentChatMessage,
   type AgentDistrictData,
   type BuildingRole,
+  type CartLedgerLeg,
+  type CartPolicyRef,
   type CartTrip,
   type CastleCoreData,
   type PolicyActionItem,
@@ -783,7 +785,7 @@ export function buildFrameFromRealDay(
   const producedBuildingIds = new Set<string>();
   let hasProductionEvents = false;
   const carts: CartTrip[] = [];
-  const seenCartKeys = new Set<string>();
+  const cartByKey = new Map<string, CartTrip>();
   const postPublishedSeats = new Set<string>();
 
   const pushSeatAction = (seat: string, item: AgentActionLogItem) => {
@@ -835,10 +837,45 @@ export function buildFrameFromRealDay(
     };
   };
 
+  // Order-independent index of policy_fired / policy_evaluated events by eid so transfer resource_flow
+  // legs resolve exact multi-policy provenance via cause_eid regardless of event ordering.
+  const policyEventByEid = new Map<string, { seat: string; policyId: string; policyName: string }>();
+  for (let ei = 0; ei < events.length; ei++) {
+    const ev = events[ei]!;
+    if (ev.type !== "policy_fired" && ev.type !== "policy_evaluated") continue;
+    const eid = typeof ev.eid === "string" && ev.eid ? ev.eid : "";
+    if (!eid) continue;
+    const d = ev.data as unknown as Record<string, unknown>;
+    const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
+    const policyId =
+      typeof d.policy === "string" && d.policy
+        ? d.policy
+        : typeof d.policy_id === "string" && d.policy_id
+          ? d.policy_id
+          : typeof d.id === "string" && d.id
+            ? d.id
+            : "";
+    if (!policyId) continue;
+    const policyName = typeof d.name === "string" && d.name ? d.name : policyId;
+    if (ev.type === "policy_fired" || !policyEventByEid.has(eid)) {
+      policyEventByEid.set(eid, { seat, policyId, policyName });
+    }
+  }
+
   for (let ei = 0; ei < events.length; ei++) {
     const ev = events[ei]!;
     const evType = ev.type;
     const d = ev.data as unknown as Record<string, unknown>;
+    if ((evType as string) === "_eridu_produced_buildings") {
+      hasProductionEvents = true;
+      const ids = d?.ids;
+      if (Array.isArray(ids)) {
+        for (const id of ids) {
+          if (typeof id === "string") producedBuildingIds.add(id);
+        }
+      }
+      continue;
+    }
     if (evType === "resource_flow") {
       const cause = d.cause;
       if (cause === "production") {
@@ -849,7 +886,6 @@ export function buildFrameFromRealDay(
         continue;
       }
       if (cause === "consumption" || cause === "upkeep" || cause === "tax") continue;
-      if (carts.length >= 180) continue;
       const item = typeof d.item === "string" ? d.item : "";
       const qty = typeof d.qty === "number" ? d.qty : Number(d.qty ?? 0);
       const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
@@ -876,29 +912,111 @@ export function buildFrameFromRealDay(
         fromSeat = seat;
         toSeat = "harbor";
         toKind = "harbor";
+      } else if (cause === "sale" && qty > 0) {
+        fromSeat = "harbor";
+        toSeat = seat;
+        toKind = "agent";
       } else {
         continue;
       }
 
-      const dedup = `${fromSeat}|${toSeat}|${item}|${ev.phase ?? ""}|${String(cause)}`;
-      if (seenCartKeys.has(dedup)) continue;
-      seenCartKeys.add(dedup);
+      const causeEid = typeof ev.cause_eid === "string" && ev.cause_eid ? ev.cause_eid : undefined;
+      const eventId = typeof ev.eid === "string" && ev.eid ? ev.eid : undefined;
+      const causedPolicy = causeEid ? policyEventByEid.get(causeEid) : undefined;
+      const explicitPolicyId =
+        typeof d.policy === "string" && d.policy
+          ? d.policy
+          : typeof d.policy_id === "string" && d.policy_id
+            ? d.policy_id
+            : undefined;
+      const resolvedPolicyId = causedPolicy?.policyId ?? explicitPolicyId;
+      const resolvedPolicyName =
+        causedPolicy?.policyName ??
+        (typeof d.policy_name === "string" && d.policy_name ? d.policy_name : resolvedPolicyId);
+      const resolvedPolicySeat =
+        causedPolicy?.seat ||
+        (resolvedPolicyId
+          ? typeof d.policy_seat === "string" && d.policy_seat
+            ? d.policy_seat
+            : cause === "take" && toKind === "agent"
+              ? toSeat
+              : fromSeat !== "castle" && fromSeat !== "harbor"
+                ? fromSeat
+                : seat
+          : undefined);
 
-      const byPolicy = ev.phase === "policies" || Boolean(d.policy);
-      const policyId = typeof d.policy === "string" ? d.policy : undefined;
+      const byPolicy = ev.phase === "policies" || Boolean(resolvedPolicyId);
+      const byMode: CartTrip["by"] = byPolicy ? "policy" : "hand";
+      const fromLabel = fromSeat === "castle" ? "Castle" : fromSeat === "harbor" ? "Harbor" : agentName(fromSeat);
       const targetName = toKind === "castle" ? "Castle" : toKind === "harbor" ? "Harbor" : agentName(toSeat);
-      carts.push({
+
+      const leg: CartLedgerLeg = {
+        qty: amount,
+        cause: String(cause),
+        ...(eventId ? { eventId } : {}),
+        ...(causeEid ? { causeEid } : {}),
+        ...(resolvedPolicySeat ? { policySeat: resolvedPolicySeat } : {}),
+        ...(resolvedPolicyId ? { policyId: resolvedPolicyId } : {}),
+        ...(resolvedPolicyName ? { policyName: resolvedPolicyName } : {}),
+      };
+
+      const mergePolicyRef = (target: CartTrip) => {
+        if (!resolvedPolicyId || !resolvedPolicySeat) return;
+        const refs: CartPolicyRef[] = (target.policyRefs ??= []);
+        const refEventId = causeEid ?? eventId;
+        const hit = refs.find((r) => r.seat === resolvedPolicySeat && r.policyId === resolvedPolicyId);
+        if (hit) {
+          hit.qty += amount;
+          if (!hit.eventId && refEventId) hit.eventId = refEventId;
+          if (hit.policyName === hit.policyId && resolvedPolicyName && resolvedPolicyName !== resolvedPolicyId) {
+            hit.policyName = resolvedPolicyName;
+          }
+        } else {
+          refs.push({
+            seat: resolvedPolicySeat,
+            policyId: resolvedPolicyId,
+            policyName: resolvedPolicyName ?? resolvedPolicyId,
+            qty: amount,
+            ...(refEventId ? { eventId: refEventId } : {}),
+          });
+        }
+        let primary = refs[0]!;
+        for (let ri = 1; ri < refs.length; ri++) {
+          if (refs[ri]!.qty > primary.qty) primary = refs[ri]!;
+        }
+        target.policySeat = primary.seat;
+        target.policyId = primary.policyId;
+        target.policyName = primary.policyName;
+      };
+
+      // Sol P0-1 / R3 P1-1 reconciliation: NEVER drop duplicate-key transfers or policy provenance —
+      // sum ALL recorded units, count every ledger leg, and retain every contributing policy ref!
+      const aggKey = `${fromSeat}|${toSeat}|${item}|${byMode}`;
+      const existing = cartByKey.get(aggKey);
+      if (existing) {
+        existing.qty += amount;
+        existing.eventCount = (existing.eventCount ?? 1) + 1;
+        (existing.legs ??= []).push(leg);
+        mergePolicyRef(existing);
+        existing.label = `${fromLabel} → ${targetName}: ${existing.qty} ${item}`;
+        continue;
+      }
+
+      const trip: CartTrip = {
         id: `d${day}-cart-${carts.length + 1}`,
         fromSeat,
         toSeat,
         toKind,
         good: item,
         qty: amount,
-        by: byPolicy ? "policy" : "hand",
-        policyId,
-        policyName: policyId,
-        label: `${fromSeat === "castle" ? "Castle" : agentName(fromSeat)} → ${targetName}: ${amount} ${item}`,
-      });
+        by: byMode,
+        eventCount: 1,
+        legs: [leg],
+        label: `${fromLabel} → ${targetName}: ${amount} ${item}`,
+      };
+      mergePolicyRef(trip);
+      cartByKey.set(aggKey, trip);
+      carts.push(trip);
       continue;
     }
 
@@ -2190,23 +2308,29 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
   };
 }
 
-function pushFilteredEventLine(line: string, out: ObserverEvent[]): void {
+const NON_TRANSFER_CAUSE_RE =
+  /"cause"\s*:\s*"(?:production|consumption|upkeep|tax|processing|cost|refund|escrow_out|settled_escrow)"/;
+const PRODUCTION_CAUSE_RE = /"cause"\s*:\s*"production"/;
+const BUILDING_ID_RE = /"building"\s*:\s*"([^"]+)"/;
+const POSITIVE_QTY_RE = /"qty"\s*:\s*([1-9]\d*(?:\.\d+)?|0\.[0-9]*[1-9]\d*)/;
+
+function pushFilteredEventLine(
+  line: string,
+  out: ObserverEvent[],
+  producedCollector?: { seen: boolean; ids: Set<string> },
+): void {
   if (line.length <= 10) return;
   if (line.includes('"channel_delivery_checked"')) return;
   if (line.includes('"resource_flow"')) {
-    if (
-      line.includes('"production"') ||
-      line.includes('"consumption"') ||
-      line.includes('"upkeep"') ||
-      line.includes('"tax"') ||
-      line.includes('"processing"') ||
-      line.includes('"cost"') ||
-      line.includes('"refund"') ||
-      line.includes('"escrow_out"') ||
-      line.includes('"settled_escrow"')
-    ) {
+    if (producedCollector && PRODUCTION_CAUSE_RE.test(line)) {
+      producedCollector.seen = true;
+      if (POSITIVE_QTY_RE.test(line)) {
+        const bm = BUILDING_ID_RE.exec(line);
+        if (bm && bm[1]) producedCollector.ids.add(bm[1]);
+      }
       return;
     }
+    if (NON_TRANSFER_CAUSE_RE.test(line)) return;
   }
   try {
     const parsed = JSON.parse(line) as ObserverEvent;
@@ -2218,19 +2342,27 @@ function pushFilteredEventLine(line: string, out: ObserverEvent[]): void {
 
 /**
  * Fast pre-filtered JSONL parser: skips 99.5% of per-building production/consumption/upkeep/tax &
- * channel_delivery_checked noise lines BEFORE calling `JSON.parse()` -> 20–40× faster on Day 98 (`118,701` lines)!
+ * channel_delivery_checked noise lines BEFORE calling `JSON.parse()` -> 20–40× faster on Day 98 (`118,701` lines),
+ * while preserving exact `producedBuildingIds` parity for building `working`/`starved` counts!
  */
 export function parseDayEventsJsonlFast(text: string): ObserverEvent[] {
   const out: ObserverEvent[] = [];
+  const produced = { seen: false, ids: new Set<string>() };
   const len = text.length;
   let pos = 0;
   while (pos < len) {
     let nl = text.indexOf("\n", pos);
     if (nl === -1) nl = len;
     if (nl - pos > 10) {
-      pushFilteredEventLine(text.slice(pos, nl), out);
+      pushFilteredEventLine(text.slice(pos, nl), out, produced);
     }
     pos = nl + 1;
+  }
+  if (produced.seen) {
+    out.push({
+      type: "_eridu_produced_buildings",
+      data: { ids: Array.from(produced.ids) },
+    } as unknown as ObserverEvent);
   }
   return out;
 }

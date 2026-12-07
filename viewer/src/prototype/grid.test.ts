@@ -660,8 +660,9 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       '{"day":98,"phase":"actions","type":"signal_written","seat":"S01","data":{"writer":"S00","name":"surplus"}}',
     ].join("\n");
     const parsed = parseDayEventsJsonlFast(sampleJsonl);
-    expect(parsed.length).toBe(3);
-    expect(parsed.map((e) => e.type)).toEqual(["resource_flow", "policy_fired", "signal_written"]);
+    expect(parsed.length).toBe(4);
+    expect(parsed.map((e) => e.type)).toEqual(["resource_flow", "policy_fired", "signal_written", "_eridu_produced_buildings"]);
+    expect((parsed[3]?.data as { ids?: string[] } | undefined)?.ids).toEqual(["b1"]);
 
     // 2. Verify exact integer snapshot parity (`buildings + stock + coin - debt + escrow + publicWorks === totalWealth`) on BOTH Day 9 and Day 100!
     const fsModName = "node:" + "fs";
@@ -1888,6 +1889,266 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       disposeAssetRegistry(assets);
       std.dispose();
       bas.dispose();
+    }
+  }, 25000);
+
+  it("SOL P0 RECONCILIATION: sums duplicate-key transfers across >180 DISTINCT keys, includes trader sale payments, and preserves exact starved-building counts through fast event filter", async () => {
+    // 1. Synthetic exact duplicate-key + >180 DISTINCT transfer keys + positive trader payment leg proof
+    type RawEvent = Parameters<typeof buildFrameFromRealDay>[6][number];
+    const seats = Array.from({ length: 20 }, (_, i) => `Agent-${i + 1}`);
+    const snap = {
+      day: 100,
+      castle: { level: 3, monuments_built: [], monuments_in_progress: [], open_orders: 0, open_traders: 0 },
+      seats: Object.fromEntries(
+        seats.map((s) => [s, { coin: 100, wealth: 500, workers: 4, awake: true, stock: {}, buildings: [], auto: { machine: { policies: {}, signals: {} } } }]),
+      ),
+    } as unknown as Snapshot;
+    const stubRun = { manifest: { seats, rules_sha256: "test", scenario: "castle" } } as unknown as Run;
+    const goods = ["bread", "cloth", "wine", "bricks", "timber", "furniture", "grain", "clay", "flax", "coin", "wood"];
+    const syntheticEvents: RawEvent[] = [
+      { type: "resource_flow", phase: "policies", seat: "Agent-9", data: { cause: "give", item: "timber", qty: -1891, counterpart: "Agent-1", policy: "p1" } } as unknown as RawEvent,
+      { type: "resource_flow", phase: "policies", seat: "Agent-9", data: { cause: "give", item: "timber", qty: -268, counterpart: "Agent-1", policy: "p2" } } as unknown as RawEvent,
+      // Both sides of a Harbor trader sale: goods out (-60) and coin payment in (+840)
+      { type: "resource_flow", phase: "actions", seat: "Agent-19", data: { cause: "sale", item: "wine", qty: -60, visit: "pilgrims" } } as unknown as RawEvent,
+      { type: "resource_flow", phase: "actions", seat: "Agent-19", data: { cause: "sale", item: "coin", qty: 840, visit: "pilgrims" } } as unknown as RawEvent,
+      // 210 DISTINCT (fromSeat, toSeat, item, by) keys!
+      ...Array.from({ length: 210 }, (_, idx) => {
+        const fromIdx = idx % 20;
+        const toIdx = (fromIdx + 1 + Math.floor(idx / 20)) % 20;
+        const good = goods[Math.floor(idx / 20) % goods.length]!;
+        return {
+          type: "resource_flow",
+          phase: "policies",
+          seat: seats[fromIdx]!,
+          data: { cause: "give", item: good, qty: -10, counterpart: seats[toIdx]!, policy: `p${idx}` },
+        } as unknown as RawEvent;
+      }),
+    ];
+    const synFrame = buildFrameFromRealDay("test", "test", stubRun, 100, snap, null, syntheticEvents);
+    const timberTrip = synFrame.carts.find((c) => c.fromSeat === "Agent-9" && c.toSeat === "Agent-1" && c.good === "timber");
+    expect(timberTrip?.qty, "Duplicate-key timber transfers (1891 + 268) must sum to 2159").toBe(2159);
+    const harborPayment = synFrame.carts.find((c) => c.fromSeat === "harbor" && c.toSeat === "Agent-19" && c.good === "coin");
+    expect(harborPayment?.qty, "Positive Harbor trader coin payment leg (+840) must be recorded").toBe(840);
+    expect(synFrame.carts.length, "Must preserve >180 DISTINCT aggregated transfer keys without truncation").toBeGreaterThanOrEqual(210);
+    const totalSynQty = synFrame.carts.reduce((acc, c) => acc + c.qty, 0);
+    expect(totalSynQty, "All >180 distinct keys + duplicates + sale legs must reconcile 100%").toBe(1891 + 268 + 60 + 840 + 210 * 10);
+
+    // 2. Real flagship `astra-castle-n20-01` Day 100 exact event-by-event + fast-filter starved-building parity!
+    const fsModName = "node:" + "fs";
+    const pathModName = "node:" + "path";
+    const fs = (await import(/* @vite-ignore */ fsModName)) as {
+      existsSync(p: string): boolean;
+      readFileSync(p: string, enc: string): string;
+    };
+    const path = (await import(/* @vite-ignore */ pathModName)) as {
+      resolve(...parts: string[]): string;
+      join(...parts: string[]): string;
+    };
+    const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
+    const exportRoot = path.resolve(cwd, "..", "runs", "astra-castle-n20-01", "export", "observer");
+    const evPath = path.join(exportRoot, "events", "day-100.jsonl");
+    if (fs.existsSync(evPath) && fs.existsSync(path.join(exportRoot, "run_manifest.json"))) {
+      const manifest = JSON.parse(fs.readFileSync(path.join(exportRoot, "run_manifest.json"), "utf8"));
+      const d100Snap = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-100.json"), "utf8")) as Snapshot;
+      const rawText = fs.readFileSync(evPath, "utf8");
+      const lines = rawText.split(/\r?\n/);
+      const rawEvents: RawEvent[] = [];
+      let expectedTotalUnits = 0;
+      let expectedHarborCoinIn = 0;
+      let ochreOut = 0;
+      let ochreIn = 0;
+      for (const line of lines) {
+        if (!line || line.length <= 10) continue;
+        if (!line.includes('"resource_flow"')) continue;
+        const ev = JSON.parse(line) as RawEvent;
+        rawEvents.push(ev);
+        const d = ev.data as unknown as Record<string, unknown>;
+        const cause = d?.cause;
+        const item = typeof d?.item === "string" ? d.item : "";
+        const qty = typeof d?.qty === "number" ? d.qty : Number(d?.qty ?? 0);
+        const seat = ev.seat ?? (typeof d?.seat === "string" ? d.seat : "");
+        if (!seat || !item || qty === 0) continue;
+        let from = "";
+        let to = "";
+        if ((cause === "give" || cause === "take") && qty < 0 && typeof d.counterpart === "string") {
+          from = seat;
+          to = d.counterpart;
+        } else if (cause === "escrow_in" && qty < 0) {
+          from = seat;
+          to = "castle";
+        } else if (cause === "payout" && qty > 0) {
+          from = "castle";
+          to = seat;
+        } else if (cause === "sale" && qty < 0) {
+          from = seat;
+          to = "harbor";
+        } else if (cause === "sale" && qty > 0) {
+          from = "harbor";
+          to = seat;
+          expectedHarborCoinIn += Math.abs(qty);
+        } else {
+          continue;
+        }
+        const amt = Math.abs(qty);
+        expectedTotalUnits += amt;
+        if (from === "Agent-9") ochreOut += amt;
+        if (to === "Agent-9") ochreIn += amt;
+      }
+      const { parseDayEventsJsonlFast } = await import("./run-adapter");
+      const fastEvents = parseDayEventsJsonlFast(rawText);
+      const rawFrame = buildFrameFromRealDay("runs/astra-castle-n20-01/export", "astra-castle-n20-01", { manifest } as unknown as Run, 100, d100Snap, null, rawEvents);
+      const fastFrame = buildFrameFromRealDay("runs/astra-castle-n20-01/export", "astra-castle-n20-01", { manifest } as unknown as Run, 100, d100Snap, null, fastEvents);
+
+      const rawTotalUnits = rawFrame.carts.reduce((acc, c) => acc + c.qty, 0);
+      const fastTotalUnits = fastFrame.carts.reduce((acc, c) => acc + c.qty, 0);
+      expect(expectedHarborCoinIn, "Day 100 must include 1,800 coin in recorded Harbor trader sales").toBe(1800);
+      expect(rawTotalUnits, "Raw Day 100 frame.carts total units must match raw JSONL ledger 100% (including trader payments)").toBe(expectedTotalUnits);
+      expect(fastTotalUnits, "Fast-filtered Day 100 frame.carts total units must match raw JSONL ledger 100%").toBe(expectedTotalUnits);
+
+      const countStarved = (fr: typeof rawFrame) =>
+        fr.agents.reduce((acc, a) => acc + Object.values(a.roles).reduce((s, r) => s + r.starved, 0), 0);
+      const rawStarved = countStarved(rawFrame);
+      const fastStarved = countStarved(fastFrame);
+      expect(rawStarved, "Raw Day 100 snapshot must classify real starved buildings").toBeGreaterThan(0);
+      expect(fastStarved, "Fast-filtered event loader must preserve exact starved-building count (ZERO drop!)").toBe(rawStarved);
+
+      const frameOchreOut = fastFrame.carts.filter((c) => c.fromSeat === "Agent-9").reduce((acc, c) => acc + c.qty, 0);
+      const frameOchreIn = fastFrame.carts.filter((c) => c.toSeat === "Agent-9").reduce((acc, c) => acc + c.qty, 0);
+      expect(frameOchreOut).toBe(ochreOut);
+      expect(frameOchreIn).toBe(ochreIn);
+      expect(frameOchreOut, "Ochre (Agent-9) must remain strictly Net Exporter on Day 100").toBeGreaterThan(frameOchreIn);
+    }
+  }, 25000);
+
+  it("SOL R3 P0/P1 ACT II REWIND & GROWTH: deterministic causal high-water mark (zero rewind leak) and >= 1.8x annex growth from D200 to D400", async () => {
+    const assets = createAssetRegistry();
+    const std = new MeshStandardMaterial();
+    const bas = new MeshBasicMaterial();
+    const stubMats = {
+      valleyTerrainMat: std,
+      meadowTerrainMat: std,
+      riverBankMat: std,
+      riverWaterMat: std,
+      quayWallMat: std,
+      roadPlinthMat: std,
+      courtyardStoneMat: std,
+      plasterWallMat: std,
+      timberMat: std,
+      brickStoneMat: std,
+      weatheredBrickMat: std,
+      dressedStoneMat: std,
+      policyHeatMat: bas,
+      roofTintMat: std,
+      awakeColumnMat: std,
+      assetBodyMat: std,
+      assetRoofMat: std,
+      assetBodyFlatMat: std,
+      assetRoofFlatMat: std,
+      rockMat: std,
+      agentGlowMat: std,
+      roadHighwayMat: std,
+      roadLocalMat: std,
+      roadJunctionMat: std,
+      roadCurbMat: std,
+      roadDirtMat: std,
+      signalCoverageMat: bas,
+      signalBrokenMat: bas,
+      uniforms: { uDisableShadows: { value: 0 } },
+    } as unknown as ObservatoryMaterials;
+
+    const arch = createCityArchitecture(stubMats, assets);
+    try {
+      // Build a full 20-agent Day 100 metropolis (prefer real flagship Astra when present, fallback to synthetic N=20 D100)
+      const fsModName = "node:" + "fs";
+      const pathModName = "node:" + "path";
+      const fs = (await import(/* @vite-ignore */ fsModName)) as {
+        existsSync(p: string): boolean;
+        readFileSync(p: string, enc: string): string;
+      };
+      const path = (await import(/* @vite-ignore */ pathModName)) as {
+        resolve(...parts: string[]): string;
+        join(...parts: string[]): string;
+      };
+      const cwd = ((globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()) ?? ".";
+      const exportRoot = path.resolve(cwd, "..", "runs", "astra-castle-n20-01", "export", "observer");
+      let frame = generateSyntheticResearchFrame(20, 100);
+      if (fs.existsSync(path.join(exportRoot, "snapshots", "day-100.json")) && fs.existsSync(path.join(exportRoot, "run_manifest.json"))) {
+        const manifest = JSON.parse(fs.readFileSync(path.join(exportRoot, "run_manifest.json"), "utf8"));
+        const snap = JSON.parse(fs.readFileSync(path.join(exportRoot, "snapshots", "day-100.json"), "utf8")) as Snapshot;
+        frame = buildFrameFromRealDay("runs/astra-castle-n20-01/export", "astra-castle-n20-01", { manifest } as unknown as Run, 100, snap, null, []);
+      }
+
+      const seats = frame.agents.map((a) => a.seat);
+      const graph = buildCityRoadGraph(seats, seedOf(frame.runName || frame.sourceId));
+      arch.rebuild(graph, frame, "city", "policies");
+      arch.setLodAltitude(90);
+
+      // 1. Verify >= 32 valid annex slots discovered on a 20-agent metropolis (never saturating at 8!)
+      const initialStats = arch.getAct2AnnexStats();
+      expect(initialStats.totalSlots, "20-agent city must discover >= 32 valid road/building-clear Act II annex slots").toBeGreaterThanOrEqual(32);
+
+      // 2. Drive D200 (12.12x) -> D400 (37.7x) -> rewind D200 (12.12x): bit-identical annex count & stack scale on both D200 visits!
+      const d200Visual = {
+        active: true,
+        progress: 100 / 300,
+        regime: "accelerating" as const,
+        gainRatio: 1.4,
+        scoreMultiplier: 12.12,
+        peakScoreMultiplier: 12.12,
+      };
+      const d400Visual = {
+        active: true,
+        progress: 1.0,
+        regime: "accelerating" as const,
+        gainRatio: 1.8,
+        scoreMultiplier: 37.7,
+        peakScoreMultiplier: 37.7,
+      };
+
+      arch.setMachineEraVisual(d200Visual);
+      const d200First = arch.getAct2AnnexStats();
+      const d200FirstAnchors = arch.getAct2StackAnchors().map((a) => ({ ...a }));
+
+      arch.setMachineEraVisual(d400Visual);
+      const d400Stats = arch.getAct2AnnexStats();
+
+      // Rewind D400 -> D200: ZERO future construction leak!
+      arch.setMachineEraVisual(d200Visual);
+      const d200Rewound = arch.getAct2AnnexStats();
+      const d200RewoundAnchors = arch.getAct2StackAnchors().map((a) => ({ ...a }));
+
+      expect(d200First.activeCount, "D200 must build real Act II annexes").toBeGreaterThanOrEqual(8);
+      expect(d400Stats.activeCount, "D400 must produce >= 1.8x more annexes than D200 (no D200 saturation!)").toBeGreaterThanOrEqual(
+        Math.ceil(d200First.activeCount * 1.8),
+      );
+      expect(d400Stats.meanStackScaleY, "D400 kiln smokestacks must grow taller than D200").toBeGreaterThan(
+        d200First.meanStackScaleY,
+      );
+      expect(d200Rewound.activeCount, "Rewinding D400 -> D200 must yield bit-identical annex count").toBe(d200First.activeCount);
+      expect(d200Rewound.meanStackScaleY, "Rewinding D400 -> D200 must yield bit-identical stack scale").toBe(
+        d200First.meanStackScaleY,
+      );
+      expect(d200RewoundAnchors, "Rewinding D400 -> D200 must yield identical stack anchors").toEqual(d200FirstAnchors);
+
+      // 3. Forward slowdown/dip day (D250 dipping below D200 score with causal peakScoreMultiplier = 12.12) preserves ALL built annexes!
+      arch.setMachineEraVisual({
+        active: true,
+        progress: 150 / 300,
+        regime: "decelerating",
+        gainRatio: 0.72,
+        scoreMultiplier: 11.4,
+        peakScoreMultiplier: 12.12,
+      });
+      const d250DipStats = arch.getAct2AnnexStats();
+      expect(d250DipStats.activeCount, "Forward slowdown day with causal peakScoreMultiplier=12.12 must preserve all D200 annexes").toBe(
+        d200First.activeCount,
+      );
+      expect(d250DipStats.meanStackScaleY).toBe(d200First.meanStackScaleY);
+    } finally {
+      arch.dispose();
+      std.dispose();
+      bas.dispose();
+      disposeAssetRegistry(assets);
     }
   }, 25000);
 });

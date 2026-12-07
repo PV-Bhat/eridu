@@ -2003,7 +2003,7 @@
   display: grid;
   place-items: center;
   background: var(--cs-net-stage-bg);
-  padding: 6px;
+  padding: 2px 4px;
   overflow: hidden;
 }
 .eridu-net-svg {
@@ -2070,7 +2070,7 @@
   stroke-width: 1;
 }
 .eridu-net-badge text {
-  font: 700 10px/1 var(--cs-font);
+  font: 700 12px/1 var(--cs-font);
   font-variant-numeric: tabular-nums;
   fill: var(--cs-text-1);
 }
@@ -2123,12 +2123,22 @@
 }
 .eridu-net-node-lbl,
 .eridu-net-node .nn-label {
-  font: 700 10.5px/1 var(--cs-font);
+  font: 700 13.5px/1 var(--cs-font);
   fill: var(--cs-net-label);
+  paint-order: stroke;
+  stroke: var(--cs-bg-1, #181310);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.eridu-net-node .nn-canon {
+  font: 600 11px/1 var(--cs-font-mono);
+  fill: var(--cs-text-2);
+  stroke-width: 2.5px;
 }
 .eridu-net-node .nn-vol {
-  font: 700 9px/1 var(--cs-font-mono);
+  font: 700 11.5px/1 var(--cs-font-mono);
   fill: var(--cs-gold-ink);
+  stroke-width: 2.5px;
 }
 
 .eridu-net-empty-pill {

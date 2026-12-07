@@ -1297,6 +1297,30 @@
   justify-content: space-between;
   gap: 10px;
 }
+.rf-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.rf-scale-note {
+  display: inline-flex;
+  align-items: baseline;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rf-border);
+  background: var(--rf-surface);
+  color: var(--rf-ink-2);
+  font: 600 11px/24px var(--rf-sans);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.rf-scale-note sub {
+  font-size: 0.78em;
+  line-height: 0;
+  vertical-align: -0.22em;
+}
 .rf-seg {
   display: inline-flex;
   flex-wrap: wrap;

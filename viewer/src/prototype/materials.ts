@@ -336,21 +336,34 @@ function makeMeadowTextures(anisotropy: number): { albedo: CanvasTexture; normal
     for (let x = 0; x < size; x++) {
       const u = (x / size) * Math.PI * 2;
       const v = (y / size) * Math.PI * 2;
-      // Multi-frequency dappled organic meadow patches + dry grass flecks
+      // Painterly Mediterranean grass glades + dry-clover warm-earth variation + fine directional blade strokes
       const macro =
-        Math.sin(u * 2 + v * 1) * 0.24 +
-        Math.cos(u * 3 - v * 2) * 0.19 +
+        Math.sin(u * 2 + v * 1 + 0.5 * Math.cos(v * 2)) * 0.24 +
+        Math.cos(u * 3 - v * 2 + 0.4 * Math.sin(u * 3)) * 0.20 +
         Math.sin(u * 5 + v * 4) * 0.12 +
         Math.cos(u * 9 - v * 7) * 0.08;
+      const bladeA = Math.sin(u * 34 + v * 14 + Math.sin(v * 11) * 1.4) * 0.11;
+      const bladeB = Math.cos(u * 22 - v * 38 + Math.cos(u * 13) * 1.2) * 0.09;
       const hash = (((x * 37 + y * 91) ^ (x * y * 13)) & 63) / 63;
-      const drySpeck = hash > 0.88 ? 0.12 : 0.0;
-      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.36 + (hash - 0.5) * 0.16));
+      const warmPatch = Math.max(0, Math.min(1, 0.5 + Math.sin(u * 3 + Math.cos(v * 2) * 1.2) * 0.55));
+      const dryClover = warmPatch > 0.62 ? (warmPatch - 0.62) / 0.38 : 0.0;
+      const earthFleck = hash < 0.09 ? (0.09 - hash) / 0.09 : 0.0;
+      const drySpeck = hash > 0.87 ? 0.16 : 0.0;
+      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.30 + (bladeA + bladeB) * 0.65 + (hash - 0.5) * 0.18));
       height[y * size + x] = h;
 
       const idx = (y * size + x) * 4;
-      aImg.data[idx] = Math.round(92 + h * 40 + drySpeck * 45);
-      aImg.data[idx + 1] = Math.round(122 + h * 40 + drySpeck * 24);
-      aImg.data[idx + 2] = Math.round(60 + h * 26 + drySpeck * 10);
+      let r = 98 + h * 42 + dryClover * 26 + drySpeck * 44;
+      let g = 118 + h * 36 + dryClover * 12 + drySpeck * 24;
+      let b = 58 + h * 22 - dryClover * 6 + drySpeck * 8;
+      if (earthFleck > 0) {
+        r = r * (1 - earthFleck * 0.35) + 128 * (earthFleck * 0.35);
+        g = g * (1 - earthFleck * 0.42) + 104 * (earthFleck * 0.42);
+        b = b * (1 - earthFleck * 0.38) + 74 * (earthFleck * 0.38);
+      }
+      aImg.data[idx] = Math.round(Math.max(42, Math.min(225, r)));
+      aImg.data[idx + 1] = Math.round(Math.max(52, Math.min(220, g)));
+      aImg.data[idx + 2] = Math.round(Math.max(32, Math.min(170, b)));
       aImg.data[idx + 3] = 255;
     }
   }
@@ -365,12 +378,12 @@ function makeMeadowTextures(anisotropy: number): { albedo: CanvasTexture; normal
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.5, 0.88, 0.98, [18, 18], anisotropy);
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.85, 0.88, 0.98, [18, 18], anisotropy);
   roughness.dispose();
   return { albedo, normal };
 }
 
-/** True overlapping scalloped Mediterranean terracotta / verdigris barrel roof tiles (ZERO brick-grid appearance!). */
+/** Crisp fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (2.2× UV density, natural matte clay — ZERO chunky scales!). */
 function makeMediterraneanRoofTextures(anisotropy: number): {
   albedo: CanvasTexture;
   normal: CanvasTexture;
@@ -384,72 +397,65 @@ function makeMediterraneanRoofTextures(anisotropy: number): {
   const aCtx = aCanvas.getContext("2d")!;
   const aImg = aCtx.createImageData(size, size);
 
-  const cols = 8;
-  const rows = 9;
+  // Fine authentic Roman imbrex-and-tegula barrel ribs (12 narrow barrel ridges × 14 overlapping courses, tiled at 2.2× repeat)
+  const cols = 12;
+  const rows = 14;
   const tileW = size / cols;
   const tileH = size / rows;
 
   for (let y = 0; y < size; y++) {
     const rowIdx = Math.floor(y / tileH);
-    const ly = (y % tileH) / tileH; // 0 = tucked under upper course, 1 = curved lower scallop lip
-    const xStagger = (rowIdx % 2) * (tileW * 0.5);
+    const ly = (y % tileH) / tileH; // 0 = top under overlap, 1 = bottom eave lip
     for (let x = 0; x < size; x++) {
-      const sx = (x + xStagger) % size;
-      const colIdx = Math.floor(sx / tileW);
-      const lx = (sx % tileW) / tileW; // 0..1 across barrel rib
+      const colIdx = Math.floor(x / tileW);
+      const lx = (x % tileW) / tileW; // 0..1 across barrel rib
 
-      // True curved semicircular scalloped lower tongue: convex barrel arch + curved bottom overhang lip
-      const arch = Math.pow(Math.max(0, Math.sin(lx * Math.PI)), 0.78);
-      const scallopEdge = 0.72 + 0.26 * Math.sin(lx * Math.PI);
-      const inShadowBand = ly > scallopEdge;
-      const underLipDist = inShadowBand ? (ly - scallopEdge) / Math.max(0.05, 1.0 - scallopEdge) : 0.0;
-      const topOverlapShadow = Math.max(0, 1.0 - ly / 0.22);
+      // Clean semi-cylindrical Roman barrel tile ridge + subtle gentle eave lip shadow (NO oversized fish-scale curves)
+      const barrel = Math.pow(Math.max(0, Math.sin(lx * Math.PI)), 0.72);
+      const grooveMask = Math.pow(Math.max(0, 1.0 - Math.sin(lx * Math.PI)), 2.6);
+      const lipShadow = ly > 0.87 ? (ly - 0.87) / 0.13 : 0.0;
+      const topUnderLip = ly < 0.14 ? 1.0 - ly / 0.14 : 0.0;
 
-      // Next-course barrel rib peeking from underneath the curved scallop cutout
-      const underSx = (x + ((rowIdx + 1) % 2) * (tileW * 0.5)) % size;
-      const underLx = (underSx % tileW) / tileW;
-      const underArch = Math.pow(Math.max(0, Math.sin(underLx * Math.PI)), 0.78);
-
-      const activeCol = inShadowBand ? Math.floor(underSx / tileW) : colIdx;
-      const activeRow = inShadowBand ? rowIdx + 1 : rowIdx;
-      const tileHash = ((activeRow * 43 + activeCol * 79) ^ (activeRow * 17 - activeCol * 29)) & 63;
+      const tileHash = ((rowIdx * 43 + colIdx * 79) ^ (rowIdx * 17 - colIdx * 31)) & 63;
       const tileSeed = tileHash / 63;
+      const kilnSmoke = tileHash < 11 ? 0.11 : tileHash < 22 ? 0.05 : 0.0;
+      const microPit = (((x * 37 + y * 83) ^ (x * y * 5)) & 31) === 0 ? -0.07 : 0.0;
+      const clayGrain = ((((x * 23 + y * 59) ^ (rowIdx * 19 + colIdx * 47)) & 31) / 31 - 0.5) * 0.065;
 
-      const kilnSmoke = tileHash < 12 ? 0.14 : tileHash < 24 ? 0.06 : 0.0;
-      const channelCrevice = Math.pow(Math.max(0, 1.0 - Math.sin(lx * Math.PI)), 2.2) * 0.14;
-      const microPit = (((x * 37 + y * 83) ^ (x * y * 5)) & 31) === 0 ? -0.09 : 0.0;
-      const clayGrain = ((((x * 23 + y * 59) ^ (activeRow * 19 + activeCol * 47)) & 31) / 31 - 0.5) * 0.075;
-
-      const lipBevel = !inShadowBand && scallopEdge - ly < 0.08 ? 0.12 : 0.0;
-      const h = inShadowBand
-        ? Math.max(0.06, 0.22 + 0.34 * underArch - 0.18 * (1.0 - underLipDist) + clayGrain)
-        : Math.max(
-            0.12,
-            Math.min(1, 0.34 + 0.56 * arch + lipBevel - topOverlapShadow * 0.26 + (tileSeed - 0.5) * 0.07 + clayGrain + microPit),
-          );
+      // Subtle weathered eave patina gradient across courses
+      const eaveWear = 0.04 * Math.sin((x / size) * Math.PI * 6 + Math.cos((y / size) * Math.PI * 4));
+      const h = Math.max(
+        0.10,
+        Math.min(
+          1,
+          0.36 + 0.52 * barrel - topUnderLip * 0.24 - lipShadow * 0.16 - grooveMask * 0.18 + (tileSeed - 0.5) * 0.06 + clayGrain + microPit,
+        ),
+      );
       height[y * size + x] = h;
 
-      // Rich high-value scalloped clay shade (0.52 shadow crevices .. 0.98 sunlit barrel crowns) for tinting by vertex/roof palette
-      const shadowDip = inShadowBand ? 0.24 * (1.0 - underLipDist * 0.45) : topOverlapShadow * 0.15 + channelCrevice;
-      const shadeVal = Math.max(0.50, Math.min(0.98, 0.70 + 0.27 * h + (tileSeed - 0.5) * 0.10 - kilnSmoke - shadowDip));
+      // Balanced matte clay tonal modulation (0.64 groove/overlap crevices .. 0.96 sun-baked crowns)
+      const creviceDark = grooveMask * 0.15 + topUnderLip * 0.13 + lipShadow * 0.08;
+      const shadeVal = Math.max(0.60, Math.min(0.97, 0.74 + 0.21 * h + (tileSeed - 0.5) * 0.09 - kilnSmoke - creviceDark - eaveWear));
       const idx = (y * size + x) * 4;
       aImg.data[idx] = Math.round(shadeVal * 255);
-      aImg.data[idx + 1] = Math.round(shadeVal * (0.96 - kilnSmoke * 0.12) * 255);
-      aImg.data[idx + 2] = Math.round(shadeVal * (0.92 - kilnSmoke * 0.18) * 255);
+      aImg.data[idx + 1] = Math.round(shadeVal * (0.968 - kilnSmoke * 0.10) * 255);
+      aImg.data[idx + 2] = Math.round(shadeVal * (0.932 - kilnSmoke * 0.14) * 255);
       aImg.data[idx + 3] = 255;
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
+  const roofRepeat: [number, number] = [2.2, 2.2];
   const albedo = new CanvasTexture(aCanvas);
   albedo.colorSpace = SRGBColorSpace;
   albedo.wrapS = RepeatWrapping;
   albedo.wrapT = RepeatWrapping;
+  albedo.repeat.set(roofRepeat[0], roofRepeat[1]);
   albedo.anisotropy = anisotropy;
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 3.15, 0.62, 0.96, [1, 1], anisotropy);
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 2.15, 0.74, 0.95, roofRepeat, anisotropy);
   return { albedo, normal, roughness };
 }
 
@@ -914,8 +920,7 @@ function makeCaesarRoadTextures(
     for (let x = 0; x < size; x++) {
       const idx = (y * size + x) * 4;
       if (kind === "highway" || kind === "local" || kind === "junction") {
-        // Seamless isotropic Caesar IV warm dressed sandstone flagstones + cobbles for world-space XZ tiling
-        // Running-bond multi-scale stone pavers with crisp weathered joints — 100% seamless across local & junction!
+        // Seamless isotropic warm hand-dressed Mesopotamian sandstone & travertine flagstones with weathered earth grout
         const rowH = 64;
         const row = Math.floor(y / rowH);
         const ly = y % rowH;
@@ -924,23 +929,35 @@ function makeCaesarRoadTextures(
         const sx = (x + xOff) % size;
         const col = Math.floor(sx / blockW);
         const lx = sx % blockW;
-        const edge = Math.min(lx, blockW - 1 - lx, ly, rowH - 1 - ly);
-        const chamfer = edge < 2 ? 0.44 : edge < 5 ? 0.80 : 1.0;
-        const cellHash = (((row * 53 + col * 97) ^ (row * 17)) & 15) - 7;
+        const edgeWobble = (((x * 13 + y * 29) & 7) - 3) * 0.24;
+        const edge = Math.min(lx, blockW - 1 - lx, ly, rowH - 1 - ly) + edgeWobble;
+        const isGrout = edge < 2.2;
+        const chamfer = isGrout ? 0.34 : edge < 5.5 ? 0.78 : 1.0;
+        const cellHash = (((row * 53 + col * 97) ^ (row * 17 - col * 11)) & 31) - 15;
         const fineGrain = (((x * 19 + y * 41) ^ (x * y * 7)) & 15) - 7;
         const microPit = (((Math.floor(x / 3) * 31 + Math.floor(y / 3) * 67) & 31) === 0 ? -0.16 : 0);
+        const uNorm = (x / size) * Math.PI * 2;
+        const vNorm = (y / size) * Math.PI * 2;
+        const footWear = Math.sin(uNorm * 2 + Math.cos(vNorm * 3) * 1.1) * 0.05;
         const h = Math.max(
           0,
-          Math.min(1, 0.78 * chamfer + 0.14 + cellHash * 0.006 + fineGrain * 0.004 + microPit),
+          Math.min(1, 0.76 * chamfer + 0.14 + cellHash * 0.004 + fineGrain * 0.004 + microPit),
         );
         height[y * size + x] = h;
-        const warmShift = cellHash * 1.9 + fineGrain * 0.85;
-        const shade = 0.74 + 0.26 * chamfer;
-        aImg.data[idx] = Math.round(Math.max(85, Math.min(232, (198 + warmShift) * shade)));
-        aImg.data[idx + 1] = Math.round(Math.max(78, Math.min(222, (183 + warmShift * 0.95) * shade)));
-        aImg.data[idx + 2] = Math.round(Math.max(66, Math.min(202, (156 + warmShift * 0.80) * shade)));
+        if (isGrout) {
+          aImg.data[idx] = Math.round(138 + fineGrain * 1.4);
+          aImg.data[idx + 1] = Math.round(123 + fineGrain * 1.2);
+          aImg.data[idx + 2] = Math.round(98 + fineGrain * 1.0);
+        } else {
+          const warmShift = cellHash * 1.45 + fineGrain * 0.85 + footWear * 90;
+          const ochreHint = ((row * 19 + col * 37) & 7) === 2 ? 9 : 0;
+          const shade = 0.80 + 0.20 * chamfer;
+          aImg.data[idx] = Math.round(Math.max(88, Math.min(232, (201 + warmShift + ochreHint) * shade)));
+          aImg.data[idx + 1] = Math.round(Math.max(80, Math.min(220, (183 + warmShift * 0.92 + ochreHint * 0.6) * shade)));
+          aImg.data[idx + 2] = Math.round(Math.max(66, Math.min(198, (151 + warmShift * 0.76) * shade)));
+        }
       } else {
-        // courtyard: Warm sunlit dressed limestone & sandstone plaza tiles (#dfd2b8) for city block courtyards & plinths
+        // courtyard: Sun-warmed hand-dressed travertine & honey-sandstone plaza flagstones with weathered sandy-umber grout
         const slab = 64;
         const row = Math.floor(y / slab);
         const xOff = (row % 2) * (slab / 2);
@@ -948,15 +965,30 @@ function makeCaesarRoadTextures(
         const col = Math.floor(sx / slab);
         const lx = sx % slab;
         const ly = y % slab;
-        const edge = Math.min(lx, slab - 1 - lx, ly, slab - 1 - ly);
-        const insetBand = edge >= 7 && edge < 9 ? 0.93 : 1.0;
-        const groove = edge < 2 ? 0.66 : edge < 4 ? 0.87 : insetBand;
-        const hash = (((row * 53 + col * 97) & 15) - 7) * 1.4;
-        const speck = (((x * 23 + y * 43) & 7) - 3) * 0.9;
-        height[y * size + x] = Math.max(0, Math.min(1, 0.78 * groove + 0.14 + hash * 0.004));
-        aImg.data[idx] = Math.round((223 + hash + speck) * (0.86 + 0.14 * groove));
-        aImg.data[idx + 1] = Math.round((210 + hash + speck) * (0.86 + 0.14 * groove));
-        aImg.data[idx + 2] = Math.round((184 + hash * 0.8 + speck) * (0.86 + 0.14 * groove));
+        const edgeWobble = (((x * 17 + y * 31) & 7) - 3) * 0.22;
+        const edge = Math.min(lx, slab - 1 - lx, ly, slab - 1 - ly) + edgeWobble;
+        const isGrout = edge < 2.2;
+        const insetBand = edge >= 7.5 && edge < 9.5 ? 0.94 : 1.0;
+        const groove = isGrout ? 0.42 : edge < 4.8 ? 0.84 : insetBand;
+        const cellHash = (((row * 53 + col * 97) ^ (row * 23 - col * 13)) & 31) - 15;
+        const speck = (((x * 23 + y * 43) ^ (x * y * 5)) & 15) - 7;
+        const pore = (((Math.floor(x / 3) * 41 + Math.floor(y / 2) * 83) & 63) === 0 ? -0.14 : 0);
+        const uNorm = (x / size) * Math.PI * 2;
+        const vNorm = (y / size) * Math.PI * 2;
+        const patina = 0.5 + 0.5 * Math.sin(uNorm * 2 - vNorm * 2 + Math.cos(uNorm * 3));
+        height[y * size + x] = Math.max(0, Math.min(1, 0.76 * groove + 0.14 + cellHash * 0.003 + pore));
+        if (isGrout) {
+          aImg.data[idx] = Math.round(146 + speck * 1.4);
+          aImg.data[idx + 1] = Math.round(130 + speck * 1.2);
+          aImg.data[idx + 2] = Math.round(104 + speck * 1.0);
+        } else {
+          const tone = cellHash * 1.25 + speck * 0.75 - patina * 9;
+          const warmStone = ((row * 31 + col * 17) & 7) < 2 ? 7 : 0;
+          const shade = 0.84 + 0.16 * groove;
+          aImg.data[idx] = Math.round(Math.max(110, Math.min(238, (216 + tone + warmStone) * shade)));
+          aImg.data[idx + 1] = Math.round(Math.max(102, Math.min(226, (198 + tone * 0.92 + warmStone * 0.5) * shade)));
+          aImg.data[idx + 2] = Math.round(Math.max(84, Math.min(200, (165 + tone * 0.76) * shade)));
+        }
       }
       aImg.data[idx + 3] = 255;
     }
@@ -975,15 +1007,16 @@ function makeCaesarRoadTextures(
   const { normal, roughness } = deriveNormalAndRoughness(
     height,
     size,
-    kind === "courtyard" ? 1.55 : 1.72,
-    kind === "courtyard" ? 0.50 : 0.44,
-    0.90,
+    kind === "courtyard" ? 1.65 : 1.82,
+    kind === "courtyard" ? 0.56 : 0.48,
+    0.92,
     repeat,
     anisotropy,
   );
   return { albedo, normal, roughness };
 }
 
+/** Painterly living Mediterranean park turf: varied grass blades, warm dry-clover & earth flecks (ZERO flat plastic stripes!). */
 function makeParkGrassTextures(anisotropy: number): {
   albedo: CanvasTexture;
   normal: CanvasTexture;
@@ -998,16 +1031,42 @@ function makeParkGrassTextures(anisotropy: number): {
   const aImg = aCtx.createImageData(size, size);
 
   for (let y = 0; y < size; y++) {
+    const v = (y / size) * Math.PI * 2;
     for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
       const idx = (y * size + x) * 4;
-      const stripeA = Math.sin(((x + y) / size) * Math.PI * 8) * 0.5 + 0.5;
-      const stripeB = Math.sin(((x - y) / size) * Math.PI * 8) * 0.5 + 0.5;
-      const lawn = 0.65 * stripeA + 0.35 * stripeB;
-      const blade = (((x * 43 + y * 89) ^ (x * y * 13)) & 31) / 31;
-      height[y * size + x] = 0.48 + blade * 0.34 + lawn * 0.14;
-      aImg.data[idx] = Math.round(74 + lawn * 18 + (blade - 0.5) * 18);
-      aImg.data[idx + 1] = Math.round(132 + lawn * 24 + (blade - 0.5) * 20);
-      aImg.data[idx + 2] = Math.round(62 + lawn * 12 + (blade - 0.5) * 12);
+      // Seamless organic meadow patches + directional sunlit grass-blade wisps + warm clover/earth micro-tufts
+      const glade =
+        0.5 +
+        0.24 * Math.sin(u * 2 + Math.cos(v * 2) * 1.2) +
+        0.18 * Math.cos(v * 3 - Math.sin(u * 3) * 0.9) +
+        0.10 * Math.sin(u * 5 + v * 4);
+      const bladeA = Math.sin(u * 38 + v * 16 + Math.sin(v * 12) * 1.6) * 0.14;
+      const bladeB = Math.cos(u * 24 - v * 42 + Math.cos(u * 14) * 1.4) * 0.12;
+      const tuft = (((x * 43 + y * 89) ^ (x * y * 13)) & 63) / 63;
+      const dryClover = Math.max(0, Math.min(1, (glade - 0.54) * 2.4));
+      const earthShow = tuft < 0.11 ? (0.11 - tuft) / 0.11 : 0.0;
+      const flowerSpeck = (((x * 61 + y * 107) ^ (x * 19 - y * 23)) & 255) === 13 ? 1.0 : 0.0;
+
+      const h = Math.max(0, Math.min(1, 0.46 + glade * 0.22 + (bladeA + bladeB) * 0.72 + (tuft - 0.5) * 0.24));
+      height[y * size + x] = h;
+
+      let r = 82 + glade * 34 + (tuft - 0.5) * 24 + dryClover * 26 + bladeA * 22;
+      let g = 114 + glade * 32 + (tuft - 0.5) * 22 + dryClover * 12 + bladeB * 18;
+      let b = 52 + glade * 16 + (tuft - 0.5) * 14 - dryClover * 4;
+      if (earthShow > 0) {
+        r = r * (1 - earthShow * 0.42) + 126 * (earthShow * 0.42);
+        g = g * (1 - earthShow * 0.48) + 102 * (earthShow * 0.48);
+        b = b * (1 - earthShow * 0.42) + 70 * (earthShow * 0.42);
+      }
+      if (flowerSpeck > 0) {
+        r = Math.min(238, r + 52);
+        g = Math.min(230, g + 44);
+        b = Math.min(170, b + 16);
+      }
+      aImg.data[idx] = Math.round(Math.max(42, Math.min(235, r)));
+      aImg.data[idx + 1] = Math.round(Math.max(58, Math.min(230, g)));
+      aImg.data[idx + 2] = Math.round(Math.max(30, Math.min(180, b)));
       aImg.data[idx + 3] = 255;
     }
   }
@@ -1021,7 +1080,7 @@ function makeParkGrassTextures(anisotropy: number): {
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.35, 0.86, 0.96, [1, 1], anisotropy);
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.95, 0.86, 0.98, [1, 1], anisotropy);
   return { albedo, normal, roughness };
 }
 
@@ -1181,30 +1240,30 @@ function makeStrataMicroTextures(anisotropy: number): {
         Math.sin(u * 2 + v * 1 + 0.4 * Math.cos(v * 2)) * 0.24 +
         Math.cos(u * 3 - v * 2 + 0.35 * Math.sin(u * 3)) * 0.18 +
         Math.sin(u * 6 + v * 5) * 0.11;
-      const tuft =
-        Math.sin(u * 13 + v * 9) * 0.08 +
-        Math.cos(u * 19 - v * 15) * 0.06;
+      const bladeWisp =
+        Math.sin(u * 29 + v * 13 + Math.sin(v * 9) * 1.4) * 0.10 +
+        Math.cos(u * 17 - v * 33 + Math.cos(u * 11) * 1.2) * 0.08;
       const grain = ((((x * 31 + y * 83) ^ (x * y * 11)) & 63) / 63 - 0.5) * 0.22;
       const speckSeed = ((x * 53 + y * 97) ^ (x * 13 - y * 29)) & 255;
-      const isWarmSpeck = speckSeed === 7 || speckSeed === 113;
-      const isEarthSpeck = speckSeed === 41 || speckSeed === 197;
-      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.32 + tuft + grain));
+      const isWarmSpeck = speckSeed === 7 || speckSeed === 113 || speckSeed === 191;
+      const isEarthSpeck = speckSeed === 41 || speckSeed === 197 || speckSeed === 83;
+      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.30 + bladeWisp + grain));
       height[y * size + x] = h;
 
-      // Rich painterly tonal variation (0.76..1.03) with sunlit warm sage & cool olive-clover micro-tufts + subtle wildflower/earth flecks
-      const warmGlade = Math.max(0, Math.min(1, 0.5 + macro * 1.15));
-      const baseMul = 0.78 + 0.22 * h;
-      let r = baseMul * (232 + warmGlade * 22);
-      let g = baseMul * (236 + warmGlade * 12);
-      let b = baseMul * (206 + (1 - warmGlade) * 14);
+      // Rich painterly Mediterranean grass-blade & dry-clover warm-earth variation (ZERO flat olive plastic!)
+      const warmGlade = Math.max(0, Math.min(1, 0.5 + macro * 1.2));
+      const baseMul = 0.76 + 0.24 * h;
+      let r = baseMul * (234 + warmGlade * 24 + bladeWisp * 30);
+      let g = baseMul * (234 + warmGlade * 10 + bladeWisp * 22);
+      let b = baseMul * (198 + (1 - warmGlade) * 16 - bladeWisp * 10);
       if (isWarmSpeck) {
-        r = Math.min(252, r + 24);
-        g = Math.min(248, g + 18);
-        b = Math.max(150, b - 18);
+        r = Math.min(254, r + 28);
+        g = Math.min(248, g + 20);
+        b = Math.max(145, b - 20);
       } else if (isEarthSpeck) {
-        r = Math.max(150, r - 14);
-        g = Math.max(145, g - 22);
-        b = Math.max(120, b - 28);
+        r = Math.max(148, r - 10);
+        g = Math.max(138, g - 24);
+        b = Math.max(112, b - 32);
       }
       const idx = (y * size + x) * 4;
       aImg.data[idx] = Math.round(Math.max(0, Math.min(255, r)));
@@ -1744,14 +1803,25 @@ float eriduCloudShade(vec3 viewPos) {
   const flatAlabasterCol = new Color(0xd6d0c4);
   const landmarkAlabasterCol = new Color(0xd6d1c9);
 
+  type AssetSurfaceTag = "body" | "roof" | "brick" | "stone" | "plaster" | "timber" | "foliage";
+
   const applyWhiteoutShader = (
     mat: MeshStandardMaterial,
     flattenable: boolean,
     infoRoughness = 0.94,
+    surfaceTag: AssetSurfaceTag = "body",
   ): void => {
-    const key = flattenable ? `eridu_whiteout_flat_v7_${infoRoughness}` : `eridu_whiteout_v7_${infoRoughness}`;
+    const key = flattenable
+      ? `eridu_whiteout_flat_v8_${surfaceTag}_${infoRoughness}`
+      : `eridu_whiteout_v8_${surfaceTag}_${infoRoughness}`;
+    const isRoof = surfaceTag === "roof";
+    const isBrickPool = surfaceTag === "brick";
+    const isTimberPool = surfaceTag === "timber";
+    const isFoliagePool = surfaceTag === "foliage";
+    const allowMetalHighlight = surfaceTag === "stone" || surfaceTag === "plaster" || surfaceTag === "brick";
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = timeUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uTradeFlatten = tradeFlattenUniform;
       shader.uniforms.uInfoRough = { value: infoRoughness };
@@ -1759,14 +1829,17 @@ float eriduCloudShade(vec3 viewPos) {
       shader.uniforms.uLandmarkAlabasterCol = { value: landmarkAlabasterCol };
 
       let vShader =
-        `uniform float uWhiteout;\nuniform float uTradeFlatten;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\n` +
+        `uniform float uWhiteout;\nuniform float uTradeFlatten;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\n` +
         shader.vertexShader;
       const worldPosCapture = `
           vec4 _eriduWpLocal = vec4(transformed, 1.0);
+          vec3 _eriduWN = objectNormal;
           #ifdef USE_INSTANCING
             _eriduWpLocal = instanceMatrix * _eriduWpLocal;
+            _eriduWN = mat3(instanceMatrix) * _eriduWN;
           #endif
           vEriduWorldPos = (modelMatrix * _eriduWpLocal).xyz;
+          vEriduWorldNormal = normalize(mat3(modelMatrix) * _eriduWN);
       `;
       if (flattenable) {
         vShader = vShader.replace(
@@ -1794,6 +1867,11 @@ float eriduCloudShade(vec3 viewPos) {
       shader.vertexShader = vShader.replace(
         "#include <color_vertex>",
         `
+        #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
+          vRawVertCol = color.rgb;
+        #else
+          vRawVertCol = vec3(1.0);
+        #endif
         #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
           vColor = vec4( 1.0 );
         #endif
@@ -1816,22 +1894,124 @@ float eriduCloudShade(vec3 viewPos) {
         `,
       );
 
-      const worldWeatheringGlsl = `
+      // Zero-extra-draw-call per-fragment surface-class classifier (water, timber, earth/mud, foliage, brass/gold, dark recesses)
+      // Eliminates bricks/stone mortar stamped onto fountain water, clay-pit mud, wooden beams, hedges, and bronze finials!
+      const suppressMapExpr = isRoof
+        ? "0.0"
+        : isTimberPool
+          ? "max(max(_mWater, _mMetal), max(_mFoliage, _mDarkRecess))"
+          : isFoliagePool
+            ? "max(max(_mWater, _mMetal), max(_mTimber, _mDarkRecess))"
+            : "max(max(_mWater, _mMetal), max(_mFoliage, max(_mTimber, max(_mEarthFlat, _mDarkRecess))))";
+
+      const surfaceClassifyGlsl = isRoof
+        ? `
+          float _mWater = 0.0;
+          float _mFoliage = 0.0;
+          float _mMetal = 0.0;
+          float _mTimber = 0.0;
+          float _mEarthFlat = 0.0;
+          float _mDarkRecess = 0.0;
+          float _mSuppressMap = 0.0;
+        `
+        : `
+          vec3 _vc = pow(max(vRawVertCol, vec3(0.0001)), vec3(0.4545));
+          float _vcLum = dot(_vc, vec3(0.299, 0.587, 0.114));
+          float _nyAbs = abs(vEriduWorldNormal.y);
+          float _upFace = smoothstep(0.60, 0.72, _nyAbs);
+          float _rgRatio = (_vc.r - _vc.g) / max(0.025, _vc.g - _vc.b);
+
+          // 1. Water pixels (fountain water basins & clay-pit puddles: teal/blue horizontal faces)
+          float _mWater = smoothstep(0.08, 0.16, _vc.b - _vc.r)
+            * smoothstep(0.30, 0.42, _vc.b)
+            * smoothstep(0.55, 0.78, _nyAbs);
+
+          // 2. Foliage / leaf pixels (hanging gardens, planter shrubs, tree canopies)
+          float _mFoliage = smoothstep(0.04, 0.11, _vc.g - _vc.r)
+            * smoothstep(0.07, 0.15, _vc.g - _vc.b)
+            * (1.0 - _mWater);
+
+          // 3. Burnished brass / bronze / gold finials (architectural pools only — never wheat/thatch!)
+          float _mMetal = ${
+            allowMetalHighlight
+              ? `smoothstep(0.60, 0.72, _vc.r)
+            * smoothstep(0.44, 0.56, _vc.g)
+            * smoothstep(0.28, 0.40, _vc.r - _vc.b)
+            * smoothstep(0.18, 0.28, _vc.g - _vc.b)
+            * (1.0 - smoothstep(0.20, 0.30, _vc.r - _vc.g))
+            * (1.0 - _mWater) * (1.0 - _mFoliage)`
+              : "0.0"
+          };
+
+          // 4. Timber / cedar wood beams, crane posts, tree trunks & shutters (warm brown, excludes brick-red)
+          float _mTimber = smoothstep(0.08, 0.16, _vc.r - _vc.b)
+            * smoothstep(0.03, 0.08, _vc.r - _vc.g)
+            * smoothstep(0.035, 0.085, _vc.g - _vc.b)
+            * (1.0 - smoothstep(1.50, 2.15, _rgRatio))
+            * smoothstep(0.10, 0.20, _vcLum)
+            * (1.0 - smoothstep(0.56, 0.68, _vcLum))
+            * (1.0 - _mWater) * (1.0 - _mFoliage) * (1.0 - _mMetal);
+
+          // 5. Packed earth / clay-pit mud / ochre soil (suppress running-bond bricks on horizontal/sloped soil faces!)
+          float _isEarthHue = smoothstep(0.08, 0.18, _vc.r - _vc.b)
+            * (1.0 - smoothstep(1.85, 2.45, _rgRatio))
+            * (1.0 - smoothstep(0.62, 0.74, _vcLum));
+          float _mEarthFlat = ${
+            isBrickPool
+              ? `max(_upFace, _isEarthHue * smoothstep(0.28, 0.56, _nyAbs)) * (1.0 - _mWater) * (1.0 - _mFoliage)`
+              : `_upFace * _isEarthHue * (1.0 - _mWater) * (1.0 - _mFoliage)`
+          };
+          // Prevent flat ground soil from stealing timber grain mask
+          _mTimber *= (1.0 - _mEarthFlat * 0.75);
+
+          // 6. Dark window / doorway recesses & forged iron
+          float _mDarkRecess = (1.0 - smoothstep(0.15, 0.24, _vcLum)) * (1.0 - _mWater);
+
+          float _mSuppressMap = ${suppressMapExpr};
+        `;
+
+      const worldWeatheringGlsl = isRoof
+        ? `
           if (uWhiteout < 0.99) {
             float _wCity = 1.0 - uWhiteout;
-            // Ground-contact AO & rising damp near street level (y = 0..1.85) grounds every building onto cobbles/earth!
-            float _gAo = mix(0.76, 1.0, smoothstep(0.0, 1.85, max(0.0, vEriduWorldPos.y)));
-            // Multi-scale world-space grime/patina variation so repeated instanced buildings never look copy-pasted!
+            // Natural weathered Mediterranean roof patina & subtle eave darkening (no glossy green plastic!)
+            float _rMacro = sin(vEriduWorldPos.x * 0.13 + cos(vEriduWorldPos.z * 0.11) * 1.3) * cos(vEriduWorldPos.z * 0.14 - vEriduWorldPos.y * 0.25);
+            float _rMicro = sin(vEriduWorldPos.x * 0.62 + vEriduWorldPos.z * 0.58) * 0.035;
+            float _rPatina = 1.0 + _rMacro * 0.055 + _rMicro;
+            float _greenSat = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 3.2, 0.0, 1.0);
+            vec3 _sageDesat = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.32, 0.56, 0.12))) * vec3(0.95, 1.00, 0.88), _greenSat * 0.34);
+            float _brickMask = clamp((_sageDesat.r - max(_sageDesat.g, _sageDesat.b) * 0.94) * 2.8, 0.0, 1.0);
+            vec3 _clayDeep = mix(vec3(1.0), vec3(0.86, 0.80, 0.74), _brickMask * 0.48);
+            diffuseColor.rgb = mix(diffuseColor.rgb, _sageDesat * _clayDeep * _rPatina, _wCity);
+          }
+        `
+        : `
+          if (uWhiteout < 0.99) {
+            float _wCity = 1.0 - uWhiteout;
+            // Subtle architectural grounding gradient: gentle damp splash near y = 0..0.7 + warm sunlit upper masonry
+            float _gAo = mix(0.80, 1.0, smoothstep(0.0, 0.74, max(0.0, vEriduWorldPos.y)));
+            vec3 _sunLift = mix(vec3(1.0), vec3(1.032, 1.020, 0.992), smoothstep(2.0, 7.5, max(0.0, vEriduWorldPos.y)));
+            // Multi-scale world-space plaster/masonry patina variation
             float _pMacro = sin(vEriduWorldPos.x * 0.11 + cos(vEriduWorldPos.z * 0.09) * 1.4) * cos(vEriduWorldPos.z * 0.12 - vEriduWorldPos.y * 0.35);
             float _pMicro = sin(vEriduWorldPos.x * 0.53 + vEriduWorldPos.y * 0.85) * cos(vEriduWorldPos.z * 0.47 - vEriduWorldPos.y * 0.62);
-            float _patina = 1.0 + (_pMacro * 0.065 + _pMicro * 0.045);
-            // Rich sun-baked terracotta & brick deepening (darkens bright orange bricks into weathered burnt-umber kiln clay)
-            float _brickMask = clamp((diffuseColor.r - max(diffuseColor.g, diffuseColor.b) * 0.94) * 3.0, 0.0, 1.0);
-            vec3 _brickDeep = mix(vec3(1.0), vec3(0.83, 0.77, 0.71), _brickMask * 0.62);
-            vec3 _weathered = diffuseColor.rgb * _brickDeep * _gAo * _patina;
+            float _patina = 1.0 + (_pMacro * 0.055 + _pMicro * 0.038);
+
+            // Surface-class micro-albedo modulation (zero brick bleed on wood/mud/water!)
+            float _woodFiber = sin(vEriduWorldPos.y * 16.0 + vEriduWorldPos.x * 11.0 + sin(vEriduWorldPos.z * 7.5) * 1.8) * 0.075;
+            float _mudClod = (sin(vEriduWorldPos.x * 4.2 + cos(vEriduWorldPos.z * 3.9) * 1.6) * 0.065 + cos(vEriduWorldPos.x * 9.8 - vEriduWorldPos.z * 8.6) * 0.045);
+            float _caustA = sin(vEriduWorldPos.x * 6.4 + vEriduWorldPos.z * 5.1 - uTime * 2.1);
+            float _caustB = cos(vEriduWorldPos.x * 5.2 - vEriduWorldPos.z * 6.8 + uTime * 1.75);
+            float _waterCaustic = pow(max(0.0, 0.5 + 0.5 * _caustA * _caustB), 3.0) * 0.16;
+
+            float _brickMask = clamp((diffuseColor.r - max(diffuseColor.g, diffuseColor.b) * 0.94) * 3.0, 0.0, 1.0) * (1.0 - _mEarthFlat) * (1.0 - _mTimber);
+            vec3 _brickDeep = mix(vec3(1.0), vec3(0.84, 0.78, 0.72), _brickMask * 0.55);
+
+            vec3 _weathered = diffuseColor.rgb * _brickDeep * _gAo * _sunLift * _patina;
+            _weathered *= (1.0 + _woodFiber * _mTimber + _mudClod * _mEarthFlat);
+            _weathered += vec3(0.08, 0.14, 0.14) * _waterCaustic * _mWater;
             diffuseColor.rgb = mix(diffuseColor.rgb, _weathered, _wCity);
           }
-      `;
+        `;
 
       const postColorMix = flattenable
         ? `
@@ -1846,14 +2026,16 @@ float eriduCloudShade(vec3 viewPos) {
         `;
 
       const fShader =
-        `uniform float uWhiteout;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\n` +
+        `uniform float uTime;\nuniform float uWhiteout;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
             `
+            ${surfaceClassifyGlsl}
             #ifdef USE_MAP
               vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), uWhiteout);
+              float _neutralizeAmt = max(uWhiteout, _mSuppressMap * (1.0 - uWhiteout));
+              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
               diffuseColor *= sampledDiffuseColor;
             #endif
             `,
@@ -1863,16 +2045,85 @@ float eriduCloudShade(vec3 viewPos) {
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            float _rPatina = 0.93 + 0.14 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
-            float _rDamp = mix(0.06, 0.0, smoothstep(0.0, 1.4, max(0.0, vEriduWorldPos.y)));
-            roughnessFactor = mix(clamp(roughnessFactor * _rPatina + _rDamp, 0.45, 0.98), uInfoRough, uWhiteout);
+            float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
+            float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
+            float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.70" : "0.48"}, 0.98);
+            _baseR = mix(_baseR, 0.82, _mTimber);
+            _baseR = mix(_baseR, 0.90, _mEarthFlat);
+            _baseR = mix(_baseR, 0.86, _mFoliage);
+            _baseR = mix(_baseR, 0.28, _mMetal);
+            _baseR = mix(_baseR, 0.10, _mWater);
+            roughnessFactor = mix(_baseR, uInfoRough, uWhiteout);
             `,
           )
           .replace(
             "#include <metalnessmap_fragment>",
             `
             #include <metalnessmap_fragment>
+            metalnessFactor = mix(metalnessFactor, 0.72, _mMetal);
+            metalnessFactor = mix(metalnessFactor, 0.10, _mWater);
             metalnessFactor *= (1.0 - uWhiteout);
+            `,
+          )
+          .replace(
+            "#include <normal_fragment_maps>",
+            `
+            #ifdef USE_NORMALMAP_OBJECTSPACE
+              normal = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+              #ifdef FLIP_SIDED
+                normal = - normal;
+              #endif
+              #ifdef DOUBLE_SIDED
+                normal = normal * faceDirection;
+              #endif
+              normal = normalize( normalMatrix * normal );
+            #elif defined( USE_NORMALMAP_TANGENTSPACE )
+              vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+              #if defined( USE_PACKED_NORMALMAP )
+                mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
+              #endif
+              float _normKeep = (1.0 - _mSuppressMap * 0.96) * (1.0 - uWhiteout * 0.85);
+              mapN.xy *= normalScale * _normKeep;
+              normal = normalize( tbn * mapN );
+            #elif defined( USE_BUMPMAP )
+              normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
+            #endif
+            if (uWhiteout < 0.99) {
+              float _nCity = 1.0 - uWhiteout;
+              // Live animated water ripples on fountain basins & clay-pit puddles
+              if (_mWater > 0.02) {
+                float _wp1 = dot(vEriduWorldPos.xz, vec2(4.8, 3.1)) - uTime * 2.9;
+                float _wp2 = dot(vEriduWorldPos.xz, vec2(-3.6, 5.4)) + uTime * 2.3;
+                vec3 _wBump = vec3(cos(_wp1) * 0.065 - sin(_wp2) * 0.055, 0.0, sin(_wp1) * 0.055 + cos(_wp2) * 0.065) * _mWater * _nCity;
+                normal = normalize(normal + (viewMatrix * vec4(_wBump, 0.0)).xyz);
+              }
+              // Longitudinal wood-grain fiber relief on timber beams & trunks
+              if (_mTimber > 0.02) {
+                float _tg = cos(vEriduWorldPos.y * 20.0 + vEriduWorldPos.x * 14.0 + sin(vEriduWorldPos.z * 9.0)) * 0.075 * _mTimber * _nCity;
+                normal = normalize(normal + (viewMatrix * vec4(_tg, _tg * 0.4, -_tg * 0.7, 0.0)).xyz);
+              }
+              // Organic sculpted packed-earth / mud micro-bump on clay pits & dirt ramps
+              if (_mEarthFlat > 0.02) {
+                float _egX = cos(vEriduWorldPos.x * 5.5 + sin(vEriduWorldPos.z * 4.8)) * 0.095;
+                float _egZ = sin(vEriduWorldPos.z * 6.2 - cos(vEriduWorldPos.x * 5.1)) * 0.095;
+                normal = normalize(normal + (viewMatrix * vec4(_egX * _mEarthFlat * _nCity, 0.0, _egZ * _mEarthFlat * _nCity, 0.0)).xyz);
+              }
+            }
+            `,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `
+            #include <emissivemap_fragment>
+            if (_mWater > 0.02 && uWhiteout < 0.99) {
+              vec3 _fwV = normalize(vViewPosition);
+              vec3 _fwN = normalize(normal);
+              float _fwFresnel = pow(1.0 - max(dot(_fwN, _fwV), 0.0), 3.4);
+              vec3 _fwSunV = normalize((viewMatrix * vec4(normalize(vec3(228.0, 122.0, 148.0)), 0.0)).xyz);
+              vec3 _fwH = normalize(_fwV + _fwSunV);
+              float _fwGlint = pow(max(dot(_fwN, _fwH), 0.0), 96.0);
+              totalEmissiveRadiance += vec3(0.88, 0.95, 0.98) * (_fwFresnel * 0.24 + _fwGlint * 0.45) * _mWater * (1.0 - uWhiteout);
+            }
             `,
           );
       shader.fragmentShader = injectDisableShadows(shader, fShader);
@@ -1950,22 +2201,22 @@ float eriduCloudShade(vec3 viewPos) {
     envMap,
     envMapIntensity: 0.42,
   });
-  applyWhiteoutShader(assetBodyMat, false, 0.94);
+  applyWhiteoutShader(assetBodyMat, false, 0.94, "body");
 
-  // Scalloped Mediterranean terracotta / verdigris barrel roof tiles (NOT running-bond bricks!)
+  // Fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (2.2× UV density, natural matte clay — NOT glossy plastic!)
   const assetRoofMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(1.18, 1.18),
+    normalScale: new Vector2(0.84, 0.84),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.82,
-    metalness: 0.03,
+    roughness: 0.80,
+    metalness: 0.02,
     envMap,
-    envMapIntensity: 0.48,
+    envMapIntensity: 0.34,
   });
-  applyWhiteoutShader(assetRoofMat, false, 0.94);
+  applyWhiteoutShader(assetRoofMat, false, 0.94, "roof");
 
   const assetBodyFlatMat = new MeshStandardMaterial({
     map: archMicro.albedo,
@@ -1979,29 +2230,30 @@ float eriduCloudShade(vec3 viewPos) {
     envMap,
     envMapIntensity: 0.42,
   });
-  applyWhiteoutShader(assetBodyFlatMat, true, 0.94);
+  applyWhiteoutShader(assetBodyFlatMat, true, 0.94, "body");
 
   const assetRoofFlatMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(1.18, 1.18),
+    normalScale: new Vector2(0.84, 0.84),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.82,
-    metalness: 0.03,
+    roughness: 0.80,
+    metalness: 0.02,
     envMap,
-    envMapIntensity: 0.48,
+    envMapIntensity: 0.34,
   });
-  applyWhiteoutShader(assetRoofFlatMat, true, 0.94);
+  applyWhiteoutShader(assetRoofFlatMat, true, 0.94, "roof");
 
-  // Vertex-colored AssetPool-ready surface materials (preserve MeshComposer vertex colors + Trade flattening + unique PBR!)
+  // Vertex-colored AssetPool-ready surface materials (preserve MeshComposer vertex colors + Trade flattening + smart per-fragment surface classification!)
   const makeAssetSurfacePair = (
     pbr: { neutralAlbedo: CanvasTexture; normal: CanvasTexture; roughness: CanvasTexture },
     normalStr: number,
     roughness: number,
     metalness: number,
     envIntensity: number,
+    surfaceTag: AssetSurfaceTag,
   ): [MeshStandardMaterial, MeshStandardMaterial] => {
     const baseCfg = {
       map: pbr.neutralAlbedo,
@@ -2016,17 +2268,17 @@ float eriduCloudShade(vec3 viewPos) {
       envMapIntensity: envIntensity,
     };
     const mFull = new MeshStandardMaterial(baseCfg);
-    applyWhiteoutShader(mFull, false, 0.94);
+    applyWhiteoutShader(mFull, false, 0.94, surfaceTag);
     const mFlat = new MeshStandardMaterial(baseCfg);
-    applyWhiteoutShader(mFlat, true, 0.94);
+    applyWhiteoutShader(mFlat, true, 0.94, surfaceTag);
     return [mFull, mFlat];
   };
 
-  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 1.05, 0.86, 0.01, 0.40);
-  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.72, 0.88, 0.02, 0.44);
-  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 0.95, 0.84, 0.02, 0.42);
-  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 0.92, 0.84, 0.03, 0.48);
-  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.12, 0.90, 0.03, 0.42);
+  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 1.05, 0.86, 0.01, 0.40, "foliage");
+  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.72, 0.88, 0.02, 0.44, "plaster");
+  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 0.95, 0.84, 0.02, 0.42, "timber");
+  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 0.92, 0.84, 0.03, 0.48, "stone");
+  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.12, 0.90, 0.03, 0.42, "brick");
 
   // GTA Vice City 512×512 Procedural RGBA Alpha-Cutout Leaf-Cluster Canopy Textures (solid core + feathery serrated leaf perimeter + RGB bleed for zero mip fringes!)
   const makeAlphaLeafCardTexture = (kind: "broadleaf" | "cypress"): CanvasTexture => {
@@ -3006,23 +3258,24 @@ float eriduFbm2(vec2 p) {
     shader.fragmentShader = injectDisableShadows(shader, fWaterShader);
   };
 
-  // Hand-troweled aged Mediterranean lime stucco (ZERO bricks!)
+  // Hand-troweled aged Mediterranean lime stucco (bright sun-bleached plaster — crisp contrast against timber & brick!)
   const plasterWallMat = new MeshStandardMaterial({
     map: plasterTex,
     normalMap: troweledPlasterPbr.normal,
-    normalScale: new Vector2(0.82, 0.82),
+    normalScale: new Vector2(0.86, 0.86),
     roughnessMap: troweledPlasterPbr.roughness,
-    roughness: 0.88,
-    metalness: 0.02,
+    color: new Color(0xf8f2e8),
+    roughness: 0.90,
+    metalness: 0.01,
     envMap,
-    envMapIntensity: 0.45,
+    envMapIntensity: 0.42,
   });
   applyStandardWhiteoutShader(plasterWallMat, 0xe9ecee, 0.94);
 
   const roofTintMat = new MeshStandardMaterial({
     map: roofTileTex,
     normalMap: roofTileNormal,
-    normalScale: new Vector2(1.05, 1.05),
+    normalScale: new Vector2(1.08, 1.08),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     roughness: 0.84,
@@ -3032,54 +3285,58 @@ float eriduFbm2(vec2 p) {
   });
   applyStandardWhiteoutShader(roofTintMat, 0xe3e7ea, 0.94);
 
-  // Authentic directional cedar plank wood-grain normal & roughness
+  // Authentic directional cedar plank wood-grain normal & roughness (rich warm darkened timber workshops!)
   const timberMat = new MeshStandardMaterial({
     map: timberTex,
     normalMap: cedarTimberPbr.normal,
-    normalScale: new Vector2(0.95, 0.95),
+    normalScale: new Vector2(1.06, 1.06),
     roughnessMap: cedarTimberPbr.roughness,
-    roughness: 0.85,
+    color: new Color(0xc7a37e),
+    roughness: 0.80,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.40,
   });
   applyStandardWhiteoutShader(timberMat, 0xdfe3e6, 0.94);
 
-  // Sun-baked ancient Sumerian weathered brickwork (exclusively for brick workshops, kilns & brick masonry!)
+  // Sun-baked ancient Sumerian weathered brickwork (deep earthen terracotta-brick kilns & industrial annexes!)
   const brickStoneMat = new MeshStandardMaterial({
     map: brickStoneTex,
     normalMap: weatheredBrickPbr.normal,
-    normalScale: new Vector2(1.18, 1.18),
+    normalScale: new Vector2(1.24, 1.24),
     roughnessMap: weatheredBrickPbr.roughness,
-    roughness: 0.9,
+    color: new Color(0xd6a688),
+    roughness: 0.92,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.38,
   });
   applyStandardWhiteoutShader(brickStoneMat, 0xe2e6e9, 0.94);
 
   const weatheredBrickMat = new MeshStandardMaterial({
     map: weatheredBrickPbr.albedo,
     normalMap: weatheredBrickPbr.normal,
-    normalScale: new Vector2(1.22, 1.22),
+    normalScale: new Vector2(1.28, 1.28),
     roughnessMap: weatheredBrickPbr.roughness,
-    roughness: 0.91,
+    color: new Color(0xd09a7c),
+    roughness: 0.93,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.38,
   });
   applyStandardWhiteoutShader(weatheredBrickMat, 0xdfe3e7, 0.94);
 
-  // Carved warm Mesopotamian limestone / travertine ashlar blocks (Castle, monuments, plazas, bridges, aqueducts)
+  // Carved warm Mesopotamian limestone / travertine ashlar blocks (crisp honed stone sheen for Castle, monuments, plazas!)
   const dressedStoneMat = new MeshStandardMaterial({
     map: dressedStonePbr.albedo,
     normalMap: dressedStonePbr.normal,
-    normalScale: new Vector2(0.96, 0.96),
+    normalScale: new Vector2(1.02, 1.02),
     roughnessMap: dressedStonePbr.roughness,
-    roughness: 0.84,
-    metalness: 0.03,
+    color: new Color(0xe8e5de),
+    roughness: 0.76,
+    metalness: 0.04,
     envMap,
-    envMapIntensity: 0.48,
+    envMapIntensity: 0.56,
   });
   applyStandardWhiteoutShader(dressedStoneMat, 0xe4e8ec, 0.94);
 
@@ -3475,39 +3732,39 @@ float eriduFbm2(vec2 p) {
   const roadCurbMat = new MeshStandardMaterial({
     map: courtyardPbr.albedo,
     normalMap: courtyardPbr.normal,
-    normalScale: new Vector2(0.68, 0.68),
+    normalScale: new Vector2(0.72, 0.72),
     roughnessMap: courtyardPbr.roughness,
-    color: new Color(0xebe2cf),
-    roughness: 0.76,
+    color: new Color(0xe6d9bf),
+    roughness: 0.78,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.56,
+    envMapIntensity: 0.52,
   });
   applyStandardWhiteoutShader(roadCurbMat, 0xdfe4e9, 0.94);
 
   const roadPlinthMat = new MeshStandardMaterial({
     map: courtyardPbr.albedo,
     normalMap: courtyardPbr.normal,
-    normalScale: new Vector2(0.80, 0.80),
+    normalScale: new Vector2(0.84, 0.84),
     roughnessMap: courtyardPbr.roughness,
-    color: new Color(0xefe6d4),
-    roughness: 0.76,
+    color: new Color(0xe9dcc2),
+    roughness: 0.78,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.58,
+    envMapIntensity: 0.54,
   });
   applyWorldRoadUvShader(roadPlinthMat, 0.14, 0xe1e5e8, 0.95, 0.09);
 
   const courtyardStoneMat = new MeshStandardMaterial({
     map: courtyardPbr.albedo,
     normalMap: courtyardPbr.normal,
-    normalScale: new Vector2(0.80, 0.80),
+    normalScale: new Vector2(0.88, 0.88),
     roughnessMap: courtyardPbr.roughness,
-    color: new Color(0xf4ecdc),
+    color: new Color(0xe7d9be),
     roughness: 0.76,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.60,
+    envMapIntensity: 0.58,
     polygonOffset: false,
     depthWrite: true,
   });

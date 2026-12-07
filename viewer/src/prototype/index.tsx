@@ -60,6 +60,7 @@ import {
   clearAfterlifeCache,
   clearResearchDayCache,
   getGameCacheStats,
+  isCommunitySourceId,
   isCorpusOnlyRun,
   isResearchDayCached,
   listAvailableRuns,
@@ -67,10 +68,12 @@ import {
   loadRunAfterlife,
   loadRunAfterlifeResult,
   resolveInitialSource,
+  resolvePublicUrl,
   RunLoadError,
 } from "./run-adapter";
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
+import { BlueprintStudioModal } from "./blueprint-studio";
 import { TopNavigationBar, RunSelectorFunnel } from "./run-funnel";
 import { BottomTimelineDeck, resolveDeckContinuation } from "./timeline-deck";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
@@ -97,9 +100,22 @@ const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] 
   { id: "market", label: "Market & Orders" },
 ];
 
+// High-contrast antique burnished gold for Coin trade routes & legend swatches:
+// WCAG vs dark #181412 = 3.91 (>=3.5), WCAG vs light #efe7db = 3.81 (>=3.0), min pairwise CIE ΔE2000 = 23.03 (>=20.0)!
+COMMODITY_HEX.coin = 0x986c16;
+
+/** Strict OpenEridu logarithmic Score -> Max Building Height ceiling (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
+export function maxHeightForCityScore(score: number): number {
+  if (!Number.isFinite(score) || score <= 10_000) return 14.0;
+  const x = Math.log10(Math.max(10_000, score)) - 4.0;
+  return Math.round(Math.min(260.0, 14.0 + 11.0 * x + 4.5 * x * x) * 10) / 10;
+}
+
 /** High-contrast commodity color hex CSS matched 1:1 with 3D Trade map & producer highlights. */
 export function commodityColor(good: string): string {
-  const hex = COMMODITY_HEX[good.toLowerCase()];
+  const key = good.toLowerCase();
+  if (key === "coin") return "#986c16";
+  const hex = COMMODITY_HEX[key];
   if (hex !== undefined) return `#${hex.toString(16).padStart(6, "0")}`;
   return GOOD_COLOR[good] ?? "#94a3b8";
 }
@@ -282,8 +298,8 @@ export function enrichRunOption(run: RunOption): EnrichedRunOption {
     ...run,
     labId,
     labName: run.labName ?? brand.labName,
-    labShort: brand.labShort,
-    labLogo: run.labLogo ?? brand.logoUrl,
+    labShort: run.isCommunityCity ? (run.submissionAuthor || "OpenEridu") : brand.labShort,
+    labLogo: resolvePublicUrl(run.labLogo ?? brand.logoUrl),
     labColor: run.labColor ?? brand.accentHex,
     seriesHex: brand.seriesHex,
     markerShape: brand.markerShape,
@@ -593,7 +609,7 @@ export function resolveMachineDayDisplay(
 export function countRuns(runs: readonly RunOption[]) {
   const enriched = runs.map(enrichRunOption);
   const realRuns = enriched.filter((r) => r.kind === "real");
-  const aiLabRuns = realRuns.filter((r) => !r.isSmoke);
+  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && r.scenario !== "OpenEridu");
   const smokeRuns = realRuns.filter((r) => r.isSmoke);
   const benchmarkRuns = enriched.filter((r) => r.kind === "synthetic");
   const aiLabCount = new Set(
@@ -953,6 +969,7 @@ export function resolveArchiveRunDisplay(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
   loadError?: UnavailableContinuationArg,
@@ -1095,6 +1112,7 @@ export function resolvePublishedContinuationSummary(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
   loadError?: UnavailableContinuationArg,
@@ -1124,7 +1142,7 @@ export function resolvePublishedContinuationSummary(
     };
   }
   if (loadedSeries) {
-    const targetDay = 400;
+    const targetDay = run.isCommunityCity ? (loadedSeries.targetDay || run.afterlifeTargetDay || 400) : 400;
     const isContiguous = loadedSeries.contiguous !== false;
     // R34 (Sol P1 #1): Exact ±1 rounding-unit Day 100 baseline parity (matching brand.ts & all 76 on-disk corpus runs!).
     const d100Drift = Boolean(
@@ -1204,7 +1222,9 @@ export function resolvePublishedContinuationSummary(
     };
   }
 
-  const targetDay = Math.max(400, run.afterlifeTargetDay ?? 400);
+  const targetDay = run.isCommunityCity
+    ? (run.afterlifeTargetDay ?? run.afterlifeLastDay ?? 400)
+    : Math.max(400, run.afterlifeTargetDay ?? 400);
   const hasContinuation = run.afterlifeLastDay != null && run.afterlifeLastDay > 100;
   const lastDay = hasContinuation ? run.afterlifeLastDay! : null;
   const stallVerified = hasContinuation && isVerifiedStallRun(run);
@@ -1423,6 +1443,7 @@ export function formatDockMachineChipBadge(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
 ): { text: string; cls: string; lastDay: number | null; targetDay: number; isValid: boolean; stallVerified: boolean; isIncomplete: boolean } {
@@ -1632,42 +1653,59 @@ export function buildFullProvenanceText(opts: {
   ].join("\n");
 }
 
-/** Build a canonical shareable deep-link URL preserving run, era, day, lens, panel, agent, zoom & split. */
+/** Build a canonical shareable deep-link URL preserving city/run, era/act, day, view/lens, panel, seat/agent, zoom & split. */
 export function buildDeepLinkUrl(
   baseOriginPath: string,
   params: {
     run: string;
+    city?: string | null;
     era?: ObservatoryEra;
+    act?: 1 | 2;
     day?: number;
     view?: InfoView;
     lens?: InfoView;
     panel?: ObservatoryPanel;
     agent?: string | null;
-    zoom?: ZoomTier;
+    seat?: string | null;
+    zoom?: ZoomTier | "skyline";
     split?: boolean;
     keepPrototype?: boolean;
   },
 ): string {
   const sp = new URLSearchParams();
   if (params.keepPrototype) sp.set("prototype", "1");
-  if (params.run && params.run !== "auto") sp.set("run", params.run);
-  if (params.era === "machine") sp.set("era", "machine");
-  if (params.day && params.day > 0) sp.set("day", String(params.day));
+  const cleanCity = (params.city ?? "").trim();
+  const isCityMode = Boolean(cleanCity);
+  if (isCityMode) {
+    sp.set("city", cleanCity);
+  } else if (params.run && params.run !== "auto") {
+    sp.set("run", params.run);
+  }
+  const effectiveAct: 1 | 2 = params.act ?? (params.era === "machine" ? 2 : 1);
+  if (isCityMode) {
+    if (params.day && params.day > 0) sp.set("day", String(params.day));
+    if (effectiveAct === 2) sp.set("act", "2");
+  } else {
+    if (effectiveAct === 2) sp.set("era", "machine");
+    if (params.day && params.day > 0) sp.set("day", String(params.day));
+  }
   const lens = params.lens ?? params.view;
-  if (lens && lens !== "city") sp.set("lens", lens);
+  if (lens && lens !== "city") sp.set(isCityMode ? "view" : "lens", lens);
   if (params.panel && params.panel !== "none") sp.set("panel", params.panel);
-  if (params.agent) sp.set("agent", params.agent);
+  const targetSeat = params.seat ?? params.agent;
+  if (targetSeat) sp.set(isCityMode ? "seat" : "agent", targetSeat);
   if (params.zoom && params.zoom !== "district") sp.set("zoom", params.zoom);
   if (params.split) sp.set("split", "1");
   const qs = sp.toString();
   return qs ? `${baseOriginPath}?${qs}` : baseOriginPath;
 }
 
-/** Parse canonical panel & Act II era overrides from URL query (`?panel=findings`, `?view=findings`, `?era=machine&day=250`). */
+/** Parse canonical panel & Act II era overrides from URL query (`?panel=findings`, `?view=findings`, `?era=machine&day=250`, `?city=slug&act=2&day=200`). */
 export function initialPanelAndEraFromSearch(search: string): {
   panel: ObservatoryPanel;
   era: ObservatoryEra;
   machineDay: number | null;
+  skylineZoom?: boolean;
 } {
   const p = new URLSearchParams(search);
   const rawPanel = (p.get("panel") ?? "").trim().toLowerCase();
@@ -1679,11 +1717,17 @@ export function initialPanelAndEraFromSearch(search: string): {
     panel = rawView;
   }
   const rawEra = (p.get("era") ?? "").trim().toLowerCase();
+  const rawAct = (p.get("act") ?? "").trim();
+  const hasCity = Boolean(p.get("city"));
   const rawDay = p.get("day");
   const dayNum = rawDay !== null && Number.isFinite(Number(rawDay)) ? Math.floor(Number(rawDay)) : null;
-  const era: ObservatoryEra = rawEra === "machine" || (dayNum !== null && dayNum > 100) ? "machine" : "swarm";
+  const era: ObservatoryEra =
+    rawEra === "machine" || rawAct === "2" || (!hasCity && rawAct !== "1" && rawEra !== "swarm" && dayNum !== null && dayNum > 100)
+      ? "machine"
+      : "swarm";
   const machineDay = era === "machine" ? Math.max(101, dayNum ?? 250) : null;
-  return { panel, era, machineDay };
+  const skylineZoom = (p.get("zoom") ?? "").trim().toLowerCase() === "skyline";
+  return skylineZoom ? { panel, era, machineDay, skylineZoom: true } : { panel, era, machineDay };
 }
 
 /** Human compass direction from axial hex coordinates (e.g. (-1, 0) -> "W District · (-1, 0)"). */
@@ -1779,12 +1823,12 @@ export function plainEnglishPolicySummary(policy: PolicyRecord): string {
 }
 
 const RULER_PORTRAIT_SRC = {
-  sovereign: "/brand/rulers/sovereign.png",
-  merchant: "/brand/rulers/merchant.png",
-  vintner: "/brand/rulers/vintner.png",
-  artisan: "/brand/rulers/artisan.png",
-  weaver: "/brand/rulers/weaver.png",
-  mason: "/brand/rulers/mason.png",
+  sovereign: resolvePublicUrl("/brand/rulers/sovereign.png"),
+  merchant: resolvePublicUrl("/brand/rulers/merchant.png"),
+  vintner: resolvePublicUrl("/brand/rulers/vintner.png"),
+  artisan: resolvePublicUrl("/brand/rulers/artisan.png"),
+  weaver: resolvePublicUrl("/brand/rulers/weaver.png"),
+  mason: resolvePublicUrl("/brand/rulers/mason.png"),
 } as const;
 
 /** Map an agent's dominant industry/archetype to its distinct painterly Guildmaster portrait (all 6 portraits). */
@@ -2586,8 +2630,11 @@ export function formatCompact(n: number): string {
 export function initialObservatoryStateFromSearch(search: string): ObservatoryState {
   const p = new URLSearchParams(search);
   const next: ObservatoryState = { ...DEFAULT_OBSERVATORY_STATE };
+  const cityParam = (p.get("city") ?? "").trim();
   const src = p.get("run") ?? p.get("source") ?? p.get("sourceId");
-  if (src && src.trim()) {
+  if (cityParam) {
+    next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
+  } else if (src && src.trim()) {
     const clean = src.trim();
     const synthNum = /^synthetic:(\d+)$/i.exec(clean);
     if (synthNum) {
@@ -2597,10 +2644,18 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     }
   }
   const day = p.get("day");
+  const rawEraParam = (p.get("era") ?? "").trim().toLowerCase();
+  const rawActParam = (p.get("act") ?? "").trim();
   if (day !== null && Number.isFinite(Number(day)) && Number(day) >= 0) {
     const parsedDay = Math.floor(Number(day));
-    // Clamp Act I frame day to 100 when URL requests Machine Era day > 100 (Act II state handled by initialPanelAndEraFromSearch)
-    next.day = parsedDay > 100 ? 100 : parsedDay;
+    // Only clamp Act I day to 100 for classic E11 Machine Era deep links (NEVER clamp 160/200+ day OpenEridu community cities!)
+    const isClassicMachineDay = !cityParam && rawActParam !== "1" && rawEraParam !== "swarm" && parsedDay > 100;
+    next.day = isClassicMachineDay ? 100 : parsedDay;
+    if (p.get("play") !== "1" && p.get("play") !== "true") {
+      next.playing = false;
+    }
+  } else if (cityParam && p.get("play") !== "1" && p.get("play") !== "true") {
+    next.playing = false;
   }
   const view = p.get("lens") ?? p.get("view");
   if (view === "city" || view === "policies" || view === "signals" || view === "trade" || view === "awake") next.view = view;
@@ -2713,8 +2768,30 @@ async function loadObservatoryHistory(sourceId: string, totalDays: number): Prom
       ],
     };
   }
-  const run = await openCachedRun(sourceId);
-  const rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  let rows: Array<{
+    day: number;
+    score: number;
+    wealth: number;
+    components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
+    workers?: number;
+    automation?: { policies?: number; signals?: number };
+    orders_settled?: number;
+    refusals?: number;
+    gives?: number;
+    takes?: number;
+  }> = [];
+  if (isCommunitySourceId(sourceId)) {
+    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
+    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as { days?: typeof rows } | typeof rows;
+      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
+    }
+    rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  } else {
+    const run = await openCachedRun(sourceId);
+    rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  }
   const days = rows.map((r) => r.day);
   return {
     days,
@@ -2753,8 +2830,30 @@ async function loadTimelineSummary(sourceId: string, totalDays: number): Promise
       milestone: idx === 0 || idx === frames.length - 1 || f.totalPolicies > (frames[idx - 1]?.totalPolicies ?? 0) + 8,
     }));
   }
-  const run = await openCachedRun(sourceId);
-  const rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  let rows: Array<{
+    day: number;
+    score: number;
+    wealth: number;
+    components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
+    workers?: number;
+    automation?: { policies?: number; signals?: number };
+    orders_settled?: number;
+    refusals?: number;
+    gives?: number;
+    takes?: number;
+  }> = [];
+  if (isCommunitySourceId(sourceId)) {
+    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
+    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as { days?: typeof rows } | typeof rows;
+      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
+    }
+    rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  } else {
+    const run = await openCachedRun(sourceId);
+    rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  }
   const thresholds = [10_000, 100_000, 1_000_000, 10_000_000];
   let nextThreshIdx = 0;
   let sawPolicies = false;
@@ -2964,11 +3063,11 @@ function MeepleAvatarSvg({
 }
 
 const HOME_PORTRAIT_SRC: Record<HomeBuildingKind, string> = {
-  ziggurat: "/brand/buildings/ziggurat.png",
-  citadel: "/brand/buildings/basilica.png",
-  mega: "/brand/buildings/basilica.png",
-  guild: "/brand/buildings/guild_hall.png",
-  house: "/brand/buildings/townhouse.png",
+  ziggurat: resolvePublicUrl("/brand/buildings/ziggurat.png"),
+  citadel: resolvePublicUrl("/brand/buildings/basilica.png"),
+  mega: resolvePublicUrl("/brand/buildings/basilica.png"),
+  guild: resolvePublicUrl("/brand/buildings/guild_hall.png"),
+  house: resolvePublicUrl("/brand/buildings/townhouse.png"),
 };
 
 /** Museum-grade Anno/Civ-style painterly architectural miniature portrait with CTA cleanly below artwork. */
@@ -3188,14 +3287,14 @@ function InfoViewLegendCard({
 
   const cardStyle = splitCompare
     ? dockBottomInSplit
-      ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
+      ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
       : dockLeftInSplit
-        ? `left:${railLeftOffset}px;width:min(332px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+        ? `left:${railLeftOffset}px;width:min(252px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
         : constrainRightForAgentInspector
-          ? `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+          ? `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
           : isSplitNarrow
-            ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-            : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+            ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+            : `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 24px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
     : `left:${railLeftOffset}px;`;
 
   return (
@@ -3493,11 +3592,11 @@ function InfoViewLegendCard({
 
 const ARCHIVE_LAB_FILTERS: readonly { id: RunArchiveLabFilter; label: string; logo?: string }[] = [
   { id: "all", label: "All Runs" },
-  { id: "openai", label: "OpenAI", logo: "/brand/models/openai.svg" },
-  { id: "google", label: "DeepMind", logo: "/brand/models/gemini-color.svg" },
-  { id: "anthropic", label: "Anthropic", logo: "/brand/models/claude-color.svg" },
-  { id: "thinkingmachines", label: "Thinking Machines", logo: "/brand/models/thinkingmachines.svg" },
-  { id: "synthetic", label: "Stress Benchmarks", logo: "/brand/eridu-sunburst-128.png" },
+  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg") },
+  { id: "google", label: "DeepMind", logo: resolvePublicUrl("/brand/models/gemini-color.svg") },
+  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg") },
+  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg") },
+  { id: "synthetic", label: "Stress Benchmarks", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png") },
 ];
 
 const ARCHIVE_SCALES: readonly { id: RunArchiveScaleFilter; label: string }[] = [
@@ -3641,7 +3740,7 @@ function RunArchiveModal({
       <div ref={dialogRef} tabIndex={-1} class="obs-archive-modal" role="dialog" aria-modal="true" aria-label="ERiDU v11 Simulation Archive" onClick={(e) => e.stopPropagation()}>
         <header class="obs-archive-head">
           <div class="obs-archive-brand">
-            <img src="/brand/eridu-logo-sm.png" alt="Project ERiDU" class="obs-archive-tablet" />
+            <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-archive-tablet" />
             <div class="obs-archive-title-col">
               <div class="obs-archive-title-row">
                 <h2>SIMULATION ARCHIVE</h2>
@@ -4080,7 +4179,14 @@ function FindingsModal({
   const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const [unavailableAfterlifeCount, setUnavailableAfterlifeCount] = useState(0);
   const [loadingAfterlife, setLoadingAfterlife] = useState(false);
-  const fetchedNamesRef = useRef<Set<string>>(new Set());
+  const inFlightNamesRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const pendingAfterlifeFetchRef = useRef<Promise<void> | null>(null);
   const effectiveSeriesMapRef = useRef<Map<string, AfterlifeSeries>>(new Map());
   const effectiveFailedMapRef = useRef<Map<string, UnavailableContinuationInfo>>(new Map());
@@ -4218,36 +4324,39 @@ function FindingsModal({
   );
 
   useEffect(() => {
-    let alive = true;
     const toFetch = fig2Targets.filter(
-      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !fetchedNamesRef.current.has(r.name),
+      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !inFlightNamesRef.current.has(r.name),
     );
     if (!toFetch.length) {
       const missingCount = fig2Targets.filter((r) => !effectiveLoadedSeriesMap.has(r.name)).length + effectiveFailedMap.size;
       setUnavailableAfterlifeCount(missingCount);
-      setLoadingAfterlife(false);
+      if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       return;
     }
-    for (const r of toFetch) fetchedNamesRef.current.add(r.name);
+    for (const r of toFetch) inFlightNamesRef.current.add(r.name);
     setLoadingAfterlife(true);
     const job = Promise.all(
       toFetch.map(async (run) => {
-        const res = await loadRunAfterlifeResult(run.name, {
-          expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
-          expectedTargetDay: 400,
-        });
-        if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
-        if (res.status === "error") {
-          return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
+        try {
+          const res = await loadRunAfterlifeResult(run.name, {
+            expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
+            expectedTargetDay: run.afterlifeTargetDay ?? 400,
+          });
+          if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
+          if (res.status === "error") {
+            return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
+          }
+          if (res.status === "missing") {
+            return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
+          }
+          return null;
+        } finally {
+          inFlightNamesRef.current.delete(run.name);
         }
-        if (res.status === "missing") {
-          return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
-        }
-        return null;
       }),
     )
       .then((res) => {
-        if (!alive) return;
+        if (!mountedRef.current) return;
         const okEntries: Array<readonly [string, AfterlifeSeries]> = [];
         const errEntries: Array<readonly [string, UnavailableContinuationInfo]> = [];
         for (const item of res) {
@@ -4277,14 +4386,13 @@ function FindingsModal({
             return copy;
           });
         }
-        setLoadingAfterlife(false);
+        if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       })
       .catch(() => {
-        if (alive) setLoadingAfterlife(false);
+        if (mountedRef.current && inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       });
     pendingAfterlifeFetchRef.current = job;
-    return () => { alive = false; };
-  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap]);
+  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap, onSeriesFetched, onSeriesFailed]);
 
   const afterlifeCurves = useMemo(() => {
     const out: Array<{ run: EnrichedRunOption; series: AfterlifeSeries }> = [];
@@ -4449,24 +4557,51 @@ function FindingsModal({
   };
   const f1YPows = Array.from({ length: Math.max(2, fig1Data.maxPow - fig1Data.minPow + 1) }, (_, i) => fig1Data.minPow + i);
 
-  // Place right-end labels for 20-agent series at the right margin, and series ending at <=10 agents cleanly next to their last real point (NO misleading horizontal lines across 20 agents!)
+  // Place right-end labels for 20-agent series at the right margin, and series ending at <=10 agents cleanly next to their last real point — nudged clear of nearby plotted seed dots (e.g. Inkling 2S)!
   const fig1RightLabels = useMemo(() => {
     const rightCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
     const inlineCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
-    for (const m of fig1Data.models) {
+    const plottedDots: Array<{ cx: number; cy: number }> = [];
+    fig1Data.models.forEach((m, mi) => {
+      for (const [n, list] of m.cells.entries()) {
+        list.forEach((p, si) => {
+          const jitter = (si - (list.length - 1) / 2) * 5.2 + ((mi % 3) - 1) * 2.2;
+          plottedDots.push({ cx: f1X(n) + jitter, cy: f1Y(p.val) });
+        });
+      }
       const present = nTicks.filter((n) => (m.cells.get(n)?.length ?? 0) > 0);
-      if (!present.length) continue;
+      if (!present.length) return;
       const lastN = present[present.length - 1]!;
       const med = computeMedian(m.cells.get(lastN)!.map((p) => p.val));
       const item = { id: m.model, x: f1X(lastN), y: f1Y(med), lastN, label: m.short, color: m.color };
       if (lastN === 20) rightCol.push(item);
       else inlineCol.push(item);
-    }
+    });
     const rightY = spreadLabelYs(rightCol.map((r) => ({ id: r.id, y: r.y })), 13.5, PT + 8, PT + plotH - 4);
-    const inlineY = spreadLabelYs(inlineCol.map((r) => ({ id: r.id, y: r.y })), 13.5, PT + 8, PT + plotH - 4);
+    const inlineY = spreadLabelYs(inlineCol.map((r) => ({ id: r.id, y: r.y })), 14.5, PT + 8, PT + plotH - 4);
+    const inlinePlaced = inlineCol.map((r) => {
+      const lx = r.x + 17;
+      let ly = inlineY.get(r.id) ?? r.y;
+      const labelW = Math.max(46, r.label.length * 5.8);
+      const hitsDot = (candY: number) =>
+        plottedDots.some((d) => d.cx >= lx - 9 && d.cx <= lx + labelW + 6 && Math.abs(d.cy - candY) < 11.5);
+      // Also avoid resting directly on top of a neighboring series line at the same Y (e.g. Inkling 2S vs Inkling 2M dashed line)
+      const hitsLine = (candY: number) =>
+        rightCol.some((rc) => Math.abs(rc.y - candY) < 9.5);
+      if (hitsDot(ly) || hitsLine(ly)) {
+        for (const dy of [-13, -18, 14, -24, 22, -30, 30]) {
+          const cand = Math.max(PT + 9, Math.min(PT + plotH - 4, ly + dy));
+          if (!hitsDot(cand) && !hitsLine(cand)) {
+            ly = cand;
+            break;
+          }
+        }
+      }
+      return { ...r, lx, ly, isRightEdge: false, hasLeader: Math.abs(ly - r.y) > 2.5 || lx - r.x > 14 };
+    });
     return [
-      ...rightCol.map((r) => ({ ...r, lx: FW - PR + 9, ly: rightY.get(r.id) ?? r.y, isRightEdge: true })),
-      ...inlineCol.map((r) => ({ ...r, lx: r.x + 11, ly: inlineY.get(r.id) ?? r.y, isRightEdge: false })),
+      ...rightCol.map((r) => ({ ...r, lx: FW - PR + 9, ly: rightY.get(r.id) ?? r.y, isRightEdge: true, hasLeader: true })),
+      ...inlinePlaced,
     ];
   }, [fig1Data]);
 
@@ -4505,9 +4640,42 @@ function FindingsModal({
         const v = fig2Indexed ? last.score / base : last.score;
         return { id: run.id, y: f2Y(v), label: `${run.modelShort}`, color: run.seriesHex };
       });
-    // Generous 14.5px minGap vertically de-collides Inkling 2M / Inkling 2S / Opus 5.5!
-    const yMap = spreadLabelYs(raw.map((r) => ({ id: r.id, y: r.y })), 14.5, PT + 7, PT + plotH - 3);
+    // Generous 16px minGap vertically de-collides Inkling 2M / Inkling 2S / Opus 5.5 cleanly clear of adjacent curves!
+    const yMap = spreadLabelYs(raw.map((r) => ({ id: r.id, y: r.y })), 16, PT + 8, PT + plotH - 4);
     return raw.map((r) => ({ ...r, ly: yMap.get(r.id) ?? r.y }));
+  }, [afterlifeCurves, fig2Indexed, f2Meta]);
+
+  // De-collided early-stop / incomplete endpoint labels in Figure 2 (prevents `Neon D145` / `Neon D163` collisions!)
+  const fig2StubLabelPos = useMemo(() => {
+    const raw = afterlifeCurves
+      .filter(({ series }) => {
+        const { isVerifiedStall, isIncomplete } = formatFig2SeriesStatus(series);
+        return (isVerifiedStall || isIncomplete) && series.points.length > 0;
+      })
+      .map(({ run, series }) => {
+        const base = Math.max(1, series.d100Score);
+        const last = series.points[series.points.length - 1]!;
+        const v = fig2Indexed ? last.score / base : last.score;
+        return { id: run.id, x: f2X(last.day), y: f2Y(v) };
+      });
+    // Cluster nearby X stubs (< 85 SVG px apart) and vertically spread each cluster with 13.5px clearance!
+    const sorted = [...raw].sort((a, b) => a.x - b.x || a.y - b.y);
+    const out = new Map<string, { lx: number; ly: number; y: number }>();
+    let cluster: typeof sorted = [];
+    const flush = () => {
+      if (!cluster.length) return;
+      const yMap = spreadLabelYs(cluster.map((c) => ({ id: c.id, y: c.y })), 13.5, PT + 9, PT + plotH - 5);
+      for (const c of cluster) {
+        out.set(c.id, { lx: c.x + 11, ly: yMap.get(c.id) ?? c.y, y: c.y });
+      }
+      cluster = [];
+    };
+    for (const item of sorted) {
+      if (cluster.length > 0 && item.x - cluster[cluster.length - 1]!.x > 85) flush();
+      cluster.push(item);
+    }
+    flush();
+    return out;
   }, [afterlifeCurves, fig2Indexed, f2Meta]);
 
   // Fig 3 mappers: TRUE dynamic Y-axis enclosing EVERY positive run (0 clipped dots, 0 overflow chevrons!)
@@ -4594,19 +4762,19 @@ function FindingsModal({
       >
         {/* Compact Atmospheric Key-Art Hero Header (never clips Fig 2 x-axis on scroll!) */}
         <header class="obs-findings-hero">
-          <img src="/brand/eridu-hero-banner.jpg" alt="" class="obs-findings-banner-bg" aria-hidden="true" />
+          <img src={resolvePublicUrl("/brand/eridu-hero-banner.jpg")} alt="" class="obs-findings-banner-bg" aria-hidden="true" />
           <div class="obs-findings-banner-scrim" />
           <div class="obs-findings-hero-content">
             <div class="obs-findings-top-row">
               <div class="obs-findings-brand">
-                <img src="/brand/eridu-logo-sm.png" alt="Project ERiDU" class="obs-findings-logo" />
+                <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-findings-logo" />
                 <div>
                   <div class="obs-archive-title-row">
                     <h1>EMPIRICAL FINDINGS</h1>
                     <span class="obs-ver-badge">ERiDU v11</span>
                   </div>
                   <p class="obs-findings-sub">
-                    Autonomous civilization scaling across <b>{allAiLabRuns.length}</b> AI-lab runs (<b>{allAiLabRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length}</b> complete ≥100d · <b>{cohortWithAfterlife.length}</b> with Days 100–400 continuations) and <b>{aiLabCount}</b> frontier AI labs.
+                    Autonomous civilization scaling across <b>{cohortRuns.length}</b> AI-lab runs (<b>{cohortRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length}</b> complete ≥100d · <b>{cohortWithAfterlife.length}</b> with Days 100–400 continuations) and <b>{aiLabCount}</b> frontier AI labs.
                   </p>
                 </div>
               </div>
@@ -4740,7 +4908,7 @@ function FindingsModal({
                   const y = f1Y(Math.pow(10, pw));
                   return (
                     <g>
-                      <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                      <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                       <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{fmtStat(Math.pow(10, pw))}</text>
                     </g>
                   );
@@ -4750,7 +4918,7 @@ function FindingsModal({
                   const nCount = fig1Data.pts.filter((p) => p.n === n).length;
                   return (
                     <g>
-                      <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                      <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                       <text x={x} y={FH - 15} text-anchor="middle" class="st-axis">{n} agents</text>
                       <text x={x} y={FH - 3} text-anchor="middle" class="fig-sub-axis">n={nCount} runs</text>
                     </g>
@@ -4787,7 +4955,7 @@ function FindingsModal({
                 {/* Direct endpoint labels (right margin for 20-agent series; inline next to last point for <=10-agent series — NEVER crosses 20 agents!) */}
                 {fig1RightLabels.map((lbl) => (
                   <g key={`lbl-${lbl.id}`}>
-                    {lbl.isRightEdge && (
+                    {(lbl.isRightEdge || lbl.hasLeader) && (
                       <line x1={lbl.x + 5} x2={lbl.lx - 3} y1={lbl.y} y2={lbl.ly} stroke={lbl.color} stroke-width="0.7" opacity="0.45" />
                     )}
                     <text x={lbl.lx} y={lbl.ly + 3} fill={lbl.color} font-size="9.5" font-weight="700">{lbl.label}</text>
@@ -4913,7 +5081,7 @@ function FindingsModal({
                       const y = f2Y(val);
                       return (
                         <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                           <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">
                             {fig2Indexed ? `${val >= 1 ? fmtStat(val) : val}×` : fmtStat(val)}
                           </text>
@@ -4924,7 +5092,7 @@ function FindingsModal({
                       const x = f2X(d);
                       return (
                         <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
                           <text x={x} y={FH - 10} text-anchor="middle" class="st-axis">Day {d}</text>
                         </g>
                       );
@@ -5020,11 +5188,21 @@ function FindingsModal({
                                 stroke={isVerifiedStall ? "#fda4af" : isIncomplete ? run.seriesHex : "#0d131e"}
                                 strokeWidth={isIncomplete ? 1.8 : 1.2}
                               />
-                              {(isVerifiedStall || isIncomplete) && (
-                                <text x={lx + 7} y={ly + 3.5} class="fig-end-lbl">
-                                  {isVerifiedStall ? `${run.modelShort} D${series.lastDay}` : `${run.modelShort} Inc. D${series.lastDay}`}
-                                </text>
-                              )}
+                              {(isVerifiedStall || isIncomplete) && (() => {
+                                const pos = fig2StubLabelPos.get(run.id);
+                                const tx = pos ? pos.lx : lx + 10;
+                                const ty = pos ? pos.ly : ly;
+                                return (
+                                  <>
+                                    {Math.abs(ty - ly) > 1.5 && (
+                                      <line x1={lx + 4} y1={ly} x2={tx - 2} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
+                                    )}
+                                    <text x={tx} y={ty + 3.2} class="fig-end-lbl">
+                                      {isVerifiedStall ? `${run.modelShort} D${series.lastDay}` : `${run.modelShort} Inc. D${series.lastDay}`}
+                                    </text>
+                                  </>
+                                );
+                              })()}
                             </>
                           )}
                         </g>
@@ -5139,28 +5317,41 @@ function FindingsModal({
                               </g>
                             );
                           })}
-                          {/* Early-stopped stub curves (e.g. Terra D126) anchored directly beside their stub endpoint on the left — NEVER in the Day 400 right column! */}
-                          {earlyStopInset.map(({ run, series }) => {
-                            const last = series.points[series.points.length - 1]!;
-                            const sx = f2X(last.day);
-                            const sy = iY(last.score);
-                            return (
-                              <g key={`istub-${run.id}`} data-inset-stub={run.name} opacity={fig2HoveredId && fig2HoveredId !== run.id ? 0.25 : 1}>
-                                <SvgMarkerGlyph
-                                  shape="cross"
-                                  cx={sx}
-                                  cy={sy}
-                                  r={3.8}
-                                  fill="#f43f5e"
-                                  stroke="#fda4af"
-                                  strokeWidth={1.3}
-                                />
-                                <text x={sx + 7} y={sy + 3} fill="#fda4af" font-size="9" font-weight="700">
-                                  {run.modelShort} D{series.lastDay} ({fmtInsetScore(last.score)})
-                                </text>
-                              </g>
+                          {/* Early-stopped stub curves (e.g. Terra D126, Neon D145/D163) de-collided cleanly beside their endpoints! */}
+                          {(() => {
+                            const insetStubRaw = earlyStopInset.map(({ run, series }) => {
+                              const last = series.points[series.points.length - 1]!;
+                              return { id: run.id, run, series, last, sx: f2X(last.day), sy: iY(last.score) };
+                            });
+                            const insetStubYMap = spreadLabelYs(
+                              insetStubRaw.map((s) => ({ id: s.id, y: s.sy })),
+                              11.5,
+                              IPT + 7,
+                              IPT + iPlotH - 3,
                             );
-                          })}
+                            return insetStubRaw.map(({ id, run, series, last, sx, sy }) => {
+                              const ty = insetStubYMap.get(id) ?? sy;
+                              return (
+                                <g key={`istub-${id}`} data-inset-stub={run.name} opacity={fig2HoveredId && fig2HoveredId !== id ? 0.25 : 1}>
+                                  <SvgMarkerGlyph
+                                    shape="cross"
+                                    cx={sx}
+                                    cy={sy}
+                                    r={3.8}
+                                    fill="#f43f5e"
+                                    stroke="#fda4af"
+                                    strokeWidth={1.3}
+                                  />
+                                  {Math.abs(ty - sy) > 1.5 && (
+                                    <line x1={sx + 4} y1={sy} x2={sx + 9} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
+                                  )}
+                                  <text x={sx + 10} y={ty + 3} fill="#fda4af" font-size="9" font-weight="700">
+                                    {run.modelShort} D{series.lastDay} ({fmtInsetScore(last.score)})
+                                  </text>
+                                </g>
+                              );
+                            });
+                          })()}
                           {insetRightRaw.map((lbl) => {
                             const ly = insetYMap.get(lbl.id) ?? lbl.y;
                             return (
@@ -5256,7 +5447,7 @@ function FindingsModal({
                       if (y < PT - 2 || y > PT + plotH + 2) return null;
                       return (
                         <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                           <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{v >= 1 ? `${fmtStat(v)}×` : `${v}×`}</text>
                         </g>
                       );
@@ -5279,7 +5470,7 @@ function FindingsModal({
                       const x = f3X(Math.pow(10, pw));
                       return (
                         <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
                           <text x={x} y={FH - 19} text-anchor="middle" class="st-axis">{fmtStat(Math.pow(10, pw))}/ag</text>
                         </g>
                       );
@@ -7694,6 +7885,7 @@ function CartInspectorCard({
 }
 
 function buildingSwatchColor(building: SelectedBuilding): string {
+  if (building.kind === "skyscraper") return "#e2b466";
   if (building.kind === "castle") return "#eab308";
   if (building.kind === "harbor") return "#38bdf8";
   if (building.kind === "monument") return "#c084fc";
@@ -7710,13 +7902,14 @@ function groupMonumentNames(names: readonly string[]): Array<{ name: string; cou
   return [...counts.entries()].map(([name, count]) => ({ name, count }));
 }
 
-/** Cities: Skylines-Style Floating 3D Building Inspector Card (Role Buildings, Megacomplexes, Castle, Harbor, Monuments). */
+/** Cities: Skylines-Style Floating 3D Building Inspector Card (Role Buildings, Skyscrapers, Megacomplexes, Castle, Harbor, Monuments). */
 function BuildingInspectorCard({
   building,
   frame,
   onJumpSeat,
   onInspectPolicy,
   onOpenSettlementInfo,
+  onOpenBlueprintStudio,
   onClose,
 }: {
   building: SelectedBuilding;
@@ -7724,11 +7917,24 @@ function BuildingInspectorCard({
   onJumpSeat: (seat: string) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
+  onOpenBlueprintStudio?: (blueprintId?: string | null) => void;
   onClose: () => void;
 }) {
+  const bp = building.blueprint ?? null;
+  const tw = building.tower ?? null;
+  const effectiveOwnerSeat = building.seat ?? tw?.ownerSeat ?? bp?.authorSeat ?? null;
   const ownerAgent = useMemo(
-    () => (building.seat ? frame.agents.find((a) => a.seat === building.seat) ?? null : null),
-    [building.seat, frame.agents],
+    () => (effectiveOwnerSeat ? frame.agents.find((a) => a.seat === effectiveOwnerSeat) ?? null : null),
+    [effectiveOwnerSeat, frame.agents],
+  );
+  const architectSeat = bp?.authorSeat ?? tw?.authorSeat ?? tw?.ownerSeat ?? building.seat ?? null;
+  const architectAgent = useMemo(
+    () => (architectSeat ? frame.agents.find((a) => a.seat === architectSeat) ?? null : null),
+    [architectSeat, frame.agents],
+  );
+  const architectIdent = useMemo(
+    () => (architectSeat ? getAgentColorIdentity(architectSeat, architectAgent?.index ?? 0) : null),
+    [architectSeat, architectAgent?.index],
   );
   const liveRoleAgg = building.kind === "role" && building.role && ownerAgent
     ? ownerAgent.roles?.[building.role] ?? null
@@ -7758,13 +7964,15 @@ function BuildingInspectorCard({
   const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
-  const tierBadge = building.kind === "role"
-    ? (building.countRepresented > 1 ? building.tierLabel : `L${Math.max(1, maxLevel)}`)
-    : building.kind === "castle"
-      ? `L${frame.castle.level}`
-      : building.kind === "harbor"
-        ? "Port"
-        : "Monument";
+  const tierBadge = building.kind === "skyscraper"
+    ? `Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
+    : building.kind === "role"
+      ? (building.countRepresented > 1 ? building.tierLabel : `L${Math.max(1, maxLevel)}`)
+      : building.kind === "castle"
+        ? `L${frame.castle.level}`
+        : building.kind === "harbor"
+          ? "Port"
+          : "Monument";
 
   const monumentBuilt = building.kind === "monument" && !!building.monumentName
     ? frame.castle.monumentsBuilt.includes(building.monumentName)
@@ -7776,7 +7984,11 @@ function BuildingInspectorCard({
   const swatch = buildingSwatchColor(building);
 
   return (
-    <aside class="obs-inspector building-only" aria-label={`${building.displayName} Building Inspector`}>
+    <aside
+      class="obs-inspector building-only"
+      style="bottom:auto;height:auto;max-height:calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 26px);overflow-y:auto;"
+      aria-label={`${building.displayName} Building Inspector`}
+    >
       <header class="obs-card-head">
         <div class="obs-head-title">
           <i class="obs-swatch" style={`background:${swatch}`} />
@@ -7945,8 +8157,118 @@ function BuildingInspectorCard({
           </>
         )}
 
+        {building.kind === "skyscraper" && (() => {
+          const bpExt = bp as (typeof bp & {
+            originatorSeatId?: string;
+            adoptedBySeats?: string[];
+            adoptionCount?: number;
+            resourceDiscountPct?: number;
+          }) | null;
+          const specExt = bp?.spec as (NonNullable<typeof bp>["spec"] & {
+            modularStack?: {
+              style?: string;
+              palette?: string;
+              base?: string;
+              podium?: string;
+              floors?: string[];
+              tiers?: string[];
+              roof?: string;
+              crown?: string;
+              accent?: string;
+              wings?: string;
+            };
+          }) | undefined;
+          const originatorSeat = bpExt?.originatorSeatId ?? architectSeat;
+          const originatorAgent = originatorSeat ? frame.agents.find((a) => a.seat === originatorSeat) ?? null : architectAgent;
+          const originatorIdent = originatorSeat ? getAgentColorIdentity(originatorSeat, originatorAgent?.index ?? 0) : architectIdent;
+          const adopters = bpExt?.adoptedBySeats ?? bp?.licensees ?? [];
+          const adoptionCount = bpExt?.adoptionCount ?? adopters.length;
+          const discountPct = bpExt?.resourceDiscountPct ?? 15;
+          const mod = specExt?.modularStack;
+          const modStyle = mod?.style ?? mod?.palette;
+          const modBase = mod?.base ?? mod?.podium;
+          const modFloors = mod?.floors ?? mod?.tiers;
+          const modRoof = mod?.roof ?? mod?.crown;
+          const modAccent = mod?.accent ?? mod?.wings;
+          return (
+            <>
+              <div class="obs-sky-architect">
+                <span class="obs-sky-arch-lbl">Originated by</span>
+                {originatorSeat ? (
+                  <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(originatorSeat)}>
+                    <i class="obs-swatch sm" style={`background:${originatorIdent?.baseHex ?? "#e2b466"}`} />
+                    {originatorIdent?.nickname ? `${originatorIdent.nickname} (${agentName(originatorSeat)})` : agentName(originatorSeat)}
+                  </button>
+                ) : (
+                  <b>City Guild</b>
+                )}
+              </div>
+              <div
+                class="obs-sky-note"
+                style="padding:5px 8px;border-radius:7px;background:rgba(200,90,50,0.12);border:1px solid rgba(226,180,102,0.24);"
+              >
+                <b>Adopted by {adoptionCount} {adoptionCount === 1 ? "agent" : "agents"}</b>{" "}
+                <span style="color:#e2b466;">(-{discountPct}% resources)</span>
+              </div>
+              <div class="obs-bldg-kpis cols-3">
+                <div><small>Height</small><b>{bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—"}</b></div>
+                <div><small>Score Cap</small><b title={`Max certified building height at ${formatCompact(frame.score)} city score`}>{(bp?.scoreHeightCapMeters ?? maxHeightForCityScore(frame.score)).toFixed(1)}m</b></div>
+                <div><small>Craft Score</small><b>{bp ? `${Math.round(bp.craftScore)}/100` : tw ? `${Math.round(tw.craftScore)}/100` : "—"}</b></div>
+              </div>
+              <div class="obs-bldg-kpis cols-3">
+                <div><small>Multiplier</small><b>×{(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}</b></div>
+                <div><small>Compute</small><b>{bp ? formatCompact(bp.computeSpent) : "—"}</b></div>
+                <div><small>Adopted · Day</small><b>{adoptionCount} · D{tw?.builtDay ?? bp?.designedDay ?? frame.day}</b></div>
+              </div>
+              {mod && (modStyle || modBase || modRoof) && (
+                <p class="obs-sky-note">
+                  <b>Combination:</b>{" "}
+                  {[
+                    modStyle ? humanizeIdentifier(modStyle) : null,
+                    modBase ? humanizeIdentifier(modBase) : null,
+                    modFloors?.length ? `${modFloors.length} floors` : null,
+                    modRoof ? humanizeIdentifier(modRoof) : null,
+                    modAccent && modAccent !== "none" ? humanizeIdentifier(modAccent) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+              {bp?.spec.paletteSummary && (
+                <p class="obs-sky-note">
+                  <b>Style Palette:</b> {bp.spec.paletteSummary}
+                </p>
+              )}
+              {bp?.spec.architectNote && (
+                <p class="obs-cart-summary">{bp.spec.architectNote}</p>
+              )}
+              {adopters.length > 0 && (
+                <div class="obs-sky-licensees">
+                  <span>Adopted by (-{discountPct}% brick/timber/coin):</span>
+                  <div class="obs-sky-lic-row">
+                    {adopters.slice(0, 6).map((ls) => (
+                      <button key={ls} type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ls)}>
+                        {agentName(ls)}
+                      </button>
+                    ))}
+                    {adopters.length > 6 && <small>+{adopters.length - 6}</small>}
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
+
         <div class="obs-bldg-actions">
-          {ownerAgent ? (
+          {building.kind === "skyscraper" && onOpenBlueprintStudio ? (
+            <button
+              type="button"
+              class="obs-bldg-primary obs-sky-studio-cta"
+              onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
+            >
+              Open in 3D Blueprint Studio →
+            </button>
+          ) : ownerAgent ? (
             <button type="button" class="obs-bldg-primary" onClick={() => onJumpSeat(ownerAgent.seat)}>
               Open {ownerAgent.displayName} District
             </button>
@@ -8232,8 +8554,14 @@ function AgentInspectorDrawer({
                     const statusBadge = formatDeliveryLabel(deliveryEntries[0]?.[1], proved, m.broadcast);
                     const senderIdent = identityMap.get(m.from);
                     const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#38bdf8";
-                    const senderLabel = senderIdent?.nickname ?? agentName(m.from);
-                    const selfLabel = agentIdentity?.nickname ?? agent.displayName;
+                    const formatActor = (seatId: string, fallbackName?: string) => {
+                      const id = identityMap.get(seatId);
+                      const canon = agentName(seatId);
+                      if (id?.nickname && id.nickname !== canon) return `${id.nickname} (${canon})`;
+                      return fallbackName || canon;
+                    };
+                    const senderLabel = formatActor(m.from);
+                    const selfLabel = formatActor(agent.seat, agent.displayName);
                     return (
                       <div
                         key={m.id}
@@ -8256,7 +8584,7 @@ function AgentInspectorDrawer({
                                       {idx > 0 ? ", " : ""}
                                       <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
                                         <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#94a3b8"}`} />
-                                        {toIdent?.nickname ?? agentName(s)}
+                                        {formatActor(s)}
                                       </button>
                                     </>
                                   );
@@ -8688,21 +9016,69 @@ function ProjectedOverlaysHost(props: {
 
   const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
 
+  // Greedy priority-sorted 2D bounding-box de-overlap culling so district nameplates NEVER pile on top of each other (especially on Skyline horizon views!).
+  const visibleLabels = (() => {
+    if (!showLabels || cinema || labels.length === 0) return [] as ProjectedLabel[];
+    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number }> = [];
+    for (const l of labels) {
+      if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) continue;
+      const isAgent = l.kind === "agent";
+      if (isAgent && (effectiveAfterlifeDay != null || (activeBubbleSeats !== null && activeBubbleSeats.has(l.id)))) {
+        continue;
+      }
+      const ident = isAgent ? identityMap.get(l.id) : undefined;
+      const mainLen = (ident?.nickname ?? l.text).length;
+      const seatLen = isAgent ? l.text.length : 0;
+      const polW = isAgent && l.policyCount && l.policyCount > 0 ? 44 : 0;
+      const w = Math.min(224, Math.max(92, (mainLen + seatLen) * 6.8 + polW + 32));
+      const h = 26;
+      const isPinned = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
+      const prio =
+        (isPinned ? 100_000 : 0) +
+        (!isAgent ? 50_000 : 0) +
+        (l.awake ? 2_000 : 0) +
+        (l.policyCount ?? 0) * 10 +
+        l.y * 0.25;
+      candidates.push({ l, prio, w, h });
+    }
+    candidates.sort((a, b) => b.prio - a.prio);
+
+    // Reserve active speech bubble screen rects so nameplates never collide with overhead bubbles either!
+    const occupied: Array<{ x1: number; y1: number; x2: number; y2: number }> = visibleBubbles.map((b) => ({
+      x1: b.x - 115,
+      y1: b.y - 68,
+      x2: b.x + 115,
+      y2: b.y + 4,
+    }));
+    const padX = 5;
+    const padY = 4;
+    const accepted: ProjectedLabel[] = [];
+    for (const c of candidates) {
+      const rect = {
+        x1: c.l.x - c.w * 0.5 - padX,
+        y1: c.l.y - c.h - padY,
+        x2: c.l.x + c.w * 0.5 + padX,
+        y2: c.l.y + padY,
+      };
+      const isPinned = c.prio >= 100_000;
+      const overlaps = occupied.some(
+        (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
+      );
+      if (overlaps && !isPinned) continue;
+      occupied.push(rect);
+      accepted.push(c.l);
+    }
+    return accepted;
+  })();
+
   return (
     <>
-      {showLabels && !cinema && labels.length > 0 && (
+      {visibleLabels.length > 0 && (
         <div class="obs-labels-layer" aria-label="District Nameplates">
-          {labels.map((l) => {
-            if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) {
-              return null;
-            }
+          {visibleLabels.map((l) => {
             const isAgent = l.kind === "agent";
-            if (isAgent && (effectiveAfterlifeDay != null || (activeBubbleSeats !== null && activeBubbleSeats.has(l.id)))) {
-              return null;
-            }
             const ident = isAgent ? identityMap.get(l.id) : undefined;
-            const showFullSeat = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
-            const seatTag = isAgent ? (showFullSeat ? l.text : l.text.replace(/^Agent-/i, "A")) : null;
+            const seatTag = isAgent ? l.text : null;
             const hoverTitle = isAgent
               ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
               : `${l.text}${l.subtext ? ` · ${l.subtext}` : ""}`;
@@ -8783,6 +9159,11 @@ export function PrototypeApp() {
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
   const [productionOpen, setProductionOpen] = useState(false);
+  const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
+  const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [cacheResetTick, setCacheResetTick] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
@@ -8887,6 +9268,8 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8896,6 +9279,8 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8905,6 +9290,20 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+  }, []);
+
+  const openBlueprintStudio = useCallback((blueprintId?: string | null) => {
+    setBlueprintStudioInitialId(blueprintId ?? null);
+    setBlueprintStudioOpen(true);
+    setFindingsOpen(false);
+    setArchiveOpen(false);
+    setScoresOpen(false);
+    setInfoOpen(false);
+    setShareOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8915,6 +9314,8 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setArchiveOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
     setLeftDrawer("none");
     setHubOpenChats(openChats);
     setHubSection((cur) => {
@@ -9222,15 +9623,23 @@ export function PrototypeApp() {
   const currentCanonicalUrl = useMemo(() => {
     if (!frame || !state.sourceId || state.sourceId === "auto") return `${location.origin}${location.pathname}${location.search}`;
     const keepProto = new URLSearchParams(location.search).has("prototype");
+    const runMatch = runs.find((r) => r.id === state.sourceId);
+    const citySlug = frame.submission?.slug
+      ?? runMatch?.communitySlug
+      ?? (state.sourceId.startsWith("cities/") ? state.sourceId.slice("cities/".length).split("/")[0] : null);
     const runSlug = frame.isSynthetic ? frame.sourceId : frame.runName;
+    const seatTag = state.selectedSeat ? agentName(state.selectedSeat) : null;
     const rel = buildDeepLinkUrl(location.pathname, {
       run: runSlug,
+      city: citySlug,
       era: effectiveAfterlifeDay != null ? "machine" : "swarm",
+      act: effectiveAfterlifeDay != null ? 2 : 1,
       day: effectiveAfterlifeDay ?? frame.day,
       lens: state.view,
       panel: activePanel,
       agent: state.selectedSeat,
-      zoom: state.zoom,
+      seat: seatTag,
+      zoom: skylineActive ? "skyline" : state.zoom,
       split: state.splitCompare,
       keepPrototype: keepProto,
     });
@@ -9240,11 +9649,14 @@ export function PrototypeApp() {
     frame?.runName,
     frame?.day,
     frame?.isSynthetic,
+    frame?.submission?.slug,
+    runs,
     state.sourceId,
     state.view,
     state.selectedSeat,
     state.zoom,
     state.splitCompare,
+    skylineActive,
     effectiveAfterlifeDay,
     activePanel,
   ]);
@@ -9417,9 +9829,38 @@ export function PrototypeApp() {
   }, [patchState]);
 
   const triggerZoom = useCallback((zoom: ZoomTier) => {
+    setSkylineActive(false);
     patchState({ zoom });
     sceneRef.current?.setCameraPreset(zoom);
   }, [patchState]);
+
+  const triggerSkylineCamera = useCallback(() => {
+    setSkylineActive(true);
+    const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (preset: string) => void }) | null;
+    sc?.setCameraPreset?.("skyline");
+  }, []);
+
+  // Honor `?zoom=skyline` deep links as soon as the initial 3D frame is mounted.
+  const appliedInitialSkylineRef = useRef(false);
+  useEffect(() => {
+    if (!frame || appliedInitialSkylineRef.current) return;
+    if (initMetaRef.current?.skylineZoom) {
+      appliedInitialSkylineRef.current = true;
+      const t = window.setTimeout(() => triggerSkylineCamera(), 120);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [frame, triggerSkylineCamera]);
+
+  const copySharePermalink = useCallback(() => {
+    try {
+      void navigator.clipboard?.writeText(currentCanonicalUrl);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }, [currentCanonicalUrl]);
 
   const captureStill = useCallback(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { captureSnapshotPng?: () => string | null }) | null;
@@ -9497,10 +9938,12 @@ export function PrototypeApp() {
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
-    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen;
+    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen || blueprintStudioOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
+        if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
+        if (shareOpen) { setShareOpen(false); return; }
         if (hubSection !== null) { setHubSection(null); return; }
         if (railMenu !== "none") { setRailMenu("none"); return; }
         if (findingsOpen) { setFindingsOpen(false); return; }
@@ -9619,7 +10062,7 @@ export function PrototypeApp() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, shareOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -9736,8 +10179,10 @@ export function PrototypeApp() {
       activeRunEnriched?.finalScore && activeRunEnriched.finalScore > 0
         ? activeRunEnriched.finalScore
         : undefined;
-    // R33 (Sol P1 #1): Strict protocol target `400` (NOT floor!) so `{to: 401}` / `{to: 450}` is rejected as `exceeds_target_day`!
-    const expectedTargetDay = 400;
+    // R33 (Sol P1 #1): Strict protocol target `400` for E11 runs; honor community run's recorded continuation target cleanly!
+    const expectedTargetDay = activeRunEnriched?.isCommunityCity
+      ? (activeRunEnriched.afterlifeTargetDay ?? activeRunEnriched.afterlifeLastDay ?? 400)
+      : 400;
     loadRunAfterlifeResult(runName, { expectedD100Score, expectedTargetDay })
       .then((res) => {
         if (!alive) return;
@@ -9835,7 +10280,12 @@ export function PrototypeApp() {
     }
     return map;
   }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, activeAfterlifeUnavailable, afterlifeLoad.status]);
-  const protocolTargetDay = 400;
+  const protocolTargetDay =
+    activeRunEnriched?.afterlifeTargetDay
+    ?? validAfterlifeSeries?.targetDay
+    ?? (activeRunEnriched?.isCommunityCity && activeRunEnriched.afterlifeLastDay && activeRunEnriched.afterlifeLastDay > (frame?.totalDays ?? 100)
+      ? activeRunEnriched.afterlifeLastDay
+      : 400);
   const showEndOfRun = endOfRun || (!!frame && frame.totalDays > 1 && state.day >= frame.totalDays);
   const hudScoreTrack = useMemo(() => {
     const pts: Array<{ day: number; score: number }> = timeline.map((p) => ({ day: p.day, score: p.score }));
@@ -9902,12 +10352,12 @@ export function PrototypeApp() {
   const vw = viewport.w;
   const vh = viewport.h;
   const splitDividerX = state.splitCompare ? splitRatio * vw : undefined;
-  const legendWidth = state.view === "trade" ? 344 : 284;
+  const legendWidth = state.splitCompare ? 252 : state.view === "trade" ? 344 : 284;
   const legendHeight = state.view === "signals" ? 495 : state.view === "trade" ? 470 : 340;
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen || hubSection !== null,
+    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -10051,7 +10501,7 @@ export function PrototypeApp() {
         )}
 
         {/* Minimal Honest Act II Spatial-Expansion Micro-Caption (hides whenever ANY modal, Production pop-out, Run Spec, OR inspector is open!) */}
-        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && !productionOpen && hubSection === null && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
+        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && !blueprintStudioOpen && !shareOpen && !productionOpen && hubSection === null && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
           <div class="obs-act2-canvas-badge" style={`left:${railLeftOffset}px;`} aria-label="Act II autonomous machine economy note">
             {machineDisplay.status === "invalid"
               ? `D${frame.totalDays} Snapshot · Continuation Validation Failed`
@@ -10222,7 +10672,7 @@ export function PrototypeApp() {
             title="Restore HUD (H or Tab)"
             aria-label="Show HUD (H)"
           >
-            <img src="/brand/eridu-sunburst-128.png" alt="" class="obs-cinema-ico" />
+            <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="" class="obs-cinema-ico" />
             <span><b>Show HUD</b> (H)</span>
           </button>
         </div>
@@ -10232,7 +10682,7 @@ export function PrototypeApp() {
       {!state.cinema && (
         <div class="obs-hud">
           {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain; hidden cleanly behind full-screen modals!) */}
-          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && (
+          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
             <TopNavigationBar
               activeRun={activeRunEnriched ?? null}
               day={frame?.day ?? state.day}
@@ -10285,7 +10735,7 @@ export function PrototypeApp() {
               title="Project ERiDU — Return to 3D City"
               aria-label="Project ERiDU Home"
             >
-              <img src="/brand/eridu-sunburst-128.png" alt="ERiDU" />
+              <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="ERiDU" />
             </button>
 
             <div class="eridu-rail-divider" />
@@ -10359,9 +10809,30 @@ export function PrototypeApp() {
               </svg>
             </button>
 
+            {/* 5. OpenEridu 3D Blueprint Studio & Skyline Catalog */}
+            <button
+              type="button"
+              class={`eridu-rail-tile obs-rail-tower${blueprintStudioOpen ? " is-active" : ""}`}
+              aria-pressed={blueprintStudioOpen}
+              onClick={() => {
+                if (blueprintStudioOpen) setBlueprintStudioOpen(false);
+                else openBlueprintStudio(null);
+              }}
+              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Cyber-Sumer Skyscrapers"
+              aria-label="3D Blueprint Studio"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M10 2.2L11.4 4.5H13.6V8.4H15.6V17.4H4.4V8.4H6.4V4.5H8.6L10 2.2Z" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" />
+                <path d="M7.5 17.4V11.2H12.5V17.4M10 4.5V8.4M6.4 11.2H13.6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+              </svg>
+              {(frame?.blueprints?.length ?? 0) > 0 && (
+                <span class="obs-rail-badge">{frame!.blueprints!.length}</span>
+              )}
+            </button>
+
             <div class="eridu-rail-divider" />
 
-            {/* 5. Studio & Settings */}
+            {/* 6. Studio & Settings */}
             <button
               type="button"
               class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
@@ -10459,6 +10930,24 @@ export function PrototypeApp() {
                   <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Studio">×</button>
                 </div>
                 <div class="eridu-pop-list">
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openBlueprintStudio(null); }}>
+                    <span class="eridu-pop-item-ico">🏛</span>
+                    <span class="eridu-pop-item-text"><b>3D Blueprint Studio</b><small>Inspect skyscrapers &amp; live ArchCode</small></span>
+                  </button>
+                  {((frame?.towers?.length ?? 0) > 0 || (frame?.blueprints?.length ?? 0) > 0) && (
+                    <button
+                      type="button"
+                      class={`eridu-pop-item${skylineActive ? " is-active" : ""}`}
+                      onClick={() => { setRailMenu("none"); triggerSkylineCamera(); }}
+                    >
+                      <span class="eridu-pop-item-ico">🌇</span>
+                      <span class="eridu-pop-item-text"><b>Skyline Horizon Camera</b><small>Low-angle dramatic tower panorama</small></span>
+                    </button>
+                  )}
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); setShareOpen(true); }}>
+                    <span class="eridu-pop-item-ico">🔗</span>
+                    <span class="eridu-pop-item-text"><b>Share City &amp; Submit PR</b><small>Copy permalink &amp; OpenEridu guide</small></span>
+                  </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openArchiveModal(); }}>
                     <span class="eridu-pop-item-ico">🗂</span>
                     <span class="eridu-pop-item-text"><b>Simulation Archive</b><small>Switch model runs &amp; seeds</small></span>
@@ -10654,8 +11143,134 @@ export function PrototypeApp() {
             />
           )}
 
+          {/* Crisp Floating OpenEridu Quick Pill: Skyline Camera (only on skyscraper cities!) + Blueprint Studio + Share City */}
+          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
+            const hasSkyscrapers = (frame.towers?.length ?? 0) > 0 || (frame.blueprints?.length ?? 0) > 0;
+            const bpCount = frame.blueprints?.length ?? 0;
+            return (
+              <div class="obs-openeridu-pill" role="toolbar" aria-label="OpenEridu Skyline & Sharing">
+                {hasSkyscrapers && (
+                  <button
+                    type="button"
+                    class={`obs-oe-btn${skylineActive ? " is-active" : ""}`}
+                    onClick={triggerSkylineCamera}
+                    title="Dramatic low-angle Skyline Horizon Camera"
+                    aria-pressed={skylineActive}
+                  >
+                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                      <path d="M2 13.5H14M4 13.5V7.5H6.2V13.5M6.8 13.5V4L8 2.2L9.2 4V13.5M10 13.5V6.5H12.2V13.5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" />
+                    </svg>
+                    <span>Skyline</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  class="obs-oe-btn"
+                  onClick={() => openBlueprintStudio(null)}
+                  title="Open 3D Blueprint Studio & Skyline Catalog"
+                >
+                  <span>Studio</span>
+                  {bpCount > 0 && <em class="obs-oe-count">{bpCount}</em>}
+                </button>
+                <button
+                  type="button"
+                  class={`obs-oe-btn primary${shareOpen ? " is-active" : ""}`}
+                  onClick={() => { setShareOpen((v) => !v); setRailMenu("none"); setInfoOpen(false); }}
+                  aria-expanded={shareOpen}
+                  title="Share Direct Permalink & Submit Your City PR"
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <circle cx="12" cy="3.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <circle cx="4" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <circle cx="12" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M5.8 7L10.2 4.5M5.8 9L10.2 11.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+                  </svg>
+                  <span>Share</span>
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Share City & OpenEridu PR Submission Popover */}
+          {shareOpen && frame && (() => {
+            const sub = frame.submission ?? null;
+            const isSelfReported = sub?.verifiedStatus === "self_reported";
+            const isVerifiedCustom = sub?.verifiedStatus === "verified_custom_mod";
+            const isVerifiedVanilla = sub?.verifiedStatus === "verified_vanilla";
+            const badgeText = isVerifiedVanilla
+              ? "✓ Verified Vanilla"
+              : isVerifiedCustom
+                ? "✓ Verified Custom Mod"
+                : isSelfReported
+                  ? "◇ Self-Reported (LLM)"
+                  : frame.isSynthetic
+                    ? "Synthetic Benchmark"
+                    : "Recorded Observatory Run";
+            const badgeTitle = isVerifiedVanilla
+              ? "Full deterministic replay verified"
+              : isVerifiedCustom
+                ? "Replayed with declared mods & rules hash"
+                : isSelfReported
+                  ? "Integrity & ArchCode recompiled; live LLM run not replayed"
+                  : "Recorded ERiDU observatory benchmark";
+            const badgeCls = isVerifiedVanilla ? "vanilla" : isVerifiedCustom ? "custom" : "official";
+            const selfReportedStyle = isSelfReported
+              ? "background:rgba(217,119,6,0.18);border:1px solid rgba(245,158,11,0.48);color:#fcd34d;"
+              : undefined;
+            const shaPreview = sub?.bundleSha256 ?? frame.rulesSha ?? null;
+            return (
+              <div class="obs-share-popover" role="dialog" aria-label="Share City & Submit PR">
+                <header class="obs-share-head">
+                  <div>
+                    <span class="obs-share-eyebrow">OpenEridu Permalink &amp; Provenance</span>
+                    <h3>{sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
+                  </div>
+                  <button type="button" class="obs-x" onClick={() => setShareOpen(false)} aria-label="Close Share dialog">×</button>
+                </header>
+
+                <div class="obs-share-badges">
+                  <span class={`obs-verify-badge ${badgeCls}`} style={selfReportedStyle} title={badgeTitle}>{badgeText}</span>
+                  {sub?.author && <span class="obs-share-author">by <b>{sub.author}</b></span>}
+                  {shaPreview && <code class="obs-share-sha" title={shaPreview}>SHA {shaPreview.slice(0, 12)}</code>}
+                </div>
+                {sub && <p class="obs-share-tagline" style="font-size:10.5px;opacity:0.86;">{badgeTitle}</p>}
+
+                {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
+
+                <div class="obs-share-link-box">
+                  <label class="obs-share-lbl" for="obs-share-url-input">Direct Permalink (City, Day, Act, Lens, Camera &amp; Seat)</label>
+                  <div class="obs-share-url-row">
+                    <input
+                      id="obs-share-url-input"
+                      type="text"
+                      readOnly
+                      class="obs-share-url-input"
+                      value={currentCanonicalUrl}
+                      onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
+                    />
+                    <button type="button" class="obs-share-copy-btn" onClick={copySharePermalink}>
+                      {shareCopied ? "Copied ✓" : "Copy Link"}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="obs-share-pr-box">
+                  <div class="obs-share-pr-head">
+                    <h4>Submit Your City via Pull Request</h4>
+                    <span>3 steps · CI-verified</span>
+                  </div>
+                  <ol class="obs-share-pr-steps">
+                    <li><code>python -m openeridu.cli run --agents 10 --days 100 --slug my-city</code></li>
+                    <li><code>python tools/verify_submission.py submissions/my-city</code></li>
+                    <li><code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code></li>
+                  </ol>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
-          {hubSection === null && (selectedCartResolved ? (
+          {hubSection === null && !blueprintStudioOpen && (selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
               status={selectedCartResolved.status}
@@ -10671,6 +11286,7 @@ export function PrototypeApp() {
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
               onOpenSettlementInfo={() => setInfoOpen(true)}
+              onOpenBlueprintStudio={openBlueprintStudio}
               onClose={() => patchState({ selectedBuilding: null })}
             />
           ) : selectedAgent && frame ? (
@@ -10720,9 +11336,11 @@ export function PrototypeApp() {
               {
                 finalScore: resolveAuthoritativeDay100Score(activeRunEnriched?.finalScore, frame?.day, frame?.totalDays, frame?.score, timeline),
                 afterlifeLastDay: activeRunEnriched?.afterlifeLastDay,
+                afterlifeTargetDay: activeRunEnriched?.afterlifeTargetDay,
                 afterlifeLastScore: activeRunEnriched?.afterlifeLastScore,
                 afterlifeRegime: activeRunEnriched?.afterlifeRegime,
                 afterlifeStallVerified: activeRunEnriched?.afterlifeStallVerified,
+                isCommunityCity: activeRunEnriched?.isCommunityCity,
               },
               afterlifeSeries,
             );
@@ -10804,6 +11422,16 @@ export function PrototypeApp() {
             );
           })()}
 
+          {/* OpenEridu 3D Blueprint Studio & Skyline Catalog Modal */}
+          {blueprintStudioOpen && frame && (
+            <BlueprintStudioModal
+              frame={frame}
+              initialBlueprintId={blueprintStudioInitialId}
+              theme={theme}
+              onClose={() => setBlueprintStudioOpen(false)}
+            />
+          )}
+
           {/* ERiDU v11 Listing-Search Funnel Run Selector Modal (hotkey R) */}
           {archiveOpen && (
             <RunSelectorFunnel
@@ -10824,7 +11452,7 @@ export function PrototypeApp() {
           {/* ERiDU v11 Empirical Findings Research Page (hotkey F) */}
           {findingsOpen && (
             <FindingsModal
-              runs={runs}
+              runs={runs.filter((r) => !r.isCommunityCity)}
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               activeAfterlifeSeries={afterlifeSeries}
               sharedSeriesMap={effectiveLoadedSeriesMap}

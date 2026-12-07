@@ -18,7 +18,7 @@ import type { AgentDistrictData, RunOption, ZoomTier } from "./types";
 import type { EnrichedRunOption, MachineDayDisplay } from "./index";
 import type { HubSection } from "./civilization-hub";
 import { buildAgentIdentityMap, type AgentColorIdentity } from "./avatar-mannequin";
-import { isCorpusOnlyRun } from "./run-adapter";
+import { isCorpusOnlyRun, resolvePublicUrl } from "./run-adapter";
 import "./run-funnel.css";
 
 /* ───────────────────────────── Shared helpers ───────────────────────────── */
@@ -64,10 +64,11 @@ export function funnelSeedKey(run: Pick<RunOption, "seed" | "name">): string | n
   return m ? String(Number(m[1])) : null;
 }
 
-export type FunnelScenarioTag = "castle" | "solo" | "prompt" | "benchmark" | "guild" | "thrift" | "smoke" | string;
+export type FunnelScenarioTag = "community" | "castle" | "solo" | "prompt" | "benchmark" | "guild" | "thrift" | "smoke" | string;
 
-/** One primary scenario tag per run (Prompt Exp > Benchmark > Solo > catalog scenario). */
+/** One primary scenario tag per run (OpenEridu Community > Prompt Experiments > Benchmark > Solo > catalog scenario). */
 export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
+  if (run.isCommunityCity || run.id.startsWith("cities/")) return "community";
   const probe = `${run.name} ${run.scenario ?? ""} ${run.displayTitle ?? ""}`.toLowerCase();
   if (/contrib|prompt[\s_-]?exp|(?:^|[\s_-])prompt(?:$|[\s_-])/.test(probe)) return "prompt";
   if (run.kind === "synthetic" || run.labId === "synthetic") return "benchmark";
@@ -78,6 +79,7 @@ export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
 }
 
 const TAG_LABELS: Record<string, string> = {
+  community: "OpenEridu Cities",
   castle: "Castle",
   solo: "Solo",
   prompt: "Prompt Experiments",
@@ -86,7 +88,7 @@ const TAG_LABELS: Record<string, string> = {
   thrift: "Thrift",
   smoke: "Smoke",
 };
-const TAG_ORDER = ["castle", "solo", "prompt", "guild", "thrift", "benchmark", "smoke"];
+const TAG_ORDER = ["community", "castle", "solo", "prompt", "guild", "thrift", "benchmark", "smoke"];
 
 export function funnelTagLabel(tag: string): string {
   return TAG_LABELS[tag] ?? tag.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -177,12 +179,13 @@ function LabLogo({
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
-  const mono = isMonoLabLogo(src, labId);
+  const resolvedSrc = src ? resolvePublicUrl(src) : null;
+  const mono = isMonoLabLogo(resolvedSrc, labId);
   return (
     <span class={`rf-logo rf-logo-${size}${mono ? " is-mono" : ""}`} data-lab={labId ?? undefined}>
-      {src && !failed ? (
+      {resolvedSrc && !failed ? (
         <img
-          src={src}
+          src={resolvedSrc}
           alt={decorative ? "" : labName}
           class="rf-logo-img"
           draggable={false}
@@ -323,6 +326,19 @@ function machineReadout(md: MachineDayDisplay | null | undefined): {
   return { status: "missing", score: "—", mult: "—", gain: "—", note: md.errorMessage || "No post-agent continuation recorded" };
 }
 
+function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): boolean {
+  if (!run) return false;
+  const ext = run as EnrichedRunOption & { runMode?: "reference" | "llm" };
+  if (ext.runMode === "reference") return true;
+  if (ext.runMode === "llm") return false;
+  if (run.kind === "synthetic") return true;
+  if (run.isCommunityCity) {
+    const probe = `${run.modelId ?? ""} ${run.rawModel ?? ""} ${run.submissionAuthor ?? ""}`.toLowerCase();
+    return probe.includes("reference") || !probe.match(/gpt|claude|gemini|opus|astra|sol|neon|inkling|deepseek|llama|mistral|qwen/);
+  }
+  return false;
+}
+
 export function TopNavigationBar(props: TopNavigationBarProps) {
   const {
     activeRun,
@@ -383,10 +399,19 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const dayTarget = isAct2 ? protocolTargetDay : safeTotal;
   const eraProgress = Math.max(0, Math.min(1, isAct2 ? (shownDay - safeTotal) / Math.max(1, protocolTargetDay - safeTotal) : shownDay / safeTotal));
 
+  const isRefRun = isReferenceSwarmRun(activeRun);
+  const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
+  const commAuthor = activeRun?.submissionAuthor?.trim() || "";
   const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
   const subtitle = isAct2
-    ? `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
-    : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
+    ? isRefRun
+      ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
+      : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
+    : isCommActive && commAuthor
+      ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+      : isRefRun
+        ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+        : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
 
   const citizensActive = hubSection === "citizens" || hubSection === "board";
   const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
@@ -408,21 +433,23 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     >
       <span class="rf-run-stripe" aria-hidden="true" />
       <LabLogo
-        src={activeRun?.labLogo ?? "/brand/eridu-sunburst-128.png"}
+        src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
         labId={activeRun?.labId}
         labName={activeRun?.labName ?? "ERiDU"}
         size={compact ? "xs" : "sm"}
         decorative
       />
       <span class="rf-run-text">
-        <b>{runLoadError ? runLoadError : activeRun?.modelName ?? "Choose a run"}</b>
+        <b>{runLoadError ? runLoadError : isCommActive ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run") : (activeRun?.modelName ?? "Choose a run")}</b>
         {!compact && (
           <small>
             {runLoadError
               ? "Open the archive to choose a recorded run"
               : activeRun
                 ? [
-                    activeRun.labShort || activeRun.labName,
+                    isCommActive
+                      ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
+                      : (activeRun.labShort || activeRun.labName),
                     activeRun.agents != null ? `${activeRun.agents} ${activeRun.agents === 1 ? "agent" : "agents"}` : null,
                     seedKey ? `Seed #${seedKey}` : activeRun.kind === "synthetic" ? "Scale Benchmark" : null,
                   ]
@@ -907,12 +934,19 @@ interface FunnelRow {
 
 type Facet = "lab" | "agents" | "seed" | "tag";
 
+/** Strict OpenEridu logarithmic Score -> Max Building Height cap (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
+function scoreHeightCapMeters(score: number): number {
+  if (!Number.isFinite(score) || score <= 10_000) return 14.0;
+  const x = Math.log10(Math.max(10_000, score)) - 4.0;
+  return Math.round(Math.min(260.0, 14.0 + 11.0 * x + 4.5 * x * x) * 10) / 10;
+}
+
 const LAB_PILL_ORDER: readonly { id: ModelLabId; label: string; logo: string; color: string }[] = [
-  { id: "openai", label: "OpenAI", logo: "/brand/models/openai.svg", color: "#10b981" },
-  { id: "anthropic", label: "Anthropic", logo: "/brand/models/claude-color.svg", color: "#e0815e" },
-  { id: "google", label: "Google", logo: "/brand/models/gemini-color.svg", color: "#60a5fa" },
-  { id: "thinkingmachines", label: "Thinking Machines", logo: "/brand/models/thinkingmachines.svg", color: "#cbd5e1" },
-  { id: "synthetic", label: "Synthetic", logo: "/brand/eridu-sunburst-128.png", color: "#a78bfa" },
+  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg"), color: "#10b981" },
+  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg"), color: "#e0815e" },
+  { id: "google", label: "Google", logo: resolvePublicUrl("/brand/models/gemini-color.svg"), color: "#60a5fa" },
+  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg"), color: "#cbd5e1" },
+  { id: "synthetic", label: "Synthetic", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png"), color: "#a78bfa" },
 ];
 
 const FUNNEL_SORTS: readonly { id: FunnelSort; label: string; title: string }[] = [
@@ -983,6 +1017,8 @@ export function RunSelectorFunnel({
   const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
   const [view, setView] = useState<FunnelView>(initialView);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [submitGuideOpen, setSubmitGuideOpen] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const patch = useCallback((p: Partial<RunFunnelQuery>) => setQuery((cur) => ({ ...cur, ...p })), []);
@@ -1019,6 +1055,13 @@ export function RunSelectorFunnel({
           seed ? `#${seed} seed ${seed}` : "",
           run.agents != null ? `n${run.agents} n=${run.agents} ${run.agents} agents` : "",
           disp.badgeLabel,
+          run.isCommunityCity ? "openeridu community city skyscraper" : "",
+          run.submissionAuthor ?? "",
+          run.submissionTagline ?? "",
+          run.verifiedStatus ?? "",
+          run.cityThemeName ?? "",
+          run.highestTier != null ? `tier ${run.highestTier} t${run.highestTier}` : "",
+          ...(run.customMods ?? []),
         ]
           .join(" ")
           .toLowerCase();
@@ -1076,14 +1119,17 @@ export function RunSelectorFunnel({
     const tags = new Set<string>();
     for (const row of rows) {
       const r = row.run;
-      presentLabs.add(r.labId);
-      if (!labMeta.has(r.labId)) {
-        labMeta.set(r.labId, { id: r.labId, label: r.labShort || r.labName, logo: r.labLogo, color: r.labColor });
-        extraLabs.push(r.labId);
-      } else {
-        const m = labMeta.get(r.labId)!;
-        if (r.labLogo) m.logo = r.labLogo;
-        if (r.labColor) m.color = r.labColor;
+      // Community OpenEridu cities have their own dedicated "OpenEridu Cities" chip — never emit a duplicate Provider pill!
+      if (!r.isCommunityCity && !r.id.startsWith("cities/")) {
+        presentLabs.add(r.labId);
+        if (!labMeta.has(r.labId)) {
+          labMeta.set(r.labId, { id: r.labId, label: r.labShort || r.labName, logo: r.labLogo, color: r.labColor });
+          extraLabs.push(r.labId);
+        } else {
+          const m = labMeta.get(r.labId)!;
+          if (r.labLogo) m.logo = r.labLogo;
+          if (r.labColor) m.color = r.labColor;
+        }
       }
       if (r.agents != null) scales.add(r.agents);
       if (row.seed) seeds.add(row.seed);
@@ -1109,18 +1155,20 @@ export function RunSelectorFunnel({
   // Header arithmetic (matches countRuns / computeArchiveCounts semantics).
   const counts = useMemo(() => {
     let aiLabRuns = 0;
+    let communityCities = 0;
     let smoke = 0;
     let benchmarks = 0;
     const labs = new Set<string>();
     for (const { run } of rows) {
-      if (run.kind === "synthetic") benchmarks++;
+      if (run.isCommunityCity || run.id.startsWith("cities/")) communityCities++;
+      else if (run.kind === "synthetic") benchmarks++;
       else if (run.isSmoke) smoke++;
       else {
         aiLabRuns++;
         if (run.labId !== "unknown" && run.labId !== "synthetic") labs.add(run.labId);
       }
     }
-    return { aiLabRuns, labCount: labs.size, smoke, benchmarks, total: rows.length };
+    return { aiLabRuns, communityCities, labCount: labs.size, smoke, benchmarks, total: rows.length };
   }, [rows]);
 
   // ONE global log scale across the entire catalog.
@@ -1139,7 +1187,10 @@ export function RunSelectorFunnel({
 
   const copyRunLink = async (e: Event, run: EnrichedRunOption) => {
     e.stopPropagation();
-    const url = buildRunLink(run.name);
+    const url =
+      run.isCommunityCity && run.communitySlug
+        ? `${location.origin}${location.pathname}?city=${encodeURIComponent(run.communitySlug)}`
+        : buildRunLink(run.name);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(run.id);
@@ -1191,7 +1242,7 @@ export function RunSelectorFunnel({
         {/* ── Header: emblem · title · counts · search · findings · close ── */}
         <header class="rf-head">
           <div class="rf-head-brand">
-            <img src="/brand/eridu-logo-sm.png" alt="Project ERiDU" class="rf-emblem" />
+            <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="rf-emblem" />
             <div class="rf-head-titles">
               <div class="rf-head-title-row">
                 <h2>SIMULATION RUNS</h2>
@@ -1199,6 +1250,7 @@ export function RunSelectorFunnel({
               </div>
               <small aria-live="polite">
                 <b>{counts.aiLabRuns}</b> AI-lab runs · <b>{counts.labCount}</b> Labs
+                {counts.communityCities > 0 ? ` · ${counts.communityCities} OpenEridu ${counts.communityCities === 1 ? "city" : "cities"}` : ""}
                 {counts.benchmarks > 0 ? ` · ${counts.benchmarks} benchmarks` : ""}
                 {counts.smoke > 0 ? ` · ${counts.smoke} smoke (${query.hideSmoke ? "hidden" : "shown"})` : ""}
                 {" · "}Showing <b>{visible.length}</b> of {counts.total}
@@ -1243,15 +1295,29 @@ export function RunSelectorFunnel({
           <div class="rf-chip-row rf-lab-row" role="group" aria-label="Filter by AI Lab">
             <button
               type="button"
-              class={`rf-lab-pill${query.lab === "all" ? " is-on" : ""}`}
-              aria-pressed={query.lab === "all"}
-              onClick={() => patch({ lab: "all" })}
+              class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" ? " is-on" : ""}`}
+              aria-pressed={query.lab === "all" && query.tag !== "community"}
+              onClick={() => patch({ lab: "all", tag: query.tag === "community" ? "all" : query.tag })}
             >
               <span class="rf-lab-all-ico" aria-hidden="true">
-                <img src="/brand/eridu-sunburst-64.png" alt="" />
+                <img src={resolvePublicUrl("/brand/eridu-sunburst-64.png")} alt="" />
               </span>
               <span>All Labs</span>
               <em>{facets.labAll}</em>
+            </button>
+            <button
+              type="button"
+              class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
+              style="--lab-color:#e2b466"
+              aria-pressed={query.tag === "community"}
+              onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
+              title="Filter verified OpenEridu community skyscraper cities"
+            >
+              <span class="rf-lab-all-ico" aria-hidden="true">
+                <img src={resolvePublicUrl("/brand/eridu-sunburst-64.png")} alt="" />
+              </span>
+              <span>OpenEridu Cities</span>
+              <em>{facets.tag.get("community") ?? counts.communityCities}</em>
             </button>
             {universe.labs.map((lab) => {
               const cnt = facets.lab.get(lab.id) ?? 0;
@@ -1553,6 +1619,65 @@ export function RunSelectorFunnel({
             </table>
           )}
         </div>
+
+        {/* ── OpenEridu Community Submission Quick-Guide Bar ── */}
+        <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
+          <div class="rf-submit-summary">
+            <span class="rf-submit-kicker">OpenEridu</span>
+            <span class="rf-submit-copy">
+              Run your own agent swarm or custom mod, originate & adopt modular Cyber-Sumer building styles, and publish a verified permalink via GitHub PR.
+            </span>
+            <button
+              type="button"
+              class={`rf-submit-toggle${submitGuideOpen ? " is-on" : ""}`}
+              aria-expanded={submitGuideOpen}
+              onClick={() => setSubmitGuideOpen((v) => !v)}
+            >
+              <span>Submit Your City (PR)</span>
+              <span class="rf-caret" aria-hidden="true">{submitGuideOpen ? "▾" : "▴"}</span>
+            </button>
+          </div>
+          {submitGuideOpen && (
+            <div class="rf-submit-guide">
+              <ol class="rf-submit-steps">
+                <li>
+                  <b>1. Generate</b>
+                  <code>python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference</code>
+                </li>
+                <li>
+                  <b>2. Verify</b>
+                  <code>python tools/verify_submission.py submissions/my-city</code>
+                </li>
+                <li>
+                  <b>3. Commit &amp; Open PR</b>
+                  <code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code>
+                </li>
+              </ol>
+              <div class="rf-submit-actions">
+                <button
+                  type="button"
+                  class={`rf-copy-btn${copiedCmd ? " is-copied" : ""}`}
+                  onClick={async () => {
+                    const cmd = [
+                      "python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference",
+                      "python tools/verify_submission.py submissions/my-city",
+                      'git checkout -b city/my-city && git add submissions/my-city && git commit -m "Add my-city" && gh pr create',
+                    ].join(" && ");
+                    try {
+                      await navigator.clipboard.writeText(cmd);
+                      setCopiedCmd(true);
+                      window.setTimeout(() => setCopiedCmd(false), 1600);
+                    } catch {
+                      /* clipboard unavailable */
+                    }
+                  }}
+                >
+                  {copiedCmd ? "Commands Copied!" : "Copy CLI Commands"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1560,10 +1685,39 @@ export function RunSelectorFunnel({
 
 function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
   const r = row.run;
-  const showTag = row.tag !== "castle" && row.tag !== "smoke";
+  const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
+  const showTag = !isComm && row.tag !== "castle" && row.tag !== "smoke";
   return (
     <span class="rf-badges">
       {isActive && <span class="rf-badge is-active">ACTIVE</span>}
+      {isComm && (
+        r.verifiedStatus === "self_reported" ? (
+          <span
+            class="rf-badge is-self-reported"
+            data-verified-badge="self_reported"
+            style="background:rgba(217,119,6,0.18);border:1px solid rgba(245,158,11,0.48);color:#fcd34d;"
+            title="Integrity & ArchCode recompiled; live LLM run not replayed"
+          >
+            ◇ Self-Reported (LLM)
+          </span>
+        ) : r.verifiedStatus === "verified_custom_mod" ? (
+          <span
+            class="rf-badge is-mod"
+            data-verified-badge="custom_mod"
+            title={r.customMods?.length ? `Replayed with declared mods & rules hash: ${r.customMods.join(", ")}` : "Replayed with declared mods & rules hash"}
+          >
+            ✓ Verified Custom Mod
+          </span>
+        ) : (
+          <span
+            class="rf-badge is-verified"
+            data-verified-badge="vanilla"
+            title="Full deterministic replay verified against vanilla OpenEridu physics, compute conservation & SHA-256 checksums"
+          >
+            ✓ Verified Vanilla
+          </span>
+        )
+      )}
       {isCorpusOnlyRun(r) && (
         <span
           class="rf-badge is-corpus"
@@ -1596,6 +1750,15 @@ function RunListingCard({
 }) {
   const r = row.run;
   const d = row.disp;
+  const isRefRun = isReferenceSwarmRun(r);
+  const extRun = r as EnrichedRunOption & { totalTowers?: number; adoptionRate?: number };
+  const totalTowers = extRun.totalTowers;
+  const adoptionPct =
+    typeof extRun.adoptionRate === "number" && Number.isFinite(extRun.adoptionRate)
+      ? Math.round(extRun.adoptionRate * 100)
+      : totalTowers != null && r.uniqueBlueprints != null && totalTowers > 0 && totalTowers >= r.uniqueBlueprints
+        ? Math.round(((totalTowers - r.uniqueBlueprints) / totalTowers) * 100)
+        : null;
   const mult =
     row.machineScore != null && !d.catalogMismatch && r.finalScore > 0 ? row.machineScore / r.finalScore : null;
   const machineDay = d.hasContinuation && !d.loadFailed && d.lastDay != null ? d.lastDay : d.targetDay;
@@ -1609,12 +1772,18 @@ function RunListingCard({
         ? "Continuation invalid · score withheld"
         : d.catalogMismatch
           ? "Catalog mismatch · validated value shown"
-          : "0 LLM calls · compiled policies only";
+          : isRefRun
+            ? "Reference Policy Engine · 0 LLM calls"
+            : "0 LLM calls · compiled policies only";
+
+  const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
+  const scoreDay = r.days && r.days > 0 ? r.days : 100;
 
   return (
     <article
       data-archive-run={r.name}
-      class={`rf-card${isActive ? " is-active" : ""}${r.isSmoke ? " is-smoke" : ""}`}
+      data-community-city={isComm ? (r.communitySlug ?? r.name) : undefined}
+      class={`rf-card${isActive ? " is-active" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
       style={`--lab-color:${r.labColor}`}
       aria-label={`${r.modelName} · ${r.name}`}
       aria-current={isActive ? "true" : undefined}
@@ -1626,7 +1795,7 @@ function RunListingCard({
         <div class="rf-card-titles">
           <span class="rf-card-eyebrow">
             <i class="rf-lab-dot" aria-hidden="true" />
-            {r.labName}
+            {isComm ? `${r.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}` : r.labName}
           </span>
           <h3 class="rf-card-model">
             <button
@@ -1638,9 +1807,10 @@ function RunListingCard({
                 onSelect(r);
               }}
             >
-              {r.modelName}
+              {isComm ? r.displayTitle || r.modelName : r.modelName}
             </button>
           </h3>
+          {isComm && r.submissionTagline && <small class="rf-card-tagline">{r.submissionTagline}</small>}
         </div>
         <RunBadges row={row} isActive={isActive} />
       </header>
@@ -1649,13 +1819,49 @@ function RunListingCard({
         <span class="rf-spec">
           <b>{r.agents ?? "?"}</b> {r.agents === 1 ? "Agent" : "Agents"}
         </span>
-        {row.seed ? (
+        {isComm && r.highestTier != null && (
+          <span class="rf-spec is-tier" title="Highest architectural skyscraper tier constructed">
+            Tier <b>{r.highestTier}</b>
+          </span>
+        )}
+        {isComm && r.uniqueBlueprints != null && (
+          <span class="rf-spec is-skyscrapers" title="Unique building style combinations originated by agents">
+            <b>{r.uniqueBlueprints}</b> {r.uniqueBlueprints === 1 ? "Style" : "Styles"}
+          </span>
+        )}
+        {isComm && totalTowers != null && (
+          <span class="rf-spec is-skyscrapers" title="Total modular landmarks constructed across the skyline">
+            <b>{totalTowers}</b> {totalTowers === 1 ? "Landmark" : "Landmarks"}
+          </span>
+        )}
+        {isComm && adoptionPct != null && adoptionPct > 0 && (
+          <span
+            class="rf-spec is-tier"
+            title="Share of modular buildings adopting a peer's existing style combination (-15% resource discount)"
+          >
+            <b>{adoptionPct}%</b> Adopted
+          </span>
+        )}
+        {isComm && r.finalScore > 0 && (
+          <span
+            class="rf-spec is-tier"
+            title={`Strict score-gated building height ceiling at ${fmtStat(r.finalScore)} city score (10k→14m · 1M→54m · 1B→182m · 5B+→260m)`}
+          >
+            Cap <b>{scoreHeightCapMeters(r.finalScore).toFixed(0)}m</b>
+          </span>
+        )}
+        {isComm && r.cityThemeName && (
+          <span class="rf-spec is-theme" title="Validated declarative city palette">
+            {r.cityThemeName}
+          </span>
+        )}
+        {!isComm && (row.seed ? (
           <span class="rf-spec">
             Seed <b>#{row.seed}</b>
           </span>
         ) : r.kind === "synthetic" ? (
           <span class="rf-spec">Scale Benchmark</span>
-        ) : null}
+        ) : null)}
         <code class="rf-run-id" title={r.id}>
           {r.name}
         </code>
@@ -1663,7 +1869,7 @@ function RunListingCard({
 
       <div class="rf-score-panel">
         <div class="rf-score-main">
-          <small>Day 100 Score</small>
+          <small>Day {scoreDay} Score</small>
           <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
         </div>
         <div class="rf-score-per">

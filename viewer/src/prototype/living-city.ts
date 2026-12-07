@@ -149,11 +149,42 @@ export function atmospherePalette(preset: AtmospherePreset | undefined | null): 
   return (preset && ATMOSPHERE_PRESETS[preset]) || ATMOSPHERE_PRESETS.golden_hour;
 }
 
+const SKYBOX_FILES: Readonly<Record<AtmospherePreset, string>> = {
+  golden_hour: "skyboxes/golden_hour.jpg",
+  mediterranean: "skyboxes/mediterranean.jpg",
+  cyber_dusk: "skyboxes/cyber_dusk.jpg",
+};
+
+/** Resolve a static asset path under `viewer/public/` cleanly against Vite's `import.meta.env.BASE_URL` (zero circular import). */
+function resolveStaticAssetUrl(relPath: string, baseOverride?: string): string {
+  const trimmed = relPath.trim();
+  if (!trimmed) return "";
+  if (/^(?:https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+  const rawBase =
+    baseOverride !== undefined
+      ? baseOverride
+      : ((typeof import.meta !== "undefined" &&
+          (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+        "/");
+  const normBase = rawBase === "" ? "/" : rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+  const cleanRel = trimmed.replace(/^\/+/, "");
+  if (normBase !== "/" && normBase !== "./" && trimmed.startsWith(normBase)) {
+    return trimmed;
+  }
+  return `${normBase}${cleanRel}`;
+}
+
+/** Resolve the local CC0 2K equirectangular skybox URL for `preset` under any root or GitHub Pages project subpath. */
+export function resolveSkyboxUrl(preset: AtmospherePreset, baseOverride?: string): string {
+  const rel = SKYBOX_FILES[preset] ?? SKYBOX_FILES.golden_hour;
+  return resolveStaticAssetUrl(rel, baseOverride);
+}
+
 /** Local CC0 2K equirectangular photographic cloud skyboxes (Poly Haven Pure Sky, `viewer/public/skyboxes/`). */
 export const SKYBOX_URLS: Readonly<Record<AtmospherePreset, string>> = {
-  golden_hour: "/skyboxes/golden_hour.jpg",
-  mediterranean: "/skyboxes/mediterranean.jpg",
-  cyber_dusk: "/skyboxes/cyber_dusk.jpg",
+  golden_hour: resolveSkyboxUrl("golden_hour"),
+  mediterranean: resolveSkyboxUrl("mediterranean"),
+  cyber_dusk: resolveSkyboxUrl("cyber_dusk"),
 };
 
 /** Analytic 3D-style Filmic Color-Grading LUT parameters (Cities: Skylines II / Manor Lords film stock). */
@@ -495,7 +526,7 @@ const PARTICLE_VERT = /* glsl */ `
       float sway2 = cos(uTime * 0.14 + seed * 11.7 - t * 1.6) * 0.35;
       c.x += uWind.x * bend * bend * driftLen + (sway1 + sway2) * bend * (0.65 + 0.5 * seed);
       c.z += uWind.y * bend * bend * driftLen + (sway2 - sway1 * 0.6) * bend * (0.65 + 0.5 * seed);
-      size *= (0.48 + 1.95 * pow(t, 0.78));
+      size *= (0.62 + 2.54 * pow(t, 0.78));
       alpha = smoothstep(0.0, 0.16, t) * pow(1.0 - smoothstep(0.38, 1.0, t), 1.35);
       rot += t * (seed - 0.5) * 1.6 + sin(uTime * 0.18 + seed * 9.0) * 0.25;
     #elif PARTICLE_MODE == ${MODE_GLINT}
@@ -1334,9 +1365,9 @@ export function createLivingCity(): LivingCity {
 
   function applyAtmosphereLook() {
     if (atmosphere === "cyber_dusk") {
-      smoke.color.value.setHex(0x9c92a4);
-      smoke.color2.value.setHex(0x585064);
-      smoke.opacity.value = 0.18;
+      smoke.color.value.setHex(machineEraVisual.active ? 0xe6d0be : 0xb4a4a8);
+      smoke.color2.value.setHex(machineEraVisual.active ? 0x907466 : 0x685c66);
+      smoke.opacity.value = machineEraVisual.active ? 0.36 : 0.25;
       glints.color.value.setRGB(2.6, 1.55, 0.7);
       glints.color2.value.setRGB(1.2, 0.55, 0.25);
       glints.opacity.value = 0.55;
@@ -1349,9 +1380,9 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 0.55;
       pennantLight.value = 0.55;
     } else if (atmosphere === "mediterranean") {
-      smoke.color.value.setHex(0xf5f2eb);
-      smoke.color2.value.setHex(0xd8d6d0);
-      smoke.opacity.value = 0.20;
+      smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6f3ec);
+      smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8d6d0);
+      smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.29;
       glints.color.value.setRGB(2.8, 2.75, 2.55);
       glints.color2.value.setRGB(1.1, 1.2, 1.3);
       glints.opacity.value = 0.95;
@@ -1364,10 +1395,10 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 1.0;
       pennantLight.value = 1.0;
     } else {
-      // golden_hour — peaceful warm sunlit ivory-cream hearth wisps with subtle sandstone belly shadow
-      smoke.color.value.setHex(0xf2eadc);
-      smoke.color2.value.setHex(0xd8cfc2);
-      smoke.opacity.value = 0.22;
+      // golden_hour — warm backlit amber-ivory hearth wisps with soft sandstone belly shadow
+      smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6efe2);
+      smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8cfc2);
+      smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.30;
       glints.color.value.setRGB(3.0, 2.3, 1.25);
       glints.color2.value.setRGB(1.3, 0.85, 0.4);
       glints.opacity.value = 1.0;
@@ -1380,7 +1411,8 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 0.92;
       pennantLight.value = 1.05;
     }
-    smoke.opacity.value = Math.min(0.28, smoke.opacity.value * smokeOpacityMult);
+    const maxSmokeOp = machineEraVisual.active ? 0.54 : 0.32;
+    smoke.opacity.value = Math.min(maxSmokeOp, smoke.opacity.value * smokeOpacityMult);
     syncVisibility();
   }
 
@@ -1406,15 +1438,15 @@ export function createLivingCity(): LivingCity {
         smokeEmitterBudget = 8;
         smokeRiseScaleUniform.value = 0.58;
         smokeSpeedScaleUniform.value = 0.42;
-        smokeOpacityMult = 0.45;
+        smokeOpacityMult = 0.48;
       } else {
         const mult = Math.max(1, visual.scoreMultiplier ?? 1 + visual.progress * 36);
         const surge = Math.max(0, Math.min(1, Math.log2(mult) / Math.log2(32)));
-        // Curated peaceful Act II smoke: 30..42 well-spaced emitters, gentle rise/speed cap (<= 1.32× / 1.25×), soft translucent wisps (<= 0.28)!
-        smokeEmitterBudget = Math.min(MAX_SMOKE_EMITTERS, Math.round(30 + 12 * surge));
-        smokeRiseScaleUniform.value = 1.0 + 0.32 * surge;
-        smokeSpeedScaleUniform.value = 1.0 + 0.25 * surge;
-        smokeOpacityMult = 0.95 + 0.28 * surge;
+        // Clear, lazy feathered Act II D400 kiln smoke: 32..44 well-spaced emitters, tall gentle rise (<= 1.52× / 1.28×), crisp warm backlit amber-ivory wisps (up to 0.54) against smoked-umber twilight!
+        smokeEmitterBudget = Math.min(MAX_SMOKE_EMITTERS, Math.round(32 + 12 * surge));
+        smokeRiseScaleUniform.value = 1.0 + 0.52 * surge;
+        smokeSpeedScaleUniform.value = 1.0 + 0.28 * surge;
+        smokeOpacityMult = 1.28 + 0.38 * surge;
       }
     }
     applyAtmosphereLook();

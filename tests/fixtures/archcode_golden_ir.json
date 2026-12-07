@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "count": 31,
+  "cases": [
+    {
+      "name": "eridu-hanging-spire-t4",
+      "category": "sample_blueprint",
+      "code": "# Hanging Garden Terrace Tower (Tier 4 \u00b7 54m)\nstone = palette(\"travertine\")\nclay = palette(\"fired_terracotta\")\ncopper = palette(\"verdigris_copper\")\nbronze = palette(\"burnished_bronze\")\nlapis = palette(\"glazed_lapis\")\nglow = \"#ffbc57\"\n\ncolonnade_ring(y=0, r=11.4, h=11, count=12, color=stone, trim=bronze)\nziggurat_tier(y=0, w=20, d=20, h=14, color=stone, trim=bronze)\nhanging_garden_terrace(y=14, w=18, d=18, planter=stone)\n\nziggurat_tier(y=14, w=16.5, d=16.5, h=15, color=clay, trim=copper)\nlancet_window_bay(x=0, y=15.5, z=7.8, w=11, h=11, bays=4, frame=bronze, glow=glow)\nlancet_window_bay(x=0, y=15.5, z=-7.8, w=11, h=11, bays=4, ry=pi, frame=bronze, glow=glow)\nlancet_window_bay(x=7.8, y=15.5, z=0, w=11, h=11, bays=4, ry=pi * 0.5, frame=bronze, glow=glow)\nlancet_window_bay(x=-7.8, y=15.5, z=0, w=11, h=11, bays=4, ry=-pi * 0.5, frame=bronze, glow=glow)\nhanging_garden_terrace(y=29, w=14.5, d=14.5, planter=stone)\n\nziggurat_tier(y=29, w=13, d=13, h=14, color=stone, trim=lapis)\nlancet_window_bay(x=0, y=30.5, z=6.0, w=8.4, h=10, bays=3, frame=bronze, glow=glow)\nlancet_window_bay(x=0, y=30.5, z=-6.0, w=8.4, h=10, bays=3, ry=pi, frame=bronze, glow=glow)\nwind_catcher_tower(x=-4.2, y=43, z=-4.2, w=2.8, h=8, color=stone, trim=copper)\nwind_catcher_tower(x=4.2, y=43, z=-4.2, w=2.8, h=8, color=stone, trim=copper)\nlantern_crown(y=43, r=4.8, h=7.0, frame=copper, glow=glow)",
+      "primitiveCount": 139,
+      "bounds": {
+        "width": 23.76,
+        "depth": 23.76,
+        "height": 54.34,
+        "minY": 0.0
+      },
+      "trianglesEst": 3990,
+      "constituentModels": [
+        "colonnade_ring",
+        "hanging_garden_terrace",
+        "lancet_window_bay",
+        "lantern_crown",
+        "wind_catcher_tower",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "aeccfeabbba5b4c9e97b5838ca07f22730405d2bcd26930a95efce5c00275bbd"
+    },
+    {
+      "name": "ur-twin-skybridge-t5",
+      "category": "sample_blueprint",
+      "code": "# Twin-Spire Skybridge Citadel (Tier 5 \u00b7 102m)\nsand = palette(\"sandstone_ashlar\")\nlapis = palette(\"glazed_lapis\")\nbronze = palette(\"burnished_bronze\")\nglass = \"#243b4f\"\ncyan = \"#63c8ff\"\n\nziggurat_tier(y=0, w=28, d=19, h=14, color=sand, trim=bronze)\narch_portal(x=0, y=0, z=9.6, w=8, h=10, d=2.6, color=sand, glow=\"#ffbc57\")\n\nfor side in [-8.2, 8.2]:\n  for i in range(5):\n    y0 = 14 + i * 14\n    w = 10.6 - i * 1.1\n    col = lerp_hex(sand, \"#e6d3a7\", i / 4)\n    ziggurat_tier(x=side, y=y0, z=0, w=w, d=w * 1.15, h=14, color=col, trim=bronze)\n    lancet_window_bay(x=side, y=y0 + 1.5, z=w * 0.56, w=w * 0.72, h=10.5, bays=3, frame=lapis, glow=cyan)\n  diagrid_shell(x=side, y=28, z=0, r=5.4, h=28, ribs=8, color=bronze)\n  obelisk_finial(x=side, y=84, z=0, w=4.4, h=18, color=\"#e6d3a7\", glow=\"#ffe494\")\n\nskybridge_span(y=42, span=17, w=4.8, h=5.5, color=bronze, glass=glass, glow=cyan)\nskybridge_span(y=68, span=16, w=4.2, h=4.8, color=lapis, glass=glass, glow=\"#ffcf72\")",
+      "primitiveCount": 191,
+      "bounds": {
+        "width": 28.0,
+        "depth": 20.4,
+        "height": 102.72,
+        "minY": 0.0
+      },
+      "trianglesEst": 2900,
+      "constituentModels": [
+        "arch_portal",
+        "diagrid_shell",
+        "lancet_window_bay",
+        "obelisk_finial",
+        "skybridge_span",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "084b3ba0a5dddf00ccf76a045e59760dfe7b6e61cf4a26a0cb3ef56b27b0052c"
+    },
+    {
+      "name": "babylon-ziggurat-arcology-t6",
+      "category": "sample_blueprint",
+      "code": "# Sovereign Ziggurat Observatory (Tier 6 \u00b7 171m)\nbasalt = palette(\"kiln_basalt\")\nclay = palette(\"fired_terracotta\")\ngold = palette(\"alabaster_gold\")\nbronze = palette(\"burnished_bronze\")\namber = \"#ffbc57\"\n\nfor i in range(7):\n  y0 = i * 21\n  w = 34 - i * 3.6\n  col = basalt if i % 2 == 0 else lerp_hex(clay, gold, i / 6)\n  ziggurat_tier(y=y0, w=w, d=w, h=21, color=col, trim=bronze)\n  lancet_window_bay(x=0, y=y0 + 3, z=w * 0.46, w=w * 0.68, h=14, bays=4, frame=bronze, glow=amber)\n  lancet_window_bay(x=0, y=y0 + 3, z=-w * 0.46, w=w * 0.68, h=14, bays=4, ry=pi, frame=bronze, glow=amber)\n  lancet_window_bay(x=w * 0.46, y=y0 + 3, z=0, w=w * 0.68, h=14, bays=4, ry=pi * 0.5, frame=bronze, glow=amber)\n  lancet_window_bay(x=-w * 0.46, y=y0 + 3, z=0, w=w * 0.68, h=14, bays=4, ry=-pi * 0.5, frame=bronze, glow=amber)\n  if i == 2 or i == 4:\n    hanging_garden_terrace(y=y0 + 21, w=w * 0.84, d=w * 0.84, planter=\"#dccdb3\")\n\nflying_buttress(y=0, rInner=16.8, rOuter=24.2, h=40, count=4, color=basalt, accent=bronze)\nwater_cascade_basin(x=0, y=0, z=16.5, w=5.8, h=42, stone=\"#224a7a\", water=\"#38b4c8\")\nhelical_stair_ribbon(y=42, r=12.5, h=63, turns=1.5, color=bronze)\ngeodesic_dome(y=147, r=7.8, h=8.0, color=bronze, glass=\"#2c5d82\", glow=\"#78d8ff\")\nobservatory_armillary(y=155, r=6.6, color=bronze, glow=\"#ffe494\")",
+      "primitiveCount": 323,
+      "bounds": {
+        "width": 36.77,
+        "depth": 37.38,
+        "height": 169.97,
+        "minY": 0.0
+      },
+      "trianglesEst": 7344,
+      "constituentModels": [
+        "flying_buttress",
+        "geodesic_dome",
+        "hanging_garden_terrace",
+        "helical_stair_ribbon",
+        "lancet_window_bay",
+        "observatory_armillary",
+        "water_cascade_basin",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "bf12634bd142886463e300db5df64b14cba727f58849c0fe1432bf438d17a736"
+    },
+    {
+      "name": "blueprint_spec_worked_example",
+      "category": "doc_example",
+      "code": "# Cyber-Sumer octagonal ziggurat with custom lapis glazing, hanging gardens & bronze obelisk\nziggurat_tier(x=0, y=0, z=0, w=22, d=22, h=14, color=\"#3a2920\", accent=\"#d8a956\")\ncolonnade_ring(x=0, y=14, z=0, r=9.5, h=10, count=12, color=\"#d7c4a3\")\nfor i in range(6):\n    y0 = 24 + i * 16\n    s = 1.0 - i * 0.11\n    c = lerp_hex(\"#c85a32\", \"#1e3a5f\", i / 5)\n    prism(pos=[0, y0, 0], rBot=8.5 * s, rTop=7.6 * s, h=16, sides=8,\n          material=mat(c, roughness=0.42, metalness=0.25))\n    hanging_garden_terrace(x=0, y=y0 + 14.5, z=0, r=8.0 * s, color=\"#2e7d5b\")\nlantern_crown(x=0, y=120, z=0, r=4.2, h=14, color=\"#e2b466\", emissive=\"#ffbe55\")\nobelisk_finial(x=0, y=134, z=0, r=2.0, h=22, color=\"#e8b85a\", emissive=\"#ffd074\")",
+      "primitiveCount": 131,
+      "bounds": {
+        "width": 22.0,
+        "depth": 22.0,
+        "height": 156.88,
+        "minY": 0.0
+      },
+      "trianglesEst": 7368,
+      "constituentModels": [
+        "colonnade_ring",
+        "hanging_garden_terrace",
+        "lantern_crown",
+        "obelisk_finial",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "00539b31c03f9f4e9ea506f1c2a74594bf144d24d718aa63456c851ec8d589d4"
+    },
+    {
+      "name": "kit_ziggurat_tier",
+      "category": "studio_kit",
+      "code": "ziggurat_tier(y=20, w=20, d=20, h=14, color=\"#8f4a2e\", trim=\"#e2b466\")",
+      "primitiveCount": 7,
+      "bounds": {
+        "width": 20.0,
+        "depth": 20.0,
+        "height": 34.0,
+        "minY": 20.0
+      },
+      "trianglesEst": 88,
+      "constituentModels": [
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "7b55d726049973067f478d6babf7f4958fc38bc77bf3162ec2e468fbc5d58d05"
+    },
+    {
+      "name": "kit_colonnade_ring",
+      "category": "studio_kit",
+      "code": "colonnade_ring(y=20, r=9, h=10, count=12, color=\"#d8c8b0\")",
+      "primitiveCount": 25,
+      "bounds": {
+        "width": 18.96,
+        "depth": 18.96,
+        "height": 30.38,
+        "minY": 20.0
+      },
+      "trianglesEst": 624,
+      "constituentModels": [
+        "colonnade_ring"
+      ],
+      "canonicalPrimitivesHash": "c846f0c69b36df08ac316aff465c65bb76a1fccdedf77e366ab887ad0c2d32c0"
+    },
+    {
+      "name": "kit_arch_portal",
+      "category": "studio_kit",
+      "code": "arch_portal(y=20, w=8, h=10, color=\"#c85a32\")",
+      "primitiveCount": 2,
+      "bounds": {
+        "width": 8.0,
+        "depth": 2.2,
+        "height": 30.0,
+        "minY": 20.0
+      },
+      "trianglesEst": 56,
+      "constituentModels": [
+        "arch_portal"
+      ],
+      "canonicalPrimitivesHash": "6f2b876b3cf94ad0590952ef1ea2340f71eb14d81e93dbb6ba0360a7dd7f2d04"
+    },
+    {
+      "name": "kit_lancet_window_bay",
+      "category": "studio_kit",
+      "code": "lancet_window_bay(y=20, w=12, h=12, color=\"#f5b855\", emissive=\"#f5b855\")",
+      "primitiveCount": 2,
+      "bounds": {
+        "width": 12.0,
+        "depth": 0.6,
+        "height": 32.0,
+        "minY": 20.0
+      },
+      "trianglesEst": 56,
+      "constituentModels": [
+        "lancet_window_bay"
+      ],
+      "canonicalPrimitivesHash": "dc3b9dbb18831c568f788729f04458fe1d7294677fa132a7833dfd3ab946d906"
+    },
+    {
+      "name": "kit_diagrid_shell",
+      "category": "studio_kit",
+      "code": "diagrid_shell(y=20, r=8, h=20, color=\"#d4a04a\")",
+      "primitiveCount": 18,
+      "bounds": {
+        "width": 16.52,
+        "depth": 16.52,
+        "height": 40.26,
+        "minY": 20.0
+      },
+      "trianglesEst": 448,
+      "constituentModels": [
+        "diagrid_shell"
+      ],
+      "canonicalPrimitivesHash": "88f3724a64d49ae16ac1d66934174b71e365d4d4512d5e9f24bf14484505a9ee"
+    },
+    {
+      "name": "kit_flying_buttress",
+      "category": "studio_kit",
+      "code": "flying_buttress(y=20, r=11, h=16, count=4, color=\"#3a2e28\")",
+      "primitiveCount": 8,
+      "bounds": {
+        "width": 22.91,
+        "depth": 22.91,
+        "height": 36.0,
+        "minY": 20.0
+      },
+      "trianglesEst": 144,
+      "constituentModels": [
+        "flying_buttress"
+      ],
+      "canonicalPrimitivesHash": "f71fcc21a803d56f2395ea16c774c5aed974c5a515b7549188afa033a2370995"
+    },
+    {
+      "name": "kit_skybridge_span",
+      "category": "studio_kit",
+      "code": "skybridge_span(y=20, span=18, h=4, color=\"#d4a04a\")",
+      "primitiveCount": 6,
+      "bounds": {
+        "width": 18.4,
+        "depth": 5.5,
+        "height": 24.0,
+        "minY": 16.4
+      },
+      "trianglesEst": 104,
+      "constituentModels": [
+        "skybridge_span"
+      ],
+      "canonicalPrimitivesHash": "cc505ebba0733e4c04ea0c98d9fdb6496e5765ac20c78ecf1642bdd30f9f2113"
+    },
+    {
+      "name": "kit_cantilever_deck",
+      "category": "studio_kit",
+      "code": "cantilever_deck(y=20, w=16, d=8, color=\"#d8c8b0\")",
+      "primitiveCount": 3,
+      "bounds": {
+        "width": 19.99,
+        "depth": 11.83,
+        "height": 21.4,
+        "minY": 19.76
+      },
+      "trianglesEst": 36,
+      "constituentModels": [
+        "cantilever_deck"
+      ],
+      "canonicalPrimitivesHash": "73aa184335211de1308b25e02683e6f6622beb2eb3d8af597818b6caa4db1062"
+    },
+    {
+      "name": "kit_hanging_garden_terrace",
+      "category": "studio_kit",
+      "code": "hanging_garden_terrace(y=20, w=14, d=14, color=\"#3b7a57\")",
+      "primitiveCount": 12,
+      "bounds": {
+        "width": 18.88,
+        "depth": 19.17,
+        "height": 24.01,
+        "minY": 20.0
+      },
+      "trianglesEst": 984,
+      "constituentModels": [
+        "hanging_garden_terrace"
+      ],
+      "canonicalPrimitivesHash": "deb20d7ab26e851d7572e418568e18e5ac806620b3efbe972aa451a39d7cbfee"
+    },
+    {
+      "name": "kit_water_cascade_basin",
+      "category": "studio_kit",
+      "code": "water_cascade_basin(y=20, x=7, z=0, h=18, color=\"#2ea8b8\")",
+      "primitiveCount": 6,
+      "bounds": {
+        "width": 15.6,
+        "depth": 15.6,
+        "height": 21.17,
+        "minY": 2.0
+      },
+      "trianglesEst": 72,
+      "constituentModels": [
+        "water_cascade_basin"
+      ],
+      "canonicalPrimitivesHash": "503a583f398ff4c890b235b24b9384ffe5719014f196b71d27740c2a1e32eef6"
+    },
+    {
+      "name": "kit_wind_catcher_tower",
+      "category": "studio_kit",
+      "code": "wind_catcher_tower(y=20, x=5, z=5, h=14, color=\"#b85d38\")",
+      "primitiveCount": 3,
+      "bounds": {
+        "width": 3.97,
+        "depth": 3.97,
+        "height": 34.55,
+        "minY": 20.0
+      },
+      "trianglesEst": 36,
+      "constituentModels": [
+        "wind_catcher_tower"
+      ],
+      "canonicalPrimitivesHash": "0e62c38c32ad333da67c75eb31e697a36a04abd94851ac5704e6c2af41a890bf"
+    },
+    {
+      "name": "kit_onion_dome",
+      "category": "studio_kit",
+      "code": "onion_dome(y=20, r=5.5, h=10, color=\"#2e8b7d\")",
+      "primitiveCount": 4,
+      "bounds": {
+        "width": 12.98,
+        "depth": 12.98,
+        "height": 32.48,
+        "minY": 20.0
+      },
+      "trianglesEst": 256,
+      "constituentModels": [
+        "onion_dome"
+      ],
+      "canonicalPrimitivesHash": "f4528d8cfa38c81a6fe16b8c8c0fde85c87ba8da85be5177054465aeff4838b6"
+    },
+    {
+      "name": "kit_geodesic_dome",
+      "category": "studio_kit",
+      "code": "geodesic_dome(y=20, r=6, color=\"#38bdf8\", opacity=0.55)",
+      "primitiveCount": 8,
+      "bounds": {
+        "width": 13.0,
+        "depth": 13.0,
+        "height": 27.38,
+        "minY": 14.82
+      },
+      "trianglesEst": 992,
+      "constituentModels": [
+        "geodesic_dome"
+      ],
+      "canonicalPrimitivesHash": "eb6886c46719a476bf641f4d3509d3661509d1b31aa3f38d0a4c5764a71322d5"
+    },
+    {
+      "name": "kit_ribbed_spire",
+      "category": "studio_kit",
+      "code": "ribbed_spire(y=20, r=4, h=22, color=\"#e2b466\")",
+      "primitiveCount": 6,
+      "bounds": {
+        "width": 9.44,
+        "depth": 9.44,
+        "height": 43.41,
+        "minY": 20.0
+      },
+      "trianglesEst": 176,
+      "constituentModels": [
+        "ribbed_spire"
+      ],
+      "canonicalPrimitivesHash": "feb4b11eeeb7c594d162e6c6eab0b9d0a6e2c8910724dc3b28401bcd2c2ab8a1"
+    },
+    {
+      "name": "kit_obelisk_finial",
+      "category": "studio_kit",
+      "code": "obelisk_finial(y=20, w=3, h=18, color=\"#d4a04a\")",
+      "primitiveCount": 2,
+      "bounds": {
+        "width": 3.0,
+        "depth": 3.0,
+        "height": 38.72,
+        "minY": 20.0
+      },
+      "trianglesEst": 26,
+      "constituentModels": [
+        "obelisk_finial"
+      ],
+      "canonicalPrimitivesHash": "33c6f13ba159a4e239a6b2334e8d5184277859d091915313ef41cd0b21f899af"
+    },
+    {
+      "name": "kit_observatory_armillary",
+      "category": "studio_kit",
+      "code": "observatory_armillary(y=20, r=5, color=\"#e2b466\")",
+      "primitiveCount": 4,
+      "bounds": {
+        "width": 10.59,
+        "depth": 8.54,
+        "height": 31.34,
+        "minY": 20.0
+      },
+      "trianglesEst": 408,
+      "constituentModels": [
+        "observatory_armillary"
+      ],
+      "canonicalPrimitivesHash": "6949cf4bafcf05d93bdb3303a6ccdd2724ce11b690adf734a4aab4290548c9bf"
+    },
+    {
+      "name": "kit_courtyard_cloister",
+      "category": "studio_kit",
+      "code": "courtyard_cloister(y=20, w=18, d=18, h=8, color=\"#d8c8b0\")",
+      "primitiveCount": 5,
+      "bounds": {
+        "width": 18.36,
+        "depth": 18.36,
+        "height": 28.35,
+        "minY": 20.0
+      },
+      "trianglesEst": 60,
+      "constituentModels": [
+        "courtyard_cloister"
+      ],
+      "canonicalPrimitivesHash": "6eb3d42c473319f74ef214526a8cb96bf5639d6f0cc3d8c0e610532fb52e5a7b"
+    },
+    {
+      "name": "kit_helical_stair_ribbon",
+      "category": "studio_kit",
+      "code": "helical_stair_ribbon(y=20, r=7, h=24, turns=2, color=\"#e2b466\")",
+      "primitiveCount": 2,
+      "bounds": {
+        "width": 15.04,
+        "depth": 14.35,
+        "height": 44.65,
+        "minY": 20.0
+      },
+      "trianglesEst": 480,
+      "constituentModels": [
+        "helical_stair_ribbon"
+      ],
+      "canonicalPrimitivesHash": "745f2baeb8f9f9d6e0a86343ef9a28553fab52c21ee9d4630a15de3920656cd1"
+    },
+    {
+      "name": "kit_lantern_crown",
+      "category": "studio_kit",
+      "code": "lantern_crown(y=20, r=4, color=\"#f5b855\")",
+      "primitiveCount": 19,
+      "bounds": {
+        "width": 8.96,
+        "depth": 8.96,
+        "height": 32.15,
+        "minY": 20.0
+      },
+      "trianglesEst": 534,
+      "constituentModels": [
+        "colonnade_ring",
+        "lantern_crown"
+      ],
+      "canonicalPrimitivesHash": "c09f2c57beeb3a911f4ebcf35a07e626e37a16f1d8a86f3859a24f1b01465853"
+    },
+    {
+      "name": "kit_palm_grove_planter",
+      "category": "studio_kit",
+      "code": "palm_grove_planter(y=20, r=9, count=6, color=\"#4a7c44\")",
+      "primitiveCount": 13,
+      "bounds": {
+        "width": 19.44,
+        "depth": 19.44,
+        "height": 26.39,
+        "minY": 20.0
+      },
+      "trianglesEst": 752,
+      "constituentModels": [
+        "palm_grove_planter"
+      ],
+      "canonicalPrimitivesHash": "cfe910d94e515361793ca3e4eaf3dcafebb98120bcb63c1ec3f263cc6d526b0a"
+    },
+    {
+      "name": "kit_statue_plinth",
+      "category": "studio_kit",
+      "code": "statue_plinth(y=20, x=0, z=10, h=6, color=\"#d4a04a\")",
+      "primitiveCount": 3,
+      "bounds": {
+        "width": 3.43,
+        "depth": 3.43,
+        "height": 26.74,
+        "minY": 20.0
+      },
+      "trianglesEst": 140,
+      "constituentModels": [
+        "statue_plinth"
+      ],
+      "canonicalPrimitivesHash": "d4c0e15231f4f6c64659cd40cde295c97357ae2a80fd981a516438caf970f052"
+    },
+    {
+      "name": "kit_aqueduct_arcade",
+      "category": "studio_kit",
+      "code": "aqueduct_arcade(y=20, span=20, h=8, color=\"#cbb89d\")",
+      "primitiveCount": 5,
+      "bounds": {
+        "width": 20.0,
+        "depth": 2.2,
+        "height": 28.2,
+        "minY": 20.0
+      },
+      "trianglesEst": 188,
+      "constituentModels": [
+        "aqueduct_arcade"
+      ],
+      "canonicalPrimitivesHash": "26be2cea0f2286873fe3ef6ac9367cc1bb979a470c3d5b047eeb155b106f0a37"
+    },
+    {
+      "name": "kit_solar_vane_array",
+      "category": "studio_kit",
+      "code": "solar_vane_array(y=20, r=6, count=8, color=\"#e2b466\")",
+      "primitiveCount": 16,
+      "bounds": {
+        "width": 12.36,
+        "depth": 12.36,
+        "height": 25.63,
+        "minY": 19.72
+      },
+      "trianglesEst": 192,
+      "constituentModels": [
+        "solar_vane_array"
+      ],
+      "canonicalPrimitivesHash": "b371e721c936a94c8315bf7520f1cc6f4e2cd65d90aaf5599542a8e453b85160"
+    },
+    {
+      "name": "kit_crystalline_prism_crown",
+      "category": "studio_kit",
+      "code": "crystalline_prism_crown(y=20, r=4.5, h=16, color=\"#38bdf8\")",
+      "primitiveCount": 8,
+      "bounds": {
+        "width": 9.36,
+        "depth": 9.72,
+        "height": 36.0,
+        "minY": 19.83
+      },
+      "trianglesEst": 156,
+      "constituentModels": [
+        "crystalline_prism_crown"
+      ],
+      "canonicalPrimitivesHash": "3f16fbe0398b9f9ffbc43ca6e11279b8d8c6cc0a70d95c8e4763b35d2f4e2300"
+    },
+    {
+      "name": "kit_stepped_pylon",
+      "category": "studio_kit",
+      "code": "stepped_pylon(y=20, w=6, h=18, color=\"#3a2e28\")",
+      "primitiveCount": 7,
+      "bounds": {
+        "width": 6.36,
+        "depth": 6.36,
+        "height": 39.82,
+        "minY": 20.0
+      },
+      "trianglesEst": 168,
+      "constituentModels": [
+        "stepped_pylon"
+      ],
+      "canonicalPrimitivesHash": "4d4a79ae5b8f7733ab689ccf322214f09d42544f23d046ecaf4828b000519788"
+    },
+    {
+      "name": "bp-anu-celestial-ziggurat-t6",
+      "category": "showcase_tower",
+      "code": "trav = mat(\"#d8cab0\", roughness=0.78, metalness=0.04, texture=\"ashlar_stone\")\nsand = mat(\"#c8b28c\", roughness=0.84, metalness=0.04, texture=\"ashlar_stone\")\nlapis = mat(\"#1e4f8c\", roughness=0.22, metalness=0.20, texture=\"glazed_tile\")\nverd = mat(\"#428474\", roughness=0.40, metalness=0.48, texture=\"fluted_bronze\")\nbronze = mat(\"#ba863c\", roughness=0.28, metalness=0.76, texture=\"fluted_bronze\")\ngold = mat(\"#e8d8b5\", roughness=0.46, metalness=0.24, texture=\"plaster_relief\")\nturq = mat(\"#29b5c2\", roughness=0.10, metalness=0.18, emissive=\"#1b8a99\", emissiveIntensity=0.45, opacity=0.68, texture=\"mullioned_glass\")\ncolonnade_ring(0, 0, 0, r=14.6, h=7.5, count=16, color=trav, accent=bronze)\nziggurat_tier(0, 0, 0, w=28.0, d=28.0, h=8.0, color=trav, trim=bronze, accent=lapis, glow=\"#f5be60\")\narch_portal(0, 0, 14.0, w=7.4, h=6.8, d=2.6, color=lapis, glow=\"#f5be60\")\nziggurat_tier(0, 8.0, 0, w=23.6, d=23.6, h=7.5, color=sand, trim=lapis, accent=bronze, glow=\"#f5be60\")\nflying_buttress(0, 0, 0, rInner=12.4, rOuter=16.4, h=14.0, count=4, color=trav, accent=bronze)\nhanging_garden_terrace(0, 15.5, 0, w=22.4, d=22.4, foliage=\"#3b7e47\", color=trav)\nziggurat_tier(0, 16.5, 0, w=19.2, d=19.2, h=7.5, color=lapis, trim=gold, accent=bronze, glow=\"#62c6f4\")\nlancet_window_bay(0, 17.6, 9.4, w=12.0, h=5.0, bays=4, color=bronze, glow=\"#f5be60\")\nlancet_window_bay(0, 17.6, -9.4, w=12.0, h=5.0, bays=4, color=bronze, glow=\"#f5be60\", ry=pi)\nwater_cascade_basin(0, 24.0, 0, rx=8.6, rz=8.6, h=8.5, water=turq, stone=lapis)\nziggurat_tier(0, 24.6, 0, w=15.0, d=15.0, h=7.0, color=gold, trim=verd, accent=bronze, glow=\"#ffd472\")\nziggurat_tier(0, 31.6, 0, w=11.4, d=11.4, h=6.0, color=trav, trim=bronze, accent=lapis, glow=\"#ffe08c\")\ngeodesic_dome(0, 37.6, 0, r=4.8, h=5.2, color=bronze, glow=\"#72d2ff\")\nobservatory_armillary(0, 42.0, 0, r=2.3, color=bronze, glow=\"#ffe698\")",
+      "primitiveCount": 124,
+      "bounds": {
+        "width": 30.16,
+        "depth": 30.38,
+        "height": 47.27,
+        "minY": 0.0
+      },
+      "trianglesEst": 4120,
+      "constituentModels": [
+        "arch_portal",
+        "colonnade_ring",
+        "flying_buttress",
+        "geodesic_dome",
+        "hanging_garden_terrace",
+        "lancet_window_bay",
+        "observatory_armillary",
+        "water_cascade_basin",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "34e737e3e2770dca6434dbf0cfdc7912d1699ab07f3342782f201b2b321d63d9"
+    },
+    {
+      "name": "bp-babylon-twin-skybridge-t6",
+      "category": "showcase_tower",
+      "code": "basalt = mat(\"#352f2c\", roughness=0.74, metalness=0.14, texture=\"kiln_basalt\")\ntrav = mat(\"#d8cab0\", roughness=0.78, metalness=0.04, texture=\"ashlar_stone\")\nlapis = mat(\"#20528e\", roughness=0.22, metalness=0.20, texture=\"glazed_tile\")\ngold = mat(\"#e8d8b5\", roughness=0.46, metalness=0.22, texture=\"plaster_relief\")\nobs = mat(\"#1f2c3c\", roughness=0.14, metalness=0.52, opacity=0.60, texture=\"mullioned_glass\")\nbronze = mat(\"#ba863c\", roughness=0.28, metalness=0.76, texture=\"fluted_bronze\")\nziggurat_tier(0, 0, 0, w=30.0, d=21.0, h=8.0, color=basalt, trim=bronze, accent=lapis, glow=\"#f5bc5c\")\narch_portal(0, 0, 10.6, w=9.2, h=6.8, d=3.0, color=basalt, glow=\"#f5bc5c\")\nfor sx in (-8.4, 8.4):\n    ziggurat_tier(sx, 8.0, 0, w=11.2, d=15.0, h=9.0, color=trav, trim=bronze, accent=lapis, glow=\"#f5bc5c\")\n    diagrid_shell(sx, 17.0, 0, r=5.0, h=9.5, ribs=6, color=bronze, glass=obs, glow=\"#62c6f4\")\n    ziggurat_tier(sx, 26.5, 0, w=8.8, d=11.4, h=8.5, color=lapis, trim=gold, accent=bronze, glow=\"#ffd470\")\n    onion_dome(sx, 35.0, 0, r=3.8, h=7.8, color=\"#428474\", trim=bronze, glow=\"#ffe698\")\nskybridge_span(0, 20.0, 0, span=17.0, h=4.2, d=5.0, color=bronze, glass=obs, glow=\"#ffd470\")\nskybridge_span(0, 30.5, 0, span=16.6, h=3.6, d=4.2, color=gold, glass=obs, glow=\"#ffe08c\")\nhanging_garden_terrace(0, 24.4, 0, w=12.6, d=6.2, foliage=\"#3b7f47\", color=trav)",
+      "primitiveCount": 97,
+      "bounds": {
+        "width": 30.0,
+        "depth": 22.6,
+        "height": 44.66,
+        "minY": 0.0
+      },
+      "trianglesEst": 2936,
+      "constituentModels": [
+        "arch_portal",
+        "diagrid_shell",
+        "hanging_garden_terrace",
+        "onion_dome",
+        "skybridge_span",
+        "ziggurat_tier"
+      ],
+      "canonicalPrimitivesHash": "b60d5f75d78a9c943cf874f6910e3be697204e82204cf838ac7bfd7ad71f8f04"
+    }
+  ]
+}

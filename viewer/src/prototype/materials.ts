@@ -38,7 +38,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
-import { atmosphereLut, createFilmicLutShaderConfig, SKYBOX_URLS } from "./living-city";
+import { atmosphereLut, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
 import type { AtmospherePreset, InfoView } from "./types";
 
 export interface ObservatoryMaterials {
@@ -4565,7 +4565,7 @@ export function createLightingAndPost(
     }
     skyMat.uniforms.uSkyMapMix!.value = 0.0;
     if (skyLoading.has(preset)) return;
-    const url = SKYBOX_URLS[preset];
+    const url = resolveSkyboxUrl(preset);
     if (!url) return;
     skyLoading.add(preset);
     skyLoader.load(

@@ -2,7 +2,7 @@ import type { ObserverEvent } from "../events.gen";
 import { naturalCompare, openCachedRun, type Run } from "../load";
 import { agentName } from "../names";
 import { exprText, policyWords, stepText, valueText } from "../program-words";
-import type { MachinePolicy, MachineSignal, Snapshot } from "../types";
+import type { DaySummary, MachinePolicy, MachineSignal, Manifest, Snapshot } from "../types";
 import {
   applyExpectedD100Baseline,
   classifyAfterlifeSeries,
@@ -32,11 +32,15 @@ import {
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
+  type BlueprintRecord,
   type BuildingRole,
   type CartLedgerLeg,
   type CartPolicyRef,
   type CartTrip,
   type CastleCoreData,
+  type CityTowerPlacement,
+  type CommunitySubmissionMeta,
+  type OpenEriduTheme,
   type PolicyActionItem,
   type PolicyBroadcast,
   type PolicyRecord,
@@ -49,6 +53,28 @@ import {
   type SignalRecord,
   type TimelineMilestone,
 } from "./types";
+
+/**
+ * Resolve any public/static asset or API path cleanly against Vite's `import.meta.env.BASE_URL`
+ * (works identically on root domains `'/'`, relative `'./'`, and GitHub Pages subpaths `'/Eridu-e11/'`).
+ */
+export function resolvePublicUrl(rawPath: string, baseOverride?: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+  if (/^(?:https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+  const rawBase =
+    baseOverride !== undefined
+      ? baseOverride
+      : ((typeof import.meta !== "undefined" &&
+          (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+        "/");
+  const normBase = rawBase === "" ? "/" : rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+  const cleanRel = trimmed.replace(/^\/+/, "");
+  if (normBase !== "/" && normBase !== "./" && trimmed.startsWith(normBase)) {
+    return trimmed;
+  }
+  return `${normBase}${cleanRel}`;
+}
 
 /** Typed error thrown when loading a real recorded run fails (NEVER silently swapped with synthetic data!). */
 export class RunLoadError extends Error {
@@ -499,6 +525,127 @@ export function isCorpusOnlyRun(run?: RunOption | null): boolean {
   return Boolean(run && (run as CorpusRunOption).corpusOnly === true);
 }
 
+/** Static registry entry emitted by `tools/build_city_registry.py` into `viewer/public/cities/registry.json`. */
+export interface CommunityRegistryEntry {
+  slug: string;
+  title: string;
+  tagline?: string;
+  author: string;
+  engineVersion?: string;
+  verifiedStatus: "verified_vanilla" | "verified_custom_mod" | "self_reported";
+  customMods?: string[];
+  bundleSha256?: string;
+  highestTier?: number;
+  uniqueBlueprints?: number;
+  totalTowers?: number;
+  adoptionRate?: number;
+  runMode?: "reference" | "llm";
+  cityThemeName?: string;
+  cityTheme?: OpenEriduTheme | null;
+  agents?: number;
+  days?: number;
+  score?: number;
+  seed?: string;
+  model?: string;
+  sourceRepoUrl?: string;
+  submittedAt?: string;
+  afterlifeLastDay?: number | null;
+  afterlifeTargetDay?: number;
+  afterlifeLastScore?: number;
+  afterlifeRegime?: AfterlifeRegime;
+  afterlifeStalled?: boolean;
+  afterlifeStallVerified?: boolean;
+  afterlifeAccel?: number | null;
+}
+
+const communitySlugSet = new Set<string>();
+const communityMetaBySlug = new Map<string, CommunityRegistryEntry>();
+
+/** True iff `sourceId` addresses a static OpenEridu community city (`cities/<slug>`). */
+export function isCommunitySourceId(sourceId?: string | null): boolean {
+  return Boolean(sourceId && sourceId.startsWith("cities/"));
+}
+
+/** Hydrate `viewer/public/cities/registry.json` into playable `RunOption[]` for static hosting. */
+export function hydrateCommunityCities(
+  doc: { cities?: readonly CommunityRegistryEntry[] } | readonly CommunityRegistryEntry[] | null | undefined,
+): RunOption[] {
+  const entries: readonly CommunityRegistryEntry[] = Array.isArray(doc)
+    ? doc
+    : doc && typeof doc === "object" && "cities" in doc && Array.isArray(doc.cities)
+      ? doc.cities
+      : [];
+  const out: RunOption[] = [];
+  for (const c of entries) {
+    const slug = typeof c?.slug === "string" ? c.slug.trim() : "";
+    if (!slug || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(slug)) continue;
+    communitySlugSet.add(slug);
+    communityMetaBySlug.set(slug, c);
+    const brand = resolveModelBrand(c.model ?? "openeridu", slug);
+    const days = Math.max(1, typeof c.days === "number" && Number.isFinite(c.days) ? Math.round(c.days) : 100);
+    const agents = typeof c.agents === "number" && c.agents > 0 ? Math.round(c.agents) : undefined;
+    const score = typeof c.score === "number" && Number.isFinite(c.score) ? Math.round(c.score) : undefined;
+    out.push({
+      id: `cities/${slug}`,
+      name: slug,
+      kind: "real",
+      agents,
+      days,
+      status: "complete",
+      modelId: c.model ?? "openeridu-swarm",
+      rawModel: c.model ?? "openeridu-swarm",
+      modelName: c.title || brand.modelName,
+      labId: brand.labId,
+      labName: c.author ? `OpenEridu · ${c.author}` : "OpenEridu",
+      labLogo: resolvePublicUrl(c.model ? brand.logoUrl : "/brand/eridu-sunburst-128.png"),
+      labColor: c.cityTheme?.accentHex ?? (c.verifiedStatus === "verified_custom_mod" ? "#c85a32" : c.verifiedStatus === "self_reported" ? "#d97706" : "#e2b466"),
+      displayTitle: c.title || slug,
+      scenario: "OpenEridu",
+      seed: c.seed ?? undefined,
+      finalScore: score,
+      isSmoke: false,
+      afterlifeLastDay: c.afterlifeLastDay ?? null,
+      afterlifeTargetDay: c.afterlifeTargetDay,
+      afterlifeLastScore: c.afterlifeLastScore,
+      afterlifeAccel: c.afterlifeAccel ?? null,
+      afterlifeRegime: c.afterlifeRegime ?? "none",
+      afterlifeStalled: c.afterlifeStalled ?? false,
+      afterlifeStallVerified: c.afterlifeStallVerified ?? false,
+      isCommunityCity: true,
+      communitySlug: slug,
+      submissionAuthor: c.author || "Community",
+      submissionTagline: c.tagline,
+      verifiedStatus:
+        c.verifiedStatus === "verified_custom_mod"
+          ? "verified_custom_mod"
+          : c.verifiedStatus === "self_reported"
+            ? "self_reported"
+            : "verified_vanilla",
+      customMods: Array.isArray(c.customMods) ? c.customMods : [],
+      highestTier: typeof c.highestTier === "number" ? c.highestTier : undefined,
+      uniqueBlueprints: typeof c.uniqueBlueprints === "number" ? c.uniqueBlueprints : undefined,
+      cityThemeName: c.cityThemeName ?? c.cityTheme?.name,
+      bundleSha256: c.bundleSha256,
+      ...(typeof c.totalTowers === "number" ? { totalTowers: c.totalTowers } : {}),
+      ...(typeof c.adoptionRate === "number" ? { adoptionRate: c.adoptionRate } : {}),
+      ...(c.runMode === "reference" || c.runMode === "llm" ? { runMode: c.runMode } : {}),
+    } as RunOption);
+  }
+  return out;
+}
+
+async function fetchCommunityRegistryQuietly(): Promise<RunOption[]> {
+  if (typeof fetch !== "function") return [];
+  try {
+    const res = await fetch(resolvePublicUrl("/cities/registry.json"), { cache: "no-store" });
+    if (!res.ok) return [];
+    const doc = (await res.json()) as { cities?: readonly CommunityRegistryEntry[] } | readonly CommunityRegistryEntry[];
+    return hydrateCommunityCities(doc);
+  } catch {
+    return [];
+  }
+}
+
 /** Pre-seed in-memory continuation payload from tracked `docs/eridu-v11-corpus.json` (zero 404 requests to `/afterlife/*.json`!). */
 export function seedCorpusAfterlifeSeries(
   runName: string,
@@ -612,16 +759,21 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
       if (typeof fetch !== "function") {
         throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
       }
+      const communityPromise = fetchCommunityRegistryQuietly();
       let res: Response;
       try {
-        res = await fetch("/runs.json", { cache: "no-store" });
+        res = await fetch(resolvePublicUrl("/runs.json"), { cache: "no-store" });
       } catch (err) {
+        const community = await communityPromise;
+        if (community.length > 0) {
+          return [...community, ...SYNTHETIC_RUNS];
+        }
         const msg = err instanceof Error ? err.message : String(err ?? "network error");
         throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
       }
       let list: RawRunEntry[];
       if (res.status === 404) {
-        // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate tracked corpus!
+        // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate community + corpus!
         list = [];
       } else if (!res.ok) {
         throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
@@ -636,6 +788,7 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
           throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
         }
       }
+      const community = await communityPromise;
       const real: RunOption[] = [];
       for (const r of list) {
         if (!r?.base || !r?.name) continue;
@@ -663,7 +816,7 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
           modelName: brand.modelName,
           labId: brand.labId,
           labName: brand.labName,
-          labLogo: brand.logoUrl,
+          labLogo: resolvePublicUrl(brand.logoUrl),
           labColor: brand.accentHex,
           displayTitle: fmt.title,
           scenario: fmt.scenario,
@@ -707,22 +860,24 @@ export async function listAvailableRuns(): Promise<RunOption[]> {
         if (aScore !== bScore) return bScore - aScore;
         return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
       });
+      const seenIds = new Set(real.map((r) => r.id));
+      const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
       if (real.length === 0) {
-        // Fresh git clone (no local `runs/` folder): hydrate all 98 AI-lab runs & 76 full daily continuations from tracked `/corpus/eridu-v11-corpus.json`!
+        // Fresh git clone / static host (no local `runs/` folder): hydrate OpenEridu community cities + tracked corpus!
         try {
-          const corpusRes = await fetch("/corpus/eridu-v11-corpus.json", { cache: "no-store" });
+          const corpusRes = await fetch(resolvePublicUrl("/corpus/eridu-v11-corpus.json"), { cache: "no-store" });
           if (corpusRes.ok) {
             const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
             const corpusRuns = hydrateCorpusRuns(corpusDoc);
             if (corpusRuns.length > 0) {
-              return [...corpusRuns, ...SYNTHETIC_RUNS];
+              return [...uniqueCommunity, ...corpusRuns, ...SYNTHETIC_RUNS];
             }
           }
         } catch {
-          // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to bundled Stress Benchmarks.
+          // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to community + Stress Benchmarks.
         }
       }
-      return [...real, ...SYNTHETIC_RUNS];
+      return [...real, ...uniqueCommunity, ...SYNTHETIC_RUNS];
     })();
     p.catch(() => {
       if (cachedRunsPromise === p) cachedRunsPromise = null;
@@ -738,8 +893,9 @@ export function resolveAutoRunId(runs: readonly RunOption[]): string {
   const preferred = [
     (r: RunOption) => playableReal(r) && r.name === "astra-castle-n20-01",
     (r: RunOption) => playableReal(r) && r.name === "sol-castle-n20-01",
-    (r: RunOption) => playableReal(r) && r.name.includes("n20") && r.days >= 10,
-    (r: RunOption) => playableReal(r) && r.days >= 5,
+    (r: RunOption) => playableReal(r) && !r.isCommunityCity && r.name.includes("n20") && r.days >= 10,
+    (r: RunOption) => playableReal(r) && !r.isCommunityCity && r.days >= 5,
+    (r: RunOption) => playableReal(r) && Boolean(r.isCommunityCity),
     (r: RunOption) => playableReal(r),
   ];
   for (const pred of preferred) {
@@ -1756,6 +1912,28 @@ export function buildFrameFromRealDay(
   }
   milestones.sort((a, b) => a.day - b.day);
 
+  // Attach any OpenEridu architectural evolution fields present directly on the snapshot.
+  const snapExt = snapshot as unknown as {
+    blueprints?: BlueprintRecord[];
+    towers?: CityTowerPlacement[];
+    cityTheme?: OpenEriduTheme | null;
+    submission?: CommunitySubmissionMeta | null;
+    highestArchitecturalTier?: number;
+    urbanCongestionEfficiency?: number;
+  };
+  const snapBlueprints = Array.isArray(snapExt.blueprints) ? snapExt.blueprints : undefined;
+  const snapTowers = Array.isArray(snapExt.towers) ? snapExt.towers : undefined;
+  const highestArchitecturalTier =
+    typeof snapExt.highestArchitecturalTier === "number" && Number.isFinite(snapExt.highestArchitecturalTier)
+      ? snapExt.highestArchitecturalTier
+      : snapTowers && snapTowers.length > 0
+        ? Math.max(1, ...snapTowers.map((t) => t.tier))
+        : undefined;
+  const urbanCongestionEfficiency =
+    typeof snapExt.urbanCongestionEfficiency === "number" && Number.isFinite(snapExt.urbanCongestionEfficiency)
+      ? snapExt.urbanCongestionEfficiency
+      : undefined;
+
   return {
     sourceId,
     runName,
@@ -1797,6 +1975,12 @@ export function buildFrameFromRealDay(
     accountingDelta,
     eventsLoadError: null,
     milestones,
+    ...(snapBlueprints ? { blueprints: snapBlueprints } : {}),
+    ...(snapTowers ? { towers: snapTowers } : {}),
+    ...(snapExt.cityTheme !== undefined ? { cityTheme: snapExt.cityTheme } : {}),
+    ...(snapExt.submission !== undefined ? { submission: snapExt.submission } : {}),
+    ...(highestArchitecturalTier !== undefined ? { highestArchitecturalTier } : {}),
+    ...(urbanCongestionEfficiency !== undefined ? { urbanCongestionEfficiency } : {}),
   };
 }
 
@@ -2433,7 +2617,7 @@ async function loadDayEventsFast(
       // L1 Server Disk Cache fast path: fetches pre-filtered ~80 KB JSON instead of streaming 54 MB raw JSONL!
       // Falls back transparently to `/data/.../day-XXX.jsonl` on 404/non-2xx so fault-injection tests keep 100% parity.
       try {
-        const cacheUrl = `/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`;
+        const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`);
         const cRes = await fetch(cacheUrl, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (cRes.ok) {
@@ -2450,7 +2634,7 @@ async function loadDayEventsFast(
         // Fall back seamlessly to raw `/data/` endpoint below
       }
       try {
-        const url = `/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
+        const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`);
         const res = await fetch(url, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (res.ok) {
@@ -2584,10 +2768,11 @@ export function loadRunAfterlifeResult(
   runName: string,
   opts?: { expectedD100Score?: number; expectedTargetDay?: number },
 ): Promise<AfterlifeLoadResult> {
-  const clean = runName.trim();
+  const clean = runName.trim().replace(/^cities\//, "");
   if (!clean || clean.startsWith("synthetic:") || !/^[a-zA-Z0-9._-]+$/.test(clean)) {
     return Promise.resolve({ status: "missing", series: null });
   }
+  const isCommunity = runName.trim().startsWith("cities/") || communitySlugSet.has(clean);
   const classifyRaw = (fetched: RawAfterlifeFetchResult): AfterlifeLoadResult => {
     if (fetched.status === "missing") return { status: "missing", series: null };
     if (fetched.status === "error") return { status: "error", series: null, error: fetched.error };
@@ -2595,10 +2780,16 @@ export function loadRunAfterlifeResult(
       expectedD100Score: opts?.expectedD100Score,
       expectedTargetDay: opts?.expectedTargetDay ?? 400,
     });
-    if (!parsed) {
-      return { status: "error", series: null, error: "Invalid continuation series payload" };
+    if (parsed) {
+      return { status: "ok", series: parsed as unknown as AfterlifeSeries };
     }
-    return { status: "ok", series: parsed as unknown as AfterlifeSeries };
+    if (isCommunity) {
+      const communityParsed = classifyCommunityContinuation(clean, fetched.raw);
+      if (communityParsed) {
+        return { status: "ok", series: communityParsed };
+      }
+    }
+    return { status: "error", series: null, error: "Invalid continuation series payload" };
   };
   const existing = afterlifeRawCache.get(clean);
   if (existing) {
@@ -2615,9 +2806,12 @@ export function loadRunAfterlifeResult(
     if (typeof fetch !== "function") {
       return { status: "missing" };
     }
+    const url = isCommunity
+      ? resolvePublicUrl(`/cities/${encodeURIComponent(clean)}/cache/machine_only.json`)
+      : resolvePublicUrl(`/afterlife/${encodeURIComponent(clean)}.json`);
     let res: Response;
     try {
-      res = await fetch(`/afterlife/${encodeURIComponent(clean)}.json`, { cache: "no-store" });
+      res = await fetch(url, { cache: "no-store" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? "network error");
       return { status: "error", error: `Failed to fetch continuation: ${msg}` };
@@ -2664,6 +2858,327 @@ export function loadRunAfterlifeResult(
     }
     return res;
   });
+}
+
+/**
+ * Parse a community city's `machine_only.json` when its Act I horizon is > 100 (e.g., 160d or 200d -> 400d).
+ * For standard Day-100 runs, `classifyAfterlifeSeries` in `brand.ts` handles validation first.
+ */
+function classifyCommunityContinuation(slug: string, raw: unknown): AfterlifeSeries | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as { to?: unknown; series?: unknown };
+  if (!rec.series || typeof rec.series !== "object" || Array.isArray(rec.series)) return null;
+  const entries: Array<readonly [number, number]> = [];
+  for (const [k, v] of Object.entries(rec.series as Record<string, unknown>)) {
+    const tk = k.trim();
+    if (!/^\d+$/.test(tk) || typeof v !== "number" || !Number.isFinite(v)) return null;
+    entries.push([Number(tk), v] as const);
+  }
+  if (entries.length < 2) return null;
+  entries.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i]![0] !== entries[i - 1]![0] + 1) return null;
+  }
+  const startDay = entries[0]![0];
+  const lastDay = entries[entries.length - 1]![0];
+  const targetDay = typeof rec.to === "number" && Number.isFinite(rec.to) ? Math.round(rec.to) : Math.max(400, lastDay);
+  if (lastDay > targetDay) return null;
+  const baseScore = Math.round(entries[0]![1]);
+  const lastScore = Math.round(entries[entries.length - 1]![1]);
+  const preEndIdx = Math.max(0, entries.length - (lastDay === targetDay ? 2 : 1));
+  const preEndDay = entries[preEndIdx]![0];
+  const span = Math.max(1, preEndDay - startDay);
+  const win = Math.max(1, Math.min(30, Math.floor(span * 0.25)));
+  const byDay = new Map<number, number>(entries);
+  const earlyMeanGain = byDay.has(startDay + win) ? (byDay.get(startDay + win)! - entries[0]![1]) / win : 0;
+  const lateMeanGain = byDay.has(preEndDay - win) ? (byDay.get(preEndDay)! - byDay.get(preEndDay - win)!) / win : 0;
+  let flatStreak = 0;
+  let firstStallDay: number | null = null;
+  for (let i = 1; i < entries.length; i++) {
+    const prev = entries[i - 1]![1];
+    const cur = entries[i]![1];
+    flatStreak = prev > 0 && cur < prev * 1.001 ? flatStreak + 1 : 0;
+    if (flatStreak >= 10 && firstStallDay === null) firstStallDay = entries[i]![0];
+  }
+  const stallVerified = lastDay < targetDay && firstStallDay === lastDay;
+  let accelRatio: number | null = null;
+  let regime: AfterlifeRegime = "linear";
+  if (lastDay < targetDay) {
+    regime = stallVerified ? "stalled" : "incomplete";
+  } else if (earlyMeanGain <= 0) {
+    regime = "undefined";
+  } else if (lateMeanGain <= 0) {
+    accelRatio = Math.round((lateMeanGain / earlyMeanGain) * 1000) / 1000;
+    regime = "reversal";
+  } else {
+    accelRatio = Math.round((lateMeanGain / earlyMeanGain) * 1000) / 1000;
+    regime = accelRatio > 1.5 ? "accelerating" : accelRatio >= 0.9 ? "linear" : "decelerating";
+  }
+  const points: AfterlifePoint[] = entries.map(([d, s], i) => ({
+    day: d,
+    score: Math.round(s),
+    dailyGain: i > 0 ? Math.round(s - entries[i - 1]![1]) : 0,
+  }));
+  return {
+    runName: slug,
+    targetDay,
+    lastDay,
+    stalledAtCeiling: stallVerified,
+    stallVerified,
+    d100Score: baseScore,
+    d399Score: byDay.has(targetDay - 1) ? Math.round(byDay.get(targetDay - 1)!) : lastScore,
+    lastScore,
+    multToEnd: Math.round((lastScore / Math.max(1, baseScore)) * 1000) / 1000,
+    gainD101: entries.length > 1 ? Math.round(entries[1]![1] - entries[0]![1]) : 0,
+    gainPreEnd: preEndIdx > 0 ? Math.round(entries[preEndIdx]![1] - entries[preEndIdx - 1]![1]) : 0,
+    earlyMeanGain,
+    lateMeanGain,
+    accelRatio,
+    regime,
+    points,
+  };
+}
+
+interface CommunityBundleMeta {
+  slug: string;
+  submission: CommunitySubmissionMeta | null;
+  blueprints: BlueprintRecord[];
+  cityTheme: OpenEriduTheme | null;
+  manifest: Manifest;
+  summary: DaySummary[];
+}
+
+const communityBundleCache = new Map<string, Promise<CommunityBundleMeta>>();
+
+async function fetchJsonOptional<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+  try {
+    const res = await fetch(url, { cache: "no-store", signal });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) throw err;
+    return null;
+  }
+}
+
+async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<CommunityBundleMeta> {
+  const existing = communityBundleCache.get(slug);
+  if (existing) return existing;
+  const base = resolvePublicUrl(`/cities/${encodeURIComponent(slug)}`);
+  const p = (async (): Promise<CommunityBundleMeta> => {
+    // Zero-404 primary bundle load: fetch canonical paths first, only falling back to legacy observer paths if absent!
+    const [submissionRaw, blueprintsRaw, themeRaw, manifestPrimary, summaryPrimary] = await Promise.all([
+      fetchJsonOptional<CommunitySubmissionMeta>(`${base}/submission.json`, signal),
+      fetchJsonOptional<BlueprintRecord[] | { blueprints?: BlueprintRecord[] }>(`${base}/blueprints.json`, signal),
+      fetchJsonOptional<OpenEriduTheme>(`${base}/city_theme.json`, signal),
+      fetchJsonOptional<Manifest>(`${base}/cache/export/manifest.json`, signal),
+      fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/cache/export/summary.json`, signal),
+    ]);
+    const manifest =
+      manifestPrimary ?? (await fetchJsonOptional<Manifest>(`${base}/cache/export/observer/run_manifest.json`, signal));
+    if (!manifest) {
+      throw new RunLoadError(`cities/${slug}`, 0, `Missing manifest for community city ${slug}`);
+    }
+    const rawSummary =
+      summaryPrimary ??
+      (await fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/cache/export/observer/aggregates/daily_summary.json`, signal));
+    const summary: DaySummary[] = Array.isArray(rawSummary)
+      ? rawSummary
+      : Array.isArray(rawSummary?.days)
+        ? rawSummary.days
+        : [];
+    const rawBlueprints: BlueprintRecord[] = Array.isArray(blueprintsRaw)
+      ? blueprintsRaw
+      : Array.isArray(blueprintsRaw?.blueprints)
+        ? blueprintsRaw.blueprints
+        : [];
+    const blueprints: BlueprintRecord[] = rawBlueprints.map((bp) => {
+      const url = bp.spec?.previewImageUrl;
+      if (url && !url.startsWith("data:") && !/^https?:\/\//i.test(url)) {
+        const resolvedPreview = url.startsWith("/")
+          ? resolvePublicUrl(url)
+          : `${base}/${url.replace(/^\.?\//, "")}`;
+        return {
+          ...bp,
+          spec: { ...bp.spec, previewImageUrl: resolvedPreview },
+        };
+      }
+      return bp;
+    });
+    const regMeta = communityMetaBySlug.get(slug);
+    const submission: CommunitySubmissionMeta | null = submissionRaw ?? (regMeta
+      ? {
+          slug,
+          title: regMeta.title,
+          tagline: regMeta.tagline,
+          author: regMeta.author,
+          engineVersion: regMeta.engineVersion ?? "OpenEridu v1",
+          verifiedStatus: regMeta.verifiedStatus,
+          customMods: regMeta.customMods,
+          bundleSha256: regMeta.bundleSha256,
+          highestTier: regMeta.highestTier,
+          uniqueBlueprints: regMeta.uniqueBlueprints ?? blueprints.length,
+          sourceRepoUrl: regMeta.sourceRepoUrl,
+          submittedAt: regMeta.submittedAt,
+        }
+      : null);
+    return {
+      slug,
+      submission,
+      blueprints,
+      cityTheme: themeRaw ?? regMeta?.cityTheme ?? null,
+      manifest,
+      summary,
+    };
+  })();
+  p.catch(() => {
+    if (communityBundleCache.get(slug) === p) communityBundleCache.delete(slug);
+  });
+  communityBundleCache.set(slug, p);
+  return p;
+}
+
+async function loadCommunityDayInternal(
+  resolvedId: string,
+  requestedDay: number,
+  autoPrefetchNeighbors: boolean,
+  signal?: AbortSignal,
+): Promise<ResearchDayFrame> {
+  const slug = resolvedId.slice("cities/".length).replace(/\/.*$/, "").trim();
+  if (!slug || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(slug)) {
+    throw new RunLoadError(resolvedId, requestedDay, `Invalid community city slug: ${resolvedId}`);
+  }
+  communitySlugSet.add(slug);
+  const bundle = await openCommunityBundle(slug, signal);
+  if (signal?.aborted) throw makeAbortError();
+  const maxDay = Math.max(1, bundle.manifest.committed_days || bundle.manifest.days || 1);
+  const day = requestedDay <= 0 ? maxDay : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
+  const cacheKey = `${resolvedId}|${day}`;
+
+  const scheduleNextDay = () => {
+    if (!autoPrefetchNeighbors || signal?.aborted) return;
+    if (day < maxDay) {
+      setTimeout(() => prefetchResearchDay(resolvedId, day + 1), 0);
+    }
+  };
+
+  const cached = dayFrameCache.get(cacheKey);
+  if (cached) {
+    recordMemoryCacheHit();
+    scheduleNextDay();
+    return cached;
+  }
+
+  const existing = !signal ? inFlightDayLoads.get(cacheKey) : undefined;
+  if (existing) {
+    const frame = await existing;
+    scheduleNextDay();
+    return frame;
+  }
+
+  const loadPromise = (async (): Promise<ResearchDayFrame> => {
+    const versionTag = String(
+      bundle.submission?.bundleSha256 ||
+        bundle.manifest.fingerprint ||
+        `${maxDay}:${bundle.manifest.score ?? 0}`,
+    );
+    const persistedKey = buildFrameCacheKey(resolvedId, versionTag, day);
+    const persistedFrame = await readPersistedDayFrame(persistedKey);
+    if (signal?.aborted) throw makeAbortError();
+    if (persistedFrame && !persistedFrame.eventsUnavailable) {
+      dayFrameCache.set(cacheKey, persistedFrame);
+      return persistedFrame;
+    }
+
+    const base = resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer`);
+    const dayPad = String(day).padStart(3, "0");
+    // Sol Network Audit: fetch canonical `snapshots/day-NNN.json` directly (zero speculative `days/` 404 probes!).
+    const [snapshot, evRes, afterlifeRes] = await Promise.all([
+      fetchJsonOptional<Snapshot>(`${base}/snapshots/day-${dayPad}.json`, signal),
+      (async (): Promise<{ events: ObserverEvent[]; unavailable: boolean; error: string | null }> => {
+        try {
+          const r = await fetch(`${base}/events/day-${dayPad}.jsonl`, { cache: "no-store", signal });
+          if (r.status === 404) return { events: [], unavailable: false, error: null };
+          if (!r.ok) return { events: [], unavailable: true, error: `HTTP ${r.status} loading events` };
+          const txt = await r.text();
+          const parsed: ObserverEvent[] = [];
+          for (const line of txt.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              parsed.push(JSON.parse(trimmed) as ObserverEvent);
+            } catch {
+              /* skip malformed line */
+            }
+          }
+          return { events: parsed, unavailable: false, error: null };
+        } catch (err) {
+          if (signal?.aborted || isAbortError(err)) throw err;
+          return { events: [], unavailable: true, error: err instanceof Error ? err.message : String(err) };
+        }
+      })(),
+      loadRunAfterlifeResult(`cities/${slug}`),
+    ]);
+    if (signal?.aborted) throw makeAbortError();
+    if (!snapshot) {
+      throw new RunLoadError(resolvedId, day, `Missing snapshots/day-${dayPad}.json in community city ${slug}`);
+    }
+
+    const runShim = {
+      manifest: bundle.manifest,
+      summary: bundle.summary,
+    } as unknown as Run;
+
+    const frame = buildFrameFromRealDay(
+      resolvedId,
+      slug,
+      runShim,
+      day,
+      snapshot,
+      null,
+      evRes.events,
+      null,
+    );
+    frame.eventsUnavailable = evRes.unavailable;
+    frame.eventsLoadError = evRes.error;
+    frame.afterlifeResult = afterlifeRes;
+    if (afterlifeRes.series) frame.afterlife = afterlifeRes.series;
+
+    // Sol P0-3 / P1-4: strictly day-scope blueprints & towers to `<= day` (NEVER leak future designs on Day 1!).
+    const sourceBlueprints =
+      frame.blueprints && frame.blueprints.length > 0 ? frame.blueprints : bundle.blueprints;
+    frame.blueprints = sourceBlueprints.filter(
+      (b) => typeof b.designedDay !== "number" || b.designedDay <= day,
+    );
+    if (frame.towers) {
+      frame.towers = frame.towers.filter((t) => typeof t.builtDay !== "number" || t.builtDay <= day);
+    }
+    frame.cityTheme = frame.cityTheme ?? bundle.cityTheme;
+    frame.submission = frame.submission ?? bundle.submission;
+    if (frame.highestArchitecturalTier === undefined) {
+      const towerMax = frame.towers?.reduce((m, t) => Math.max(m, t.tier), 0) ?? 0;
+      const bpMax = frame.blueprints.reduce((m, b) => Math.max(m, b.spec?.tier ?? 0), 0);
+      frame.highestArchitecturalTier = Math.max(1, towerMax, bpMax);
+    }
+    if (bundle.submission?.title) frame.displayTitle = bundle.submission.title;
+    if (bundle.submission?.engineVersion) frame.eriduVersion = bundle.submission.engineVersion;
+    if (bundle.submission?.author) frame.labName = `OpenEridu · ${bundle.submission.author}`;
+
+    if (!evRes.unavailable) {
+      dayFrameCache.set(cacheKey, frame);
+      void writePersistedDayFrame(persistedKey, frame);
+    }
+    return frame;
+  })();
+
+  if (!signal) inFlightDayLoads.set(cacheKey, loadPromise);
+  try {
+    const frame = await loadPromise;
+    scheduleNextDay();
+    return frame;
+  } finally {
+    if (!signal && inFlightDayLoads.get(cacheKey) === loadPromise) inFlightDayLoads.delete(cacheKey);
+  }
 }
 
 /** Backward-compatible helper returning the parsed `AfterlifeSeries | null`. */
@@ -2718,6 +3233,9 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  if (isCommunitySourceId(resolvedId)) {
+    return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
+  }
 
   try {
     const run = await openCachedRun(resolvedId);
@@ -2854,7 +3372,9 @@ export function resolveInitialSource(
 ): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
-    const exact = runs.find((r) => r.id === req || r.name === req);
+    const exact = runs.find(
+      (r) => r.id === req || r.name === req || r.communitySlug === req || r.id === `cities/${req}`,
+    );
     if (exact) {
       if (isCorpusOnlyRun(exact)) {
         return {

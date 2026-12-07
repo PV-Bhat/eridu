@@ -1627,6 +1627,46 @@
   background: var(--rf-gold-soft);
   border-color: color-mix(in srgb, var(--rf-gold) 38%, transparent);
 }
+.rf-badge.is-verified {
+  color: #e6d5b2;
+  background: linear-gradient(180deg, rgba(226, 180, 102, 0.24), rgba(226, 180, 102, 0.12));
+  border-color: rgba(226, 180, 102, 0.56);
+}
+.rf-badge.is-mod {
+  color: var(--rf-terra-ink);
+  background: color-mix(in srgb, var(--rf-terra) 22%, transparent);
+  border-color: color-mix(in srgb, var(--rf-terra-hi) 52%, transparent);
+}
+[data-theme="light"] .rf-badge.is-verified,
+.rf-funnel[data-theme="light"] .rf-badge.is-verified {
+  color: #6e4a11;
+  background: rgba(165, 114, 38, 0.15);
+  border-color: rgba(165, 114, 38, 0.45);
+}
+.rf-card-tagline {
+  font: 500 11px/1.3 var(--rf-sans);
+  color: var(--rf-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-spec.is-tier {
+  color: var(--rf-amber-ink);
+  background: var(--rf-gold-soft);
+  border-color: color-mix(in srgb, var(--rf-gold) 40%, transparent);
+}
+.rf-spec.is-skyscrapers {
+  color: var(--rf-terra-ink);
+  background: color-mix(in srgb, var(--rf-terra) 14%, transparent);
+  border-color: color-mix(in srgb, var(--rf-terra-hi) 38%, transparent);
+}
+.rf-spec.is-theme {
+  color: var(--rf-ink-2);
+  border-style: dashed;
+}
+.rf-lab-pill.is-community-pill {
+  border-color: color-mix(in srgb, var(--rf-gold) 44%, var(--rf-border-2));
+}
 [data-theme="light"] .rf-badge.tag-prompt,
 .rf-funnel[data-theme="light"] .rf-badge.tag-prompt {
   color: #6d28d9;
@@ -2001,6 +2041,115 @@
 }
 .rf-row-reg .rf-d400 {
   font-size: 13.5px;
+}
+
+/* OpenEridu Submit Your City (PR) quick-guide bar */
+.rf-submit-bar {
+  flex: none;
+  border-top: 1px solid var(--rf-border);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--rf-gold) 9%, transparent), color-mix(in srgb, var(--rf-terra) 8%, transparent) 55%, transparent),
+    var(--rf-surface);
+  padding: 8px 20px 8px 24px;
+}
+.rf-submit-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rf-submit-kicker {
+  flex: none;
+  font: 800 10px/1 var(--rf-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--rf-gold);
+  background: var(--rf-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--rf-gold) 42%, transparent);
+}
+.rf-submit-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 500 12px/1.35 var(--rf-sans);
+  color: var(--rf-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-submit-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rf-terra-hi) 48%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rf-terra) 24%, transparent), color-mix(in srgb, var(--rf-terra) 12%, transparent));
+  color: var(--rf-ink);
+  font: 700 11.5px/1 var(--rf-sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rf-submit-toggle:hover,
+.rf-submit-toggle.is-on {
+  background: color-mix(in srgb, var(--rf-terra) 34%, transparent);
+  border-color: color-mix(in srgb, var(--rf-gold) 55%, transparent);
+}
+.rf-submit-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--rf-border-2);
+  animation: rf-drop-in 0.18s var(--rf-ease);
+}
+.rf-submit-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 1 680px;
+}
+.rf-submit-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--rf-card);
+  border: 1px solid var(--rf-border);
+  font: 500 11px/1.35 var(--rf-sans);
+  color: var(--rf-ink-2);
+}
+.rf-submit-steps li b {
+  font: 700 10.5px/1.1 var(--rf-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rf-gold);
+}
+.rf-submit-steps code {
+  font: 500 10.5px/1.35 var(--rf-mono);
+  color: var(--rf-ink);
+  word-break: break-word;
+}
+.rf-submit-actions {
+  flex: none;
+}
+@media (max-width: 900px) {
+  .rf-submit-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rf-submit-copy {
+    display: none;
+  }
 }
 
 /* Narrow layouts */

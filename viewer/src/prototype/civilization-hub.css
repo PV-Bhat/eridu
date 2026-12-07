@@ -652,12 +652,22 @@
   margin-top: -2px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(10, 11, 15, 0.72);
-  border: 1px solid rgba(255, 236, 200, 0.14);
+  background: rgba(16, 12, 10, 0.78);
+  border: 1px solid rgba(255, 236, 200, 0.16);
   font: 700 9.5px/1.2 var(--cs-font);
   letter-spacing: 0.02em;
   color: #f4ede1;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.eridu-parade-seat {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 8.5px;
+  color: #e2b466;
+  opacity: 0.92;
 }
 .eridu-parade-pawn.is-selected .eridu-parade-name {
   border-color: rgba(240, 201, 122, 0.6);

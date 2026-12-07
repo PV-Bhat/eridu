@@ -36,6 +36,7 @@ import type {
   MachineEraVisualState,
   ObservatoryState,
   ObservatoryTelemetry,
+  OpenEriduTheme,
   ProjectedLabel,
   RenderDistancePreset,
   ResearchDayFrame,
@@ -61,7 +62,7 @@ export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
   focusSeat(seat: string): void;
-  setCameraPreset(preset: ZoomTier | "hero" | "street_close" | "river_bridge"): void;
+  setCameraPreset(preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline"): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
   setPausedRender(paused: boolean): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
@@ -408,10 +409,15 @@ export function mountObservatoryScene(
     let sunZ = 135 + sunsetBell * 28;
     if (!machineEraState.active && (state.view === "city" || state.splitCompare)) {
       // Act I: Studio atmosphere preset drives sun elevation (golden hour = low sculptural sun & long crisp shadows!)
-      const off = atmospherePalette(atmospherePreset).sunOffset;
+      const off = atmospherePalette(effectiveAtmospherePreset()).sunOffset;
       sunX = off[0];
       sunY = off[1];
       sunZ = off[2];
+    }
+    // Keep directional sun cleanly elevated above tall OpenEridu skyscrapers so upper spires cast full shadow ribbons!
+    const skyline = arch.getSkylineBounds();
+    if (skyline.maxHeight > 18) {
+      sunY = Math.max(sunY, skyline.maxHeight * 2.1 + 92);
     }
     lighting.sunLight.position.set(target.x + sunX, sunY, target.z + sunZ);
     lighting.sunLight.target.position.set(target.x, 0, target.z);
@@ -462,7 +468,9 @@ export function mountObservatoryScene(
       lastShadowTarget.copy(target);
       lastShadowDist = dist;
       syncSunPositionForTarget();
-      lighting.setShadowExtent(clamp(dist * 0.92 * shadowCoverageScale, 85, 520 * shadowCoverageScale));
+      const skyline = arch.getSkylineBounds();
+      const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
+      lighting.setShadowExtent(clamp((dist * 0.92 + tallPad) * shadowCoverageScale, 85, 680 * shadowCoverageScale));
       shadowDirty = true;
     }
 
@@ -479,7 +487,10 @@ export function mountObservatoryScene(
     aqueductVisDirty = true;
   }
 
-  function applyCameraPreset(preset: ZoomTier | "hero" | "street_close" | "river_bridge", immediate = false) {
+  function applyCameraPreset(
+    preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline",
+    immediate = false,
+  ) {
     const outer = graph?.outerRadius ?? 210;
     if (preset === "street" || preset === "street_close") {
       const focusNode = state.selectedSeat && graph?.byId.has(state.selectedSeat)
@@ -490,6 +501,27 @@ export function mountObservatoryScene(
       desiredDist = preset === "street_close" ? 62 : 90;
       desiredPitch = 0.44;
       desiredYaw = 0.54;
+    } else if (preset === "skyline") {
+      // Unclipped heroic skyline framing centered on exact geometric midpoint of all placed skyscrapers,
+      // computing perspective frustum distance from BOTH horizontal `spanRadius` AND vertical `crownClearH`
+      // so ZERO towers clip left, right, or top at 1440×900 or 1280×720 on Ziggurat Metro & Crimson Basalt!
+      const skyline = arch.getSkylineBounds();
+      const cn = graph?.nodes[0];
+      const cx = skyline.towerCount > 0 ? skyline.centerX : (cn ? cn.x * 0.4 : 0);
+      const cz = skyline.towerCount > 0 ? skyline.centerZ : (cn ? cn.z * 0.4 : 0);
+      const crownClearH = Math.max(28, skyline.maxHeight * 1.24);
+      const focusY = Math.max(MIN_TARGET_Y, Math.min(46, crownClearH * 0.36));
+      const vFovRad = (camera.fov * Math.PI) / 180;
+      const aspect = Math.max(1.2, camera.aspect || 16 / 9);
+      const hFovHalf = Math.atan(Math.tan(vFovRad * 0.5) * aspect);
+      const effectiveSpan = Math.max(26, skyline.spanRadius);
+      const distForWidth = (effectiveSpan * 1.34) / Math.max(0.35, Math.sin(hFovHalf));
+      const distForHeight =
+        (crownClearH * 0.68) / Math.max(0.28, Math.tan(vFovRad * 0.5)) + effectiveSpan * 0.42;
+      desiredTarget.set(cx, focusY, cz);
+      desiredDist = clamp(Math.max(155, distForWidth, distForHeight), 155, 480);
+      desiredPitch = 0.25;
+      desiredYaw = 0.64;
     } else if (preset === "river_bridge") {
       const b = graph?.bridges[0];
       desiredTarget.set(b ? b.x : -22, MIN_TARGET_Y, b ? b.z : 6);
@@ -1143,32 +1175,32 @@ export function mountObservatoryScene(
 
   const _splitSize = new Vector2();
   const _daySunCol = new Color(0xfff1d6);
-  const _midDuskSunCol = new Color(0xffa042);   // D250 (Opus P1-1): rich golden-amber Mediterranean sunset sun!
-  const _deepDuskSunCol = new Color(0x76b8ff);  // D400: crisp high-contrast moonlit sapphire-indigo night (`meanB - meanR >= 44`)!
-  const _twilightSunCol = new Color(0x789cc9);  // Stalled: muted steel twilight
-  const _decelSunCol = new Color(0xf0a65c);     // Decelerating (Opus P2-1): warm copper-ochre steady dusk!
+  const _midDuskSunCol = new Color(0xffa44c);   // Warm late-afternoon golden-amber sunset sun
+  const _deepDuskSunCol = new Color(0xf6ab5c);  // Warm Kiln-Obsidian Ember Twilight: rich copper-amber sun rim
+  const _twilightSunCol = new Color(0xa3978e);  // Stalled: muted volcanic ash-stone twilight
+  const _decelSunCol = new Color(0xe8a05a);     // Decelerating: warm copper-ochre steady dusk
   const _dayFillCol = new Color(0x7aa4d6);
-  const _midDuskFillCol = new Color(0xea8b52);  // D250: warm rose-apricot sunset fill (NO blue cancellation -> R-B >= 36, R >= G + 2!)
-  const _deepDuskFillCol = new Color(0x4c8dff); // Crisp moonlit sapphire fill at D400
-  const _decelFillCol = new Color(0xbc825e);    // Decelerating: warm bronze-copper shadow fill
-  const _dayFogCol = new Color(0xedd9be);       // Warm golden-apricot Mediterranean atmospheric mist!
-  const _midDuskFogCol = new Color(0xf0a464);   // Warm golden-apricot sunset horizon mist at D250
-  const _deepDuskFogCol = new Color(0x162d61);  // Deep crisp sapphire-indigo twilight mist at D400!
-  const _twilightFogCol = new Color(0x566c96);
-  const _decelFogCol = new Color(0xc79874);     // Decelerating: warm dusty copper haze
+  const _midDuskFillCol = new Color(0xe88f56);  // Warm apricot-terracotta sunset shadow bounce
+  const _deepDuskFillCol = new Color(0x9e6748); // Rich smoked umber-terracotta fill bounce (zero cold slate/navy!)
+  const _decelFillCol = new Color(0xb87e5a);    // Warm bronze-copper shadow fill
+  const _dayFogCol = new Color(0xedd9be);       // Warm golden-apricot Mediterranean atmospheric mist
+  const _midDuskFogCol = new Color(0xe6a168);   // Warm golden-apricot sunset horizon mist
+  const _deepDuskFogCol = new Color(0x34241c);  // Rich smoked umber-terracotta evening mist
+  const _twilightFogCol = new Color(0x4e484a);
+  const _decelFogCol = new Color(0xc49572);     // Warm dusty copper haze
   const _dayZenith = new Color(0x3b72b5);
-  const _midDuskZenith = new Color(0x304580);   // Deep golden-hour evening cobalt zenith at D250
-  const _deepDuskZenith = new Color(0x071232);  // Deep moonlit sapphire night sky at D400
-  const _twilightZenith = new Color(0x14203e);
-  const _decelZenith = new Color(0x2c3c66);
-  const _dayHorizon = new Color(0xf2d2ad);      // Warm golden-apricot mountain horizon mist!
-  const _midDuskHorizon = new Color(0xff9044);  // Vivid coral-gold Mediterranean sunset horizon at D250
-  const _deepDuskHorizon = new Color(0x3159a8); // Cool sapphire-indigo moonlit horizon at D400
-  const _twilightHorizon = new Color(0x637a9e);
-  const _decelHorizon = new Color(0xdca06d);
+  const _midDuskZenith = new Color(0x3a3248);   // Warm plum-slate evening twilight zenith
+  const _deepDuskZenith = new Color(0x211819);  // Warm smoked obsidian-umber twilight sky
+  const _twilightZenith = new Color(0x211e24);
+  const _decelZenith = new Color(0x322b36);
+  const _dayHorizon = new Color(0xf2d2ad);      // Warm golden-apricot mountain horizon mist
+  const _midDuskHorizon = new Color(0xf29048);  // Vivid copper-gold Mediterranean sunset horizon
+  const _deepDuskHorizon = new Color(0xa85d32); // Luminous kiln-amber copper horizon band
+  const _twilightHorizon = new Color(0x6e6562);
+  const _decelHorizon = new Color(0xd69a68);
   const _daySunHalo = new Color(0xfff1d6);
-  const _midDuskSunHalo = new Color(0xffc862);
-  const _deepDuskSunHalo = new Color(0x8cc0ff);
+  const _midDuskSunHalo = new Color(0xffc666);
+  const _deepDuskSunHalo = new Color(0xf7b262);
   const _tmpCol = new Color();
 
   // Locate sky-dome ShaderMaterial & HemisphereLight cleanly once from scene children for zero-alloc Act II twilight transitions!
@@ -1188,20 +1220,36 @@ export function mountObservatoryScene(
     }
   }
   const _dayHemiSky = new Color(0x9bc4f0);
-  const _midDuskHemiSky = new Color(0xffc486);   // D250: warm peach-gold sunset sky bounce (zero olive cast, unmistakable golden hour!)
-  const _deepDuskHemiSky = new Color(0x3b78f8); // Crisp high-contrast sapphire twilight sky fill!
-  const _twilightHemiSky = new Color(0x5573a8);
-  const _decelHemiSky = new Color(0xe4b282);
+  const _midDuskHemiSky = new Color(0xf6be84);   // Warm peach-gold sunset sky bounce
+  const _deepDuskHemiSky = new Color(0x8a5c44);  // Warm smoked umber-terracotta dusk sky bounce
+  const _twilightHemiSky = new Color(0x6b6362);
+  const _decelHemiSky = new Color(0xe0ae7e);
   const _dayHemiGround = new Color(0x6b7c4a);
-  const _midDuskHemiGround = new Color(0x7c462c); // Warm terracotta sunset ground bounce at D250
-  const _deepDuskHemiGround = new Color(0x122652); // Deep moonlit indigo ground bounce at D400 -> glowing plazas & emerald conduits pop!
+  const _midDuskHemiGround = new Color(0x7c462c); // Warm terracotta sunset ground bounce
+  const _deepDuskHemiGround = new Color(0x362218); // Warm kiln-basalt earth bounce so glowing towers & furnace strips pop!
   const _decelHemiGround = new Color(0x684832);
+
+  // OpenEridu declarative custom city theme state + clean restore baseline
+  let activeCityTheme: OpenEriduTheme | null = null;
+  const defaultWaterColorHex = mats.riverWaterMat.color.getHex();
+  const parseSafeHexColor = (hex?: string): number | null => {
+    if (typeof hex !== "string") return null;
+    const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
+    return m ? parseInt(m[1]!, 16) : null;
+  };
+  const effectiveAtmospherePreset = (): AtmospherePreset => {
+    const mood = activeCityTheme?.mood;
+    if (mood === "kiln_twilight" || mood === "lapis_dawn") return "cyber_dusk";
+    if (mood === "desert_noon") return "mediterranean";
+    if (mood === "golden_hour") return "golden_hour";
+    return atmospherePreset;
+  };
 
   function applyMachineEraLighting() {
     if (state.view !== "city" && !state.splitCompare) return;
     if (!machineEraState.active) {
-      // Act I: Studio atmosphere preset (`golden_hour` default | `mediterranean` | `cyber_dusk`) — base `_day*` palette is preset-driven.
-      const pal = atmospherePalette(atmospherePreset);
+      // Act I: Studio atmosphere preset (or validated OpenEridu city theme) — base `_day*` palette is preset-driven.
+      const pal = atmospherePalette(effectiveAtmospherePreset());
       lighting.sunLight.color.copy(_daySunCol);
       lighting.sunLight.intensity = pal.sunIntensity;
       lighting.fillLight.color.copy(_dayFillCol);
@@ -1301,10 +1349,9 @@ export function mountObservatoryScene(
       machineCartSpeedMult = 0.85;
       machineAnimSpeedMult = 0.85;
     } else {
-      // Distinct 3-stage Act II atmosphere (Round 36 Grand Finale):
-      //   Act I (D100): Bright sunlit Mediterranean midday (exposure 1.00)
-      //   p = 0.0 -> 0.5 (D101 -> D250): Unmistakable Rich Golden-Hour Sunset + uEraWarmth far-field grade (ZERO olive!)
-      //   p = 0.5 -> 1.0 (D250 -> D400): GENUINE Cities: Skylines After Dark Night (sun 0.85, fill 0.42, hemi 0.52, exp 0.78, bloom 0.04, uEraNight 1.0 -> d400MeanLuma <= 0.74 * d100!)
+      // Cohesive 3-stage Act II Warm Kiln-Obsidian Ember Twilight:
+      //   p = 0.0 -> 0.5 (D101 -> D250): Rich Golden-Hour Sunset over the compounding city
+      //   p = 0.5 -> 1.0 (D250 -> D400): Warm Kiln-Obsidian Ember Twilight with glowing copper-amber rim & hearth warmth (ZERO cold navy wash!)
       const stage1 = clamp(p * 2.0, 0, 1);
       const stage2 = clamp((p - 0.5) * 2.0, 0, 1);
       const mult = Math.max(
@@ -1318,16 +1365,16 @@ export function mountObservatoryScene(
       };
       lerp3(_tmpCol, _daySunCol, _midDuskSunCol, _deepDuskSunCol);
       lighting.sunLight.color.copy(_tmpCol);
-      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.25 * stage1 : 2.80 - 1.95 * stage2;
+      lighting.sunLight.intensity = p <= 0.5 ? 3.05 - 0.35 * stage1 : 2.70 - 1.05 * stage2;
       lerp3(lighting.fillLight.color, _dayFillCol, _midDuskFillCol, _deepDuskFillCol);
-      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.14 * stage1 : 0.62 - 0.20 * stage2;
-      renderer.toneMappingExposure = p <= 0.5 ? 1.00 : 1.00 - 0.22 * stage2;
-      // Crisp restrained bloom (0.04 at D400 -> zero frost/softened detail; conduits & rings pop cleanly!)
-      lighting.setBloomStrength(p <= 0.5 ? 0.03 + 0.02 * stage1 : 0.05 - 0.01 * stage2);
+      lighting.fillLight.intensity = p <= 0.5 ? 0.48 + 0.14 * stage1 : 0.62 - 0.08 * stage2;
+      renderer.toneMappingExposure = p <= 0.5 ? 1.02 - 0.02 * stage1 : 1.00 - 0.08 * stage2;
+      // Restrained warm ember bloom so bronze crowns, furnace windows & terracotta conduits glow crisply without frost
+      lighting.setBloomStrength(p <= 0.5 ? 0.03 + 0.02 * stage1 : 0.05 + 0.015 * stage2);
       if (scene.fog && "color" in scene.fog) {
         lerp3((scene.fog as { color: Color }).color, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00030 * stage2;
+          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00024 * stage2;
         }
       }
       if (skyUniforms) {
@@ -1341,10 +1388,10 @@ export function mountObservatoryScene(
       if (sceneHemiLight) {
         lerp3(sceneHemiLight.color, _dayHemiSky, _midDuskHemiSky, _deepDuskHemiSky);
         lerp3(sceneHemiLight.groundColor, _dayHemiGround, _midDuskHemiGround, _deepDuskHemiGround);
-        sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.22 * stage1 : 0.86 - 0.34 * stage2;
+        sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.20 * stage1 : 0.84 - 0.14 * stage2;
       }
-      const warmthFactor = p <= 0.5 ? 0.35 + 0.65 * stage1 : 1.0 - stage2;
-      const nightFactor = p <= 0.5 ? 0.0 : stage2;
+      const warmthFactor = p <= 0.5 ? 0.38 + 0.54 * stage1 : 0.92 - 0.16 * stage2;
+      const nightFactor = p <= 0.5 ? 0.0 : stage2 * 0.44;
       setTerrainEraUniforms(warmthFactor, nightFactor, 0, 0);
       // Kinetic escalation driven by live scoreMultiplier + progress + gainRatio!
       machineCartSpeedMult = clamp(1.18 + 0.45 * p + 0.55 * multT + gainBoost * 0.45, 1.15, 2.45);
@@ -1354,9 +1401,10 @@ export function mountObservatoryScene(
     syncFogDistance();
   }
 
-  /** Copies the Studio atmosphere preset into the shared `_day*` base palette (Act I look + Act II blend origin). */
+  /** Copies the active Studio atmosphere preset (plus optional validated OpenEridu city theme) into the shared `_day*` base palette. */
   function applyAtmospherePaletteBase() {
-    const pal = atmospherePalette(atmospherePreset);
+    const effPreset = effectiveAtmospherePreset();
+    const pal = atmospherePalette(effPreset);
     _daySunCol.setHex(pal.sunColor);
     _dayFillCol.setHex(pal.fillColor);
     _dayFogCol.setHex(pal.fogColor);
@@ -1365,8 +1413,52 @@ export function mountObservatoryScene(
     _daySunHalo.setHex(pal.sunHalo);
     _dayHemiSky.setHex(pal.hemiSky);
     _dayHemiGround.setHex(pal.hemiGround);
-    mats.setAtmosphere?.(atmospherePreset);
-    living.setAtmosphere(atmospherePreset);
+
+    if (activeCityTheme) {
+      const skyTop = parseSafeHexColor(activeCityTheme.skyTopHex);
+      const skyHorizon = parseSafeHexColor(activeCityTheme.skyHorizonHex);
+      const fogCol = parseSafeHexColor(activeCityTheme.fogHex);
+      const sunCol = parseSafeHexColor(activeCityTheme.sunHex);
+      const ambCol = parseSafeHexColor(activeCityTheme.ambientHex);
+      const accCol = parseSafeHexColor(activeCityTheme.accentHex);
+      const waterCol = parseSafeHexColor(activeCityTheme.waterHex);
+      if (skyTop !== null) _dayZenith.setHex(skyTop);
+      if (skyHorizon !== null) _dayHorizon.setHex(skyHorizon);
+      if (fogCol !== null) _dayFogCol.setHex(fogCol);
+      if (sunCol !== null) _daySunCol.setHex(sunCol);
+      if (accCol !== null || sunCol !== null) _daySunHalo.setHex(accCol ?? sunCol!);
+      if (ambCol !== null) {
+        _dayHemiSky.setHex(ambCol);
+        _dayFillCol.setHex(ambCol);
+      }
+      mats.riverWaterMat.color.setHex(waterCol !== null ? waterCol : defaultWaterColorHex);
+    } else {
+      mats.riverWaterMat.color.setHex(defaultWaterColorHex);
+    }
+
+    mats.setAtmosphere?.(effPreset);
+    living.setAtmosphere(effPreset);
+  }
+
+  function applyCityThemeOverride(theme: OpenEriduTheme | null | undefined) {
+    const next = theme ?? null;
+    const prevKey = activeCityTheme
+      ? `${activeCityTheme.id}|${activeCityTheme.mood ?? ""}|${activeCityTheme.skyTopHex ?? ""}|${activeCityTheme.skyHorizonHex ?? ""}|${activeCityTheme.fogHex ?? ""}|${activeCityTheme.sunHex ?? ""}|${activeCityTheme.waterHex ?? ""}`
+      : "";
+    const nextKey = next
+      ? `${next.id}|${next.mood ?? ""}|${next.skyTopHex ?? ""}|${next.skyHorizonHex ?? ""}|${next.fogHex ?? ""}|${next.sunHex ?? ""}|${next.waterHex ?? ""}`
+      : "";
+    if (prevKey === nextKey) return;
+    activeCityTheme = next;
+    applyAtmospherePaletteBase();
+    if (state.view === "city" || state.splitCompare) {
+      lighting.setInfoViewLighting("city");
+      applyMachineEraLighting();
+    }
+    syncLivingCityView();
+    lastSunElevKey = -1;
+    syncSunPositionForTarget();
+    shadowDirty = true;
   }
 
   function applyAtmospherePreset(preset: AtmospherePreset) {
@@ -1393,7 +1485,9 @@ export function mountObservatoryScene(
     arch.setRenderDistanceMultiplier(renderDistMult);
     living.setDrawDistanceMultiplier(renderDistMult);
     // Camera far plane (sky dome radius 3200 ALWAYS stays strictly inside!) + aerial-perspective haze + shadow frustum coverage.
-    const nextFar = clamp(4800 * renderDistMult, 4200, 9600);
+    const skyline = arch.getSkylineBounds();
+    const minTallFar = skyline.maxHeight > 18 ? 5600 : 4200;
+    const nextFar = clamp(4800 * renderDistMult, minTallFar, 9600);
     if (Math.abs(camera.far - nextFar) > 1) {
       camera.far = nextFar;
       camera.updateProjectionMatrix();
@@ -1769,6 +1863,18 @@ export function mountObservatoryScene(
     });
     const rebuiltStructure = arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
     arch.setSelectedBuilding(state.selectedBuilding ?? null);
+    applyCityThemeOverride(nextFrame.cityTheme);
+    const skyline = arch.getSkylineBounds();
+    if (skyline.maxHeight > 18) {
+      const neededFar = clamp(Math.max(camera.far, 5600), 5600, 9600);
+      if (Math.abs(camera.far - neededFar) > 1) {
+        camera.far = neededFar;
+        camera.updateProjectionMatrix();
+      }
+      lastShadowDist = -1;
+      syncSunPositionForTarget();
+      shadowDirty = true;
+    }
     motion.setHoveredHex(null, null);
     motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
@@ -1992,7 +2098,7 @@ export function mountObservatoryScene(
     getTelemetry: () => currentTelemetry(),
     getRuns: () => callbacks.getRuns?.() ?? [],
     focusSeat: (seat: string) => focusSeat(seat),
-    setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge") => applyCameraPreset(preset, true),
+    setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline") => applyCameraPreset(preset, true),
     setCameraPose: (pos: [number, number, number], tgt: [number, number, number]) => setCameraPose(pos, tgt),
     setPausedRender,
     captureDataUrl,

@@ -62,6 +62,7 @@ from openeridu.blueprint import (  # noqa: E402
     canonical_blueprint_hash,
     validate_blueprint,
 )
+from openeridu import economy as _economy_mod  # noqa: E402
 from openeridu.economy import (  # noqa: E402
     CANONICAL_RULES_SHA256,
     compute_rules_sha256,
@@ -614,6 +615,21 @@ def _verify_compute_ledger(
                 ad = ev["authorDeltaCompute"]
                 if not (_is_finite(bd) and _is_finite(ad)) or abs(float(bd) + float(ad)) > 1e-6:
                     errors.append(f"ledgerEvents[{idx}]: non-zero-sum peer compute transfer ({bd} + {ad} != 0)")
+        elif kind == "peer_funding":
+            donor = str(ev.get("donorSeat") or ev.get("fromSeat") or "")
+            recipient = str(ev.get("recipientSeat") or ev.get("toSeat") or "")
+            amt = ev.get("amount", ev.get("computeTransferred"))
+            if donor not in seat_set or recipient not in seat_set:
+                errors.append(f"ledgerEvents[{idx}]: peer_funding references unknown seat ({donor!r} -> {recipient!r})")
+            if donor == recipient:
+                errors.append(f"ledgerEvents[{idx}]: self peer_funding is forbidden ({donor!r})")
+            if not _is_finite(amt) or float(amt) <= 0:
+                errors.append(f"ledgerEvents[{idx}]: peer_funding must have positive finite amount (got {amt!r})")
+            if "donorDeltaCompute" in ev and "recipientDeltaCompute" in ev:
+                dd = ev["donorDeltaCompute"]
+                rd = ev["recipientDeltaCompute"]
+                if not (_is_finite(dd) and _is_finite(rd)) or abs(float(dd) + float(rd)) > 1e-6:
+                    errors.append(f"ledgerEvents[{idx}]: non-zero-sum peer_funding ({dd} + {rd} != 0)")
         else:
             errors.append(f"{src_name}.events[{idx}]: disallowed/unknown ledger event kind {kind!r}")
 
@@ -813,6 +829,34 @@ def _extract_landmark_records(towers: Any) -> list[tuple[int, str, str, int, boo
         records.append((built_day, seat_id, bp_id, tier, adopted, originator))
     records.sort()
     return records
+
+
+def _extract_blueprint_attributions(
+    bp_records: Any,
+) -> list[tuple[str, str, tuple[str, ...], int, tuple[str, ...], int, float, float]]:
+    """Extract canonical sorted attribution tuples from blueprints.json records for deterministic replay parity."""
+    out: list[tuple[str, str, tuple[str, ...], int, tuple[str, ...], int, float, float]] = []
+    if not isinstance(bp_records, list):
+        return out
+    for rec in bp_records:
+        if not isinstance(rec, dict) or not isinstance(rec.get("spec"), dict):
+            continue
+        spec = rec["spec"]
+        bp_id = str(spec.get("id") or "")
+        originator = str(rec.get("originatorSeatId") or rec.get("authorSeat") or "")
+        adopted_raw = rec.get("adoptedBySeats")
+        adopted_by = tuple(sorted(str(s) for s in adopted_raw)) if isinstance(adopted_raw, list) else ()
+        adoption_cnt = _safe_int(rec.get("adoptionCount"))
+        if adoption_cnt is None:
+            adoption_cnt = len(adopted_by)
+        lic_raw = rec.get("licensees")
+        licensees = tuple(sorted(str(s) for s in lic_raw)) if isinstance(lic_raw, list) else ()
+        tier = _safe_int(spec.get("tier")) or 0
+        height = round(float(rec.get("totalHeightMeters") or 0.0), 1)
+        spent = round(float(rec.get("computeSpent") or 0.0), 2)
+        out.append((bp_id, originator, adopted_by, adoption_cnt, licensees, tier, height, spent))
+    out.sort()
+    return out
 
 
 def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> VerificationReport:
@@ -1019,6 +1063,17 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
                 f"self_reported rules_sha256 mismatch: got {rules_sha!r}, expected {expected_rules}"
             )
     report.verified_status = vstatus if vstatus in VALID_VERIFIED_STATUSES else "unverified"
+
+    # Verify declarative modSpecs against resolve_custom_mod_specs(customMods) when available!
+    resolve_mods_fn = getattr(_economy_mod, "resolve_custom_mod_specs", None)
+    if callable(resolve_mods_fn):
+        expected_mod_specs = resolve_mods_fn(custom_mods)
+        for src_name, src_doc in (("submission.json", sub), ("manifest.json", manifest)):
+            if "modSpecs" in src_doc:
+                if src_doc["modSpecs"] != expected_mod_specs:
+                    errors.append(
+                        f"{src_name}.modSpecs mismatch against resolve_custom_mod_specs(customMods)"
+                    )
 
     seats = manifest.get("seats")
     if not isinstance(seats, list) or not seats or not all(isinstance(s, str) for s in seats):
@@ -1379,15 +1434,45 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
                             )
                             break
 
-                    # (c) Every certified blueprint's ID & canonical hash
+                    # (c) Every certified blueprint's ID & canonical hash + full blueprints.json attribution parity
                     rep_bp_ids = sorted(_extract_bp_identity(rec) for rec in (replay.get("blueprints") or []))
                     if sorted(bundle_bp_identities) != rep_bp_ids:
                         errors.append(
                             f"Independent replay certified blueprint set/hash mismatch: "
                             f"bundle={len(bundle_bp_identities)} vs replay={len(rep_bp_ids)}"
                         )
+                    bundle_bp_attrs = _extract_blueprint_attributions(bp_list)
+                    rep_bp_attrs = _extract_blueprint_attributions(replay.get("blueprints"))
+                    if bundle_bp_attrs != rep_bp_attrs:
+                        diff_bp = f"bundle={len(bundle_bp_attrs)} vs replay={len(rep_bp_attrs)}"
+                        for idx_b in range(min(len(bundle_bp_attrs), len(rep_bp_attrs))):
+                            if bundle_bp_attrs[idx_b] != rep_bp_attrs[idx_b]:
+                                diff_bp = (
+                                    f"first diff at {bundle_bp_attrs[idx_b][0]!r}: "
+                                    f"bundle={bundle_bp_attrs[idx_b]} vs replay={rep_bp_attrs[idx_b]}"
+                                )
+                                break
+                        errors.append(
+                            f"Independent replay blueprints.json attribution mismatch ({diff_bp})"
+                        )
 
-                    # (c2) Record-level landmark adoption & originator parity + derived adoptionRate
+                    # (c2) Full daily (1..days) landmark provenance & final-day adoption/originator parity
+                    for d in range(1, days_count + 1):
+                        b_day_lm = _extract_landmark_records((snapshots_by_day.get(d) or {}).get("towers"))
+                        r_day_lm = _extract_landmark_records((rep_snaps.get(d) or {}).get("towers"))
+                        if b_day_lm != r_day_lm:
+                            diff_day = f"bundle={len(b_day_lm)} vs replay={len(r_day_lm)}"
+                            for idx_dl in range(min(len(b_day_lm), len(r_day_lm))):
+                                if b_day_lm[idx_dl] != r_day_lm[idx_dl]:
+                                    diff_day = (
+                                        f"first diff at index {idx_dl}: bundle={b_day_lm[idx_dl]} "
+                                        f"vs replay={r_day_lm[idx_dl]}"
+                                    )
+                                    break
+                            errors.append(
+                                f"Independent replay daily landmark provenance mismatch at day {d} ({diff_day})"
+                            )
+                            break
                     bundle_landmarks = _extract_landmark_records(final_towers_list)
                     rep_landmarks = _extract_landmark_records(replay.get("towers"))
                     if bundle_landmarks != rep_landmarks:
@@ -1469,13 +1554,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-replay", action="store_true", help="Skip deterministic reference replay (debug only)")
     args = ap.parse_args(argv)
 
-    targets: list[Path] = []
+    raw_targets: list[Path] = []
     if args.all:
         sub_root = REPO_ROOT / "submissions"
         if sub_root.is_dir():
-            targets.extend(sorted(p for p in sub_root.iterdir() if p.is_dir() and not p.name.startswith(".")))
+            raw_targets.extend(sorted(p for p in sub_root.iterdir() if p.is_dir() and not p.name.startswith(".")))
     for p in args.paths:
-        targets.append(Path(p))
+        raw_targets.append(Path(p))
+
+    # Deduplicate resolved paths so `--all` + explicit duplicate path never double-verifies the same dir
+    seen_paths: set[Path] = set()
+    targets: list[Path] = []
+    for t in raw_targets:
+        rt = t.resolve()
+        if rt not in seen_paths:
+            seen_paths.add(rt)
+            targets.append(t)
 
     if not targets:
         if args.as_json:

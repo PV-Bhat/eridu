@@ -534,6 +534,7 @@ export interface CommunityRegistryEntry {
   engineVersion?: string;
   verifiedStatus: "verified_vanilla" | "verified_custom_mod" | "self_reported";
   customMods?: string[];
+  modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
   bundleSha256?: string;
   highestTier?: number;
   uniqueBlueprints?: number;
@@ -622,6 +623,7 @@ export function hydrateCommunityCities(
             ? "self_reported"
             : "verified_vanilla",
       customMods: Array.isArray(c.customMods) ? c.customMods : [],
+      ...(c.modSpecs && typeof c.modSpecs === "object" ? { modSpecs: c.modSpecs } : {}),
       highestTier: typeof c.highestTier === "number" ? c.highestTier : undefined,
       uniqueBlueprints: typeof c.uniqueBlueprints === "number" ? c.uniqueBlueprints : undefined,
       cityThemeName: c.cityThemeName ?? c.cityTheme?.name,
@@ -3038,6 +3040,52 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
   return p;
 }
 
+/**
+ * Strictly day-scope blueprint origination, cultural adoption & built counts to the landmarks
+ * actually standing on `day` (SOL P1-2: historical days NEVER display future end-of-run adoptions!).
+ */
+export function scopeBlueprintsToDay(
+  sourceBlueprints: readonly BlueprintRecord[],
+  towers: readonly CityTowerPlacement[] | undefined,
+  day: number,
+): BlueprintRecord[] {
+  const standingTowers = (towers ?? []).filter(
+    (t) => typeof t.builtDay !== "number" || t.builtDay <= day,
+  );
+  return sourceBlueprints
+    .filter((b) => typeof b.designedDay !== "number" || b.designedDay <= day)
+    .map((bp) => {
+      const bpId = bp.spec?.id;
+      const originator = bp.originatorSeatId ?? bp.authorSeat;
+      const matchingTowers = bpId
+        ? standingTowers.filter((t) => t.blueprintId === bpId)
+        : [];
+      const adoptedSet = new Set<string>();
+      for (const t of matchingTowers) {
+        const ext = t as CityTowerPlacement & {
+          seatId?: string;
+          adopted?: boolean;
+          originatorSeatId?: string;
+        };
+        const seat = ext.ownerSeat ?? ext.seatId ?? "";
+        if (!seat) continue;
+        const orig = ext.originatorSeatId ?? ext.authorSeat ?? originator;
+        if (ext.adopted === true || (orig && seat !== orig)) {
+          adoptedSet.add(seat);
+        }
+      }
+      const adoptedBySeats = [...adoptedSet];
+      return {
+        ...bp,
+        originatorSeatId: originator,
+        adoptedBySeats,
+        licensees: adoptedBySeats,
+        adoptionCount: adoptedBySeats.length,
+        builtCount: matchingTowers.length,
+      };
+    });
+}
+
 async function loadCommunityDayInternal(
   resolvedId: string,
   requestedDay: number,
@@ -3144,15 +3192,13 @@ async function loadCommunityDayInternal(
     frame.afterlifeResult = afterlifeRes;
     if (afterlifeRes.series) frame.afterlife = afterlifeRes.series;
 
-    // Sol P0-3 / P1-4: strictly day-scope blueprints & towers to `<= day` (NEVER leak future designs on Day 1!).
-    const sourceBlueprints =
-      frame.blueprints && frame.blueprints.length > 0 ? frame.blueprints : bundle.blueprints;
-    frame.blueprints = sourceBlueprints.filter(
-      (b) => typeof b.designedDay !== "number" || b.designedDay <= day,
-    );
+    // Sol P0-3 / P1-2: strictly day-scope blueprints, towers, adoptions & built counts to `<= day` (NEVER leak future adoptions on Day 30!).
     if (frame.towers) {
       frame.towers = frame.towers.filter((t) => typeof t.builtDay !== "number" || t.builtDay <= day);
     }
+    const sourceBlueprints =
+      frame.blueprints && frame.blueprints.length > 0 ? frame.blueprints : bundle.blueprints;
+    frame.blueprints = scopeBlueprintsToDay(sourceBlueprints, frame.towers, day);
     frame.cityTheme = frame.cityTheme ?? bundle.cityTheme;
     frame.submission = frame.submission ?? bundle.submission;
     if (frame.highestArchitecturalTier === undefined) {

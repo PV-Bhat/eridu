@@ -819,8 +819,32 @@ export function BlueprintStudioModal({
   );
 
   const activeOriginator = activeRecord.originatorSeatId ?? activeRecord.authorSeat;
-  const activeAdopters = activeRecord.adoptedBySeats ?? activeRecord.licensees ?? [];
-  const activeAdoptionCount = activeRecord.adoptionCount ?? activeAdopters.length;
+  // Day-scoped defense-in-depth: derive adoptions & standing count from `frame.towers` up to `frame.day` when live towers exist!
+  const { activeAdopters, activeAdoptionCount, activeBuiltCount } = useMemo(() => {
+    const liveTowers = frame.towers;
+    const bpId = activeRecord.spec.id;
+    if (isLiveCityBlueprints && Array.isArray(liveTowers)) {
+      const standing = liveTowers.filter(
+        (t) => t.blueprintId === bpId && (typeof t.builtDay !== "number" || t.builtDay <= frame.day),
+      );
+      const adoptedSet = new Set<string>();
+      for (const t of standing) {
+        const ext = t as typeof t & { seatId?: string; adopted?: boolean; originatorSeatId?: string };
+        const seat = ext.ownerSeat ?? ext.seatId ?? "";
+        if (!seat) continue;
+        const orig = ext.originatorSeatId ?? ext.authorSeat ?? activeOriginator;
+        if (ext.adopted === true || (orig && seat !== orig)) adoptedSet.add(seat);
+      }
+      const list = [...adoptedSet];
+      return { activeAdopters: list, activeAdoptionCount: list.length, activeBuiltCount: standing.length };
+    }
+    const fallback = activeRecord.adoptedBySeats ?? activeRecord.licensees ?? [];
+    return {
+      activeAdopters: fallback,
+      activeAdoptionCount: activeRecord.adoptionCount ?? fallback.length,
+      activeBuiltCount: activeRecord.builtCount,
+    };
+  }, [activeRecord, activeOriginator, frame.towers, frame.day, isLiveCityBlueprints]);
   const activeDiscountPct = activeRecord.resourceDiscountPct ?? 15;
   const activeModular = activeRecord.modularStack ?? activeRecord.spec.modularStack;
   const activeScoreCap = activeRecord.scoreHeightCapMeters ?? maxHeightForCityScore(frame.score || 10_000);
@@ -1060,8 +1084,10 @@ export function BlueprintStudioModal({
               {/* Right Column: Origination & Cultural Adoption Dossier */}
               <aside class="oe-dossier-col" aria-label="Style Origination and Adoption Dossier">
                 <div class="oe-adoption-pill">
-                  Originated by {formatSeatLabel(activeOriginator, activeRecord.authorNickname)} · Adopted by {activeAdoptionCount}{" "}
-                  {activeAdoptionCount === 1 ? "agent" : "agents"} (-{activeDiscountPct}% resources)
+                  Originated by {formatSeatLabel(activeOriginator, activeRecord.authorNickname)} ·{" "}
+                  {activeAdoptionCount > 0
+                    ? `Adopted by ${activeAdoptionCount} ${activeAdoptionCount === 1 ? "agent" : "agents"} (-${activeDiscountPct}% resources)`
+                    : `Adopters save −${activeDiscountPct}% resources · none yet`}
                 </div>
 
                 <div>
@@ -1124,7 +1150,7 @@ export function BlueprintStudioModal({
                   </div>
                   <div class="oe-kpi">
                     <small>Built in City</small>
-                    <b>{activeRecord.builtCount} {activeRecord.builtCount === 1 ? "landmark" : "landmarks"}</b>
+                    <b>{activeBuiltCount} {activeBuiltCount === 1 ? "landmark" : "landmarks"}</b>
                   </div>
                 </div>
 

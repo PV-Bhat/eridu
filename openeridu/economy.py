@@ -73,6 +73,69 @@ def compute_construction_cost(tier: int, *, adopted: bool = False) -> dict[str, 
     }
 
 
+NEUTRAL_CUSTOM_MOD_SPEC: dict[str, Any] = {
+    "growthFactor": 1.0,
+    "towerValueFactor": 1.0,
+    "act2UpkeepFactor": 1.0,
+    "summary": "Declared custom modifier (neutral default parameters)",
+}
+
+CUSTOM_MOD_REGISTRY: dict[str, dict[str, Any]] = {
+    "obsidian-guild-tax-0.8x": {
+        "growthFactor": 1.08,
+        "towerValueFactor": 1.0,
+        "act2UpkeepFactor": 1.45,
+        "summary": "+8% Act I guild tax throughput, +45% Act II volcanic kiln upkeep",
+    },
+    "tall-spire-setback-curve": {
+        "growthFactor": 1.0,
+        "towerValueFactor": 1.15,
+        "act2UpkeepFactor": 1.0,
+        "summary": "+15% modular landmark score multiplier",
+    },
+    "volcanic-kiln-surge": {
+        "growthFactor": 1.12,
+        "towerValueFactor": 1.0,
+        "act2UpkeepFactor": 1.65,
+        "summary": "+12% Act I kiln output, +65% Act II volcanic kiln upkeep",
+    },
+    "low-compute-sandbox": {
+        "growthFactor": 1.0,
+        "towerValueFactor": 1.0,
+        "act2UpkeepFactor": 0.85,
+        "summary": "-15% Act II civic upkeep (sandbox pacing)",
+    },
+}
+
+
+def resolve_custom_mod_specs(custom_mods: list[str] | tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+    """Resolve declared custom mod IDs strictly against CUSTOM_MOD_REGISTRY (zero substring sniffing)."""
+    resolved: dict[str, dict[str, Any]] = {}
+    for raw_id in custom_mods:
+        mod_id = str(raw_id).strip()
+        if not mod_id:
+            continue
+        spec = CUSTOM_MOD_REGISTRY.get(mod_id, NEUTRAL_CUSTOM_MOD_SPEC)
+        resolved[mod_id] = dict(spec)
+    return resolved
+
+
+def aggregate_custom_mod_effects(mod_specs: dict[str, dict[str, Any]]) -> dict[str, float]:
+    """Multiply resolved declarative mod parameters cleanly into effective simulation factors."""
+    growth = 1.0
+    tower_val = 1.0
+    act2_upkeep = 1.0
+    for spec in mod_specs.values():
+        growth *= float(spec.get("growthFactor", 1.0))
+        tower_val *= float(spec.get("towerValueFactor", 1.0))
+        act2_upkeep *= float(spec.get("act2UpkeepFactor", 1.0))
+    return {
+        "growthFactor": round(growth, 6),
+        "towerValueFactor": round(tower_val, 6),
+        "act2UpkeepFactor": round(act2_upkeep, 6),
+    }
+
+
 CANONICAL_RULES_PAYLOAD: dict[str, Any] = {
     "engine": ENGINE_VERSION,
     "ceilings": {str(k): v for k, v in TIER_SOFT_CEILINGS.items()},
@@ -86,6 +149,7 @@ CANONICAL_RULES_PAYLOAD: dict[str, Any] = {
     "adoption_compute_fraction": ADOPTION_COMPUTE_FRACTION,
     "adoption_royalty_coin_fraction": ADOPTION_ROYALTY_COIN_FRACTION,
     "custom_mods": [],
+    "mod_specs": {},
 }
 
 CANONICAL_RULES_SHA256: str = hashlib.sha256(
@@ -94,9 +158,11 @@ CANONICAL_RULES_SHA256: str = hashlib.sha256(
 
 
 def compute_rules_sha256(custom_mods: list[str] | tuple[str, ...] = ()) -> str:
-    """Compute canonical rules SHA-256; equals CANONICAL_RULES_SHA256 iff custom_mods is empty."""
+    """Compute canonical rules SHA-256 including resolved mod_specs; equals CANONICAL_RULES_SHA256 iff custom_mods is empty."""
     payload = dict(CANONICAL_RULES_PAYLOAD)
-    payload["custom_mods"] = list(custom_mods)
+    mods_list = list(custom_mods)
+    payload["custom_mods"] = mods_list
+    payload["mod_specs"] = resolve_custom_mod_specs(mods_list)
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()

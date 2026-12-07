@@ -514,3 +514,43 @@ def test_attack_17_tampered_landmark_adoption_or_originator_rejected_by_replay(
     rep2 = verify_submission(b2)
     assert not rep2.valid
     assert any("landmark adoption/originator" in e.lower() for e in rep2.errors), rep2.errors
+
+
+def test_attack_18_mid_run_landmark_or_blueprints_attribution_tamper_rejected(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """Sol P1-3: tampering a mid-run snapshot landmark's adopted flag OR blueprints.json adoptedBySeats (final day & scores identical) MUST FAIL!"""
+    sub0 = json.loads((clean_bundle / "submission.json").read_text(encoding="utf-8"))
+    days = int(sub0["days"])
+
+    # Sub-attack A: tamper a mid-run snapshot (< final day) landmark's adopted boolean while keeping final snapshot identical!
+    b1 = _clone(clean_bundle, tmp_path / "mid_run_landmark")
+    snap_dir = b1 / "cache" / "export" / "observer" / "snapshots"
+    target_day = None
+    for d in range(1, days):
+        sp = snap_dir / f"day-{d:03d}.json"
+        if sp.is_file():
+            sdoc = json.loads(sp.read_text(encoding="utf-8"))
+            if isinstance(sdoc.get("towers"), list) and len(sdoc["towers"]) > 0:
+                sdoc["towers"][0]["adopted"] = not bool(sdoc["towers"][0].get("adopted", False))
+                sp.write_text(json.dumps(sdoc, separators=(",", ":")) + "\n", encoding="utf-8")
+                target_day = d
+                break
+    assert target_day is not None, "Fixture must have at least one mid-run day with a standing landmark"
+    _resign_submission(b1)
+    rep1 = verify_submission(b1)
+    assert not rep1.valid
+    assert any(f"daily landmark provenance mismatch at day {target_day}" in e.lower() for e in rep1.errors), rep1.errors
+
+    # Sub-attack B: tamper blueprints.json adoptedBySeats / adoptionCount while keeping ALL snapshots & scores identical!
+    b2 = _clone(clean_bundle, tmp_path / "bp_attr_tamper")
+    bp_path = b2 / "blueprints.json"
+    bps = json.loads(bp_path.read_text(encoding="utf-8"))
+    assert len(bps) > 0
+    bps[0]["adoptedBySeats"] = ["S00", "S01", "S02"]
+    bps[0]["adoptionCount"] = 3
+    bp_path.write_text(json.dumps(bps, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b2)
+    rep2 = verify_submission(b2)
+    assert not rep2.valid
+    assert any("blueprints.json attribution mismatch" in e.lower() for e in rep2.errors), rep2.errors

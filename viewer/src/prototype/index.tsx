@@ -807,7 +807,7 @@ export function computeCausalAct2VisualState(
   series: Pick<AfterlifeSeries, "points" | "d100Score">,
   afterlifeDay: number,
   act1TotalDays = 100,
-): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number } {
+): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number; peakScoreMultiplier: number } {
   const protoSpan = Math.max(1, 400 - act1TotalDays);
   const progress = Math.max(0, Math.min(1, (afterlifeDay - act1TotalDays) / protoSpan));
   const observed = series.points
@@ -819,6 +819,8 @@ export function computeCausalAct2VisualState(
   const d100Base = Math.max(1, byDay.get(act1TotalDays) ?? observed[0]?.score ?? series.d100Score ?? 1);
   const exactScore = byDay.get(afterlifeDay);
   const scoreMultiplier = exactScore != null ? Math.max(1, exactScore / d100Base) : 1;
+  // Sol R3 P0-1: Strictly causal high-water peak multiplier over observed [D100..afterlifeDay] (zero future leak on rewind).
+  const peakScoreMultiplier = observed.reduce((m, p) => Math.max(m, p.score / d100Base), 1);
 
   // Strictly causal trailing contiguous `<0.1%/day` flat streak computed ONLY from `observed` (zero future lookahead!).
   let flatStreak = 0;
@@ -835,9 +837,9 @@ export function computeCausalAct2VisualState(
     const lastPt = observed[observed.length - 1]!;
     const tenAgo = observed[observed.length - 11]!;
     if (lastPt.score < tenAgo.score) {
-      return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+      return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier, peakScoreMultiplier };
     }
-    return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier };
+    return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier, peakScoreMultiplier };
   }
 
   const preCapDay = afterlifeDay === 400 && byDay.has(399) ? 399 : afterlifeDay;
@@ -864,14 +866,14 @@ export function computeCausalAct2VisualState(
   const recentMean = (sRecEnd - sRecStart) / Math.max(1, preCapDay - recentStart);
 
   if (!Number.isFinite(earlyMean) || earlyMean <= 0) {
-    return { progress, regime: "undefined", gainRatio: 0.5, scoreMultiplier };
+    return { progress, regime: "undefined", gainRatio: 0.5, scoreMultiplier, peakScoreMultiplier };
   }
   if (!Number.isFinite(recentMean) || recentMean <= 0) {
-    return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+    return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier, peakScoreMultiplier };
   }
   const ratio = Math.round((recentMean / earlyMean) * 1000) / 1000;
   const regime: AfterlifeRegime = ratio > 1.5 ? "accelerating" : ratio >= 0.9 ? "linear" : "decelerating";
-  return { progress, regime, gainRatio: ratio, scoreMultiplier };
+  return { progress, regime, gainRatio: ratio, scoreMultiplier, peakScoreMultiplier };
 }
 
 export interface PublishedContinuationSummary {
@@ -3131,17 +3133,34 @@ function InfoViewLegendCard({
   const tradeSlices = useMemo(() => rollupPieSlices(tradeMix.slices, 6), [tradeMix.slices]);
   const sigCounts = useMemo(() => signalLayerCounts(frame), [frame]);
   const policyCarts = useMemo(() => frame?.carts.filter((c) => c.by === "policy").length ?? 0, [frame]);
-  const handCarts = (frame?.carts.length ?? 0) - policyCarts;
+  const totalRoutes = frame?.carts.length ?? 0;
+  const totalLedgerLegs = useMemo(
+    () => (frame?.carts ?? []).reduce((s, c) => s + (c.eventCount ?? 1), 0),
+    [frame],
+  );
+  const handCarts = totalRoutes - policyCarts;
+
+  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const clampedRatio = clampSplitRatio(splitRatio);
   const splitPct = (clampedRatio * 100).toFixed(2);
   const rightPanePct = ((1 - clampedRatio) * 100).toFixed(2);
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+  const vw = viewportWidth;
   const rightPanePx = (1 - clampedRatio) * vw;
   const isSplitNarrow = splitCompare && clampedRatio > 0.7;
-  const tightWithInspector = splitCompare && rightInspectorKind !== "none" && rightPanePx < 690;
+  const tightWithInspector = splitCompare && rightInspectorKind !== "none" && rightPanePx < 780;
   const dockBottomInSplit = tightWithInspector && (rightInspectorKind === "cart" || rightInspectorKind === "building");
   const compactPillInSplit = tightWithInspector && rightInspectorKind === "agent" && !collapsedInSplit;
+  // Sol R3 P1-2: Guarantee mathematically 0px overlap between expanded legend and right 404px Agent Inspector at all split ratios.
+  const rightAvailBesideAgentInspector = rightPanePx - 446;
+  const dockLeftInSplit = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector < 280;
+  const constrainRightForAgentInspector = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector >= 280;
   const viewLabel = INFO_VIEWS.find((v) => v.id === view)?.label ?? "Lens";
 
   // Reset manual expand/collapse whenever exiting tight agent-drawer Split state
@@ -3150,12 +3169,14 @@ function InfoViewLegendCard({
   }, [tightWithInspector, rightInspectorKind]);
 
   if (compactPillInSplit) {
-    const pillLeft = Math.max(railLeftOffset, Math.min(vw - 520, Math.round(clampedRatio * vw) + 10));
+    const pillLeft = dockLeftInSplit
+      ? railLeftOffset
+      : Math.max(railLeftOffset, Math.min(vw - 560, Math.round(clampedRatio * vw) + 10));
     return (
       <button
         type="button"
         class="obs-legend-pill"
-        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 52px);`}
+        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 82px);`}
         onClick={() => setCollapsedInSplit(true)}
         title={`Expand ${viewLabel} legend`}
       >
@@ -3168,9 +3189,13 @@ function InfoViewLegendCard({
   const cardStyle = splitCompare
     ? dockBottomInSplit
       ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
-      : isSplitNarrow
-        ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
-        : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
+      : dockLeftInSplit
+        ? `left:${railLeftOffset}px;width:min(332px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+        : constrainRightForAgentInspector
+          ? `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+          : isSplitNarrow
+            ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+            : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
     : `left:${railLeftOffset}px;`;
 
   return (
@@ -3346,8 +3371,8 @@ function InfoViewLegendCard({
           {/* Calm Solid Policy Automation Gauge */}
           <div class="obs-flow-gauge">
             <div class="obs-flow-top">
-              <span>Policy-driven carts</span>
-              <b>{eventsUnavailable ? "— (events unavailable)" : `${policyCarts} of ${frame?.carts.length ?? 0} (${tradeMix.policyPct}%)`}</b>
+              <span>Policy-driven routes</span>
+              <b>{eventsUnavailable ? "— (events unavailable)" : `${policyCarts} of ${totalRoutes} (${tradeMix.policyPct}%)`}</b>
             </div>
             <div class="obs-flow-solid-track">
               <i style={`width:${eventsUnavailable ? 0 : tradeMix.policyPct}%`} />
@@ -3414,6 +3439,11 @@ function InfoViewLegendCard({
             <span>Transferred today · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
+          {!eventsUnavailable && totalRoutes > 0 && (
+            <div class="obs-trade-unit-sub">
+              <span>{totalRoutes} {totalRoutes === 1 ? "route" : "routes"} · {totalLedgerLegs} {totalLedgerLegs === 1 ? "ledger leg" : "ledger legs"}</span>
+            </div>
+          )}
           <div class="obs-trade-bars">
             {eventsUnavailable ? (
               <span class="obs-muted">Event data unavailable — live cart cargo suppressed.</span>
@@ -3432,7 +3462,7 @@ function InfoViewLegendCard({
               ));
             })()}
           </div>
-          <p class="obs-hint">Click any trade route or cart to inspect live cargo and depots.</p>
+          <p class="obs-hint">Click any transfer route or cart to inspect daily recorded transfers (illustrative layout; non-spatial E2).</p>
         </div>
       )}
 
@@ -6855,7 +6885,7 @@ function SpeechBubblesLayer({
             <div class="sb-head">
               <i class="sb-dot" style={`background:${dotColor}`} />
               <b>{speakerName}</b>
-              <span class="sb-seat" style="font-size:10px;opacity:0.68;font-family:var(--cs-font-mono,monospace);">{b.displayName.replace(/^Agent-/i, "A")}</span>
+              <span class="sb-seat" style="font-size:10px;opacity:0.78;font-family:var(--cs-font-mono,monospace);">{b.displayName}</span>
               {polCount > 0 && <span class="sb-pol" title={`${polCount} compiled policies`}>{polCount} pol</span>}
               <span class={`sb-to kind-${b.kind}`}>{formatToLabel(b.toLabel)}</span>
               {!b.isToday && <em class="sb-day">Day {b.day}</em>}
@@ -7598,20 +7628,64 @@ function CartInspectorCard({
             <b>{destLabel}</b>
           )}
         </div>
-        <div class="obs-cart-line">
-          <span>Dispatch</span>
-          {cart.by === "policy" && cart.policyId ? (
-            <button
-              type="button"
-              class="obs-inline-jump"
-              onClick={() => onInspectPolicy(cart.fromSeat, cart.policyId!)}
-            >
-              Policy: {cart.policyName ?? cart.policyId}
-            </button>
-          ) : (
-            <b>{cart.by === "policy" ? `Policy: ${cart.policyName ?? "automated"}` : "Manual (by hand)"}</b>
-          )}
-        </div>
+        {cart.eventCount != null && (
+          <div class="obs-cart-line">
+            <span>Ledger Legs</span>
+            <b>
+              {cart.eventCount} {cart.eventCount === 1 ? "ledger leg" : "ledger legs"} grouped into 1 route
+            </b>
+          </div>
+        )}
+        {cart.policyRefs && cart.policyRefs.length > 0 ? (
+          <div class="obs-cart-policies">
+            <span class="obs-cart-sub-lbl">
+              {cart.policyRefs.length === 1 ? "Dispatch Policy" : `Contributing Policies (${cart.policyRefs.length})`}
+            </span>
+            <div class="obs-cart-policy-list">
+              {cart.policyRefs.map((ref) => (
+                <button
+                  key={`${ref.seat}:${ref.policyId}`}
+                  type="button"
+                  class="obs-inline-jump obs-cart-pol-btn"
+                  onClick={() => onInspectPolicy(ref.seat, ref.policyId)}
+                  title={`Inspect policy ${ref.policyName} owned by ${agentName(ref.seat)}`}
+                >
+                  {ref.policyName} ({ref.seat}) · {ref.qty.toLocaleString("en-US")} {cart.good}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div class="obs-cart-line">
+            <span>Dispatch</span>
+            {cart.by === "policy" && cart.policyId ? (
+              <button
+                type="button"
+                class="obs-inline-jump"
+                onClick={() => onInspectPolicy(cart.policySeat ?? cart.fromSeat, cart.policyId!)}
+              >
+                Policy: {cart.policyName ?? cart.policyId}
+              </button>
+            ) : (
+              <b>{cart.by === "policy" ? `Policy: ${cart.policyName ?? "automated"}` : "Manual (by hand)"}</b>
+            )}
+          </div>
+        )}
+        {cart.legs && cart.legs.length > 1 && (
+          <div class="obs-cart-legs">
+            <span class="obs-cart-sub-lbl">Ledger Breakdown ({cart.legs.length} legs)</span>
+            <ul class="obs-cart-leg-list">
+              {cart.legs.map((leg, idx) => (
+                <li key={leg.eventId ?? `${leg.cause}-${idx}`} class="obs-cart-leg-row">
+                  <b>{leg.qty.toLocaleString("en-US")} {cart.good}</b>
+                  <span class="leg-cause">{leg.cause}</span>
+                  <span class="leg-pol">{leg.policyName ?? "manual"}</span>
+                  {leg.eventId && <code class="leg-eid">{leg.eventId}</code>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p class="obs-cart-summary">{cart.label}</p>
         <button type="button" class="obs-clear-btn" onClick={onClose}>Clear route</button>
       </div>
@@ -8601,6 +8675,8 @@ function ProjectedOverlaysHost(props: {
     };
   }, [store]);
 
+  const [focusedLabelId, setFocusedLabelId] = useState<string | null>(null);
+  const [hoveredLabelId, setHoveredLabelId] = useState<string | null>(null);
   const labels = store.labels;
   const bubbles = store.bubbles;
 
@@ -8625,7 +8701,8 @@ function ProjectedOverlaysHost(props: {
               return null;
             }
             const ident = isAgent ? identityMap.get(l.id) : undefined;
-            const shortSeat = isAgent ? l.text.replace(/^Agent-/i, "A") : null;
+            const showFullSeat = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
+            const seatTag = isAgent ? (showFullSeat ? l.text : l.text.replace(/^Agent-/i, "A")) : null;
             const hoverTitle = isAgent
               ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
               : `${l.text}${l.subtext ? ` · ${l.subtext}` : ""}`;
@@ -8636,12 +8713,17 @@ function ProjectedOverlaysHost(props: {
                 class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}`}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
+                onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
+                onBlur={() => { if (isAgent) setFocusedLabelId((cur) => (cur === l.id ? null : cur)); }}
+                onMouseEnter={() => { if (isAgent) setHoveredLabelId(l.id); }}
+                onMouseLeave={() => { if (isAgent) setHoveredLabelId((cur) => (cur === l.id ? null : cur)); }}
                 disabled={!isAgent}
                 title={hoverTitle}
+                aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
                 <span class="np-text">{ident?.nickname ?? l.text}</span>
-                {shortSeat && <span class="np-seat">{shortSeat}</span>}
+                {seatTag && <span class="np-seat">{seatTag}</span>}
                 {isAgent && (
                   <i
                     class={`np-state-dot${l.awake ? " awake" : " asleep"}`}
@@ -9305,16 +9387,16 @@ export function PrototypeApp() {
   // Sync golden-dusk Autonomous Machine Era 3D atmospheric & spatial progression state with scene.ts (strictly gated on isValidAfterlifeSeries + 300d protocol span!)
   useEffect(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & {
-      setMachineEraVisual?: (st: MachineEraVisualState & { scoreMultiplier?: number }) => void;
+      setMachineEraVisual?: (st: MachineEraVisualState) => void;
     }) | null;
     if (!sc?.setMachineEraVisual) return;
     const total = Math.max(1, frame?.totalDays ?? 100);
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     if (afterlifeDay == null || afterlifeDay <= total || !validAfter) {
-      sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 });
+      sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1, peakScoreMultiplier: 1 });
       return;
     }
-    // R35 (Opus P2-1): Strictly causal Act II visual state derived ONLY from observed points `<= afterlifeDay` (zero future lookahead; matches full-run endpoint ratio at D400!).
+    // R35 + Sol R3 P0-1: Strictly causal Act II visual state + causal peakScoreMultiplier derived ONLY from observed points `<= afterlifeDay` (zero future lookahead on rewind!).
     const causal = computeCausalAct2VisualState(validAfter, afterlifeDay, total);
     sc.setMachineEraVisual({ active: true, ...causal });
   }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
@@ -10149,8 +10231,8 @@ export function PrototypeApp() {
       {/* Minimal Game-UI HUD Overlay */}
       {!state.cinema && (
         <div class="obs-hud">
-          {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain) */}
-          {hubSection === null && (
+          {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain; hidden cleanly behind full-screen modals!) */}
+          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && (
             <TopNavigationBar
               activeRun={activeRunEnriched ?? null}
               day={frame?.day ?? state.day}

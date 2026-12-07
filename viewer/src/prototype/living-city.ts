@@ -121,27 +121,27 @@ export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePal
     terrainWarmth: 0.42,
     terrainNight: 0.0,
   },
-  // Dramatic Cyber-Sumer twilight: lapis sky, warm amber sunset horizon & glowing golden window lanterns.
+  // Dramatic Cyber-Sumer twilight: lapis sky, calmer muted sunset horizon (~25% cooler distant hill bounce so the warm city skyline leads!) & glowing golden window lanterns.
   cyber_dusk: {
-    sunColor: 0xff9a52,
-    sunIntensity: 1.6,
+    sunColor: 0xd99262,
+    sunIntensity: 1.52,
     sunOffset: [238, 74, 122],
-    fillColor: 0x5a78d8,
-    fillIntensity: 0.55,
-    hemiSky: 0x3a4f8f,
-    hemiGround: 0x3a2a30,
-    hemiIntensity: 0.66,
-    zenith: 0x131b33,
-    horizon: 0xe0864a,
-    sunHalo: 0xffb36b,
-    skyGround: 0x2a2840,
-    fogColor: 0x4a3f5c,
+    fillColor: 0x5674cc,
+    fillIntensity: 0.54,
+    hemiSky: 0x364b88,
+    hemiGround: 0x2f252e,
+    hemiIntensity: 0.64,
+    zenith: 0x111930,
+    horizon: 0x9e715b,
+    sunHalo: 0xd69f74,
+    skyGround: 0x24243a,
+    fogColor: 0x343852,
     fogDensity: 0.0004,
     exposure: 0.96,
-    bloom: 0.07,
+    bloom: 0.06,
     cloudShadow: 0.1,
-    terrainWarmth: 0.55,
-    terrainNight: 0.32,
+    terrainWarmth: 0.34,
+    terrainNight: 0.38,
   },
 };
 
@@ -202,14 +202,14 @@ export const ATMOSPHERE_LUT_PRESETS: Readonly<Record<AtmospherePreset, Atmospher
   },
   cyber_dusk: {
     shadowTint: [0.89, 0.94, 1.10],
-    midtoneTint: [0.99, 0.98, 1.02],
-    highlightTint: [1.10, 1.00, 0.88],
-    contrast: 0.16,
-    saturation: 1.09,
-    terracottaRichness: 0.14,
-    microContrast: 0.18,
-    skyTint: [0.94, 0.92, 1.08],
-    skyExposure: 0.88,
+    midtoneTint: [0.985, 0.985, 1.025],
+    highlightTint: [1.04, 0.99, 0.94],
+    contrast: 0.15,
+    saturation: 1.03,
+    terracottaRichness: 0.10,
+    microContrast: 0.17,
+    skyTint: [0.92, 0.92, 1.07],
+    skyExposure: 0.86,
   },
 };
 
@@ -468,6 +468,7 @@ const PARTICLE_VERT = /* glsl */ `
   varying vec2 vUv;
   varying float vAlpha;
   varying float vSeed;
+  varying float vLifeT;
   #ifdef USE_FOG
     varying float vFogDepth;
   #endif
@@ -478,17 +479,25 @@ const PARTICLE_VERT = /* glsl */ `
     float size = aParams.z;
     float alpha = 1.0;
     float rot = seed * 6.2831;
+    float lifeT = 0.0;
 
     #if PARTICLE_MODE == ${MODE_SMOKE}
       float t = fract((uTime * uSmokeSpeedScale) / aParams.w + aParams.y);
-      float rise = (7.5 + 4.0 * seed) * t * uSmokeRiseScale;
+      lifeT = t;
+      // Varied per-emitter plume heights (3.2u..7.8u) rising lazily straight up first, then curling with slow 2-frequency breeze waves!
+      float maxRise = (3.2 + 4.6 * fract(seed * 5.37)) * uSmokeRiseScale;
+      float rise = maxRise * pow(t, 0.92);
       c.y += rise;
-      float curl = t * (0.7 + 0.6 * seed);
-      c.x += uWind.x * t * t * 9.0 * uSmokeRiseScale + sin(uTime * 0.71 + seed * 6.28 + t * 3.0) * curl;
-      c.z += uWind.y * t * t * 9.0 * uSmokeRiseScale + cos(uTime * 0.57 + seed * 4.13 + t * 2.6) * curl;
-      size *= (0.55 + 2.1 * t) * (0.85 + 0.15 * uSmokeRiseScale);
-      alpha = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.5, 1.0, t));
-      rot += t * (seed - 0.5) * 2.2;
+      float bend = smoothstep(0.20, 0.96, t);
+      float gust = 0.72 + 0.28 * sin(uTime * 0.16 + aOrigin.x * 0.025 + aOrigin.z * 0.02);
+      float driftLen = (3.8 + 3.2 * fract(seed * 3.13)) * uSmokeRiseScale * gust;
+      float sway1 = sin(uTime * 0.28 + seed * 6.283 + t * 2.4) * 0.55;
+      float sway2 = cos(uTime * 0.14 + seed * 11.7 - t * 1.6) * 0.35;
+      c.x += uWind.x * bend * bend * driftLen + (sway1 + sway2) * bend * (0.65 + 0.5 * seed);
+      c.z += uWind.y * bend * bend * driftLen + (sway2 - sway1 * 0.6) * bend * (0.65 + 0.5 * seed);
+      size *= (0.48 + 1.95 * pow(t, 0.78));
+      alpha = smoothstep(0.0, 0.16, t) * pow(1.0 - smoothstep(0.38, 1.0, t), 1.35);
+      rot += t * (seed - 0.5) * 1.6 + sin(uTime * 0.18 + seed * 9.0) * 0.25;
     #elif PARTICLE_MODE == ${MODE_GLINT}
       c.z += sin(uTime * 0.35 + seed * 31.0) * 0.8;
       c.x += cos(uTime * 0.29 + seed * 17.0) * 0.5;
@@ -496,14 +505,16 @@ const PARTICLE_VERT = /* glsl */ `
       alpha = tw * tw * tw * tw * tw * tw;
       size *= 0.6 + 0.6 * alpha;
     #elif PARTICLE_MODE == ${MODE_MIST}
+      // Delicate sparkling translucent water spray droplets arcing gracefully from the fountain finial back into the basin
       float t = fract(uTime / aParams.w + aParams.y);
-      float ang = seed * 6.2831;
-      float r = (0.25 + 1.05 * fract(seed * 7.13)) * t;
+      lifeT = t;
+      float ang = seed * 6.2831 + floor(uTime / aParams.w + aParams.y) * 1.618;
+      float r = (0.14 + 0.92 * fract(seed * 7.13)) * t;
       c.x += cos(ang) * r;
       c.z += sin(ang) * r;
-      c.y += 2.6 * t - 2.4 * t * t + 0.25;
-      size *= 0.7 + 0.9 * t;
-      alpha = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.55, 1.0, t));
+      c.y += 2.35 * t - 2.65 * t * t + 0.52;
+      size *= 0.85 + 0.35 * sin(t * 3.14159);
+      alpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.72, 1.0, t));
     #elif PARTICLE_MODE == ${MODE_MOTE}
       c.x += sin(uTime * 0.21 + seed * 19.0) * 2.4;
       c.y += sin(uTime * 0.33 + seed * 11.0) * 1.2;
@@ -527,6 +538,7 @@ const PARTICLE_VERT = /* glsl */ `
     vAlpha = alpha;
     vUv = uv;
     vSeed = seed;
+    vLifeT = lifeT;
     #ifdef USE_FOG
       vFogDepth = -mv.z;
     #endif
@@ -535,6 +547,7 @@ const PARTICLE_VERT = /* glsl */ `
 `;
 
 const PARTICLE_FRAG = /* glsl */ `
+  uniform float uTime;
   uniform vec3 uColor;
   uniform vec3 uColor2;
   uniform float uOpacity;
@@ -551,6 +564,7 @@ const PARTICLE_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying float vAlpha;
   varying float vSeed;
+  varying float vLifeT;
 
   void main() {
     vec2 q = vUv * 2.0 - 1.0;
@@ -559,12 +573,31 @@ const PARTICLE_FRAG = /* glsl */ `
     vec3 col;
     float a;
     #if PARTICLE_MODE == ${MODE_SMOKE}
-      float lumps = 0.78 + 0.22 * sin(q.x * 4.7 + vSeed * 11.0) * sin(q.y * 3.9 + vSeed * 7.0);
-      a = exp(-r2 * 2.4) * (1.0 - smoothstep(0.62, 1.0, r2)) * lumps;
-      col = mix(uColor2, uColor, clamp(0.55 + q.y * 0.45, 0.0, 1.0));
+      // Painterly feathered multi-lobe swirling wisp (ZERO circular dots/balls!)
+      vec2 qs = vec2(q.x * (1.0 - 0.18 * vLifeT), q.y * (1.0 + 0.16 * vLifeT));
+      float r2s = dot(qs, qs);
+      if (r2s > 1.0) discard;
+      float ph = vSeed * 6.2831;
+      vec2 o1 = vec2(cos(ph), sin(ph)) * 0.24;
+      vec2 o2 = vec2(cos(ph + 2.25), sin(ph + 2.25)) * 0.26;
+      vec2 o3 = vec2(cos(ph + 4.35), sin(ph + 4.35)) * 0.20;
+      float d1 = exp(-dot(qs - o1, qs - o1) * 4.4);
+      float d2 = exp(-dot(qs - o2, qs - o2) * 5.1);
+      float d3 = exp(-dot(qs - o3, qs - o3) * 5.6);
+      float lobes = clamp(d1 * 0.58 + d2 * 0.48 + d3 * 0.42, 0.0, 1.0);
+      float swirl1 = 0.5 + 0.5 * sin(qs.x * 5.2 + cos(qs.y * 4.6 + ph) + vLifeT * 1.4);
+      float swirl2 = 0.5 + 0.5 * cos(qs.y * 8.4 - sin(qs.x * 7.8 - ph * 1.7) - vLifeT * 2.1);
+      float feather = mix(0.55, 1.15, swirl1 * 0.65 + swirl2 * 0.35);
+      float edgeMask = 1.0 - smoothstep(0.45, 0.98, r2s);
+      a = lobes * feather * edgeMask * 0.78;
+      col = mix(uColor2, uColor, clamp(0.42 + qs.y * 0.38 + swirl1 * 0.22, 0.0, 1.0));
     #elif PARTICLE_MODE == ${MODE_MIST}
-      a = exp(-r2 * 3.2);
-      col = uColor;
+      // Crisp sparkling translucent water spray droplet
+      float dropCore = exp(-r2 * 18.0);
+      float dropHalo = exp(-r2 * 4.8) * 0.28;
+      float sparkle = 0.62 + 0.38 * sin(uTime * 7.5 + vSeed * 41.0);
+      a = (dropCore * 1.15 + dropHalo) * sparkle;
+      col = mix(uColor, vec3(1.0), dropCore * 0.65);
     #else
       // Additive glows (glints, motes, lanterns): hot core + soft halo.
       float core = exp(-r2 * 14.0);
@@ -741,12 +774,12 @@ const SMOKE_ROLE_WEIGHT: Partial<Record<string, number>> = {
   "great house": 0.42,
 };
 
-const MAX_SMOKE_EMITTERS = 104;
-const BASE_ACT1_SMOKE_EMITTERS = 44;
+const MAX_SMOKE_EMITTERS = 42;
+const BASE_ACT1_SMOKE_EMITTERS = 22;
 const PUFFS_PER_EMITTER = 7;
 const MAX_GLINTS = 340;
 const MAX_FOUNTAINS = 14;
-const MIST_PER_FOUNTAIN = 16;
+const MIST_PER_FOUNTAIN = 24;
 const MAX_MOTES = 160;
 const MAX_LANTERNS = 1600;
 const MAX_PENNANT_SITES = 24;
@@ -1004,32 +1037,54 @@ export function createLivingCity(): LivingCity {
     }
     const arr = smoke.origin.array as Float32Array;
     const prm = smoke.params.array as Float32Array;
+    const maxPuffs = MAX_SMOKE_EMITTERS * PUFFS_PER_EMITTER;
     let p = 0;
     let usedEmitters = 0;
+    // Curated spatial spacing so smoke wisps breathe naturally across the city and NEVER stack into smog!
+    const minSpacing = machineEraVisual.active ? 15.0 : 18.5;
+    const minSpacing2 = minSpacing * minSpacing;
+    const pickedX: number[] = [];
+    const pickedZ: number[] = [];
+    const isWellSpaced = (x: number, z: number): boolean => {
+      for (let pi = 0; pi < pickedX.length; pi++) {
+        const dx = x - pickedX[pi]!;
+        const dz = z - pickedZ[pi]!;
+        if (dx * dx + dz * dz < minSpacing2) return false;
+      }
+      return true;
+    };
 
-    // 1. In Act II Machine Era, prioritize vigorous billowing plumes from the newly risen bronze-capped kiln smokestacks!
-    const extraCount = machineEraVisual.active && cachedExtraStacks.length > 0
-      ? Math.min(cachedExtraStacks.length, Math.min(smokeEmitterBudget, Math.ceil(smokeEmitterBudget * 0.62)))
+    // 1. In Act II Machine Era, pick a curated well-spaced subset of newly risen kiln towers with slow, varied hearth plumes
+    const extraCap = machineEraVisual.active && cachedExtraStacks.length > 0
+      ? Math.min(smokeEmitterBudget, Math.ceil(smokeEmitterBudget * 0.58))
       : 0;
-    for (let si = 0; si < extraCount && usedEmitters < MAX_SMOKE_EMITTERS; si++, usedEmitters++) {
+    for (let si = 0; si < cachedExtraStacks.length && usedEmitters < extraCap && usedEmitters < MAX_SMOKE_EMITTERS; si++) {
       const st = cachedExtraStacks[si]!;
-      const life = 5.4 + hash01(si * 3.17) * 1.8;
-      const emitterSeed = hash01(si * 1.13 + 7.7);
-      for (let j = 0; j < PUFFS_PER_EMITTER; j++, p++) {
+      if (!isWellSpaced(st.x, st.z)) continue;
+      pickedX.push(st.x);
+      pickedZ.push(st.z);
+      usedEmitters++;
+      // Slow lazy 13..25s wisp lifecycle + varied puff count (3..7) + irregular golden-ratio staggered offsets!
+      const life = 13.0 + hash01(si * 3.17 + 0.9) * 12.0;
+      const emitterSeed = hash01(si * 1.61803 + 7.7);
+      const puffCount = 3 + Math.min(4, Math.floor(hash01(si * 5.73 + 2.1) * 5));
+      const baseSize = 0.65 + hash01(si * 8.13 + 1.4) * 0.85;
+      for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
+        const phaseJitter = (hash01(si * 23.7 + j * 11.3) - 0.5) * (0.46 / puffCount);
         arr[p * 3] = st.x;
         arr[p * 3 + 1] = st.y;
         arr[p * 3 + 2] = st.z;
         prm[p * 4] = hash01(si * 17.3 + j * 4.1);
-        prm[p * 4 + 1] = (j + emitterSeed) / PUFFS_PER_EMITTER;
-        prm[p * 4 + 2] = (1.35 + hash01(si * 6.7 + j) * 0.55);
-        prm[p * 4 + 3] = life;
+        prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
+        prm[p * 4 + 2] = baseSize * (0.78 + hash01(si * 6.7 + j * 2.9) * 0.52);
+        prm[p * 4 + 3] = life * (0.88 + hash01(si * 4.1 + j * 3.3) * 0.24);
       }
     }
 
-    // 2. Fill remaining smoke emitter budget from real D100 kilns, bakeries, wineries, joineries & houses near focus
-    const baseBudget = Math.max(0, Math.min(MAX_SMOKE_EMITTERS, smokeEmitterBudget) - usedEmitters);
-    const take = Math.min(baseBudget, cand);
-    for (let k = 0; k < take; k++) {
+    // 2. Fill remaining smoke emitter budget from real D100 kilns, bakeries, wineries, joineries & houses near focus (well spaced!)
+    const targetEmitters = Math.min(MAX_SMOKE_EMITTERS, smokeEmitterBudget);
+    const sortLimit = Math.min(cand, targetEmitters * 4);
+    for (let k = 0; k < sortLimit; k++) {
       let best = k;
       for (let j = k + 1; j < cand; j++) {
         if (smokeScoreVal[smokeScoreIdx[j]!]! > smokeScoreVal[smokeScoreIdx[best]!]!) best = j;
@@ -1040,7 +1095,7 @@ export function createLivingCity(): LivingCity {
         smokeScoreIdx[best] = tmp;
       }
     }
-    for (let k = 0; k < take; k++, usedEmitters++) {
+    for (let k = 0; k < sortLimit && usedEmitters < targetEmitters; k++) {
       const ai = smokeScoreIdx[k]!;
       const a = anchors[ai]!;
       const isCastle = a.kind === "castle";
@@ -1053,18 +1108,25 @@ export function createLivingCity(): LivingCity {
       const s = Math.sin(a.yaw || 0);
       const cx = a.x + lx * c + lz * s;
       const cz = a.z - lx * s + lz * c;
+      if (!isWellSpaced(cx, cz)) continue;
+      pickedX.push(cx);
+      pickedZ.push(cz);
+      usedEmitters++;
       const cy = isCastle ? 12.5 : isHouse ? 2.7 + lvl * 0.75 : 3.1 + lvl * 0.95;
-      const strength = isCastle ? 1.25 : a.role === "kiln" ? 1.35 : isHouse ? 0.8 : 1.0;
-      const life = (isHouse ? 6.2 : 7.4) + hash01(ai * 2.3) * 2.2;
-      const emitterSeed = hash01(ai * 0.77 + 3.3);
-      for (let j = 0; j < PUFFS_PER_EMITTER; j++, p++) {
+      const strength = isCastle ? 1.05 : a.role === "kiln" ? 1.15 : isHouse ? 0.65 : 0.88;
+      // Slow lazy 14..28s hearth wisp lifecycle + varied puff count (3..7) + organic irregular timing!
+      const life = (isHouse ? 16.0 : 14.0) + hash01(ai * 2.31 + 0.4) * 12.0;
+      const emitterSeed = hash01(ai * 1.61803 + 3.3);
+      const puffCount = 3 + Math.min(4, Math.floor(hash01(ai * 6.19 + 1.7) * 5));
+      for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
+        const phaseJitter = (hash01(ai * 19.3 + j * 9.7) - 0.5) * (0.46 / puffCount);
         arr[p * 3] = cx;
         arr[p * 3 + 1] = cy;
         arr[p * 3 + 2] = cz;
         prm[p * 4] = hash01(ai * 13.1 + j * 3.7);
-        prm[p * 4 + 1] = (j + emitterSeed) / PUFFS_PER_EMITTER;
-        prm[p * 4 + 2] = (1.05 + hash01(ai * 5.3 + j) * 0.5) * strength;
-        prm[p * 4 + 3] = life;
+        prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
+        prm[p * 4 + 2] = (0.58 + hash01(ai * 5.3 + j * 2.7) * 0.92) * strength;
+        prm[p * 4 + 3] = life * (0.88 + hash01(ai * 3.7 + j * 5.1) * 0.24);
       }
     }
     smokeEmitterCount = usedEmitters;
@@ -1081,7 +1143,7 @@ export function createLivingCity(): LivingCity {
     cachedAnchors = anchors;
     selectSmokeEmitters();
 
-    // --- Fountain mist
+    // --- Fountain water spray droplets (delicate sparkling arcs splashing back into the basin)
     const fountains = decor?.fountains ?? [];
     {
       const arr = mist.origin.array as Float32Array;
@@ -1092,12 +1154,12 @@ export function createLivingCity(): LivingCity {
         const ft = fountains[f]!;
         for (let j = 0; j < MIST_PER_FOUNTAIN; j++, p++) {
           arr[p * 3] = ft.x;
-          arr[p * 3 + 1] = ft.y + 0.9;
+          arr[p * 3 + 1] = ft.y + 0.85;
           arr[p * 3 + 2] = ft.z;
           prm[p * 4] = hash01(f * 31.7 + j * 2.9);
-          prm[p * 4 + 1] = j / MIST_PER_FOUNTAIN + hash01(f * 3.3) * 0.1;
-          prm[p * 4 + 2] = 0.3 + hash01(f * 7.1 + j) * 0.28;
-          prm[p * 4 + 3] = 1.5 + hash01(f + j * 0.37) * 0.6;
+          prm[p * 4 + 1] = (j / MIST_PER_FOUNTAIN + hash01(f * 3.3 + j * 1.7) * 0.14) % 1;
+          prm[p * 4 + 2] = 0.085 + hash01(f * 7.1 + j) * 0.095;
+          prm[p * 4 + 3] = 1.05 + hash01(f + j * 0.37) * 0.45;
         }
       }
       mist.geo.instanceCount = p;
@@ -1272,14 +1334,14 @@ export function createLivingCity(): LivingCity {
 
   function applyAtmosphereLook() {
     if (atmosphere === "cyber_dusk") {
-      smoke.color.value.setHex(0x9a92b4);
-      smoke.color2.value.setHex(0x4b4466);
-      smoke.opacity.value = 0.42;
+      smoke.color.value.setHex(0x9c92a4);
+      smoke.color2.value.setHex(0x585064);
+      smoke.opacity.value = 0.18;
       glints.color.value.setRGB(2.6, 1.55, 0.7);
       glints.color2.value.setRGB(1.2, 0.55, 0.25);
       glints.opacity.value = 0.55;
-      mist.color.value.setHex(0xb8b4d8);
-      mist.opacity.value = 0.32;
+      mist.color.value.setHex(0xc8d8f0);
+      mist.opacity.value = 0.44;
       motes.opacity.value = 0.0;
       lanterns.color.value.setRGB(3.4, 2.1, 0.85);
       lanterns.color2.value.setRGB(1.5, 0.72, 0.22);
@@ -1287,14 +1349,14 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 0.55;
       pennantLight.value = 0.55;
     } else if (atmosphere === "mediterranean") {
-      smoke.color.value.setHex(0xffffff);
-      smoke.color2.value.setHex(0xc4c9d1);
-      smoke.opacity.value = 0.46;
+      smoke.color.value.setHex(0xf5f2eb);
+      smoke.color2.value.setHex(0xd8d6d0);
+      smoke.opacity.value = 0.20;
       glints.color.value.setRGB(2.8, 2.75, 2.55);
       glints.color2.value.setRGB(1.1, 1.2, 1.3);
       glints.opacity.value = 0.95;
-      mist.color.value.setHex(0xf4f9ff);
-      mist.opacity.value = 0.42;
+      mist.color.value.setHex(0xeaf6ff);
+      mist.opacity.value = 0.62;
       motes.color.value.setRGB(1.8, 1.7, 1.4);
       motes.color2.value.setRGB(0.6, 0.55, 0.4);
       motes.opacity.value = 0.18;
@@ -1302,15 +1364,15 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 1.0;
       pennantLight.value = 1.0;
     } else {
-      // golden_hour
-      smoke.color.value.setHex(0xfff0d8);
-      smoke.color2.value.setHex(0xc7ab8f);
-      smoke.opacity.value = 0.5;
+      // golden_hour — peaceful warm sunlit ivory-cream hearth wisps with subtle sandstone belly shadow
+      smoke.color.value.setHex(0xf2eadc);
+      smoke.color2.value.setHex(0xd8cfc2);
+      smoke.opacity.value = 0.22;
       glints.color.value.setRGB(3.0, 2.3, 1.25);
       glints.color2.value.setRGB(1.3, 0.85, 0.4);
       glints.opacity.value = 1.0;
-      mist.color.value.setHex(0xfff1dc);
-      mist.opacity.value = 0.44;
+      mist.color.value.setHex(0xf4f8ff);
+      mist.opacity.value = 0.58;
       motes.color.value.setRGB(2.4, 1.85, 0.95);
       motes.color2.value.setRGB(0.9, 0.6, 0.25);
       motes.opacity.value = 0.6;
@@ -1318,7 +1380,7 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 0.92;
       pennantLight.value = 1.05;
     }
-    smoke.opacity.value = Math.min(0.82, smoke.opacity.value * smokeOpacityMult);
+    smoke.opacity.value = Math.min(0.28, smoke.opacity.value * smokeOpacityMult);
     syncVisibility();
   }
 
@@ -1341,18 +1403,18 @@ export function createLivingCity(): LivingCity {
         visual.regime === "incomplete" ||
         visual.regime === "undefined";
       if (isStalled) {
-        smokeEmitterBudget = Math.round(BASE_ACT1_SMOKE_EMITTERS * 0.35);
-        smokeRiseScaleUniform.value = 0.65;
-        smokeSpeedScaleUniform.value = 0.45;
-        smokeOpacityMult = 0.65;
+        smokeEmitterBudget = 8;
+        smokeRiseScaleUniform.value = 0.58;
+        smokeSpeedScaleUniform.value = 0.42;
+        smokeOpacityMult = 0.45;
       } else {
         const mult = Math.max(1, visual.scoreMultiplier ?? 1 + visual.progress * 36);
         const surge = Math.max(0, Math.min(1, Math.log2(mult) / Math.log2(32)));
-        // Vigorous industrial surge: 1.0× at D100 -> 2.6× plume height/speed & 104 active kiln smokestacks by D400!
-        smokeEmitterBudget = Math.min(MAX_SMOKE_EMITTERS, Math.round(BASE_ACT1_SMOKE_EMITTERS + 60 * surge));
-        smokeRiseScaleUniform.value = 1.0 + 1.55 * surge;
-        smokeSpeedScaleUniform.value = 1.0 + 1.60 * surge;
-        smokeOpacityMult = 1.0 + 0.42 * surge;
+        // Curated peaceful Act II smoke: 30..42 well-spaced emitters, gentle rise/speed cap (<= 1.32× / 1.25×), soft translucent wisps (<= 0.28)!
+        smokeEmitterBudget = Math.min(MAX_SMOKE_EMITTERS, Math.round(30 + 12 * surge));
+        smokeRiseScaleUniform.value = 1.0 + 0.32 * surge;
+        smokeSpeedScaleUniform.value = 1.0 + 0.25 * surge;
+        smokeOpacityMult = 0.95 + 0.28 * surge;
       }
     }
     applyAtmosphereLook();

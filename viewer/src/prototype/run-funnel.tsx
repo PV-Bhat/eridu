@@ -80,7 +80,7 @@ export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
 const TAG_LABELS: Record<string, string> = {
   castle: "Castle",
   solo: "Solo",
-  prompt: "Prompt Exp",
+  prompt: "Prompt Experiments",
   benchmark: "Benchmark",
   guild: "Guild",
   thrift: "Thrift",
@@ -1377,22 +1377,30 @@ export function RunSelectorFunnel({
                 </button>
               ))}
             </div>
-            <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
-              <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                  <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                  <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                  <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                  <rect x="9" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                </svg>
-                Cards
-              </button>
-              <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} title="Compact list">
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                  <path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                </svg>
-                Compact List
-              </button>
+            <div class="rf-toolbar-right">
+              <span
+                class="rf-scale-note"
+                title="Score bars use one fixed global log10 scale across the entire archive (they never rescale when filtering)"
+              >
+                Score bars: global log<sub>10</sub> scale
+              </span>
+              <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
+                <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
+                    <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
+                    <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
+                    <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
+                    <rect x="9" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
+                  </svg>
+                  Cards
+                </button>
+                <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} title="Compact list">
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
+                    <path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                  </svg>
+                  Compact List
+                </button>
+              </div>
             </div>
           </div>
           {activeChips.length > 0 && (
@@ -1466,7 +1474,7 @@ export function RunSelectorFunnel({
                   <th class="num">N</th>
                   <th>Seed</th>
                   <th>
-                    Day 100 Score <small>(global log scale)</small>
+                    Day 100 Score <small>(global log<sub>10</sub> scale)</small>
                   </th>
                   <th class="num">Per-Agent</th>
                   <th>Day 400 &amp; Regime</th>

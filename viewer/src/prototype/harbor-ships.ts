@@ -151,6 +151,8 @@ interface MerchantShipActor {
   wakeAccum: number;
   wakeCursor: number;
   cargoGood: string;
+  /** True when recorded Harbor event flows harbor -> ship (export), false when ship -> harbor (import). */
+  traceReverseDir: boolean;
   active: boolean;
 }
 
@@ -759,7 +761,13 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     }
   }
 
-  let cargoManifest: string[] = [...DEFAULT_CARGO_GOODS];
+  interface RecordedHarborTransfer {
+    good: string;
+    /** true when recorded cart flows TO Harbor (harbor -> ship export); false when FROM Harbor (ship -> harbor import). */
+    isExportFromHarbor: boolean;
+  }
+  const NEUTRAL_DECK_CARGO_HEX = [0x9e8260, 0xb09674, 0x8c7355] as const;
+  let recordedHarborTransfers: RecordedHarborTransfer[] = [];
   let cachedBridgeZs: number[] = [];
   /** Preferred approach direction from the open river mouth toward Harbor (+1 = from north heading south, -1 = from south heading north). */
   let openMouthApproachDir: 1 | -1 = 1;
@@ -882,10 +890,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     pennantMesh.position.set(0, 3.36, -0.39);
     mastPivot.add(pennantMesh);
 
-    // 4. Visible stacked trade cargo crates & clay amphorae on deck (tinted by real traded commodities!)
+    // 4. Visible stacked trade cargo crates & clay amphorae on deck (neutral timber/canvas until recorded Harbor events arrive!)
     const cargoMeshes: Mesh[] = [];
     const cargoMats: MeshStandardMaterial[] = [];
-    const initialGood = DEFAULT_CARGO_GOODS[i % DEFAULT_CARGO_GOODS.length]!;
     const cargoLayout: readonly [number, number, number, "crate" | "amphora", number][] = [
       [-0.36, 0.56, 0.92, "crate", 1.0],
       [0.34, 0.56, 0.98, "crate", 0.94],
@@ -898,9 +905,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     for (let ci = 0; ci < cargoLayout.length; ci++) {
       const [cx, cy, cz, kind, cs] = cargoLayout[ci]!;
       const cMat = new MeshStandardMaterial({
-        color: COMMODITY_HEX[initialGood] ?? 0xfacc15,
-        roughness: 0.72,
-        metalness: 0.06,
+        color: NEUTRAL_DECK_CARGO_HEX[ci % NEUTRAL_DECK_CARGO_HEX.length]!,
+        roughness: 0.78,
+        metalness: 0.04,
       });
       ownedMaterials.push(cMat);
       const cm = new Mesh(kind === "crate" ? crateGeo : amphoraGeo, cMat);
@@ -957,7 +964,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       side: DoubleSide,
     });
     const orbMat = new MeshBasicMaterial({
-      color: COMMODITY_HEX[initialGood] ?? 0xffd166,
+      color: 0xffd166,
       transparent: true,
       opacity: 0.95,
       blending: AdditiveBlending,
@@ -1053,7 +1060,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       curveEndZ: initZ,
       wakeAccum: 0,
       wakeCursor: 0,
-      cargoGood: initialGood,
+      cargoGood: "",
+      traceReverseDir: false,
       active: i < targetActiveShips,
     });
   }
@@ -1069,9 +1077,20 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const _arcMid = new Vector3();
   const _orbPos = new Vector3();
 
-  function applyShipCargoGood(ship: MerchantShipActor, good: string) {
-    ship.cargoGood = good;
-    const baseHex = COMMODITY_HEX[good] ?? 0xfacc15;
+  function applyShipNeutralDeckCargo(ship: MerchantShipActor) {
+    ship.cargoGood = "";
+    ship.traceReverseDir = false;
+    for (let ci = 0; ci < ship.cargoMats.length; ci++) {
+      const m = ship.cargoMats[ci]!;
+      m.color.setHex(NEUTRAL_DECK_CARGO_HEX[ci % NEUTRAL_DECK_CARGO_HEX.length]!);
+    }
+    ship.trace.group.visible = false;
+  }
+
+  function applyShipRecordedTransfer(ship: MerchantShipActor, transfer: RecordedHarborTransfer) {
+    ship.cargoGood = transfer.good;
+    ship.traceReverseDir = transfer.isExportFromHarbor;
+    const baseHex = COMMODITY_HEX[transfer.good] ?? 0xd4a36a;
     for (let ci = 0; ci < ship.cargoMats.length; ci++) {
       const m = ship.cargoMats[ci]!;
       _tmpCol.setHex(baseHex);
@@ -1081,11 +1100,16 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       m.color.copy(_tmpCol);
     }
     ship.trace.orbMat.color.setHex(baseHex);
+    ship.trace.mat.color.setHex(baseHex);
   }
 
-  function pickGoodForShip(shipId: number, salt: number): string {
-    if (cargoManifest.length === 0) return DEFAULT_CARGO_GOODS[shipId % DEFAULT_CARGO_GOODS.length]!;
-    return cargoManifest[(shipId + salt) % cargoManifest.length]!;
+  function syncShipCargoFromRecordedHarbor(ship: MerchantShipActor, salt: number) {
+    if (machineEraState.active || recordedHarborTransfers.length === 0) {
+      applyShipNeutralDeckCargo(ship);
+      return;
+    }
+    const transfer = recordedHarborTransfers[(ship.id + salt) % recordedHarborTransfers.length]!;
+    applyShipRecordedTransfer(ship, transfer);
   }
 
   function syncDockedTradeArc(ship: MerchantShipActor) {
@@ -1134,26 +1158,25 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       }
     }
 
-    // 2. Extract REAL traded commodities from `frame.carts` (prioritizing harbor-bound trade trips!)
-    const harborGoods: string[] = [];
-    const allGoods: string[] = [];
+    // 2. Sol P0-3a: Filter Harbor cargo & trace arcs STRICTLY from actual recorded Harbor events (NEVER borrow inter-agent trades!)
+    const harborEvents: RecordedHarborTransfer[] = [];
     for (let i = 0; i < frame.carts.length; i++) {
       const c = frame.carts[i]!;
+      const toHarbor = c.toKind === "harbor" || c.toSeat === "harbor";
+      const fromHarbor = c.fromSeat === "harbor";
+      if (!toHarbor && !fromHarbor) continue;
       const g = c.good.toLowerCase();
       if (!COMMODITY_HEX[g]) continue;
-      if (c.toKind === "harbor" || c.toSeat === "harbor") harborGoods.push(g);
-      else allGoods.push(g);
+      harborEvents.push({
+        good: g,
+        isExportFromHarbor: toHarbor && !fromHarbor,
+      });
     }
-    const merged = harborGoods.length > 0 ? harborGoods : allGoods;
-    if (merged.length > 0) {
-      cargoManifest = merged.slice(0, 24);
-    } else {
-      cargoManifest = [...DEFAULT_CARGO_GOODS];
-    }
+    recordedHarborTransfers = harborEvents.slice(0, 24);
 
     // 3. Scale active ship fleet count cleanly (`5..7`) from open traders, harbor traffic & metropolis size
     const openTraders = frame.castle.openTraders ?? 0;
-    const harborTrips = harborGoods.length;
+    const harborTrips = harborEvents.length;
     const target =
       frame.totalBuildings >= 5000 || harborTrips >= 8 || openTraders >= 5
         ? 7
@@ -1163,11 +1186,13 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     act1BaseShipCount = Math.max(5, Math.min(MAX_SHIPS, target));
     applyFleetActiveCount();
 
-    // Refresh cargo colors ONLY on ships not mid-unload
+    // Sync cargo colors & trace visibility immediately across ALL active ships so 0-Harbor days show neutral timber/canvas deck cargo and ZERO glowing arcs!
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i]!;
-      if (s.active && s.state !== "docked_trading") {
-        applyShipCargoGood(s, pickGoodForShip(s.id, 0));
+      if (!s.active) continue;
+      syncShipCargoFromRecordedHarbor(s, 0);
+      if (recordedHarborTransfers.length === 0) {
+        s.trace.group.visible = false;
       }
     }
   }
@@ -1204,6 +1229,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   function setMachineEraVisual(visual: MachineEraVisualState) {
+    const wasActive = machineEraState.active;
     machineEraState = { ...visual };
     if (!visual.active) {
       machineSpeedMult = 1.0;
@@ -1225,6 +1251,15 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       }
     }
     applyFleetActiveCount();
+    // Sol R2: Act II (D101–400) has no recorded Harbor transfer events -> suppress event-colored Harbor trade-trace arcs & restore neutral cargo!
+    if (wasActive !== machineEraState.active) {
+      for (let i = 0; i < ships.length; i++) {
+        const s = ships[i]!;
+        if (!s.active) continue;
+        syncShipCargoFromRecordedHarbor(s, 0);
+        if (machineEraState.active) s.trace.group.visible = false;
+      }
+    }
   }
 
   function setVisible(visible: boolean) {
@@ -1378,7 +1413,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
             s.x = riverCenterX(s.z) + riverHalfWidth(s.z) * s.laneFrac;
             s.yaw = riverTangentAngle(s.z, s.direction);
             s.state = "approaching";
-            applyShipCargoGood(s, pickGoodForShip(s.id, Math.floor(elapsedSec)));
+            syncShipCargoFromRecordedHarbor(s, Math.floor(elapsedSec));
           }
         } else if (s.state === "docking") {
           s.stateTimer += dt;
@@ -1425,12 +1460,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
           const berthYaw = s.direction > 0 ? currentBerth.yaw : currentBerth.yaw + Math.PI;
           s.yaw += wrapAngleDiff(berthYaw, s.yaw) * Math.min(1, dt * 3.0);
 
-          // Halfway through docking stay, swap deck cargo to represent completed Harbor trade exchange!
-          if (!s.cargoSwapped && s.stateTimer >= s.stateDuration * 0.52) {
-            s.cargoSwapped = true;
-            applyShipCargoGood(s, pickGoodForShip(s.id + 3, Math.floor(elapsedSec)));
-          }
-
+          // Sol P0-3a: Never flip recorded cargo/direction on a synthetic timer — maintain true recorded Harbor event cargo!
           if (s.stateTimer >= s.stateDuration) {
             beginCastOffCurve(s);
           }
@@ -1570,8 +1600,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         }
       }
 
-      // ---- 6. Update Layer 5 Luminous Harbor Trade-Transfer Trace Arcs (While Docked & Stopped!) ----
-      const showTrace = s.state === "docked_trading";
+      // ---- 6. Update Layer 5 Luminous Harbor Trade-Transfer Trace Arcs (STRICTLY gated on Act I days with recorded Harbor events!) ----
+      const showTrace = !machineEraState.active && recordedHarborTransfers.length > 0 && s.state === "docked_trading";
       s.trace.group.visible = showTrace;
       if (showTrace) {
         const slotZOff = s.berthSlot >= 0 ? BERTH_SLOT_Z_OFFSETS[s.berthSlot]! : 0;
@@ -1585,8 +1615,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         const pulse = 0.55 + 0.32 * Math.sin(elapsedSec * 3.8 + s.phase);
         s.trace.mat.opacity = pulse;
 
-        // Second half of docking stay reverses cargo pulses (warehouse -> ship export!)
-        const reverseDir = s.cargoSwapped;
+        // True recorded direction only (false = ship->harbor import; true = harbor->ship export; NEVER timer-flipped!)
+        const reverseDir = s.traceReverseDir;
         for (let oi = 0; oi < s.trace.orbs.length; oi++) {
           const orb = s.trace.orbs[oi]!;
           let t = ((elapsedSec * 0.52 + oi / s.trace.orbs.length) % 1 + 1) % 1;

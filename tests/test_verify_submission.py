@@ -645,3 +645,38 @@ def test_attack_21_unknown_custom_mod_id_rejected(
     rep = verify_submission(b, skip_replay=True)
     assert not rep.valid
     assert any("unknown custom mod" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_22_conflicting_summary_ledger_events_rejected(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """SOL R7 P1-3: conflicting cache/export/summary.json.ledgerEvents vs cache/export/ledger.json.events MUST FAIL!"""
+    b = _clone(clean_bundle, tmp_path / "summary_ledger_conflict")
+    sum_p = b / "cache" / "export" / "summary.json"
+    summary = json.loads(sum_p.read_text(encoding="utf-8"))
+    existing = list(summary.get("ledgerEvents") or [])
+    existing.append({"kind": "blueprint_submitted", "day": 1, "blueprintId": "forged-summary-event", "originatorSeatId": "S00", "tier": 3, "computeBurned": 0})
+    summary["ledgerEvents"] = existing
+    sum_p.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("ledger event parity mismatch" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_23_tampered_designed_day_caught_by_replay(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """SOL R7 P1-4: tampering root blueprints.json designedDay while keeping all snapshots & scores identical MUST FAIL replay!"""
+    b = _clone(clean_bundle, tmp_path / "tampered_designed_day")
+    bp_p = b / "blueprints.json"
+    bps = json.loads(bp_p.read_text(encoding="utf-8"))
+    assert len(bps) >= 1
+    orig_day = int(bps[0].get("designedDay", 1))
+    bps[0]["designedDay"] = orig_day + 1 if orig_day < 40 else max(1, orig_day - 1)
+    bp_p.write_text(json.dumps(bps, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert not rep.replay_verified
+    assert any("attribution" in e.lower() for e in rep.errors), rep.errors

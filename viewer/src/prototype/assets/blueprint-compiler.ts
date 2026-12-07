@@ -4126,6 +4126,9 @@ export function buildBlueprintPreviewGroup(spec: BlueprintSpec, nightMode = fals
       vertexColors: true,
       roughness: 1.0,
       metalness: 0.56,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     applySkyscraperChannelTextures(metalMat, pbr.metallic);
     const metalMesh = new THREE.Mesh(compiled.metallicGeometry, metalMat);
@@ -4141,6 +4144,9 @@ export function buildBlueprintPreviewGroup(spec: BlueprintSpec, nightMode = fals
       vertexColors: true,
       roughness: 1.0,
       metalness: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     applySkyscraperChannelTextures(glazedMat, pbr.glazed);
     const glazedMesh = new THREE.Mesh(compiled.glazedGeometry, glazedMat);
@@ -4155,6 +4161,9 @@ export function buildBlueprintPreviewGroup(spec: BlueprintSpec, nightMode = fals
     vertexColors: true,
     color: nightMode ? 0xffffff : 0xefe5d4,
     toneMapped: !nightMode,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   const emissiveMesh = new THREE.Mesh(compiled.emissiveGeometry, emissiveMat);
   emissiveMesh.name = "blueprint-emissive";
@@ -4170,6 +4179,9 @@ export function buildBlueprintPreviewGroup(spec: BlueprintSpec, nightMode = fals
       metalness: 0.32,
       depthWrite: false,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.5,
+      polygonOffsetUnits: -1.5,
     });
     applySkyscraperChannelTextures(glassMat, pbr.glass);
     const glassMesh = new THREE.Mesh(compiled.glassGeometry, glassMat);

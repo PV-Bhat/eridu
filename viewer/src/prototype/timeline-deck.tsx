@@ -1,0 +1,1581 @@
+/**
+ * Project Eridu — Cinematic Bottom Timeline Deck (/prototype).
+ *
+ *   - HUGE hero timeline lane (Act I: Agents Playing, Days 1→100 | Act II: Only Policies and Signals Remain, Days 100→400).
+ *   - Togglable pop-out Economic Production bar-graph stage, bars aligned day-by-day with the lane below it
+ *     (Score · Daily Output Δ/day · Activity · Sector Breakdown), click/drag any bar to scrub the 3D city.
+ *   - Right-edge "Agents Removed" mode-shifter gate (Act I → Act II) and "← Agents Playing" return latch.
+ *
+ * Purely presentational: every canonical validation decision (valid series, invalid reason, HTTP 404/500
+ * unavailability, machine-day display, LLM-call telemetry) is resolved by `index.tsx` and passed in.
+ * This component NEVER fabricates continuation scores.
+ */
+
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { fmtStat } from "./brand";
+import { isResearchDayCached } from "./run-adapter";
+import { COMMODITY_HEX, type AfterlifePoint, type AfterlifeSeries, type ResearchDayFrame, type TimelineMilestone } from "./types";
+import "./timeline-deck.css";
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Public types                                                              */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+/** Structural subset of `TimelineDayPoint` (index.tsx) — pass the existing `timeline` array directly. */
+export interface DeckTimelinePoint {
+  day: number;
+  score: number;
+  wealth?: number;
+  buildingsValue?: number;
+  workers?: number;
+  policies?: number;
+  ordersSettled?: number;
+  refusals?: number;
+  milestone?: boolean;
+}
+
+/** Structural subset of `MachineDayDisplay` (index.tsx) — pass `machineDisplay` directly. */
+export interface DeckMachineDisplay {
+  status: "loading" | "ok" | "missing" | "error" | "invalid";
+  dayScoreText: string;
+  dailyGainText: string;
+  multVsD100Text: string;
+  dailyGain?: number | null;
+}
+
+/** Honest Act II continuation state (resolve with `resolveDeckContinuation`). */
+export type DeckContinuation =
+  | { kind: "none" }
+  | { kind: "loading" }
+  | { kind: "ok"; series: AfterlifeSeries }
+  | { kind: "missing"; message: string }
+  | { kind: "error"; message: string }
+  | { kind: "invalid"; reason: string };
+
+export type ProductionTab = "score" | "delta" | "activity" | "sectors";
+export type ProductionScale = "linear" | "log";
+export type ActivityMetric = "policies" | "workers" | "ordersSettled" | "refusals" | "buildingsValue";
+
+export interface BottomTimelineDeckProps {
+  /** Active run source id (used for Act I cached-day scrub throttling). */
+  sourceId: string;
+  /** Act I committed day (`frame?.day ?? state.day`). */
+  currentDay: number;
+  /** Act I length (`frame?.totalDays`, usually 100). */
+  totalDays: number;
+  /** Effective Act II machine day (`effectiveAfterlifeDay`) or `null` while Agents are Playing. */
+  afterlifeDay: number | null;
+  /** Act I daily aggregates (`timeline`). */
+  timeline: readonly DeckTimelinePoint[];
+  /** Recorded Act I milestones (`frame?.milestones`). */
+  milestones?: readonly TimelineMilestone[];
+  /** Active frame (Sector Breakdown tab: stock by good & top agent wealth). Frozen D100 snapshot in Act II. */
+  frame?: ResearchDayFrame | null;
+  /** Act I score for the committed day (`frame?.score`). */
+  currentScore?: number | null;
+
+  /* Transport */
+  playing: boolean;
+  speed: number;
+  speeds?: readonly number[];
+  transportDisabled?: boolean;
+  playDisabled?: boolean;
+  canStepBack?: boolean;
+  canStepForward?: boolean;
+  /** Run failed to load (Day readout shows `—`). */
+  loadFailed?: boolean;
+  onTogglePlay: () => void;
+  onSetSpeed: (speed: number) => void;
+  onStepBack: () => void;
+  onStepForward: () => void;
+  tourCount?: number;
+  tourIndex?: number;
+  onStepTour?: () => void;
+  showReplay?: boolean;
+  onReplay?: () => void;
+
+  /* Act II continuation */
+  continuation: DeckContinuation;
+  /** Catalog-advertised last machine day (`activeRunEnriched?.afterlifeLastDay`). */
+  afterlifeLastDay?: number | null;
+  /** Protocol target (400). */
+  protocolTargetDay?: number;
+  /** Canonical machine-day display (`machineDisplay`). */
+  machineDisplay?: DeckMachineDisplay | null;
+  /** Canonical regime chip (`formatDockMachineChipBadge(...)` → `{ text, cls }`). */
+  machineChip?: { text: string; cls: string } | null;
+  /** `hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"`. */
+  llmCallsText?: string;
+
+  /* Navigation */
+  onScrubDay: (day: number) => void;
+  onScrubAfterlifeDay: (day: number) => void;
+  /** Optional override when the Agents Removed gate is thrown (defaults to `onScrubAfterlifeDay(target)`). */
+  onEnterAgentsRemoved?: (targetDay: number) => void;
+  /** Optional override for the `← Agents Playing` latch (defaults to `onScrubDay(totalDays)`). */
+  onExitAgentsRemoved?: () => void;
+  onRetryAfterlife?: () => void;
+  /** Clicking the score readout (e.g. `openEconomyModal(...)`). */
+  onOpenEconomy?: () => void;
+
+  /** Changing this clears sticky hover previews (lens/modal switches). */
+  resetKey?: string;
+  /** Override cache probe (defaults to `isResearchDayCached`). */
+  isDayCached?: (sourceId: string, day: number) => boolean;
+  /** Optional controlled pop-out state. */
+  productionOpen?: boolean;
+  onProductionOpenChange?: (open: boolean) => void;
+  /** Hide the built-in `data-act2-score="dock"` score readout (only if index.tsx keeps its own). */
+  hideScoreReadout?: boolean;
+  /** Optional external ref to the `<footer>` (e.g. existing `dockRef`). */
+  dockRef?: { current: HTMLElement | null };
+  /** Cyber-Sumer theme (dark default). Also honours any ancestor `[data-theme="light"]`. */
+  theme?: "dark" | "light";
+  className?: string;
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Pure helpers (exported for tests / integration)                           */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Era header copy for the viewer & dock. */
+export function deckEraLabel(inAct2: boolean): { eyebrow: string; title: string } {
+  return inAct2
+    ? { eyebrow: "Act II · Agents Removed", title: "Only Policies and Signals Remain" }
+    : { eyebrow: "Act I · Swarm Era", title: "Agents Playing" };
+}
+
+/** Resolve the honest Act II state from the canonical values already computed in index.tsx. */
+export function resolveDeckContinuation(args: {
+  /** Catalog advertises a continuation (`afterlifeLastDay > totalDays`). */
+  hasAfterlifeAct: boolean;
+  /** `afterlifeLoad.status`. */
+  loadStatus: "idle" | "loading" | "ok" | "missing" | "error";
+  /** `validAfterlifeSeries` (already passed `isValidAfterlifeSeries`). */
+  validSeries: AfterlifeSeries | null;
+  /** `afterlifeInvalid ? formatValidationReason(malformedReason) : null`. */
+  invalidReasonText?: string | null;
+  /** `activeAfterlifeUnavailable`. */
+  unavailable?: { kind: "error" | "missing"; message?: string } | null;
+}): DeckContinuation {
+  if (args.unavailable) {
+    return args.unavailable.kind === "missing"
+      ? { kind: "missing", message: args.unavailable.message || "HTTP 404 continuation missing" }
+      : { kind: "error", message: args.unavailable.message || "Continuation load failed" };
+  }
+  if (args.invalidReasonText) return { kind: "invalid", reason: args.invalidReasonText };
+  if (args.validSeries && args.validSeries.points.length > 0) return { kind: "ok", series: args.validSeries };
+  if (!args.hasAfterlifeAct) return { kind: "none" };
+  if (args.loadStatus === "missing") return { kind: "missing", message: "HTTP 404 continuation missing" };
+  if (args.loadStatus === "error") return { kind: "error", message: "Continuation load failed" };
+  return { kind: "loading" };
+}
+
+/** Center of a day's slot as a % of a lane spanning `[startDay, endDay]` (slot-aligned with the bar graph). */
+export function slotCenterPct(day: number, startDay: number, endDay: number): number {
+  const n = Math.max(1, endDay - startDay + 1);
+  const d = clamp(Math.round(day), startDay, endDay);
+  return ((d - startDay + 0.5) / n) * 100;
+}
+
+/** Inverse of `slotCenterPct`: pointer ratio `[0, 1]` → day in `[startDay, endDay]`. */
+export function dayFromSlotRatio(ratio: number, startDay: number, endDay: number): number {
+  const n = Math.max(1, endDay - startDay + 1);
+  const r = clamp(Number.isFinite(ratio) ? ratio : 0, 0, 1);
+  return clamp(startDay + Math.floor(r * n), startDay, endDay);
+}
+
+export interface ProductionBar {
+  key: string;
+  /** Representative (last) day of the bar — the day a click scrubs to. */
+  day: number;
+  startDay: number;
+  endDay: number;
+  score: number;
+  /** Δ score per day (mean over bucket / gap). `NaN` when unknown. */
+  delta: number;
+  /** True when the bar aggregates more than one day. */
+  bucketed: boolean;
+  activity?: Partial<Record<ActivityMetric, number>>;
+}
+
+/** Act I bars: one per recorded day. Δ uses the Day 0 baseline (score 0) for Day 1 and a per-day mean across gaps. */
+export function buildAct1Bars(timeline: readonly DeckTimelinePoint[], totalDays: number): ProductionBar[] {
+  const pts = [...timeline]
+    .filter((p) => Number.isFinite(p.day) && Number.isFinite(p.score) && p.day >= 1 && p.day <= totalDays)
+    .sort((a, b) => a.day - b.day);
+  const out: ProductionBar[] = [];
+  let prev: { day: number; score: number } | null = null;
+  for (const p of pts) {
+    let delta = Number.NaN;
+    if (prev) delta = (p.score - prev.score) / Math.max(1, p.day - prev.day);
+    else if (p.day === 1) delta = p.score; // Day 0 score is 0 by definition (wealth − start wealth − compute)
+    out.push({
+      key: `a1-${p.day}`,
+      day: p.day,
+      startDay: p.day,
+      endDay: p.day,
+      score: p.score,
+      delta,
+      bucketed: false,
+      activity: {
+        policies: p.policies,
+        workers: p.workers,
+        ordersSettled: p.ordersSettled,
+        refusals: p.refusals,
+        buildingsValue: p.buildingsValue,
+      },
+    });
+    prev = p;
+  }
+  return out;
+}
+
+/** Act II bars: recorded machine days ≥ `startDay`, bucketed to at most `maxBars` crisp bars (bucket score = last day, Δ = mean daily gain). */
+export function buildAct2Bars(points: readonly AfterlifePoint[], startDay: number, maxBars = 100): ProductionBar[] {
+  const pts = points
+    .filter((p) => Number.isFinite(p.day) && Number.isFinite(p.score) && p.day >= startDay)
+    .slice()
+    .sort((a, b) => a.day - b.day);
+  if (!pts.length) return [];
+  const k = Math.max(1, Math.ceil(pts.length / Math.max(1, maxBars)));
+  const out: ProductionBar[] = [];
+  for (let i = 0; i < pts.length; i += k) {
+    const chunk = pts.slice(i, i + k);
+    const last = chunk[chunk.length - 1]!;
+    const gains = chunk.map((c) => c.dailyGain).filter((g) => Number.isFinite(g));
+    const delta = gains.length ? gains.reduce((s, g) => s + g, 0) / gains.length : Number.NaN;
+    out.push({
+      key: `a2-${chunk[0]!.day}`,
+      day: last.day,
+      startDay: chunk[0]!.day,
+      endDay: last.day,
+      score: last.score,
+      delta,
+      bucketed: chunk.length > 1,
+    });
+  }
+  return out;
+}
+
+function niceStep(range: number, target: number): number {
+  const raw = Math.max(1e-9, range / Math.max(1, target));
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  return (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+}
+
+export interface BarScale {
+  /** Normalized `[0, 1]` vertical position (0 = plot bottom). */
+  y: (v: number) => number;
+  /** Normalized baseline. */
+  zero: number;
+  ticks: Array<{ t: number; label: string }>;
+}
+
+/** Linear / log (or symmetric-log when signed) vertical scale with crisp ticks. */
+export function makeBarScale(values: readonly number[], mode: ProductionScale, signed: boolean): BarScale {
+  const finite = values.filter((v) => Number.isFinite(v));
+  const minV = finite.length ? Math.min(0, ...finite) : 0;
+  const maxV = finite.length ? Math.max(0, ...finite) : 1;
+  if (mode === "linear") {
+    const span = Math.max(1e-9, maxV - minV);
+    const step = niceStep(span, 4);
+    const lo = signed ? Math.floor(minV / step) * step : 0;
+    const hi = Math.max(lo + step, Math.ceil(maxV / step) * step);
+    const y = (v: number) => clamp((v - lo) / (hi - lo), 0, 1);
+    const ticks: BarScale["ticks"] = [];
+    for (let v = lo; v <= hi + step * 0.01; v += step) ticks.push({ t: y(v), label: fmtStat(Math.abs(v) < step * 1e-6 ? 0 : v) });
+    return { y, zero: y(0), ticks };
+  }
+  if (!signed) {
+    const pos = finite.filter((v) => v > 0);
+    const lo = pos.length ? Math.floor(Math.log10(Math.min(...pos))) : 0;
+    const hi = Math.max(lo + 1, pos.length ? Math.ceil(Math.log10(Math.max(...pos))) : 1);
+    const y = (v: number) => (v <= 0 ? 0 : clamp((Math.log10(v) - lo) / (hi - lo), 0, 1));
+    const every = hi - lo > 6 ? 2 : 1;
+    const ticks: BarScale["ticks"] = [];
+    for (let e = lo; e <= hi; e += every) ticks.push({ t: y(Math.pow(10, e)), label: fmtStat(Math.pow(10, e)) });
+    return { y, zero: 0, ticks };
+  }
+  const f = (v: number) => Math.sign(v) * Math.log10(1 + Math.abs(v));
+  const lo = Math.min(0, f(minV));
+  const hi = Math.max(lo + 1, f(maxV));
+  const y = (v: number) => clamp((f(v) - lo) / (hi - lo), 0, 1);
+  const ticks: BarScale["ticks"] = [{ t: y(0), label: "0" }];
+  const maxE = Math.floor(Math.log10(Math.max(1, Math.abs(maxV))));
+  const minE = Math.floor(Math.log10(Math.max(1, Math.abs(minV))));
+  const every = maxE > 6 ? 2 : 1;
+  for (let e = every; e <= maxE; e += every) ticks.push({ t: y(Math.pow(10, e)), label: fmtStat(Math.pow(10, e)) });
+  for (let e = every; e <= minE && minV < 0; e += every) ticks.push({ t: y(-Math.pow(10, e)), label: fmtStat(-Math.pow(10, e)) });
+  return { y, zero: y(0), ticks };
+}
+
+function signed(n: number): string {
+  if (!Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${fmtStat(n)}`;
+}
+
+/** Normalize an already-formatted daily-gain string (e.g. "+1.71M/day") to compact "+1.71M/d" with zero double suffix. */
+export function formatCompactDailyGain(raw?: string | null): string {
+  if (!raw) return "—";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "—" || trimmed === "…") return trimmed || "—";
+  const base = trimmed.replace(/\s*\/\s*(?:day|d)\s*$/i, "").trim();
+  if (!base || base === "—" || base === "…") return base || "—";
+  return `${base}/d`;
+}
+
+function commodityCss(good: string): string {
+  const hex = COMMODITY_HEX[good.toLowerCase()];
+  return hex !== undefined ? `#${hex.toString(16).padStart(6, "0")}` : "#94a3b8";
+}
+
+const ACTIVITY_LABEL: Record<ActivityMetric, string> = {
+  policies: "Policies",
+  workers: "Workers",
+  ordersSettled: "Orders settled",
+  refusals: "Refusals",
+  buildingsValue: "Buildings value",
+};
+
+const TAB_DEFS: ReadonlyArray<{ id: ProductionTab; label: string; sub: string }> = [
+  { id: "score", label: "Score", sub: "Settlement wealth" },
+  { id: "delta", label: "Daily Output", sub: "Δ Score/day" },
+  { id: "activity", label: "Activity", sub: "Agent programs" },
+  { id: "sectors", label: "Sector Breakdown", sub: "Stock & wealth" },
+];
+
+const SECTOR_GOODS = ["grain", "bread", "flax", "cloth", "clay", "bricks", "timber", "furniture", "wine"] as const;
+
+const MILESTONE_ICON: Record<TimelineMilestone["kind"], string> = {
+  castle: "Castle",
+  monument: "Monument",
+  wealth: "Wealth",
+  policy: "Policy",
+};
+
+const PREFS_KEY = "eridu.timelineDeck.v1";
+interface DeckPrefs { open: boolean; tab: ProductionTab; scale: ProductionScale; activity: ActivityMetric }
+function loadPrefs(): DeckPrefs {
+  const base: DeckPrefs = { open: false, tab: "score", scale: "log", activity: "policies" };
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(PREFS_KEY) : null;
+    if (!raw) return base;
+    const p = JSON.parse(raw) as Partial<DeckPrefs>;
+    return {
+      open: typeof p.open === "boolean" ? p.open : base.open,
+      tab: p.tab && TAB_DEFS.some((t) => t.id === p.tab) ? p.tab : base.tab,
+      scale: p.scale === "linear" || p.scale === "log" ? p.scale : base.scale,
+      activity: p.activity && p.activity in ACTIVITY_LABEL ? p.activity : base.activity,
+    };
+  } catch {
+    return base;
+  }
+}
+
+let deckUid = 0;
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Lane: the HUGE scrub track (shared by Act I & Act II)                     */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+type ScrubPhase = "down" | "move" | "up" | "key";
+
+interface DeckLaneProps {
+  uid: string;
+  variant: "act1" | "act2";
+  startDay: number;
+  endDay: number;
+  value: number | null;
+  curve: ReadonlyArray<{ day: number; score: number }>;
+  milestones?: readonly TimelineMilestone[];
+  disabled?: boolean;
+  paused?: boolean;
+  ariaLabel: string;
+  valueText: string;
+  resetKey?: string;
+  message?: ComponentChildren;
+  startCap?: string;
+  endCap?: string;
+  laneRef?: { current: HTMLDivElement | null };
+  renderTip: (day: number) => ComponentChildren;
+  onScrub: (day: number, phase: ScrubPhase) => void;
+  /** Custom key handling (return true when handled). */
+  onKey?: (key: string, cur: number) => boolean;
+}
+
+function DeckLane(props: DeckLaneProps) {
+  const {
+    uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
+    ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub, onKey,
+  } = props;
+  const elRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+  const rectRef = useRef<{ left: number; width: number } | null>(null);
+  const lastDayRef = useRef<number | null>(null);
+  const onScrubRef = useRef(onScrub);
+  onScrubRef.current = onScrub;
+  const [hover, setHover] = useState<{ day: number; milestone?: TimelineMilestone } | null>(null);
+  const [dragDay, setDragDay] = useState<number | null>(null);
+
+  const n = Math.max(1, endDay - startDay + 1);
+  const shownDay = dragDay ?? value;
+  const headPct = shownDay != null ? slotCenterPct(shownDay, startDay, endDay) : null;
+
+  useEffect(() => {
+    if (!draggingRef.current) setHover(null);
+  }, [value, resetKey]);
+
+  useEffect(() => {
+    const clear = () => {
+      draggingRef.current = false;
+      rectRef.current = null;
+      setDragDay(null);
+      setHover(null);
+    };
+    window.addEventListener("blur", clear);
+    return () => window.removeEventListener("blur", clear);
+  }, []);
+
+  const dayAt = useCallback((clientX: number): number => {
+    const rect = (draggingRef.current && rectRef.current) || elRef.current?.getBoundingClientRect();
+    if (!rect) return value ?? startDay;
+    return dayFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay);
+  }, [value, startDay, endDay]);
+
+  const endDrag = useCallback((el?: HTMLElement | null, pointerId?: number) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    rectRef.current = null;
+    const last = lastDayRef.current;
+    lastDayRef.current = null;
+    if (el && pointerId !== undefined && el.hasPointerCapture(pointerId)) {
+      try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
+    }
+    setDragDay(null);
+    setHover(null);
+    if (last != null) onScrubRef.current(last, "up");
+  }, []);
+
+  const curveGeom = useMemo(() => {
+    const W = 1000, H = 100, TOP = 34, BOT = 96;
+    const pts = curve.filter((p) => p.day >= startDay && p.day <= endDay && Number.isFinite(p.score));
+    if (pts.length < 2) return null;
+    const step = Math.max(1, Math.floor(pts.length / 420));
+    const sampled = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+    const logs = sampled.map((p) => Math.log10(Math.max(1, p.score)));
+    const minL = Math.min(...logs);
+    const maxL = Math.max(minL + 0.2, Math.max(...logs));
+    const xOf = (d: number) => (slotCenterPct(d, startDay, endDay) / 100) * W;
+    const yOf = (s: number) => BOT - ((Math.log10(Math.max(1, s)) - minL) / (maxL - minL)) * (BOT - TOP);
+    const line = sampled.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.score).toFixed(1)}`).join(" ");
+    const first = sampled[0]!, last = sampled[sampled.length - 1]!;
+    const area = `${xOf(first.day).toFixed(1)},${H} ${line} ${xOf(last.day).toFixed(1)},${H}`;
+    return { W, H, line, area };
+  }, [curve, startDay, endDay]);
+
+  const grid = useMemo(() => {
+    const major = n > 200 ? 50 : n > 60 ? 10 : n > 25 ? 5 : 1;
+    const minor: number[] = [];
+    const majors: number[] = [];
+    for (let d = startDay; d <= endDay; d++) {
+      const pct = slotCenterPct(d, startDay, endDay);
+      if (d % major === 0) majors.push(pct);
+      else if (n <= 160) minor.push(pct);
+      else if (d % 10 === 0) minor.push(pct);
+    }
+    const labels: Array<{ pct: number; text: string; edge?: "start" | "end" }> = [];
+    labels.push({ pct: slotCenterPct(startDay, startDay, endDay), text: `D${startDay}`, edge: "start" });
+    for (let d = Math.ceil(startDay / major) * major; d <= endDay; d += major) {
+      const pct = slotCenterPct(d, startDay, endDay);
+      if (pct < (startCap ? 15 : 5) || pct > (endCap ? 85 : 93)) continue;
+      labels.push({ pct, text: `${d}` });
+    }
+    labels.push({ pct: slotCenterPct(endDay, startDay, endDay), text: `D${endDay}`, edge: "end" });
+    return { minor, majors, labels };
+  }, [n, startDay, endDay, startCap, endCap]);
+
+  const hoverPct = hover ? slotCenterPct(hover.day, startDay, endDay) : null;
+  const tipContent = hover ? renderTip(hover.day) : null;
+  const clipId = `${uid}-${variant}-past`;
+  const fillId = `${uid}-${variant}-fill`;
+
+  return (
+    <div class={`etd-lane-wrap ${variant}`}>
+      <div
+        ref={(el) => { elRef.current = el; if (laneRef) laneRef.current = el; }}
+        class={`etd-lane ${variant}${paused ? " is-paused" : ""}${disabled ? " is-disabled" : ""}${dragDay != null ? " is-dragging" : ""}`}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled ? "true" : undefined}
+        aria-label={ariaLabel}
+        aria-valuemin={startDay}
+        aria-valuemax={endDay}
+        aria-valuenow={value ?? startDay}
+        aria-valuetext={valueText}
+        aria-orientation="horizontal"
+        onPointerDown={(e) => {
+          if (disabled || e.button !== 0) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          rectRef.current = { left: r.left, width: Math.max(1, r.width) };
+          draggingRef.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const d = dayAt(e.clientX);
+          lastDayRef.current = d;
+          setDragDay(d);
+          setHover({ day: d });
+          onScrubRef.current(d, "down");
+        }}
+        onPointerMove={(e) => {
+          if (disabled) return;
+          if (draggingRef.current && (e.buttons & 1) === 0) { endDrag(e.currentTarget, e.pointerId); return; }
+          const d = dayAt(e.clientX);
+          if (!hover || hover.day !== d || hover.milestone) setHover({ day: d });
+          if (draggingRef.current && d !== lastDayRef.current) {
+            lastDayRef.current = d;
+            setDragDay(d);
+            onScrubRef.current(d, "move");
+          }
+        }}
+        onPointerUp={(e) => endDrag(e.currentTarget, e.pointerId)}
+        onPointerCancel={() => endDrag()}
+        onLostPointerCapture={() => endDrag()}
+        onPointerLeave={() => { if (!draggingRef.current) setHover(null); }}
+        onBlur={() => { if (!draggingRef.current) setHover(null); }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          const cur = value ?? startDay;
+          if (onKey && onKey(e.key, cur)) { e.preventDefault(); e.stopPropagation(); return; }
+          const big = Math.max(1, Math.round(n / 10));
+          let next: number | null = null;
+          if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = cur - (e.shiftKey ? big : 1);
+          else if (e.key === "ArrowRight" || e.key === "ArrowUp") next = cur + (e.shiftKey ? big : 1);
+          else if (e.key === "PageDown") next = cur - big;
+          else if (e.key === "PageUp") next = cur + big;
+          else if (e.key === "Home") next = startDay;
+          else if (e.key === "End") next = endDay;
+          if (next == null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onScrubRef.current(clamp(next, startDay, endDay), "key");
+        }}
+      >
+        <svg class="etd-lane-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" class="etd-fill-top" />
+              <stop offset="100%" class="etd-fill-bot" />
+            </linearGradient>
+            <clipPath id={clipId}>
+              <rect x="0" y="0" width={headPct != null ? ((headPct / 100) * 1000).toFixed(1) : "0"} height="100" />
+            </clipPath>
+          </defs>
+          {grid.minor.map((pct) => (
+            <line class="etd-grid-minor" x1={(pct * 10).toFixed(1)} x2={(pct * 10).toFixed(1)} y1="58" y2="100" vector-effect="non-scaling-stroke" />
+          ))}
+          {grid.majors.map((pct) => (
+            <line class="etd-grid-major" x1={(pct * 10).toFixed(1)} x2={(pct * 10).toFixed(1)} y1="14" y2="100" vector-effect="non-scaling-stroke" />
+          ))}
+          {!message && curveGeom && (
+            <>
+              <polygon class="etd-curve-area ghost" points={curveGeom.area} />
+              <polyline class="etd-curve-line ghost" points={curveGeom.line} vector-effect="non-scaling-stroke" />
+              <g clip-path={`url(#${clipId})`}>
+                <polygon class="etd-curve-area" points={curveGeom.area} fill={`url(#${fillId})`} />
+                <polyline class="etd-curve-line" points={curveGeom.line} vector-effect="non-scaling-stroke" />
+              </g>
+            </>
+          )}
+          {!message && !curveGeom && headPct != null && (
+            <rect class="etd-curve-progress" x="0" y="88" width={((headPct / 100) * 1000).toFixed(1)} height="12" />
+          )}
+        </svg>
+
+        {message && <div class="etd-lane-msg">{message}</div>}
+
+        {!message && milestones.slice(0, 14).map((m) => {
+          if (m.day < startDay || m.day > endDay) return null;
+          const pct = slotCenterPct(m.day, startDay, endDay);
+          return (
+            <button
+              key={`${m.day}-${m.kind}-${m.title}`}
+              type="button"
+              class={`etd-diamond k-${m.kind}${value === m.day ? " is-current" : ""}`}
+              style={`left:${pct.toFixed(3)}%`}
+              tabIndex={disabled ? -1 : 0}
+              disabled={disabled}
+              aria-label={`Jump to milestone Day ${m.day}: ${m.title}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseEnter={() => setHover({ day: m.day, milestone: m })}
+              onFocus={() => setHover({ day: m.day, milestone: m })}
+              onMouseLeave={() => { if (!draggingRef.current) setHover(null); }}
+              onBlur={() => setHover(null)}
+              onClick={(e) => { e.stopPropagation(); onScrubRef.current(m.day, "key"); }}
+            >
+              <i aria-hidden="true" />
+            </button>
+          );
+        })}
+
+        {hoverPct != null && hover && !message && (
+          <div class="etd-hover-line" style={`left:${hoverPct.toFixed(3)}%`} aria-hidden="true" />
+        )}
+
+        {headPct != null && !message && (
+          <div class={`etd-head${headPct < 5 ? " near-start" : headPct > 95 ? " near-end" : ""}`} style={`left:${headPct.toFixed(3)}%`}>
+            <span class="etd-head-pill">D{shownDay}</span>
+            <span class="etd-head-line" aria-hidden="true" />
+            <span class="etd-head-knob" aria-hidden="true" />
+          </div>
+        )}
+      </div>
+
+      {hover && hoverPct != null && !message && tipContent && (
+        <div
+          class={`etd-tip ${variant}${hover.milestone ? " milestone" : ""}`}
+          style={`left:${clamp(hoverPct, 9, 91).toFixed(2)}%`}
+          role="tooltip"
+        >
+          {hover.milestone ? (
+            <>
+              <em class={`etd-tip-kind k-${hover.milestone.kind}`}>{MILESTONE_ICON[hover.milestone.kind]} · Day {hover.milestone.day}</em>
+              <b>{hover.milestone.title}</b>
+              <span>{hover.milestone.detail}</span>
+            </>
+          ) : tipContent}
+        </div>
+      )}
+
+      <div class="etd-ticks" aria-hidden="true">
+        {startCap && <span class="etd-cap start">{startCap}</span>}
+        {grid.labels.map((l) => (
+          <span class={`etd-tick${l.edge ? ` edge-${l.edge}` : ""}`} style={`left:${l.pct.toFixed(3)}%`}>{l.text}</span>
+        ))}
+        {endCap && <span class="etd-cap end">{endCap}</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Pop-out Economic Production stage                                         */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+interface ProductionStageProps {
+  id: string;
+  act: "act1" | "act2";
+  startDay: number;
+  endDay: number;
+  currentDay: number | null;
+  totalDays: number;
+  timeline: readonly DeckTimelinePoint[];
+  continuation: DeckContinuation;
+  frame?: ResearchDayFrame | null;
+  plotBox: { left: number; width: number; right: number } | null;
+  tab: ProductionTab;
+  scale: ProductionScale;
+  activity: ActivityMetric;
+  disabled?: boolean;
+  onTab: (t: ProductionTab) => void;
+  onScale: (s: ProductionScale) => void;
+  onActivity: (m: ActivityMetric) => void;
+  onScrub: (day: number, phase: ScrubPhase) => void;
+  onRetry?: () => void;
+  onClose: () => void;
+}
+
+function ProductionStage(props: ProductionStageProps) {
+  const {
+    id, act, startDay, endDay, currentDay, totalDays, timeline, continuation, frame, plotBox,
+    tab, scale, activity, disabled, onTab, onScale, onActivity, onScrub, onRetry, onClose,
+  } = props;
+  const plotRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+  const lastDayRef = useRef<number | null>(null);
+  const [hoverDay, setHoverDay] = useState<number | null>(null);
+
+  const act2Series = continuation.kind === "ok" ? continuation.series : null;
+  const d100 = act2Series?.d100Score ?? 0;
+
+  const bars = useMemo<ProductionBar[]>(() => {
+    if (act === "act1") return buildAct1Bars(timeline, totalDays);
+    return act2Series ? buildAct2Bars(act2Series.points, startDay, 100) : [];
+  }, [act, timeline, totalDays, act2Series, startDay]);
+
+  const availableActivity = useMemo(() => {
+    const keys = Object.keys(ACTIVITY_LABEL) as ActivityMetric[];
+    return keys.filter((k) => bars.some((b) => Number.isFinite(b.activity?.[k] ?? Number.NaN)));
+  }, [bars]);
+  const activityMetric: ActivityMetric = availableActivity.includes(activity) ? activity : (availableActivity[0] ?? "policies");
+
+  const valueOf = useCallback((b: ProductionBar): number => {
+    if (tab === "delta") return b.delta;
+    if (tab === "activity") return b.activity?.[activityMetric] ?? Number.NaN;
+    return b.score;
+  }, [tab, activityMetric]);
+
+  const isSigned = tab === "delta";
+  const effScale: ProductionScale = tab === "activity" ? "linear" : scale;
+  const yScale = useMemo(() => makeBarScale(bars.map(valueOf), effScale, isSigned), [bars, valueOf, effScale, isSigned]);
+
+  const n = Math.max(1, endDay - startDay + 1);
+  const barAt = useCallback((day: number): ProductionBar | null => {
+    for (const b of bars) if (day >= b.startDay && day <= b.endDay) return b;
+    return null;
+  }, [bars]);
+
+  const dayAtX = (clientX: number): number => {
+    const r = plotRef.current?.getBoundingClientRect();
+    if (!r) return currentDay ?? startDay;
+    return dayFromSlotRatio((clientX - r.left) / Math.max(1, r.width), startDay, endDay);
+  };
+
+  const focusBar = (hoverDay != null ? barAt(hoverDay) : null) ?? (currentDay != null ? barAt(currentDay) : null) ?? bars[bars.length - 1] ?? null;
+  const focusIsHover = hoverDay != null && focusBar != null && hoverDay >= focusBar.startDay && hoverDay <= focusBar.endDay;
+
+  const plotStyle = plotBox
+    ? `left:${plotBox.left.toFixed(1)}px;width:${plotBox.width.toFixed(1)}px`
+    : "left:330px;right:300px";
+  const readoutStyle = plotBox ? `left:${(plotBox.left + plotBox.width + 14).toFixed(1)}px;right:14px` : "right:14px;width:270px";
+
+  const blocked: ComponentChildren | null = (() => {
+    if (tab === "sectors") return null;
+    if (act === "act2") {
+      if (continuation.kind === "loading") return <span class="etd-stage-msg">Loading recorded machine continuation…</span>;
+      if (continuation.kind === "missing") return <span class="etd-stage-msg bad">Continuation missing (404) — no Act II production recorded for this run.</span>;
+      if (continuation.kind === "error") {
+        return (
+          <span class="etd-stage-msg bad">
+            Continuation unavailable · {continuation.message}
+            {onRetry && <button type="button" class="etd-mini-btn" onClick={onRetry}>Retry</button>}
+          </span>
+        );
+      }
+      if (continuation.kind === "invalid") {
+        return (
+          <span class="etd-stage-msg bad">
+            Validation failed · {continuation.reason} — scores withheld.
+            {onRetry && <button type="button" class="etd-mini-btn" onClick={onRetry}>Reload</button>}
+          </span>
+        );
+      }
+      if (continuation.kind === "none") return <span class="etd-stage-msg">No Act II continuation recorded for this run.</span>;
+      if (tab === "activity") {
+        return (
+          <span class="etd-stage-msg">
+            Agents removed at D{totalDays} — 0 LLM calls. Agent activity is frozen; {frame ? <b>{fmtStat(frame.totalPolicies)} policies</b> : "the compiled policies"} keep running the city.
+          </span>
+        );
+      }
+    }
+    if (!bars.length) return <span class="etd-stage-msg">Daily aggregates not loaded yet for this run.</span>;
+    if (tab === "activity" && !availableActivity.length) return <span class="etd-stage-msg">No activity aggregates recorded for this run.</span>;
+    return null;
+  })();
+
+  const focusValue = focusBar ? valueOf(focusBar) : Number.NaN;
+  const tabDef = TAB_DEFS.find((t) => t.id === tab)!;
+  const metricName = tab === "score" ? "Score" : tab === "delta" ? "Δ Score/day" : tab === "activity" ? ACTIVITY_LABEL[activityMetric] : "Sectors";
+
+  return (
+    <section
+      id={id}
+      class={`etd-stage ${act}`}
+      aria-label={`Economic production bar graph — ${act === "act1" ? "Act I, Agents Playing" : "Act II, Only Policies and Signals Remain"}`}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
+    >
+      <header class="etd-stage-head">
+        <div class="etd-stage-title">
+          <span class="etd-stage-eyebrow">{act === "act1" ? `Act I · Agents Playing · D1→D${totalDays}` : `Act II · Autonomous Machine · D${totalDays}→D${endDay} · 0 LLM`}</span>
+          <b>Economic Production</b>
+        </div>
+        <div class="etd-stage-tabs" role="tablist" aria-label="Production metric">
+          {TAB_DEFS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              class="etd-tab"
+              aria-selected={tab === t.id}
+              aria-controls={`${id}-body`}
+              onClick={() => onTab(t.id)}
+            >
+              <b>{t.label}</b>
+              <small>{t.sub}</small>
+            </button>
+          ))}
+        </div>
+        <div class="etd-stage-tools">
+          {tab === "activity" && act === "act1" && availableActivity.length > 0 && (
+            <div class="etd-seg" role="group" aria-label="Activity metric">
+              {availableActivity.map((m) => (
+                <button key={m} type="button" aria-pressed={activityMetric === m} onClick={() => onActivity(m)}>{ACTIVITY_LABEL[m]}</button>
+              ))}
+            </div>
+          )}
+          {(tab === "score" || tab === "delta") && (
+            <div class="etd-seg" role="group" aria-label="Vertical scale">
+              <button type="button" aria-pressed={scale === "linear"} onClick={() => onScale("linear")}>Linear</button>
+              <button type="button" aria-pressed={scale === "log"} onClick={() => onScale("log")}>Log</button>
+            </div>
+          )}
+          <button type="button" class="etd-stage-close" onClick={onClose} aria-label="Close production bar graph" title="Close (Esc)">×</button>
+        </div>
+      </header>
+
+      <div class="etd-stage-body" id={`${id}-body`} role="tabpanel" aria-label={tabDef.label}>
+        {tab === "sectors" ? (
+          <SectorBreakdown frame={frame ?? null} act={act} totalDays={totalDays} />
+        ) : blocked ? (
+          <div class="etd-stage-blocked" style={plotStyle}>{blocked}</div>
+        ) : (
+          <>
+            <div class="etd-yaxis" style={plotBox ? `left:${(plotBox.left - 64).toFixed(1)}px;width:58px` : "left:266px;width:58px"} aria-hidden="true">
+              {yScale.ticks.map((t) => (
+                <span style={`bottom:${(t.t * 100).toFixed(2)}%`}>{t.label}</span>
+              ))}
+            </div>
+            <div
+              ref={plotRef}
+              class={`etd-plot tab-${tab}${disabled ? " is-disabled" : ""}`}
+              style={plotStyle}
+              role="slider"
+              tabIndex={disabled ? -1 : 0}
+              aria-label={`${metricName} bars — select a day`}
+              aria-valuemin={startDay}
+              aria-valuemax={endDay}
+              aria-valuenow={currentDay ?? startDay}
+              aria-valuetext={focusBar ? `Day ${focusBar.day}: ${metricName} ${Number.isFinite(focusValue) ? fmtStat(focusValue) : "not recorded"}` : "No data"}
+              onPointerDown={(e) => {
+                if (disabled || e.button !== 0) return;
+                draggingRef.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const d = barAt(dayAtX(e.clientX))?.day ?? dayAtX(e.clientX);
+                lastDayRef.current = d;
+                setHoverDay(d);
+                onScrub(d, "down");
+              }}
+              onPointerMove={(e) => {
+                const raw = dayAtX(e.clientX);
+                setHoverDay(raw);
+                if (!draggingRef.current) return;
+                if ((e.buttons & 1) === 0) { draggingRef.current = false; return; }
+                const d = barAt(raw)?.day ?? raw;
+                if (d !== lastDayRef.current) { lastDayRef.current = d; onScrub(d, "move"); }
+              }}
+              onPointerUp={(e) => {
+                if (!draggingRef.current) return;
+                draggingRef.current = false;
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                }
+                if (lastDayRef.current != null) onScrub(lastDayRef.current, "up");
+                lastDayRef.current = null;
+              }}
+              onPointerCancel={() => { draggingRef.current = false; }}
+              onPointerLeave={() => { if (!draggingRef.current) setHoverDay(null); }}
+              onKeyDown={(e) => {
+                if (disabled || !bars.length) return;
+                const cur = currentDay ?? startDay;
+                let idx = bars.findIndex((b) => cur >= b.startDay && cur <= b.endDay);
+                if (idx < 0) idx = cur < bars[0]!.startDay ? -1 : bars.length;
+                let target: number | null = null;
+                if (e.key === "ArrowLeft") target = Math.max(0, idx - 1);
+                else if (e.key === "ArrowRight") target = Math.min(bars.length - 1, idx + 1);
+                else if (e.key === "Home") target = 0;
+                else if (e.key === "End") target = bars.length - 1;
+                if (target == null) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onScrub(bars[target]!.day, "key");
+              }}
+            >
+              {yScale.ticks.map((t) => (
+                <i class={`etd-hgrid${Math.abs(t.t - yScale.zero) < 1e-6 ? " zero" : ""}`} style={`bottom:${(t.t * 100).toFixed(2)}%`} aria-hidden="true" />
+              ))}
+              {bars.map((b) => {
+                const v = valueOf(b);
+                const left = ((b.startDay - startDay) / n) * 100;
+                const width = ((b.endDay - b.startDay + 1) / n) * 100;
+                const isCur = currentDay != null && currentDay >= b.startDay && currentDay <= b.endDay;
+                const isFuture = currentDay != null && b.startDay > currentDay;
+                const isHover = hoverDay != null && hoverDay >= b.startDay && hoverDay <= b.endDay;
+                let bottom = 0, height = 0, cls = "score";
+                if (Number.isFinite(v)) {
+                  const yv = yScale.y(v);
+                  if (isSigned) {
+                    if (v >= 0) { bottom = yScale.zero; height = yv - yScale.zero; cls = "pos"; }
+                    else { bottom = yv; height = yScale.zero - yv; cls = "neg"; }
+                    if (Math.abs(v) < 1e-9) cls = "flat";
+                  } else {
+                    height = yv;
+                    cls = tab === "activity" ? "act" : "score";
+                  }
+                }
+                return (
+                  <div
+                    key={b.key}
+                    class={`etd-bar-slot${isCur ? " is-current" : ""}${isFuture ? " is-future" : ""}${isHover ? " is-hover" : ""}`}
+                    style={`left:${left.toFixed(3)}%;width:${width.toFixed(3)}%`}
+                    aria-hidden="true"
+                  >
+                    {Number.isFinite(v) ? (
+                      <i class={`etd-bar ${cls}`} style={`bottom:${(bottom * 100).toFixed(2)}%;height:max(2px, ${(height * 100).toFixed(2)}%)`} />
+                    ) : (
+                      <i class="etd-bar missing" />
+                    )}
+                  </div>
+                );
+              })}
+              {hoverDay != null && (() => {
+                const b = barAt(hoverDay);
+                if (!b) return null;
+                const v = valueOf(b);
+                const pct = (((b.startDay + b.endDay + 1) / 2 - startDay) / n) * 100;
+                return (
+                  <div class="etd-bar-tip" style={`left:${clamp(pct, 8, 92).toFixed(2)}%`} role="tooltip">
+                    <em>{b.bucketed ? `D${b.startDay}–D${b.endDay}` : `Day ${b.day}`}</em>
+                    <b>{tab === "delta" ? signed(v) : Number.isFinite(v) ? fmtStat(v) : "—"}</b>
+                    <span>{metricName}{b.bucketed && tab === "delta" ? " (mean)" : ""}</span>
+                  </div>
+                );
+              })()}
+            </div>
+          </>
+        )}
+
+        {tab !== "sectors" && !blocked && focusBar && (
+          <aside class="etd-readout" style={readoutStyle} aria-live="polite">
+            <span class="etd-readout-eyebrow">
+              {focusIsHover ? "Preview" : "Selected"} · {focusBar.bucketed ? `D${focusBar.startDay}–D${focusBar.endDay}` : `Day ${focusBar.day}`}
+            </span>
+            <b class={`etd-readout-val${tab === "delta" ? (focusValue < 0 ? " neg" : " pos") : ""}`}>
+              {tab === "delta" ? signed(focusValue) : Number.isFinite(focusValue) ? fmtStat(focusValue) : "—"}
+            </b>
+            <span class="etd-readout-lbl">{metricName}{focusBar.bucketed && tab === "delta" ? " · bucket mean" : ""}</span>
+            <dl>
+              {tab !== "score" && <><dt>Score</dt><dd>{fmtStat(focusBar.score)}</dd></>}
+              {tab !== "delta" && <><dt>Δ/day</dt><dd class={focusBar.delta < 0 ? "neg" : "pos"}>{signed(focusBar.delta)}</dd></>}
+              {act === "act2" && d100 > 0 && <><dt>vs D{totalDays}</dt><dd>{(focusBar.score / d100).toFixed(2)}×</dd></>}
+            </dl>
+            <small class="etd-readout-hint">Click or drag bars to scrub the city</small>
+          </aside>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SectorBreakdown({ frame, act, totalDays }: { frame: ResearchDayFrame | null; act: "act1" | "act2"; totalDays: number }) {
+  const data = useMemo(() => {
+    if (!frame) return null;
+    const stock: Record<string, number> = {};
+    for (const a of frame.agents) {
+      for (const [g, q] of Object.entries(a.stock ?? {})) {
+        if (Number.isFinite(q)) stock[g] = (stock[g] ?? 0) + q;
+      }
+    }
+    const goods = SECTOR_GOODS.map((g) => ({ good: g, qty: stock[g] ?? 0 }));
+    const maxQ = Math.max(1, ...goods.map((g) => g.qty));
+    const agents = [...frame.agents]
+      .filter((a) => Number.isFinite(a.wealth))
+      .sort((a, b) => b.wealth - a.wealth)
+      .slice(0, 8);
+    const maxW = Math.max(1, ...agents.map((a) => Math.abs(a.wealth)));
+    return { goods, maxQ, agents, maxW };
+  }, [frame]);
+
+  if (!frame || !data) return <div class="etd-stage-blocked centered"><span class="etd-stage-msg">Day snapshot not loaded.</span></div>;
+  return (
+    <div class="etd-sectors">
+      <div class="etd-sector-panel">
+        <h5>Settlement stock by good <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`}</small></h5>
+        <ul>
+          {data.goods.map((g) => (
+            <li key={g.good}>
+              <span class="etd-hlabel"><i class="etd-swatch" style={`background:${commodityCss(g.good)}`} />{g.good}</span>
+              <span class="etd-htrack"><i class="etd-hbar" style={`width:${((g.qty / data.maxQ) * 100).toFixed(2)}%;background:${commodityCss(g.good)}`} /></span>
+              <b>{fmtStat(g.qty)}</b>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div class="etd-sector-panel">
+        <h5>Top agent wealth <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`} · {frame.agentCount} agents</small></h5>
+        <ul>
+          {data.agents.map((a, i) => (
+            <li key={a.seat}>
+              <span class="etd-hlabel"><i class="etd-rank">{i + 1}</i>{a.displayName}</span>
+              <span class="etd-htrack">
+                <i
+                  class="etd-hbar wealth"
+                  style={`width:${((Math.abs(a.wealth) / data.maxW) * 100).toFixed(2)}%;--agent:#${a.colorHex.toString(16).padStart(6, "0")}`}
+                />
+              </span>
+              <b>{fmtStat(a.wealth)}</b>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* The Deck                                                                  */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+const DEFAULT_SPEEDS = [1, 2, 4, 8] as const;
+
+export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
+  const {
+    sourceId, currentDay, totalDays, afterlifeDay, timeline, milestones = [], frame, currentScore,
+    playing, speed, speeds = DEFAULT_SPEEDS, transportDisabled = false, playDisabled = false,
+    canStepBack = true, canStepForward = true, loadFailed = false,
+    onTogglePlay, onSetSpeed, onStepBack, onStepForward,
+    tourCount = 0, tourIndex = -1, onStepTour, showReplay = false, onReplay,
+    continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
+    onScrubDay, onScrubAfterlifeDay, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
+    resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
+    hideScoreReadout = false, dockRef, theme, className,
+  } = props;
+
+  const uid = useMemo(() => `etd${++deckUid}`, []);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const centerRef = useRef<HTMLDivElement | null>(null);
+  const laneRef = useRef<HTMLDivElement | null>(null);
+  const [plotBox, setPlotBox] = useState<{ left: number; width: number; right: number } | null>(null);
+
+  const prefsRef = useRef<DeckPrefs | null>(null);
+  if (!prefsRef.current) prefsRef.current = loadPrefs();
+  const [openState, setOpenState] = useState<boolean>(prefsRef.current.open);
+  const [tab, setTab] = useState<ProductionTab>(prefsRef.current.tab);
+  const [scale, setScale] = useState<ProductionScale>(prefsRef.current.scale);
+  const [activity, setActivity] = useState<ActivityMetric>(prefsRef.current.activity);
+  const barsOpen = productionOpen ?? openState;
+  const setBarsOpen = useCallback((v: boolean) => {
+    if (productionOpen === undefined) setOpenState(v);
+    onProductionOpenChange?.(v);
+  }, [productionOpen, onProductionOpenChange]);
+
+  useEffect(() => {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ open: barsOpen, tab, scale, activity } satisfies DeckPrefs)); } catch { /* ignore */ }
+  }, [barsOpen, tab, scale, activity]);
+
+  /* Act geometry */
+  const safeTotal = Math.max(1, Math.round(totalDays));
+  const clampedDay = clamp(Math.round(currentDay), 1, safeTotal);
+  const inAct2 = afterlifeDay != null && afterlifeDay > safeTotal;
+  const hasAct2 = continuation.kind !== "none";
+  const seriesLast = continuation.kind === "ok" ? continuation.series.lastDay : null;
+  const maxAfterDay = Math.max(safeTotal + 1, seriesLast ?? afterlifeLastDay ?? protocolTargetDay);
+  const act2Start = safeTotal + 1;
+  const act2Blocked = continuation.kind === "missing" || continuation.kind === "error" || continuation.kind === "invalid";
+  const era = deckEraLabel(inAct2);
+  const lastAct2DayRef = useRef<number | null>(null);
+  if (inAct2) lastAct2DayRef.current = afterlifeDay;
+  useEffect(() => { lastAct2DayRef.current = null; }, [sourceId]);
+
+  /* Measure lane box so the pop-out bars align day-for-day with the lane */
+  useLayoutEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+    const measure = () => {
+      const lane = laneRef.current;
+      if (!lane) return;
+      const fr = footer.getBoundingClientRect();
+      const lr = lane.getBoundingClientRect();
+      const next = { left: lr.left - fr.left, width: lr.width, right: fr.right - lr.right };
+      setPlotBox((prev) => (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.width - next.width) < 0.5 ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(footer);
+    if (centerRef.current) ro.observe(centerRef.current);
+    if (laneRef.current) ro.observe(laneRef.current);
+    return () => ro.disconnect();
+  }, [inAct2, barsOpen, hasAct2]);
+
+  /* Act I scrub throttling (cached days ≤ 12.5 Hz, uncached multi-MB days debounced 180 ms, flushed on release) */
+  const lastEmitDayRef = useRef<number | null>(null);
+  const pendingDayRef = useRef<number | null>(null);
+  const lastEmitTsRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const onScrubDayRef = useRef(onScrubDay);
+  onScrubDayRef.current = onScrubDay;
+  const onScrubAfterRef = useRef(onScrubAfterlifeDay);
+  onScrubAfterRef.current = onScrubAfterlifeDay;
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+  };
+  const flushAct1 = useCallback((day: number) => {
+    clearTimer();
+    pendingDayRef.current = null;
+    if (lastEmitDayRef.current === day) return;
+    lastEmitDayRef.current = day;
+    lastEmitTsRef.current = performance.now();
+    onScrubDayRef.current(day);
+  }, []);
+  const scheduleAct1 = useCallback((day: number) => {
+    if (day === lastEmitDayRef.current && pendingDayRef.current === null) return;
+    if (isDayCached(sourceId, day)) {
+      const elapsed = performance.now() - lastEmitTsRef.current;
+      if (elapsed >= 80) { flushAct1(day); return; }
+      pendingDayRef.current = day;
+      if (timerRef.current === null) {
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          const t = pendingDayRef.current;
+          if (t !== null) flushAct1(t);
+        }, Math.max(16, 80 - elapsed));
+      }
+      return;
+    }
+    pendingDayRef.current = day;
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      const t = pendingDayRef.current;
+      if (t !== null) flushAct1(t);
+    }, 180);
+  }, [sourceId, isDayCached, flushAct1]);
+
+  useEffect(() => () => clearTimer(), []);
+  useEffect(() => {
+    clearTimer();
+    pendingDayRef.current = null;
+    lastEmitDayRef.current = null;
+  }, [sourceId, safeTotal]);
+
+  const scrubAct1 = useCallback((day: number, phase: ScrubPhase) => {
+    if (phase === "key") { clearTimer(); pendingDayRef.current = null; lastEmitDayRef.current = null; onScrubDayRef.current(day); return; }
+    if (phase === "down") {
+      lastEmitDayRef.current = null;
+      if (isDayCached(sourceId, day)) flushAct1(day); else scheduleAct1(day);
+      return;
+    }
+    if (phase === "move") { scheduleAct1(day); return; }
+    // "up": flush pending immediately
+    const pending = pendingDayRef.current;
+    if (pending !== null) flushAct1(pending);
+    else if (lastEmitDayRef.current !== day) flushAct1(day);
+    lastEmitDayRef.current = null;
+  }, [sourceId, isDayCached, flushAct1, scheduleAct1]);
+
+  const lastAfterEmitRef = useRef<number | null>(null);
+  const scrubAct2 = useCallback((day: number, phase: ScrubPhase) => {
+    const d = clamp(day, act2Start, maxAfterDay);
+    if (phase === "up") { lastAfterEmitRef.current = null; return; }
+    if (phase !== "key" && d === lastAfterEmitRef.current) return;
+    lastAfterEmitRef.current = phase === "key" ? null : d;
+    onScrubAfterRef.current(d);
+  }, [act2Start, maxAfterDay]);
+
+  const enterAct2 = useCallback(() => {
+    if (!hasAct2 || transportDisabled) return;
+    const remembered = lastAct2DayRef.current;
+    const target = clamp(remembered ?? act2Start, act2Start, maxAfterDay);
+    if (onEnterAgentsRemoved) onEnterAgentsRemoved(target);
+    else onScrubAfterRef.current(target);
+  }, [hasAct2, transportDisabled, act2Start, maxAfterDay, onEnterAgentsRemoved]);
+
+  const exitAct2 = useCallback(() => {
+    if (onExitAgentsRemoved) onExitAgentsRemoved();
+    else onScrubDayRef.current(safeTotal);
+  }, [onExitAgentsRemoved, safeTotal]);
+
+  /* Data lookups */
+  const sortedTimeline = useMemo(() => [...timeline].filter((p) => Number.isFinite(p.score)).sort((a, b) => a.day - b.day), [timeline]);
+  const pointByDay = useMemo(() => {
+    const m = new Map<number, DeckTimelinePoint>();
+    for (const p of sortedTimeline) m.set(p.day, p);
+    return m;
+  }, [sortedTimeline]);
+  const act2Series = continuation.kind === "ok" ? continuation.series : null;
+  const act2ByDay = useMemo(() => {
+    const m = new Map<number, AfterlifePoint>();
+    for (const p of act2Series?.points ?? []) m.set(p.day, p);
+    return m;
+  }, [act2Series]);
+
+  const act1Delta = (day: number): number => {
+    const p = pointByDay.get(day);
+    if (!p) return Number.NaN;
+    if (day === 1) return p.score;
+    const prev = pointByDay.get(day - 1);
+    return prev ? p.score - prev.score : Number.NaN;
+  };
+
+  const shownScore = currentScore ?? pointByDay.get(clampedDay)?.score ?? null;
+  const todayDelta = act1Delta(clampedDay);
+  const displayDay = loadFailed ? null : inAct2 ? afterlifeDay : clampedDay;
+  const denominator = hasAct2 ? protocolTargetDay : safeTotal;
+  const md = machineDisplay;
+  const compactGainText = formatCompactDailyGain(md?.dailyGainText);
+  const hideEraSub = plotBox == null || plotBox.width < (inAct2 ? 980 : 760);
+  const shortEyebrow = plotBox == null || plotBox.width < (inAct2 ? 840 : 580);
+  const hideEraEyebrow = plotBox != null && plotBox.width < (inAct2 ? 640 : 460);
+  const compactAct2Title = inAct2 && (plotBox == null || plotBox.width < 760);
+  const inlineEraTitle = compactAct2Title ? "Only Policies & Signals" : era.title;
+
+  const act2LaneMessage: ComponentChildren | null = (() => {
+    if (continuation.kind === "missing") return <><b>Continuation missing (404)</b><span>No recorded Act II for this run — nothing is extrapolated.</span></>;
+    if (continuation.kind === "error") return <><b>Continuation unavailable</b><span>{continuation.message}</span></>;
+    if (continuation.kind === "invalid") return <><b>Validation failed</b><span>{continuation.reason} — scores withheld.</span></>;
+    if (continuation.kind === "loading") return <><b>Loading machine continuation…</b><span>Days {safeTotal} → {maxAfterDay}</span></>;
+    return null;
+  })();
+
+  const chipTone = (cls?: string): string => {
+    switch (cls) {
+      case "reg-compound": return "tone-terra";
+      case "reg-steady": return "tone-gold";
+      case "reg-decay": return "tone-amber";
+      case "reg-stalled": return "tone-coral";
+      default: return "tone-slate";
+    }
+  };
+
+  const gateStatus: { text: string; tone: string; retry?: string } = (() => {
+    switch (continuation.kind) {
+      case "none": return { text: "No Act II recorded", tone: "tone-slate" };
+      case "loading": return { text: "Loading…", tone: "tone-slate" };
+      case "missing": return { text: "Missing (404)", tone: "tone-coral", retry: "Retry" };
+      case "error": return { text: "Load failed", tone: "tone-coral", retry: "Retry" };
+      case "invalid": return { text: `Invalid · ${continuation.reason}`, tone: "tone-coral", retry: "Reload" };
+      default: return machineChip ? { text: machineChip.text, tone: chipTone(machineChip.cls) } : { text: `D${maxAfterDay}`, tone: "tone-terra" };
+    }
+  })();
+
+  const stageId = `${uid}-stage`;
+
+  return (
+    <footer
+      ref={(el) => { footerRef.current = el; if (dockRef) dockRef.current = el; }}
+      class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${barsOpen ? " bars-open" : ""}${className ? ` ${className}` : ""}`}
+      aria-label={`ERiDU Timeline Deck — ${era.title}`}
+      data-era={inAct2 ? "machine" : "swarm"}
+      data-theme={theme}
+      style={plotBox ? `--etd-lane-left:${plotBox.left.toFixed(1)}px;--etd-lane-width:${plotBox.width.toFixed(1)}px` : undefined}
+    >
+      {barsOpen && (
+        <ProductionStage
+          id={stageId}
+          act={inAct2 ? "act2" : "act1"}
+          startDay={inAct2 ? act2Start : 1}
+          endDay={inAct2 ? maxAfterDay : safeTotal}
+          currentDay={inAct2 ? afterlifeDay : clampedDay}
+          totalDays={safeTotal}
+          timeline={sortedTimeline}
+          continuation={continuation}
+          frame={frame}
+          plotBox={plotBox}
+          tab={tab}
+          scale={scale}
+          activity={activity}
+          disabled={transportDisabled}
+          onTab={setTab}
+          onScale={setScale}
+          onActivity={setActivity}
+          onScrub={inAct2 ? scrubAct2 : scrubAct1}
+          onRetry={onRetryAfterlife}
+          onClose={() => setBarsOpen(false)}
+        />
+      )}
+
+      <div class="etd-row">
+        {/* ── Left: transport ── */}
+        <div class="etd-transport">
+          <button
+            type="button"
+            class={`etd-orb${playing ? " playing" : " paused"}`}
+            disabled={transportDisabled || playDisabled}
+            onClick={onTogglePlay}
+            title={playing ? "Pause (Space)" : "Play (Space)"}
+            aria-label={playing ? "Pause simulation" : "Play simulation"}
+          >
+            {playing ? (
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <rect x="3.6" y="2.6" width="3.1" height="10.8" rx="0.9" fill="currentColor" />
+                <rect x="9.3" y="2.6" width="3.1" height="10.8" rx="0.9" fill="currentColor" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M4.6 2.4 L13.4 8 L4.6 13.6 Z" fill="currentColor" />
+              </svg>
+            )}
+          </button>
+
+          <div class="etd-transport-col">
+            <div class="etd-day" aria-live="polite">
+              <small>Day</small>
+              <b>{displayDay ?? "—"}</b>
+              {!loadFailed && <span>/ {denominator}</span>}
+              {!playing && !loadFailed && <em class="etd-paused">Paused</em>}
+            </div>
+            <div class="etd-transport-row">
+              <div class="etd-steps" role="group" aria-label="Step single day">
+                <button type="button" onClick={onStepBack} disabled={transportDisabled || !canStepBack} title="Previous day" aria-label="Previous day">‹</button>
+                <button type="button" onClick={onStepForward} disabled={transportDisabled || !canStepForward} title="Next day" aria-label="Next day">›</button>
+              </div>
+              <div class="etd-speeds" role="group" aria-label="Playback speed">
+                {speeds.map((s) => (
+                  <button key={s} type="button" disabled={transportDisabled} aria-pressed={speed === s} onClick={() => onSetSpeed(s)} title={`Playback speed ${s}×`}>
+                    {s}×
+                  </button>
+                ))}
+              </div>
+              {tourCount > 0 && onStepTour && (
+                <button
+                  type="button"
+                  class={`etd-chip-btn${tourIndex >= 0 ? " active" : ""}`}
+                  disabled={transportDisabled}
+                  onClick={onStepTour}
+                  title="Step through recorded milestones & turning points"
+                >
+                  Tour {tourIndex >= 0 ? `${tourIndex + 1}/${tourCount}` : "▸"}
+                </button>
+              )}
+              {showReplay && onReplay && (
+                <button type="button" class="etd-chip-btn replay" disabled={transportDisabled} onClick={onReplay} title="Replay from Day 1" aria-label="Replay from Day 1">
+                  Replay ⟲
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ── Center: HUGE hero lane ── */}
+        <div class="etd-center" ref={centerRef}>
+          <div class="etd-head-row">
+            <div class="etd-era">
+              {!hideEraEyebrow && (
+                <span class="etd-era-eyebrow">{shortEyebrow ? (inAct2 ? "Act II" : "Act I") : era.eyebrow}</span>
+              )}
+              <b class="etd-era-title" title={era.title}>{inlineEraTitle}</b>
+              {!hideEraSub && (
+                <span class="etd-era-sub">
+                  {inAct2
+                    ? `D${safeTotal} → D${maxAfterDay} · 0 LLM calls · Machines compounding alone (illustrative 3D expansion)`
+                    : `D1 → D${safeTotal}${frame ? ` · ${frame.agentCount} agents` : ""}`}
+                </span>
+              )}
+            </div>
+            <div class="etd-head-right">
+              {!hideScoreReadout && (
+                <button
+                  type="button"
+                  class="etd-score"
+                  onClick={onOpenEconomy}
+                  disabled={!onOpenEconomy}
+                  title="Open Economy & Trajectory Observatory (E)"
+                >
+                  <small>{inAct2 ? `D${afterlifeDay}` : "Score"}</small>
+                  <b data-act2-score="dock">{inAct2 ? (md?.dayScoreText ?? "—") : shownScore != null ? fmtStat(shownScore) : "—"}</b>
+                  {inAct2 ? (
+                    md && md.status === "ok" && <em class={(md.dailyGain ?? 0) < 0 ? "neg" : "pos"}>{compactGainText}</em>
+                  ) : (
+                    Number.isFinite(todayDelta) && <em class={todayDelta < 0 ? "neg" : "pos"}>{signed(todayDelta)}/d</em>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                class={`etd-prod-toggle${barsOpen ? " on" : ""}`}
+                aria-expanded={barsOpen}
+                aria-controls={stageId}
+                onClick={() => setBarsOpen(!barsOpen)}
+                title="Toggle the Economic Production bar graph"
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <rect x="1.5" y="8" width="3" height="6.5" rx="0.6" fill="currentColor" />
+                  <rect x="6.5" y="4.5" width="3" height="10" rx="0.6" fill="currentColor" />
+                  <rect x="11.5" y="1.5" width="3" height="13" rx="0.6" fill="currentColor" />
+                </svg>
+                <span>Production</span>
+                <i aria-hidden="true">{barsOpen ? "▾" : "▴"}</i>
+              </button>
+            </div>
+          </div>
+
+          {inAct2 ? (
+            <DeckLane
+              key="lane-act2"
+              uid={uid}
+              variant="act2"
+              startDay={act2Start}
+              endDay={maxAfterDay}
+              value={afterlifeDay}
+              curve={act2Series?.points ?? []}
+              disabled={transportDisabled || act2Blocked || continuation.kind === "loading"}
+              paused={!playing}
+              ariaLabel={`Act II: Only Policies and Signals Remain (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}
+              valueText={`Machine Day ${afterlifeDay} of ${maxAfterDay}`}
+              resetKey={resetKey}
+              message={act2LaneMessage}
+              laneRef={laneRef}
+              onScrub={scrubAct2}
+              onKey={(key, cur) => {
+                if (key === "ArrowLeft" && cur <= act2Start) { exitAct2(); return true; }
+                return false;
+              }}
+              renderTip={(day) => {
+                const p = act2ByDay.get(day);
+                const d100 = act2Series?.d100Score ?? 0;
+                return (
+                  <>
+                    <em>Preview · Machine Day</em>
+                    <b>D{day}</b>
+                    {p ? (
+                      <span>
+                        Score <b>{fmtStat(p.score)}</b> · <i class={p.dailyGain < 0 ? "neg" : "pos"}>{signed(p.dailyGain)}/d</i>
+                        {d100 > 0 && <> · {(p.score / d100).toFixed(2)}× D{safeTotal}</>}
+                      </span>
+                    ) : (
+                      <span>Score <b>—</b> (not recorded)</span>
+                    )}
+                  </>
+                );
+              }}
+            />
+          ) : (
+            <DeckLane
+              key="lane-act1"
+              uid={uid}
+              variant="act1"
+              startDay={1}
+              endDay={safeTotal}
+              value={loadFailed ? null : clampedDay}
+              curve={sortedTimeline}
+              milestones={milestones}
+              disabled={transportDisabled}
+              paused={!playing}
+              ariaLabel="Act I: Agents Playing — simulation day scrubber"
+              valueText={`Day ${clampedDay} of ${safeTotal}`}
+              resetKey={resetKey}
+              laneRef={laneRef}
+              onScrub={scrubAct1}
+              renderTip={(day) => {
+                const p = pointByDay.get(day);
+                const dd = act1Delta(day);
+                return (
+                  <>
+                    <em>Preview</em>
+                    <b>Day {day}</b>
+                    {p ? (
+                      <span>
+                        Score <b>{fmtStat(p.score)}</b>
+                        {Number.isFinite(dd) && <> · <i class={dd < 0 ? "neg" : "pos"}>{signed(dd)}/d</i></>}
+                        {(p.policies ?? 0) > 0 && <> · {p.policies} policies</>}
+                      </span>
+                    ) : (
+                      <span>Aggregates loading…</span>
+                    )}
+                  </>
+                );
+              }}
+            />
+          )}
+        </div>
+
+        {/* ── Right edge: Agents Removed mode-shifter gate ── */}
+        {inAct2 ? (
+          <div class="etd-gate is-act2" role="group" aria-label="Autonomous machine timeline controls">
+            <button
+              type="button"
+              role="switch"
+              aria-checked="true"
+              class="etd-latch"
+              onClick={exitAct2}
+              title={`Return to Act I — Agents Playing (Day ${safeTotal})`}
+              aria-label="Agents Removed is on. Switch back to Agents Playing"
+            >
+              <span aria-hidden="true">←</span> Agents Playing
+            </button>
+            <div class="etd-gate-stats">
+              <div class="etd-stat gain">
+                <small>Daily gain</small>
+                <b class={md?.status === "ok" && (md.dailyGain ?? 0) < 0 ? "neg" : undefined} title={md?.dailyGainText ?? undefined}>{compactGainText}</b>
+              </div>
+              <div class="etd-stat mult">
+                <small>vs D{safeTotal}</small>
+                <b>{md?.multVsD100Text ?? "—"}</b>
+              </div>
+              <div class="etd-stat" data-telem="act2-llm-calls">
+                <small>LLM calls</small>
+                <b>{llmCallsText}</b>
+              </div>
+            </div>
+            {act2Blocked && onRetryAfterlife ? (
+              <button type="button" class="etd-end-btn retry" onClick={onRetryAfterlife} aria-label={continuation.kind === "invalid" ? "Reload continuation data" : "Retry loading continuation data"}>
+                {continuation.kind === "invalid" ? "Reload" : "Retry"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                class="etd-end-btn"
+                disabled={act2Blocked || continuation.kind === "loading" || afterlifeDay === maxAfterDay}
+                onClick={() => onScrubAfterRef.current(maxAfterDay)}
+                aria-label={`Jump to End (Day ${maxAfterDay})`}
+                title={`Jump to final recorded Machine Day ${maxAfterDay}`}
+              >
+                End · D{maxAfterDay}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div class={`etd-gate is-act1${hasAct2 ? "" : " is-empty"}`} role="group" aria-label="Agents Removed shifter">
+            <button
+              type="button"
+              role="switch"
+              aria-checked="false"
+              class="etd-gate-switch"
+              disabled={!hasAct2 || transportDisabled}
+              onClick={enterAct2}
+              title={hasAct2
+                ? `Agents Removed — shift to Act II: Only Policies and Signals Remain (D${safeTotal} → D${protocolTargetDay}, 0 LLM calls)`
+                : "No autonomous machine continuation was recorded for this run"}
+              aria-label={hasAct2
+                ? `Agents Removed: shift to Act II, Only Policies and Signals Remain, Days ${safeTotal} to ${protocolTargetDay}, zero LLM calls`
+                : "Agents Removed unavailable: no continuation recorded"}
+            >
+              <span class="etd-gate-rail" aria-hidden="true">
+                <span class="etd-gate-knob">
+                  <svg viewBox="0 0 12 12" width="11" height="11"><path d="M4 2.5 L8 6 L4 9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </span>
+              </span>
+              <span class="etd-gate-copy">
+                <b>Agents Removed</b>
+                <small>D{safeTotal} → D{protocolTargetDay} · 0 LLM</small>
+              </span>
+              <span class="etd-gate-chev" aria-hidden="true">»</span>
+            </button>
+            <div class="etd-gate-foot">
+              <span class={`etd-gate-pill ${gateStatus.tone}`} title={continuation.kind === "error" || continuation.kind === "missing" ? continuation.message : undefined}>
+                {gateStatus.text}
+              </span>
+              {gateStatus.retry && onRetryAfterlife && (
+                <button type="button" class="etd-mini-btn" onClick={onRetryAfterlife} aria-label={`${gateStatus.retry} continuation data`}>
+                  {gateStatus.retry}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div class="etd-e2-note" aria-label="Simulation engine spatial disclaimer">
+        Illustrative spatial layout · Engine is non-spatial (E2)
+      </div>
+    </footer>
+  );
+}

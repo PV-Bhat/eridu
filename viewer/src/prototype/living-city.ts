@@ -1,0 +1,1469 @@
+/**
+ * Project Eridu — Cities: Skylines "Living, Breathing, Share-Worthy City" VFX & Atmosphere System
+ *
+ * 100% GPU-animated (zero per-frame CPU allocations, ONE shared `uTime` uniform write per frame):
+ *   - Rising artisan chimney & hearth smoke plumes anchored to REAL kilns, bakeries, wineries, joineries & houses.
+ *   - Soaring flocks of articulated V-wing swallows & harbor gulls wheeling over the Castle, river bend & harbor.
+ *   - Sun-glint river sparkles, civic fountain mist, golden-hour sun motes & festival market pennants.
+ *   - Cyber-Sumer dusk window lanterns glowing across the whole city.
+ *
+ * Every layer is a single instanced draw call (7 total), frustum-independent, distance-faded by the
+ * viewer render-distance multiplier, frozen with Play/Pause, and cleanly hidden in whiteout analysis lenses.
+ */
+
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  NormalBlending,
+  PlaneGeometry,
+  ShaderMaterial,
+  UniformsLib,
+  UniformsUtils,
+  Vector2,
+  type Blending,
+} from "three";
+import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
+import type {
+  AtmospherePreset,
+  EconomicBuildingAnchor,
+  InfoView,
+  MachineEraVisualState,
+  RenderDistancePreset,
+} from "./types";
+
+// ---------------------------------------------------------------- Presets
+
+/** Viewer render-distance multipliers (scales LOD altitude thresholds, detail radius, camera far, fog, shadows & VFX draw distance). */
+export const RENDER_DISTANCE_MULTIPLIERS: Readonly<Record<RenderDistancePreset, number>> = {
+  near: 0.65,
+  balanced: 1.0,
+  far: 1.55,
+  ultra: 2.45,
+};
+
+export function renderDistanceMultiplier(preset: RenderDistancePreset | undefined | null): number {
+  return (preset && RENDER_DISTANCE_MULTIPLIERS[preset]) || RENDER_DISTANCE_MULTIPLIERS.far;
+}
+
+export interface AtmospherePalette {
+  sunColor: number;
+  sunIntensity: number;
+  /** Sun offset from the camera target (x, y, z): lower `y` = lower elevation & longer sculptural shadows. */
+  sunOffset: readonly [number, number, number];
+  fillColor: number;
+  fillIntensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  zenith: number;
+  horizon: number;
+  sunHalo: number;
+  skyGround: number;
+  fogColor: number;
+  fogDensity: number;
+  exposure: number;
+  bloom: number;
+  /** Drifting cloud-shadow darkening strength (0 = off). */
+  cloudShadow: number;
+  terrainWarmth: number;
+  terrainNight: number;
+}
+
+export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePalette>> = {
+  // Bright crisp sunlit azure Mediterranean noon.
+  mediterranean: {
+    sunColor: 0xfff4e0,
+    sunIntensity: 3.2,
+    sunOffset: [160, 255, 118],
+    fillColor: 0x7aa4d6,
+    fillIntensity: 0.42,
+    hemiSky: 0x9bc4f0,
+    hemiGround: 0x6b7c4a,
+    hemiIntensity: 0.58,
+    zenith: 0x2f6fc0,
+    horizon: 0xdbe8f2,
+    sunHalo: 0xfff6e2,
+    skyGround: 0xd6c7ae,
+    fogColor: 0xe2e6e6,
+    fogDensity: 0.00027,
+    exposure: 1.02,
+    bloom: 0.0,
+    cloudShadow: 0.24,
+    terrainWarmth: 0.0,
+    terrainNight: 0.0,
+  },
+  // Cities: Skylines signature warm late-afternoon golden hour (social-media default).
+  golden_hour: {
+    sunColor: 0xffdfa8,
+    sunIntensity: 3.05,
+    sunOffset: [228, 122, 148],
+    fillColor: 0x8ab4e8,
+    fillIntensity: 0.36,
+    hemiSky: 0x8ec5ff,
+    hemiGround: 0x7c5a3c,
+    hemiIntensity: 0.64,
+    zenith: 0x4a86c8,
+    horizon: 0xffcf9e,
+    sunHalo: 0xffd38f,
+    skyGround: 0xd9b893,
+    fogColor: 0xf0cfa6,
+    fogDensity: 0.00028,
+    exposure: 1.05,
+    bloom: 0.0,
+    cloudShadow: 0.3,
+    terrainWarmth: 0.42,
+    terrainNight: 0.0,
+  },
+  // Dramatic Cyber-Sumer twilight: lapis sky, warm amber sunset horizon & glowing golden window lanterns.
+  cyber_dusk: {
+    sunColor: 0xff9a52,
+    sunIntensity: 1.6,
+    sunOffset: [238, 74, 122],
+    fillColor: 0x5a78d8,
+    fillIntensity: 0.55,
+    hemiSky: 0x3a4f8f,
+    hemiGround: 0x3a2a30,
+    hemiIntensity: 0.66,
+    zenith: 0x131b33,
+    horizon: 0xe0864a,
+    sunHalo: 0xffb36b,
+    skyGround: 0x2a2840,
+    fogColor: 0x4a3f5c,
+    fogDensity: 0.0004,
+    exposure: 0.96,
+    bloom: 0.07,
+    cloudShadow: 0.1,
+    terrainWarmth: 0.55,
+    terrainNight: 0.32,
+  },
+};
+
+export function atmospherePalette(preset: AtmospherePreset | undefined | null): AtmospherePalette {
+  return (preset && ATMOSPHERE_PRESETS[preset]) || ATMOSPHERE_PRESETS.golden_hour;
+}
+
+/** Local CC0 2K equirectangular photographic cloud skyboxes (Poly Haven Pure Sky, `viewer/public/skyboxes/`). */
+export const SKYBOX_URLS: Readonly<Record<AtmospherePreset, string>> = {
+  golden_hour: "/skyboxes/golden_hour.jpg",
+  mediterranean: "/skyboxes/mediterranean.jpg",
+  cyber_dusk: "/skyboxes/cyber_dusk.jpg",
+};
+
+/** Analytic 3D-style Filmic Color-Grading LUT parameters (Cities: Skylines II / Manor Lords film stock). */
+export interface AtmosphereLutParams {
+  /** Shadow lift RGB tint (cool slate-blue in golden hour, deep lapis in cyber dusk). */
+  shadowTint: readonly [number, number, number];
+  /** Midtone gamma multiplier (rich terracotta/ochre depth without muddiness). */
+  midtoneTint: readonly [number, number, number];
+  /** Highlight gain RGB tint (warm amber-gold in golden hour, crisp sunlit Aegean in mediterranean). */
+  highlightTint: readonly [number, number, number];
+  /** Filmic toe/shoulder S-curve contrast (`0.0` = linear, `~0.14` = crisp cinema). */
+  contrast: number;
+  /** Subtle perceptual saturation (`1.0` = neutral). */
+  saturation: number;
+  /** Subtle terracotta/earth midtone richness boost (`0.0..0.25`). */
+  terracottaRichness: number;
+  /** Subtle micro-contrast local sharpening (`0.0..0.25`). */
+  microContrast: number;
+  /** Skybox display tint + brightness multiplier so photographic clouds match the preset's sun temperature. */
+  skyTint: readonly [number, number, number];
+  skyExposure: number;
+}
+
+export const ATMOSPHERE_LUT_PRESETS: Readonly<Record<AtmospherePreset, AtmosphereLutParams>> = {
+  golden_hour: {
+    shadowTint: [0.955, 0.985, 1.045],
+    midtoneTint: [1.03, 0.995, 0.955],
+    highlightTint: [1.065, 1.015, 0.925],
+    contrast: 0.13,
+    saturation: 1.07,
+    terracottaRichness: 0.16,
+    microContrast: 0.16,
+    skyTint: [1.06, 0.99, 0.90],
+    skyExposure: 1.02,
+  },
+  mediterranean: {
+    shadowTint: [0.975, 0.995, 1.03],
+    midtoneTint: [1.01, 1.01, 0.995],
+    highlightTint: [1.03, 1.02, 0.98],
+    contrast: 0.10,
+    saturation: 1.05,
+    terracottaRichness: 0.10,
+    microContrast: 0.14,
+    skyTint: [1.0, 1.01, 1.03],
+    skyExposure: 1.04,
+  },
+  cyber_dusk: {
+    shadowTint: [0.89, 0.94, 1.10],
+    midtoneTint: [0.99, 0.98, 1.02],
+    highlightTint: [1.10, 1.00, 0.88],
+    contrast: 0.16,
+    saturation: 1.09,
+    terracottaRichness: 0.14,
+    microContrast: 0.18,
+    skyTint: [0.94, 0.92, 1.08],
+    skyExposure: 0.88,
+  },
+};
+
+export function atmosphereLut(preset: AtmospherePreset | undefined | null): AtmosphereLutParams {
+  return (preset && ATMOSPHERE_LUT_PRESETS[preset]) || ATMOSPHERE_LUT_PRESETS.golden_hour;
+}
+
+/**
+ * Analytic 3D-style Filmic Color-Grading LUT shader definition for `ShaderPass`:
+ *   - Split-tone shadow / midtone / highlight film stock grading (Lift / Gamma / Gain).
+ *   - Filmic toe/shoulder contrast curve + subtle terracotta/masonry midtone richness.
+ *   - Gentle luminance-safe micro-contrast unsharp detail (zero haloing, never over-fried!).
+ */
+export function createFilmicLutShaderConfig(width: number, height: number) {
+  const init = ATMOSPHERE_LUT_PRESETS.golden_hour;
+  return {
+    name: "EriduFilmicLutShader",
+    uniforms: {
+      tDiffuse: { value: null as unknown },
+      uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
+      uStrength: { value: 1.0 },
+      /** Normalized Split Compare X divider (`1.0` = full screen; `vUv.x >= uSplitX` bypasses LUT cleanly). */
+      uSplitX: { value: 1.0 },
+      uShadowTint: { value: new Color(init.shadowTint[0], init.shadowTint[1], init.shadowTint[2]) },
+      uMidtoneTint: { value: new Color(init.midtoneTint[0], init.midtoneTint[1], init.midtoneTint[2]) },
+      uHighlightTint: { value: new Color(init.highlightTint[0], init.highlightTint[1], init.highlightTint[2]) },
+      uContrast: { value: init.contrast },
+      uSaturation: { value: init.saturation },
+      uTerracottaRichness: { value: init.terracottaRichness },
+      uMicroContrast: { value: init.microContrast },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uResolution;
+      uniform float uStrength;
+      uniform float uSplitX;
+      uniform vec3 uShadowTint;
+      uniform vec3 uMidtoneTint;
+      uniform vec3 uHighlightTint;
+      uniform float uContrast;
+      uniform float uSaturation;
+      uniform float uTerracottaRichness;
+      uniform float uMicroContrast;
+      varying vec2 vUv;
+
+      float eriduLuma(vec3 c) {
+        return dot(c, vec3(0.2126, 0.7152, 0.0722));
+      }
+
+      void main() {
+        vec4 base = texture2D(tDiffuse, vUv);
+        if (uStrength <= 0.001 || vUv.x >= uSplitX) {
+          gl_FragColor = base;
+          return;
+        }
+        vec3 col = max(base.rgb, vec3(0.0));
+
+        // 1. Subtle luminance-clamped micro-contrast sharpening (clamped strictly inside [0, uSplitX] so zero divider bleed!)
+        if (uMicroContrast > 0.001) {
+          vec2 px = 1.0 / max(uResolution, vec2(1.0));
+          float maxU = max(0.0, uSplitX - px.x * 1.25);
+          vec3 blur =
+            (texture2D(tDiffuse, vec2(min(maxU, vUv.x + px.x), vUv.y)).rgb +
+             texture2D(tDiffuse, vec2(max(0.0, vUv.x - px.x), vUv.y)).rgb +
+             texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb +
+             texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25;
+          vec3 detail = clamp(col - blur, vec3(-0.08), vec3(0.08));
+          col = max(col + detail * uMicroContrast, vec3(0.0));
+        }
+
+        // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)
+        float lum = eriduLuma(col);
+        float pLum = lum / (lum + 0.55); // smooth perceptual tone position in [0, 1)
+        float wShadow = pow(clamp(1.0 - pLum * 1.45, 0.0, 1.0), 1.6);
+        float wHigh = pow(clamp((pLum - 0.36) * 1.65, 0.0, 1.0), 1.5);
+        float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
+        vec3 gradeMul = uShadowTint * wShadow + uMidtoneTint * wMid + uHighlightTint * wHigh;
+        vec3 graded = col * gradeMul;
+
+        // 3. Subtle terracotta/burnt-umber midtone depth (enriches Sumerian bricks & roofs without over-frying greens/skies)
+        float warmHue = clamp((graded.r - max(graded.g, graded.b) * 0.92) * 2.8, 0.0, 1.0) * wMid;
+        graded *= mix(vec3(1.0), vec3(1.03, 0.945, 0.89), warmHue * uTerracottaRichness);
+
+        // 4. Filmic toe & shoulder S-curve contrast around mid-grey pivot (0.18 linear)
+        vec3 pivot = vec3(0.18);
+        vec3 curved = pivot * pow(max(graded / pivot, vec3(1e-4)), vec3(1.0 + uContrast));
+        // Gentle highlight rolloff so golden clouds & sun glints keep rich creamy detail
+        curved = mix(curved, curved / (1.0 + max(curved - 1.25, vec3(0.0)) * 0.22), smoothstep(0.95, 1.8, eriduLuma(curved)));
+
+        // 5. Luminance-preserving perceptual saturation (vibrance-weighted so already-saturated pixels stay tasteful)
+        float gLum = eriduLuma(curved);
+        float maxC = max(curved.r, max(curved.g, curved.b));
+        float minC = min(curved.r, min(curved.g, curved.b));
+        float sat = (maxC - minC) / max(maxC, 1e-4);
+        float effSat = 1.0 + (uSaturation - 1.0) * (1.0 - sat * 0.45);
+        curved = mix(vec3(gLum), curved, effSat);
+
+        vec3 outCol = mix(col, max(curved, vec3(0.0)), clamp(uStrength, 0.0, 1.0));
+        gl_FragColor = vec4(outCol, base.a);
+      }
+    `,
+  };
+}
+
+/**
+ * Split-Compare-Aware Social-Media Cinematic Lens (`ShaderPass` config):
+ *   - Miniature tilt-shift focus band + soft vignette + perceptual vibrance.
+ *   - Honors `uSplitX` (`1.0` = full screen; in Split Compare `vUv.x >= uSplitX` passes untouched & blur taps clamp strictly `< uSplitX`!).
+ */
+export function createCinematicLensShaderConfig(width: number, height: number) {
+  return {
+    name: "EriduCinematicLensShader",
+    uniforms: {
+      tDiffuse: { value: null as unknown },
+      uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
+      uFocusY: { value: 0.46 },
+      uBand: { value: 0.16 },
+      uBlurPx: { value: 3.2 },
+      uVignette: { value: 0.42 },
+      uVibrance: { value: 0.22 },
+      uSplitX: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uResolution;
+      uniform float uFocusY;
+      uniform float uBand;
+      uniform float uBlurPx;
+      uniform float uVignette;
+      uniform float uVibrance;
+      uniform float uSplitX;
+      varying vec2 vUv;
+
+      vec2 clampCityUv(vec2 uv, float maxU) {
+        return vec2(clamp(uv.x, 0.0, maxU), clamp(uv.y, 0.0, 1.0));
+      }
+
+      void main() {
+        vec4 base = texture2D(tDiffuse, vUv);
+        if (vUv.x >= uSplitX) {
+          gl_FragColor = base;
+          return;
+        }
+        vec3 col = base.rgb;
+        float d = abs(vUv.y - uFocusY);
+        float blurAmt = smoothstep(uBand, uBand + 0.34, d) * uBlurPx;
+        if (blurAmt > 0.05) {
+          vec2 px = blurAmt / max(uResolution, vec2(1.0));
+          float maxU = max(0.0, uSplitX - 1.5 / max(uResolution.x, 1.0));
+          vec3 acc = col * 0.16;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.0, 0.0), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.0, 0.0), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(0.0, 1.0), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(0.0, -1.0), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.41, 1.41), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.41, 1.41), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.41, -1.41), maxU)).rgb * 0.105;
+          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.41, -1.41), maxU)).rgb * 0.105;
+          col = acc;
+        }
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float maxC = max(col.r, max(col.g, col.b));
+        float minC = min(col.r, min(col.g, col.b));
+        float sat = (maxC - minC) / max(maxC, 1e-4);
+        col = mix(vec3(luma), col, 1.0 + uVibrance * (1.0 - sat));
+        vec2 q = (vUv - 0.5) * vec2(1.0, 0.86);
+        float vig = smoothstep(0.82, 0.18, length(q));
+        col *= mix(1.0, vig, uVignette);
+        gl_FragColor = vec4(max(col, vec3(0.0)), base.a);
+      }
+    `,
+  };
+}
+
+// ---------------------------------------------------------------- Public API
+
+export interface LivingCityStats {
+  smokeEmitters: number;
+  smokePuffs: number;
+  birds: number;
+  glints: number;
+  mistMotes: number;
+  sunMotes: number;
+  lanterns: number;
+  pennants: number;
+  visible: boolean;
+  enabled: boolean;
+  drawDistanceMult: number;
+  atmosphere: AtmospherePreset;
+}
+
+export interface LivingCityDecorAnchors {
+  fountains: ReadonlyArray<{ x: number; y: number; z: number }>;
+  markets: ReadonlyArray<{ x: number; y: number; z: number; yaw: number }>;
+}
+
+export interface LivingCity {
+  group: Group;
+  /** Re-anchor smoke, lanterns, fountain mist, motes, pennants & bird flocks onto the real city layout. */
+  rebuild(
+    graph: CityRoadGraph,
+    anchors: ReadonlyArray<EconomicBuildingAnchor>,
+    decor?: LivingCityDecorAnchors,
+  ): void;
+  /** Camera focus + altitude (drives emitter re-selection near focus & altitude gating). */
+  setCameraState(focusX: number, focusZ: number, altitude: number): void;
+  setView(view: InfoView, splitCompare: boolean): void;
+  /** Instant per-half Split Compare toggle (left City half visible, right analysis half hidden). */
+  setSplitHalfVisible(visible: boolean): void;
+  /** Master Studio toggle for all living-city VFX. */
+  setEnabled(enabled: boolean): void;
+  setAtmosphere(preset: AtmospherePreset): void;
+  setDrawDistanceMultiplier(mult: number): void;
+  /** Act II autonomous industrial smoke surge (`1.0×` at D100 -> `2.6×` vigorous plumes across Act II kiln smokestacks at D400; subdued if stalled). */
+  setMachineEraVisual(
+    visual: MachineEraVisualState,
+    extraStacks?: ReadonlyArray<{ x: number; y: number; z: number }>,
+  ): void;
+  /** Advance GPU animation clock (call ONLY while playing -> unified Play/Pause freeze). */
+  animate(elapsedSec: number): void;
+  getStats(): LivingCityStats;
+  dispose(): void;
+}
+
+// ---------------------------------------------------------------- Shaders
+
+const MODE_SMOKE = 0;
+const MODE_GLINT = 1;
+const MODE_MIST = 2;
+const MODE_MOTE = 3;
+const MODE_LANTERN = 4;
+
+const PARTICLE_VERT = /* glsl */ `
+  attribute vec3 aOrigin;
+  attribute vec4 aParams; // x: seed, y: phase, z: size, w: life / rate
+  uniform float uTime;
+  uniform vec2 uWind;
+  uniform float uFadeNear;
+  uniform float uFadeFar;
+  uniform float uSmokeRiseScale;
+  uniform float uSmokeSpeedScale;
+  varying vec2 vUv;
+  varying float vAlpha;
+  varying float vSeed;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+  #endif
+
+  void main() {
+    float seed = aParams.x;
+    vec3 c = aOrigin;
+    float size = aParams.z;
+    float alpha = 1.0;
+    float rot = seed * 6.2831;
+
+    #if PARTICLE_MODE == ${MODE_SMOKE}
+      float t = fract((uTime * uSmokeSpeedScale) / aParams.w + aParams.y);
+      float rise = (7.5 + 4.0 * seed) * t * uSmokeRiseScale;
+      c.y += rise;
+      float curl = t * (0.7 + 0.6 * seed);
+      c.x += uWind.x * t * t * 9.0 * uSmokeRiseScale + sin(uTime * 0.71 + seed * 6.28 + t * 3.0) * curl;
+      c.z += uWind.y * t * t * 9.0 * uSmokeRiseScale + cos(uTime * 0.57 + seed * 4.13 + t * 2.6) * curl;
+      size *= (0.55 + 2.1 * t) * (0.85 + 0.15 * uSmokeRiseScale);
+      alpha = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.5, 1.0, t));
+      rot += t * (seed - 0.5) * 2.2;
+    #elif PARTICLE_MODE == ${MODE_GLINT}
+      c.z += sin(uTime * 0.35 + seed * 31.0) * 0.8;
+      c.x += cos(uTime * 0.29 + seed * 17.0) * 0.5;
+      float tw = max(0.0, sin(uTime * (1.7 + seed * 2.9) + seed * 43.0));
+      alpha = tw * tw * tw * tw * tw * tw;
+      size *= 0.6 + 0.6 * alpha;
+    #elif PARTICLE_MODE == ${MODE_MIST}
+      float t = fract(uTime / aParams.w + aParams.y);
+      float ang = seed * 6.2831;
+      float r = (0.25 + 1.05 * fract(seed * 7.13)) * t;
+      c.x += cos(ang) * r;
+      c.z += sin(ang) * r;
+      c.y += 2.6 * t - 2.4 * t * t + 0.25;
+      size *= 0.7 + 0.9 * t;
+      alpha = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.55, 1.0, t));
+    #elif PARTICLE_MODE == ${MODE_MOTE}
+      c.x += sin(uTime * 0.21 + seed * 19.0) * 2.4;
+      c.y += sin(uTime * 0.33 + seed * 11.0) * 1.2;
+      c.z += cos(uTime * 0.18 + seed * 23.0) * 2.4;
+      alpha = 0.45 + 0.55 * sin(uTime * (0.8 + seed) + seed * 9.0);
+      alpha = clamp(alpha, 0.0, 1.0);
+    #else
+      // Lanterns: warm steady glow with a gentle hearth flicker.
+      float fl = 0.82 + 0.12 * sin(uTime * (2.3 + seed * 1.7) + seed * 29.0) + 0.06 * sin(uTime * 7.1 + seed * 13.0);
+      alpha = fl;
+      size *= 0.9 + 0.1 * fl;
+    #endif
+
+    vec4 mv = modelViewMatrix * vec4(c, 1.0);
+    float cr = cos(rot);
+    float sr = sin(rot);
+    vec2 corner = vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr);
+    mv.xy += corner * size;
+    float dist = length(mv.xyz);
+    alpha *= 1.0 - smoothstep(uFadeNear, uFadeFar, dist);
+    vAlpha = alpha;
+    vUv = uv;
+    vSeed = seed;
+    #ifdef USE_FOG
+      vFogDepth = -mv.z;
+    #endif
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const PARTICLE_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform vec3 uColor2;
+  uniform float uOpacity;
+  uniform vec3 fogColor;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+    #ifdef FOG_EXP2
+      uniform float fogDensity;
+    #else
+      uniform float fogNear;
+      uniform float fogFar;
+    #endif
+  #endif
+  varying vec2 vUv;
+  varying float vAlpha;
+  varying float vSeed;
+
+  void main() {
+    vec2 q = vUv * 2.0 - 1.0;
+    float r2 = dot(q, q);
+    if (r2 > 1.0) discard;
+    vec3 col;
+    float a;
+    #if PARTICLE_MODE == ${MODE_SMOKE}
+      float lumps = 0.78 + 0.22 * sin(q.x * 4.7 + vSeed * 11.0) * sin(q.y * 3.9 + vSeed * 7.0);
+      a = exp(-r2 * 2.4) * (1.0 - smoothstep(0.62, 1.0, r2)) * lumps;
+      col = mix(uColor2, uColor, clamp(0.55 + q.y * 0.45, 0.0, 1.0));
+    #elif PARTICLE_MODE == ${MODE_MIST}
+      a = exp(-r2 * 3.2);
+      col = uColor;
+    #else
+      // Additive glows (glints, motes, lanterns): hot core + soft halo.
+      float core = exp(-r2 * 14.0);
+      float halo = exp(-r2 * 3.4) * 0.35;
+      a = core + halo;
+      col = mix(uColor2, uColor, core);
+    #endif
+    a *= vAlpha * uOpacity;
+    if (a < 0.003) discard;
+
+    #ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      #else
+        float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+      #endif
+      #if PARTICLE_ADDITIVE == 1
+        a *= 1.0 - fogF;
+      #else
+        col = mix(col, fogColor, fogF);
+      #endif
+    #endif
+
+    #if PARTICLE_ADDITIVE == 1
+      gl_FragColor = vec4(col * a, 1.0);
+    #else
+      gl_FragColor = vec4(col, a);
+    #endif
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const BIRD_VERT = /* glsl */ `
+  attribute vec4 aFlock; // xyz: flock centre, w: orbit radius
+  attribute vec4 aBird;  // x: seed, y: angular speed (signed), z: wing-beat freq, w: size
+  attribute vec3 aTint;
+  uniform float uTime;
+  uniform float uFadeFar;
+  varying vec3 vTint;
+  varying float vShade;
+  varying float vFade;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+  #endif
+
+  void main() {
+    float seed = aBird.x;
+    float ang = aBird.y * uTime + seed * 6.2831;
+    float rad = aFlock.w * (0.78 + 0.22 * sin(uTime * 0.23 + seed * 11.0));
+    vec3 centre = aFlock.xyz + vec3(cos(ang) * rad, sin(uTime * 0.5 + seed * 9.0) * 2.4, sin(ang) * rad);
+    float dir = aBird.y >= 0.0 ? 1.0 : -1.0;
+    vec2 fwd = normalize(vec2(-sin(ang), cos(ang)) * dir);
+    vec2 right = vec2(-fwd.y, fwd.x);
+
+    vec3 p = position * aBird.w;
+    // Swallow rhythm: bursts of flapping between graceful glides.
+    float glide = smoothstep(-0.25, 0.55, sin(uTime * 0.42 + seed * 17.0));
+    float flap = sin(uTime * aBird.z + seed * 20.0) * mix(0.12, 1.0, glide);
+    float span = abs(position.x);
+    p.y += span * span * aBird.w * flap * 0.85;
+    // Bank gently into the thermal turn.
+    p.y += position.x * aBird.w * 0.32 * dir;
+
+    vec3 world = centre + vec3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z);
+    vec4 mv = modelViewMatrix * vec4(world, 1.0);
+    vTint = aTint;
+    vShade = 0.78 + 0.22 * clamp(flap * 0.5 + 0.5, 0.0, 1.0);
+    vFade = 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, length(mv.xyz));
+    #ifdef USE_FOG
+      vFogDepth = -mv.z;
+    #endif
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const FLAT_FRAG = /* glsl */ `
+  uniform float uLight;
+  uniform vec3 fogColor;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+    #ifdef FOG_EXP2
+      uniform float fogDensity;
+    #else
+      uniform float fogNear;
+      uniform float fogFar;
+    #endif
+  #endif
+  varying vec3 vTint;
+  varying float vShade;
+  varying float vFade;
+
+  void main() {
+    if (vFade < 0.02) discard;
+    vec3 col = vTint * vShade * uLight;
+    #ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      #else
+        float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+      #endif
+      col = mix(col, fogColor, fogF);
+    #endif
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const PENNANT_VERT = /* glsl */ `
+  attribute vec4 aOrigin; // xyz: hang point, w: yaw
+  attribute vec4 aParams; // x: seed, y: size
+  attribute vec3 aTint;
+  uniform float uTime;
+  uniform float uFadeFar;
+  varying vec3 vTint;
+  varying float vShade;
+  varying float vFade;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+  #endif
+
+  void main() {
+    float seed = aParams.x;
+    vec3 p = position * aParams.y;
+    // Flutter grows toward the pennant tip (local -y).
+    float tip = clamp(-position.y, 0.0, 1.0);
+    float wave = sin(uTime * 5.2 + seed * 13.0 + tip * 3.4) * 0.22 + sin(uTime * 8.7 + seed * 5.0) * 0.06;
+    p.z += wave * tip * aParams.y;
+    float cy = cos(aOrigin.w);
+    float sy = sin(aOrigin.w);
+    vec3 world = aOrigin.xyz + vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
+    vec4 mv = modelViewMatrix * vec4(world, 1.0);
+    vTint = aTint;
+    vShade = 0.82 + 0.18 * wave * 4.0;
+    vFade = 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, length(mv.xyz));
+    #ifdef USE_FOG
+      vFogDepth = -mv.z;
+    #endif
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+// ---------------------------------------------------------------- Helpers
+
+function hash01(n: number): number {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+interface ParticleLayer {
+  mesh: Mesh;
+  geo: InstancedBufferGeometry;
+  mat: ShaderMaterial;
+  origin: InstancedBufferAttribute;
+  params: InstancedBufferAttribute;
+  capacity: number;
+  fadeNear: { value: number };
+  fadeFar: { value: number };
+  color: { value: Color };
+  color2: { value: Color };
+  opacity: { value: number };
+  baseFadeNear: number;
+  baseFadeFar: number;
+}
+
+const SMOKE_ROLE_WEIGHT: Partial<Record<string, number>> = {
+  kiln: 1.0,
+  bakery: 0.92,
+  winery: 0.66,
+  joinery: 0.62,
+  weavery: 0.34,
+  house: 0.3,
+  "great house": 0.42,
+};
+
+const MAX_SMOKE_EMITTERS = 104;
+const BASE_ACT1_SMOKE_EMITTERS = 44;
+const PUFFS_PER_EMITTER = 7;
+const MAX_GLINTS = 340;
+const MAX_FOUNTAINS = 14;
+const MIST_PER_FOUNTAIN = 16;
+const MAX_MOTES = 160;
+const MAX_LANTERNS = 1600;
+const MAX_PENNANT_SITES = 24;
+const PENNANTS_PER_SITE = 5;
+const MAX_BIRDS = 36;
+
+const FESTIVAL_PALETTE = [0xc8553d, 0xf2b134, 0x2f5d8a, 0xf4ede0, 0x7a9e3d, 0xb83b5e];
+
+// ---------------------------------------------------------------- Factory
+
+export function createLivingCity(): LivingCity {
+  const group = new Group();
+  group.name = "LivingCityVFX";
+
+  const timeUniform = { value: 0 };
+  const windUniform = { value: new Vector2(0.62, 0.31) };
+  const smokeRiseScaleUniform = { value: 1.0 };
+  const smokeSpeedScaleUniform = { value: 1.0 };
+  const disposables: Array<{ dispose(): void }> = [];
+
+  const quad = new PlaneGeometry(1, 1);
+  disposables.push(quad);
+
+  function makeParticleLayer(
+    name: string,
+    mode: number,
+    capacity: number,
+    blending: Blending,
+    fadeNear: number,
+    fadeFar: number,
+  ): ParticleLayer {
+    const geo = new InstancedBufferGeometry();
+    geo.index = quad.index;
+    geo.setAttribute("position", quad.getAttribute("position"));
+    geo.setAttribute("uv", quad.getAttribute("uv"));
+    const origin = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    const params = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+    geo.setAttribute("aOrigin", origin);
+    geo.setAttribute("aParams", params);
+    geo.instanceCount = 0;
+
+    const additive = blending === AdditiveBlending;
+    const fadeNearU = { value: fadeNear };
+    const fadeFarU = { value: fadeFar };
+    const colorU = { value: new Color(0xffffff) };
+    const color2U = { value: new Color(0xffffff) };
+    const opacityU = { value: 1 };
+    const uniforms = UniformsUtils.merge([UniformsLib.fog]);
+    uniforms.uTime = timeUniform;
+    uniforms.uWind = windUniform;
+    uniforms.uSmokeRiseScale = smokeRiseScaleUniform;
+    uniforms.uSmokeSpeedScale = smokeSpeedScaleUniform;
+    uniforms.uFadeNear = fadeNearU;
+    uniforms.uFadeFar = fadeFarU;
+    uniforms.uColor = colorU;
+    uniforms.uColor2 = color2U;
+    uniforms.uOpacity = opacityU;
+    const mat = new ShaderMaterial({
+      name: `LivingCity_${name}`,
+      uniforms,
+      vertexShader: PARTICLE_VERT,
+      fragmentShader: PARTICLE_FRAG,
+      defines: { PARTICLE_MODE: mode, PARTICLE_ADDITIVE: additive ? 1 : 0 },
+      transparent: true,
+      depthWrite: false,
+      blending,
+      fog: true,
+      side: DoubleSide,
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.name = `LivingCity_${name}`;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.renderOrder = additive ? 6 : 5;
+    mesh.visible = false;
+    group.add(mesh);
+    disposables.push(geo, mat);
+    return {
+      mesh,
+      geo,
+      mat,
+      origin,
+      params,
+      capacity,
+      fadeNear: fadeNearU,
+      fadeFar: fadeFarU,
+      color: colorU,
+      color2: color2U,
+      opacity: opacityU,
+      baseFadeNear: fadeNear,
+      baseFadeFar: fadeFar,
+    };
+  }
+
+  const smoke = makeParticleLayer("ChimneySmoke", MODE_SMOKE, MAX_SMOKE_EMITTERS * PUFFS_PER_EMITTER, NormalBlending, 170, 330);
+  const glints = makeParticleLayer("RiverGlints", MODE_GLINT, MAX_GLINTS, AdditiveBlending, 120, 300);
+  const mist = makeParticleLayer("FountainMist", MODE_MIST, MAX_FOUNTAINS * MIST_PER_FOUNTAIN, NormalBlending, 90, 200);
+  const motes = makeParticleLayer("SunMotes", MODE_MOTE, MAX_MOTES, AdditiveBlending, 70, 190);
+  const lanterns = makeParticleLayer("DuskLanterns", MODE_LANTERN, MAX_LANTERNS, AdditiveBlending, 380, 900);
+  const particleLayers = [smoke, glints, mist, motes, lanterns];
+
+  // ---------------------------------------------------------------- Birds (articulated V-wing swallows & gulls)
+  const birdBase = new BufferGeometry();
+  // nose, tail, elbows & tips (x: span, z: forward)
+  const N = [0, 0, 0.36];
+  const T = [0, 0, -0.3];
+  const EL = [-0.46, 0, 0.04];
+  const TL = [-1.0, 0, -0.3];
+  const ER = [0.46, 0, 0.04];
+  const TR = [1.0, 0, -0.3];
+  const birdVerts = [...N, ...EL, ...T, ...EL, ...TL, ...T, ...N, ...T, ...ER, ...ER, ...T, ...TR];
+  birdBase.setAttribute("position", new Float32BufferAttribute(birdVerts, 3));
+  const birdGeo = new InstancedBufferGeometry();
+  birdGeo.setAttribute("position", birdBase.getAttribute("position"));
+  const birdFlock = new InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 4), 4);
+  const birdParams = new InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 4), 4);
+  const birdTint = new InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 3), 3);
+  birdGeo.setAttribute("aFlock", birdFlock);
+  birdGeo.setAttribute("aBird", birdParams);
+  birdGeo.setAttribute("aTint", birdTint);
+  birdGeo.instanceCount = 0;
+  const birdFadeFar = { value: 520 };
+  const birdLight = { value: 1 };
+  const birdUniforms = UniformsUtils.merge([UniformsLib.fog]);
+  birdUniforms.uTime = timeUniform;
+  birdUniforms.uFadeFar = birdFadeFar;
+  birdUniforms.uLight = birdLight;
+  const birdMat = new ShaderMaterial({
+    name: "LivingCity_Birds",
+    uniforms: birdUniforms,
+    vertexShader: BIRD_VERT,
+    fragmentShader: FLAT_FRAG,
+    side: DoubleSide,
+    fog: true,
+  });
+  const birdMesh = new Mesh(birdGeo, birdMat);
+  birdMesh.name = "LivingCity_Birds";
+  birdMesh.frustumCulled = false;
+  birdMesh.matrixAutoUpdate = false;
+  birdMesh.visible = false;
+  group.add(birdMesh);
+  disposables.push(birdBase, birdGeo, birdMat);
+
+  // ---------------------------------------------------------------- Festival market pennants
+  const pennantBase = new BufferGeometry();
+  // Triangle hanging from a horizontal cord: top edge at y = 0, tip at y = -1.
+  pennantBase.setAttribute("position", new Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, -1, 0], 3));
+  const pennantGeo = new InstancedBufferGeometry();
+  pennantGeo.setAttribute("position", pennantBase.getAttribute("position"));
+  const pennantOrigin = new InstancedBufferAttribute(new Float32Array(MAX_PENNANT_SITES * PENNANTS_PER_SITE * 4), 4);
+  const pennantParams = new InstancedBufferAttribute(new Float32Array(MAX_PENNANT_SITES * PENNANTS_PER_SITE * 4), 4);
+  const pennantTint = new InstancedBufferAttribute(new Float32Array(MAX_PENNANT_SITES * PENNANTS_PER_SITE * 3), 3);
+  pennantGeo.setAttribute("aOrigin", pennantOrigin);
+  pennantGeo.setAttribute("aParams", pennantParams);
+  pennantGeo.setAttribute("aTint", pennantTint);
+  pennantGeo.instanceCount = 0;
+  const pennantFadeFar = { value: 200 };
+  const pennantLight = { value: 1 };
+  const pennantUniforms = UniformsUtils.merge([UniformsLib.fog]);
+  pennantUniforms.uTime = timeUniform;
+  pennantUniforms.uFadeFar = pennantFadeFar;
+  pennantUniforms.uLight = pennantLight;
+  const pennantMat = new ShaderMaterial({
+    name: "LivingCity_Pennants",
+    uniforms: pennantUniforms,
+    vertexShader: PENNANT_VERT,
+    fragmentShader: FLAT_FRAG,
+    side: DoubleSide,
+    fog: true,
+  });
+  const pennantMesh = new Mesh(pennantGeo, pennantMat);
+  pennantMesh.name = "LivingCity_Pennants";
+  pennantMesh.frustumCulled = false;
+  pennantMesh.matrixAutoUpdate = false;
+  pennantMesh.visible = false;
+  group.add(pennantMesh);
+  disposables.push(pennantBase, pennantGeo, pennantMat);
+
+  // ---------------------------------------------------------------- State
+  let view: InfoView = "city";
+  let splitCompare = false;
+  let splitHalfVisible = true;
+  let enabled = true;
+  let atmosphere: AtmospherePreset = "golden_hour";
+  let drawMult = 1.0;
+  let focusX = 0;
+  let focusZ = 0;
+  let altitude = 140;
+  let lastSmokeFocusX = 1e9;
+  let lastSmokeFocusZ = 1e9;
+  let smokeEmitterCount = 0;
+  let smokeEmitterBudget = BASE_ACT1_SMOKE_EMITTERS;
+  let smokeOpacityMult = 1.0;
+  let cachedAnchors: ReadonlyArray<EconomicBuildingAnchor> = [];
+  let cachedExtraStacks: ReadonlyArray<{ x: number; y: number; z: number }> = [];
+  let machineEraVisual: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 };
+  // Reused smoke selection scratch (grown only on rebuild -> zero per-frame allocations).
+  let smokeScoreIdx: number[] = [];
+  let smokeScoreVal: Float32Array = new Float32Array(0);
+
+  const _col = new Color();
+
+  // Static river glints across the whole sinuous Euphrates bend (river geometry is layout-independent).
+  {
+    const arr = glints.origin.array as Float32Array;
+    const prm = glints.params.array as Float32Array;
+    for (let i = 0; i < MAX_GLINTS; i++) {
+      const z = -460 + (920 * (i + hash01(i * 3.1))) / MAX_GLINTS;
+      const hw = riverHalfWidth(z);
+      const x = riverCenterX(z) + (hash01(i * 7.7 + 1.3) * 2 - 1) * hw * 0.82;
+      arr[i * 3] = x;
+      arr[i * 3 + 1] = -0.38;
+      arr[i * 3 + 2] = z;
+      prm[i * 4] = hash01(i * 1.37 + 0.5);
+      prm[i * 4 + 1] = 0;
+      prm[i * 4 + 2] = 0.55 + hash01(i * 4.1) * 0.6;
+      prm[i * 4 + 3] = 1;
+    }
+    glints.origin.needsUpdate = true;
+    glints.params.needsUpdate = true;
+    glints.geo.instanceCount = MAX_GLINTS;
+  }
+
+  function selectSmokeEmitters() {
+    lastSmokeFocusX = focusX;
+    lastSmokeFocusZ = focusZ;
+    const anchors = cachedAnchors;
+    const n = anchors.length;
+    if (smokeScoreVal.length < n) {
+      smokeScoreVal = new Float32Array(Math.max(n, 64));
+      smokeScoreIdx = new Array<number>(Math.max(n, 64));
+    }
+    const radius = 210 * drawMult;
+    const r2 = radius * radius;
+    let cand = 0;
+    for (let i = 0; i < n; i++) {
+      const a = anchors[i]!;
+      let w = 0;
+      if (a.kind === "castle") w = 0.55;
+      else if (a.kind === "role" && a.role) {
+        w = SMOKE_ROLE_WEIGHT[a.role] ?? 0;
+        // Workshops only smoke while actively working; houses always keep a hearth going.
+        if (w > 0 && a.role !== "house" && a.role !== "great house" && a.working <= 0) w *= 0.25;
+      }
+      if (w <= 0) continue;
+      const dx = a.x - focusX;
+      const dz = a.z - focusZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2) continue;
+      // Deterministic per-building variety so not every house smokes.
+      const jitter = hash01(i * 1.618 + a.x * 0.013 + a.z * 0.007);
+      if (a.role === "house" && jitter < 0.55) continue;
+      smokeScoreVal[i] = w * (0.75 + 0.5 * jitter) / (1 + Math.sqrt(d2) / 70);
+      smokeScoreIdx[cand++] = i;
+    }
+    const arr = smoke.origin.array as Float32Array;
+    const prm = smoke.params.array as Float32Array;
+    let p = 0;
+    let usedEmitters = 0;
+
+    // 1. In Act II Machine Era, prioritize vigorous billowing plumes from the newly risen bronze-capped kiln smokestacks!
+    const extraCount = machineEraVisual.active && cachedExtraStacks.length > 0
+      ? Math.min(cachedExtraStacks.length, Math.min(smokeEmitterBudget, Math.ceil(smokeEmitterBudget * 0.62)))
+      : 0;
+    for (let si = 0; si < extraCount && usedEmitters < MAX_SMOKE_EMITTERS; si++, usedEmitters++) {
+      const st = cachedExtraStacks[si]!;
+      const life = 5.4 + hash01(si * 3.17) * 1.8;
+      const emitterSeed = hash01(si * 1.13 + 7.7);
+      for (let j = 0; j < PUFFS_PER_EMITTER; j++, p++) {
+        arr[p * 3] = st.x;
+        arr[p * 3 + 1] = st.y;
+        arr[p * 3 + 2] = st.z;
+        prm[p * 4] = hash01(si * 17.3 + j * 4.1);
+        prm[p * 4 + 1] = (j + emitterSeed) / PUFFS_PER_EMITTER;
+        prm[p * 4 + 2] = (1.35 + hash01(si * 6.7 + j) * 0.55);
+        prm[p * 4 + 3] = life;
+      }
+    }
+
+    // 2. Fill remaining smoke emitter budget from real D100 kilns, bakeries, wineries, joineries & houses near focus
+    const baseBudget = Math.max(0, Math.min(MAX_SMOKE_EMITTERS, smokeEmitterBudget) - usedEmitters);
+    const take = Math.min(baseBudget, cand);
+    for (let k = 0; k < take; k++) {
+      let best = k;
+      for (let j = k + 1; j < cand; j++) {
+        if (smokeScoreVal[smokeScoreIdx[j]!]! > smokeScoreVal[smokeScoreIdx[best]!]!) best = j;
+      }
+      if (best !== k) {
+        const tmp = smokeScoreIdx[k]!;
+        smokeScoreIdx[k] = smokeScoreIdx[best]!;
+        smokeScoreIdx[best] = tmp;
+      }
+    }
+    for (let k = 0; k < take; k++, usedEmitters++) {
+      const ai = smokeScoreIdx[k]!;
+      const a = anchors[ai]!;
+      const isCastle = a.kind === "castle";
+      const isHouse = a.role === "house" || a.role === "great house";
+      const lvl = Math.max(1, a.level || 1);
+      // Chimney sits toward the rear corner of the footprint (local +x / -z), rotated by building yaw.
+      const lx = (a.halfW || 2) * (isCastle ? 0.3 : 0.42);
+      const lz = -(a.halfD || 2) * (isCastle ? 0.3 : 0.32);
+      const c = Math.cos(a.yaw || 0);
+      const s = Math.sin(a.yaw || 0);
+      const cx = a.x + lx * c + lz * s;
+      const cz = a.z - lx * s + lz * c;
+      const cy = isCastle ? 12.5 : isHouse ? 2.7 + lvl * 0.75 : 3.1 + lvl * 0.95;
+      const strength = isCastle ? 1.25 : a.role === "kiln" ? 1.35 : isHouse ? 0.8 : 1.0;
+      const life = (isHouse ? 6.2 : 7.4) + hash01(ai * 2.3) * 2.2;
+      const emitterSeed = hash01(ai * 0.77 + 3.3);
+      for (let j = 0; j < PUFFS_PER_EMITTER; j++, p++) {
+        arr[p * 3] = cx;
+        arr[p * 3 + 1] = cy;
+        arr[p * 3 + 2] = cz;
+        prm[p * 4] = hash01(ai * 13.1 + j * 3.7);
+        prm[p * 4 + 1] = (j + emitterSeed) / PUFFS_PER_EMITTER;
+        prm[p * 4 + 2] = (1.05 + hash01(ai * 5.3 + j) * 0.5) * strength;
+        prm[p * 4 + 3] = life;
+      }
+    }
+    smokeEmitterCount = usedEmitters;
+    smoke.geo.instanceCount = p;
+    smoke.origin.needsUpdate = true;
+    smoke.params.needsUpdate = true;
+  }
+
+  function rebuild(
+    graph: CityRoadGraph,
+    anchors: ReadonlyArray<EconomicBuildingAnchor>,
+    decor?: LivingCityDecorAnchors,
+  ) {
+    cachedAnchors = anchors;
+    selectSmokeEmitters();
+
+    // --- Fountain mist
+    const fountains = decor?.fountains ?? [];
+    {
+      const arr = mist.origin.array as Float32Array;
+      const prm = mist.params.array as Float32Array;
+      const fCount = Math.min(MAX_FOUNTAINS, fountains.length);
+      let p = 0;
+      for (let f = 0; f < fCount; f++) {
+        const ft = fountains[f]!;
+        for (let j = 0; j < MIST_PER_FOUNTAIN; j++, p++) {
+          arr[p * 3] = ft.x;
+          arr[p * 3 + 1] = ft.y + 0.9;
+          arr[p * 3 + 2] = ft.z;
+          prm[p * 4] = hash01(f * 31.7 + j * 2.9);
+          prm[p * 4 + 1] = j / MIST_PER_FOUNTAIN + hash01(f * 3.3) * 0.1;
+          prm[p * 4 + 2] = 0.3 + hash01(f * 7.1 + j) * 0.28;
+          prm[p * 4 + 3] = 1.5 + hash01(f + j * 0.37) * 0.6;
+        }
+      }
+      mist.geo.instanceCount = p;
+      mist.origin.needsUpdate = true;
+      mist.params.needsUpdate = true;
+    }
+
+    // --- Golden-hour sun motes over the Castle forum, fountains & markets
+    {
+      const hubs: Array<{ x: number; z: number; r: number }> = [];
+      const castle = graph.nodes[0];
+      if (castle) hubs.push({ x: castle.x, z: castle.z, r: 26 });
+      for (let i = 0; i < fountains.length && hubs.length < 10; i++) hubs.push({ x: fountains[i]!.x, z: fountains[i]!.z, r: 12 });
+      const markets = decor?.markets ?? [];
+      for (let i = 0; i < markets.length && hubs.length < 14; i++) hubs.push({ x: markets[i]!.x, z: markets[i]!.z, r: 10 });
+      const arr = motes.origin.array as Float32Array;
+      const prm = motes.params.array as Float32Array;
+      let p = 0;
+      if (hubs.length > 0) {
+        for (; p < MAX_MOTES; p++) {
+          const h = hubs[p % hubs.length]!;
+          const ang = hash01(p * 2.71) * Math.PI * 2;
+          const rr = Math.sqrt(hash01(p * 5.13 + 0.7)) * h.r;
+          arr[p * 3] = h.x + Math.cos(ang) * rr;
+          arr[p * 3 + 1] = 1.6 + hash01(p * 9.7) * 7.5;
+          arr[p * 3 + 2] = h.z + Math.sin(ang) * rr;
+          prm[p * 4] = hash01(p * 1.91 + 4.2);
+          prm[p * 4 + 1] = 0;
+          prm[p * 4 + 2] = 0.22 + hash01(p * 3.3) * 0.22;
+          prm[p * 4 + 3] = 1;
+        }
+      }
+      motes.geo.instanceCount = p;
+      motes.origin.needsUpdate = true;
+      motes.params.needsUpdate = true;
+    }
+
+    // --- Cyber-dusk window lanterns on real buildings (stride-sampled to the pool capacity)
+    {
+      const arr = lanterns.origin.array as Float32Array;
+      const prm = lanterns.params.array as Float32Array;
+      const perAnchor = 2;
+      const usable = anchors.length;
+      const stride = Math.max(1, Math.ceil((usable * perAnchor) / (MAX_LANTERNS - 24)));
+      let p = 0;
+      for (let i = 0; i < usable && p < MAX_LANTERNS - 24; i += stride) {
+        const a = anchors[i]!;
+        if (a.kind === "role" && (a.role === "farm" || a.role === "flax field" || a.role === "clay pit" || a.role === "woodlot")) {
+          continue;
+        }
+        const c = Math.cos(a.yaw || 0);
+        const s = Math.sin(a.yaw || 0);
+        const hw = a.halfW || 2;
+        const hd = a.halfD || 2;
+        const lvl = Math.max(1, a.level || 1);
+        const isCastle = a.kind === "castle";
+        const count = isCastle ? 14 : perAnchor;
+        for (let j = 0; j < count && p < MAX_LANTERNS; j++, p++) {
+          const sideSel = hash01(i * 3.1 + j * 1.7);
+          let lx: number;
+          let lz: number;
+          if (isCastle) {
+            const ang = (j / count) * Math.PI * 2;
+            lx = Math.cos(ang) * hw * 0.92;
+            lz = Math.sin(ang) * hd * 0.92;
+          } else if (sideSel < 0.6) {
+            lx = (hash01(i * 7.3 + j) * 2 - 1) * hw * 0.62;
+            lz = hd * 1.04;
+          } else {
+            lx = hw * 1.04 * (sideSel < 0.8 ? 1 : -1);
+            lz = (hash01(i * 5.9 + j) * 2 - 1) * hd * 0.55;
+          }
+          arr[p * 3] = a.x + lx * c + lz * s;
+          arr[p * 3 + 1] = isCastle ? 3.5 + (j % 3) * 2.6 : 1.3 + hash01(i * 2.2 + j * 9.1) * (0.9 + lvl * 0.55);
+          arr[p * 3 + 2] = a.z - lx * s + lz * c;
+          prm[p * 4] = hash01(i * 0.917 + j * 4.4);
+          prm[p * 4 + 1] = 0;
+          prm[p * 4 + 2] = isCastle ? 1.25 : 0.62 + hash01(i * 1.1 + j) * 0.36;
+          prm[p * 4 + 3] = 1;
+        }
+      }
+      lanterns.geo.instanceCount = p;
+      lanterns.origin.needsUpdate = true;
+      lanterns.params.needsUpdate = true;
+    }
+
+    // --- Festival pennant bunting over market stalls & market monuments
+    {
+      const sites: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+      const markets = decor?.markets ?? [];
+      for (let i = 0; i < markets.length && sites.length < MAX_PENNANT_SITES; i++) sites.push(markets[i]!);
+      for (let i = 0; i < anchors.length && sites.length < MAX_PENNANT_SITES; i++) {
+        const a = anchors[i]!;
+        if (a.kind === "monument" && /market|tavern/i.test(a.monumentName ?? "")) {
+          sites.push({ x: a.x, y: 0, z: a.z + (a.halfD || 3) * 1.1, yaw: a.yaw || 0 });
+        }
+      }
+      const ori = pennantOrigin.array as Float32Array;
+      const prm = pennantParams.array as Float32Array;
+      const tint = pennantTint.array as Float32Array;
+      let p = 0;
+      for (let si = 0; si < sites.length; si++) {
+        const st = sites[si]!;
+        const c = Math.cos(st.yaw);
+        const s = Math.sin(st.yaw);
+        for (let j = 0; j < PENNANTS_PER_SITE; j++, p++) {
+          const lx = (j - (PENNANTS_PER_SITE - 1) * 0.5) * 0.78;
+          const sag = 0.22 * (1 - Math.pow((2 * j) / (PENNANTS_PER_SITE - 1) - 1, 2));
+          ori[p * 4] = st.x + lx * c;
+          ori[p * 4 + 1] = st.y + 3.5 - sag;
+          ori[p * 4 + 2] = st.z - lx * s;
+          ori[p * 4 + 3] = st.yaw;
+          prm[p * 4] = hash01(si * 7.7 + j * 1.3);
+          prm[p * 4 + 1] = 0.62;
+          prm[p * 4 + 2] = 0;
+          prm[p * 4 + 3] = 0;
+          _col.setHex(FESTIVAL_PALETTE[(si * 2 + j) % FESTIVAL_PALETTE.length]!);
+          tint[p * 3] = _col.r;
+          tint[p * 3 + 1] = _col.g;
+          tint[p * 3 + 2] = _col.b;
+        }
+      }
+      pennantGeo.instanceCount = p;
+      pennantOrigin.needsUpdate = true;
+      pennantParams.needsUpdate = true;
+      pennantTint.needsUpdate = true;
+    }
+
+    // --- Bird flocks: swallows over the Castle & river bend, gulls over the harbor
+    {
+      const castle = graph.nodes[0] ?? { x: 0, z: 0 };
+      const bridge = graph.bridges[0];
+      const bendZ = bridge ? bridge.z : 30;
+      const bendX = bridge ? bridge.x : riverCenterX(bendZ);
+      const harbor = graph.harborPos ?? { x: riverCenterX(-120), z: -120 };
+      const flocks = [
+        { x: castle.x, y: 36, z: castle.z, r: 26, count: 13, gull: false },
+        { x: bendX, y: 27, z: bendZ, r: 34, count: 12, gull: false },
+        { x: harbor.x, y: 21, z: harbor.z, r: 19, count: 9, gull: true },
+      ];
+      const fl = birdFlock.array as Float32Array;
+      const bp = birdParams.array as Float32Array;
+      const bt = birdTint.array as Float32Array;
+      let b = 0;
+      for (let f = 0; f < flocks.length; f++) {
+        const fk = flocks[f]!;
+        const dir = f === 1 ? -1 : 1;
+        for (let j = 0; j < fk.count && b < MAX_BIRDS; j++, b++) {
+          const seed = hash01(f * 19.3 + j * 2.17);
+          fl[b * 4] = fk.x + (hash01(j * 3.7 + f) - 0.5) * 8;
+          fl[b * 4 + 1] = fk.y + (hash01(j * 5.1 + f * 2) - 0.5) * 9;
+          fl[b * 4 + 2] = fk.z + (hash01(j * 6.3 + f * 3) - 0.5) * 8;
+          fl[b * 4 + 3] = fk.r * (0.6 + hash01(j * 8.9 + f) * 0.6);
+          bp[b * 4] = seed;
+          bp[b * 4 + 1] = dir * (fk.gull ? 0.16 : 0.24) * (0.8 + hash01(j * 1.9 + f) * 0.45);
+          bp[b * 4 + 2] = fk.gull ? 6.2 + seed * 1.5 : 9.5 + seed * 3.5;
+          bp[b * 4 + 3] = fk.gull ? 1.25 + seed * 0.3 : 0.85 + seed * 0.3;
+          _col.setHex(fk.gull ? 0xf2efe6 : 0x2d2a30);
+          bt[b * 3] = _col.r;
+          bt[b * 3 + 1] = _col.g;
+          bt[b * 3 + 2] = _col.b;
+        }
+      }
+      birdGeo.instanceCount = b;
+      birdFlock.needsUpdate = true;
+      birdParams.needsUpdate = true;
+      birdTint.needsUpdate = true;
+    }
+
+    syncVisibility();
+  }
+
+  function applyAtmosphereLook() {
+    if (atmosphere === "cyber_dusk") {
+      smoke.color.value.setHex(0x9a92b4);
+      smoke.color2.value.setHex(0x4b4466);
+      smoke.opacity.value = 0.42;
+      glints.color.value.setRGB(2.6, 1.55, 0.7);
+      glints.color2.value.setRGB(1.2, 0.55, 0.25);
+      glints.opacity.value = 0.55;
+      mist.color.value.setHex(0xb8b4d8);
+      mist.opacity.value = 0.32;
+      motes.opacity.value = 0.0;
+      lanterns.color.value.setRGB(3.4, 2.1, 0.85);
+      lanterns.color2.value.setRGB(1.5, 0.72, 0.22);
+      lanterns.opacity.value = 1.0;
+      birdLight.value = 0.55;
+      pennantLight.value = 0.55;
+    } else if (atmosphere === "mediterranean") {
+      smoke.color.value.setHex(0xffffff);
+      smoke.color2.value.setHex(0xc4c9d1);
+      smoke.opacity.value = 0.46;
+      glints.color.value.setRGB(2.8, 2.75, 2.55);
+      glints.color2.value.setRGB(1.1, 1.2, 1.3);
+      glints.opacity.value = 0.95;
+      mist.color.value.setHex(0xf4f9ff);
+      mist.opacity.value = 0.42;
+      motes.color.value.setRGB(1.8, 1.7, 1.4);
+      motes.color2.value.setRGB(0.6, 0.55, 0.4);
+      motes.opacity.value = 0.18;
+      lanterns.opacity.value = 0.0;
+      birdLight.value = 1.0;
+      pennantLight.value = 1.0;
+    } else {
+      // golden_hour
+      smoke.color.value.setHex(0xfff0d8);
+      smoke.color2.value.setHex(0xc7ab8f);
+      smoke.opacity.value = 0.5;
+      glints.color.value.setRGB(3.0, 2.3, 1.25);
+      glints.color2.value.setRGB(1.3, 0.85, 0.4);
+      glints.opacity.value = 1.0;
+      mist.color.value.setHex(0xfff1dc);
+      mist.opacity.value = 0.44;
+      motes.color.value.setRGB(2.4, 1.85, 0.95);
+      motes.color2.value.setRGB(0.9, 0.6, 0.25);
+      motes.opacity.value = 0.6;
+      lanterns.opacity.value = 0.0;
+      birdLight.value = 0.92;
+      pennantLight.value = 1.05;
+    }
+    smoke.opacity.value = Math.min(0.82, smoke.opacity.value * smokeOpacityMult);
+    syncVisibility();
+  }
+
+  function setMachineEraVisual(
+    visual: MachineEraVisualState,
+    extraStacks?: ReadonlyArray<{ x: number; y: number; z: number }>,
+  ) {
+    machineEraVisual = { ...visual };
+    if (extraStacks) cachedExtraStacks = extraStacks;
+    if (!visual.active) {
+      smokeEmitterBudget = BASE_ACT1_SMOKE_EMITTERS;
+      smokeRiseScaleUniform.value = 1.0;
+      smokeSpeedScaleUniform.value = 1.0;
+      smokeOpacityMult = 1.0;
+      cachedExtraStacks = [];
+    } else {
+      const isStalled =
+        visual.regime === "stalled" ||
+        visual.regime === "reversal" ||
+        visual.regime === "incomplete" ||
+        visual.regime === "undefined";
+      if (isStalled) {
+        smokeEmitterBudget = Math.round(BASE_ACT1_SMOKE_EMITTERS * 0.35);
+        smokeRiseScaleUniform.value = 0.65;
+        smokeSpeedScaleUniform.value = 0.45;
+        smokeOpacityMult = 0.65;
+      } else {
+        const mult = Math.max(1, visual.scoreMultiplier ?? 1 + visual.progress * 36);
+        const surge = Math.max(0, Math.min(1, Math.log2(mult) / Math.log2(32)));
+        // Vigorous industrial surge: 1.0× at D100 -> 2.6× plume height/speed & 104 active kiln smokestacks by D400!
+        smokeEmitterBudget = Math.min(MAX_SMOKE_EMITTERS, Math.round(BASE_ACT1_SMOKE_EMITTERS + 60 * surge));
+        smokeRiseScaleUniform.value = 1.0 + 1.55 * surge;
+        smokeSpeedScaleUniform.value = 1.0 + 1.60 * surge;
+        smokeOpacityMult = 1.0 + 0.42 * surge;
+      }
+    }
+    applyAtmosphereLook();
+    if (cachedAnchors.length > 0 || cachedExtraStacks.length > 0) selectSmokeEmitters();
+  }
+
+  function syncVisibility() {
+    // Split Compare: Left half is ALWAYS the sunlit City (visible), Right analysis half hidden per-render.
+    const active = enabled && (splitCompare ? splitHalfVisible : view === "city");
+    group.visible = active;
+    if (!active) return;
+    const m = drawMult;
+    smoke.mesh.visible = smoke.geo.instanceCount > 0 && altitude < 300 * m;
+    glints.mesh.visible = glints.opacity.value > 0 && altitude < 260 * m;
+    mist.mesh.visible = mist.geo.instanceCount > 0 && altitude < 150 * m;
+    motes.mesh.visible = motes.geo.instanceCount > 0 && motes.opacity.value > 0 && altitude < 140 * m;
+    lanterns.mesh.visible = lanterns.geo.instanceCount > 0 && lanterns.opacity.value > 0;
+    birdMesh.visible = birdGeo.instanceCount > 0 && altitude < 480 * m;
+    pennantMesh.visible = pennantGeo.instanceCount > 0 && altitude < 150 * m;
+  }
+
+  function setDrawDistanceMultiplier(mult: number) {
+    const next = Math.max(0.4, Math.min(3.0, Number.isFinite(mult) ? mult : 1));
+    if (Math.abs(next - drawMult) < 1e-4) return;
+    drawMult = next;
+    for (const l of particleLayers) {
+      l.fadeNear.value = l.baseFadeNear * next;
+      l.fadeFar.value = l.baseFadeFar * next;
+    }
+    birdFadeFar.value = 520 * next;
+    pennantFadeFar.value = 200 * next;
+    if (cachedAnchors.length > 0) selectSmokeEmitters();
+    syncVisibility();
+  }
+
+  function setCameraState(fx: number, fz: number, alt: number) {
+    focusX = fx;
+    focusZ = fz;
+    altitude = alt;
+    const dx = fx - lastSmokeFocusX;
+    const dz = fz - lastSmokeFocusZ;
+    if (cachedAnchors.length > 0 && dx * dx + dz * dz > 28 * 28) selectSmokeEmitters();
+    syncVisibility();
+  }
+
+  function setView(next: InfoView, split: boolean) {
+    view = next;
+    splitCompare = split;
+    syncVisibility();
+  }
+
+  function setSplitHalfVisible(visible: boolean) {
+    if (splitHalfVisible === visible && group.visible === (enabled && visible)) return;
+    splitHalfVisible = visible;
+    syncVisibility();
+  }
+
+  function setEnabled(next: boolean) {
+    if (enabled === next) return;
+    enabled = next;
+    syncVisibility();
+  }
+
+  function setAtmosphere(preset: AtmospherePreset) {
+    atmosphere = ATMOSPHERE_PRESETS[preset] ? preset : "golden_hour";
+    applyAtmosphereLook();
+  }
+
+  function animate(elapsedSec: number) {
+    timeUniform.value = elapsedSec;
+  }
+
+  function getStats(): LivingCityStats {
+    return {
+      smokeEmitters: smokeEmitterCount,
+      smokePuffs: smoke.geo.instanceCount,
+      birds: birdGeo.instanceCount,
+      glints: glints.geo.instanceCount,
+      mistMotes: mist.geo.instanceCount,
+      sunMotes: motes.geo.instanceCount,
+      lanterns: lanterns.geo.instanceCount,
+      pennants: pennantGeo.instanceCount,
+      visible: group.visible,
+      enabled,
+      drawDistanceMult: drawMult,
+      atmosphere,
+    };
+  }
+
+  function dispose() {
+    group.removeFromParent();
+    group.clear();
+    for (const d of disposables) d.dispose();
+    disposables.length = 0;
+    cachedAnchors = [];
+  }
+
+  applyAtmosphereLook();
+
+  return {
+    group,
+    rebuild,
+    setCameraState,
+    setView,
+    setSplitHalfVisible,
+    setEnabled,
+    setAtmosphere,
+    setDrawDistanceMultiplier,
+    setMachineEraVisual,
+    animate,
+    getStats,
+    dispose,
+  };
+}

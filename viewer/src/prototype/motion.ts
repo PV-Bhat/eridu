@@ -38,12 +38,16 @@ import type { ObservatoryMaterials } from "./materials";
 import { buildUnifiedRoadMeshes, type UnifiedRoadMeshes } from "./road-mesh";
 import {
   COMMODITY_HEX,
+  type ActiveWalkerSnapshot,
+  type BuildingRole,
   type CartTrip,
+  type EconomicBuildingAnchor,
   type InfoView,
   type MachineEraVisualState,
   type ObservatoryState,
   type PolicyRecord,
   type ResearchDayFrame,
+  type WalkerMissionKind,
 } from "./types";
 
 function commodityHexFor(good: string, fallback = 0xf59e0b): number {
@@ -60,6 +64,7 @@ function commodityHexFor(good: string, fallback = 0xf59e0b): number {
 const MAX_CARTS = 92;
 const MAX_GIFT_RIDERS = 36;
 const MAX_WALKERS = 160;
+const WALKER_CULL_ALT = 112;
 const MAX_OVERLAY_SEGS = 4800;
 const MAX_OVERLAY_ARROWS = 800;
 const MAX_COVERAGE = 140;
@@ -234,9 +239,33 @@ function lerpAngle(cur: number, target: number, alpha: number): number {
   return cur + diff * Math.max(0, Math.min(1, alpha));
 }
 
+interface IndexedBuildingAnchor {
+  anchor: EconomicBuildingAnchor;
+  roleLabel: string;
+  doorX: number;
+  doorZ: number;
+  faceYaw: number;
+  curbX: number;
+  curbZ: number;
+  segIdx: number;
+  segU: number;
+  segV: number;
+  segWidth: number;
+  sideSign: 1 | -1;
+  nearestNodeId: number;
+}
+
 interface ActiveWalker {
   kind: WalkerTierKind;
-  /** True for closed promenade loops (Castle Imperial Forum, West Forum); false for open multi-block street routes. */
+  mission: WalkerMissionKind;
+  seat: string | null;
+  stops: IndexedBuildingAnchor[];
+  stopIndex: number;
+  fromBuildingId: string;
+  toBuildingId: string;
+  fromRole: string;
+  toRole: string;
+  /** True for closed promenade loops; false for economic door-to-door or open street routes. */
   isLoop: boolean;
   path: Point2D[];
   pathLen: number;
@@ -252,9 +281,10 @@ interface ActiveWalker {
   worldY: number;
   worldZ: number;
   yaw: number;
+  doorFaceYaw: number | null;
   lateralBias: number;
   routeSeed: number;
-  /** Natural pause duration at plazas/warehouses before strolling onward. */
+  /** Natural pause duration at building doorways/plazas before walking the next economic leg. */
   pauseTimer: number;
 }
 
@@ -294,7 +324,12 @@ export interface ActiveCartSnapshot {
 
 export interface CityMotionAndOverlays {
   group: Group;
-  rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, state: ObservatoryState): void;
+  rebuild(
+    graph: CityRoadGraph,
+    frame: ResearchDayFrame,
+    state: ObservatoryState,
+    buildingAnchors?: readonly EconomicBuildingAnchor[],
+  ): void;
   updateOverlay(state: ObservatoryState, viewOverride?: InfoView): void;
   setOverlayVisible(visible: boolean): void;
   setAnalysisTrafficHidden(hidden: boolean): void;
@@ -313,6 +348,7 @@ export interface CityMotionAndOverlays {
     signalsEdgesDrawn: number;
   };
   getActiveCarts(): ActiveCartSnapshot[];
+  getActiveWalkers(): ActiveWalkerSnapshot[];
   getCompletedCartTrips(): number;
   getInstanceCount(): number;
   dispose(): void;
@@ -878,7 +914,7 @@ export function createCityMotion(
   const conduitRibbonGeo = new PlaneGeometry(1.0, 1.0);
   conduitRibbonGeo.rotateX(-Math.PI / 2);
   const conduitRibbonMat = new MeshBasicMaterial({
-    color: 0x00f5be,
+    color: 0xe2875c,
     transparent: true,
     opacity: 0.0,
     depthWrite: false,
@@ -898,7 +934,7 @@ export function createCityMotion(
 
   const conduitPulseGeo = new BoxGeometry(1.0, 0.12, 1.0);
   const conduitPulseMat = new MeshBasicMaterial({
-    color: 0x10b981,
+    color: 0xe8b85a,
     transparent: true,
     opacity: 0.0,
     depthWrite: false,
@@ -947,6 +983,10 @@ export function createCityMotion(
   let currentAltitude = 140;
   let lastWalkerMaskKey = "";
   let analysisHideTraffic = false;
+  let lastVisVehicles: boolean | null = null;
+  let lastVisWalkers: boolean | null = null;
+  let lastVisMacroRoads: boolean | null = null;
+  let lastVisRoadDetails: boolean | null = null;
   const _cartBobQuat = new Quaternion();
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
@@ -1025,15 +1065,18 @@ export function createCityMotion(
       macroRoads.localMesh,
       macroRoads.junctionMesh,
     );
-    const isRegion = currentAltitude >= 175;
-    unifiedRoads.highwayMesh.visible = !isRegion;
-    unifiedRoads.laneMesh.visible = !isRegion;
-    unifiedRoads.curbMesh.visible = !isRegion;
-    unifiedRoads.localMesh.visible = !isRegion;
-    unifiedRoads.junctionMesh.visible = !isRegion;
-    macroRoads.highwayMesh.visible = isRegion;
-    macroRoads.localMesh.visible = isRegion;
-    macroRoads.junctionMesh.visible = isRegion;
+    const useMacroRoads = currentAltitude >= 340;
+    const showRoadDetails = currentAltitude < 165;
+    lastVisMacroRoads = useMacroRoads;
+    lastVisRoadDetails = showRoadDetails;
+    unifiedRoads.highwayMesh.visible = !useMacroRoads;
+    unifiedRoads.localMesh.visible = !useMacroRoads;
+    unifiedRoads.junctionMesh.visible = !useMacroRoads;
+    unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
+    unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
+    macroRoads.highwayMesh.visible = useMacroRoads;
+    macroRoads.localMesh.visible = useMacroRoads;
+    macroRoads.junctionMesh.visible = useMacroRoads;
 
     // Cache main arterial highway + riverfront boulevard + bridge segments for Act II Luminous Trade-Flow Conduits
     conduitSegs.length = 0;
@@ -1123,9 +1166,9 @@ export function createCityMotion(
           ? 0.50 + 0.08 * multT
           : 0.48 + 0.06 * multT;
     const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.4 : 2.4));
-    // Distinct 4-state sleek filament coding: dim amber (stalled), warm copper (decelerating), emerald trace (D250), deep dark-emerald night filament (D400)!
+    // Distinct 4-state Carved-Clay filament coding: dim umber (stalled), warm copper (decelerating), kiln terracotta (D250), deep ember-terracotta & gold (D400)!
     conduitRibbonMat.color.setHex(
-      isStalled ? 0xb45309 : isDecelerating ? 0xc26d2d : isLateStage ? 0x047857 : 0x059669,
+      isStalled ? 0x8f562e : isDecelerating ? 0xb86a35 : isLateStage ? 0xc85a32 : 0xd97542,
     );
     conduitRibbonMat.opacity =
       (isStalled
@@ -1133,12 +1176,12 @@ export function createCityMotion(
         : isDecelerating
           ? 0.36
           : isLateStage
-            ? 0.34 + 0.04 * multT
-            : 0.30 + 0.08 * multT) +
+            ? 0.38 + 0.06 * multT
+            : 0.32 + 0.08 * multT) +
       wave * (isStalled ? 0.015 : 0.025);
-    // Refined jewel-like freight beads (`NormalBlending`, warm gold / deep jewel-emerald — NEVER pale mint-white!)
+    // Warm burnished Mesopotamian gold & kiln-ember freight beads (harmonizes with carved-clay ERiDU seal!)
     conduitPulseMat.color.setHex(
-      isStalled ? 0xd97706 : isDecelerating ? 0xe59244 : isLateStage ? 0x10b981 : 0xf59e0b,
+      isStalled ? 0xc47533 : isDecelerating ? 0xe09248 : isLateStage ? 0xf2c66d : 0xe8b85a,
     );
     conduitPulseMat.opacity = isStalled
       ? 0.54
@@ -1234,7 +1277,12 @@ export function createCityMotion(
    */
   function syncCartsForFrame(graph: CityRoadGraph, frame: ResearchDayFrame, forceRescale = false) {
     const sameRun = lastSourceId === frame.sourceId && lastAgentCount === frame.agentCount;
-    const isAdjacentAdvance = !forceRescale && sameRun && frame.day === lastDay + 1;
+    const isAdjacentAdvance =
+      !forceRescale &&
+      sameRun &&
+      frame.day >= lastDay &&
+      frame.day <= lastDay + 3 &&
+      (activeCarts.length > 0 || activeGiftRiders.length > 0);
 
     lastSourceId = frame.sourceId;
     lastAgentCount = frame.agentCount;
@@ -1488,12 +1536,18 @@ export function createCityMotion(
     }
   }
 
-  // Connected active sidewalk adjacency map built from `selectEraActiveRoadSegments` for TRUE multi-block walker pathfinding!
+  // Connected active sidewalk adjacency map built from `selectEraActiveRoadSegments` for TRUE multi-block & building-to-building walker pathfinding!
   let walkerAdj = new Map<number, Array<{ to: number; width: number; isBridge: boolean; len: number; districtIndex: number }>>();
+  let walkerEdgeLookup = new Map<string, { width: number; isBridge: boolean; len: number }>();
   let walkerActiveNodes: number[] = [];
+  let walkerPathCache = new Map<string, number[] | null>();
+  let walkerLegRouteCache = new Map<string, { path: Point2D[]; pathLen: number } | null>();
 
-  function buildWalkerSidewalkGraph(graph: CityRoadGraph, segments: CityRoadGraph["roadSegments"]) {
+  function buildWalkerSidewalkGraph(_graph: CityRoadGraph, segments: CityRoadGraph["roadSegments"]) {
     walkerAdj = new Map();
+    walkerEdgeLookup = new Map();
+    walkerPathCache.clear();
+    walkerLegRouteCache.clear();
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]!;
       if (seg.tier === "lane") continue;
@@ -1506,14 +1560,382 @@ export function createCityMotion(
       let lv = walkerAdj.get(seg.v);
       if (!lv) { lv = []; walkerAdj.set(seg.v, lv); }
       lv.push({ to: seg.u, width: w, isBridge, len: seg.length, districtIndex: seg.districtIndex });
+      const eInfo = { width: w, isBridge, len: seg.length };
+      walkerEdgeLookup.set(`${seg.u}:${seg.v}`, eInfo);
+      walkerEdgeLookup.set(`${seg.v}:${seg.u}`, eInfo);
     }
     walkerActiveNodes = [...walkerAdj.keys()];
   }
 
+  /** Fast binary-heap Dijkstra shortest-path router on the active sidewalk graph (cached both directions!). */
+  function findWalkerRoadPath(fromNodeId: number, toNodeId: number, maxDist = 260): number[] | null {
+    if (fromNodeId === toNodeId) return [fromNodeId];
+    const cacheKey = `${fromNodeId}>${toNodeId}`;
+    const cached = walkerPathCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    if (!walkerAdj.has(fromNodeId) || !walkerAdj.has(toNodeId)) return null;
+
+    const dist = new Map<number, number>();
+    const prev = new Map<number, number>();
+    const heapNode: number[] = [fromNodeId];
+    const heapDist: number[] = [0];
+    dist.set(fromNodeId, 0);
+
+    const pushHeap = (n: number, d: number) => {
+      let i = heapNode.length;
+      heapNode.push(n);
+      heapDist.push(d);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapDist[p]! <= d) break;
+        heapNode[i] = heapNode[p]!;
+        heapDist[i] = heapDist[p]!;
+        i = p;
+      }
+      heapNode[i] = n;
+      heapDist[i] = d;
+    };
+
+    const popHeap = (): [number, number] => {
+      const topN = heapNode[0]!;
+      const topD = heapDist[0]!;
+      const lastN = heapNode.pop()!;
+      const lastD = heapDist.pop()!;
+      const len = heapNode.length;
+      if (len > 0) {
+        let i = 0;
+        while (true) {
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          let smallest = i;
+          if (l < len && heapDist[l]! < lastD) smallest = l;
+          if (r < len && heapDist[r]! < (smallest === i ? lastD : heapDist[smallest]!)) smallest = r;
+          if (smallest === i) break;
+          heapNode[i] = heapNode[smallest]!;
+          heapDist[i] = heapDist[smallest]!;
+          i = smallest;
+        }
+        heapNode[i] = lastN;
+        heapDist[i] = lastD;
+      }
+      return [topN, topD];
+    };
+
+    let found = false;
+    while (heapNode.length > 0) {
+      const [u, du] = popHeap();
+      if (du > maxDist) break;
+      if (du > (dist.get(u) ?? Infinity) + 1e-6) continue;
+      if (u === toNodeId) {
+        found = true;
+        break;
+      }
+      const neighbors = walkerAdj.get(u);
+      if (!neighbors) continue;
+      for (let i = 0; i < neighbors.length; i++) {
+        const edge = neighbors[i]!;
+        const nd = du + edge.len;
+        if (nd <= maxDist && nd < (dist.get(edge.to) ?? Infinity)) {
+          dist.set(edge.to, nd);
+          prev.set(edge.to, u);
+          pushHeap(edge.to, nd);
+        }
+      }
+    }
+
+    if (!found) {
+      if (walkerPathCache.size < 1600) walkerPathCache.set(cacheKey, null);
+      return null;
+    }
+
+    const chain: number[] = [];
+    let cur: number | undefined = toNodeId;
+    while (cur !== undefined) {
+      chain.push(cur);
+      if (cur === fromNodeId) break;
+      cur = prev.get(cur);
+    }
+    chain.reverse();
+    if (walkerPathCache.size < 1600) {
+      walkerPathCache.set(cacheKey, chain);
+      walkerPathCache.set(`${toNodeId}>${fromNodeId}`, [...chain].reverse());
+    }
+    return chain;
+  }
+
+  /**
+   * Snap every placed economic building to its street-facing doorway `(doorX, doorZ)`,
+   * matching raised sidewalk curb `(curbX, curbZ)` on the SAME side of the road, and nearest connected road node!
+   */
+  function indexEconomicBuildingAnchors(
+    graph: CityRoadGraph,
+    segments: CityRoadGraph["roadSegments"],
+    anchors: readonly EconomicBuildingAnchor[],
+  ): IndexedBuildingAnchor[] {
+    if (anchors.length === 0 || segments.length === 0) return [];
+
+    // Build a fast 24u spatial grid over active non-lane, non-bridge street segments (O(1) snap per building!).
+    const cellSz = 24;
+    const segGrid = new Map<number, number[]>();
+    const activeNonBridgeIdx: number[] = [];
+    const gKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      if (seg.tier === "lane" || seg.bridge !== null || seg.length < 3.0) continue;
+      if (!walkerAdj.has(seg.u) || !walkerAdj.has(seg.v)) continue;
+      const nu = graph.roadNodes[seg.u];
+      const nv = graph.roadNodes[seg.v];
+      if (!nu || !nv) continue;
+      activeNonBridgeIdx.push(i);
+      const minGx = Math.floor(Math.min(nu.x, nv.x) / cellSz) - 1;
+      const maxGx = Math.floor(Math.max(nu.x, nv.x) / cellSz) + 1;
+      const minGz = Math.floor(Math.min(nu.z, nv.z) / cellSz) - 1;
+      const maxGz = Math.floor(Math.max(nu.z, nv.z) / cellSz) + 1;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        for (let gz = minGz; gz <= maxGz; gz++) {
+          const k = gKey(gx, gz);
+          let arr = segGrid.get(k);
+          if (!arr) { arr = []; segGrid.set(k, arr); }
+          arr.push(i);
+        }
+      }
+    }
+    if (activeNonBridgeIdx.length === 0) return [];
+
+    const out: IndexedBuildingAnchor[] = [];
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i]!;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
+      const gx = Math.floor(a.x / cellSz);
+      const gz = Math.floor(a.z / cellSz);
+      const cand = segGrid.get(gKey(gx, gz)) ?? activeNonBridgeIdx;
+
+      let bestSegIdx = -1;
+      let bestDistSq = 28 * 28;
+      let bestProjT = 0.5;
+      let bestPx = a.x;
+      let bestPz = a.z;
+
+      const scanList = (list: number[]) => {
+        for (let j = 0; j < list.length; j++) {
+          const si = list[j]!;
+          const seg = segments[si]!;
+          const nu = graph.roadNodes[seg.u]!;
+          const nv = graph.roadNodes[seg.v]!;
+          const dx = nv.x - nu.x;
+          const dz = nv.z - nu.z;
+          const lenSq = dx * dx + dz * dz;
+          if (lenSq < 1e-4) continue;
+          const t = Math.max(0.06, Math.min(0.94, ((a.x - nu.x) * dx + (a.z - nu.z) * dz) / lenSq));
+          const px = nu.x + dx * t;
+          const pz = nu.z + dz * t;
+          const dSq = (a.x - px) * (a.x - px) + (a.z - pz) * (a.z - pz);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestSegIdx = si;
+            bestProjT = t;
+            bestPx = px;
+            bestPz = pz;
+          }
+        }
+      };
+
+      scanList(cand);
+      if (bestSegIdx < 0 && cand !== activeNonBridgeIdx) {
+        scanList(activeNonBridgeIdx);
+      }
+      if (bestSegIdx < 0) continue;
+
+      const seg = segments[bestSegIdx]!;
+      const nu = graph.roadNodes[seg.u]!;
+      const nv = graph.roadNodes[seg.v]!;
+      const sdx = nv.x - nu.x;
+      const sdz = nv.z - nu.z;
+      const slen = Math.hypot(sdx, sdz) || 1;
+      const nx = -sdz / slen;
+      const nz = sdx / slen;
+
+      // Pick the building perimeter doorway face closest to the street centerline (Three.js Y-rotation basis).
+      const cosY = Math.cos(a.yaw);
+      const sinY = Math.sin(a.yaw);
+      const padW = Math.min(a.halfW + 0.55, 8.2);
+      const padD = Math.min(a.halfD + 0.55, 8.2);
+      const faces: readonly [number, number][] = [
+        [a.x + padD * sinY, a.z + padD * cosY],
+        [a.x - padD * sinY, a.z - padD * cosY],
+        [a.x + padW * cosY, a.z - padW * sinY],
+        [a.x - padW * cosY, a.z + padW * sinY],
+      ];
+      let doorX = faces[0]![0];
+      let doorZ = faces[0]![1];
+      let bestFaceDSq = Infinity;
+      for (let f = 0; f < 4; f++) {
+        const fx = faces[f]![0];
+        const fz = faces[f]![1];
+        if (isInRiver(fx, fz, 1.8)) continue;
+        const dSq = (fx - bestPx) * (fx - bestPx) + (fz - bestPz) * (fz - bestPz);
+        if (dSq < bestFaceDSq) {
+          bestFaceDSq = dSq;
+          doorX = fx;
+          doorZ = fz;
+        }
+      }
+      if (!Number.isFinite(bestFaceDSq)) continue;
+
+      const sideDot = (doorX - bestPx) * nx + (doorZ - bestPz) * nz;
+      const sideSign: 1 | -1 = sideDot >= 0 ? 1 : -1;
+      const curbOff = seg.width * 0.5 + 0.34;
+      const curbX = bestPx + nx * curbOff * sideSign;
+      const curbZ = bestPz + nz * curbOff * sideSign;
+      const roleLabel =
+        a.kind === "role"
+          ? (a.role ?? "building")
+          : a.kind === "monument"
+            ? (a.monumentName ?? "monument")
+            : a.kind;
+
+      out.push({
+        anchor: a,
+        roleLabel,
+        doorX,
+        doorZ,
+        faceYaw: Math.atan2(a.x - doorX, a.z - doorZ),
+        curbX,
+        curbZ,
+        segIdx: bestSegIdx,
+        segU: seg.u,
+        segV: seg.v,
+        segWidth: seg.width,
+        sideSign,
+        nearestNodeId: bestProjT < 0.5 ? seg.u : seg.v,
+      });
+    }
+
+    return out;
+  }
+
+  /**
+   * Build a smooth, grounded, zero-teleport door-to-door sidewalk path from `origin` building doorway
+   * onto raised curbs along the shortest connected street sequence directly to `dest` building doorway!
+   */
+  function buildEconomicDoorToDoorRoute(
+    graph: CityRoadGraph,
+    origin: IndexedBuildingAnchor,
+    dest: IndexedBuildingAnchor,
+    maxDist = 260,
+  ): { path: Point2D[]; pathLen: number } | null {
+    if (origin.anchor.id === dest.anchor.id) return null;
+    const legKey = `${origin.anchor.id}->${dest.anchor.id}`;
+    const cached = walkerLegRouteCache.get(legKey);
+    if (cached !== undefined) return cached;
+
+    const rawPts: Point2D[] = [{ x: origin.doorX, z: origin.doorZ }];
+    const pushUnique = (x: number, z: number, minD = 0.3) => {
+      const last = rawPts[rawPts.length - 1];
+      if (!last || Math.hypot(x - last.x, z - last.z) > minD) {
+        rawPts.push({ x, z });
+      }
+    };
+
+    pushUnique(origin.curbX, origin.curbZ, 0.35);
+
+    if (origin.segIdx === dest.segIdx) {
+      // Neighbors along the same street block (or directly across the street!)
+      pushUnique(dest.curbX, dest.curbZ, 0.35);
+    } else {
+      const fullChain = findWalkerRoadPath(origin.nearestNodeId, dest.nearestNodeId, maxDist);
+      if (!fullChain || fullChain.length === 0) {
+        if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, null);
+        return null;
+      }
+
+      // Trim redundant backtrack across origin's own block or overshoot past destination's block!
+      let startIdx = 0;
+      let endIdx = fullChain.length - 1;
+      if (endIdx - startIdx >= 1) {
+        const a0 = fullChain[startIdx]!;
+        const a1 = fullChain[startIdx + 1]!;
+        if ((a0 === origin.segU && a1 === origin.segV) || (a0 === origin.segV && a1 === origin.segU)) {
+          startIdx++;
+        }
+      }
+      if (endIdx - startIdx >= 1) {
+        const b0 = fullChain[endIdx - 1]!;
+        const b1 = fullChain[endIdx]!;
+        if ((b0 === dest.segU && b1 === dest.segV) || (b0 === dest.segV && b1 === dest.segU)) {
+          endIdx--;
+        }
+      }
+
+      const chainLen = endIdx - startIdx + 1;
+      if (chainLen >= 2) {
+        // Choose sidewalk side matching the building's side of the departing street where possible.
+        const firstA = graph.roadNodes[fullChain[startIdx]!]!;
+        const firstB = graph.roadNodes[fullChain[startIdx + 1]!]!;
+        const fdx = firstB.x - firstA.x;
+        const fdz = firstB.z - firstA.z;
+        const flen = Math.hypot(fdx, fdz) || 1;
+        const fnx = -fdz / flen;
+        const fnz = fdx / flen;
+        const sideSign: 1 | -1 = (origin.curbX - firstA.x) * fnx + (origin.curbZ - firstA.z) * fnz >= 0 ? 1 : -1;
+
+        for (let i = startIdx; i < endIdx; i++) {
+          const uId = fullChain[i]!;
+          const vId = fullChain[i + 1]!;
+          const na = graph.roadNodes[uId]!;
+          const nb = graph.roadNodes[vId]!;
+          const edge = walkerEdgeLookup.get(`${uId}:${vId}`);
+          const dx = nb.x - na.x;
+          const dz = nb.z - na.z;
+          const len = Math.hypot(dx, dz) || 1;
+          const nx = -dz / len;
+          const nz = dx / len;
+          const off = (edge?.isBridge ? 2.25 : (edge?.width ?? 4.0) * 0.5 + 0.34) * sideSign;
+          const trimA = i === startIdx ? 0.7 : Math.min(1.05, len * 0.16);
+          const trimB = i === endIdx - 1 ? 0.7 : Math.min(1.05, len * 0.16);
+          pushUnique(na.x + (dx / len) * trimA + nx * off, na.z + (dz / len) * trimA + nz * off, 0.45);
+          pushUnique(nb.x - (dx / len) * trimB + nx * off, nb.z - (dz / len) * trimB + nz * off, 0.45);
+        }
+      } else if (chainLen === 1) {
+        // Two buildings sharing an intersection corner: step cleanly around the corner curb!
+        const cn = graph.roadNodes[fullChain[startIdx]!]!;
+        const vx = origin.curbX + dest.curbX - 2 * cn.x;
+        const vz = origin.curbZ + dest.curbZ - 2 * cn.z;
+        const vl = Math.hypot(vx, vz);
+        if (vl > 0.2) {
+          const cOff = Math.min(origin.segWidth, dest.segWidth) * 0.5 + 0.38;
+          pushUnique(cn.x + (vx / vl) * cOff, cn.z + (vz / vl) * cOff, 0.45);
+        }
+      }
+      pushUnique(dest.curbX, dest.curbZ, 0.35);
+    }
+
+    pushUnique(dest.doorX, dest.doorZ, 0.2);
+    if (rawPts.length < 2) {
+      if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, null);
+      return null;
+    }
+
+    const curved = smoothRoadPolyline(rawPts, 0.72, 2);
+    if (curved.length < 2) return null;
+    // Guarantee exact doorway start & end so chained multi-stop transitions have 0.00u seam jump!
+    curved[0] = { x: origin.doorX, z: origin.doorZ };
+    curved[curved.length - 1] = { x: dest.doorX, z: dest.doorZ };
+
+    const pathLen = polylineLength(curved);
+    if (!Number.isFinite(pathLen) || pathLen < 1.2) {
+      if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, null);
+      return null;
+    }
+    const res = { path: curved, pathLen };
+    if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, res);
+    return res;
+  }
+
   /**
    * Build a smooth multi-block connected sidewalk route (`hops` consecutive road turns!) starting from `startPt`
-   * (if chaining onward -> ZERO `3.1u` sideways junction jump!), staying strictly on outer raised sidewalks
-   * (`hw + 0.55`, or `2.45` across bridges) and making an explicit crosswalk U-turn at dead-ends!
+   * (fallback ONLY when no building anchors are supplied in unit tests).
    */
   function buildSidewalkWalkRoute(
     graph: CityRoadGraph,
@@ -1539,7 +1961,6 @@ export function createCityMotion(
       const isDeadEnd = onward.length === 0;
       const pool = isDeadEnd ? neighbors : onward;
       if (isDeadEnd && step === 0) {
-        // Explicit crosswalk U-turn onto opposite sidewalk when hitting a dead-end (ZERO mid-street teleport!)
         curSide = curSide === 1 ? -1 : 1;
       }
       rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
@@ -1564,9 +1985,7 @@ export function createCityMotion(
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len;
       const nz = dx / len;
-      // Keep walkers cleanly INSET inside paved raised sidewalks (`edgeWidths[i] * 0.5 + 0.34`, NEVER dangling off grass edges!)
       const off = (edgeBridges[i] ? 2.25 : edgeWidths[i]! * 0.5 + 0.34) * curSide;
-      // Keep sidewalk corner trims tight so walkers hug raised curbs instead of cutting diagonally across bridgehead roadways!
       const trimA = i === 0 ? 0.9 : Math.min(1.15, len * 0.16);
       const trimB = i === nodeChain.length - 2 ? 0.9 : Math.min(1.15, len * 0.16);
       const ax = na.x + (dx / len) * trimA + nx * off;
@@ -1590,7 +2009,7 @@ export function createCityMotion(
     };
   }
 
-  /** Build a smoothly CLOSED rounded rectangular promenade loop (`last === first` -> ZERO seam jump at `t=1 -> 0`!). */
+  /** Build a smoothly CLOSED rounded rectangular promenade loop (used ONLY as fallback when no building anchors exist). */
   function makeRoundedRectLoop(minX: number, maxX: number, minZ: number, maxZ: number, ccw = true): Point2D[] {
     const midX = (minX + maxX) * 0.5;
     const corners: Point2D[] = ccw
@@ -1611,7 +2030,6 @@ export function createCityMotion(
           { x: midX, z: minZ },
         ];
     const smooth = smoothRoadPolyline(corners, 1.8, 3);
-    // Guarantee exact closed loop (`last === first`)
     if (smooth.length >= 2) {
       const first = smooth[0]!;
       const last = smooth[smooth.length - 1]!;
@@ -1622,18 +2040,414 @@ export function createCityMotion(
     return smooth;
   }
 
+  interface EconomicItinerarySpec {
+    kind: WalkerTierKind;
+    mission: WalkerMissionKind;
+    seat: string | null;
+    seatColorHex: number;
+    stops: IndexedBuildingAnchor[];
+    maxDist: number;
+  }
+
   /**
-   * Spawn 56–156 Role-Matched Living Citizens walking TRUE multi-block connected sidewalk routes (ZERO tight circular fountain-orbit loops!).
+   * Generate authentic ERiDU economic multi-stop itineraries from real placed buildings:
+   *   1. Labor Commutes (`house` <-> staffed extractors & workshops)
+   *   2. Production Supply-Chain Porters (`farm -> bakery`, `flax -> weavery`, `clay -> kiln`, `woodlot -> joinery`, `farm/joinery -> winery`, `workshop -> warehouse -> export`)
+   *   3. Household & Market Errands (`house` <-> `bakery | weavery | joinery | winery | warehouse | market/tavern`)
+   *   4. Guild Clerks & Envoys (`guild hall` <-> `castle | harbor | civic monuments` + cross-district `signalEdges` & `carts`)
    */
-  function syncWalkersForFrame(graph: CityRoadGraph, frame: ResearchDayFrame) {
+  function buildEconomicItineraries(
+    frame: ResearchDayFrame,
+    indexed: readonly IndexedBuildingAnchor[],
+  ): EconomicItinerarySpec[] {
+    if (indexed.length < 2) return [];
+
+    const seatColorBySeat = new Map<string, number>();
+    for (let i = 0; i < frame.agents.length; i++) {
+      const a = frame.agents[i]!;
+      seatColorBySeat.set(a.seat, a.colorHex);
+    }
+
+    const bySeat = new Map<
+      string,
+      {
+        houses: IndexedBuildingAnchor[];
+        extractors: IndexedBuildingAnchor[];
+        workshops: IndexedBuildingAnchor[];
+        byRole: Map<BuildingRole, IndexedBuildingAnchor[]>;
+        guildHalls: IndexedBuildingAnchor[];
+        warehouses: IndexedBuildingAnchor[];
+        all: IndexedBuildingAnchor[];
+      }
+    >();
+
+    const getBucket = (seat: string) => {
+      let b = bySeat.get(seat);
+      if (!b) {
+        b = {
+          houses: [],
+          extractors: [],
+          workshops: [],
+          byRole: new Map(),
+          guildHalls: [],
+          warehouses: [],
+          all: [],
+        };
+        bySeat.set(seat, b);
+      }
+      return b;
+    };
+
+    let castleAnchor: IndexedBuildingAnchor | null = null;
+    let harborAnchor: IndexedBuildingAnchor | null = null;
+    const marketMonuments: IndexedBuildingAnchor[] = [];
+    const civicMonuments: IndexedBuildingAnchor[] = [];
+
+    for (let i = 0; i < indexed.length; i++) {
+      const item = indexed[i]!;
+      const a = item.anchor;
+      if (a.kind === "castle") {
+        castleAnchor = item;
+        continue;
+      }
+      if (a.kind === "harbor") {
+        harborAnchor = item;
+        continue;
+      }
+      if (a.kind === "monument") {
+        const mn = (a.monumentName ?? "").toLowerCase();
+        if (mn.includes("market") || mn.includes("tavern")) marketMonuments.push(item);
+        else civicMonuments.push(item);
+        continue;
+      }
+      if (!a.seat) continue;
+      const b = getBucket(a.seat);
+      b.all.push(item);
+      if (a.kind === "warehouse") {
+        b.warehouses.push(item);
+      } else if (a.role) {
+        let rl = b.byRole.get(a.role);
+        if (!rl) { rl = []; b.byRole.set(a.role, rl); }
+        rl.push(item);
+        if (a.role === "house" || a.role === "great house") b.houses.push(item);
+        else if (a.role === "guild hall") b.guildHalls.push(item);
+        else if (a.role === "farm" || a.role === "flax field" || a.role === "clay pit" || a.role === "woodlot") {
+          b.extractors.push(item);
+        } else {
+          b.workshops.push(item);
+        }
+      }
+    }
+
+    // Prefer actively staffed buildings (`working > 0`) first inside each list!
+    const sortStaffedFirst = (arr: IndexedBuildingAnchor[]) => {
+      arr.sort((u, v) => v.anchor.working - u.anchor.working || v.anchor.level - u.anchor.level);
+    };
+    for (const b of bySeat.values()) {
+      sortStaffedFirst(b.houses);
+      sortStaffedFirst(b.extractors);
+      sortStaffedFirst(b.workshops);
+      sortStaffedFirst(b.guildHalls);
+      for (const rl of b.byRole.values()) sortStaffedFirst(rl);
+    }
+
+    const commutes: EconomicItinerarySpec[] = [];
+    const supplies: EconomicItinerarySpec[] = [];
+    const markets: EconomicItinerarySpec[] = [];
+    const guilds: EconomicItinerarySpec[] = [];
+
+    const nearestInList = (
+      from: IndexedBuildingAnchor,
+      list: readonly IndexedBuildingAnchor[],
+      offset = 0,
+    ): IndexedBuildingAnchor | null => {
+      if (list.length === 0) return null;
+      // Pick among nearest 3 candidates rotated by `offset` for organic multi-building spread!
+      let best1: IndexedBuildingAnchor | null = null;
+      let best2: IndexedBuildingAnchor | null = null;
+      let best3: IndexedBuildingAnchor | null = null;
+      let d1 = Infinity, d2 = Infinity, d3 = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i]!;
+        if (c.anchor.id === from.anchor.id) continue;
+        const dSq = (c.doorX - from.doorX) ** 2 + (c.doorZ - from.doorZ) ** 2;
+        if (dSq < d1) {
+          best3 = best2; d3 = d2;
+          best2 = best1; d2 = d1;
+          best1 = c; d1 = dSq;
+        } else if (dSq < d2) {
+          best3 = best2; d3 = d2;
+          best2 = c; d2 = dSq;
+        } else if (dSq < d3) {
+          best3 = c; d3 = dSq;
+        }
+      }
+      const picks = [best1, best2, best3].filter((x): x is IndexedBuildingAnchor => x !== null);
+      if (picks.length === 0) return null;
+      return picks[offset % picks.length]!;
+    };
+
+    // Exact ERiDU supply-chain crafting recipes (raw extractor -> processor workshop)
+    const RECIPE_LINKS: ReadonlyArray<readonly [BuildingRole, BuildingRole]> = [
+      ["farm", "bakery"],
+      ["flax field", "weavery"],
+      ["clay pit", "kiln"],
+      ["woodlot", "joinery"],
+      ["farm", "winery"],
+      ["joinery", "winery"],
+    ];
+
+    let serial = 0;
+    for (const [seat, b] of bySeat.entries()) {
+      const colorHex = seatColorBySeat.get(seat) ?? 0xb65c42;
+      const wh = b.warehouses[0] ?? null;
+      const gh = b.guildHalls[0] ?? null;
+
+      // 1. Labor Commutes: Houses <-> Staffed Extractors & Workshops (up to 4 distinct workers per district)
+      const workplaces = [...b.extractors, ...b.workshops];
+      if (b.houses.length > 0 && workplaces.length > 0) {
+        const nCommutes = Math.min(4, Math.max(b.houses.length, workplaces.length));
+        for (let k = 0; k < nCommutes; k++) {
+          const home = b.houses[k % b.houses.length]!;
+          const job = nearestInList(home, workplaces, k) ?? workplaces[k % workplaces.length]!;
+          const isWorkshop =
+            job.anchor.role === "bakery" ||
+            job.anchor.role === "weavery" ||
+            job.anchor.role === "kiln" ||
+            job.anchor.role === "joinery" ||
+            job.anchor.role === "winery";
+          const stops = wh && k % 3 === 2 && wh.anchor.id !== job.anchor.id ? [home, job, wh] : [home, job];
+          commutes.push({
+            kind: isWorkshop ? "walkerArtisan" : "walkerPeasant",
+            mission: "commute",
+            seat,
+            seatColorHex: colorHex,
+            stops,
+            maxDist: 165,
+          });
+        }
+      }
+
+      // 2. Supply-Chain Porters: Exact ERiDU input -> processor (-> warehouse)
+      for (let r = 0; r < RECIPE_LINKS.length; r++) {
+        const [inRole, outRole] = RECIPE_LINKS[r]!;
+        const ins = b.byRole.get(inRole);
+        const outs = b.byRole.get(outRole);
+        if (!ins || ins.length === 0 || !outs || outs.length === 0) continue;
+        const src = ins[(serial + r) % ins.length]!;
+        const dst = nearestInList(src, outs, r) ?? outs[0]!;
+        const stops = wh && wh.anchor.id !== dst.anchor.id ? [src, dst, wh] : [src, dst];
+        supplies.push({
+          kind: inRole === "joinery" ? "walkerArtisan" : "walkerPeasant",
+          mission: "supply",
+          seat,
+          seatColorHex: colorHex,
+          stops,
+          maxDist: 175,
+        });
+      }
+      // Also haul finished goods from staffed workshops to district Warehouse / Harbor / Castle!
+      if (wh && b.workshops.length > 0) {
+        const shop = b.workshops[serial % b.workshops.length]!;
+        const exportHub = harborAnchor ?? castleAnchor;
+        const stops =
+          exportHub && Math.hypot(wh.doorX - exportHub.doorX, wh.doorZ - exportHub.doorZ) < 165
+            ? [shop, wh, exportHub]
+            : [shop, wh];
+        supplies.push({
+          kind: "walkerArtisan",
+          mission: "supply",
+          seat,
+          seatColorHex: colorHex,
+          stops,
+          maxDist: 210,
+        });
+      }
+
+      // 3. Household & Market Errands: Houses <-> Bakery / Weavery / Joinery / Winery / Warehouse / Market Monument
+      const shopPool: IndexedBuildingAnchor[] = [
+        ...(b.byRole.get("bakery") ?? []),
+        ...(b.byRole.get("weavery") ?? []),
+        ...(b.byRole.get("winery") ?? []),
+        ...(b.byRole.get("joinery") ?? []),
+        ...b.warehouses,
+        ...marketMonuments,
+      ];
+      if (b.houses.length > 0 && shopPool.length > 0) {
+        const nMarket = Math.min(2, b.houses.length);
+        for (let k = 0; k < nMarket; k++) {
+          const home = b.houses[(k + 1) % b.houses.length]!;
+          const shop = nearestInList(home, shopPool, k) ?? shopPool[0]!;
+          const isNobleErrand = home.anchor.role === "great house" || shop.anchor.role === "winery" || shop.anchor.kind === "monument";
+          markets.push({
+            kind: isNobleErrand ? "walkerNoble" : "walkerPeasant",
+            mission: "market",
+            seat,
+            seatColorHex: colorHex,
+            stops: [home, shop],
+            maxDist: 190,
+          });
+        }
+      }
+
+      // 4. Guild Clerks & Civic Envoys: Guild Hall <-> Warehouse / Castle / Harbor / Civic Monuments
+      const civicOrigin = gh ?? wh ?? b.houses[0] ?? null;
+      if (civicOrigin) {
+        if (gh && wh && gh.anchor.id !== wh.anchor.id) {
+          guilds.push({
+            kind: "walkerScholar",
+            mission: "guild",
+            seat,
+            seatColorHex: colorHex,
+            stops: [gh, wh],
+            maxDist: 140,
+          });
+        }
+        const civicTarget =
+          serial % 3 === 0 && harborAnchor
+            ? harborAnchor
+            : serial % 3 === 1 && civicMonuments.length > 0
+              ? civicMonuments[serial % civicMonuments.length]!
+              : castleAnchor ?? harborAnchor;
+        if (civicTarget && civicTarget.anchor.id !== civicOrigin.anchor.id) {
+          guilds.push({
+            kind: serial % 2 === 0 ? "walkerScholar" : "walkerNoble",
+            mission: "guild",
+            seat,
+            seatColorHex: colorHex,
+            stops: [civicOrigin, civicTarget],
+            maxDist: 250,
+          });
+        }
+      }
+
+      // Early-city / sparse-district fallback: pair any 2 distinct buildings inside the district (e.g. Day 1 house <-> farm)!
+      if (b.all.length >= 2 && commutes.length === 0 && supplies.length === 0) {
+        commutes.push({
+          kind: "walkerPeasant",
+          mission: "commute",
+          seat,
+          seatColorHex: colorHex,
+          stops: [b.all[0]!, b.all[1]!],
+          maxDist: 160,
+        });
+      }
+      serial++;
+    }
+
+    // 4b. Live Cross-District Trade & Signal Couriers driven directly by `frame.signalEdges` & `frame.carts`!
+    const seenCrossPairs = new Set<string>();
+    const addCrossDistrictEnvoy = (fromSeat: string, toSeat: string, kind: WalkerTierKind) => {
+      if (fromSeat === toSeat) return;
+      const pairKey = fromSeat < toSeat ? `${fromSeat}|${toSeat}` : `${toSeat}|${fromSeat}`;
+      if (seenCrossPairs.has(pairKey)) return;
+      const bFrom = bySeat.get(fromSeat);
+      const bTo = bySeat.get(toSeat);
+      const origin = bFrom?.guildHalls[0] ?? bFrom?.warehouses[0] ?? bFrom?.houses[0] ?? null;
+      const dest =
+        toSeat === "castle"
+          ? castleAnchor
+          : toSeat === "harbor"
+            ? harborAnchor
+            : (bTo?.guildHalls[0] ?? bTo?.warehouses[0] ?? bTo?.houses[0] ?? null);
+      if (!origin || !dest || origin.anchor.id === dest.anchor.id) return;
+      if (Math.hypot(origin.doorX - dest.doorX, origin.doorZ - dest.doorZ) > 220) return;
+      seenCrossPairs.add(pairKey);
+      guilds.push({
+        kind,
+        mission: "guild",
+        seat: fromSeat,
+        seatColorHex: seatColorBySeat.get(fromSeat) ?? 0xb65c42,
+        stops: [origin, dest],
+        maxDist: 280,
+      });
+    };
+
+    for (let i = 0; i < frame.signalEdges.length && seenCrossPairs.size < 24; i++) {
+      const e = frame.signalEdges[i]!;
+      addCrossDistrictEnvoy(e.fromSeat, e.toSeat, "walkerScholar");
+    }
+    for (let i = 0; i < frame.carts.length && seenCrossPairs.size < 36; i++) {
+      const c = frame.carts[i]!;
+      addCrossDistrictEnvoy(c.fromSeat, c.toSeat, "walkerArtisan");
+    }
+
+    // 4c. Imperial Forum Civic Traffic: Castle <-> Built Monuments <-> Harbor (replaces robotic oval promenade loops!)
+    if (castleAnchor) {
+      const forumHubs = [...marketMonuments, ...civicMonuments, ...(harborAnchor ? [harborAnchor] : [])];
+      for (let i = 0; i < forumHubs.length; i++) {
+        const hub = forumHubs[i]!;
+        guilds.push({
+          kind: i % 2 === 0 ? "walkerNoble" : "walkerScholar",
+          mission: hub.anchor.kind === "monument" && marketMonuments.includes(hub) ? "market" : "guild",
+          seat: null,
+          seatColorHex: 0xb65c42,
+          stops: [castleAnchor, hub],
+          maxDist: 160,
+        });
+      }
+    }
+
+    // Interleave balanced economic mix (~35% commutes, ~30% supply chains, ~20% market errands, ~15% guild/civic envoys)
+    const out: EconomicItinerarySpec[] = [];
+    const queues: readonly EconomicItinerarySpec[][] = [commutes, supplies, markets, guilds];
+    const weights = [4, 3, 2, 2];
+    const cursors = [0, 0, 0, 0];
+    let anyLeft = true;
+    while (anyLeft && out.length < MAX_WALKERS * 2) {
+      anyLeft = false;
+      for (let q = 0; q < queues.length; q++) {
+        const arr = queues[q]!;
+        for (let w = 0; w < weights[q]!; w++) {
+          if (cursors[q]! < arr.length) {
+            out.push(arr[cursors[q]!]!);
+            cursors[q]!++;
+            anyLeft = true;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  let lastWalkerSourceId = "";
+  let lastWalkerAgentCount = -1;
+  let lastWalkerDay = -999;
+
+  /**
+   * Spawn 56–156 Living Citizens following REAL ERiDU economic building-to-building itineraries
+   * (commuters, supply-chain porters, market errands, and guild/castle/harbor envoys walking door-to-door along shortest sidewalks!).
+   * Smoothly preserves all in-flight walkers across consecutive playback days (ZERO day-to-day pedestrian teleport/reset!).
+   */
+  function syncWalkersForFrame(
+    graph: CityRoadGraph,
+    frame: ResearchDayFrame,
+    buildingAnchors?: readonly EconomicBuildingAnchor[],
+  ) {
     const walkerEraBucket =
       frame.totalBuildings < 120 ? 0 : frame.totalBuildings < 1000 ? 1 : frame.totalBuildings < 6000 ? 2 : 3;
-    const key = `${frame.sourceId}:${frame.agentCount}:${walkerEraBucket}:${lastRoadMaskKey}`;
+    const sameRun = lastWalkerSourceId === frame.sourceId && lastWalkerAgentCount === frame.agentCount;
+    const isSmoothDayAdvance =
+      sameRun &&
+      frame.day >= lastWalkerDay &&
+      frame.day <= lastWalkerDay + 3 &&
+      activeWalkers.length > 0;
+    const anchorSig =
+      buildingAnchors && buildingAnchors.length > 0
+        ? `${buildingAnchors.length}:${buildingAnchors[0]?.id ?? ""}:${buildingAnchors[buildingAnchors.length - 1]?.id ?? ""}`
+        : "none";
+    const key = `${frame.sourceId}:${frame.agentCount}:${walkerEraBucket}:${lastRoadMaskKey}:${anchorSig}`;
+    lastWalkerSourceId = frame.sourceId;
+    lastWalkerAgentCount = frame.agentCount;
+    lastWalkerDay = frame.day;
+
     if (key === lastWalkerMaskKey && activeWalkers.length > 0) return;
     lastWalkerMaskKey = key;
 
-    activeWalkers = [];
-    if (walkerPools.size === 0) return;
+    if (walkerPools.size === 0) {
+      activeWalkers = [];
+      return;
+    }
 
     const isLargeCity = frame.agentCount > 40;
     const targetCount = isLargeCity
@@ -1650,9 +2464,93 @@ export function createCityMotion(
     buildWalkerSidewalkGraph(graph, segments);
     const castleNode = graph.nodes[0]!;
 
-    // 1. Seed Wide Imperial Colonnade Stroll ONLY (removed tight `r=3.26u` circular fountain orbits that looked robotic!)
+    if (walkerActiveNodes.length === 0) {
+      activeWalkers = [];
+      syncWalkerMeshes();
+      syncContactShadows();
+      return;
+    }
+
+    if (isSmoothDayAdvance) {
+      // Preserve every currently walking citizen smoothly along their sidewalk route!
+      // Only trim gracefully if targetCount shrank materially, or top-up below if the city grew.
+      if (activeWalkers.length > targetCount + 8) {
+        activeWalkers.length = targetCount;
+      }
+      if (activeWalkers.length >= targetCount) {
+        syncWalkerMeshes();
+        syncContactShadows();
+        return;
+      }
+    } else {
+      activeWalkers = [];
+    }
+
+    // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
+    const indexedAnchors =
+      buildingAnchors && buildingAnchors.length >= 2
+        ? indexEconomicBuildingAnchors(graph, segments, buildingAnchors)
+        : [];
+    const itineraries = indexedAnchors.length >= 2 ? buildEconomicItineraries(frame, indexedAnchors) : [];
+
+    if (itineraries.length > 0) {
+      let spawned = 0;
+      for (let pass = 0; pass < 3 && activeWalkers.length < targetCount; pass++) {
+        for (let i = 0; i < itineraries.length && activeWalkers.length < targetCount; i++) {
+          const spec = itineraries[i]!;
+          if (spec.stops.length < 2) continue;
+          const startStopIdx = pass % spec.stops.length;
+          const origin = spec.stops[startStopIdx]!;
+          const dest = spec.stops[(startStopIdx + 1) % spec.stops.length]!;
+          const route = buildEconomicDoorToDoorRoute(graph, origin, dest, spec.maxDist);
+          if (!route) continue;
+
+          // Distribute initial progress smoothly across each route (with small phase shift on multi-worker passes!)
+          const initT = ((spawned * 0.381966 + pass * 0.31) % 0.90) + 0.04;
+          const sample = samplePolyline(route.path, initT);
+          activeWalkers.push({
+            kind: spec.kind,
+            mission: spec.mission,
+            seat: spec.seat,
+            stops: spec.stops,
+            stopIndex: startStopIdx,
+            fromBuildingId: origin.anchor.id,
+            toBuildingId: dest.anchor.id,
+            fromRole: origin.roleLabel,
+            toRole: dest.roleLabel,
+            isLoop: false,
+            path: route.path,
+            pathLen: route.pathLen,
+            t: initT,
+            curNodeId: dest.nearestNodeId,
+            prevNodeId: origin.nearestNodeId,
+            sideSign: origin.sideSign,
+            speed: (spec.mission === "guild" ? 1.82 : spec.mission === "supply" ? 1.52 : 1.62) + (spawned % 5) * 0.14,
+            phase: spawned * 1.19,
+            seatColorHex: spec.seatColorHex,
+            scale: 0.98 + (spawned % 3) * 0.06,
+            worldX: sample.x,
+            worldY: roadElevationAt(sample.x, sample.z) + 0.05,
+            worldZ: sample.z,
+            yaw: sample.yaw,
+            doorFaceYaw: dest.faceYaw,
+            lateralBias: 0,
+            routeSeed: spawned * 97 + 31,
+            pauseTimer: 0,
+          });
+          spawned++;
+        }
+      }
+
+      if (activeWalkers.length > 0) {
+        syncWalkerMeshes();
+        syncContactShadows();
+        return;
+      }
+    }
+
+    // 2. Fallback Mode (ONLY when `buildingAnchors` is omitted in standalone synthetic unit tests)
     const forumLoops: ReadonlyArray<{ pts: Point2D[]; kind: WalkerTierKind; count: number }> = [
-      // Wide North Imperial Monument Colonnade Promenade (`18u × 8u` stately avenue stroll, >= 1.0u clear of corner cypresses!)
       { pts: makeRoundedRectLoop(castleNode.x - 9.2, castleNode.x + 8.5, castleNode.z - 17.8, castleNode.z - 10.0, true), kind: "walkerScholar", count: 3 },
       { pts: makeRoundedRectLoop(castleNode.x - 8.8, castleNode.x + 8.1, castleNode.z - 17.4, castleNode.z - 10.3, false), kind: "walkerNoble", count: 2 },
     ];
@@ -1667,6 +2565,14 @@ export function createCityMotion(
         const agent = frame.agents[fSerial % Math.max(1, frame.agents.length)];
         activeWalkers.push({
           kind: fl.kind,
+          mission: "promenade",
+          seat: null,
+          stops: [],
+          stopIndex: 0,
+          fromBuildingId: "castle-forum",
+          toBuildingId: "castle-forum",
+          fromRole: "forum",
+          toRole: "forum",
           isLoop: true,
           path: fl.pts,
           pathLen: pLen,
@@ -1682,19 +2588,13 @@ export function createCityMotion(
           worldY: roadElevationAt(sample.x, sample.z) + 0.05,
           worldZ: sample.z,
           yaw: sample.yaw,
+          doorFaceYaw: null,
           lateralBias: 0,
           routeSeed: fSerial + 1,
           pauseTimer: 0,
         });
         fSerial++;
       }
-    }
-
-    // 2. Seed Multi-Block Connected Sidewalk Walkers across active streets, Guild Halls, Warehouses, Markets & Bridges!
-    if (walkerActiveNodes.length === 0) {
-      syncWalkerMeshes();
-      syncContactShadows();
-      return;
     }
 
     const pickDistrictKind = (districtIndex: number, serial: number): WalkerTierKind => {
@@ -1746,6 +2646,14 @@ export function createCityMotion(
 
       activeWalkers.push({
         kind,
+        mission: "promenade",
+        seat: agent?.seat ?? null,
+        stops: [],
+        stopIndex: 0,
+        fromBuildingId: `node-${startNodeId}`,
+        toBuildingId: `node-${route.endNodeId}`,
+        fromRole: "street",
+        toRole: "street",
         isLoop: false,
         path: route.path,
         pathLen: route.pathLen,
@@ -1761,6 +2669,7 @@ export function createCityMotion(
         worldY: roadElevationAt(sample.x, sample.z) + 0.05,
         worldZ: sample.z,
         yaw: sample.yaw,
+        doorFaceYaw: null,
         lateralBias: 0,
         routeSeed: i * 97 + 31,
         pauseTimer: 0,
@@ -1780,9 +2689,9 @@ export function createCityMotion(
     for (const arr of map.values()) arr.length = 0;
   }
 
-  /** Advance all living walkers cleanly along continuous multi-block sidewalk routes with natural 1.5-3s plaza pauses! */
+  /** Advance all living walkers cleanly along door-to-door economic routes with realistic doorway pauses! */
   function stepWalkers(dt: number) {
-    if (analysisHideTraffic || currentAltitude >= 118 || activeWalkers.length === 0 || !cachedGraph) return;
+    if (analysisHideTraffic || currentAltitude >= WALKER_CULL_ALT || activeWalkers.length === 0 || !cachedGraph) return;
 
     const wCell = 2.0;
     clearBuckets(_wBuckets);
@@ -1800,15 +2709,53 @@ export function createCityMotion(
       const w = activeWalkers[i]!;
       if (w.pauseTimer > 0) {
         w.pauseTimer = Math.max(0, w.pauseTimer - dt);
+        if (w.doorFaceYaw !== null) {
+          w.yaw = lerpAngle(w.yaw, w.doorFaceYaw, yawSmooth);
+        }
         continue;
       }
-      w.t += (w.speed * dt) / w.pathLen;
+      w.t += (w.speed * dt) / Math.max(0.5, w.pathLen);
 
       if (w.t >= 1.0) {
         if (w.isLoop) {
           w.t = w.t % 1.0;
+        } else if (w.stops.length >= 2) {
+          // Arrived at building doorway: pause naturally (1.4–2.6s) facing the entrance, then walk the next economic leg!
+          const arrivedStop = w.stops[(w.stopIndex + 1) % w.stops.length]!;
+          w.worldX = arrivedStop.doorX;
+          w.worldZ = arrivedStop.doorZ;
+          w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05;
+          w.doorFaceYaw = arrivedStop.faceYaw;
+          w.lateralBias = 0;
+          w.routeSeed = (w.routeSeed * 1664525 + 1013904223) >>> 0;
+          w.pauseTimer = 1.4 + ((w.routeSeed >>> 8) % 13) * 0.1;
+
+          const nextStopIndex = (w.stopIndex + 1) % w.stops.length;
+          const nextOrigin = w.stops[nextStopIndex]!;
+          const nextDest = w.stops[(nextStopIndex + 1) % w.stops.length]!;
+          const nextRoute = buildEconomicDoorToDoorRoute(cachedGraph, nextOrigin, nextDest, 280);
+          if (nextRoute) {
+            w.stopIndex = nextStopIndex;
+            w.fromBuildingId = nextOrigin.anchor.id;
+            w.toBuildingId = nextDest.anchor.id;
+            w.fromRole = nextOrigin.roleLabel;
+            w.toRole = nextDest.roleLabel;
+            w.path = nextRoute.path;
+            w.pathLen = nextRoute.pathLen;
+            w.t = 0.0;
+          } else {
+            // Cleanly reverse current path in place if return path couldn't be re-solved
+            w.path = [...w.path].reverse();
+            const tmpId = w.fromBuildingId;
+            w.fromBuildingId = w.toBuildingId;
+            w.toBuildingId = tmpId;
+            const tmpRole = w.fromRole;
+            w.fromRole = w.toRole;
+            w.toRole = tmpRole;
+            w.t = 0.0;
+          }
+          continue;
         } else {
-          // Natural 1.5-3.0s pause at plazas/warehouses before strolling seamlessly onto a new multi-block sidewalk route!
           w.routeSeed = (w.routeSeed * 1664525 + 1013904223) >>> 0;
           w.pauseTimer = 1.5 + ((w.routeSeed >>> 8) % 15) * 0.1;
           const nextRoute = buildSidewalkWalkRoute(
@@ -1833,34 +2780,38 @@ export function createCityMotion(
         }
       }
 
-      const sample = samplePolyline(w.path, Math.min(1, w.t));
+      const clampedT = Math.min(1, w.t);
+      const sample = samplePolyline(w.path, clampedT);
       w.yaw = lerpAngle(w.yaw, sample.yaw, yawSmooth);
 
-      // Gentle personal-space lateral nudge (strictly clamped to keep feet ON paved sidewalks!)
+      // Gentle personal-space lateral nudge on open sidewalks, smoothly damped near doorways (`t < 0.08 || t > 0.92`)!
       let targetLat = 0;
-      const gx = Math.floor(sample.x / wCell);
-      const gz = Math.floor(sample.z / wCell);
+      const doorDamp = clampedT < 0.08 ? clampedT / 0.08 : clampedT > 0.92 ? (1 - clampedT) / 0.08 : 1.0;
       const rX = Math.cos(w.yaw);
       const rZ = -Math.sin(w.yaw);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const list = _wBuckets.get(wKey(gx + dx, gz + dz));
-          if (!list) continue;
-          for (let k = 0; k < list.length; k++) {
-            const j = list[k]!;
-            if (j === i) continue;
-            const o = activeWalkers[j]!;
-            const ox = o.worldX - sample.x;
-            const oz = o.worldZ - sample.z;
-            const dSq = ox * ox + oz * oz;
-            if (dSq < 1.44 && dSq > 1e-4) {
-              const sideDot = ox * rX + oz * rZ;
-              targetLat += sideDot >= 0 ? -0.16 : 0.16;
+      if (doorDamp > 0.15) {
+        const gx = Math.floor(sample.x / wCell);
+        const gz = Math.floor(sample.z / wCell);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const list = _wBuckets.get(wKey(gx + dx, gz + dz));
+            if (!list) continue;
+            for (let k = 0; k < list.length; k++) {
+              const j = list[k]!;
+              if (j === i) continue;
+              const o = activeWalkers[j]!;
+              const ox = o.worldX - sample.x;
+              const oz = o.worldZ - sample.z;
+              const dSq = ox * ox + oz * oz;
+              if (dSq < 1.44 && dSq > 1e-4) {
+                const sideDot = ox * rX + oz * rZ;
+                targetLat += sideDot >= 0 ? -0.16 : 0.16;
+              }
             }
           }
         }
       }
-      const maxLat = 0.16;
+      const maxLat = 0.16 * doorDamp;
       targetLat = Math.max(-maxLat, Math.min(maxLat, targetLat));
       w.lateralBias += (targetLat - w.lateralBias) * Math.min(1, dt * 6.0);
 
@@ -1898,7 +2849,7 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
-    if (currentAltitude < 118) {
+    if (currentAltitude < WALKER_CULL_ALT) {
       for (let i = 0; i < activeWalkers.length && idx < MAX_CONTACT_SHADOWS; i++) {
         const w = activeWalkers[i]!;
         _pos.set(w.worldX, w.worldY - 0.015, w.worldZ);
@@ -2059,23 +3010,24 @@ export function createCityMotion(
     }
   }
 
+  const _walkerCounts = new Map<WalkerTierKind, number>();
+
   function syncWalkerMeshes() {
     if (walkerPools.size === 0) return;
-    if (currentAltitude >= 118) return;
+    if (currentAltitude >= WALKER_CULL_ALT) return;
 
-    const counts = new Map<WalkerTierKind, number>();
-    for (const kind of ALL_WALKER_KINDS) counts.set(kind, 0);
+    for (const kind of ALL_WALKER_KINDS) _walkerCounts.set(kind, 0);
 
     for (let i = 0; i < activeWalkers.length; i++) {
       const w = activeWalkers[i]!;
       const pool = walkerPools.get(w.kind);
       if (!pool) continue;
-      const idx = counts.get(w.kind)!;
+      const idx = _walkerCounts.get(w.kind)!;
       if (idx >= PER_TIER_WALKER_CAP) continue;
 
       const stridePhase = simClock * 7.8 + w.phase;
-      const bobY = Math.abs(Math.sin(stridePhase)) * 0.055;
-      const rollZ = Math.sin(stridePhase) * 0.042;
+      const bobY = w.pauseTimer > 0 ? 0 : Math.abs(Math.sin(stridePhase)) * 0.055;
+      const rollZ = w.pauseTimer > 0 ? 0 : Math.sin(stridePhase) * 0.042;
 
       _pos.set(w.worldX, w.worldY + bobY, w.worldZ);
       _quat.setFromAxisAngle(_up, w.yaw);
@@ -2091,13 +3043,13 @@ export function createCityMotion(
         _col.setHex(w.seatColorHex);
         pool.roof.setColorAt(idx, _col);
       }
-      counts.set(w.kind, idx + 1);
+      _walkerCounts.set(w.kind, idx + 1);
     }
 
     for (const kind of ALL_WALKER_KINDS) {
       const pool = walkerPools.get(kind);
       if (!pool) continue;
-      const cnt = counts.get(kind)!;
+      const cnt = _walkerCounts.get(kind)!;
       pool.body.count = cnt;
       pool.body.instanceMatrix.needsUpdate = true;
       if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
@@ -2480,6 +3432,101 @@ export function createCityMotion(
     syncContactShadows();
   }
 
+  interface AnimatedPolylineSample {
+    x: number;
+    y: number;
+    z: number;
+    angle: number;
+    cumDist: number;
+    overWater: boolean;
+  }
+
+  interface AnimatedPolylineTrack {
+    kind: "poly";
+    samples: AnimatedPolylineSample[];
+    totalLen: number;
+    spacing: number;
+    speed: number;
+    scale: number;
+    colorHex: number;
+  }
+
+  interface AnimatedArcTrack {
+    kind: "arc";
+    fromX: number;
+    fromZ: number;
+    dx: number;
+    dz: number;
+    apexY: number;
+    yaw: number;
+    count: number;
+    speed: number;
+    scale: number;
+    colorHex: number;
+  }
+
+  type AnimatedArrowTrack = AnimatedPolylineTrack | AnimatedArcTrack;
+  const animatedArrowTracks: AnimatedArrowTrack[] = [];
+  let overlayArrowClock = 0;
+
+  function syncAnimatedOverlayArrows() {
+    if (animatedArrowTracks.length === 0) return;
+    let outIdx = 0;
+    for (let ti = 0; ti < animatedArrowTracks.length && outIdx < MAX_OVERLAY_ARROWS; ti++) {
+      const tr = animatedArrowTracks[ti]!;
+      _col.setHex(tr.colorHex);
+      if (tr.kind === "poly") {
+        const samples = tr.samples;
+        const sCount = samples.length;
+        if (sCount < 2 || tr.totalLen < 2.0) continue;
+        const spacing = tr.spacing;
+        const phase = (overlayArrowClock * tr.speed) % spacing;
+        const startDist = tr.totalLen < spacing ? ((overlayArrowClock * tr.speed) % tr.totalLen) : phase;
+        let sampleCursor = 1;
+        for (let d = startDist; d < tr.totalLen - 0.8 && outIdx < MAX_OVERLAY_ARROWS; d += spacing) {
+          while (sampleCursor < sCount - 1 && samples[sampleCursor]!.cumDist < d) {
+            sampleCursor++;
+          }
+          const b = samples[sampleCursor]!;
+          const a = samples[sampleCursor - 1]!;
+          if (b.overWater) continue;
+          const span = Math.max(1e-4, b.cumDist - a.cumDist);
+          const frac = Math.max(0, Math.min(1, (d - a.cumDist) / span));
+          _pos.set(
+            a.x + (b.x - a.x) * frac,
+            a.y + (b.y - a.y) * frac + 0.055,
+            a.z + (b.z - a.z) * frac,
+          );
+          _quat.setFromAxisAngle(_up, b.angle);
+          _scale.set(tr.scale, 1, tr.scale);
+          _mat4.compose(_pos, _quat, _scale);
+          arrowMesh.setMatrixAt(outIdx, _mat4);
+          arrowMesh.setColorAt(outIdx, _col);
+          outIdx++;
+        }
+      } else {
+        const count = tr.count;
+        for (let k = 0; k < count && outIdx < MAX_OVERLAY_ARROWS; k++) {
+          const rawT = (overlayArrowClock * tr.speed + k / count) % 1;
+          const t = 0.08 + rawT * 0.84;
+          const px = tr.fromX + tr.dx * t;
+          const pz = tr.fromZ + tr.dz * t;
+          const py = 1.6 + 4 * tr.apexY * t * (1 - t) + 0.14;
+          _pos.set(px, py, pz);
+          _quat.setFromAxisAngle(_up, tr.yaw);
+          _scale.set(tr.scale, 1, tr.scale);
+          _mat4.compose(_pos, _quat, _scale);
+          arrowMesh.setMatrixAt(outIdx, _mat4);
+          arrowMesh.setColorAt(outIdx, _col);
+          outIdx++;
+        }
+      }
+    }
+    arrowMesh.count = outIdx;
+    arrowMesh.instanceMatrix.needsUpdate = true;
+    if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
+  }
+
   function addPolylineToOverlay(
     path: readonly Point2D[],
     colorHex: number,
@@ -2495,11 +3542,14 @@ export function createCityMotion(
     const effYOffset = Math.max(yOffset, 0.25);
     let accum = 0;
     const stepLen = 3.8;
-    const arrowSpacing = 26.0;
+    const arrowSpacing = 24.0;
     let emittedSegCount = 0;
     let lastVisibleMid: { x: number; y: number; z: number; angle: number } | null = null;
     const isOverOpenRiver = (x: number, z: number) =>
       isInRiver(x, z, 0.8) && roadElevationAt(x, z) < 0.45;
+
+    const animSamples: AnimatedPolylineSample[] | null = includeArrows ? [] : null;
+    let totalCumDist = 0;
 
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1]!;
@@ -2512,6 +3562,16 @@ export function createCityMotion(
       let prevX = a.x;
       let prevZ = a.z;
       let prevY = roadElevationAt(prevX, prevZ) + effYOffset;
+      if (animSamples && animSamples.length === 0) {
+        animSamples.push({
+          x: prevX,
+          y: prevY,
+          z: prevZ,
+          angle: -angle,
+          cumDist: 0,
+          overWater: isOverOpenRiver(prevX, prevZ),
+        });
+      }
 
       for (let s = 1; s <= subCount; s++) {
         const f = s / subCount;
@@ -2535,6 +3595,17 @@ export function createCityMotion(
         if (!overWater) {
           lastVisibleMid = { x: mx, y: my, z: mz, angle: -angle };
         }
+        totalCumDist += subLen;
+        if (animSamples) {
+          animSamples.push({
+            x: curX,
+            y: curY,
+            z: curZ,
+            angle: -angle,
+            cumDist: totalCumDist,
+            overWater,
+          });
+        }
 
         accum += subLen;
         if (includeArrows && accum >= arrowSpacing && subLen >= 1.4 && !overWater) {
@@ -2545,6 +3616,18 @@ export function createCityMotion(
         prevY = curY;
         prevZ = curZ;
       }
+    }
+
+    if (animSamples && animSamples.length >= 2 && totalCumDist >= 2.5) {
+      animatedArrowTracks.push({
+        kind: "poly",
+        samples: animSamples,
+        totalLen: totalCumDist,
+        spacing: arrowSpacing,
+        speed: 5.2,
+        scale: arrowScale,
+        colorHex,
+      });
     }
 
     // Guarantee at least one crisp directional chevron strictly anchored to a dry emitted ribbon midpoint (ZERO stray water triangles!)
@@ -2588,6 +3671,20 @@ export function createCityMotion(
     const apexY = Math.min(26.0, Math.max(7.5, 5.5 + horizDist * 0.14));
     const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
     const yawAngle = -Math.atan2(dz, dx);
+
+    animatedArrowTracks.push({
+      kind: "arc",
+      fromX: from.x,
+      fromZ: from.z,
+      dx,
+      dz,
+      apexY,
+      yaw: yawAngle,
+      count: 3,
+      speed: 0.13,
+      scale: arrowScale,
+      colorHex,
+    });
 
     for (let s = 0; s < steps; s++) {
       if (dashed && s % 2 === 1) continue;
@@ -2666,20 +3763,24 @@ export function createCityMotion(
     segMesh.instanceMatrix.needsUpdate = true;
     if (segMesh.instanceColor) segMesh.instanceColor.needsUpdate = true;
 
-    const an = Math.min(MAX_OVERLAY_ARROWS, arrows.length);
-    arrowMesh.count = an;
-    for (let i = 0; i < an; i++) {
-      const a = arrows[i]!;
-      _pos.set(a.x, a.y, a.z);
-      _quat.setFromAxisAngle(_up, a.angle);
-      _scale.set(a.scale, 1, a.scale);
-      _mat4.compose(_pos, _quat, _scale);
-      arrowMesh.setMatrixAt(i, _mat4);
-      _col.setHex(a.colorHex);
-      arrowMesh.setColorAt(i, _col);
+    if (animatedArrowTracks.length > 0) {
+      syncAnimatedOverlayArrows();
+    } else {
+      const an = Math.min(MAX_OVERLAY_ARROWS, arrows.length);
+      arrowMesh.count = an;
+      for (let i = 0; i < an; i++) {
+        const a = arrows[i]!;
+        _pos.set(a.x, a.y, a.z);
+        _quat.setFromAxisAngle(_up, a.angle);
+        _scale.set(a.scale, 1, a.scale);
+        _mat4.compose(_pos, _quat, _scale);
+        arrowMesh.setMatrixAt(i, _mat4);
+        _col.setHex(a.colorHex);
+        arrowMesh.setColorAt(i, _col);
+      }
+      arrowMesh.instanceMatrix.needsUpdate = true;
+      if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
     }
-    arrowMesh.instanceMatrix.needsUpdate = true;
-    if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
 
     const rn = Math.min(MAX_ZONE_RINGS, rings.length);
     zoneRingMesh.count = rn;
@@ -2857,6 +3958,7 @@ export function createCityMotion(
     }
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
+    animatedArrowTracks.length = 0;
     const rings: { x: number; z: number; scale: number; colorHex: number }[] = [];
     const beacons: BeaconPinSpec[] = [];
     const sourceDiscs: SourceDiscSpec[] = [];
@@ -3008,6 +4110,52 @@ export function createCityMotion(
           addPolylineToOverlay(tr.path, tr.colorHex, w, 0.15, segs, arrows, 1.18, true);
           pushSourceMarker(tr.fromSeat, seatWorldCenter(cachedGraph, tr.fromSeat), tr.colorHex, 6.4);
           pushDestMarker(tr.toSeat, seatWorldCenter(cachedGraph, tr.toSeat), tr.colorHex);
+        }
+      }
+    } else if (view === "policies") {
+      // Render live inter-agent Policy interaction corridors (cross-agent policy actions + signal/import reads) with slowly flowing arrows!
+      const polBundles = new Map<string, { fromSeat: string; toSeat: string; colorHex: number; weight: number }>();
+      const pushPolEdge = (fromSeat: string, toSeat: string, colorHex: number, weight = 1) => {
+        if (!fromSeat || !toSeat || fromSeat === toSeat) return;
+        const k = `${fromSeat}|${toSeat}`;
+        const prev = polBundles.get(k);
+        if (prev) prev.weight += weight;
+        else polBundles.set(k, { fromSeat, toSeat, colorHex, weight });
+      };
+      for (const a of cachedFrame.agents) {
+        for (const p of a.policies) {
+          for (const act of p.actions) {
+            if (act.targetSeat && act.targetSeat !== a.seat) {
+              pushPolEdge(a.seat, act.targetSeat, act.executedToday || p.firedToday > 0 ? 0xf97316 : 0x38bdf8, p.firedToday > 0 ? 2 : 1);
+            }
+          }
+        }
+      }
+      for (const e of cachedFrame.signalEdges) {
+        const col = e.broken ? 0xef4444 : e.kind === "import" ? 0x10b981 : 0x0ea5e9;
+        pushPolEdge(e.fromSeat, e.toSeat, col, e.count ?? 1);
+      }
+      const ranked = [...polBundles.values()].sort((a, b) => b.weight - a.weight);
+      if (state.selectedSeat) {
+        for (const edge of ranked) {
+          const isOut = edge.fromSeat === state.selectedSeat;
+          const isIn = edge.toSeat === state.selectedSeat;
+          if (!isOut && !isIn) continue;
+          const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
+          if (fromPt && toPt) {
+            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35);
+            pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 7.2);
+            pushDestMarker(edge.toSeat, toPt, 0xf97316);
+          }
+        }
+      } else {
+        for (const edge of ranked.slice(0, 26)) {
+          const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
+          const w = 0.52 + Math.min(0.42, Math.log2(edge.weight + 1) * 0.14);
+          addPolylineToOverlay(path, edge.colorHex, w, 0.16, segs, arrows, 1.18, true);
+          pushSourceMarker(edge.fromSeat, seatWorldCenter(cachedGraph, edge.fromSeat), 0x10b981, 6.4);
+          pushDestMarker(edge.toSeat, seatWorldCenter(cachedGraph, edge.toSeat), 0xf97316);
         }
       }
     } else if (view === "signals") {
@@ -3177,7 +4325,12 @@ export function createCityMotion(
 
   let lastGraphRef: CityRoadGraph | null = null;
 
-  function rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, state: ObservatoryState) {
+  function rebuild(
+    graph: CityRoadGraph,
+    frame: ResearchDayFrame,
+    state: ObservatoryState,
+    buildingAnchors?: readonly EconomicBuildingAnchor[],
+  ) {
     const graphChanged = graph !== lastGraphRef;
     lastGraphRef = graph;
     cachedGraph = graph;
@@ -3188,7 +4341,7 @@ export function createCityMotion(
     }
     buildRoadNetwork(graph, frame);
     syncCartsForFrame(graph, frame);
-    syncWalkersForFrame(graph, frame);
+    syncWalkersForFrame(graph, frame, buildingAnchors);
     updateOverlay(state);
   }
 
@@ -3209,10 +4362,12 @@ export function createCityMotion(
   }
 
   function applyDynamicVisibility() {
-    // Round 31 GPU perf: cull sub-pixel foot walkers at District altitude (`alt >= 92u`) & hide carts at Region (`>= 175u`)!
-    const isRegion = currentAltitude >= 175;
-    const showVehicles = !analysisHideTraffic && !isRegion;
-    const showWalkers = !analysisHideTraffic && currentAltitude < 92;
+    // Cohesive resolution transitions: walkers smooth out at `WALKER_CULL_ALT` (112u), carts stay visible across District/Wide (`< 245u`)!
+    const showVehicles = !analysisHideTraffic && currentAltitude < 245;
+    const showWalkers = !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT;
+    const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
+    lastVisVehicles = showVehicles;
+    lastVisWalkers = showWalkers;
     for (const pool of cartPools.values()) {
       pool.body.visible = showVehicles;
       if (pool.roof) pool.roof.visible = showVehicles;
@@ -3225,7 +4380,9 @@ export function createCityMotion(
       pool.body.visible = showWalkers;
       if (pool.roof) pool.roof.visible = showWalkers;
     }
-    syncContactShadows();
+    if (changed) {
+      syncContactShadows();
+    }
     if (!showVehicles) {
       cartRingMesh.visible = false;
       convoyLanternMesh.visible = false;
@@ -3237,30 +4394,38 @@ export function createCityMotion(
   function setAnalysisTrafficHidden(hidden: boolean) {
     if (analysisHideTraffic === hidden) return;
     analysisHideTraffic = hidden;
+    lastVisVehicles = null;
+    lastVisWalkers = null;
     applyDynamicVisibility();
-    if (!hidden && currentAltitude < 92) {
+    if (!hidden && currentAltitude < 112) {
       syncWalkerMeshes();
     }
   }
 
   function setLodAltitude(altitude: number) {
-    const walkerCullAlt = 92;
+    const walkerCullAlt = 112;
     const prevShowWalkers = currentAltitude < walkerCullAlt;
     currentAltitude = altitude;
-    const isRegion = altitude >= 175;
+    // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
+    // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, and switching to connected `macroRoads` at `>= 340u`!
+    const useMacroRoads = altitude >= 340;
+    const showRoadDetails = altitude < 165;
     const showWalkers = !analysisHideTraffic && altitude < walkerCullAlt;
-    if (unifiedRoads) {
-      // Region (>=175u): swap cleanly to connected `macroRoads` (all bridges + riverfront boulevards + arterial highways — ZERO grass dead-ends or stray local pads!)
-      unifiedRoads.highwayMesh.visible = !isRegion;
-      unifiedRoads.laneMesh.visible = !isRegion;
-      unifiedRoads.curbMesh.visible = !isRegion;
-      unifiedRoads.localMesh.visible = !isRegion;
-      unifiedRoads.junctionMesh.visible = !isRegion;
-    }
-    if (macroRoads) {
-      macroRoads.highwayMesh.visible = isRegion;
-      macroRoads.localMesh.visible = isRegion;
-      macroRoads.junctionMesh.visible = isRegion;
+    if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails) {
+      lastVisMacroRoads = useMacroRoads;
+      lastVisRoadDetails = showRoadDetails;
+      if (unifiedRoads) {
+        unifiedRoads.highwayMesh.visible = !useMacroRoads;
+        unifiedRoads.localMesh.visible = !useMacroRoads;
+        unifiedRoads.junctionMesh.visible = !useMacroRoads;
+        unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
+        unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
+      }
+      if (macroRoads) {
+        macroRoads.highwayMesh.visible = useMacroRoads;
+        macroRoads.localMesh.visible = useMacroRoads;
+        macroRoads.junctionMesh.visible = useMacroRoads;
+      }
     }
     applyDynamicVisibility();
     if (showWalkers && !prevShowWalkers) {
@@ -3280,6 +4445,12 @@ export function createCityMotion(
   }
 
   function animate(dtSec: number, playing: boolean, speed: number) {
+    // Slowly glide route overlay chevrons continuously so start -> destination direction stays readable even when paused!
+    if (arrowMesh.visible && animatedArrowTracks.length > 0) {
+      const arrowRate = playing ? Math.min(1.6, 0.9 + speed * 0.2) : 0.75;
+      overlayArrowClock += dtSec * arrowRate;
+      syncAnimatedOverlayArrows();
+    }
     // P0-4 FIX: Unified Play/Pause semantics — when PAUSED, ALL actors (carts, gift riders AND walkers) pause cleanly together!
     if (machineEraVisual.active && conduitRibbonMesh.visible && playing) {
       conduitClock += dtSec * Math.max(0.5, speed);
@@ -3332,7 +4503,28 @@ export function createCityMotion(
   }
 
   function getActiveWalkersCount(): number {
-    return !analysisHideTraffic && currentAltitude < 92 ? activeWalkers.length : 0;
+    return !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT ? activeWalkers.length : 0;
+  }
+
+  function getActiveWalkers(): ActiveWalkerSnapshot[] {
+    const out: ActiveWalkerSnapshot[] = [];
+    for (let i = 0; i < activeWalkers.length; i++) {
+      const w = activeWalkers[i]!;
+      out.push({
+        kind: w.kind,
+        mission: w.mission,
+        seat: w.seat,
+        fromBuildingId: w.fromBuildingId,
+        toBuildingId: w.toBuildingId,
+        fromRole: w.fromRole,
+        toRole: w.toRole,
+        worldX: Math.round(w.worldX * 100) / 100,
+        worldZ: Math.round(w.worldZ * 100) / 100,
+        t: Math.round(w.t * 1000) / 1000,
+        paused: w.pauseTimer > 0,
+      });
+    }
+    return out;
   }
 
   function getOverlayCounts(): {
@@ -3472,6 +4664,7 @@ export function createCityMotion(
     getActiveWalkersCount,
     getOverlayCounts,
     getActiveCarts,
+    getActiveWalkers,
     getCompletedCartTrips,
     getInstanceCount,
     dispose,

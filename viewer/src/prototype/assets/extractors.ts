@@ -3087,22 +3087,256 @@ function buildAgentMeeple(): AssetBundle {
   };
 }
 
+/**
+ * GTA Vice City-style Curved Alpha-Cutout Leaf-Cluster Canopy Card Builder:
+ *   - Each card is a gently bowed 2×1 or 2×2 curved leaf-cluster quad (ONLY 4 tris!) with exact `[0..1]` UVs,
+ *     dome-smoothed spherical vertex normals (for lush volumetric sunlight modeling instead of flat crossed cards),
+ *     and baked canopy AO vertex colors strictly clamped to `[0, 1]`.
+ */
+interface AlphaCanopyCardSpec {
+  cx: number;
+  cy: number;
+  cz: number;
+  width: number;
+  height: number;
+  /** Optional top-edge width taper ratio (`1.0` = rectangular oak bough, `0.42` = tapered cypress flame!). */
+  topTaper?: number;
+  /** Gentle outward bow along card local +Z so silhouettes never flatten paper-thin! */
+  bow?: number;
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  /** Vertical AO shade range `[bottomMul, topMul]` strictly in `[0.55, 1.0]`. */
+  aoBot?: number;
+  aoTop?: number;
+}
+
+function buildAlphaCanopyCardsGeo(
+  cards: readonly AlphaCanopyCardSpec[],
+  crownCenterY: number,
+): BufferGeometry {
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+
+  const transformLocal = (
+    lx: number,
+    ly: number,
+    lz: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    cx: number,
+    cy: number,
+    cz: number,
+  ): [number, number, number] => {
+    // Rotate Z -> X -> Y (matching Euler YXZ clean pitch/yaw/roll)
+    const cz0 = Math.cos(rz);
+    const sz0 = Math.sin(rz);
+    const x1 = lx * cz0 - ly * sz0;
+    const y1 = lx * sz0 + ly * cz0;
+    const z1 = lz;
+
+    const cx0 = Math.cos(rx);
+    const sx0 = Math.sin(rx);
+    const x2 = x1;
+    const y2 = y1 * cx0 - z1 * sx0;
+    const z2 = y1 * sx0 + z1 * cx0;
+
+    const cy0 = Math.cos(ry);
+    const sy0 = Math.sin(ry);
+    const x3 = x2 * cy0 + z2 * sy0;
+    const y3 = y2;
+    const z3 = -x2 * sy0 + z2 * cy0;
+
+    return [x3 + cx, y3 + cy, z3 + cz];
+  };
+
+  for (let ci = 0; ci < cards.length; ci++) {
+    const c = cards[ci]!;
+    const hw = c.width * 0.5;
+    const hh = c.height * 0.5;
+    const topTaper = c.topTaper ?? 1.0;
+    const bow = c.bow ?? 0.22;
+    const rx = c.rx ?? 0;
+    const ry = c.ry ?? 0;
+    const rz = c.rz ?? 0;
+    const aoBot = c.aoBot ?? 0.78;
+    const aoTop = c.aoTop ?? 1.0;
+
+    // 3×2 curved arched card grid (2 columns × 1 row = 4 triangles per card, arched across width!)
+    // Rows: v = 0 (bottom, -hh), v = 1 (top, +hh)
+    // Cols: u = 0 (-hw), u = 0.5 (0, bowed +bow), u = 1 (+hw)
+    const cols = [0, 0.5, 1] as const;
+    const rows = [0, 1] as const;
+    const gridPts: [number, number, number][][] = [];
+    const gridNrm: [number, number, number][][] = [];
+    const gridCol: [number, number, number][][] = [];
+
+    for (let r = 0; r < 2; r++) {
+      const v = rows[r]!;
+      const widthScale = 1.0 + (topTaper - 1.0) * v;
+      const ly = (v - 0.5) * c.height;
+      const rowPts: [number, number, number][] = [];
+      const rowNrm: [number, number, number][] = [];
+      const rowCol: [number, number, number][] = [];
+      for (let k = 0; k < 3; k++) {
+        const u = cols[k]!;
+        const lx = (u - 0.5) * 2 * hw * widthScale;
+        // Center column bows gently forward (+bow) and slightly upward on upper arch for lush volumetric drape
+        const isCenter = k === 1 ? 1 : 0;
+        const lz = isCenter * bow;
+        const wp = transformLocal(lx, ly, lz, rx, ry, rz, c.cx, c.cy, c.cz);
+        rowPts.push(wp);
+
+        // SpeedTree / Vice City spherical dome-smoothed normal radiating from crown center!
+        const dx = wp[0];
+        const dy = (wp[1] - crownCenterY) * 0.85 + 0.55;
+        const dz = wp[2];
+        const len = Math.hypot(dx, dy, dz) || 1;
+        rowNrm.push([dx / len, dy / len, dz / len]);
+
+        // Subtle warm sunlit top -> cool shaded underside AO (strictly within [0, 1])
+        const shade = Math.max(0.55, Math.min(1.0, aoBot + (aoTop - aoBot) * v));
+        const warmSun = v * 0.04;
+        rowCol.push([
+          Math.min(1.0, shade * (1.0 + warmSun)),
+          Math.min(1.0, shade * (1.0 + warmSun * 0.6)),
+          Math.min(1.0, shade * (1.0 - warmSun * 0.7)),
+        ]);
+      }
+      gridPts.push(rowPts);
+      gridNrm.push(rowNrm);
+      gridCol.push(rowCol);
+    }
+
+    const pushVert = (r: number, k: number) => {
+      const p = gridPts[r]![k]!;
+      const n = gridNrm[r]![k]!;
+      const cl = gridCol[r]![k]!;
+      pos.push(p[0], p[1], p[2]);
+      norm.push(n[0], n[1], n[2]);
+      uv.push(cols[k]!, rows[r]!);
+      col.push(cl[0], cl[1], cl[2]);
+    };
+
+    // Left half quad (k=0..1) + Right half quad (k=1..2) = 4 tris total
+    for (let k = 0; k < 2; k++) {
+      pushVert(0, k);
+      pushVert(0, k + 1);
+      pushVert(1, k + 1);
+
+      pushVert(0, k);
+      pushVert(1, k + 1);
+      pushVert(1, k);
+    }
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("normal", new BufferAttribute(new Float32Array(norm), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute("color", new BufferAttribute(new Float32Array(col), 3));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Open-ended tapered bark trunk/bough segment (ONLY 10 tris for 5-sided cylinder — zero hidden interior end caps!). */
+function addBarkLimb(
+  c: MeshComposer,
+  rTop: number,
+  rBot: number,
+  h: number,
+  segs: number,
+  colorHex: number,
+  x: number,
+  y: number,
+  z: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  centered = false,
+): void {
+  const g = new CylinderGeometry(rTop, rBot, h, segs, 1, true);
+  if (!centered) g.translate(0, h / 2, 0);
+  c.addGeometry(g, colorHex, { x, y, z, rx, ry, rz }, { bottom: 0.78, top: 1.02, jitter: 0.03 });
+  g.dispose();
+}
+
+/**
+ * GTA Vice City-style Low-Poly Mediterranean Cypress (`52 tris` TOTAL!):
+ *   - `body` (20 tris): Slender tapered bark trunk with flared root base (`assetTimberMat`, grounded at `y = 0.000`).
+ *   - `roof` (32 tris): 8 intersecting & tapered curved alpha-cutout cypress frond cards (`treeCanopyCypressMat`)
+ *     with feathery organic silhouette + overhead umbrella fullness!
+ */
 function buildTreeCypress(): AssetBundle {
   const b = new MeshComposer();
-  addCypressTree(b, 0, 0, 0, 1.0);
+  // Grounded flared root collar + slender upright tapered bark trunk (2 × 10 = 20 tris!)
+  addBarkLimb(b, 0.13, 0.23, 0.72, 5, PALETTE.timberDark, 0, 0, 0);
+  addBarkLimb(b, 0.05, 0.13, 3.15, 5, PALETTE.timberDark, 0, 0.65, 0);
+
+  const cards: AlphaCanopyCardSpec[] = [
+    // 3 tall radial-star crossed vertical tapered cypress frond cards (0°, 60°, 120°)
+    { cx: 0, cy: 3.16, cz: 0, width: 1.62, height: 4.62, topTaper: 0.42, bow: 0.14, ry: 0.0, aoBot: 0.76, aoTop: 1.0 },
+    { cx: 0, cy: 3.16, cz: 0, width: 1.60, height: 4.58, topTaper: 0.42, bow: 0.14, ry: Math.PI / 3, aoBot: 0.76, aoTop: 1.0 },
+    { cx: 0, cy: 3.16, cz: 0, width: 1.60, height: 4.55, topTaper: 0.42, bow: 0.14, ry: (Math.PI * 2) / 3, aoBot: 0.76, aoTop: 1.0 },
+    // 3 secondary offset angled mid-crown frond cards (30°, 90°, 150°) for lush organic volume
+    { cx: 0.05, cy: 2.68, cz: 0.04, width: 1.48, height: 3.40, topTaper: 0.56, bow: 0.16, rx: 0.16, ry: Math.PI / 6, aoBot: 0.74, aoTop: 0.96 },
+    { cx: -0.05, cy: 2.74, cz: 0.04, width: 1.48, height: 3.35, topTaper: 0.56, bow: 0.16, rx: 0.16, ry: Math.PI / 2, aoBot: 0.74, aoTop: 0.96 },
+    { cx: 0.0, cy: 2.62, cz: -0.05, width: 1.46, height: 3.32, topTaper: 0.56, bow: 0.16, rx: 0.16, ry: (Math.PI * 5) / 6, aoBot: 0.74, aoTop: 0.96 },
+    // 2 overhead tilted frond-tuft umbrella cards so District/Region overhead cameras see full rich emerald crowns!
+    { cx: 0, cy: 2.25, cz: 0, width: 1.42, height: 1.42, topTaper: 0.92, bow: 0.24, rx: -Math.PI * 0.44, ry: 0.35, aoBot: 0.80, aoTop: 0.98 },
+    { cx: 0, cy: 3.72, cz: 0, width: 1.08, height: 1.08, topTaper: 0.86, bow: 0.22, rx: -Math.PI * 0.44, ry: 1.92, aoBot: 0.86, aoTop: 1.0 },
+  ];
+
   return {
     id: "treeCypress",
-    body: applyBotanicalTreeUVs(b.build(), 2.2, 0.65),
+    body: b.build(),
+    roof: buildAlphaCanopyCardsGeo(cards, 2.9),
     bounds: { width: 1.8, depth: 1.8, height: 5.6 },
   };
 }
 
+/**
+ * GTA Vice City-style Low-Poly Mediterranean Broadleaf Oak / Olive Tree (`86 tris` TOTAL!):
+ *   - `body` (50 tris): Gnarled leaning bark trunk with flared root base splitting into 3 sturdy
+ *     spreading primary wooden boughs (`assetTimberMat`, grounded cleanly at `y = 0.000`).
+ *   - `roof` (36 tris): 9 intersecting & umbrella-arched curved alpha-cutout leaf-cluster cards
+ *     (`treeCanopyBroadleafMat`) perched over the forked limbs with organic sunlit sky gaps!
+ */
 function buildTreeBroadleaf(): AssetBundle {
   const b = new MeshComposer();
-  addBroadleafTree(b, 0, 0, 0, 1.0);
+  // 1. Flared root base + gnarled leaning trunk (2 × 10 = 20 tris)
+  addBarkLimb(b, 0.22, 0.36, 0.92, 5, PALETTE.timberDark, 0, 0, 0, 0.04, 0, 0.05);
+  addBarkLimb(b, 0.15, 0.23, 1.04, 5, PALETTE.timberDark, -0.04, 0.86, 0.03, -0.05, 0.4, -0.06);
+  // 2. Three sturdy spreading forked primary wooden boughs (3 × 10 = 30 tris) visible beneath & between leaf clusters!
+  addBarkLimb(b, 0.07, 0.14, 1.24, 5, PALETTE.timberMid, -0.44, 2.24, 0.24, 0.32, 0, 0.66, true);
+  addBarkLimb(b, 0.07, 0.14, 1.28, 5, PALETTE.timberMid, 0.46, 2.30, -0.20, -0.26, 0, -0.68, true);
+  addBarkLimb(b, 0.065, 0.13, 1.18, 5, PALETTE.timberMid, -0.04, 2.26, -0.46, -0.64, 0.2, 0.12, true);
+
+  // 3. Billowing Vice City alpha-cutout oak/olive crown (9 curved 4-tri cards = 36 tris!)
+  //    All vertex extents strictly stay inside `[-1.82, +1.82]` XZ and `[1.45, 4.72]` Y (`bounds: 3.8×3.8×4.8`)!
+  const cards: AlphaCanopyCardSpec[] = [
+    // 3 broad lower umbrella-arched bough canopies draped directly over the 3 spreading wooden boughs
+    { cx: -0.66, cy: 2.74, cz: 0.38, width: 1.98, height: 1.82, bow: 0.34, rx: -Math.PI * 0.32, ry: -0.58, aoBot: 0.74, aoTop: 0.96 },
+    { cx: 0.68, cy: 2.82, cz: -0.32, width: 2.02, height: 1.84, bow: 0.34, rx: -Math.PI * 0.32, ry: 2.15, aoBot: 0.74, aoTop: 0.96 },
+    { cx: -0.06, cy: 2.78, cz: -0.66, width: 1.94, height: 1.78, bow: 0.34, rx: -Math.PI * 0.32, ry: 3.22, aoBot: 0.74, aoTop: 0.96 },
+    // 4 crossed vertical/angled mid-crown foliage cards (organic feathery volume from street level!)
+    { cx: 0.0, cy: 3.16, cz: 0.04, width: 3.18, height: 2.28, bow: 0.28, rx: 0.10, ry: 0.25, aoBot: 0.76, aoTop: 0.98 },
+    { cx: 0.02, cy: 3.20, cz: -0.02, width: 3.14, height: 2.26, bow: 0.28, rx: -0.10, ry: 1.82, aoBot: 0.76, aoTop: 0.98 },
+    { cx: 0.28, cy: 3.12, cz: 0.36, width: 2.28, height: 1.96, bow: 0.26, rx: 0.16, ry: 0.98, aoBot: 0.75, aoTop: 0.97 },
+    { cx: -0.30, cy: 3.14, cz: -0.28, width: 2.24, height: 1.94, bow: 0.26, rx: 0.14, ry: -2.18, aoBot: 0.75, aoTop: 0.97 },
+    // 2 sunlit domed upper-crown crest cards crowning the tree top (luscious from overhead District cameras!)
+    { cx: 0.04, cy: 3.88, cz: 0.06, width: 2.48, height: 2.22, bow: 0.42, rx: -Math.PI * 0.42, ry: 0.55, aoBot: 0.84, aoTop: 1.0 },
+    { cx: -0.04, cy: 3.96, cz: -0.04, width: 2.32, height: 2.12, bow: 0.40, rx: -Math.PI * 0.40, ry: 2.12, aoBot: 0.86, aoTop: 1.0 },
+  ];
+
   return {
     id: "treeBroadleaf",
-    body: applyBotanicalTreeUVs(b.build(), 2.6, 0.72),
+    body: b.build(),
+    roof: buildAlphaCanopyCardsGeo(cards, 3.05),
     bounds: { width: 3.8, depth: 3.8, height: 4.8 },
   };
 }

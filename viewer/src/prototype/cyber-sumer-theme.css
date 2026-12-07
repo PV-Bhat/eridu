@@ -1,0 +1,326 @@
+/* ============================================================================
+ * ERiDU — Cyber-Sumer × Apple Liquid Glass Design System  (--cs-* tokens)
+ * ----------------------------------------------------------------------------
+ * Dark mode first (honed basalt / obsidian smoked glass), with a warm
+ * travertine-alabaster light mode under [data-theme="light"].
+ *
+ * Materials: carved basalt grain, cedar-wood figure, baked terracotta clay,
+ * travertine pitting — all procedural inline SVG, baked at 3–6% alpha so the
+ * texture is felt rather than seen and never costs text legibility.
+ * Accents: burnished Mesopotamian gold, Sumerian terracotta, cedar bronze,
+ * glowing lapis lazuli. Geometry: Apple squircle radii + 1px specular rim.
+ *
+ * Usage: any element may opt into a theme with data-theme="dark|light";
+ * :root defaults to dark. Utility classes are prefixed `cs-`.
+ * ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* --- Typography --- */
+  --cs-font: var(--obs-sans, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif);
+  --cs-font-display: "SF Pro Display", var(--obs-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --cs-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* --- Mineral palette (harmonized with carved kiln-clay seal) --- */
+  --cs-gold: #e2b466;
+  --cs-gold-bright: #f2cc85;
+  --cs-gold-deep: #ad7e34;
+  --cs-gold-ink: #ecc276;           /* burnished gold ink on kiln basalt (≥ 8:1) */
+  --cs-terracotta: #c85a32;
+  --cs-terracotta-bright: #df6e45;
+  --cs-cedar: #8b5a2b;
+  --cs-cedar-bright: #b07a45;
+  --cs-lapis: #3b82f6;
+  --cs-lapis-bright: #38bdf8;
+  --cs-lapis-deep: #1d4ed8;
+  --cs-jade: #2e8b7d;               /* muted mineral teal (semantic data only, never neon chrome) */
+  --cs-mineral-teal: #2e8b7d;
+  --cs-violet: #a78bfa;
+  --cs-danger: #f87171;
+  --cs-warn: #e2b466;
+
+  /* --- Warm kiln-fired obsidian-umber / dark basalt grounds --- */
+  --cs-bg-0: #110d0b;
+  --cs-bg-1: #181310;
+  --cs-bg-2: #211a15;
+  --cs-glass: rgba(24, 18, 14, 0.84);
+  --cs-glass-strong: rgba(26, 20, 16, 0.94);
+  --cs-glass-soft: rgba(33, 26, 21, 0.72);
+  --cs-veil: rgba(15, 11, 9, 0.72);   /* warm smoked-basalt veil over the 3D city */
+
+  /* Raised tiles on glass (warm alabaster tint at very low alpha) */
+  --cs-surface-1: rgba(255, 232, 204, 0.04);
+  --cs-surface-2: rgba(255, 232, 204, 0.07);
+  --cs-surface-3: rgba(255, 232, 204, 0.11);
+  --cs-surface-hover: rgba(255, 232, 204, 0.09);
+  --cs-inlay: linear-gradient(180deg, rgba(10, 6, 4, 0.36), rgba(10, 6, 4, 0.16));
+
+  /* --- Hairlines --- */
+  --cs-hairline: rgba(226, 186, 144, 0.09);
+  --cs-border: rgba(226, 186, 144, 0.14);
+  --cs-border-strong: rgba(226, 186, 144, 0.24);
+  --cs-border-gold: rgba(226, 180, 102, 0.44);
+
+  /* --- Ink (all ≥ 4.5:1 on --cs-bg-1) --- */
+  --cs-text-1: #f4ede1;
+  --cs-text-2: #cfc5b4;
+  --cs-text-3: #9c9282;
+  --cs-text-inv: #15120d;
+
+  /* --- Light & depth --- */
+  --cs-specular: inset 0 1px 0 rgba(255, 232, 185, 0.16);
+  --cs-specular-strong: inset 0 1px 0 rgba(255, 232, 185, 0.26);
+  --cs-inner-floor: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  --cs-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.38), 0 4px 12px rgba(0, 0, 0, 0.26);
+  --cs-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.36), 0 18px 42px -10px rgba(0, 0, 0, 0.6);
+  --cs-shadow-3: 0 4px 12px rgba(0, 0, 0, 0.42), 0 34px 90px -14px rgba(0, 0, 0, 0.75);
+  --cs-glow-gold: 0 0 0 1px rgba(216, 169, 86, 0.45), 0 0 22px -4px rgba(216, 169, 86, 0.55);
+  --cs-glow-lapis: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 22px -4px rgba(56, 189, 248, 0.55);
+  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(56, 189, 248, 0.7);
+
+  --cs-blur: blur(28px) saturate(165%);
+  --cs-blur-soft: blur(18px) saturate(150%);
+
+  /* --- Geometry (Apple squircle family) --- */
+  --cs-r-xs: 8px;
+  --cs-r-sm: 12px;
+  --cs-r-md: 16px;
+  --cs-r-lg: 20px;
+  --cs-r-xl: 26px;
+  --cs-r-pill: 999px;
+
+  /* --- Motion --- */
+  --cs-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --cs-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --cs-dur-1: 140ms;
+  --cs-dur-2: 220ms;
+  --cs-dur-3: 360ms;
+
+  /* --- Procedural materials (alpha baked in: 3–6%) --- */
+  --cs-tex-basalt: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.93  0 0 0 0 0.8  0 0 0 0.075 0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>");
+  --cs-tex-cedar: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='140'><filter id='w'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.22' numOctaves='4' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.72  0 0 0 0 0.46  0 0 0 0 0.24  0 0 0 0.11 0'/></filter><rect width='420' height='140' filter='url(%23w)'/></svg>");
+  --cs-tex-clay: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='c'><feTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='5' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.86  0 0 0 0 0.46  0 0 0 0 0.3  0 0 0 0.09 0'/></filter><rect width='220' height='220' filter='url(%23c)'/></svg>");
+  --cs-tex-stone: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='s'><feTurbulence type='turbulence' baseFrequency='0.018 0.05' numOctaves='3' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.92  0 0 0 0 0.78  0 0 0 0.06 0'/></filter><rect width='240' height='240' filter='url(%23s)'/></svg>");
+
+  /* Stepped-ziggurat hairline (gold) for headers / dividers */
+  --cs-ziggurat: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='10' viewBox='0 0 120 10'><path d='M0 9.5H34V7.5H42V5.5H50V3.5H56V1.5H64V3.5H70V5.5H78V7.5H86V9.5H120' fill='none' stroke='%23d8a956' stroke-width='1' stroke-opacity='0.85'/></svg>");
+  /* Cuneiform wedge (single stylus impression) */
+  --cs-wedge: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='8' viewBox='0 0 14 8'><path d='M1 1L7 7L13 1Z' fill='%23d8a956'/><path d='M1 1H13' stroke='%23f0c97a' stroke-width='0.8'/></svg>");
+
+  /* --- Composite surfaces --- */
+  --cs-panel-bg: var(--cs-tex-basalt), linear-gradient(180deg, rgba(33, 25, 20, 0.9) 0%, rgba(19, 14, 11, 0.94) 100%);
+  --cs-card-bg: var(--cs-tex-basalt), linear-gradient(165deg, rgba(36, 27, 21, 0.95) 0%, rgba(22, 16, 13, 0.97) 60%, rgba(16, 12, 9, 0.98) 100%);
+  --cs-tile-bg: var(--cs-tex-stone), linear-gradient(180deg, rgba(255, 232, 204, 0.065), rgba(255, 232, 204, 0.025));
+  --cs-cedar-bg: var(--cs-tex-cedar), linear-gradient(180deg, #422b18 0%, #291a0f 100%);
+  --cs-clay-bg: var(--cs-tex-clay), linear-gradient(180deg, #6b3521 0%, #442115 100%);
+
+  /* --- Component-specific semantic tokens --- */
+  --cs-chat-bg: var(--cs-tex-clay), radial-gradient(120% 90% at 50% 0%, #241b16 0%, #16110e 75%);
+  --cs-bubble-in: rgba(255, 232, 204, 0.07);
+  --cs-bubble-in-border: rgba(226, 186, 144, 0.13);
+  --cs-bubble-out: linear-gradient(180deg, rgba(200, 90, 50, 0.36), rgba(139, 90, 43, 0.3));
+  --cs-bubble-out-border: rgba(223, 110, 69, 0.38);
+  --cs-net-stage-bg: radial-gradient(70% 70% at 50% 46%, rgba(226, 180, 102, 0.08) 0%, rgba(24, 18, 14, 0) 62%), var(--cs-tex-basalt), linear-gradient(180deg, #17120f 0%, #100c0a 100%);
+  --cs-net-plate: rgba(24, 18, 14, 0.92);
+  --cs-net-plate-stroke: rgba(226, 186, 144, 0.2);
+  --cs-net-node-core: #1c1612;
+  --cs-net-label: #f4ebe0;
+  --cs-net-sublabel: #b0a292;
+  --cs-net-guide: rgba(226, 180, 102, 0.18);
+  --cs-net-badge-bg: rgba(20, 15, 12, 0.95);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --cs-gold: #b8862f;
+  --cs-gold-bright: #d8a956;
+  --cs-gold-deep: #8a6220;
+  --cs-gold-ink: #85601f;           /* ≥ 4.8:1 on travertine */
+  --cs-terracotta: #b84e27;
+  --cs-terracotta-bright: #c85a32;
+  --cs-cedar: #7a4b22;
+  --cs-cedar-bright: #8b5a2b;
+  --cs-lapis: #2563eb;
+  --cs-lapis-bright: #0284c7;
+  --cs-lapis-deep: #1d4ed8;
+  --cs-jade: #257367;
+  --cs-mineral-teal: #257367;
+  --cs-violet: #7c3aed;
+  --cs-danger: #dc2626;
+  --cs-warn: #b45309;
+
+  --cs-bg-0: #efe8dc;
+  --cs-bg-1: #f6f1e8;
+  --cs-bg-2: #fbf8f2;
+  --cs-glass: rgba(250, 246, 238, 0.8);
+  --cs-glass-strong: rgba(252, 249, 243, 0.94);
+  --cs-glass-soft: rgba(248, 243, 233, 0.66);
+  --cs-veil: rgba(241, 234, 222, 0.78);
+
+  --cs-surface-1: rgba(92, 64, 32, 0.035);
+  --cs-surface-2: rgba(92, 64, 32, 0.055);
+  --cs-surface-3: rgba(92, 64, 32, 0.085);
+  --cs-surface-hover: rgba(92, 64, 32, 0.07);
+  --cs-inlay: linear-gradient(180deg, rgba(92, 64, 32, 0.07), rgba(92, 64, 32, 0.025));
+
+  --cs-hairline: rgba(70, 48, 24, 0.08);
+  --cs-border: rgba(70, 48, 24, 0.13);
+  --cs-border-strong: rgba(70, 48, 24, 0.22);
+  --cs-border-gold: rgba(168, 122, 46, 0.45);
+
+  --cs-text-1: #1d1810;
+  --cs-text-2: #463d31;
+  --cs-text-3: #6b5f4f;
+  --cs-text-inv: #fbf8f2;
+
+  --cs-specular: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --cs-specular-strong: inset 0 1px 0 rgba(255, 255, 255, 1);
+  --cs-inner-floor: inset 0 -1px 0 rgba(92, 64, 32, 0.08);
+  --cs-shadow-1: 0 1px 2px rgba(60, 40, 18, 0.08), 0 4px 12px rgba(60, 40, 18, 0.06);
+  --cs-shadow-2: 0 2px 6px rgba(60, 40, 18, 0.07), 0 18px 42px -10px rgba(60, 40, 18, 0.2);
+  --cs-shadow-3: 0 4px 12px rgba(60, 40, 18, 0.08), 0 34px 90px -14px rgba(60, 40, 18, 0.28);
+  --cs-glow-gold: 0 0 0 1px rgba(168, 122, 46, 0.5), 0 0 18px -6px rgba(168, 122, 46, 0.5);
+  --cs-glow-lapis: 0 0 0 1px rgba(37, 99, 235, 0.45), 0 0 18px -6px rgba(37, 99, 235, 0.45);
+  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(37, 99, 235, 0.6);
+
+  --cs-tex-basalt: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.26  0 0 0 0 0.14  0 0 0 0.06 0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>");
+  --cs-tex-stone: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='t'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.06' numOctaves='4' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.55  0 0 0 0 0.42  0 0 0 0 0.26  0 0 0 0.07 0'/></filter><rect width='260' height='260' filter='url(%23t)'/></svg>");
+  --cs-tex-cedar: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='140'><filter id='w'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.22' numOctaves='4' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.27  0 0 0 0 0.12  0 0 0 0.09 0'/></filter><rect width='420' height='140' filter='url(%23w)'/></svg>");
+  --cs-tex-clay: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='c'><feTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='5' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.7  0 0 0 0 0.36  0 0 0 0 0.2  0 0 0 0.06 0'/></filter><rect width='220' height='220' filter='url(%23c)'/></svg>");
+  --cs-ziggurat: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='10' viewBox='0 0 120 10'><path d='M0 9.5H34V7.5H42V5.5H50V3.5H56V1.5H64V3.5H70V5.5H78V7.5H86V9.5H120' fill='none' stroke='%23a87a2e' stroke-width='1' stroke-opacity='0.85'/></svg>");
+  --cs-wedge: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='8' viewBox='0 0 14 8'><path d='M1 1L7 7L13 1Z' fill='%23a87a2e'/></svg>");
+
+  --cs-panel-bg: var(--cs-tex-stone), linear-gradient(180deg, rgba(253, 251, 246, 0.92) 0%, rgba(245, 239, 228, 0.92) 100%);
+  --cs-card-bg: var(--cs-tex-stone), linear-gradient(165deg, #fdfbf6 0%, #f6f0e5 70%, #f1e9db 100%);
+  --cs-tile-bg: var(--cs-tex-basalt), linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(246, 240, 229, 0.7));
+  --cs-cedar-bg: var(--cs-tex-cedar), linear-gradient(180deg, #d9bf98 0%, #c7a679 100%);
+  --cs-clay-bg: var(--cs-tex-clay), linear-gradient(180deg, #e7b598 0%, #d79a78 100%);
+
+  --cs-chat-bg: var(--cs-tex-clay), radial-gradient(120% 90% at 50% 0%, #f4ece0 0%, #ebe1d1 80%);
+  --cs-bubble-in: #fffdf8;
+  --cs-bubble-in-border: rgba(70, 48, 24, 0.1);
+  --cs-bubble-out: linear-gradient(180deg, #f7dcc9, #f0cdb5);
+  --cs-bubble-out-border: rgba(176, 83, 46, 0.22);
+  --cs-net-stage-bg: radial-gradient(70% 70% at 50% 46%, rgba(216, 169, 86, 0.1) 0%, rgba(246, 241, 232, 0) 62%), var(--cs-tex-stone), linear-gradient(180deg, #faf6ef 0%, #f1eadf 100%);
+  --cs-net-plate: rgba(253, 251, 246, 0.95);
+  --cs-net-plate-stroke: rgba(70, 48, 24, 0.18);
+  --cs-net-node-core: #fbf8f2;
+  --cs-net-label: #1d1810;
+  --cs-net-sublabel: #6b5f4f;
+  --cs-net-guide: rgba(168, 122, 46, 0.22);
+  --cs-net-badge-bg: rgba(253, 251, 246, 0.97);
+}
+
+/* ============================================================================
+ * Utility primitives (opt-in)
+ * ============================================================================ */
+
+/* Liquid glass slab — smoked obsidian with warm specular rim */
+.cs-glass {
+  background: var(--cs-tex-basalt), var(--cs-glass);
+  -webkit-backdrop-filter: var(--cs-blur);
+  backdrop-filter: var(--cs-blur);
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-r-lg);
+  box-shadow: var(--cs-specular), var(--cs-shadow-2);
+  color: var(--cs-text-1);
+}
+.cs-glass-strong {
+  background: var(--cs-panel-bg);
+  -webkit-backdrop-filter: var(--cs-blur);
+  backdrop-filter: var(--cs-blur);
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-r-xl);
+  box-shadow: var(--cs-specular), var(--cs-shadow-3);
+  color: var(--cs-text-1);
+}
+
+/* Stone-inlay chip: recessed into the slab */
+.cs-inlay {
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  border-radius: var(--cs-r-sm);
+  box-shadow: var(--cs-specular), var(--cs-inner-floor);
+}
+
+/* Stepped ziggurat hairline divider: ——┐┌‾┐┌—— */
+.cs-ziggurat-rule {
+  position: relative;
+  height: 10px;
+  background:
+    var(--cs-ziggurat) center / 120px 10px no-repeat,
+    linear-gradient(90deg, transparent 0%, var(--cs-border-gold) 18%, var(--cs-border-gold) calc(50% - 60px), transparent calc(50% - 60px)) left 9.5px / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent calc(50% + 60px), var(--cs-border-gold) calc(50% + 60px), var(--cs-border-gold) 82%, transparent 100%) left 9.5px / 100% 1px no-repeat;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+/* Gold eyebrow label (small caps, wide tracking) */
+.cs-eyebrow {
+  font: 700 10px/1.1 var(--cs-font);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cs-gold-ink);
+}
+
+/* Cuneiform wedge accent above an element (apply to positioned elements) */
+.cs-wedge-accent::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 12px;
+  height: 7px;
+  transform: translateX(-50%);
+  background: var(--cs-wedge) center / contain no-repeat;
+  pointer-events: none;
+}
+
+/* Bronze corner inlays (museum display-case brackets) */
+.cs-bronze-corners {
+  position: relative;
+}
+.cs-bronze-corners::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  border-radius: calc(var(--cs-r-lg) - 6px);
+  background:
+    linear-gradient(var(--cs-gold), var(--cs-gold)) top left / 14px 1px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) top left / 1px 14px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) top right / 14px 1px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) top right / 1px 14px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) bottom left / 14px 1px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) bottom left / 1px 14px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) bottom right / 14px 1px no-repeat,
+    linear-gradient(var(--cs-gold), var(--cs-gold)) bottom right / 1px 14px no-repeat;
+  opacity: 0.55;
+}
+
+/* Shared focus treatment for keyboard users */
+.cs-focusable:focus-visible,
+[data-theme] button:focus-visible {
+  outline: none;
+  box-shadow: var(--cs-focus-ring);
+}
+
+/* Theme-aware thin scrollbars */
+.cs-scroll,
+.eridu-frosted-backdrop *,
+.eridu-rail-popover {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cs-border-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eridu-frosted-backdrop *,
+  .eridu-rail-popover,
+  .obs-left-rail.is-minimal-rail * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,5 +1,5 @@
-{"eid":"e759","day":148,"phase":"policies","type":"policy_fired","seat":"S00","data":{"policy":"p_S00_bread","name":"export_bread","outcome":"applied"}}
-{"eid":"e760","day":148,"phase":"policies","type":"resource_flow","seat":"S00","cause_eid":"e759","data":{"eventKind":"policy_transfer","from":"S00","to":"S01","good":"bread","qty":10,"requestedQty":10,"clamped":false,"cause":"give","policy":"p_S00_bread"}}
-{"eid":"e761","day":148,"phase":"policies","type":"policy_fired","seat":"S04","data":{"policy":"p_S04_wine","name":"export_wine","outcome":"applied"}}
-{"eid":"e762","day":148,"phase":"policies","type":"resource_flow","seat":"S04","cause_eid":"e761","data":{"eventKind":"policy_transfer","from":"S04","to":"S08","good":"wine","qty":4,"requestedQty":4,"clamped":false,"cause":"give","policy":"p_S04_wine"}}
-{"eid":"e763","day":148,"phase":"traders","type":"resource_flow","seat":"S04","data":{"eventKind":"harbor_sale","from":"S04","to":"harbor","good":"wine","qty":35,"cause":"sale"}}
+{"eid":"e763","day":148,"phase":"policies","type":"policy_fired","seat":"S00","data":{"policy":"p_S00_bread","name":"export_bread","outcome":"applied"}}
+{"eid":"e764","day":148,"phase":"policies","type":"resource_flow","seat":"S00","cause_eid":"e763","data":{"eventKind":"policy_transfer","from":"S00","to":"S01","good":"bread","qty":10,"requestedQty":10,"clamped":false,"cause":"give","policy":"p_S00_bread"}}
+{"eid":"e765","day":148,"phase":"policies","type":"policy_fired","seat":"S04","data":{"policy":"p_S04_wine","name":"export_wine","outcome":"applied"}}
+{"eid":"e766","day":148,"phase":"policies","type":"resource_flow","seat":"S04","cause_eid":"e765","data":{"eventKind":"policy_transfer","from":"S04","to":"S08","good":"wine","qty":4,"requestedQty":4,"clamped":false,"cause":"give","policy":"p_S04_wine"}}
+{"eid":"e767","day":148,"phase":"traders","type":"resource_flow","seat":"S04","data":{"eventKind":"harbor_sale","from":"S04","to":"harbor","good":"wine","qty":35,"cause":"sale"}}

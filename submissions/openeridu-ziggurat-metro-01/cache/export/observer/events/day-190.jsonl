@@ -1,2 +1,2 @@
-{"eid":"e1077","day":190,"phase":"traders","type":"resource_flow","seat":"S02","data":{"eventKind":"harbor_sale","from":"S02","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}
-{"eid":"e1078","day":190,"phase":"traders","type":"resource_flow","seat":"S10","data":{"eventKind":"harbor_sale","from":"S10","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}
+{"eid":"e1080","day":190,"phase":"traders","type":"resource_flow","seat":"S02","data":{"eventKind":"harbor_sale","from":"S02","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}
+{"eid":"e1081","day":190,"phase":"traders","type":"resource_flow","seat":"S10","data":{"eventKind":"harbor_sale","from":"S10","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}

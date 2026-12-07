@@ -521,19 +521,15 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
             live_city_score = max(0, live_coin + live_stock + live_bldg - start_wealth)
             live_height_cap = max_height_for_score(live_city_score)
 
-            orig_cost = compute_construction_cost(tier_num, adopted=False)
-            adopt_cost_preview = compute_construction_cost(tier_num, adopted=True)
-            can_afford_orig = (
+            sched_cost = compute_construction_cost(tier_num, adopted=False)
+            can_attempt_orig = (
                 seat_compute[author_seat] + 1e-9 >= need_compute
-                and seat_stock[author_seat].get("bricks", 0) >= orig_cost["bricks"]
-                and seat_stock[author_seat].get("timber", 0) >= orig_cost["timber"]
-                and seat_coin[author_seat] + 1e-9 >= orig_cost["coin"]
+                and seat_stock[author_seat].get("bricks", 0) >= sched_cost["bricks"]
+                and seat_stock[author_seat].get("timber", 0) >= sched_cost["timber"]
+                and seat_coin[author_seat] + 1e-9 >= sched_cost["coin"]
             )
 
-            if can_afford_orig:
-                # Peer royalty coin share (5% of base coin) sits strictly INSIDE adopter's discounted 85% coin spend!
-                fee_coin = adopt_cost_preview["royaltyCoin"]
-                fee_comp = round(need_compute * ADOPTION_COMPUTE_FRACTION, 2)
+            if can_attempt_orig:
                 if llm_backend is not None:
                     decision = llm_backend.design_and_revise_blueprint(
                         seat_id=author_seat,
@@ -570,12 +566,25 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                     )
                     enriched_spec = decision.spec or compile_and_attach_archcode(spec, preview_url=f"previews/{spec['id']}.png")
 
-                # Strictly enforce score-gated height ceiling! Defer if city score hasn't unlocked this height yet.
-                if validate_blueprint(enriched_spec, city_score=live_city_score).valid:
-                    # Originating own combination pays EXACT 100% of (bricks, timber, coin) — NEVER clamped to zero!
-                    seat_stock[author_seat]["bricks"] -= orig_cost["bricks"]
-                    seat_stock[author_seat]["timber"] -= orig_cost["timber"]
-                    seat_coin[author_seat] = round(seat_coin[author_seat] - orig_cost["coin"], 2)
+                # Price & validate the ACCEPTED design FIRST against ALL FOUR balances BEFORE debiting anything!
+                raw_acc_tier = enriched_spec.get("tier", tier_num)
+                accepted_tier = int(raw_acc_tier) if isinstance(raw_acc_tier, int) and not isinstance(raw_acc_tier, bool) else tier_num
+                orig_cost = compute_construction_cost(accepted_tier, adopted=False)
+                adopt_cost_preview = compute_construction_cost(accepted_tier, adopted=True)
+                accepted_need_compute = float(TIER_COMPUTE_COSTS.get(accepted_tier, 0))
+                fee_coin = adopt_cost_preview["royaltyCoin"]
+                fee_comp = round(accepted_need_compute * ADOPTION_COMPUTE_FRACTION, 2)
+
+                can_afford_accepted = (
+                    seat_compute[author_seat] + 1e-9 >= accepted_need_compute
+                    and seat_stock[author_seat].get("bricks", 0) >= orig_cost["bricks"]
+                    and seat_stock[author_seat].get("timber", 0) >= orig_cost["timber"]
+                    and seat_coin[author_seat] + 1e-9 >= orig_cost["coin"]
+                )
+
+                # Validate + certify/register BEFORE debiting a single brick/timber/coin!
+                rec = None
+                if can_afford_accepted and validate_blueprint(enriched_spec, city_score=live_city_score).valid:
                     rec = registry.submit_blueprint(
                         spec=enriched_spec,
                         author_seat=author_seat,
@@ -586,16 +595,19 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                         city_score=live_city_score,
                         construction_cost=orig_cost,
                     )
+                    # Debit EXACT 100% of accepted design's (bricks, timber, coin) ONLY AFTER certification succeeds!
+                    seat_stock[author_seat]["bricks"] -= orig_cost["bricks"]
+                    seat_stock[author_seat]["timber"] -= orig_cost["timber"]
+                    seat_coin[author_seat] = round(seat_coin[author_seat] - orig_cost["coin"], 2)
                 else:
                     next_d = min(days, day + 6)
                     while next_d in bp_schedule and next_d < days:
                         next_d += 1
                     if next_d > day and next_d not in bp_schedule:
                         bp_schedule[next_d] = (author_idx, spec)
-                    rec = None
                 if rec is not None:
-                    highest_tier = max(highest_tier, tier_num)
-                    seat_highest_tier[author_seat] = max(seat_highest_tier[author_seat], tier_num)
+                    highest_tier = max(highest_tier, accepted_tier)
+                    seat_highest_tier[author_seat] = max(seat_highest_tier[author_seat], accepted_tier)
                     towers.append(
                         {
                             "id": f"tw-{len(towers) + 1:02d}",
@@ -606,7 +618,7 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                             "adopted": False,
                             "resourceDiscountPct": 0,
                             "constructionCost": dict(orig_cost),
-                            "tier": tier_num,
+                            "tier": accepted_tier,
                             "builtDay": day,
                             "level": 1,
                             "craftScore": rec.craftScore,
@@ -619,7 +631,7 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                         "id": msg_id,
                         "from": author_seat,
                         "day": day,
-                        "text": f"Originated Tier {tier_num} combination '{rec.spec['name']}' ({rec.totalHeightMeters:.1f}m <= {live_height_cap:.1f}m cap, craft {rec.craftScore}/100).",
+                        "text": f"Originated Tier {accepted_tier} combination '{rec.spec['name']}' ({rec.totalHeightMeters:.1f}m <= {live_height_cap:.1f}m cap, craft {rec.craftScore}/100).",
                         "broadcast": True,
                         "to": [p for p in seats if p != author_seat],
                         "due": day,

@@ -477,3 +477,40 @@ def test_attack_16_omitting_policy_transfer_requested_qty_or_clamped_rejected(
     rep = verify_submission(b, skip_replay=True)
     assert not rep.valid
     assert any("requestedqty" in e.lower() or "clamped" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_17_tampered_landmark_adoption_or_originator_rejected_by_replay(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """Sol P1-2: tampering a single landmark's originatorSeatId OR adopted flag (re-signed, identical score & tower count) MUST FAIL!"""
+    # Sub-attack A: tamper originatorSeatId while keeping adoptionRate, tower count & score 100% identical!
+    b1 = _clone(clean_bundle, tmp_path / "orig_tamper")
+    sub1 = json.loads((b1 / "submission.json").read_text(encoding="utf-8"))
+    days = int(sub1["days"])
+    snap_path1 = b1 / "cache" / "export" / "observer" / "snapshots" / f"day-{days:03d}.json"
+    snap1 = json.loads(snap_path1.read_text(encoding="utf-8"))
+    assert len(snap1["towers"]) > 0
+    orig_seat = snap1["towers"][0]["originatorSeatId"]
+    snap1["towers"][0]["originatorSeatId"] = "S05" if orig_seat != "S05" else "S04"
+    snap_path1.write_text(json.dumps(snap1, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b1)
+    rep1 = verify_submission(b1)
+    assert not rep1.valid
+    assert any("landmark adoption/originator" in e.lower() for e in rep1.errors), rep1.errors
+
+    # Sub-attack B: flip a landmark's adopted boolean AND consistently update submission/summary/ledger adoptionRate!
+    b2 = _clone(clean_bundle, tmp_path / "adopt_tamper")
+    snap_path2 = b2 / "cache" / "export" / "observer" / "snapshots" / f"day-{days:03d}.json"
+    snap2 = json.loads(snap_path2.read_text(encoding="utf-8"))
+    snap2["towers"][0]["adopted"] = not bool(snap2["towers"][0].get("adopted", False))
+    new_rate = round(sum(1 for t in snap2["towers"] if t.get("adopted")) / len(snap2["towers"]), 4)
+    snap_path2.write_text(json.dumps(snap2, separators=(",", ":")) + "\n", encoding="utf-8")
+    for rel in ("submission.json", "cache/export/summary.json", "cache/export/ledger.json"):
+        p = b2 / rel
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc["adoptionRate"] = new_rate
+        p.write_text(json.dumps(doc, indent=2 if rel == "submission.json" else None) + "\n", encoding="utf-8")
+    _resign_submission(b2)
+    rep2 = verify_submission(b2)
+    assert not rep2.valid
+    assert any("landmark adoption/originator" in e.lower() for e in rep2.errors), rep2.errors

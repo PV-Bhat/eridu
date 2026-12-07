@@ -796,6 +796,25 @@ def _extract_bp_identity(rec: dict[str, Any]) -> tuple[str, str]:
     return bp_id, str(rec.get("blueprintHash") or canonical_blueprint_hash(spec))
 
 
+def _extract_landmark_records(towers: Any) -> list[tuple[int, str, str, int, bool, str]]:
+    """Extract canonical sorted landmark tuples (builtDay, seatId, blueprintId, tier, adopted, originatorSeatId)."""
+    records: list[tuple[int, str, str, int, bool, str]] = []
+    if not isinstance(towers, list):
+        return records
+    for t in towers:
+        if not isinstance(t, dict):
+            continue
+        built_day = _safe_int(t.get("builtDay")) or 0
+        seat_id = str(t.get("ownerSeat") or t.get("seatId") or "")
+        bp_id = str(t.get("blueprintId") or "")
+        tier = _safe_int(t.get("tier")) or 0
+        adopted = bool(t.get("adopted", False))
+        originator = str(t.get("originatorSeatId") or t.get("authorSeat") or "")
+        records.append((built_day, seat_id, bp_id, tier, adopted, originator))
+    records.sort()
+    return records
+
+
 def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> VerificationReport:
     bundle_dir = bundle_dir.resolve()
     slug = bundle_dir.name
@@ -1366,6 +1385,32 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
                         errors.append(
                             f"Independent replay certified blueprint set/hash mismatch: "
                             f"bundle={len(bundle_bp_identities)} vs replay={len(rep_bp_ids)}"
+                        )
+
+                    # (c2) Record-level landmark adoption & originator parity + derived adoptionRate
+                    bundle_landmarks = _extract_landmark_records(final_towers_list)
+                    rep_landmarks = _extract_landmark_records(replay.get("towers"))
+                    if bundle_landmarks != rep_landmarks:
+                        diff_detail = f"bundle={len(bundle_landmarks)} vs replay={len(rep_landmarks)}"
+                        for idx_l in range(min(len(bundle_landmarks), len(rep_landmarks))):
+                            if bundle_landmarks[idx_l] != rep_landmarks[idx_l]:
+                                diff_detail = (
+                                    f"first diff at index {idx_l}: bundle={bundle_landmarks[idx_l]} "
+                                    f"vs replay={rep_landmarks[idx_l]}"
+                                )
+                                break
+                        errors.append(
+                            f"Independent replay landmark adoption/originator record mismatch ({diff_detail})"
+                        )
+                    rep_adoption_rate = (
+                        round(sum(1 for r in rep_landmarks if r[4]) / len(rep_landmarks), 4)
+                        if rep_landmarks
+                        else 0.0
+                    )
+                    if abs(report.adoption_rate - rep_adoption_rate) > 1e-4:
+                        errors.append(
+                            f"Independent replay derived adoptionRate mismatch: "
+                            f"bundle={report.adoption_rate}, replay={rep_adoption_rate}"
                         )
 
                     # (d) Mandatory Act II machine_only.json score series replay

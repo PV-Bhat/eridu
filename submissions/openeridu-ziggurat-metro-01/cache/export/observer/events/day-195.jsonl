@@ -1,1 +1,2 @@
-{"eid":"e1093","day":195,"phase":"traders","type":"resource_flow","seat":"S05","data":{"eventKind":"harbor_sale","from":"S05","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
+{"eid":"e1096","day":195,"phase":"traders","type":"resource_flow","seat":"S05","data":{"eventKind":"harbor_sale","from":"S05","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
+{"eid":"e1097","day":195,"phase":"policies","type":"resource_flow","seat":"S05","data":{"eventKind":"license_payment","adoptionKind":"combination_adopted","resourceDiscountPct":15,"from":"S05","to":"S09","good":"coin","qty":1,"cause":"give"}}

@@ -2,8 +2,8 @@
   "contract": 3,
   "run_id": "openeridu-ziggurat-metro-01",
   "seed": "1",
-  "fingerprint": "a352a4a93fd26563",
-  "rules_sha256": "a352a4a93fd26563880f0e9b88300fdc0506180ab9853c1e6628a4bbd4aa04d9",
+  "fingerprint": "197a1490638599ad",
+  "rules_sha256": "197a1490638599adaeea610af9b1e4325e0b4a7d1714ab46b7ef9a859a6f8194",
   "n": 12,
   "days": 200,
   "seats": [
@@ -125,7 +125,7 @@
   "stop_reason": null,
   "committed_days": 200,
   "aborted_tries": [],
-  "score": 869474,
+  "score": 870753,
   "scoreHeightCapMeters": 52.3,
   "compute_surplus": 7165
 }

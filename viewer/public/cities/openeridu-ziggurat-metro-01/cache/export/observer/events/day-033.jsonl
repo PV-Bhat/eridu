@@ -1,7 +1,7 @@
-{"eid":"e201","day":33,"phase":"policies","type":"policy_fired","seat":"S03","data":{"policy":"p_S03_cloth","name":"export_cloth","outcome":"applied"}}
-{"eid":"e202","day":33,"phase":"policies","type":"resource_flow","seat":"S03","cause_eid":"e201","data":{"eventKind":"policy_transfer","from":"S03","to":"S04","good":"cloth","qty":6,"requestedQty":6,"clamped":false,"cause":"give","policy":"p_S03_cloth"}}
-{"eid":"e203","day":33,"phase":"policies","type":"policy_fired","seat":"S07","data":{"policy":"p_S07_bricks","name":"export_bricks","outcome":"applied"}}
-{"eid":"e204","day":33,"phase":"policies","type":"resource_flow","seat":"S07","cause_eid":"e203","data":{"eventKind":"policy_transfer","from":"S07","to":"S08","good":"bricks","qty":11,"requestedQty":11,"clamped":false,"cause":"give","policy":"p_S07_bricks"}}
-{"eid":"e205","day":33,"phase":"traders","type":"resource_flow","seat":"S07","data":{"eventKind":"harbor_sale","from":"S07","to":"harbor","good":"bricks","qty":30,"cause":"sale"}}
-{"eid":"e206","day":33,"phase":"policies","type":"policy_fired","seat":"S11","data":{"policy":"p_S11_cloth","name":"export_cloth","outcome":"applied"}}
-{"eid":"e207","day":33,"phase":"policies","type":"resource_flow","seat":"S11","cause_eid":"e206","data":{"eventKind":"policy_transfer","from":"S11","to":"S00","good":"cloth","qty":6,"requestedQty":6,"clamped":false,"cause":"give","policy":"p_S11_cloth"}}
+{"eid":"e200","day":33,"phase":"policies","type":"policy_fired","seat":"S03","data":{"policy":"p_S03_cloth","name":"export_cloth","outcome":"applied"}}
+{"eid":"e201","day":33,"phase":"policies","type":"resource_flow","seat":"S03","cause_eid":"e200","data":{"eventKind":"policy_transfer","from":"S03","to":"S04","good":"cloth","qty":6,"requestedQty":6,"clamped":false,"cause":"give","policy":"p_S03_cloth"}}
+{"eid":"e202","day":33,"phase":"policies","type":"policy_fired","seat":"S07","data":{"policy":"p_S07_bricks","name":"export_bricks","outcome":"applied"}}
+{"eid":"e203","day":33,"phase":"policies","type":"resource_flow","seat":"S07","cause_eid":"e202","data":{"eventKind":"policy_transfer","from":"S07","to":"S08","good":"bricks","qty":11,"requestedQty":11,"clamped":false,"cause":"give","policy":"p_S07_bricks"}}
+{"eid":"e204","day":33,"phase":"traders","type":"resource_flow","seat":"S07","data":{"eventKind":"harbor_sale","from":"S07","to":"harbor","good":"bricks","qty":24,"cause":"sale"}}
+{"eid":"e205","day":33,"phase":"policies","type":"policy_fired","seat":"S11","data":{"policy":"p_S11_cloth","name":"export_cloth","outcome":"applied"}}
+{"eid":"e206","day":33,"phase":"policies","type":"resource_flow","seat":"S11","cause_eid":"e205","data":{"eventKind":"policy_transfer","from":"S11","to":"S00","good":"cloth","qty":6,"requestedQty":6,"clamped":false,"cause":"give","policy":"p_S11_cloth"}}

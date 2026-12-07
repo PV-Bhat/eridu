@@ -3,4 +3,4 @@
 {"eid":"e336","day":58,"phase":"policies","type":"policy_fired","seat":"S06","data":{"policy":"p_S06_bread","name":"export_bread","outcome":"applied"}}
 {"eid":"e337","day":58,"phase":"policies","type":"resource_flow","seat":"S06","cause_eid":"e336","data":{"eventKind":"policy_transfer","from":"S06","to":"S09","good":"bread","qty":14,"requestedQty":14,"clamped":false,"cause":"give","policy":"p_S06_bread"}}
 {"eid":"e338","day":58,"phase":"traders","type":"resource_flow","seat":"S06","data":{"eventKind":"harbor_sale","from":"S06","to":"harbor","good":"bread","qty":29,"cause":"sale"}}
-{"eid":"e339","day":58,"phase":"messages","type":"message_sent","seat":"S00","data":{"id":"m-bp-58-S00","broadcast":true,"text":"Originated Tier 4 combination 'Ember Bastion Keep' (28.6m <= 29.7m cap, craft 86/100)."}}
+{"eid":"e339","day":58,"phase":"messages","type":"message_sent","seat":"S00","data":{"id":"m-bp-58-S00","broadcast":true,"text":"Originated Tier 4 combination 'Ember Bastion Keep' (28.6m <= 29.6m cap, craft 86/100)."}}

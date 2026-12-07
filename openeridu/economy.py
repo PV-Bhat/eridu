@@ -35,17 +35,17 @@ ADOPTION_COMPUTE_FRACTION: float = 0.25
 ADOPTION_ROYALTY_COIN_FRACTION: float = 0.05
 
 TIER_CONSTRUCTION_COSTS: dict[int, dict[str, int]] = {
-    1: {"bricks": 4, "timber": 4, "coin": 10},
-    2: {"bricks": 8, "timber": 8, "coin": 16},
-    3: {"bricks": 12, "timber": 12, "coin": 20},
-    4: {"bricks": 24, "timber": 24, "coin": 40},
-    5: {"bricks": 40, "timber": 40, "coin": 70},
-    6: {"bricks": 60, "timber": 60, "coin": 110},
+    1: {"bricks": 20, "timber": 20, "coin": 20},
+    2: {"bricks": 20, "timber": 20, "coin": 20},
+    3: {"bricks": 20, "timber": 20, "coin": 20},
+    4: {"bricks": 20, "timber": 20, "coin": 40},
+    5: {"bricks": 40, "timber": 40, "coin": 80},
+    6: {"bricks": 60, "timber": 60, "coin": 120},
 }
 
 
 def compute_construction_cost(tier: int, *, adopted: bool = False) -> dict[str, int]:
-    """Return exact (bricks, timber, coin, royaltyCoin, treasuryCoin, discountPct) for originating or adopting a tier."""
+    """Return exact zero-rounding (bricks, timber, coin, royaltyCoin, treasuryCoin, discountPct) for originating or adopting a tier."""
     t_clamped = max(1, min(6, int(tier)))
     base = TIER_CONSTRUCTION_COSTS[t_clamped]
     if not adopted:
@@ -57,11 +57,11 @@ def compute_construction_cost(tier: int, *, adopted: bool = False) -> dict[str, 
             "treasuryCoin": int(base["coin"]),
             "discountPct": 0,
         }
-    mult = 1.0 - ADOPTION_RESOURCE_DISCOUNT
-    disc_bricks = int(round(base["bricks"] * mult))
-    disc_timber = int(round(base["timber"] * mult))
-    disc_coin = int(round(base["coin"] * mult))
-    royalty_coin = max(1, min(disc_coin, int(round(base["coin"] * ADOPTION_ROYALTY_COIN_FRACTION))))
+    # Every tier base value is an exact multiple of 20 -> 85% and 5% are 100% exact integers with zero rounding error!
+    disc_bricks = (int(base["bricks"]) * 85) // 100
+    disc_timber = (int(base["timber"]) * 85) // 100
+    disc_coin = (int(base["coin"]) * 85) // 100
+    royalty_coin = (int(base["coin"]) * 5) // 100
     treasury_coin = disc_coin - royalty_coin
     return {
         "bricks": disc_bricks,

@@ -8004,20 +8004,27 @@ function BuildingInspectorCard({
 
       <div class="obs-bldg-body">
         {/* Owner District Row (Agent Buildings) */}
-        {ownerAgent && (
-          <div class="obs-bldg-owner">
-            <div class="obs-bldg-owner-left">
-              <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
-                <i class="obs-swatch sm" style={`background:#${ownerAgent.colorHex.toString(16).padStart(6, "0")}`} />
-                {ownerAgent.displayName}
-              </button>
-              <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
+        {ownerAgent && (() => {
+          const ownerIdent = getAgentColorIdentity(ownerAgent.seat, ownerAgent.index);
+          const ownerLabel =
+            ownerIdent.nickname && ownerIdent.nickname !== ownerAgent.displayName
+              ? `${ownerIdent.nickname} (${ownerAgent.displayName})`
+              : ownerAgent.displayName;
+          return (
+            <div class="obs-bldg-owner">
+              <div class="obs-bldg-owner-left">
+                <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
+                  <i class="obs-swatch sm" style={`background:${ownerIdent.baseHex}`} />
+                  {ownerLabel}
+                </button>
+                <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
+              </div>
+              <span class={`obs-awake-pill${ownerAgent.awake ? " awake" : " asleep"}`}>
+                {ownerAgent.awake ? "Awake" : "Asleep"}
+              </span>
             </div>
-            <span class={`obs-awake-pill${ownerAgent.awake ? " awake" : " asleep"}`}>
-              {ownerAgent.awake ? "Awake" : "Asleep"}
-            </span>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Real Eridu Telemetry by Building Kind */}
         {building.kind === "role" && (
@@ -8230,7 +8237,7 @@ function BuildingInspectorCard({
               </div>
               <div class="obs-bldg-kpis cols-3">
                 <div><small>Multiplier</small><b>×{(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}</b></div>
-                <div><small>Compute</small><b>{bp ? formatCompact(bp.computeSpent) : "—"}</b></div>
+                <div><small>Compute</small><b>{bp ? (bp.computeSpent === 0 ? "0 (T1–T3 free)" : formatCompact(bp.computeSpent)) : "—"}</b></div>
                 <div><small>Adopted · Day</small><b>{adoptionCount} · D{tw?.builtDay ?? bp?.designedDay ?? frame.day}</b></div>
               </div>
               {mod && (modStyle || modBase || modRoof) && (

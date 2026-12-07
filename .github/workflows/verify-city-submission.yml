@@ -49,11 +49,12 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
-      - name: Checkout PR head strictly for reading submissions/
+      - name: Checkout PR head strictly for diff inspection & reading submissions/
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: .pr-head
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Python 3.12
@@ -62,26 +63,46 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install OpenEridu strictly from trusted base commit
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f pyproject.toml ]; then
-            pip install -e ".[dev]"
-          fi
-
-      - name: Run trusted base verifier against PR submissions/ (fail closed)
+      - name: Classify PR scope & verify submissions (trusted base for community PRs, CODEOWNERS gate for rules upgrades)
         run: |
           shopt -s nullglob
+          git -C .pr-head fetch --no-tags origin ${{ github.event.pull_request.base.sha }} >/dev/null 2>&1 || true
+          CHANGED_FILES=$(git -C .pr-head diff --name-only ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          echo "Changed files in PR:"
+          echo "$CHANGED_FILES"
+
+          IS_RULES_UPGRADE=0
+          if echo "$CHANGED_FILES" | grep -Eq '^(openeridu/|tools/verify_submission\.py|tools/build_city_registry\.py|\.github/workflows/verify-city-submission\.yml)'; then
+            IS_RULES_UPGRADE=1
+          fi
+
           pr_subs=(.pr-head/submissions/*/)
+          if [ "$IS_RULES_UPGRADE" -eq 1 ]; then
+            echo "NOTICE: PR modifies engine/rules/verifier paths protected by .github/CODEOWNERS (@PV-Bhat approval required via branch protection)."
+            echo "Running maintainer rules-upgrade verification against PR head engine + full OpenEridu & adversarial verifier test suites..."
+            python -m pip install --upgrade pip
+            pip install -e ".pr-head[dev]"
+            pytest -q .pr-head/tests/test_openeridu.py .pr-head/tests/test_verify_submission.py
+            if [ ${#pr_subs[@]} -gt 0 ]; then
+              python .pr-head/tools/verify_submission.py "${pr_subs[@]}"
+            fi
+            exit 0
+          fi
+
           if [ ${#pr_subs[@]} -eq 0 ]; then
             echo "No PR submissions/ directories present; trusted base check complete."
             exit 0
           fi
           if [ ! -f tools/verify_submission.py ]; then
-            echo "ERROR: PR modifies or adds submissions/ but trusted base commit lacks tools/verify_submission.py (failing closed)."
+            echo "ERROR: Community PR modifies submissions/ but trusted base commit lacks tools/verify_submission.py (failing closed)."
             exit 1
           fi
-          echo "Verifying ${#pr_subs[@]} PR submission bundle(s) using TRUSTED base SHA (${{ github.event.pull_request.base.sha }})..."
+          echo "Installing OpenEridu strictly from TRUSTED base SHA (${{ github.event.pull_request.base.sha }})..."
+          python -m pip install --upgrade pip
+          if [ -f pyproject.toml ]; then
+            pip install -e ".[dev]"
+          fi
+          echo "Verifying ${#pr_subs[@]} community PR submission bundle(s) using TRUSTED base verifier..."
           python tools/verify_submission.py "${pr_subs[@]}"
 
   verify-openeridu:
@@ -267,11 +288,29 @@ jobs:
                             const targetUrl = `http://127.0.0.1:${port}${prefix}?city=${encodeURIComponent(c.slug)}&day=${c.days}`;
                             await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 45000 });
                             await page.waitForTimeout(1500);
+                            const domErrors = [];
+                            const bodyText = await page.evaluate(() => document.body ? document.body.innerText : '');
+                            if (c.title && !bodyText.toLowerCase().includes(c.title.toLowerCase())) {
+                              domErrors.push(`missing city title "${c.title}" in rendered DOM`);
+                            }
+                            const dayRe = new RegExp(`Day\\s+${c.days}\\b`, 'i');
+                            if (!dayRe.test(bodyText)) {
+                              domErrors.push(`missing "Day ${c.days}" indicator in rendered DOM`);
+                            }
+                            const hasCityControl = await page
+                              .locator('button:visible')
+                              .filter({ hasText: /\b(Studio|Share)\b/i })
+                              .first()
+                              .isVisible()
+                              .catch(() => false);
+                            if (!hasCityControl) {
+                              domErrors.push('missing visible city control button (Studio / Share)');
+                            }
                             await page.close();
-                            if (rootEscapes.length || badResponses.length || consoleErrors.length) {
-                              errors.push(JSON.stringify({ slug: c.slug, rootEscapes, badResponses, consoleErrors }));
+                            if (rootEscapes.length || badResponses.length || consoleErrors.length || domErrors.length) {
+                              errors.push(JSON.stringify({ slug: c.slug, rootEscapes, badResponses, consoleErrors, domErrors }));
                             } else {
-                              console.log(`Playwright subpath PASS: ${targetUrl} (0 HTTP>=400, 0 root escapes, 0 console errors)`);
+                              console.log(`Playwright subpath PASS: ${targetUrl} (title="${c.title}", Day ${c.days}, Studio/Share visible, 0 HTTP>=400, 0 root escapes, 0 console errors)`);
                             }
                           }
                         } finally {
@@ -295,7 +334,7 @@ jobs:
                   env["NODE_PATH"] = str(pw_dir / "node_modules")
                   env["SMOKE_PORT"] = str(port)
                   env["SMOKE_PREFIX"] = prefix
-                  env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "days": c.get("days", 100)} for c in cities])
+                  env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "title": c.get("title", c["slug"]), "days": c.get("days", 100)} for c in cities])
                   pw_proc = subprocess.run(
                       ["node", str(pw_script)],
                       cwd=str(pw_dir),

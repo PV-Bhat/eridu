@@ -108,15 +108,24 @@ CUSTOM_MOD_REGISTRY: dict[str, dict[str, Any]] = {
 }
 
 
-def resolve_custom_mod_specs(custom_mods: list[str] | tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+def resolve_custom_mod_specs(
+    custom_mods: list[str] | tuple[str, ...] = (),
+    *,
+    strict: bool = True,
+) -> dict[str, dict[str, Any]]:
     """Resolve declared custom mod IDs strictly against CUSTOM_MOD_REGISTRY (zero substring sniffing)."""
     resolved: dict[str, dict[str, Any]] = {}
     for raw_id in custom_mods:
         mod_id = str(raw_id).strip()
         if not mod_id:
             continue
-        spec = CUSTOM_MOD_REGISTRY.get(mod_id, NEUTRAL_CUSTOM_MOD_SPEC)
-        resolved[mod_id] = dict(spec)
+        if mod_id not in CUSTOM_MOD_REGISTRY:
+            if strict:
+                allowed = ", ".join(sorted(CUSTOM_MOD_REGISTRY.keys()))
+                raise ValueError(f"Unknown custom mod '{mod_id}'. Allowed registry mods: {allowed}.")
+            resolved[mod_id] = dict(NEUTRAL_CUSTOM_MOD_SPEC)
+        else:
+            resolved[mod_id] = dict(CUSTOM_MOD_REGISTRY[mod_id])
     return resolved
 
 

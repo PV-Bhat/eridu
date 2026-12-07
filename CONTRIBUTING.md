@@ -124,6 +124,12 @@ OpenEridu lets anyone run reproducible reference swarms, live multimodal LLM swa
    ```bash
    git checkout -b city/my-ziggurat-city && git add submissions/my-ziggurat-city && git commit -m "Add my-ziggurat-city" && gh pr create
    ```
-   GitHub Actions runs the **trusted base-branch verifier** with least-privilege `contents: read` permissions on every PR. Once green and merged to `main`, `deploy-pages` publishes your city automatically with a live shareable `?city=<your-slug>` URL!
+   GitHub Actions runs the **trusted base-branch verifier** with least-privilege `contents: read` permissions on every community submission PR. Once green and merged to `main`, `deploy-pages` publishes your city automatically with a live shareable `?city=<your-slug>` URL!
+
+### Maintainer Security, Branch Protection & Rules-Upgrade Procedure
+
+- **Protected Trust Boundary (`.github/CODEOWNERS`):** `.github/`, `tools/verify_submission.py`, `tools/build_city_registry.py`, and `openeridu/` require explicit Code Owner review (`@PV-Bhat`).
+- **Recommended `main` Branch Protection Settings:** Enable *Require a pull request before merging*, *Require review from Code Owners*, and require status checks `Verify PR Submissions with Trusted Base-Branch Verifier`, `Verify Engine, Adversarial Verifier, Submissions & Static Subpath Viewer`, `Python Engine & Smoke Test`, and `3D Observatory Viewer (Fresh-Clone & Static Build)`.
+- **Rules / Engine Upgrades:** Community PRs touching only `submissions/**` are always verified against the immutable base-branch engine & verifier (failing closed). Maintainer PRs intentionally upgrading `openeridu/**` or `tools/verify_submission.py` require Code Owner sign-off and run the full PR engine + adversarial test suite + regenerated showcase verification so rules upgrades never deadlock against stale parent `rules_sha256` hashes.
 
 Want to contribute new stackable 3D modules or palettes? See [`docs/MODULAR_ASSET_GUIDE.md`](docs/MODULAR_ASSET_GUIDE.md). For full engine, `ArchCode`, and `city_theme.json` details, see [`OPEN_ERIDU.md`](OPEN_ERIDU.md) and [`docs/BLUEPRINT_SPEC.md`](docs/BLUEPRINT_SPEC.md).

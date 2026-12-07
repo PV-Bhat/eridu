@@ -879,8 +879,8 @@ export function BlueprintStudioModal({
               <p>
                 {isLiveCityBlueprints ? (
                   <>
-                    <b>{frame.blueprints!.length}</b> modular combinations ·{" "}
-                    <b>{standingTowersToday}</b> landmarks standing on Day {frame.day} · Score height cap{" "}
+                    <b>{frame.blueprints!.length}</b> {frame.blueprints!.length === 1 ? "modular combination" : "modular combinations"} ·{" "}
+                    <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} standing on Day {frame.day} · Score height cap{" "}
                     <b>{fmtHeight(maxHeightForCityScore(frame.score))}</b>
                   </>
                 ) : (
@@ -976,8 +976,13 @@ export function BlueprintStudioModal({
                           <span class={`oe-tier-pill${rec.spec.tier >= 6 ? " t6" : ""}`}>T{rec.spec.tier}</span>
                         </div>
                         <div class="oe-bp-item-meta">
-                          <span>Originated by {formatSeatLabel(origSeat, rec.authorNickname)}</span>
-                          <span>{fmtHeight(rec.totalHeightMeters)}{adopters > 0 ? ` · ${adopters} adopted` : ""}</span>
+                          <span class="oe-bp-orig" title={`Originated by ${formatSeatLabel(origSeat, rec.authorNickname)}`}>
+                            Originated by {formatSeatLabel(origSeat, rec.authorNickname)}
+                          </span>
+                          <span class="oe-bp-meta-right">
+                            <span class="oe-bp-ht">{fmtHeight(rec.totalHeightMeters)}</span>
+                            {adopters > 0 && <span class="oe-bp-adopt-pill">{adopters} adopted</span>}
+                          </span>
                         </div>
                       </button>
                     );
@@ -1120,7 +1125,7 @@ export function BlueprintStudioModal({
                     </div>
                     <div class="oe-prov-row">
                       <span>Design Compute</span>
-                      <b>{activeRecord.computeSpent} compute</b>
+                      <b>{activeRecord.computeSpent === 0 ? "0 (T1–T3 free)" : `${activeRecord.computeSpent} compute`}</b>
                     </div>
                     <div class="oe-prov-row">
                       <span>Peer Adoption Benefit</span>

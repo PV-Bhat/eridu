@@ -3041,6 +3041,18 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
 }
 
 /**
+ * SOL P1-3: Replay-verified root `blueprints.json` catalog is AUTHORITATIVE over snapshot copies
+ * (snapshot blueprints are used ONLY as fallback when root catalog is empty).
+ */
+export function resolveAuthoritativeBlueprints(
+  catalogBlueprints: readonly BlueprintRecord[] | undefined,
+  snapshotBlueprints: readonly BlueprintRecord[] | undefined,
+): readonly BlueprintRecord[] {
+  if (catalogBlueprints && catalogBlueprints.length > 0) return catalogBlueprints;
+  return snapshotBlueprints ?? [];
+}
+
+/**
  * Strictly day-scope blueprint origination, cultural adoption & built counts to the landmarks
  * actually standing on `day` (SOL P1-2: historical days NEVER display future end-of-run adoptions!).
  */
@@ -3192,13 +3204,13 @@ async function loadCommunityDayInternal(
     frame.afterlifeResult = afterlifeRes;
     if (afterlifeRes.series) frame.afterlife = afterlifeRes.series;
 
-    // Sol P0-3 / P1-2: strictly day-scope blueprints, towers, adoptions & built counts to `<= day` (NEVER leak future adoptions on Day 30!).
+    // Sol P0-3 / P1-2 / P1-3: root replay-verified `bundle.blueprints` catalog is AUTHORITATIVE over snapshot copies,
+    // strictly day-scoped to landmarks standing on `<= day` (NEVER leak future adoptions or tampered snapshot originators!).
     if (frame.towers) {
       frame.towers = frame.towers.filter((t) => typeof t.builtDay !== "number" || t.builtDay <= day);
     }
-    const sourceBlueprints =
-      frame.blueprints && frame.blueprints.length > 0 ? frame.blueprints : bundle.blueprints;
-    frame.blueprints = scopeBlueprintsToDay(sourceBlueprints, frame.towers, day);
+    const authoritativeCatalog = resolveAuthoritativeBlueprints(bundle.blueprints, frame.blueprints);
+    frame.blueprints = scopeBlueprintsToDay(authoritativeCatalog, frame.towers, day);
     frame.cityTheme = frame.cityTheme ?? bundle.cityTheme;
     frame.submission = frame.submission ?? bundle.submission;
     if (frame.highestArchitecturalTier === undefined) {

@@ -708,7 +708,7 @@ def test_score_gated_height_ceiling_and_texture_hints():
     assert "glazed_tile" in ALLOWED_TEXTURE_HINTS
 
 
-def test_modular_catalog_30_modules_5key_golden_fixture_and_adoption_discount():
+def test_modular_catalog_30_modules_5key_golden_fixture_and_adoption_discount(monkeypatch):
     assert len(MODULAR_PALETTES) == 8
     assert len(MODULAR_MODULES) == 32  # 6 podium + 10 body + 6 setback + 6 crown + 4 wings (incl. none)
 
@@ -823,13 +823,52 @@ def test_modular_catalog_30_modules_5key_golden_fixture_and_adoption_discount():
     assert resolved_known["obsidian-guild-tax-0.8x"]["growthFactor"] == 1.08
     assert resolved_known["obsidian-guild-tax-0.8x"]["act2UpkeepFactor"] == 1.45
     assert resolved_known["tall-spire-setback-curve"]["towerValueFactor"] == 1.15
-    # Unknown mod ID containing "tax" and "spire" MUST resolve strictly to neutral 1.0x (zero substring triggers!)
-    resolved_unknown = resolve_custom_mod_specs(["custom-tax-spire-experiment"])
+    # Unknown mod ID containing "tax" and "spire" MUST be rejected in strict mode (and resolve neutral 1.0x only with strict=False)
+    with pytest.raises(ValueError, match="Unknown custom mod"):
+        resolve_custom_mod_specs(["custom-tax-spire-experiment"])
+    with pytest.raises(ValueError, match="Unknown custom mod"):
+        compute_rules_sha256(["custom-tax-spire-experiment"])
+    resolved_unknown = resolve_custom_mod_specs(["custom-tax-spire-experiment"], strict=False)
     assert resolved_unknown["custom-tax-spire-experiment"]["growthFactor"] == 1.0
     assert resolved_unknown["custom-tax-spire-experiment"]["towerValueFactor"] == 1.0
     assert resolved_unknown["custom-tax-spire-experiment"]["act2UpkeepFactor"] == 1.0
     assert compute_rules_sha256(["obsidian-guild-tax-0.8x"]) != CANONICAL_RULES_SHA256
     assert compute_rules_sha256([]) == CANONICAL_RULES_SHA256
+
+    # Positive accepted-design peer-funding proof: when an author genuinely lacks compute for a valid T4 design,
+    # funding commits transactionally with exact donorDelta/recipientDelta & certified blueprintId, conserving compute!
+    import openeridu.sim as _sim_mod
+
+    with monkeypatch.context() as mp:
+        # Each seat starts with 10 compute + 0.25/day -> by Day 60 S00 has 25 compute (< 35 needed for T4!),
+        # while 9 peers hold ~17 available compute each -> valid T4 certification MUST commit peer_funding!
+        mp.setattr(_sim_mod, "INITIAL_COMPUTE_PER_SEAT", 10.0)
+        mp.setattr(_sim_mod, "DAILY_STIPEND_AWAKE", 0.25)
+        mp.setattr(_sim_mod, "DAILY_STIPEND_ASLEEP", 0.25)
+        r_pos_peer = run_open_eridu_simulation(
+            SimulationConfig(
+                slug="positive-peer-funding-check",
+                title="Positive Peer Funding Check",
+                agents=10,
+                days=90,
+                seed=4,
+            )
+        )
+    pf_events = [ev for ev in r_pos_peer["ledger_events"] if ev.get("kind") == "peer_funding"]
+    certified_ids = {bp["spec"]["id"] for bp in r_pos_peer["blueprints"]}
+    assert len(pf_events) >= 1, "Expected at least one positive peer_funding transfer on valid T4 build"
+    for pfe in pf_events:
+        assert pfe["fromSeat"] != pfe["toSeat"]
+        assert pfe["amount"] > 0
+        assert pfe["donorDelta"] == pytest.approx(-pfe["amount"], abs=1e-4)
+        assert pfe["recipientDelta"] == pytest.approx(pfe["amount"], abs=1e-4)
+        assert pfe["blueprintId"] in certified_ids
+    # Strictly zero-sum compute conservation with peer funding!
+    assert (
+        r_pos_peer["initial_compute_total"]
+        + r_pos_peer["compute_stipend_total"]
+        - r_pos_peer["compute_burned"]
+    ) == pytest.approx(r_pos_peer["compute_remaining"], abs=0.05)
 
     # Atomic peer compute funding: rejected LLM design NEVER debits any peer donor's compute!
     # Schedule reaches T4 on Day 40; mock LLM returns a valid T4 on first call (consuming S00's compute),

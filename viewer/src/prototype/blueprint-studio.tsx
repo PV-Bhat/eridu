@@ -880,7 +880,7 @@ export function BlueprintStudioModal({
                 {isLiveCityBlueprints ? (
                   <>
                     <b>{frame.blueprints!.length}</b> {frame.blueprints!.length === 1 ? "modular combination" : "modular combinations"} ·{" "}
-                    <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} standing on Day {frame.day} · Score height cap{" "}
+                    <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} standing on Day {frame.day} · Current city cap{" "}
                     <b>{fmtHeight(maxHeightForCityScore(frame.score))}</b>
                   </>
                 ) : (
@@ -1016,7 +1016,7 @@ export function BlueprintStudioModal({
                   <div class="oe-stage-title-pill">
                     <h3>{activeRecord.spec.name}</h3>
                     <small>
-                      Tier {activeRecord.spec.tier} · {fmtHeight(activeRecord.totalHeightMeters)} (cap {fmtHeight(activeScoreCap)}) ·{" "}
+                      Tier {activeRecord.spec.tier} · {fmtHeight(activeRecord.totalHeightMeters)} (cap at cert. {fmtHeight(activeScoreCap)}) ·{" "}
                       {activeModular
                         ? `${normalizeModularStack(activeModular).floors.length} floors · ${MODULAR_PALETTES_BY_ID.get(normalizeModularStack(activeModular).style)?.name ?? humanize(normalizeModularStack(activeModular).style)}`
                         : humanize(activeRecord.spec.plan)}
@@ -1120,7 +1120,7 @@ export function BlueprintStudioModal({
                       <b>Day {activeRecord.designedDay}</b>
                     </div>
                     <div class="oe-prov-row">
-                      <span>Height / Score Cap</span>
+                      <span>Height / Cap at Cert.</span>
                       <b>{fmtHeight(activeRecord.totalHeightMeters)} / {fmtHeight(activeScoreCap)}</b>
                     </div>
                     <div class="oe-prov-row">

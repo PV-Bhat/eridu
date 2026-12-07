@@ -541,32 +541,40 @@ def _verify_compute_ledger(
     total_bp_compute: int,
     final_snapshot_compute_sum: float | None,
     errors: list[str],
+    *,
+    has_ledger_file: bool = False,
 ) -> None:
     """Strictly verify ALL 6 required conservation fields, zero-sum adoption/licensing, and real burn."""
     seat_set = set(seats)
-    source = ledger_doc if ledger_doc else summary_doc
-    src_name = "cache/export/ledger.json" if ledger_doc else "cache/export/summary.json"
+    use_ledger = has_ledger_file or bool(ledger_doc)
+    source = ledger_doc if use_ledger else summary_doc
+    src_name = "cache/export/ledger.json" if use_ledger else "cache/export/summary.json"
+
+    if has_ledger_file and not isinstance(ledger_doc, dict):
+        errors.append("cache/export/ledger.json: present ledger file must be a JSON object")
+        return
 
     # Require ALL 6 conservation fields unconditionally (never skip when omitted!)
     for req_field in REQUIRED_LEDGER_FIELDS:
         val = source.get(req_field)
         if not _is_finite(val) or float(val) < 0:
             errors.append(f"{src_name}: missing or invalid required conservation field {req_field!r} (got {val!r})")
-        if ledger_doc and summary_doc and req_field in summary_doc:
+        if use_ledger and summary_doc and req_field in summary_doc:
             sval = summary_doc.get(req_field)
             if not _is_finite(sval) or abs(float(sval) - float(val or 0.0)) > 1e-3:
                 errors.append(
                     f"Ledger parity mismatch on {req_field}: ledger.json={val!r} != summary.json={sval!r}"
                 )
 
-    ledger_events = source.get("events") if "events" in source else summary_doc.get("ledgerEvents")
+    # SOL R8 P2-1: when cache/export/ledger.json is present on disk, NEVER silently fall back to summary.json!
+    ledger_events = ledger_doc.get("events") if use_ledger else summary_doc.get("ledgerEvents")
     if ledger_events is None:
         errors.append(f"{src_name}: missing required ledger events array for compute conservation audit")
         return
     if not isinstance(ledger_events, list):
         errors.append(f"{src_name}: ledger events must be a list")
         return
-    if ledger_doc and isinstance(summary_doc, dict) and "ledgerEvents" in summary_doc:
+    if use_ledger and isinstance(summary_doc, dict) and "ledgerEvents" in summary_doc:
         sum_ev = summary_doc.get("ledgerEvents")
         if not isinstance(sum_ev, list):
             errors.append("cache/export/summary.json: ledgerEvents must be a list")
@@ -892,8 +900,10 @@ def _extract_blueprint_attributions(
         spec = rec["spec"]
         bp_id = str(spec.get("id") or "")
         originator = str(rec.get("originatorSeatId") or rec.get("authorSeat") or "")
-        designed_day = _safe_int(rec.get("designedDay"))
-        if designed_day is None:
+        raw_designed_day = rec.get("designedDay")
+        if isinstance(raw_designed_day, int) and not isinstance(raw_designed_day, bool):
+            designed_day = raw_designed_day
+        else:
             designed_day = -1
         adopted_raw = rec.get("adoptedBySeats")
         adopted_by = tuple(sorted(str(s) for s in adopted_raw)) if isinstance(adopted_raw, list) else ()
@@ -1057,11 +1067,14 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
             errors.append("summary.json must contain a non-empty list of daily summary rows")
 
     ledger_path = bundle_dir / "cache" / "export" / "ledger.json"
+    has_ledger_file = ledger_path.is_file()
     ledger_doc: dict[str, Any] = {}
-    if ledger_path.is_file():
+    if has_ledger_file:
         loaded_led = _load_json(ledger_path, errors, "cache/export/ledger.json")
         if isinstance(loaded_led, dict):
             ledger_doc = loaded_led
+        elif loaded_led is not None:
+            errors.append("cache/export/ledger.json must be a JSON object")
 
     mode_val = str(sub.get("mode") or summary_doc.get("mode") or "reference").strip()
     if mode_val not in ("reference", "llm"):
@@ -1240,6 +1253,15 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
 
         tier = _safe_int(spec.get("tier")) or 1
         highest_tier = max(highest_tier, tier)
+        # SOL R8 P1-3: Require strict JSON integer designedDay (matching JS numeric cutoff — never coerce strings!)
+        if "designedDay" in rec:
+            raw_dd = rec.get("designedDay")
+            if not isinstance(raw_dd, int) or isinstance(raw_dd, bool) or raw_dd < 1 or raw_dd > days_count:
+                errors.append(
+                    f"{label}: designedDay must be a JSON integer in [1, {days_count}] (got {raw_dd!r})"
+                )
+        elif report.verified_status.startswith("verified_"):
+            errors.append(f"{label}: missing required integer designedDay on {report.verified_status} submission")
         req_compute = TIER_COMPUTE_COSTS.get(tier, vres.compute_cost)
         spent = rec.get("computeSpent")
         if not _is_finite(spent) or float(spent) < req_compute:
@@ -1428,6 +1450,7 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
         total_bp_compute,
         final_snapshot_compute_sum,
         errors,
+        has_ledger_file=has_ledger_file,
     )
 
     # 8. Event-log policy<->transfer parity, clamped qty, and eventKind separation

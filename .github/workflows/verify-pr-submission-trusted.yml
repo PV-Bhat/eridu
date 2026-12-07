@@ -1,0 +1,100 @@
+name: Verify PR Submissions (Immutable Main Trust Boundary)
+
+# Security model: `pull_request_target` ALWAYS executes this workflow YAML from the default branch
+# (`main`), NEVER from an untrusted PR head or fork merge commit.
+# Strict safety invariants enforced below:
+#   1. Least-privilege permissions: `contents: read` ONLY (zero write scopes, zero secrets).
+#   2. Executable code (Python package, verifier, tests) is checked out & installed STRICTLY from
+#      trusted `github.event.pull_request.base.sha` (NEVER from PR head!).
+#   3. PR head files are fetched into `.pr-data/` strictly as inert data for `git diff` inspection
+#      and `submissions/` bundle verification — NEVER installed, imported, or executed!
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pr-immutable-main:
+    name: Verify PR Submissions (Immutable Main Trust Boundary)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted base commit (executable verifier & engine)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Fetch PR head strictly as inert data into .pr-data/ (NEVER executed)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: .pr-data
+          fetch-depth: 0
+          submodules: false
+          lfs: false
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Enforce immutable main trust boundary & verify community submissions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_ASSOC: ${{ github.event.pull_request.author_association }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          git -C .pr-data fetch --no-tags origin "$BASE_SHA" >/dev/null 2>&1 || true
+          # Pin strictly to the exact triggering HEAD_SHA to eliminate any TOCTOU push race
+          git -C .pr-data checkout --detach "$HEAD_SHA" >/dev/null 2>&1
+          CHANGED_FILES=$(git -C .pr-data diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          echo "Changed files in PR (3-dot merge-base diff):"
+          echo "$CHANGED_FILES"
+
+          TOUCHES_PROTECTED=0
+          if echo "$CHANGED_FILES" | grep -Eq '^(openeridu/|tools/verify_submission\.py|tools/build_city_registry\.py|\.github/workflows/|\.github/CODEOWNERS|pyproject\.toml)'; then
+            TOUCHES_PROTECTED=1
+          fi
+
+          if [ "$TOUCHES_PROTECTED" -eq 1 ]; then
+            case "$AUTHOR_ASSOC" in
+              OWNER|MEMBER|COLLABORATOR)
+                echo "NOTICE: Maintainer ($AUTHOR_ASSOC) PR modifies protected engine/verifier/workflow files."
+                echo "Never executing PR head code inside pull_request_target; maintainer rules upgrades are verified by verify-openeridu + CODEOWNERS review."
+                exit 0
+                ;;
+              *)
+                echo "ERROR: External PR (author_association=$AUTHOR_ASSOC) modifies protected engine/verifier/workflow files — failing closed from immutable main workflow!"
+                exit 1
+                ;;
+            esac
+          fi
+
+          # Identify submission bundles added or modified by this PR
+          pr_subs=(.pr-data/submissions/*/)
+          if [ ${#pr_subs[@]} -eq 0 ]; then
+            echo "No submissions/ directories present in PR; immutable main check complete."
+            exit 0
+          fi
+          if [ ! -f tools/verify_submission.py ]; then
+            echo "ERROR: Trusted base commit lacks tools/verify_submission.py (failing closed)."
+            exit 1
+          fi
+
+          echo "Installing OpenEridu strictly from TRUSTED base SHA ($BASE_SHA)..."
+          python -m pip install --upgrade pip
+          if [ -f pyproject.toml ]; then
+            pip install -e ".[dev]"
+          fi
+
+          echo "Verifying ${#pr_subs[@]} PR submission bundle(s) strictly as inert data using TRUSTED main verifier..."
+          python tools/verify_submission.py "${pr_subs[@]}"

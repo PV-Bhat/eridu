@@ -236,15 +236,25 @@ jobs:
                   if not cities:
                       raise SystemExit("ERROR: cities/registry.json returned zero cities")
 
-                  # Check EVERY city in registry: manifest, blueprints, optional machine_only, AND EVERY preview PNG!
+                  # Check EVERY city in registry: manifest (primary or observer fallback), blueprints, optional machine_only, AND EVERY preview PNG!
                   checked_previews = 0
                   for city in cities:
                       slug = city["slug"]
-                      assert_200(f"{prefix}cities/{slug}/cache/export/manifest.json")
-                      has_afterlife = bool(
-                          city.get("hasAfterlife")
-                          or city.get("afterlifeTargetDay")
-                          or str(city.get("verifiedStatus") or "").startswith("verified_")
+                      manifest_rel = str(city.get("manifestPath") or "").lstrip("/")
+                      if manifest_rel:
+                          assert_200(f"{prefix}cities/{slug}/{manifest_rel}")
+                      else:
+                          try:
+                              assert_200(f"{prefix}cities/{slug}/cache/export/manifest.json")
+                          except Exception:
+                              assert_200(f"{prefix}cities/{slug}/cache/export/observer/run_manifest.json")
+                      has_afterlife = (
+                          bool(city["hasAfterlife"])
+                          if "hasAfterlife" in city
+                          else bool(
+                              city.get("afterlifeTargetDay")
+                              or str(city.get("verifiedStatus") or "").startswith("verified_")
+                          )
                       )
                       if has_afterlife:
                           assert_200(f"{prefix}cities/{slug}/cache/machine_only.json")
@@ -267,6 +277,67 @@ jobs:
                       f"HTTP asset subpath check PASS under {prefix}: {len(cities)} cities, "
                       f"{checked_previews} preview PNGs, all 3 skyboxes HTTP 200."
                   )
+
+                  # 3b. Exercise a synthetic optional self_reported bundle shape (observer-only manifest/summary,
+                  #     empty blueprints.json, no city_theme.json, no machine_only.json) end-to-end in Chromium!
+                  opt_slug = "ci-optional-self-reported-smoke"
+                  opt_title = "CI Optional Self-Reported City"
+                  # Replace symlink with a shallow copy of top-level dist entries so we never mutate dist/
+                  (mount_root / repo).unlink()
+                  staged = mount_root / repo
+                  staged.mkdir(parents=True, exist_ok=True)
+                  for child in dist.iterdir():
+                      if child.name == "cities":
+                          continue
+                      os.symlink(child, staged / child.name, target_is_directory=child.is_dir())
+                  staged_cities = staged / "cities"
+                  staged_cities.mkdir(parents=True, exist_ok=True)
+                  for child in (dist / "cities").iterdir():
+                      if child.name == "registry.json":
+                          continue
+                      os.symlink(child, staged_cities / child.name, target_is_directory=child.is_dir())
+                  opt_dir = staged_cities / opt_slug
+                  (opt_dir / "cache" / "export" / "observer" / "aggregates").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "cache" / "export" / "observer" / "snapshots").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "cache" / "export" / "observer" / "events").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "submission.json").write_text(json.dumps({
+                      "slug": opt_slug, "title": opt_title, "author": "CI Smoke",
+                      "verifiedStatus": "self_reported", "mode": "llm", "agents": 1, "days": 1, "finalScore": 250,
+                  }), encoding="utf-8")
+                  (opt_dir / "blueprints.json").write_text("[]\n", encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "run_manifest.json").write_text(json.dumps({
+                      "name": opt_slug, "status": "complete", "days": 1, "committed_days": 1,
+                      "seats": ["S00"], "score": 250, "seed": "1",
+                      "models": {"S00": {"requested": "ci-llm@medium", "pin_status": "verified"}},
+                  }), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "aggregates" / "daily_summary.json").write_text(json.dumps([
+                      {"day": 1, "score": 250, "wealth": 397, "compute_surplus": 120},
+                  ]), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "snapshots" / "day-001.json").write_text(json.dumps({
+                      "day": 1, "score": 250, "wealth": 397, "compute_surplus": 120,
+                      "seats": {"S00": {
+                          "coin": 120, "stock": {"grain": 10}, "workers": 4,
+                          "ledger": {"coin": 120, "stock": 259, "buildings": 18}, "wealth": 397,
+                          "auto": {"awake": True, "balance": 120, "values": {}, "rose": [], "machine": {"signals": {}, "policies": {}, "policy_order": [], "history": {}}},
+                      }},
+                      "buildings": {"b1": {"owner": "S00", "type": "house", "level": 1, "book_value": 18}},
+                      "castle": {"level": 0, "book_value": 0}, "monuments": {"built": [], "projects": {}},
+                      "orders": {}, "traders": {}, "messages": {}, "towers": [],
+                  }), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "events" / "day-001.jsonl").write_text("", encoding="utf-8")
+                  opt_entry = {
+                      "slug": opt_slug, "title": opt_title, "author": "CI Smoke",
+                      "verifiedStatus": "self_reported", "runMode": "llm",
+                      "hasAfterlife": False, "hasCityTheme": False,
+                      "manifestPath": "cache/export/observer/run_manifest.json",
+                      "summaryPath": "cache/export/observer/aggregates/daily_summary.json",
+                      "agents": 1, "days": 1, "score": 250, "uniqueBlueprints": 0, "totalTowers": 0,
+                  }
+                  smoke_reg = dict(reg)
+                  smoke_reg["cities"] = list(cities) + [opt_entry]
+                  smoke_reg["count"] = len(smoke_reg["cities"])
+                  (staged_cities / "registry.json").write_text(json.dumps(smoke_reg, indent=2), encoding="utf-8")
+                  smoke_cities_list = list(cities) + [opt_entry]
 
                   # 4. Real headless Chromium Playwright route audit written directly inside /tmp/pw-check/
                   #    using a raw Python triple-quoted string so JS regex escapes (\b, \s) are preserved verbatim!
@@ -360,7 +431,7 @@ jobs:
                   env["NODE_PATH"] = str(pw_dir / "node_modules")
                   env["SMOKE_PORT"] = str(port)
                   env["SMOKE_PREFIX"] = prefix
-                  env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "title": c.get("title", c["slug"]), "days": c.get("days", 100)} for c in cities])
+                  env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "title": c.get("title", c["slug"]), "days": c.get("days", 100)} for c in smoke_cities_list])
                   pw_proc = subprocess.run(
                       ["node", str(pw_script)],
                       cwd=str(pw_dir),

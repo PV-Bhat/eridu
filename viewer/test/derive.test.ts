@@ -3165,5 +3165,10 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(scopedFromAuth[0]!.adoptionCount).toBe(0);
     // Fallback to snapshot blueprints ONLY when root catalog is empty:
     expect(resolveAuthoritativeBlueprints([], [tamperedSnapBp])[0]!.originatorSeatId).toBe("S09");
+
+    // 7. SOL R8 P1-3: Historical day scoping enforces strict integer cutoff even if a legacy/external bundle carries a numeric-string designedDay!
+    const futureStringBp = { ...mockBp, designedDay: "65" as unknown as number };
+    expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 30)).toHaveLength(0);
+    expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 65)).toHaveLength(1);
   });
 });

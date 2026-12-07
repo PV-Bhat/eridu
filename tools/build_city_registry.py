@@ -153,6 +153,20 @@ def build_registry(submissions_dir: Path, out_dir: Path) -> dict[str, Any]:
         # Always derive adoptionRate strictly from verified landmark/adoption records (never blindly from submission.json!)
         adoption_rate = report.adoption_rate
 
+        afterlife_path = bdir / "cache" / "machine_only.json"
+        has_afterlife = afterlife_path.is_file()
+        manifest_rel = (
+            "cache/export/manifest.json"
+            if (bdir / "cache" / "export" / "manifest.json").is_file()
+            else "cache/export/observer/run_manifest.json"
+        )
+        summary_rel = (
+            "cache/export/summary.json"
+            if (bdir / "cache" / "export" / "summary.json").is_file()
+            else "cache/export/observer/aggregates/daily_summary.json"
+        )
+        has_city_theme = (bdir / "city_theme.json").is_file()
+
         entry: dict[str, Any] = {
             "slug": slug,
             "title": sub.get("title") or slug,
@@ -171,6 +185,10 @@ def build_registry(submissions_dir: Path, out_dir: Path) -> dict[str, Any]:
             "scoreHeightCapMeters": sub.get("scoreHeightCapMeters") or manifest.get("scoreHeightCapMeters"),
             "cityThemeName": theme.get("name") if isinstance(theme, dict) else None,
             "cityTheme": theme if isinstance(theme, dict) else None,
+            "hasCityTheme": has_city_theme,
+            "hasAfterlife": has_afterlife,
+            "manifestPath": manifest_rel,
+            "summaryPath": summary_rel,
             "agents": report.agents,
             "days": report.days,
             "score": report.score,
@@ -178,7 +196,7 @@ def build_registry(submissions_dir: Path, out_dir: Path) -> dict[str, Any]:
             "model": model_id or sub.get("model"),
             "sourceRepoUrl": sub.get("sourceRepoUrl"),
             "submittedAt": sub.get("submittedAt"),
-            **_summarize_afterlife(bdir / "cache" / "machine_only.json"),
+            **_summarize_afterlife(afterlife_path),
         }
         cities.append({k: v for k, v in entry.items() if v is not None})
 

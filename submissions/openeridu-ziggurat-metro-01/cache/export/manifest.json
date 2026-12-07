@@ -2,8 +2,8 @@
   "contract": 3,
   "run_id": "openeridu-ziggurat-metro-01",
   "seed": "1",
-  "fingerprint": "197a1490638599ad",
-  "rules_sha256": "197a1490638599adaeea610af9b1e4325e0b4a7d1714ab46b7ef9a859a6f8194",
+  "fingerprint": "ed7c91004c9793d9",
+  "rules_sha256": "ed7c91004c9793d91eac66e51b1377f5f4020a78b5645e5f57f065c2604ce1b7",
   "n": 12,
   "days": 200,
   "seats": [
@@ -63,6 +63,7 @@
       "6": 2916
     }
   },
+  "modSpecs": {},
   "models": {
     "S00": {
       "requested": "openeridu-reference",

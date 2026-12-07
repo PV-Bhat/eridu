@@ -161,6 +161,7 @@ def build_registry(submissions_dir: Path, out_dir: Path) -> dict[str, Any]:
             "engineVersion": sub.get("engineVersion") or "openeridu-1.0.0",
             "verifiedStatus": report.verified_status,
             "customMods": report.custom_mods,
+            "modSpecs": sub.get("modSpecs") or manifest.get("modSpecs"),
             "runMode": run_mode,
             "bundleSha256": report.bundle_sha256,
             "highestTier": report.highest_tier,

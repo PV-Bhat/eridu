@@ -17,6 +17,20 @@
     "obsidian-guild-tax-0.8x",
     "tall-spire-setback-curve"
   ],
+  "modSpecs": {
+    "obsidian-guild-tax-0.8x": {
+      "growthFactor": 1.08,
+      "towerValueFactor": 1.0,
+      "act2UpkeepFactor": 1.45,
+      "summary": "+8% Act I guild tax throughput, +45% Act II volcanic kiln upkeep"
+    },
+    "tall-spire-setback-curve": {
+      "growthFactor": 1.0,
+      "towerValueFactor": 1.15,
+      "act2UpkeepFactor": 1.0,
+      "summary": "+15% modular landmark score multiplier"
+    }
+  },
   "highestTier": 6,
   "uniqueBlueprints": 9,
   "totalTowers": 18,
@@ -38,11 +52,11 @@
   "llmCallsTotal": 0,
   "cityThemeId": "crimson-kiln-twilight",
   "cityThemeName": "Crimson Kiln Twilight",
-  "rulesSha256": "dd8b8e2343251b46833b47d840a11938caf82b1e2a0680a2483fa3343da833d4",
-  "fingerprint": "dd8b8e2343251b46",
+  "rulesSha256": "76b9dee4db0edca4d82ff64a2b46eba106463b01cb9b11966b599b106ab1c4bf",
+  "fingerprint": "76b9dee4db0edca4",
   "sourceRepoUrl": "https://github.com/open-eridu/eridu",
-  "submittedAt": "2026-12-07T20:26:25Z",
-  "bundleSha256": "9d59d41b19b0c1092284276f9fe2f4c35283c43b776b23fbfd5a148c92c60170",
+  "submittedAt": "2026-12-07T21:32:46Z",
+  "bundleSha256": "82f1dc8635ebe7b25a369b89b20ffb77dbc25f7f38313c0a6c4087462bebd682",
   "files": {
     "blueprints.json": "ded3895eb17ee2aac42dd0b476c401c65333f67c7a64e5e54d198a0d618e27d0",
     "city_theme.json": "4c9817d5326f74674229f3838434cec5461336b21fd5154e4c89203ccf8cfcdf",
@@ -55,8 +69,8 @@
     "previews/bp-crimson-foundry-spire-t5.png": "7cf2b2554436c1de62e761c3733684c6d8fc3d41e07a02957b2e14b86ede7277",
     "previews/bp-obsidian-celestial-apex-t6.png": "eec0205a5ff54692b86b9b1e3ad69e38f70f1a3d69171cd711fd975eb92ae948",
     "previews/bp-crimson-ziggurat-crown-t6.png": "c2a14c18c321c4c53925f8a9309cc4bf71e559b1738012c0c66c2fb205dafee7",
-    "cache/export/observer/run_manifest.json": "933417281a22071a44a6e5893459718df6dd26bf5d5dd7d20ee3210c500827e2",
-    "cache/export/manifest.json": "933417281a22071a44a6e5893459718df6dd26bf5d5dd7d20ee3210c500827e2",
+    "cache/export/observer/run_manifest.json": "f3f74025ab68b95b7b253eba1658e5e2292684b3b7fe7f0b346059102b3f15c7",
+    "cache/export/manifest.json": "f3f74025ab68b95b7b253eba1658e5e2292684b3b7fe7f0b346059102b3f15c7",
     "cache/export/ledger.json": "524dffa98104becaad00c16c225c53690e1459a7f6986bf432ff7cc00352bcee",
     "cache/export/observer/aggregates/daily_summary.json": "f254ddede84a809a494be23ec1b344e8b21371354b99fb61cb846c46088b8fb9",
     "cache/export/summary.json": "1b559abdbaecbe6372085a54cb4eccd476189f4e7994708016b171a46cff3026",
@@ -382,6 +396,6 @@
     "cache/export/observer/events/day-158.jsonl": "029c8647ce74b19ced82b94f81e183b1b3705b72b4164693c4c78cef23ea39cd",
     "cache/export/observer/events/day-159.jsonl": "30083881ce01e0bb00f95df47fb5f6bff06a723d3e6ba8c2bcebb71324573497",
     "cache/export/observer/events/day-160.jsonl": "7f721cf750ec01f96ae79aea297a7cd4e2b2444bda123728feb5f9a245bec64a",
-    "cache/machine_only.json": "f051d0ae78201e6eef9c5af1277381c6909b1dc5adda33b1bbf95df97aebbdf3"
+    "cache/machine_only.json": "3b04d53d3abde576d49e5ab928289f36d96c7048eda3d688a2da8c18710e5f1a"
   }
 }

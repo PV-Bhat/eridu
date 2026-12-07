@@ -4645,7 +4645,7 @@ function FindingsModal({
     return raw.map((r) => ({ ...r, ly: yMap.get(r.id) ?? r.y }));
   }, [afterlifeCurves, fig2Indexed, f2Meta]);
 
-  // De-collided early-stop / incomplete endpoint labels in Figure 2 (prevents `Neon D145` / `Neon D163` collisions!)
+  // De-collided early-stop / incomplete endpoint labels in Figure 2 (prevents `Neon D139` / `Neon D145` / `Neon D163` collisions!)
   const fig2StubLabelPos = useMemo(() => {
     const raw = afterlifeCurves
       .filter(({ series }) => {
@@ -4656,22 +4656,26 @@ function FindingsModal({
         const base = Math.max(1, series.d100Score);
         const last = series.points[series.points.length - 1]!;
         const v = fig2Indexed ? last.score / base : last.score;
-        return { id: run.id, x: f2X(last.day), y: f2Y(v) };
+        return { id: run.id, day: last.day, x: f2X(last.day), y: f2Y(v) };
       });
-    // Cluster nearby X stubs (< 85 SVG px apart) and vertically spread each cluster with 13.5px clearance!
+    // Cluster nearby X stubs (< 115 SVG px apart) and vertically spread each cluster with 16.5px clearance + subtle horizontal stagger!
     const sorted = [...raw].sort((a, b) => a.x - b.x || a.y - b.y);
     const out = new Map<string, { lx: number; ly: number; y: number }>();
     let cluster: typeof sorted = [];
     const flush = () => {
       if (!cluster.length) return;
-      const yMap = spreadLabelYs(cluster.map((c) => ({ id: c.id, y: c.y })), 13.5, PT + 9, PT + plotH - 5);
-      for (const c of cluster) {
-        out.set(c.id, { lx: c.x + 11, ly: yMap.get(c.id) ?? c.y, y: c.y });
-      }
+      const byY = [...cluster].sort((a, b) => a.y - b.y || a.x - b.x);
+      const yMap = spreadLabelYs(byY.map((c) => ({ id: c.id, y: c.y })), 16.5, PT + 10, PT + plotH - 5);
+      const maxX = FW - PR - 72;
+      byY.forEach((c, idx) => {
+        const stagger = byY.length >= 2 && c.day >= 130 && c.day <= 175 ? (idx % 2) * 14 : 0;
+        const lx = Math.min(maxX, c.x + 12 + stagger);
+        out.set(c.id, { lx, ly: yMap.get(c.id) ?? c.y, y: c.y });
+      });
       cluster = [];
     };
     for (const item of sorted) {
-      if (cluster.length > 0 && item.x - cluster[cluster.length - 1]!.x > 85) flush();
+      if (cluster.length > 0 && item.x - cluster[cluster.length - 1]!.x > 115) flush();
       cluster.push(item);
     }
     flush();
@@ -5325,7 +5329,7 @@ function FindingsModal({
                             });
                             const insetStubYMap = spreadLabelYs(
                               insetStubRaw.map((s) => ({ id: s.id, y: s.sy })),
-                              11.5,
+                              13.5,
                               IPT + 7,
                               IPT + iPlotH - 3,
                             );
@@ -8205,10 +8209,19 @@ function BuildingInspectorCard({
               </div>
               <div
                 class="obs-sky-note"
-                style="padding:5px 8px;border-radius:7px;background:rgba(200,90,50,0.12);border:1px solid rgba(226,180,102,0.24);"
+                style="padding:6px 9px;border-radius:7px;background:rgba(200,90,50,0.12);border:1px solid rgba(226,180,102,0.24);"
               >
-                <b>Adopted by {adoptionCount} {adoptionCount === 1 ? "agent" : "agents"}</b>{" "}
-                <span style="color:#e2b466;">(-{discountPct}% resources)</span>
+                {adoptionCount > 0 ? (
+                  <>
+                    <b>Adopted by {adoptionCount} {adoptionCount === 1 ? "agent" : "agents"}</b>{" "}
+                    <span style="color:#e2b466;">(-{discountPct}% resources)</span>
+                  </>
+                ) : (
+                  <>
+                    <b>Adopters save −{discountPct}% resources</b>{" "}
+                    <span style="color:#d6c7b4;">· none yet</span>
+                  </>
+                )}
               </div>
               <div class="obs-bldg-kpis cols-3">
                 <div><small>Height</small><b>{bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—"}</b></div>
@@ -11233,7 +11246,25 @@ export function PrototypeApp() {
                   {sub?.author && <span class="obs-share-author">by <b>{sub.author}</b></span>}
                   {shaPreview && <code class="obs-share-sha" title={shaPreview}>SHA {shaPreview.slice(0, 12)}</code>}
                 </div>
-                {sub && <p class="obs-share-tagline" style="font-size:10.5px;opacity:0.86;">{badgeTitle}</p>}
+                {sub && <p class="obs-share-tagline" style="font-size:11.5px;opacity:0.9;">{badgeTitle}</p>}
+
+                {(() => {
+                  const subExt = sub as (typeof sub & {
+                    modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
+                  }) | null;
+                  const specs = subExt?.modSpecs;
+                  if (!specs || Object.keys(specs).length === 0) return null;
+                  return (
+                    <div class="obs-sky-licensees" style="gap:4px;">
+                      <span style="font-weight:700;color:#e2b466;">Declared Custom Mod Rules:</span>
+                      {Object.entries(specs).map(([modId, spec]) => (
+                        <div key={modId} style="font-size:11px;line-height:1.4;color:#dfd3c2;">
+                          <b>{modId}</b>{spec?.summary ? ` — ${spec.summary}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
 

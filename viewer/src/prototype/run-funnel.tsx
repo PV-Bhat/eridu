@@ -1683,10 +1683,33 @@ export function RunSelectorFunnel({
   );
 }
 
+function formatModSpecsSummary(
+  customMods?: readonly string[],
+  modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>,
+): string {
+  if (modSpecs && Object.keys(modSpecs).length > 0) {
+    return Object.entries(modSpecs)
+      .map(([id, spec]) => {
+        if (spec?.summary) return `${id}: ${spec.summary}`;
+        const parts: string[] = [];
+        if (typeof spec?.growthFactor === "number" && spec.growthFactor !== 1) parts.push(`growth ×${spec.growthFactor.toFixed(2)}`);
+        if (typeof spec?.towerValueFactor === "number" && spec.towerValueFactor !== 1) parts.push(`landmark ×${spec.towerValueFactor.toFixed(2)}`);
+        if (typeof spec?.act2UpkeepFactor === "number" && spec.act2UpkeepFactor !== 1) parts.push(`Act II upkeep ×${spec.act2UpkeepFactor.toFixed(2)}`);
+        return parts.length > 0 ? `${id} (${parts.join(", ")})` : id;
+      })
+      .join(" · ");
+  }
+  return customMods?.length ? customMods.join(", ") : "";
+}
+
 function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
   const r = row.run;
+  const rExt = r as EnrichedRunOption & {
+    modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
+  };
   const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
   const showTag = !isComm && row.tag !== "castle" && row.tag !== "smoke";
+  const modDetail = formatModSpecsSummary(r.customMods, rExt.modSpecs);
   return (
     <span class="rf-badges">
       {isActive && <span class="rf-badge is-active">ACTIVE</span>}
@@ -1704,7 +1727,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           <span
             class="rf-badge is-mod"
             data-verified-badge="custom_mod"
-            title={r.customMods?.length ? `Replayed with declared mods & rules hash: ${r.customMods.join(", ")}` : "Replayed with declared mods & rules hash"}
+            title={modDetail ? `Replayed with declared custom mods & rules hash — ${modDetail}` : "Replayed with declared mods & rules hash"}
           >
             ✓ Verified Custom Mod
           </span>
@@ -1855,6 +1878,18 @@ function RunListingCard({
             {r.cityThemeName}
           </span>
         )}
+        {isComm && r.verifiedStatus === "verified_custom_mod" && (() => {
+          const rExt = r as EnrichedRunOption & {
+            modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
+          };
+          const detail = formatModSpecsSummary(r.customMods, rExt.modSpecs);
+          if (!detail) return null;
+          return (
+            <span class="rf-spec" title={detail}>
+              Mods: <b>{r.customMods?.length ?? Object.keys(rExt.modSpecs ?? {}).length}</b>
+            </span>
+          );
+        })()}
         {!isComm && (row.seed ? (
           <span class="rf-spec">
             Seed <b>#{row.seed}</b>

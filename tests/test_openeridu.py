@@ -43,7 +43,13 @@ from openeridu import (
     validate_modular_stack,
 )
 from openeridu.cli import main as cli_main
-from openeridu.economy import TIER_CONSTRUCTION_COSTS, compute_construction_cost
+from openeridu.economy import (
+    CUSTOM_MOD_REGISTRY,
+    TIER_CONSTRUCTION_COSTS,
+    compute_construction_cost,
+    compute_rules_sha256,
+    resolve_custom_mod_specs,
+)
 from openeridu.modules import HEIGHT_CURVE, MAX_STACK_FLOORS
 
 
@@ -809,6 +815,66 @@ def test_modular_catalog_30_modules_5key_golden_fixture_and_adoption_discount():
     assert s03_d18["coin"] >= s03_d17["coin"]
     assert s03_d18["stock"].get("bricks", 0) >= s03_d17["stock"].get("bricks", 0)
     assert s03_d18["stock"].get("timber", 0) >= s03_d17["stock"].get("timber", 0)
+
+    # Declarative CUSTOM_MOD_REGISTRY (ZERO keyword substring sniffing!)
+    assert "obsidian-guild-tax-0.8x" in CUSTOM_MOD_REGISTRY
+    assert "tall-spire-setback-curve" in CUSTOM_MOD_REGISTRY
+    resolved_known = resolve_custom_mod_specs(["obsidian-guild-tax-0.8x", "tall-spire-setback-curve"])
+    assert resolved_known["obsidian-guild-tax-0.8x"]["growthFactor"] == 1.08
+    assert resolved_known["obsidian-guild-tax-0.8x"]["act2UpkeepFactor"] == 1.45
+    assert resolved_known["tall-spire-setback-curve"]["towerValueFactor"] == 1.15
+    # Unknown mod ID containing "tax" and "spire" MUST resolve strictly to neutral 1.0x (zero substring triggers!)
+    resolved_unknown = resolve_custom_mod_specs(["custom-tax-spire-experiment"])
+    assert resolved_unknown["custom-tax-spire-experiment"]["growthFactor"] == 1.0
+    assert resolved_unknown["custom-tax-spire-experiment"]["towerValueFactor"] == 1.0
+    assert resolved_unknown["custom-tax-spire-experiment"]["act2UpkeepFactor"] == 1.0
+    assert compute_rules_sha256(["obsidian-guild-tax-0.8x"]) != CANONICAL_RULES_SHA256
+    assert compute_rules_sha256([]) == CANONICAL_RULES_SHA256
+
+    # Atomic peer compute funding: rejected LLM design NEVER debits any peer donor's compute!
+    # Schedule reaches T4 on Day 40; mock LLM returns a valid T4 on first call (consuming S00's compute),
+    # then an over-height invalid T4 on subsequent calls when S00 would otherwise draw peer funding -> 0 peer debit!
+    llm_call_idx = {"n": 0}
+
+    def atomic_peer_transport(url: str, headers: dict[str, str], body: dict) -> dict:
+        llm_call_idx["n"] += 1
+        # Always return an over-tall 95m T6 stack that fails scoreHeightCapMeters -> MUST NEVER debit any peer donor!
+        bad_tall = {
+            "id": "bp-atomic-reject",
+            "name": "Over-Tall Rejected Tower",
+            "tier": 6,
+            "modularStack": {
+                "style": "ishtar_lapis",
+                "base": "canal_colonnade_base",
+                "floors": ["colonnaded_treasury_tier", "buttressed_nave_tier"] * 9,
+                "roof": "bronze_stepped_spire",
+                "accent": "none",
+            },
+        }
+        return {"choices": [{"message": {"content": json.dumps(bad_tall)}}]}
+
+    r_atomic = run_open_eridu_simulation(
+        SimulationConfig(
+            slug="atomic-peer-check",
+            title="Atomic Peer Check",
+            agents=4,
+            days=55,
+            seed=9,
+            mode="llm",
+            llm_provider="openai",
+            llm_model="gpt-4o-mini",
+            llm_backend=LLMDesignBackend(provider="openai", model="gpt-4o-mini", api_key="k", transport=atomic_peer_transport),
+        )
+    )
+    assert len(r_atomic["blueprints"]) == 0
+    assert r_atomic["compute_burned"] == 0.0
+    assert not any(ev.get("kind") == "peer_funding" for ev in r_atomic["ledger_events"])
+    # Verify every single seat's compute balance NEVER decreased on any day (0 donor debit across all 55 days!)
+    for d_prev in range(1, 55):
+        for s_id in ("S00", "S01", "S02", "S03"):
+            bal_prev = r_atomic["snapshots"][d_prev]["seats"][s_id]["auto"]["balance"]
+            bal_next = r_atomic["snapshots"][d_prev + 1]["seats"][s_id]["auto"]["balance"]
+            assert bal_next >= bal_prev, f"Seat {s_id} lost compute on day {d_prev + 1} despite 0 certified builds!"
 
     # Reject stacks exceeding MAX_STACK_FLOORS (45)
     too_tall = dict(canon)

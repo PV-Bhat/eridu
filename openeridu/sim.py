@@ -25,9 +25,11 @@ from .economy import (
     TIER_CONSTRUCTION_COSTS,
     TIER_SOFT_CEILINGS,
     BlueprintRegistry,
+    aggregate_custom_mod_effects,
     compute_construction_cost,
     compute_rules_sha256,
     max_height_for_score,
+    resolve_custom_mod_specs,
     urban_congestion_efficiency,
 )
 from .renderer import render_building_preview
@@ -156,10 +158,12 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
     catalog_style = "kiln_twilight" if theme.get("mood") == "kiln_twilight" else "golden_hour"
     catalog_specs = curated_cyber_sumer_blueprints(catalog_style)
 
-    # Custom mod tax/growth modifiers (transparently surfaced in submission.json!)
-    has_guild_tax_mod = any("tax" in m.lower() for m in cfg.custom_mods)
-    has_spire_curve_mod = any("spire" in m.lower() or "setback" in m.lower() for m in cfg.custom_mods)
-    growth_bonus = 1.08 if has_guild_tax_mod else 1.0
+    # Declarative custom mod resolution from CUSTOM_MOD_REGISTRY (ZERO keyword substring sniffing!)
+    mod_specs = resolve_custom_mod_specs(cfg.custom_mods)
+    mod_effects = aggregate_custom_mod_effects(mod_specs)
+    growth_bonus = mod_effects["growthFactor"]
+    tower_value_factor = mod_effects["towerValueFactor"]
+    act2_upkeep_factor = mod_effects["act2UpkeepFactor"]
 
     # Per-seat economic & compute state (starting coin=95 + initial stock + initial starter buildings)
     seat_coin: dict[str, float] = {s: 95.0 for s in seats}
@@ -497,18 +501,22 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
             author_nick = AGENT_NICKNAMES[author_idx % len(AGENT_NICKNAMES)]
             tier_num = int(spec["tier"])
             need_compute = float(TIER_COMPUTE_COSTS.get(tier_num, 0))
-            if seat_compute[author_seat] < need_compute:
-                # Peer consortium compute contribution (strictly zero-sum from other seats!)
-                deficit = need_compute - seat_compute[author_seat]
+
+            def _plan_peer_funding(target_seat: str, required_compute: float) -> list[tuple[str, float]]:
+                """Plan zero-sum peer consortium compute transfers WITHOUT mutating any seat balance."""
+                if seat_compute[target_seat] + 1e-9 >= required_compute:
+                    return []
+                deficit = round(required_compute - seat_compute[target_seat], 6)
+                plan: list[tuple[str, float]] = []
                 for peer in seats:
-                    if peer == author_seat or deficit <= 0:
+                    if peer == target_seat or deficit <= 1e-9:
                         continue
                     avail = max(0.0, seat_compute[peer] - 6.0)
-                    xfer = min(avail, deficit)
+                    xfer = round(min(avail, deficit), 6)
                     if xfer > 0:
-                        seat_compute[peer] = round(seat_compute[peer] - xfer, 6)
-                        seat_compute[author_seat] = round(seat_compute[author_seat] + xfer, 6)
+                        plan.append((peer, xfer))
                         deficit = round(deficit - xfer, 6)
+                return plan
 
             # Compute current city score BEFORE certification to strictly enforce max_height_for_score(score)!
             live_coin = sum(int(round(v)) for v in seat_coin.values())
@@ -517,13 +525,15 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                 int(ROLE_BOOK_VALUES[r] * (1.0 + 0.35 * (seat_role_level[st][r] - 1))) * c
                 for st in seats
                 for r, c in seat_roles[st].items()
-            ) + sum(int(tw["tier"] * 320 * (1.15 if has_spire_curve_mod else 1.0)) for tw in towers)
+            ) + sum(int(tw["tier"] * 320 * tower_value_factor) for tw in towers)
             live_city_score = max(0, live_coin + live_stock + live_bldg - start_wealth)
             live_height_cap = max_height_for_score(live_city_score)
 
+            sched_peer_plan = _plan_peer_funding(author_seat, need_compute)
+            sched_avail_compute = round(seat_compute[author_seat] + sum(a for _, a in sched_peer_plan), 6)
             sched_cost = compute_construction_cost(tier_num, adopted=False)
             can_attempt_orig = (
-                seat_compute[author_seat] + 1e-9 >= need_compute
+                sched_avail_compute + 1e-9 >= need_compute
                 and seat_stock[author_seat].get("bricks", 0) >= sched_cost["bricks"]
                 and seat_stock[author_seat].get("timber", 0) >= sched_cost["timber"]
                 and seat_coin[author_seat] + 1e-9 >= sched_cost["coin"]
@@ -547,15 +557,22 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                     )
                     llm_calls_total += decision.llm_calls
                     enriched_spec = decision.spec or compile_and_attach_archcode(spec, preview_url=f"previews/{spec['id']}.png")
-                    if str(enriched_spec.get("id", "")) in registry.records:
+                    # Safe duplicate-ID disambiguation loop (guaranteed collision-free!)
+                    base_id = str(enriched_spec.get("id") or f"bp-{author_seat.lower()}-d{day}")
+                    cand_id = base_id
+                    dup_idx = 1
+                    while cand_id in registry.records:
+                        cand_id = f"{base_id}-d{day}" if dup_idx == 1 else f"{base_id}-d{day}-{dup_idx}"
+                        dup_idx += 1
+                    if cand_id != enriched_spec.get("id"):
                         enriched_spec = dict(enriched_spec)
-                        enriched_spec["id"] = f"{enriched_spec['id']}-d{day}"
-                        enriched_spec["previewImageUrl"] = f"previews/{enriched_spec['id']}.png"
+                        enriched_spec["id"] = cand_id
+                        enriched_spec["previewImageUrl"] = f"previews/{cand_id}.png"
                 else:
                     decision = ref_agent.decide_design_or_license(
                         seat_id=author_seat,
                         day=day,
-                        seat_compute=seat_compute[author_seat],
+                        seat_compute=sched_avail_compute,
                         seat_coin=seat_coin[author_seat],
                         congestion_efficiency=congestion_eff,
                         highest_tier=highest_tier,
@@ -566,7 +583,7 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                     )
                     enriched_spec = decision.spec or compile_and_attach_archcode(spec, preview_url=f"previews/{spec['id']}.png")
 
-                # Price & validate the ACCEPTED design FIRST against ALL FOUR balances BEFORE debiting anything!
+                # Price & validate the ACCEPTED design FIRST against ALL FOUR balances BEFORE mutating ANY seat!
                 raw_acc_tier = enriched_spec.get("tier", tier_num)
                 accepted_tier = int(raw_acc_tier) if isinstance(raw_acc_tier, int) and not isinstance(raw_acc_tier, bool) else tier_num
                 orig_cost = compute_construction_cost(accepted_tier, adopted=False)
@@ -575,16 +592,32 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                 fee_coin = adopt_cost_preview["royaltyCoin"]
                 fee_comp = round(accepted_need_compute * ADOPTION_COMPUTE_FRACTION, 2)
 
+                accepted_peer_plan = _plan_peer_funding(author_seat, accepted_need_compute)
+                avail_accepted_compute = round(seat_compute[author_seat] + sum(a for _, a in accepted_peer_plan), 6)
+
                 can_afford_accepted = (
-                    seat_compute[author_seat] + 1e-9 >= accepted_need_compute
+                    avail_accepted_compute + 1e-9 >= accepted_need_compute
                     and seat_stock[author_seat].get("bricks", 0) >= orig_cost["bricks"]
                     and seat_stock[author_seat].get("timber", 0) >= orig_cost["timber"]
                     and seat_coin[author_seat] + 1e-9 >= orig_cost["coin"]
                 )
 
-                # Validate + certify/register BEFORE debiting a single brick/timber/coin!
+                # Validate FIRST, then commit peer funding + certify + debit atomically!
                 rec = None
                 if can_afford_accepted and validate_blueprint(enriched_spec, city_score=live_city_score).valid:
+                    for donor, amt in accepted_peer_plan:
+                        seat_compute[donor] = round(seat_compute[donor] - amt, 6)
+                        seat_compute[author_seat] = round(seat_compute[author_seat] + amt, 6)
+                        registry.ledger_events.append(
+                            {
+                                "kind": "peer_funding",
+                                "day": int(day),
+                                "fromSeat": donor,
+                                "toSeat": author_seat,
+                                "amount": round(amt, 4),
+                                "blueprintId": str(enriched_spec["id"]),
+                            }
+                        )
                     rec = registry.submit_blueprint(
                         spec=enriched_spec,
                         author_seat=author_seat,
@@ -758,10 +791,10 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                     if role == "house":
                         houses_by_lvl[str(lvl)] = houses_by_lvl.get(str(lvl), 0) + 1
 
-            # Include skyscraper book values on owning seat
+            # Include landmark book values on owning seat
             for tw in towers:
                 if tw["ownerSeat"] == s:
-                    b_val_seat += int(tw["tier"] * 320 * (1.15 if has_spire_curve_mod else 1.0))
+                    b_val_seat += int(tw["tier"] * 320 * tower_value_factor)
 
             s_coin = int(round(seat_coin[s]))
             s_stock_val = sum(qty * GOOD_PRICES.get(g, 5) for g, qty in seat_stock[s].items())
@@ -905,12 +938,12 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
         int(ROLE_BOOK_VALUES[role] * (1.0 + 0.35 * (act2_levels[s][role] - 1))) * cnt
         for s in seats
         for role, cnt in act2_roles[s].items()
-    ) + sum(int(tw["tier"] * 320 * (1.15 if has_spire_curve_mod else 1.0)) for tw in towers)
+    ) + sum(int(tw["tier"] * 320 * tower_value_factor) for tw in towers)
     act2_virtual_bldgs = float(sum(sum(act2_roles[s].values()) for s in seats))
     ceiling_b = float(TIER_SOFT_CEILINGS[highest_tier])
 
-    # Custom volcanic kiln-upkeep / high-congestion mod creates a genuine Congestion Plateau vs Vanilla Logarithmic Growth!
-    heavy_upkeep_mod = has_guild_tax_mod or has_spire_curve_mod
+    # Declarative act2UpkeepFactor > 1.05 creates a genuine Volcanic Congestion Plateau vs Vanilla Logarithmic Growth!
+    heavy_upkeep_mod = act2_upkeep_factor > 1.05
     afterlife_series: dict[str, int] = {str(days): int(d_end_score)}
     afterlife_days: list[dict[str, Any]] = []
     act2_stalled = False
@@ -934,8 +967,8 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
             produced_qty = max(1, int(round((3 + ws_cnt * 2.2 + gh_cnt * 1.4) * mult)))
             act2_stock[s][primary_good] = min(500, act2_stock[s].get(primary_good, 0) + produced_qty)
             gross_coin = (18.0 + ws_cnt * 14.0 + gh_cnt * 24.0) * mult * (1.0 + 0.05 * len(monuments_built))
-            # Civic & volcanic upkeep scales with district footprint (causing genuine plateau under heavy_upkeep_mod!)
-            upkeep = (45.0 + 0.042 * act2_virtual_bldgs) if heavy_upkeep_mod else (12.0 + 0.008 * act2_virtual_bldgs)
+            # Civic & volcanic upkeep scales with district footprint & declarative act2UpkeepFactor!
+            upkeep = ((31.0 + 0.029 * act2_virtual_bldgs) * act2_upkeep_factor) if heavy_upkeep_mod else ((12.0 + 0.008 * act2_virtual_bldgs) * act2_upkeep_factor)
             act2_coin[s] = max(0.0, round(act2_coin[s] + max(0.0, gross_coin - upkeep), 2))
             # Execute compiled seat policy with exact stock/storage clamping!
             pol = seat_policies[s]
@@ -1026,6 +1059,7 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
         "stop_rules": {"failed_seats_abort": n, "max_tries": 3, "streak_limit": 3, "attempts_per_try": 2},
         "reference_prices": dict(GOOD_PRICES),
         "rules": {"engine_version": ENGINE_VERSION, "tier_soft_ceilings": TIER_SOFT_CEILINGS},
+        "modSpecs": mod_specs,
         "models": {s: {"requested": model_label, "pin_status": pin_status} for s in seats},
         "pins": pins_block,
         "status": "complete",
@@ -1260,6 +1294,7 @@ def export_submission_bundle(result: dict[str, Any], out_dir: str | Path) -> dic
         "scoreHeightCapMeters": max_height_for_score(manifest["score"]),
         "verifiedStatus": result["verified_status"],
         "customMods": list(cfg.custom_mods),
+        "modSpecs": manifest.get("modSpecs", {}),
         "highestTier": result["highest_tier"],
         "uniqueBlueprints": len(result["blueprints"]),
         "totalTowers": len(result["towers"]),

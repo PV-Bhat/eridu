@@ -2,8 +2,8 @@
   "contract": 3,
   "run_id": "crimson-basalt-arcology-02",
   "seed": "2",
-  "fingerprint": "dd8b8e2343251b46",
-  "rules_sha256": "dd8b8e2343251b46833b47d840a11938caf82b1e2a0680a2483fa3343da833d4",
+  "fingerprint": "76b9dee4db0edca4",
+  "rules_sha256": "76b9dee4db0edca4d82ff64a2b46eba106463b01cb9b11966b599b106ab1c4bf",
   "n": 10,
   "days": 160,
   "seats": [
@@ -59,6 +59,20 @@
       "4": 324,
       "5": 972,
       "6": 2916
+    }
+  },
+  "modSpecs": {
+    "obsidian-guild-tax-0.8x": {
+      "growthFactor": 1.08,
+      "towerValueFactor": 1.0,
+      "act2UpkeepFactor": 1.45,
+      "summary": "+8% Act I guild tax throughput, +45% Act II volcanic kiln upkeep"
+    },
+    "tall-spire-setback-curve": {
+      "growthFactor": 1.0,
+      "towerValueFactor": 1.15,
+      "act2UpkeepFactor": 1.0,
+      "summary": "+15% modular landmark score multiplier"
     }
   },
   "models": {

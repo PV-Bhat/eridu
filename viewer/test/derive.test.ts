@@ -112,6 +112,7 @@ import {
   resolveAutoRunId,
   resolveInitialSource,
   resolvePublicUrl,
+  scopeBlueprintsToDay,
 } from "../src/prototype/run-adapter";
 import type { Snapshot } from "../src/types";
 import { applyRelativeCamera, CameraLockController, compareMetrics, projectCamera } from "../src/split";
@@ -3095,5 +3096,56 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(maxHeightForCityScore(1_000_000_000)).toBe(181.5);
     expect(maxHeightForCityScore(10_000_000_000)).toBe(242.0);
     expect(maxHeightForCityScore(50_000_000_000)).toBe(260.0);
+
+    // 5. SOL P1-2: Historical Day 30 strictly day-scopes cultural adoptions & built counts (NEVER leaks future Day 65/90 adoptions!)
+    const mockBp = {
+      spec: {
+        id: "bp-day30-ziggurat",
+        name: "Cedar Guildhouse",
+        tier: 3,
+        plan: "rect" as const,
+        baseWidth: 16,
+        baseDepth: 16,
+        sections: [],
+        appendages: [],
+      },
+      authorSeat: "S00",
+      originatorSeatId: "S00",
+      designedDay: 20,
+      computeSpent: 35,
+      licenseFeeCoin: 120,
+      licenseFeeCompute: 9,
+      // End-of-run snapshot metadata contains future Day 65 & Day 90 adopters:
+      licensees: ["S02", "S04"],
+      adoptedBySeats: ["S02", "S04"],
+      adoptionCount: 2,
+      builtCount: 3,
+      craftScore: 78,
+      daylightScore: 72,
+      throughputMultiplier: 1.42,
+      totalHeightMeters: 18.5,
+      blueprintHash: "abc123",
+    };
+    const mockTowers = [
+      { id: "tw-1", blueprintId: "bp-day30-ziggurat", ownerSeat: "S00", authorSeat: "S00", tier: 3, builtDay: 20, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+      { id: "tw-2", blueprintId: "bp-day30-ziggurat", ownerSeat: "S02", authorSeat: "S00", tier: 3, builtDay: 65, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+      { id: "tw-3", blueprintId: "bp-day30-ziggurat", ownerSeat: "S04", authorSeat: "S00", tier: 3, builtDay: 90, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+    ];
+    const day30 = scopeBlueprintsToDay([mockBp], mockTowers, 30);
+    expect(day30).toHaveLength(1);
+    expect(day30[0]!.adoptionCount).toBe(0);
+    expect(day30[0]!.adoptedBySeats).toEqual([]);
+    expect(day30[0]!.licensees).toEqual([]);
+    expect(day30[0]!.builtCount).toBe(1);
+
+    const day70 = scopeBlueprintsToDay([mockBp], mockTowers, 70);
+    expect(day70[0]!.adoptionCount).toBe(1);
+    expect(day70[0]!.adoptedBySeats).toEqual(["S02"]);
+    expect(day70[0]!.builtCount).toBe(2);
+
+    const day100 = scopeBlueprintsToDay([mockBp], mockTowers, 100);
+    expect(day100[0]!.adoptionCount).toBe(2);
+    expect(day100[0]!.adoptedBySeats).toEqual(["S02", "S04"]);
+    expect(day100[0]!.builtCount).toBe(3);
   });
 });

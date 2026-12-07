@@ -13,8 +13,22 @@
         "obsidian-guild-tax-0.8x",
         "tall-spire-setback-curve"
       ],
+      "modSpecs": {
+        "obsidian-guild-tax-0.8x": {
+          "growthFactor": 1.08,
+          "towerValueFactor": 1.0,
+          "act2UpkeepFactor": 1.45,
+          "summary": "+8% Act I guild tax throughput, +45% Act II volcanic kiln upkeep"
+        },
+        "tall-spire-setback-curve": {
+          "growthFactor": 1.0,
+          "towerValueFactor": 1.15,
+          "act2UpkeepFactor": 1.0,
+          "summary": "+15% modular landmark score multiplier"
+        }
+      },
       "runMode": "reference",
-      "bundleSha256": "9d59d41b19b0c1092284276f9fe2f4c35283c43b776b23fbfd5a148c92c60170",
+      "bundleSha256": "82f1dc8635ebe7b25a369b89b20ffb77dbc25f7f38313c0a6c4087462bebd682",
       "highestTier": 6,
       "uniqueBlueprints": 9,
       "totalTowers": 18,
@@ -39,10 +53,10 @@
       "seed": "2",
       "model": "openeridu-reference",
       "sourceRepoUrl": "https://github.com/open-eridu/eridu",
-      "submittedAt": "2026-12-07T20:26:25Z",
+      "submittedAt": "2026-12-07T21:32:46Z",
       "afterlifeLastDay": 360,
       "afterlifeTargetDay": 360,
-      "afterlifeLastScore": 642594,
+      "afterlifeLastScore": 642572,
       "afterlifeAccel": 0.006,
       "afterlifeRegime": "decelerating",
       "afterlifeStalled": false,
@@ -56,8 +70,9 @@
       "engineVersion": "openeridu-1.0.0",
       "verifiedStatus": "verified_vanilla",
       "customMods": [],
+      "modSpecs": {},
       "runMode": "reference",
-      "bundleSha256": "d54afa1c13847bc53f9fab20f8c3cb1806fcfa67743d69c509e61d226b5d617a",
+      "bundleSha256": "2afbdd1b44405b17ce1b3fdedbfda0f956793dfbf554a9b1ca69bdc518f97669",
       "highestTier": 6,
       "uniqueBlueprints": 11,
       "totalTowers": 24,
@@ -82,7 +97,7 @@
       "seed": "1",
       "model": "openeridu-reference",
       "sourceRepoUrl": "https://github.com/open-eridu/eridu",
-      "submittedAt": "2026-12-07T20:26:01Z",
+      "submittedAt": "2026-12-07T21:32:41Z",
       "afterlifeLastDay": 400,
       "afterlifeTargetDay": 400,
       "afterlifeLastScore": 1720467,

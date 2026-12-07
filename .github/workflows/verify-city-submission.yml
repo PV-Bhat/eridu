@@ -148,7 +148,9 @@ jobs:
         run: |
           npm run build
           test -f dist/cities/registry.json
-          npx --yes playwright@1.51.0 install chromium
+          mkdir -p /tmp/pw-check
+          npm --prefix /tmp/pw-check install --no-save playwright@1.51.0
+          /tmp/pw-check/node_modules/.bin/playwright install chromium
           python - <<'PY'
           import functools
           import http.server
@@ -228,8 +230,10 @@ jobs:
                       f"{checked_previews} preview PNGs, all 3 skyboxes HTTP 200."
                   )
 
-                  # 4. Real headless Chromium Playwright route audit against the strict subpath-only server!
-                  pw_script = mount_root / "check_subpath.cjs"
+                  # 4. Real headless Chromium Playwright route audit written directly inside /tmp/pw-check/
+                  #    so standard Node resolution ALWAYS finds /tmp/pw-check/node_modules/playwright!
+                  pw_dir = pathlib.Path("/tmp/pw-check")
+                  pw_script = pw_dir / "check_subpath.cjs"
                   pw_script.write_text(
                       """
                       const { chromium } = require('playwright');
@@ -284,12 +288,17 @@ jobs:
                       """,
                       encoding="utf-8",
                   )
+                  chk_proc = subprocess.run(["node", "--check", str(pw_script)], check=False)
+                  if chk_proc.returncode != 0:
+                      raise SystemExit("ERROR: check_subpath.cjs failed node --check syntax validation")
                   env = dict(os.environ)
+                  env["NODE_PATH"] = str(pw_dir / "node_modules")
                   env["SMOKE_PORT"] = str(port)
                   env["SMOKE_PREFIX"] = prefix
                   env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "days": c.get("days", 100)} for c in cities])
                   pw_proc = subprocess.run(
-                      ["npx", "--yes", "-p", "playwright@1.51.0", "node", str(pw_script)],
+                      ["node", str(pw_script)],
+                      cwd=str(pw_dir),
                       env=env,
                       check=False,
                   )

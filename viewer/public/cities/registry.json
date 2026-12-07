@@ -47,6 +47,10 @@
         "sunHex": "#ff9e5e",
         "waterHex": "#26555c"
       },
+      "hasCityTheme": true,
+      "hasAfterlife": true,
+      "manifestPath": "cache/export/manifest.json",
+      "summaryPath": "cache/export/summary.json",
       "agents": 10,
       "days": 160,
       "score": 559793,
@@ -91,6 +95,10 @@
         "sunHex": "#ffd896",
         "waterHex": "#286e75"
       },
+      "hasCityTheme": true,
+      "hasAfterlife": true,
+      "manifestPath": "cache/export/manifest.json",
+      "summaryPath": "cache/export/summary.json",
       "agents": 12,
       "days": 200,
       "score": 870753,

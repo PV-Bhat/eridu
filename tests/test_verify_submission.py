@@ -680,3 +680,32 @@ def test_attack_23_tampered_designed_day_caught_by_replay(
     assert not rep.valid
     assert not rep.replay_verified
     assert any("attribution" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_24_non_integer_designed_day_rejected(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """SOL R8 P1-3: string-typed designedDay ('30') MUST FAIL strict integer parity audit (never coerced silently)!"""
+    b = _clone(clean_bundle, tmp_path / "string_designed_day")
+    bp_p = b / "blueprints.json"
+    bps = json.loads(bp_p.read_text(encoding="utf-8"))
+    assert len(bps) >= 1
+    bps[0]["designedDay"] = str(bps[0].get("designedDay", 1))
+    bp_p.write_text(json.dumps(bps, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("designedday" in e.lower() and "integer" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_25_malformed_or_empty_ledger_file_no_silent_fallback(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """SOL R8 P2-1: a present cache/export/ledger.json that is empty ({}) or missing events MUST FAIL (never silently fall back to summary.json)!"""
+    b = _clone(clean_bundle, tmp_path / "empty_ledger_file")
+    led_p = b / "cache" / "export" / "ledger.json"
+    led_p.write_text("{}\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("ledger.json" in e.lower() for e in rep.errors), rep.errors

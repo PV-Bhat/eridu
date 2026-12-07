@@ -543,6 +543,10 @@ export interface CommunityRegistryEntry {
   runMode?: "reference" | "llm";
   cityThemeName?: string;
   cityTheme?: OpenEriduTheme | null;
+  hasCityTheme?: boolean;
+  hasAfterlife?: boolean;
+  manifestPath?: string;
+  summaryPath?: string;
   agents?: number;
   days?: number;
   score?: number;
@@ -2808,6 +2812,21 @@ export function loadRunAfterlifeResult(
     if (typeof fetch !== "function") {
       return { status: "missing" };
     }
+    if (isCommunity) {
+      if (!communityMetaBySlug.has(clean)) {
+        await listAvailableRuns().catch(() => []);
+      }
+      const regMeta = communityMetaBySlug.get(clean);
+      if (
+        regMeta &&
+        (regMeta.hasAfterlife === false ||
+          (regMeta.afterlifeLastDay == null &&
+            regMeta.afterlifeTargetDay == null &&
+            !String(regMeta.verifiedStatus ?? "").startsWith("verified_")))
+      ) {
+        return { status: "missing" };
+      }
+    }
     const url = isCommunity
       ? resolvePublicUrl(`/cities/${encodeURIComponent(clean)}/cache/machine_only.json`)
       : resolvePublicUrl(`/afterlife/${encodeURIComponent(clean)}.json`);
@@ -2968,22 +2987,35 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
   if (existing) return existing;
   const base = resolvePublicUrl(`/cities/${encodeURIComponent(slug)}`);
   const p = (async (): Promise<CommunityBundleMeta> => {
-    // Zero-404 primary bundle load: fetch canonical paths first, only falling back to legacy observer paths if absent!
+    // Zero-404 bundle load: hydrate registry metadata first on cold deep links, then honor declared
+    // manifest/summary/theme paths (falling back to observer paths only when primary paths are absent)!
+    if (!communityMetaBySlug.has(slug)) {
+      await listAvailableRuns().catch(() => []);
+    }
+    const regMeta = communityMetaBySlug.get(slug);
+    const manifestRel = (regMeta?.manifestPath || "cache/export/manifest.json").replace(/^\/+/, "");
+    const summaryRel = (regMeta?.summaryPath || "cache/export/summary.json").replace(/^\/+/, "");
+    const shouldFetchTheme = regMeta?.hasCityTheme !== false;
     const [submissionRaw, blueprintsRaw, themeRaw, manifestPrimary, summaryPrimary] = await Promise.all([
       fetchJsonOptional<CommunitySubmissionMeta>(`${base}/submission.json`, signal),
       fetchJsonOptional<BlueprintRecord[] | { blueprints?: BlueprintRecord[] }>(`${base}/blueprints.json`, signal),
-      fetchJsonOptional<OpenEriduTheme>(`${base}/city_theme.json`, signal),
-      fetchJsonOptional<Manifest>(`${base}/cache/export/manifest.json`, signal),
-      fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/cache/export/summary.json`, signal),
+      shouldFetchTheme ? fetchJsonOptional<OpenEriduTheme>(`${base}/city_theme.json`, signal) : Promise.resolve(null),
+      fetchJsonOptional<Manifest>(`${base}/${manifestRel}`, signal),
+      fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/${summaryRel}`, signal),
     ]);
     const manifest =
-      manifestPrimary ?? (await fetchJsonOptional<Manifest>(`${base}/cache/export/observer/run_manifest.json`, signal));
+      manifestPrimary ??
+      (manifestRel !== "cache/export/observer/run_manifest.json"
+        ? await fetchJsonOptional<Manifest>(`${base}/cache/export/observer/run_manifest.json`, signal)
+        : null);
     if (!manifest) {
       throw new RunLoadError(`cities/${slug}`, 0, `Missing manifest for community city ${slug}`);
     }
     const rawSummary =
       summaryPrimary ??
-      (await fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/cache/export/observer/aggregates/daily_summary.json`, signal));
+      (summaryRel !== "cache/export/observer/aggregates/daily_summary.json"
+        ? await fetchJsonOptional<DaySummary[] | { days?: DaySummary[] }>(`${base}/cache/export/observer/aggregates/daily_summary.json`, signal)
+        : null);
     const summary: DaySummary[] = Array.isArray(rawSummary)
       ? rawSummary
       : Array.isArray(rawSummary?.days)
@@ -3007,7 +3039,6 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
       }
       return bp;
     });
-    const regMeta = communityMetaBySlug.get(slug);
     const submission: CommunitySubmissionMeta | null = submissionRaw ?? (regMeta
       ? {
           slug,
@@ -3052,6 +3083,15 @@ export function resolveAuthoritativeBlueprints(
   return snapshotBlueprints ?? [];
 }
 
+function normalizeIntegerDay(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1) return raw;
+  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+    const n = Number(raw.trim());
+    if (Number.isInteger(n) && n >= 1) return n;
+  }
+  return null;
+}
+
 /**
  * Strictly day-scope blueprint origination, cultural adoption & built counts to the landmarks
  * actually standing on `day` (SOL P1-2: historical days NEVER display future end-of-run adoptions!).
@@ -3061,11 +3101,15 @@ export function scopeBlueprintsToDay(
   towers: readonly CityTowerPlacement[] | undefined,
   day: number,
 ): BlueprintRecord[] {
-  const standingTowers = (towers ?? []).filter(
-    (t) => typeof t.builtDay !== "number" || t.builtDay <= day,
-  );
+  const standingTowers = (towers ?? []).filter((t) => {
+    const bd = normalizeIntegerDay((t as { builtDay?: unknown }).builtDay);
+    return bd === null || bd <= day;
+  });
   return sourceBlueprints
-    .filter((b) => typeof b.designedDay !== "number" || b.designedDay <= day)
+    .filter((b) => {
+      const dd = normalizeIntegerDay((b as { designedDay?: unknown }).designedDay);
+      return dd === null || dd <= day;
+    })
     .map((bp) => {
       const bpId = bp.spec?.id;
       const originator = bp.originatorSeatId ?? bp.authorSeat;

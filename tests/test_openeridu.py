@@ -743,20 +743,72 @@ def test_modular_catalog_30_modules_5key_golden_fixture_and_adoption_discount():
         bounds = compute_primitives_bounds(prims)
         assert bounds["height"] == pytest.approx(case["totalHeightMeters"], abs=0.1)
 
-    # Adoption discount mechanic: EXACT -15% on ALL THREE (bricks, timber & coin),
-    # with 5% peer royalty coin strictly INSIDE the discounted 85% coin spend + 25% compute zero-sum!
+    # Adoption discount mechanic: EXACT ZERO-ROUNDING -15% on ALL THREE (bricks, timber & coin),
+    # with EXACT 5% peer royalty coin strictly INSIDE the discounted 85% coin spend + 25% compute zero-sum!
     for tier_n in (3, 4, 5, 6):
         c_orig = compute_construction_cost(tier_n, adopted=False)
         c_adopt = compute_construction_cost(tier_n, adopted=True)
         assert c_orig["bricks"] == TIER_CONSTRUCTION_COSTS[tier_n]["bricks"]
         assert c_orig["timber"] == TIER_CONSTRUCTION_COSTS[tier_n]["timber"]
         assert c_orig["coin"] == TIER_CONSTRUCTION_COSTS[tier_n]["coin"]
-        assert c_adopt["bricks"] == int(round(c_orig["bricks"] * 0.85))
-        assert c_adopt["timber"] == int(round(c_orig["timber"] * 0.85))
-        assert c_adopt["coin"] == int(round(c_orig["coin"] * 0.85))
+        assert c_adopt["bricks"] == (c_orig["bricks"] * 85) // 100
+        assert c_adopt["bricks"] / c_orig["bricks"] == 0.85
+        assert c_adopt["timber"] == (c_orig["timber"] * 85) // 100
+        assert c_adopt["timber"] / c_orig["timber"] == 0.85
+        assert c_adopt["coin"] == (c_orig["coin"] * 85) // 100
+        assert c_adopt["coin"] / c_orig["coin"] == 0.85
+        assert c_adopt["royaltyCoin"] == (c_orig["coin"] * 5) // 100
         assert c_adopt["royaltyCoin"] + c_adopt["treasuryCoin"] == c_adopt["coin"]
         assert c_adopt["coin"] < c_orig["coin"]
         assert c_adopt["discountPct"] == 15
+
+    # Validate-before-debit on LLM path: an unaffordable/over-tier LLM design debits 0 bricks, 0 timber, 0 coin, 0 compute!
+    def unaffordable_llm_transport(url: str, headers: dict[str, str], body: dict) -> dict:
+        # Seat is scheduled for Tier 3 on Day 18 (affordable), but LLM replies with a Tier 6 design (needs 60 bricks/timber, 140 compute -> unaffordable!)
+        over_tier = {
+            "id": "bp-unaffordable-llm-t6",
+            "name": "Unaffordable Over-Tier Ziggurat",
+            "tier": 6,
+            "modularStack": {
+                "style": "ishtar_lapis",
+                "base": "canal_colonnade_base",
+                "floors": [
+                    "colonnaded_treasury_tier", "ishtar_lapis_gallery", "stepped_ziggurat_collar",
+                    "buttressed_nave_tier", "water_cascade_ledge", "hanging_garden_terrace",
+                    "skybridge_gallery_collar", "octagonal_rotunda_drum",
+                ],
+                "roof": "gilded_armillary_observatory",
+                "accent": "flying_stone_buttresses",
+            },
+        }
+        return {"choices": [{"message": {"content": json.dumps(over_tier)}}]}
+
+    backend_unaff = LLMDesignBackend(provider="openai", model="gpt-4o-mini", api_key="k", transport=unaffordable_llm_transport)
+    r_unaff = run_open_eridu_simulation(
+        SimulationConfig(
+            slug="llm-unaffordable-check",
+            title="LLM Unaffordable Check",
+            agents=4,
+            days=25,
+            seed=5,
+            mode="llm",
+            llm_provider="openai",
+            llm_model="gpt-4o-mini",
+            llm_backend=backend_unaff,
+        )
+    )
+    assert r_unaff["llm_calls_total"] >= 2
+    assert len(r_unaff["blueprints"]) == 0
+    assert len(r_unaff["towers"]) == 0
+    assert r_unaff["compute_burned"] == 0.0
+    # Compare day-25 coin & stock against a control run where no blueprint is built? Even better: verify exact compute conservation with 0 burned & 0 negative stocks!
+    assert r_unaff["initial_compute_total"] + r_unaff["compute_stipend_total"] == pytest.approx(r_unaff["compute_remaining"], abs=1e-4)
+    # Verify exact zero resource debit by checking S03's stock & coin on Day 18 vs Day 17 (strictly non-decreasing on rejected LLM build day!)
+    s03_d17 = r_unaff["snapshots"][17]["seats"]["S03"]
+    s03_d18 = r_unaff["snapshots"][18]["seats"]["S03"]
+    assert s03_d18["coin"] >= s03_d17["coin"]
+    assert s03_d18["stock"].get("bricks", 0) >= s03_d17["stock"].get("bricks", 0)
+    assert s03_d18["stock"].get("timber", 0) >= s03_d17["stock"].get("timber", 0)
 
     # Reject stacks exceeding MAX_STACK_FLOORS (45)
     too_tall = dict(canon)

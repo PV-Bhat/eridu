@@ -1,9 +1,9 @@
-{"eid":"e613","day":87,"phase":"policies","type":"policy_fired","seat":"S01","data":{"policy":"p_S01_timber","name":"export_timber","outcome":"applied"}}
-{"eid":"e614","day":87,"phase":"policies","type":"resource_flow","seat":"S01","cause_eid":"e613","data":{"eventKind":"policy_transfer","from":"S01","to":"S03","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S01_timber"}}
-{"eid":"e615","day":87,"phase":"traders","type":"resource_flow","seat":"S01","data":{"eventKind":"harbor_sale","from":"S01","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
-{"eid":"e616","day":87,"phase":"policies","type":"policy_fired","seat":"S05","data":{"policy":"p_S05_timber","name":"export_timber","outcome":"applied"}}
-{"eid":"e617","day":87,"phase":"policies","type":"resource_flow","seat":"S05","cause_eid":"e616","data":{"eventKind":"policy_transfer","from":"S05","to":"S07","good":"timber","qty":12,"requestedQty":12,"clamped":false,"cause":"give","policy":"p_S05_timber"}}
-{"eid":"e618","day":87,"phase":"policies","type":"policy_fired","seat":"S09","data":{"policy":"p_S09_timber","name":"export_timber","outcome":"applied"}}
-{"eid":"e619","day":87,"phase":"policies","type":"resource_flow","seat":"S09","cause_eid":"e618","data":{"eventKind":"policy_transfer","from":"S09","to":"S11","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S09_timber"}}
-{"eid":"e620","day":87,"phase":"traders","type":"resource_flow","seat":"S09","data":{"eventKind":"harbor_sale","from":"S09","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
-{"eid":"e621","day":87,"phase":"messages","type":"message_sent","seat":"S03","data":{"id":"m-bp-87-S03","broadcast":true,"text":"Originated Tier 4 combination 'Alabaster Citadel Rotunda' (28.6m <= 37.2m cap, craft 82/100)."}}
+{"eid":"e612","day":87,"phase":"policies","type":"policy_fired","seat":"S01","data":{"policy":"p_S01_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e613","day":87,"phase":"policies","type":"resource_flow","seat":"S01","cause_eid":"e612","data":{"eventKind":"policy_transfer","from":"S01","to":"S03","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S01_timber"}}
+{"eid":"e614","day":87,"phase":"traders","type":"resource_flow","seat":"S01","data":{"eventKind":"harbor_sale","from":"S01","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
+{"eid":"e615","day":87,"phase":"policies","type":"policy_fired","seat":"S05","data":{"policy":"p_S05_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e616","day":87,"phase":"policies","type":"resource_flow","seat":"S05","cause_eid":"e615","data":{"eventKind":"policy_transfer","from":"S05","to":"S07","good":"timber","qty":12,"requestedQty":12,"clamped":false,"cause":"give","policy":"p_S05_timber"}}
+{"eid":"e617","day":87,"phase":"policies","type":"policy_fired","seat":"S09","data":{"policy":"p_S09_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e618","day":87,"phase":"policies","type":"resource_flow","seat":"S09","cause_eid":"e617","data":{"eventKind":"policy_transfer","from":"S09","to":"S11","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S09_timber"}}
+{"eid":"e619","day":87,"phase":"traders","type":"resource_flow","seat":"S09","data":{"eventKind":"harbor_sale","from":"S09","to":"harbor","good":"timber","qty":35,"cause":"sale"}}
+{"eid":"e620","day":87,"phase":"messages","type":"message_sent","seat":"S03","data":{"id":"m-bp-87-S03","broadcast":true,"text":"Originated Tier 4 combination 'Alabaster Citadel Rotunda' (28.6m <= 36.9m cap, craft 82/100)."}}

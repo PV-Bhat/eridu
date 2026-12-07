@@ -2,8 +2,8 @@
   "contract": 3,
   "run_id": "crimson-basalt-arcology-02",
   "seed": "2",
-  "fingerprint": "68958470b22d7920",
-  "rules_sha256": "68958470b22d79205057dbf25843906ee72a7d8a9fbd27e0ed0959ffd1aa7344",
+  "fingerprint": "dd8b8e2343251b46",
+  "rules_sha256": "dd8b8e2343251b46833b47d840a11938caf82b1e2a0680a2483fa3343da833d4",
   "n": 10,
   "days": 160,
   "seats": [
@@ -115,7 +115,7 @@
   "stop_reason": null,
   "committed_days": 160,
   "aborted_tries": [],
-  "score": 560369,
+  "score": 559793,
   "scoreHeightCapMeters": 47.0,
   "compute_surplus": 4692
 }

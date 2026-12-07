@@ -568,6 +568,15 @@ obelisk_finial(x=0, y=134, z=0, r=2.0, h=22, color="#e8b85a", emissive="#ffd074"
     expect(glassMat.transparent).toBe(true);
     expect(glassMat.map).toBeTruthy();
     expect(glassMat.opacity).toBeLessThan(0.75);
+    expect(solidMat.polygonOffset).toBe(false);
+    expect(metalMat.polygonOffset).toBe(true);
+    expect(metalMat.polygonOffsetFactor).toBe(-1);
+    expect(glazedMat.polygonOffset).toBe(true);
+    expect(glazedMat.polygonOffsetFactor).toBe(-1);
+    expect(emissiveMat.polygonOffset).toBe(true);
+    expect(emissiveMat.polygonOffsetFactor).toBe(-2);
+    expect(glassMat.polygonOffset).toBe(true);
+    expect(glassMat.polygonOffsetFactor).toBe(-1.5);
 
     expect(dayGroup.userData.bounds).toBeDefined();
     expect(dayGroup.userData.bounds.height).toBeGreaterThan(65);
@@ -743,4 +752,255 @@ describe("OpenEridu Modular Cyber-Sumer 32-Module Kit (modular_v1) & Bit-for-Bit
       disposeCompiled(compiled);
     }
   }, 15000);
+
+  it("produces ZERO coplanar Z-fighting overlaps across all 31 stacked modular building modules and presets", () => {
+    type ChannelName = "solid" | "metallic" | "glazed" | "emissive" | "glass";
+    interface Tri2D {
+      channel: ChannelName;
+      nx: number; ny: number; nz: number; d: number;
+      cnx: number; cny: number; cnz: number; cd: number;
+      cx: number; cy: number; cz: number;
+      ax: number; ay: number; az: number;
+      bx: number; by: number; bz: number;
+      vx: number; vy: number; vz: number;
+    }
+
+    function clipPoly2DArea(
+      subject: Array<[number, number]>,
+      clip: readonly [[number, number], [number, number], [number, number]],
+    ): number {
+      let poly = subject;
+      for (let e = 0; e < 3; e++) {
+        if (poly.length < 3) return 0;
+        const [ex0, ey0] = clip[e]!;
+        const [ex1, ey1] = clip[(e + 1) % 3]!;
+        const edx = ex1 - ex0;
+        const edy = ey1 - ey0;
+        const next: Array<[number, number]> = [];
+        for (let i = 0; i < poly.length; i++) {
+          const cur = poly[i]!;
+          const prev = poly[(i + poly.length - 1) % poly.length]!;
+          const curIn = edx * (cur[1] - ey0) - edy * (cur[0] - ex0) >= -1e-7;
+          const prevIn = edx * (prev[1] - ey0) - edy * (prev[0] - ex0) >= -1e-7;
+          if (curIn !== prevIn) {
+            const dx = cur[0] - prev[0];
+            const dy = cur[1] - prev[1];
+            const denom = edx * dy - edy * dx;
+            if (Math.abs(denom) > 1e-10) {
+              const t = (edx * (ey0 - prev[1]) - edy * (ex0 - prev[0])) / denom;
+              next.push([prev[0] + t * dx, prev[1] + t * dy]);
+            }
+          }
+          if (curIn) next.push(cur);
+        }
+        poly = next;
+      }
+      if (poly.length < 3) return 0;
+      let area2 = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const [x0, y0] = poly[i]!;
+        const [x1, y1] = poly[(i + 1) % poly.length]!;
+        area2 += x0 * y1 - x1 * y0;
+      }
+      return Math.abs(area2) * 0.5;
+    }
+
+    function ensureCCW(
+      p0: [number, number],
+      p1: [number, number],
+      p2: [number, number],
+    ): [[number, number], [number, number], [number, number]] {
+      const cross = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+      return cross >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+    }
+
+    function scanCoplanarZFighting(
+      compiled: ReturnType<typeof compileModularBuilding>,
+      label: string,
+    ): string[] {
+      const channels: Array<[ChannelName, THREE.BufferGeometry | undefined]> = [
+        ["solid", compiled.solidGeometry],
+        ["metallic", compiled.metallicGeometry],
+        ["glazed", compiled.glazedGeometry],
+        ["emissive", compiled.emissiveGeometry],
+        ["glass", compiled.glassGeometry],
+      ];
+      const tris: Tri2D[] = [];
+      for (const [channel, geo] of channels) {
+        if (!geo) continue;
+        const pos = geo.getAttribute("position");
+        if (!pos) continue;
+        const count = Math.floor(pos.count / 3);
+        for (let t = 0; t < count; t++) {
+          const i0 = t * 3;
+          const ax = pos.getX(i0), ay = pos.getY(i0), az = pos.getZ(i0);
+          const bx = pos.getX(i0 + 1), by = pos.getY(i0 + 1), bz = pos.getZ(i0 + 1);
+          const vx = pos.getX(i0 + 2), vy = pos.getY(i0 + 2), vz = pos.getZ(i0 + 2);
+          const abx = bx - ax, aby = by - ay, abz = bz - az;
+          const acx = vx - ax, acy = vy - ay, acz = vz - az;
+          let nx = aby * acz - abz * acy;
+          let ny = abz * acx - abx * acz;
+          let nz = abx * acy - aby * acx;
+          const len = Math.hypot(nx, ny, nz);
+          if (len < 2e-5) continue;
+          nx /= len; ny /= len; nz /= len;
+          const d = nx * ax + ny * ay + nz * az;
+          // Ignore buried ground-plane undersides facing straight down at y = 0 (invisible below terrain/plinth)
+          const cy = (ay + by + vy) / 3;
+          if (ny < -0.99 && Math.abs(cy) < 0.008) continue;
+          const sign =
+            nx > 1e-4 || (Math.abs(nx) <= 1e-4 && (ny > 1e-4 || (Math.abs(ny) <= 1e-4 && nz >= 0))) ? 1 : -1;
+          tris.push({
+            channel,
+            nx, ny, nz, d,
+            cnx: nx * sign, cny: ny * sign, cnz: nz * sign, cd: d * sign,
+            cx: (ax + bx + vx) / 3, cy, cz: (az + bz + vz) / 3,
+            ax, ay, az, bx, by, bz, vx, vy, vz,
+          });
+        }
+      }
+      tris.sort((p, q) => p.cd - q.cd);
+      const hits: string[] = [];
+      for (let i = 0; i < tris.length; i++) {
+        const a = tris[i]!;
+        for (let j = i + 1; j < tris.length; j++) {
+          const b = tris[j]!;
+          if (b.cd - a.cd >= 0.008) break;
+          const dot = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz;
+          if (Math.abs(dot) <= 0.999) continue;
+          const sameNormal = dot > 0.999;
+          const involvesDoubleSide = a.channel === "glass" || b.channel === "glass";
+          if (!sameNormal && !involvesDoubleSide) continue;
+          const planeDistA = Math.abs(a.nx * b.cx + a.ny * b.cy + a.nz * b.cz - a.d);
+          const planeDistB = Math.abs(b.nx * a.cx + b.ny * a.cy + b.nz * a.cz - b.d);
+          if (Math.max(planeDistA, planeDistB) >= 0.008) continue;
+
+          // Build tangent basis from a's canonical normal
+          const rx = Math.abs(a.cny) < 0.9 ? 0 : 1;
+          const ry = Math.abs(a.cny) < 0.9 ? 1 : 0;
+          const rz = 0;
+          let ux = ry * a.cnz - rz * a.cny;
+          let uy = rz * a.cnx - rx * a.cnz;
+          let uz = rx * a.cny - ry * a.cnx;
+          const uLen = Math.hypot(ux, uy, uz) || 1;
+          ux /= uLen; uy /= uLen; uz /= uLen;
+          const vx2 = a.cny * uz - a.cnz * uy;
+          const vy2 = a.cnz * ux - a.cnx * uz;
+          const vz2 = a.cnx * uy - a.cny * ux;
+
+          const proj = (x: number, y: number, z: number): [number, number] => [
+            x * ux + y * uy + z * uz,
+            x * vx2 + y * vy2 + z * vz2,
+          ];
+          const a0 = proj(a.ax, a.ay, a.az), a1 = proj(a.bx, a.by, a.bz), a2 = proj(a.vx, a.vy, a.vz);
+          const b0 = proj(b.ax, b.ay, b.az), b1 = proj(b.bx, b.by, b.bz), b2 = proj(b.vx, b.vy, b.vz);
+
+          const aUMin = Math.min(a0[0], a1[0], a2[0]), aUMax = Math.max(a0[0], a1[0], a2[0]);
+          const aVMin = Math.min(a0[1], a1[1], a2[1]), aVMax = Math.max(a0[1], a1[1], a2[1]);
+          const bUMin = Math.min(b0[0], b1[0], b2[0]), bUMax = Math.max(b0[0], b1[0], b2[0]);
+          const bVMin = Math.min(b0[1], b1[1], b2[1]), bVMax = Math.max(b0[1], b1[1], b2[1]);
+          const ovU = Math.min(aUMax, bUMax) - Math.max(aUMin, bUMin);
+          const ovV = Math.min(aVMax, bVMax) - Math.max(aVMin, bVMin);
+          if (ovU <= 0.005 || ovV <= 0.005) continue;
+          if (ovU * ovV <= 0.015) continue;
+
+          const ccwA = ensureCCW(a0, a1, a2);
+          const ccwB = ensureCCW(b0, b1, b2);
+          const area = clipPoly2DArea([...ccwA], ccwB);
+          const minArea = a.channel !== b.channel ? 0.015 : 0.025;
+          if (area > minArea) {
+            hits.push(
+              `${label}: ${a.channel}/${b.channel} ${sameNormal ? "SAME" : "OPP"} n=(${a.nx.toFixed(2)},${a.ny.toFixed(2)},${a.nz.toFixed(2)}) y=${a.cy.toFixed(3)} area=${area.toFixed(3)} dist=${Math.max(planeDistA, planeDistB).toFixed(4)} cA=(${a.cx.toFixed(2)},${a.cy.toFixed(2)},${a.cz.toFixed(2)}) cB=(${b.cx.toFixed(2)},${b.cy.toFixed(2)},${b.cz.toFixed(2)})`,
+            );
+            if (hits.length >= 20) return hits;
+          }
+        }
+      }
+      return hits;
+    }
+
+    const goldenCases = (modularGolden as { cases: Array<{ name: string; modularStack: ModularStackSpec }> }).cases;
+    const stacksToAudit: Array<{ name: string; stack: ModularStackSpec }> = [
+      // All 5 curated starter presets (Cedar Bazaar Guildhall, Hanging Oasis Ziggurat, Ishtar Lapis Citadel, Kiln Basalt Foundry Keep, Anu Sovereign Arcology)
+      ...SAMPLE_MODULAR_BLUEPRINTS.map((bp) => ({ name: bp.name, stack: bp.modularStack! })),
+      // All 10 Python-parity golden stacks (including Eridu Crown Citadel & Anu Celestial Ziggurat!)
+      ...goldenCases.map((gc) => ({ name: `Golden:${gc.name}`, stack: gc.modularStack })),
+      // Tall 10-floor stack exercising mixed setbacks & body tiers
+      {
+        name: "10-Floor Mega Stack",
+        stack: {
+          style: "ishtar_lapis",
+          base: "canal_colonnade_base",
+          floors: [
+            "lancet_ashlar_hall",
+            "terracotta_loggia_tier",
+            "stepped_ziggurat_collar",
+            "ishtar_lapis_gallery",
+            "hanging_garden_terrace",
+            "belvedere_colonnade_deck",
+            "buttressed_nave_tier",
+            "cedar_lattice_atrium",
+            "water_cascade_ledge",
+            "octagonal_rotunda_drum",
+          ],
+          roof: "ribbed_lapis_dome",
+          accent: "corner_watch_turrets",
+        },
+      },
+      // Full coverage of every remaining podium, body, setback, crown & wing module!
+      {
+        name: "Coverage Stack A (bazaar + foundry + palm + cloister + wind_catcher + buttresses)",
+        stack: {
+          style: "babylon_terracotta",
+          base: "bazaar_arcade_base",
+          floors: ["kiln_furnace_tier", "palm_oasis_setback", "colonnaded_treasury_tier", "arched_cloister_collar", "cantilever_chancery_hall"],
+          roof: "wind_catcher_pavilion",
+          accent: "flying_stone_buttresses",
+        },
+      },
+      {
+        name: "Coverage Stack B (bastion + skybridge + oasis crown + brazier pylons)",
+        stack: {
+          style: "kiln_basalt_gold",
+          base: "fortified_bastion_base",
+          floors: ["lancet_ashlar_hall", "skybridge_gallery_collar", "ishtar_lapis_gallery"],
+          roof: "hanging_oasis_crown",
+          accent: "brazier_pylon_flanks",
+        },
+      },
+      {
+        name: "Coverage Stack C (cloister base + kiln plinth + bronze spire + armillary)",
+        stack: {
+          style: "ur_alabaster_copper",
+          base: "courtyard_cloister_base",
+          floors: ["terracotta_loggia_tier", "octagonal_rotunda_drum", "hanging_garden_terrace"],
+          roof: "bronze_stepped_spire",
+          accent: "corner_watch_turrets",
+        },
+      },
+      {
+        name: "Coverage Stack D (kiln foundry plinth + terracotta hipped lantern)",
+        stack: {
+          style: "copper_verdigris",
+          base: "kiln_foundry_plinth",
+          floors: ["kiln_furnace_tier", "buttressed_nave_tier", "cedar_lattice_atrium"],
+          roof: "terracotta_hipped_lantern",
+          accent: "brazier_pylon_flanks",
+        },
+      },
+    ];
+
+    const allViolations: string[] = [];
+    for (const item of stacksToAudit) {
+      const compiled = compileModularBuilding(item.stack);
+      const hits = scanCoplanarZFighting(compiled, item.name);
+      allViolations.push(...hits);
+      disposeCompiled(compiled);
+    }
+
+    expect(
+      allViolations,
+      `Detected ${allViolations.length} coplanar Z-fighting overlaps:\n${allViolations.slice(0, 40).join("\n")}`,
+    ).toEqual([]);
+  }, 20000);
 });

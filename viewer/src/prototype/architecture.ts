@@ -3372,6 +3372,9 @@ export function createCityArchitecture(
     metalness: 0.84,
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 1.18,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   applySkyscraperChannelTextures(skyscraperMetallicMat, skyscraperPbr.metallic);
   const skyscraperGlazedMat = new MeshStandardMaterial({
@@ -3380,6 +3383,9 @@ export function createCityArchitecture(
     metalness: 0.14,
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.96,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   applySkyscraperChannelTextures(skyscraperGlazedMat, skyscraperPbr.glazed);
   const skyscraperWhiteoutMat = new MeshStandardMaterial({
@@ -3390,6 +3396,9 @@ export function createCityArchitecture(
   const skyscraperEmissiveMat = new MeshBasicMaterial({
     vertexColors: true,
     toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   const skyscraperGlassMat = new MeshStandardMaterial({
     vertexColors: true,
@@ -3401,6 +3410,9 @@ export function createCityArchitecture(
     envMapIntensity: 1.18,
     depthWrite: false,
     side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1.5,
+    polygonOffsetUnits: -1.5,
   });
   applySkyscraperChannelTextures(skyscraperGlassMat, skyscraperPbr.glass);
   // Sculpted Cyber-Sumer Citadel Plaza & Stepped Stone Plinth kit (carved ashlar PBR textures matching every T4–T6 skyscraper!)

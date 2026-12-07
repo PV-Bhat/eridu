@@ -1,0 +1,5 @@
+# Protect OpenEridu verification trust boundary, CI workflows, and canonical engine rules.
+/.github/ @PV-Bhat
+/tools/verify_submission.py @PV-Bhat
+/tools/build_city_registry.py @PV-Bhat
+/openeridu/ @PV-Bhat

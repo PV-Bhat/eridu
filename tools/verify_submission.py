@@ -619,17 +619,28 @@ def _verify_compute_ledger(
             donor = str(ev.get("donorSeat") or ev.get("fromSeat") or "")
             recipient = str(ev.get("recipientSeat") or ev.get("toSeat") or "")
             amt = ev.get("amount", ev.get("computeTransferred"))
+            bp_id = str(ev.get("blueprintId") or "")
             if donor not in seat_set or recipient not in seat_set:
                 errors.append(f"ledgerEvents[{idx}]: peer_funding references unknown seat ({donor!r} -> {recipient!r})")
             if donor == recipient:
                 errors.append(f"ledgerEvents[{idx}]: self peer_funding is forbidden ({donor!r})")
             if not _is_finite(amt) or float(amt) <= 0:
                 errors.append(f"ledgerEvents[{idx}]: peer_funding must have positive finite amount (got {amt!r})")
-            if "donorDeltaCompute" in ev and "recipientDeltaCompute" in ev:
-                dd = ev["donorDeltaCompute"]
-                rd = ev["recipientDeltaCompute"]
-                if not (_is_finite(dd) and _is_finite(rd)) or abs(float(dd) + float(rd)) > 1e-6:
-                    errors.append(f"ledgerEvents[{idx}]: non-zero-sum peer_funding ({dd} + {rd} != 0)")
+            if not bp_id or bp_id not in verified_bp_tiers:
+                errors.append(
+                    f"ledgerEvents[{idx}]: peer_funding missing or uncertified blueprintId ({bp_id!r})"
+                )
+            dd = ev.get("donorDelta", ev.get("donorDeltaCompute"))
+            rd = ev.get("recipientDelta", ev.get("recipientDeltaCompute"))
+            if not (_is_finite(dd) and _is_finite(rd)):
+                errors.append(
+                    f"ledgerEvents[{idx}]: peer_funding missing required donorDelta/recipientDelta fields"
+                )
+            elif _is_finite(amt):
+                if abs(float(dd) + float(amt)) > 1e-6 or abs(float(rd) - float(amt)) > 1e-6:
+                    errors.append(
+                        f"ledgerEvents[{idx}]: peer_funding deltas ({dd}, {rd}) do not match +/-amount ({amt})"
+                    )
         else:
             errors.append(f"{src_name}.events[{idx}]: disallowed/unknown ledger event kind {kind!r}")
 
@@ -831,6 +842,26 @@ def _extract_landmark_records(towers: Any) -> list[tuple[int, str, str, int, boo
     return records
 
 
+def _canonical_json_norm(obj: Any) -> Any:
+    """Normalize floats to 4 decimals (and -0.0 -> 0.0) for deterministic event-by-event replay comparison."""
+    if isinstance(obj, bool) or obj is None or isinstance(obj, (str, int)):
+        return obj
+    if isinstance(obj, float):
+        r = round(obj, 4)
+        return 0.0 if r == 0.0 else r
+    if isinstance(obj, list):
+        return [_canonical_json_norm(v) for v in obj]
+    if isinstance(obj, dict):
+        return {str(k): _canonical_json_norm(v) for k, v in sorted(obj.items())}
+    return obj
+
+
+def _canonical_ledger_events(events: Any) -> list[dict[str, Any]]:
+    if not isinstance(events, list):
+        return []
+    return [_canonical_json_norm(ev) for ev in events if isinstance(ev, dict)]
+
+
 def _extract_blueprint_attributions(
     bp_records: Any,
 ) -> list[tuple[str, str, tuple[str, ...], int, tuple[str, ...], int, float, float]]:
@@ -1024,6 +1055,13 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
         errors.append(
             f"rulesSha256 mismatch between submission.json ({sub['rulesSha256']}) and manifest.json ({manifest_rules_sha})"
         )
+    def _safe_expected_rules_sha() -> str | None:
+        try:
+            return compute_rules_sha256(custom_mods)
+        except ValueError as exc:
+            errors.append(f"Unknown custom mod ID rejected: {exc}")
+            return None
+
     vstatus = sub.get("verifiedStatus")
     if vstatus not in VALID_VERIFIED_STATUSES:
         errors.append(
@@ -1034,8 +1072,8 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
             errors.append(
                 f"Forged verification badge on LLM run: mode='llm' MUST use verifiedStatus='self_reported' (got {vstatus!r})"
             )
-        expected_rules = compute_rules_sha256(custom_mods)
-        if not isinstance(rules_sha, str) or rules_sha != expected_rules:
+        expected_rules = _safe_expected_rules_sha()
+        if expected_rules is not None and (not isinstance(rules_sha, str) or rules_sha != expected_rules):
             errors.append(
                 f"LLM run rules_sha256 mismatch: got {rules_sha!r}, expected {expected_rules}"
             )
@@ -1049,28 +1087,49 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
     elif vstatus == "verified_custom_mod":
         if not custom_mods:
             errors.append("verified_custom_mod submission must declare at least one entry in customMods")
-        expected_mod_sha = compute_rules_sha256(custom_mods)
+        expected_mod_sha = _safe_expected_rules_sha()
         if not isinstance(rules_sha, str) or rules_sha == CANONICAL_RULES_SHA256:
             errors.append("verified_custom_mod submission cannot have vanilla CANONICAL_RULES_SHA256")
-        elif rules_sha != expected_mod_sha:
+        elif expected_mod_sha is not None and rules_sha != expected_mod_sha:
             errors.append(
                 f"Custom-mod rulesSha256 mismatch: declared {rules_sha!r} != compute_rules_sha256(customMods) ({expected_mod_sha})"
             )
     elif vstatus == "self_reported":
-        expected_rules = compute_rules_sha256(custom_mods)
-        if not isinstance(rules_sha, str) or rules_sha != expected_rules:
+        expected_rules = _safe_expected_rules_sha()
+        if expected_rules is not None and (not isinstance(rules_sha, str) or rules_sha != expected_rules):
             errors.append(
                 f"self_reported rules_sha256 mismatch: got {rules_sha!r}, expected {expected_rules}"
             )
     report.verified_status = vstatus if vstatus in VALID_VERIFIED_STATUSES else "unverified"
 
-    # Verify declarative modSpecs against resolve_custom_mod_specs(customMods) when available!
+    # Verify declarative modSpecs against CUSTOM_MOD_REGISTRY (strict unknown-mod rejection + required modSpecs!)
+    custom_mod_registry = getattr(_economy_mod, "CUSTOM_MOD_REGISTRY", None)
     resolve_mods_fn = getattr(_economy_mod, "resolve_custom_mod_specs", None)
+    if custom_mods:
+        unknown_mods = (
+            [m for m in custom_mods if m not in custom_mod_registry]
+            if isinstance(custom_mod_registry, dict)
+            else []
+        )
+        if unknown_mods:
+            errors.append(
+                f"Unknown custom mod ID(s) not in CUSTOM_MOD_REGISTRY: {', '.join(repr(m) for m in unknown_mods)}"
+            )
     if callable(resolve_mods_fn):
-        expected_mod_specs = resolve_mods_fn(custom_mods)
-        for src_name, src_doc in (("submission.json", sub), ("manifest.json", manifest)):
-            if "modSpecs" in src_doc:
-                if src_doc["modSpecs"] != expected_mod_specs:
+        expected_mod_specs = None
+        try:
+            expected_mod_specs = resolve_mods_fn(custom_mods, strict=True)
+        except TypeError:
+            expected_mod_specs = resolve_mods_fn(custom_mods)
+        except ValueError as exc:
+            errors.append(f"Unknown custom mod ID rejected: {exc}")
+        if expected_mod_specs is not None:
+            for src_name, src_doc in (("submission.json", sub), ("manifest.json", manifest)):
+                if custom_mods and not isinstance(src_doc.get("modSpecs"), dict):
+                    errors.append(
+                        f"{src_name}: missing required modSpecs object for non-empty customMods"
+                    )
+                elif "modSpecs" in src_doc and src_doc["modSpecs"] != expected_mod_specs:
                     errors.append(
                         f"{src_name}.modSpecs mismatch against resolve_custom_mod_specs(customMods)"
                     )
@@ -1522,7 +1581,7 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
                                         )
                                         break
 
-                    # (e) Ledger conservation totals
+                    # (e) Ledger conservation totals AND exact event-by-event ledger_events replay parity
                     rep_ledger = replay.get("ledger") or {}
                     bundle_ledger_src = ledger_doc if ledger_doc else summary_doc
                     for lf in REQUIRED_LEDGER_FIELDS:
@@ -1532,6 +1591,30 @@ def verify_submission(bundle_dir: Path, *, skip_replay: bool = False) -> Verific
                                     f"Independent replay ledger mismatch on {lf}: "
                                     f"bundle={bundle_ledger_src[lf]}, replay={rep_ledger[lf]}"
                                 )
+                    b_raw_events = (
+                        ledger_doc.get("events")
+                        if isinstance(ledger_doc, dict) and "events" in ledger_doc
+                        else summary_doc.get("ledgerEvents")
+                    )
+                    r_raw_events = (
+                        rep_ledger.get("events")
+                        if isinstance(rep_ledger, dict) and "events" in rep_ledger
+                        else replay.get("ledger_events")
+                    )
+                    b_norm_events = _canonical_ledger_events(b_raw_events)
+                    r_norm_events = _canonical_ledger_events(r_raw_events)
+                    if b_norm_events != r_norm_events:
+                        ev_diff = f"bundle={len(b_norm_events)} events vs replay={len(r_norm_events)} events"
+                        for idx_e in range(min(len(b_norm_events), len(r_norm_events))):
+                            if b_norm_events[idx_e] != r_norm_events[idx_e]:
+                                ev_diff = (
+                                    f"first diff at event[{idx_e}]: bundle={b_norm_events[idx_e]} "
+                                    f"vs replay={r_norm_events[idx_e]}"
+                                )
+                                break
+                        errors.append(
+                            f"Independent replay ledger_events mismatch ({ev_diff})"
+                        )
 
                     if len(errors) == 0:
                         report.replay_verified = True

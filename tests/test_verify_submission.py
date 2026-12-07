@@ -554,3 +554,94 @@ def test_attack_18_mid_run_landmark_or_blueprints_attribution_tamper_rejected(
     rep2 = verify_submission(b2)
     assert not rep2.valid
     assert any("blueprints.json attribution mismatch" in e.lower() for e in rep2.errors), rep2.errors
+
+
+def test_attack_19_injected_peer_funding_ledger_event_rejected_by_replay(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """OPUS P1-1 / SOL P1-3: injecting a fake peer_funding event into ledger.json (even with valid seats, balanced deltas & certified blueprintId) MUST FAIL!"""
+    b = _clone(clean_bundle, tmp_path / "fake_peer_funding")
+    bps = json.loads((b / "blueprints.json").read_text(encoding="utf-8"))
+    bp_id = bps[0]["spec"]["id"]
+    fake_ev = {
+        "kind": "peer_funding",
+        "day": 15,
+        "fromSeat": "S01",
+        "toSeat": "S00",
+        "amount": 5.0,
+        "donorDelta": -5.0,
+        "recipientDelta": 5.0,
+        "blueprintId": bp_id,
+    }
+    for rel, key in (("cache/export/ledger.json", "events"), ("cache/export/summary.json", "ledgerEvents")):
+        p = b / rel
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc[key].append(fake_ev)
+        p.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("ledger_events" in e.lower() or "ledger events" in e.lower() for e in rep.errors), rep.errors
+
+    # Also verify a malformed peer_funding event (missing donorDelta/blueprintId) fails static audit even with skip_replay=True!
+    b_bad = _clone(clean_bundle, tmp_path / "bad_peer_funding")
+    led_p = b_bad / "cache" / "export" / "ledger.json"
+    led = json.loads(led_p.read_text(encoding="utf-8"))
+    led["events"].append({"kind": "peer_funding", "day": 15, "fromSeat": "S01", "toSeat": "S00", "amount": 5.0})
+    led_p.write_text(json.dumps(led, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b_bad)
+    rep_bad = verify_submission(b_bad, skip_replay=True)
+    assert not rep_bad.valid
+    assert any("peer_funding" in e.lower() for e in rep_bad.errors), rep_bad.errors
+
+
+def test_attack_20_missing_mod_specs_on_custom_mod_rejected(
+    clean_custom_mod_bundle: Path, tmp_path: Path
+) -> None:
+    """OPUS P2-3/P2-4: omitting modSpecs on a non-empty customMods submission MUST FAIL (hard error)!"""
+    b = _clone(clean_custom_mod_bundle, tmp_path / "missing_mod_specs")
+    sub_p = b / "submission.json"
+    sub = json.loads(sub_p.read_text(encoding="utf-8"))
+    sub.pop("modSpecs", None)
+    sub_p.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    for rel in ("cache/export/manifest.json", "cache/export/observer/run_manifest.json"):
+        p = b / rel
+        if p.is_file():
+            m = json.loads(p.read_text(encoding="utf-8"))
+            m.pop("modSpecs", None)
+            p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("modspecs" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_21_unknown_custom_mod_id_rejected(
+    clean_custom_mod_bundle: Path, tmp_path: Path
+) -> None:
+    """OPUS P2-3: declaring an unregistered custom mod ID MUST FAIL (strict CUSTOM_MOD_REGISTRY enforcement)!"""
+    from openeridu.economy import compute_rules_sha256
+
+    b = _clone(clean_custom_mod_bundle, tmp_path / "unknown_mod")
+    unknown_mods = ["unregistered-secret-mod-99x"]
+    try:
+        fake_sha = compute_rules_sha256(unknown_mods)
+    except ValueError:
+        fake_sha = "b" * 64
+    sub_p = b / "submission.json"
+    sub = json.loads(sub_p.read_text(encoding="utf-8"))
+    sub["customMods"] = unknown_mods
+    sub["rulesSha256"] = fake_sha
+    sub["modSpecs"] = {unknown_mods[0]: {"growthFactor": 1.0, "towerValueFactor": 1.0, "act2UpkeepFactor": 1.0, "summary": "fake"}}
+    sub_p.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    for rel in ("cache/export/manifest.json", "cache/export/observer/run_manifest.json"):
+        p = b / rel
+        if p.is_file():
+            m = json.loads(p.read_text(encoding="utf-8"))
+            m["rules_sha256"] = fake_sha
+            m["modSpecs"] = sub["modSpecs"]
+            p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("unknown custom mod" in e.lower() for e in rep.errors), rep.errors

@@ -602,32 +602,45 @@ def run_open_eridu_simulation(cfg: SimulationConfig) -> dict[str, Any]:
                     and seat_coin[author_seat] + 1e-9 >= orig_cost["coin"]
                 )
 
-                # Validate FIRST, then commit peer funding + certify + debit atomically!
+                # Validate FIRST, then commit peer funding + certify + debit transactionally!
                 rec = None
                 if can_afford_accepted and validate_blueprint(enriched_spec, city_score=live_city_score).valid:
+                    saved_compute = {author_seat: seat_compute[author_seat]}
+                    for donor, _ in accepted_peer_plan:
+                        saved_compute[donor] = seat_compute[donor]
+                    try:
+                        for donor, amt in accepted_peer_plan:
+                            seat_compute[donor] = round(seat_compute[donor] - amt, 6)
+                            seat_compute[author_seat] = round(seat_compute[author_seat] + amt, 6)
+                        rec = registry.submit_blueprint(
+                            spec=enriched_spec,
+                            author_seat=author_seat,
+                            designed_day=day,
+                            license_fee_coin=fee_coin,
+                            license_fee_compute=fee_comp,
+                            author_nickname=author_nick,
+                            city_score=live_city_score,
+                            construction_cost=orig_cost,
+                        )
+                    except Exception:
+                        for seat_k, orig_bal in saved_compute.items():
+                            seat_compute[seat_k] = orig_bal
+                        raise
+                    # Append peer_funding ledger events ONLY AFTER submit_blueprint succeeds!
                     for donor, amt in accepted_peer_plan:
-                        seat_compute[donor] = round(seat_compute[donor] - amt, 6)
-                        seat_compute[author_seat] = round(seat_compute[author_seat] + amt, 6)
+                        amt_r = round(amt, 4)
                         registry.ledger_events.append(
                             {
                                 "kind": "peer_funding",
                                 "day": int(day),
                                 "fromSeat": donor,
                                 "toSeat": author_seat,
-                                "amount": round(amt, 4),
-                                "blueprintId": str(enriched_spec["id"]),
+                                "amount": amt_r,
+                                "donorDelta": round(-amt_r, 4),
+                                "recipientDelta": amt_r,
+                                "blueprintId": str(rec.spec["id"]),
                             }
                         )
-                    rec = registry.submit_blueprint(
-                        spec=enriched_spec,
-                        author_seat=author_seat,
-                        designed_day=day,
-                        license_fee_coin=fee_coin,
-                        license_fee_compute=fee_comp,
-                        author_nickname=author_nick,
-                        city_score=live_city_score,
-                        construction_cost=orig_cost,
-                    )
                     # Debit EXACT 100% of accepted design's (bricks, timber, coin) ONLY AFTER certification succeeds!
                     seat_stock[author_seat]["bricks"] -= orig_cost["bricks"]
                     seat_stock[author_seat]["timber"] -= orig_cost["timber"]

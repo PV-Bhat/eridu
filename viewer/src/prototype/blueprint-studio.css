@@ -301,10 +301,35 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   font: 500 11.5px/1.35 var(--cs-font, system-ui, sans-serif);
   color: #cbb9a4;
   font-variant-numeric: tabular-nums;
+}
+.oe-bp-orig {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oe-bp-meta-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.oe-bp-ht {
+  white-space: nowrap;
+}
+.oe-bp-adopt-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(200, 90, 50, 0.2);
+  border: 1px solid rgba(226, 180, 102, 0.36);
+  color: #f3ce88;
+  font: 700 10px/1.1 var(--cs-font, system-ui, sans-serif);
+  white-space: nowrap;
 }
 
 /* Center 3D WebGL Turntable stage */

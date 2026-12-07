@@ -110,6 +110,7 @@ import {
   parseDayEventsJsonlFast,
   resetRunListCache,
   resolveAutoRunId,
+  resolveAuthoritativeBlueprints,
   resolveInitialSource,
   resolvePublicUrl,
   scopeBlueprintsToDay,
@@ -3147,5 +3148,22 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(day100[0]!.adoptionCount).toBe(2);
     expect(day100[0]!.adoptedBySeats).toEqual(["S02", "S04"]);
     expect(day100[0]!.builtCount).toBe(3);
+
+    // 6. SOL P1-3: Replay-verified root `blueprints.json` catalog is strictly AUTHORITATIVE over tampered snapshot copies!
+    const tamperedSnapBp = {
+      ...mockBp,
+      authorSeat: "S09",
+      originatorSeatId: "S09",
+      computeSpent: 999,
+    };
+    const chosen = resolveAuthoritativeBlueprints([mockBp], [tamperedSnapBp]);
+    expect(chosen).toHaveLength(1);
+    expect(chosen[0]!.originatorSeatId).toBe("S00");
+    expect(chosen[0]!.computeSpent).toBe(35);
+    const scopedFromAuth = scopeBlueprintsToDay(chosen, mockTowers, 30);
+    expect(scopedFromAuth[0]!.originatorSeatId).toBe("S00");
+    expect(scopedFromAuth[0]!.adoptionCount).toBe(0);
+    // Fallback to snapshot blueprints ONLY when root catalog is empty:
+    expect(resolveAuthoritativeBlueprints([], [tamperedSnapBp])[0]!.originatorSeatId).toBe("S09");
   });
 });

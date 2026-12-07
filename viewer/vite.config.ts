@@ -395,6 +395,7 @@ function attachEriduMiddleware(middlewares: {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH ?? "/",
   plugins: [
     preact(),
     {

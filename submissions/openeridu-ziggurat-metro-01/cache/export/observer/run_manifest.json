@@ -1,0 +1,131 @@
+{
+  "contract": 3,
+  "run_id": "openeridu-ziggurat-metro-01",
+  "seed": "1",
+  "fingerprint": "a352a4a93fd26563",
+  "rules_sha256": "a352a4a93fd26563880f0e9b88300fdc0506180ab9853c1e6628a4bbd4aa04d9",
+  "n": 12,
+  "days": 200,
+  "seats": [
+    "S00",
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08",
+    "S09",
+    "S10",
+    "S11"
+  ],
+  "phases": [
+    "messages",
+    "signals",
+    "policies",
+    "production",
+    "traders",
+    "consumption"
+  ],
+  "switches": {
+    "machines": true,
+    "castle": true,
+    "open_eridu": true,
+    "urban_congestion": true
+  },
+  "stop_rules": {
+    "failed_seats_abort": 12,
+    "max_tries": 3,
+    "streak_limit": 3,
+    "attempts_per_try": 2
+  },
+  "reference_prices": {
+    "grain": 3,
+    "bread": 7,
+    "flax": 4,
+    "cloth": 9,
+    "clay": 3,
+    "bricks": 8,
+    "wood": 3,
+    "timber": 8,
+    "furniture": 15,
+    "wine": 12
+  },
+  "rules": {
+    "engine_version": "openeridu-1.0.0",
+    "tier_soft_ceilings": {
+      "1": 12,
+      "2": 36,
+      "3": 108,
+      "4": 324,
+      "5": 972,
+      "6": 2916
+    }
+  },
+  "models": {
+    "S00": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S01": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S02": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S03": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S04": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S05": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S06": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S07": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S08": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S09": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S10": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S11": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    }
+  },
+  "pins": {
+    "openeridu": {
+      "ids": [
+        "openeridu-1.0.0"
+      ],
+      "source": "reference"
+    }
+  },
+  "status": "complete",
+  "stop_reason": null,
+  "committed_days": 200,
+  "aborted_tries": [],
+  "score": 869474,
+  "scoreHeightCapMeters": 52.3,
+  "compute_surplus": 7165
+}

@@ -1,0 +1,2 @@
+{"eid":"e1105","day":198,"phase":"traders","type":"resource_flow","seat":"S02","data":{"eventKind":"harbor_sale","from":"S02","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}
+{"eid":"e1106","day":198,"phase":"traders","type":"resource_flow","seat":"S10","data":{"eventKind":"harbor_sale","from":"S10","to":"harbor","good":"bricks","qty":35,"cause":"sale"}}

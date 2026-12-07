@@ -1,0 +1,2 @@
+{"eid":"e853","day":130,"phase":"traders","type":"resource_flow","seat":"S06","data":{"eventKind":"harbor_sale","from":"S06","to":"harbor","good":"bread","qty":35,"cause":"sale"}}
+{"eid":"e854","day":130,"phase":"policies","type":"resource_flow","seat":"S00","data":{"eventKind":"license_payment","adoptionKind":"combination_adopted","resourceDiscountPct":15,"from":"S00","to":"S09","good":"coin","qty":1,"cause":"give"}}

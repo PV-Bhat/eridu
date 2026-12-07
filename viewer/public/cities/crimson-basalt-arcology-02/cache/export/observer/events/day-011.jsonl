@@ -1,0 +1,7 @@
+{"eid":"e41","day":11,"phase":"policies","type":"policy_fired","seat":"S01","data":{"policy":"p_S01_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e42","day":11,"phase":"policies","type":"resource_flow","seat":"S01","cause_eid":"e41","data":{"eventKind":"policy_transfer","from":"S01","to":"S03","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S01_timber"}}
+{"eid":"e43","day":11,"phase":"policies","type":"policy_fired","seat":"S05","data":{"policy":"p_S05_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e44","day":11,"phase":"policies","type":"resource_flow","seat":"S05","cause_eid":"e43","data":{"eventKind":"policy_transfer","from":"S05","to":"S07","good":"timber","qty":12,"requestedQty":12,"clamped":false,"cause":"give","policy":"p_S05_timber"}}
+{"eid":"e45","day":11,"phase":"traders","type":"resource_flow","seat":"S05","data":{"eventKind":"harbor_sale","from":"S05","to":"harbor","good":"timber","qty":6,"cause":"sale"}}
+{"eid":"e46","day":11,"phase":"policies","type":"policy_fired","seat":"S09","data":{"policy":"p_S09_timber","name":"export_timber","outcome":"applied"}}
+{"eid":"e47","day":11,"phase":"policies","type":"resource_flow","seat":"S09","cause_eid":"e46","data":{"eventKind":"policy_transfer","from":"S09","to":"S01","good":"timber","qty":7,"requestedQty":7,"clamped":false,"cause":"give","policy":"p_S09_timber"}}

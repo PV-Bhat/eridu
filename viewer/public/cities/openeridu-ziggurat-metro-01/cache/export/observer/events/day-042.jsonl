@@ -1,0 +1,7 @@
+{"eid":"e270","day":42,"phase":"policies","type":"policy_fired","seat":"S02","data":{"policy":"p_S02_bricks","name":"export_bricks","outcome":"applied"}}
+{"eid":"e271","day":42,"phase":"policies","type":"resource_flow","seat":"S02","cause_eid":"e270","data":{"eventKind":"policy_transfer","from":"S02","to":"S05","good":"bricks","qty":9,"requestedQty":9,"clamped":false,"cause":"give","policy":"p_S02_bricks"}}
+{"eid":"e272","day":42,"phase":"policies","type":"policy_fired","seat":"S06","data":{"policy":"p_S06_bread","name":"export_bread","outcome":"applied"}}
+{"eid":"e273","day":42,"phase":"policies","type":"resource_flow","seat":"S06","cause_eid":"e272","data":{"eventKind":"policy_transfer","from":"S06","to":"S09","good":"bread","qty":14,"requestedQty":14,"clamped":false,"cause":"give","policy":"p_S06_bread"}}
+{"eid":"e274","day":42,"phase":"traders","type":"resource_flow","seat":"S06","data":{"eventKind":"harbor_sale","from":"S06","to":"harbor","good":"bread","qty":25,"cause":"sale"}}
+{"eid":"e275","day":42,"phase":"policies","type":"policy_fired","seat":"S10","data":{"policy":"p_S10_bricks","name":"export_bricks","outcome":"applied"}}
+{"eid":"e276","day":42,"phase":"policies","type":"resource_flow","seat":"S10","cause_eid":"e275","data":{"eventKind":"policy_transfer","from":"S10","to":"S01","good":"bricks","qty":9,"requestedQty":9,"clamped":false,"cause":"give","policy":"p_S10_bricks"}}

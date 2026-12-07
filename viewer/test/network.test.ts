@@ -5,7 +5,13 @@ import { buildNetwork, layered } from "../src/network/graph";
 import { firingsOf, pointsOf, summarize, trace } from "../src/network/summary";
 import { GAME_CACHE_SCHEMA_VERSION } from "../src/prototype/game-cache";
 import { summarizeTradeCorridors } from "../src/prototype/network-canvas";
-import { buildFrameFromRealDay } from "../src/prototype/run-adapter";
+import {
+  buildFrameFromRealDay,
+  hydrateCommunityCities,
+  isCommunitySourceId,
+  resolveAutoRunId,
+  resolveInitialSource,
+} from "../src/prototype/run-adapter";
 import type { Snapshot } from "../src/types";
 
 const files = import.meta.glob("../fixtures/proto-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
@@ -308,5 +314,52 @@ describe("Sol R3 P1-1 trade ledger provenance & corridor units", () => {
     expect(a17ToA3.legCount).toBe(4);
     expect(a17ToA3.policyCount).toBe(3);
     expect(a17ToA3.detail).toBe("2.21k goods (mostly timber) transferred today · 2 routes (4 ledger legs) · 3 policies");
+  });
+
+  it("hydrates OpenEridu community cities from registry.json and resolves ?city=<slug> cleanly", () => {
+    const cities = hydrateCommunityCities({
+      cities: [
+        {
+          slug: "openeridu-ziggurat-metro-01",
+          title: "Ziggurat Metro 01",
+          tagline: "12-agent Cyber-Sumer skyline",
+          author: "pruthvi",
+          verifiedStatus: "verified_vanilla",
+          highestTier: 6,
+          uniqueBlueprints: 10,
+          cityThemeName: "Golden Hour",
+          agents: 12,
+          days: 200,
+          score: 842000,
+        },
+        {
+          slug: "crimson-basalt-arcology-02",
+          title: "Crimson Basalt Arcology",
+          author: "pruthvi",
+          verifiedStatus: "verified_custom_mod",
+          customMods: ["obsidian-guild-tax-0.8x"],
+          highestTier: 6,
+          uniqueBlueprints: 8,
+          cityThemeName: "Kiln Twilight",
+          agents: 10,
+          days: 160,
+          score: 510000,
+        },
+      ],
+    });
+    expect(cities).toHaveLength(2);
+    expect(isCommunitySourceId(cities[0]!.id)).toBe(true);
+    expect(cities[0]!.isCommunityCity).toBe(true);
+    expect(cities[0]!.verifiedStatus).toBe("verified_vanilla");
+    expect(cities[1]!.verifiedStatus).toBe("verified_custom_mod");
+    expect(cities[1]!.customMods).toEqual(["obsidian-guild-tax-0.8x"]);
+
+    // Resolves both bare slug (?city=crimson-basalt-arcology-02) and full cities/ id
+    const bySlug = resolveInitialSource(cities, "crimson-basalt-arcology-02");
+    expect(bySlug.sourceId).toBe("cities/crimson-basalt-arcology-02");
+    expect(bySlug.defaultDay).toBe(160);
+
+    // Static hosting fallback prefers verified community city over synthetic:n100
+    expect(resolveAutoRunId(cities)).toBe("cities/openeridu-ziggurat-metro-01");
   });
 });

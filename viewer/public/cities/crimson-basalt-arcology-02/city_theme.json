@@ -1,0 +1,12 @@
+{
+  "id": "crimson-kiln-twilight",
+  "name": "Crimson Kiln Twilight",
+  "mood": "kiln_twilight",
+  "accentHex": "#d96b38",
+  "ambientHex": "#6e514a",
+  "fogHex": "#422b2e",
+  "skyHorizonHex": "#b55d42",
+  "skyTopHex": "#251c2e",
+  "sunHex": "#ff9e5e",
+  "waterHex": "#26555c"
+}

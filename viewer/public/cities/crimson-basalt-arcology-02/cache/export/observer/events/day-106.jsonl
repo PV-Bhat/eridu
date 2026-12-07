@@ -1,0 +1,3 @@
+{"eid":"e622","day":106,"phase":"policies","type":"policy_fired","seat":"S02","data":{"policy":"p_S02_bricks","name":"export_bricks","outcome":"applied"}}
+{"eid":"e623","day":106,"phase":"policies","type":"resource_flow","seat":"S02","cause_eid":"e622","data":{"eventKind":"policy_transfer","from":"S02","to":"S05","good":"bricks","qty":8,"requestedQty":9,"clamped":true,"cause":"give","policy":"p_S02_bricks"}}
+{"eid":"e624","day":106,"phase":"traders","type":"resource_flow","seat":"S06","data":{"eventKind":"harbor_sale","from":"S06","to":"harbor","good":"bread","qty":35,"cause":"sale"}}

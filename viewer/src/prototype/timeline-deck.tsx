@@ -1276,8 +1276,9 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
   const shownScore = currentScore ?? pointByDay.get(clampedDay)?.score ?? null;
   const todayDelta = act1Delta(clampedDay);
+  const act2TargetDay = maxAfterDay > safeTotal ? maxAfterDay : protocolTargetDay;
   const displayDay = loadFailed ? null : inAct2 ? afterlifeDay : clampedDay;
-  const denominator = hasAct2 ? protocolTargetDay : safeTotal;
+  const denominator = inAct2 ? act2TargetDay : safeTotal;
   const md = machineDisplay;
   const compactGainText = formatCompactDailyGain(md?.dailyGainText);
   const inlineEraTitle = inAct2 && (plotBox == null || plotBox.width < 1380) ? "Only Policies & Signals" : era.title;
@@ -1502,15 +1503,15 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                 disabled={!hasAct2 || transportDisabled}
                 onClick={enterAct2}
                 title={hasAct2
-                  ? `Agents Removed — shift to Act II: Only Policies and Signals Remain (D${safeTotal} → D${protocolTargetDay}, 0 LLM calls)`
+                  ? `Agents Removed — shift to Act II: Only Policies and Signals Remain (D${safeTotal} → D${act2TargetDay}, 0 LLM calls)`
                   : "No autonomous machine continuation was recorded for this run"}
                 aria-label={hasAct2
-                  ? `Agents Removed: shift to Act II, Only Policies and Signals Remain, Days ${safeTotal} to ${protocolTargetDay}, zero LLM calls`
+                  ? `Agents Removed: shift to Act II, Only Policies and Signals Remain, Days ${safeTotal} to ${act2TargetDay}, zero LLM calls`
                   : "Agents Removed unavailable: no continuation recorded"}
               >
                 <span class="etd-gate-dot" aria-hidden="true" />
                 <b class="etd-gate-lbl">Agents Removed</b>
-                <span class="etd-gate-meta">D{safeTotal}→D{protocolTargetDay}</span>
+                <span class="etd-gate-meta">D{safeTotal}→D{act2TargetDay}</span>
                 <span class={`etd-gate-pill ${gateStatus.tone}`} title={continuation.kind === "error" || continuation.kind === "missing" ? continuation.message : undefined}>
                   {gateStatus.text}
                 </span>

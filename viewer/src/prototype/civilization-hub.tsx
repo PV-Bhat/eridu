@@ -875,7 +875,10 @@ export function CivilizationHub({
                       size={60}
                       selected={isSel}
                     />
-                    <span class="eridu-parade-name">{id?.nickname ?? a.displayName}</span>
+                    <span class="eridu-parade-name">
+                      <span>{id?.nickname ?? a.displayName}</span>
+                      <em class="eridu-parade-seat">{canonicalAgentId(a, a.seat)}</em>
+                    </span>
                   </button>
                 );
               })}

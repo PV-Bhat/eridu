@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-eridu"
-version = "11.1.0"
-description = "Project ERiDU v11 — Multi-Agent Civilization Benchmark, Autonomous Economic Machines & 3D Observatory"
+version = "11.2.0"
+description = "Project ERiDU v11 — Multi-Agent Civilization Benchmark (v11.1 Immutable Engine + v11.2 Analysis Suite & 3D Observatory)"
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [
   { name = "Pruthvi Bhat", email = "pruthvi.bhat2002@gmail.com" },
 ]
@@ -27,11 +27,25 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "pytest>=8.0",
+  "numpy>=1.26",
+  "pillow>=10.0",
+]
+openeridu = [
+  "numpy>=1.26",
+  "pillow>=10.0",
+]
+# Pinned reproducible ERiDU v11.2 analysis environment (matches engine-fingerprinted tiktoken 0.14.0)
+analysis = [
+  "tiktoken==0.14.0",
+  "numpy==2.4.4",
+  "matplotlib==3.11.2",
+  "pytest==9.1.1",
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["eridu*"]
+include = ["eridu*", "openeridu*", "tools*"]
+namespaces = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

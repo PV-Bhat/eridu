@@ -1,0 +1,479 @@
+"""Adversarial test suite for OpenEridu's zero-rubber-stamp PR submission verifier.
+
+Covers:
+  - Clean `verified_vanilla` bundle + static registry byte-for-byte SHA-256 parity
+  - Clean `verified_custom_mod` bundle with full deterministic replay (`replay_verified=True`)
+  - Clean `self_reported` LLM bundle (`verifiedStatus='self_reported'`, `mode='llm'`)
+  - 13 distinct real adversarial attacks that MUST be REJECTED (including Opus's `mode='llm'`
+    flip + 3x forged score, forged custom-mod 3x score, custom-mod `rulesSha256` mismatch,
+    mid-run daily trajectory tampering, score-height ceiling violation, ArchCode DoS power bomb,
+    compute-minting/missing ledger fields, canonical hash tamper, external preview URL,
+    unlisted file, tampered file, forged vanilla badge, and consistently forged vanilla score).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+import time
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(REPO_ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+from openeridu.archcode import compile_archcode, compile_archcode_isolated  # noqa: E402
+from openeridu.blueprint import canonical_blueprint_hash  # noqa: E402
+from openeridu.modules import canonical_modular_spec_hash, compute_modular_stack_metrics  # noqa: E402
+from openeridu.sim import SimulationConfig, export_submission_bundle, run_open_eridu_simulation  # noqa: E402
+from build_city_registry import build_registry  # noqa: E402
+from verify_submission import compute_bundle_sha256, verify_submission  # noqa: E402
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _resign_submission(bundle_dir: Path) -> None:
+    """Recompute every file SHA-256 and bundleSha256 so attacks specifically test semantic checks (not just checksums)."""
+    sub_path = bundle_dir / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    file_hashes: dict[str, str] = {}
+    for p in sorted(bundle_dir.rglob("*")):
+        if p.is_dir() or p.is_symlink():
+            continue
+        rel = p.relative_to(bundle_dir).as_posix()
+        if rel == "submission.json":
+            continue
+        file_hashes[rel] = _sha256(p)
+    sub["files"] = file_hashes
+    sub["bundleSha256"] = compute_bundle_sha256(file_hashes)
+    sub_path.write_text(json.dumps(sub, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def clean_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("openeridu_clean_vanilla")
+    slug = "verify-fixture-city-01"
+    cfg = SimulationConfig(
+        slug=slug,
+        title="Verifier Fixture City",
+        author="Test Suite",
+        agents=6,
+        days=60,
+        seed=7,
+        mode="reference",
+        theme_id="golden_hour",
+        custom_mods=[],
+        afterlife_days=50,
+    )
+    res = run_open_eridu_simulation(cfg)
+    bundle_dir = root / slug
+    export_submission_bundle(res, bundle_dir)
+    return bundle_dir
+
+
+@pytest.fixture(scope="module")
+def clean_custom_mod_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("openeridu_clean_custom")
+    slug = "verify-custom-mod-02"
+    cfg = SimulationConfig(
+        slug=slug,
+        title="Verifier Custom Mod City",
+        author="Test Guild",
+        agents=6,
+        days=60,
+        seed=9,
+        mode="reference",
+        theme_id="kiln_twilight",
+        custom_mods=["obsidian-guild-tax-0.8x", "tall-spire-setback-curve"],
+        afterlife_days=50,
+    )
+    res = run_open_eridu_simulation(cfg)
+    bundle_dir = root / slug
+    export_submission_bundle(res, bundle_dir)
+    return bundle_dir
+
+
+def _clone(src_bundle: Path, tmp_path: Path) -> Path:
+    dst = tmp_path / src_bundle.name
+    shutil.copytree(src_bundle, dst)
+    return dst
+
+
+def _bump_score_consistently(bundle_dir: Path, multiplier: int = 3) -> int:
+    """Consistently inflate final score across manifest, submission, final snapshot, and summary row."""
+    m_path = bundle_dir / "cache" / "export" / "manifest.json"
+    m = json.loads(m_path.read_text(encoding="utf-8"))
+    new_score = int(m["score"]) * multiplier
+    days = int(m["days"])
+    for rel in ("cache/export/manifest.json", "cache/export/observer/run_manifest.json"):
+        p = bundle_dir / rel
+        if p.is_file():
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            doc["score"] = new_score
+            p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    sub_path = bundle_dir / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    sub["finalScore"] = new_score
+    sub_path.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    final_snap = bundle_dir / "cache" / "export" / "observer" / "snapshots" / f"day-{days:03d}.json"
+    if final_snap.is_file():
+        snap = json.loads(final_snap.read_text(encoding="utf-8"))
+        snap["score"] = new_score
+        final_snap.write_text(json.dumps(snap, separators=(",", ":")) + "\n", encoding="utf-8")
+    for rel in ("cache/export/summary.json", "cache/export/observer/aggregates/daily_summary.json"):
+        sp = bundle_dir / rel
+        if sp.is_file():
+            sdoc = json.loads(sp.read_text(encoding="utf-8"))
+            for row in sdoc.get("days") or []:
+                if isinstance(row, dict) and int(row.get("day", -1)) == days:
+                    row["score"] = new_score
+            sp.write_text(json.dumps(sdoc, separators=(",", ":")) + "\n", encoding="utf-8")
+    return new_score
+
+
+# ---------------------------------------------------------------------------
+# Positive Verification Proofs (Vanilla, Custom Mod Replay, Self-Reported LLM)
+# ---------------------------------------------------------------------------
+
+def test_clean_vanilla_bundle_and_registry_byte_parity_pass(clean_bundle: Path, tmp_path: Path) -> None:
+    rep = verify_submission(clean_bundle)
+    assert rep.valid, f"Clean vanilla bundle should pass, got errors: {rep.errors}"
+    assert rep.verified_status == "verified_vanilla"
+    assert rep.replay_verified is True
+
+    sub_root = tmp_path / "submissions"
+    out_root = tmp_path / "public_cities"
+    shutil.copytree(clean_bundle, sub_root / clean_bundle.name)
+    registry = build_registry(sub_root, out_root)
+    assert registry["count"] == 1
+    assert "adoptionRate" in registry["cities"][0]
+    assert "scoreHeightCapMeters" in registry["cities"][0]
+    pub_rep = verify_submission(out_root / clean_bundle.name)
+    assert pub_rep.valid, f"Published bundle must preserve exact SHA-256 parity: {pub_rep.errors}"
+    assert pub_rep.bundle_sha256 == rep.bundle_sha256
+
+
+def test_clean_custom_mod_bundle_passes_full_deterministic_replay(clean_custom_mod_bundle: Path) -> None:
+    rep = verify_submission(clean_custom_mod_bundle)
+    assert rep.valid, f"Clean custom-mod bundle should pass full replay, got errors: {rep.errors}"
+    assert rep.verified_status == "verified_custom_mod"
+    assert rep.replay_verified is True
+    assert rep.custom_mods == ["obsidian-guild-tax-0.8x", "tall-spire-setback-curve"]
+
+
+def test_clean_self_reported_llm_bundle_passes_honestly(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    sub_path = b / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    sub["mode"] = "llm"
+    sub["verifiedStatus"] = "self_reported"
+    sub["llmProvider"] = "openai"
+    sub["llmModel"] = "gpt-4o"
+    sub_path.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    sum_path = b / "cache" / "export" / "summary.json"
+    sdoc = json.loads(sum_path.read_text(encoding="utf-8"))
+    sdoc["mode"] = "llm"
+    sum_path.write_text(json.dumps(sdoc, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+
+    rep = verify_submission(b)
+    assert rep.valid, f"Honest self_reported LLM bundle should pass static/integrity checks: {rep.errors}"
+    assert rep.verified_status == "self_reported"
+    assert rep.mode == "llm"
+    assert rep.replay_verified is False
+
+
+# ---------------------------------------------------------------------------
+# 13 Real Adversarial Attack Tests (EVERY SINGLE ONE MUST BE REJECTED!)
+# ---------------------------------------------------------------------------
+
+def test_attack_01_forged_vanilla_score_rejected_by_replay(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    _bump_score_consistently(b, multiplier=3)
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("replay score mismatch" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_02_forged_vanilla_badge_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    for rel in ("cache/export/manifest.json", "cache/export/observer/run_manifest.json"):
+        p = b / rel
+        if p.is_file():
+            m = json.loads(p.read_text(encoding="utf-8"))
+            m["rules_sha256"] = "0" * 64
+            p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+    sub_path = b / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    sub["verifiedStatus"] = "verified_vanilla"
+    sub["rulesSha256"] = "0" * 64
+    sub_path.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("forged verified_vanilla" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_03_tampered_file_without_resign_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    theme_path = b / "city_theme.json"
+    theme = json.loads(theme_path.read_text(encoding="utf-8"))
+    theme["name"] = "Tampered Theme Name"
+    theme_path.write_text(json.dumps(theme, indent=2) + "\n", encoding="utf-8")
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("sha-256 mismatch" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_04_unlisted_extra_file_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    (b / "sneaky_extra.txt").write_text("unlisted payload\n", encoding="utf-8")
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("unlisted extra file" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_05_external_preview_url_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    bp_path = b / "blueprints.json"
+    bps: list[dict[str, Any]] = json.loads(bp_path.read_text(encoding="utf-8"))
+    assert len(bps) > 0
+    bps[0]["spec"]["previewImageUrl"] = "https://evil.example/tracker.png"
+    bp_path.write_text(json.dumps(bps, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("previewimageurl" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_06_tampered_canonical_blueprint_or_primitive_hash_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    bp_path = b / "blueprints.json"
+    bps: list[dict[str, Any]] = json.loads(bp_path.read_text(encoding="utf-8"))
+    assert len(bps) > 0
+    # Attach a real ArchCode program & compiled primitives, then silently tamper one primitive's color (same count!)
+    code = 'ziggurat_tier(x=0, y=0, z=0, w=12, d=12, h=8, color="#d6c6a8", accent="#b9883c")\n'
+    compiled = compile_archcode(code)
+    assert compiled.valid and len(compiled.primitives) > 0
+    tampered_prims = json.loads(json.dumps(compiled.primitives))
+    orig_col = tampered_prims[0]["material"]["color"]
+    tampered_prims[0]["material"]["color"] = "#010203" if orig_col != "#010203" else "#040506"
+    bps[0]["spec"].pop("modularStack", None)
+    bps[0]["spec"]["archCode"] = code
+    bps[0]["spec"]["primitives"] = tampered_prims
+    bps[0]["blueprintHash"] = canonical_blueprint_hash(bps[0]["spec"])
+    bp_path.write_text(json.dumps(bps, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("canonical hash" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_07_compute_minting_and_missing_ledger_fields_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    b = _clone(clean_bundle, tmp_path)
+    led_path = b / "cache" / "export" / "ledger.json"
+    led = json.loads(led_path.read_text(encoding="utf-8"))
+    led["events"].append({"kind": "compute_mint", "day": 10, "seat": "S00", "amount": 5000})
+    led["computeRemaining"] = float(led.get("computeRemaining", 0.0)) + 5000.0
+    led_path.write_text(json.dumps(led, separators=(",", ":")) + "\n", encoding="utf-8")
+    sum_path = b / "cache" / "export" / "summary.json"
+    sdoc = json.loads(sum_path.read_text(encoding="utf-8"))
+    sdoc["computeRemaining"] = led["computeRemaining"]
+    sum_path.write_text(json.dumps(sdoc, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("ledger" in e.lower() or "compute" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_08_dos_archcode_power_bomb_rejected_fast_in_subprocess(clean_bundle: Path, tmp_path: Path) -> None:
+    dos_code = "x = 2\nfor i in range(25):\n    x = x ** 16\n"
+    t_iso = time.monotonic()
+    iso_res = compile_archcode_isolated(dos_code, timeout_sec=5.0)
+    iso_elapsed = time.monotonic() - t_iso
+    assert not iso_res.valid
+    assert iso_elapsed < 3.5, f"Isolated DoS ArchCode took too long: {iso_elapsed:.2f}s"
+
+    b = _clone(clean_bundle, tmp_path)
+    bp_path = b / "blueprints.json"
+    bps: list[dict[str, Any]] = json.loads(bp_path.read_text(encoding="utf-8"))
+    assert len(bps) > 0
+    bps[0]["spec"].pop("modularStack", None)
+    bps[0]["spec"]["archCode"] = dos_code
+    bps[0]["blueprintHash"] = canonical_blueprint_hash(bps[0]["spec"])
+    bp_path.write_text(json.dumps(bps, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    t0 = time.monotonic()
+    rep = verify_submission(b, skip_replay=True)
+    elapsed = time.monotonic() - t0
+    assert not rep.valid
+    assert elapsed < 10.0, f"Full bundle DoS rejection took too long: {elapsed:.2f}s"
+    assert any("archcode" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_09_opus_llm_mode_flip_plus_3x_forged_score_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    """Opus P0-1 attack: flip mode='llm' + 3x inflated score while claiming verified_vanilla to dodge replay!"""
+    b = _clone(clean_bundle, tmp_path)
+    _bump_score_consistently(b, multiplier=3)
+    sub_path = b / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    sub["mode"] = "llm"
+    sub["verifiedStatus"] = "verified_vanilla"
+    sub_path.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("self_reported" in e.lower() or "forged verification badge" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_10_sol_forged_custom_mod_3x_score_rejected_by_replay(clean_custom_mod_bundle: Path, tmp_path: Path) -> None:
+    """Sol P0-1 attack: consistently inflate custom-mod score 3x with valid rulesSha256 and resigned hashes!"""
+    b = _clone(clean_custom_mod_bundle, tmp_path)
+    _bump_score_consistently(b, multiplier=3)
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("replay score mismatch" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_11_custom_mod_rules_sha256_mismatch_hard_error(clean_custom_mod_bundle: Path, tmp_path: Path) -> None:
+    """Opus P1-3 attack: custom-mod bundle declares a rulesSha256 that does not match compute_rules_sha256(customMods)."""
+    b = _clone(clean_custom_mod_bundle, tmp_path)
+    forged_sha = "a" * 64
+    for rel in ("cache/export/manifest.json", "cache/export/observer/run_manifest.json"):
+        p = b / rel
+        if p.is_file():
+            m = json.loads(p.read_text(encoding="utf-8"))
+            m["rules_sha256"] = forged_sha
+            p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+    sub_path = b / "submission.json"
+    sub = json.loads(sub_path.read_text(encoding="utf-8"))
+    sub["rulesSha256"] = forged_sha
+    sub_path.write_text(json.dumps(sub, indent=2) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("custom-mod rulessha256 mismatch" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_12_mid_run_trajectory_tampering_caught_by_daily_replay(clean_bundle: Path, tmp_path: Path) -> None:
+    """Mutate day-020 score (keeping final day score identical!) and assert full 1..days replay catches it."""
+    b = _clone(clean_bundle, tmp_path)
+    snap20_path = b / "cache" / "export" / "observer" / "snapshots" / "day-020.json"
+    snap20 = json.loads(snap20_path.read_text(encoding="utf-8"))
+    snap20["score"] = int(snap20["score"]) + 50_000
+    snap20_path.write_text(json.dumps(snap20, separators=(",", ":")) + "\n", encoding="utf-8")
+    for rel in ("cache/export/summary.json", "cache/export/observer/aggregates/daily_summary.json"):
+        sp = b / rel
+        if sp.is_file():
+            sdoc = json.loads(sp.read_text(encoding="utf-8"))
+            for row in sdoc.get("days") or []:
+                if isinstance(row, dict) and int(row.get("day", -1)) == 20:
+                    row["score"] = snap20["score"]
+            sp.write_text(json.dumps(sdoc, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("daily score trajectory mismatch at day 20" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_13_score_height_ceiling_violation_rejected(clean_bundle: Path, tmp_path: Path) -> None:
+    """Stack extra floors on a modular building so it exceeds max_height_for_score(city_score) — MUST FAIL!"""
+    b = _clone(clean_bundle, tmp_path)
+    bp_path = b / "blueprints.json"
+    bps: list[dict[str, Any]] = json.loads(bp_path.read_text(encoding="utf-8"))
+    assert len(bps) > 0 and isinstance(bps[0]["spec"].get("modularStack"), dict)
+    giant_stack = {
+        "style": "sumerian_travertine",
+        "base": "grand_stair_plinth",
+        "floors": ["buttressed_nave_tier"] * 12,
+        "roof": "bronze_stepped_spire",
+        "accent": "corner_watch_turrets",
+    }
+    metrics = compute_modular_stack_metrics(giant_stack)
+    bps[0]["spec"]["modularStack"] = giant_stack
+    bps[0]["spec"]["tier"] = 6
+    bps[0]["totalHeightMeters"] = metrics["totalHeightMeters"]
+    bps[0]["canonicalModularHash"] = canonical_modular_spec_hash(giant_stack)
+    bps[0]["blueprintHash"] = canonical_modular_spec_hash(giant_stack)
+    bp_path.write_text(json.dumps(bps, separators=(",", ":")) + "\n", encoding="utf-8")
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("ceiling" in e.lower() or "exceeds" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_14_fail_closed_when_replay_skipped_or_simulator_unavailable(
+    clean_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sol P0-1: verified_vanilla / verified_custom_mod MUST fail closed if replay is skipped or simulator unavailable!"""
+    import verify_submission as vs_mod
+
+    rep_skip = verify_submission(clean_bundle, skip_replay=True)
+    assert not rep_skip.valid
+    assert rep_skip.replay_verified is False
+    assert any("fail-closed replay" in e.lower() for e in rep_skip.errors), rep_skip.errors
+
+    monkeypatch.setattr(vs_mod, "_sim_mod", None)
+    rep_nosim = verify_submission(clean_bundle)
+    assert not rep_nosim.valid
+    assert rep_nosim.replay_verified is False
+    assert any("simulator unavailable" in e.lower() for e in rep_nosim.errors), rep_nosim.errors
+
+
+def test_attack_15_omitting_machine_only_json_rejected_by_mandatory_act2_replay(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """Deleting cache/machine_only.json (and re-signing) on a bundle whose replay produces Act II MUST FAIL!"""
+    b = _clone(clean_bundle, tmp_path)
+    mo_path = b / "cache" / "machine_only.json"
+    assert mo_path.is_file()
+    mo_path.unlink()
+    _resign_submission(b)
+    rep = verify_submission(b)
+    assert not rep.valid
+    assert any("mandatory act ii" in e.lower() or "machine_only.json" in e.lower() for e in rep.errors), rep.errors
+
+
+def test_attack_16_omitting_policy_transfer_requested_qty_or_clamped_rejected(
+    clean_bundle: Path, tmp_path: Path
+) -> None:
+    """Sol P1-5: omitting requestedQty / clamped on a policy_transfer event MUST FAIL (never silently skipped)!"""
+    b = _clone(clean_bundle, tmp_path)
+    ev_dir = b / "cache" / "export" / "observer" / "events"
+    mutated = False
+    for ev_file in sorted(ev_dir.glob("day-*.jsonl")):
+        lines = ev_file.read_text(encoding="utf-8").splitlines()
+        out_lines: list[str] = []
+        for ln in lines:
+            if not ln.strip():
+                continue
+            obj = json.loads(ln)
+            if (
+                not mutated
+                and obj.get("type") == "resource_flow"
+                and obj.get("phase") == "policies"
+                and (obj.get("data") or {}).get("eventKind") == "policy_transfer"
+            ):
+                obj["data"].pop("requestedQty", None)
+                obj["data"].pop("clamped", None)
+                mutated = True
+            out_lines.append(json.dumps(obj, separators=(",", ":")))
+        if mutated:
+            ev_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+            break
+    assert mutated, "Fixture must contain at least one policy_transfer event"
+    _resign_submission(b)
+    rep = verify_submission(b, skip_replay=True)
+    assert not rep.valid
+    assert any("requestedqty" in e.lower() or "clamped" in e.lower() for e in rep.errors), rep.errors

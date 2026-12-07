@@ -80,7 +80,7 @@ const CS = {
   gold: "#e2b466",
   goldBright: "#f2cc85",
   terracotta: "#df6e45",
-  jade: "#2e8b7d", // muted mineral teal (semantic Net Exporter / Import data swatch only)
+  jade: "#1e9c8c", // mineral teal — unified Origin / Net Exporter encoding across 3D Trade & Trade Web
   lapis: "#38bdf8",
   lapisDeep: "#3b82f6",
   violet: "#a78bfa",
@@ -700,8 +700,8 @@ export function NetworkCanvas({
     if (activeLayout === "circle") {
       const cx = W * 0.5;
       const cy = H * 0.5;
-      const rx = 464;
-      const ry = 180;
+      const rx = 434;
+      const ry = 178;
       const r = total > 24 ? 14 : total > 14 ? 16 : 20;
       return {
         nodes: rawList.map<GraphNode>((n, i) => {
@@ -1336,13 +1336,15 @@ export function NetworkCanvas({
               const inLen = tr.tot > 0 ? (tr.inn / tr.tot) * C : 0;
               const outer = ringRad + tr.w / 2;
               const volStr = tr.tot > 0 ? fmtCompact(tr.tot) : "";
-              const canonStr = n.kind === "agent" && (isSel || isFocus) ? canonicalOf(n.id) : "";
+              const canonStr = n.kind === "agent" ? canonicalOf(n.id) : "";
               const showCanon = Boolean(canonStr && canonStr !== n.label);
+              const ringOutColor = mode === "trade" ? ROLE_COLORS.origin : CS.gold;
+              const ringInColor = mode === "trade" ? ROLE_COLORS.destination : CS.lapis;
               const pw = Math.max(
-                62,
-                n.label.length * 7.8 +
-                  (showCanon ? canonStr.length * 6.6 + 14 : 0) +
-                  (volStr ? volStr.length * 6.8 + 10 : 0) +
+                68,
+                n.label.length * 7.6 +
+                  (showCanon ? canonStr.length * 6.5 + 14 : 0) +
+                  (volStr ? volStr.length * 6.6 + 10 : 0) +
                   20,
               );
               const ph = 22;
@@ -1363,6 +1365,7 @@ export function NetworkCanvas({
                   key={n.id}
                   transform={`translate(${n.x.toFixed(1)}, ${n.y.toFixed(1)})`}
                   class={`eridu-net-node${isSel ? " is-selected" : ""}${isFocus ? " is-focus" : ""}${dimmed ? " is-dim" : ""}`}
+                  style={dimmed ? "opacity:0.68" : undefined}
                   role="button"
                   tabIndex={0}
                   aria-label={`${n.kind === "agent" ? `${canonicalOf(n.id)} (${n.label})` : n.label}${volStr ? `, ${volStr} ${unitWord} traffic` : ""}`}
@@ -1391,15 +1394,15 @@ export function NetworkCanvas({
                       : `${n.label}${volStr ? ` · ${volStr} ${unitWord}` : ""}`}
                   </title>
                   {tr.tn > 0.66 && (
-                    <circle r={outer + 3.5} fill="none" stroke={CS.gold} stroke-opacity={0.28} stroke-width={1} />
+                    <circle r={outer + 3.5} fill="none" stroke={ringOutColor} stroke-opacity={0.32} stroke-width={1} />
                   )}
-                  {/* Traffic ring: gold arc = outbound share, lapis arc = inbound share; thickness = total volume */}
+                  {/* Traffic ring: unified Mineral Teal (Origin/Out) + Fired Terracotta (Dest/In) in Trade Web; Gold/Lapis in Messages & Policies */}
                   <circle class="nn-ring-bg" r={ringRad} style={`stroke-width:${tr.w.toFixed(2)}px`} />
                   {outLen > 0.5 && (
                     <circle
                       r={ringRad}
                       fill="none"
-                      stroke={CS.gold}
+                      stroke={ringOutColor}
                       stroke-width={tr.w}
                       stroke-opacity={0.92}
                       stroke-dasharray={`${outLen.toFixed(2)} ${C.toFixed(2)}`}
@@ -1410,7 +1413,7 @@ export function NetworkCanvas({
                     <circle
                       r={ringRad}
                       fill="none"
-                      stroke={CS.lapis}
+                      stroke={ringInColor}
                       stroke-width={tr.w}
                       stroke-opacity={0.92}
                       stroke-dasharray={`${inLen.toFixed(2)} ${C.toFixed(2)}`}
@@ -1516,8 +1519,17 @@ export function NetworkCanvas({
             {commodityLegend.map(([good, col]) => (
               <span key={good} class="eridu-leg-item"><i style={`background:${col};color:${col}`} />{humanizeName(good)}</span>
             ))}
-            <span class="eridu-leg-item"><i style={`background:${CS.gold};color:${CS.gold}`} />Out</span>
-            <span class="eridu-leg-item"><i style={`background:${CS.lapis};color:${CS.lapis}`} />In</span>
+            {mode === "trade" ? (
+              <>
+                <span class="eridu-leg-item"><i style={`background:${ROLE_COLORS.origin};color:${ROLE_COLORS.origin}`} />Origin / Net Out</span>
+                <span class="eridu-leg-item"><i style={`background:${ROLE_COLORS.destination};color:${ROLE_COLORS.destination}`} />Destination / Net In</span>
+              </>
+            ) : (
+              <>
+                <span class="eridu-leg-item"><i style={`background:${CS.gold};color:${CS.gold}`} />Out</span>
+                <span class="eridu-leg-item"><i style={`background:${CS.lapis};color:${CS.lapis}`} />In</span>
+              </>
+            )}
           </div>
 
           {/* Proportional stroke samples */}

@@ -295,7 +295,7 @@ export const COMMODITY_HEX: Record<string, number> = {
   flax: 0xa3e635,
   cloth: 0x1e3a8a,
   wine: 0xc026d3,
-  coin: 0xf8fafc,
+  coin: 0x986c16,
   signal: 0x0ea5e9,
 };
 
@@ -385,6 +385,244 @@ export interface RisingLotDebug {
   sampleIds: string[];
 }
 
+export type BlueprintPlanShape =
+  | "rect"
+  | "chamfered_oct"
+  | "cruciform"
+  | "u_courtyard"
+  | "o_atrium"
+  | "twin_tower"
+  | "tri_wing"
+  | "hex_prism"
+  | "battered_ziggurat";
+
+export type BlueprintFacadeStyle =
+  | "fluted_ribs"
+  | "colonnade_arcade"
+  | "recessed_lancet"
+  | "bronze_diagrid"
+  | "stepped_curtain"
+  | "hanging_terrace"
+  | "vertical_fins"
+  | "carved_relief";
+
+export type BlueprintWindowPattern =
+  | "amber_lanterns"
+  | "lapis_strips"
+  | "furnace_slits"
+  | "grand_arch_bays"
+  | "observatory_oculus";
+
+export type BlueprintAppendageKind =
+  | "skybridge"
+  | "buttresses"
+  | "cantilever_balcony"
+  | "corner_turrets"
+  | "hanging_garden"
+  | "water_cascade"
+  | "wind_catcher"
+  | "astronomical_dome"
+  | "obelisk_spire"
+  | "bronze_beacon";
+
+export type CyberSumerMaterialId =
+  | "travertine"
+  | "fired_terracotta"
+  | "kiln_basalt"
+  | "glazed_lapis"
+  | "verdigris_copper"
+  | "burnished_bronze"
+  | "alabaster_gold"
+  | "smoked_obsidian_glass"
+  | "cedar_lattice"
+  | "sandstone_ashlar";
+
+export interface BlueprintSection {
+  widthRatio: number;
+  depthRatio: number;
+  height: number;
+  offsetX?: number;
+  offsetZ?: number;
+  twistDeg?: number;
+  taperTop?: number;
+  facade: BlueprintFacadeStyle;
+  windowPattern: BlueprintWindowPattern;
+  materialPrimary: CyberSumerMaterialId;
+  materialTrim: CyberSumerMaterialId;
+  materialAccent: CyberSumerMaterialId;
+  emissiveColor?: string;
+}
+
+export interface BlueprintAppendage {
+  kind: BlueprintAppendageKind;
+  atSection: number;
+  scale?: number;
+  material?: CyberSumerMaterialId;
+}
+
+export type ArchPrimitiveKind =
+  | "box"
+  | "cylinder"
+  | "cone"
+  | "prism"
+  | "sphere"
+  | "dome"
+  | "torus"
+  | "arch"
+  | "extrude_polygon"
+  | "loft"
+  | "tube_path";
+
+export interface ArchMaterialSpec {
+  color: string; // ANY valid #rrggbb hex color!
+  roughness?: number; // 0..1
+  metalness?: number; // 0..1
+  emissive?: string; // optional #rrggbb emissive glow
+  emissiveIntensity?: number; // 0..4
+  opacity?: number; // 0.1..1.0 (translucent glass/water supported!)
+  preset?: CyberSumerMaterialId;
+  texture?: string; // optional procedural PBR texture hint
+}
+
+export type ModularSlot = "podium" | "body" | "setback" | "crown" | "wings";
+
+export interface ModularStackSpec {
+  /** Cohesive Cyber-Sumer palette ID (e.g. "sumerian_travertine", "kiln_basalt"). */
+  style: string;
+  /** Grounded podium module ID (6 podium modules). */
+  base: string;
+  /** Ordered bottom-to-top list of body and setback module IDs (16 modules). */
+  floors: string[];
+  /** Crown/roof module ID (6 crown modules). */
+  roof: string;
+  /** Side wing / corner accent module ID ("none" default; 4 wing modules). */
+  accent?: string;
+  /** Optional legacy alias fallbacks accepted during normalization (always serialized as style/base/floors/roof/accent). */
+  schemaVersion?: "modular_v1";
+  palette?: string;
+  paletteId?: string;
+  podium?: string;
+  tiers?: string[];
+  crown?: string;
+  wings?: string;
+  scale?: number;
+}
+
+export interface ArchPrimitiveOp {
+  kind: ArchPrimitiveKind;
+  pos: [number, number, number]; // [x, y, z] in meters (y=0 is ground)
+  rot?: [number, number, number]; // Euler radians [rx, ry, rz]
+  scale?: [number, number, number];
+  /** Primitive-specific geometry params (w, d, h, rBot, rTop, sides, tube, arc, points, slices, etc.). */
+  w?: number;
+  d?: number;
+  h?: number;
+  rBot?: number;
+  rTop?: number;
+  r?: number;
+  tube?: number;
+  sides?: number;
+  points?: Array<[number, number]>; // for extrude_polygon
+  path?: Array<[number, number, number]>; // for tube_path
+  slices?: Array<{ y: number; points: Array<[number, number]> }>; // for loft
+  material: ArchMaterialSpec;
+  tag?: string; // optional constituent kit tag (e.g. "skybridge_span", "hanging_garden_terrace")
+}
+
+export interface BlueprintSpec {
+  id: string;
+  name: string;
+  tier: number; // 1..6+ (T3=14-36m, T4=32-68m, T5=68-125m, T6=125-260m+)
+  /** Primary blueprint representation format (`modular_v1` stackable kit vs legacy `archcode_v1`). */
+  format?: "modular_v1" | "archcode_v1";
+  /** Stackable Cyber-Sumer modular building specification (primary OpenEridu v1 format). */
+  modularStack?: ModularStackSpec;
+  plan: BlueprintPlanShape;
+  baseWidth: number;
+  baseDepth: number;
+  sections: BlueprintSection[];
+  appendages: BlueprintAppendage[];
+  /** Optional custom hex color overrides on top of Cyber-Sumer presets (unlimited creative palette!). */
+  customColors?: Record<string, string>;
+  /** Safe, deterministic OpenEridu ArchCode procedural building program authored by an agent or human! */
+  archCode?: string;
+  /** Crash-safe compiled primitive IR emitted by executing `archCode` (up to 6,000 primitives!). */
+  primitives?: ArchPrimitiveOp[];
+  /** Named constituent architectural kit models used in this design. */
+  constituentModels?: string[];
+  /** Optional relative path or data URL of the 4-view architectural preview sheet rendered by the agent. */
+  previewImageUrl?: string;
+  paletteSummary?: string;
+  architectNote?: string;
+}
+
+export interface BlueprintRecord {
+  spec: BlueprintSpec;
+  format?: "modular_v1" | "archcode_v1";
+  modularStack?: ModularStackSpec;
+  authorSeat: string;
+  authorNickname?: string;
+  /** Cultural origination & peer adoption metadata (OpenEridu modular_v1 -15% resource discount mechanic). */
+  originatorSeatId?: string;
+  adoptedBySeats?: string[];
+  adoptionCount?: number;
+  resourceDiscountPct?: number;
+  designedDay: number;
+  computeSpent: number;
+  licenseFeeCoin: number;
+  licenseFeeCompute: number;
+  licensees: string[];
+  builtCount: number;
+  craftScore: number; // 0..100 deterministic structural/aesthetic score
+  daylightScore: number; // 0..100
+  throughputMultiplier: number;
+  totalHeightMeters: number;
+  /** Strict score-gated architectural height cap (`max_height_for_score`) in meters when certified. */
+  scoreHeightCapMeters?: number;
+  blueprintHash: string;
+  structuralNotes?: string[];
+}
+
+export interface CityTowerPlacement {
+  id: string;
+  blueprintId: string;
+  ownerSeat: string;
+  authorSeat: string;
+  tier: number;
+  builtDay: number;
+  level: number;
+  craftScore: number;
+  throughputMultiplier: number;
+}
+
+export interface OpenEriduTheme {
+  id: string;
+  name: string;
+  skyTopHex?: string;
+  skyHorizonHex?: string;
+  fogHex?: string;
+  sunHex?: string;
+  ambientHex?: string;
+  accentHex?: string;
+  waterHex?: string;
+  mood?: "golden_hour" | "kiln_twilight" | "lapis_dawn" | "desert_noon";
+}
+
+export interface CommunitySubmissionMeta {
+  slug: string;
+  title: string;
+  tagline?: string;
+  author: string;
+  engineVersion: string;
+  verifiedStatus: "verified_vanilla" | "verified_custom_mod" | "self_reported";
+  customMods?: string[];
+  bundleSha256?: string;
+  highestTier?: number;
+  uniqueBlueprints?: number;
+  sourceRepoUrl?: string;
+  submittedAt?: string;
+}
+
 export interface ResearchDayFrame {
   sourceId: string;
   runName: string;
@@ -446,6 +684,15 @@ export interface ResearchDayFrame {
   eventsLoadError?: string | null;
   /** Real recorded Act I timeline milestones (Castle L1/L2/L3, wealth crossings, monuments, policy surge). */
   milestones?: TimelineMilestone[];
+  /** OpenEridu: Agent-designed skyscraper blueprints, constructed towers, custom visual theme & PR provenance. */
+  blueprints?: BlueprintRecord[];
+  towers?: CityTowerPlacement[];
+  cityTheme?: OpenEriduTheme | null;
+  submission?: CommunitySubmissionMeta | null;
+  highestArchitecturalTier?: number;
+  urbanCongestionEfficiency?: number;
+  runMode?: "reference" | "llm";
+  totalTowers?: number;
 }
 
 export interface RunOption {
@@ -487,6 +734,19 @@ export interface RunOption {
   afterlifeRegime?: AfterlifeRegime;
   afterlifeStalled?: boolean;
   afterlifeStallVerified?: boolean;
+  /** OpenEridu community city submission & architectural evolution metadata. */
+  isCommunityCity?: boolean;
+  communitySlug?: string;
+  submissionAuthor?: string;
+  submissionTagline?: string;
+  verifiedStatus?: "verified_vanilla" | "verified_custom_mod" | "self_reported";
+  customMods?: string[];
+  highestTier?: number;
+  uniqueBlueprints?: number;
+  totalTowers?: number;
+  runMode?: "reference" | "llm";
+  cityThemeName?: string;
+  bundleSha256?: string;
 }
 
 export interface EconomicBuildingAnchor {
@@ -524,7 +784,7 @@ export interface ActiveWalkerSnapshot {
 
 export interface SelectedBuilding {
   id: string;
-  kind: "role" | "castle" | "harbor" | "monument";
+  kind: "role" | "castle" | "harbor" | "monument" | "skyscraper";
   seat?: string;
   displayName: string;
   role?: BuildingRole;
@@ -541,6 +801,9 @@ export interface SelectedBuilding {
   idle: number;
   worldPos: [number, number, number];
   footprintRadius: number;
+  /** OpenEridu skyscraper provenance when `kind === "skyscraper"`. */
+  blueprint?: BlueprintRecord;
+  tower?: CityTowerPlacement;
 }
 
 export interface ObservatoryState {

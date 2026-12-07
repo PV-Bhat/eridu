@@ -1,0 +1,4 @@
+{"eid":"e587","day":98,"phase":"policies","type":"policy_fired","seat":"S02","data":{"policy":"p_S02_bricks","name":"export_bricks","outcome":"applied"}}
+{"eid":"e588","day":98,"phase":"policies","type":"resource_flow","seat":"S02","cause_eid":"e587","data":{"eventKind":"policy_transfer","from":"S02","to":"S05","good":"bricks","qty":9,"requestedQty":9,"clamped":false,"cause":"give","policy":"p_S02_bricks"}}
+{"eid":"e589","day":98,"phase":"traders","type":"resource_flow","seat":"S06","data":{"eventKind":"harbor_sale","from":"S06","to":"harbor","good":"bread","qty":35,"cause":"sale"}}
+{"eid":"e590","day":98,"phase":"messages","type":"message_sent","seat":"S00","data":{"id":"m-bp-98-S00","broadcast":true,"text":"Originated Tier 5 combination 'Crimson Foundry Spire' (38.2m <= 38.6m cap, craft 92/100)."}}

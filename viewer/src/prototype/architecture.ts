@@ -29,6 +29,12 @@ import {
   type Material,
 } from "three";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
+import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
+import {
+  applySkyscraperChannelTextures,
+  applySkyscraperUVs,
+  createSkyscraperPbrTextures,
+} from "./assets/skyscraper-textures";
 import {
   computePavedJunctionCircles,
   isInRiver,
@@ -53,7 +59,9 @@ import { curbWidthForTier } from "./road-mesh";
 import {
   COMMODITY_HEX,
   type AgentDistrictData,
+  type BlueprintRecord,
   type BuildingRole,
+  type CityTowerPlacement,
   type EconomicBuildingAnchor,
   type InfoView,
   type MachineEraVisualState,
@@ -1179,12 +1187,11 @@ class AssetPool {
               _col.setHex(rHex);
               b.body.setColorAt(bi, _col);
               if (b.roof) b.roof.setColorAt(bi, _col);
-            } else if (flatten) {
-              b.body.setColorAt(bi, _white);
-              if (b.roof) b.roof.setColorAt(bi, _white);
             } else {
-              b.body.setColorAt(bi, _white);
-              if (b.roof) b.roof.setColorAt(bi, _white);
+              // Inactive non-trading district in Trade view: crisp neutral Stone Grey (#8d877f) matching legend 1:1 (zero stray city/mauve roofs!)
+              _col.setHex(0x8d877f);
+              b.body.setColorAt(bi, _col);
+              if (b.roof) b.roof.setColorAt(bi, _col);
             }
           } else {
             b.body.setColorAt(bi, _white);
@@ -1211,6 +1218,116 @@ class AssetPool {
     this.lastProducerGood = tradeProducerGood;
     this.lastRouteRevision = routeRevision;
     if (wasDirty) this.animate(0, view);
+  }
+
+  /** Fast `<0.15ms` color-only swap for Split Compare halves (Left `city` vs Right `trade`/`policies`/`signals`/`awake`) with zero matrix churn! */
+  applySplitViewColors(
+    view: InfoView,
+    seatPolicyT: Float32Array,
+    seatAwakeKind: readonly ("awake" | "asleep" | "signal_wake")[],
+    tradeProducerGood: TradeProducerGood = "none",
+    seatRouteHex?: Uint32Array,
+    castleRouteHex = 0,
+    harborRouteHex = 0,
+    routeRevision = 0,
+  ) {
+    if (this.entries.length === 0) return;
+    if (
+      view === this.lastView &&
+      tradeProducerGood === this.lastProducerGood &&
+      routeRevision === this.lastRouteRevision
+    ) {
+      return;
+    }
+    for (let q = 0; q < this.buckets.length; q++) {
+      const b = this.buckets[q]!;
+      const bn = b.entryIndices.length;
+      if (bn === 0) continue;
+      for (let bi = 0; bi < bn; bi++) {
+        const e = this.entries[b.entryIndices[bi]!]!;
+        if (view === "city") {
+          b.body.setColorAt(bi, _white);
+          if (b.roof) {
+            _col.setHex(e.roofColorHex);
+            const vShift = (Math.sin(e.x * 12.9898 + e.z * 78.233) * 43758.5453) % 1;
+            const delta = ((vShift < 0 ? vShift + 1 : vShift) - 0.5) * 0.11;
+            _col.offsetHSL(delta * 0.18, delta * 0.25, delta);
+            b.roof.setColorAt(bi, _col);
+          }
+        } else if (view === "policies") {
+          if (e.seatIndex >= 0) {
+            policyHeatColor(seatPolicyT[e.seatIndex] ?? 0, _col);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else {
+            b.body.setColorAt(bi, _white);
+            if (b.roof) b.roof.setColorAt(bi, _white);
+          }
+        } else if (view === "signals") {
+          const rHex =
+            e.seatIndex >= 0
+              ? (seatRouteHex?.[e.seatIndex] ?? 0)
+              : this.key === "castle" || this.key === "castleL3"
+                ? castleRouteHex
+                : this.key === "harbor"
+                  ? harborRouteHex
+                  : 0;
+          if (rHex > 0) {
+            _col.setHex(rHex);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else {
+            b.body.setColorAt(bi, _white);
+            if (b.roof) b.roof.setColorAt(bi, _white);
+          }
+        } else if (view === "awake") {
+          if (e.isAwakeTintTarget && e.seatIndex >= 0) {
+            awakeTintColor(seatAwakeKind[e.seatIndex] ?? "asleep", _col);
+            _col.lerp(_white, 0.22);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else {
+            b.body.setColorAt(bi, _white);
+            if (b.roof) b.roof.setColorAt(bi, _white);
+          }
+        } else if (view === "trade") {
+          const prodGood = goodForProducerRole(e.role ?? e.selectable?.role);
+          const isHighlightedProducer =
+            tradeProducerGood !== "none" &&
+            prodGood !== null &&
+            (tradeProducerGood === "all" || tradeProducerGood === prodGood);
+          const rHex =
+            e.seatIndex >= 0
+              ? (seatRouteHex?.[e.seatIndex] ?? 0)
+              : this.key === "castle" || this.key === "castleL3"
+                ? castleRouteHex
+                : this.key === "harbor"
+                  ? harborRouteHex
+                  : 0;
+          if (isHighlightedProducer && prodGood) {
+            _col.setHex(commodityHexForProducer(prodGood));
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else if (rHex > 0) {
+            _col.setHex(rHex);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else {
+            _col.setHex(0x8d877f);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          }
+        } else {
+          b.body.setColorAt(bi, _white);
+          if (b.roof) b.roof.setColorAt(bi, _white);
+        }
+      }
+      if (b.body.instanceColor) b.body.instanceColor.needsUpdate = true;
+      if (b.roof && b.roof.instanceColor) b.roof.instanceColor.needsUpdate = true;
+    }
+    this.lastView = view;
+    this.lastProducerGood = tradeProducerGood;
+    this.lastRouteRevision = routeRevision;
   }
 
   /** Smooth 0.65s ease-out cubic spring-rise for newly constructed/upgraded buildings on consecutive day advance (ZERO cost once settled!). */
@@ -2139,6 +2256,18 @@ export interface CityArchitecture {
   getAct2StackAnchors(): ReadonlyArray<{ x: number; y: number; z: number }>;
   /** Diagnostic summary of active Act II industrial annex count, discovered slots & mean stack vertical scale. */
   getAct2AnnexStats(): { activeCount: number; totalSlots: number; meanStackScaleY: number };
+  /** Aggregate bounds of constructed OpenEridu procedural skyscrapers (for Skyline camera preset & shadow/far auto-expansion). */
+  getSkylineBounds(): {
+    towerCount: number;
+    maxHeight: number;
+    centerX: number;
+    centerZ: number;
+    spanRadius: number;
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
   /** Suppresses legacy `agentMeeple` cone and/or legacy `act2BargeBodyMesh` when upgraded external 3D systems are mounted. */
   setExternalSystems(opts: { agentCharacters?: boolean; harborShips?: boolean }): void;
   dispose(): void;
@@ -2935,135 +3064,70 @@ export function createCityArchitecture(
   act2RingInnerMesh.renderOrder = 12;
   group.add(act2RingInnerMesh);
 
-  // Act II Autonomous Compounding Industrial Annexes + Tall Bronze-Capped Kiln Smokestacks (warm fired brick + stepped dressed stone + burnished bronze + warm amber kiln furnace strips; ZERO neon cyan!)
+  // Act II Autonomous Compounding Urban Expansion: REAL hand-crafted ERiDU building assets
+  // (`kilnL3`, `guildHallL3`, `greatHouse`, `houseL4` — authentic sculpted bodies + pitched terracotta tiled roofs, ZERO primitive boxes or yellow-tipped matchstick chimneys!)
   const MAX_ACT2_ANNEXES = 156;
-  const act2AnnexBodyGeo = makeWorldTiledBox(3.45, 3.45, 2.95, 0.28);
-  act2AnnexBodyGeo.translate(0, 1.725, 0);
-  const act2AnnexBodyMesh = new InstancedMesh(
-    act2AnnexBodyGeo,
-    mats.weatheredBrickMat ?? mats.brickStoneMat,
-    MAX_ACT2_ANNEXES,
-  );
-  act2AnnexBodyMesh.name = "Act2IndustrialAnnexBodyMesh";
-  act2AnnexBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  act2AnnexBodyMesh.castShadow = true;
-  act2AnnexBodyMesh.receiveShadow = true;
-  act2AnnexBodyMesh.frustumCulled = false;
-  act2AnnexBodyMesh.visible = false;
-  act2AnnexBodyMesh.count = 0;
-  group.add(act2AnnexBodyMesh);
+  const _act2RoofColor = new Color();
+  const ACT2_ROOF_PALETTE = [0xb85838, 0xc66b43, 0xc97b42, 0xba5e3e, 0xae4f32, 0xc26740] as const;
+  interface Act2AssetBucket {
+    key: "kilnL3" | "guildHallL3" | "greatHouse" | "houseL4";
+    bodyMesh: InstancedMesh;
+    roofMesh: InstancedMesh | null;
+    normScale: number;
+    topY: number;
+    emitsSmoke: boolean;
+  }
+  const makeAct2AssetBucket = (
+    key: Act2AssetBucket["key"],
+    bundle: AssetBundle,
+    surface: PoolSurfaceKind,
+    emitsSmoke: boolean,
+  ): Act2AssetBucket => {
+    if (!bundle.body.boundingBox) bundle.body.computeBoundingBox();
+    const bb = bundle.body.boundingBox;
+    const bw = bb ? Math.max(1.2, bb.max.x - bb.min.x) : 2.8;
+    const bd = bb ? Math.max(1.2, bb.max.z - bb.min.z) : 2.8;
+    const maxSpan = Math.max(bw, bd);
+    const normScale = Math.min(1.02, 3.25 / Math.max(2.2, maxSpan));
+    const topY = bb ? Math.max(2.6, bb.max.y) : 3.8;
+    const bodyMesh = new InstancedMesh(bundle.body, resolvePoolSurfaceMat(surface, false), MAX_ACT2_ANNEXES);
+    bodyMesh.name = `Act2Expansion_${key}_Body`;
+    bodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.frustumCulled = false;
+    bodyMesh.visible = false;
+    bodyMesh.count = 0;
+    group.add(bodyMesh);
 
-  const act2AnnexRoofGeo = (() => {
-    const lower = makeWorldTiledBox(3.82, 0.44, 3.30, 0.24).toNonIndexed();
-    lower.translate(0, 3.67, 0);
-    const monitor = makeWorldTiledBox(2.28, 0.88, 1.82, 0.26).toNonIndexed();
-    monitor.translate(0, 4.33, 0);
-    const lPos = lower.getAttribute("position");
-    const mPos = monitor.getAttribute("position");
-    const lNorm = lower.getAttribute("normal");
-    const mNorm = monitor.getAttribute("normal");
-    const lUv = lower.getAttribute("uv");
-    const mUv = monitor.getAttribute("uv");
-    const total = lPos.count + mPos.count;
-    const pos = new Float32Array(total * 3);
-    const norm = new Float32Array(total * 3);
-    const uv = new Float32Array(total * 2);
-    for (let i = 0; i < lPos.count; i++) {
-      pos[i * 3] = lPos.getX(i);
-      pos[i * 3 + 1] = lPos.getY(i);
-      pos[i * 3 + 2] = lPos.getZ(i);
-      norm[i * 3] = lNorm.getX(i);
-      norm[i * 3 + 1] = lNorm.getY(i);
-      norm[i * 3 + 2] = lNorm.getZ(i);
-      uv[i * 2] = lUv.getX(i);
-      uv[i * 2 + 1] = lUv.getY(i);
+    let roofMesh: InstancedMesh | null = null;
+    if (bundle.roof) {
+      roofMesh = new InstancedMesh(bundle.roof, mats.assetRoofMat, MAX_ACT2_ANNEXES);
+      roofMesh.name = `Act2Expansion_${key}_Roof`;
+      roofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      roofMesh.frustumCulled = false;
+      roofMesh.visible = false;
+      roofMesh.count = 0;
+      group.add(roofMesh);
     }
-    for (let i = 0; i < mPos.count; i++) {
-      const idx = lPos.count + i;
-      pos[idx * 3] = mPos.getX(i);
-      pos[idx * 3 + 1] = mPos.getY(i);
-      pos[idx * 3 + 2] = mPos.getZ(i);
-      norm[idx * 3] = mNorm.getX(i);
-      norm[idx * 3 + 1] = mNorm.getY(i);
-      norm[idx * 3 + 2] = mNorm.getZ(i);
-      uv[idx * 2] = mUv.getX(i);
-      uv[idx * 2 + 1] = mUv.getY(i);
+    return { key, bodyMesh, roofMesh, normScale, topY, emitsSmoke };
+  };
+  const act2AssetBuckets: readonly Act2AssetBucket[] = [
+    makeAct2AssetBucket("kilnL3", assets.kilnL3, "brick", true),
+    makeAct2AssetBucket("guildHallL3", assets.guildHallL3, "stone", false),
+    makeAct2AssetBucket("greatHouse", assets.greatHouse, "plaster", false),
+    makeAct2AssetBucket("houseL4", assets.houseL4, "plaster", false),
+  ];
+  const setAct2ExpansionVisible = (visible: boolean) => {
+    for (let i = 0; i < act2AssetBuckets.length; i++) {
+      const b = act2AssetBuckets[i]!;
+      const show = visible && b.bodyMesh.count > 0;
+      b.bodyMesh.visible = show;
+      if (b.roofMesh) b.roofMesh.visible = show;
     }
-    lower.dispose();
-    monitor.dispose();
-    const out = new BufferGeometry();
-    out.setAttribute("position", new BufferAttribute(pos, 3));
-    out.setAttribute("normal", new BufferAttribute(norm, 3));
-    out.setAttribute("uv", new BufferAttribute(uv, 2));
-    return out;
-  })();
-  const act2AnnexRoofMesh = new InstancedMesh(
-    act2AnnexRoofGeo,
-    mats.dressedStoneMat ?? mats.courtyardStoneMat,
-    MAX_ACT2_ANNEXES,
-  );
-  act2AnnexRoofMesh.name = "Act2IndustrialAnnexRoofMesh";
-  act2AnnexRoofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  act2AnnexRoofMesh.castShadow = true;
-  act2AnnexRoofMesh.receiveShadow = true;
-  act2AnnexRoofMesh.frustumCulled = false;
-  act2AnnexRoofMesh.visible = false;
-  act2AnnexRoofMesh.count = 0;
-  group.add(act2AnnexRoofMesh);
-
-  // Subtle warm amber furnace window band along industrial annex walls (lit when thriving, extinguished when stalled)
-  const act2FurnaceGlowGeo = new BoxGeometry(2.38, 0.48, 3.03);
-  act2FurnaceGlowGeo.translate(0, 2.08, 0);
-  const act2FurnaceGlowMat = new MeshBasicMaterial({
-    color: 0xf2a34c,
-    transparent: true,
-    opacity: 0.78,
-    toneMapped: false,
-  });
-  const act2FurnaceGlowMesh = new InstancedMesh(act2FurnaceGlowGeo, act2FurnaceGlowMat, MAX_ACT2_ANNEXES);
-  act2FurnaceGlowMesh.name = "Act2FurnaceWindowStripMesh";
-  act2FurnaceGlowMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  act2FurnaceGlowMesh.castShadow = false;
-  act2FurnaceGlowMesh.receiveShadow = false;
-  act2FurnaceGlowMesh.frustumCulled = false;
-  act2FurnaceGlowMesh.visible = false;
-  act2FurnaceGlowMesh.count = 0;
-  group.add(act2FurnaceGlowMesh);
-
-  const act2StackGeo = new CylinderGeometry(0.32, 0.64, 8.4, 8);
-  act2StackGeo.translate(1.02, 4.2, -0.78);
-  const act2StackMesh = new InstancedMesh(
-    act2StackGeo,
-    mats.weatheredBrickMat ?? mats.brickStoneMat,
-    MAX_ACT2_ANNEXES,
-  );
-  act2StackMesh.name = "Act2KilnSmokestackMesh";
-  act2StackMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  act2StackMesh.castShadow = true;
-  act2StackMesh.receiveShadow = true;
-  act2StackMesh.frustumCulled = false;
-  act2StackMesh.visible = false;
-  act2StackMesh.count = 0;
-  group.add(act2StackMesh);
-
-  const act2StackCapGeo = new CylinderGeometry(0.50, 0.39, 0.62, 8);
-  act2StackCapGeo.translate(1.02, 8.46, -0.78);
-  const act2StackCapMat = new MeshStandardMaterial({
-    color: 0xd49a4a,
-    emissive: new Color(0xe8933c),
-    emissiveIntensity: 0.45,
-    roughness: 0.36,
-    metalness: 0.70,
-  });
-  const act2StackCapMesh = new InstancedMesh(act2StackCapGeo, act2StackCapMat, MAX_ACT2_ANNEXES);
-  act2StackCapMesh.name = "Act2KilnBronzeCollarMesh";
-  act2StackCapMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  act2StackCapMesh.castShadow = false;
-  act2StackCapMesh.receiveShadow = true;
-  act2StackCapMesh.frustumCulled = false;
-  act2StackCapMesh.visible = false;
-  act2StackCapMesh.count = 0;
-  group.add(act2StackCapMesh);
+  };
 
   const MAX_ACT2_MOTES = 120;
   const act2MoteGeo = new OctahedronGeometry(0.28, 0);
@@ -3281,10 +3345,150 @@ export function createCityArchitecture(
     sy: number;
     sz: number;
     seatIndex: number;
+    variant: 0 | 1 | 2 | 3;
+    roofHex: number;
   }
   const act2AnnexSpots: Act2AnnexSpot[] = [];
   const activeAct2StackAnchors: Array<{ x: number; y: number; z: number }> = [];
+  let lastAct2ActiveCount = 0;
   let lastAct2MeanStackScaleY = 0;
+
+  // OpenEridu Procedural Cyber-Sumer Skyscraper Rendering System (5 dedicated PBR channels with procedural 512×512 PBR textures + box-projected UVs, cached by `blueprintHash`, clickable with full provenance!)
+  const skyscraperGroup = new Group();
+  skyscraperGroup.name = "OpenEriduSkyscrapers";
+  group.add(skyscraperGroup);
+  const skyscraperPbr = createSkyscraperPbrTextures(8);
+  const skyscraperSolidMat = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1.0,
+    metalness: 0.06,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.52,
+  });
+  applySkyscraperChannelTextures(skyscraperSolidMat, skyscraperPbr.solid);
+  const skyscraperMetallicMat = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1.0,
+    metalness: 0.84,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 1.18,
+  });
+  applySkyscraperChannelTextures(skyscraperMetallicMat, skyscraperPbr.metallic);
+  const skyscraperGlazedMat = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1.0,
+    metalness: 0.14,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.96,
+  });
+  applySkyscraperChannelTextures(skyscraperGlazedMat, skyscraperPbr.glazed);
+  const skyscraperWhiteoutMat = new MeshStandardMaterial({
+    color: 0xe2e6ea,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const skyscraperEmissiveMat = new MeshBasicMaterial({
+    vertexColors: true,
+    toneMapped: false,
+  });
+  const skyscraperGlassMat = new MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.62,
+    roughness: 1.0,
+    metalness: 0.44,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 1.18,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+  applySkyscraperChannelTextures(skyscraperGlassMat, skyscraperPbr.glass);
+  // Sculpted Cyber-Sumer Citadel Plaza & Stepped Stone Plinth kit (carved ashlar PBR textures matching every T4–T6 skyscraper!)
+  const citadelApronGeo = makeWorldTiledBox(1.0, 0.24, 1.0, 0.20);
+  citadelApronGeo.translate(0, 0.12, 0);
+  const citadelPlinthGeo = makeWorldTiledBox(1.0, 0.56, 1.0, 0.24);
+  citadelPlinthGeo.translate(0, 0.44, 0);
+  const citadelCurbGeo = makeWorldTiledBox(1.0, 0.34, 1.0, 0.22);
+  citadelCurbGeo.translate(0, 0.17, 0);
+  const citadelBollardGeo = new CylinderGeometry(0.15, 0.22, 1.15, 6);
+  citadelBollardGeo.translate(0, 0.78, 0);
+  const citadelLampGeo = new BoxGeometry(0.24, 0.24, 0.24);
+  citadelLampGeo.translate(0, 1.44, 0);
+  const citadelBasaltApronMat = new MeshStandardMaterial({
+    color: 0x524640,
+    roughness: 1.0,
+    metalness: 0.08,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.42,
+  });
+  applySkyscraperChannelTextures(citadelBasaltApronMat, skyscraperPbr.solid);
+  citadelBasaltApronMat.bumpScale = 0.22;
+  const citadelBasaltPodiumMat = new MeshStandardMaterial({
+    color: 0x3b312d,
+    roughness: 1.0,
+    metalness: 0.14,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.48,
+  });
+  applySkyscraperChannelTextures(citadelBasaltPodiumMat, skyscraperPbr.solid);
+  citadelBasaltPodiumMat.bumpScale = 0.26;
+  const citadelTravertinePodiumMat = new MeshStandardMaterial({
+    color: 0xcab698,
+    roughness: 1.0,
+    metalness: 0.06,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.46,
+  });
+  applySkyscraperChannelTextures(citadelTravertinePodiumMat, skyscraperPbr.solid);
+  citadelTravertinePodiumMat.bumpScale = 0.26;
+  const citadelLampMat = new MeshBasicMaterial({
+    color: 0xffc66e,
+    toneMapped: false,
+  });
+  interface CompiledBlueprintCacheEntry {
+    solidGeometry: BufferGeometry;
+    metallicGeometry?: BufferGeometry | null;
+    glazedGeometry?: BufferGeometry | null;
+    emissiveGeometry: BufferGeometry;
+    glassGeometry?: BufferGeometry | null;
+    bounds: { width: number; depth: number; height: number };
+  }
+  const compiledBlueprintCache = new Map<string, CompiledBlueprintCacheEntry>();
+  interface PlacedSkyscraper {
+    id: string;
+    blueprint: BlueprintRecord;
+    tower: CityTowerPlacement;
+    root: Group;
+    solidMesh: Mesh;
+    metallicMesh: Mesh | null;
+    glazedMesh: Mesh | null;
+    emissiveMesh: Mesh;
+    glassMesh: Mesh | null;
+    apronMesh: Mesh;
+    plinthMeshes: Mesh[];
+    lampMeshes: Mesh[];
+    isBasaltTheme: boolean;
+    x: number;
+    z: number;
+    yaw: number;
+    height: number;
+    halfW: number;
+    halfD: number;
+    riseStartSec?: number;
+    selectable: SelectedBuilding;
+  }
+  const placedSkyscrapers: PlacedSkyscraper[] = [];
+  let skylineBounds = {
+    towerCount: 0,
+    maxHeight: 0,
+    centerX: 0,
+    centerZ: 0,
+    spanRadius: 0,
+    minX: 0,
+    maxX: 0,
+    minZ: 0,
+    maxZ: 0,
+  };
   let lastFocusX = 0;
   let lastFocusZ = 0;
 
@@ -3607,13 +3811,14 @@ export function createCityArchitecture(
     const showSailingBarges = !externalHarborShips && activeView === "city" && altitude < 240;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showSailingBarges && act2BargeBodyMesh.count > 0;
     bargeWakeMesh.visible = showSailingBarges && bargeWakeMesh.count > 0;
-    const showAct2Annexes = !isMacro && machineEraVisual.active && activeView === "city" && act2AnnexBodyMesh.count > 0;
-    const { isStalled: act2Stalled } = act2MultParams();
-    act2AnnexBodyMesh.visible = showAct2Annexes;
-    act2AnnexRoofMesh.visible = showAct2Annexes;
-    act2StackMesh.visible = showAct2Annexes;
-    act2StackCapMesh.visible = showAct2Annexes;
-    act2FurnaceGlowMesh.visible = showAct2Annexes && !act2Stalled;
+    const showAct2Annexes = !isMacro && machineEraVisual.active && activeView === "city" && lastAct2ActiveCount > 0;
+    setAct2ExpansionVisible(showAct2Annexes);
+    // LOD-cull translucent skyscraper glass sheets only at extreme macro altitude while keeping solid towers & beacons crisp across the valley
+    const showTowerGlass = activeView === "city" && !isMacro;
+    for (let si = 0; si < placedSkyscrapers.length; si++) {
+      const sk = placedSkyscrapers[si]!;
+      if (sk.glassMesh) sk.glassMesh.visible = showTowerGlass;
+    }
     if (machineEraVisual.active && activeView === "city") {
       updateAct2Spectacle(lastAnimClockSec);
     }
@@ -3822,10 +4027,10 @@ export function createCityArchitecture(
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
   }
 
-  const ROUTE_ORIGIN_HEX = 0x2d8a7e; // Mineral Teal — Net Exporter / Start (exact match with Trade legend)
-  const ROUTE_SIGNAL_ORIGIN_HEX = 0xd8a956; // Burnished Gold — Net Signal Source (exact match with Signals legend)
-  const ROUTE_DEST_HEX = 0xc85a32;   // Kiln Terracotta — Net Importer / Reader (exact match with legend)
-  const ROUTE_BOTH_HEX = 0x6b7db3;   // Mineral Lapis — Balanced Hub (exact match with legend)
+  const ROUTE_ORIGIN_HEX = 0x1e9c8c; // Mineral Teal — Net Exporter / Start (1:1 with Trade legend)
+  const ROUTE_SIGNAL_ORIGIN_HEX = 0xd8a956; // Burnished Gold — Net Signal Source (1:1 with Signals legend)
+  const ROUTE_DEST_HEX = 0xd66238;   // Fired Terracotta — Net Importer / Reader (1:1 with Trade legend)
+  const ROUTE_BOTH_HEX = 0x7a7ab8;   // Slate-Lavender — Balanced Hub (1:1 with Trade legend)
   const ROUTE_SELECTED_HEX = 0x0ea5e9; // Sky Cyan — Focused Agent
   const ROUTE_SELF_HEX = 0x38bdf8;   // Soft Sky — Self-signal / Local active
 
@@ -3941,13 +4146,8 @@ export function createCityArchitecture(
     updatePlazasAndBlocks(view, policyMetric);
     const isWhiteout = view !== "city";
     setPastoralVisible(!isWhiteout);
-    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && act2AnnexBodyMesh.count > 0;
-    const { isStalled: act2Stalled } = act2MultParams();
-    act2AnnexBodyMesh.visible = showAct2Annexes;
-    act2AnnexRoofMesh.visible = showAct2Annexes;
-    act2StackMesh.visible = showAct2Annexes;
-    act2StackCapMesh.visible = showAct2Annexes;
-    act2FurnaceGlowMesh.visible = showAct2Annexes && !act2Stalled;
+    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && lastAct2ActiveCount > 0;
+    setAct2ExpansionVisible(showAct2Annexes);
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
     const useDistrictLod = currentLodTier !== "street_full";
     for (const pool of pools.values()) {
@@ -3967,32 +4167,81 @@ export function createCityArchitecture(
     }
     updateSailingRiverBarges(lastAnimClockSec);
     syncAct2SpectacleVisibility();
+    // Sync OpenEridu skyscraper PBR channels + sculpted citadel plazas cleanly with InfoView (5-channel Cyber-Sumer PBR in `city`, muted whiteout in analysis lenses!)
+    const showTowerGlass = !isWhiteout && currentLodTier !== "macro_regional";
+    for (let si = 0; si < placedSkyscrapers.length; si++) {
+      const sk = placedSkyscrapers[si]!;
+      sk.solidMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperSolidMat;
+      if (sk.metallicMesh) sk.metallicMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperMetallicMat;
+      if (sk.glazedMesh) sk.glazedMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperGlazedMat;
+      sk.emissiveMesh.visible = !isWhiteout;
+      if (sk.glassMesh) sk.glassMesh.visible = showTowerGlass;
+      sk.apronMesh.material = isWhiteout
+        ? skyscraperWhiteoutMat
+        : sk.isBasaltTheme
+          ? citadelBasaltApronMat
+          : mats.courtyardStoneMat;
+      const podiumMat = isWhiteout
+        ? skyscraperWhiteoutMat
+        : sk.isBasaltTheme
+          ? citadelBasaltPodiumMat
+          : citadelTravertinePodiumMat;
+      for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
+      for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
+    }
   }
 
-  /** Pre-build right-half Split Compare overlays (`blockHeatMesh` / `awakeColumnMesh`) ONCE when Split Compare is toggled or metric changes. */
+  /** Pre-build right-half Split Compare overlays (`blockHeatMesh` / `awakeColumnMesh` / route colors) ONCE when Split Compare is toggled or metric changes. */
   function prepareSplitOverlay(view: InfoView, policyMetric: PolicyMetric) {
     cachedMetric = policyMetric;
     if (!cachedGraph || !cachedFrame) return;
+    computeSeatRouteColors(cachedFrame, view);
     updatePlazasAndBlocks(view, policyMetric);
   }
 
-  /** Zero-alloc `<0.001ms` Split Compare half toggle: flips ONLY prebuilt heatmap/column visibility, whiteout decor hiding & Trade producer material swap! */
+  /** Zero-alloc `<0.15ms` Split Compare half toggle: flips prebuilt heatmap/column visibility, exact per-half roof/body colors, whiteout decor hiding & Trade producer highlight! */
   function setSplitOverlayHalf(view: InfoView) {
     blockHeatMesh.visible = view === "policies" || view === "awake";
     awakeColumnMesh.visible = view === "awake";
     const isWhiteout = view !== "city";
     setPastoralVisible(!isWhiteout);
-    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && act2AnnexBodyMesh.count > 0;
-    const { isStalled: act2Stalled } = act2MultParams();
-    act2AnnexBodyMesh.visible = showAct2Annexes;
-    act2AnnexRoofMesh.visible = showAct2Annexes;
-    act2StackMesh.visible = showAct2Annexes;
-    act2StackCapMesh.visible = showAct2Annexes;
-    act2FurnaceGlowMesh.visible = showAct2Annexes && !act2Stalled;
+    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && lastAct2ActiveCount > 0;
+    setAct2ExpansionVisible(showAct2Annexes);
+    const showTowerGlassSplit = !isWhiteout && currentLodTier !== "macro_regional";
+    for (let si = 0; si < placedSkyscrapers.length; si++) {
+      const sk = placedSkyscrapers[si]!;
+      sk.solidMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperSolidMat;
+      if (sk.metallicMesh) sk.metallicMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperMetallicMat;
+      if (sk.glazedMesh) sk.glazedMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperGlazedMat;
+      sk.emissiveMesh.visible = !isWhiteout;
+      if (sk.glassMesh) sk.glassMesh.visible = showTowerGlassSplit;
+      sk.apronMesh.material = isWhiteout
+        ? skyscraperWhiteoutMat
+        : sk.isBasaltTheme
+          ? citadelBasaltApronMat
+          : mats.courtyardStoneMat;
+      const podiumMat = isWhiteout
+        ? skyscraperWhiteoutMat
+        : sk.isBasaltTheme
+          ? citadelBasaltPodiumMat
+          : citadelTravertinePodiumMat;
+      for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
+      for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
+    }
     for (const pool of pools.values()) {
       if (WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key)) {
         pool.setWhiteoutHidden(isWhiteout);
       }
+      pool.applySplitViewColors(
+        view,
+        seatPolicyT,
+        seatAwakeKind,
+        tradeProducerGood,
+        seatRouteHex,
+        castleRouteHex,
+        harborRouteHex,
+        routeRevision,
+      );
       if (!pool.producerGood) continue;
       const highlight =
         view === "trade" &&
@@ -4067,6 +4316,13 @@ export function createCityArchitecture(
       for (const r of Object.values(a.roles)) snapPending += r.pending;
       // Note: `a.awake` is intentionally EXCLUDED from structural key — awake/sleep state updates smoothly without tearing down the city!
       parts.push(`${bBucket}:${gBucket}:${hBucket}:${farmCount}:${snapPending > 0 ? 1 : 0}`);
+    }
+    if (frame.towers && frame.towers.length > 0) {
+      const builtTowers = frame.towers
+        .filter((t) => t.builtDay <= frame.day)
+        .map((t) => `${t.id}@${t.blueprintId}@${t.level}`)
+        .sort();
+      parts.push(`T:${builtTowers.join(",")}`);
     }
     return parts.join("|");
   }
@@ -7166,6 +7422,429 @@ export function createCityArchitecture(
         }
         return false;
       };
+
+      // OpenEridu Procedural Cyber-Sumer Skyscrapers: place every tower built on or before `frame.day`
+      // strictly anchored inside the built urban district core on sculpted stone citadel plazas (ZERO farmland floaters!)
+      // BEFORE decor/tree/annex passes so nothing clips their courtyards or plinths.
+      skyscraperGroup.clear();
+      placedSkyscrapers.length = 0;
+      skylineBounds = {
+        towerCount: 0,
+        maxHeight: 0,
+        centerX: 0,
+        centerZ: 0,
+        spanRadius: 0,
+        minX: 0,
+        maxX: 0,
+        minZ: 0,
+        maxZ: 0,
+      };
+      if (frame.towers && frame.towers.length > 0 && frame.blueprints && frame.blueprints.length > 0) {
+        const bpById = new Map<string, BlueprintRecord>();
+        for (let bi = 0; bi < frame.blueprints.length; bi++) {
+          const bp = frame.blueprints[bi]!;
+          bpById.set(bp.spec.id, bp);
+        }
+        const activeTowers = frame.towers
+          .filter((t) => t.builtDay <= frame.day && bpById.has(t.blueprintId))
+          .sort((a, b) => a.builtDay - b.builtDay || a.id.localeCompare(b.id));
+        const seatIdxById = new Map<string, number>();
+        for (let ai = 0; ai < frame.agents.length; ai++) {
+          seatIdxById.set(frame.agents[ai]!.seat, ai);
+        }
+        const towerOBBs: Array<{ obb: OBB2D; r: number }> = [];
+        const isBasaltTheme = frame.cityTheme?.mood === "kiln_twilight";
+        const urbanCoreMaxR = Math.max(44, Math.min(graph.cityExtentRadius * 0.66, 86));
+        const urbanBeltMaxR = Math.max(54, Math.min(graph.cityExtentRadius * 0.76, 98));
+        const cForum = graph.castleForum;
+
+        const isValidTowerSpot = (
+          cx: number,
+          cz: number,
+          cyaw: number,
+          halfW: number,
+          halfD: number,
+          towerR: number,
+          maxCityR: number,
+          bldgMargin: number,
+        ): boolean => {
+          if (Math.hypot(cx, cz) > maxCityR) return false;
+          if (isInRiver(cx, cz, towerR + 3.2)) return false;
+          if (
+            cx >= cForum.minX - halfW - 2.4 &&
+            cx <= cForum.maxX + halfW + 2.4 &&
+            cz >= cForum.minZ - halfD - 2.4 &&
+            cz <= cForum.maxZ + halfD + 2.4
+          ) {
+            return false;
+          }
+          if (hitsAnyRoad(cx, cz, cyaw, halfW, halfD, ROAD_CLEAR_PAD + 0.35)) return false;
+          const candOBB: OBB2D = { x: cx, z: cz, yaw: cyaw, halfW, halfD };
+          if (overlapsAnyOBB(candOBB, towerR, placedBuildingOBBs, bldgMargin)) return false;
+          if (overlapsAnyOBB(candOBB, towerR, towerOBBs, 1.85)) return false;
+          return true;
+        };
+
+        for (let ti = 0; ti < activeTowers.length; ti++) {
+          const tower = activeTowers[ti]!;
+          const bp = bpById.get(tower.blueprintId)!;
+          const cacheKey = bp.blueprintHash || bp.spec.id;
+          let compiled = compiledBlueprintCache.get(cacheKey);
+          if (!compiled) {
+            compiled = compileBlueprintGeometry(bp.spec);
+            // Always project distortion-free world-space box-projected architectural UVs (`3.2u` tile ~ 2-story 3.6m floor rhythm at 0.42 scale)
+            // across all 4 textured PBR channels (`MeshComposer` emits raw per-primitive UVs that stretch on scaled walls!).
+            applySkyscraperUVs(compiled, 3.2);
+            compiledBlueprintCache.set(cacheKey, compiled);
+          }
+
+          const halfW = Math.max(2.2, compiled.bounds.width * 0.5);
+          const halfD = Math.max(2.2, compiled.bounds.depth * 0.5);
+          const towerR = Math.hypot(halfW, halfD);
+          const ownerIdx = seatIdxById.get(tower.ownerSeat) ?? (ti % Math.max(1, frame.agents.length));
+          const anchorNode = graph.nodes[ownerIdx + 1] ?? graph.nodes[0] ?? { x: 0, z: 0, rotY: 0 };
+          const inwardAngle = Math.atan2(-anchorNode.z, -anchorNode.x);
+          const idSeed = (() => {
+            let h = 2166136261;
+            for (let ci = 0; ci < tower.id.length; ci++) {
+              h ^= tower.id.charCodeAt(ci);
+              h = Math.imul(h, 16777619);
+            }
+            return (h >>> 0) % 997;
+          })();
+
+          let chosenX = anchorNode.x;
+          let chosenZ = anchorNode.z;
+          let chosenYaw = anchorNode.rotY ?? 0;
+          let foundSpot = false;
+
+          // Pass 1: Tight urban district core rings biased INWARD toward city fabric (ZERO farmland floaters!)
+          const radii = [5.5, 8.5, 11.5, 15, 18.5, 22, 26, 30];
+          searchTowerSpot: for (let ri = 0; ri < radii.length; ri++) {
+            const rad = radii[ri]!;
+            for (let k = 0; k < 18; k++) {
+              // Alternate angles outward from the inward-facing urban axis so towers stay tightly nested inside built districts!
+              const stepIdx = k % 2 === 0 ? k / 2 : -((k + 1) / 2);
+              const ang = inwardAngle + (stepIdx / 18) * Math.PI * 2 + (idSeed % 17) * 0.04;
+              const cx = anchorNode.x + Math.cos(ang) * rad;
+              const cz = anchorNode.z + Math.sin(ang) * rad;
+              const cyaw = Math.round(((ang + Math.PI * 0.5) / (Math.PI * 0.5))) * (Math.PI * 0.5);
+              if (!isValidTowerSpot(cx, cz, cyaw, halfW, halfD, towerR, urbanCoreMaxR, 0.60)) continue;
+              chosenX = cx;
+              chosenZ = cz;
+              chosenYaw = cyaw;
+              foundSpot = true;
+              break searchTowerSpot;
+            }
+          }
+
+          // Pass 2: Urban Voronoi city blocks (owner's district first, then closest inner blocks inside urbanBeltMaxR)
+          if (!foundSpot && graph.cityBlocks.length > 0) {
+            const sortedBlocks = graph.cityBlocks
+              .filter((blk) => !blk.isCivicPlaza && Math.hypot(blk.x, blk.z) <= urbanBeltMaxR)
+              .sort((a, b) => {
+                const aOwner = a.districtIndex === ownerIdx + 1 ? 0 : 1;
+                const bOwner = b.districtIndex === ownerIdx + 1 ? 0 : 1;
+                if (aOwner !== bOwner) return aOwner - bOwner;
+                const da = Math.hypot(a.x - anchorNode.x, a.z - anchorNode.z);
+                const db = Math.hypot(b.x - anchorNode.x, b.z - anchorNode.z);
+                return da - db;
+              });
+            searchUrbanBlocks: for (let bi = 0; bi < sortedBlocks.length; bi++) {
+              const blk = sortedBlocks[bi]!;
+              const offsets: readonly [number, number][] = [
+                [0, 0],
+                [-blk.width * 0.22, -blk.depth * 0.22],
+                [blk.width * 0.22, -blk.depth * 0.22],
+                [-blk.width * 0.22, blk.depth * 0.22],
+                [blk.width * 0.22, blk.depth * 0.22],
+              ];
+              for (let oi = 0; oi < offsets.length; oi++) {
+                const [ox, oz] = offsets[oi]!;
+                const cx = blk.x + ox;
+                const cz = blk.z + oz;
+                if (!isValidTowerSpot(cx, cz, 0, halfW, halfD, towerR, urbanBeltMaxR, 0.40)) continue;
+                chosenX = cx;
+                chosenZ = cz;
+                chosenYaw = 0;
+                foundSpot = true;
+                break searchUrbanBlocks;
+              }
+            }
+          }
+
+          // Pass 3: Tight inner-urban concentric ring fallback (strictly <= urbanBeltMaxR, never outer farmland!)
+          if (!foundSpot) {
+            const innerRings = [22, 28, 34, 40, 46, 52, Math.min(62, urbanBeltMaxR - 2)];
+            searchInnerFallback: for (let ri = 0; ri < innerRings.length; ri++) {
+              const rad = Math.min(urbanBeltMaxR, innerRings[ri]!);
+              for (let k = 0; k < 24; k++) {
+                const ang = (k / 24) * Math.PI * 2 + idSeed * 0.13 + ri * 0.27;
+                const cx = Math.cos(ang) * rad;
+                const cz = Math.sin(ang) * rad;
+                if (!isValidTowerSpot(cx, cz, 0, halfW, halfD, towerR, urbanBeltMaxR, 0.25)) continue;
+                chosenX = cx;
+                chosenZ = cz;
+                chosenYaw = 0;
+                foundSpot = true;
+                break searchInnerFallback;
+              }
+            }
+          }
+          if (!foundSpot) continue;
+
+          const towerRoot = new Group();
+          towerRoot.name = `Skyscraper_${tower.id}`;
+          towerRoot.position.set(chosenX, 0.04, chosenZ);
+          towerRoot.rotation.y = chosenYaw;
+
+          // Ground every T4–T6 skyscraper on a sculpted 2-step Cyber-Sumer Citadel Plaza & Plinth + warm amber lantern bollards!
+          const apronW = halfW * 2 + 5.2;
+          const apronD = halfD * 2 + 5.2;
+          const podiumW = halfW * 2 + 2.2;
+          const podiumD = halfD * 2 + 2.2;
+          const apronMat =
+            activeView === "city"
+              ? isBasaltTheme
+                ? citadelBasaltApronMat
+                : mats.courtyardStoneMat
+              : skyscraperWhiteoutMat;
+          const podiumMat =
+            activeView === "city"
+              ? isBasaltTheme
+                ? citadelBasaltPodiumMat
+                : citadelTravertinePodiumMat
+              : skyscraperWhiteoutMat;
+          const plinthMeshes: Mesh[] = [];
+          const lampMeshes: Mesh[] = [];
+
+          const apronMesh = new Mesh(citadelApronGeo, apronMat);
+          apronMesh.scale.set(apronW, 1, apronD);
+          apronMesh.receiveShadow = true;
+          apronMesh.castShadow = false;
+          apronMesh.frustumCulled = false;
+          towerRoot.add(apronMesh);
+
+          const podiumMesh = new Mesh(citadelPlinthGeo, podiumMat);
+          podiumMesh.scale.set(podiumW, 1, podiumD);
+          podiumMesh.receiveShadow = true;
+          podiumMesh.castShadow = true;
+          podiumMesh.frustumCulled = false;
+          towerRoot.add(podiumMesh);
+          plinthMeshes.push(podiumMesh);
+
+          // Low sculpted perimeter balustrade curb along the four courtyard edges (with entry gap on each face)
+          const curbHalfX = apronW * 0.5 - 0.24;
+          const curbHalfZ = apronD * 0.5 - 0.24;
+          const curbSegX = Math.max(0.8, apronW * 0.28);
+          const curbSegZ = Math.max(0.8, apronD * 0.28);
+          const curbSpecs: readonly [number, number, number, number][] = [
+            [-curbHalfX + curbSegX * 0.5, -curbHalfZ, curbSegX, 0.36],
+            [curbHalfX - curbSegX * 0.5, -curbHalfZ, curbSegX, 0.36],
+            [-curbHalfX + curbSegX * 0.5, curbHalfZ, curbSegX, 0.36],
+            [curbHalfX - curbSegX * 0.5, curbHalfZ, curbSegX, 0.36],
+            [-curbHalfX, -curbHalfZ + curbSegZ * 0.5, 0.36, curbSegZ],
+            [-curbHalfX, curbHalfZ - curbSegZ * 0.5, 0.36, curbSegZ],
+            [curbHalfX, -curbHalfZ + curbSegZ * 0.5, 0.36, curbSegZ],
+            [curbHalfX, curbHalfZ - curbSegZ * 0.5, 0.36, curbSegZ],
+          ];
+          for (let ci = 0; ci < curbSpecs.length; ci++) {
+            const [cx0, cz0, sx0, sz0] = curbSpecs[ci]!;
+            const curb = new Mesh(citadelCurbGeo, podiumMat);
+            curb.position.set(cx0, 0.14, cz0);
+            curb.scale.set(sx0, 1, sz0);
+            curb.receiveShadow = true;
+            curb.castShadow = false;
+            curb.frustumCulled = false;
+            towerRoot.add(curb);
+            plinthMeshes.push(curb);
+          }
+
+          // 8 sculpted corner & entry stone lantern bollards framing the citadel courtyard
+          const bX = apronW * 0.5 - 0.42;
+          const bZ = apronD * 0.5 - 0.42;
+          const bollardCoords: readonly [number, number][] = [
+            [-bX, -bZ],
+            [bX, -bZ],
+            [-bX, bZ],
+            [bX, bZ],
+            [0, -bZ],
+            [0, bZ],
+            [-bX, 0],
+            [bX, 0],
+          ];
+          for (let bi = 0; bi < bollardCoords.length; bi++) {
+            const [bx, bz] = bollardCoords[bi]!;
+            const bollard = new Mesh(citadelBollardGeo, podiumMat);
+            bollard.position.set(bx, 0, bz);
+            bollard.castShadow = false;
+            bollard.receiveShadow = true;
+            bollard.frustumCulled = false;
+            towerRoot.add(bollard);
+            plinthMeshes.push(bollard);
+
+            const lamp = new Mesh(citadelLampGeo, citadelLampMat);
+            lamp.position.set(bx, 0, bz);
+            lamp.castShadow = false;
+            lamp.receiveShadow = false;
+            lamp.frustumCulled = false;
+            lamp.visible = activeView === "city";
+            towerRoot.add(lamp);
+            lampMeshes.push(lamp);
+          }
+
+          // Seat all 5 skyscraper PBR geometry channels flush atop the stepped stone citadel podium (`y = 0.68`)!
+          const podiumTopY = 0.68;
+          const solidMesh = new Mesh(compiled.solidGeometry, activeView === "city" ? skyscraperSolidMat : skyscraperWhiteoutMat);
+          solidMesh.position.y = podiumTopY;
+          solidMesh.castShadow = true;
+          solidMesh.receiveShadow = true;
+          solidMesh.frustumCulled = false;
+          towerRoot.add(solidMesh);
+
+          let metallicMesh: Mesh | null = null;
+          const metalPosAttr = compiled.metallicGeometry?.getAttribute("position");
+          if (compiled.metallicGeometry && metalPosAttr && metalPosAttr.count > 0) {
+            metallicMesh = new Mesh(
+              compiled.metallicGeometry,
+              activeView === "city" ? skyscraperMetallicMat : skyscraperWhiteoutMat,
+            );
+            metallicMesh.position.y = podiumTopY;
+            metallicMesh.castShadow = true;
+            metallicMesh.receiveShadow = true;
+            metallicMesh.frustumCulled = false;
+            towerRoot.add(metallicMesh);
+          }
+
+          let glazedMesh: Mesh | null = null;
+          const glazedPosAttr = compiled.glazedGeometry?.getAttribute("position");
+          if (compiled.glazedGeometry && glazedPosAttr && glazedPosAttr.count > 0) {
+            glazedMesh = new Mesh(
+              compiled.glazedGeometry,
+              activeView === "city" ? skyscraperGlazedMat : skyscraperWhiteoutMat,
+            );
+            glazedMesh.position.y = podiumTopY;
+            glazedMesh.castShadow = true;
+            glazedMesh.receiveShadow = true;
+            glazedMesh.frustumCulled = false;
+            towerRoot.add(glazedMesh);
+          }
+
+          const emissiveMesh = new Mesh(compiled.emissiveGeometry, skyscraperEmissiveMat);
+          emissiveMesh.position.y = podiumTopY;
+          emissiveMesh.castShadow = false;
+          emissiveMesh.receiveShadow = false;
+          emissiveMesh.frustumCulled = false;
+          emissiveMesh.visible = activeView === "city";
+          towerRoot.add(emissiveMesh);
+
+          let glassMesh: Mesh | null = null;
+          const glassPosAttr = compiled.glassGeometry?.getAttribute("position");
+          if (compiled.glassGeometry && glassPosAttr && glassPosAttr.count > 0) {
+            glassMesh = new Mesh(compiled.glassGeometry, skyscraperGlassMat);
+            glassMesh.position.y = podiumTopY;
+            glassMesh.castShadow = false;
+            glassMesh.receiveShadow = false;
+            glassMesh.frustumCulled = false;
+            glassMesh.renderOrder = 4;
+            glassMesh.visible = activeView === "city" && currentLodTier !== "macro_regional";
+            towerRoot.add(glassMesh);
+          }
+
+          const shouldRise = isConsecutiveAdvance && tower.builtDay === frame.day;
+          if (shouldRise) {
+            towerRoot.scale.set(0.76, 0.12, 0.76);
+          }
+          skyscraperGroup.add(towerRoot);
+
+          const h = compiled.bounds.height + podiumTopY;
+          const selectable: SelectedBuilding = {
+            id: `skyscraper:${tower.id}`,
+            kind: "skyscraper",
+            seat: tower.ownerSeat,
+            displayName: bp.spec.name,
+            level: tower.tier,
+            countRepresented: 1,
+            totalRoleCount: activeTowers.length,
+            tierLabel: `Tier ${tower.tier} Skyscraper`,
+            working: 1,
+            starved: 0,
+            idle: 0,
+            worldPos: [chosenX, 0.04, chosenZ],
+            footprintRadius: Math.max(halfW, halfD) + 1.8,
+            blueprint: bp,
+            tower,
+          };
+
+          const plazaHalfW = halfW + 1.6;
+          const plazaHalfD = halfD + 1.6;
+          const placedOBB = {
+            obb: { x: chosenX, z: chosenZ, yaw: chosenYaw, halfW: plazaHalfW, halfD: plazaHalfD },
+            r: Math.hypot(plazaHalfW, plazaHalfD),
+          };
+          towerOBBs.push(placedOBB);
+          placedBuildingOBBs.push(placedOBB);
+          placedSkyscrapers.push({
+            id: tower.id,
+            blueprint: bp,
+            tower,
+            root: towerRoot,
+            solidMesh,
+            metallicMesh,
+            glazedMesh,
+            emissiveMesh,
+            glassMesh,
+            apronMesh,
+            plinthMeshes,
+            lampMeshes,
+            isBasaltTheme,
+            x: chosenX,
+            z: chosenZ,
+            yaw: chosenYaw,
+            height: h,
+            halfW,
+            halfD,
+            riseStartSec: shouldRise ? lastAnimClockSec : undefined,
+            selectable,
+          });
+        }
+        if (placedSkyscrapers.length > 0) {
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          let maxH = 0;
+          for (let i = 0; i < placedSkyscrapers.length; i++) {
+            const sk = placedSkyscrapers[i]!;
+            const padR = Math.hypot(sk.halfW + 2.6, sk.halfD + 2.6);
+            if (sk.x - padR < minX) minX = sk.x - padR;
+            if (sk.x + padR > maxX) maxX = sk.x + padR;
+            if (sk.z - padR < minZ) minZ = sk.z - padR;
+            if (sk.z + padR > maxZ) maxZ = sk.z + padR;
+            if (sk.height > maxH) maxH = sk.height;
+          }
+          const centerX = (minX + maxX) * 0.5;
+          const centerZ = (minZ + maxZ) * 0.5;
+          let spanRadius = 0;
+          for (let i = 0; i < placedSkyscrapers.length; i++) {
+            const sk = placedSkyscrapers[i]!;
+            const padR = Math.hypot(sk.halfW + 2.6, sk.halfD + 2.6);
+            const distFromMid = Math.hypot(sk.x - centerX, sk.z - centerZ) + padR;
+            if (distFromMid > spanRadius) spanRadius = distFromMid;
+          }
+          skylineBounds = {
+            towerCount: placedSkyscrapers.length,
+            maxHeight: maxH,
+            centerX,
+            centerZ,
+            spanRadius,
+            minX,
+            maxX,
+            minZ,
+            maxZ,
+          };
+        }
+      }
       const acceptedDecorOBBs: Array<{ obb: OBB2D; r: number }> = [];
       const DECOR_PLAZA_KEYS = [
         "decorFountainPlaza",
@@ -7223,13 +7902,13 @@ export function createCityArchitecture(
         }
       }
 
-      // Sol R3 P1-3: Collect deterministic, strictly road/river/Castle/OBB-building/decor/tree-clear open courtyard & perimeter slots
-      // inside active agents' Voronoi city blocks & industrial perimeter belts (>= 32-48 slots on 20-agent cities so D200 -> D400 growth is unmistakable!).
+      // Sol R3 P1-3 + #619: Collect deterministic, strictly road/riverbank/Castle/OBB-building/decor/tree-clear interior urban parcels
+      // across ALL active agent districts (strict >= 10.5u river setback so real ERiDU expansion buildings NEVER line narrow riverbank strips!).
       act2AnnexSpots.length = 0;
-      const maxAnnexCityR = Math.max(138, graph.cityExtentRadius + 26);
+      const maxAnnexCityR = Math.max(120, graph.cityExtentRadius + 18);
       const isClearForAnnex = (cx: number, cz: number, yaw: number): boolean => {
         if (cx * cx + cz * cz > maxAnnexCityR * maxAnnexCityR) return false;
-        if (isInRiver(cx, cz, 4.0)) return false;
+        if (isInRiver(cx, cz, 10.5)) return false;
         const cf = graph.castleForum;
         if (
           cx >= cf.minX - 2.8 &&
@@ -7239,30 +7918,33 @@ export function createCityArchitecture(
         ) {
           return false;
         }
-        const annexHalfW = 1.78;
-        const annexHalfD = 1.54;
+        const annexHalfW = 1.62;
+        const annexHalfD = 1.42;
         const annexR = Math.hypot(annexHalfW, annexHalfD);
         if (hitsAnyRoad(cx, cz, yaw, annexHalfW, annexHalfD, ROAD_CLEAR_PAD + 0.25)) return false;
         const candOBB: OBB2D = { x: cx, z: cz, yaw, halfW: annexHalfW, halfD: annexHalfD };
-        if (overlapsAnyOBB(candOBB, annexR, placedBuildingOBBs, 0.45)) return false;
-        if (overlapsAnyOBB(candOBB, annexR, acceptedDecorOBBs, 0.35)) return false;
-        if (overlapsAnyOBB(candOBB, annexR, acceptedTreeOBBs, 0.25)) return false;
+        if (overlapsAnyOBB(candOBB, annexR, placedBuildingOBBs, 0.40)) return false;
+        if (overlapsAnyOBB(candOBB, annexR, acceptedDecorOBBs, 0.30)) return false;
+        if (overlapsAnyOBB(candOBB, annexR, acceptedTreeOBBs, 0.20)) return false;
         for (let ai = 0; ai < act2AnnexSpots.length; ai++) {
           const prev = act2AnnexSpots[ai]!;
           const dx = cx - prev.x;
           const dz = cz - prev.z;
-          if (dx * dx + dz * dz < 4.2 * 4.2) return false;
+          if (dx * dx + dz * dz < 3.8 * 3.8) return false;
         }
         return true;
       };
-      // Bucket candidates per active seat so compounding annexes spread evenly across ALL districts as multiplier rises!
+      // Bucket candidates per active seat so real ERiDU Act II expansion spreads evenly across interior urban districts!
       const perSeatCandidates = new Map<number, Act2AnnexSpot[]>();
       const pushCandidate = (seatIdx: number, cx: number, cz: number, yaw: number, seed: number) => {
         if (!isClearForAnnex(cx, cz, yaw)) return;
-        const sx = 0.88 + hash01(seed * 17 + 3) * 0.28;
-        const sy = 0.86 + hash01(seed * 31 + 7) * 0.38;
-        const sz = 0.88 + hash01(seed * 47 + 11) * 0.28;
-        const spot: Act2AnnexSpot = { x: cx, z: cz, yaw, sx, sy, sz, seatIndex: seatIdx };
+        const sx = 0.88 + hash01(seed * 17 + 3) * 0.16;
+        const sy = 0.90 + hash01(seed * 31 + 7) * 0.20;
+        const sz = 0.88 + hash01(seed * 47 + 11) * 0.16;
+        const vr = hash01(seed * 73 + 19);
+        const variant: 0 | 1 | 2 | 3 = vr < 0.40 ? 0 : vr < 0.62 ? 1 : vr < 0.81 ? 2 : 3;
+        const roofHex = ACT2_ROOF_PALETTE[Math.floor(hash01(seed * 89 + 5) * ACT2_ROOF_PALETTE.length) % ACT2_ROOF_PALETTE.length]!;
+        const spot: Act2AnnexSpot = { x: cx, z: cz, yaw, sx, sy, sz, seatIndex: seatIdx, variant, roofHex };
         let list = perSeatCandidates.get(seatIdx);
         if (!list) {
           list = [];
@@ -7271,18 +7953,18 @@ export function createCityArchitecture(
         list.push(spot);
         act2AnnexSpots.push(spot);
       };
-      // Pass 1: Finer open courtyard / perimeter cells inside Voronoi city blocks
+      // Pass 1: Primary open interior courtyard parcels inside Voronoi city blocks
       for (let bi = 0; bi < graph.cityBlocks.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES * 2; bi++) {
         const blk = graph.cityBlocks[bi]!;
-        if (blk.isCivicPlaza || blk.districtIndex < 1 || blk.width < 5.5 || blk.depth < 5.5) continue;
+        if (blk.isCivicPlaza || blk.districtIndex < 1 || blk.width < 5.0 || blk.depth < 5.0) continue;
         const seatIdx = blk.districtIndex - 1;
         if (seatIdx < 0 || seatIdx >= frame.agents.length) continue;
-        const cols = Math.max(2, Math.min(5, Math.floor(blk.width / 4.2)));
-        const rows = Math.max(2, Math.min(5, Math.floor(blk.depth / 4.2)));
+        const cols = Math.max(2, Math.min(6, Math.floor(blk.width / 3.6)));
+        const rows = Math.max(2, Math.min(6, Math.floor(blk.depth / 3.6)));
         for (let ci = 0; ci < cols; ci++) {
           for (let ri = 0; ri < rows; ri++) {
-            const u = ((ci + 0.5) / cols - 0.5) * Math.max(2, blk.width - 3.0);
-            const v = ((ri + 0.5) / rows - 0.5) * Math.max(2, blk.depth - 3.0);
+            const u = ((ci + 0.5) / cols - 0.5) * Math.max(2, blk.width - 2.6);
+            const v = ((ri + 0.5) / rows - 0.5) * Math.max(2, blk.depth - 2.6);
             const cx = blk.x + u;
             const cz = blk.z + v;
             const annexYaw = ((bi + ci + ri) % 4) * (Math.PI * 0.5);
@@ -7290,19 +7972,19 @@ export function createCityArchitecture(
           }
         }
       }
-      // Pass 2: Expanded industrial courtyard & perimeter belt rings around each active district node (`14..44u`, 14 angles/ring)
+      // Pass 2: Interior district courtyard rings (`10..44u`, strictly clear of riverbanks)
       if (act2AnnexSpots.length < MAX_ACT2_ANNEXES) {
-        const radii = [14, 20, 26, 32, 38, 44];
+        const radii = [10, 15, 20, 26, 32, 38, 44];
         for (let ri = 0; ri < radii.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES; ri++) {
           const rad = radii[ri]!;
           for (let ai = 0; ai < frame.agents.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES; ai++) {
             const node = graph.nodes[ai + 1];
             if (!node) continue;
-            for (let k = 0; k < 14 && act2AnnexSpots.length < MAX_ACT2_ANNEXES; k++) {
-              const ang = (k / 14) * Math.PI * 2 + ai * 0.61 + ri * 0.37;
+            for (let k = 0; k < 16 && act2AnnexSpots.length < MAX_ACT2_ANNEXES; k++) {
+              const ang = (k / 16) * Math.PI * 2 + ai * 0.61 + ri * 0.37;
               const cx = node.x + Math.cos(ang) * rad;
               const cz = node.z + Math.sin(ang) * rad;
-              pushCandidate(ai, cx, cz, ang + Math.PI * 0.5, ai * 101 + ri * 29 + k * 11);
+              pushCandidate(ai, cx, cz, Math.round((ang + Math.PI * 0.5) / (Math.PI * 0.5)) * (Math.PI * 0.5), ai * 101 + ri * 29 + k * 11);
             }
           }
         }
@@ -7549,7 +8231,7 @@ export function createCityArchitecture(
 
   function syncAct2Annexes() {
     activeAct2StackAnchors.length = 0;
-    const { p, mult, isStalled, isDecelerating } = act2MultParams();
+    const { p, mult, isStalled } = act2MultParams();
     // Sol R3 P0-1: Pure deterministic causal high-water mark from `peakScoreMultiplier` (ZERO session state / ZERO future leak on rewind!)
     const causalPeak = Number.isFinite(machineEraVisual.peakScoreMultiplier)
       ? (machineEraVisual.peakScoreMultiplier as number)
@@ -7563,90 +8245,82 @@ export function createCityArchitecture(
       effectiveMult <= 1.05 ||
       act2AnnexSpots.length === 0
     ) {
-      act2AnnexBodyMesh.count = 0;
-      act2AnnexRoofMesh.count = 0;
-      act2FurnaceGlowMesh.count = 0;
-      act2StackMesh.count = 0;
-      act2StackCapMesh.count = 0;
-      act2AnnexBodyMesh.visible = false;
-      act2AnnexRoofMesh.visible = false;
-      act2FurnaceGlowMesh.visible = false;
-      act2StackMesh.visible = false;
-      act2StackCapMesh.visible = false;
+      for (let bi = 0; bi < act2AssetBuckets.length; bi++) {
+        const b = act2AssetBuckets[bi]!;
+        b.bodyMesh.count = 0;
+        b.bodyMesh.visible = false;
+        if (b.roofMesh) {
+          b.roofMesh.count = 0;
+          b.roofMesh.visible = false;
+        }
+      }
+      lastAct2ActiveCount = 0;
       lastAct2MeanStackScaleY = 0;
       return;
     }
 
-    // Sol R3 P1-3: Non-saturating progression across D100 -> D200 (~47% of slots) -> D300 (~76%) -> D400 (100% of slots; >= 2x denser & taller at D400 vs D200!)
+    // Sol R3 P1-3: Non-saturating progression across D100 -> D200 (~47% of slots) -> D300 (~76%) -> D400 (100% of slots; >= 2x denser at D400 vs D200!)
     const logNorm = Math.max(0, Math.min(1, Math.log2(Math.max(1, effectiveMult)) / Math.log2(38)));
     const stageRatio = Math.pow(logNorm, 2.0);
     const targetFloat = Math.min(act2AnnexSpots.length, stageRatio * act2AnnexSpots.length);
     const activeCount = Math.min(MAX_ACT2_ANNEXES, Math.ceil(targetFloat));
-    const stackHeightBoost = 0.85 + 0.58 * stageRatio;
-    let stackScaleYSum = 0;
+    const statureBoost = 0.92 + 0.30 * stageRatio;
+    const bucketCounts = [0, 0, 0, 0];
+    let statureScaleYSum = 0;
 
     for (let i = 0; i < activeCount; i++) {
       const spot = act2AnnexSpots[i]!;
+      const bucket = act2AssetBuckets[spot.variant]!;
+      const slot = bucketCounts[spot.variant]!;
+      if (slot >= MAX_ACT2_ANNEXES) continue;
+      bucketCounts[spot.variant] = slot + 1;
+
       const rawFrac = Math.max(0, Math.min(1, targetFloat - i));
       const ease = 1 - (1 - rawFrac) * (1 - rawFrac) * (1 - rawFrac);
-      const xzScale = 0.76 + 0.24 * ease;
-      const yScale = 0.24 + 0.76 * ease;
+      const xzScale = (0.78 + 0.22 * ease) * bucket.normScale;
+      const yScale = (0.30 + 0.70 * ease) * bucket.normScale * statureBoost;
       const sx = spot.sx * xzScale;
       const sy = spot.sy * yScale;
       const sz = spot.sz * xzScale;
+      statureScaleYSum += sy;
 
       _pos.set(spot.x, 0.02, spot.z);
       _quat.setFromAxisAngle(_up, spot.yaw);
       _scale.set(sx, sy, sz);
       _mat4.compose(_pos, _quat, _scale);
-      act2AnnexBodyMesh.setMatrixAt(i, _mat4);
-      act2AnnexRoofMesh.setMatrixAt(i, _mat4);
-      act2FurnaceGlowMesh.setMatrixAt(i, _mat4);
+      bucket.bodyMesh.setMatrixAt(slot, _mat4);
+      if (bucket.roofMesh) {
+        bucket.roofMesh.setMatrixAt(slot, _mat4);
+        _act2RoofColor.setHex(spot.roofHex);
+        bucket.roofMesh.setColorAt(slot, _act2RoofColor);
+      }
 
-      const stackSy = sy * stackHeightBoost;
-      stackScaleYSum += stackSy;
-      _scale.set(sx, stackSy, sz);
-      _mat4.compose(_pos, _quat, _scale);
-      act2StackMesh.setMatrixAt(i, _mat4);
-      act2StackCapMesh.setMatrixAt(i, _mat4);
-
-      if (!isStalled && ease >= 0.45) {
-        const cosY = Math.cos(spot.yaw);
-        const sinY = Math.sin(spot.yaw);
-        const lx = 1.02 * sx;
-        const lz = -0.78 * sz;
+      // Feed gentle lazy smoke cleanly from the REAL sculpted `kilnL3` chimney tops!
+      if (bucket.emitsSmoke && !isStalled && ease >= 0.45) {
         activeAct2StackAnchors.push({
-          x: spot.x + lx * cosY + lz * sinY,
-          y: 8.85 * stackSy,
-          z: spot.z - lx * sinY + lz * cosY,
+          x: spot.x,
+          y: (bucket.topY + 0.15) * sy,
+          z: spot.z,
         });
       }
     }
 
-    lastAct2MeanStackScaleY = activeCount > 0 ? stackScaleYSum / activeCount : 0;
-    act2AnnexBodyMesh.count = activeCount;
-    act2AnnexRoofMesh.count = activeCount;
-    act2FurnaceGlowMesh.count = isStalled ? 0 : activeCount;
-    act2StackMesh.count = activeCount;
-    act2StackCapMesh.count = activeCount;
-    act2AnnexBodyMesh.instanceMatrix.needsUpdate = true;
-    act2AnnexRoofMesh.instanceMatrix.needsUpdate = true;
-    act2FurnaceGlowMesh.instanceMatrix.needsUpdate = true;
-    act2StackMesh.instanceMatrix.needsUpdate = true;
-    act2StackCapMesh.instanceMatrix.needsUpdate = true;
-
-    // Late Act II night legibility: glowing amber furnace bands + warm ember-copper kiln crown collars intensify cleanly with stageRatio (dimmed on slowdown/stall)
-    act2FurnaceGlowMat.color.setHex(isDecelerating ? 0xd98438 : stageRatio > 0.65 ? 0xffc45e : 0xf09c44);
-    act2FurnaceGlowMat.opacity = isStalled ? 0.0 : isDecelerating ? 0.42 : 0.52 + 0.44 * stageRatio;
-    act2StackCapMat.emissive.setHex(isStalled ? 0x3a2010 : isDecelerating ? 0xc46824 : 0xff9e38);
-    act2StackCapMat.emissiveIntensity = isStalled ? 0.04 : isDecelerating ? 0.28 : 0.40 + 1.25 * stageRatio;
-
+    lastAct2ActiveCount = activeCount;
+    lastAct2MeanStackScaleY = activeCount > 0 ? statureScaleYSum / activeCount : 0;
     const showMesh = currentLodTier !== "macro_regional" && activeCount > 0;
-    act2AnnexBodyMesh.visible = showMesh;
-    act2AnnexRoofMesh.visible = showMesh;
-    act2FurnaceGlowMesh.visible = showMesh && !isStalled;
-    act2StackMesh.visible = showMesh;
-    act2StackCapMesh.visible = showMesh;
+    for (let bi = 0; bi < act2AssetBuckets.length; bi++) {
+      const b = act2AssetBuckets[bi]!;
+      const cnt = bucketCounts[bi]!;
+      b.bodyMesh.count = cnt;
+      b.bodyMesh.instanceMatrix.needsUpdate = true;
+      b.bodyMesh.visible = showMesh && cnt > 0;
+      if (b.roofMesh) {
+        b.roofMesh.count = cnt;
+        b.roofMesh.instanceMatrix.needsUpdate = true;
+        if (b.roofMesh.instanceColor) b.roofMesh.instanceColor.needsUpdate = true;
+        b.roofMesh.visible = showMesh && cnt > 0;
+      }
+    }
   }
 
   function syncAct2SpectacleVisibility() {
@@ -7810,6 +8484,25 @@ export function createCityArchitecture(
     let bestDist = Infinity;
     let bestHit: SelectedBuilding | null = null;
 
+    // 1. Check OpenEridu procedural skyscrapers first (solid + metallic + glazed crowns all clickable!)
+    if (placedSkyscrapers.length > 0 && skyscraperGroup.visible) {
+      for (let i = 0; i < placedSkyscrapers.length; i++) {
+        const sk = placedSkyscrapers[i]!;
+        const pickTargets: Mesh[] = [sk.solidMesh];
+        if (sk.metallicMesh) pickTargets.push(sk.metallicMesh);
+        if (sk.glazedMesh) pickTargets.push(sk.glazedMesh);
+        for (let pi = 0; pi < pickTargets.length; pi++) {
+          const m = pickTargets[pi]!;
+          m.updateMatrixWorld();
+          const hits = _pickRaycaster.intersectObject(m, false);
+          if (hits.length > 0 && hits[0]!.distance < bestDist) {
+            bestDist = hits[0]!.distance;
+            bestHit = sk.selectable;
+          }
+        }
+      }
+    }
+
     for (let p = 0; p < clickablePools.length; p++) {
       const pool = clickablePools[p]!;
       const res = pool.pick(_pickRaycaster, bestDist);
@@ -7823,6 +8516,9 @@ export function createCityArchitecture(
 
   function getClickableBuildings(): readonly SelectedBuilding[] {
     const out: SelectedBuilding[] = [];
+    for (let i = 0; i < placedSkyscrapers.length; i++) {
+      out.push(placedSkyscrapers[i]!.selectable);
+    }
     for (const pool of clickablePools) {
       if (!pool.isVisible || pool.entries.length === 0) continue;
       for (const e of pool.entries) {
@@ -7833,6 +8529,13 @@ export function createCityArchitecture(
   }
 
   function getSampleClickableBuilding(): SelectedBuilding | null {
+    if (placedSkyscrapers.length > 0) {
+      let tallest = placedSkyscrapers[0]!;
+      for (let i = 1; i < placedSkyscrapers.length; i++) {
+        if (placedSkyscrapers[i]!.height > tallest.height) tallest = placedSkyscrapers[i]!;
+      }
+      return tallest.selectable;
+    }
     // Prefer a prominent Sovereign Ziggurat, Citadel, Megacomplex, or Guild Hall!
     for (const key of [
       "apexZiggurat",
@@ -7890,10 +8593,20 @@ export function createCityArchitecture(
     // 0. Smooth sailing river cargo barges + foamy stern wakes riding live 3D waves in BOTH Act I & Act II!
     updateSailingRiverBarges(elapsedSec);
 
-    // 1. Smooth 0.65s day-advance spring-rise on newly built/upgraded buildings (ZERO CPU once settled!)
+    // 1. Smooth 0.65s day-advance spring-rise on newly built/upgraded buildings & 0.85s skyscraper rise (ZERO CPU once settled!)
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
     for (const pool of pools.values()) {
       pool.stepRise(elapsedSec, activeView, boost);
+    }
+    for (let si = 0; si < placedSkyscrapers.length; si++) {
+      const sk = placedSkyscrapers[si]!;
+      if (sk.riseStartSec === undefined) continue;
+      const rawT = Math.max(0, Math.min(1, (elapsedSec - sk.riseStartSec) / 0.85));
+      const ease = 1 - (1 - rawT) * (1 - rawT) * (1 - rawT);
+      const xz = 0.76 + 0.24 * ease;
+      const y = 0.12 + 0.88 * ease;
+      sk.root.scale.set(xz, y, xz);
+      if (rawT >= 1.0) sk.riseStartSec = undefined;
     }
 
     // 2. Luminous floating bob for MMORPG Agent Pawns & pulsing halo rings (Act I only, up to District/Wide zoom!)
@@ -7983,13 +8696,6 @@ export function createCityArchitecture(
     act2RingOuterMat.dispose();
     act2RingInnerGeo.dispose();
     act2RingInnerMat.dispose();
-    act2AnnexBodyGeo.dispose();
-    act2AnnexRoofGeo.dispose();
-    act2FurnaceGlowGeo.dispose();
-    act2FurnaceGlowMat.dispose();
-    act2StackGeo.dispose();
-    act2StackCapGeo.dispose();
-    act2StackCapMat.dispose();
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
     pastoralCypressGeo?.dispose();
@@ -7998,6 +8704,32 @@ export function createCityArchitecture(
     bargeWakeGeo.dispose();
     bargeWakeMat.dispose();
     bargeWakeTex?.dispose();
+    skyscraperSolidMat.dispose();
+    skyscraperMetallicMat.dispose();
+    skyscraperGlazedMat.dispose();
+    skyscraperWhiteoutMat.dispose();
+    skyscraperEmissiveMat.dispose();
+    skyscraperGlassMat.dispose();
+    skyscraperPbr.dispose();
+    citadelApronGeo.dispose();
+    citadelPlinthGeo.dispose();
+    citadelCurbGeo.dispose();
+    citadelBollardGeo.dispose();
+    citadelLampGeo.dispose();
+    citadelBasaltApronMat.dispose();
+    citadelBasaltPodiumMat.dispose();
+    citadelTravertinePodiumMat.dispose();
+    citadelLampMat.dispose();
+    for (const entry of compiledBlueprintCache.values()) {
+      entry.solidGeometry.dispose();
+      entry.metallicGeometry?.dispose();
+      entry.glazedGeometry?.dispose();
+      entry.emissiveGeometry.dispose();
+      entry.glassGeometry?.dispose();
+    }
+    compiledBlueprintCache.clear();
+    skyscraperGroup.clear();
+    placedSkyscrapers.length = 0;
     for (const pool of pools.values()) pool.disposeLod();
     for (const good of PRODUCER_GOODS) producerMats[good].dispose();
   }
@@ -8017,10 +8749,11 @@ export function createCityArchitecture(
     getDistrictPlazaAnchors: () => districtPlazaAnchors,
     getAct2StackAnchors: () => activeAct2StackAnchors,
     getAct2AnnexStats: () => ({
-      activeCount: act2AnnexBodyMesh.count,
+      activeCount: lastAct2ActiveCount,
       totalSlots: act2AnnexSpots.length,
       meanStackScaleY: lastAct2MeanStackScaleY,
     }),
+    getSkylineBounds: () => ({ ...skylineBounds }),
     setExternalSystems: (opts: { agentCharacters?: boolean; harborShips?: boolean }) => {
       if (typeof opts.agentCharacters === "boolean") externalAgentCharacters = opts.agentCharacters;
       if (typeof opts.harborShips === "boolean") externalHarborShips = opts.harborShips;

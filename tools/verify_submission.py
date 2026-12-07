@@ -566,6 +566,17 @@ def _verify_compute_ledger(
     if not isinstance(ledger_events, list):
         errors.append(f"{src_name}: ledger events must be a list")
         return
+    if ledger_doc and isinstance(summary_doc, dict) and "ledgerEvents" in summary_doc:
+        sum_ev = summary_doc.get("ledgerEvents")
+        if not isinstance(sum_ev, list):
+            errors.append("cache/export/summary.json: ledgerEvents must be a list")
+        elif any(not isinstance(item, dict) for item in sum_ev):
+            errors.append("cache/export/summary.json: ledgerEvents contains non-object entry")
+        elif _canonical_ledger_events(ledger_events) != _canonical_ledger_events(sum_ev):
+            errors.append(
+                f"Ledger event parity mismatch: cache/export/ledger.json ({len(ledger_events)} events) "
+                f"!= cache/export/summary.json.ledgerEvents ({len(sum_ev)} events)"
+            )
 
     ledger_burned = 0.0
     ledger_license_compute = 0.0
@@ -856,17 +867,23 @@ def _canonical_json_norm(obj: Any) -> Any:
     return obj
 
 
-def _canonical_ledger_events(events: Any) -> list[dict[str, Any]]:
+def _canonical_ledger_events(events: Any) -> list[Any]:
     if not isinstance(events, list):
         return []
-    return [_canonical_json_norm(ev) for ev in events if isinstance(ev, dict)]
+    out: list[Any] = []
+    for ev in events:
+        if isinstance(ev, dict):
+            out.append(_canonical_json_norm(ev))
+        else:
+            out.append({"__non_object__": repr(ev)})
+    return out
 
 
 def _extract_blueprint_attributions(
     bp_records: Any,
-) -> list[tuple[str, str, tuple[str, ...], int, tuple[str, ...], int, float, float]]:
-    """Extract canonical sorted attribution tuples from blueprints.json records for deterministic replay parity."""
-    out: list[tuple[str, str, tuple[str, ...], int, tuple[str, ...], int, float, float]] = []
+) -> list[tuple[str, str, int, tuple[str, ...], int, tuple[str, ...], int, float, float]]:
+    """Extract canonical sorted attribution tuples (including designedDay) from blueprints.json for replay parity."""
+    out: list[tuple[str, str, int, tuple[str, ...], int, tuple[str, ...], int, float, float]] = []
     if not isinstance(bp_records, list):
         return out
     for rec in bp_records:
@@ -875,6 +892,9 @@ def _extract_blueprint_attributions(
         spec = rec["spec"]
         bp_id = str(spec.get("id") or "")
         originator = str(rec.get("originatorSeatId") or rec.get("authorSeat") or "")
+        designed_day = _safe_int(rec.get("designedDay"))
+        if designed_day is None:
+            designed_day = -1
         adopted_raw = rec.get("adoptedBySeats")
         adopted_by = tuple(sorted(str(s) for s in adopted_raw)) if isinstance(adopted_raw, list) else ()
         adoption_cnt = _safe_int(rec.get("adoptionCount"))
@@ -885,7 +905,7 @@ def _extract_blueprint_attributions(
         tier = _safe_int(spec.get("tier")) or 0
         height = round(float(rec.get("totalHeightMeters") or 0.0), 1)
         spent = round(float(rec.get("computeSpent") or 0.0), 2)
-        out.append((bp_id, originator, adopted_by, adoption_cnt, licensees, tier, height, spent))
+        out.append((bp_id, originator, designed_day, adopted_by, adoption_cnt, licensees, tier, height, spent))
     out.sort()
     return out
 

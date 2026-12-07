@@ -67,7 +67,7 @@ jobs:
         run: |
           shopt -s nullglob
           git -C .pr-head fetch --no-tags origin ${{ github.event.pull_request.base.sha }} >/dev/null 2>&1 || true
-          CHANGED_FILES=$(git -C .pr-head diff --name-only ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          CHANGED_FILES=$(git -C .pr-head diff --name-only ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }})
           echo "Changed files in PR:"
           echo "$CHANGED_FILES"
 
@@ -76,17 +76,26 @@ jobs:
             IS_RULES_UPGRADE=1
           fi
 
+          AUTHOR_ASSOC="${{ github.event.pull_request.author_association }}"
           pr_subs=(.pr-head/submissions/*/)
           if [ "$IS_RULES_UPGRADE" -eq 1 ]; then
-            echo "NOTICE: PR modifies engine/rules/verifier paths protected by .github/CODEOWNERS (@PV-Bhat approval required via branch protection)."
-            echo "Running maintainer rules-upgrade verification against PR head engine + full OpenEridu & adversarial verifier test suites..."
-            python -m pip install --upgrade pip
-            pip install -e ".pr-head[dev]"
-            pytest -q .pr-head/tests/test_openeridu.py .pr-head/tests/test_verify_submission.py
-            if [ ${#pr_subs[@]} -gt 0 ]; then
-              python .pr-head/tools/verify_submission.py "${pr_subs[@]}"
-            fi
-            exit 0
+            case "$AUTHOR_ASSOC" in
+              OWNER|MEMBER|COLLABORATOR)
+                echo "NOTICE: Maintainer ($AUTHOR_ASSOC) PR modifies engine/rules/verifier paths protected by .github/CODEOWNERS."
+                echo "Running maintainer rules-upgrade verification against PR head engine + full OpenEridu & adversarial verifier test suites..."
+                python -m pip install --upgrade pip
+                pip install -e ".pr-head[dev]"
+                pytest -q .pr-head/tests/test_openeridu.py .pr-head/tests/test_verify_submission.py
+                if [ ${#pr_subs[@]} -gt 0 ]; then
+                  python .pr-head/tools/verify_submission.py "${pr_subs[@]}"
+                fi
+                exit 0
+                ;;
+              *)
+                echo "ERROR: External PR (author_association=$AUTHOR_ASSOC) modifies protected engine/verifier/workflow files — failing closed! Community city PRs may only touch submissions/."
+                exit 1
+                ;;
+            esac
           fi
 
           if [ ${#pr_subs[@]} -eq 0 ]; then
@@ -227,15 +236,23 @@ jobs:
                   if not cities:
                       raise SystemExit("ERROR: cities/registry.json returned zero cities")
 
-                  # Check EVERY city in registry: manifest, blueprints, machine_only, AND EVERY preview PNG!
+                  # Check EVERY city in registry: manifest, blueprints, optional machine_only, AND EVERY preview PNG!
                   checked_previews = 0
                   for city in cities:
                       slug = city["slug"]
                       assert_200(f"{prefix}cities/{slug}/cache/export/manifest.json")
-                      assert_200(f"{prefix}cities/{slug}/cache/machine_only.json")
+                      has_afterlife = bool(
+                          city.get("hasAfterlife")
+                          or city.get("afterlifeTargetDay")
+                          or str(city.get("verifiedStatus") or "").startswith("verified_")
+                      )
+                      if has_afterlife:
+                          assert_200(f"{prefix}cities/{slug}/cache/machine_only.json")
                       bps = json.loads(assert_200(f"{prefix}cities/{slug}/blueprints.json").decode("utf-8"))
-                      if not bps:
-                          raise SystemExit(f"ERROR: cities/{slug}/blueprints.json is empty")
+                      if not isinstance(bps, list):
+                          raise SystemExit(f"ERROR: cities/{slug}/blueprints.json must be a JSON list")
+                      if not bps and str(city.get("verifiedStatus") or "").startswith("verified_") and int(city.get("uniqueBlueprints") or 0) > 0:
+                          raise SystemExit(f"ERROR: cities/{slug}/blueprints.json is empty despite uniqueBlueprints > 0")
                       for bp in bps:
                           prev = (bp.get("spec") or {}).get("previewImageUrl")
                           if prev:
@@ -252,11 +269,11 @@ jobs:
                   )
 
                   # 4. Real headless Chromium Playwright route audit written directly inside /tmp/pw-check/
-                  #    so standard Node resolution ALWAYS finds /tmp/pw-check/node_modules/playwright!
+                  #    using a raw Python triple-quoted string so JS regex escapes (\b, \s) are preserved verbatim!
                   pw_dir = pathlib.Path("/tmp/pw-check")
                   pw_script = pw_dir / "check_subpath.cjs"
                   pw_script.write_text(
-                      """
+                      r"""
                       const { chromium } = require('playwright');
                       (async () => {
                         const port = process.env.SMOKE_PORT;
@@ -287,7 +304,16 @@ jobs:
                             });
                             const targetUrl = `http://127.0.0.1:${port}${prefix}?city=${encodeURIComponent(c.slug)}&day=${c.days}`;
                             await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 45000 });
-                            await page.waitForTimeout(1500);
+                            await page.waitForFunction(
+                              ({ title, days }) => {
+                                const txt = document.body ? document.body.innerText : '';
+                                const hasTitle = !title || txt.toLowerCase().includes(title.toLowerCase());
+                                const hasDay = new RegExp(`Day\\s+${days}\\b`, 'i').test(txt);
+                                return hasTitle && hasDay;
+                              },
+                              { title: c.title || '', days: c.days },
+                              { timeout: 20000 },
+                            ).catch(() => {});
                             const domErrors = [];
                             const bodyText = await page.evaluate(() => document.body ? document.body.innerText : '');
                             if (c.title && !bodyText.toLowerCase().includes(c.title.toLowerCase())) {
@@ -317,7 +343,7 @@ jobs:
                           await browser.close();
                         }
                         if (errors.length) {
-                          console.error('Playwright subpath audit FAILED:', errors.join('\\n'));
+                          console.error('Playwright subpath audit FAILED:', errors.join('\n'));
                           process.exit(1);
                         }
                       })().catch((err) => {

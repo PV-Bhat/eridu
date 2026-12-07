@@ -1,0 +1,2837 @@
+@import "./cyber-sumer-theme.css";
+
+/* ============================================================================
+ * ERiDU MMO Civilization Viewer — Cyber-Sumer × Apple Liquid Glass Skin
+ * ----------------------------------------------------------------------------
+ * All colours/materials resolve through `--cs-*` tokens (cyber-sumer-theme.css)
+ * so the whole hub flips between honed-basalt Dark (default) and travertine
+ * Light via [data-theme] on any ancestor (or on the hub root itself).
+ * ============================================================================ */
+
+/* ---------- 1. Basalt Rail — Minimal Antigravity-Style Left Icon Rail ---------- */
+.obs-left-rail.is-minimal-rail {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  bottom: auto;
+  width: 58px;
+  padding: 9px 7px;
+  gap: 8px;
+  border-radius: var(--cs-r-lg);
+  background: var(--cs-tex-stone), var(--cs-glass);
+  border: 1px solid var(--cs-border);
+  -webkit-backdrop-filter: var(--cs-blur);
+  backdrop-filter: var(--cs-blur);
+  box-shadow: var(--cs-specular), var(--cs-shadow-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 32;
+  overflow: visible;
+  color: var(--cs-text-2);
+}
+/* Gold stylus seam down the rail spine */
+.obs-left-rail.is-minimal-rail::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: -1px;
+  width: 1px;
+  background: linear-gradient(180deg, transparent, var(--cs-border-gold) 30%, var(--cs-border-gold) 70%, transparent);
+  pointer-events: none;
+}
+
+.eridu-rail-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 1px solid var(--cs-border-gold);
+  background: var(--cs-bg-0);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: var(--cs-specular-strong), 0 0 0 3px rgba(216, 169, 86, 0.08), var(--cs-shadow-1);
+  transition: transform var(--cs-dur-2) var(--cs-spring), box-shadow var(--cs-dur-2) var(--cs-ease);
+}
+.eridu-rail-emblem:hover {
+  transform: scale(1.06);
+  box-shadow: var(--cs-specular-strong), var(--cs-glow-gold);
+}
+.eridu-rail-emblem img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.eridu-rail-divider {
+  width: 30px;
+  height: 6px;
+  margin: 1px 0;
+  background: var(--cs-ziggurat) center / 60px 6px no-repeat;
+  opacity: 0.7;
+}
+
+.eridu-rail-tile {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background var(--cs-dur-1) var(--cs-ease),
+    color var(--cs-dur-1) var(--cs-ease),
+    border-color var(--cs-dur-1) var(--cs-ease),
+    transform var(--cs-dur-2) var(--cs-spring),
+    box-shadow var(--cs-dur-2) var(--cs-ease);
+}
+.eridu-rail-tile:hover {
+  background: var(--cs-tile-bg);
+  border-color: var(--cs-hairline);
+  color: var(--cs-text-1);
+  box-shadow: var(--cs-specular);
+}
+.eridu-rail-tile:active {
+  transform: scale(0.93);
+}
+.eridu-rail-tile.is-active {
+  background:
+    var(--cs-tex-basalt),
+    radial-gradient(120% 90% at 50% 0%, rgba(216, 169, 86, 0.22) 0%, transparent 70%),
+    linear-gradient(180deg, var(--cs-surface-3), var(--cs-surface-1));
+  color: var(--cs-gold-ink);
+  border-color: var(--cs-border-gold);
+  box-shadow: var(--cs-specular-strong), 0 6px 16px -4px rgba(0, 0, 0, 0.5), 0 0 18px -8px rgba(216, 169, 86, 0.7);
+}
+/* Inlaid gold notch to the left of the active tile */
+.eridu-rail-tile.is-active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: 0 3px 3px 0;
+  transform: translateY(-50%);
+  background: linear-gradient(180deg, var(--cs-gold-bright), var(--cs-gold-deep));
+  box-shadow: 0 0 10px rgba(216, 169, 86, 0.6);
+}
+.eridu-rail-tile.has-lens-dot::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cs-lapis-bright);
+  box-shadow: 0 0 0 2px var(--cs-bg-1), 0 0 8px rgba(56, 189, 248, 0.8);
+}
+.eridu-rail-tile.is-active.has-lens-dot::after {
+  box-shadow: 0 0 0 2px var(--cs-bg-2), 0 0 8px rgba(56, 189, 248, 0.8);
+}
+
+/* ---------- 1b. World Lenses & Studio Popovers (liquid glass sheets) ---------- */
+.eridu-rail-popover {
+  position: absolute;
+  top: 14px;
+  left: 84px;
+  width: 304px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  background: var(--cs-panel-bg);
+  color: var(--cs-text-1);
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-r-xl);
+  -webkit-backdrop-filter: var(--cs-blur);
+  backdrop-filter: var(--cs-blur);
+  box-shadow: var(--cs-specular), var(--cs-shadow-3);
+  padding: 14px;
+  z-index: 30;
+  animation: eriduPopIn var(--cs-dur-3) var(--cs-spring);
+  transform-origin: top left;
+}
+@keyframes eriduPopIn {
+  from { opacity: 0; transform: translateX(-10px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.eridu-pop-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+}
+.eridu-pop-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background:
+    var(--cs-ziggurat) center / 72px 6px no-repeat,
+    linear-gradient(90deg, transparent, var(--cs-border-gold) 25%, transparent calc(50% - 36px)) left 5.5px / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent calc(50% + 36px), var(--cs-border-gold) 75%, transparent) left 5.5px / 100% 1px no-repeat;
+  opacity: 0.75;
+}
+.eridu-pop-head h3 {
+  margin: 0;
+  font: 700 13px/1.2 var(--cs-font);
+  color: var(--cs-text-1);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.eridu-pop-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--cs-specular);
+  transition: background var(--cs-dur-1) ease, color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-pop-close:hover {
+  background: var(--cs-surface-3);
+  color: var(--cs-text-1);
+  transform: rotate(90deg);
+}
+
+.eridu-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.eridu-pop-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--cs-dur-1) ease, border-color var(--cs-dur-1) ease, color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-pop-item:hover {
+  background: var(--cs-surface-hover);
+  border-color: var(--cs-hairline);
+  color: var(--cs-text-1);
+  transform: translateX(2px);
+}
+.eridu-pop-item.is-active {
+  background: linear-gradient(90deg, rgba(216, 169, 86, 0.16), rgba(216, 169, 86, 0.04));
+  border-color: var(--cs-border-gold);
+  color: var(--cs-text-1);
+  box-shadow: var(--cs-specular);
+}
+.eridu-pop-item-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: inherit;
+}
+.eridu-pop-item.is-active .eridu-pop-item-ico {
+  background: linear-gradient(180deg, var(--cs-gold-bright), var(--cs-gold) 55%, var(--cs-gold-deep));
+  border-color: rgba(255, 232, 185, 0.4);
+  color: #1a140a;
+}
+.eridu-pop-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.eridu-pop-item-text b {
+  font: 600 12.5px/1.25 var(--cs-font);
+  color: inherit;
+}
+.eridu-pop-item-text small {
+  font: 500 11px/1.3 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-pop-kbd {
+  font: 600 10px/1 var(--cs-font-mono);
+  color: var(--cs-text-2);
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-border);
+  box-shadow: var(--cs-inner-floor);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.eridu-pop-sec-lbl {
+  margin: 12px 4px 6px;
+  font: 700 9.5px/1.2 var(--cs-font);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cs-gold-ink);
+}
+
+.eridu-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular);
+  font: 500 12px/1.2 var(--cs-font);
+  color: var(--cs-text-1);
+  cursor: pointer;
+}
+.eridu-toggle-row input {
+  accent-color: var(--cs-gold);
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- 2. Civilization Hub Backdrop — smoked obsidian veil / frosted alabaster ---------- */
+.eridu-frosted-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 14px 16px calc(var(--dock-h, 88px) + 14px) 86px;
+  background:
+    radial-gradient(90% 60% at 50% -10%, rgba(216, 169, 86, 0.12) 0%, transparent 60%),
+    radial-gradient(60% 50% at 100% 100%, rgba(59, 130, 246, 0.08) 0%, transparent 60%),
+    var(--cs-veil);
+  -webkit-backdrop-filter: blur(24px) saturate(140%) brightness(0.92);
+  backdrop-filter: blur(24px) saturate(140%) brightness(0.92);
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  color: var(--cs-text-1);
+  font-family: var(--cs-font);
+  animation: eriduVeilIn var(--cs-dur-3) var(--cs-ease);
+}
+[data-theme="light"] .eridu-frosted-backdrop,
+.eridu-frosted-backdrop[data-theme="light"] {
+  -webkit-backdrop-filter: blur(24px) saturate(120%) brightness(1.04);
+  backdrop-filter: blur(24px) saturate(120%) brightness(1.04);
+}
+@keyframes eriduVeilIn {
+  from { opacity: 0; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
+  to { opacity: 1; }
+}
+
+.eridu-hub-container {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1340px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--cs-text-1);
+}
+
+/* ---------- 3. Panoramic Banner — illuminated Mesopotamian courtyard diorama ---------- */
+.eridu-pano-banner {
+  position: relative;
+  flex: none;
+  border-radius: var(--cs-r-xl);
+  background: var(--cs-panel-bg);
+  border: 1px solid var(--cs-border);
+  box-shadow: var(--cs-specular), var(--cs-shadow-3);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.eridu-pano-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px 10px;
+  background: transparent;
+}
+
+.eridu-pano-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.eridu-pano-crest {
+  position: relative;
+  padding: 8px 12px 7px;
+  border-radius: 12px;
+  background: var(--cs-clay-bg);
+  border: 1px solid rgba(240, 201, 122, 0.4);
+  color: #fbe7bf;
+  font: 800 12px/1 var(--cs-font-display);
+  letter-spacing: 0.22em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: var(--cs-specular-strong), inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 6px 16px -6px rgba(200, 106, 66, 0.6);
+}
+[data-theme="light"] .eridu-pano-crest,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-pano-crest {
+  color: #3a1e10;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.eridu-pano-titles h1 {
+  margin: 0;
+  font: 700 16px/1.15 var(--cs-font-display);
+  color: var(--cs-text-1);
+  letter-spacing: -0.01em;
+}
+.eridu-pano-titles p {
+  margin: 3px 0 0;
+  font: 500 11.5px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-pano-titles p b {
+  color: var(--cs-gold-ink);
+  font-weight: 700;
+}
+
+.eridu-hub-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-inner-floor), inset 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+.eridu-hub-tab {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2);
+  font: 600 12px/1 var(--cs-font);
+  padding: 9px 14px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background var(--cs-dur-2) var(--cs-ease), color var(--cs-dur-1) ease, box-shadow var(--cs-dur-2) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-hub-tab:hover {
+  color: var(--cs-text-1);
+  background: var(--cs-surface-1);
+}
+.eridu-hub-tab:active {
+  transform: scale(0.97);
+}
+.eridu-hub-tab.is-active {
+  background: linear-gradient(180deg, var(--cs-surface-3), var(--cs-surface-2));
+  color: var(--cs-text-1);
+  border-color: var(--cs-border);
+  box-shadow: var(--cs-specular-strong), var(--cs-shadow-1);
+}
+/* Inlaid cuneiform gold wedge + hairline on the active tab */
+.eridu-hub-tab.is-active::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 11px;
+  height: 6px;
+  transform: translateX(-50%);
+  background: var(--cs-wedge) center / contain no-repeat;
+}
+.eridu-hub-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: 3px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cs-gold), transparent);
+  opacity: 0.8;
+}
+
+.eridu-hub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.eridu-hub-theme-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-gold-ink);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--cs-specular);
+  transition: transform var(--cs-dur-2) var(--cs-spring), box-shadow var(--cs-dur-2) ease;
+}
+.eridu-hub-theme-btn:hover {
+  transform: rotate(-18deg) scale(1.05);
+  box-shadow: var(--cs-specular), var(--cs-glow-gold);
+}
+
+.eridu-minimize-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-1);
+  font: 600 12px/1 var(--cs-font);
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: background var(--cs-dur-1) ease, color var(--cs-dur-1) ease, border-color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-minimize-hub-btn:hover {
+  border-color: var(--cs-border-gold);
+  color: var(--cs-gold-ink);
+  transform: translateY(-1px);
+}
+.eridu-minimize-hub-btn b {
+  font-size: 15px;
+  line-height: 1;
+  color: var(--cs-text-3);
+}
+
+/* Stepped ziggurat rule between title bar & courtyard */
+.eridu-pano-zig {
+  height: 10px;
+  margin: 0 16px;
+  background:
+    var(--cs-ziggurat) center / 120px 10px no-repeat,
+    linear-gradient(90deg, transparent 0%, var(--cs-border-gold) 14%, var(--cs-border-gold) calc(50% - 60px), transparent calc(50% - 60px)) left 9.5px / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent calc(50% + 60px), var(--cs-border-gold) calc(50% + 60px), var(--cs-border-gold) 86%, transparent 100%) left 9.5px / 100% 1px no-repeat;
+  opacity: 0.85;
+}
+
+/* Courtyard diorama: lapis dusk sky → warm wall glow → cedar & limestone terrace */
+.eridu-pano-parade {
+  position: relative;
+  height: 142px;
+  margin: 8px 10px 10px;
+  border-radius: 18px;
+  background:
+    radial-gradient(40% 90% at 14% 18%, rgba(240, 201, 122, 0.22) 0%, transparent 60%),
+    radial-gradient(60% 80% at 82% 0%, rgba(56, 189, 248, 0.12) 0%, transparent 60%),
+    linear-gradient(180deg, #0f1626 0%, #171a28 38%, #241d22 66%, #2b211a 100%);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.1), inset 0 -24px 40px -20px rgba(0, 0, 0, 0.6);
+  overflow-x: auto;
+  overflow-y: hidden;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 16px;
+  scrollbar-width: thin;
+}
+[data-theme="light"] .eridu-pano-parade,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-pano-parade {
+  background:
+    radial-gradient(40% 90% at 14% 18%, rgba(255, 214, 140, 0.55) 0%, transparent 60%),
+    radial-gradient(60% 80% at 82% 0%, rgba(125, 180, 240, 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, #dfe9f3 0%, #efe6d6 46%, #ead9bf 72%, #e1cba8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -24px 40px -24px rgba(92, 64, 32, 0.25);
+}
+/* Distant ziggurat & palm silhouettes, setting sun */
+.eridu-pano-skyline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 14% 30%, rgba(240, 201, 122, 0.55) 0 11px, rgba(240, 201, 122, 0.12) 12px 26px, transparent 27px),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='760' height='110' viewBox='0 0 760 110'><g fill='%23d8a956' fill-opacity='0.13'><path d='M70 110V88H86V74H100V60H112V50H136V60H148V74H162V88H178V110Z'/><path d='M430 110V92H444V80H456V68H482V80H494V92H508V110Z'/><path d='M640 110V96H652V86H676V96H688V110Z'/></g><g fill='%23d8a956' fill-opacity='0.09'><path d='M272 110V70C268 60 258 56 248 58C258 52 266 54 271 60C270 50 262 44 252 44C264 40 272 48 274 58C278 46 290 42 300 46C290 48 282 54 278 62C286 56 298 58 304 66C294 62 284 64 278 70V110Z'/><path d='M572 110V78C569 70 561 66 553 68C561 62 568 64 572 70C572 62 566 56 558 56C568 52 574 60 575 68C579 58 589 55 597 58C589 60 582 65 579 71C586 66 595 68 600 74C592 71 584 72 578 78V110Z'/></g></svg>") left bottom 26px / 760px 110px repeat-x;
+  opacity: 0.95;
+}
+/* Cedar deck + limestone kerb the mannequins stand on */
+.eridu-pano-terrace {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(240, 201, 122, 0.55) 0, rgba(240, 201, 122, 0.55) 1px, transparent 1px),
+    linear-gradient(180deg, #8f7a5c 1px, #6e5c43 7px, transparent 7px),
+    var(--cs-tex-cedar),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 64px),
+    linear-gradient(180deg, #4a3220 7px, #2e1f13 100%);
+  box-shadow: 0 -10px 24px -10px rgba(0, 0, 0, 0.6);
+}
+[data-theme="light"] .eridu-pano-terrace,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-pano-terrace {
+  background:
+    linear-gradient(180deg, rgba(168, 122, 46, 0.6) 0, rgba(168, 122, 46, 0.6) 1px, transparent 1px),
+    linear-gradient(180deg, #efe6d4 1px, #dccdb1 7px, transparent 7px),
+    var(--cs-tex-cedar),
+    repeating-linear-gradient(90deg, rgba(92, 64, 32, 0.16) 0 1px, transparent 1px 64px),
+    linear-gradient(180deg, #c9a77a 7px, #b38e60 100%);
+  box-shadow: 0 -10px 24px -14px rgba(92, 64, 32, 0.4);
+}
+.eridu-pano-pawns {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 auto;
+  padding-bottom: 4px;
+}
+.eridu-parade-pawn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px 0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  cursor: pointer;
+  transition: transform var(--cs-dur-2) var(--cs-spring), filter var(--cs-dur-2) ease;
+  filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.35));
+}
+/* Soft contact shadow / spotlight pool on the terrace */
+.eridu-parade-pawn::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: 46px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), transparent);
+  z-index: -1;
+  transition: background var(--cs-dur-2) ease, width var(--cs-dur-2) ease;
+}
+.eridu-parade-pawn:hover {
+  transform: translateY(-5px);
+  filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.4));
+}
+.eridu-parade-pawn.is-selected {
+  transform: translateY(-6px);
+  filter: drop-shadow(0 0 12px rgba(240, 201, 122, 0.55)) drop-shadow(0 10px 10px rgba(0, 0, 0, 0.4));
+}
+.eridu-parade-pawn.is-selected::after,
+.eridu-parade-pawn:hover::after {
+  width: 58px;
+  background: radial-gradient(closest-side, rgba(240, 201, 122, 0.55), transparent);
+}
+.eridu-parade-name {
+  position: relative;
+  margin-top: -2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(10, 11, 15, 0.72);
+  border: 1px solid rgba(255, 236, 200, 0.14);
+  font: 700 9.5px/1.2 var(--cs-font);
+  letter-spacing: 0.02em;
+  color: #f4ede1;
+  white-space: nowrap;
+}
+.eridu-parade-pawn.is-selected .eridu-parade-name {
+  border-color: rgba(240, 201, 122, 0.6);
+  color: #f6d796;
+}
+.eridu-parade-more {
+  align-self: center;
+  margin-left: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 15, 0.6);
+  border: 1px solid rgba(255, 236, 200, 0.14);
+  color: #e8dcc4;
+  font: 700 10.5px/1 var(--cs-font);
+  white-space: nowrap;
+}
+
+/* ---------- 4. Main Hub Body ---------- */
+.eridu-hub-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.eridu-citizens-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.eridu-card-center-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+/* ---------- 5. Admin Player Card — obsidian glass × inlaid bronze dossier ---------- */
+.eridu-player-card {
+  position: relative;
+  width: min(920px, 100%);
+  height: min(560px, 100%);
+  background: var(--cs-card-bg);
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-r-xl);
+  box-shadow: var(--cs-specular-strong), var(--cs-shadow-3);
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  overflow: hidden;
+  color: var(--cs-text-1);
+  animation: eriduCardIn var(--cs-dur-3) var(--cs-spring);
+}
+/* Bronze hairline bevel around the whole dossier */
+.eridu-player-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(160deg, rgba(240, 201, 122, 0.45), rgba(139, 90, 43, 0.12) 35%, rgba(255, 236, 200, 0.04) 60%, rgba(216, 169, 86, 0.3));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  z-index: 2;
+}
+.eridu-player-card.is-chats-mode {
+  display: flex;
+  flex-direction: column;
+}
+@keyframes eriduCardIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Left museum vitrine with the tall full-body 2.5D mannequin */
+.eridu-card-left {
+  --agent-accent: #e2b466;
+  position: relative;
+  padding: 16px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background:
+    radial-gradient(70% 46% at 50% 36%, color-mix(in srgb, var(--agent-accent) 28%, transparent) 0%, transparent 70%),
+    radial-gradient(60% 18% at 50% 86%, rgba(226, 180, 102, 0.16) 0%, transparent 70%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #211915 0%, #16110e 70%, #110d0b 100%) !important;
+  border-right: 1px solid var(--cs-border-gold);
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+[data-theme="light"] .eridu-card-left,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-card-left {
+  background:
+    radial-gradient(70% 46% at 50% 36%, color-mix(in srgb, var(--agent-accent) 20%, transparent) 0%, transparent 70%),
+    radial-gradient(60% 18% at 50% 86%, rgba(168, 122, 46, 0.18) 0%, transparent 70%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #f8f3ea 0%, #efe6d7 100%) !important;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.6);
+}
+/* Fine vertical fluting like a carved stele */
+.eridu-card-left::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, rgba(255, 236, 200, 0.018) 0 1px, transparent 1px 22px);
+}
+.eridu-card-status-row {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.eridu-awake-pill,
+.eridu-craft-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font: 700 10.5px/1 var(--cs-font);
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+}
+.eridu-awake-pill.awake {
+  background: rgba(216, 169, 86, 0.16);
+  border-color: rgba(216, 169, 86, 0.4);
+  color: var(--cs-gold-ink);
+}
+.eridu-awake-pill.asleep {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: var(--cs-lapis-bright);
+}
+.eridu-craft-pill {
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  border-color: var(--cs-border);
+  box-shadow: var(--cs-specular);
+}
+
+.eridu-card-mannequin-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  padding-bottom: 18px;
+}
+.eridu-card-mannequin-stage > svg,
+.eridu-card-mannequin-stage > * {
+  position: relative;
+  z-index: 1;
+  max-height: 100%;
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.45));
+}
+/* Lit travertine plinth disc beneath the figure */
+.eridu-card-plinth {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 190px;
+  height: 34px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, rgba(240, 201, 122, 0.28), rgba(240, 201, 122, 0.06) 70%, transparent),
+    radial-gradient(closest-side at 50% 40%, rgba(255, 236, 200, 0.08), transparent);
+  pointer-events: none;
+  z-index: 0 !important;
+  filter: none !important;
+}
+.eridu-card-plinth::before {
+  content: "";
+  position: absolute;
+  inset: 8px 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 169, 86, 0.32);
+}
+
+.eridu-locate-3d-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-1);
+  font: 600 12px/1 var(--cs-font);
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring), box-shadow var(--cs-dur-2) ease;
+}
+.eridu-locate-3d-btn:hover {
+  border-color: var(--cs-border-gold);
+  color: var(--cs-gold-ink);
+  transform: translateY(-1px);
+  box-shadow: var(--cs-specular), 0 0 18px -6px rgba(216, 169, 86, 0.6);
+}
+
+.eridu-card-right {
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eridu-card-header {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+.eridu-card-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background:
+    var(--cs-ziggurat) left 0 bottom 0 / 96px 8px no-repeat,
+    linear-gradient(90deg, var(--cs-border-gold), transparent 85%) left 96px bottom 0.5px / calc(100% - 96px) 1px no-repeat;
+  opacity: 0.8;
+}
+.eridu-card-eyebrow {
+  display: block;
+  margin-bottom: 5px;
+  font: 700 9.5px/1 var(--cs-font);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--cs-gold-ink);
+}
+.eridu-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.eridu-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 2px var(--cs-bg-1), 0 0 0 3px var(--cs-border-gold), 0 0 10px currentColor;
+}
+.eridu-color-dot.sm {
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 1.5px var(--cs-bg-1), 0 0 0 2.5px var(--cs-border);
+}
+.eridu-card-name-row h2 {
+  margin: 0;
+  font: 700 24px/1.05 var(--cs-font-display);
+  color: var(--cs-text-1);
+  letter-spacing: -0.02em;
+}
+.eridu-seat-num {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-border);
+  color: var(--cs-gold-ink);
+  font: 700 11px/1 var(--cs-font-mono);
+  box-shadow: var(--cs-inner-floor);
+}
+.eridu-canonical-id {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(200, 90, 50, 0.14);
+  border: 1px solid rgba(223, 110, 69, 0.32);
+  color: var(--cs-text-2);
+  font: 600 10px/1.2 var(--cs-font-mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.eridu-canonical-id.sm {
+  padding: 1px 5px;
+  font-size: 9.5px;
+}
+.eridu-card-title-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12.5px/1.2 var(--cs-font);
+  color: var(--cs-text-2);
+}
+.eridu-role-title {
+  color: var(--cs-text-1);
+}
+.eridu-dot-sep {
+  color: var(--cs-gold);
+  opacity: 0.6;
+}
+.eridu-spec-lbl {
+  color: var(--cs-text-3);
+  font-weight: 500;
+}
+
+.eridu-card-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eridu-chats-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(242, 204, 133, 0.36);
+  background: linear-gradient(180deg, #df6e45 0%, #c85a32 55%, #a34321 100%);
+  color: #fff8ef;
+  font: 700 12.5px/1 var(--cs-font);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 238, 214, 0.35), 0 8px 20px -6px rgba(200, 90, 50, 0.6);
+  transition: transform var(--cs-dur-2) var(--cs-spring), box-shadow var(--cs-dur-2) ease, filter var(--cs-dur-1) ease;
+}
+.eridu-chats-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 214, 0.35), 0 12px 26px -6px rgba(200, 90, 50, 0.72);
+}
+.eridu-chats-badge {
+  font-style: normal;
+  background: rgba(255, 255, 255, 0.22);
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.eridu-card-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--cs-specular);
+  transition: background var(--cs-dur-1) ease, color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-card-close:hover {
+  background: var(--cs-surface-3);
+  color: var(--cs-text-1);
+  transform: rotate(90deg);
+}
+
+/* Stone-inlay stat chips */
+.eridu-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.eridu-stat-box {
+  position: relative;
+  padding: 11px 12px 10px;
+  border-radius: 15px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular), var(--cs-inner-floor);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.eridu-stat-box::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, var(--cs-gold-deep), var(--cs-gold-bright), var(--cs-gold-deep));
+  opacity: 0.35;
+}
+.eridu-stat-box.hi {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(56, 189, 248, 0.14), transparent 60%),
+    var(--cs-tile-bg);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+.eridu-stat-box.hi::after {
+  background: linear-gradient(90deg, var(--cs-lapis-deep), var(--cs-lapis-bright), var(--cs-lapis-deep));
+  opacity: 0.6;
+}
+.eridu-stat-box small {
+  font: 700 9.5px/1 var(--cs-font);
+  color: var(--cs-text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.eridu-stat-box b {
+  font: 700 19px/1.1 var(--cs-font-display);
+  color: var(--cs-text-1);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.eridu-stat-box em {
+  font: 600 10.5px/1 var(--cs-font);
+  font-style: normal;
+  color: var(--cs-lapis-bright);
+}
+
+.eridu-card-tabs {
+  display: inline-flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-inner-floor);
+  align-self: flex-start;
+}
+.eridu-card-tab {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2);
+  font: 600 12px/1 var(--cs-font);
+  padding: 8px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--cs-dur-2) var(--cs-ease), color var(--cs-dur-1) ease;
+}
+.eridu-card-tab:hover {
+  color: var(--cs-text-1);
+}
+.eridu-card-tab.is-active {
+  background: linear-gradient(180deg, var(--cs-surface-3), var(--cs-surface-2));
+  border-color: var(--cs-border);
+  color: var(--cs-text-1);
+  box-shadow: var(--cs-specular-strong), var(--cs-shadow-1);
+}
+.eridu-card-tab.is-active::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 10px;
+  height: 5px;
+  transform: translateX(-50%);
+  background: var(--cs-wedge) center / contain no-repeat;
+}
+
+.eridu-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+
+.eridu-card-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  font: 700 10px/1.2 var(--cs-font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cs-gold-ink);
+}
+.eridu-card-sec-head b,
+.eridu-card-sec-head small {
+  color: var(--cs-text-3);
+  font: 600 11px/1 var(--cs-font);
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+.eridu-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.eridu-bldg-chip,
+.eridu-good-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular);
+  font: 500 11.5px/1 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-bldg-chip b,
+.eridu-good-chip b {
+  font-variant-numeric: tabular-nums;
+  color: var(--cs-gold-ink);
+}
+.eridu-bldg-chip small {
+  color: var(--cs-text-3);
+  font-size: 10px;
+}
+.eridu-good-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+.eridu-card-quote {
+  position: relative;
+  margin: 0;
+  padding: 11px 14px 11px 16px;
+  border-radius: 13px;
+  background: var(--cs-clay-bg);
+  border: 1px solid rgba(226, 135, 92, 0.26);
+  font: 500 12.5px/1.5 var(--cs-font);
+  color: #f6e6d4;
+  box-shadow: var(--cs-specular);
+}
+[data-theme="light"] .eridu-card-quote,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-card-quote {
+  color: #3a1e10;
+}
+.eridu-card-quote::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--cs-gold-bright), var(--cs-terracotta));
+}
+
+/* ---------- 6. WhatsApp-Style Chats & Board Posts inside the Player Card ---------- */
+.eridu-chats-topbar {
+  position: relative;
+  flex: none;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(180deg, var(--cs-surface-2), transparent);
+  border-bottom: 1px solid var(--cs-border);
+}
+.eridu-chats-topbar::after {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cs-border-gold), transparent);
+}
+.eridu-chats-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.eridu-back-btn {
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-1);
+  font: 600 12px/1 var(--cs-font);
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, color var(--cs-dur-1) ease;
+}
+.eridu-back-btn:hover {
+  border-color: var(--cs-border-gold);
+  color: var(--cs-gold-ink);
+}
+
+.eridu-wa-peer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.eridu-wa-peer-head b {
+  display: block;
+  font: 700 14px/1.15 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-wa-peer-head small {
+  display: block;
+  font: 500 11px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+}
+
+/* Headshot medallion frame shared by chat, contact & board avatars */
+.eridu-headshot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  padding: 2px;
+  background: conic-gradient(from 210deg, var(--cs-gold-deep), var(--cs-gold-bright), var(--cs-gold-deep), var(--cs-cedar), var(--cs-gold-deep));
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+.eridu-headshot > svg {
+  display: block;
+  border-radius: 50%;
+}
+.eridu-headshot.is-self {
+  background: conic-gradient(from 210deg, var(--cs-lapis-deep), var(--cs-lapis-bright), var(--cs-lapis-deep));
+}
+
+.eridu-contact-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.eridu-contact-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--cs-hairline);
+  background: var(--cs-surface-1);
+  color: var(--cs-text-1);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: background var(--cs-dur-1) ease, border-color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-contact-row:hover {
+  background: var(--cs-surface-2);
+  border-color: var(--cs-border-gold);
+  transform: translateY(-1px);
+}
+.eridu-contact-pfp {
+  flex: none;
+}
+.eridu-contact-body {
+  flex: 1;
+  min-width: 0;
+}
+.eridu-contact-top,
+.eridu-contact-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.eridu-contact-top b {
+  font: 700 13.5px/1.2 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-contact-day {
+  font: 600 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-text-3);
+}
+.eridu-contact-bottom {
+  margin-top: 4px;
+}
+.eridu-contact-preview {
+  font: 500 12px/1.3 var(--cs-font);
+  color: var(--cs-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eridu-contact-count {
+  flex: none;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cs-terracotta-bright), var(--cs-terracotta));
+  color: #fff8ef;
+  font: 700 11px/20px var(--cs-font);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.eridu-wa-broadcast-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--cs-clay-bg);
+  border: 1px solid rgba(240, 201, 122, 0.35);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  flex: none;
+}
+.eridu-wa-broadcast-ico.lg {
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
+
+/* Conversation canvas on a baked-clay tablet */
+.eridu-wa-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--cs-chat-bg);
+}
+.eridu-wa-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.eridu-wa-day-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+.eridu-wa-day-pill::before,
+.eridu-wa-day-pill::after {
+  content: "";
+  flex: 0 1 90px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cs-border-gold));
+}
+.eridu-wa-day-pill::after {
+  background: linear-gradient(90deg, var(--cs-border-gold), transparent);
+}
+.eridu-wa-day-pill span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--cs-glass-strong);
+  border: 1px solid var(--cs-border);
+  color: var(--cs-gold-ink);
+  font: 700 10px/1 var(--cs-font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: var(--cs-specular), var(--cs-shadow-1);
+}
+
+.eridu-wa-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  animation: eriduBubbleIn var(--cs-dur-3) var(--cs-spring) both;
+}
+@keyframes eriduBubbleIn {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.eridu-wa-row.is-out {
+  justify-content: flex-end;
+}
+.eridu-wa-pfp-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+  border-radius: 50%;
+  transition: transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-wa-pfp-btn:hover {
+  transform: scale(1.08);
+}
+.eridu-wa-pfp-self {
+  flex: none;
+}
+.eridu-wa-bubble {
+  max-width: 72%;
+  padding: 9px 13px 7px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  box-shadow: var(--cs-specular), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.eridu-wa-bubble.is-in {
+  background: var(--cs-bubble-in);
+  border-color: var(--cs-bubble-in-border);
+  border-bottom-left-radius: 6px;
+  color: var(--cs-text-1);
+  -webkit-backdrop-filter: var(--cs-blur-soft);
+  backdrop-filter: var(--cs-blur-soft);
+}
+.eridu-wa-bubble.is-out {
+  background: var(--cs-bubble-out);
+  border-color: var(--cs-bubble-out-border);
+  border-bottom-right-radius: 6px;
+  color: var(--cs-text-1);
+}
+.eridu-wa-sender {
+  font: 700 11px/1.2 var(--cs-font);
+  margin-bottom: 3px;
+  filter: brightness(1.35) saturate(1.1);
+}
+[data-theme="light"] .eridu-wa-sender,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-wa-sender {
+  filter: none;
+}
+.eridu-wa-text {
+  margin: 0;
+  font: 500 12.8px/1.45 var(--cs-font);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.eridu-wa-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font: 600 10px/1 var(--cs-font);
+  color: var(--cs-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-wa-pol-tag {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: var(--cs-lapis-bright);
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+.eridu-wa-tick {
+  letter-spacing: -0.18em;
+}
+.eridu-wa-tick.is-read {
+  color: var(--cs-lapis-bright);
+  font-weight: 800;
+}
+.eridu-wa-readonly-bar {
+  flex: none;
+  padding: 10px 16px;
+  background: var(--cs-glass-strong);
+  border-top: 1px solid var(--cs-border);
+  text-align: center;
+  font: 500 11.5px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-wa-readonly-bar::before {
+  content: "◆ ";
+  color: var(--cs-gold);
+}
+
+/* ---------- 7. Citizen Lobby Grid ---------- */
+.eridu-lobby-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.eridu-lobby-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+.eridu-lobby-hint {
+  font: 600 12.5px/1.2 var(--cs-font);
+  color: var(--cs-text-2);
+}
+.eridu-lobby-hint::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 6px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--cs-wedge) center / contain no-repeat;
+}
+.eridu-lobby-search {
+  width: 260px;
+  padding: 9px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-inlay), var(--cs-glass-soft);
+  color: var(--cs-text-1);
+  font: 500 12px/1.2 var(--cs-font);
+  outline: none;
+  box-shadow: var(--cs-inner-floor), inset 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: border-color var(--cs-dur-1) ease, box-shadow var(--cs-dur-2) ease;
+}
+.eridu-lobby-search::placeholder {
+  color: var(--cs-text-3);
+}
+.eridu-lobby-search:focus {
+  border-color: var(--cs-border-gold);
+  box-shadow: 0 0 0 3px rgba(216, 169, 86, 0.18);
+}
+
+.eridu-citizen-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  align-content: start;
+  padding: 2px 2px 8px;
+}
+
+.eridu-mini-card {
+  --agent-accent: #d8a956;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 10px;
+  border-radius: 20px;
+  background: var(--cs-card-bg);
+  border: 1px solid var(--cs-border);
+  box-shadow: var(--cs-specular), var(--cs-shadow-1);
+  cursor: pointer;
+  color: var(--cs-text-1);
+  transition: transform var(--cs-dur-2) var(--cs-spring), box-shadow var(--cs-dur-2) ease, border-color var(--cs-dur-1) ease;
+}
+.eridu-mini-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--agent-accent) 55%, transparent);
+  box-shadow: var(--cs-specular-strong), var(--cs-shadow-2), 0 0 24px -10px var(--agent-accent);
+}
+.eridu-mini-card-avatar {
+  position: relative;
+  width: 72px;
+  height: 88px;
+  border-radius: 15px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+  overflow: hidden;
+  background:
+    radial-gradient(80% 60% at 50% 30%, color-mix(in srgb, var(--agent-accent) 32%, transparent), transparent 75%),
+    linear-gradient(180deg, transparent 78%, rgba(226, 180, 102, 0.2) 78%, rgba(139, 90, 43, 0.28) 100%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #231a15, #140f0c) !important;
+  border: 1px solid var(--cs-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.12);
+}
+[data-theme="light"] .eridu-mini-card-avatar,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-mini-card-avatar {
+  background:
+    radial-gradient(80% 60% at 50% 30%, color-mix(in srgb, var(--agent-accent) 22%, transparent), transparent 75%),
+    linear-gradient(180deg, transparent 78%, rgba(168, 122, 46, 0.2) 78%, rgba(139, 90, 43, 0.24) 100%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #faf6ee, #efe6d6) !important;
+}
+.eridu-mini-card-avatar > svg {
+  max-height: 100%;
+}
+.eridu-mini-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.eridu-mini-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.eridu-mini-card-top b {
+  font: 700 14px/1.1 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-mini-card-top small {
+  font: 600 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-gold-ink);
+}
+.eridu-mini-role {
+  font: 500 11.5px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eridu-mini-metrics {
+  margin-top: 5px;
+  display: flex;
+  gap: 6px;
+  font: 500 10.5px/1 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-mini-metrics span {
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+}
+.eridu-mini-metrics b {
+  color: var(--cs-text-1);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-mini-chat-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  flex: none;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, box-shadow var(--cs-dur-2) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-mini-chat-btn:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: var(--cs-specular), var(--cs-glow-lapis);
+  transform: scale(1.06);
+}
+
+/* ---------- 8. Board Posts Page & Feed — clay notice tablets ---------- */
+.eridu-board-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.eridu-board-page-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 12px;
+}
+.eridu-board-page-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background:
+    var(--cs-ziggurat) left 0 bottom 0 / 96px 8px no-repeat,
+    linear-gradient(90deg, var(--cs-border-gold), transparent 70%) left 96px bottom 0.5px / calc(100% - 96px) 1px no-repeat;
+}
+.eridu-board-page-head h2 {
+  margin: 0;
+  font: 700 18px/1.2 var(--cs-font-display);
+  color: var(--cs-text-1);
+}
+.eridu-board-page-head p {
+  margin: 3px 0 0;
+  font: 500 12px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-board-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+.eridu-board-feed.in-card {
+  padding: 14px 18px;
+}
+.eridu-board-card {
+  position: relative;
+  padding: 14px 16px 14px 18px;
+  border-radius: 20px;
+  background: var(--cs-card-bg);
+  border: 1px solid var(--cs-border);
+  box-shadow: var(--cs-specular), var(--cs-shadow-1);
+  color: var(--cs-text-1);
+  overflow: hidden;
+}
+.eridu-board-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--cs-gold-bright), var(--cs-cedar));
+  opacity: 0.55;
+}
+.eridu-board-card.is-own {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.eridu-board-card.is-own::before {
+  background: linear-gradient(180deg, var(--cs-lapis-bright), var(--cs-lapis-deep));
+  opacity: 0.9;
+}
+.eridu-board-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.eridu-board-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.eridu-board-author b {
+  display: block;
+  font: 700 13.5px/1.15 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-board-author small {
+  display: block;
+  margin-top: 2px;
+  font: 500 11px/1.2 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-board-card-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eridu-new-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(216, 169, 86, 0.16);
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  color: var(--cs-gold-ink);
+  font: 700 10px/1 var(--cs-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.eridu-board-text {
+  margin: 11px 0 0;
+  font: 500 13px/1.55 var(--cs-font);
+  color: var(--cs-text-1);
+  white-space: pre-wrap;
+}
+.eridu-board-readers {
+  margin-top: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font: 700 10px/1 var(--cs-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cs-text-3);
+}
+.eridu-reader-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid var(--cs-hairline);
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  font: 600 11px/1 var(--cs-font);
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color var(--cs-dur-1) ease, color var(--cs-dur-1) ease;
+}
+.eridu-reader-pill:hover {
+  border-color: var(--cs-border-gold);
+  color: var(--cs-text-1);
+}
+.eridu-reader-pill > svg {
+  border-radius: 50%;
+}
+
+/* ---------- 9. Interactive Network Visualizers ---------- */
+.eridu-net-shell {
+  flex: 1;
+  min-height: 0;
+  background: var(--cs-panel-bg);
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-r-xl);
+  box-shadow: var(--cs-specular), var(--cs-shadow-3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--cs-text-1);
+}
+
+.eridu-net-toolbar {
+  position: relative;
+  flex: none;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--cs-hairline);
+}
+.eridu-net-toolbar-left,
+.eridu-net-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eridu-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-inner-floor), inset 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.eridu-seg.sm .eridu-seg-btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+.eridu-seg-btn {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2);
+  font: 600 12px/1 var(--cs-font);
+  padding: 7px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--cs-dur-2) var(--cs-ease), color var(--cs-dur-1) ease, box-shadow var(--cs-dur-2) ease;
+}
+.eridu-seg-btn:hover {
+  color: var(--cs-text-1);
+}
+.eridu-seg-btn.is-active {
+  background: linear-gradient(180deg, var(--cs-surface-3), var(--cs-surface-2));
+  border-color: var(--cs-border);
+  color: var(--cs-text-1);
+  box-shadow: var(--cs-specular-strong), var(--cs-shadow-1);
+}
+.eridu-seg-btn.is-active::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 9px;
+  height: 5px;
+  transform: translateX(-50%);
+  background: var(--cs-wedge) center / contain no-repeat;
+}
+
+.eridu-net-day-pill {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  color: var(--cs-text-2);
+  font: 600 11.5px/1 var(--cs-font);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--cs-inner-floor);
+  white-space: nowrap;
+}
+.eridu-net-day-pill b {
+  color: var(--cs-gold-ink);
+}
+.eridu-net-e2-note {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(200, 90, 50, 0.11);
+  border: 1px solid rgba(226, 186, 144, 0.18);
+  color: var(--cs-text-3);
+  font: 500 10.5px/1 var(--cs-font);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.eridu-pill-btn {
+  padding: 7px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-1);
+  font: 600 12px/1 var(--cs-font);
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring), filter var(--cs-dur-1) ease;
+}
+.eridu-pill-btn:hover {
+  border-color: var(--cs-border-gold);
+  transform: translateY(-1px);
+}
+.eridu-pill-btn.primary {
+  background: linear-gradient(180deg, #f3d08a 0%, #d8a956 55%, #b98a3c 100%);
+  color: #1a140a;
+  border-color: rgba(255, 232, 185, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px -6px rgba(216, 169, 86, 0.6);
+}
+.eridu-pill-btn.primary:hover {
+  filter: brightness(1.06);
+}
+.eridu-pill-btn.sm {
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.eridu-net-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: var(--cs-net-stage-bg);
+  padding: 6px;
+  overflow: hidden;
+}
+.eridu-net-svg {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  font-family: var(--cs-font);
+  user-select: none;
+}
+
+/* Static guides & headers (no motion — museum-calm) */
+.eridu-net-guide {
+  fill: none;
+  stroke: var(--cs-net-guide);
+}
+.eridu-col-header {
+  font: 800 10.5px/1 var(--cs-font);
+  letter-spacing: 0.2em;
+  fill: var(--cs-gold-ink);
+}
+.eridu-col-sub {
+  font: 600 10px/1 var(--cs-font);
+  letter-spacing: 0.04em;
+  fill: var(--cs-text-3);
+}
+.eridu-col-rule {
+  stroke: var(--cs-border-gold);
+  stroke-width: 1;
+  fill: none;
+}
+
+/* Volume-scaled chords */
+.eridu-net-edge {
+  cursor: pointer;
+  transition: opacity var(--cs-dur-3) var(--cs-ease);
+}
+.eridu-net-edge .e-main,
+.eridu-net-edge .e-halo,
+.eridu-net-edge .e-tip,
+.eridu-net-edge .e-dot {
+  transition: stroke-width var(--cs-dur-3) var(--cs-ease), stroke-opacity var(--cs-dur-3) var(--cs-ease), fill-opacity var(--cs-dur-3) var(--cs-ease), opacity var(--cs-dur-3) var(--cs-ease);
+}
+.eridu-net-edge .e-hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+}
+.eridu-net-edge .e-dot {
+  stroke: var(--cs-bg-1);
+  stroke-width: 1;
+}
+
+/* Floating volume callout badges — NEVER animate CSS transform on SVG <g transform="..."> */
+.eridu-net-badge {
+  pointer-events: none;
+  animation: eriduBadgeIn var(--cs-dur-2) var(--cs-ease) both;
+}
+@keyframes eriduBadgeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.eridu-net-badge rect {
+  fill: var(--cs-net-badge-bg);
+  stroke-width: 1;
+}
+.eridu-net-badge text {
+  font: 700 10px/1 var(--cs-font);
+  font-variant-numeric: tabular-nums;
+  fill: var(--cs-text-1);
+}
+.eridu-net-badge .nb-unit {
+  font-weight: 600;
+  fill: var(--cs-text-3);
+}
+
+/* Nodes */
+.eridu-net-node {
+  cursor: pointer;
+  transition: opacity var(--cs-dur-3) var(--cs-ease);
+}
+.eridu-net-node.is-dim {
+  opacity: 0.28;
+}
+.eridu-net-node .nn-core {
+  fill: var(--cs-net-node-core);
+  stroke: var(--cs-border-strong);
+  stroke-width: 1;
+  transition: stroke var(--cs-dur-2) ease;
+}
+.eridu-net-node:hover .nn-core,
+.eridu-net-node.is-focus .nn-core {
+  stroke: var(--cs-gold-bright);
+  stroke-width: 1.5;
+}
+.eridu-net-node.is-selected .nn-core {
+  stroke: var(--cs-lapis-bright);
+  stroke-width: 2.2;
+}
+.eridu-net-node .nn-ring-bg {
+  fill: none;
+  stroke: var(--cs-hairline);
+}
+.eridu-net-node .nn-sel-halo {
+  fill: none;
+  stroke: var(--cs-lapis-bright);
+  stroke-opacity: 0.35;
+  stroke-width: 6;
+}
+.eridu-net-node .nn-plate {
+  fill: var(--cs-net-plate);
+  stroke: var(--cs-net-plate-stroke);
+  stroke-width: 1;
+}
+.eridu-net-node.is-selected .nn-plate,
+.eridu-net-node.is-focus .nn-plate {
+  stroke: var(--cs-border-gold);
+}
+.eridu-net-node-lbl,
+.eridu-net-node .nn-label {
+  font: 700 10.5px/1 var(--cs-font);
+  fill: var(--cs-net-label);
+}
+.eridu-net-node .nn-vol {
+  font: 700 9px/1 var(--cs-font-mono);
+  fill: var(--cs-gold-ink);
+}
+
+.eridu-net-empty-pill {
+  position: absolute;
+  max-width: 440px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: var(--cs-glass-strong);
+  border: 1px solid var(--cs-border);
+  color: var(--cs-text-2);
+  font: 600 12.5px/1.4 var(--cs-font);
+  text-align: center;
+  box-shadow: var(--cs-specular), var(--cs-shadow-2);
+  -webkit-backdrop-filter: var(--cs-blur);
+  backdrop-filter: var(--cs-blur);
+}
+
+.eridu-net-footer {
+  position: relative;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid var(--cs-hairline);
+  background: linear-gradient(180deg, transparent, var(--cs-surface-1));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+}
+.eridu-net-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.eridu-net-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.eridu-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 11px/1 var(--cs-font);
+  color: var(--cs-text-2);
+}
+.eridu-leg-item i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+.eridu-leg-item i.is-line {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+/* Volume legend: three proportional stroke samples */
+.eridu-net-vol-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-inner-floor);
+}
+.eridu-net-vol-legend .cs-eyebrow {
+  font-size: 9px;
+}
+.eridu-vol-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 10.5px/1 var(--cs-font);
+  color: var(--cs-text-2);
+  white-space: nowrap;
+}
+.eridu-vol-sample svg {
+  display: block;
+  overflow: visible;
+}
+.eridu-vol-sample small {
+  font: 600 9.5px/1 var(--cs-font-mono);
+  color: var(--cs-text-3);
+}
+
+/* Density control: Top Corridors ↔ All Links */
+.eridu-density {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.eridu-density-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cs-gold) 0%, var(--cs-gold) var(--fill, 50%), var(--cs-surface-3) var(--fill, 50%), var(--cs-surface-3) 100%);
+  outline: none;
+  cursor: pointer;
+}
+.eridu-density-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff2d4, var(--cs-gold) 55%, var(--cs-gold-deep));
+  border: 1px solid rgba(255, 232, 185, 0.6);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-density-range::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+.eridu-density-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff2d4, var(--cs-gold) 55%, var(--cs-gold-deep));
+  border: 1px solid rgba(255, 232, 185, 0.6);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.eridu-density-count {
+  font: 600 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-text-3);
+  white-space: nowrap;
+}
+
+.eridu-net-inspector-pill {
+  font: 500 12px/1.3 var(--cs-font);
+  color: var(--cs-text-1);
+  min-width: 0;
+}
+.eridu-net-inspector-pill b {
+  color: var(--cs-text-1);
+}
+.eridu-net-inspector-pill .nb-vol {
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(216, 169, 86, 0.14);
+  border: 1px solid rgba(216, 169, 86, 0.35);
+  color: var(--cs-gold-ink);
+  font: 700 10.5px/1.3 var(--cs-font-mono);
+}
+.eridu-net-sel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Single-Agent Policies Mode inside NetworkCanvas */
+.eridu-net-agent-strip {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--cs-hairline);
+  background: var(--cs-surface-1);
+}
+.eridu-strip-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--cs-hairline);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-2);
+  font: 600 12px/1 var(--cs-font);
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring);
+}
+.eridu-strip-chip:hover {
+  color: var(--cs-text-1);
+  transform: translateY(-1px);
+}
+.eridu-strip-chip.is-active {
+  background: linear-gradient(90deg, rgba(216, 169, 86, 0.2), rgba(216, 169, 86, 0.06));
+  color: var(--cs-text-1);
+  border-color: var(--cs-border-gold);
+}
+.eridu-strip-chip > svg {
+  border-radius: 50%;
+}
+.eridu-strip-chip small {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cs-inlay);
+  color: var(--cs-gold-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.eridu-single-pol-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  overflow: hidden;
+}
+.eridu-single-pol-summary {
+  padding: 16px;
+  border-right: 1px solid var(--cs-border-gold);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  overflow-y: auto;
+}
+.eridu-single-pol-avatar {
+  --agent-accent: #e2b466;
+  width: 150px;
+  height: 160px;
+  border-radius: 22px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(80% 60% at 50% 34%, color-mix(in srgb, var(--agent-accent) 30%, transparent), transparent 75%),
+    linear-gradient(180deg, transparent 82%, rgba(226, 180, 102, 0.22) 82%, rgba(139, 90, 43, 0.3) 100%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #231a15, #140f0c) !important;
+  border: 1px solid var(--cs-border);
+  box-shadow: var(--cs-specular), var(--cs-shadow-1);
+}
+[data-theme="light"] .eridu-single-pol-avatar,
+.eridu-frosted-backdrop[data-theme="light"] .eridu-single-pol-avatar {
+  background:
+    radial-gradient(80% 60% at 50% 34%, color-mix(in srgb, var(--agent-accent) 22%, transparent), transparent 75%),
+    linear-gradient(180deg, transparent 82%, rgba(168, 122, 46, 0.22) 82%, rgba(139, 90, 43, 0.24) 100%),
+    var(--cs-tex-stone),
+    linear-gradient(180deg, #faf6ee, #efe6d6) !important;
+}
+.eridu-single-pol-avatar > svg {
+  max-height: 100%;
+}
+.eridu-single-pol-summary h3 {
+  margin: 6px 0 0;
+  font: 700 18px/1.1 var(--cs-font-display);
+  color: var(--cs-text-1);
+}
+.eridu-muted-sub {
+  margin: 0;
+  font: 500 11.5px/1.35 var(--cs-font);
+  color: var(--cs-text-3);
+}
+.eridu-mini-kpis {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+.eridu-mini-kpis > div {
+  padding: 9px 6px;
+  border-radius: 13px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular), var(--cs-inner-floor);
+  text-align: center;
+}
+.eridu-mini-kpis small {
+  display: block;
+  font: 700 9px/1 var(--cs-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cs-text-3);
+}
+.eridu-mini-kpis b {
+  display: block;
+  margin-top: 4px;
+  font: 700 15px/1 var(--cs-font-display);
+  color: var(--cs-text-1);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-ego-links {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.eridu-ego-lbl {
+  display: inline-block;
+  font: 700 9.5px/1 var(--cs-font);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  margin-bottom: 5px;
+}
+.eridu-ego-lbl.origin { color: var(--cs-gold-ink); }
+.eridu-ego-lbl.dest { color: var(--cs-terracotta-bright); }
+.eridu-ego-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.eridu-ego-btn {
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--cs-hairline);
+  background: var(--cs-surface-2);
+  color: var(--cs-text-1);
+  font: 600 11px/1 var(--cs-font);
+  cursor: pointer;
+  transition: border-color var(--cs-dur-1) ease;
+}
+.eridu-ego-btn:hover {
+  border-color: var(--cs-border-gold);
+}
+.eridu-single-pol-actions {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eridu-single-pol-list {
+  padding: 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.eridu-pol-card,
+.eridu-pol-row {
+  position: relative;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--cs-tile-bg);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-specular);
+  color: var(--cs-text-1);
+}
+.eridu-pol-card.is-fired,
+.eridu-pol-row.is-fired {
+  background:
+    radial-gradient(100% 120% at 0% 0%, rgba(200, 90, 50, 0.14), transparent 60%),
+    var(--cs-tile-bg);
+  border-color: rgba(223, 110, 69, 0.36);
+}
+.eridu-pol-card-head,
+.eridu-pol-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eridu-pol-num {
+  font: 700 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-gold-ink);
+}
+.eridu-pol-card-head b,
+.eridu-pol-row-top b {
+  font: 700 13px/1.25 var(--cs-font);
+  color: var(--cs-text-1);
+  flex: 1;
+}
+.eridu-pol-badges {
+  display: flex;
+  gap: 5px;
+}
+.badge-run,
+.badge-ref,
+.badge-idle {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 700 10px/1.1 var(--cs-font);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.badge-run {
+  background: rgba(200, 90, 50, 0.18);
+  border-color: rgba(223, 110, 69, 0.42);
+  color: var(--cs-gold-ink);
+}
+.badge-ref {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: var(--cs-danger);
+}
+.badge-idle {
+  background: var(--cs-surface-2);
+  border-color: var(--cs-hairline);
+  color: var(--cs-text-3);
+  font-weight: 600;
+}
+.eridu-pol-summary {
+  margin: 7px 0 0;
+  font: 500 12px/1.45 var(--cs-font);
+  color: var(--cs-text-2);
+}
+.eridu-pol-foot,
+.eridu-pol-row-sub {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font: 500 11.5px/1.35 var(--cs-font);
+  color: var(--cs-text-2);
+}
+.eridu-io-pill {
+  padding: 3px 8px;
+  border-radius: 7px;
+  font: 600 10.5px/1.2 var(--cs-font);
+  border: 1px solid transparent;
+}
+.eridu-io-pill.in { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.28); color: var(--cs-lapis-bright); }
+.eridu-io-pill.imp { background: rgba(226, 180, 102, 0.14); border-color: rgba(226, 180, 102, 0.34); color: var(--cs-gold-ink); }
+.eridu-text-btn {
+  border: 0;
+  background: transparent;
+  color: var(--cs-gold-ink);
+  font: 600 11.5px/1 var(--cs-font);
+  cursor: pointer;
+  padding: 2px 4px;
+  text-decoration: underline;
+  text-decoration-color: var(--cs-border-gold);
+  text-underline-offset: 3px;
+}
+.eridu-pol-dsl {
+  margin: 9px 0 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #110d0b, #16110e);
+  border: 1px solid rgba(226, 180, 102, 0.22);
+  color: #eadfc8;
+  font: 500 11px/1.5 var(--cs-font-mono);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.eridu-empty-state {
+  margin: auto;
+  max-width: 380px;
+  text-align: center;
+  padding: 28px 18px;
+  color: var(--cs-text-2);
+}
+.eridu-empty-state b {
+  display: block;
+  font: 700 14px/1.3 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-empty-state b::before {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 8px;
+  margin: 0 auto 12px;
+  background: var(--cs-ziggurat) center / 96px 8px no-repeat;
+}
+.eridu-empty-state p {
+  margin: 6px 0 0;
+  font: 500 12px/1.5 var(--cs-font);
+  color: var(--cs-text-3);
+}
+
+/* ---------- 10. House Role Legend Swatches inside 3D Info-View Legend Card ---------- */
+.eridu-house-legend {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--cs-tex-basalt), rgba(22, 16, 13, 0.74);
+  border: 1px solid rgba(226, 186, 144, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.eridu-house-legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 700 10px/1.1 var(--cs-font);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #e6bd6f;
+}
+.eridu-house-legend-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+}
+.eridu-house-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 11px/1.15 var(--cs-font);
+  color: #ece3d2;
+}
+.eridu-house-swatch i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+/* ---------- 11. Bottom Dock while the Hub is open ----------
+ * Dark (default): the dock keeps its own obsidian glass styling (timeline-deck.css).
+ * Light: switch dock ink to crisp travertine paper for ≥ 4.5:1 contrast over the alabaster veil. */
+.obs-shell.hub-open .obs-bottom-dock {
+  z-index: 34;
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock {
+  background: var(--cs-tex-stone), rgba(252, 249, 243, 0.96);
+  color: #1d1810;
+  border-color: rgba(70, 48, 24, 0.16);
+  box-shadow: inset 0 1px 0 #fff, 0 12px 32px rgba(60, 40, 18, 0.16);
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(
+  .obs-day-badge, .obs-day-badge b, .obs-day-badge span, .obs-step-btn, .obs-speed-seg button,
+  .obs-active-run-pill, .obs-active-run-pill b, .obs-zoom-seg button, .obs-run-spec-btn, .obs-tour-btn,
+  .obs-dock-score-pill, .obs-dock-score-pill b, .obs-search, .af-lbl, .af-reg, .obs-after-track-msg,
+  .obs-settlement-strip b, .obs-telem-cell b
+) {
+  color: #1d1810;
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(
+  .obs-speed-seg, .obs-step-group, .obs-zoom-seg, .obs-active-run-pill, .obs-run-spec-btn, .obs-tour-btn,
+  .obs-dock-score-pill, .obs-search, .obs-snap-group, .obs-live-act2-group
+) {
+  background: rgba(92, 64, 32, 0.055);
+  border-color: rgba(70, 48, 24, 0.16);
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(.obs-speed-seg, .obs-zoom-seg) button[aria-pressed="true"] {
+  background: #1d1810;
+  color: #fbf8f2;
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-paused-badge {
+  background: #f6e7c4;
+  color: #6b4a12;
+  border-color: rgba(168, 122, 46, 0.4);
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-era-tag {
+  background: #dbeafe;
+  color: #1e40af;
+  border-color: rgba(37, 99, 235, 0.25);
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-era-tag.machine {
+  background: #f6e0d4;
+  color: #8f3718;
+  border-color: rgba(200, 90, 50, 0.35);
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(
+  .obs-active-run-pill small, .obs-dock-score-pill small, .obs-settlement-strip small, .obs-telem-cell small, .obs-snap-group-lbl
+) {
+  color: #463d31;
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-replay-pill,
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-replay-pill b {
+  background: #1d1810;
+  color: #fbf8f2;
+  border-color: #1d1810;
+}
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock .obs-act2-end-btn {
+  background: #b84e27;
+  color: #ffffff;
+  border-color: #b84e27;
+}
+.obs-shell.has-topnav:not(.hub-open) .eridu-rail-popover,
+.obs-shell.has-topnav:not(.hub-open) .obs-legend-card:not(.split-dock-bottom),
+.obs-shell.has-topnav:not(.hub-open) .obs-inspector,
+.obs-shell.has-topnav:not(.hub-open) .obs-info-popover {
+  top: var(--topnav-bottom, 124px);
+}
+.obs-shell.has-topnav:not(.hub-open) .eridu-rail-popover,
+.obs-shell.has-topnav:not(.hub-open) .obs-legend-card:not(.split-dock-bottom) {
+  max-height: calc(100vh - var(--topnav-bottom, 124px) - var(--dock-h, 118px) - 20px);
+  overflow-y: auto;
+}
+.obs-shell.has-topnav:not(.hub-open) .obs-left-rail.is-minimal-rail {
+  top: 12px;
+}
+.eridu-seg-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--cs-surface-1, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--cs-hairline, rgba(255, 236, 200, 0.1));
+}
+.eridu-seg-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2, #cfc7b8);
+  font: 600 11px/1.1 var(--cs-sans, system-ui, sans-serif);
+  padding: 6px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.eridu-seg-btn:hover {
+  color: var(--cs-text-1, #f4efe6);
+  background: var(--cs-tile-bg, rgba(255, 255, 255, 0.06));
+}
+.eridu-seg-btn.is-active {
+  background: linear-gradient(180deg, rgba(216, 169, 86, 0.24), rgba(216, 169, 86, 0.12));
+  color: var(--cs-gold-ink, #f7d98c);
+  border-color: var(--cs-border-gold, rgba(216, 169, 86, 0.45));
+}
+
+/* Floating Cyber-Sumer Split Compare Lens Switcher Bar */
+.eridu-split-bar {
+  position: fixed;
+  top: var(--topnav-bottom, 124px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--cs-tex-stone, none), var(--cs-glass-strong, rgba(16, 17, 23, 0.9));
+  border: 1px solid var(--cs-border-gold, rgba(216, 169, 86, 0.35));
+  -webkit-backdrop-filter: var(--cs-blur, blur(26px) saturate(160%));
+  backdrop-filter: var(--cs-blur, blur(26px) saturate(160%));
+  box-shadow: var(--cs-specular, inset 0 1px 0 rgba(255, 232, 184, 0.16)), 0 12px 28px -8px rgba(0, 0, 0, 0.6);
+  color: var(--cs-text-1, #f4efe6);
+  font: 600 11.5px/1 var(--cs-sans, system-ui, sans-serif);
+}
+.eridu-split-side-lbl {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--cs-text-3, #9e9688);
+  white-space: nowrap;
+}
+.eridu-split-side-lbl b {
+  color: var(--cs-gold-ink, #f7d98c);
+}
+.eridu-split-sep {
+  color: var(--cs-gold, #d8a956);
+  opacity: 0.85;
+}
+.eridu-split-lens-group,
+.eridu-split-snap-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--cs-surface-1, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--cs-hairline, rgba(255, 236, 200, 0.1));
+}
+.eridu-split-pill,
+.eridu-split-snap {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-text-2, #cfc7b8);
+  font: 600 11px/1 var(--cs-sans, system-ui, sans-serif);
+  padding: 5px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.eridu-split-snap {
+  padding: 4px 6px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.eridu-split-pill:hover,
+.eridu-split-snap:hover {
+  color: var(--cs-text-1, #f4efe6);
+  background: var(--cs-tile-bg, rgba(255, 255, 255, 0.08));
+}
+.eridu-split-pill.is-active,
+.eridu-split-snap.is-active {
+  background: linear-gradient(180deg, rgba(216, 169, 86, 0.28), rgba(216, 169, 86, 0.14));
+  color: var(--cs-gold-ink, #f7d98c);
+  border-color: var(--cs-border-gold, rgba(216, 169, 86, 0.5));
+}
+.eridu-split-exit {
+  border: 1px solid var(--cs-hairline, rgba(255, 236, 200, 0.14));
+  background: var(--cs-surface-1, rgba(255, 255, 255, 0.05));
+  color: var(--cs-text-2, #cfc7b8);
+  font: 600 11px/1 var(--cs-sans, system-ui, sans-serif);
+  padding: 5px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.eridu-split-exit:hover {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+:is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(.obs-scrub-track, .obs-scrub-bg) {
+  background: #e4dacb;
+}

@@ -15,18 +15,29 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { createAgentCharacters3D } from "./agent-characters-3d";
 import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
+import { createHarborShipsSystem } from "./harbor-ships";
+import {
+  atmospherePalette,
+  createCinematicLensShaderConfig,
+  createLivingCity,
+  renderDistanceMultiplier,
+  type LivingCityStats,
+} from "./living-city";
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
 import { createCityMotion } from "./motion";
 import { awaitPrefetchDay, prefetchResearchDay } from "./run-adapter";
 import type {
+  AtmospherePreset,
   InfoView,
   MachineEraVisualState,
   ObservatoryState,
   ObservatoryTelemetry,
   ProjectedLabel,
+  RenderDistancePreset,
   ResearchDayFrame,
   RisingLotDebug,
   RunOption,
@@ -34,6 +45,17 @@ import type {
   SpeechBubbleAnchor,
   ZoomTier,
 } from "./types";
+
+/** Live Studio & Settings render snapshot (Render Distance + Atmosphere + Cinematic Lens + Living City). */
+export interface ObservatoryRenderSettings {
+  renderDistance: RenderDistancePreset;
+  renderDistanceMultiplier: number;
+  atmospherePreset: AtmospherePreset;
+  cinematicLens: boolean;
+  livingCity: boolean;
+  cameraFar: number;
+  fogDensity: number;
+}
 
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
@@ -47,6 +69,16 @@ export interface MountedObservatoryScene {
   getRisingLotDebug(): RisingLotDebug;
   captureDataUrl(): string | null;
   captureSnapshotPng(): string | null;
+  /** Studio & Settings: viewer render distance (`near` 0.65x | `balanced` 1.0x | `far` 1.55x | `ultra` 2.45x). */
+  setRenderDistance(preset: RenderDistancePreset): void;
+  /** Studio & Settings: city lighting & sky preset (`golden_hour` | `mediterranean` | `cyber_dusk`). */
+  setAtmospherePreset(preset: AtmospherePreset): void;
+  /** Studio & Settings: social-media tilt-shift + vignette + vibrance + soft bloom lens. */
+  setCinematicLens(enabled: boolean): void;
+  /** Studio & Settings: master toggle for living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows). */
+  setLivingCityEnabled(enabled: boolean): void;
+  getRenderSettings(): ObservatoryRenderSettings;
+  getLivingCityStats(): LivingCityStats;
   dispose(): void;
 }
 
@@ -61,8 +93,13 @@ export interface ObservatoryCallbacks {
   getRuns?: () => RunOption[];
 }
 
-const MIN_PITCH = (18 * Math.PI) / 180;
+// Wide horizon tilt (`maxPolarAngle = Math.PI * 0.478` ≈ 86° from zenith -> ~4° elevation above horizon)
+// so tilting up reveals a dramatic panoramic cloud-filled sky behind the Great Castle & Ziggurats!
+const MAX_POLAR_ANGLE = Math.PI * 0.478;
+const MIN_PITCH = Math.PI * 0.5 - MAX_POLAR_ANGLE;
 const MAX_PITCH = (82 * Math.PI) / 180;
+const MIN_TARGET_Y = 0.4;
+const MIN_CAMERA_Y = 3.2;
 const MIN_DIST = 24;
 const MAX_DIST = 1320;
 
@@ -71,6 +108,26 @@ const _raycaster = new Raycaster();
 const _ndc = new Vector2();
 const _hit = new Vector3();
 const _proj = new Vector3();
+
+// Persistent in-memory LRU cache of deterministic CityRoadGraphs across run switches (Game Cache L3!)
+const CITY_GRAPH_LRU = new Map<string, CityRoadGraph>();
+const MAX_CACHED_CITY_GRAPHS = 8;
+
+function getOrBuildCachedCityGraph(key: string, seats: string[], seed: number): CityRoadGraph {
+  const existing = CITY_GRAPH_LRU.get(key);
+  if (existing && existing.nodes.length === seats.length + 1) {
+    CITY_GRAPH_LRU.delete(key);
+    CITY_GRAPH_LRU.set(key, existing);
+    return existing;
+  }
+  const built = buildCityRoadGraph(seats, seed);
+  CITY_GRAPH_LRU.set(key, built);
+  if (CITY_GRAPH_LRU.size > MAX_CACHED_CITY_GRAPHS) {
+    const oldest = CITY_GRAPH_LRU.keys().next().value;
+    if (oldest !== undefined) CITY_GRAPH_LRU.delete(oldest);
+  }
+  return built;
+}
 
 function detectZoomTier(altitude: number): ZoomTier {
   if (altitude < 95) return "street";
@@ -96,7 +153,7 @@ export function mountObservatoryScene(
     canvas,
     antialias: true,
     powerPreference: "high-performance",
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
   });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -136,9 +193,69 @@ export function mountObservatoryScene(
 
   const assets = createAssetRegistry();
   const lighting = createLightingAndPost(renderer, scene, camera);
+
+  // Wire Split-Compare `uSplitX` mask onto both Filmic LUT and Cinematic Tilt-Shift Lens passes (ZERO edits to materials.ts!)
+  interface SplitMaskPass {
+    enabled: boolean;
+    uniforms?: Record<string, { value: unknown }>;
+    material?: {
+      name?: string;
+      fragmentShader?: string;
+      uniforms?: Record<string, { value: unknown }>;
+      needsUpdate?: boolean;
+    };
+  }
+  const composerPasses = lighting.composer.passes as unknown as SplitMaskPass[];
+  const composerRenderPass = composerPasses[0] ?? null;
+  let splitLutPass: SplitMaskPass | null = null;
+  let splitLensPass: SplitMaskPass | null = null;
+  for (let i = 0; i < composerPasses.length; i++) {
+    const p = composerPasses[i]!;
+    const mName = p.material?.name;
+    if (mName === "EriduFilmicLutShader") splitLutPass = p;
+    else if (mName === "EriduCinematicLensShader") splitLensPass = p;
+  }
+  if (splitLensPass?.material) {
+    const lensCfg = createCinematicLensShaderConfig(canvas.clientWidth || 1280, canvas.clientHeight || 720);
+    const splitUniform = { value: 1.0 };
+    if (splitLensPass.uniforms) splitLensPass.uniforms.uSplitX = splitUniform;
+    if (splitLensPass.material.uniforms) splitLensPass.material.uniforms.uSplitX = splitUniform;
+    splitLensPass.material.fragmentShader = lensCfg.fragmentShader;
+    splitLensPass.material.needsUpdate = true;
+  }
+  function setPostSplitX(splitU: number) {
+    if (splitLutPass?.uniforms?.uSplitX) splitLutPass.uniforms.uSplitX.value = splitU;
+    if (splitLensPass?.uniforms?.uSplitX) splitLensPass.uniforms.uSplitX.value = splitU;
+  }
+
   const arch = createCityArchitecture(mats, assets);
   const motion = createCityMotion(mats, assets);
-  scene.add(arch.group, motion.group);
+  const living = createLivingCity();
+  const harborShips = createHarborShipsSystem();
+  const agentChars = createAgentCharacters3D();
+  arch.setExternalSystems({ agentCharacters: true, harborShips: true });
+  scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group);
+
+  // ---------------------------------------------------------------- Studio Render Settings (Render Distance / Atmosphere / Lens / Living City)
+  let renderDistancePreset: RenderDistancePreset = state.renderDistance ?? "far";
+  let renderDistMult = renderDistanceMultiplier(renderDistancePreset);
+  let atmospherePreset: AtmospherePreset = state.atmospherePreset ?? "golden_hour";
+  let cinematicLensOn = state.cinematicLens ?? false;
+  let livingCityOn = state.livingCity ?? true;
+  let fogDistScale = 1;
+  let fogBaseDensity = 0.0003;
+  let fogWrittenDensity = -1;
+  let shadowCoverageScale = 1;
+
+  /** Re-applies the render-distance fog scale on top of whatever base density the active lighting path wrote. */
+  function syncFogDistance() {
+    const fog = scene.fog as { density?: number } | null;
+    if (!fog || typeof fog.density !== "number") return;
+    if (fog.density !== fogWrittenDensity) fogBaseDensity = fog.density;
+    const next = fogBaseDensity * fogDistScale;
+    fog.density = next;
+    fogWrittenDensity = next;
+  }
 
   // Optional `?gallery=assets|workshops|extractors` sunlit 3/4 Contact Sheet showcase for instant visual self-review!
   const galleryMode = new URLSearchParams(window.location.search).get("gallery");
@@ -147,6 +264,9 @@ export function mountObservatoryScene(
   if (galleryMode === "assets" || galleryMode === "workshops" || galleryMode === "extractors") {
     arch.group.visible = false;
     motion.group.visible = false;
+    living.setEnabled(false);
+    harborShips.setVisible(false);
+    agentChars.setVisible(false);
     galleryGroup = new Group();
     galleryGroup.name = "AssetContactSheetGallery";
 
@@ -249,8 +369,9 @@ export function mountObservatoryScene(
   }
 
   // ---------------------------------------------------------------- Cities: Skylines Camera Controller
-  const target = new Vector3(0, 0, 0);
-  const desiredTarget = new Vector3(0, 0, 0);
+  const target = new Vector3(0, MIN_TARGET_Y, 0);
+  const desiredTarget = new Vector3(0, MIN_TARGET_Y, 0);
+  const _lookAtPt = new Vector3();
   const lastShadowTarget = new Vector3(1e6, 0, 1e6);
   let lastShadowDist = -1;
   let lastLodTier: ZoomTier = "district";
@@ -262,6 +383,10 @@ export function mountObservatoryScene(
   let dist = 215;
   let desiredDist = 215;
   let hasInitialCameraFramed = false;
+  let cameraDirty = true;
+  let overlaysDirty = true;
+  let aqueductVisDirty = true;
+  let cachedAqueductVis: ReturnType<typeof arch.getAqueductVisibility> | null = null;
   let machineEraState: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1 };
   let lastSunElevKey = -1;
 
@@ -278,12 +403,20 @@ export function mountObservatoryScene(
       const p = clamp(machineEraState.progress, 0, 1);
       sunsetBell = Math.sin(p * Math.PI); // Peaks cleanly at p = 0.5 (D250)!
     }
-    const sunX = 175 + sunsetBell * 52;
-    const sunY = 235 - sunsetBell * 112;
-    const sunZ = 135 + sunsetBell * 28;
+    let sunX = 175 + sunsetBell * 52;
+    let sunY = 235 - sunsetBell * 112;
+    let sunZ = 135 + sunsetBell * 28;
+    if (!machineEraState.active && (state.view === "city" || state.splitCompare)) {
+      // Act I: Studio atmosphere preset drives sun elevation (golden hour = low sculptural sun & long crisp shadows!)
+      const off = atmospherePalette(atmospherePreset).sunOffset;
+      sunX = off[0];
+      sunY = off[1];
+      sunZ = off[2];
+    }
     lighting.sunLight.position.set(target.x + sunX, sunY, target.z + sunZ);
     lighting.sunLight.target.position.set(target.x, 0, target.z);
     lighting.sunLight.target.updateMatrixWorld();
+    lighting.skyUniforms.uSunDir.value.set(sunX, sunY, sunZ).normalize();
     const qKey = Math.round(sunY);
     if (qKey !== lastSunElevKey) {
       lastSunElevKey = qKey;
@@ -292,15 +425,24 @@ export function mountObservatoryScene(
   }
 
   function syncCameraFromSpherical() {
+    target.y = Math.max(MIN_TARGET_Y, target.y);
+    desiredTarget.y = Math.max(MIN_TARGET_Y, desiredTarget.y);
     const horiz = Math.cos(pitch) * dist;
-    const alt = Math.sin(pitch) * dist;
+    const alt = Math.max(MIN_CAMERA_Y, target.y + Math.sin(pitch) * dist);
     camera.position.set(
       target.x + Math.sin(yaw) * horiz,
       alt,
       target.z + Math.cos(yaw) * horiz,
     );
-    camera.lookAt(target);
+    // Smooth horizon gaze lift ONLY when tilted low (< ~15° elevation) so sweeping down to 86° frames a dramatic skyline + huge cloud sky!
+    // Preserves 100% identical framing at all standard presets (`street` 0.44, `macro` 0.48, `district` 0.60).
+    const lowTiltT = clamp((0.26 - pitch) / Math.max(0.001, 0.26 - MIN_PITCH), 0, 1);
+    const skyLookLift = lowTiltT * lowTiltT * clamp(dist * 0.16, 4, 24);
+    _lookAtPt.set(target.x, target.y + skyLookLift, target.z);
+    camera.lookAt(_lookAtPt);
     camera.updateMatrixWorld();
+    // Keep photographic cloud skybox centered on camera XZ so horizon haze never drifts when panning across the valley!
+    lighting.skyDome.position.set(camera.position.x, 0, camera.position.z);
 
     // Dynamic altitude-scaled near plane -> 11x depth-buffer precision at N=100 Macro (zero river Z-fighting!)
     const desiredNear = Math.max(0.8, alt * 0.015);
@@ -320,14 +462,21 @@ export function mountObservatoryScene(
       lastShadowTarget.copy(target);
       lastShadowDist = dist;
       syncSunPositionForTarget();
-      lighting.setShadowExtent(clamp(dist * 0.92, 85, 520));
+      lighting.setShadowExtent(clamp(dist * 0.92 * shadowCoverageScale, 85, 520 * shadowCoverageScale));
       shadowDirty = true;
     }
 
     // Drive 3-Tier Zoom-Out Map Simplification (`Close < 95`, `Mid 95..280`, `Macro >= 280`) + Street Per-Bucket Distance LOD
+    // Render Distance: architecture divides by its own multiplier internally; motion receives the effective altitude.
     arch.setCameraFocus(target.x, target.z);
     arch.setLodAltitude(alt);
-    motion.setLodAltitude(alt);
+    motion.setLodAltitude(alt / renderDistMult);
+    living.setCameraState(target.x, target.z, alt);
+    harborShips.setLodAltitude(alt, renderDistMult);
+    agentChars.setLodAltitude(alt, renderDistMult);
+    cameraDirty = false;
+    overlaysDirty = true;
+    aqueductVisDirty = true;
   }
 
   function applyCameraPreset(preset: ZoomTier | "hero" | "street_close" | "river_bridge", immediate = false) {
@@ -336,28 +485,28 @@ export function mountObservatoryScene(
       const focusNode = state.selectedSeat && graph?.byId.has(state.selectedSeat)
         ? graph.nodes[graph.byId.get(state.selectedSeat)!]!
         : graph?.nodes[0] ?? { x: 8, z: 0 };
-      desiredTarget.set(focusNode.x, 0, focusNode.z);
+      desiredTarget.set(focusNode.x, MIN_TARGET_Y, focusNode.z);
       // Full-silhouette Street framing: keeps entire Sovereign Castle L3 dome + foreground carts unobstructed!
       desiredDist = preset === "street_close" ? 62 : 90;
       desiredPitch = 0.44;
       desiredYaw = 0.54;
     } else if (preset === "river_bridge") {
       const b = graph?.bridges[0];
-      desiredTarget.set(b ? b.x : -22, 0, b ? b.z : 6);
+      desiredTarget.set(b ? b.x : -22, MIN_TARGET_Y, b ? b.z : 6);
       desiredDist = 86;
       desiredPitch = 0.50;
       desiredYaw = 0.72;
     } else if (preset === "macro") {
       // Sweeping Mediterranean valley & limestone mountain-ridge panorama (`Region` button!):
       // Shifted cleanly so ALL 8 corners of the south-west aqueduct Castellum clear BOTH left rail (`southMinScreenX > railRight + 8`) AND bottom dock (`southMaxScreenY < dockTop - 8`) at 1440×900 & 1280×720!
-      desiredTarget.set(-20, 0, 38);
+      desiredTarget.set(-20, MIN_TARGET_Y, 38);
       desiredDist = clamp(outer * 2.22, 458, 960);
       desiredPitch = 0.48;
       desiredYaw = 0.50;
     } else {
       // "district" | "hero": Classic sunlit Caesar III / PT City vista framing seeded inland Castle, river bridges & perimeter highways
       const cn = graph?.nodes[0];
-      desiredTarget.set(cn ? cn.x * 0.38 : -4, 0, cn ? cn.z * 0.38 : 4);
+      desiredTarget.set(cn ? cn.x * 0.38 : -4, MIN_TARGET_Y, cn ? cn.z * 0.38 : 4);
       desiredDist = clamp(outer * 0.86, 175, 255);
       desiredPitch = 0.60;
       desiredYaw = 0.54;
@@ -372,10 +521,10 @@ export function mountObservatoryScene(
   }
 
   function setCameraPose(pos: [number, number, number], tgt: [number, number, number]) {
-    target.set(tgt[0], 0, tgt[2]);
+    target.set(tgt[0], Math.max(MIN_TARGET_Y, tgt[1]), tgt[2]);
     desiredTarget.copy(target);
     const dx = pos[0] - tgt[0];
-    const dy = Math.max(4, pos[1] - tgt[1]);
+    const dy = Math.max(MIN_CAMERA_Y - target.y, pos[1] - target.y);
     const dz = pos[2] - tgt[2];
     const h = Math.hypot(dx, dz);
     dist = clamp(Math.hypot(h, dy), MIN_DIST, MAX_DIST);
@@ -394,7 +543,7 @@ export function mountObservatoryScene(
     // Clear any stale building selection ring so only ONE clean selection frame appears!
     arch.setSelectedBuilding(null);
     const node = graph.nodes[idx]!;
-    desiredTarget.set(node.x, 0, node.z);
+    desiredTarget.set(node.x, MIN_TARGET_Y, node.z);
     desiredDist = clamp(Math.min(desiredDist, 102), 68, 112);
     desiredPitch = clamp(desiredPitch, 0.50, 0.68);
     // Frame the town from a flattering 3/4 angle facing its front Guild Hall portico & Main Street!
@@ -569,6 +718,7 @@ export function mountObservatoryScene(
   function clampTarget() {
     const limit = Math.max(110, (graph?.outerRadius ?? 120) * 1.15);
     desiredTarget.x = clamp(desiredTarget.x, -limit, limit);
+    desiredTarget.y = Math.max(MIN_TARGET_Y, desiredTarget.y);
     desiredTarget.z = clamp(desiredTarget.z, -limit, limit);
   }
 
@@ -577,6 +727,11 @@ export function mountObservatoryScene(
     const activeOverlayView: InfoView = state.splitCompare && view === "city" ? "policies" : view;
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
     arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
+    arch.setRouteContext({
+      selectedSeat: state.selectedSeat,
+      cartFilter: state.cartFilter ?? "all",
+      signalFilter: state.signalFilter ?? "all",
+    });
     if (state.splitCompare) {
       // Keep Left half pure sunlit City colors while preparing Right half overlays (`policies`/`awake`/`signals`/`trade`)!
       mats.applyInfoViewMaterials(activeOverlayView);
@@ -591,9 +746,52 @@ export function mountObservatoryScene(
       mats.applyInfoViewMaterials(view);
       mats.setSplitViewUniforms?.(view === "city" ? 0.0 : 1.0, view === "trade" ? 1.0 : 0.0);
       lighting.setInfoViewLighting(view);
+      if (view !== "city") applyNeutralAnalysisLighting();
       arch.applyView(view, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
     }
+    syncLivingCityView();
+  }
+
+  /** Quiet neutral studio sun for whiteout analysis lenses (never tinted by the city atmosphere preset). */
+  function applyNeutralAnalysisLighting() {
+    lighting.sunLight.color.setHex(0xfff1d6);
+    lighting.fillLight.color.setHex(0x7aa4d6);
+    lighting.setBloomStrength(0.0);
+    if (!machineEraState.active) setTerrainEraUniforms(0, 0, 0, 0);
+    syncSunPositionForTarget();
+    syncFogDistance();
+  }
+
+  /** Living-city VFX visibility, cloud shadows & cinematic lens follow the active InfoView (hidden in whiteout lenses!). */
+  function cityCloudStrength(): number {
+    if (!livingCityOn || galleryMode) return 0;
+    const base = atmospherePalette(atmospherePreset).cloudShadow;
+    return machineEraState.active ? base * 0.5 : base;
+  }
+
+  function syncLivingCityView() {
+    const isCity = state.view === "city";
+    const showCityPost = (isCity || state.splitCompare) && !galleryMode;
+    const isAct1CitySky = (isCity || state.splitCompare) && !machineEraState.active && !galleryMode;
+    living.setEnabled(livingCityOn && !galleryMode);
+    living.setView(state.view, state.splitCompare);
+    living.setSplitHalfVisible(true);
+    harborShips.setVisible((isCity || state.splitCompare) && !galleryMode);
+    agentChars.setVisible((state.showAgentPawns ?? true) && !machineEraState.active && !galleryMode);
+    mats.setCloudShadows?.(!state.splitCompare && !isCity ? 0 : cityCloudStrength());
+    // Photographic CC0 cloud skybox + PMREM IBL in Act I city view (cleanly disabled in whiteout analysis lenses & Act II dynamic twilight!)
+    lighting.setSkyboxPreset(atmospherePreset, isAct1CitySky, (envTex) => {
+      mats.setEnvironmentMap?.(envTex);
+    });
+    if (!isAct1CitySky) {
+      lighting.setSkyboxActive(false);
+    }
+    // Filmic LUT & Tilt-Shift (`cinematicLens`) stay active on full City view AND on the left City half of Split Compare (`vUv.x < uSplitX`),
+    // while strictly bypassed in full whiteout analysis lenses (`trade`/`policies`/`signals`/`awake`)!
+    setPostSplitX(state.splitCompare ? clamp(state.splitRatio ?? 0.5, 0.2, 0.8) : 1.0);
+    lighting.setAtmosphereLut(atmospherePreset, showCityPost, machineEraState.active ? 0.65 : 1.0);
+    lighting.setCinematicLens(cinematicLensOn && showCityPost);
   }
 
   function resize() {
@@ -607,6 +805,8 @@ export function mountObservatoryScene(
     const bh = Math.max(1, Math.floor(h * 0.5));
     lighting.bloomPass.resolution.set(bw, bh);
     lighting.bloomPass.setSize(bw, bh);
+    overlaysDirty = true;
+    aqueductVisDirty = true;
   }
 
   const ro = new ResizeObserver(() => resize());
@@ -623,7 +823,8 @@ export function mountObservatoryScene(
 
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    const pawnPositions = arch.getAgentPawnPositions();
+    const charPositions = agentChars.getPawnPositions();
+    const pawnPositions = charPositions.size > 0 ? charPositions : arch.getAgentPawnPositions();
 
     const agentBySeat = new Map(frame.agents.map((a, idx) => [a.seat, { agent: a, idx }] as const));
     interface Candidate {
@@ -864,12 +1065,13 @@ export function mountObservatoryScene(
       undefined,
       true,
     );
+    const berthLabelPos = arch.getHarborBerthAnchor();
     tryAdd(
       "harbor",
       "harbor",
-      graph.harborPos.x,
+      berthLabelPos.x,
       6.5,
-      graph.harborPos.z,
+      berthLabelPos.z,
       "Harbor",
       `${frame.castle.openTraders} traders`,
       "#4f7396",
@@ -998,16 +1200,18 @@ export function mountObservatoryScene(
   function applyMachineEraLighting() {
     if (state.view !== "city" && !state.splitCompare) return;
     if (!machineEraState.active) {
+      // Act I: Studio atmosphere preset (`golden_hour` default | `mediterranean` | `cyber_dusk`) — base `_day*` palette is preset-driven.
+      const pal = atmospherePalette(atmospherePreset);
       lighting.sunLight.color.copy(_daySunCol);
-      lighting.sunLight.intensity = 3.15;
+      lighting.sunLight.intensity = pal.sunIntensity;
       lighting.fillLight.color.copy(_dayFillCol);
-      lighting.fillLight.intensity = 0.42;
-      renderer.toneMappingExposure = 1.00;
-      lighting.setBloomStrength(0.0);
+      lighting.fillLight.intensity = pal.fillIntensity;
+      renderer.toneMappingExposure = pal.exposure;
+      lighting.setBloomStrength(pal.bloom);
       if (scene.fog && "color" in scene.fog) {
         (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol);
         if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = 0.00030;
+          (scene.fog as { density: number }).density = pal.fogDensity;
         }
       }
       if (skyUniforms) {
@@ -1015,16 +1219,18 @@ export function mountObservatoryScene(
         skyUniforms.uHorizonColor?.value.copy(_dayHorizon);
         skyUniforms.uSunColor?.value.copy(_daySunHalo);
       }
+      lighting.skyUniforms.uGroundColor.value.setHex(pal.skyGround);
       terrainHorizonHazeUniform?.value.copy(_dayHorizon);
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky);
         sceneHemiLight.groundColor.copy(_dayHemiGround);
-        sceneHemiLight.intensity = 0.56;
+        sceneHemiLight.intensity = pal.hemiIntensity;
       }
       machineCartSpeedMult = 1.0;
       machineAnimSpeedMult = 1.0;
-      setTerrainEraUniforms(0, 0, 0, 0);
+      setTerrainEraUniforms(pal.terrainWarmth, pal.terrainNight, 0, 0);
       syncSunPositionForTarget();
+      syncFogDistance();
       return;
     }
     const p = clamp(machineEraState.progress, 0, 1);
@@ -1145,7 +1351,88 @@ export function mountObservatoryScene(
       machineAnimSpeedMult = clamp(1.10 + 0.35 * p + 0.45 * multT + gainBoost * 0.30, 1.05, 2.05);
     }
     syncSunPositionForTarget();
+    syncFogDistance();
   }
+
+  /** Copies the Studio atmosphere preset into the shared `_day*` base palette (Act I look + Act II blend origin). */
+  function applyAtmospherePaletteBase() {
+    const pal = atmospherePalette(atmospherePreset);
+    _daySunCol.setHex(pal.sunColor);
+    _dayFillCol.setHex(pal.fillColor);
+    _dayFogCol.setHex(pal.fogColor);
+    _dayZenith.setHex(pal.zenith);
+    _dayHorizon.setHex(pal.horizon);
+    _daySunHalo.setHex(pal.sunHalo);
+    _dayHemiSky.setHex(pal.hemiSky);
+    _dayHemiGround.setHex(pal.hemiGround);
+    mats.setAtmosphere?.(atmospherePreset);
+    living.setAtmosphere(atmospherePreset);
+  }
+
+  function applyAtmospherePreset(preset: AtmospherePreset) {
+    atmospherePreset = preset === "mediterranean" || preset === "cyber_dusk" ? preset : "golden_hour";
+    applyAtmospherePaletteBase();
+    if (state.view === "city" || state.splitCompare) {
+      lighting.setInfoViewLighting("city");
+      applyMachineEraLighting();
+    }
+    syncLivingCityView();
+    lastSunElevKey = -1;
+    syncSunPositionForTarget();
+    shadowDirty = true;
+    if (state.view !== "city" && !state.splitCompare) {
+      // Restore whiteout analysis lighting cleanly (never tinted by the preset).
+      lighting.setInfoViewLighting(state.view);
+      applyNeutralAnalysisLighting();
+    }
+  }
+
+  function applyRenderDistance(preset: RenderDistancePreset) {
+    renderDistancePreset = preset === "near" || preset === "balanced" || preset === "ultra" ? preset : "far";
+    renderDistMult = renderDistanceMultiplier(renderDistancePreset);
+    arch.setRenderDistanceMultiplier(renderDistMult);
+    living.setDrawDistanceMultiplier(renderDistMult);
+    // Camera far plane (sky dome radius 3200 ALWAYS stays strictly inside!) + aerial-perspective haze + shadow frustum coverage.
+    const nextFar = clamp(4800 * renderDistMult, 4200, 9600);
+    if (Math.abs(camera.far - nextFar) > 1) {
+      camera.far = nextFar;
+      camera.updateProjectionMatrix();
+    }
+    fogDistScale = Math.pow(renderDistMult, -0.8);
+    syncFogDistance();
+    shadowCoverageScale = clamp(Math.sqrt(renderDistMult), 0.8, 1.6);
+    lighting.setShadowCoverage(shadowCoverageScale);
+    lastShadowDist = -1;
+    cameraDirty = true;
+    shadowDirty = true;
+    aqueductVisDirty = true;
+  }
+
+  function setLivingCityEnabled(enabled: boolean) {
+    livingCityOn = enabled;
+    syncLivingCityView();
+  }
+
+  function setCinematicLens(enabled: boolean) {
+    cinematicLensOn = enabled;
+    syncLivingCityView();
+  }
+
+  function getRenderSettings(): ObservatoryRenderSettings {
+    return {
+      renderDistance: renderDistancePreset,
+      renderDistanceMultiplier: renderDistMult,
+      atmospherePreset,
+      cinematicLens: cinematicLensOn,
+      livingCity: livingCityOn,
+      cameraFar: camera.far,
+      fogDensity: (scene.fog as { density?: number } | null)?.density ?? 0,
+    };
+  }
+
+  applyAtmospherePaletteBase();
+  applyRenderDistance(renderDistancePreset);
+  syncLivingCityView();
 
   function setMachineEraVisual(visual: MachineEraVisualState) {
     const wasActive = machineEraState.active;
@@ -1158,7 +1445,10 @@ export function mountObservatoryScene(
     };
     arch.setMachineEraVisual(machineEraState);
     motion.setMachineEraVisual(machineEraState);
+    living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());
+    harborShips.setMachineEraVisual(machineEraState);
     applyMachineEraLighting();
+    syncLivingCityView();
     // Cleanly clear any stale hover/selection ring when entering Act II so no district outline lingers!
     if (machineEraState.active && !wasActive) {
       motion.setHoveredHex(null, null);
@@ -1183,27 +1473,49 @@ export function mountObservatoryScene(
     }
     if (state.splitCompare) {
       // Zero-Alloc Pixel-Locked Single-WebGL Split View: City (Left) vs Active Info-View (Right)!
-      // Uses shader uniforms (`uWhiteout` + `uTradeFlatten` + `uDisableShadows`) with ZERO lighting/shader state churn!
+      // Renders both halves into `composer.readBuffer` so Filmic LUT + Tilt-Shift (`cinematicLens`) run cleanly on `vUv.x < uSplitX`
+      // while the Right whiteout analysis half stays 100% crisp and ungraded!
       const rightView: InfoView = state.view === "city" ? "policies" : state.view;
       renderer.getSize(_splitSize);
       const w = Math.max(1, Math.floor(_splitSize.x));
       const h = Math.max(1, Math.floor(_splitSize.y));
       const ratio = clamp(state.splitRatio ?? 0.5, 0.2, 0.8);
-      const splitX = Math.max(1, Math.min(w - 1, Math.round(w * ratio)));
+      const rt = lighting.composer.readBuffer;
+      const useSplitComposer = Boolean(rt && (lighting.isLutEnabled() || lighting.isCinematicLensEnabled()));
 
-      renderer.setScissorTest(true);
+      const targetW = useSplitComposer ? rt.width : w;
+      const targetH = useSplitComposer ? rt.height : h;
+      const splitPx = Math.max(1, Math.min(targetW - 1, Math.round(targetW * ratio)));
+      const exactSplitU = splitPx / targetW;
+      setPostSplitX(exactSplitU);
+
       renderer.autoClear = true;
 
-      // Left half: Sunlit City (shadows ON, live traffic ON!)
+      // Left half: Sunlit City (shadows ON, live traffic ON, photographic skybox ON!)
       applyShadowSuppression(false);
       motion.setAnalysisTrafficHidden(false);
       mats.setSplitViewUniforms?.(0.0, 0.0, 0.0);
       lighting.setInfoViewLighting("city");
+      if (!machineEraState.active) applyMachineEraLighting();
+      const cityExposure = renderer.toneMappingExposure;
+      lighting.setSkyboxActive(!machineEraState.active && !galleryMode);
+      syncFogDistance();
+      mats.setCloudShadows?.(cityCloudStrength());
+      living.setSplitHalfVisible(true);
+      harborShips.setVisible(!galleryMode);
       arch.setSplitOverlayHalf?.("city");
       motion.setOverlayVisible(false);
-      camera.setViewOffset(w, h, 0, 0, splitX, h);
-      renderer.setViewport(0, 0, splitX, h);
-      renderer.setScissor(0, 0, splitX, h);
+      camera.setViewOffset(targetW, targetH, 0, 0, splitPx, targetH);
+      if (useSplitComposer) {
+        rt.scissorTest = true;
+        rt.viewport.set(0, 0, splitPx, targetH);
+        rt.scissor.set(0, 0, splitPx, targetH);
+        renderer.setRenderTarget(rt);
+      } else {
+        renderer.setScissorTest(true);
+        renderer.setViewport(0, 0, splitPx, targetH);
+        renderer.setScissor(0, 0, splitPx, targetH);
+      }
       renderer.info.reset();
       renderer.render(scene, camera);
       const leftCalls = renderer.info.render.calls;
@@ -1217,11 +1529,23 @@ export function mountObservatoryScene(
       );
       mats.setSplitViewUniforms?.(1.0, rightView === "trade" ? 1.0 : 0.0, rightView === "trade" ? 1.0 : 0.0);
       lighting.setInfoViewLighting(rightView);
+      if (!machineEraState.active) lighting.sunLight.color.setHex(0xfff1d6);
+      lighting.setSkyboxActive(false);
+      syncFogDistance();
+      mats.setCloudShadows?.(0);
+      living.setSplitHalfVisible(false);
+      harborShips.setVisible(false);
       arch.setSplitOverlayHalf?.(rightView);
       motion.setOverlayVisible(true);
-      camera.setViewOffset(w, h, splitX, 0, w - splitX, h);
-      renderer.setViewport(splitX, 0, w - splitX, h);
-      renderer.setScissor(splitX, 0, w - splitX, h);
+      camera.setViewOffset(targetW, targetH, splitPx, 0, targetW - splitPx, targetH);
+      if (useSplitComposer) {
+        rt.viewport.set(splitPx, 0, targetW - splitPx, targetH);
+        rt.scissor.set(splitPx, 0, targetW - splitPx, targetH);
+        renderer.setRenderTarget(rt);
+      } else {
+        renderer.setViewport(splitPx, 0, targetW - splitPx, targetH);
+        renderer.setScissor(splitPx, 0, targetW - splitPx, targetH);
+      }
       renderer.info.reset();
       renderer.render(scene, camera);
       const rightCalls = renderer.info.render.calls;
@@ -1229,17 +1553,46 @@ export function mountObservatoryScene(
 
       applyShadowSuppression(false);
       camera.clearViewOffset();
-      renderer.setViewport(0, 0, w, h);
-      renderer.setScissorTest(false);
-      // Report HONEST total left + right draws & triangles!
-      lastSceneDrawCalls = leftCalls + rightCalls;
-      lastSceneTriangles = leftTris + rightTris;
+
+      let postCalls = 0;
+      let postTris = 0;
+      if (useSplitComposer) {
+        rt.scissorTest = false;
+        rt.viewport.set(0, 0, targetW, targetH);
+        rt.scissor.set(0, 0, targetW, targetH);
+        renderer.setRenderTarget(null);
+        renderer.setViewport(0, 0, w, h);
+        renderer.setScissorTest(false);
+        // Run composer post passes (`lutPass` + `lensPass` masked strictly to `vUv.x < exactSplitU` + `outputPass`) WITHOUT re-rendering the scene!
+        renderer.toneMappingExposure = cityExposure;
+        const prevRenderEnabled = composerRenderPass ? composerRenderPass.enabled : true;
+        const prevBloomEnabled = lighting.bloomPass.enabled;
+        if (composerRenderPass) composerRenderPass.enabled = false;
+        lighting.bloomPass.enabled = false;
+        const prevAutoReset = renderer.info.autoReset;
+        renderer.info.autoReset = false;
+        renderer.info.reset();
+        lighting.composer.render();
+        postCalls = renderer.info.render.calls;
+        postTris = renderer.info.render.triangles;
+        renderer.info.autoReset = prevAutoReset;
+        if (composerRenderPass) composerRenderPass.enabled = prevRenderEnabled;
+        lighting.bloomPass.enabled = prevBloomEnabled;
+      } else {
+        renderer.setViewport(0, 0, w, h);
+        renderer.setScissorTest(false);
+      }
+      // Report HONEST total left + right + post draws & triangles!
+      lastSceneDrawCalls = leftCalls + rightCalls + postCalls;
+      lastSceneTriangles = leftTris + rightTris + postTris;
     } else {
+      setPostSplitX(1.0);
       applyShadowSuppression(state.view === "trade");
       motion.setAnalysisTrafficHidden(
         (state.view === "signals" || state.view === "policies") && !(state.showTrafficInAnalysis ?? false),
       );
       motion.setOverlayVisible(true);
+      syncFogDistance();
       // Accumulate real draw calls & triangles across ALL EffectComposer passes (RenderPass + Bloom + OutputPass) instead of only the final quad (Opus P2!)
       const prevAutoReset = renderer.info.autoReset;
       renderer.info.autoReset = false;
@@ -1256,9 +1609,12 @@ export function mountObservatoryScene(
   }
 
   function liveAqueductVisibility() {
+    if (!aqueductVisDirty && cachedAqueductVis) return cachedAqueductVis;
     const vw = canvas.clientWidth || window.innerWidth || 1440;
     const vh = canvas.clientHeight || window.innerHeight || 900;
-    return arch.getAqueductVisibility(camera, vw, vh);
+    cachedAqueductVis = arch.getAqueductVisibility(camera, vw, vh);
+    aqueductVisDirty = false;
+    return cachedAqueductVis;
   }
 
   function currentTelemetry(): ObservatoryTelemetry {
@@ -1329,25 +1685,41 @@ export function mountObservatoryScene(
       clampTarget();
     }
 
-    // Critically damped smooth camera interpolation
-    const smooth = 1 - Math.exp(-10.5 * dt);
-    target.lerp(desiredTarget, smooth);
-    yaw += (desiredYaw - yaw) * smooth;
-    pitch += (desiredPitch - pitch) * smooth;
-    dist += (desiredDist - dist) * smooth;
-    syncCameraFromSpherical();
+    // Critically damped smooth camera interpolation (skip all camera/LOD updates once settled -> zero idle churn!)
+    const targetErrSq = target.distanceToSquared(desiredTarget);
+    const yawErr = Math.abs(desiredYaw - yaw);
+    const pitchErr = Math.abs(desiredPitch - pitch);
+    const distErr = Math.abs(desiredDist - dist);
+    const cameraMoving =
+      cameraDirty || keys.size > 0 || targetErrSq > 1e-6 || yawErr > 1e-4 || pitchErr > 1e-4 || distErr > 1e-3;
+    if (cameraMoving) {
+      const smooth = 1 - Math.exp(-11.5 * dt);
+      if (targetErrSq <= 1e-4) target.copy(desiredTarget);
+      else target.lerp(desiredTarget, smooth);
+      if (yawErr <= 2e-4) yaw = desiredYaw;
+      else yaw += (desiredYaw - yaw) * smooth;
+      if (pitchErr <= 2e-4) pitch = desiredPitch;
+      else pitch += (desiredPitch - pitch) * smooth;
+      if (distErr <= 2e-3) dist = desiredDist;
+      else dist += (desiredDist - dist) * smooth;
+      syncCameraFromSpherical();
+    }
 
-    // Unified Play/Pause semantics (P0-4): freeze water, buildings, barges, carts, riders & walkers together when PAUSED!
+    // Unified Play/Pause semantics (P0-4): freeze water, buildings, barges, ships, characters, carts, riders & walkers together when PAUSED!
+    const animSec = elapsedSec * machineAnimSpeedMult;
     if (state.playing) {
-      const animSec = elapsedSec * machineAnimSpeedMult;
       mats.updateMaterials(animSec);
       arch.animate(animSec);
+      living.animate(animSec);
+      lighting.updateSkyDrift(animSec);
     }
+    harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+    agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
     motion.animate(dt, state.playing, state.speed * machineCartSpeedMult);
 
     renderFrame();
 
-    // Throttled floating labels & overhead speech bubbles (~15Hz) & telemetry (~4Hz)
+    // Dirty-gated floating labels & speech bubbles (30Hz silky glide while moving, 0Hz when settled!) + telemetry (~4Hz)
     fpsAccum += dt;
     fpsFrames++;
     if (fpsAccum >= 0.4) {
@@ -1355,8 +1727,9 @@ export function mountObservatoryScene(
       fpsAccum = 0;
       fpsFrames = 0;
     }
-    if (ts - lastLabelEmit > 66) {
+    if (overlaysDirty && ts - lastLabelEmit > 32) {
       lastLabelEmit = ts;
+      overlaysDirty = false;
       emitProjectedLabels();
       emitSpeechBubbles();
     }
@@ -1380,17 +1753,37 @@ export function mountObservatoryScene(
       void prefetchResearchDay(nextFrame.sourceId, nextFrame.day + 1);
     }
 
-    // Cache coherent Master Grid across days of the same run (instant day-scrubbing + continuous persistent carts!)
+    // Cache coherent Master Grid across days AND across run switches (Game Cache L3 -> instant run switches!)
     if (!graph || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
       const seats = nextFrame.agents.map((a) => a.seat);
-      graph = buildCityRoadGraph(seats, seedOf(nextFrame.runName || nextFrame.sourceId));
+      const graphKey = `${nextFrame.runName || nextFrame.sourceId}|${nextFrame.agentCount}`;
+      graph = getOrBuildCachedCityGraph(graphKey, seats, seedOf(nextFrame.runName || nextFrame.sourceId));
     }
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
     arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
+    arch.setRouteContext({
+      selectedSeat: state.selectedSeat,
+      cartFilter: state.cartFilter ?? "all",
+      signalFilter: state.signalFilter ?? "all",
+    });
     const rebuiltStructure = arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
     arch.setSelectedBuilding(state.selectedBuilding ?? null);
     motion.setHoveredHex(null, null);
-    motion.rebuild(graph, nextFrame, state);
+    motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
+    // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
+    if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
+      living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
+    }
+    harborShips.setFrame(
+      nextFrame,
+      arch.getHarborBerthAnchor(),
+      graph.bridges.map((b) => b.z),
+    );
+    harborShips.setMachineEraVisual(machineEraState);
+    if (machineEraState.active) {
+      living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());
+    }
+    agentChars.sync(nextFrame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     applyVisualView(state.view);
     applyMachineEraLighting();
     if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
@@ -1418,6 +1811,8 @@ export function mountObservatoryScene(
       currentFps = 0;
       lastTs = performance.now();
     }
+    aqueductVisDirty = true;
+    overlaysDirty = false;
     emitProjectedLabels();
     emitSpeechBubbles();
     lastBuildMs = Math.round((performance.now() - buildT0) * 10) / 10;
@@ -1436,6 +1831,7 @@ export function mountObservatoryScene(
     }
     if (prev.showAgentPawns !== state.showAgentPawns) {
       arch.setShowAgentPawns(state.showAgentPawns ?? true);
+      syncLivingCityView();
     }
     if (prev.showTrafficInAnalysis !== state.showTrafficInAnalysis) {
       motion.setAnalysisTrafficHidden(
@@ -1447,6 +1843,20 @@ export function mountObservatoryScene(
     const producerChanged = prev.tradeProducerGood !== state.tradeProducerGood;
     if (producerChanged) {
       arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
+    }
+    // Studio & Settings: Render Distance / Atmosphere / Cinematic Lens / Living City (all optional, backward compatible).
+    if (state.renderDistance !== undefined && state.renderDistance !== renderDistancePreset) {
+      applyRenderDistance(state.renderDistance);
+    }
+    const atmosphereChanged = state.atmospherePreset !== undefined && state.atmospherePreset !== atmospherePreset;
+    const lensChanged = state.cinematicLens !== undefined && state.cinematicLens !== cinematicLensOn;
+    const livingChanged = state.livingCity !== undefined && state.livingCity !== livingCityOn;
+    if (lensChanged) cinematicLensOn = Boolean(state.cinematicLens);
+    if (livingChanged) livingCityOn = Boolean(state.livingCity);
+    if (atmosphereChanged) {
+      applyAtmospherePreset(state.atmospherePreset!);
+    } else if (lensChanged || livingChanged) {
+      syncLivingCityView();
     }
     const needsFullVisualRebuild =
       prev.view !== state.view ||
@@ -1464,9 +1874,17 @@ export function mountObservatoryScene(
       applyVisualView(state.view);
       applyMachineEraLighting();
     } else if (needsOverlayOnly) {
-      // P0-2: Fast `<0.5ms` overlay-only refresh (NEVER triggers `arch.applyView` or `prepareSplitOverlay`!)
+      // Fast `<1ms` overlay + route-house-tint refresh (recolors Origin/Destination/Hub houses without geometry rebuild!)
       const activeOverlayView: InfoView = state.splitCompare && state.view === "city" ? "policies" : state.view;
+      arch.setRouteContext({
+        selectedSeat: state.selectedSeat,
+        cartFilter: state.cartFilter ?? "all",
+        signalFilter: state.signalFilter ?? "all",
+      });
       motion.updateOverlay(state, activeOverlayView);
+    }
+    if (prev.selectedSeat !== state.selectedSeat && frame) {
+      agentChars.sync(frame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     }
     if (state.cinema || prev.view !== state.view) {
       motion.setHoveredHex(null, null);
@@ -1478,6 +1896,7 @@ export function mountObservatoryScene(
       prev.view !== state.view ||
       prev.selectedSeat !== state.selectedSeat
     ) {
+      overlaysDirty = false;
       emitProjectedLabels();
       emitSpeechBubbles();
     }
@@ -1542,6 +1961,27 @@ export function mountObservatoryScene(
   }
 
   // Register window.__ERIDU_PROTO__ synchronously before returning so index.tsx can hook setState!
+  // Public Studio setters keep `state` in sync and echo a patch so the HUD Settings panel reflects the live value.
+  function publicSetRenderDistance(preset: RenderDistancePreset) {
+    state = { ...state, renderDistance: preset };
+    applyRenderDistance(preset);
+    callbacks.onStatePatch?.({ renderDistance: renderDistancePreset });
+  }
+  function publicSetAtmospherePreset(preset: AtmospherePreset) {
+    state = { ...state, atmospherePreset: preset };
+    applyAtmospherePreset(preset);
+    callbacks.onStatePatch?.({ atmospherePreset });
+  }
+  function publicSetCinematicLens(enabled: boolean) {
+    state = { ...state, cinematicLens: enabled };
+    setCinematicLens(enabled);
+    callbacks.onStatePatch?.({ cinematicLens: enabled });
+  }
+  function publicSetLivingCity(enabled: boolean) {
+    state = { ...state, livingCity: enabled };
+    setLivingCityEnabled(enabled);
+    callbacks.onStatePatch?.({ livingCity: enabled });
+  }
   const protoApi = {
     setState: (patch: Partial<ObservatoryState>) => {
       updateState({ ...state, ...patch });
@@ -1556,6 +1996,7 @@ export function mountObservatoryScene(
     setPausedRender,
     captureDataUrl,
     getActiveCarts: () => motion.getActiveCarts(),
+    getActiveWalkers: () => motion.getActiveWalkers(),
     getCompletedCartTrips: () => motion.getCompletedCartTrips(),
     pickBuildingAt,
     getSampleBuildingScreenPos,
@@ -1569,10 +2010,27 @@ export function mountObservatoryScene(
       aqueductVisibility: liveAqueductVisibility(),
       ...arch.getDebugVisibility(),
       cameraAltitude: Math.round(camera.position.y * 10) / 10,
+      maxPolarAngle: MAX_POLAR_ANGLE,
+      lutEnabled: lighting.isLutEnabled(),
+      loadedSkyboxes: lighting.getLoadedSkyboxes(),
+      activeShips: harborShips.getActiveShipCount(),
+      dockedShips: harborShips.getDockedShipCount(),
       drawCalls: lastSceneDrawCalls,
       triangles: lastSceneTriangles,
+      triStats: arch.getTriangleStats(),
+      gpuRenderer: (() => {
+        const gl = renderer.getContext();
+        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+        return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "unknown";
+      })(),
     }),
     setMachineEraVisual,
+    setRenderDistance: (preset: RenderDistancePreset) => publicSetRenderDistance(preset),
+    setAtmospherePreset: (preset: AtmospherePreset) => publicSetAtmospherePreset(preset),
+    setCinematicLens: (enabled: boolean) => publicSetCinematicLens(enabled),
+    setLivingCityEnabled: (enabled: boolean) => publicSetLivingCity(enabled),
+    getRenderSettings,
+    getLivingCityStats: () => ({ ...living.getStats() }) as Record<string, unknown>,
   };
   window.__ERIDU_PROTO__ = protoApi;
 
@@ -1597,6 +2055,9 @@ export function mountObservatoryScene(
     galleryGeoToDispose?.dispose();
     arch.dispose();
     motion.dispose();
+    living.dispose();
+    harborShips.dispose();
+    agentChars.dispose();
     disposeAssetRegistry(assets);
     lighting.dispose();
     mats.dispose();
@@ -1615,6 +2076,12 @@ export function mountObservatoryScene(
     getRisingLotDebug: () => arch.getRisingLotDebug(),
     captureDataUrl,
     captureSnapshotPng,
+    setRenderDistance: publicSetRenderDistance,
+    setAtmospherePreset: publicSetAtmospherePreset,
+    setCinematicLens: publicSetCinematicLens,
+    setLivingCityEnabled: publicSetLivingCity,
+    getRenderSettings,
+    getLivingCityStats: () => living.getStats(),
     dispose,
   };
 }

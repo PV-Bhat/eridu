@@ -1,0 +1,1479 @@
+/**
+ * ERiDU MMO Civilization Viewer — Volume-Scaled, Day-Scrubbable Network Visualizers
+ *
+ * Powers three live network screens synced to the bottom Day scrubber:
+ *   1. Messages / Connections Network (Circle | Parallel Columns | Parallel Rows)
+ *   2. Policies Network (Inter-Agent Circle View | Single-Agent Policy Inspector)
+ *   3. Trade Network (Circle | Parallel Origin→Destination Columns + Castle & Harbor nodes)
+ *
+ * Design rules (Cyber-Sumer × Liquid Glass):
+ *   - ZERO line animation. Chords are rock-steady; only opacity/width ease on focus.
+ *   - Stroke width AND opacity encode volume (msgs / qty / firings) on a sqrt (or log for
+ *     very wide ranges) curve: 1.1px @ min → 9.5px @ peak corridor, 0.22 → 0.90 opacity.
+ *     Only high-volume arteries get a soft halo.
+ *   - Hierarchical cubic chords pulled toward the centre (tension 0.42–0.55); A→B and B→A
+ *     bow to opposite sides so reciprocal corridors never overlap.
+ *   - Proportional tapered chevron tips + a luminous dot at 78% on focused / major chords.
+ *   - Hover / click an agent or a chord → connected corridors rise to full luminosity with
+ *     floating volume callouts, the rest recede to 0.07.
+ */
+
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { COMMODITY_HEX, type AgentDistrictData, type PolicyRecord, type ResearchDayFrame } from "./types";
+import {
+  MannequinAvatarSvg,
+  agentSeatNumber,
+  buildAgentIdentityMap,
+  type AgentColorIdentity,
+} from "./avatar-mannequin";
+
+export type NetworkMode = "messages" | "policies" | "trade";
+export type NetworkLayout = "circle" | "columns" | "rows";
+export type TradeScheme = "endpoints" | "commodity";
+
+type PlateSide = "below" | "above" | "left" | "right";
+
+interface GraphNode {
+  id: string;
+  label: string;
+  sublabel: string;
+  x: number;
+  y: number;
+  kind: "agent" | "castle" | "harbor";
+  agent?: AgentDistrictData;
+  identity?: AgentColorIdentity;
+  roleBadge?: "origin" | "destination" | "both" | "none";
+  degree: number;
+  plate: PlateSide;
+}
+
+interface GraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  /** Volume: message count, cart qty, or policy links + firings. Drives width & opacity. */
+  weight: number;
+  color: string;
+  label: string;
+  detail: string;
+  /** Human volume callout, e.g. "142 grain", "18 msgs", "24 firings". */
+  volumeLabel: string;
+  dashed?: boolean;
+  kind?: string;
+}
+
+interface LayoutHeader {
+  x: number;
+  y: number;
+  title: string;
+  sub: string;
+}
+
+interface Pt {
+  x: number;
+  y: number;
+}
+
+/* Cyber-Sumer mineral palette for graph semantics (harmonized with carved-clay seal — zero neon green) */
+const CS = {
+  gold: "#e2b466",
+  goldBright: "#f2cc85",
+  terracotta: "#df6e45",
+  jade: "#2e8b7d", // muted mineral teal (semantic Net Exporter / Import data swatch only)
+  lapis: "#38bdf8",
+  lapisDeep: "#3b82f6",
+  violet: "#a78bfa",
+  danger: "#f87171",
+  slate: "#7a6d60",
+} as const;
+
+const ROLE_COLORS = {
+  origin: CS.jade,
+  destination: CS.terracotta,
+  both: CS.gold,
+  none: CS.slate,
+} as const;
+
+const POLICY_KIND_COLORS: Record<string, string> = {
+  import: CS.jade,
+  action: CS.terracotta,
+  order: CS.gold,
+  market: CS.violet,
+  signal: CS.lapis,
+};
+
+/* Volume → stroke mapping */
+const W_MIN = 1.1;
+const W_MAX = 9.5;
+const O_MIN = 0.22;
+const O_MAX = 0.9;
+const DIM_OPACITY = 0.07;
+const HALO_T = 0.6;
+const MAX_BADGES = 14;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function hexToCss(hex: number | undefined, fallback = "#0ea5e9"): string {
+  if (hex === undefined || !Number.isFinite(hex)) return fallback;
+  return `#${Math.max(0, Math.min(0xffffff, Math.round(hex))).toString(16).padStart(6, "0")}`;
+}
+
+function fmtCompact(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (abs >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
+  return String(Math.round(v));
+}
+
+function humanizeName(s: string): string {
+  return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase()).trim();
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${fmtCompact(n)} ${n === 1 ? one : many}`;
+}
+
+interface VolumeScale {
+  min: number;
+  max: number;
+  /** Normalised 0..1 position of a volume on the perceptual curve. */
+  t: (v: number) => number;
+  /** Inverse: volume at a normalised position (for legends). */
+  valueAt: (t: number) => number;
+}
+
+/** sqrt curve by default; log when the dynamic range is extreme (e.g. trade qty 1 → 5,000). */
+function makeVolumeScale(values: readonly number[]): VolumeScale {
+  if (values.length === 0) {
+    return { min: 0, max: 0, t: () => 0, valueAt: () => 0 };
+  }
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  min = Math.max(0, min);
+  const useLog = max / Math.max(1e-6, min) > 60;
+  const f = (v: number) => (useLog ? Math.log1p(Math.max(0, v)) : Math.sqrt(Math.max(0, v)));
+  const fInv = (u: number) => (useLog ? Math.expm1(u) : u * u);
+  const lo = f(min);
+  const hi = f(max);
+  const span = hi - lo;
+  return {
+    min,
+    max,
+    t: (v) => (span < 1e-9 ? (max <= 1 ? 0 : 0.55) : clamp((f(v) - lo) / span, 0, 1)),
+    valueAt: (t) => (span < 1e-9 ? max : fInv(lo + clamp(t, 0, 1) * span)),
+  };
+}
+
+const widthAt = (t: number) => W_MIN + t * (W_MAX - W_MIN);
+const opacityAt = (t: number) => O_MIN + t * (O_MAX - O_MIN);
+
+function cubicAt(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
+  const mt = 1 - t;
+  const a = mt * mt * mt;
+  const b = 3 * mt * mt * t;
+  const c = 3 * mt * t * t;
+  const d = t * t * t;
+  return {
+    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+  };
+}
+
+function norm(x: number, y: number, fx = 1, fy = 0): Pt {
+  const l = Math.hypot(x, y);
+  return l < 1e-6 ? { x: fx, y: fy } : { x: x / l, y: y / l };
+}
+
+const f1 = (v: number) => v.toFixed(1);
+
+interface ChordGeom {
+  d: string;
+  tip: string;
+  start: Pt;
+  end: Pt;
+  mid: Pt;
+  dot: Pt;
+}
+
+interface ChordOpts {
+  layout: NetworkLayout;
+  pad: number;
+  w: number;
+  /** +1 / -1 when a reciprocal edge exists (opposite sides), 0 otherwise. */
+  sideSign: number;
+  center: Pt;
+  ringR: number;
+  W: number;
+  H: number;
+}
+
+/** Hierarchical cubic chord with asymmetric reciprocal offset and a proportional tapered tip. */
+function chordGeometry(a: Pt, b: Pt, o: ChordOpts): ChordGeom {
+  const { w, pad, sideSign } = o;
+  const off = sideSign !== 0 ? (2.6 + w * 0.55) * sideSign : 0;
+  let s: Pt;
+  let e: Pt;
+  let c1: Pt;
+  let c2: Pt;
+
+  if (o.layout === "circle") {
+    const u = norm(b.x - a.x, b.y - a.y);
+    const n = { x: -u.y, y: u.x };
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const tension = 0.42 + 0.13 * clamp(dist / (2 * o.ringR), 0, 1);
+    const bow = sideSign !== 0 ? 10 + w * 0.9 : 0;
+    c1 = { x: a.x + (o.center.x - a.x) * tension + n.x * bow, y: a.y + (o.center.y - a.y) * tension + n.y * bow };
+    c2 = { x: b.x + (o.center.x - b.x) * tension + n.x * bow, y: b.y + (o.center.y - b.y) * tension + n.y * bow };
+    const da = norm(c1.x - a.x, c1.y - a.y, u.x, u.y);
+    const db = norm(c2.x - b.x, c2.y - b.y, -u.x, -u.y);
+    s = { x: a.x + da.x * pad + n.x * off, y: a.y + da.y * pad + n.y * off };
+    e = { x: b.x + db.x * pad + n.x * off, y: b.y + db.y * pad + n.y * off };
+  } else if (o.layout === "columns") {
+    if (Math.abs(a.x - b.x) < 2) {
+      const side = a.x < o.W * 0.5 ? 1 : -1; // bulge inward (plates sit outward)
+      const bulge = 34 + Math.abs(b.y - a.y) * 0.22 + w;
+      s = { x: a.x + side * pad, y: a.y + off };
+      e = { x: b.x + side * pad, y: b.y + off };
+      c1 = { x: s.x + side * bulge, y: s.y };
+      c2 = { x: e.x + side * bulge, y: e.y };
+    } else {
+      const dir = Math.sign(b.x - a.x) || 1;
+      s = { x: a.x + dir * pad, y: a.y + off };
+      e = { x: b.x - dir * pad, y: b.y + off };
+      const k = (e.x - s.x) * 0.5;
+      c1 = { x: s.x + k, y: s.y };
+      c2 = { x: e.x - k, y: e.y };
+    }
+  } else {
+    if (Math.abs(a.y - b.y) < 2) {
+      const side = a.y < o.H * 0.5 ? 1 : -1; // bulge toward the middle band
+      const bulge = 34 + Math.abs(b.x - a.x) * 0.18 + w;
+      s = { x: a.x + off, y: a.y + side * pad };
+      e = { x: b.x + off, y: b.y + side * pad };
+      c1 = { x: s.x, y: s.y + side * bulge };
+      c2 = { x: e.x, y: e.y + side * bulge };
+    } else {
+      const dir = Math.sign(b.y - a.y) || 1;
+      s = { x: a.x + off, y: a.y + dir * pad };
+      e = { x: b.x + off, y: b.y - dir * pad };
+      const k = (e.y - s.y) * 0.5;
+      c1 = { x: s.x, y: s.y + k };
+      c2 = { x: e.x, y: e.y - k };
+    }
+  }
+
+  // Proportional tapered chevron tip, oriented along the end tangent
+  const tan = norm(e.x - c2.x, e.y - c2.y, 1, 0);
+  const perp = { x: -tan.y, y: tan.x };
+  const tipLen = 4.4 + w * 1.05;
+  const hw = 1.8 + w * 0.62;
+  const shaftEnd = { x: e.x - tan.x * tipLen * 0.62, y: e.y - tan.y * tipLen * 0.62 };
+  const base = { x: e.x - tan.x * tipLen, y: e.y - tan.y * tipLen };
+  const notch = { x: e.x - tan.x * tipLen * 0.74, y: e.y - tan.y * tipLen * 0.74 };
+  const tip =
+    `M ${f1(e.x)} ${f1(e.y)} L ${f1(base.x + perp.x * hw)} ${f1(base.y + perp.y * hw)} ` +
+    `L ${f1(notch.x)} ${f1(notch.y)} L ${f1(base.x - perp.x * hw)} ${f1(base.y - perp.y * hw)} Z`;
+
+  return {
+    d: `M ${f1(s.x)} ${f1(s.y)} C ${f1(c1.x)} ${f1(c1.y)}, ${f1(c2.x)} ${f1(c2.y)}, ${f1(shaftEnd.x)} ${f1(shaftEnd.y)}`,
+    tip,
+    start: s,
+    end: shaftEnd,
+    mid: cubicAt(s, c1, c2, shaftEnd, 0.5),
+    dot: cubicAt(s, c1, c2, shaftEnd, 0.78),
+  };
+}
+
+/** Order `list` by the volume-weighted mean index of its neighbours in `anchor` (crossing reduction). */
+function barycenterSort<T extends { id: string }>(
+  list: T[],
+  anchorIndex: Map<string, number>,
+  links: readonly GraphEdge[],
+): T[] {
+  const score = new Map<string, number>();
+  list.forEach((n, i) => {
+    let num = 0;
+    let den = 0;
+    for (const e of links) {
+      const other = e.from === n.id ? e.to : e.to === n.id ? e.from : null;
+      if (other === null) continue;
+      const idx = anchorIndex.get(other);
+      if (idx === undefined) continue;
+      num += idx * e.weight;
+      den += e.weight;
+    }
+    score.set(n.id, den > 0 ? num / den : 1e6 + i);
+  });
+  return [...list].sort((p, q) => (score.get(p.id) ?? 0) - (score.get(q.id) ?? 0));
+}
+
+export interface NetworkCanvasProps {
+  frame: ResearchDayFrame;
+  mode: NetworkMode;
+  selectedSeat: string | null;
+  cartFilter: "all" | "policy" | "hand";
+  onCartFilter: (f: "all" | "policy" | "hand") => void;
+  onSelectSeat: (seat: string | null) => void;
+  onOpenPlayerCard: (seat: string, openChats?: boolean) => void;
+  onFocusIn3D: (seat: string) => void;
+}
+
+export function NetworkCanvas({
+  frame,
+  mode,
+  selectedSeat,
+  cartFilter,
+  onCartFilter,
+  onSelectSeat,
+  onOpenPlayerCard,
+  onFocusIn3D,
+}: NetworkCanvasProps) {
+  const [layout, setLayout] = useState<NetworkLayout>("circle");
+  const [msgScope, setMsgScope] = useState<"today" | "uptoday">("uptoday");
+  const [policySubMode, setPolicySubMode] = useState<"circle" | "single">("circle");
+  const [tradeScheme, setTradeScheme] = useState<TradeScheme>("endpoints");
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [pinnedEdgeId, setPinnedEdgeId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [expandedPolicyId, setExpandedPolicyId] = useState<string | null>(null);
+  /** % of strongest corridors to draw (null = auto: dense graphs start on "Top Corridors"). */
+  const [densityPct, setDensityPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    setPinnedEdgeId(null);
+    setHoveredEdgeId(null);
+    setHoveredNodeId(null);
+  }, [mode, layout]);
+
+  const identities = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
+  const agentBySeat = useMemo(() => new Map(frame.agents.map((a) => [a.seat, a] as const)), [frame.agents]);
+
+  const nameOf = (seat: string): string => {
+    if (seat === "castle") return "Castle";
+    if (seat === "harbor") return "Harbor";
+    return identities.get(seat)?.nickname ?? seat;
+  };
+
+  const canonicalOf = (seat: string): string => {
+    if (seat === "castle") return "Castle";
+    if (seat === "harbor") return "Harbor";
+    const a = agentBySeat.get(seat);
+    return a?.displayName ?? `Agent-${agentSeatNumber(seat, 0)}`;
+  };
+
+  const nameWithCanonical = (seat: string): string => {
+    const nick = nameOf(seat);
+    const canon = canonicalOf(seat);
+    return canon && canon !== nick ? `${nick} (${canon})` : nick;
+  };
+
+  // Build live edges for current Day & mode (updates immediately when the Day slider moves)
+  const { edges, roleByNode, includeCastle, includeHarbor } = useMemo(() => {
+    const outEdges: GraphEdge[] = [];
+    const outSet = new Set<string>();
+    const inSet = new Set<string>();
+    let hasCastle = false;
+    let hasHarbor = false;
+
+    const markEndpoints = (u: string, v: string) => {
+      if (u === v) return;
+      outSet.add(u);
+      inSet.add(v);
+      if (u === "castle" || v === "castle") hasCastle = true;
+      if (u === "harbor" || v === "harbor") hasHarbor = true;
+    };
+
+    if (mode === "messages") {
+      const pairMap = new Map<string, { from: string; to: string; count: number; latestDay: number; latestText: string; byPolicy: boolean }>();
+      for (const m of frame.messages ?? []) {
+        if (m.day > frame.day) continue;
+        if (msgScope === "today" && m.day !== frame.day) continue;
+        const recipients = m.broadcast
+          ? frame.agents.map((a) => a.seat).filter((s) => s !== m.from).slice(0, 8)
+          : m.to;
+        for (const target of recipients) {
+          if (!target || target === m.from) continue;
+          const k = `${m.from}->${target}`;
+          const prev = pairMap.get(k);
+          if (prev) {
+            prev.count += 1;
+            if (m.day >= prev.latestDay) {
+              prev.latestDay = m.day;
+              prev.latestText = m.text;
+              prev.byPolicy = m.byPolicy;
+            }
+          } else {
+            pairMap.set(k, { from: m.from, to: target, count: 1, latestDay: m.day, latestText: m.text, byPolicy: m.byPolicy });
+          }
+        }
+      }
+      for (const [k, v] of pairMap.entries()) {
+        markEndpoints(v.from, v.to);
+        const col = v.byPolicy ? CS.lapis : (identities.get(v.from)?.baseHex ?? CS.lapisDeep);
+        outEdges.push({
+          id: `msg:${k}`,
+          from: v.from,
+          to: v.to,
+          weight: v.count,
+          color: col,
+          label: `${nameWithCanonical(v.from)} → ${nameWithCanonical(v.to)}`,
+          detail: `Day ${v.latestDay}: "${v.latestText.slice(0, 110)}${v.latestText.length > 110 ? "…" : ""}"`,
+          volumeLabel: plural(v.count, "msg"),
+          dashed: v.byPolicy,
+          kind: v.byPolicy ? "policy-msg" : "direct",
+        });
+      }
+    } else if (mode === "policies") {
+      const pairMap = new Map<string, { from: string; to: string; links: number; firings: number; kinds: Set<string>; broken: boolean; active: boolean; labels: string[] }>();
+      const pushLink = (from: string, to: string, kind: string, label: string, active: boolean, broken = false, firings = 0) => {
+        if (!from || !to || from === to) return;
+        const k = `${from}->${to}|${kind}`;
+        const prev = pairMap.get(k);
+        if (prev) {
+          prev.links += 1;
+          prev.firings += firings;
+          prev.kinds.add(kind);
+          if (active) prev.active = true;
+          if (broken) prev.broken = true;
+          if (prev.labels.length < 3 && !prev.labels.includes(label)) prev.labels.push(label);
+        } else {
+          pairMap.set(k, { from, to, links: 1, firings, kinds: new Set([kind]), broken, active, labels: [label] });
+        }
+      };
+
+      // 1. Signal & library import edges
+      for (const se of frame.signalEdges) {
+        const k = se.kind ?? "signal";
+        pushLink(se.fromSeat, se.toSeat, k, se.signals.slice(0, 2).join(", ") || k, se.activeToday, se.broken);
+      }
+
+      // 2. Policy cross-agent actions (give / deliver / tell …) — firings today add volume
+      for (const a of frame.agents) {
+        for (const p of a.policies) {
+          for (const act of p.actions) {
+            if (act.targetSeat && act.targetSeat !== a.seat) {
+              pushLink(
+                a.seat,
+                act.targetSeat,
+                "action",
+                `${humanizeName(p.name)}: ${act.verb}`,
+                act.executedToday || p.firedToday > 0,
+                false,
+                Math.max(0, p.firedToday),
+              );
+            }
+          }
+        }
+      }
+
+      for (const [k, v] of pairMap.entries()) {
+        markEndpoints(v.from, v.to);
+        const primaryKind = [...v.kinds][0] ?? "signal";
+        const col = v.broken ? CS.danger : (POLICY_KIND_COLORS[primaryKind] ?? CS.lapis);
+        outEdges.push({
+          id: `pol:${k}`,
+          from: v.from,
+          to: v.to,
+          weight: v.links + v.firings,
+          color: col,
+          label: `${nameWithCanonical(v.from)} → ${nameWithCanonical(v.to)} · ${primaryKind}`,
+          detail: v.labels.join(" · ") || `${v.links} active link(s)`,
+          volumeLabel: v.firings > 0 ? plural(v.firings, "firing") : plural(v.links, "link"),
+          dashed: !v.active,
+          kind: primaryKind,
+        });
+      }
+    } else {
+      // Trade mode
+      const pairMap = new Map<string, { from: string; to: string; qty: number; trips: number; primaryGood: string; maxGoodQty: number; policyTrips: number; goods: Set<string> }>();
+      for (const c of frame.carts) {
+        if (cartFilter === "policy" && c.by !== "policy") continue;
+        if (cartFilter === "hand" && c.by !== "hand") continue;
+        if (c.fromSeat === c.toSeat) continue;
+        const k = `${c.fromSeat}->${c.toSeat}`;
+        const prev = pairMap.get(k);
+        if (prev) {
+          prev.qty += c.qty;
+          prev.trips += 1;
+          prev.goods.add(c.good);
+          if (c.by === "policy") prev.policyTrips += 1;
+          if (c.qty > prev.maxGoodQty) {
+            prev.maxGoodQty = c.qty;
+            prev.primaryGood = c.good;
+          }
+        } else {
+          pairMap.set(k, {
+            from: c.fromSeat,
+            to: c.toSeat,
+            qty: c.qty,
+            trips: 1,
+            primaryGood: c.good,
+            maxGoodQty: c.qty,
+            policyTrips: c.by === "policy" ? 1 : 0,
+            goods: new Set([c.good]),
+          });
+        }
+      }
+      for (const [k, v] of pairMap.entries()) {
+        markEndpoints(v.from, v.to);
+        const col =
+          tradeScheme === "commodity"
+            ? hexToCss(COMMODITY_HEX[v.primaryGood.toLowerCase()], CS.gold)
+            : CS.jade;
+        const unit = v.goods.size === 1 ? v.primaryGood.toLowerCase() : "goods";
+        outEdges.push({
+          id: `trd:${k}`,
+          from: v.from,
+          to: v.to,
+          weight: v.qty,
+          color: col,
+          label: `${nameWithCanonical(v.from)} → ${nameWithCanonical(v.to)}`,
+          detail: `${fmtCompact(v.qty)} ${v.goods.size > 1 ? `goods (mostly ${v.primaryGood})` : v.primaryGood} transferred today · ${v.trips} transfer${v.trips > 1 ? "s" : ""}${v.policyTrips > 0 ? ` · ${v.policyTrips} auto` : ""}`,
+          volumeLabel: `${fmtCompact(v.qty)} ${unit}`,
+          kind: v.primaryGood,
+        });
+      }
+    }
+
+    const roles = new Map<string, "origin" | "destination" | "both" | "none">();
+    const allIds = new Set<string>([...frame.agents.map((a) => a.seat), "castle", "harbor"]);
+    for (const id of allIds) {
+      const o = outSet.has(id);
+      const d = inSet.has(id);
+      roles.set(id, o && d ? "both" : o ? "origin" : d ? "destination" : "none");
+    }
+
+    // Keep the 90 strongest corridors so N=20..100 stays crisp and fast
+    outEdges.sort((a, b) => b.weight - a.weight);
+    return {
+      edges: outEdges.slice(0, 90),
+      roleByNode: roles,
+      includeCastle: hasCastle,
+      includeHarbor: hasHarbor,
+    };
+  }, [frame, mode, msgScope, cartFilter, tradeScheme, identities]);
+
+  const W = 1080;
+  const H = 568;
+  const activeLayout: NetworkLayout = mode === "policies" ? "circle" : layout;
+
+  // Node positions + per-layout geometry metadata
+  const { nodes, nodeR, headers, ring } = useMemo(() => {
+    const deg = new Map<string, number>();
+    const outV = new Map<string, number>();
+    const inV = new Map<string, number>();
+    for (const e of edges) {
+      deg.set(e.from, (deg.get(e.from) ?? 0) + 1);
+      deg.set(e.to, (deg.get(e.to) ?? 0) + 1);
+      outV.set(e.from, (outV.get(e.from) ?? 0) + e.weight);
+      inV.set(e.to, (inV.get(e.to) ?? 0) + e.weight);
+    }
+
+    // Cap rendered agents to 36 (prioritising connected + selected) so every headshot stays legible
+    let agentsToDraw = [...frame.agents];
+    if (agentsToDraw.length > 36) {
+      agentsToDraw.sort((a, b) => {
+        const sa = (a.seat === selectedSeat ? 10000 : 0) + (deg.get(a.seat) ?? 0) * 10 + a.policyCount;
+        const sb = (b.seat === selectedSeat ? 10000 : 0) + (deg.get(b.seat) ?? 0) * 10 + b.policyCount;
+        return sb - sa;
+      });
+      agentsToDraw = agentsToDraw.slice(0, 36).sort((a, b) => a.index - b.index);
+    }
+
+    type RawNode = Omit<GraphNode, "x" | "y" | "plate">;
+    const rawList: RawNode[] = agentsToDraw.map((a) => {
+      const id = identities.get(a.seat);
+      return {
+        id: a.seat,
+        label: id?.nickname ?? a.displayName,
+        sublabel: `#${agentSeatNumber(a.seat, a.index)}`,
+        kind: "agent",
+        agent: a,
+        identity: id,
+        roleBadge: roleByNode.get(a.seat) ?? "none",
+        degree: deg.get(a.seat) ?? 0,
+      };
+    });
+    if (includeCastle) {
+      rawList.push({ id: "castle", label: "Castle", sublabel: `L${frame.castle.level}`, kind: "castle", roleBadge: roleByNode.get("castle") ?? "none", degree: deg.get("castle") ?? 0 });
+    }
+    if (includeHarbor) {
+      rawList.push({ id: "harbor", label: "Harbor", sublabel: "Port", kind: "harbor", roleBadge: roleByNode.get("harbor") ?? "none", degree: deg.get("harbor") ?? 0 });
+    }
+
+    const total = Math.max(1, rawList.length);
+    const unitShort = mode === "messages" ? "msgs" : mode === "trade" ? "units" : "links";
+
+    if (activeLayout === "circle") {
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      const rx = 368;
+      const ry = 202;
+      const r = total > 24 ? 15 : total > 14 ? 18 : 21;
+      return {
+        nodes: rawList.map<GraphNode>((n, i) => {
+          const theta = -Math.PI * 0.5 + (i / total) * Math.PI * 2;
+          const cosT = Math.cos(theta);
+          const sinT = Math.sin(theta);
+          const plate: PlateSide =
+            cosT > 0.55 ? "right" : cosT < -0.55 ? "left" : sinT < 0 ? "above" : "below";
+          return { ...n, x: cx + cosT * rx, y: cy + sinT * ry, plate };
+        }),
+        nodeR: r,
+        headers: [] as LayoutHeader[],
+        ring: { cx, cy, rx, ry },
+      };
+    }
+
+    // Parallel layouts: split into A (net senders / origins) and B (net receivers / destinations)
+    let groupA: RawNode[] = [];
+    let groupB: RawNode[] = [];
+    if (mode === "trade" && activeLayout === "columns") {
+      for (const n of rawList) {
+        if (n.kind === "castle" || n.kind === "harbor" || n.roleBadge === "destination") groupB.push(n);
+        else if (n.roleBadge === "origin") groupA.push(n);
+        else if (n.roleBadge === "both") {
+          const net = (outV.get(n.id) ?? 0) - (inV.get(n.id) ?? 0);
+          (net >= 0 ? groupA : groupB).push(n);
+        } else if (groupA.length <= groupB.length) groupA.push(n);
+        else groupB.push(n);
+      }
+    } else {
+      const byNet = [...rawList].sort(
+        (p, q) => ((outV.get(q.id) ?? 0) - (inV.get(q.id) ?? 0)) - ((outV.get(p.id) ?? 0) - (inV.get(p.id) ?? 0)),
+      );
+      const half = Math.ceil(byNet.length / 2);
+      groupA = byNet.slice(0, half);
+      groupB = byNet.slice(half);
+    }
+    // Two-pass barycentric ordering keeps S-curves short and crossings low
+    groupA.sort((p, q) => (outV.get(q.id) ?? 0) - (outV.get(p.id) ?? 0));
+    groupB = barycenterSort(groupB, new Map(groupA.map((n, i) => [n.id, i] as const)), edges);
+    groupA = barycenterSort(groupA, new Map(groupB.map((n, i) => [n.id, i] as const)), edges);
+
+    const sumOut = groupA.reduce((acc, n) => acc + (outV.get(n.id) ?? 0), 0);
+    const sumIn = groupB.reduce((acc, n) => acc + (inV.get(n.id) ?? 0), 0);
+    const titleA = mode === "trade" ? "ORIGINS · EXPORTERS" : "NET SENDERS";
+    const titleB = mode === "trade" ? "DESTINATIONS · IMPORTERS" : "NET RECEIVERS";
+    const subA = `${groupA.length} nodes · ${fmtCompact(sumOut)} ${unitShort} out`;
+    const subB = `${groupB.length} nodes · ${fmtCompact(sumIn)} ${unitShort} in`;
+    const per = Math.max(1, groupA.length, groupB.length);
+
+    if (activeLayout === "columns") {
+      const top = 94;
+      const bottom = H - 36;
+      const spacing = per > 1 ? (bottom - top) / (per - 1) : 0;
+      const r = per > 1 ? clamp(spacing * 0.3, 11, 20) : 20;
+      const xA = 264;
+      const xB = W - 264;
+      const place = (arr: RawNode[], x: number, plate: PlateSide): GraphNode[] => {
+        const offset = ((per - arr.length) * spacing) / 2;
+        return arr.map((n, i) => ({ ...n, x, y: per > 1 ? top + offset + i * spacing : (top + bottom) / 2, plate }));
+      };
+      return {
+        nodes: [...place(groupA, xA, "left"), ...place(groupB, xB, "right")],
+        nodeR: r,
+        headers: [
+          { x: xA, y: 30, title: titleA, sub: subA },
+          { x: xB, y: 30, title: titleB, sub: subB },
+        ],
+        ring: null,
+      };
+    }
+
+    // Parallel Rows
+    const left = 96;
+    const right = W - 96;
+    const spacing = per > 1 ? (right - left) / (per - 1) : 0;
+    const r = per > 1 ? clamp(spacing * 0.26, 12, 20) : 20;
+    const yA = 122;
+    const yB = H - 116;
+    const placeRow = (arr: RawNode[], y: number, plate: PlateSide): GraphNode[] => {
+      const offset = ((per - arr.length) * spacing) / 2;
+      return arr.map((n, i) => ({ ...n, x: per > 1 ? left + offset + i * spacing : W / 2, y, plate }));
+    };
+    return {
+      nodes: [...placeRow(groupA, yA, "above"), ...placeRow(groupB, yB, "below")],
+      nodeR: r,
+      headers: [
+        { x: W / 2, y: 22, title: titleA, sub: subA },
+        { x: W / 2, y: H - 40, title: titleB, sub: subB },
+      ],
+      ring: null,
+    };
+  }, [frame, edges, activeLayout, mode, identities, roleByNode, includeCastle, includeHarbor, selectedSeat]);
+
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n] as const)), [nodes]);
+
+  /** Every corridor whose endpoints are on screen (volume scale is computed here so density changes never rescale). */
+  const drawableEdges = useMemo(
+    () => edges.filter((e) => nodeById.has(e.from) && nodeById.has(e.to)),
+    [edges, nodeById],
+  );
+  const volScale = useMemo(() => makeVolumeScale(drawableEdges.map((e) => e.weight)), [drawableEdges]);
+
+  const effectiveDensity = densityPct ?? (drawableEdges.length > 36 ? 45 : 100);
+  const visibleEdges = useMemo(() => {
+    const keep = Math.max(1, Math.ceil((drawableEdges.length * effectiveDensity) / 100));
+    return drawableEdges.filter(
+      (e, i) =>
+        i < keep ||
+        (selectedSeat !== null && (e.from === selectedSeat || e.to === selectedSeat)) ||
+        e.id === pinnedEdgeId,
+    );
+  }, [drawableEdges, effectiveDensity, selectedSeat, pinnedEdgeId]);
+
+  /** Per-node traffic (in / out volume) for the hub rings. */
+  const traffic = useMemo(() => {
+    const map = new Map<string, { out: number; in: number }>();
+    for (const e of drawableEdges) {
+      const a = map.get(e.from) ?? { out: 0, in: 0 };
+      a.out += e.weight;
+      map.set(e.from, a);
+      const b = map.get(e.to) ?? { out: 0, in: 0 };
+      b.in += e.weight;
+      map.set(e.to, b);
+    }
+    let max = 0;
+    for (const v of map.values()) max = Math.max(max, v.out + v.in);
+    return { map, max };
+  }, [drawableEdges]);
+
+  const focusNode = hoveredNodeId ?? selectedSeat;
+  const activeEdgeId = hoveredEdgeId ?? pinnedEdgeId;
+  const activeEdge = activeEdgeId ? visibleEdges.find((e) => e.id === activeEdgeId) ?? null : null;
+
+  const focusedAgent = useMemo(
+    () => (selectedSeat ? frame.agents.find((a) => a.seat === selectedSeat) ?? null : frame.agents[0] ?? null),
+    [frame.agents, selectedSeat],
+  );
+
+  // Single-Agent Policy Inspector view inside the Policies Network screen
+  if (mode === "policies" && policySubMode === "single" && focusedAgent) {
+    const id = identities.get(focusedAgent.seat);
+    const activePolicies = focusedAgent.policies;
+    const inboundPeers = new Set<string>();
+    const outboundPeers = new Set<string>();
+    for (const p of activePolicies) {
+      for (const s of p.inwardSignals) if (s.ownerSeat !== focusedAgent.seat) inboundPeers.add(s.ownerSeat);
+      for (const a of p.actions) if (a.targetSeat && a.targetSeat !== focusedAgent.seat) outboundPeers.add(a.targetSeat);
+    }
+
+    return (
+      <div class="eridu-net-shell">
+        <div class="eridu-net-toolbar">
+          <div class="eridu-seg">
+            <button type="button" class="eridu-seg-btn" onClick={() => setPolicySubMode("circle")}>
+              Circle Interactions
+            </button>
+            <button type="button" class="eridu-seg-btn is-active" onClick={() => setPolicySubMode("single")}>
+              Single Agent Policies
+            </button>
+          </div>
+          <span class="eridu-net-day-pill">
+            Day <b>{frame.day}</b> · {activePolicies.length} policies · <b>{focusedAgent.firingsToday}</b> fired
+          </span>
+        </div>
+
+        {/* Agent selector strip with headshot avatars */}
+        <div class="eridu-net-agent-strip" role="listbox" aria-label="Choose agent to inspect policies">
+          {frame.agents.map((a) => {
+            const aid = identities.get(a.seat);
+            const active = a.seat === focusedAgent.seat;
+            return (
+              <button
+                key={a.seat}
+                type="button"
+                role="option"
+                aria-selected={active}
+                class={`eridu-strip-chip${active ? " is-active" : ""}`}
+                title={`${canonicalOf(a.seat)} (${aid?.nickname ?? a.displayName}) · canonical log ID`}
+                onClick={() => onSelectSeat(a.seat)}
+              >
+                <MannequinAvatarSvg seat={a.seat} index={a.index} specialization={a.specialization} awake={a.awake} variant="avatar" size={28} />
+                <span>{aid?.nickname ?? a.displayName}</span>
+                <small>{a.policyCount}</small>
+              </button>
+            );
+          })}
+        </div>
+
+        <div class="eridu-single-pol-grid">
+          <aside class="eridu-single-pol-summary">
+            <div class="eridu-single-pol-avatar" style={`--agent-accent:${id?.baseHex ?? CS.gold}`}>
+              <MannequinAvatarSvg
+                seat={focusedAgent.seat}
+                index={focusedAgent.index}
+                specialization={focusedAgent.specialization}
+                awake={focusedAgent.awake}
+                variant="card"
+                size={104}
+              />
+            </div>
+            <h3 title={`${canonicalOf(focusedAgent.seat)} (${id?.nickname ?? focusedAgent.displayName}) · canonical log ID`}>
+              {id?.nickname ?? focusedAgent.displayName}
+            </h3>
+            <span class="eridu-canonical-id" title="Canonical agent ID in simulation logs">{canonicalOf(focusedAgent.seat)}</span>
+            <p class="eridu-muted-sub">#{agentSeatNumber(focusedAgent.seat, focusedAgent.index)} · {focusedAgent.rankTitle || focusedAgent.archetype || focusedAgent.specialization}</p>
+            <div class="eridu-mini-kpis">
+              <div><small>Policies</small><b>{focusedAgent.policyCount}</b></div>
+              <div><small>Fired</small><b>{focusedAgent.firingsToday}</b></div>
+              <div><small>Refused</small><b>{focusedAgent.refusalsToday}</b></div>
+            </div>
+            {(inboundPeers.size > 0 || outboundPeers.size > 0) && (
+              <div class="eridu-ego-links">
+                {inboundPeers.size > 0 && (
+                  <div>
+                    <span class="eridu-ego-lbl origin">Reads From</span>
+                    <div class="eridu-ego-chips">
+                      {[...inboundPeers].map((s) => (
+                        <button key={s} type="button" class="eridu-ego-btn" onClick={() => onSelectSeat(s)}>
+                          {nameOf(s)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {outboundPeers.size > 0 && (
+                  <div>
+                    <span class="eridu-ego-lbl dest">Acts Toward</span>
+                    <div class="eridu-ego-chips">
+                      {[...outboundPeers].map((s) => (
+                        <button key={s} type="button" class="eridu-ego-btn" onClick={() => { if (s !== "castle" && s !== "harbor") onSelectSeat(s); }}>
+                          {nameOf(s)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            <div class="eridu-single-pol-actions">
+              <button type="button" class="eridu-pill-btn primary" onClick={() => onOpenPlayerCard(focusedAgent.seat, false)}>
+                Open Player Card
+              </button>
+              <button type="button" class="eridu-pill-btn" onClick={() => onFocusIn3D(focusedAgent.seat)}>
+                Locate in 3D
+              </button>
+            </div>
+          </aside>
+
+          <div class="eridu-single-pol-list">
+            {activePolicies.length === 0 ? (
+              <div class="eridu-empty-state">
+                <b>No compiled policies yet on Day {frame.day}</b>
+                <p>Scrub the bottom Day slider forward to see policies appear as {id?.nickname} automates their district.</p>
+              </div>
+            ) : (
+              activePolicies.map((p: PolicyRecord) => {
+                const isOpen = expandedPolicyId === p.id;
+                return (
+                  <article key={p.id} class={`eridu-pol-card st-${p.outcomeToday}${p.firedToday > 0 ? " is-fired" : ""}`}>
+                    <header class="eridu-pol-card-head">
+                      <span class="eridu-pol-num">#{p.orderIndex + 1}</span>
+                      <b>{humanizeName(p.name)}</b>
+                      <div class="eridu-pol-badges">
+                        {p.firedToday > 0 && <span class="badge-run">Ran ×{p.firedToday}</span>}
+                        {p.refusedToday > 0 && <span class="badge-ref">Refused ×{p.refusedToday}</span>}
+                        {p.firedToday === 0 && p.refusedToday === 0 && (
+                          <span class="badge-idle">{p.paused ? "Paused" : "Idle"}</span>
+                        )}
+                      </div>
+                    </header>
+                    <p class="eridu-pol-summary">
+                      {p.actions.length > 0
+                        ? p.actions.map((a) => a.summary).join(" · ")
+                        : p.doText || "Automated rule"}
+                    </p>
+                    <div class="eridu-pol-foot">
+                      {p.inwardSignals.length > 0 && (
+                        <span class="eridu-io-pill in">Reads: {p.inwardSignals.map((s) => `${nameOf(s.ownerSeat)}/${s.signalName}`).slice(0, 2).join(", ")}</span>
+                      )}
+                      {p.importRef && <span class="eridu-io-pill imp">Import: {p.importRef}</span>}
+                      <button type="button" class="eridu-text-btn" onClick={() => setExpandedPolicyId(isOpen ? null : p.id)}>
+                        {isOpen ? "Hide rule" : "Inspect rule"}
+                      </button>
+                    </div>
+                    {isOpen && (
+                      <pre class="eridu-pol-dsl">
+                        {p.whenText ? `when: ${p.whenText}\n` : ""}
+                        {p.doText ? `do:   ${p.doText}` : ""}
+                        {p.elseText ? `\nelse: ${p.elseText}` : ""}
+                      </pre>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------------------------------------------------------------------------
+   * Graph geometry & focus states (pure render-time computation — no animation)
+   * ------------------------------------------------------------------------- */
+  const ringGap = 5.5;
+  const edgeKeys = new Set(visibleEdges.map((e) => `${e.from}->${e.to}`));
+  const center: Pt = ring ? { x: ring.cx, y: ring.cy } : { x: W / 2, y: H / 2 };
+  const ringR = ring ? (ring.rx + ring.ry) / 2 : W / 2;
+
+  const touches = (e: GraphEdge, id: string) => e.from === id || e.to === id;
+  type EdgeState = "hot" | "warm" | "base" | "dim";
+  const stateOf = (e: GraphEdge): EdgeState => {
+    if (activeEdge) {
+      if (e.id === activeEdge.id) return "hot";
+      if (focusNode && touches(e, focusNode)) return "warm";
+      return "dim";
+    }
+    if (focusNode) return touches(e, focusNode) ? "hot" : "dim";
+    return "base";
+  };
+  const stateRank: Record<EdgeState, number> = { dim: 0, base: 1, warm: 2, hot: 3 };
+
+  const nodeRingWidth = (id: string) => {
+    const t = traffic.map.get(id);
+    const tot = t ? t.out + t.in : 0;
+    const tn = traffic.max > 0 ? Math.sqrt(tot / traffic.max) : 0;
+    return { tn, w: tot > 0 ? 1.4 + tn * 4.6 : 1, tot, out: t?.out ?? 0, inn: t?.in ?? 0 };
+  };
+
+  const renderedEdges = visibleEdges
+    .map((e) => {
+      const a = nodeById.get(e.from);
+      const b = nodeById.get(e.to);
+      if (!a || !b) return null;
+      const t = volScale.t(e.weight);
+      const w = widthAt(t);
+      const state = stateOf(e);
+      const reverse = edgeKeys.has(`${e.to}->${e.from}`);
+      const sideSign = reverse ? (e.from < e.to ? 1 : -1) : 0;
+      const pad = nodeR + ringGap + nodeRingWidth(b.id).w * 0.5 + 3;
+      const geom = chordGeometry(a, b, {
+        layout: activeLayout,
+        pad,
+        w,
+        sideSign: activeLayout === "circle" ? (reverse ? 1 : 0) : sideSign,
+        center,
+        ringR,
+        W,
+        H,
+      });
+      return { e, a, b, t, w, state, geom };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((p, q) => stateRank[p.state] - stateRank[q.state] || p.e.weight - q.e.weight);
+
+  // Floating volume callouts on lit corridors (greedy de-overlap, clamped safely inside SVG viewport)
+  const badgeCandidates = renderedEdges
+    .filter((r) => r.state === "hot")
+    .sort((p, q) => q.e.weight - p.e.weight)
+    .slice(0, MAX_BADGES * 2);
+  const placedBadges: Array<{ x: number; y: number; w: number; r: (typeof renderedEdges)[number] }> = [];
+  for (const r of badgeCandidates) {
+    if (placedBadges.length >= MAX_BADGES) break;
+    const [num, ...rest] = r.e.volumeLabel.split(" ");
+    const unit = rest.join(" ");
+    const bw = Math.max(38, (num ?? "").length * 6.4 + unit.length * 5.6 + 20);
+    const x = clamp(r.geom.mid.x, bw / 2 + 12, W - bw / 2 - 12);
+    const y = clamp(r.geom.mid.y, 16, H - 16);
+    const clash = placedBadges.some((p) => Math.abs(p.x - x) < (p.w + bw) / 2 + 4 && Math.abs(p.y - y) < 20);
+    if (!clash) placedBadges.push({ x, y, w: bw, r });
+  }
+
+  const neighborOfFocus = new Set<string>();
+  if (focusNode) {
+    for (const e of visibleEdges) {
+      if (e.from === focusNode) neighborOfFocus.add(e.to);
+      if (e.to === focusNode) neighborOfFocus.add(e.from);
+    }
+  }
+
+  const unitWord = mode === "messages" ? "msgs" : mode === "trade" ? "units" : "vol";
+  const densityShown = visibleEdges.length;
+  const densityTotal = drawableEdges.length;
+  const tradeEndpoints = mode === "trade" && tradeScheme === "endpoints";
+  const commodityLegend =
+    mode === "trade" && tradeScheme === "commodity"
+      ? [...new Map(visibleEdges.map((e) => [e.kind ?? "", e.color] as const)).entries()].filter(([k]) => k).slice(0, 6)
+      : [];
+
+  return (
+    <div class="eridu-net-shell">
+      {/* Controls bar */}
+      <div class="eridu-net-toolbar">
+        <div class="eridu-net-toolbar-left">
+          {mode === "policies" ? (
+            <div class="eridu-seg">
+              <button type="button" class="eridu-seg-btn is-active" onClick={() => setPolicySubMode("circle")}>
+                Circle Interactions
+              </button>
+              <button type="button" class="eridu-seg-btn" onClick={() => setPolicySubMode("single")}>
+                Single Agent Policies
+              </button>
+            </div>
+          ) : (
+            <div class="eridu-seg" role="group" aria-label="Network layout">
+              <button type="button" class={`eridu-seg-btn${layout === "circle" ? " is-active" : ""}`} onClick={() => setLayout("circle")}>
+                Circle
+              </button>
+              <button type="button" class={`eridu-seg-btn${layout === "columns" ? " is-active" : ""}`} onClick={() => setLayout("columns")}>
+                Parallel Columns
+              </button>
+              {mode === "messages" && (
+                <button type="button" class={`eridu-seg-btn${layout === "rows" ? " is-active" : ""}`} onClick={() => setLayout("rows")}>
+                  Parallel Rows
+                </button>
+              )}
+            </div>
+          )}
+
+          {mode === "messages" && (
+            <div class="eridu-seg">
+              <button type="button" class={`eridu-seg-btn${msgScope === "today" ? " is-active" : ""}`} onClick={() => setMsgScope("today")}>
+                Day {frame.day} Only
+              </button>
+              <button type="button" class={`eridu-seg-btn${msgScope === "uptoday" ? " is-active" : ""}`} onClick={() => setMsgScope("uptoday")}>
+                Up to Day {frame.day}
+              </button>
+            </div>
+          )}
+
+          {mode === "trade" && (
+            <>
+              <div class="eridu-seg">
+                {(["all", "policy", "hand"] as const).map((f) => (
+                  <button key={f} type="button" class={`eridu-seg-btn${cartFilter === f ? " is-active" : ""}`} onClick={() => onCartFilter(f)}>
+                    {f === "all" ? "Daily Transfers" : f === "policy" ? "Policy" : "Direct"}
+                  </button>
+                ))}
+              </div>
+              <div class="eridu-seg">
+                <button type="button" class={`eridu-seg-btn${tradeScheme === "endpoints" ? " is-active" : ""}`} onClick={() => setTradeScheme("endpoints")}>
+                  Origin / Dest
+                </button>
+                <button type="button" class={`eridu-seg-btn${tradeScheme === "commodity" ? " is-active" : ""}`} onClick={() => setTradeScheme("commodity")}>
+                  By Good
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div class="eridu-net-toolbar-right">
+          {mode === "trade" && (
+            <span
+              class="eridu-net-e2-note"
+              title="Transfers execute directly in the non-spatial E2 engine; graph positions are illustrative"
+            >
+              Illustrative transfer graph · Non-spatial engine (E2)
+            </span>
+          )}
+          {selectedSeat && (
+            <button
+              type="button"
+              class="eridu-pill-btn"
+              title={`Clear focus on ${canonicalOf(selectedSeat)} (${nameOf(selectedSeat)})`}
+              onClick={() => onSelectSeat(null)}
+            >
+              Clear Focus ({nameOf(selectedSeat)} · {canonicalOf(selectedSeat)}) ×
+            </button>
+          )}
+          <span class="eridu-net-day-pill">
+            Day <b>{frame.day}</b> · <b>{densityShown}</b>
+            {densityShown !== densityTotal ? ` of ${densityTotal}` : ""} {mode === "trade" ? "transfers" : "links"}
+          </span>
+        </div>
+      </div>
+
+      {/* Static, volume-scaled SVG graph */}
+      <div class="eridu-net-stage">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          class="eridu-net-svg"
+          role="img"
+          aria-label={`${mode} interaction network for Day ${frame.day}; line thickness shows volume`}
+          onMouseLeave={() => {
+            setHoveredEdgeId(null);
+            setHoveredNodeId(null);
+          }}
+        >
+          <defs>
+            <radialGradient id="eridu-net-clay" cx="40%" cy="35%" r="70%">
+              <stop offset="0%" stop-color="#e9946a" />
+              <stop offset="60%" stop-color="#b9592f" />
+              <stop offset="100%" stop-color="#6e3018" />
+            </radialGradient>
+            <radialGradient id="eridu-net-lapis" cx="40%" cy="35%" r="70%">
+              <stop offset="0%" stop-color="#7cc4ff" />
+              <stop offset="60%" stop-color="#2f6fe6" />
+              <stop offset="100%" stop-color="#173a8a" />
+            </radialGradient>
+          </defs>
+
+          {/* Click-away surface clears a pinned corridor */}
+          <rect x="0" y="0" width={W} height={H} fill="transparent" onClick={() => setPinnedEdgeId(null)} />
+
+          {/* Static guides */}
+          {ring && (
+            <g aria-hidden="true">
+              <ellipse class="eridu-net-guide" cx={ring.cx} cy={ring.cy} rx={ring.rx} ry={ring.ry} stroke-width="1" />
+              <ellipse class="eridu-net-guide" cx={ring.cx} cy={ring.cy} rx={ring.rx * 0.5} ry={ring.ry * 0.5} stroke-width="1" stroke-dasharray="1 7" stroke-linecap="round" />
+              <path
+                class="eridu-col-rule"
+                d={`M ${ring.cx - 26} ${ring.cy + 4} H ${ring.cx - 14} V ${ring.cy} H ${ring.cx - 6} V ${ring.cy - 4} H ${ring.cx + 6} V ${ring.cy} H ${ring.cx + 14} V ${ring.cy + 4} H ${ring.cx + 26}`}
+                opacity="0.35"
+              />
+            </g>
+          )}
+          {headers.map((h) => (
+            <g key={`${h.title}-${h.y}`} aria-hidden="true">
+              <text x={h.x} y={h.y} text-anchor="middle" class="eridu-col-header">{h.title}</text>
+              <path
+                class="eridu-col-rule"
+                d={`M ${h.x - 82} ${h.y + 11} H ${h.x - 16} V ${h.y + 8} H ${h.x - 8} V ${h.y + 5} H ${h.x + 8} V ${h.y + 8} H ${h.x + 16} V ${h.y + 11} H ${h.x + 82}`}
+              />
+              <text x={h.x} y={h.y + 25} text-anchor="middle" class="eridu-col-sub">{h.sub}</text>
+            </g>
+          ))}
+
+          {/* Volume-scaled chords (rock-steady — no dash crawl) */}
+          <g class="eridu-net-edges">
+            {renderedEdges.map(({ e, t, w, state, geom }, i) => {
+              const isHot = state === "hot";
+              const isWarm = state === "warm";
+              const gradId = `eridu-eg-${i}`;
+              const stroke = tradeEndpoints ? `url(#${gradId})` : e.color;
+              const tipFill = tradeEndpoints ? ROLE_COLORS.destination : e.color;
+              const strokeOpacity = isHot ? 0.96 : isWarm ? Math.max(0.55, opacityAt(t)) : opacityAt(t);
+              const drawW = isHot ? w + 0.8 : w;
+              const showHalo = t >= HALO_T || isHot;
+              const showDot = isHot || (state === "base" && t >= HALO_T + 0.05);
+              return (
+                <g
+                  key={e.id}
+                  class={`eridu-net-edge is-${state}`}
+                  style={`opacity:${state === "dim" ? DIM_OPACITY : 1}`}
+                  onMouseEnter={() => setHoveredEdgeId(e.id)}
+                  onMouseLeave={() => setHoveredEdgeId((prev) => (prev === e.id ? null : prev))}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setPinnedEdgeId((prev) => (prev === e.id ? null : e.id));
+                  }}
+                >
+                  {tradeEndpoints && (
+                    <defs>
+                      <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={geom.start.x} y1={geom.start.y} x2={geom.end.x} y2={geom.end.y}>
+                        <stop offset="0%" stop-color={ROLE_COLORS.origin} />
+                        <stop offset="100%" stop-color={ROLE_COLORS.destination} />
+                      </linearGradient>
+                    </defs>
+                  )}
+                  {showHalo && (
+                    <path
+                      class="e-halo"
+                      d={geom.d}
+                      fill="none"
+                      stroke={stroke}
+                      stroke-linecap="round"
+                      style={`stroke-width:${(drawW + 6 + t * 6).toFixed(2)}px;stroke-opacity:${isHot ? 0.2 : 0.1}`}
+                    />
+                  )}
+                  <path
+                    class="e-main"
+                    d={geom.d}
+                    fill="none"
+                    stroke={stroke}
+                    stroke-linecap="round"
+                    stroke-dasharray={e.dashed ? `${(3 + w * 1.2).toFixed(1)} ${(3 + w * 0.9).toFixed(1)}` : undefined}
+                    style={`stroke-width:${drawW.toFixed(2)}px;stroke-opacity:${strokeOpacity.toFixed(3)}`}
+                  />
+                  <path class="e-tip" d={geom.tip} fill={tipFill} style={`fill-opacity:${Math.min(1, strokeOpacity + 0.08).toFixed(3)}`} />
+                  {showDot && (
+                    <circle class="e-dot" cx={geom.dot.x} cy={geom.dot.y} r={(1.7 + w * 0.3).toFixed(2)} fill={isHot ? CS.goldBright : tipFill} />
+                  )}
+                  <path class="e-hit" d={geom.d} style={`stroke-width:${Math.max(11, w + 8)}px`}>
+                    <title>{`${e.label} — ${e.volumeLabel}`}</title>
+                  </path>
+                </g>
+              );
+            })}
+          </g>
+
+          {/* Agent headshot & landmark nodes with traffic-volume rings */}
+          <g class="eridu-net-nodes">
+            {nodes.map((n) => {
+              const isSel = selectedSeat === n.id;
+              const isFocus = focusNode === n.id;
+              const dimmed =
+                focusNode !== null
+                  ? !isFocus && !neighborOfFocus.has(n.id)
+                  : activeEdge !== null && n.id !== activeEdge.from && n.id !== activeEdge.to;
+              const tr = nodeRingWidth(n.id);
+              const ringRad = nodeR + ringGap;
+              const C = 2 * Math.PI * ringRad;
+              const outLen = tr.tot > 0 ? (tr.out / tr.tot) * C : 0;
+              const inLen = tr.tot > 0 ? (tr.inn / tr.tot) * C : 0;
+              const outer = ringRad + tr.w / 2;
+              const volStr = tr.tot > 0 ? fmtCompact(tr.tot) : "";
+              const pw = Math.max(52, n.label.length * 6.0 + (volStr ? volStr.length * 5.4 + 9 : 0) + 16);
+              const ph = 18;
+              const gap = 5;
+              let px = -pw / 2;
+              let py = outer + gap;
+              if (n.plate === "above") py = -(outer + gap + ph);
+              else if (n.plate === "left") { px = -(outer + gap + pw); py = -ph / 2; }
+              else if (n.plate === "right") { px = outer + gap; py = -ph / 2; }
+              const textX = px + (volStr ? 9 : pw / 2);
+              const anchor = volStr ? "start" : "middle";
+              const showRole = (mode === "trade" || mode === "policies") && n.roleBadge && n.roleBadge !== "none";
+              return (
+                <g
+                  key={n.id}
+                  transform={`translate(${n.x.toFixed(1)}, ${n.y.toFixed(1)})`}
+                  class={`eridu-net-node${isSel ? " is-selected" : ""}${isFocus ? " is-focus" : ""}${dimmed ? " is-dim" : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${n.kind === "agent" ? `${canonicalOf(n.id)} (${n.label})` : n.label}${volStr ? `, ${volStr} ${unitWord} traffic` : ""}`}
+                  aria-pressed={isSel}
+                  onMouseEnter={() => setHoveredNodeId(n.id)}
+                  onMouseLeave={() => setHoveredNodeId((prev) => (prev === n.id ? null : prev))}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setPinnedEdgeId(null);
+                    if (n.kind === "agent") onSelectSeat(isSel ? null : n.id);
+                  }}
+                  onDblClick={() => {
+                    if (n.kind === "agent") onOpenPlayerCard(n.id, false);
+                  }}
+                  onKeyDown={(ev: KeyboardEvent) => {
+                    if ((ev.key === "Enter" || ev.key === " ") && n.kind === "agent") {
+                      ev.preventDefault();
+                      onSelectSeat(isSel ? null : n.id);
+                    }
+                  }}
+                >
+                  {isSel && <circle class="nn-sel-halo" r={outer + 5} />}
+                  <title>
+                    {n.kind === "agent"
+                      ? `${canonicalOf(n.id)} (${n.label}) · canonical log ID${volStr ? ` · ${volStr} ${unitWord}` : ""}`
+                      : `${n.label}${volStr ? ` · ${volStr} ${unitWord}` : ""}`}
+                  </title>
+                  {tr.tn > 0.66 && (
+                    <circle r={outer + 3.5} fill="none" stroke={CS.gold} stroke-opacity={0.28} stroke-width={1} />
+                  )}
+                  {/* Traffic ring: gold arc = outbound share, lapis arc = inbound share; thickness = total volume */}
+                  <circle class="nn-ring-bg" r={ringRad} style={`stroke-width:${tr.w.toFixed(2)}px`} />
+                  {outLen > 0.5 && (
+                    <circle
+                      r={ringRad}
+                      fill="none"
+                      stroke={CS.gold}
+                      stroke-width={tr.w}
+                      stroke-opacity={0.92}
+                      stroke-dasharray={`${outLen.toFixed(2)} ${C.toFixed(2)}`}
+                      transform="rotate(-90)"
+                    />
+                  )}
+                  {inLen > 0.5 && (
+                    <circle
+                      r={ringRad}
+                      fill="none"
+                      stroke={CS.lapis}
+                      stroke-width={tr.w}
+                      stroke-opacity={0.92}
+                      stroke-dasharray={`${inLen.toFixed(2)} ${C.toFixed(2)}`}
+                      stroke-dashoffset={(-outLen).toFixed(2)}
+                      transform="rotate(-90)"
+                    />
+                  )}
+                  <circle class="nn-core" r={nodeR + 1.5} />
+                  {n.kind === "agent" && n.agent ? (
+                    <g transform={`translate(${-nodeR}, ${-nodeR})`}>
+                      <MannequinAvatarSvg
+                        seat={n.agent.seat}
+                        index={n.agent.index}
+                        specialization={n.agent.specialization}
+                        awake={n.agent.awake}
+                        variant="avatar"
+                        size={nodeR * 2}
+                      />
+                    </g>
+                  ) : (
+                    <g>
+                      <circle r={nodeR} fill={n.kind === "castle" ? "url(#eridu-net-clay)" : "url(#eridu-net-lapis)"} />
+                      <circle r={nodeR - 3} fill="none" stroke="rgba(255,236,200,0.35)" stroke-width="1" />
+                      <text x="0" y={nodeR * 0.32} text-anchor="middle" font-size={nodeR * 0.9} fill="#fff7e6">
+                        {n.kind === "castle" ? "🏰" : "⚓"}
+                      </text>
+                    </g>
+                  )}
+                  {showRole && (
+                    <circle
+                      cx={(nodeR + 1) * 0.72}
+                      cy={-(nodeR + 1) * 0.72}
+                      r={4}
+                      fill={ROLE_COLORS[n.roleBadge ?? "none"]}
+                      style="stroke: var(--cs-bg-1, #101117); stroke-width: 1.5px"
+                    />
+                  )}
+                  {/* Glass nameplate with traffic volume */}
+                  <rect class="nn-plate" x={px} y={py} width={pw} height={ph} rx={ph / 2} />
+                  <text x={textX} y={py + 12.4} text-anchor={anchor} class="nn-label">
+                    {n.label}
+                    {volStr && (
+                      <tspan class="nn-vol" dx="6">{volStr}</tspan>
+                    )}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+
+          {/* Floating volume callouts (top layer) */}
+          <g class="eridu-net-badges">
+            {placedBadges.map(({ x, y, w: bw, r }) => {
+              const [num, ...rest] = r.e.volumeLabel.split(" ");
+              const unit = rest.join(" ");
+              const col = tradeEndpoints ? CS.gold : r.e.color;
+              return (
+                <g key={`b-${r.e.id}`} class="eridu-net-badge" transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}>
+                  <rect x={-bw / 2} y={-9.5} width={bw} height={19} rx={9.5} stroke={col} stroke-opacity={0.6} />
+                  <circle cx={-bw / 2 + 8} cy={0} r={2.6} fill={col} />
+                  <text x={-bw / 2 + 14} y={3.6}>
+                    {num}
+                    <tspan class="nb-unit" dx="3">{unit}</tspan>
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+
+        {visibleEdges.length === 0 && (
+          <div class="eridu-net-empty-pill">
+            No active {mode} links on Day {frame.day}. Scrub the timeline below to watch connections form over time.
+          </div>
+        )}
+      </div>
+
+      {/* Footer: colour legend · volume legend · density · inspector */}
+      <footer class="eridu-net-footer">
+        <div class="eridu-net-footer-left">
+          <div class="eridu-net-legend">
+            {mode === "messages" && (
+              <>
+                <span class="eridu-leg-item"><i class="is-line" style={`background:linear-gradient(90deg, ${CS.terracotta}, ${CS.lapisDeep}, ${CS.jade})`} />Direct (sender colour)</span>
+                <span class="eridu-leg-item"><i class="is-line" style={`background:repeating-linear-gradient(90deg, ${CS.lapis} 0 4px, transparent 4px 7px)`} />Policy-automated</span>
+              </>
+            )}
+            {mode === "policies" && (
+              <>
+                <span class="eridu-leg-item"><i style={`background:${CS.lapis};color:${CS.lapis}`} />Signal</span>
+                <span class="eridu-leg-item"><i style={`background:${CS.jade};color:${CS.jade}`} />Import</span>
+                <span class="eridu-leg-item"><i style={`background:${CS.terracotta};color:${CS.terracotta}`} />Action</span>
+                <span class="eridu-leg-item"><i style={`background:${CS.danger};color:${CS.danger}`} />Broken</span>
+                <span class="eridu-leg-item"><i class="is-line" style={`background:repeating-linear-gradient(90deg, ${CS.slate} 0 4px, transparent 4px 7px)`} />Configured, idle</span>
+              </>
+            )}
+            {tradeEndpoints && (
+              <span class="eridu-leg-item"><i class="is-line" style={`background:linear-gradient(90deg, ${ROLE_COLORS.origin}, ${ROLE_COLORS.destination})`} />Origin → Destination</span>
+            )}
+            {commodityLegend.map(([good, col]) => (
+              <span key={good} class="eridu-leg-item"><i style={`background:${col};color:${col}`} />{humanizeName(good)}</span>
+            ))}
+            <span class="eridu-leg-item"><i style={`background:${CS.gold};color:${CS.gold}`} />Out</span>
+            <span class="eridu-leg-item"><i style={`background:${CS.lapis};color:${CS.lapis}`} />In</span>
+          </div>
+
+          {/* Proportional stroke samples */}
+          <div class="eridu-net-vol-legend" aria-label="Line thickness shows volume">
+            <span class="cs-eyebrow">Volume</span>
+            {([
+              [0, "Low"],
+              [0.5, "Medium"],
+              [1, "High"],
+            ] as const).map(([t, lbl]) => (
+              <span key={lbl} class="eridu-vol-sample">
+                <svg width="28" height="12" aria-hidden="true">
+                  <line x1="2" y1="6" x2="26" y2="6" stroke={CS.gold} stroke-linecap="round" stroke-width={widthAt(t)} stroke-opacity={opacityAt(t)} />
+                </svg>
+                {lbl}
+                {densityTotal > 0 && <small>{fmtCompact(volScale.valueAt(t))}</small>}
+              </span>
+            ))}
+          </div>
+
+          {/* Density: Top Corridors ↔ All Links */}
+          <div class="eridu-density">
+            <div class="eridu-seg sm" role="group" aria-label="Link density">
+              <button
+                type="button"
+                class={`eridu-seg-btn${effectiveDensity < 100 ? " is-active" : ""}`}
+                onClick={() => setDensityPct(effectiveDensity < 100 ? effectiveDensity : 30)}
+              >
+                Top Corridors
+              </button>
+              <button
+                type="button"
+                class={`eridu-seg-btn${effectiveDensity >= 100 ? " is-active" : ""}`}
+                onClick={() => setDensityPct(100)}
+              >
+                All Links
+              </button>
+            </div>
+            <input
+              type="range"
+              class="eridu-density-range"
+              min={10}
+              max={100}
+              step={5}
+              value={effectiveDensity}
+              aria-label="Share of strongest corridors to show"
+              style={`--fill:${(((effectiveDensity - 10) / 90) * 100).toFixed(1)}%`}
+              onInput={(ev) => setDensityPct(Number((ev.currentTarget as HTMLInputElement).value))}
+            />
+            <span class="eridu-density-count">{densityShown}/{densityTotal}</span>
+          </div>
+        </div>
+
+        <div class="eridu-net-inspector-pill" aria-live="polite">
+          {activeEdge ? (
+            <span>
+              <b>{activeEdge.label}</b>
+              <span class="nb-vol">{activeEdge.volumeLabel}</span> — {activeEdge.detail}
+            </span>
+          ) : selectedSeat ? (
+            <div class="eridu-net-sel-actions">
+              <span>
+                Selected: <b>{nameOf(selectedSeat)}</b>{" "}
+                <span class="eridu-canonical-id sm" title="Canonical agent ID in simulation logs">{canonicalOf(selectedSeat)}</span>
+              </span>
+              <button type="button" class="eridu-pill-btn sm primary" onClick={() => onOpenPlayerCard(selectedSeat, false)}>
+                Player Card
+              </button>
+              <button type="button" class="eridu-pill-btn sm" onClick={() => onOpenPlayerCard(selectedSeat, true)}>
+                Chats
+              </button>
+              {mode === "policies" && (
+                <button type="button" class="eridu-pill-btn sm" onClick={() => setPolicySubMode("single")}>
+                  Inspect Policies
+                </button>
+              )}
+            </div>
+          ) : (
+            <span class="eridu-muted-sub">Hover or click a citizen or corridor to light it up · thickness = volume · double-click opens the Player Card</span>
+          )}
+        </div>
+      </footer>
+    </div>
+  );
+}

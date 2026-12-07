@@ -2,8 +2,10 @@
 // folders, through data-guard.js: only files inside an observer/ folder, and inside a private/ folder only when
 // ERIDU_PRIVATE=1 is set (the opt-in that lets the Agent Inspector read prompts and replies). Vite's own static
 // serving is denied the fixtures, every private/ folder and every journal (docs/viewer-design.md, section F).
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
@@ -14,6 +16,90 @@ import { classifyAfterlifeSeries } from "./src/prototype/brand";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
 const roots = [path.join(repo, "runs"), path.join(here, "fixtures")];
+const GAME_CACHE_DIR = path.join(here, ".eridu-cache", "events-v1");
+const GAME_CACHE_VERSION = 1;
+
+interface CachedRunCatalog {
+  dirKey: string;
+  dirMtimeMs: number;
+  builtAt: number;
+  entries: ReturnType<typeof listRunsUncached>;
+}
+let runsCatalogMemo: CachedRunCatalog | null = null;
+
+function shouldKeepEventLine(line: string): boolean {
+  if (line.length <= 10) return false;
+  if (line.includes('"channel_delivery_checked"')) return false;
+  if (line.includes('"resource_flow"')) {
+    if (
+      line.includes('"production"') ||
+      line.includes('"consumption"') ||
+      line.includes('"upkeep"') ||
+      line.includes('"tax"') ||
+      line.includes('"processing"') ||
+      line.includes('"cost"') ||
+      line.includes('"refund"') ||
+      line.includes('"escrow_out"') ||
+      line.includes('"settled_escrow"')
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload: string; hit: boolean }> {
+  const st = fs.statSync(srcFile);
+  const hash = crypto.createHash("sha1").update(srcFile).digest("hex").slice(0, 16);
+  const cachePath = path.join(GAME_CACHE_DIR, `${hash}_${path.basename(srcFile, ".jsonl")}.json`);
+  try {
+    if (fs.existsSync(cachePath)) {
+      const raw = fs.readFileSync(cachePath, "utf8");
+      const parsed = JSON.parse(raw) as { cacheVersion?: number; srcMtimeMs?: number; srcSize?: number; events?: unknown[] };
+      if (
+        parsed.cacheVersion === GAME_CACHE_VERSION &&
+        parsed.srcMtimeMs === st.mtimeMs &&
+        parsed.srcSize === st.size &&
+        Array.isArray(parsed.events)
+      ) {
+        return { payload: raw, hit: true };
+      }
+    }
+  } catch {
+    // Recompute cleanly if cache entry is corrupt or half-written
+  }
+
+  const events: unknown[] = [];
+  const rl = readline.createInterface({
+    input: fs.createReadStream(srcFile, { encoding: "utf8", highWaterMark: 256 * 1024 }),
+    crlfDelay: Infinity,
+  });
+  for await (const line of rl) {
+    if (!shouldKeepEventLine(line)) continue;
+    try {
+      const obj = JSON.parse(line) as { type?: unknown };
+      if (obj && typeof obj.type === "string") events.push(obj);
+    } catch {
+      // Skip trailing truncated line cleanly
+    }
+  }
+
+  const payload = JSON.stringify({
+    cacheVersion: GAME_CACHE_VERSION,
+    srcMtimeMs: st.mtimeMs,
+    srcSize: st.size,
+    events,
+  });
+  try {
+    fs.mkdirSync(GAME_CACHE_DIR, { recursive: true });
+    const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, payload, "utf8");
+    fs.renameSync(tmpPath, cachePath);
+  } catch {
+    // Non-fatal: still return filtered payload even if disk cache dir is read-only
+  }
+  return { payload, hit: false };
+}
 
 export function summarizeAfterlifeRaw(runName: string, raw: unknown, expectedD100Score?: number) {
   const s = classifyAfterlifeSeries(runName, raw, {
@@ -52,6 +138,29 @@ export function summarizeAfterlife(runName: string, moPath: string, expectedD100
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,
 // or its live export while the run plays. Only names and manifest counts leave the server.
 export function listRuns(dirOverride?: string) {
+  if (dirOverride) return listRunsUncached(dirOverride);
+  const dir = path.join(repo, "runs");
+  let dirMtimeMs = -1;
+  try {
+    dirMtimeMs = fs.statSync(dir).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw err;
+  }
+  if (
+    runsCatalogMemo &&
+    runsCatalogMemo.dirKey === dir &&
+    runsCatalogMemo.dirMtimeMs === dirMtimeMs &&
+    Date.now() - runsCatalogMemo.builtAt < 15_000
+  ) {
+    return runsCatalogMemo.entries;
+  }
+  const entries = listRunsUncached(dir);
+  runsCatalogMemo = { dirKey: dir, dirMtimeMs, builtAt: Date.now(), entries };
+  return entries;
+}
+
+function listRunsUncached(dirOverride?: string) {
   const dir = dirOverride ?? path.join(repo, "runs");
   const out: {
     base: string;
@@ -229,6 +338,37 @@ function attachEriduMiddleware(middlewares: {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
     fs.createReadStream(target).pipe(res);
+  });
+  middlewares.use("/cache/events/", (req, res) => {
+    const rawRel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    // Map `/cache/events/<base>/day-XXX.json` -> `<base>/observer/events/day-XXX.jsonl` via strict `allowedFile` guard!
+    const m = /^(.+)\/(day-\d{3})\.json$/i.exec(rawRel);
+    if (!m) {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    const baseRel = m[1]!;
+    const dayStem = m[2]!;
+    const srcRel = `${baseRel}/observer/events/${dayStem}.jsonl`;
+    const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1");
+    if (!file) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    getOrBuildFilteredEventsCache(file)
+      .then(({ payload, hit }) => {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("X-Eridu-Cache", hit ? "HIT" : "MISS");
+        res.end(payload);
+      })
+      .catch((err) => {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      });
   });
   middlewares.use("/data/", (req, res) => {
     const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");

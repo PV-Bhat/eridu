@@ -1,0 +1,1675 @@
+/**
+ * Project Eridu — GTA-Style Merchant Trade Ships, Harbor Docking State Machine & Multi-Layer Water Trails
+ *
+ * Self-contained 3D river commerce system:
+ *   - Authentic Mesopotamian / Mediterranean merchant ships (curved cedar planked hull with raised
+ *     prow & sternpost, deck cabin + lantern, mast, yardarm, billowing curved canvas sail with
+ *     colored guild stripe + flapping pennant, and visible stacked deck cargo tinted by REAL
+ *     traded commodities from `frame.carts`).
+ *   - Smooth 5-state Harbor docking cycle (`approaching` -> `docking` -> `docked_trading` ->
+ *     `casting_off` -> `departing`): vessels sail the curved valley river (`riverCenterX`), bank into
+ *     bends, ride `sampleRiverWave`, glide cleanly alongside the Harbor pier to a full stop, emit
+ *     luminous trade-transfer cargo trace arcs between ship deck and Harbor crane/warehouse, then
+ *     cast off and return to the river channel.
+ *   - Multi-layer speed-reactive water trails:
+ *       1. Diverging Kelvin V-wake scaled dynamically by speed,
+ *       2. World-space curved churning stern foam trail stamps (ring buffer in one InstancedMesh),
+ *       3. Cutwater bow spray foam collar at cruising speed,
+ *       4. Soft expanding concentric idle ripples while moored at the Harbor pier.
+ *   - ZERO day-to-day jitter or reset: `setFrame()` updates cargo colors & trade intensity smoothly
+ *     without resetting ship positions, docking timers, or wake trails.
+ */
+
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  DynamicDrawUsage,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  QuadraticBezierCurve3,
+  Quaternion,
+  RingGeometry,
+  SphereGeometry,
+  SRGBColorSpace,
+  Vector3,
+} from "three";
+import { riverCenterX, riverHalfWidth } from "./grid";
+import { sampleRiverWave } from "./materials";
+import { COMMODITY_HEX, type MachineEraVisualState, type ResearchDayFrame } from "./types";
+
+export const DEFAULT_HARBOR_WATER_Y = -0.58;
+
+export interface HarborBerthAnchor {
+  /** World X where a docked ship's centerline rests alongside the pier (in water). */
+  x: number;
+  /** World Z of the primary Harbor berth along the pier. */
+  z: number;
+  /** World X of the quay/warehouse crane deck where trade traces land. */
+  bankX: number;
+  /** World X of the outer edge of the timber wharf pier. */
+  pierX: number;
+  /** World X of the navigable mid-river channel opposite the Harbor. */
+  channelX: number;
+  /** +1 for East bank, -1 for West bank. */
+  side: number;
+  /** Yaw (radians, Three.js Y-rotation) parallel to the Harbor pier facing downstream/upstream. */
+  yaw: number;
+}
+
+export interface HarborShipsSystem {
+  group: Group;
+  setFrame(frame: ResearchDayFrame, berth?: HarborBerthAnchor, bridgeZs?: readonly number[]): void;
+  /** Scales autonomous merchant ship cadence & turnaround with Act II `scoreMultiplier` (subdued if stalled). */
+  setMachineEraVisual(visual: MachineEraVisualState): void;
+  setVisible(visible: boolean): void;
+  setLodAltitude(altitude: number, renderDistMult?: number): void;
+  animate(elapsedSec: number, dt: number, paused?: boolean): void;
+  getActiveShipCount(): number;
+  getDockedShipCount(): number;
+  dispose(): void;
+}
+
+type ShipState = "approaching" | "docking" | "docked_trading" | "casting_off" | "departing";
+
+interface WakeStamp {
+  active: boolean;
+  x: number;
+  z: number;
+  yaw: number;
+  age: number;
+  maxAge: number;
+  baseW: number;
+  baseL: number;
+  intensity: number;
+}
+
+interface TradeTraceVisual {
+  group: Group;
+  arcLine: Mesh;
+  orbs: Mesh[];
+  mat: MeshBasicMaterial;
+  orbMat: MeshBasicMaterial;
+}
+
+interface MerchantShipActor {
+  id: number;
+  root: Group;
+  hullPivot: Group;
+  mastPivot: Group;
+  sailMesh: Mesh;
+  pennantMesh: Mesh;
+  wakeVMesh: Mesh;
+  wakeVMat: MeshBasicMaterial;
+  bowSprayMesh: Mesh;
+  bowSprayMat: MeshBasicMaterial;
+  cargoMeshes: Mesh[];
+  cargoMats: MeshStandardMaterial[];
+  stripeMat: MeshStandardMaterial;
+  pennantMat: MeshStandardMaterial;
+  trace: TradeTraceVisual;
+
+  // Kinematics & GTA-style docking state
+  state: ShipState;
+  berthSlot: number; // -1 none, 0 primary, 1 secondary
+  direction: 1 | -1; // +1 sailing south (+Z), -1 sailing north (-Z)
+  laneFrac: number; // fraction of river half-width (-0.5..+0.5)
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  cruiseSpeed: number;
+  turnRate: number;
+  stateTimer: number;
+  stateDuration: number;
+  cargoSwapped: boolean;
+  scale: number;
+  phase: number;
+  /** Smooth 0..1 tabernacle mast lowering & sail furling progress when passing under river bridges. */
+  bridgeLowerT: number;
+
+  // Smooth curve endpoints for docking & casting off
+  curveStartX: number;
+  curveStartZ: number;
+  curveCtrlX: number;
+  curveCtrlZ: number;
+  curveEndX: number;
+  curveEndZ: number;
+
+  // Stern wake stamp timer & ring buffer offset
+  wakeAccum: number;
+  wakeCursor: number;
+  cargoGood: string;
+  active: boolean;
+}
+
+const MAX_SHIPS = 7;
+const STAMPS_PER_SHIP = 18;
+const TOTAL_WAKE_STAMPS = MAX_SHIPS * STAMPS_PER_SHIP;
+const IDLE_RINGS_PER_SHIP = 3;
+const TOTAL_IDLE_RINGS = MAX_SHIPS * IDLE_RINGS_PER_SHIP;
+const RIVER_WRAP_Z = 188;
+
+const DEFAULT_CARGO_GOODS = ["grain", "wine", "cloth", "bread", "timber", "furniture", "bricks"] as const;
+const GUILD_STRIPE_PALETTE = [
+  0xb91c1c, // deep Sumerian crimson
+  0x1d4ed8, // royal lapis cobalt
+  0x0f766e, // Mediterranean teal
+  0xb45309, // burnished amber
+  0x6d28d9, // Tyrian purple
+  0x15803d, // cedar emerald
+  0xbe123c, // Phoenician rose
+] as const;
+
+// ---------------------------------------------------------------- Procedural Textures (Zero Bricks!)
+
+function makeWoodPlankCanvasTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#5c3921";
+  ctx.fillRect(0, 0, 256, 256);
+  const plankH = 32;
+  for (let row = 0; row < 8; row++) {
+    const y = row * plankH;
+    const tone = 72 + ((row * 19) % 28);
+    ctx.fillStyle = `rgb(${tone + 20}, ${Math.round(tone * 0.65)}, ${Math.round(tone * 0.36)})`;
+    ctx.fillRect(0, y + 1, 256, plankH - 2);
+    // Subtle wood grain streaks
+    ctx.strokeStyle = "rgba(32, 16, 8, 0.28)";
+    ctx.lineWidth = 1.2;
+    for (let g = 0; g < 6; g++) {
+      const gy = y + 4 + g * 4.5;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(85, gy + ((row + g) % 2 ? 1.5 : -1.5), 170, gy - 1.2, 256, gy);
+      ctx.stroke();
+    }
+    // Dark tarred caulk seam
+    ctx.fillStyle = "rgba(24, 14, 8, 0.72)";
+    ctx.fillRect(0, y, 256, 2);
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeKelvinWakeTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // V-wake originates at top-center (x=128, y=14) and fans symmetrically downward (y=14 -> 250)
+  for (const side of [-1, 1] as const) {
+    // Primary Kelvin foam crest arm
+    const grad = ctx.createLinearGradient(128, 12, 128 + side * 112, 248);
+    grad.addColorStop(0.0, "rgba(245, 252, 255, 0.0)");
+    grad.addColorStop(0.12, "rgba(245, 252, 255, 0.92)");
+    grad.addColorStop(0.55, "rgba(225, 245, 252, 0.56)");
+    grad.addColorStop(1.0, "rgba(210, 240, 250, 0.0)");
+
+    ctx.strokeStyle = grad;
+    ctx.lineCap = "round";
+    for (let layer = 0; layer < 3; layer++) {
+      ctx.lineWidth = layer === 0 ? 18 : layer === 1 ? 10 : 5;
+      ctx.globalAlpha = layer === 0 ? 0.34 : layer === 1 ? 0.62 : 0.88;
+      ctx.beginPath();
+      ctx.moveTo(128 + side * (5 + layer * 2), 18);
+      ctx.quadraticCurveTo(
+        128 + side * (52 + layer * 4),
+        126,
+        128 + side * (108 - layer * 5),
+        244,
+      );
+      ctx.stroke();
+    }
+
+    // Feathered secondary wavelets inside the Kelvin arms
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 4;
+    for (let k = 1; k <= 6; k++) {
+      const t = k / 7;
+      const px = 128 + side * (12 + t * 88);
+      const py = 26 + t * 195;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - side * (10 + t * 16), py + 18);
+      ctx.stroke();
+    }
+  }
+
+  // Central churning propeller / rudder slipstream foam
+  ctx.globalAlpha = 0.55;
+  const centerGrad = ctx.createLinearGradient(128, 16, 128, 225);
+  centerGrad.addColorStop(0.0, "rgba(248, 253, 255, 0.0)");
+  centerGrad.addColorStop(0.16, "rgba(245, 252, 255, 0.78)");
+  centerGrad.addColorStop(0.65, "rgba(220, 244, 252, 0.28)");
+  centerGrad.addColorStop(1.0, "rgba(205, 238, 248, 0.0)");
+  ctx.fillStyle = centerGrad;
+  ctx.beginPath();
+  ctx.moveTo(120, 18);
+  ctx.lineTo(136, 18);
+  ctx.lineTo(154, 224);
+  ctx.lineTo(102, 224);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeFoamStampTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Soft churning turbulent foam puff with lacy bubble clusters
+  const base = ctx.createRadialGradient(64, 64, 6, 64, 64, 58);
+  base.addColorStop(0.0, "rgba(245, 252, 255, 0.75)");
+  base.addColorStop(0.45, "rgba(224, 244, 252, 0.44)");
+  base.addColorStop(0.80, "rgba(204, 236, 248, 0.14)");
+  base.addColorStop(1.0, "rgba(190, 230, 245, 0.0)");
+  ctx.fillStyle = base;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.25;
+    const r = 12 + ((i * 17) % 28);
+    const bx = 64 + Math.cos(a) * r;
+    const by = 64 + Math.sin(a) * r;
+    const br = 5 + (i % 5) * 2.2;
+    const g = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+    g.addColorStop(0, "rgba(255, 255, 255, 0.65)");
+    g.addColorStop(1, "rgba(235, 248, 255, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBowSprayTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Curved cutwater foam crescent hugging the bow prow
+  ctx.strokeStyle = "rgba(250, 254, 255, 0.92)";
+  ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    ctx.lineWidth = 14 - i * 4;
+    ctx.globalAlpha = 0.34 + i * 0.26;
+    ctx.beginPath();
+    ctx.moveTo(22 + i * 4, 108);
+    ctx.quadraticCurveTo(64, 14 + i * 4, 106 - i * 4, 108);
+    ctx.stroke();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------------------------------------------------------------- Custom Sculpted Ship Geometries
+
+/**
+ * Lofted curved cedar merchant hull (`+Z` = bow, `-Z` = stern, `y = 0` = waterline).
+ * Keel sits submerged at `y = -0.38` for authentic hull draft, gunwales rise cleanly to `y = +0.56`
+ * with sweeping Mesopotamian raised prow & stern shear!
+ */
+function buildCurvedMerchantHullGeo(): BufferGeometry {
+  // Longitudinal stations along Z: [z, halfBeamDeck, halfBeamKeel, keelY, gunwaleY]
+  const stations: readonly [number, number, number, number, number][] = [
+    [-2.75, 0.14, 0.04, 0.02, 0.92],  // raised sternpost
+    [-2.25, 0.72, 0.28, -0.28, 0.68], // aft quarter
+    [-1.35, 1.04, 0.56, -0.38, 0.54], // aft midbody
+    [0.0,   1.12, 0.64, -0.40, 0.50], // widest beam
+    [1.30,  0.98, 0.52, -0.38, 0.54], // forward midbody
+    [2.15,  0.58, 0.22, -0.26, 0.68], // bow shoulder
+    [2.85,  0.08, 0.03, 0.06, 1.04],  // sweeping raised prow
+  ];
+
+  // Cross-section profile points per station: left-gunwale -> left-chine -> keel -> right-chine -> right-gunwale
+  const ringPts = (st: readonly [number, number, number, number, number]): [number, number, number][] => {
+    const [z, hbD, hbK, ky, gy] = st;
+    const chineY = ky * 0.45 + gy * 0.15;
+    const chineX = hbD * 0.88;
+    return [
+      [-hbD, gy, z],
+      [-chineX, chineY, z],
+      [-hbK, ky, z],
+      [hbK, ky, z],
+      [chineX, chineY, z],
+      [hbD, gy, z],
+    ];
+  };
+
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const pushQuad = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    d: [number, number, number],
+    u0: number, v0: number, u1: number, v1: number,
+  ) => {
+    pos.push(
+      a[0], a[1], a[2],
+      b[0], b[1], b[2],
+      c[0], c[1], c[2],
+      a[0], a[1], a[2],
+      c[0], c[1], c[2],
+      d[0], d[1], d[2],
+    );
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+  };
+
+  const rings = stations.map(ringPts);
+  for (let s = 0; s < rings.length - 1; s++) {
+    const r0 = rings[s]!;
+    const r1 = rings[s + 1]!;
+    const v0 = s / (rings.length - 1);
+    const v1 = (s + 1) / (rings.length - 1);
+    for (let k = 0; k < r0.length - 1; k++) {
+      const u0 = k / (r0.length - 1);
+      const u1 = (k + 1) / (r0.length - 1);
+      // Outward-facing side/bottom hull strip
+      pushQuad(r0[k]!, r0[k + 1]!, r1[k + 1]!, r1[k]!, u0, v0, u1, v1);
+    }
+    // Recessed inner deck floor closing the top cleanly
+    const d0L: [number, number, number] = [r0[0]![0] * 0.88, r0[0]![1] - 0.16, r0[0]![2]];
+    const d0R: [number, number, number] = [r0[5]![0] * 0.88, r0[5]![1] - 0.16, r0[5]![2]];
+    const d1L: [number, number, number] = [r1[0]![0] * 0.88, r1[0]![1] - 0.16, r1[0]![2]];
+    const d1R: [number, number, number] = [r1[5]![0] * 0.88, r1[5]![1] - 0.16, r1[5]![2]];
+    // Upward-facing deck (+Y)
+    pushQuad(d0L, d1L, d1R, d0R, 0, v0, 1, v1);
+    // Gunwale cap ledges (left & right)
+    pushQuad(r0[0]!, r1[0]!, d1L, d0L, 0, v0, 0.15, v1);
+    pushQuad(d0R, d1R, r1[5]!, r0[5]!, 0.85, v0, 1, v1);
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Billowing curved square canvas sail (`PlaneGeometry` puffed gently forward along `+Z`). */
+function buildBillowingSailGeo(): BufferGeometry {
+  const geo = new PlaneGeometry(2.35, 2.05, 8, 8);
+  const pos = geo.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const nx = x / 1.175;
+    const ny = y / 1.025;
+    // Belly puffs outward toward +Z in center, tapers cleanly to yardarms top & bottom
+    const puff = Math.cos(nx * Math.PI * 0.46) * Math.cos(ny * Math.PI * 0.48) * 0.56;
+    pos.setZ(i, puff);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildTradeArcTubeGeo(
+  from: Vector3,
+  to: Vector3,
+  arcHeight: number,
+): BufferGeometry {
+  const mid = new Vector3(
+    (from.x + to.x) * 0.5,
+    Math.max(from.y, to.y) + arcHeight,
+    (from.z + to.z) * 0.5,
+  );
+  const curve = new QuadraticBezierCurve3(from, mid, to);
+  const segs = 16;
+  const pts = curve.getPoints(segs);
+  const pos: number[] = [];
+  const ribbonHalfW = 0.085;
+  for (let i = 0; i < segs; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    // Vertical ribbon + cross ribbon for readable 3D light trace from any camera angle
+    pos.push(
+      a.x, a.y - ribbonHalfW, a.z,
+      b.x, b.y - ribbonHalfW, b.z,
+      b.x, b.y + ribbonHalfW, b.z,
+      a.x, a.y - ribbonHalfW, a.z,
+      b.x, b.y + ribbonHalfW, b.z,
+      a.x, a.y + ribbonHalfW, a.z,
+    );
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function smoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function wrapAngleDiff(target: number, current: number): number {
+  let d = target - current;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function riverTangentAngle(z: number, direction: 1 | -1): number {
+  const dz = 2.5 * direction;
+  const dx = riverCenterX(z + dz) - riverCenterX(z - dz);
+  return Math.atan2(dx, dz * 2);
+}
+
+// ---------------------------------------------------------------- Main System Factory
+
+export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): HarborShipsSystem {
+  const group = new Group();
+  group.name = "HarborTradeShipsGTA";
+
+  // Shared procedural textures & reusable geometries (ZERO brick texture!)
+  const plankTex = makeWoodPlankCanvasTex();
+  const wakeVTex = makeKelvinWakeTex();
+  const foamStampTex = makeFoamStampTex();
+  const bowSprayTex = makeBowSprayTex();
+
+  const hullGeo = buildCurvedMerchantHullGeo();
+  const cabinGeo = new BoxGeometry(1.18, 0.72, 1.05);
+  const cabinRoofGeo = new BoxGeometry(1.30, 0.14, 1.18);
+  const mastGeo = new CylinderGeometry(0.06, 0.085, 3.65, 8);
+  const yardGeo = new CylinderGeometry(0.045, 0.045, 2.55, 6);
+  yardGeo.rotateZ(Math.PI * 0.5);
+  const sailGeo = buildBillowingSailGeo();
+  const stripeGeo = new BoxGeometry(2.26, 0.30, 0.06);
+  const pennantGeo = new ConeGeometry(0.14, 0.78, 4);
+  pennantGeo.rotateX(-Math.PI * 0.5);
+  const lanternGeo = new SphereGeometry(0.11, 8, 6);
+  const crateGeo = new BoxGeometry(0.46, 0.40, 0.46);
+  const amphoraGeo = new CylinderGeometry(0.11, 0.17, 0.44, 7);
+  const rudderGeo = new BoxGeometry(0.08, 0.58, 0.72);
+
+  const wakeVGeo = new PlaneGeometry(4.8, 12.5);
+  wakeVGeo.rotateX(-Math.PI * 0.5);
+  wakeVGeo.translate(0, 0, -6.2); // Extends cleanly behind ship stern (-Z)
+
+  const bowSprayGeo = new PlaneGeometry(2.35, 2.0);
+  bowSprayGeo.rotateX(-Math.PI * 0.5);
+
+  const stampGeo = new PlaneGeometry(1.0, 1.0);
+  stampGeo.rotateX(-Math.PI * 0.5);
+
+  const idleRingGeo = new RingGeometry(0.84, 1.0, 28);
+  idleRingGeo.rotateX(-Math.PI * 0.5);
+
+  const traceOrbGeo = new SphereGeometry(0.16, 8, 6);
+
+  // Shared base PBR materials (rich cedar, oak, warm cream canvas, brass lantern — zero brick seams!)
+  const hullMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: plankTex ?? undefined,
+    roughness: 0.76,
+    metalness: 0.05,
+  });
+  const cabinMat = new MeshStandardMaterial({
+    color: 0x7b4c2a,
+    map: plankTex ?? undefined,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const mastMat = new MeshStandardMaterial({
+    color: 0x6b4423,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const sailMat = new MeshStandardMaterial({
+    color: 0xf6eedb,
+    roughness: 0.88,
+    metalness: 0.0,
+    side: DoubleSide,
+  });
+  const lanternMat = new MeshBasicMaterial({
+    color: 0xffd275,
+  });
+
+  // Layer 2: World-space churning stern foam trail InstancedMesh (curves smoothly along ship path!)
+  const foamStampMat = new MeshBasicMaterial({
+    color: 0xf0fbff,
+    map: foamStampTex ?? undefined,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const wakeStampMesh = new InstancedMesh(stampGeo, foamStampMat, TOTAL_WAKE_STAMPS);
+  wakeStampMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  wakeStampMesh.frustumCulled = false;
+  wakeStampMesh.renderOrder = 3;
+  group.add(wakeStampMesh);
+
+  // Layer 4: Concentric expanding idle ripples around moored ships at the Harbor pier
+  const idleRingMat = new MeshBasicMaterial({
+    color: 0xe6f8ff,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const idleRingMesh = new InstancedMesh(idleRingGeo, idleRingMat, TOTAL_IDLE_RINGS);
+  idleRingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  idleRingMesh.frustumCulled = false;
+  idleRingMesh.renderOrder = 2;
+  group.add(idleRingMesh);
+
+  // Wake stamps ring buffer
+  const stamps: WakeStamp[] = Array.from({ length: TOTAL_WAKE_STAMPS }, () => ({
+    active: false,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    age: 0,
+    maxAge: 4.2,
+    baseW: 1.8,
+    baseL: 2.0,
+    intensity: 0,
+  }));
+
+  // Default Harbor berth on East Quay until `setFrame(frame, berth)` supplies the exact anchor
+  const defaultBankX = riverCenterX(-15) + riverHalfWidth(-15);
+  let currentBerth: HarborBerthAnchor = {
+    x: defaultBankX + 1.45,
+    z: -15,
+    bankX: defaultBankX,
+    pierX: defaultBankX - 3.85,
+    channelX: riverCenterX(-15) + riverHalfWidth(-15) * 0.34,
+    side: 1,
+    yaw: riverTangentAngle(-15, 1),
+  };
+
+  /** Exact water-facing outer edge of the Harbor timber wharf & pilings at world `z`. */
+  function computePierOuterEdgeX(z: number): number {
+    const s = currentBerth.side >= 0 ? 1 : -1;
+    const bankAtZ = riverCenterX(z) + s * riverHalfWidth(z);
+    // Timber wharf + pilings project ~5.6u from `berth.x` (warehouse) / ~4.25u past `bankX` into the river!
+    const pierAtBerth =
+      s > 0
+        ? Math.min(currentBerth.pierX, currentBerth.bankX - 4.35, currentBerth.x - 5.75)
+        : Math.max(currentBerth.pierX, currentBerth.bankX + 4.35, currentBerth.x + 5.75);
+    const pierInsetFromBank = Math.max(4.35, Math.abs(currentBerth.bankX - pierAtBerth));
+    const localZ = z - currentBerth.z;
+    const fromBerth = pierAtBerth + Math.sin(currentBerth.yaw) * localZ;
+    const fromBank = bankAtZ - s * pierInsetFromBank;
+    return s > 0 ? Math.min(fromBerth, fromBank) : Math.max(fromBerth, fromBank);
+  }
+
+  /** Safe mooring centerline strictly outboard of the outer pier fenders (`>= 2.3u` clear of pier edge -> ZERO hull/wharf overlap!). */
+  function computeSafeDockX(z: number, shipScale: number): number {
+    const s = currentBerth.side >= 0 ? 1 : -1;
+    const cx = riverCenterX(z);
+    const hw = riverHalfWidth(z);
+    const pierEdge = computePierOuterEdgeX(z);
+    const hullHalfBeam = 1.15 * shipScale;
+    const fenderGap = 1.12; // hull side kisses outer bollards with clean ~1.1u breathing room
+    const desired = pierEdge - s * (hullHalfBeam + fenderGap);
+    const oppLimit = cx - s * Math.max(1.5, hw - hullHalfBeam - 2.2);
+    return s > 0 ? Math.max(oppLimit, desired) : Math.min(oppLimit, desired);
+  }
+
+  /** Safe open-river channel centerline outboard of docked ships & wharf for clean passing & approach alignment. */
+  function computeOpenChannelX(z: number, shipScale: number, extraOutboard = 0): number {
+    const s = currentBerth.side >= 0 ? 1 : -1;
+    const cx = riverCenterX(z);
+    const hw = riverHalfWidth(z);
+    const hullHalfBeam = 1.15 * shipScale;
+    const dockX = computeSafeDockX(z, shipScale);
+    const desired = dockX - s * (3.4 + extraOutboard);
+    const oppLimit = cx - s * Math.max(1.0, hw - hullHalfBeam - 2.0);
+    return s > 0 ? Math.max(oppLimit, desired) : Math.min(oppLimit, desired);
+  }
+
+  /** Hard geometric river-corridor safety clamp: guarantees NO ship hull EVER enters the wharf/pilings box, bridge piers, or either riverbank! */
+  function clampShipToSafeWater(ship: MerchantShipActor) {
+    const hw = riverHalfWidth(ship.z);
+    const cx = riverCenterX(ship.z);
+    const hullHalfBeam = 1.15 * ship.scale;
+    const bankPad = hullHalfBeam + 1.35;
+    let minX = cx - hw + bankPad;
+    let maxX = cx + hw - bankPad;
+    // Strict Harbor wharf & piling exclusion corridor along the full wharf length (`|z - berth.z| < 10.6`)
+    if (Math.abs(ship.z - currentBerth.z) < 10.6) {
+      const s = currentBerth.side >= 0 ? 1 : -1;
+      const pierSafe = computePierOuterEdgeX(ship.z) - s * (hullHalfBeam + 0.92);
+      if (s > 0) maxX = Math.min(maxX, pierSafe);
+      else minX = Math.max(minX, pierSafe);
+    }
+    // Bridge central-arch clearance corridor (`|z - bz| < 4.8`): keep hull strictly clear of submerged stone bridge piers!
+    for (let bi = 0; bi < cachedBridgeZs.length; bi++) {
+      const bz = cachedBridgeZs[bi]!;
+      if (Math.abs(ship.z - bz) < 4.8) {
+        const archHalfClear = Math.max(1.8, Math.min(hw - bankPad, 2.8));
+        minX = Math.max(minX, cx - archHalfClear);
+        maxX = Math.min(maxX, cx + archHalfClear);
+      }
+    }
+    if (minX > maxX) {
+      ship.x = (minX + maxX) * 0.5;
+    } else {
+      ship.x = Math.max(minX, Math.min(maxX, ship.x));
+    }
+  }
+
+  /** Compute bridge-crossing state: arch-centering weight (0..1) and tabernacle mast-lowering target (0..1). */
+  function evaluateBridgeProximity(z: number, direction: 1 | -1): { centerWeight: number; lowerTarget: number } {
+    let centerWeight = 0;
+    let lowerTarget = 0;
+    for (let bi = 0; bi < cachedBridgeZs.length; bi++) {
+      const bz = cachedBridgeZs[bi]!;
+      // Signed distance along travel direction: >0 = bridge is ahead, <0 = bridge is behind
+      const ahead = (bz - z) * direction;
+      const absD = Math.abs(ahead);
+      if (absD < 18.0) {
+        const cw = 1 - smoothstep01((absD - 5.5) / 12.5);
+        if (cw > centerWeight) centerWeight = cw;
+      }
+      // Lower mast smoothly starting 16u ahead, fully folded by 7u, stay folded until 10u clear behind!
+      let lt = 0;
+      if (ahead >= 0) {
+        if (ahead < 16.0) lt = 1 - smoothstep01((ahead - 7.0) / 9.0);
+      } else {
+        const behind = -ahead;
+        if (behind < 11.0) lt = 1 - smoothstep01((behind - 5.5) / 5.5);
+      }
+      if (lt > lowerTarget) lowerTarget = lt;
+    }
+    return { centerWeight, lowerTarget };
+  }
+
+  function recomputeOpenMouthDirection() {
+    if (cachedBridgeZs.length === 0) {
+      openMouthApproachDir = 1;
+      return;
+    }
+    let northCount = 0;
+    let southCount = 0;
+    let nearestNorth = Infinity;
+    let nearestSouth = Infinity;
+    for (let i = 0; i < cachedBridgeZs.length; i++) {
+      const bz = cachedBridgeZs[i]!;
+      const d = bz - currentBerth.z;
+      if (d < 0) {
+        northCount++;
+        nearestNorth = Math.min(nearestNorth, -d);
+      } else {
+        southCount++;
+        nearestSouth = Math.min(nearestSouth, d);
+      }
+    }
+    // Prefer approaching from whichever side of the Harbor has fewer bridges (or farther nearest bridge = open river mouth!)
+    if (northCount !== southCount) {
+      openMouthApproachDir = northCount < southCount ? 1 : -1;
+    } else {
+      openMouthApproachDir = nearestNorth >= nearestSouth ? 1 : -1;
+    }
+  }
+
+  let cargoManifest: string[] = [...DEFAULT_CARGO_GOODS];
+  let cachedBridgeZs: number[] = [];
+  /** Preferred approach direction from the open river mouth toward Harbor (+1 = from north heading south, -1 = from south heading north). */
+  let openMouthApproachDir: 1 | -1 = 1;
+  let targetActiveShips = 6;
+  let act1BaseShipCount = 6;
+  let machineSpeedMult = 1.0;
+  let machineDockDurationMult = 1.0;
+  let machineEraState: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 };
+  let visibleFlag = true;
+  let lodVisible = true;
+  let disposed = false;
+
+  // Track which ship currently holds Berth Slot 0 (primary south berth) or Slot 1 (secondary north berth)
+  // Both slots sit cleanly alongside the 12.6u timber wharf (`[-6.3 .. +6.3]`) with 7.8u center spacing (>= 1.8u bow-to-stern gap!)
+  const berthOccupants: [number, number] = [-1, -1];
+  const BERTH_SLOT_Z_OFFSETS: readonly [number, number] = [3.4, -4.4];
+
+  // Build 7 merchant trade ship actors
+  const ships: MerchantShipActor[] = [];
+  const ownedMaterials: (MeshStandardMaterial | MeshBasicMaterial)[] = [
+    hullMat,
+    cabinMat,
+    mastMat,
+    sailMat,
+    lanternMat,
+    foamStampMat,
+    idleRingMat,
+  ];
+  const ownedGeometries: BufferGeometry[] = [
+    hullGeo,
+    cabinGeo,
+    cabinRoofGeo,
+    mastGeo,
+    yardGeo,
+    sailGeo,
+    stripeGeo,
+    pennantGeo,
+    lanternGeo,
+    crateGeo,
+    amphoraGeo,
+    rudderGeo,
+    wakeVGeo,
+    bowSprayGeo,
+    stampGeo,
+    idleRingGeo,
+    traceOrbGeo,
+  ];
+
+  for (let i = 0; i < MAX_SHIPS; i++) {
+    const root = new Group();
+    root.name = `MerchantShip_${i}`;
+
+    const hullPivot = new Group();
+    root.add(hullPivot);
+
+    // 1. Curved cedar planked hull + stern rudder sweep
+    const hullMesh = new Mesh(hullGeo, hullMat);
+    hullMesh.castShadow = true;
+    hullMesh.receiveShadow = true;
+    hullPivot.add(hullMesh);
+
+    const rudderMesh = new Mesh(rudderGeo, mastMat);
+    rudderMesh.position.set(0, 0.08, -2.55);
+    hullPivot.add(rudderMesh);
+
+    // 2. Aft steering cabin + warm glowing brass lantern
+    const cabinMesh = new Mesh(cabinGeo, cabinMat);
+    cabinMesh.position.set(0, 0.72, -1.48);
+    cabinMesh.castShadow = true;
+    hullPivot.add(cabinMesh);
+
+    const cabinRoof = new Mesh(cabinRoofGeo, hullMat);
+    cabinRoof.position.set(0, 1.12, -1.48);
+    hullPivot.add(cabinRoof);
+
+    const lantern = new Mesh(lanternGeo, lanternMat);
+    lantern.position.set(0, 1.24, -2.02);
+    hullPivot.add(lantern);
+
+    // 3. Hinged Tabernacle Mast Group (folds smoothly aft ~79° when passing under stone river bridges!)
+    const mastPivot = new Group();
+    mastPivot.position.set(0, 0.52, 0.25);
+    hullPivot.add(mastPivot);
+
+    const mastMesh = new Mesh(mastGeo, mastMat);
+    mastMesh.position.set(0, 1.53, 0);
+    mastMesh.castShadow = true;
+    mastPivot.add(mastMesh);
+
+    const yardTop = new Mesh(yardGeo, mastMat);
+    yardTop.position.set(0, 2.70, 0.05);
+    mastPivot.add(yardTop);
+
+    const yardBot = new Mesh(yardGeo, mastMat);
+    yardBot.position.set(0, 0.72, 0.05);
+    mastPivot.add(yardBot);
+
+    const sailMesh = new Mesh(sailGeo, sailMat);
+    sailMesh.position.set(0, 1.71, 0.07);
+    sailMesh.castShadow = true;
+    mastPivot.add(sailMesh);
+
+    const stripeMat = new MeshStandardMaterial({
+      color: GUILD_STRIPE_PALETTE[i % GUILD_STRIPE_PALETTE.length]!,
+      roughness: 0.78,
+      metalness: 0.02,
+    });
+    ownedMaterials.push(stripeMat);
+    const stripeMesh = new Mesh(stripeGeo, stripeMat);
+    stripeMesh.position.set(0, 0.0, 0.44);
+    sailMesh.add(stripeMesh);
+
+    const pennantMat = new MeshStandardMaterial({
+      color: GUILD_STRIPE_PALETTE[i % GUILD_STRIPE_PALETTE.length]!,
+      roughness: 0.65,
+      metalness: 0.05,
+    });
+    ownedMaterials.push(pennantMat);
+    const pennantMesh = new Mesh(pennantGeo, pennantMat);
+    pennantMesh.position.set(0, 3.36, -0.39);
+    mastPivot.add(pennantMesh);
+
+    // 4. Visible stacked trade cargo crates & clay amphorae on deck (tinted by real traded commodities!)
+    const cargoMeshes: Mesh[] = [];
+    const cargoMats: MeshStandardMaterial[] = [];
+    const initialGood = DEFAULT_CARGO_GOODS[i % DEFAULT_CARGO_GOODS.length]!;
+    const cargoLayout: readonly [number, number, number, "crate" | "amphora", number][] = [
+      [-0.36, 0.56, 0.92, "crate", 1.0],
+      [0.34, 0.56, 0.98, "crate", 0.94],
+      [-0.02, 0.56, 1.44, "crate", 0.90],
+      [0.02, 0.94, 0.96, "crate", 0.84],
+      [-0.44, 0.56, -0.32, "amphora", 1.0],
+      [0.42, 0.56, -0.30, "amphora", 1.0],
+      [0.0, 0.56, -0.42, "crate", 0.92],
+    ];
+    for (let ci = 0; ci < cargoLayout.length; ci++) {
+      const [cx, cy, cz, kind, cs] = cargoLayout[ci]!;
+      const cMat = new MeshStandardMaterial({
+        color: COMMODITY_HEX[initialGood] ?? 0xfacc15,
+        roughness: 0.72,
+        metalness: 0.06,
+      });
+      ownedMaterials.push(cMat);
+      const cm = new Mesh(kind === "crate" ? crateGeo : amphoraGeo, cMat);
+      cm.position.set(cx, cy, cz);
+      cm.scale.setScalar(cs);
+      cm.rotation.y = (ci * 0.7) % 1.2;
+      cm.castShadow = true;
+      hullPivot.add(cm);
+      cargoMeshes.push(cm);
+      cargoMats.push(cMat);
+    }
+
+    // 5. Layer 1: Speed-reactive Kelvin V-wake mesh anchored cleanly on water surface
+    const wakeVMat = new MeshBasicMaterial({
+      color: 0xf2fcff,
+      map: wakeVTex ?? undefined,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    ownedMaterials.push(wakeVMat);
+    const wakeVMesh = new Mesh(wakeVGeo, wakeVMat);
+    wakeVMesh.position.set(0, 0.045, 0);
+    wakeVMesh.renderOrder = 2;
+    root.add(wakeVMesh);
+
+    // 6. Layer 3: Bow cutwater spray collar
+    const bowSprayMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      map: bowSprayTex ?? undefined,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    });
+    ownedMaterials.push(bowSprayMat);
+    const bowSprayMesh = new Mesh(bowSprayGeo, bowSprayMat);
+    bowSprayMesh.position.set(0, 0.065, 2.32);
+    bowSprayMesh.renderOrder = 4;
+    root.add(bowSprayMesh);
+
+    // 7. Layer 5: Luminous trade-transfer trace arc + traveling cargo orbs (visible ONLY when docked_trading!)
+    const traceGroup = new Group();
+    traceGroup.visible = false;
+    const traceMat = new MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.72,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const orbMat = new MeshBasicMaterial({
+      color: COMMODITY_HEX[initialGood] ?? 0xffd166,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    ownedMaterials.push(traceMat, orbMat);
+    const initialArcGeo = buildTradeArcTubeGeo(new Vector3(0, 0.8, 0), new Vector3(4, 1.5, 0), 2.8);
+    const arcLine = new Mesh(initialArcGeo, traceMat);
+    arcLine.renderOrder = 6;
+    traceGroup.add(arcLine);
+    const orbs: Mesh[] = [];
+    for (let oi = 0; oi < 3; oi++) {
+      const orb = new Mesh(traceOrbGeo, orbMat);
+      orb.renderOrder = 7;
+      traceGroup.add(orb);
+      orbs.push(orb);
+    }
+    group.add(traceGroup);
+    group.add(root);
+
+    // Stagger initial positions & states so the river is immediately alive on frame 1 (including 1 ship already docked & trading!)
+    const direction: 1 | -1 = i % 2 === 0 ? 1 : -1;
+    // Keep cruising ships comfortably on the channel side away from the Harbor pier!
+    const laneFrac = direction > 0 ? -0.34 : -0.10;
+    const cruiseSpeed = 5.2 + (i % 3) * 0.8;
+    const shipScale = 0.92 + (i % 3) * 0.08;
+    let initState: ShipState = "approaching";
+    let initBerthSlot = -1;
+    let initZ = -135 + i * 44;
+    let initX = riverCenterX(initZ) + riverHalfWidth(initZ) * laneFrac;
+    let initSpeed = cruiseSpeed;
+    let initYaw = riverTangentAngle(initZ, direction);
+
+    if (i === 0) {
+      // Ship 0 starts cleanly moored in open water right alongside the outer pier fenders (ZERO wharf overlap!)
+      initState = "docked_trading";
+      initBerthSlot = 0;
+      berthOccupants[0] = 0;
+      initZ = currentBerth.z + BERTH_SLOT_Z_OFFSETS[0];
+      initX = computeSafeDockX(initZ, shipScale);
+      initSpeed = 0;
+      initYaw = currentBerth.yaw;
+    } else if (i === 1) {
+      // Ship 1 approaches right into Harbor view along the open channel
+      initZ = currentBerth.z - 52;
+      initX = computeOpenChannelX(initZ, shipScale, 0.8);
+      initYaw = riverTangentAngle(initZ, 1);
+    } else if (i === 2) {
+      // Ship 2 departs cleanly south of Harbor in open channel
+      initState = "departing";
+      initZ = currentBerth.z + 36;
+      initX = computeOpenChannelX(initZ, shipScale, 0.8);
+      initYaw = riverTangentAngle(initZ, 1);
+    }
+
+    ships.push({
+      id: i,
+      root,
+      hullPivot,
+      mastPivot,
+      sailMesh,
+      pennantMesh,
+      wakeVMesh,
+      wakeVMat,
+      bowSprayMesh,
+      bowSprayMat,
+      cargoMeshes,
+      cargoMats,
+      stripeMat,
+      pennantMat,
+      trace: { group: traceGroup, arcLine, orbs, mat: traceMat, orbMat },
+      state: initState,
+      berthSlot: initBerthSlot,
+      direction: i === 1 || i === 2 ? 1 : direction,
+      laneFrac: i === 1 || i === 2 ? -0.34 : laneFrac,
+      x: initX,
+      z: initZ,
+      yaw: initYaw,
+      speed: initSpeed,
+      cruiseSpeed,
+      turnRate: 0,
+      stateTimer: i === 0 ? 1.5 : 0,
+      stateDuration: i === 0 ? 8.5 : 8.0,
+      cargoSwapped: false,
+      scale: shipScale,
+      phase: i * 1.37,
+      bridgeLowerT: 0,
+      curveStartX: initX,
+      curveStartZ: initZ,
+      curveCtrlX: initX,
+      curveCtrlZ: initZ,
+      curveEndX: initX,
+      curveEndZ: initZ,
+      wakeAccum: 0,
+      wakeCursor: 0,
+      cargoGood: initialGood,
+      active: i < targetActiveShips,
+    });
+  }
+
+  const _tmpCol = new Color();
+  const _mat4 = new Matrix4();
+  const _pos = new Vector3();
+  const _quat = new Quaternion();
+  const _scale = new Vector3();
+  const _up = new Vector3(0, 1, 0);
+  const _arcFrom = new Vector3();
+  const _arcTo = new Vector3();
+  const _arcMid = new Vector3();
+  const _orbPos = new Vector3();
+
+  function applyShipCargoGood(ship: MerchantShipActor, good: string) {
+    ship.cargoGood = good;
+    const baseHex = COMMODITY_HEX[good] ?? 0xfacc15;
+    for (let ci = 0; ci < ship.cargoMats.length; ci++) {
+      const m = ship.cargoMats[ci]!;
+      _tmpCol.setHex(baseHex);
+      // Slight natural variation between crates & amphorae so cargo stack reads richly sculpted
+      if (ci % 3 === 1) _tmpCol.offsetHSL(0.02, -0.05, 0.08);
+      else if (ci % 3 === 2) _tmpCol.offsetHSL(-0.02, 0.04, -0.07);
+      m.color.copy(_tmpCol);
+    }
+    ship.trace.orbMat.color.setHex(baseHex);
+  }
+
+  function pickGoodForShip(shipId: number, salt: number): string {
+    if (cargoManifest.length === 0) return DEFAULT_CARGO_GOODS[shipId % DEFAULT_CARGO_GOODS.length]!;
+    return cargoManifest[(shipId + salt) % cargoManifest.length]!;
+  }
+
+  function syncDockedTradeArc(ship: MerchantShipActor) {
+    const slotZOff = ship.berthSlot >= 0 ? BERTH_SLOT_Z_OFFSETS[ship.berthSlot]! : 0;
+    _arcFrom.set(ship.x, waterY + 0.92, ship.z);
+    _arcTo.set(currentBerth.bankX, 1.35, currentBerth.z + slotZOff * 0.45);
+    const oldGeo = ship.trace.arcLine.geometry;
+    ship.trace.arcLine.geometry = buildTradeArcTubeGeo(_arcFrom, _arcTo, 2.75);
+    oldGeo.dispose();
+  }
+
+  function updateVisibility() {
+    group.visible = visibleFlag && lodVisible;
+  }
+
+  function setFrame(frame: ResearchDayFrame, berth?: HarborBerthAnchor, bridgeZs?: readonly number[]) {
+    if (disposed) return;
+
+    if (bridgeZs) {
+      cachedBridgeZs = [...bridgeZs];
+      recomputeOpenMouthDirection();
+    }
+
+    // 1. Update Harbor berth anchor cleanly WITHOUT resetting moving ships!
+    if (berth) {
+      const berthChanged =
+        Math.hypot(berth.x - currentBerth.x, berth.z - currentBerth.z) > 0.1 ||
+        Math.abs(berth.pierX - currentBerth.pierX) > 0.1;
+      currentBerth = { ...berth };
+      if (bridgeZs || berthChanged) recomputeOpenMouthDirection();
+      if (berthChanged) {
+        // Align any currently moored ship strictly outboard of the outer pier edge & refresh its trade trace arc
+        for (const s of ships) {
+          if (s.state === "docked_trading" && s.berthSlot >= 0) {
+            const slotZOff = BERTH_SLOT_Z_OFFSETS[s.berthSlot]!;
+            const targetZ = currentBerth.z + slotZOff;
+            s.x = computeSafeDockX(targetZ, s.scale);
+            s.z = targetZ;
+            s.yaw = s.direction > 0 ? currentBerth.yaw : currentBerth.yaw + Math.PI;
+            clampShipToSafeWater(s);
+            syncDockedTradeArc(s);
+          } else {
+            clampShipToSafeWater(s);
+          }
+        }
+      }
+    }
+
+    // 2. Extract REAL traded commodities from `frame.carts` (prioritizing harbor-bound trade trips!)
+    const harborGoods: string[] = [];
+    const allGoods: string[] = [];
+    for (let i = 0; i < frame.carts.length; i++) {
+      const c = frame.carts[i]!;
+      const g = c.good.toLowerCase();
+      if (!COMMODITY_HEX[g]) continue;
+      if (c.toKind === "harbor" || c.toSeat === "harbor") harborGoods.push(g);
+      else allGoods.push(g);
+    }
+    const merged = harborGoods.length > 0 ? harborGoods : allGoods;
+    if (merged.length > 0) {
+      cargoManifest = merged.slice(0, 24);
+    } else {
+      cargoManifest = [...DEFAULT_CARGO_GOODS];
+    }
+
+    // 3. Scale active ship fleet count cleanly (`5..7`) from open traders, harbor traffic & metropolis size
+    const openTraders = frame.castle.openTraders ?? 0;
+    const harborTrips = harborGoods.length;
+    const target =
+      frame.totalBuildings >= 5000 || harborTrips >= 8 || openTraders >= 5
+        ? 7
+        : frame.totalBuildings >= 800 || harborTrips >= 3 || openTraders >= 3
+          ? 6
+          : 5;
+    act1BaseShipCount = Math.max(5, Math.min(MAX_SHIPS, target));
+    applyFleetActiveCount();
+
+    // Refresh cargo colors ONLY on ships not mid-unload
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i]!;
+      if (s.active && s.state !== "docked_trading") {
+        applyShipCargoGood(s, pickGoodForShip(s.id, 0));
+      }
+    }
+  }
+
+  function applyFleetActiveCount() {
+    let desired = act1BaseShipCount;
+    if (machineEraState.active) {
+      const isStalled =
+        machineEraState.regime === "stalled" ||
+        machineEraState.regime === "reversal" ||
+        machineEraState.regime === "incomplete" ||
+        machineEraState.regime === "undefined";
+      if (isStalled) {
+        desired = 3;
+      } else {
+        const mult = Math.max(1, machineEraState.scoreMultiplier ?? 1 + machineEraState.progress * 36);
+        const surge = Math.max(0, Math.min(1, Math.log2(mult) / Math.log2(32)));
+        desired = Math.min(MAX_SHIPS, Math.max(act1BaseShipCount, Math.round(5 + 2 * surge)));
+      }
+    }
+    targetActiveShips = Math.max(3, Math.min(MAX_SHIPS, desired));
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i]!;
+      s.active = i < targetActiveShips;
+      s.root.visible = s.active;
+      if (!s.active) {
+        s.trace.group.visible = false;
+        if (s.berthSlot >= 0 && berthOccupants[s.berthSlot] === s.id) {
+          berthOccupants[s.berthSlot] = -1;
+          s.berthSlot = -1;
+        }
+      }
+    }
+  }
+
+  function setMachineEraVisual(visual: MachineEraVisualState) {
+    machineEraState = { ...visual };
+    if (!visual.active) {
+      machineSpeedMult = 1.0;
+      machineDockDurationMult = 1.0;
+    } else {
+      const isStalled =
+        visual.regime === "stalled" ||
+        visual.regime === "reversal" ||
+        visual.regime === "incomplete" ||
+        visual.regime === "undefined";
+      if (isStalled) {
+        machineSpeedMult = 0.45;
+        machineDockDurationMult = 1.45;
+      } else {
+        const mult = Math.max(1, visual.scoreMultiplier ?? 1 + visual.progress * 36);
+        const surge = Math.max(0, Math.min(1, Math.log2(mult) / Math.log2(32)));
+        machineSpeedMult = 1.15 + 0.85 * surge; // 1.15x -> 2.00x autonomous cargo cadence at D400!
+        machineDockDurationMult = 0.92 - 0.46 * surge; // faster autonomous loading turnaround!
+      }
+    }
+    applyFleetActiveCount();
+  }
+
+  function setVisible(visible: boolean) {
+    visibleFlag = visible;
+    updateVisibility();
+  }
+
+  function setLodAltitude(altitude: number, renderDistMult = 1.0) {
+    // Keep merchant ships visible across Street, District, and Wide vistas; hide only at extreme orbital zoom
+    lodVisible = altitude < 460 * Math.max(0.65, renderDistMult);
+    updateVisibility();
+  }
+
+  function emitSternWakeStamp(ship: MerchantShipActor, speedNorm: number) {
+    const idx = ship.id * STAMPS_PER_SHIP + ship.wakeCursor;
+    ship.wakeCursor = (ship.wakeCursor + 1) % STAMPS_PER_SHIP;
+    const st = stamps[idx]!;
+    const sinY = Math.sin(ship.yaw);
+    const cosY = Math.cos(ship.yaw);
+    // Drop slightly behind the sternpost
+    st.active = true;
+    st.x = ship.x - sinY * (2.55 * ship.scale);
+    st.z = ship.z - cosY * (2.55 * ship.scale);
+    st.yaw = ship.yaw;
+    st.age = 0;
+    st.maxAge = 3.2 + speedNorm * 1.4;
+    st.baseW = (1.65 + speedNorm * 0.95) * ship.scale;
+    st.baseL = (2.15 + speedNorm * 1.15) * ship.scale;
+    st.intensity = Math.min(1.0, speedNorm * 1.15);
+  }
+
+  function claimFreeBerthSlot(shipId: number): number {
+    if (berthOccupants[0] < 0) {
+      berthOccupants[0] = shipId;
+      return 0;
+    }
+    if (berthOccupants[1] < 0) {
+      berthOccupants[1] = shipId;
+      return 1;
+    }
+    return -1;
+  }
+
+  function beginDockingCurve(ship: MerchantShipActor, slot: number) {
+    ship.state = "docking";
+    ship.berthSlot = slot;
+    ship.stateTimer = 0;
+    ship.stateDuration = 6.2;
+    const slotZOff = BERTH_SLOT_Z_OFFSETS[slot]!;
+    const endZ = currentBerth.z + slotZOff;
+    const endX = computeSafeDockX(endZ, ship.scale);
+    // Waypoint sits strictly OUTBOARD in open water right opposite the berth (`curveCtrl`) so the ship
+    // stays in the open channel until abreast of the slot, then slides smoothly & parallel into `endX`!
+    ship.curveStartX = ship.x;
+    ship.curveStartZ = ship.z;
+    ship.curveCtrlX = computeOpenChannelX(endZ - ship.direction * 3.5, ship.scale, 0.2);
+    ship.curveCtrlZ = endZ - ship.direction * 3.5;
+    ship.curveEndX = endX;
+    ship.curveEndZ = endZ;
+  }
+
+  function beginCastOffCurve(ship: MerchantShipActor) {
+    ship.state = "casting_off";
+    ship.stateTimer = 0;
+    ship.stateDuration = 5.2;
+    // Prefer returning back out toward the unobstructed open river mouth for most Harbor ships (`id < 5`),
+    // while occasional through-river ships continue past the bridges (lowering their tabernacle masts cleanly!).
+    const exitDir: 1 | -1 = ship.id < 5 ? (-openMouthApproachDir as 1 | -1) : ship.direction;
+    ship.direction = exitDir;
+    const outZ = ship.z + exitDir * 28.0;
+    const outX = computeOpenChannelX(outZ, ship.scale, 1.0);
+    // Push off LATERALLY into open channel FIRST (`curveCtrl`) before turning & accelerating away!
+    ship.curveStartX = ship.x;
+    ship.curveStartZ = ship.z;
+    ship.curveCtrlX = computeOpenChannelX(ship.z + exitDir * 3.5, ship.scale, 0.6);
+    ship.curveCtrlZ = ship.z + exitDir * 3.5;
+    ship.curveEndX = outX;
+    ship.curveEndZ = outZ;
+  }
+
+  function animate(elapsedSec: number, dtRaw: number, paused = false) {
+    if (disposed || !group.visible) return;
+    const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
+
+    let idleRingIdx = 0;
+
+    for (let si = 0; si < ships.length; si++) {
+      const s = ships[si]!;
+      if (!s.active) continue;
+
+      const prevYaw = s.yaw;
+
+      // ---- 1. Advance GTA-style Docking & Navigation State Machine ----
+      if (dt > 0) {
+        if (s.state === "approaching" || s.state === "departing") {
+          // Cruise smoothly along the curved river channel
+          s.speed = lerp(s.speed, s.cruiseSpeed, Math.min(1, dt * 1.8));
+          s.z += s.direction * s.speed * dt;
+
+          // Keep strictly inside navigable open channel — swing outboard of Harbor wharf AND dead-center under stone bridge arches!
+          const hw = riverHalfWidth(s.z);
+          const cxNow = riverCenterX(s.z);
+          const bridgeProx = evaluateBridgeProximity(s.z, s.direction);
+          let targetX = cxNow + Math.max(-hw + 3.2, Math.min(hw - 3.2, hw * s.laneFrac));
+          if (Math.abs(s.z - currentBerth.z) < 22) {
+            const openX = computeOpenChannelX(s.z, s.scale, 1.0);
+            targetX = currentBerth.side > 0 ? Math.min(targetX, openX) : Math.max(targetX, openX);
+          }
+          // Dead-center steering under every river bridge arch (clears all stone bridge piers cleanly!)
+          if (bridgeProx.centerWeight > 0.001) {
+            targetX = lerp(targetX, cxNow, bridgeProx.centerWeight);
+          }
+          const steerX = (targetX - s.x) * Math.min(1, dt * (3.0 + bridgeProx.centerWeight * 2.4));
+          s.x += steerX;
+
+          const aheadZ = s.z + s.direction * 4.5;
+          const aheadHw = riverHalfWidth(aheadZ);
+          const aheadCx = riverCenterX(aheadZ);
+          const aheadBridge = evaluateBridgeProximity(aheadZ, s.direction);
+          let aheadX = aheadCx + Math.max(-aheadHw + 3.2, Math.min(aheadHw - 3.2, aheadHw * s.laneFrac));
+          if (Math.abs(aheadZ - currentBerth.z) < 22) {
+            const openAheadX = computeOpenChannelX(aheadZ, s.scale, 1.0);
+            aheadX = currentBerth.side > 0 ? Math.min(aheadX, openAheadX) : Math.max(aheadX, openAheadX);
+          }
+          if (aheadBridge.centerWeight > 0.001) {
+            aheadX = lerp(aheadX, aheadCx, aheadBridge.centerWeight);
+          }
+          const desiredYaw = Math.atan2(aheadX - s.x, s.direction * 4.5);
+          s.yaw += wrapAngleDiff(desiredYaw, s.yaw) * Math.min(1, dt * 3.4);
+
+          // Check if approaching ship entered the Harbor capture zone (`|z - slotZ| >= 11` cleanly upstream/downstream!) and a berth is free
+          if (s.state === "approaching") {
+            const distAheadOfBerth = (currentBerth.z - s.z) * s.direction;
+            if (distAheadOfBerth >= 15 && distAheadOfBerth <= 34) {
+              const slot = claimFreeBerthSlot(s.id);
+              if (slot >= 0) {
+                beginDockingCurve(s, slot);
+              }
+            }
+          }
+
+          // Wrap cleanly at valley horizon bounds: Harbor-bound ships (`id < 5`) re-enter from the unobstructed open river mouth!
+          if (s.z > RIVER_WRAP_Z || s.z < -RIVER_WRAP_Z) {
+            const isOpenMouthShip = s.id < 5;
+            if (isOpenMouthShip) {
+              s.direction = openMouthApproachDir;
+              s.z = openMouthApproachDir > 0 ? -RIVER_WRAP_Z : RIVER_WRAP_Z;
+            } else {
+              s.z = s.z > RIVER_WRAP_Z ? -RIVER_WRAP_Z : RIVER_WRAP_Z;
+            }
+            s.x = riverCenterX(s.z) + riverHalfWidth(s.z) * s.laneFrac;
+            s.yaw = riverTangentAngle(s.z, s.direction);
+            s.state = "approaching";
+            applyShipCargoGood(s, pickGoodForShip(s.id, Math.floor(elapsedSec)));
+          }
+        } else if (s.state === "docking") {
+          s.stateTimer += dt;
+          const uRaw = Math.min(1, s.stateTimer / s.stateDuration);
+          // 2-phase docking: (1) glide along open channel to waypoint parallel to berth, (2) decelerate & slide laterally into pier fenders!
+          let nx: number;
+          let nz: number;
+          if (uRaw < 0.55) {
+            const p = smoothstep01(uRaw / 0.55);
+            nx = lerp(s.curveStartX, s.curveCtrlX, p);
+            nz = lerp(s.curveStartZ, s.curveCtrlZ, p);
+          } else {
+            const p = 1 - Math.pow(1 - (uRaw - 0.55) / 0.45, 2.1);
+            nx = lerp(s.curveCtrlX, s.curveEndX, p);
+            nz = lerp(s.curveCtrlZ, s.curveEndZ, p);
+          }
+          const dx = nx - s.x;
+          const dz = nz - s.z;
+          s.speed = Math.hypot(dx, dz) / Math.max(1e-4, dt);
+          s.x = nx;
+          s.z = nz;
+
+          // Straighten cleanly parallel to `berthYaw` BEFORE lateral slide-in so the bow NEVER points into the Harbor!
+          const travelYaw = Math.hypot(dx, dz) > 0.002 ? Math.atan2(dx, dz) : currentBerth.yaw;
+          const berthYaw = s.direction > 0 ? currentBerth.yaw : currentBerth.yaw + Math.PI;
+          const alignT = smoothstep01((uRaw - 0.32) / 0.36);
+          const blendedYaw = travelYaw + wrapAngleDiff(berthYaw, travelYaw) * alignT;
+          s.yaw += wrapAngleDiff(blendedYaw, s.yaw) * Math.min(1, dt * 5.0);
+
+          if (uRaw >= 1) {
+            s.state = "docked_trading";
+            s.x = s.curveEndX;
+            s.z = s.curveEndZ;
+            s.yaw = berthYaw;
+            s.speed = 0;
+            s.stateTimer = 0;
+            s.stateDuration = (7.8 + (s.id % 3) * 1.1) * machineDockDurationMult;
+            s.cargoSwapped = false;
+            syncDockedTradeArc(s);
+          }
+        } else if (s.state === "docked_trading") {
+          s.speed = 0;
+          s.stateTimer += dt;
+          const berthYaw = s.direction > 0 ? currentBerth.yaw : currentBerth.yaw + Math.PI;
+          s.yaw += wrapAngleDiff(berthYaw, s.yaw) * Math.min(1, dt * 3.0);
+
+          // Halfway through docking stay, swap deck cargo to represent completed Harbor trade exchange!
+          if (!s.cargoSwapped && s.stateTimer >= s.stateDuration * 0.52) {
+            s.cargoSwapped = true;
+            applyShipCargoGood(s, pickGoodForShip(s.id + 3, Math.floor(elapsedSec)));
+          }
+
+          if (s.stateTimer >= s.stateDuration) {
+            beginCastOffCurve(s);
+          }
+        } else if (s.state === "casting_off") {
+          s.stateTimer += dt;
+          const uRaw = Math.min(1, s.stateTimer / s.stateDuration);
+          // 2-phase cast-off: (1) push off LATERALLY into open channel first, (2) turn cleanly onto river tangent & accelerate!
+          let nx: number;
+          let nz: number;
+          if (uRaw < 0.42) {
+            const p = smoothstep01(uRaw / 0.42);
+            nx = lerp(s.curveStartX, s.curveCtrlX, p);
+            nz = lerp(s.curveStartZ, s.curveCtrlZ, p);
+          } else {
+            const p = Math.pow((uRaw - 0.42) / 0.58, 1.55);
+            nx = lerp(s.curveCtrlX, s.curveEndX, p);
+            nz = lerp(s.curveCtrlZ, s.curveEndZ, p);
+          }
+          const dx = nx - s.x;
+          const dz = nz - s.z;
+          s.speed = Math.hypot(dx, dz) / Math.max(1e-4, dt);
+          s.x = nx;
+          s.z = nz;
+
+          const berthYaw = s.direction > 0 ? currentBerth.yaw : currentBerth.yaw + Math.PI;
+          if (uRaw < 0.35) {
+            // Stay parallel to pier while pushing laterally clear (zero stern swing into wharf!)
+            s.yaw += wrapAngleDiff(berthYaw, s.yaw) * Math.min(1, dt * 4.5);
+          } else if (Math.hypot(dx, dz) > 0.002) {
+            const travelYaw = Math.atan2(dx, dz);
+            s.yaw += wrapAngleDiff(travelYaw, s.yaw) * Math.min(1, dt * 4.2);
+          }
+
+          // Free berth slot once ship has cleanly pushed out into the channel
+          if (uRaw > 0.50 && s.berthSlot >= 0 && berthOccupants[s.berthSlot] === s.id) {
+            berthOccupants[s.berthSlot] = -1;
+            s.berthSlot = -1;
+          }
+
+          if (uRaw >= 1) {
+            if (s.berthSlot >= 0 && berthOccupants[s.berthSlot] === s.id) {
+              berthOccupants[s.berthSlot] = -1;
+              s.berthSlot = -1;
+            }
+            s.state = "departing";
+            s.speed = s.cruiseSpeed * 0.92;
+          }
+        }
+      }
+
+      // Hard geometric river-corridor safety clamp every frame (impossible to collide with wharf, pilings, or banks!)
+      clampShipToSafeWater(s);
+
+      const rawTurnRate = dt > 1e-4 ? wrapAngleDiff(s.yaw, prevYaw) / dt : 0;
+      s.turnRate = lerp(s.turnRate, Math.max(-1.6, Math.min(1.6, rawTurnRate)), Math.min(1, dt * 6 + 0.1));
+
+      // ---- 2. Physical Wave Riding (`sampleRiverWave`), Pitch, Roll & GTA Turn Banking ----
+      const hwAtZ = riverHalfWidth(s.z);
+      const bankFrac = Math.abs(s.x - riverCenterX(s.z)) / Math.max(1, hwAtZ);
+      const edgeFactor = Math.max(0.25, 1.0 - bankFrac * 0.72);
+      const wave = sampleRiverWave(s.x, s.z, elapsedSec, edgeFactor);
+
+      const sinY = Math.sin(s.yaw);
+      const cosY = Math.cos(s.yaw);
+      // Slope along forward (+Z local -> world (sinY, cosY)) & beam (+X local -> world (cosY, -sinY))
+      const slopeForward = wave.dx * sinY + wave.dz * cosY;
+      const slopeSide = wave.dx * cosY - wave.dz * sinY;
+
+      const speedNorm = Math.max(0, Math.min(1, s.speed / 6.8));
+      // Bow lifts slightly at cruise speed like a live boat cutting water!
+      const pitch = -Math.atan(slopeForward) * 1.45 - speedNorm * 0.048;
+      // Subtle wave roll + GTA-style inward turn banking!
+      const roll = Math.atan(slopeSide) * 1.65 - s.turnRate * speedNorm * 0.16 + Math.sin(elapsedSec * 1.6 + s.phase) * 0.025;
+
+      s.root.position.set(s.x, waterY + wave.y, s.z);
+      s.root.rotation.set(0, s.yaw, 0);
+      s.root.scale.setScalar(s.scale);
+      s.hullPivot.rotation.set(pitch, 0, roll);
+
+      // Authentic river-barge tabernacle mast lowering & sail furling when passing underneath stone river bridges!
+      const bridgeAnim = evaluateBridgeProximity(s.z, s.direction);
+      const lowerStep = dt > 0 ? Math.min(1, dt * 4.2) : 1;
+      s.bridgeLowerT = lerp(s.bridgeLowerT, bridgeAnim.lowerTarget, lowerStep);
+      const lowered = s.bridgeLowerT;
+      // Hinge mast cleanly aft up to ~79° (`-1.38 rad`) so masthead drops well below the stone bridge arch underside!
+      s.mastPivot.rotation.x = -lowered * 1.38;
+
+      // Gentle sail billow (furls neatly tight against the yardarm while mast is lowered under a bridge!) & masthead pennant flutter
+      const baseSailH = s.state === "docked_trading" ? 0.62 : 1.0;
+      const sailBillow = (0.72 + speedNorm * 0.42 + Math.sin(elapsedSec * 2.1 + s.phase) * 0.08) * (1 - lowered * 0.82);
+      s.sailMesh.scale.set(1.0, lerp(baseSailH, 0.14, lowered), Math.max(0.16, sailBillow));
+      s.pennantMesh.rotation.y = Math.sin(elapsedSec * 5.2 + s.phase) * 0.24 * (1 - lowered * 0.75);
+
+      // ---- 3. Update Layer 1 (Kelvin V-Wake) & Layer 3 (Bow Spray) ----
+      const wakeVis = speedNorm > 0.08;
+      s.wakeVMesh.visible = wakeVis;
+      if (wakeVis) {
+        s.wakeVMat.opacity = Math.min(0.76, speedNorm * 0.78);
+        s.wakeVMesh.scale.set(0.62 + speedNorm * 0.62, 1.0, 0.50 + speedNorm * 0.75);
+      }
+
+      const bowVis = speedNorm > 0.22;
+      s.bowSprayMesh.visible = bowVis;
+      if (bowVis) {
+        const bowT = (speedNorm - 0.22) / 0.78;
+        s.bowSprayMat.opacity = Math.min(0.84, bowT * 0.85 * (0.86 + 0.14 * Math.sin(elapsedSec * 9.5 + s.phase)));
+        const bs = 0.72 + bowT * 0.45;
+        s.bowSprayMesh.scale.set(bs, 1.0, bs);
+      }
+
+      // ---- 4. Emit Layer 2 World-Space Curved Stern Foam Stamps ----
+      if (dt > 0 && s.speed > 0.65) {
+        s.wakeAccum += dt * (0.85 + speedNorm * 1.5);
+        if (s.wakeAccum >= 0.24) {
+          s.wakeAccum = 0;
+          emitSternWakeStamp(s, speedNorm);
+        }
+      }
+
+      // ---- 5. Update Layer 4 Concentric Expanding Idle Ripples When Moored / Slow ----
+      const isIdleWater = s.state === "docked_trading" || s.speed < 1.35;
+      for (let ri = 0; ri < IDLE_RINGS_PER_SHIP && idleRingIdx < TOTAL_IDLE_RINGS; ri++) {
+        if (isIdleWater) {
+          const p = ((elapsedSec * 0.34 + ri / IDLE_RINGS_PER_SHIP + s.phase * 0.19) % 1 + 1) % 1;
+          const fade = Math.sin(p * Math.PI);
+          const rx = (1.25 + p * 2.15) * s.scale;
+          const rz = (2.65 + p * 2.65) * s.scale;
+          _pos.set(s.x, waterY + wave.y + 0.04, s.z);
+          _quat.setFromAxisAngle(_up, s.yaw);
+          _scale.set(rx * (0.45 + 0.55 * fade), 1.0, rz * (0.45 + 0.55 * fade));
+          _mat4.compose(_pos, _quat, _scale);
+          idleRingMesh.setMatrixAt(idleRingIdx++, _mat4);
+        } else {
+          _scale.set(0, 0, 0);
+          _mat4.compose(_pos.set(0, -100, 0), _quat.identity(), _scale);
+          idleRingMesh.setMatrixAt(idleRingIdx++, _mat4);
+        }
+      }
+
+      // ---- 6. Update Layer 5 Luminous Harbor Trade-Transfer Trace Arcs (While Docked & Stopped!) ----
+      const showTrace = s.state === "docked_trading";
+      s.trace.group.visible = showTrace;
+      if (showTrace) {
+        const slotZOff = s.berthSlot >= 0 ? BERTH_SLOT_Z_OFFSETS[s.berthSlot]! : 0;
+        _arcFrom.set(s.x, waterY + wave.y + 0.92, s.z);
+        _arcTo.set(currentBerth.bankX, 1.35, currentBerth.z + slotZOff * 0.45);
+        _arcMid.set(
+          (_arcFrom.x + _arcTo.x) * 0.5,
+          Math.max(_arcFrom.y, _arcTo.y) + 2.75,
+          (_arcFrom.z + _arcTo.z) * 0.5,
+        );
+        const pulse = 0.55 + 0.32 * Math.sin(elapsedSec * 3.8 + s.phase);
+        s.trace.mat.opacity = pulse;
+
+        // Second half of docking stay reverses cargo pulses (warehouse -> ship export!)
+        const reverseDir = s.cargoSwapped;
+        for (let oi = 0; oi < s.trace.orbs.length; oi++) {
+          const orb = s.trace.orbs[oi]!;
+          let t = ((elapsedSec * 0.52 + oi / s.trace.orbs.length) % 1 + 1) % 1;
+          if (reverseDir) t = 1 - t;
+          const inv = 1 - t;
+          _orbPos.set(
+            inv * inv * _arcFrom.x + 2 * inv * t * _arcMid.x + t * t * _arcTo.x,
+            inv * inv * _arcFrom.y + 2 * inv * t * _arcMid.y + t * t * _arcTo.y,
+            inv * inv * _arcFrom.z + 2 * inv * t * _arcMid.z + t * t * _arcTo.z,
+          );
+          orb.position.copy(_orbPos);
+          const os = 0.85 + 0.45 * Math.sin(t * Math.PI);
+          orb.scale.setScalar(os);
+        }
+      }
+    }
+
+    idleRingMesh.count = idleRingIdx;
+    idleRingMesh.instanceMatrix.needsUpdate = true;
+
+    // ---- 7. Update All World-Space Curved Stern Foam Trail Stamps ----
+    let stampDrawCount = 0;
+    for (let i = 0; i < TOTAL_WAKE_STAMPS; i++) {
+      const st = stamps[i]!;
+      if (!st.active) continue;
+      if (dt > 0) {
+        st.age += dt;
+        // Subtle downstream river current drift
+        st.z += 0.55 * dt;
+      }
+      if (st.age >= st.maxAge) {
+        st.active = false;
+        continue;
+      }
+      const u = st.age / st.maxAge;
+      const expand = 1.0 + u * 1.95;
+      const fade = Math.pow(1.0 - u, 1.35) * st.intensity;
+      if (fade < 0.03) continue;
+      const w = sampleRiverWave(st.x, st.z, elapsedSec, 0.7);
+      _pos.set(st.x, waterY + w.y + 0.042, st.z);
+      _quat.setFromAxisAngle(_up, st.yaw);
+      _scale.set(st.baseW * expand * (0.45 + 0.55 * fade), 1.0, st.baseL * (1.0 + u * 0.75) * (0.45 + 0.55 * fade));
+      _mat4.compose(_pos, _quat, _scale);
+      wakeStampMesh.setMatrixAt(stampDrawCount++, _mat4);
+    }
+    wakeStampMesh.count = stampDrawCount;
+    wakeStampMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function getActiveShipCount(): number {
+    let n = 0;
+    for (const s of ships) if (s.active) n++;
+    return n;
+  }
+
+  function getDockedShipCount(): number {
+    let n = 0;
+    for (const s of ships) if (s.active && s.state === "docked_trading") n++;
+    return n;
+  }
+
+  function dispose() {
+    disposed = true;
+    for (const s of ships) {
+      s.trace.arcLine.geometry.dispose();
+    }
+    for (const g of ownedGeometries) g.dispose();
+    for (const m of ownedMaterials) m.dispose();
+    plankTex?.dispose();
+    wakeVTex?.dispose();
+    foamStampTex?.dispose();
+    bowSprayTex?.dispose();
+  }
+
+  return {
+    group,
+    setFrame,
+    setMachineEraVisual,
+    setVisible,
+    setLodAltitude,
+    animate,
+    getActiveShipCount,
+    getDockedShipCount,
+    dispose,
+  };
+}

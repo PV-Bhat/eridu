@@ -10,6 +10,16 @@ import {
   resolveModelBrand,
   type CorpusRunRecord,
 } from "./brand";
+import {
+  buildFrameCacheKey,
+  deletePersistedFramesByPrefix,
+  getGameCacheStats,
+  readPersistedDayFrame,
+  recordColdCompute,
+  recordMemoryCacheHit,
+  recordServerCacheHit,
+  writePersistedDayFrame,
+} from "./game-cache";
 import { hexSpiral } from "./grid";
 import { MUTED_ROOF_PALETTE } from "./materials";
 import {
@@ -2239,6 +2249,7 @@ export function clearResearchDayCache(sourceId?: string, day?: number): void {
     dayFrameCache.clear();
     fastEventsCache.clear();
     inFlightDayLoads.clear();
+    void deletePersistedFramesByPrefix();
     return;
   }
   if (typeof day === "number") {
@@ -2246,15 +2257,40 @@ export function clearResearchDayCache(sourceId?: string, day?: number): void {
     dayFrameCache.delete(key);
     fastEventsCache.delete(key);
     inFlightDayLoads.delete(key);
+    void deletePersistedFramesByPrefix(`|${sourceId}|`);
     return;
   }
   const prefix = `${sourceId}|`;
   for (const k of [...dayFrameCache.keys()]) if (k.startsWith(prefix)) dayFrameCache.delete(k);
   for (const k of [...fastEventsCache.keys()]) if (k.startsWith(prefix)) fastEventsCache.delete(k);
   for (const k of [...inFlightDayLoads.keys()]) if (k.startsWith(prefix)) inFlightDayLoads.delete(k);
+  void deletePersistedFramesByPrefix(`|${sourceId}|`);
 }
 
-async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Promise<DayEventsFetchResult> {
+export { getGameCacheStats };
+
+function makeAbortError(): Error {
+  const err = new Error("Aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function isAbortError(err: unknown): boolean {
+  return Boolean(err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError");
+}
+
+export function isResearchDayCached(sourceId: string, day: number): boolean {
+  if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37") return true;
+  return dayFrameCache.has(`${sourceId}|${Math.round(day)}`);
+}
+
+async function loadDayEventsFast(
+  resolvedId: string,
+  run: Run,
+  day: number,
+  signal?: AbortSignal,
+): Promise<DayEventsFetchResult> {
+  if (signal?.aborted) throw makeAbortError();
   const key = `${resolvedId}|${day}`;
   const cached = fastEventsCache.get(key);
   if (cached) return cached;
@@ -2262,12 +2298,32 @@ async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Pro
     let fastErr: string | null = null;
     let fastHttpFailed = false;
     if (typeof fetch === "function") {
+      // L1 Server Disk Cache fast path: fetches pre-filtered ~80 KB JSON instead of streaming 54 MB raw JSONL!
+      // Falls back transparently to `/data/.../day-XXX.jsonl` on 404/non-2xx so fault-injection tests keep 100% parity.
+      try {
+        const cacheUrl = `/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`;
+        const cRes = await fetch(cacheUrl, signal ? { cache: "no-store", signal } : { cache: "no-store" });
+        if (signal?.aborted) throw makeAbortError();
+        if (cRes.ok) {
+          const payload = (await cRes.json()) as { events?: ObserverEvent[] };
+          if (signal?.aborted) throw makeAbortError();
+          if (payload && Array.isArray(payload.events)) {
+            if (cRes.headers.get("X-Eridu-Cache") === "HIT") recordServerCacheHit();
+            else recordColdCompute();
+            return { events: payload.events, eventsUnavailable: false, eventsLoadError: null };
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) throw makeAbortError();
+        // Fall back seamlessly to raw `/data/` endpoint below
+      }
       try {
         const url = `/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`;
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, signal ? { cache: "no-store", signal } : { cache: "no-store" });
+        if (signal?.aborted) throw makeAbortError();
         if (res.ok) {
           // Non-blocking chunked stream reader: yields every ~4 MB so 54 MB Day 98 JSONL NEVER stalls the main thread!
-          // A genuinely empty `200 OK ""` file cleanly returns `{ events: [], eventsUnavailable: false, eventsLoadError: null }`!
+          // Supports immediate AbortSignal cancellation so scrubbing past a 55 MB day frees the socket & CPU instantly!
           if (res.body && typeof res.body.getReader === "function") {
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
@@ -2275,36 +2331,46 @@ async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Pro
             let carry = "";
             let bytesSinceYield = 0;
             const YIELD_BYTES = 4 * 1024 * 1024;
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              if (value && value.byteLength > 0) {
-                bytesSinceYield += value.byteLength;
-                const chunk = carry + decoder.decode(value, { stream: true });
-                let pos = 0;
-                while (true) {
-                  const nl = chunk.indexOf("\n", pos);
-                  if (nl === -1) break;
-                  if (nl - pos > 10) pushFilteredEventLine(chunk.slice(pos, nl), out);
-                  pos = nl + 1;
-                }
-                carry = pos < chunk.length ? chunk.slice(pos) : "";
-                if (bytesSinceYield >= YIELD_BYTES) {
-                  bytesSinceYield = 0;
-                  await new Promise((r) => setTimeout(r, 0));
+            try {
+              while (true) {
+                if (signal?.aborted) throw makeAbortError();
+                const { value, done } = await reader.read();
+                if (signal?.aborted) throw makeAbortError();
+                if (done) break;
+                if (value && value.byteLength > 0) {
+                  bytesSinceYield += value.byteLength;
+                  const chunk = carry + decoder.decode(value, { stream: true });
+                  let pos = 0;
+                  while (true) {
+                    const nl = chunk.indexOf("\n", pos);
+                    if (nl === -1) break;
+                    if (nl - pos > 10) pushFilteredEventLine(chunk.slice(pos, nl), out);
+                    pos = nl + 1;
+                  }
+                  carry = pos < chunk.length ? chunk.slice(pos) : "";
+                  if (bytesSinceYield >= YIELD_BYTES) {
+                    bytesSinceYield = 0;
+                    await new Promise((r) => setTimeout(r, 0));
+                    if (signal?.aborted) throw makeAbortError();
+                  }
                 }
               }
+            } catch (readErr) {
+              try { await reader.cancel(); } catch { /* ignore */ }
+              throw readErr;
             }
             const tail = carry + decoder.decode();
             if (tail.length > 10) pushFilteredEventLine(tail, out);
             return { events: out, eventsUnavailable: false, eventsLoadError: null };
           }
           const text = await res.text();
+          if (signal?.aborted) throw makeAbortError();
           return { events: parseDayEventsJsonlFast(text), eventsUnavailable: false, eventsLoadError: null };
         }
         fastHttpFailed = true;
         fastErr = `HTTP ${res.status} for day-${String(day).padStart(3, "0")}.jsonl`;
       } catch (err) {
+        if (signal?.aborted || isAbortError(err)) throw makeAbortError();
         fastErr = err instanceof Error ? err.message : String(err ?? "fetch error");
       }
     }
@@ -2315,6 +2381,7 @@ async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Pro
         const evs = await run.dayEvents(day, true);
         return { events: evs, eventsUnavailable: false, eventsLoadError: null };
       } catch (err) {
+        if (signal?.aborted || isAbortError(err)) throw makeAbortError();
         const msg = err instanceof Error ? err.message : String(err ?? "events load failed");
         fastErr = fastErr ? `${fastErr}; ${msg}` : msg;
       }
@@ -2331,7 +2398,16 @@ async function loadDayEventsFast(resolvedId: string, run: Run, day: number): Pro
   }).catch(() => {
     if (fastEventsCache.get(key) === p) fastEventsCache.delete(key);
   });
-  fastEventsCache.set(key, p);
+  if (!signal) {
+    fastEventsCache.set(key, p);
+  } else {
+    // Only cache aborted-capable loads once they finish cleanly!
+    p.then((res) => {
+      if (!res.eventsUnavailable && !fastEventsCache.has(key)) {
+        fastEventsCache.set(key, Promise.resolve(res));
+      }
+    }).catch(() => { /* aborted — never cache */ });
+  }
   return p;
 }
 
@@ -2481,15 +2557,21 @@ export async function awaitPrefetchDay(sourceId: string, requestedDay: number): 
 }
 
 /** Load one day of either a real exported run or a synthetic N=37/N=100 benchmark. */
-export async function loadResearchDay(sourceId: string, requestedDay: number): Promise<ResearchDayFrame> {
-  return loadResearchDayInternal(sourceId, requestedDay, true);
+export async function loadResearchDay(
+  sourceId: string,
+  requestedDay: number,
+  signal?: AbortSignal,
+): Promise<ResearchDayFrame> {
+  return loadResearchDayInternal(sourceId, requestedDay, true, signal);
 }
 
 async function loadResearchDayInternal(
   sourceId: string,
   requestedDay: number,
   autoPrefetchNeighbors: boolean,
+  signal?: AbortSignal,
 ): Promise<ResearchDayFrame> {
+  if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
 
@@ -2501,16 +2583,18 @@ async function loadResearchDayInternal(
   } else if (cachedRunsPromise) {
     runs = await cachedRunsPromise.catch(() => [] as RunOption[]);
   }
+  if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
 
   try {
     const run = await openCachedRun(resolvedId);
+    if (signal?.aborted) throw makeAbortError();
     const maxDay = Math.max(1, run.manifest.committed_days || run.manifest.days || 1);
     const day = requestedDay <= 0 ? Math.min(20, maxDay) : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
     const cacheKey = `${resolvedId}|${day}`;
     const scheduleNextDay = () => {
-      if (!autoPrefetchNeighbors) return;
+      if (!autoPrefetchNeighbors || signal?.aborted) return;
       if (day < maxDay) {
         // Prefetch ONLY `day + 1` immediately (never `day - 1` -> ZERO hitch on Day 100!)
         setTimeout(() => prefetchResearchDay(resolvedId, day + 1), 0);
@@ -2519,6 +2603,7 @@ async function loadResearchDayInternal(
 
     const cached = dayFrameCache.get(cacheKey);
     if (cached) {
+      recordMemoryCacheHit();
       if (cached.afterlifeResult?.status === "error") {
         const refreshedOk = afterlifeOkByRun.get(cached.runName.trim());
         if (refreshedOk) {
@@ -2530,7 +2615,7 @@ async function loadResearchDayInternal(
       return cached;
     }
 
-    const existing = inFlightDayLoads.get(cacheKey);
+    const existing = !signal ? inFlightDayLoads.get(cacheKey) : undefined;
     if (existing) {
       const frame = await existing;
       scheduleNextDay();
@@ -2541,6 +2626,27 @@ async function loadResearchDayInternal(
       const meta = runs.find((r) => r.id === resolvedId);
       const runName = meta?.name ?? run.manifest.run_id ?? resolvedId;
       const cleanRunName = runName.trim();
+      const versionTag = String(
+        meta?.fingerprint ||
+          run.manifest.fingerprint ||
+          meta?.mtime ||
+          `${run.manifest.committed_days ?? maxDay}:${run.manifest.score ?? 0}`,
+      );
+      const persistedKey = buildFrameCacheKey(resolvedId, versionTag, day);
+      // L2 Persistent Browser IndexedDB Cache: instant ~2-4ms hit across reloads without streaming or AST walking!
+      const persistedFrame = await readPersistedDayFrame(persistedKey);
+      if (signal?.aborted) throw makeAbortError();
+      if (persistedFrame && !persistedFrame.eventsUnavailable) {
+        if (persistedFrame.afterlifeResult?.status === "error") {
+          const refreshedOk = afterlifeOkByRun.get(cleanRunName);
+          if (refreshedOk) {
+            persistedFrame.afterlifeResult = refreshedOk;
+            persistedFrame.afterlife = refreshedOk.series ?? undefined;
+          }
+        }
+        dayFrameCache.set(cacheKey, persistedFrame);
+        return persistedFrame;
+      }
       const summaryRows = Array.isArray(run.summary) ? run.summary : [];
       const summaryD100 = summaryRows.find((r) => r.day === maxDay)?.score;
       const expectedD100FromMeta =
@@ -2554,11 +2660,12 @@ async function loadResearchDayInternal(
       const priorAfterlifeErr = afterlifeLastErrorByRun.get(cleanRunName);
       const [snapshot, evResult, rawAfterlifeRes] = await Promise.all([
         run.snapshot(day),
-        loadDayEventsFast(resolvedId, run, day),
+        loadDayEventsFast(resolvedId, run, day, signal),
         priorAfterlifeErr
           ? Promise.resolve(priorAfterlifeErr)
           : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
       ]);
+      if (signal?.aborted) throw makeAbortError();
       const expectedD100 =
         day === maxDay && typeof snapshot.score === "number" && Number.isFinite(snapshot.score) && snapshot.score > 0
           ? Math.round(snapshot.score)
@@ -2583,23 +2690,25 @@ async function loadResearchDayInternal(
       frame.eventsLoadError = evResult.eventsLoadError;
       frame.afterlifeResult = afterlifeRes;
       if (afterlifeRes.series) frame.afterlife = afterlifeRes.series;
-      // Cache Act I frames cleanly even if continuation failed (so stepping Act I days never re-fetches snapshots or spams 500s),
+      // Cache Act I frames cleanly in BOTH L3 RAM and L2 IndexedDB even if continuation failed,
       // while NEVER caching frames with unavailable day events so Retry immediately re-fetches!
       if (!evResult.eventsUnavailable) {
         dayFrameCache.set(cacheKey, frame);
+        void writePersistedDayFrame(persistedKey, frame);
       }
       return frame;
     })();
 
-    inFlightDayLoads.set(cacheKey, loadPromise);
+    if (!signal) inFlightDayLoads.set(cacheKey, loadPromise);
     try {
       const frame = await loadPromise;
       scheduleNextDay();
       return frame;
     } finally {
-      inFlightDayLoads.delete(cacheKey);
+      if (!signal && inFlightDayLoads.get(cacheKey) === loadPromise) inFlightDayLoads.delete(cacheKey);
     }
   } catch (err) {
+    if (signal?.aborted || isAbortError(err)) throw makeAbortError();
     if (err instanceof RunLoadError) throw err;
     const msg = err instanceof Error ? err.message : String(err ?? "Failed to load recorded run");
     throw new RunLoadError(resolvedId, requestedDay, msg);

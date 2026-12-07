@@ -20,9 +20,13 @@ import {
   type ModelMarkerShape,
 } from "./brand";
 import {
+  ATMOSPHERE_PRESET_IDS,
   BUILDING_ROLES,
   COMMODITY_HEX,
+  DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
+  DEFAULT_RENDER_DISTANCE,
+  RENDER_DISTANCE_PRESETS,
   ROLE_ZONE,
   type AfterlifeLoadResult,
   type AfterlifeRegime,
@@ -31,6 +35,7 @@ import {
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
+  type AtmospherePreset,
   type BuildingRole,
   type CartTrip,
   type InfoView,
@@ -40,6 +45,7 @@ import {
   type PolicyMetric,
   type PolicyRecord,
   type ProjectedLabel,
+  type RenderDistancePreset,
   type ResearchDayFrame,
   type RoleAggregate,
   type RoleZone,
@@ -53,7 +59,9 @@ import {
 import {
   clearAfterlifeCache,
   clearResearchDayCache,
+  getGameCacheStats,
   isCorpusOnlyRun,
+  isResearchDayCached,
   listAvailableRuns,
   loadResearchDay,
   loadRunAfterlife,
@@ -61,7 +69,12 @@ import {
   resolveInitialSource,
   RunLoadError,
 } from "./run-adapter";
+import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
+import { CivilizationHub, type HubSection } from "./civilization-hub";
+import { TopNavigationBar, RunSelectorFunnel } from "./run-funnel";
+import { BottomTimelineDeck, resolveDeckContinuation } from "./timeline-deck";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
+import "./civilization-hub.css";
 import "./prototype.css";
 
 const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: string }[] = [
@@ -3142,7 +3155,7 @@ function InfoViewLegendCard({
       <button
         type="button"
         class="obs-legend-pill"
-        style={`left:${pillLeft}px;top:48px;`}
+        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 52px);`}
         onClick={() => setCollapsedInSplit(true)}
         title={`Expand ${viewLabel} legend`}
       >
@@ -3154,10 +3167,10 @@ function InfoViewLegendCard({
 
   const cardStyle = splitCompare
     ? dockBottomInSplit
-      ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:auto;bottom:108px;`
+      ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
       : isSplitNarrow
-        ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:48px;`
-        : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:48px;`
+        ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
+        : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
     : `left:${railLeftOffset}px;`;
 
   return (
@@ -3178,6 +3191,20 @@ function InfoViewLegendCard({
 
       {view === "policies" && (
         <div class="obs-legend-body">
+          <div class="eridu-house-legend" aria-label="Policy density color scale">
+            <div class="eridu-house-legend-head">
+              <span>District Color</span>
+              <span>Policy Density Ramp</span>
+            </div>
+            <div class="eridu-color-rule">One scale: active metric below (not agent name)</div>
+            <div class="eridu-ramp-bar" style="height:8px;border-radius:999px;background:linear-gradient(90deg,#d8cfc4 0%,#d9a75c 38%,#c85a32 74%,#9b2c1a 100%);margin:5px 0 4px;" aria-hidden="true" />
+            <div class="eridu-house-legend-grid">
+              <span class="eridu-house-swatch"><i style="background:#d8cfc4" />0 (None)</span>
+              <span class="eridu-house-swatch"><i style="background:#d9a75c" />Low</span>
+              <span class="eridu-house-swatch"><i style="background:#c85a32" />High</span>
+              <span class="eridu-house-swatch"><i style="background:#9b2c1a" />Peak</span>
+            </div>
+          </div>
           <div class="obs-metric-tabs" role="group" aria-label="Policy Density metric">
             {POLICY_METRICS.map((m) => (
               <button
@@ -3194,13 +3221,6 @@ function InfoViewLegendCard({
             <span>Avg: <b>{pStats.avg.toFixed(1)}</b></span>
             <span>Max: <b>{formatCompact(pStats.max)}</b></span>
           </div>
-          <div class="obs-ramp-wrap">
-            <div class="obs-ramp policy-ramp" />
-            <div class="obs-ramp-labels">
-              <span>Low ({formatCompact(pStats.min)})</span>
-              <span>High ({formatCompact(pStats.max)})</span>
-            </div>
-          </div>
           <label class="obs-inline-toggle">
             <input
               type="checkbox"
@@ -3209,12 +3229,24 @@ function InfoViewLegendCard({
             />
             <span>Show city movement</span>
           </label>
-          <p class="obs-hint">Click any agent district to inspect its Policies &amp; 3D signal/action circuit.</p>
         </div>
       )}
 
       {view === "signals" && (
         <div class="obs-legend-body">
+          <div class="eridu-house-legend" aria-label="House signal roles">
+            <div class="eridu-house-legend-head">
+              <span>District Color</span>
+              <span>Net Signal Role</span>
+            </div>
+            <div class="eridu-color-rule">Districts = signal role (not agent name)</div>
+            <div class="eridu-house-legend-grid">
+              <span class="eridu-house-swatch"><i style="background:#d8a956" />Net Source</span>
+              <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Reader</span>
+              <span class="eridu-house-swatch"><i style="background:#6b7db3" />Balanced Hub</span>
+              <span class="eridu-house-swatch"><i style="background:#38bdf8" />Self-Signal</span>
+            </div>
+          </div>
           <div class="obs-metric-tabs sig-filter-tabs" role="group" aria-label="Signal sensing layer filter">
             {SIGNAL_FILTER_OPTIONS.map((opt) => (
               <button
@@ -3296,6 +3328,21 @@ function InfoViewLegendCard({
 
       {view === "trade" && (
         <div class="obs-legend-body">
+          {/* Colored Houses Legend (Origin vs Destination vs Hub vs Inactive!) */}
+          <div class="eridu-house-legend" aria-label="Trade route house color key">
+            <div class="eridu-house-legend-head">
+              <span>District Color</span>
+              <span>Net Trade Flow</span>
+            </div>
+            <div class="eridu-color-rule">Districts = net flow (not agent name) · Lines = good transferred (E2 non-spatial)</div>
+            <div class="eridu-house-legend-grid">
+              <span class="eridu-house-swatch"><i style="background:#2d8a7e" />Net Exporter</span>
+              <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Importer</span>
+              <span class="eridu-house-swatch"><i style="background:#6b7db3" />Balanced Hub</span>
+              <span class="eridu-house-swatch"><i style="background:#d8cfc4" />Inactive</span>
+            </div>
+          </div>
+
           {/* Calm Solid Policy Automation Gauge */}
           <div class="obs-flow-gauge">
             <div class="obs-flow-top">
@@ -3364,7 +3411,7 @@ function InfoViewLegendCard({
 
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
-            <span>Cargo in transit · Day {frame?.day ?? 0}</span>
+            <span>Transferred today · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
           <div class="obs-trade-bars">
@@ -3391,6 +3438,7 @@ function InfoViewLegendCard({
 
       {view === "awake" && (
         <div class="obs-legend-body">
+          <div class="eridu-color-rule" style="margin-bottom:4px;">District color = deliberation state (not agent name)</div>
           <div class="obs-stat-strip">
             <span>Awake: <b>{frame?.awakeCount ?? 0}</b></span>
             <span>Asleep: <b>{frame?.asleepCount ?? 0}</b></span>
@@ -5904,7 +5952,7 @@ function ScoresModal({
                             </button>
                           </div>
                         ) : (
-                          <MiniSparklineSvg values={scoreSeries} color="#34d399" width={96} height={30} currentIdx={curTimelineIdx} />
+                          <MiniSparklineSvg values={scoreSeries} color="#df6e45" width={96} height={30} currentIdx={curTimelineIdx} />
                         )}
                       </div>
                       <span>
@@ -5926,8 +5974,8 @@ function ScoresModal({
                 <div class={inAct2 ? "obs-d100-snap-sec" : undefined}>
                   {inAct2 && (
                     <div class="obs-d100-snap-head">
-                      <h3>Day {frame.totalDays} City Snapshot (3D View)</h3>
-                      <span class="obs-muted">Frozen structural, workforce &amp; trade breakdown at agents&apos; departure</span>
+                      <h3>Day {frame.totalDays} Recorded City Baseline</h3>
+                      <span class="obs-muted">Recorded per-agent structural breakdown at departure · 3D view illustrates autonomous Act II expansion</span>
                     </div>
                   )}
 
@@ -5951,7 +5999,7 @@ function ScoresModal({
                           <small>Active Workforce {d100Tag}</small>
                           <b>{fmtStat(econ.totalWorkers)}</b>
                         </div>
-                        <MiniSparklineSvg values={workersSeries} color="#22c55e" width={74} height={28} currentIdx={curTimelineIdx} />
+                        <MiniSparklineSvg values={workersSeries} color="#e2b466" width={74} height={28} currentIdx={curTimelineIdx} />
                       </div>
                       <span>Peak {fmtStat(peakWorkers)} · {frame.asleepCount}/{frame.agentCount} asleep · {frame.agentCount} agents</span>
                     </div>
@@ -6239,8 +6287,8 @@ function ScoresModal({
                         const cursorY2 = showFullAfterlife && afterlife ? TPT + tPlotH - 32 : TPT + tPlotH;
                         return (
                           <g>
-                            <line x1={cx} x2={cx} y1={TPT} y2={cursorY2} stroke={isAct2 ? "rgba(52, 211, 153, 0.85)" : "rgba(56, 189, 248, 0.78)"} stroke-width="1.4" stroke-dasharray="3 3" />
-                            <rect x={pillX - 42} y={2} width={84} height={22} rx={4} fill={isAct2 ? "#064e3b" : "#0c4a6e"} stroke={isAct2 ? "#34d399" : "#38bdf8"} stroke-width="1" />
+                            <line x1={cx} x2={cx} y1={TPT} y2={cursorY2} stroke={isAct2 ? "rgba(223, 110, 69, 0.88)" : "rgba(226, 180, 102, 0.82)"} stroke-width="1.4" stroke-dasharray="3 3" />
+                            <rect x={pillX - 42} y={2} width={84} height={22} rx={4} fill={isAct2 ? "#4a1f12" : "#2b2016"} stroke={isAct2 ? "#df6e45" : "#e2b466"} stroke-width="1" />
                             <text x={pillX} y={17} text-anchor="middle" class="st-cur-pill">Day {selectedDisplayDay}</text>
                           </g>
                         );
@@ -6250,7 +6298,7 @@ function ScoresModal({
                         const pillW = Math.min(242, Math.max(180, TW - TPR - x100 - 10));
                         return (
                           <g>
-                            <rect x={x100} y={TPT} width={Math.max(0, TW - TPR - x100)} height={tPlotH} fill="rgba(16, 185, 129, 0.06)" />
+                            <rect x={x100} y={TPT} width={Math.max(0, TW - TPR - x100)} height={tPlotH} fill="rgba(200, 90, 50, 0.08)" />
                             <line x1={x100} x2={x100} y1={TPT} y2={TPT + tPlotH} stroke="rgba(224, 116, 64, 0.72)" stroke-width="1.3" stroke-dasharray="4 3" />
                             <rect x={x100 + 6} y={TPT + tPlotH - 21} width={pillW} height={19} rx={4} fill="rgba(12, 18, 28, 0.92)" stroke="rgba(224, 116, 64, 0.52)" stroke-width="1" />
                             <text x={x100 + 12} y={TPT + tPlotH - 7} class="st-after-lbl">Agents leave (D{act1MaxD}) · 0 LLM calls</text>
@@ -6412,7 +6460,8 @@ function ScoresModal({
                   <tbody>
                     {ranked.map((row) => {
                       const a = row.agent;
-                      const colorCss = `#${a.colorHex.toString(16).padStart(6, "0")}`;
+                      const ident = getAgentColorIdentity(a.seat, a.index);
+                      const colorCss = ident.baseHex;
                       const wPct = Math.round((Math.max(0, a.wealth) / maxAgentWealth) * 100);
                       const bPct = Math.round((Math.max(0, a.totalBuildings) / maxAgentBldgs) * 100);
                       const wkPct = Math.round((Math.max(0, a.workers) / maxAgentWorkers) * 100);
@@ -6427,29 +6476,30 @@ function ScoresModal({
                               type="button"
                               class="obs-lb-agent-btn"
                               onClick={() => { onClose(); onJumpSeat(a.seat); }}
-                              title={`Fly to ${a.displayName}'s district`}
+                              title={`Fly to ${a.displayName} (${ident.nickname}) — canonical log ID: ${a.displayName}`}
                             >
                               <i class="obs-swatch" style={`background:${colorCss}`} />
-                              <span>{a.displayName}</span>
+                              <span>{ident.nickname}</span>
+                              <small style="opacity:0.65;font-family:var(--cs-font-mono,monospace);margin-left:4px;">{a.displayName}</small>
                             </button>
                           </td>
                           <td class="col-spec">{deriveArchetypeFromRoles(a)}</td>
                           <td
                             class={`num heat${sortKey === "wealth" ? " hi" : ""}`}
-                            style={`--heat:${wPct}%;--heat-col:rgba(245,158,11,0.22)`}
+                            style={`--heat:${wPct}%;--heat-col:rgba(226,180,102,0.22)`}
                           >
                             {formatCompact(a.wealth)}
                           </td>
                           <td class={`num${sortKey === "coin" ? " hi" : ""}`}>{formatCompact(a.coin)}</td>
                           <td
                             class={`num heat${sortKey === "buildings" ? " hi" : ""}`}
-                            style={`--heat:${bPct}%;--heat-col:rgba(56,189,248,0.22)`}
+                            style={`--heat:${bPct}%;--heat-col:rgba(200,90,50,0.22)`}
                           >
                             {formatCompact(a.totalBuildings)}
                           </td>
                           <td
                             class={`num heat${sortKey === "workers" ? " hi" : ""}`}
-                            style={`--heat:${wkPct}%;--heat-col:rgba(34,197,94,0.2)`}
+                            style={`--heat:${wkPct}%;--heat-col:rgba(216,169,86,0.2)`}
                           >
                             {a.workers}
                           </td>
@@ -6769,18 +6819,30 @@ function BoardDrawer({
 function SpeechBubblesLayer({
   visibleBubbles,
   policyCountBySeat,
+  identityMap,
   onClickBubble,
 }: {
   visibleBubbles: readonly SpeechBubbleAnchor[];
   policyCountBySeat: ReadonlyMap<string, number>;
+  identityMap: ReadonlyMap<string, AgentColorIdentity>;
   onClickBubble: (bubble: SpeechBubbleAnchor) => void;
 }) {
   if (!visibleBubbles.length) return null;
+
+  const formatToLabel = (raw: string): string => {
+    const m = raw.match(/^(→\s*)(Agent-\d+|S\d+)(.*)$/i);
+    if (!m) return raw;
+    const targetIdent = identityMap.get(m[2]!);
+    return targetIdent ? `${m[1]}${targetIdent.nickname}${m[3]}` : raw;
+  };
 
   return (
     <div class="obs-bubbles-layer" aria-label="Agent Speech Bubbles">
       {visibleBubbles.map((b) => {
         const polCount = policyCountBySeat.get(b.seat) ?? 0;
+        const ident = identityMap.get(b.seat);
+        const speakerName = ident?.nickname ?? b.displayName;
+        const dotColor = ident?.baseHex ?? b.colorCss;
         return (
           <button
             key={`${b.seat}-${b.day}-${b.kind}`}
@@ -6788,13 +6850,14 @@ function SpeechBubblesLayer({
             class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}`}
             style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%)`}
             onClick={() => onClickBubble(b)}
-            title={`Open ${b.displayName}'s MMORPG Character Card`}
+            title={`${b.displayName} (${speakerName}) — Open Player Card`}
           >
             <div class="sb-head">
-              <i class="sb-dot" style={`background:${b.colorCss}`} />
-              <b>{b.displayName}</b>
-              {polCount > 0 && <span class="sb-pol" title={`${polCount} active policies`}>{polCount}</span>}
-              <span class={`sb-to kind-${b.kind}`}>{b.toLabel}</span>
+              <i class="sb-dot" style={`background:${dotColor}`} />
+              <b>{speakerName}</b>
+              <span class="sb-seat" style="font-size:10px;opacity:0.68;font-family:var(--cs-font-mono,monospace);">{b.displayName.replace(/^Agent-/i, "A")}</span>
+              {polCount > 0 && <span class="sb-pol" title={`${polCount} compiled policies`}>{polCount} pol</span>}
+              <span class={`sb-to kind-${b.kind}`}>{formatToLabel(b.toLabel)}</span>
               {!b.isToday && <em class="sb-day">Day {b.day}</em>}
             </div>
             <div class="sb-text">
@@ -6857,8 +6920,89 @@ function TimelineScrubTrack({
   const afterTrackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const afterDraggingRef = useRef(false);
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null);
+  const afterDragRectRef = useRef<{ left: number; width: number } | null>(null);
+  const lastEmitDayRef = useRef<number | null>(null);
+  const pendingDayRef = useRef<number | null>(null);
+  const lastEmitTsRef = useRef<number>(0);
+  const scrubTimerRef = useRef<number | null>(null);
+  const lastAfterEmitDayRef = useRef<number | null>(null);
+  const onScrubDayRef = useRef(onScrubDay);
+  onScrubDayRef.current = onScrubDay;
+  const onScrubAfterlifeDayRef = useRef(onScrubAfterlifeDay);
+  onScrubAfterlifeDayRef.current = onScrubAfterlifeDay;
   const [hoverState, setHoverState] = useState<{ day: number; pct: number; milestone?: TimelineMilestone } | null>(null);
   const [afterHover, setAfterHover] = useState<{ day: number; pct: number } | null>(null);
+
+  const flushAct1Scrub = useCallback((day: number) => {
+    if (scrubTimerRef.current !== null) {
+      window.clearTimeout(scrubTimerRef.current);
+      scrubTimerRef.current = null;
+    }
+    pendingDayRef.current = null;
+    if (lastEmitDayRef.current === day) return;
+    lastEmitDayRef.current = day;
+    lastEmitTsRef.current = performance.now();
+    onScrubDayRef.current(day);
+  }, []);
+
+  const scheduleAct1Scrub = useCallback((day: number) => {
+    if (day === lastEmitDayRef.current && pendingDayRef.current === null) return;
+    const cached = isResearchDayCached(sourceId, day);
+    if (cached) {
+      const elapsed = performance.now() - lastEmitTsRef.current;
+      if (elapsed >= 80) {
+        flushAct1Scrub(day);
+        return;
+      }
+      pendingDayRef.current = day;
+      if (scrubTimerRef.current === null) {
+        scrubTimerRef.current = window.setTimeout(() => {
+          scrubTimerRef.current = null;
+          const target = pendingDayRef.current;
+          if (target !== null) flushAct1Scrub(target);
+        }, Math.max(16, 80 - elapsed));
+      }
+      return;
+    }
+    // Uncached Act I day (can be 50+ MB JSONL on Day 90-100): debounce 180ms while dragging
+    // so dragging across 1..100 NEVER piles up dozens of 55 MB fetches, then flush immediately on pointerup!
+    pendingDayRef.current = day;
+    if (scrubTimerRef.current !== null) window.clearTimeout(scrubTimerRef.current);
+    scrubTimerRef.current = window.setTimeout(() => {
+      scrubTimerRef.current = null;
+      const target = pendingDayRef.current;
+      if (target !== null) flushAct1Scrub(target);
+    }, 180);
+  }, [sourceId, flushAct1Scrub]);
+
+  const endAct1Drag = useCallback((el?: HTMLDivElement | null, pointerId?: number) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    dragRectRef.current = null;
+    const pending = pendingDayRef.current;
+    if (pending !== null) flushAct1Scrub(pending);
+    else if (scrubTimerRef.current !== null) {
+      window.clearTimeout(scrubTimerRef.current);
+      scrubTimerRef.current = null;
+    }
+    lastEmitDayRef.current = null;
+    if (el && pointerId !== undefined && el.hasPointerCapture(pointerId)) {
+      try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
+    }
+    setHoverState(null);
+  }, [flushAct1Scrub]);
+
+  const endAct2Drag = useCallback((el?: HTMLDivElement | null, pointerId?: number) => {
+    if (!afterDraggingRef.current) return;
+    afterDraggingRef.current = false;
+    afterDragRectRef.current = null;
+    lastAfterEmitDayRef.current = null;
+    if (el && pointerId !== undefined && el.hasPointerCapture(pointerId)) {
+      try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
+    }
+    setAfterHover(null);
+  }, []);
 
   // Clear hover preview cleanly on run switch, day commit, lens switch, modal open, or blur so tooltips NEVER stick!
   useEffect(() => {
@@ -6871,24 +7015,43 @@ function TimelineScrubTrack({
     setAfterHover(null);
     draggingRef.current = false;
     afterDraggingRef.current = false;
+    dragRectRef.current = null;
+    afterDragRectRef.current = null;
+    lastEmitDayRef.current = null;
+    pendingDayRef.current = null;
+    lastAfterEmitDayRef.current = null;
+    if (scrubTimerRef.current !== null) {
+      window.clearTimeout(scrubTimerRef.current);
+      scrubTimerRef.current = null;
+    }
     const clearHover = () => {
-      draggingRef.current = false;
-      afterDraggingRef.current = false;
+      endAct1Drag();
+      endAct2Drag();
       setHoverState(null);
       setAfterHover(null);
     };
     window.addEventListener("blur", clearHover);
-    return () => window.removeEventListener("blur", clearHover);
-  }, [sourceId, totalDays]);
+    return () => {
+      window.removeEventListener("blur", clearHover);
+      if (scrubTimerRef.current !== null) {
+        window.clearTimeout(scrubTimerRef.current);
+        scrubTimerRef.current = null;
+      }
+    };
+  }, [sourceId, totalDays, endAct1Drag, endAct2Drag]);
 
   const safeTotal = Math.max(1, totalDays);
   const clampedDay = Math.max(1, Math.min(safeTotal, currentDay));
   const inAfterlife = afterlifeDay != null && afterlifeDay > safeTotal;
-  const playheadPct = inAfterlife ? 100 : (safeTotal <= 1 ? 0 : ((clampedDay - 1) / (safeTotal - 1)) * 100);
+  const visualAct1Day = draggingRef.current && hoverState ? hoverState.day : clampedDay;
+  const playheadPct = inAfterlife && !draggingRef.current
+    ? 100
+    : (safeTotal <= 1 ? 0 : ((visualAct1Day - 1) / (safeTotal - 1)) * 100);
   const hasAfterlifeAct = !!afterlifeLastDay && afterlifeLastDay > safeTotal;
   const maxAfterDay = hasAfterlifeAct ? afterlifeLastDay! : safeTotal;
-  const afterPlayheadPct = inAfterlife && hasAfterlifeAct
-    ? Math.max(0, Math.min(100, ((afterlifeDay! - safeTotal) / Math.max(1, maxAfterDay - safeTotal)) * 100))
+  const visualAfterDay = afterDraggingRef.current && afterHover ? afterHover.day : afterlifeDay;
+  const afterPlayheadPct = inAfterlife && hasAfterlifeAct && visualAfterDay != null
+    ? Math.max(0, Math.min(100, ((visualAfterDay - safeTotal) / Math.max(1, maxAfterDay - safeTotal)) * 100))
     : 0;
 
   const lookupPoint = useCallback((day: number): TimelineDayPoint | null => {
@@ -6914,18 +7077,16 @@ function TimelineScrubTrack({
     return pts.find((p) => p.day === day) ?? null;
   }, [validAfterlife]);
 
-  const computeFromClientX = useCallback((clientX: number): { day: number; pct: number } => {
-    const el = trackRef.current;
-    if (!el) return { day: clampedDay, pct: playheadPct };
-    const rect = el.getBoundingClientRect();
+  const computeFromClientX = useCallback((clientX: number, rectOverride?: { left: number; width: number } | null): { day: number; pct: number } => {
+    const rect = rectOverride ?? (draggingRef.current && dragRectRef.current ? dragRectRef.current : trackRef.current?.getBoundingClientRect());
+    if (!rect) return { day: clampedDay, pct: playheadPct };
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     return { day: dayFromScrubRatio(ratio, safeTotal), pct: ratio * 100 };
   }, [clampedDay, playheadPct, safeTotal]);
 
-  const computeAfterFromClientX = useCallback((clientX: number): { day: number; pct: number } => {
-    const el = afterTrackRef.current;
-    if (!el) return { day: Math.min(maxAfterDay, safeTotal + 1), pct: 0 };
-    const rect = el.getBoundingClientRect();
+  const computeAfterFromClientX = useCallback((clientX: number, rectOverride?: { left: number; width: number } | null): { day: number; pct: number } => {
+    const rect = rectOverride ?? (afterDraggingRef.current && afterDragRectRef.current ? afterDragRectRef.current : afterTrackRef.current?.getBoundingClientRect());
+    if (!rect) return { day: Math.min(maxAfterDay, safeTotal + 1), pct: 0 };
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const span = Math.max(1, maxAfterDay - safeTotal);
     const day = Math.max(safeTotal + 1, Math.min(maxAfterDay, safeTotal + Math.max(1, Math.round(ratio * span))));
@@ -7000,31 +7161,39 @@ function TimelineScrubTrack({
         aria-valuetext={`Day ${clampedDay} of ${safeTotal}`}
         onPointerDown={(e) => {
           if (disabled || e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
+          const r = e.currentTarget.getBoundingClientRect();
+          dragRectRef.current = { left: r.left, width: Math.max(1, r.width) };
           draggingRef.current = true;
-          const next = computeFromClientX(e.clientX);
+          lastEmitDayRef.current = null;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const next = computeFromClientX(e.clientX, dragRectRef.current);
           setHoverState(next);
-          onScrubDay(next.day);
+          if (isResearchDayCached(sourceId, next.day)) {
+            flushAct1Scrub(next.day);
+          } else {
+            scheduleAct1Scrub(next.day);
+          }
         }}
         onPointerMove={(e) => {
           if (disabled) return;
+          if (draggingRef.current && (e.buttons & 1) === 0) {
+            endAct1Drag(e.currentTarget, e.pointerId);
+            return;
+          }
           const next = computeFromClientX(e.clientX);
           setHoverState(next);
-          if (draggingRef.current) onScrubDay(next.day);
+          if (draggingRef.current) scheduleAct1Scrub(next.day);
         }}
         onPointerUp={(e) => {
-          if (draggingRef.current) {
-            draggingRef.current = false;
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            }
-            setHoverState(null);
-          }
+          endAct1Drag(e.currentTarget, e.pointerId);
         }}
-        onPointerCancel={() => { draggingRef.current = false; setHoverState(null); }}
+        onLostPointerCapture={() => {
+          endAct1Drag();
+        }}
+        onPointerCancel={() => { endAct1Drag(); }}
         onPointerLeave={() => { if (!draggingRef.current) setHoverState(null); }}
         onMouseLeave={() => { if (!draggingRef.current) setHoverState(null); }}
-        onBlur={() => { draggingRef.current = false; setHoverState(null); }}
+        onBlur={() => { endAct1Drag(); }}
         onKeyDown={(e) => {
           if (disabled) return;
           if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); onScrubDay(Math.max(1, clampedDay - 1)); }
@@ -7135,32 +7304,43 @@ function TimelineScrubTrack({
             title={`Act II: Autonomous Machine Continuation (Days ${safeTotal} → ${maxAfterDay}, 0 LLM calls). Click or drag to inspect real machine-only score progression while 3D stays honestly at Day ${safeTotal}.`}
             onPointerDown={(e) => {
               if (disabled || e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
+              const r = e.currentTarget.getBoundingClientRect();
+              afterDragRectRef.current = { left: r.left, width: Math.max(1, r.width) };
               afterDraggingRef.current = true;
-              const next = computeAfterFromClientX(e.clientX);
+              lastAfterEmitDayRef.current = null;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const next = computeAfterFromClientX(e.clientX, afterDragRectRef.current);
               setAfterHover(next);
-              if (onScrubAfterlifeDay) onScrubAfterlifeDay(next.day);
-              else onOpenAfterlife?.();
+              if (onScrubAfterlifeDay) {
+                lastAfterEmitDayRef.current = next.day;
+                onScrubAfterlifeDay(next.day);
+              } else {
+                onOpenAfterlife?.();
+              }
             }}
             onPointerMove={(e) => {
               if (disabled) return;
+              if (afterDraggingRef.current && (e.buttons & 1) === 0) {
+                endAct2Drag(e.currentTarget, e.pointerId);
+                return;
+              }
               const next = computeAfterFromClientX(e.clientX);
               setAfterHover(next);
-              if (afterDraggingRef.current && onScrubAfterlifeDay) onScrubAfterlifeDay(next.day);
-            }}
-            onPointerUp={(e) => {
-              if (afterDraggingRef.current) {
-                afterDraggingRef.current = false;
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                }
-                setAfterHover(null);
+              if (afterDraggingRef.current && onScrubAfterlifeDay && next.day !== lastAfterEmitDayRef.current) {
+                lastAfterEmitDayRef.current = next.day;
+                onScrubAfterlifeDay(next.day);
               }
             }}
-            onPointerCancel={() => { afterDraggingRef.current = false; setAfterHover(null); }}
+            onPointerUp={(e) => {
+              endAct2Drag(e.currentTarget, e.pointerId);
+            }}
+            onLostPointerCapture={() => {
+              endAct2Drag();
+            }}
+            onPointerCancel={() => { endAct2Drag(); }}
             onPointerLeave={() => { if (!afterDraggingRef.current) setAfterHover(null); }}
             onMouseLeave={() => { if (!afterDraggingRef.current) setAfterHover(null); }}
-            onBlur={() => { afterDraggingRef.current = false; setAfterHover(null); }}
+            onBlur={() => { endAct2Drag(); }}
             onKeyDown={(e) => {
               if (disabled || !onScrubAfterlifeDay) return;
               const cur = inAfterlife ? afterlifeDay! : safeTotal + 1;
@@ -7385,9 +7565,9 @@ function CartInspectorCard({
 }) {
   const destLabel = cart.toKind === "castle" ? "Castle" : cart.toKind === "harbor" ? "Harbor" : agentName(cart.toSeat);
   const statusText = status === "in_transit"
-    ? `In transit${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
+    ? `Transferred today${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
     : status === "completed"
-      ? `Completed${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
+      ? `Transferred${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
       : null;
   return (
     <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
@@ -7662,8 +7842,8 @@ function BuildingInspectorCard({
             </div>
             <p class="obs-cart-summary">
               {harborCarts > 0
-                ? `${harborCarts} cart${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} total units in transit on Day ${frame.day}.`
-                : `${frame.carts.length} trade cart${frame.carts.length === 1 ? "" : "s"} moving ${formatCompact(totalGoodsMoved)} units across Eridu on Day ${frame.day}.`}
+                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred today (Day ${frame.day}; non-spatial E2).`
+                : `${frame.carts.length} daily transfer${frame.carts.length === 1 ? "" : "s"} totaling ${formatCompact(totalGoodsMoved)} units on Day ${frame.day} (illustrative layout; non-spatial E2).`}
             </p>
           </>
         )}
@@ -7726,6 +7906,7 @@ function AgentInspectorDrawer({
   onSelectPolicy,
   onJumpSeat,
   onFocus,
+  onOpenPlayerCard,
   onClose,
 }: {
   agent: AgentDistrictData;
@@ -7736,6 +7917,7 @@ function AgentInspectorDrawer({
   onSelectPolicy: (id: string | null) => void;
   onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
   onFocus: () => void;
+  onOpenPlayerCard?: (openChats?: boolean) => void;
   onClose: () => void;
 }) {
   const [cardTab, setCardTab] = useState<CharacterCardTab>(initialTab);
@@ -7795,7 +7977,9 @@ function AgentInspectorDrawer({
   const selectedPolicy = selectedPolicyId
     ? agent.policies.find((p) => p.id === selectedPolicyId) ?? null
     : null;
-  const colorCss = `#${agent.colorHex.toString(16).padStart(6, "0")}`;
+  const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
+  const agentIdentity = identityMap.get(agent.seat);
+  const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
   const archetype = deriveArchetypeFromRoles(agent);
   const home = deriveHomeBuildingFromRoles(agent);
   const ruler = rulerPortraitForAgent(agent);
@@ -7809,8 +7993,8 @@ function AgentInspectorDrawer({
     const maxCp = Math.max(1, ...frame.agents.map((a) => a.computeBalance));
     const maxB = Math.max(1, ...frame.agents.map((a) => a.totalBuildings));
     return [
-      { label: "Wealth", val: fmtStat(agent.wealth), exactVal: fmtStat(agent.wealth, { exact: true }), maxVal: fmtStat(maxW), pct: Math.min(100, (Math.max(0, agent.wealth) / maxW) * 100), color: "#fbbf24" },
-      { label: "Coin", val: fmtStat(agent.coin), exactVal: fmtStat(agent.coin, { exact: true }), maxVal: fmtStat(maxC), pct: Math.min(100, (Math.max(0, agent.coin) / maxC) * 100), color: "#22c55e" },
+      { label: "Wealth", val: fmtStat(agent.wealth), exactVal: fmtStat(agent.wealth, { exact: true }), maxVal: fmtStat(maxW), pct: Math.min(100, (Math.max(0, agent.wealth) / maxW) * 100), color: "#e2b466" },
+      { label: "Coin", val: fmtStat(agent.coin), exactVal: fmtStat(agent.coin, { exact: true }), maxVal: fmtStat(maxC), pct: Math.min(100, (Math.max(0, agent.coin) / maxC) * 100), color: "#df6e45" },
       { label: "Workers", val: fmtStat(agent.workers), exactVal: fmtStat(agent.workers, { exact: true }), maxVal: fmtStat(maxWk), pct: Math.min(100, (Math.max(0, agent.workers) / maxWk) * 100), color: "#38bdf8" },
       { label: "Compute", val: fmtStat(agent.computeBalance), exactVal: fmtStat(agent.computeBalance, { exact: true }), maxVal: fmtStat(maxCp), pct: Math.min(100, (Math.max(0, agent.computeBalance) / maxCp) * 100), color: "#14b8a6" },
       { label: "Buildings", val: fmtStat(agent.totalBuildings), exactVal: fmtStat(agent.totalBuildings, { exact: true }), maxVal: fmtStat(maxB), pct: Math.min(100, (Math.max(0, agent.totalBuildings) / maxB) * 100), color: "#c084fc" },
@@ -7865,13 +8049,21 @@ function AgentInspectorDrawer({
       {/* MMORPG Hero Portrait Banner: Painterly Guildmaster Portrait + Identity + District Citadel Crest */}
       <header class="obs-rpg-hero">
         <div class="obs-rpg-hero-top">
-          <div class="obs-ruler-portrait-frame" style={`--ruler-accent:${colorCss}`} title={`${agent.displayName} — ${ruler.roleLabel}`}>
-            <img src={ruler.src} alt={`${agent.displayName} ${ruler.roleLabel}`} class="obs-ruler-portrait-img" />
+          <div class="obs-ruler-portrait-frame" style={`--ruler-accent:${colorCss};display:grid;place-items:center;background:#16110e;`} title={`${agent.displayName} (${agentIdentity?.nickname ?? agent.displayName}) — ${ruler.roleLabel}`}>
+            <MannequinHeadshot
+              seat={agent.seat}
+              index={agent.index}
+              specialization={agent.specialization}
+              awake={agent.awake}
+              size={56}
+              selected={true}
+            />
             <i class={`obs-ruler-status-dot${agent.awake ? " awake" : " asleep"}`} aria-hidden="true" />
           </div>
           <div class="obs-rpg-id">
             <div class="obs-agent-row">
-              <h3>{agent.displayName}</h3>
+              <h3 title={`Canonical log ID: ${agent.displayName}`}>{agentIdentity?.nickname ?? agent.displayName}</h3>
+              {agentIdentity && <span class="obs-rpg-rank" title={`Matches ${agent.displayName} in run logs & notes`} style="opacity:0.86;font-family:var(--cs-font-mono,monospace);">{agent.displayName}</span>}
               <span class={`obs-awake-pill${agent.awake ? " awake" : " asleep"}`}>
                 {agent.awake ? "☀ Awake" : "☾ Asleep"}
               </span>
@@ -7879,10 +8071,20 @@ function AgentInspectorDrawer({
             <div class="obs-rpg-arch">
               {archetype && <span>{archetype}</span>}
               {showRank && <span class="obs-rpg-rank">{agent.rankTitle}</span>}
+              {onOpenPlayerCard && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPlayerCard(false)}
+                  style="margin-left:auto;border:1px solid rgba(56,189,248,0.45);background:rgba(14,165,233,0.16);color:#e0f2fe;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;"
+                  title="Open full Admin Player Card & WhatsApp Chats"
+                >
+                  Player Card →
+                </button>
+              )}
             </div>
-            <small title={home.name}>
+            <small title={home.name} style="white-space:normal;line-height:1.3;">
               {agent.specialization} · {formatDistrictCompass(agent.q, agent.r)}
-              {!agent.awake && agent.sleepUntil ? ` · wakes Day ${agent.sleepUntil}` : ""}
+              {!agent.awake && agent.sleepUntil ? ` · wakes D${agent.sleepUntil}` : ""}
             </small>
           </div>
           <HomeBuildingPortrait kind={home.kind} name={home.name} onFocus={onFocus} />
@@ -7954,7 +8156,10 @@ function AgentInspectorDrawer({
                     const deliveryEntries = Object.entries(m.delivery ?? {});
                     const proved = deliveryEntries.some(([, st]) => st === "shown");
                     const statusBadge = formatDeliveryLabel(deliveryEntries[0]?.[1], proved, m.broadcast);
-                    const senderColor = seatColorMap.get(m.from) ?? "#38bdf8";
+                    const senderIdent = identityMap.get(m.from);
+                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#38bdf8";
+                    const senderLabel = senderIdent?.nickname ?? agentName(m.from);
+                    const selfLabel = agentIdentity?.nickname ?? agent.displayName;
                     return (
                       <div
                         key={m.id}
@@ -7966,28 +8171,31 @@ function AgentInspectorDrawer({
                           {outgoing ? (
                             <span class="cb-who">
                               <i class="obs-swatch sm" style={`background:${colorCss}`} />
-                              <b>{agent.displayName}</b> →{" "}
+                              <b>{selfLabel}</b> →{" "}
                               {m.broadcast ? (
                                 <b>All</b>
                               ) : (
-                                m.to.map((s, idx) => (
-                                  <>
-                                    {idx > 0 ? ", " : ""}
-                                    <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
-                                      <i class="obs-swatch sm" style={`background:${seatColorMap.get(s) ?? "#94a3b8"}`} />
-                                      {agentName(s)}
-                                    </button>
-                                  </>
-                                ))
+                                m.to.map((s, idx) => {
+                                  const toIdent = identityMap.get(s);
+                                  return (
+                                    <>
+                                      {idx > 0 ? ", " : ""}
+                                      <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
+                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#94a3b8"}`} />
+                                        {toIdent?.nickname ?? agentName(s)}
+                                      </button>
+                                    </>
+                                  );
+                                })
                               )}
                             </span>
                           ) : (
                             <span class="cb-who">
                               <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(m.from, "talk")}>
                                 <i class="obs-swatch sm" style={`background:${senderColor}`} />
-                                {agentName(m.from)}
+                                {senderLabel}
                               </button>
-                              {m.broadcast ? " → All" : <> → <b>{agent.displayName}</b></>}
+                              {m.broadcast ? " → All" : <> → <b>{selfLabel}</b></>}
                             </span>
                           )}
                           <span class="cb-right">
@@ -8332,6 +8540,138 @@ function AgentInspectorDrawer({
   );
 }
 
+interface ProjectedOverlayStore {
+  labels: ProjectedLabel[];
+  bubbles: SpeechBubbleAnchor[];
+  listeners: Set<() => void>;
+}
+
+function createProjectedOverlayStore(): ProjectedOverlayStore {
+  return { labels: [], bubbles: [], listeners: new Set() };
+}
+
+function notifyProjectedOverlayStore(store: ProjectedOverlayStore) {
+  for (const fn of store.listeners) fn();
+}
+
+function ProjectedOverlaysHost(props: {
+  store: ProjectedOverlayStore;
+  showLabels: boolean;
+  showSpeechBubbles: boolean;
+  cinema: boolean;
+  infoOpen: boolean;
+  effectiveAfterlifeDay: number | null;
+  vw: number;
+  vh: number;
+  hudSafeOpts: {
+    hasLegend: boolean;
+    hasInspector: boolean;
+    hasModal: boolean;
+    leftRailWidth: number;
+    hasSideDrawer: boolean;
+    splitDividerX: number | undefined;
+    legendWidth: number;
+    legendHeight: number;
+  };
+  policyCountBySeat: Map<string, number>;
+  frame: ResearchDayFrame | null;
+  onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
+}) {
+  const {
+    store,
+    showLabels,
+    showSpeechBubbles,
+    cinema,
+    infoOpen,
+    effectiveAfterlifeDay,
+    vw,
+    vh,
+    hudSafeOpts,
+    policyCountBySeat,
+    frame,
+    onJumpToSeat,
+  } = props;
+  const [, setVersion] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setVersion((v) => (v + 1) & 0x7fffffff);
+    store.listeners.add(bump);
+    return () => {
+      store.listeners.delete(bump);
+    };
+  }, [store]);
+
+  const labels = store.labels;
+  const bubbles = store.bubbles;
+
+  const visibleBubbles =
+    showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && bubbles.length > 0
+      ? filterSpeechBubbles(bubbles, vw, vh, hudSafeOpts)
+      : [];
+  const activeBubbleSeats = visibleBubbles.length > 0 ? new Set(visibleBubbles.map((b) => b.seat)) : null;
+
+  const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
+
+  return (
+    <>
+      {showLabels && !cinema && labels.length > 0 && (
+        <div class="obs-labels-layer" aria-label="District Nameplates">
+          {labels.map((l) => {
+            if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) {
+              return null;
+            }
+            const isAgent = l.kind === "agent";
+            if (isAgent && (effectiveAfterlifeDay != null || (activeBubbleSeats !== null && activeBubbleSeats.has(l.id)))) {
+              return null;
+            }
+            const ident = isAgent ? identityMap.get(l.id) : undefined;
+            const shortSeat = isAgent ? l.text.replace(/^Agent-/i, "A") : null;
+            const hoverTitle = isAgent
+              ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
+              : `${l.text}${l.subtext ? ` · ${l.subtext}` : ""}`;
+            return (
+              <button
+                key={l.id}
+                type="button"
+                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}`}
+                style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
+                onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
+                disabled={!isAgent}
+                title={hoverTitle}
+              >
+                <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
+                <span class="np-text">{ident?.nickname ?? l.text}</span>
+                {shortSeat && <span class="np-seat">{shortSeat}</span>}
+                {isAgent && (
+                  <i
+                    class={`np-state-dot${l.awake ? " awake" : " asleep"}`}
+                    aria-hidden="true"
+                  />
+                )}
+                {isAgent && l.policyCount !== undefined && l.policyCount > 0 && (
+                  <span class="np-pol">{l.policyCount} pol</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {visibleBubbles.length > 0 && (
+        <SpeechBubblesLayer
+          visibleBubbles={visibleBubbles}
+          policyCountBySeat={policyCountBySeat}
+          identityMap={identityMap}
+          onClickBubble={(bubble) => {
+            const msgId = findMessageIdForBubble(frame, bubble);
+            onJumpToSeat(bubble.seat, bubble.kind === "post" ? "board" : "talk", msgId);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function PrototypeApp() {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
@@ -8339,8 +8679,8 @@ export function PrototypeApp() {
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [frame, setFrame] = useState<ResearchDayFrame | null>(null);
   const [loading, setLoading] = useState(true);
-  const [labels, setLabels] = useState<ProjectedLabel[]>([]);
-  const [bubbles, setBubbles] = useState<SpeechBubbleAnchor[]>([]);
+  const overlayStoreRef = useRef<ProjectedOverlayStore | null>(null);
+  if (!overlayStoreRef.current) overlayStoreRef.current = createProjectedOverlayStore();
   const [telemetry, setTelemetry] = useState<ObservatoryTelemetry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -8357,7 +8697,34 @@ export function PrototypeApp() {
   const [tourIdx, setTourIdx] = useState(-1);
   const [cinemaToastFaded, setCinemaToastFaded] = useState(false);
   const [scoresTab, setScoresTab] = useState<ObservatoryModalTab>("overview");
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [railMenu, setRailMenu] = useState<"none" | "lenses" | "studio">("none");
+  const [hubSection, setHubSection] = useState<HubSection | null>(null);
+  const [hubOpenChats, setHubOpenChats] = useState(false);
+  const [productionOpen, setProductionOpen] = useState(false);
+  const [cacheResetTick, setCacheResetTick] = useState(0);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      const saved = window.localStorage.getItem("eridu.theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "dark";
+  });
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem("eridu.theme", next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
   const [leftDrawer, setLeftDrawer] = useState<"none" | "agents" | "board">("none");
   const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("policies");
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
@@ -8383,21 +8750,37 @@ export function PrototypeApp() {
   const afterlifeDayRef = useRef<number | null>(afterlifeDay);
   afterlifeDayRef.current = afterlifeDay;
 
-  // Dynamic ResizeObserver measuring real bottom dock height -> --dock-h so ZERO overlap can ever occur at 1440x900 or 1280x720!
+  // Dynamic ResizeObserver measuring real bottom dock & top nav heights -> --dock-h & --topnav-bottom so ZERO overlap can ever occur!
   useEffect(() => {
     const dock = dockRef.current;
     const shell = shellRef.current;
-    if (!dock || !shell) return;
+    if (!shell) return;
     const sync = () => {
-      const h = Math.ceil(dock.getBoundingClientRect().height);
-      if (h > 0) shell.style.setProperty("--dock-h", `${h}px`);
+      if (dock) {
+        const h = Math.ceil(dock.getBoundingClientRect().height);
+        if (h > 0) shell.style.setProperty("--dock-h", `${h}px`);
+      }
+      const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
+      if (topNav) {
+        const rect = topNav.getBoundingClientRect();
+        if (rect.height > 0) shell.style.setProperty("--topnav-bottom", `${Math.ceil(rect.bottom) + 10}px`);
+      } else {
+        shell.style.setProperty("--topnav-bottom", "14px");
+      }
     };
     sync();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(sync);
-    ro.observe(dock);
-    return () => ro.disconnect();
-  }, [state.cinema, afterlifeDay, frame?.sourceId, viewport.w, viewport.h]);
+    if (dock) ro.observe(dock);
+    const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
+    if (topNav) ro.observe(topNav);
+    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(sync) : null;
+    if (mo) mo.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    return () => {
+      ro.disconnect();
+      mo?.disconnect();
+    };
+  }, [state.cinema, afterlifeDay, frame?.sourceId, hubSection, viewport.w, viewport.h]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -8422,6 +8805,8 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
   }, []);
 
   const openArchiveModal = useCallback(() => {
@@ -8429,6 +8814,8 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
   }, []);
 
   const openFindingsModal = useCallback(() => {
@@ -8436,6 +8823,25 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+  }, []);
+
+  const toggleHubSection = useCallback((section: HubSection, openChats = false) => {
+    setRailMenu("none");
+    setFindingsOpen(false);
+    setScoresOpen(false);
+    setArchiveOpen(false);
+    setInfoOpen(false);
+    setLeftDrawer("none");
+    setHubOpenChats(openChats);
+    setHubSection((cur) => {
+      if (section === "citizens") return cur === "citizens" || cur === "board" ? null : "citizens";
+      if (section === "messages") {
+        return cur === "messages" || cur === "policies" || cur === "trade" ? null : "messages";
+      }
+      return cur === section ? null : section;
+    });
   }, []);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -8450,6 +8856,8 @@ export function PrototypeApp() {
   loadErrorRef.current = loadError;
   const loadingRef = useRef(loading);
   loadingRef.current = loading;
+
+  const loadSeqRef = useRef(0);
 
   const patchState = useCallback((patch: Partial<ObservatoryState>) => {
     setState((prev) => {
@@ -8475,7 +8883,10 @@ export function PrototypeApp() {
           next.selectedPolicyId = null;
         }
       }
-      return next;
+      for (const k of Object.keys(next) as Array<keyof ObservatoryState>) {
+        if (next[k] !== prev[k]) return next;
+      }
+      return prev;
     });
   }, []);
 
@@ -8514,14 +8925,28 @@ export function PrototypeApp() {
   }, [catalogRetryNonce]);
 
   // Load current day's real ResearchDayFrame whenever sourceId, day, or retryNonce changes (ZERO silent synthetic swap!)
+  // Monotonic `loadSeqRef` + exact `(requestedSource, requestedDay)` check prevents Preact's async effect-cleanup microtask
+  // from EVER reverting `state.day` back to a stale day (which caused infinite 4<->5 / 99<->100 scrub ping-pong freezes!).
   useEffect(() => {
-    if (!state.sourceId || state.sourceId === "auto") return;
+    const requestedSource = state.sourceId;
+    const requestedDay = state.day;
+    if (!requestedSource || requestedSource === "auto") return;
     let alive = true;
+    const reqSeq = ++loadSeqRef.current;
+    const ac = new AbortController();
     setLoading(true);
     setLoadError(null);
-    loadResearchDay(state.sourceId, state.day)
+    loadResearchDay(requestedSource, requestedDay, ac.signal)
       .then((f) => {
-        if (!alive) return;
+        if (
+          !alive ||
+          ac.signal.aborted ||
+          reqSeq !== loadSeqRef.current ||
+          stateRef.current.sourceId !== requestedSource ||
+          stateRef.current.day !== requestedDay
+        ) {
+          return;
+        }
         setFrame(f);
         setLoading(false);
         setError(null);
@@ -8529,31 +8954,44 @@ export function PrototypeApp() {
         sceneRef.current?.setFrame(f);
         // Pause autoplay cleanly when events HTTP failed so Day 100 Act I stays locked showing POLICY RUNS (TODAY) = "—" + Retry!
         if (f.eventsUnavailable) {
-          setState((prev) => ({
-            ...prev,
-            day: f.day !== prev.day ? f.day : prev.day,
-            playing: false,
-          }));
-        } else if (f.day !== stateRef.current.day) {
-          setState((prev) => ({ ...prev, day: f.day }));
+          setState((prev) =>
+            prev.day === f.day && !prev.playing
+              ? prev
+              : { ...prev, day: f.day, playing: false },
+          );
+        } else if (f.day !== requestedDay) {
+          // Only update state.day if the loader genuinely clamped an out-of-range requestedDay (NEVER bounce against a newer scrub!)
+          setState((prev) => (prev.day === requestedDay && prev.day !== f.day ? { ...prev, day: f.day } : prev));
         }
       })
       .catch((err) => {
-        if (!alive) return;
+        if (
+          !alive ||
+          ac.signal.aborted ||
+          (err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError") ||
+          reqSeq !== loadSeqRef.current ||
+          stateRef.current.sourceId !== requestedSource ||
+          stateRef.current.day !== requestedDay
+        ) {
+          return;
+        }
         setLoading(false);
         setFrame(null);
-        setState((prev) => ({ ...prev, playing: false }));
+        setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         if (err instanceof RunLoadError) {
           setLoadError({ runId: err.runId, day: err.day, message: err.message });
         } else {
           setLoadError({
-            runId: state.sourceId,
-            day: state.day,
+            runId: requestedSource,
+            day: requestedDay,
             message: err instanceof Error ? err.message : String(err),
           });
         }
       });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+      ac.abort();
+    };
   }, [state.sourceId, state.day, retryNonce]);
 
   // Mount Three.js Research Observatory scene once
@@ -8566,9 +9004,36 @@ export function PrototypeApp() {
         onSelectBuilding?: (b: SelectedBuilding | null) => void;
         onBubbles?: (nextBubbles: SpeechBubbleAnchor[]) => void;
       } = {
-        onTelemetry: (t) => setTelemetry(t),
-        onLabels: (nextLabels) => setLabels(nextLabels),
-        onBubbles: (nextBubbles) => setBubbles(nextBubbles),
+        onTelemetry: (t) => {
+          setTelemetry((prev) => {
+            if (
+              prev &&
+              prev.detectedZoom === t.detectedZoom &&
+              prev.instances === t.instances &&
+              prev.activeCarts === t.activeCarts &&
+              prev.giftRiderCount === t.giftRiderCount &&
+              prev.signalsEdgesTotal === t.signalsEdgesTotal &&
+              prev.signalsEdgesDrawn === t.signalsEdgesDrawn &&
+              prev.agentCount === t.agentCount &&
+              prev.atlasesLoaded === t.atlasesLoaded
+            ) {
+              return prev;
+            }
+            return t;
+          });
+        },
+        onLabels: (nextLabels) => {
+          const store = overlayStoreRef.current;
+          if (!store) return;
+          store.labels = nextLabels;
+          notifyProjectedOverlayStore(store);
+        },
+        onBubbles: (nextBubbles) => {
+          const store = overlayStoreRef.current;
+          if (!store) return;
+          store.bubbles = nextBubbles;
+          notifyProjectedOverlayStore(store);
+        },
         onSelectSeat: (seat) => {
           if (seat) setCharacterInitialTab(stateRef.current.view === "policies" ? "policies" : "talk");
           patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
@@ -8594,6 +9059,9 @@ export function PrototypeApp() {
         };
       }
     } catch (err) {
+      console.error("[ERIDU WebGL init error]", err);
+      (window as unknown as { __ERIDU_WEBGL_ERR__?: string }).__ERIDU_WEBGL_ERR__ =
+        err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
       setError(`WebGL Observatory could not start: ${err instanceof Error ? err.message : String(err)}`);
     }
     return () => {
@@ -8699,15 +9167,19 @@ export function PrototypeApp() {
     activePanel,
   ]);
 
+  // Debounce browser history.replaceState (180ms) so fast timeline scrubbing NEVER floods Chromium's history IPC limiter or flickers the URL bar!
   useEffect(() => {
     if (!frame || !state.sourceId || state.sourceId === "auto") return;
-    try {
-      const urlObj = new URL(currentCanonicalUrl);
-      const nextRel = `${urlObj.pathname}${urlObj.search}`;
-      if (`${location.pathname}${location.search}` !== nextRel) {
-        window.history.replaceState(null, "", nextRel);
-      }
-    } catch { /* ignore history restrictions */ }
+    const timer = window.setTimeout(() => {
+      try {
+        const urlObj = new URL(currentCanonicalUrl);
+        const nextRel = `${urlObj.pathname}${urlObj.search}`;
+        if (`${location.pathname}${location.search}` !== nextRel) {
+          window.history.replaceState(null, "", nextRel);
+        }
+      } catch { /* ignore history restrictions */ }
+    }, 180);
+    return () => window.clearTimeout(timer);
   }, [frame, state.sourceId, currentCanonicalUrl]);
 
   // Lazily load lightweight per-day timeline summary for the full-width sparkline scrubber & Scores screen
@@ -8947,6 +9419,8 @@ export function PrototypeApp() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
+        if (hubSection !== null) { setHubSection(null); return; }
+        if (railMenu !== "none") { setRailMenu("none"); return; }
         if (findingsOpen) { setFindingsOpen(false); return; }
         if (archiveOpen) { setArchiveOpen(false); return; }
         if (scoresOpen) { setScoresOpen(false); return; }
@@ -8977,8 +9451,8 @@ export function PrototypeApp() {
       else if (k === "c") triggerZoom("macro");
       else if (k === "v" && !e.repeat) setState((prev) => ({ ...prev, splitCompare: !prev.splitCompare }));
       else if (k === "n") setState((prev) => ({ ...prev, showLabels: !prev.showLabels }));
-      else if (k === "g" && !e.repeat) setLeftDrawer((d) => (d === "agents" ? "none" : "agents"));
-      else if (k === "b" && !e.repeat) setLeftDrawer((d) => (d === "board" ? "none" : "board"));
+      else if (k === "g" && !e.repeat) toggleHubSection("citizens");
+      else if (k === "b" && !e.repeat) toggleHubSection("board");
       else if (k === "r" && !e.repeat) {
         setArchiveOpen(true);
         setScoresOpen(false);
@@ -9063,7 +9537,7 @@ export function PrototypeApp() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, leftDrawer]);
+  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -9098,8 +9572,8 @@ export function PrototypeApp() {
   const activeCartFilter: CartFilterMode = state.cartFilter ?? "all";
   const splitRatio = clampSplitRatio(state.splitRatio ?? 0.5);
   const splitPct = (splitRatio * 100).toFixed(2);
-  const railWidth = railCollapsed ? 52 : 104;
-  const railLeftOffset = 12 + railWidth + 10;
+  const railWidth = 56;
+  const railLeftOffset = 82;
   const activeRunEnriched = useMemo(() => {
     const match = runs.find((r) => r.id === state.sourceId);
     if (match) return enrichRunOption(match);
@@ -9349,39 +9823,15 @@ export function PrototypeApp() {
   const legendWidth = state.view === "trade" ? 344 : 284;
   const legendHeight = state.view === "signals" ? 495 : state.view === "trade" ? 470 : 340;
   const hudSafeOpts = {
-    hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none",
+    hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen,
-    leftRailWidth: railWidth + 24,
-    hasSideDrawer: leftDrawer !== "none",
+    hasModal: scoresOpen || archiveOpen || findingsOpen || hubSection !== null,
+    leftRailWidth: railWidth + 26,
+    hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
     legendWidth,
     legendHeight,
   };
-  const visibleBubbles = useMemo(
-    () => (state.showSpeechBubbles && !state.cinema && !infoOpen && effectiveAfterlifeDay == null && bubbles.length > 0
-      ? filterSpeechBubbles(bubbles, vw, vh, hudSafeOpts)
-      : []),
-    [
-      state.showSpeechBubbles,
-      state.cinema,
-      infoOpen,
-      effectiveAfterlifeDay,
-      bubbles,
-      vw,
-      vh,
-      hudSafeOpts.hasLegend,
-      hudSafeOpts.hasInspector,
-      hudSafeOpts.hasModal,
-      hudSafeOpts.leftRailWidth,
-      hudSafeOpts.hasSideDrawer,
-      hudSafeOpts.splitDividerX,
-    ],
-  );
-  const activeBubbleSeats = useMemo(
-    () => new Set(visibleBubbles.map((b) => b.seat)),
-    [visibleBubbles],
-  );
   const policyCountBySeat = useMemo(() => {
     const map = new Map<string, number>();
     if (frame) {
@@ -9389,10 +9839,23 @@ export function PrototypeApp() {
     }
     return map;
   }, [frame]);
-  const searchMatches = useMemo(
-    () => (frame ? filterAgents(frame.agents, state.searchQuery, 8) : []),
-    [frame, state.searchQuery],
+  const frameIdentityMap = useMemo(
+    () => (frame ? buildAgentIdentityMap(frame.agents) : new Map<string, AgentColorIdentity>()),
+    [frame],
   );
+  const searchMatches = useMemo(() => {
+    if (!frame) return [];
+    const base = filterAgents(frame.agents, state.searchQuery, 8);
+    const q = state.searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    const seen = new Set(base.map((a) => a.seat));
+    const nickMatches = frame.agents.filter((a) => {
+      if (seen.has(a.seat)) return false;
+      const nick = frameIdentityMap.get(a.seat)?.nickname.toLowerCase() ?? "";
+      return nick.includes(q);
+    });
+    return [...nickMatches, ...base].slice(0, 8);
+  }, [frame, frameIdentityMap, state.searchQuery]);
   const splitTags = useMemo(() => splitViewTags(state.view, frame?.day ?? state.day), [state.view, frame?.day, state.day]);
   const replayFromStart = useCallback(() => {
     setAfterlifeDay(null);
@@ -9408,10 +9871,10 @@ export function PrototypeApp() {
     setRetryNonce((n) => n + 1);
   }, []);
 
-  const showAfterlifeBanner = !state.cinema && !scoresOpen && !archiveOpen && !findingsOpen && effectiveAfterlifeDay != null && Boolean(frame);
+  const showAfterlifeBanner = false;
 
   return (
-    <div ref={shellRef} class={`obs-shell${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${showAfterlifeBanner ? " has-act2-banner" : ""}`}>
+    <div ref={shellRef} data-theme={theme} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
       {/* Full-Bleed Daylight 3D City Canvas */}
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
@@ -9505,82 +9968,18 @@ export function PrototypeApp() {
           </div>
         )}
 
-        {/* Sleek On-Canvas Act II Data-Driven Visualization Badge (hidden whenever ANY modal, Run Spec, OR right inspector/Character Card is open!) */}
-        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
-          <div class="obs-act2-canvas-badge" style={`left:${railLeftOffset}px;`} aria-label="Act II data-driven visualization">
+        {/* Minimal Honest Act II Spatial-Expansion Micro-Caption (hides whenever ANY modal, Production pop-out, Run Spec, OR inspector is open!) */}
+        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && !productionOpen && hubSection === null && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
+          <div class="obs-act2-canvas-badge" style={`left:${railLeftOffset}px;`} aria-label="Act II autonomous machine economy note">
             {machineDisplay.status === "invalid"
-              ? `D${frame.totalDays} City Snapshot · Continuation Validation Failed`
+              ? `D${frame.totalDays} Snapshot · Continuation Validation Failed`
               : afterlifeLoad.status === "error"
-                ? `D${frame.totalDays} City Snapshot · Continuation Unavailable`
+                ? `D${frame.totalDays} Snapshot · Continuation Unavailable`
                 : afterlifeLoad.status === "missing"
-                  ? `D${frame.totalDays} City Snapshot · No Continuation Recorded`
-                  : `D${frame.totalDays} City · D${effectiveAfterlifeDay} Machine Economy · Data-Driven Visualization`}
+                  ? `D${frame.totalDays} Snapshot · No Continuation Recorded`
+                  : `Act II · D${effectiveAfterlifeDay} Machine Economy (${machineDisplay.multVsD100Text}) · Illustrative Spatial Expansion (Non-Spatial E2)`}
           </div>
         )}
-
-        {/* Round 31 (Opus P1 #2): Live Data-Driven Act II Machine Economy HUD Card (bottom-right above dock, zero overlap!) */}
-        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && rightInspectorKind === "none" && effectiveAfterlifeDay != null && machineDisplay.status === "ok" && isValidAfterlifeSeries(afterlifeSeries) && frame && (() => {
-          const pts = afterlifeSeries.points;
-          const W = 260, H = 52, PX = 6, PY = 5;
-          const minD = pts[0]?.day ?? 100;
-          const maxD = Math.max(minD + 1, afterlifeSeries.lastDay);
-          const logs = pts.map((p) => Math.log10(Math.max(1, p.score)));
-          const minL = Math.min(...logs);
-          const maxL = Math.max(minL + 0.15, Math.max(...logs));
-          const xOf = (d: number) => PX + ((Math.max(minD, Math.min(maxD, d)) - minD) / (maxD - minD)) * (W - PX * 2);
-          const yOf = (s: number) => H - PY - ((Math.log10(Math.max(1, s)) - minL) / (maxL - minL)) * (H - PY * 2);
-          const step = Math.max(1, Math.floor(pts.length / 64));
-          const sampled = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-          const fullLine = sampled.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.score).toFixed(1)}`).join(" ");
-          const curPts = sampled.filter((p) => p.day <= effectiveAfterlifeDay);
-          const exactCur = pts.find((p) => p.day === effectiveAfterlifeDay);
-          if (exactCur && (!curPts.length || curPts[curPts.length - 1]!.day !== exactCur.day)) {
-            curPts.push(exactCur);
-          }
-          const curLine = curPts.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.score).toFixed(1)}`).join(" ");
-          const curX = xOf(effectiveAfterlifeDay);
-          const curY = exactCur ? yOf(exactCur.score) : H - PY;
-          const curArea = curPts.length >= 2
-            ? `${xOf(curPts[0]!.day).toFixed(1)},${H - PY} ${curLine} ${curX.toFixed(1)},${H - PY}`
-            : "";
-          return (
-            <aside class="obs-act2-live-card" aria-label="Autonomous Machine Economy Live Telemetry">
-              <div class="obs-act2-live-head">
-                <div class="obs-act2-live-title">
-                  <span class="obs-act2-live-lbl">MACHINE · DAY {effectiveAfterlifeDay}/{afterlifeSeries.lastDay}</span>
-                  <span class="obs-act2-live-val">{machineDisplay.dayScoreText}</span>
-                </div>
-                <span class="obs-act2-live-sub">
-                  {afterlifeSeries.stallVerified || afterlifeSeries.regime === "stalled"
-                    ? `Day ${frame.totalDays} Footprint · Machine Stalled (D${afterlifeSeries.lastDay})`
-                    : `Day ${frame.totalDays} Footprint · Autonomous Throughput Live (${machineDisplay.multVsD100Text})`}
-                </span>
-              </div>
-              <svg class="obs-act2-live-svg" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-                <polyline fill="none" stroke="rgba(148, 163, 184, 0.35)" stroke-width="1.3" stroke-dasharray="3 2" points={fullLine} />
-                {curArea && <polygon points={curArea} fill="rgba(52, 211, 153, 0.24)" />}
-                {curLine && <polyline fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" points={curLine} />}
-                <line x1={curX} x2={curX} y1={PY} y2={H - PY} stroke="rgba(52, 211, 153, 0.72)" stroke-width="1" stroke-dasharray="2 2" />
-                <circle cx={curX} cy={curY} r="4.5" fill="rgba(52, 211, 153, 0.32)" />
-                <circle cx={curX} cy={curY} r="2.6" fill="#6ee7b7" stroke="#064e3b" stroke-width="1" />
-              </svg>
-              <div class="obs-act2-live-stats">
-                <div class="obs-act2-live-stat hi">
-                  <small>×D{frame.totalDays}</small>
-                  <b>{machineDisplay.multVsD100Text}</b>
-                </div>
-                <div class="obs-act2-live-stat">
-                  <small>Δ / Day</small>
-                  <b>{machineDisplay.dailyGainText}</b>
-                </div>
-                <div class="obs-act2-live-stat">
-                  <small>Pol / LLM</small>
-                  <b>{frame.totalPolicies} / 0</b>
-                </div>
-              </div>
-            </aside>
-          );
-        })()}
 
         {/* Pixel-Locked Draggable Split Compare Divider + Tags */}
         {state.splitCompare && (
@@ -9629,62 +10028,74 @@ export function PrototypeApp() {
               <span class="obs-split-line" />
               <span class="obs-split-grip" aria-hidden="true">⋮</span>
             </div>
-            {!state.cinema && (
+            {!state.cinema && hubSection === null && (
               <>
-                <div class="obs-split-tag left" style={`left:calc(${splitPct}% - 12px)`}>{splitTags.left}</div>
-                <div class="obs-split-tag right" style={`left:calc(${splitPct}% + 12px)`}>{splitTags.right}</div>
+                <div class="obs-split-tag left" style={`left:calc(${splitPct}% - 12px);top:calc(var(--topnav-bottom, 124px) + 46px);`}>{splitTags.left}</div>
+                <div class="obs-split-tag right" style={`left:calc(${splitPct}% + 12px);top:calc(var(--topnav-bottom, 124px) + 46px);`}>{splitTags.right}</div>
+                <div class="eridu-split-bar" role="toolbar" aria-label="Split Compare lens switcher">
+                  <span class="eridu-split-side-lbl">LEFT: <b>City</b></span>
+                  <span class="eridu-split-sep" aria-hidden="true">◧</span>
+                  <span class="eridu-split-side-lbl">RIGHT:</span>
+                  <div class="eridu-split-lens-group" role="group" aria-label="Right split lens">
+                    {(["policies", "signals", "trade", "awake"] as const).map((lid) => {
+                      const meta = INFO_VIEWS.find((v) => v.id === lid);
+                      const isActive = state.view === lid;
+                      return (
+                        <button
+                          key={lid}
+                          type="button"
+                          class={`eridu-split-pill${isActive ? " is-active" : ""}`}
+                          aria-pressed={isActive}
+                          onClick={() => patchState({ view: lid })}
+                        >
+                          {meta?.short ?? lid}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div class="eridu-split-snap-group" role="group" aria-label="Split position presets">
+                    {([0.35, 0.5, 0.65] as const).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        class={`eridu-split-snap${Math.abs(splitRatio - r) < 0.04 ? " is-active" : ""}`}
+                        onClick={() => patchState({ splitRatio: r })}
+                        title={`Snap divider to ${Math.round(r * 100)}%`}
+                      >
+                        {Math.round(r * 100)}%
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    class="eridu-split-exit"
+                    onClick={() => patchState({ splitCompare: false })}
+                    title="Exit Split Compare (V)"
+                    aria-label="Exit Split Compare"
+                  >
+                    × Exit
+                  </button>
+                </div>
               </>
             )}
           </div>
         )}
 
-        {/* Cities: Skylines Floating District Nameplates (clipped cleanly away from HUD rails, Split seam, and active Speech Bubbles) */}
-        {state.showLabels && !state.cinema && labels.length > 0 && (
-          <div class="obs-labels-layer" aria-label="District Nameplates">
-            {labels.map((l) => {
-              if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) {
-                return null;
-              }
-              const isAgent = l.kind === "agent";
-              if (isAgent && (effectiveAfterlifeDay != null || activeBubbleSeats.has(l.id))) {
-                return null;
-              }
-              return (
-                <button
-                  key={l.id}
-                  type="button"
-                  class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}`}
-                  style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
-                  onClick={() => { if (isAgent) jumpToSeat(l.id); }}
-                  disabled={!isAgent}
-                >
-                  <i class="np-bar" style={`background:${l.colorCss}`} />
-                  <span class="np-text">{l.text}</span>
-                  {isAgent && (
-                    <span class={`np-glyph${l.awake ? " awake" : " asleep"}`} title={l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}>
-                      {l.awake ? "☀" : "☾"}
-                    </span>
-                  )}
-                  {isAgent && l.policyCount !== undefined && l.policyCount > 0 && (
-                    <span class="np-pol" title={`${l.policyCount} compiled policies`}>📜{l.policyCount}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Live Overhead 3D Speech Bubbles anchored above talking agents' glowing pawns */}
-        {visibleBubbles.length > 0 && (
-          <SpeechBubblesLayer
-            visibleBubbles={visibleBubbles}
-            policyCountBySeat={policyCountBySeat}
-            onClickBubble={(bubble) => {
-              const msgId = findMessageIdForBubble(frame, bubble);
-              jumpToSeat(bubble.seat, bubble.kind === "post" ? "board" : "talk", msgId);
-            }}
-          />
-        )}
+        {/* Isolated 30Hz Projected District Nameplates & Live Overhead Speech Bubbles (ZERO PrototypeApp root re-renders!) */}
+        <ProjectedOverlaysHost
+          store={overlayStoreRef.current}
+          showLabels={state.showLabels}
+          showSpeechBubbles={state.showSpeechBubbles}
+          cinema={state.cinema}
+          infoOpen={infoOpen}
+          effectiveAfterlifeDay={effectiveAfterlifeDay}
+          vw={vw}
+          vh={vh}
+          hudSafeOpts={hudSafeOpts}
+          policyCountBySeat={policyCountBySeat}
+          frame={frame}
+          onJumpToSeat={jumpToSeat}
+        />
       </div>
 
       {/* Honest Error Recovery Card (NEVER silently replaces a broken real run with synthetic!) */}
@@ -9735,224 +10146,393 @@ export function PrototypeApp() {
         </div>
       )}
 
-      {/* Flagship ERiDU v11 HUD Overlay */}
+      {/* Minimal Game-UI HUD Overlay */}
       {!state.cinema && (
         <div class="obs-hud">
-          {/* Flagship ERiDU v11 3-Section Left Rail (104px <-> 52px, aligned flush to deck top - 12px) */}
-          <nav class={`obs-left-rail${railCollapsed ? " collapsed" : ""}`} aria-label="ERiDU v11 Lenses and Studio Tools">
-            <div class="obs-rail-brand-plaque">
-              {!railCollapsed ? (
-                <div class="obs-rail-tablet-wrap">
-                  <img
-                    src="/brand/eridu-logo-sm.png"
-                    alt="Project ERiDU"
-                    class="obs-brand-tablet"
-                    title="Project ERiDU v11 — Multi-Agent Civilization Observatory"
-                  />
-                  <button
-                    type="button"
-                    class="obs-rail-collapse-btn overlay-collapse"
-                    aria-expanded="true"
-                    onClick={() => setRailCollapsed(true)}
-                    title="Minimize sidebar"
-                    aria-label="Minimize sidebar"
-                  >
-                    «
-                  </button>
-                </div>
-              ) : (
-                <div class="obs-rail-collapsed-brand">
-                  <img
-                    src="/brand/eridu-sunburst-128.png"
-                    alt="Project ERiDU"
-                    class="obs-brand-sunburst"
-                    title="Project ERiDU v11"
-                  />
-                  <button
-                    type="button"
-                    class="obs-rail-collapse-btn"
-                    aria-expanded="false"
-                    onClick={() => setRailCollapsed(false)}
-                    title="Expand sidebar"
-                    aria-label="Expand sidebar"
-                  >
-                    »
-                  </button>
-                </div>
-              )}
-            </div>
+          {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain) */}
+          {hubSection === null && (
+            <TopNavigationBar
+              activeRun={activeRunEnriched ?? null}
+              day={frame?.day ?? state.day}
+              totalDays={frame?.totalDays ?? 100}
+              agentCount={frame?.agentCount ?? 0}
+              act1Score={frame?.score}
+              effectiveAfterlifeDay={effectiveAfterlifeDay}
+              protocolTargetDay={protocolTargetDay}
+              machineDisplay={machineDisplay}
+              afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
+              onRetryAfterlife={retryAfterlife}
+              onOpenRunSelector={openArchiveModal}
+              runSelectorOpen={archiveOpen}
+              runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
+              hubSection={hubSection}
+              onOpenCitizens={() => toggleHubSection("citizens", false)}
+              onOpenNetworks={() => toggleHubSection("messages", false)}
+              onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); }}
+              runSpecOpen={infoOpen}
+              onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
+              economyOpen={scoresOpen}
+              zoom={telemetry?.detectedZoom ?? state.zoom}
+              onZoom={triggerZoom}
+              agents={frame?.agents ?? []}
+              identityMap={frameIdentityMap}
+              onFocusAgent={jumpToSeat}
+              selectedSeat={state.selectedSeat}
+              searchQuery={state.searchQuery}
+              onSearchQueryChange={(q) => patchState({ searchQuery: q })}
+              searchInputRef={searchInputRef}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              hubOpen={hubSection !== null}
+            />
+          )}
 
-            {/* SECTION 1: LENSES */}
-            {!railCollapsed && <div class="obs-rail-sec-lbl">Lenses</div>}
-            <div class="obs-rail-group lenses">
-              {INFO_VIEWS.map((v) => (
-                <button
-                  type="button"
-                  class={`obs-rail-btn kind-lens v-${v.id}`}
-                  aria-pressed={state.view === v.id}
-                  onClick={() => {
-                    patchState({ view: v.id });
-                    if (v.id !== "city") setLeftDrawer("none");
-                  }}
-                  title={`${v.label} (${v.key})`}
-                >
-                  <ViewIcon id={v.id} />
-                  {!railCollapsed && <span>{v.short}</span>}
-                </button>
-              ))}
-            </div>
+          {/* Antigravity-Style Minimal Rounded-Square Left Icon Rail (click opens, re-click minimizes!) */}
+          <nav class="obs-left-rail is-minimal-rail" aria-label="ERiDU Primary Views">
+            <button
+              type="button"
+              class="eridu-rail-emblem"
+              onClick={() => {
+                setHubSection(null);
+                setRailMenu("none");
+                setFindingsOpen(false);
+                setScoresOpen(false);
+                setArchiveOpen(false);
+                patchState({ view: "city" });
+              }}
+              title="Project ERiDU — Return to 3D City"
+              aria-label="Project ERiDU Home"
+            >
+              <img src="/brand/eridu-sunburst-128.png" alt="ERiDU" />
+            </button>
 
-            <div class="obs-rail-sep" />
+            <div class="eridu-rail-divider" />
 
-            {/* SECTION 2: EXPLORE (Findings first, unified crisp active state) */}
-            {!railCollapsed && <div class="obs-rail-sec-lbl">Explore</div>}
-            <div class="obs-rail-group explore">
-              <button
-                type="button"
-                class={`obs-rail-btn kind-explore v-findings${findingsOpen ? " is-active" : ""}`}
-                aria-pressed={findingsOpen}
-                onClick={() => {
-                  if (findingsOpen) setFindingsOpen(false);
-                  else openFindingsModal();
-                }}
-                title="Empirical Findings & Scaling Paper (F)"
-              >
-                <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
-                  <rect x="2.5" y="2.5" width="13" height="13" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-                  <circle cx="6.2" cy="11.2" r="1.4" fill="currentColor" />
-                  <circle cx="9.6" cy="8.2" r="1.4" fill="currentColor" />
-                  <circle cx="12.6" cy="5.6" r="1.4" fill="currentColor" />
-                  <path d="M6.2 11.2 L9.6 8.2 L12.6 5.6" fill="none" stroke="currentColor" stroke-width="1.2" />
-                </svg>
-                {!railCollapsed && <span>Findings</span>}
-              </button>
-              <button
-                type="button"
-                class={`obs-rail-btn kind-explore v-agents${leftDrawer === "agents" ? " is-active" : ""}`}
-                aria-pressed={leftDrawer === "agents"}
-                onClick={() => setLeftDrawer((d) => (d === "agents" ? "none" : "agents"))}
-                title="Agents Roster & Display Toggles (G)"
-              >
-                <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
-                  <circle cx="9" cy="5.5" r="2.7" fill="currentColor" />
-                  <path d="M4.2 15.2c.5-3.2 2.4-4.7 4.8-4.7s4.3 1.5 4.8 4.7Z" fill="currentColor" />
-                </svg>
-                {!railCollapsed && <span>Agents</span>}
-              </button>
-              <button
-                type="button"
-                class={`obs-rail-btn kind-explore v-board${leftDrawer === "board" ? " is-active" : ""}`}
-                aria-pressed={leftDrawer === "board"}
-                onClick={() => setLeftDrawer((d) => (d === "board" ? "none" : "board"))}
-                title="Board Posts & Agent Messages Feed (B)"
-              >
-                <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
-                  <path d="M3 3.5h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H7.5L4 15.8V13H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                  <line x1="5.2" y1="7.2" x2="12.8" y2="7.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-                  <line x1="5.2" y1="10" x2="10.4" y2="10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-                </svg>
-                {!railCollapsed && <span>Feed</span>}
-                {!eventsUnavailable && (frame?.messagesTodayCount ?? 0) > 0 && <i class="obs-rail-pip" title={`${frame?.messagesTodayCount} messages today`} />}
-              </button>
-              <button
-                type="button"
-                class={`obs-rail-btn kind-explore v-scores${scoresOpen ? " is-active" : ""}`}
-                aria-pressed={scoresOpen}
-                onClick={() => {
-                  if (scoresOpen) setScoresOpen(false);
-                  else openEconomyModal("overview");
-                }}
-                title="Economy & Trajectory (1→400) Observatory (E)"
-              >
-                <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
-                  <path d="M2.5 14.5h13M4 11.5l3.2-3.8 2.8 2.1L14 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                  <circle cx="14" cy="4.5" r="1.4" fill="currentColor" />
-                </svg>
-                {!railCollapsed && <span>Economy</span>}
-              </button>
-            </div>
+            {/* 1. World Lenses */}
+            <button
+              type="button"
+              class={`eridu-rail-tile${railMenu === "lenses" ? " is-active" : ""}${state.view !== "city" ? " has-lens-dot" : ""}`}
+              aria-pressed={railMenu === "lenses"}
+              onClick={() => {
+                setHubSection(null);
+                setRailMenu((m) => (m === "lenses" ? "none" : "lenses"));
+              }}
+              title="World Lenses — City, Trade, Policies, Signals (1–5)"
+              aria-label="World Lenses"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
 
-            <div class="obs-rail-sep" />
+            {/* 2. Citizens / MMO Agent Civilization Hub */}
+            <button
+              type="button"
+              class={`eridu-rail-tile${hubSection === "citizens" || hubSection === "board" ? " is-active" : ""}`}
+              aria-pressed={hubSection === "citizens" || hubSection === "board"}
+              onClick={() => toggleHubSection("citizens", false)}
+              title="Agent Civilization — Player Cards, Chats & Board (G)"
+              aria-label="Agent Civilization"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <circle cx="10" cy="6.2" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <path d="M4.5 16.8C5.2 13 7.2 11.4 10 11.4C12.8 11.4 14.8 13 15.5 16.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+              </svg>
+            </button>
 
-            {/* SECTION 3: STUDIO */}
-            {!railCollapsed && <div class="obs-rail-sec-lbl">Studio</div>}
-            <div class="obs-rail-group studio">
-              <button
-                type="button"
-                class={`obs-rail-btn kind-studio${state.splitCompare ? " is-active" : ""}`}
-                aria-pressed={state.splitCompare}
-                onClick={() => patchState({ splitCompare: !state.splitCompare })}
-                title="Split Compare: City left vs active Lens right (V)"
-              >
-                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                  <rect x="2" y="3" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
-                  <line x1="9" y1="3" x2="9" y2="15" stroke="currentColor" stroke-width="1.5" />
-                </svg>
-                {!railCollapsed && <span>Split</span>}
-              </button>
-              <button
-                type="button"
-                class="obs-rail-btn kind-studio"
-                onClick={() => patchState({ cinema: true })}
-                title="Clean HUD / Creator Mode (H)"
-              >
-                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                  <path d="M2.5 5.5v-2h2.5M15.5 5.5v-2H13M2.5 12.5v2h2.5M15.5 12.5v2H13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                  <circle cx="9" cy="9" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4" />
-                </svg>
-                {!railCollapsed && <span>Clean HUD</span>}
-              </button>
-              <button
-                type="button"
-                class="obs-rail-btn kind-studio"
-                onClick={captureStill}
-                title="Capture PNG with ERiDU v11 studio stamp"
-              >
-                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                  <path d="M2.5 5.5h2.4l1.2-1.8h5.8l1.2 1.8h2.4a1.5 1.5 0 0 1 1.5 1.5v6.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 1 13.8V7a1.5 1.5 0 0 1 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.4" />
-                  <circle cx="9" cy="10.2" r="2.5" fill="none" stroke="currentColor" stroke-width="1.4" />
-                </svg>
-                {!railCollapsed && <span>Capture</span>}
-              </button>
-              <button
-                type="button"
-                class={`obs-rail-btn kind-studio${helpOpen ? " is-active" : ""}`}
-                aria-pressed={helpOpen}
-                onClick={() => setHelpOpen((v) => !v)}
-                title="Keyboard Shortcuts (?)"
-              >
-                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                  <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4" />
-                  <path d="M7.2 7a1.9 1.9 0 0 1 3.7.6c0 1.2-1.9 1.4-1.9 2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                  <circle cx="9" cy="12.8" r="0.8" fill="currentColor" />
-                </svg>
-                {!railCollapsed && <span>Shortcuts</span>}
-              </button>
-            </div>
+            {/* 3. Networks (Connections, Policy Web & Trade Web — live day-scrubbable!) */}
+            <button
+              type="button"
+              class={`eridu-rail-tile${hubSection === "messages" || hubSection === "policies" || hubSection === "trade" ? " is-active" : ""}`}
+              aria-pressed={hubSection === "messages" || hubSection === "policies" || hubSection === "trade"}
+              onClick={() => toggleHubSection("messages", false)}
+              title="Networks — Connections, Policy Web & Trade Flows"
+              aria-label="Interaction Networks"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <circle cx="10" cy="4.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="4.6" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </button>
+
+            {/* 4. Research Findings */}
+            <button
+              type="button"
+              class={`eridu-rail-tile${findingsOpen ? " is-active" : ""}`}
+              aria-pressed={findingsOpen}
+              onClick={() => {
+                if (findingsOpen) setFindingsOpen(false);
+                else openFindingsModal();
+              }}
+              title="Research Findings & Scaling Analysis (F)"
+              aria-label="Research Findings"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <div class="eridu-rail-divider" />
+
+            {/* 5. Studio & Settings */}
+            <button
+              type="button"
+              class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
+              aria-pressed={railMenu === "studio"}
+              onClick={() => {
+                setHubSection(null);
+                setRailMenu((m) => (m === "studio" ? "none" : "studio"));
+              }}
+              title="Studio, Economy & Cache Settings"
+              aria-label="Studio & Settings"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                <circle cx="7.5" cy="6" r="1.8" fill="currentColor" />
+                <circle cx="13" cy="10" r="1.8" fill="currentColor" />
+                <circle cx="8.5" cy="14" r="1.8" fill="currentColor" />
+              </svg>
+            </button>
           </nav>
 
-          {/* Left-Docked Social & Agent Drawers */}
-          {leftDrawer === "agents" && (
-            <AgentsDrawer
-              frame={frame}
-              state={state}
-              railLeftOffset={railLeftOffset}
-              onPatchState={patchState}
-              onJumpSeat={jumpToSeat}
-              onClose={() => setLeftDrawer("none")}
-            />
+          {/* Rounded Antigravity-Style Lenses Menu */}
+          {railMenu === "lenses" && (
+            <aside class="eridu-rail-popover" aria-label="World Lenses Menu">
+              <div class="eridu-pop-head">
+                <h3>World Lenses</h3>
+                <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Lenses">×</button>
+              </div>
+              <div class="eridu-pop-list">
+                {INFO_VIEWS.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    class={`eridu-pop-item${state.view === v.id ? " is-active" : ""}`}
+                    onClick={() => {
+                      if (v.id === "city" && state.splitCompare) {
+                        patchState({ view: "city", splitCompare: false });
+                      } else {
+                        patchState({ view: v.id });
+                      }
+                      setRailMenu("none");
+                    }}
+                  >
+                    <span class="eridu-pop-item-ico"><ViewIcon id={v.id} /></span>
+                    <span class="eridu-pop-item-text">
+                      <b>{v.label}</b>
+                      <small>
+                        {v.id === "city"
+                          ? "Full-color sunlit civilization"
+                          : v.id === "trade"
+                            ? "Moving routes & Origin/Dest houses"
+                            : v.id === "policies"
+                              ? "Policy paths & active districts"
+                              : v.id === "signals"
+                                ? "Cross-agent signal & market links"
+                                : "Awake reasoning vs. sleep automation"}
+                      </small>
+                    </span>
+                    <span class="eridu-pop-kbd">{v.key}</span>
+                  </button>
+                ))}
+              </div>
+              <div class="eridu-pop-sec-lbl">Compare Mode</div>
+              <div class="eridu-pop-list">
+                <button
+                  type="button"
+                  class={`eridu-pop-item${state.splitCompare ? " is-active" : ""}`}
+                  onClick={() => {
+                    const nextSplit = !state.splitCompare;
+                    patchState({
+                      splitCompare: nextSplit,
+                      view: nextSplit && state.view === "city" ? "trade" : state.view,
+                    });
+                    setRailMenu("none");
+                  }}
+                >
+                  <span class="eridu-pop-item-ico">◧</span>
+                  <span class="eridu-pop-item-text">
+                    <b>{state.splitCompare ? "Exit Split Compare" : "Split Compare"}</b>
+                    <small>City on left · instant lens bar on right</small>
+                  </span>
+                  <span class="eridu-pop-kbd">V</span>
+                </button>
+              </div>
+            </aside>
           )}
-          {leftDrawer === "board" && (
-            <BoardDrawer
+
+          {/* Rounded Antigravity-Style Studio & Settings Menu */}
+          {railMenu === "studio" && (() => {
+            const cStats = getGameCacheStats();
+            void cacheResetTick;
+            return (
+              <aside class="eridu-rail-popover" aria-label="Studio and Settings">
+                <div class="eridu-pop-head">
+                  <h3>Studio &amp; Settings</h3>
+                  <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Studio">×</button>
+                </div>
+                <div class="eridu-pop-list">
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openArchiveModal(); }}>
+                    <span class="eridu-pop-item-ico">🗂</span>
+                    <span class="eridu-pop-item-text"><b>Simulation Archive</b><small>Switch model runs &amp; seeds</small></span>
+                    <span class="eridu-pop-kbd">R</span>
+                  </button>
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openEconomyModal("overview"); }}>
+                    <span class="eridu-pop-item-ico">📈</span>
+                    <span class="eridu-pop-item-text"><b>Economy &amp; Trajectory</b><small>Score curves &amp; Act II machine era</small></span>
+                    <span class="eridu-pop-kbd">E</span>
+                  </button>
+                  <button
+                    type="button"
+                    class={`eridu-pop-item${state.splitCompare ? " is-active" : ""}`}
+                    onClick={() => {
+                      const nextSplit = !state.splitCompare;
+                      patchState({
+                        splitCompare: nextSplit,
+                        view: nextSplit && state.view === "city" ? "trade" : state.view,
+                      });
+                    }}
+                  >
+                    <span class="eridu-pop-item-ico">◧</span>
+                    <span class="eridu-pop-item-text"><b>Split Compare</b><small>City left vs. active lens right</small></span>
+                    <span class="eridu-pop-kbd">V</span>
+                  </button>
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); captureStill(); }}>
+                    <span class="eridu-pop-item-ico">📷</span>
+                    <span class="eridu-pop-item-text"><b>Capture Snapshot PNG</b><small>Save crisp 3D city frame</small></span>
+                  </button>
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); patchState({ cinema: true }); }}>
+                    <span class="eridu-pop-item-ico">👁</span>
+                    <span class="eridu-pop-item-text"><b>Hide HUD (Clean View)</b><small>Press H or Tab to restore</small></span>
+                    <span class="eridu-pop-kbd">H</span>
+                  </button>
+                </div>
+
+                <div class="eridu-pop-sec-lbl">Render Distance</div>
+                <div class="eridu-seg-row" role="group" aria-label="Viewer Render Distance">
+                  {RENDER_DISTANCE_PRESETS.map((rd: RenderDistancePreset) => {
+                    const activeRd = state.renderDistance ?? DEFAULT_RENDER_DISTANCE;
+                    const label = rd === "near" ? "Near" : rd === "balanced" ? "Balanced" : rd === "far" ? "Far" : "Ultra";
+                    return (
+                      <button
+                        key={rd}
+                        type="button"
+                        class={`eridu-seg-btn${activeRd === rd ? " is-active" : ""}`}
+                        aria-pressed={activeRd === rd}
+                        onClick={() => patchState({ renderDistance: rd })}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div class="eridu-pop-sec-lbl">Atmosphere &amp; Theme</div>
+                <div class="eridu-seg-row" role="group" aria-label="3D Atmosphere Preset">
+                  {ATMOSPHERE_PRESET_IDS.map((ap: AtmospherePreset) => {
+                    const activeAp = state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET;
+                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Cyber Dusk";
+                    return (
+                      <button
+                        key={ap}
+                        type="button"
+                        class={`eridu-seg-btn${activeAp === ap ? " is-active" : ""}`}
+                        aria-pressed={activeAp === ap}
+                        onClick={() => patchState({ atmospherePreset: ap })}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div class="eridu-pop-list" style="margin-top:4px;">
+                  <label class="eridu-toggle-row">
+                    <span>Dark Cyber-Sumer UI</span>
+                    <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>Living City VFX (Smoke &amp; Birds)</span>
+                    <input type="checkbox" checked={state.livingCity ?? true} onChange={(e) => patchState({ livingCity: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>Cinematic Lens (Tilt-Shift)</span>
+                    <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                </div>
+
+                <div class="eridu-pop-sec-lbl">Display</div>
+                <div class="eridu-pop-list">
+                  <label class="eridu-toggle-row">
+                    <span>District Nameplates</span>
+                    <input type="checkbox" checked={state.showLabels} onChange={(e) => patchState({ showLabels: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>Speech Bubbles</span>
+                    <input type="checkbox" checked={state.showSpeechBubbles} onChange={(e) => patchState({ showSpeechBubbles: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>3D Agent Pawns</span>
+                    <input type="checkbox" checked={state.showAgentPawns} onChange={(e) => patchState({ showAgentPawns: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                </div>
+
+                <div class="eridu-pop-sec-lbl">Game Cache</div>
+                <div class="eridu-toggle-row" style="cursor:default;">
+                  <span>
+                    Cached: <b>{cStats.writes}</b> · Hits: <b>{cStats.l3MemoryHits + cStats.l2IndexedDbHits + cStats.l1ServerHits}</b>
+                    {` (DB ${cStats.l2IndexedDbHits} · Disk ${cStats.l1ServerHits})`}
+                  </span>
+                  <button
+                    type="button"
+                    class="eridu-text-btn"
+                    onClick={() => {
+                      clearResearchDayCache();
+                      setCacheResetTick((t) => t + 1);
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </aside>
+            );
+          })()}
+
+          {/* Full-Screen Cyber-Sumer × Liquid Glass MMO Civilization & Network Hub */}
+          {hubSection !== null && frame && (
+            <CivilizationHub
               frame={frame}
-              railLeftOffset={railLeftOffset}
-              onJumpSeat={jumpToSeat}
-              onClose={() => setLeftDrawer("none")}
+              activeSection={hubSection}
+              selectedSeat={state.selectedSeat}
+              initialOpenChats={hubOpenChats}
+              cartFilter={activeCartFilter}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onCartFilter={(f) => patchState({ cartFilter: f })}
+              onChangeSection={(s) => {
+                setHubOpenChats(false);
+                setHubSection(s);
+              }}
+              onSelectSeat={(seat) => patchState({ selectedSeat: seat, selectedBuilding: null, selectedCartId: null })}
+              onFocusIn3D={(seat) => {
+                setHubSection(null);
+                patchState({ selectedSeat: seat, selectedBuilding: null, selectedCartId: null });
+                sceneRef.current?.focusSeat(seat);
+              }}
+              onClose={() => {
+                setHubSection(null);
+                setHubOpenChats(false);
+              }}
             />
           )}
 
-          {/* Contextual Info-View Legend Card (top-left normally when no side drawer open, or right-pane docked in Split Compare) */}
-          {(leftDrawer === "none" || state.splitCompare) && (
+          {/* Contextual Info-View Legend Card (shown in 3D analysis lenses when frosted hub & popovers are closed) */}
+          {hubSection === null && railMenu === "none" && (leftDrawer === "none" || state.splitCompare) && (
             <InfoViewLegendCard
               view={state.view}
               policyMetric={state.policyMetric}
@@ -9976,30 +10556,6 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Compact Collapsible Map Key Pill (auto-hides whenever a right inspector/character card is open; offsets below Act II banner!) */}
-          {frame && rightInspectorKind === "none" && (
-            <div class={`obs-map-key${showAfterlifeBanner ? " has-act2-banner" : ""}`} aria-label="Map symbol key">
-              <button
-                type="button"
-                class="obs-map-key-toggle"
-                aria-expanded={mapKeyOpen}
-                onClick={() => setMapKeyOpen((v) => !v)}
-              >
-                {mapKeyOpen ? "Map Key ▾" : "Map Key ▸"}
-              </button>
-              {mapKeyOpen && (
-                <div class="obs-map-key-body">
-                  <span>☀ <b>Awake</b></span>
-                  <span>☾ <b>Asleep</b></span>
-                  <span>📜 <b>Policies</b></span>
-                  <span title="Average recorded Eridu buildings represented per rendered district mesh (logarithmic mesh cap per district)">
-                    <b>≈{fmtStat(buildingScaleRatio)} bldgs/mesh avg · {fmtStat(frame.totalBuildings)} total</b>
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Slim Anchored ERiDU v11 Run Spec & Provenance Popover (hotkey I) */}
           {infoOpen && frame && (
             <SettlementInfoPopover
@@ -10016,8 +10572,8 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Right Contextual Inspector (ONLY shown when a Cart, Building, or Agent is selected!) */}
-          {selectedCartResolved ? (
+          {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
+          {hubSection === null && (selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
               status={selectedCartResolved.status}
@@ -10045,9 +10601,14 @@ export function PrototypeApp() {
               onSelectPolicy={(id) => patchState({ selectedPolicyId: id })}
               onJumpSeat={jumpToSeat}
               onFocus={() => sceneRef.current?.focusSeat(selectedAgent.seat)}
+              onOpenPlayerCard={(openChats) => {
+                setRailMenu("none");
+                setHubOpenChats(Boolean(openChats));
+                setHubSection("citizens");
+              }}
               onClose={() => { setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
             />
-          ) : null}
+          ) : null)}
 
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (
@@ -10057,330 +10618,124 @@ export function PrototypeApp() {
             </div>
           )}
 
-          {/* Cities: Skylines × Creator Studio Two-Tier Bottom Replay Deck */}
-          <footer ref={dockRef} class={`obs-bottom-dock${!state.playing ? " is-paused" : ""}`} aria-label="ERiDU v11 Replay Deck">
-            {/* Row 1: Transport + Cities: Skylines Speed Chevrons + Day + Two-Act Milestone Scrubber + Unified Score Analytics Pill */}
-            {(() => {
-              const transportDisabled = Boolean(loadError || !frame);
-              return (
-            <div class="obs-dock-timeline-row">
-              <div class="obs-play-cluster">
-                <button
-                  type="button"
-                  class={`obs-play-circle${state.playing ? " playing" : " paused"}`}
-                  disabled={transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))}
-                  onClick={() => {
-                    if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
-                    const maxAfter = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
-                    if (afterlifeDay != null && maxAfter > 0 && afterlifeDay >= maxAfter) {
-                      setAfterlifeDay((frame?.totalDays ?? 100) + 1);
-                      setEndOfRun(false);
-                      patchState({ playing: true });
-                    } else {
-                      patchState({ playing: !state.playing });
-                    }
-                  }}
-                  title={state.playing ? "Pause Simulation (Space)" : "Resume Simulation (Space)"}
-                  aria-label={state.playing ? "Pause simulation" : "Play simulation"}
-                >
-                  {state.playing ? (
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                      <rect x="3.5" y="2.5" width="3.2" height="11" rx="0.8" fill="currentColor" />
-                      <rect x="9.3" y="2.5" width="3.2" height="11" rx="0.8" fill="currentColor" />
-                    </svg>
-                  ) : (
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                      <path d="M4.2 2.4 L13.2 8 L4.2 13.6 Z" fill="currentColor" />
-                    </svg>
-                  )}
-                </button>
-
-                {!state.playing && (
-                  <span class="obs-paused-badge" aria-live="polite">PAUSED</span>
-                )}
-
-                <div class="obs-speed-seg" role="group" aria-label="Playback Speed">
-                  {SPEEDS.map((spd) => (
-                    <button
-                      type="button"
-                      disabled={transportDisabled}
-                      aria-pressed={state.speed === spd}
-                      onClick={() => patchState({ speed: spd })}
-                      title={`Playback speed ${spd}×`}
-                    >
-                      {spd}×
-                    </button>
-                  ))}
-                </div>
-
-                <div class="obs-step-group" role="group" aria-label="Step single day">
-                  <button
-                    type="button"
-                    class="obs-step-btn"
-                    onClick={() => {
-                      if (transportDisabled) return;
-                      const total = Math.max(1, frame?.totalDays ?? state.day);
-                      if (afterlifeDay != null) {
-                        if (afterlifeDay <= total + 1) setAfterlifeDay(null);
-                        else setAfterlifeDay(afterlifeDay - 1);
-                      } else {
-                        patchState({ day: Math.max(1, (frame?.day ?? state.day) - 1), playing: false });
-                      }
-                    }}
-                    disabled={transportDisabled || (afterlifeDay == null && (frame?.day ?? state.day) <= 1)}
-                    title="Previous Day"
-                    aria-label="Previous Day"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    class="obs-step-btn"
-                    onClick={() => {
-                      if (transportDisabled) return;
-                      const total = Math.max(1, frame?.totalDays ?? state.day);
-                      const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
-                      const maxA = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? total) : total;
-                      if (afterlifeDay != null) {
-                        if (canAct2 && afterlifeDay < maxA) setAfterlifeDay(afterlifeDay + 1);
-                      } else if ((frame?.day ?? state.day) >= total && canAct2 && maxA > total) {
-                        scrubAfterlifeDay(total + 1);
-                      } else {
-                        patchState({ day: Math.min(total, (frame?.day ?? state.day) + 1), playing: false });
-                      }
-                    }}
-                    disabled={transportDisabled || (afterlifeDay != null
-                      ? (afterlifeInvalid || Boolean(activeAfterlifeUnavailable) || afterlifeDay >= (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? afterlifeDay))
-                      : (frame?.day ?? state.day) >= Math.max(1, (!afterlifeInvalid && !activeAfterlifeUnavailable ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? frame?.totalDays ?? state.day))}
-                    title="Next Day"
-                    aria-label="Next Day"
-                  >
-                    ›
-                  </button>
-                </div>
-
-                <span class={`obs-day-badge${!state.playing ? " paused" : ""}${effectiveAfterlifeDay != null ? " machine" : ""}`}>
-                  {loadError && !frame ? (
-                    <>Day <b>—</b></>
-                  ) : (
-                    <>
-                      Day <b>{effectiveAfterlifeDay ?? frame?.day ?? state.day}</b>
-                      <span>/ {activeRunEnriched?.afterlifeLastDay && activeRunEnriched.afterlifeLastDay > (frame?.totalDays ?? 100)
-                        ? protocolTargetDay
-                        : (frame?.totalDays ?? state.day)}</span>
-                    </>
-                  )}
-                </span>
-                {!(loadError && !frame) && (
-                  <span class={`obs-era-tag${effectiveAfterlifeDay != null ? " machine" : ""}`}>
-                    {effectiveAfterlifeDay != null ? "Act II · Machine" : "Act I · Swarm"}
-                  </span>
-                )}
-
-                {tourStops.length > 0 && (
-                  <button
-                    type="button"
-                    class={`obs-tour-btn${tourIdx >= 0 ? " active" : ""}`}
-                    disabled={transportDisabled}
-                    onClick={stepTour}
-                    title="Step through key recorded milestones & turning points"
-                  >
-                    Tour {tourIdx >= 0 ? `${tourIdx + 1}/${tourStops.length}` : "▸"}
-                  </button>
-                )}
-
-                {showEndOfRun && (
-                  <button
-                    type="button"
-                    class="obs-replay-pill"
-                    disabled={transportDisabled}
-                    onClick={replayFromStart}
-                    title="End of run reached — replay from Day 1"
-                    aria-label="Replay from Day 1"
-                  >
-                    <b>Replay ⟲</b>
-                  </button>
-                )}
-              </div>
-
-              <TimelineScrubTrack
+          {/* Monumental Cyber-Sumer Bottom Timeline Deck + Pop-Out Economic Production Bars + Agents Removed Shifter */}
+          {(() => {
+            const transportDisabled = Boolean(loadError || !frame);
+            const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
+            const curAct1Day = frame?.day ?? state.day;
+            const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
+            const maxAfter = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? safeTotal) : safeTotal;
+            const continuation = resolveDeckContinuation({
+              hasAfterlifeAct: (activeRunEnriched?.afterlifeLastDay ?? 0) > safeTotal,
+              loadStatus: afterlifeLoad.status,
+              validSeries: validAfterlifeSeries,
+              invalidReasonText: afterlifeInvalid
+                ? formatValidationReason((afterlifeSeries as MaybeValidatedSeries | null)?.malformedReason)
+                : null,
+              unavailable: activeAfterlifeUnavailable,
+            });
+            const chip = formatDockMachineChipBadge(
+              {
+                finalScore: resolveAuthoritativeDay100Score(activeRunEnriched?.finalScore, frame?.day, frame?.totalDays, frame?.score, timeline),
+                afterlifeLastDay: activeRunEnriched?.afterlifeLastDay,
+                afterlifeLastScore: activeRunEnriched?.afterlifeLastScore,
+                afterlifeRegime: activeRunEnriched?.afterlifeRegime,
+                afterlifeStallVerified: activeRunEnriched?.afterlifeStallVerified,
+              },
+              afterlifeSeries,
+            );
+            return (
+              <BottomTimelineDeck
+                dockRef={dockRef}
+                theme={theme}
                 sourceId={state.sourceId}
-                currentDay={frame?.day ?? state.day}
-                totalDays={Math.max(1, frame?.totalDays ?? state.day)}
+                currentDay={curAct1Day}
+                totalDays={safeTotal}
+                afterlifeDay={effectiveAfterlifeDay}
                 timeline={timeline}
                 milestones={frame?.milestones ?? []}
+                frame={frame}
+                currentScore={frame?.score}
                 playing={state.playing}
-                disabled={transportDisabled}
-                resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
-                finalScore={resolveAuthoritativeDay100Score(activeRunEnriched?.finalScore, frame?.day, frame?.totalDays, frame?.score, timeline)}
+                speed={state.speed}
+                speeds={SPEEDS}
+                transportDisabled={transportDisabled}
+                playDisabled={afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable))}
+                canStepBack={!transportDisabled && !(afterlifeDay == null && curAct1Day <= 1)}
+                canStepForward={
+                  !transportDisabled &&
+                  !(afterlifeDay != null
+                    ? (afterlifeInvalid || Boolean(activeAfterlifeUnavailable) || afterlifeDay >= (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? afterlifeDay))
+                    : curAct1Day >= Math.max(1, (canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? safeTotal))
+                }
+                loadFailed={Boolean(loadError && !frame)}
+                onTogglePlay={() => {
+                  if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
+                  const maxA = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
+                  if (afterlifeDay != null && maxA > 0 && afterlifeDay >= maxA) {
+                    setAfterlifeDay(safeTotal + 1);
+                    setEndOfRun(false);
+                    patchState({ playing: true });
+                  } else {
+                    patchState({ playing: !state.playing });
+                  }
+                }}
+                onSetSpeed={(spd) => patchState({ speed: spd })}
+                onStepBack={() => {
+                  if (transportDisabled) return;
+                  if (afterlifeDay != null) {
+                    if (afterlifeDay <= safeTotal + 1) setAfterlifeDay(null);
+                    else setAfterlifeDay(afterlifeDay - 1);
+                  } else {
+                    patchState({ day: Math.max(1, curAct1Day - 1), playing: false });
+                  }
+                }}
+                onStepForward={() => {
+                  if (transportDisabled) return;
+                  if (afterlifeDay != null) {
+                    if (canAct2 && afterlifeDay < maxAfter) setAfterlifeDay(afterlifeDay + 1);
+                  } else if (curAct1Day >= safeTotal && canAct2 && maxAfter > safeTotal) {
+                    scrubAfterlifeDay(safeTotal + 1);
+                  } else {
+                    patchState({ day: Math.min(safeTotal, curAct1Day + 1), playing: false });
+                  }
+                }}
+                tourCount={tourStops.length}
+                tourIndex={tourIdx}
+                onStepTour={stepTour}
+                showReplay={showEndOfRun}
+                onReplay={replayFromStart}
+                continuation={continuation}
                 afterlifeLastDay={activeRunEnriched?.afterlifeLastDay}
-                afterlifeLastScore={activeRunEnriched?.afterlifeLastScore}
-                afterlifeRegime={activeRunEnriched?.afterlifeRegime}
-                afterlifeStallVerified={activeRunEnriched?.afterlifeStallVerified}
-                afterlifeSeries={afterlifeSeries}
-                afterlifeLoad={afterlifeLoad}
-                afterlifeDay={effectiveAfterlifeDay}
+                protocolTargetDay={protocolTargetDay}
+                machineDisplay={machineDisplay}
+                machineChip={{ text: chip.text, cls: chip.cls }}
+                llmCallsText={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}
                 onScrubDay={(d) => { setClampedNotice(null); setAfterlifeDay(null); patchState({ day: d, playing: false }); }}
                 onScrubAfterlifeDay={scrubAfterlifeDay}
                 onRetryAfterlife={retryAfterlife}
-                onOpenAfterlife={() => openEconomyModal("trends")}
+                onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
+                productionOpen={productionOpen}
+                onProductionOpenChange={setProductionOpen}
+                resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
+            );
+          })()}
 
-              {frame && (
-                <button
-                  type="button"
-                  class={`obs-dock-score-pill${scoresOpen ? " on" : ""}`}
-                  onClick={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
-                  title="Open Economy & Trajectory Observatory (E)"
-                >
-                  <MiniSparklineSvg values={hudScoreValues} color={effectiveAfterlifeDay != null ? "#34d399" : "#fbbf24"} width={48} height={18} currentIdx={hudScoreCurIdx} />
-                  <small>{effectiveAfterlifeDay != null ? `D${effectiveAfterlifeDay}` : "SCORE"}</small>
-                  <b data-act2-score="dock">{effectiveAfterlifeDay != null ? machineDisplay.dayScoreText : formatCompact(frame.score)}</b>
-                  <span class="score-arrow" aria-hidden="true">↗</span>
-                </button>
-              )}
-            </div>
-              );
-            })()}
-
-            {/* Row 2: Active Run Switcher Pill · Calm Research Telemetry · Camera & Agent Search */}
-            <div class="obs-dock-controls-row">
-              <div class="obs-bar-group left">
-                <button
-                  type="button"
-                  class={`obs-active-run-pill${archiveOpen ? " open" : ""}`}
-                  style={activeRunEnriched ? `--lab-accent:${activeRunEnriched.labColor}` : undefined}
-                  onClick={openArchiveModal}
-                  title="Switch Simulation Run — ERiDU v11 Archive (R)"
-                  aria-haspopup="dialog"
-                  aria-expanded={archiveOpen}
-                >
-                  <span class="arp-logo-wrap">
-                    <img
-                      src={activeRunEnriched?.labLogo ?? "/brand/eridu-sunburst-128.png"}
-                      alt=""
-                      class={`arp-logo${isMonochromeLabLogo(activeRunEnriched?.labId) ? " mono" : ""}`}
-                    />
-                  </span>
-                  <span class="arp-text">
-                    <b>{loadError ? `Load failed · ${loadError.runId}` : (activeRunEnriched?.displayTitle ?? frame?.runName ?? "Loading archive…")}</b>
-                    <small>
-                      {loadError
-                        ? "Open Archive to choose a recorded run"
-                        : activeRunEnriched
-                          ? activeRunEnriched.displaySubtitle
-                          : frame ? `${frame.agentCount} Agents · ${frame.totalDays}d` : ""}
-                    </small>
-                  </span>
-                  <span class="arp-caret" aria-hidden="true">▾</span>
-                </button>
-
-                <button
-                  type="button"
-                  class={`obs-run-spec-btn${infoOpen ? " on" : ""}`}
-                  aria-expanded={infoOpen}
-                  onClick={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); }}
-                  title="Run Specification & Provenance (I)"
-                >
-                  <span class="spec-i">i</span>
-                  <span>Run Spec</span>
-                </button>
-              </div>
-
-              {frame && effectiveAfterlifeDay != null ? (
-                <div class="obs-settlement-strip machine-era" aria-label="Act II Machine Era Telemetry">
-                  <div class="obs-snap-group" title={`Frozen Day ${frame.totalDays} 3D city snapshot metrics`}>
-                    <span class="obs-snap-group-lbl">D{frame.totalDays} SNAPSHOT</span>
-                    <div class="obs-telem-cell"><small>Buildings</small><b>{fmtStat(frame.totalBuildings)}</b></div>
-                    <div class="obs-telem-cell"><small>Policies</small><b>{frame.totalPolicies}</b></div>
-                  </div>
-                  <span class="obs-telem-sep" aria-hidden="true" />
-                  <div class="obs-live-act2-group" title="Live zero-LLM autonomous machine continuation metrics">
-                    <div class="obs-telem-cell">
-                      <small>Daily Gain</small>
-                      <b>{machineDisplay.dailyGainText}</b>
-                    </div>
-                    <div class="obs-telem-cell">
-                      <small>vs D{frame.totalDays}</small>
-                      <b>{machineDisplay.multVsD100Text}</b>
-                    </div>
-                    <div class="obs-telem-cell" data-telem="act2-llm-calls">
-                      <small>LLM Calls</small>
-                      <b>{hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}</b>
-                    </div>
-                  </div>
-                </div>
-              ) : frame && (
-                <div class="obs-settlement-strip" aria-label="Settlement Telemetry">
-                  <div title="Total buildings across all districts"><small>Buildings</small><b>{fmtStat(frame.totalBuildings)}</b></div>
-                  <div title={`${frame.awakeCount} awake · ${frame.asleepCount} asleep`}><small>Asleep</small><b>{frame.asleepCount}/{frame.agentCount}</b></div>
-                  <div title="Compiled policies across all agents"><small>Policies</small><b>{frame.totalPolicies}</b></div>
-                  <div data-telem="policy-runs" title={eventsUnavailable ? "Event data unavailable" : "Automated policy executions on this day"}><small>Policy runs (today)</small><b>{eventsUnavailable ? "—" : frame.totalFiringsToday}</b></div>
-                </div>
-              )}
-
-              <div class="obs-bar-group right">
-                <div class="obs-zoom-seg" role="group" aria-label="Camera Zoom">
-                  {ZOOMS.map((z) => (
-                    <button
-                      type="button"
-                      aria-pressed={(telemetry?.detectedZoom ?? state.zoom) === z.id}
-                      onClick={() => triggerZoom(z.id)}
-                      title={`${z.lodLabel} (${z.key})`}
-                    >
-                      {z.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div class="obs-search-wrap">
-                  <input
-                    ref={searchInputRef}
-                    type="search"
-                    class="obs-search"
-                    placeholder={`Find agent (${frame?.agentCount ?? 0})…`}
-                    aria-label="Find agent"
-                    value={state.searchQuery}
-                    onFocus={() => setSearchFocused(true)}
-                    onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
-                    onInput={(e) => patchState({ searchQuery: (e.currentTarget as HTMLInputElement).value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && searchMatches[0]) jumpToSeat(searchMatches[0].seat);
-                    }}
-                  />
-                  {searchFocused && searchMatches.length > 0 && (
-                    <div class="obs-search-menu" role="listbox">
-                      {searchMatches.map((a) => (
-                        <button
-                          type="button"
-                          class="obs-search-item"
-                          onMouseDown={(e) => { e.preventDefault(); jumpToSeat(a.seat); }}
-                        >
-                          <i class="obs-swatch" style={`background:#${a.colorHex.toString(16).padStart(6, "0")}`} />
-                          <b>{a.displayName}</b>
-                          <span>{a.specialization}</span>
-                          <small title={`${a.policyCount} active policies`}>{a.policyCount}</small>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </footer>
-
-          {/* ERiDU v11 Simulation Archive / Run Chooser Modal (hotkey R) */}
+          {/* ERiDU v11 Listing-Search Funnel Run Selector Modal (hotkey R) */}
           {archiveOpen && (
-            <RunArchiveModal
+            <RunSelectorFunnel
               runs={runs}
               activeSourceId={state.sourceId}
-              loadedSeriesMap={effectiveLoadedSeriesMap}
-              failedAfterlifeMap={effectiveFailedAfterlifeMap}
+              enrichRun={enrichRunOption}
+              resolveDisplay={(r) => resolveArchiveRunDisplay(r, effectiveLoadedSeriesMap.get(r.name), effectiveFailedAfterlifeMap.get(r.name))}
+              buildRunLink={(name) => buildDeepLinkUrl(`${location.origin}${location.pathname}`, { run: name })}
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
               onOpenFindings={openFindingsModal}
               onClose={() => setArchiveOpen(false)}
+              theme={theme}
             />
           )}
 

@@ -6,6 +6,7 @@ import {
   PASTORAL_FIELD_SHADER_ANGLE,
   PASTORAL_LANDMARK_YAW,
   auditRisingLots,
+  buildBoxySilhouetteGeometry,
   createCityArchitecture,
   sampleValleyHeight,
 } from "./architecture";
@@ -33,7 +34,7 @@ import {
   type UnifiedRoadNode,
   type UnifiedRoadSegment,
 } from "./road-mesh";
-import type { ObservatoryMaterials } from "./materials";
+import { sampleRiverWave, type ObservatoryMaterials } from "./materials";
 import { createCityMotion, selectEraActiveRoadSegments, selectMacroRegionRoadSegments } from "./motion";
 import { classifyAfterlifeSeries, COMMODITY_COLORS, computeDeltaE2000, fmtStat, resolveModelBrand } from "./brand";
 import {
@@ -1753,4 +1754,140 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       assertZeroRoadAndJunctionClipping("Astra N=20", sharedG20, astraFrames);
     }
   }, 30000);
+
+  it("RELEASE MODE: watertight boxy silhouette LOD, 3D river waves + real sailing barges, and economic building-to-building walkers", () => {
+    const assets = createAssetRegistry();
+    const std = new MeshStandardMaterial();
+    const bas = new MeshBasicMaterial();
+    const stubMats = {
+      valleyTerrainMat: std,
+      meadowTerrainMat: std,
+      riverBankMat: std,
+      riverWaterMat: std,
+      quayWallMat: std,
+      roadPlinthMat: std,
+      courtyardStoneMat: std,
+      plasterWallMat: std,
+      timberMat: std,
+      policyHeatMat: bas,
+      roofTintMat: std,
+      awakeColumnMat: std,
+      assetBodyMat: std,
+      assetRoofMat: std,
+      assetBodyFlatMat: std,
+      assetRoofFlatMat: std,
+      rockMat: std,
+      agentGlowMat: std,
+      roadHighwayMat: std,
+      roadLocalMat: std,
+      roadJunctionMat: std,
+      roadCurbMat: std,
+      roadDirtMat: std,
+      signalCoverageMat: bas,
+      signalBrokenMat: bas,
+      uniforms: { uDisableShadows: { value: 0 } },
+    } as unknown as ObservatoryMaterials;
+
+    const arch = createCityArchitecture(stubMats, assets);
+    const motion = createCityMotion(stubMats, assets);
+    try {
+      // 1. Boxy architectural silhouette LOD produces clean finite watertight hulls with >= 75% triangle reduction
+      const lodProbes: Array<[string, BufferGeometry, Parameters<typeof buildBoxySilhouetteGeometry>[1]]> = [
+        ["houseL2.body", assets.houseL2.body, "building_body"],
+        ["houseL2.roof", assets.houseL2.roof!, "building_roof"],
+        ["guildHallL2.body", assets.guildHallL2.body, "building_body"],
+        ["treeCypress.body", assets.treeCypress.body, "tree_cypress"],
+        ["treeBroadleaf.body", assets.treeBroadleaf.body, "tree_broadleaf"],
+      ];
+      for (const [label, srcGeo, kind] of lodProbes) {
+        const srcTris = Math.floor(srcGeo.getAttribute("position").count / 3);
+        const boxy = buildBoxySilhouetteGeometry(srcGeo, kind);
+        expect(boxy, `${label} must generate a boxy silhouette LOD geometry`).not.toBeNull();
+        const pos = boxy!.getAttribute("position");
+        const lodTris = Math.floor(pos.count / 3);
+        expect(lodTris, `${label} boxy LOD must be non-empty`).toBeGreaterThanOrEqual(6);
+        expect(lodTris, `${label} boxy LOD must reduce triangles by >= 75% (src=${srcTris}, lod=${lodTris})`).toBeLessThanOrEqual(
+          Math.max(24, srcTris * 0.25),
+        );
+        for (let i = 0; i < pos.count; i++) {
+          expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i)), `${label} vertex ${i} must be finite`).toBe(true);
+        }
+        boxy!.dispose();
+      }
+
+      // 2. 3D River wave equation is bounded, finite, smooth & edge-damped near shore; riverBarge animated hull exists
+      expect(assets.riverBarge.animated, "riverBarge must carry animated curved hull geometry (not just mooring pilings)").toBeDefined();
+      const shoreW = sampleRiverWave(0, 12, 3.5, 0);
+      const midW = sampleRiverWave(0, 12, 3.5, 1);
+      expect(Math.abs(shoreW.y), "Shore waves must be damped relative to mid-channel").toBeLessThanOrEqual(
+        Math.abs(midW.y) * 0.3 + 1e-6,
+      );
+      let maxAbsWave = 0;
+      for (let t = 0; t < 12; t += 0.4) {
+        const w = sampleRiverWave(4.5, t * 7.0 - 25, t, 1.0);
+        expect(Number.isFinite(w.y) && Number.isFinite(w.dx) && Number.isFinite(w.dz)).toBe(true);
+        maxAbsWave = Math.max(maxAbsWave, Math.abs(w.y));
+      }
+      expect(maxAbsWave, "3D river waves must visibly undulate while staying strictly bounded").toBeGreaterThan(0.03);
+      expect(maxAbsWave).toBeLessThan(0.18);
+
+      // 3. Economic building-to-building walkers route between real placed buildings without teleports!
+      const frame = generateSyntheticResearchFrame(10, 65);
+      const seats = frame.agents.map((a) => a.seat);
+      const g = buildCityRoadGraph(seats, seedOf("release-economic-walkers"));
+      arch.setLodAltitude(65);
+      arch.rebuild(g, frame, "city", "policies");
+      const anchors = arch.getEconomicBuildingAnchors();
+      expect(anchors.length, "Architecture must export placed economic building anchors").toBeGreaterThan(40);
+      const anchorIds = new Set(anchors.map((a) => a.id));
+
+      motion.setLodAltitude(65);
+      motion.rebuild(g, frame, DEFAULT_OBSERVATORY_STATE, anchors);
+      const walkers0 = motion.getActiveWalkers();
+      expect(walkers0.length, "Street zoom must spawn active economic building-to-building walkers").toBeGreaterThanOrEqual(40);
+      expect(motion.getActiveWalkersCount()).toBe(walkers0.length);
+
+      const missions = new Set<string>();
+      for (const w of walkers0) {
+        expect(w.fromBuildingId).not.toBe(w.toBuildingId);
+        expect(anchorIds.has(w.fromBuildingId), `Walker origin ${w.fromBuildingId} must be a real placed building`).toBe(true);
+        expect(anchorIds.has(w.toBuildingId), `Walker dest ${w.toBuildingId} must be a real placed building`).toBe(true);
+        expect(Number.isFinite(w.worldX) && Number.isFinite(w.worldZ)).toBe(true);
+        missions.add(w.mission);
+      }
+      expect(missions.has("commute"), "Must spawn labor commute walkers").toBe(true);
+      expect(missions.has("supply"), "Must spawn supply-chain porter walkers").toBe(true);
+      expect(missions.has("market") || missions.has("guild"), "Must spawn market or guild errand walkers").toBe(true);
+
+      // Step walkers across 120 frames (6 simulated seconds) and verify smooth advancement & ZERO teleports!
+      let prev = walkers0;
+      let movedCount = 0;
+      let maxJump = 0;
+      for (let step = 0; step < 120; step++) {
+        motion.animate(0.05, true, 1.0);
+        const cur = motion.getActiveWalkers();
+        expect(cur.length).toBe(prev.length);
+        for (let i = 0; i < cur.length; i++) {
+          const d = Math.hypot(cur[i]!.worldX - prev[i]!.worldX, cur[i]!.worldZ - prev[i]!.worldZ);
+          expect(Number.isFinite(d)).toBe(true);
+          if (d > maxJump) maxJump = d;
+          if (step === 119) {
+            const totalD = Math.hypot(cur[i]!.worldX - walkers0[i]!.worldX, cur[i]!.worldZ - walkers0[i]!.worldZ);
+            if (totalD > 0.5) movedCount++;
+          }
+        }
+        prev = cur;
+      }
+      expect(maxJump, "Walkers must never teleport between doorways/sidewalks").toBeLessThan(1.2);
+      expect(movedCount, "Majority of walkers must visibly advance along economic sidewalk routes").toBeGreaterThan(
+        walkers0.length * 0.7,
+      );
+    } finally {
+      motion.dispose();
+      arch.dispose();
+      disposeAssetRegistry(assets);
+      std.dispose();
+      bas.dispose();
+    }
+  }, 25000);
 });

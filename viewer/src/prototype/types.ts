@@ -14,6 +14,14 @@ import type { ModelLabId } from "./brand";
 export type InfoView = "city" | "policies" | "signals" | "trade" | "awake";
 export type PolicyMetric = "policies" | "firings" | "loops" | "refusals" | "imports";
 export type ZoomTier = "street" | "district" | "macro";
+/** Viewer render distance (scales LOD thresholds, detail radius, camera far plane, fog, shadow coverage & living-city VFX draw distance). */
+export type RenderDistancePreset = "near" | "balanced" | "far" | "ultra";
+/** Cities: Skylines lighting & sky presets for the sunlit `city` view. */
+export type AtmospherePreset = "mediterranean" | "golden_hour" | "cyber_dusk";
+export const RENDER_DISTANCE_PRESETS: readonly RenderDistancePreset[] = ["near", "balanced", "far", "ultra"];
+export const ATMOSPHERE_PRESET_IDS: readonly AtmospherePreset[] = ["golden_hour", "mediterranean", "cyber_dusk"];
+export const DEFAULT_RENDER_DISTANCE: RenderDistancePreset = "far";
+export const DEFAULT_ATMOSPHERE_PRESET: AtmospherePreset = "golden_hour";
 
 export const BUILDING_ROLES = [
   "house",
@@ -453,6 +461,39 @@ export interface RunOption {
   afterlifeStallVerified?: boolean;
 }
 
+export interface EconomicBuildingAnchor {
+  id: string;
+  seat: string | null;
+  kind: "role" | "castle" | "harbor" | "monument" | "warehouse";
+  role?: BuildingRole;
+  monumentName?: string;
+  poolKey: string;
+  x: number;
+  z: number;
+  yaw: number;
+  halfW: number;
+  halfD: number;
+  working: number;
+  starved: number;
+  level: number;
+}
+
+export type WalkerMissionKind = "commute" | "supply" | "market" | "guild" | "promenade";
+
+export interface ActiveWalkerSnapshot {
+  kind: "walkerPeasant" | "walkerArtisan" | "walkerScholar" | "walkerNoble";
+  mission: WalkerMissionKind;
+  seat: string | null;
+  fromBuildingId: string;
+  toBuildingId: string;
+  fromRole: string;
+  toRole: string;
+  worldX: number;
+  worldZ: number;
+  t: number;
+  paused: boolean;
+}
+
 export interface SelectedBuilding {
   id: string;
   kind: "role" | "castle" | "harbor" | "monument";
@@ -501,6 +542,14 @@ export interface ObservatoryState {
   showTrafficInAnalysis: boolean;
   signalFilter: "all" | "direct" | "market";
   tradeProducerGood: "none" | "all" | "grain" | "bread" | "cloth" | "bricks" | "timber" | "wine";
+  /** Studio & Settings: viewer render distance (default `"far"`). */
+  renderDistance?: RenderDistancePreset;
+  /** Studio & Settings: city lighting & sky preset (default `"golden_hour"`). */
+  atmospherePreset?: AtmospherePreset;
+  /** Studio & Settings: subtle social-media tilt-shift + vignette + vibrance + soft bloom lens (default `false`). */
+  cinematicLens?: boolean;
+  /** Studio & Settings: living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows; default `true`). */
+  livingCity?: boolean;
 }
 
 export interface ProjectedLabel {
@@ -558,6 +607,10 @@ export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
   showTrafficInAnalysis: false,
   signalFilter: "all",
   tradeProducerGood: "none",
+  renderDistance: "far",
+  atmospherePreset: "golden_hour",
+  cinematicLens: false,
+  livingCity: true,
 };
 
 /** Public QA & debug hook on window.__ERIDU_PROTO__ for deterministic verification. */
@@ -585,6 +638,7 @@ export interface ObservatoryDebugApi {
     worldZ: number;
     waitSec: number;
   }>;
+  getActiveWalkers?: () => ActiveWalkerSnapshot[];
   pickBuildingAt?: (ndcX: number, ndcY: number) => SelectedBuilding | null;
   getSampleBuildingScreenPos?: () => { x: number; y: number; building: SelectedBuilding } | null;
   /** Round 20/22/23: Prefetch await, rebuild time (ms), rising lot debug, scale ratio & Act II machine era visuals. */
@@ -594,6 +648,20 @@ export interface ObservatoryDebugApi {
   getRisingLotDebug?: () => RisingLotDebug;
   getBuildingScaleRatio?: () => number;
   setMachineEraVisual?: (state: MachineEraVisualState) => void;
+  /** Living-city & render-distance QA hooks. */
+  setRenderDistance?: (preset: RenderDistancePreset) => void;
+  setAtmospherePreset?: (preset: AtmospherePreset) => void;
+  setCinematicLens?: (enabled: boolean) => void;
+  getRenderSettings?: () => {
+    renderDistance: RenderDistancePreset;
+    renderDistanceMultiplier: number;
+    atmospherePreset: AtmospherePreset;
+    cinematicLens: boolean;
+    livingCity: boolean;
+    cameraFar: number;
+    fogDensity: number;
+  };
+  getLivingCityStats?: () => Record<string, unknown>;
 }
 
 declare global {

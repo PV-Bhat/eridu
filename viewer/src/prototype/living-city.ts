@@ -99,26 +99,26 @@ export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePal
     terrainWarmth: 0.0,
     terrainNight: 0.0,
   },
-  // Warm Mesopotamian Golden Hour steampunk mood (low sculpting sun, sunlit amber sky & soft valley haze).
+  // Crisp, warm Original ERiDU Golden Hour sunlight (sculptural late-afternoon sun, azure-to-warm-sand sky & clear valley air).
   golden_hour: {
-    sunColor: 0xffd796,
-    sunIntensity: 3.15,
-    sunOffset: [238, 108, 142],
-    fillColor: 0x8eb8ec,
-    fillIntensity: 0.40,
-    hemiSky: 0x9ac6fa,
-    hemiGround: 0x875f3d,
-    hemiIntensity: 0.68,
-    zenith: 0x3f7ac0,
-    horizon: 0xffc68c,
-    sunHalo: 0xffce84,
-    skyGround: 0xdab48c,
-    fogColor: 0xf2cca0,
-    fogDensity: 0.00031,
-    exposure: 1.06,
-    bloom: 0.02,
-    cloudShadow: 0.28,
-    terrainWarmth: 0.50,
+    sunColor: 0xffe3b3,
+    sunIntensity: 3.30,
+    sunOffset: [216, 138, 138],
+    fillColor: 0x89b7ec,
+    fillIntensity: 0.44,
+    hemiSky: 0x9bc8fb,
+    hemiGround: 0x7e6244,
+    hemiIntensity: 0.64,
+    zenith: 0x3474c4,
+    horizon: 0xf7dfc4,
+    sunHalo: 0xffe0a8,
+    skyGround: 0xd8c3a5,
+    fogColor: 0xebd9c4,
+    fogDensity: 0.00027,
+    exposure: 1.04,
+    bloom: 0.015,
+    cloudShadow: 0.25,
+    terrainWarmth: 0.26,
     terrainNight: 0.0,
   },
   // Dramatic Cyber-Sumer twilight: lapis sky, calmer muted sunset horizon (~25% cooler distant hill bounce so the warm city skyline leads!) & glowing golden window lanterns.
@@ -1117,11 +1117,11 @@ export function createLivingCity(): LivingCity {
       }
     }
 
-    // 1b. 1.5× warm rising steampunk steam wisps from L4+ kilns, bakeries & L7+ Sumer-Steampunk mid-rise rooftops (clearly visible at District zoom!)
+    // 1b. Subtle warm artisan chimney wisps rising from active kilns & bakeries (cozy Classic ERiDU craft atmosphere!)
     if (cachedSteampunkAnchors.length > 0 && usedEmitters < MAX_SMOKE_EMITTERS) {
       const steamCap = Math.min(
         MAX_SMOKE_EMITTERS,
-        usedEmitters + Math.min(28, Math.max(14, Math.ceil(smokeEmitterBudget * 0.78))),
+        usedEmitters + Math.min(14, Math.max(8, Math.ceil(smokeEmitterBudget * 0.48))),
       );
       for (let si = 0; si < cachedSteampunkAnchors.length && usedEmitters < steamCap; si++) {
         const st = cachedSteampunkAnchors[si]!;
@@ -1132,11 +1132,10 @@ export function createLivingCity(): LivingCity {
         pickedX.push(st.x);
         pickedZ.push(st.z);
         usedEmitters++;
-        const life = 11.5 + hash01(si * 4.31 + 1.3) * 10.0;
+        const life = 13.0 + hash01(si * 4.31 + 1.3) * 11.0;
         const emitterSeed = hash01(si * 1.61803 + 11.9);
-        const puffCount = 4 + Math.min(3, Math.floor(hash01(si * 7.19 + 0.7) * 4));
-        // 1.5× scale boost so steampunk rooftop boiler wisps read warmly and clearly from District aerial views!
-        const baseSize = 0.78 + hash01(si * 6.37 + 2.1) * 0.66;
+        const puffCount = 3 + Math.min(2, Math.floor(hash01(si * 7.19 + 0.7) * 3));
+        const baseSize = 0.52 + hash01(si * 6.37 + 2.1) * 0.40;
         for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
           const phaseJitter = (hash01(si * 19.1 + j * 13.7) - 0.5) * (0.42 / puffCount);
           arr[p * 3] = st.x;
@@ -1144,7 +1143,7 @@ export function createLivingCity(): LivingCity {
           arr[p * 3 + 2] = st.z;
           prm[p * 4] = hash01(si * 15.7 + j * 5.3);
           prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
-          prm[p * 4 + 2] = baseSize * (0.82 + hash01(si * 5.9 + j * 3.1) * 0.48);
+          prm[p * 4 + 2] = baseSize * (0.82 + hash01(si * 5.9 + j * 3.1) * 0.42);
           prm[p * 4 + 3] = life * (0.88 + hash01(si * 3.9 + j * 4.7) * 0.24);
         }
       }
@@ -1182,9 +1181,9 @@ export function createLivingCity(): LivingCity {
       pickedZ.push(cz);
       usedEmitters++;
       const cy = isCastle
-        ? (lvl >= 6 ? 12.5 + lvl * 1.65 : 12.5)
+        ? (lvl >= 4 ? 16.0 + lvl * 1.35 : 12.5)
         : lvl >= 4
-          ? 2.2 + lvl * 2.05
+          ? 2.6 + lvl * 1.15
           : isHouse
             ? 2.7 + lvl * 0.75
             : 3.1 + lvl * 0.95;

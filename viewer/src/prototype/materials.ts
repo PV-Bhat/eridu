@@ -1694,13 +1694,14 @@ export function createObservatoryMaterials(
   }, [1, 1], maxAniso);
 
   const roadDirtTex = makeTiledTexture((ctx, s) => {
-    ctx.fillStyle = "#9e7f56";
+    // Clean sunlit warm Mediterranean sandy-buff packed country lane (#cdb998)
+    ctx.fillStyle = "#cdb998";
     ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 450; i++) {
+    for (let i = 0; i < 420; i++) {
       const x = (i * 71) % s;
       const y = (i * 113) % s;
-      ctx.fillStyle = i % 3 === 0 ? "#826541" : "#b09064";
-      ctx.fillRect(x, y, 3, 3);
+      ctx.fillStyle = i % 3 === 0 ? "#c3ae8c" : "#d7c6a7";
+      ctx.fillRect(x, y, 2, 2);
     }
   }, [1, 1], maxAniso);
 
@@ -3569,9 +3570,10 @@ float eriduFbm2(vec2 p) {
   const impKerbCol = new Color(0xdfd5c2);
   const impInfoCol = new Color(0xcfd5db);
   const impTramTrackUniform = { value: 0.0 };
+  const impBronzeTrimUniform = { value: 1.0 };
 
   const applyImperialHighwayShader = (mat: MeshStandardMaterial, worldScale: number): void => {
-    const key = `eridu_imperial_highway_v6_${worldScale}`;
+    const key = `eridu_imperial_highway_v7_${worldScale}`;
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
@@ -3582,6 +3584,7 @@ float eriduFbm2(vec2 p) {
       shader.uniforms.uKerbCol = { value: impKerbCol };
       shader.uniforms.uInfoRoadCol = { value: impInfoCol };
       shader.uniforms.uTramTrack = impTramTrackUniform;
+      shader.uniforms.uBronzeTrim = impBronzeTrimUniform;
       shader.vertexShader =
         "uniform float uWorldScale;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadLocalUv;\n" +
         shader.vertexShader.replace(
@@ -3615,6 +3618,7 @@ float eriduFbm2(vec2 p) {
         uniform vec3 uKerbCol;
         uniform vec3 uInfoRoadCol;
         uniform float uTramTrack;
+        uniform float uBronzeTrim;
         varying vec3 vWorldRoadPos;
         varying vec2 vRoadLocalUv;
         ` +
@@ -3657,10 +3661,10 @@ float eriduFbm2(vec2 p) {
 
             vec3 highwayCol = diffuseColor.rgb;
             highwayCol = mix(highwayCol, highwayCol * 0.86, sleeperMask * 0.45);
-            highwayCol = mix(highwayCol, dividerCol, centerMask);
-            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.78);
-            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92);
-            highwayCol = mix(highwayCol, kerbCol, kerbMask * 0.26);
+            highwayCol = mix(highwayCol, dividerCol, centerMask * max(uBronzeTrim, 0.25));
+            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.78 * uBronzeTrim);
+            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92 * uBronzeTrim);
+            highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.26, uBronzeTrim));
             highwayCol = mix(highwayCol, vec3(0.11, 0.095, 0.08), railGroove * 0.78);
             highwayCol = mix(highwayCol, bronzeCol * 1.24, railMask * 0.96);
             diffuseColor.rgb = mix(highwayCol, uInfoRoadCol, uWhiteout);
@@ -3672,7 +3676,7 @@ float eriduFbm2(vec2 p) {
             #include <roughnessmap_fragment>
             float rRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
             float rEdge = min(rRv, 1.0 - rRv);
-            float rBronze = smoothstep(0.062, 0.072, rEdge) * (1.0 - smoothstep(0.084, 0.094, rEdge)) * (1.0 - uWhiteout);
+            float rBronze = smoothstep(0.062, 0.072, rEdge) * (1.0 - smoothstep(0.084, 0.094, rEdge)) * uBronzeTrim * (1.0 - uWhiteout);
             float rRail = (1.0 - smoothstep(0.009, 0.017, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
             float rLapisCenter = (1.0 - smoothstep(0.062, 0.095, abs(rRv - 0.5))) * uTramTrack * (1.0 - uWhiteout);
             roughnessFactor = mix(roughnessFactor, 0.30, rBronze);
@@ -3687,7 +3691,7 @@ float eriduFbm2(vec2 p) {
             #include <metalnessmap_fragment>
             float mRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
             float mEdge = min(mRv, 1.0 - mRv);
-            float mBronze = smoothstep(0.062, 0.072, mEdge) * (1.0 - smoothstep(0.084, 0.094, mEdge)) * (1.0 - uWhiteout);
+            float mBronze = smoothstep(0.062, 0.072, mEdge) * (1.0 - smoothstep(0.084, 0.094, mEdge)) * uBronzeTrim * (1.0 - uWhiteout);
             float mRail = (1.0 - smoothstep(0.009, 0.017, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
             metalnessFactor = mix(metalnessFactor, 0.72, mBronze);
             metalnessFactor = mix(metalnessFactor, 0.90, mRail);
@@ -3918,6 +3922,7 @@ float eriduFbm2(vec2 p) {
     impDividerCol.setHex(next.highwayTrim.dividerHex);
     impKerbCol.setHex(next.highwayTrim.kerbHex);
     impTramTrackUniform.value = next.highwayTrim.railTrackStrength;
+    impBronzeTrimUniform.value = next.id === "earth_cobble" ? 0.0 : 1.0;
   };
 
   const courtyardStoneMat = new MeshStandardMaterial({

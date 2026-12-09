@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat, type ModelLabId } from "./brand";
 import {
-  ARCHITECTURAL_STYLES,
+  CLASSIC_MAXED_CITY_ID,
+  CLASSIC_MAXED_CITY_NAME,
   type AgentDistrictData,
   type ArchitecturalStyleId,
   type RunOption,
@@ -289,6 +290,28 @@ export function StyleSilhouetteIcon({
   );
 }
 
+/** Classic ERiDU stepped Mesopotamian temple / citadel emblem. */
+export function ClassicTempleIcon({
+  size = 18,
+  className = "rf-ico",
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" class={className}>
+      <path
+        d="M2.2 17.5H17.8M3.4 17.5V12.2H16.6V17.5M5.2 12.2V8.2H14.8V12.2M7.2 8.2V4.8H12.8V8.2M10 2.4V4.8M8.4 17.5V14.4C8.4 13.4 9.1 12.8 10 12.8C10.9 12.8 11.6 13.4 11.6 14.4V17.5M6.4 10.2H13.6"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.45"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
@@ -476,15 +499,18 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
 
   const isRefRun = isReferenceSwarmRun(activeRun);
   const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
-  const maxStyleMeta = activeRun ? ARCHITECTURAL_STYLES.find((s) => s.maxedCityId === activeRun.id) ?? null : null;
+  const isClassicMaxShowcase = Boolean(
+    activeRun && (activeRun.id === CLASSIC_MAXED_CITY_ID || activeRun.id.startsWith("synthetic:max-")),
+  );
+  const showcaseEra = Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9));
   const commAuthor = activeRun?.submissionAuthor?.trim() || "";
   const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
   const subtitle = isAct2
     ? isRefRun
       ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
       : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
-    : maxStyleMeta
-      ? `Day ${shownDay} / ${safeTotal} · ${maxStyleMeta.castleName} · ${agentCount} districts`
+    : isClassicMaxShowcase
+      ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
       : isCommActive && commAuthor
         ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
         : isRefRun
@@ -494,7 +520,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const citizensActive = hubSection === "citizens" || hubSection === "board";
   const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
   const seedKey = activeRun ? funnelSeedKey(activeRun) : null;
-  const runLabColor = maxStyleMeta?.accentHex ?? activeRun?.labColor ?? "#c85a32";
+  const runLabColor = isClassicMaxShowcase ? "#d9a24b" : (activeRun?.labColor ?? "#c85a32");
   const panelId = "rf-topnav-panel";
   const toolsId = "rf-topnav-tools";
 
@@ -510,9 +536,9 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
       data-active-run={activeRun?.name ?? undefined}
     >
       <span class="rf-run-stripe" aria-hidden="true" />
-      {maxStyleMeta ? (
-        <span class={`rf-logo rf-logo-${compact ? "xs" : "sm"}`} style={`--lab-color:${maxStyleMeta.accentHex};color:${maxStyleMeta.accentHex}`} aria-hidden="true">
-          <StyleSilhouetteIcon styleId={maxStyleMeta.id} size={compact ? 13 : 17} />
+      {isClassicMaxShowcase ? (
+        <span class={`rf-logo rf-logo-${compact ? "xs" : "sm"}`} style="--lab-color:#d9a24b;color:#d9a24b" aria-hidden="true">
+          <ClassicTempleIcon size={compact ? 13 : 17} />
         </span>
       ) : (
         <LabLogo
@@ -527,8 +553,8 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         <b>
           {runLoadError
             ? runLoadError
-            : maxStyleMeta
-              ? maxStyleMeta.maxedCityName
+            : isClassicMaxShowcase
+              ? CLASSIC_MAXED_CITY_NAME
               : isCommActive
                 ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
                 : (activeRun?.modelName ?? "Choose a run")}
@@ -539,10 +565,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
               ? "Open the archive to choose a recorded run"
               : levelPreviewOverride != null
                 ? `Previewing L${levelPreviewOverride} · Day ${shownDay} City`
-                : maxStyleMeta
+                : isClassicMaxShowcase
                   ? (shownDay >= 96
-                      ? `Sumer-Steampunk · L10 Max · ${activeRun?.agents ?? agentCount ?? 12} districts`
-                      : `Sumer-Steampunk · Day ${shownDay} (L${Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9))}) · ${activeRun?.agents ?? agentCount ?? 12} districts`)
+                      ? `Classic Eridu · L10 Max · ${activeRun?.agents ?? agentCount ?? 12} districts`
+                      : `Day ${shownDay} (L${showcaseEra}) · ${activeRun?.agents ?? agentCount ?? 12} districts`)
                   : activeRun
                     ? [
                         isCommActive
@@ -1011,7 +1037,9 @@ export interface RunSelectorFunnelProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
-  /** Optional dedicated callback to launch one of the 4 Maxed-Out L10 Sumer-Steampunk single-style showcase cities. */
+  /** Optional dedicated callback to launch the handcrafted Classic ERiDU L1–L10 showcase metropolis (`synthetic:max-eridu`). */
+  onSelectClassicMetropolis?: () => void;
+  /** Legacy compatibility prop — routes to `onSelectClassicMetropolis` if provided. */
   onSelectMaxedStyleCity?: (styleId: ArchitecturalStyleId) => void;
   onOpenFindings: () => void;
   onClose: () => void;
@@ -1108,6 +1136,7 @@ export function RunSelectorFunnel({
   catalogError = null,
   onRetryCatalog,
   onSelectRun,
+  onSelectClassicMetropolis,
   onSelectMaxedStyleCity,
   onOpenFindings,
   onClose,
@@ -1317,43 +1346,39 @@ export function RunSelectorFunnel({
   if (needle) activeChips.push({ key: "search", label: `“${query.search.trim()}”`, clear: () => patch({ search: "" }) });
   if (!query.hideSmoke && counts.smoke > 0) activeChips.push({ key: "smoke", label: "Smoke tests shown", clear: () => patch({ hideSmoke: true }) });
 
-  const launchMaxedStyle = useCallback(
-    (styleId: ArchitecturalStyleId) => {
-      if (onSelectMaxedStyleCity) {
-        onSelectMaxedStyleCity(styleId);
-        onClose();
-        return;
-      }
-      const st = ARCHITECTURAL_STYLES.find((s) => s.id === styleId);
-      if (!st) return;
-      const existing = runs.find((r) => r.id === st.maxedCityId);
-      onSelectRun(
-        existing ?? {
-          id: st.maxedCityId,
-          name: st.maxedCityId,
-          kind: "synthetic",
-          agents: 12,
-          days: 100,
-          status: "complete",
-          displayTitle: st.maxedCityName,
-          scenario: "Sumer-Steampunk L10",
-        },
-      );
+  const launchClassicMetropolis = useCallback(() => {
+    if (onSelectClassicMetropolis) {
+      onSelectClassicMetropolis();
       onClose();
-    },
-    [onSelectMaxedStyleCity, onSelectRun, onClose, runs],
-  );
+      return;
+    }
+    if (onSelectMaxedStyleCity) {
+      onSelectMaxedStyleCity("aqueduct_conservatory");
+      onClose();
+      return;
+    }
+    const existing = runs.find((r) => r.id === CLASSIC_MAXED_CITY_ID);
+    onSelectRun(
+      existing ?? {
+        id: CLASSIC_MAXED_CITY_ID,
+        name: CLASSIC_MAXED_CITY_ID,
+        kind: "synthetic",
+        agents: 12,
+        days: 100,
+        status: "complete",
+        displayTitle: CLASSIC_MAXED_CITY_NAME,
+        scenario: "Classic ERiDU L1–L10",
+      },
+    );
+    onClose();
+  }, [onSelectClassicMetropolis, onSelectMaxedStyleCity, onSelectRun, onClose, runs]);
 
   const onDialogKeyDown = (e: KeyboardEvent) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey) {
-      const idx = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : e.key === "4" ? 3 : -1;
-      const targetStyle = idx >= 0 ? ARCHITECTURAL_STYLES[idx] : undefined;
-      if (targetStyle) {
-        e.preventDefault();
-        e.stopPropagation();
-        launchMaxedStyle(targetStyle.id);
-        return;
-      }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "1") {
+      e.preventDefault();
+      e.stopPropagation();
+      launchClassicMetropolis();
+      return;
     }
     const t = e.target as HTMLElement | null;
     const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
@@ -1425,48 +1450,41 @@ export function RunSelectorFunnel({
           </div>
         </header>
 
-        {/* ── Above-the-Fold Maxed-Out L10 Sumer-Steampunk Style Cities Showcase Strip ── */}
+        {/* ── Above-the-Fold Classic ERiDU Handcrafted L1–L10 Showcase Banner ── */}
         {(!needle ||
-          ARCHITECTURAL_STYLES.some((st) =>
-            `${st.name} ${st.shortName} ${st.silhouette} ${st.castleName} ${st.maxedCityName} l10 steampunk style`.toLowerCase().includes(needle),
-          )) && (
-          <section class="rf-maxed-showcase" aria-label="Maxed-Out L10 Sumer-Steampunk Style Cities">
-            <div class="rf-maxed-head">
-              <div class="rf-maxed-title">
-                <span class="rf-maxed-eyebrow">Sumer-Steampunk L10 Showcase</span>
-                <h3>Maxed-Out L10 Single-Style Cities</h3>
+          `${CLASSIC_MAXED_CITY_NAME} classic eridu l1 l10 handcrafted metropolis citadel roads carts trams showcase`
+            .toLowerCase()
+            .includes(needle)) && (
+          <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1–L10 Showcase">
+            <div class={`rf-classic-banner${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}>
+              <span class="rf-classic-ribbon" aria-hidden="true" />
+              <span class="rf-classic-ico" aria-hidden="true">
+                <ClassicTempleIcon size={20} />
+              </span>
+              <div class="rf-classic-copy">
+                <div class="rf-classic-top-row">
+                  <span class="rf-maxed-eyebrow">Classic ERiDU Showcase</span>
+                  <span class="rf-classic-pill">Handcrafted L1–L10</span>
+                </div>
+                <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1–L10 Evolution</h3>
+                <p>
+                  All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1–L10 · 4 Road Levels · L1–L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
+                </p>
               </div>
-              <span class="rf-maxed-note">4 cross-stackable styles · 10-floor mid-rises · L10 Castles · Steam-Trams</span>
-            </div>
-            <div class="rf-maxed-grid">
-              {ARCHITECTURAL_STYLES.map((st, idx) => {
-                const isCurrent = activeSourceId === st.maxedCityId;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    class={`rf-maxed-card${isCurrent ? " is-active" : ""}`}
-                    style={`--style-accent:${st.accentHex}`}
-                    onClick={() => launchMaxedStyle(st.id)}
-                    title={`${st.maxedCityName} — ${st.castleName}: ${st.tagline}`}
-                    data-maxed-style={st.id}
-                    aria-current={isCurrent ? "true" : undefined}
-                  >
-                    <span class="rf-maxed-ribbon" aria-hidden="true" />
-                    <span class="rf-maxed-ico" aria-hidden="true">
-                      <StyleSilhouetteIcon styleId={st.id} size={18} />
-                    </span>
-                    <div class="rf-maxed-card-id">
-                      <b>{st.name}</b>
-                      <small>{st.silhouette}</small>
-                    </div>
-                    <div class="rf-maxed-right">
-                      <span class="rf-maxed-kbd">Alt+{idx + 1}</span>
-                      <span class="rf-maxed-cta">{isCurrent ? "Active ✓" : "L10 →"}</span>
-                    </div>
-                  </button>
-                );
-              })}
+              <div class="rf-classic-actions">
+                <span class="rf-maxed-kbd">Alt+1</span>
+                <button
+                  type="button"
+                  class={`rf-classic-cta${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}
+                  onClick={launchClassicMetropolis}
+                  data-maxed-city={CLASSIC_MAXED_CITY_ID}
+                  aria-current={activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? "true" : undefined}
+                >
+                  {activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-")
+                    ? "Active ✓"
+                    : "Open L10 Metropolis →"}
+                </button>
+              </div>
             </div>
           </section>
         )}

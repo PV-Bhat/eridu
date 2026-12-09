@@ -270,7 +270,11 @@ export function mountObservatoryScene(
   let lastHoverPickTs = 0;
 
   function syncRoadsToMotion() {
-    motion.setRoadAppearance(activeRoadAppearance, activeArchitecturalStyle, activeLevelOverride);
+    const effectiveCityLevel =
+      activeLevelOverride !== null
+        ? activeLevelOverride
+        : (frame?.cityTierLevel ?? null);
+    motion.setRoadAppearance(activeRoadAppearance, "rotunda_arcade", effectiveCityLevel);
   }
 
   function applyArchitecturalStyle(style: ArchitecturalStyleId) {
@@ -1178,31 +1182,22 @@ export function mountObservatoryScene(
       }
     }
 
-    // Priority 2: Central Castle & River Harbor (anchored cleanly above the styled Castle crown + reflects live preview/era level!)
+    // Priority 2: Central Eridu Citadel & River Harbor (anchored cleanly above the dome/astrolabe crown + reflects live preview/era level!)
     const castleNode = graph.nodes[0]!;
     const effectiveCastleLevel =
-      activeLevelOverride !== null ? activeLevelOverride : frame.castle.level;
-    const isMaxedShowcase = frame.sourceId.startsWith("synthetic:max-") || Boolean(frame.architecturalStyle);
-    const isStyledActive = isMaxedShowcase || activeLevelOverride !== null || activeCrossStyleStack !== null;
-    const styleMeta = ARCHITECTURAL_STYLE_BY_ID[activeArchitecturalStyle];
-    const castleLabelText = isStyledActive
-      ? `${styleMeta.castleName} · L${effectiveCastleLevel}`
-      : `Castle L${effectiveCastleLevel}`;
-    const castleSubtext = isStyledActive
-      ? activeCrossStyleStack
-        ? "Cross-Style Modular Stack"
-        : styleMeta.shortName
-      : `${frame.castle.monumentsBuilt.length} monuments`;
-    const castleLabelY = isStyledActive ? arch.getCastleCrownY() + 3.2 : 14.5;
+      activeLevelOverride !== null ? activeLevelOverride : Math.max(1, frame.castle.level);
+    const castleLabelText = `ERIDU CITADEL · L${effectiveCastleLevel}`;
+    const castleSubtext = `${frame.castle.monumentsBuilt.length} monuments`;
+    const castleLabelY = Math.max(14.5, arch.getCastleCrownY() + 3.0);
     tryAdd(
       "castle",
       "castle",
       castleNode.x,
       castleLabelY,
-      castleNode.z + (isStyledActive ? 5.0 : 0),
+      castleNode.z + 5.0,
       castleLabelText,
       castleSubtext,
-      styleMeta.accentHex || "#b65c42",
+      "#c47b3e",
       undefined,
       false,
       undefined,

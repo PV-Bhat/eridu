@@ -45,7 +45,6 @@ import {
   type UnifiedRoadMeshes,
 } from "./road-mesh";
 import {
-  ARCHITECTURAL_STYLE_BY_ID,
   CART_LEVEL_MILESTONES,
   COMMODITY_HEX,
   DEFAULT_ARCHITECTURAL_STYLE,
@@ -193,12 +192,12 @@ export function resolveCartLevel(
 }
 
 /**
- * Resolve the concrete Sumer-Steampunk road surfacing & 3D rail mode from `"auto"` or explicit choice.
- * When `roadPref === "auto"`, surfacing evolves smoothly with era / Level Preview Override:
- *   - `L1–L3` → `"earth_cobble"` (packed earth & fieldstone village lanes)
- *   - `L4–L5` → `"travertine_avenue"` (dressed warm travertine avenues & brass bollards)
- *   - `L6`    → `"basalt_bastion"` for Bastion Fort, else `"travertine_avenue"`
- *   - `L7–L10`→ active style's signature road (`lapis_tramway`, `basalt_bastion`, or `travertine_avenue`)
+ * Resolve the concrete Classic ERiDU road surfacing & 3D rail mode from `"auto"` or explicit choice.
+ * When `roadPref === "auto"`, surfacing evolves smoothly across all 4 clean road levels as any city levels up (`L1 → L10`):
+ *   - `L1–L3`  → `"earth_cobble"` (Sunlit Country Lane — warm sandy-buff packed limestone lane)
+ *   - `L4–L6`  → `"travertine_avenue"` (Dressed Travertine Avenue & brass bollards)
+ *   - `L7–L8`  → `"basalt_bastion"` (Basalt & Riveted Bronze)
+ *   - `L9–L10` → `"lapis_tramway"` (Royal Lapis & Dual-Lane Brass Steam-Tramway)
  */
 export function resolveConcreteRoadAppearance(
   roadPref: RoadAppearanceId,
@@ -206,6 +205,7 @@ export function resolveConcreteRoadAppearance(
   frame: ResearchDayFrame | null,
   levelOverride: number | null = null,
 ): ConcreteRoadAppearanceId {
+  void styleId;
   if (roadPref !== "auto") return roadPref;
 
   let effectiveLevel: number;
@@ -230,15 +230,21 @@ export function resolveConcreteRoadAppearance(
           ? 1
           : frame.day <= 24
             ? 2
-            : frame.day <= 38
+            : frame.day <= 36
               ? 3
-              : frame.day <= 55
+              : frame.day <= 52
                 ? 4
-                : frame.day <= 74
+                : frame.day <= 68
                   ? 5
-                  : frame.day <= 92
+                  : frame.day <= 82
                     ? 6
-                    : 7;
+                    : frame.day <= 94
+                      ? 7
+                      : frame.day <= 110
+                        ? 8
+                        : frame.day <= 200
+                          ? 9
+                          : 10;
       effectiveLevel = Math.max(maxBldg, dayTier);
     }
   } else {
@@ -246,12 +252,9 @@ export function resolveConcreteRoadAppearance(
   }
 
   if (effectiveLevel <= 3) return "earth_cobble";
-  if (effectiveLevel <= 5) return "travertine_avenue";
-  if (effectiveLevel === 6) return styleId === "bastion_fort" ? "basalt_bastion" : "travertine_avenue";
-  if (frame?.defaultRoadAppearance && (!frame.architecturalStyle || frame.architecturalStyle === styleId)) {
-    return frame.defaultRoadAppearance;
-  }
-  return ARCHITECTURAL_STYLE_BY_ID[styleId]?.defaultRoad ?? "travertine_avenue";
+  if (effectiveLevel <= 6) return "travertine_avenue";
+  if (effectiveLevel <= 8) return "basalt_bastion";
+  return "lapis_tramway";
 }
 
 function normGeo(src: BufferGeometry): BufferGeometry {
@@ -1287,9 +1290,9 @@ export function createCityMotion(
 
   function setLevelPreviewOverride(level: number | null) {
     const next = level === null ? null : Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(level)));
-    if (levelPreviewOverride === next) return;
+    const changed = levelPreviewOverride !== next;
     levelPreviewOverride = next;
-    // Refresh era/level-aware `"auto"` road surfacing & 3D rails immediately when Level Preview changes!
+    // Refresh 4-level era-aware `"auto"` road surfacing & 3D brass rails immediately when Level Preview changes!
     if (activeRoadPref === "auto") {
       const nextRoad = resolveConcreteRoadAppearance("auto", activeStyleId, cachedFrame, levelPreviewOverride);
       if (nextRoad !== activeRoadAppearance) {
@@ -1298,6 +1301,7 @@ export function createCityMotion(
         applyRoadAppearanceAndLodVisibility();
       }
     }
+    if (!changed) return;
     if (cachedFrame && activeCarts.length > 0) {
       for (let i = 0; i < activeCarts.length; i++) {
         const c = activeCarts[i]!;

@@ -26,6 +26,8 @@ import {
   ARCHITECTURAL_STYLES,
   ARCHITECTURAL_STYLE_BY_ID,
   BUILDING_ROLES,
+  CLASSIC_MAXED_CITY_ID,
+  CLASSIC_MAXED_CITY_NAME,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
   type AfterlifeLoadResult,
@@ -512,34 +514,40 @@ function makeSyntheticRunOption(id: string, name: string, agents: number): RunOp
   };
 }
 
+export function isClassicMaxedCityId(sourceId?: string | null): boolean {
+  if (!sourceId) return false;
+  const clean = sourceId.trim();
+  if (clean === CLASSIC_MAXED_CITY_ID || clean === "max-eridu") return true;
+  return ARCHITECTURAL_STYLES.some((s) => s.maxedCityId === clean || `max-${s.id}` === clean);
+}
+
 export function parseMaxedStyleCityId(sourceId?: string | null): ArchitecturalStyleId | null {
   if (!sourceId) return null;
   const clean = sourceId.trim();
+  if (clean === CLASSIC_MAXED_CITY_ID || clean === "max-eridu") return "rotunda_arcade";
   const matched = ARCHITECTURAL_STYLES.find(
     (s) => s.maxedCityId === clean || `max-${s.id}` === clean,
   );
   return matched ? matched.id : null;
 }
 
-function makeMaxedStyleRunOption(styleId: ArchitecturalStyleId, baseScore: number): RunOption {
-  const meta = ARCHITECTURAL_STYLE_BY_ID[styleId];
-  const shortTitle = meta.maxedCityName.replace(/\s*\(L10 Max\)$/i, "");
+function makeClassicMaxedRunOption(): RunOption {
   return {
-    id: meta.maxedCityId,
-    name: shortTitle,
+    id: CLASSIC_MAXED_CITY_ID,
+    name: CLASSIC_MAXED_CITY_NAME,
     kind: "synthetic",
     agents: 12,
     days: 100,
     status: "complete",
-    modelId: `steampunk-${styleId}`,
-    modelName: meta.name,
+    modelId: "classic-eridu-metropolis",
+    modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: "Sumer-Steampunk · L10 Max",
+    labName: "Classic Eridu · L10 Max",
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
-    labColor: meta.accentHex,
-    displayTitle: shortTitle,
+    labColor: "#d4a44e",
+    displayTitle: CLASSIC_MAXED_CITY_NAME,
     scenario: "12 districts · L10 Max",
-    finalScore: baseScore,
+    finalScore: 324_000,
     isSmoke: false,
     highestTier: MAX_BUILDING_LEVEL,
   };
@@ -548,10 +556,7 @@ function makeMaxedStyleRunOption(styleId: ArchitecturalStyleId, baseScore: numbe
 export const SYNTHETIC_RUNS: readonly RunOption[] = [
   makeSyntheticRunOption("synthetic:n100", "Synthetic N=100 Scale Benchmark", 100),
   makeSyntheticRunOption("synthetic:n37", "Synthetic N=37 Regional Benchmark", 37),
-  makeMaxedStyleRunOption("bastion_fort", 312_000),
-  makeMaxedStyleRunOption("rotunda_arcade", 324_000),
-  makeMaxedStyleRunOption("samarra_spiral", 308_000),
-  makeMaxedStyleRunOption("aqueduct_conservatory", 318_000),
+  makeClassicMaxedRunOption(),
 ];
 
 let cachedRunsPromise: Promise<RunOption[]> | null = null;
@@ -2577,21 +2582,14 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
 }
 
 /**
- * Deterministic generator for the 4 Maxed-Out Single-Style L10 Sumer-Steampunk Showcase Cities:
- *   - `synthetic:max-bastion_fort`           (Ur-Kish Bastion)
- *   - `synthetic:max-rotunda_arcade`         (Eridu Rotunda)
- *   - `synthetic:max-samarra_spiral`         (Malwiya Spiral)
- *   - `synthetic:max-aqueduct_conservatory`  (Enki Gardens)
- *
- * Populates 12 thriving districts with ALL 12 BuildingRoles at Level 10, Castle Level 10,
- * all 6 civic monuments built, active L10 steam-tram & carriage convoys across all 6 goods,
- * and a realistic mid-size alternate-modern city score (~180k–320k over days 1..100).
+ * Deterministic generator for the flagship Handcrafted Classic ERiDU L1–L10 Showcase City (`synthetic:max-eridu` — Eridu Grand Metropolis):
+ *   - Days 96..100: 100% maxed-out Classic ERiDU L10 metropolis (~380 total buildings across 12 thriving awake districts
+ *     covering all 12 handcrafted roles at L10, Sovereign Citadel L10, L10 carts & steam-trams, all 6 civic monuments built).
+ *   - Days 1..95: Smoothly evolves L1 -> L10 (`eraLevel = Math.min(10, 1 + Math.floor(((day - 1) / 94) * 9))`),
+ *     scaling building levels, counts, castle level, cart level, and 4-level road surfacing so scrubbing Day 1 -> Day 100
+ *     plays the entire handcrafted Classic ERiDU civilization evolution!
  */
-export function generateMaxedStyleCityFrame(
-  style: ArchitecturalStyleId,
-  requestedDay = 100,
-): ResearchDayFrame {
-  const meta = ARCHITECTURAL_STYLE_BY_ID[style];
+export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFrame {
   const agentCount = 12;
   const totalDays = 100;
   const clampedDay = requestedDay <= 0 ? totalDays : Math.max(1, Math.min(totalDays, Math.round(requestedDay)));
@@ -2599,8 +2597,6 @@ export function generateMaxedStyleCityFrame(
   // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at L10; Days 1..95 evolve smoothly L1 -> L10!
   const eraLevel = clampedDay >= 96 ? MAX_BUILDING_LEVEL : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * 9));
   const eraGrowth = (eraLevel - 1) / Math.max(1, MAX_BUILDING_LEVEL - 1);
-  const styleSeedOffset =
-    style === "bastion_fort" ? 11 : style === "rotunda_arcade" ? 29 : style === "samarra_spiral" ? 53 : 79;
 
   const agents: AgentDistrictData[] = [];
   const signalEdges: SignalEdge[] = [];
@@ -2614,23 +2610,19 @@ export function generateMaxedStyleCityFrame(
   let totalFiringsToday = 0;
   let totalLoopPassesToday = 0;
 
-  // Monotonic city score scaling smoothly from Day 1 (~18k founding) -> Day 50 (~148k steam mid-rise) -> Day 100 (~315k L10 apex)
-  const targetCityScore = Math.round(
-    (18_000 + Math.pow(dayT, 1.18) * 296_000) *
-      (style === "rotunda_arcade" ? 1.03 : style === "aqueduct_conservatory" ? 1.01 : style === "bastion_fort" ? 0.99 : 0.98),
-  );
+  // Monotonic city score scaling smoothly from Day 1 (~18k founding) -> Day 50 (~152k mid-rise) -> Day 100 (~324k L10 apex)
+  const targetCityScore = Math.round(18_000 + Math.pow(dayT, 1.18) * 306_000);
   const startWealth = agentCount * 147;
 
+  // 4-Level Era-Aware Road Progression: L1–L3 Country Lane -> L4–L6 Travertine -> L7–L8 Basalt Bronze -> L9–L10 Brass Rails
   const resolvedRoadForEra: Exclude<RoadAppearanceId, "auto"> =
     eraLevel <= 3
       ? "earth_cobble"
-      : eraLevel <= 5
+      : eraLevel <= 6
         ? "travertine_avenue"
-        : eraLevel === 6
-          ? style === "bastion_fort"
-            ? "basalt_bastion"
-            : "travertine_avenue"
-          : meta.defaultRoad;
+        : eraLevel <= 8
+          ? "basalt_bastion"
+          : "lapis_tramway";
 
   for (let i = 0; i < agentCount; i++) {
     const seat = `Agent-${i + 1}`;
@@ -2641,28 +2633,28 @@ export function generateMaxedStyleCityFrame(
     const upstreamIdx = (i + agentCount - 1) % agentCount;
     const upstreamSeat = `Agent-${upstreamIdx + 1}`;
     const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
-    const h = ((i + 1) * 199 + clampedDay * 17 + styleSeedOffset * 13) % 997;
+    const h = ((i + 1) * 199 + clampedDay * 17 + 29 * 13) % 997;
 
-    // Dense alternate-modern urban counts (~360-400 total buildings at Days 96..100, evolving organically from Day 1 L1!)
+    // Dense Classic ERiDU metropolis (~381 total buildings at Days 96..100, evolving organically from Day 1 L1!)
     // Ensure each district's primary specialty (`prof.workshop` + `prof.extractor`) leads its counts truthfully.
     const roles = {} as Record<BuildingRole, RoleAggregate>;
     for (const role of BUILDING_ROLES) {
       let maxCount = 1;
       let unlockEra = 1;
       if (role === "house") {
-        maxCount = 5 + (i % 2);
+        maxCount = 11 + (i % 3);
         unlockEra = 1;
       } else if (role === "great house") {
-        maxCount = 2 + (i % 3 === 0 ? 1 : 0);
+        maxCount = 3 + (i % 2);
         unlockEra = 3;
       } else if (role === "guild hall") {
-        maxCount = 1 + (i % 4 === 0 ? 1 : 0);
+        maxCount = 2 + (i % 4 === 0 ? 1 : 0);
         unlockEra = 2;
       } else if (role === prof.workshop) {
-        maxCount = 3;
+        maxCount = 4;
         unlockEra = 1;
       } else if (role === prof.extractor) {
-        maxCount = 2;
+        maxCount = 3;
         unlockEra = 1;
       } else if (role === "farm" || role === "flax field" || role === "clay pit" || role === "woodlot") {
         maxCount = 1;
@@ -2708,9 +2700,9 @@ export function generateMaxedStyleCityFrame(
         readers: [partnerSeat, "castle"],
       },
       {
-        id: `${seat}:steam_pressure_ok`,
+        id: `${seat}:guild_surplus_ok`,
         seat,
-        name: "steam_pressure_ok",
+        name: "guild_surplus_ok",
         kind: "latch",
         valueText: "100%",
         on: true,
@@ -2724,7 +2716,7 @@ export function generateMaxedStyleCityFrame(
       {
         id: `${seat}:p1`,
         seat,
-        name: `dispatch_${prof.finishedGood}_tram`,
+        name: `dispatch_${prof.finishedGood}_convoy`,
         version: 4,
         orderIndex: 0,
         whenText: `${agentName(upstreamSeat)}'s ${upstreamProf.signalName} and its ${prof.finishedGood} >= 20`,
@@ -2765,7 +2757,7 @@ export function generateMaxedStyleCityFrame(
       {
         id: `${seat}:p2`,
         seat,
-        name: `supply_${meta.shortName.toLowerCase().replace(/\s+/g, "_")}_citadel`,
+        name: `supply_eridu_citadel`,
         version: 3,
         orderIndex: 1,
         whenText: `its ${prof.finishedGood} >= 15`,
@@ -2824,10 +2816,10 @@ export function generateMaxedStyleCityFrame(
         wine: 32 + (i % 10),
       },
       awake,
-      wakeCause: awake ? `${meta.castleName} guild cadence` : undefined,
-      sleepUntil: awake ? null : clampedDay + 2,
+      wakeCause: "Eridu Citadel guild cadence",
+      sleepUntil: null,
       effort: "high",
-      computeSpentToday: awake ? 42 + (i % 16) : 0,
+      computeSpentToday: 42 + (i % 16),
       computeBalance: 2400 + i * 95,
       roles,
       totalBuildings: seatBuildings,
@@ -2846,14 +2838,14 @@ export function generateMaxedStyleCityFrame(
         {
           day: clampedDay,
           source: "auto",
-          sourceLabel: `dispatch_${prof.finishedGood}_tram`,
+          sourceLabel: `dispatch_${prof.finishedGood}_convoy`,
           kind: "transfer",
           detail: `Dispatched L${eraLevel} convoy with ${30 + (i % 15)} ${prof.finishedGood} to ${agentName(partnerSeat)}`,
         },
       ],
       pendingBuildsToday: 0,
       pendingUpgradesToday: 0,
-      homeBuildingName: `L${eraLevel} ${meta.shortName} Guild Hall`,
+      homeBuildingName: `L${eraLevel} Classic Eridu Guild Hall`,
       homeBuildingKind: eraLevel >= 7 ? "citadel" : eraLevel >= 4 ? "guild" : "house",
       archetype: identity.archetype,
       rankTitle: identity.rankTitle,
@@ -2884,7 +2876,7 @@ export function generateMaxedStyleCityFrame(
     const secondaryGood = commodities[(i + 2) % commodities.length]!;
     const qty1 = Math.round((10 + eraGrowth * 22) + (i % 14));
     carts.push({
-      id: `max-${style}-d${clampedDay}-${seat}-peer`,
+      id: `max-eridu-d${clampedDay}-${seat}-peer`,
       fromSeat: seat,
       toSeat: partnerSeat,
       toKind: "agent",
@@ -2892,14 +2884,14 @@ export function generateMaxedStyleCityFrame(
       qty: qty1,
       by: "policy",
       policyId: `${seat}:p1`,
-      policyName: `dispatch_${prof.finishedGood}_tram`,
+      policyName: `dispatch_${prof.finishedGood}_convoy`,
       cartLevel: eraLevel,
       label: `${agentName(seat)} → ${agentName(partnerSeat)}: ${qty1} ${primaryGood} (L${eraLevel})`,
     });
     const toHarbor = i % 2 === 0;
     const qty2 = Math.round((8 + eraGrowth * 16) + (i % 10));
     carts.push({
-      id: `max-${style}-d${clampedDay}-${seat}-${toHarbor ? "harbor" : "castle"}`,
+      id: `max-eridu-d${clampedDay}-${seat}-${toHarbor ? "harbor" : "castle"}`,
       fromSeat: seat,
       toSeat: toHarbor ? "harbor" : "castle",
       toKind: toHarbor ? "harbor" : "castle",
@@ -2907,9 +2899,9 @@ export function generateMaxedStyleCityFrame(
       qty: qty2,
       by: toHarbor ? "hand" : "policy",
       policyId: toHarbor ? undefined : `${seat}:p2`,
-      policyName: toHarbor ? undefined : `supply_${meta.shortName.toLowerCase().replace(/\s+/g, "_")}_citadel`,
+      policyName: toHarbor ? undefined : "supply_eridu_citadel",
       cartLevel: eraLevel,
-      label: `${agentName(seat)} → ${toHarbor ? "Harbor" : meta.castleName}: ${qty2} ${secondaryGood} (L${eraLevel})`,
+      label: `${agentName(seat)} → ${toHarbor ? "Harbor" : "Eridu Citadel"}: ${qty2} ${secondaryGood} (L${eraLevel})`,
     });
   }
 
@@ -2920,7 +2912,6 @@ export function generateMaxedStyleCityFrame(
   const sTotalWealth = targetCityScore + startWealth;
   const sPublicWorks = Math.max(0, sTotalWealth - (sCoin + sStock + sEscrow + sBuildings));
 
-  const shortTitle = meta.maxedCityName.replace(/\s*\(L10 Max\)$/i, "");
   const unlockedMonuments =
     eraLevel >= 8
       ? ["market", "tavern", "town hall", "church", "temple", "watchtower"]
@@ -2931,8 +2922,8 @@ export function generateMaxedStyleCityFrame(
           : ["market"];
 
   return {
-    sourceId: meta.maxedCityId,
-    runName: shortTitle,
+    sourceId: CLASSIC_MAXED_CITY_ID,
+    runName: CLASSIC_MAXED_CITY_NAME,
     isSynthetic: true,
     day: clampedDay,
     totalDays,
@@ -2968,29 +2959,36 @@ export function generateMaxedStyleCityFrame(
       publicWorks: sPublicWorks,
       totalWealth: sTotalWealth,
     },
-    modelId: `steampunk-${style}`,
-    modelName: meta.name,
+    modelId: "classic-eridu-metropolis",
+    modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: eraLevel >= MAX_BUILDING_LEVEL ? "Sumer-Steampunk · L10 Max" : `Sumer-Steampunk · L${eraLevel}`,
+    labName: eraLevel >= MAX_BUILDING_LEVEL ? "Classic Eridu · L10 Max" : `Classic Eridu · L${eraLevel}`,
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
-    labColor: meta.accentHex,
-    displayTitle: shortTitle,
+    labColor: "#d4a44e",
+    displayTitle: CLASSIC_MAXED_CITY_NAME,
     scenario: `12 districts · L${eraLevel}${eraLevel >= MAX_BUILDING_LEVEL ? " Max" : ""}`,
     eriduVersion: "v11",
     startWealth,
     computeCost: 0,
     accountingDelta: 0,
     eventsLoadError: null,
-    architecturalStyle: style,
     defaultRoadAppearance: resolvedRoadForEra,
     cityTierLevel: eraLevel,
     highestArchitecturalTier: eraLevel,
     milestones: [
-      { day: 1, kind: "castle", title: `${meta.castleName} Founded`, detail: `L10 ${meta.name} grand terrace established` },
-      { day: 50, kind: "policy", title: "L10 Steam-Tram Network", detail: `All 12 districts linked via ${meta.defaultRoad.replace(/_/g, " ")}` },
-      { day: 100, kind: "wealth", title: `${meta.name} Peak`, detail: `10-floor mid-rise Sumer-Steampunk showcase complete` },
+      { day: 1, kind: "castle", title: "Eridu Citadel Founded", detail: "Founding homesteads, granaries & sunlit country lanes" },
+      { day: 50, kind: "policy", title: "Civic Mid-Rise Era", detail: "Terraced Mediterranean blocks, travertine avenues & boiler carts" },
+      { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: "Handcrafted L10 residences, guild basilicas, Sovereign Citadel & brass tramways" },
     ],
   };
+}
+
+/** Backward-compatible alias routing any legacy maxed-style call cleanly to `generateClassicMaxCityFrame`. */
+export function generateMaxedStyleCityFrame(
+  _style?: ArchitecturalStyleId,
+  requestedDay = 100,
+): ResearchDayFrame {
+  return generateClassicMaxCityFrame(requestedDay);
 }
 
 const NON_TRANSFER_CAUSE_RE =
@@ -3832,8 +3830,7 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
-  const directMaxStyle = parseMaxedStyleCityId(sourceId);
-  if (directMaxStyle) return generateMaxedStyleCityFrame(directMaxStyle, requestedDay);
+  if (isClassicMaxedCityId(sourceId)) return generateClassicMaxCityFrame(requestedDay);
 
   let runs: RunOption[] = [];
   let resolvedId = sourceId;
@@ -3846,8 +3843,7 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
-  const resolvedMaxStyle = parseMaxedStyleCityId(resolvedId);
-  if (resolvedMaxStyle) return generateMaxedStyleCityFrame(resolvedMaxStyle, requestedDay);
+  if (isClassicMaxedCityId(resolvedId)) return generateClassicMaxCityFrame(requestedDay);
   if (isCommunitySourceId(resolvedId)) {
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
   }
@@ -3987,10 +3983,9 @@ export function resolveInitialSource(
 ): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
-    const reqMaxStyle = parseMaxedStyleCityId(req);
-    if (reqMaxStyle) {
+    if (isClassicMaxedCityId(req)) {
       return {
-        sourceId: ARCHITECTURAL_STYLE_BY_ID[reqMaxStyle].maxedCityId,
+        sourceId: CLASSIC_MAXED_CITY_ID,
         defaultDay: 100,
       };
     }

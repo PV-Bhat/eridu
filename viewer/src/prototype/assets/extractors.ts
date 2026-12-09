@@ -4676,6 +4676,105 @@ export function buildCastleL3(): AssetBundle {
     b.box(w * 0.84, 0.24, d * 0.80, bright ? PALETTE.leafLight : PALETTE.leafMid, x, y + 0.32, z);
   };
 
+  // Lean staggered dark mullioned limestone window (24–36 tris/window, ZERO Z-fighting, ZERO daytime neon yellow!)
+  const addDarkCastleWindowL3 = (
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    facing: "+z" | "-z" | "+x" | "-x",
+    mullion = true,
+    frameHex: number = ACCENT.travertine,
+  ) => {
+    const ry = facing === "+z" ? 0 : facing === "-z" ? Math.PI : facing === "+x" ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const cos = Math.cos(ry);
+    const sin = Math.sin(ry);
+    const put = (bw: number, bh: number, bd: number, col: number, ly: number, lz: number) => {
+      b.box(bw, bh, bd, col, x + lz * sin, y + ly, z + lz * cos, ry);
+    };
+    put(w + 0.22, h + 0.20, 0.08, frameHex, -0.09, 0.02);
+    put(w, h, 0.08, PALETTE.windowDark, 0, 0.055);
+    if (mullion) {
+      put(0.06, h - 0.04, 0.06, PALETTE.brass, 0.02, 0.088);
+    }
+  };
+
+  // Lean staggered 3-box opposing through-window pair (36 tris for BOTH opposite facades -> 50% lighter!)
+  const addDarkCastleThroughWindowL3 = (
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    spanDepth: number,
+    alongX: boolean,
+    frameHex: number = ACCENT.travertine,
+  ) => {
+    const bwF = alongX ? spanDepth + 0.08 : w + 0.22;
+    const bdF = alongX ? w + 0.22 : spanDepth + 0.08;
+    const bwG = alongX ? spanDepth + 0.14 : w;
+    const bdG = alongX ? w : spanDepth + 0.14;
+    const bwM = alongX ? spanDepth + 0.19 : 0.06;
+    const bdM = alongX ? 0.06 : spanDepth + 0.19;
+    b.box(bwF, h + 0.20, bdF, frameHex, x, y - 0.09, z);
+    b.box(bwG, h, bdG, PALETTE.windowDark, x, y, z);
+    b.box(bwM, h - 0.04, bdM, PALETTE.brass, x, y + 0.02, z);
+  };
+
+  // Lean articulated travertine-framed dark clerestory window centered on an octagonal drum face (36 tris/face!)
+  const addOctagonalDrumWindowL3 = (faceA: number, faceRadius: number, y: number, w: number, h: number) => {
+    const ry = -faceA + Math.PI * 0.5;
+    const ca = Math.cos(faceA);
+    const sa = Math.sin(faceA);
+    const put = (bw: number, bh: number, bd: number, col: number, dy: number, radialOff: number) => {
+      const rPos = faceRadius + radialOff;
+      b.box(bw, bh, bd, col, ca * rPos, y + dy, sa * rPos, ry);
+    };
+    put(w + 0.22, h + 0.20, 0.10, ACCENT.travertine, -0.09, 0.01);
+    put(w, h, 0.10, PALETTE.windowDark, 0, 0.045);
+    put(0.06, h - 0.04, 0.08, PALETTE.brass, 0.02, 0.075);
+  };
+
+  // Smooth 4-segment ellipsoid-hugging geodesic brass meridian dome ribs (ZERO kinked corners!)
+  const addGeodesicDomeRibsL3 = (
+    domeRadius: number,
+    domeBaseY: number,
+    scaleY: number,
+    ribCount: number,
+    ribDepth: number,
+    ribWidth: number,
+    proud: number,
+    thetas: readonly number[],
+  ) => {
+    for (let i = 0; i < ribCount; i++) {
+      const a = (i / ribCount) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      for (let k = 0; k < thetas.length - 1; k++) {
+        const th0 = thetas[k]!;
+        const th1 = thetas[k + 1]!;
+        const s0 = Math.sin(th0);
+        const c0 = Math.cos(th0);
+        const n0Len = Math.hypot(scaleY * s0, c0) || 1;
+        const r0 = domeRadius * s0 + proud * ((scaleY * s0) / n0Len);
+        const y0 = domeBaseY + domeRadius * scaleY * c0 + proud * (c0 / n0Len);
+
+        const s1 = Math.sin(th1);
+        const c1 = Math.cos(th1);
+        const n1Len = Math.hypot(scaleY * s1, c1) || 1;
+        const r1 = domeRadius * s1 + proud * ((scaleY * s1) / n1Len);
+        const y1 = domeBaseY + domeRadius * scaleY * c1 + proud * (c1 / n1Len);
+
+        const rMid = (r0 + r1) * 0.5;
+        const yMid = (y0 + y1) * 0.5;
+        const segLen = Math.hypot(r0 - r1, y1 - y0) + ribDepth * 0.42;
+        const tiltZ = Math.atan2(r0 - r1, y1 - y0);
+        addCenteredBox(b, ribDepth, segLen, ribWidth, ACCENT.brassBright, ca * rMid, yMid, sa * rMid, 0, -a, tiltZ);
+      }
+    }
+  };
+
   // =========================================================================
   // TIER 1: MASSIVE FORTIFIED BASTION WALL, GRAND GATEHOUSE & HANGING GARDENS
   // =========================================================================
@@ -4745,8 +4844,12 @@ export function buildCastleL3(): AssetBundle {
   b.box(1.68, 6.20, 2.34, ACCENT.lapisDeep, 1.94, wallY, wallR + 0.14);
   b.box(1.86, 0.28, 2.50, ACCENT.brassBright, -1.94, wallY + 6.20, wallR + 0.14);
   b.box(1.86, 0.28, 2.50, ACCENT.brassBright, 1.94, wallY + 6.20, wallR + 0.14);
+  // Crisp dark arched guardhouse windows on both South Gatehouse piers (ZERO daytime neon yellow!)
+  for (const sx of [-1.94, 1.94]) {
+    addDarkCastleWindowL3(sx, wallY + 3.18, wallR + 1.31, 0.54, 1.24, "+z");
+  }
   addRomanArch(b, 2.26, 1.72, 3.35, 2.06, ACCENT.lapisMid, 0, wallY + 2.02, wallR + 0.14, 0, 6);
-  // Bronze-studded monumental dark oak twin gates + glowing entrance lanterns
+  // Bronze-studded monumental dark oak twin gates
   b.box(2.26, 2.56, 0.28, PALETTE.timberDark, 0, wallY, wallR - 0.16);
   for (const gx of [-0.62, 0.62]) {
     for (const gy of [0.85, 1.75]) {
@@ -4759,9 +4862,6 @@ export function buildCastleL3(): AssetBundle {
   for (const sx of [-0.88, 0.88]) {
     b.cyl(0.06, 0.09, 0.88, 6, ACCENT.brassBright, sx, wallY + 6.28, wallR + 1.04);
     b.cone(0.15, 0.32, 4, ACCENT.brassBright, sx, wallY + 7.16, wallR + 1.04, Math.PI / 4);
-  }
-  for (const sx of [-1.94, 1.94]) {
-    b.cyl(0.16, 0.12, 0.34, 6, PALETTE.hearthGlow, sx, wallY + 3.40, wallR + 1.36);
   }
 
   // 4 Commanding Glazed-Lapis & Limestone Corner Bastion Towers (`tx = ±6.65, tz = ±6.65`, peak `14.6u`!)
@@ -4778,25 +4878,27 @@ export function buildCastleL3(): AssetBundle {
           b.box(0.30, 5.26, 0.30, PALETTE.brass, tx + cx, wallY + 1.62, tz + cz);
         }
       }
-      // Tall glowing warm-amber lancet slits on both outer tower faces
-      b.box(0.36, 1.85, 0.16, PALETTE.hearthGlow, tx, wallY + 3.65, tz + sz * 1.58);
-      b.box(0.16, 1.85, 0.36, PALETTE.hearthGlow, tx + sx * 1.58, wallY + 3.65, tz);
+      // Crisp recessed dark travertine-framed lancet slits on both outer tower faces (ZERO neon yellow!)
+      addDarkCastleWindowL3(tx, wallY + 3.68, tz + sz * 1.58, 0.48, 1.72, sz > 0 ? "+z" : "-z", false);
+      addDarkCastleWindowL3(tx + sx * 1.58, wallY + 3.68, tz, 0.48, 1.72, sx > 0 ? "+x" : "-x", false);
       // Mid-tower corbelled limestone balcony & lush emerald hanging-garden collar (y = 8.18..9.08)
       b.box(3.56, 0.42, 3.56, PALETTE.plasterCream, tx, wallY + 6.84, tz);
       b.box(3.64, 0.16, 3.64, ACCENT.brassBright, tx, wallY + 7.26, tz);
       addGardenBed(0.94, 0.94, tx + sx * 1.30, wallY + 7.40, tz + sz * 1.30, true);
       // Upper stepped lapis-and-sandstone belfry lantern stage (y = 8.76..10.88)
       b.box(2.44, 2.12, 2.44, ACCENT.lapisMid, tx, wallY + 7.42, tz);
-      b.box(0.56, 1.10, 2.54, PALETTE.hearthGlow, tx, wallY + 7.92, tz);
-      b.box(2.54, 1.10, 0.56, PALETTE.hearthGlow, tx, wallY + 7.92, tz);
+      addDarkCastleThroughWindowL3(tx, wallY + 7.88, tz, 0.62, 1.16, 2.44, false);
+      addDarkCastleThroughWindowL3(tx, wallY + 7.88, tz, 0.62, 1.16, 2.44, true);
       b.box(2.78, 0.28, 2.78, PALETTE.plasterCream, tx, wallY + 9.54, tz);
       b.box(2.86, 0.14, 2.86, ACCENT.brassBright, tx, wallY + 9.82, tz);
       // Steep agent/royal terracotta ribbed spire (`roof`, y = 11.30 -> 14.02) + gilded spear finial (`14.68u`!)
       r.cone(2.12, 2.72, 4, PALETTE.whiteRoofBase, tx, wallY + 9.96, tz, Math.PI / 4);
+      const spireRibLen = Math.hypot(1.50, 2.72) * 0.96;
+      const spireRibTilt = Math.atan2(1.50, 2.72);
       for (const ang of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-        const rx = Math.cos(ang + Math.PI / 4) * 1.00;
-        const rz = Math.sin(ang + Math.PI / 4) * 1.00;
-        addCenteredBox(b, 0.11, 2.94, 0.11, ACCENT.brassBright, tx + rx, wallY + 11.28, tz + rz, 0, -(ang + Math.PI / 4), 0.58);
+        const rx = Math.cos(ang + Math.PI / 4) * 0.76;
+        const rz = Math.sin(ang + Math.PI / 4) * 0.76;
+        addCenteredBox(b, 0.11, spireRibLen, 0.11, ACCENT.brassBright, tx + rx, wallY + 11.28, tz + rz, 0, -(ang + Math.PI / 4), spireRibTilt);
       }
       b.cyl(0.06, 0.10, 0.54, 6, ACCENT.brassBright, tx, wallY + 12.66, tz);
       b.cone(0.18, 0.36, 4, ACCENT.brassBright, tx, wallY + 13.18, tz, Math.PI / 4);
@@ -4838,10 +4940,10 @@ export function buildCastleL3(): AssetBundle {
 
   // Tier 2B: Imperial Palace Hall with Grand Recessed Colonnade Gallery (`9.0 × 9.0`, `y = 6.82 -> 11.34u`)
   b.box(7.45, 4.10, 7.45, PALETTE.plasterCream, 0, t2Y, 0);
-  // Glowing golden-amber clerestory windows wrapping all 4 recessed colonnade walls
+  // Crisp recessed dark arched palace windows wrapping all 4 recessed colonnade walls (ZERO neon yellow!)
   for (const p of [-2.1, 0, 2.1]) {
-    b.box(0.82, 2.40, 7.60, PALETTE.hearthGlow, p, t2Y + 1.00, 0);
-    b.box(7.60, 2.40, 0.82, PALETTE.hearthGlow, 0, t2Y + 1.00, p);
+    addDarkCastleThroughWindowL3(p, t2Y + 0.90, 0, 0.82, 2.34, 7.45, false);
+    addDarkCastleThroughWindowL3(0, t2Y + 0.90, p, 0.82, 2.34, 7.45, true);
   }
   // 12 Grand Classical Limestone-and-Brass Perimeter Columns (`4` per side around `±4.26`)
   const colCoords: readonly [number, number][] = [
@@ -4869,8 +4971,8 @@ export function buildCastleL3(): AssetBundle {
       const bx = sx * 3.78;
       const bz = sz * 3.78;
       b.box(1.74, 2.95, 1.74, ACCENT.lapisDeep, bx, t2bY, bz);
-      b.box(0.56, 1.45, 1.84, PALETTE.hearthGlow, bx, t2bY + 0.78, bz);
-      b.box(1.84, 1.45, 0.56, PALETTE.hearthGlow, bx, t2bY + 0.78, bz);
+      addDarkCastleWindowL3(bx, t2bY + 0.78, bz + sz * 0.87, 0.54, 1.38, sz > 0 ? "+z" : "-z", false);
+      addDarkCastleWindowL3(bx + sx * 0.87, t2bY + 0.78, bz, 0.54, 1.38, sx > 0 ? "+x" : "-x", false);
       b.box(1.98, 0.24, 1.98, PALETTE.plasterCream, bx, t2bY + 2.95, bz);
       b.box(2.04, 0.12, 2.04, ACCENT.brassBright, bx, t2bY + 3.19, bz);
       r.cone(1.42, 1.48, 4, PALETTE.whiteRoofBase, bx, t2bY + 3.31, bz, Math.PI / 4);
@@ -4885,8 +4987,8 @@ export function buildCastleL3(): AssetBundle {
     b.box(6.82, 2.74, 0.28, ACCENT.brassBright, 0, t2bY, p);
   }
   for (const p of [-1.05, 1.05]) {
-    b.box(0.76, 1.55, 6.72, PALETTE.hearthGlow, p, t2bY + 0.62, 0);
-    b.box(6.72, 1.55, 0.76, PALETTE.hearthGlow, 0, t2bY + 0.62, p);
+    addDarkCastleThroughWindowL3(p, t2bY + 0.62, 0, 0.72, 1.48, 6.60, false);
+    addDarkCastleThroughWindowL3(0, t2bY + 0.62, p, 0.72, 1.48, 6.60, true);
   }
   b.box(7.05, 0.34, 7.05, PALETTE.plasterCream, 0, t2bY + 2.70, 0);
   b.box(7.16, 0.14, 7.16, ACCENT.brassBright, 0, t2bY + 3.04, 0);
@@ -4896,39 +4998,40 @@ export function buildCastleL3(): AssetBundle {
   // =========================================================================
   const t3Y = t2bY + 3.18; // 14.70
   // Soaring Octagonal Glazed-Lapis & Brass-Columned Clerestory Drum (`y = 14.70 -> 17.64u`)
-  // Note: `cyl(..., 8, ..., ry = PI/8)` places flat faces at `i * PI/4` and corners at `i * PI/4 + PI/8`!
+  // Note: `cyl(..., 8, ..., ry = PI/8)` places flat faces at `i * PI/4` (apothem `r * cos(PI/8)`) and corners at `i * PI/4 + PI/8`!
   b.cyl(3.16, 3.26, 2.66, 8, ACCENT.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
+  const drumApothem = 3.21 * Math.cos(Math.PI / 8);
   for (let i = 0; i < 8; i++) {
     const faceA = (i / 8) * Math.PI * 2;
     const cornerA = faceA + Math.PI / 8;
     // Engaged gilded brass columns standing cleanly on all 8 octagonal corners!
     b.cyl(0.15, 0.18, 2.70, 5, ACCENT.brassBright, Math.cos(cornerA) * 3.22, t3Y, Math.sin(cornerA) * 3.22);
-    // Razor-crisp glowing warm-amber clerestory windows centered cleanly on all 8 flat octagonal faces!
-    b.box(0.92, 1.52, 0.24, PALETTE.hearthGlow, Math.cos(faceA) * 2.98, t3Y + 0.58, Math.sin(faceA) * 2.98, -faceA + Math.PI / 2);
+    // Articulated recessed dark clerestory lancets framed by carved travertine architraves on all 8 octagonal faces!
+    addOctagonalDrumWindowL3(faceA, drumApothem, t3Y + 0.56, 0.88, 1.48);
   }
   b.cyl(3.48, 3.28, 0.32, 8, PALETTE.plasterCream, 0, t3Y + 2.66, 0, 0, Math.PI / 8);
   b.cyl(3.56, 3.50, 0.14, 8, ACCENT.brassBright, 0, t3Y + 2.98, 0, 0, Math.PI / 8);
 
-  // Colossal Ribbed Imperial Grand Dome (`roof`, 16-seg aligned directly to 8 continuous curved brass ribs!)
+  // Colossal Ribbed Imperial Grand Dome (`roof`, 16-seg -> 8 meridians aligned directly to 8 smooth 4-segment curved brass ribs!)
   const domeY = t3Y + 3.08; // 17.78
   r.dome(3.32, 16, PALETTE.whiteRoofBase, 0, domeY, 0, 1.02);
-  // 8 Sculpted 2-Segment Continuous Curved Burnished-Brass Dome Ribs riding proud of the dome facets!
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    // Lower rib arc hugging dome curvature cleanly from cornice to shoulder
-    addCenteredBox(b, 0.16, 2.58, 0.18, ACCENT.brassBright, ca * 2.96, domeY + 1.18, sa * 2.96, 0, -a, 0.42);
-    // Upper rib arc meeting seamlessly into the golden cupola collar!
-    addCenteredBox(b, 0.15, 1.88, 0.17, ACCENT.brassBright, ca * 1.74, domeY + 2.84, sa * 1.74, 0, -a, 1.04);
-  }
+  addGeodesicDomeRibsL3(
+    3.32,
+    domeY,
+    1.02,
+    8,
+    0.14,
+    0.15,
+    0.04,
+    [Math.PI * 0.505, Math.PI * 0.405, Math.PI * 0.270, Math.PI * 0.175, Math.PI * 0.105],
+  );
 
-  // Illuminated Golden Lantern Cupola Spire (`y = 20.82 -> 22.35u`)
+  // Pillared Burnished-Brass & Limestone Lantern Cupola (`PALETTE.windowDark` recessed glass — crisp in daylight!)
   b.cyl(0.92, 1.22, 0.64, 8, ACCENT.brassBright, 0, domeY + 3.02, 0);
-  b.cyl(0.68, 0.68, 0.78, 8, PALETTE.hearthGlow, 0, domeY + 3.64, 0);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    b.box(0.12, 0.84, 0.12, ACCENT.brassBright, Math.cos(a) * 0.70, domeY + 3.62, Math.sin(a) * 0.70);
+  b.cyl(0.68, 0.68, 0.78, 8, PALETTE.windowDark, 0, domeY + 3.64, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    b.box(0.11, 0.84, 0.11, ACCENT.brassBright, Math.cos(a) * 0.72, domeY + 3.62, Math.sin(a) * 0.72, -a);
   }
   b.cyl(0.86, 0.86, 0.16, 8, ACCENT.brassBright, 0, domeY + 4.42, 0);
 
@@ -4939,8 +5042,8 @@ export function buildCastleL3(): AssetBundle {
   addArmillaryRing(anim, 2.18, 0.14, 12, ACCENT.brassBright, 0, 0, 0, 0.50, 0.16);
   addArmillaryRing(anim, 1.72, 0.12, 10, PALETTE.brass, 0, 0, 0, -0.60, -0.32);
   addArmillaryRing(anim, 1.22, 0.10, 8, ACCENT.brassBright, 0, 0, 0, 0.14, 0.90);
-  // Radiant Sovereign Solar Core Crystal & Gilded Celestial Axis Finial Needle!
-  anim.dodeca(0.46, PALETTE.hearthGlow, 0, 0, 0, 0.95, 1.38, 0.95);
+  // Sculpted Burnished-Gold Sovereign Solar Core & Gilded Celestial Axis Finial Needle (ZERO neon yellow!)
+  anim.dodeca(0.46, ACCENT.brassBright, 0, 0, 0, 0.95, 1.38, 0.95);
   anim.cyl(0.055, 0.085, 3.25, 6, ACCENT.brassBright, 0, -0.82, 0);
   anim.cone(0.18, 0.42, 4, ACCENT.brassBright, 0, 2.24, 0, Math.PI / 4);
 

@@ -2855,3 +2855,183 @@
 :is([data-theme="light"] .obs-shell.hub-open, .obs-shell.hub-open[data-theme="light"]) .obs-bottom-dock :is(.obs-scrub-track, .obs-scrub-bg) {
   background: #e4dacb;
 }
+
+/* ---------- Cycle 3 C3-NP-1: Strategic-Gap Topology Telemetry Strip & Publication SVG Export ---------- */
+.eridu-net-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: var(--cs-border-gold);
+  color: var(--cs-gold-ink);
+  background: linear-gradient(180deg, rgba(226, 180, 102, 0.14), rgba(226, 180, 102, 0.05));
+}
+.eridu-net-export-btn:hover {
+  background: linear-gradient(180deg, rgba(226, 180, 102, 0.24), rgba(226, 180, 102, 0.1));
+  color: var(--cs-text-1);
+}
+.eridu-net-export-btn.is-saved {
+  border-color: rgba(30, 156, 140, 0.55);
+  background: rgba(30, 156, 140, 0.16);
+  color: #5eead4;
+}
+[data-theme="light"] .eridu-net-export-btn.is-saved {
+  color: #0f766e;
+  background: rgba(30, 156, 140, 0.14);
+}
+
+.eridu-net-telemetry-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--cs-hairline);
+  background: linear-gradient(90deg, rgba(226, 180, 102, 0.045), transparent 55%, rgba(56, 189, 248, 0.035));
+}
+.eridu-nt-kpi {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--cs-inlay);
+  border: 1px solid var(--cs-hairline);
+  box-shadow: var(--cs-inner-floor);
+  min-width: 0;
+}
+.eridu-nt-lbl {
+  font: 700 9.5px/1 var(--cs-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cs-text-3);
+  white-space: nowrap;
+}
+.eridu-nt-val-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.eridu-nt-val {
+  font: 760 13px/1 var(--cs-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--cs-text-1);
+}
+.eridu-nt-sub {
+  font: 600 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-text-3);
+  white-space: nowrap;
+}
+.eridu-nt-bar {
+  display: inline-block;
+  width: 46px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+[data-theme="light"] .eridu-nt-bar {
+  background: rgba(96, 66, 42, 0.14);
+}
+.eridu-nt-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1e9c8c, #e2b466);
+}
+.eridu-nt-regime {
+  padding: 2.5px 7px;
+  border-radius: 999px;
+  background: rgba(226, 180, 102, 0.13);
+  border: 1px solid rgba(226, 180, 102, 0.3);
+  color: var(--cs-gold-ink);
+  font: 700 9.5px/1 var(--cs-font);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.eridu-nt-hub-wrap {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.eridu-net-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-tile-bg);
+  color: var(--cs-text-1);
+  cursor: pointer;
+  box-shadow: var(--cs-specular);
+  transition: border-color var(--cs-dur-1) ease, transform var(--cs-dur-2) var(--cs-spring), background var(--cs-dur-1) ease;
+}
+.eridu-net-hub-btn:hover {
+  border-color: var(--cs-border-gold);
+  transform: translateY(-1px);
+}
+.eridu-net-hub-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+}
+.eridu-net-hub-btn.is-bottleneck {
+  border-color: rgba(223, 110, 69, 0.45);
+}
+.eridu-nt-hub-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+}
+.eridu-nt-hub-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.eridu-nt-hub-meta small {
+  font: 700 9.5px/1 var(--cs-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cs-text-3);
+}
+.eridu-net-hub-btn.is-bottleneck .eridu-nt-hub-meta small {
+  color: #f49b7a;
+}
+[data-theme="light"] .eridu-net-hub-btn.is-bottleneck .eridu-nt-hub-meta small {
+  color: #b94a24;
+}
+.eridu-nt-hub-meta b {
+  font: 700 12px/1 var(--cs-font);
+  color: var(--cs-text-1);
+}
+.eridu-nt-hub-meta em {
+  font-style: normal;
+  font: 600 10.5px/1 var(--cs-font-mono);
+  color: var(--cs-text-3);
+  margin-left: 2px;
+}
+.eridu-nt-hub-share {
+  padding: 2.5px 6.5px;
+  border-radius: 999px;
+  background: rgba(226, 180, 102, 0.16);
+  color: var(--cs-gold-ink);
+  font: 750 10.5px/1 var(--cs-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-nt-empty {
+  font: 600 11px/1 var(--cs-font);
+  color: var(--cs-text-3);
+}
+@media (max-width: 960px) {
+  .eridu-net-telemetry-strip {
+    padding: 6px 12px;
+    gap: 6px 8px;
+  }
+  .eridu-nt-hub-wrap {
+    margin-left: 0;
+  }
+}

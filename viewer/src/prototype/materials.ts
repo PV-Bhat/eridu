@@ -1193,12 +1193,10 @@ function makeQuayWallTextures(anisotropy: number): {
   const aCtx = aCanvas.getContext("2d")!;
   const aImg = aCtx.createImageData(size, size);
 
+  // Warm sun-baked Mediterranean honey-travertine dressed ashlar blocks (waterline dampness & moss live in world-space shader!)
   const courseH = 64;
   const blockW = 128;
   for (let y = 0; y < size; y++) {
-    // v=1 top of wall, v=0 waterline base (with subtle moss darkening in bottom quarter)
-    const vNorm = 1.0 - y / size;
-    const mossFactor = vNorm < 0.28 ? (0.28 - vNorm) / 0.28 : 0.0;
     const row = Math.floor(y / courseH);
     const ly = y % courseH;
     const xOff = (row % 2) * (blockW / 2);
@@ -1208,20 +1206,38 @@ function makeQuayWallTextures(anisotropy: number): {
       const col = Math.floor(sx / blockW);
       const lx = sx % blockW;
       const edge = Math.min(lx, blockW - 1 - lx, ly, courseH - 1 - ly);
-      const mortar = edge < 3 ? 0.45 : edge < 6 ? 0.82 : 1.0;
-      const hash = (((row * 43 + col * 89) & 15) - 7) * 1.8;
-      const grain = ((((x * 23 + y * 59) ^ (row * 17)) & 31) - 15) * 0.4;
-      const h = Math.max(0, Math.min(1, 0.78 * mortar + 0.14 + grain * 0.008));
+      const isMortar = edge < 2.6;
+      const bevel = isMortar ? 0.0 : edge < 7.0 ? (edge - 2.6) / 4.4 : 1.0;
+
+      // Deterministic per-block warm limestone/ochre/ivory stone-to-stone variation
+      const blockSeed = (((row * 47 + col * 97 + (row ^ col) * 19) & 63) / 63) - 0.5;
+      const blockWarm = (((row * 29 + col * 53) & 31) / 31) - 0.5;
+      // Subtle horizontal travertine sedimentary bedding + fine chisel micro-pitting
+      const strata = Math.sin((y + blockSeed * 18) * 0.24 + Math.sin(x * 0.05) * 1.4) * 3.8;
+      const pitSeed = ((x * 37 + y * 73) ^ (x * 13 - y * 29)) & 255;
+      const pit = pitSeed < 10 ? -0.10 : 0.0;
+      const grain = ((((x * 23 + y * 59) ^ (row * 17)) & 31) - 15) * 0.36;
+
+      const h = isMortar
+        ? Math.max(0.05, 0.22 + grain * 0.01)
+        : Math.max(0, Math.min(1, 0.56 + 0.34 * bevel + blockSeed * 0.06 + strata * 0.008 + pit + grain * 0.006));
       height[y * size + x] = h;
 
       const idx = (y * size + x) * 4;
-      const baseR = (211 + hash + grain) * (0.76 + 0.24 * mortar);
-      const baseG = (198 + hash + grain) * (0.76 + 0.24 * mortar);
-      const baseB = (174 + hash * 0.8 + grain) * (0.76 + 0.24 * mortar);
-      // Subtle mossy waterline dampness at base of quay wall
-      aImg.data[idx] = Math.round(baseR * (1 - mossFactor * 0.34));
-      aImg.data[idx + 1] = Math.round(baseG * (1 - mossFactor * 0.20));
-      aImg.data[idx + 2] = Math.round(baseB * (1 - mossFactor * 0.38));
+      if (isMortar) {
+        // Warm sandy-buff lime mortar joints
+        aImg.data[idx] = Math.round(Math.max(0, Math.min(255, 174 + grain * 1.4)));
+        aImg.data[idx + 1] = Math.round(Math.max(0, Math.min(255, 154 + grain * 1.3)));
+        aImg.data[idx + 2] = Math.round(Math.max(0, Math.min(255, 122 + grain * 1.1)));
+      } else {
+        const shade = 0.88 + 0.12 * bevel + pit * 0.35;
+        const r = (228 + blockSeed * 22 + blockWarm * 10 + strata + grain) * shade;
+        const g = (206 + blockSeed * 19 + blockWarm * 4 + strata * 0.88 + grain * 0.92) * shade;
+        const b = (168 + blockSeed * 15 - blockWarm * 6 + strata * 0.72 + grain * 0.80) * shade;
+        aImg.data[idx] = Math.round(Math.max(0, Math.min(255, r)));
+        aImg.data[idx + 1] = Math.round(Math.max(0, Math.min(255, g)));
+        aImg.data[idx + 2] = Math.round(Math.max(0, Math.min(255, b)));
+      }
       aImg.data[idx + 3] = 255;
     }
   }
@@ -1230,14 +1246,14 @@ function makeQuayWallTextures(anisotropy: number): {
   const albedo = new CanvasTexture(aCanvas);
   albedo.colorSpace = SRGBColorSpace;
   albedo.wrapS = RepeatWrapping;
-  albedo.wrapT = ClampToEdgeWrapping;
+  albedo.wrapT = RepeatWrapping;
   albedo.anisotropy = anisotropy;
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.8, 0.74, 0.94, [1, 1], anisotropy);
-  normal.wrapT = ClampToEdgeWrapping;
-  roughness.wrapT = ClampToEdgeWrapping;
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 2.05, 0.70, 0.92, [1, 1], anisotropy);
+  normal.wrapT = RepeatWrapping;
+  roughness.wrapT = RepeatWrapping;
   return { albedo, normal, roughness };
 }
 
@@ -2964,19 +2980,106 @@ float eriduFbm2(vec2 p) {
   });
   applyStandardWhiteoutShader(riverBankMat, 0xd3d8dc, 0.95);
 
+  // C3-AT-1: Warm Sun-Baked Honey-Travertine Quays & Bridge Piers with World-Space Waterline Moisture/Moss Patina
+  // & Sunlit Dressed Coping-Stone Esplanade Borders (0 extra draw calls or textures; crisp whiteout bypass!).
   const quayWallMat = new MeshStandardMaterial({
     map: quayWallPbr.albedo,
     normalMap: quayWallPbr.normal,
-    normalScale: new Vector2(0.95, 0.95),
+    normalScale: new Vector2(1.05, 1.05),
     roughnessMap: quayWallPbr.roughness,
-    roughness: 0.88,
+    roughness: 0.84,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.44,
+    envMapIntensity: 0.52,
     polygonOffset: false,
     depthWrite: true,
   });
-  applyStandardWhiteoutShader(quayWallMat, 0xdfe4e8, 0.94);
+  const quayInfoCol = new Color(0xdfe4e8);
+  quayWallMat.customProgramCacheKey = () => "eridu_quay_travertine_v1";
+  quayWallMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWhiteout = whiteoutUniform;
+    shader.uniforms.uQuayInfoCol = { value: quayInfoCol };
+    shader.vertexShader =
+      `varying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec2 vQuayUv;\n` +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        vec4 _qWp = vec4(transformed, 1.0);
+        vec3 _qWn = objectNormal;
+        #ifdef USE_INSTANCING
+          _qWp = instanceMatrix * _qWp;
+          _qWn = mat3(instanceMatrix) * _qWn;
+        #endif
+        vQuayWorldPos = (modelMatrix * _qWp).xyz;
+        vQuayWorldNormal = normalize(mat3(modelMatrix) * _qWn);
+        vQuayUv = uv;
+        `,
+      );
+    const fQuayShader =
+      `uniform float uWhiteout;\nuniform vec3 uQuayInfoCol;\nvarying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec2 vQuayUv;\n` +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+          #include <color_fragment>
+          vec3 _qN = normalize(vQuayWorldNormal + vec3(0.0, 0.0001, 0.0));
+          float _qUpMask = smoothstep(0.55, 0.82, _qN.y);
+          if (uWhiteout < 0.99) {
+            float _qCity = 1.0 - uWhiteout;
+            // Dual-scale world-space honey-travertine warmth variation (eliminates flat grey concrete strips!)
+            float _qPatMacro = sin(vQuayWorldPos.z * 0.085 + cos(vQuayWorldPos.x * 0.11) * 1.4) * 0.055;
+            float _qPatMicro = cos(vQuayWorldPos.z * 0.34 - vQuayWorldPos.x * 0.29 + vQuayWorldPos.y * 1.6) * 0.032;
+            vec3 _qCol = diffuseColor.rgb * (1.0 + _qPatMacro + _qPatMicro);
+            // Warm sunlit Mediterranean travertine tone boost on upper quay esplanade + dressed coping-stone borders
+            float _qIsDeckH = 1.0 - smoothstep(0.06, 0.22, abs(vQuayWorldPos.y - 0.18));
+            float _qEdgeV = min(fract(vQuayUv.y), 1.0 - fract(vQuayUv.y));
+            float _qCopingBorder = (1.0 - smoothstep(0.115, 0.155, _qEdgeV)) * _qUpMask * _qIsDeckH;
+            float _qCopingGroove = smoothstep(0.125, 0.145, _qEdgeV) * (1.0 - smoothstep(0.145, 0.165, _qEdgeV)) * _qUpMask * _qIsDeckH;
+            _qCol *= mix(1.0, 1.06, _qUpMask);
+            _qCol = mix(_qCol, _qCol * vec3(1.08, 1.06, 1.02), _qCopingBorder * 0.85);
+            _qCol *= (1.0 - _qCopingGroove * 0.20);
+
+            // True world-space waterline moisture & mossy river-algae patina on vertical quay walls & bridge piers (waterY = -0.58)
+            float _qWaveH = sin(vQuayWorldPos.z * 0.42 + cos(vQuayWorldPos.x * 0.35) * 1.2) * 0.085 + cos(vQuayWorldPos.z * 1.15) * 0.035;
+            float _qRelY = vQuayWorldPos.y + _qWaveH;
+            float _qSideMask = 1.0 - _qUpMask;
+            float _qWetMoss = (1.0 - smoothstep(-0.46, -0.06, _qRelY)) * _qSideMask;
+            float _qDampBand = (1.0 - smoothstep(-0.22, 0.10, _qRelY)) * _qSideMask;
+            float _qCrownLift = smoothstep(0.03, 0.17, vQuayWorldPos.y) * _qSideMask;
+            _qCol *= mix(1.0, 0.68, _qDampBand);
+            _qCol = mix(_qCol, vec3(0.15, 0.20, 0.12), _qWetMoss * 0.66);
+            _qCol *= (1.0 + _qCrownLift * 0.10);
+
+            diffuseColor.rgb = mix(diffuseColor.rgb, _qCol, _qCity);
+          }
+          if (uWhiteout > 0.005) {
+            vec3 _qWhiteCol = uQuayInfoCol * mix(0.86, 1.03, _qUpMask);
+            diffuseColor.rgb = mix(diffuseColor.rgb, _qWhiteCol, uWhiteout);
+          }
+          `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+          #include <roughnessmap_fragment>
+          vec3 _qNr = normalize(vQuayWorldNormal + vec3(0.0, 0.0001, 0.0));
+          float _qUpR = smoothstep(0.55, 0.82, _qNr.y);
+          float _qWaveR = sin(vQuayWorldPos.z * 0.42 + cos(vQuayWorldPos.x * 0.35) * 1.2) * 0.085;
+          float _qWetR = (1.0 - smoothstep(-0.42, -0.02, vQuayWorldPos.y + _qWaveR)) * (1.0 - _qUpR);
+          float _qBaseR = mix(roughnessFactor, 0.28, _qWetR * 0.80);
+          roughnessFactor = mix(_qBaseR, 0.94, uWhiteout);
+          `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+          #include <metalnessmap_fragment>
+          metalnessFactor *= (1.0 - uWhiteout);
+          `,
+        );
+    shader.fragmentShader = injectDisableShadows(shader, fQuayShader);
+  };
 
   // Craft River Water (`AT-1`): organic dual-scale current normals (zero diagonal corduroy stripes),
   // luminous Mediterranean jade-turquoise shallow bank absorption, rhythmic lacy quay-edge lap-foam & golden-hour Fresnel sky reflection!

@@ -1153,47 +1153,129 @@
 .etd-bar-tip b { color: var(--etd-ink-strong); font-size: 12.5px; }
 .etd-bar-tip span { color: var(--etd-ink); }
 
-/* Sector Breakdown */
-.etd-sectors {
+/* Sector Breakdown + C3-EX-2 "Why This Run Scaled" 4-KPI Causal Diagnosis Strip */
+.etd-stage:has(.etd-stage-body.is-sectors) {
+  height: 286px;
+}
+.etd-sector-wrap {
   position: absolute;
-  inset: 12px 16px 12px;
+  inset: 8px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+}
+.etd-why-strip {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.etd-why-kpi {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--etd-panel);
+  border: 1px solid var(--etd-line);
+  border-left: 3px solid var(--etd-gold);
+}
+.etd-why-kpi.tone-terra {
+  border-left-color: var(--etd-terra);
+  background: color-mix(in srgb, var(--etd-terra) 9%, var(--etd-panel));
+}
+.etd-why-kpi.tone-coral {
+  border-left-color: var(--etd-coral);
+  background: color-mix(in srgb, var(--etd-coral) 10%, var(--etd-panel));
+}
+.etd-why-kpi.tone-muted {
+  border-left-color: var(--etd-muted);
+}
+.etd-why-lbl {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--etd-muted);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etd-why-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.etd-why-row b {
+  font-size: 12.5px;
+  font-weight: 780;
+  color: var(--etd-ink-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etd-why-kpi.tone-terra .etd-why-row b { color: var(--etd-terra); }
+.etd-why-kpi.tone-coral .etd-why-row b { color: var(--etd-coral); }
+.etd-why-row small {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--etd-muted);
+  white-space: nowrap;
+  flex: none;
+}
+.etd-sectors {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 12px;
 }
 .etd-sector-panel {
   min-width: 0;
-  padding: 9px 13px;
-  border-radius: 14px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 7px 12px;
+  border-radius: 13px;
   background: var(--etd-panel);
   border: 1px solid var(--etd-line);
   overflow: hidden;
 }
 .etd-sector-panel h5 {
+  flex: none;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 5px;
+  font-size: 11.5px;
   font-weight: 760;
   color: var(--etd-ink-strong);
 }
 .etd-sector-panel h5 small { font-size: 10px; font-weight: 650; color: var(--etd-muted); }
 .etd-sector-panel ul {
+  flex: 1;
+  min-height: 0;
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2.5px;
+  overflow-y: auto;
 }
 .etd-sector-panel li {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr) 54px;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.2;
 }
 .etd-sector-panel li b { text-align: right; font-weight: 750; color: var(--etd-ink-strong); }
@@ -1810,6 +1892,21 @@
 [data-theme="light"] .eridu-timeline-dock .etd-rival-swap,
 .eridu-timeline-dock[data-theme="light"] .etd-rival-swap {
   color: #ffffff !important;
+}
+[data-theme="light"] .eridu-timeline-dock .etd-why-kpi,
+.eridu-timeline-dock[data-theme="light"] .etd-why-kpi {
+  background: rgba(255, 253, 249, 0.82);
+  border-color: rgba(68, 48, 28, 0.16);
+}
+[data-theme="light"] .eridu-timeline-dock .etd-why-kpi.tone-terra,
+.eridu-timeline-dock[data-theme="light"] .etd-why-kpi.tone-terra {
+  background: rgba(180, 70, 32, 0.08);
+  border-left-color: #b44620;
+}
+[data-theme="light"] .eridu-timeline-dock .etd-why-kpi.tone-coral,
+.eridu-timeline-dock[data-theme="light"] .etd-why-kpi.tone-coral {
+  background: rgba(180, 35, 24, 0.08);
+  border-left-color: #b42318;
 }
 
 @media (max-width: 1340px) {

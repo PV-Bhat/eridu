@@ -946,7 +946,7 @@ export function NetworkCanvas({
   }, [frame, mode, msgScope, cartFilter, tradeScheme, identities]);
 
   const W = 1280;
-  const H = 480;
+  const H = 504;
   const activeLayout: NetworkLayout = mode === "policies" ? "circle" : layout;
 
   // Node positions + per-layout geometry metadata
@@ -999,8 +999,10 @@ export function NetworkCanvas({
     if (activeLayout === "circle") {
       const cx = W * 0.5;
       const cy = H * 0.5;
-      const rx = 434;
-      const ry = 178;
+      // C4-NP-1: Guaranteed >= 35px vertical buffer above/below 12 & 6 o'clock plates + 184px left/right plate wings
+      // and flared 11/1/5/7 o'clock shoulders (`|cosT| > 0.28`) so ZERO nameplates clip or crowd across live view & Export SVG!
+      const rx = 420;
+      const ry = 166;
       const r = total > 24 ? 14 : total > 14 ? 16 : 20;
       return {
         nodes: rawList.map<GraphNode>((n, i) => {
@@ -1008,7 +1010,7 @@ export function NetworkCanvas({
           const cosT = Math.cos(theta);
           const sinT = Math.sin(theta);
           const plate: PlateSide =
-            cosT > 0.52 ? "right" : cosT < -0.52 ? "left" : sinT < 0 ? "above" : "below";
+            cosT > 0.28 ? "right" : cosT < -0.28 ? "left" : sinT < 0 ? "above" : "below";
           return { ...n, x: cx + cosT * rx, y: cy + sinT * ry, plate };
         }),
         nodeR: r,
@@ -1661,6 +1663,7 @@ export function NetworkCanvas({
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="xMidYMid meet"
           class="eridu-net-svg"
           role="img"
           aria-label={`${mode} interaction network for Day ${frame.day}; line thickness shows volume`}
@@ -1811,9 +1814,9 @@ export function NetworkCanvas({
               if (n.plate === "above") py = -(outer + gap + ph);
               else if (n.plate === "left") { px = -(outer + gap + pw); py = -ph / 2; }
               else if (n.plate === "right") { px = outer + gap; py = -ph / 2; }
-              // Keep focused/expanded pills strictly inside the SVG viewport
-              px = clamp(px, 6 - n.x, W - 6 - pw - n.x);
-              py = clamp(py, 4 - n.y, H - 4 - ph - n.y);
+              // Keep all node nameplates strictly inside `[8, W-8] × [8, H-8]` across both live canvas and Export SVG
+              px = clamp(px, 8 - n.x, W - 8 - pw - n.x);
+              py = clamp(py, 8 - n.y, H - 8 - ph - n.y);
               const textX = px + (volStr || showCanon ? 10 : pw / 2);
               const anchor = volStr || showCanon ? "start" : "middle";
               const showRole = (mode === "trade" || mode === "policies") && n.roleBadge && n.roleBadge !== "none";

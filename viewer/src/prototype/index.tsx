@@ -89,6 +89,7 @@ import { BlueprintStudioModal } from "./blueprint-studio";
 import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, type StrategicGapStory } from "./run-funnel";
 import {
   BottomTimelineDeck,
+  formatGapRatio,
   resolveDeckContinuation,
   RIVAL_ALL_LABS_ID,
   selectTopDistinctLabRivals,
@@ -97,7 +98,7 @@ import {
   type ShowcaseCameraPreset,
 } from "./timeline-deck";
 import { StoryWalkthroughCard, STORY_BEAT_IDS, type StoryWalkthroughContext } from "./story-walkthrough";
-import { composeStudioCardPng, formatShareSummary, type StudioCardMeta } from "./studio-card";
+import { composeStudioCardPng, formatShareSummary, type StudioCardMeta, type StudioCardRivalGap } from "./studio-card";
 import {
   mountObservatoryScene,
   type MountedObservatoryScene,
@@ -9920,6 +9921,7 @@ export function PrototypeApp() {
     return null;
   });
   const pendingUrlRivalRef = useRef<string | null>(initMetaRef.current?.rivalParam ?? null);
+  const rivalOptionsRef = useRef<RivalComparisonRun[]>([]);
   const [rivalAct1BySource, setRivalAct1BySource] = useState<Record<string, readonly { day: number; score: number }[]>>({});
   const [rivalLoading, setRivalLoading] = useState(false);
   const [storyActive, setStoryActive] = useState(false);
@@ -10727,6 +10729,56 @@ export function PrototypeApp() {
       ? `${(act2Pt.score / d100).toFixed(act2Pt.score / d100 >= 10 ? 1 : 2)}×`
       : null;
     const viewLabel = INFO_VIEWS.find((v) => v.id === stateRef.current.view)?.label ?? "City";
+
+    // C4-EX-3: Live cross-lab strategic-gap comparison pills + wealth trajectory sparkline
+    const activeScoreNum = isAct2 ? (act2Pt?.score ?? Number.NaN) : (curFrame?.score ?? Number.NaN);
+    const curRivalOptions = rivalOptionsRef.current;
+    const activeRivals =
+      selectedRivalId === RIVAL_ALL_LABS_ID
+        ? selectTopDistinctLabRivals(curRivalOptions, 3, isAct2)
+        : selectedRivalId
+          ? curRivalOptions.filter((r) => r.sourceId === selectedRivalId)
+          : [];
+    const rivalGaps: StudioCardRivalGap[] = [];
+    for (const r of activeRivals) {
+      const rLastDay = r.act2Series?.lastDay ?? r.afterlifeLastDay ?? null;
+      if (isAct2 && r.stallVerified && rLastDay != null && activeDay > rLastDay) {
+        rivalGaps.push({ label: r.shortLabel, gapText: `Stalled D${rLastDay}`, color: r.color });
+        continue;
+      }
+      const rVal = isAct2
+        ? (r.act2Series?.points.find((p) => p.day === activeDay)?.score ?? null)
+        : (r.act1Points?.find((p) => p.day === activeDay)?.score ?? null);
+      if (rVal != null && Number.isFinite(rVal) && rVal > 0 && Number.isFinite(activeScoreNum) && activeScoreNum > 0) {
+        rivalGaps.push({ label: r.shortLabel, gapText: formatGapRatio(activeScoreNum / rVal), color: r.color });
+      }
+    }
+
+    const rawSeries: Array<{ day: number; score: number }> =
+      isAct2 && act2Valid && curFrame!.afterlife!.points.length >= 2
+        ? curFrame!.afterlife!.points.map((p) => ({ day: p.day, score: p.score }))
+        : timeline.map((p) => ({ day: p.day, score: p.score }));
+    const sparkline: number[] = [];
+    let sparklineActiveIdx: number | undefined;
+    if (rawSeries.length >= 2) {
+      const step = Math.max(1, Math.floor(rawSeries.length / 44));
+      let bestDist = Infinity;
+      for (let i = 0; i < rawSeries.length; i += step) {
+        const pt = rawSeries[i]!;
+        if (!Number.isFinite(pt.score)) continue;
+        const idx = sparkline.length;
+        sparkline.push(pt.score);
+        const dist = Math.abs(pt.day - activeDay);
+        if (dist < bestDist) { bestDist = dist; sparklineActiveIdx = idx; }
+      }
+      const tail = rawSeries[rawSeries.length - 1]!;
+      if (Number.isFinite(tail.score) && (rawSeries.length - 1) % step !== 0) {
+        const idx = sparkline.length;
+        sparkline.push(tail.score);
+        if (Math.abs(tail.day - activeDay) < bestDist) sparklineActiveIdx = idx;
+      }
+    }
+
     return {
       modelName,
       labName,
@@ -10741,10 +10793,12 @@ export function PrototypeApp() {
       llmCallsText: isAct2 ? (act2Valid ? "0 LLM Calls" : "Autonomous Machine") : "LLM Swarm",
       viewLabel,
       splitCompare: stateRef.current.splitCompare,
+      ...(rivalGaps.length > 0 ? { rivalGaps } : {}),
+      ...(sparkline.length >= 2 ? { sparkline, sparklineActiveIdx } : {}),
       permalink: currentCanonicalUrl,
       emblemUrl: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     };
-  }, [currentCanonicalUrl]);
+  }, [currentCanonicalUrl, selectedRivalId, timeline]);
 
   const copyShareSummary = useCallback(() => {
     try {
@@ -11583,6 +11637,7 @@ export function PrototypeApp() {
       };
     });
   }, [runs, state.sourceId, activeRunEnriched?.agents, activeRunEnriched?.labId, frame?.agentCount, frame?.labId, effectiveLoadedSeriesMap, rivalAct1BySource]);
+  rivalOptionsRef.current = rivalOptions;
 
   useEffect(() => {
     if (!selectedRivalId) {

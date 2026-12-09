@@ -506,54 +506,180 @@ export function buildBoxySilhouetteGeometry(
   const pushHipRoof = (
     x0: number, x1: number, y0: number, y1: number, z0: number, z1: number,
     r: number, g: number, b: number,
+    ridgeAxis?: "x" | "z",
   ) => {
-    const cx = (x0 + x1) * 0.5;
-    const cz = (z0 + z1) * 0.5;
-    const rx = (x1 - x0) * 0.24;
-    const rz = (z1 - z0) * 0.24;
+    const rcx = (x0 + x1) * 0.5;
+    const rcz = (z0 + z1) * 0.5;
+    const rx = (x1 - x0) * 0.28;
+    const rz = (z1 - z0) * 0.28;
+    const alongX = ridgeAxis ? ridgeAxis === "x" : x1 - x0 >= z1 - z0;
     // Flat-topped hipped Mediterranean roof ridge matching true silhouette profile without spikiness
-    if (x1 - x0 >= z1 - z0) {
-      const p0x = cx - rx, p1x = cx + rx;
-      pushQuad(x0, y0, z1, x1, y0, z1, p1x, y1, cz, p0x, y1, cz, r, g, b);
-      pushQuad(x1, y0, z0, x0, y0, z0, p0x, y1, cz, p1x, y1, cz, r * 0.94, g * 0.94, b * 0.94);
-      pushTri(x1, y0, z1, x1, y0, z0, p1x, y1, cz, r * 0.97, g * 0.97, b * 0.97);
-      pushTri(x0, y0, z0, x0, y0, z1, p0x, y1, cz, r * 0.91, g * 0.91, b * 0.91);
+    if (alongX) {
+      const p0x = rcx - rx, p1x = rcx + rx;
+      pushQuad(x0, y0, z1, x1, y0, z1, p1x, y1, rcz, p0x, y1, rcz, r, g, b);
+      pushQuad(x1, y0, z0, x0, y0, z0, p0x, y1, rcz, p1x, y1, rcz, r * 0.94, g * 0.94, b * 0.94);
+      pushTri(x1, y0, z1, x1, y0, z0, p1x, y1, rcz, r * 0.97, g * 0.97, b * 0.97);
+      pushTri(x0, y0, z0, x0, y0, z1, p0x, y1, rcz, r * 0.91, g * 0.91, b * 0.91);
     } else {
-      const p0z = cz - rz, p1z = cz + rz;
-      pushQuad(x1, y0, z1, x1, y0, z0, cx, y1, p0z, cx, y1, p1z, r, g, b);
-      pushQuad(x0, y0, z0, x0, y0, z1, cx, y1, p1z, cx, y1, p0z, r * 0.94, g * 0.94, b * 0.94);
-      pushTri(x0, y0, z1, x1, y0, z1, cx, y1, p1z, r * 0.97, g * 0.97, b * 0.97);
-      pushTri(x1, y0, z0, x0, y0, z0, cx, y1, p0z, r * 0.91, g * 0.91, b * 0.91);
+      const p0z = rcz - rz, p1z = rcz + rz;
+      pushQuad(x1, y0, z1, x1, y0, z0, rcx, y1, p0z, rcx, y1, p1z, r, g, b);
+      pushQuad(x0, y0, z0, x0, y0, z1, rcx, y1, p1z, rcx, y1, p0z, r * 0.94, g * 0.94, b * 0.94);
+      pushTri(x0, y0, z1, x1, y0, z1, rcx, y1, p1z, r * 0.97, g * 0.97, b * 0.97);
+      pushTri(x1, y0, z0, x0, y0, z0, rcx, y1, p0z, r * 0.91, g * 0.91, b * 0.91);
     }
   };
+
+  // Watertight outward-facing horizontal wall band helper (zero coplanar Z-fighting at any altitude)
+  const pushWallBand = (
+    face: "+z" | "-z" | "+x" | "-x",
+    a0: number, a1: number, yb: number, yt: number, plane: number,
+    r: number, g: number, b: number,
+  ) => {
+    if (face === "+z") {
+      pushQuad(a0, yb, plane, a1, yb, plane, a1, yt, plane, a0, yt, plane, r, g, b);
+    } else if (face === "-z") {
+      pushQuad(a1, yb, plane, a0, yb, plane, a0, yt, plane, a1, yt, plane, r * 0.94, g * 0.94, b * 0.94);
+    } else if (face === "+x") {
+      pushQuad(plane, yb, a1, plane, yb, a0, plane, yt, a0, plane, yt, a1, r * 0.97, g * 0.97, b * 0.97);
+    } else {
+      pushQuad(plane, yb, a0, plane, yb, a1, plane, yt, a1, plane, yt, a0, r * 0.91, g * 0.91, b * 0.91);
+    }
+  };
+
+  // Articulated watertight Mediterranean townhouse wing: sunlit plaster piers framing recessed dark
+  // ground-arcade shopfronts & upper shuttered window courses on exterior street faces, plus clean
+  // AO-shaded inner courtyard faces (zero Z-fighting, strictly watertight closed hull).
+  const pushArticulatedWing = (
+    x0: number, x1: number, y0: number, y1: number, z0: number, z1: number,
+    r: number, g: number, b: number,
+    extFaces: readonly ("+z" | "-z" | "+x" | "-x")[],
+    twinBays: boolean,
+    twoWindowCourses: boolean,
+  ) => {
+    const wh = Math.max(0.4, y1 - y0);
+    // Top roof-seat cap
+    pushQuad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, Math.min(1, r * 1.04), Math.min(1, g * 1.04), Math.min(1, b * 1.04));
+
+    const emitPiercedBand = (
+      face: "+z" | "-z" | "+x" | "-x",
+      a0: number, a1: number, yb: number, yt: number, plane: number,
+      pierR: number, pierG: number, pierB: number,
+      darkR: number, darkG: number, darkB: number,
+    ) => {
+      const span = a1 - a0;
+      if (twinBays) {
+        const p1 = a0 + span * 0.14;
+        const p2 = a0 + span * 0.43;
+        const p3 = a0 + span * 0.57;
+        const p4 = a0 + span * 0.86;
+        pushWallBand(face, a0, p1, yb, yt, plane, pierR, pierG, pierB);
+        pushWallBand(face, p1, p2, yb, yt, plane, darkR, darkG, darkB);
+        pushWallBand(face, p2, p3, yb, yt, plane, pierR, pierG, pierB);
+        pushWallBand(face, p3, p4, yb, yt, plane, darkR, darkG, darkB);
+        pushWallBand(face, p4, a1, yb, yt, plane, pierR, pierG, pierB);
+      } else {
+        const p1 = a0 + span * 0.15;
+        const p2 = a0 + span * 0.85;
+        pushWallBand(face, a0, p1, yb, yt, plane, pierR, pierG, pierB);
+        pushWallBand(face, p1, p2, yb, yt, plane, darkR, darkG, darkB);
+        pushWallBand(face, p2, a1, yb, yt, plane, pierR, pierG, pierB);
+      }
+    };
+
+    const allFaces: readonly ("+z" | "-z" | "+x" | "-x")[] = ["+z", "-z", "+x", "-x"];
+    const baseStoneR = r * 0.80, baseStoneG = g * 0.78, baseStoneB = b * 0.73;
+    // Linear-space dark Mediterranean window/arcade shade matching PALETTE.windowDark (0x2c2926 ≈ 0.025 linear)
+    const arcadeR = r * 0.085, arcadeG = g * 0.074, arcadeB = b * 0.064;
+    const winR = r * 0.068, winG = g * 0.063, winB = b * 0.058;
+    const cornR = Math.min(1, r * 1.04), cornG = Math.min(1, g * 1.03), cornB = Math.min(1, b * 1.01);
+
+    for (const face of allFaces) {
+      const a0 = face === "+z" || face === "-z" ? x0 : z0;
+      const a1 = face === "+z" || face === "-z" ? x1 : z1;
+      const plane = face === "+z" ? z1 : face === "-z" ? z0 : face === "+x" ? x1 : x0;
+      if (!extFaces.includes(face)) {
+        // Inner courtyard / party-wall face: single clean AO-shaded plaster quad
+        pushWallBand(face, a0, a1, y0, y1, plane, r * 0.86, g * 0.85, b * 0.83);
+        continue;
+      }
+      if (twoWindowCourses) {
+        // Tall 4–5 story Mediterranean/Imperial elevation (ground arcade + 2 recessed window stories + cornice)
+        const yb1 = y0 + wh * 0.22;
+        const yb2 = y0 + wh * 0.42;
+        const yb3 = y0 + wh * 0.56;
+        const yb4 = y0 + wh * 0.72;
+        const yb5 = y0 + wh * 0.85;
+        emitPiercedBand(face, a0, a1, y0, yb1, plane, baseStoneR, baseStoneG, baseStoneB, arcadeR, arcadeG, arcadeB);
+        pushWallBand(face, a0, a1, yb1, yb2, plane, r, g, b);
+        emitPiercedBand(face, a0, a1, yb2, yb3, plane, r, g, b, winR, winG, winB);
+        pushWallBand(face, a0, a1, yb3, yb4, plane, Math.min(1, r * 1.02), Math.min(1, g * 1.01), b);
+        emitPiercedBand(face, a0, a1, yb4, yb5, plane, cornR, cornG, cornB, winR, winG, winB);
+        pushWallBand(face, a0, a1, yb5, y1, plane, cornR, cornG, cornB);
+      } else {
+        // Classic 2–3 story Mediterranean townhouse elevation (ground arcade + main plaster + shuttered window row + eaves)
+        const yb1 = y0 + wh * 0.25;
+        const yb2 = y0 + wh * 0.51;
+        const yb3 = y0 + wh * 0.73;
+        emitPiercedBand(face, a0, a1, y0, yb1, plane, baseStoneR, baseStoneG, baseStoneB, arcadeR, arcadeG, arcadeB);
+        pushWallBand(face, a0, a1, yb1, yb2, plane, r, g, b);
+        emitPiercedBand(face, a0, a1, yb2, yb3, plane, r, g, b, winR, winG, winB);
+        pushWallBand(face, a0, a1, yb3, y1, plane, cornR, cornG, cornB);
+      }
+    }
+  };
+
+  // Shared organic staggered height ratios & alternating ridge axes between `building_body` and `building_roof`
+  const QUARTER_HEIGHT_SCALES = [1.0, 0.86, 0.93, 0.78] as const;
+  const ROW_HEIGHT_SCALES = [1.0, 0.89] as const;
 
   const cx = (minX + maxX) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
 
   if (kind === "building_roof") {
-    // Sit roof eaves cleanly at `eaveY` with a crisp 0.06u Mediterranean eave overhang (NEVER 4m-tall tents!)
+    // Sit roof eaves cleanly at `eaveY` with proud Mediterranean eaves (NEVER 4m-tall tents!)
     const eaveY = computeSilhouetteEaveY(minY, maxY);
     const rPeak = Math.max(maxY, eaveY + 0.55);
-    const overX = Math.min(0.14, w * 0.02);
-    const overZ = Math.min(0.14, d * 0.02);
+    const rise = Math.max(0.58, rPeak - eaveY);
+    const overX = Math.min(0.22, w * 0.026);
+    const overZ = Math.min(0.22, d * 0.026);
     if (w > 6.2 && d > 6.2) {
-      // Multi-house courtyard block (e.g. urbanQuarterBlock / imperialQuarterBlock): 2×2 crisp pitched roofs (24 tris!)
-      const gapX = w * 0.04;
-      const gapZ = d * 0.04;
-      pushHipRoof(minX - overX, cx - gapX, eaveY, rPeak, minZ - overZ, cz - gapZ, roofR, roofG, roofB);
-      pushHipRoof(cx + gapX, maxX + overX, eaveY, eaveY + (rPeak - eaveY) * 0.94, minZ - overZ, cz - gapZ, roofR, roofG, roofB);
-      pushHipRoof(minX - overX, cx - gapX, eaveY, eaveY + (rPeak - eaveY) * 0.90, cz + gapZ, maxZ + overZ, roofR, roofG, roofB);
-      pushHipRoof(cx + gapX, maxX + overX, eaveY, rPeak, cz + gapZ, maxZ + overZ, roofR, roofG, roofB);
+      // C4-AW-1: Multi-house courtyard quarter (urbanQuarterBlock / imperialQuarterBlock):
+      // 4 staggered Mediterranean roofs with alternating X/Z ridges, proud eaves & subtle tile shade variety (24 tris!)
+      const gapX = w * 0.032;
+      const gapZ = d * 0.032;
+      const quarterRoofs: readonly [number, number, number, number, "x" | "z", number][] = [
+        [minX - overX, cx - gapX, minZ - overZ, cz - gapZ, "x", 1.00], // NW (tallest)
+        [cx + gapX, maxX + overX, minZ - overZ, cz - gapZ, "z", 0.95], // NE
+        [minX - overX, cx - gapX, cz + gapZ, maxZ + overZ, "z", 1.03], // SW
+        [cx + gapX, maxX + overX, cz + gapZ, maxZ + overZ, "x", 0.97], // SE
+      ];
+      for (let i = 0; i < 4; i++) {
+        const [rx0, rx1, rz0, rz1, axis, shade] = quarterRoofs[i]!;
+        const s = QUARTER_HEIGHT_SCALES[i]!;
+        const wy0 = Math.max(0.73, eaveY * s);
+        const wy1 = Math.min(rPeak, wy0 + rise * (0.88 + 0.12 * s));
+        pushHipRoof(
+          rx0, rx1, wy0, wy1, rz0, rz1,
+          Math.min(1, roofR * shade),
+          Math.min(1, roofG * shade),
+          Math.min(1, roofB * shade),
+          axis,
+        );
+      }
     } else if (w > 5.8 && w > d * 1.45) {
-      // Elongated row-house block along X: 2 crisp side-by-side hipped roofs (12 tris!)
-      const gapX = w * 0.02;
-      pushHipRoof(minX - overX, cx - gapX, eaveY, rPeak, minZ - overZ, maxZ + overZ, roofR, roofG, roofB);
-      pushHipRoof(cx + gapX, maxX + overX, eaveY, eaveY + (rPeak - eaveY) * 0.93, minZ - overZ, maxZ + overZ, roofR, roofG, roofB);
+      // Elongated row-house block along X: 2 staggered side-by-side hipped roofs (12 tris!)
+      const gapX = w * 0.018;
+      const wy0A = Math.max(0.73, eaveY * ROW_HEIGHT_SCALES[0]);
+      const wy0B = Math.max(0.73, eaveY * ROW_HEIGHT_SCALES[1]);
+      pushHipRoof(minX - overX, cx - gapX, wy0A, Math.min(rPeak, wy0A + rise), minZ - overZ, maxZ + overZ, roofR, roofG, roofB, "x");
+      pushHipRoof(cx + gapX, maxX + overX, wy0B, Math.min(rPeak, wy0B + rise * 0.93), minZ - overZ, maxZ + overZ, roofR * 0.96, roofG * 0.96, roofB * 0.96, "x");
     } else if (d > 5.8 && d > w * 1.45) {
-      // Elongated row-house block along Z: 2 crisp side-by-side hipped roofs (12 tris!)
-      const gapZ = d * 0.02;
-      pushHipRoof(minX - overX, maxX + overX, eaveY, rPeak, minZ - overZ, cz - gapZ, roofR, roofG, roofB);
-      pushHipRoof(minX - overX, maxX + overX, eaveY, eaveY + (rPeak - eaveY) * 0.93, cz + gapZ, maxZ + overZ, roofR, roofG, roofB);
+      // Elongated row-house block along Z: 2 staggered side-by-side hipped roofs (12 tris!)
+      const gapZ = d * 0.018;
+      const wy0A = Math.max(0.73, eaveY * ROW_HEIGHT_SCALES[0]);
+      const wy0B = Math.max(0.73, eaveY * ROW_HEIGHT_SCALES[1]);
+      pushHipRoof(minX - overX, maxX + overX, wy0A, Math.min(rPeak, wy0A + rise), minZ - overZ, cz - gapZ, roofR, roofG, roofB, "z");
+      pushHipRoof(minX - overX, maxX + overX, wy0B, Math.min(rPeak, wy0B + rise * 0.93), cz + gapZ, maxZ + overZ, roofR * 0.96, roofG * 0.96, roofB * 0.96, "z");
     } else if (h < 0.25) {
       pushSolidBox(minX - overX, maxX + overX, eaveY, Math.max(maxY, eaveY + 0.26), minZ - overZ, maxZ + overZ, roofR, roofG, roofB);
     } else {
@@ -599,21 +725,76 @@ export function buildBoxySilhouetteGeometry(
     const insetZ = d * 0.04;
     const yBase = Math.max(0, minY);
     // CRITICAL: Match exact shared `eaveY` so walls meet roof eaves cleanly and NEVER swallow the colored `building_roof`!
+    const refEaveY =
+      roofBounds && Number.isFinite(roofBounds.minY) && Number.isFinite(roofBounds.maxY)
+        ? computeSilhouetteEaveY(roofBounds.minY, roofBounds.maxY)
+        : maxY;
     const yTop =
       roofBounds && Number.isFinite(roofBounds.minY) && Number.isFinite(roofBounds.maxY)
-        ? Math.min(maxY, Math.max(yBase + 0.85, computeSilhouetteEaveY(roofBounds.minY, roofBounds.maxY) + 0.03))
+        ? Math.min(maxY, Math.max(yBase + 0.85, refEaveY + 0.03))
         : maxY;
     const bodyH = yTop - yBase;
     if (w > 6.2 && d > 6.2) {
-      // Multi-house courtyard block: low sandstone plinth + 4 sunlit plaster house wings (NEVER a monolithic cardboard cube!)
+      // C4-AW-1: Multi-house courtyard quarter — dressed stone plinth + emerald courtyard center +
+      // 4 staggered Mediterranean townhouse wings with sunlit warm plaster variety & recessed story/arcade bays!
       const plinthTop = Math.min(yTop, yBase + 0.28);
-      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.88, facadeG * 0.86, facadeB * 0.82);
+      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.86, facadeG * 0.84, facadeB * 0.79);
       const gapX = w * 0.06;
       const gapZ = d * 0.06;
-      pushSolidBox(minX + insetX, cx - gapX, plinthTop, yTop, minZ + insetZ, cz - gapZ, facadeR, facadeG, facadeB);
-      pushSolidBox(cx + gapX, maxX - insetX, plinthTop, yTop, minZ + insetZ, cz - gapZ, facadeR * 0.98, facadeG * 0.98, facadeB * 0.97);
-      pushSolidBox(minX + insetX, cx - gapX, plinthTop, yTop, cz + gapZ, maxZ - insetZ, facadeR * 0.97, facadeG * 0.97, facadeB * 0.96);
-      pushSolidBox(cx + gapX, maxX - insetX, plinthTop, yTop, cz + gapZ, maxZ - insetZ, facadeR, facadeG, facadeB);
+      // Subtle courtyard foliage patch nestled in the center alley intersection (2 tris)
+      pushQuad(
+        cx - gapX * 0.92, plinthTop + 0.015, cz + gapZ * 0.92,
+        cx + gapX * 0.92, plinthTop + 0.015, cz + gapZ * 0.92,
+        cx + gapX * 0.92, plinthTop + 0.015, cz - gapZ * 0.92,
+        cx - gapX * 0.92, plinthTop + 0.015, cz - gapZ * 0.92,
+        0.31, 0.47, 0.23,
+      );
+
+      // Adaptive triangle guard guarantees >= 75% reduction (<= 25% of src tris) on every registry asset
+      const useTwinBays = triCount >= 960;
+      const allowTwoStories = triCount >= 1400;
+      const quarterSpecs: readonly [number, number, number, number, readonly ("+z" | "-z" | "+x" | "-x")[], readonly [number, number, number]][] = [
+        [minX + insetX, cx - gapX, minZ + insetZ, cz - gapZ, ["-x", "-z"], [1.02, 1.01, 0.99]], // NW: sunlit cream travertine
+        [cx + gapX, maxX - insetX, minZ + insetZ, cz - gapZ, ["+x", "-z"], [0.99, 0.94, 0.85]], // NE: warm honey sandstone
+        [minX + insetX, cx - gapX, cz + gapZ, maxZ - insetZ, ["-x", "+z"], [1.03, 0.92, 0.84]], // SW: Venetian terracotta-blush
+        [cx + gapX, maxX - insetX, cz + gapZ, maxZ - insetZ, ["+x", "+z"], [0.96, 0.95, 0.90]], // SE: pale ochre limestone
+      ];
+      for (let i = 0; i < 4; i++) {
+        const [wx0, wx1, wz0, wz1, ext, [tr, tg, tb]] = quarterSpecs[i]!;
+        const s = QUARTER_HEIGHT_SCALES[i]!;
+        const wingEaveY = Math.min(yTop, Math.max(plinthTop + 0.45, refEaveY * s));
+        const wingTop = Math.min(yTop, wingEaveY + 0.03);
+        const wingH = wingTop - plinthTop;
+        pushArticulatedWing(
+          wx0, wx1, plinthTop, wingTop, wz0, wz1,
+          Math.min(1, facadeR * tr),
+          Math.min(1, facadeG * tg),
+          Math.min(1, facadeB * tb),
+          ext,
+          useTwinBays,
+          allowTwoStories && wingH >= 3.45,
+        );
+      }
+    } else if (w > 5.8 && w > d * 1.45 && triCount >= 640) {
+      // Elongated row-house block along X: 2 staggered articulated townhouses with street arcades & windows
+      const plinthTop = Math.min(yTop, yBase + 0.24);
+      pushSolidBox(minX + w * 0.015, maxX - w * 0.015, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.86, facadeG * 0.84, facadeB * 0.79);
+      const gapX = w * 0.015;
+      const topA = Math.min(yTop, Math.max(plinthTop + 0.45, refEaveY * ROW_HEIGHT_SCALES[0]) + 0.03);
+      const topB = Math.min(yTop, Math.max(plinthTop + 0.45, refEaveY * ROW_HEIGHT_SCALES[1]) + 0.03);
+      const tallRow = triCount >= 1200 && topA - plinthTop >= 3.45;
+      pushArticulatedWing(minX + insetX, cx - gapX, plinthTop, topA, minZ + insetZ, maxZ - insetZ, Math.min(1, facadeR * 1.01), facadeG, facadeB * 0.98, ["+z", "-z"], true, tallRow);
+      pushArticulatedWing(cx + gapX, maxX - insetX, plinthTop, topB, minZ + insetZ, maxZ - insetZ, facadeR * 0.98, facadeG * 0.93, facadeB * 0.85, ["+z", "-z"], true, tallRow && topB - plinthTop >= 3.45);
+    } else if (d > 5.8 && d > w * 1.45 && triCount >= 640) {
+      // Elongated row-house block along Z: 2 staggered articulated townhouses with street arcades & windows
+      const plinthTop = Math.min(yTop, yBase + 0.24);
+      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.015, maxZ - d * 0.015, facadeR * 0.86, facadeG * 0.84, facadeB * 0.79);
+      const gapZ = d * 0.015;
+      const topA = Math.min(yTop, Math.max(plinthTop + 0.45, refEaveY * ROW_HEIGHT_SCALES[0]) + 0.03);
+      const topB = Math.min(yTop, Math.max(plinthTop + 0.45, refEaveY * ROW_HEIGHT_SCALES[1]) + 0.03);
+      const tallRow = triCount >= 1200 && topA - plinthTop >= 3.45;
+      pushArticulatedWing(minX + insetX, maxX - insetX, plinthTop, topA, minZ + insetZ, cz - gapZ, Math.min(1, facadeR * 1.01), facadeG, facadeB * 0.98, ["+x", "-x"], true, tallRow);
+      pushArticulatedWing(minX + insetX, maxX - insetX, plinthTop, topB, cz + gapZ, maxZ - insetZ, facadeR * 0.98, facadeG * 0.93, facadeB * 0.85, ["+x", "-x"], true, tallRow && topB - plinthTop >= 3.45);
     } else if (bodyH > 3.2 && !roofBounds) {
       const splitY = yBase + bodyH * 0.68;
       pushSolidBox(minX + insetX, maxX - insetX, yBase, splitY, minZ + insetZ, maxZ - insetZ, facadeR, facadeG, facadeB);

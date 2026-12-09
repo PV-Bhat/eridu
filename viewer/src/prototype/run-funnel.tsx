@@ -1038,8 +1038,10 @@ export interface StrategicGapStory {
 }
 
 /**
- * Derive up to 4 curated "Strategic Gap Stories" strictly from live validated playable runs (C3-EX-3).
- * Never fabricates metrics; omits any story whose backing run is absent, corpus-only, or invalid.
+ * Derive up to 4 curated "Strategic Gap Stories" strictly from live validated playable runs (C3-EX-3 / C4-EX-1).
+ * Prioritizes swarm-scale runs (N >= 10 for Act II peak/stall, N >= 3 for cooperative prompt scaling) across
+ * distinct frontier labs (OpenAI, Google, Anthropic, Thinking Machines) so all 4 labs shine with zero factual
+ * solo-vs-cooperative contradictions.
  */
 export function deriveStrategicGapStories(
   rows: readonly { run: EnrichedRunOption; disp: FunnelRunDisplay; tag: string }[],
@@ -1056,36 +1058,40 @@ export function deriveStrategicGapStories(
 
   const stories: StrategicGapStory[] = [];
   const usedIds = new Set<string>();
+  const usedLabs = new Set<string>();
 
-  // 1. Zero-LLM Machine Peak: highest validated non-stalled Act II multiplier (D100 -> D350+)
-  const act2PeakCandidates = playable
-    .filter(
-      ({ run, disp }) =>
-        disp.hasContinuation &&
-        disp.isValid &&
-        !disp.loadFailed &&
-        disp.score != null &&
-        disp.score > 0 &&
-        !run.afterlifeStalled &&
-        !run.afterlifeStallVerified &&
-        (disp.lastDay ?? 0) >= 350,
-    )
-    .sort((a, b) => {
-      const ma = (a.disp.score ?? 0) / Math.max(1, a.run.finalScore);
-      const mb = (b.disp.score ?? 0) / Math.max(1, b.run.finalScore);
-      return mb - ma || (b.disp.score ?? 0) - (a.disp.score ?? 0);
-    });
-  const peak = act2PeakCandidates[0];
+  // 1. Zero-LLM Machine Peak: flagship swarm-scale (N >= 10 preferred) complete non-stalled Act II leader by final Act II score
+  const act2Complete = playable.filter(
+    ({ run, disp }) =>
+      disp.hasContinuation &&
+      disp.isValid &&
+      !disp.loadFailed &&
+      disp.score != null &&
+      disp.score > 0 &&
+      !run.afterlifeStalled &&
+      !run.afterlifeStallVerified &&
+      (disp.lastDay ?? 0) >= 350,
+  );
+  const act2Swarm = act2Complete.filter(({ run }) => (run.agents ?? 0) >= 10);
+  const peakPool = (act2Swarm.length ? act2Swarm : act2Complete).sort((a, b) => {
+    const scoreDiff = (b.disp.score ?? 0) - (a.disp.score ?? 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const ma = (a.disp.score ?? 0) / Math.max(1, a.run.finalScore);
+    const mb = (b.disp.score ?? 0) / Math.max(1, b.run.finalScore);
+    return mb - ma;
+  });
+  const peak = peakPool[0];
   if (peak && peak.disp.score != null) {
     const mult = peak.run.finalScore > 0 ? peak.disp.score / peak.run.finalScore : 0;
     const multTxt = mult >= 100 ? `${Math.round(mult)}×` : `${mult.toFixed(1)}×`;
     const lastDay = peak.disp.lastDay ?? 400;
     usedIds.add(peak.run.id);
+    usedLabs.add(peak.run.labId);
     stories.push({
       id: "zero-llm-machine",
       eyebrow: "0-LLM Machine Peak",
-      title: `${peak.run.modelShort} Autonomous Peak`,
-      metric: `${multTxt} · ${fmtStat(peak.disp.score)}`,
+      title: `${peak.run.modelShort}${peak.run.agents ? ` N=${peak.run.agents}` : ""} Peak`,
+      metric: `${fmtStat(peak.disp.score)} · ${multTxt}`,
       caption: `D100→D${lastDay} with 0 LLM calls · Top 3 Labs`,
       run: peak.run,
       day: Math.min(251, lastDay),
@@ -1097,28 +1103,33 @@ export function deriveStrategicGapStories(
     });
   }
 
-  // 2. Supply-Chain Stall: strongest verified Act II stall
-  const stallCandidates = playable
-    .filter(
-      ({ run, disp }) =>
-        !usedIds.has(run.id) &&
-        disp.hasContinuation &&
-        disp.isValid &&
-        !disp.loadFailed &&
-        run.afterlifeStallVerified === true &&
-        (disp.lastDay ?? 0) > (run.days || 100),
-    )
-    .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0));
-  const stall = stallCandidates[0];
+  // 2. Supply-Chain Stall: flagship swarm-scale (N >= 10 preferred) verified Act II stall from a distinct lab
+  const stallAll = playable.filter(
+    ({ run, disp }) =>
+      !usedIds.has(run.id) &&
+      disp.hasContinuation &&
+      disp.isValid &&
+      !disp.loadFailed &&
+      run.afterlifeStallVerified === true &&
+      (disp.lastDay ?? 0) > (run.days || 100),
+  );
+  const stallSwarm = stallAll.filter(({ run }) => (run.agents ?? 0) >= 10);
+  const stallPool = (stallSwarm.length ? stallSwarm : stallAll).sort((a, b) => {
+    const da = usedLabs.has(a.run.labId) ? 0 : 1;
+    const db = usedLabs.has(b.run.labId) ? 0 : 1;
+    return db - da || (b.run.agents ?? 0) - (a.run.agents ?? 0) || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
+  });
+  const stall = stallPool[0];
   if (stall) {
     const lastDay = stall.disp.lastDay ?? 163;
     usedIds.add(stall.run.id);
+    usedLabs.add(stall.run.labId);
     stories.push({
       id: "ceiling-stall",
       eyebrow: "Supply-Chain Stall",
-      title: `${stall.run.modelShort} Stalls at D${lastDay}`,
+      title: `${stall.run.modelShort}${stall.run.agents ? ` N=${stall.run.agents}` : ""} Stall`,
       metric: `Stalled D${lastDay}`,
-      caption: `Fragile policy graph halts without LLM rescue`,
+      caption: `Policy graph freezes without LLM rescue`,
       run: stall.run,
       day: lastDay,
       era: "machine",
@@ -1129,11 +1140,18 @@ export function deriveStrategicGapStories(
     });
   }
 
-  // 3. Cooperative Prompt Scaling: highest-scoring prompt experiment vs matched-scale same-lab baseline
-  const promptCandidates = playable
-    .filter(({ run, tag }) => !usedIds.has(run.id) && tag === "prompt" && (run.finalScore ?? 0) > 0)
-    .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0));
-  const promptHit = promptCandidates[0];
+  // 3. Cooperative Prompt Scaling: strictly multi-agent (N >= 3) prompt experiment, preferring an unshown lab (e.g. Anthropic Opus 5.5)
+  const coopPrompts = playable.filter(
+    ({ run, tag }) => !usedIds.has(run.id) && tag === "prompt" && (run.agents ?? 0) >= 3 && (run.finalScore ?? 0) > 0,
+  );
+  const promptPool = coopPrompts.sort((a, b) => {
+    const da = usedLabs.has(a.run.labId) ? 0 : 1;
+    const db = usedLabs.has(b.run.labId) ? 0 : 1;
+    const sa = (a.run.agents ?? 0) >= 10 ? 1 : 0;
+    const sb = (b.run.agents ?? 0) >= 10 ? 1 : 0;
+    return db - da || sb - sa || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
+  });
+  const promptHit = promptPool[0];
   if (promptHit) {
     const baseMatch = playable
       .filter(
@@ -1151,12 +1169,13 @@ export function deriveStrategicGapStories(
         ? `${lift >= 10 ? lift.toFixed(1) : lift.toFixed(2)}× vs base`
         : `D100 ${fmtStat(promptHit.run.finalScore)}`;
     usedIds.add(promptHit.run.id);
+    usedLabs.add(promptHit.run.labId);
     stories.push({
       id: "prompt-scaling",
-      eyebrow: "Prompt Scaling",
-      title: `${promptHit.run.modelShort} Prompt Surge`,
+      eyebrow: "Cooperative Prompt",
+      title: `${promptHit.run.modelShort} N=${promptHit.run.agents} Prompt`,
       metric,
-      caption: `N=${promptHit.run.agents ?? "?"} · Cooperative trade vs baseline`,
+      caption: `Swarm trade lift vs same-lab baseline`,
       run: promptHit.run,
       day: promptHit.run.days || 100,
       era: "swarm",
@@ -1168,22 +1187,22 @@ export function deriveStrategicGapStories(
     });
   }
 
-  // 4. Swarm Policy Mesh: strongest remaining N>=10 run (preferring a lab contrasting story #1)
-  const peakLab = peak?.run.labId ?? null;
+  // 4. Swarm Policy Mesh: strongest remaining N >= 10 run, preferring an unshown 4th frontier lab (e.g. Thinking Machines)
   const swarmCandidates = playable
     .filter(({ run }) => !usedIds.has(run.id) && (run.agents ?? 0) >= 10 && (run.finalScore ?? 0) > 0)
     .sort((a, b) => {
-      const ca = peakLab && a.run.labId !== peakLab ? 1 : 0;
-      const cb = peakLab && b.run.labId !== peakLab ? 1 : 0;
-      return cb - ca || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
+      const da = usedLabs.has(a.run.labId) ? 0 : 1;
+      const db = usedLabs.has(b.run.labId) ? 0 : 1;
+      return db - da || (b.run.agents ?? 0) - (a.run.agents ?? 0) || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
     });
   const swarmHit = swarmCandidates[0];
   if (swarmHit) {
     usedIds.add(swarmHit.run.id);
+    usedLabs.add(swarmHit.run.labId);
     stories.push({
       id: "solo-vs-swarm",
       eyebrow: "Swarm Policy Mesh",
-      title: `${swarmHit.run.modelShort} N=${swarmHit.run.agents} Policies`,
+      title: `${swarmHit.run.modelShort} N=${swarmHit.run.agents} Mesh`,
       metric: `D100 ${fmtStat(swarmHit.run.finalScore)}`,
       caption: `Split 3D city × live Policy & Signal graph (D55)`,
       run: swarmHit.run,

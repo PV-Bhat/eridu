@@ -46,6 +46,7 @@ import {
   Vector3,
 } from "three";
 import { riverCenterX, riverHalfWidth } from "./grid";
+import { sumerianCargoHexFor } from "./assets/leveled-carts";
 import { sampleRiverWave } from "./materials";
 import { COMMODITY_HEX, type MachineEraVisualState, type ResearchDayFrame } from "./types";
 
@@ -438,6 +439,55 @@ function makeIdleRippleTex(): CanvasTexture | null {
   return tex;
 }
 
+function makeLinenSailTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+
+  // Warm sun-aged unbleached Mediterranean linen canvas base
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, "#f2e7d0");
+  grad.addColorStop(0.55, "#eadbc0");
+  grad.addColorStop(1.0, "#dfd0b3");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle woven linen warp & weft grain
+  for (let i = 0; i < 128; i += 4) {
+    ctx.fillStyle = i % 8 === 0 ? "rgba(138, 112, 78, 0.08)" : "rgba(255, 250, 238, 0.10)";
+    ctx.fillRect(0, i, 128, 1);
+    ctx.fillRect(i, 0, 1, 128);
+  }
+
+  // 4 stitched vertical sailcloth panel seams
+  for (const sx of [32, 64, 96]) {
+    ctx.fillStyle = "rgba(110, 86, 56, 0.24)";
+    ctx.fillRect(sx, 0, 1.5, 128);
+    ctx.fillStyle = "rgba(255, 249, 236, 0.28)";
+    ctx.fillRect(sx + 1.5, 0, 1, 128);
+    // Tiny hand-sewn stitch ticks along seam
+    ctx.fillStyle = "rgba(96, 74, 48, 0.28)";
+    for (let sy = 4; sy < 124; sy += 8) {
+      ctx.fillRect(sx - 1, sy, 3, 1.2);
+    }
+  }
+
+  // Horizontal reef-point seam & reinforced hem rope border
+  ctx.fillStyle = "rgba(116, 90, 58, 0.20)";
+  ctx.fillRect(0, 92, 128, 1.5);
+  ctx.strokeStyle = "rgba(118, 92, 58, 0.38)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 124);
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function makeShipWaterShadowTex(): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const c = document.createElement("canvas");
@@ -565,6 +615,60 @@ function buildBillowingSailGeo(): BufferGeometry {
   return geo;
 }
 
+/** Twin-sided curved guild band hugging `buildBillowingSailGeo()`'s exact belly contour (zero floating box seam!). */
+function buildContouredSailStripeGeo(): BufferGeometry {
+  const segX = 8;
+  const segY = 2;
+  const w = 2.34;
+  const h = 0.34;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const evalPuff = (x: number, y: number) => {
+    const nx = x / 1.175;
+    const ny = y / 1.025;
+    return Math.cos(nx * Math.PI * 0.46) * Math.cos(ny * Math.PI * 0.48) * 0.56;
+  };
+  const emitFace = (zOff: number, flip: boolean) => {
+    for (let ix = 0; ix < segX; ix++) {
+      const u0 = ix / segX;
+      const u1 = (ix + 1) / segX;
+      const x0 = (u0 - 0.5) * w;
+      const x1 = (u1 - 0.5) * w;
+      for (let iy = 0; iy < segY; iy++) {
+        const v0 = iy / segY;
+        const v1 = (iy + 1) / segY;
+        const y0 = (v0 - 0.5) * h;
+        const y1 = (v1 - 0.5) * h;
+        const z00 = evalPuff(x0, y0) + zOff;
+        const z10 = evalPuff(x1, y0) + zOff;
+        const z11 = evalPuff(x1, y1) + zOff;
+        const z01 = evalPuff(x0, y1) + zOff;
+        if (!flip) {
+          pos.push(
+            x0, y0, z00, x1, y0, z10, x1, y1, z11,
+            x0, y0, z00, x1, y1, z11, x0, y1, z01,
+          );
+          uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+        } else {
+          pos.push(
+            x0, y0, z00, x1, y1, z11, x1, y0, z10,
+            x0, y0, z00, x0, y1, z01, x1, y1, z11,
+          );
+          uv.push(u0, v0, u1, v1, u1, v0, u0, v0, u0, v1, u1, v1);
+        }
+      }
+    }
+  };
+  emitFace(0.016, false);
+  emitFace(-0.016, true);
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function buildTradeArcTubeGeo(
   from: Vector3,
   to: Vector3,
@@ -633,6 +737,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const foamStampTex = makeFoamStampTex();
   const bowSprayTex = makeBowSprayTex();
   const idleRippleTex = makeIdleRippleTex();
+  const linenSailTex = makeLinenSailTex();
   const waterShadowTex = makeShipWaterShadowTex();
 
   const hullGeo = buildCurvedMerchantHullGeo();
@@ -642,7 +747,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const yardGeo = new CylinderGeometry(0.045, 0.045, 2.55, 6);
   yardGeo.rotateZ(Math.PI * 0.5);
   const sailGeo = buildBillowingSailGeo();
-  const stripeGeo = new BoxGeometry(2.26, 0.30, 0.06);
+  const stripeGeo = buildContouredSailStripeGeo();
   const pennantGeo = new ConeGeometry(0.14, 0.78, 4);
   pennantGeo.rotateX(-Math.PI * 0.5);
   const lanternGeo = new SphereGeometry(0.11, 8, 6);
@@ -688,8 +793,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     metalness: 0.02,
   });
   const sailMat = new MeshStandardMaterial({
-    color: 0xf6eedb,
-    roughness: 0.88,
+    color: 0xf7efe0,
+    map: linenSailTex ?? undefined,
+    roughness: 0.92,
     metalness: 0.0,
     side: DoubleSide,
   });
@@ -1018,12 +1124,16 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
     const stripeMat = new MeshStandardMaterial({
       color: GUILD_STRIPE_PALETTE[i % GUILD_STRIPE_PALETTE.length]!,
-      roughness: 0.78,
+      map: linenSailTex ?? undefined,
+      roughness: 0.86,
       metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     ownedMaterials.push(stripeMat);
     const stripeMesh = new Mesh(stripeGeo, stripeMat);
-    stripeMesh.position.set(0, 0.0, 0.44);
+    stripeMesh.position.set(0, 0.0, 0.0);
     stripeMesh.castShadow = false;
     sailMesh.add(stripeMesh);
 
@@ -1238,17 +1348,20 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   function applyShipRecordedTransfer(ship: MerchantShipActor, transfer: RecordedHarborTransfer) {
     ship.cargoGood = transfer.good;
     ship.traceReverseDir = transfer.isExportFromHarbor;
-    const baseHex = COMMODITY_HEX[transfer.good] ?? 0xd4a36a;
+    // Warm authentic Sumerian pigments for physical 3D deck crates/amphorae (eliminates neon magenta wine crates!),
+    // while keeping vivid data-viz `COMMODITY_HEX` strictly for luminous Harbor trade-transfer trace arcs.
+    const deckHex = sumerianCargoHexFor(transfer.good, 0xd4a36a);
+    const traceHex = COMMODITY_HEX[transfer.good] ?? deckHex;
     for (let ci = 0; ci < ship.cargoMats.length; ci++) {
       const m = ship.cargoMats[ci]!;
-      _tmpCol.setHex(baseHex);
+      _tmpCol.setHex(deckHex);
       // Slight natural variation between crates & amphorae so cargo stack reads richly sculpted
       if (ci % 3 === 1) _tmpCol.offsetHSL(0.02, -0.05, 0.08);
       else if (ci % 3 === 2) _tmpCol.offsetHSL(-0.02, 0.04, -0.07);
       m.color.copy(_tmpCol);
     }
-    ship.trace.orbMat.color.setHex(baseHex);
-    ship.trace.mat.color.setHex(baseHex);
+    ship.trace.orbMat.color.setHex(traceHex);
+    ship.trace.mat.color.setHex(traceHex);
   }
 
   function syncShipCargoFromRecordedHarbor(ship: MerchantShipActor, salt: number) {
@@ -1838,6 +1951,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     foamStampTex?.dispose();
     bowSprayTex?.dispose();
     idleRippleTex?.dispose();
+    linenSailTex?.dispose();
     waterShadowTex?.dispose();
   }
 

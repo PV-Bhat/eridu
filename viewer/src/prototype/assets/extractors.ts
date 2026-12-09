@@ -4653,22 +4653,34 @@ export function buildRiverBarge(): AssetBundle {
 
 /**
  * 9. Colossal Sovereign Imperial Castle L3 (`castleL3`, `17.2 × 17.2 × 25.5`, `animated: spinY`):
- *    The undisputed tallest, grandest crown jewel of the entire Empire — channeling the colossal
- *    central stepped sandstone, glazed-lapis & burnished-brass Sovereign Citadel in
- *    `sumerpunk_concept_keyframe`!
- *    - Tier 1 (`16.8 × 16.8`, `y = 0 → 6.8u`): Fortified buttressed bastion walls, hanging-garden
- *      battlements, bronze-studded arched South Gatehouse & sweeping ceremonial stairs, plus 4
- *      commanding glazed-lapis corner bastion towers soaring to `14.6u`!
- *    - Tier 2 (`11.2 × 11.2`, `y = 6.8 → 14.55u`): Stepped Imperial Palace ziggurat podium with
- *      grand front ramp stair, recessed colonnaded gallery, glowing clerestory sanctuary & 4 inner
- *      domed corner belvederes (`16.4u`)!
- *    - Tier 3 (`y = 14.55 → 25.15u`): Octagonal brass-columned clerestory drum, colossal curved-rib
- *      Imperial Grand Dome (`roof` + 8 curved brass ribs), illuminated golden lantern cupola, and a
- *      breathtaking rotating 3-ring celestial brass astrolabe crown (`spinY`, pivot `[0, 22.8, 0]`)!
+ *    The undisputed tallest, grandest crown jewel of the entire Empire — sunlit Mediterranean-Mesopotamian
+ *    dressed sandstone & cream travertine harmonized across the entire city skyline, accented by inlaid
+ *    Babylonian glazed royal-lapis cornice friezes, carved limestone quoins, burnished-brass pilasters &
+ *    geodesic meridian ribs, emerald hanging gardens, terracotta dome/spires (`roof`), and rotating
+ *    3-ring celestial brass astrolabe crown (`spinY`, pivot `[0, 22.8, 0]`)!
  */
 export function buildCastleL3(): AssetBundle {
   const b = new MeshComposer();
   const r = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
+
+  // Open-ended vertical cylinder for fully capped shafts/columns/friezes (zero buried interior cap tris!)
+  const addOpenCylL3 = (
+    rTop: number,
+    rBot: number,
+    h: number,
+    segs: number,
+    hex: number,
+    x: number,
+    y: number,
+    z: number,
+    ry = 0,
+  ) => {
+    const g = new CylinderGeometry(rTop, rBot, h, segs, 1, true);
+    g.translate(0, h * 0.5, 0);
+    b.addGeometry(g, hex, { x, y, z, ry });
+    g.dispose();
+  };
 
   // Crisp terraced hanging-garden planter helper (lean 24 tris per lush multi-tone hedge bed!)
   const addGardenBed = (w: number, d: number, x: number, y: number, z: number, bright = false) => {
@@ -4722,8 +4734,15 @@ export function buildCastleL3(): AssetBundle {
     b.box(bwM, h - 0.04, bdM, PALETTE.brass, x, y + 0.02, z);
   };
 
-  // Lean articulated travertine-framed dark clerestory window centered on an octagonal drum face (36 tris/face!)
-  const addOctagonalDrumWindowL3 = (faceA: number, faceRadius: number, y: number, w: number, h: number) => {
+  // Lean articulated limestone-framed dark clerestory window centered on an octagonal drum face (36 tris/face!)
+  const addOctagonalDrumWindowL3 = (
+    faceA: number,
+    faceRadius: number,
+    y: number,
+    w: number,
+    h: number,
+    frameHex: number = PALETTE.stoneLight,
+  ) => {
     const ry = -faceA + Math.PI * 0.5;
     const ca = Math.cos(faceA);
     const sa = Math.sin(faceA);
@@ -4731,7 +4750,7 @@ export function buildCastleL3(): AssetBundle {
       const rPos = faceRadius + radialOff;
       b.box(bw, bh, bd, col, ca * rPos, y + dy, sa * rPos, ry);
     };
-    put(w + 0.22, h + 0.20, 0.10, ACCENT.travertine, -0.09, 0.01);
+    put(w + 0.22, h + 0.20, 0.10, frameHex, -0.09, 0.01);
     put(w, h, 0.10, PALETTE.windowDark, 0, 0.045);
     put(0.06, h - 0.04, 0.08, PALETTE.brass, 0.02, 0.075);
   };
@@ -4778,9 +4797,9 @@ export function buildCastleL3(): AssetBundle {
   // =========================================================================
   // TIER 1: MASSIVE FORTIFIED BASTION WALL, GRAND GATEHOUSE & HANGING GARDENS
   // =========================================================================
-  // Stepped Acropolis Plinth Terrace (`16.8 × 16.8`, `y = 0.00 -> 1.34`, outer reach ±8.40 <= 8.60)
+  // Stepped Dressed-Limestone Acropolis Plinth Terrace (`16.8 × 16.8`, `y = 0.00 -> 1.34`, outer reach ±8.40 <= 8.60)
   b.box(16.8, 0.64, 16.8, PALETTE.stoneDark, 0, 0, 0);
-  b.box(16.2, 0.56, 16.2, ACCENT.lapisDeep, 0, 0.64, 0);
+  b.box(16.2, 0.56, 16.2, PALETTE.stoneMid, 0, 0.64, 0);
   b.box(15.6, 0.16, 15.6, ACCENT.stonePaver, 0, 1.18, 0);
 
   // Grand Sweeping Ceremonial South Approach Staircase (+Z, reaching z = +8.52 <= 8.60)
@@ -4816,12 +4835,12 @@ export function buildCastleL3(): AssetBundle {
     b.box(0.56, wallH + 0.10, 0.34, PALETTE.stoneLight, sx, wallY, wallR + 0.72);
   }
 
-  // Deep Babylonian Glazed-Lapis Frieze & Gleaming Burnished-Brass Cornice along all curtain walls
-  b.box(11.5, 0.58, 1.44, ACCENT.lapisMid, 0, topY - 0.68, -wallR);
-  b.box(1.44, 0.58, 11.5, ACCENT.lapisMid, -wallR, topY - 0.68, 0);
-  b.box(1.44, 0.58, 11.5, ACCENT.lapisMid, wallR, topY - 0.68, 0);
-  b.box(3.64, 0.58, 1.44, ACCENT.lapisMid, -4.22, topY - 0.68, wallR);
-  b.box(3.64, 0.58, 1.44, ACCENT.lapisMid, 4.22, topY - 0.68, wallR);
+  // Refined Babylonian Inlaid Glazed-Lapis Frieze (`0.46u`) & Gleaming Burnished-Brass Cornice along all curtain walls
+  b.box(11.5, 0.46, 1.44, ACCENT.lapisDeep, 0, topY - 0.54, -wallR);
+  b.box(1.44, 0.46, 11.5, ACCENT.lapisDeep, -wallR, topY - 0.54, 0);
+  b.box(1.44, 0.46, 11.5, ACCENT.lapisDeep, wallR, topY - 0.54, 0);
+  b.box(3.64, 0.46, 1.44, ACCENT.lapisDeep, -4.22, topY - 0.54, wallR);
+  b.box(3.64, 0.46, 1.44, ACCENT.lapisDeep, 4.22, topY - 0.54, wallR);
 
   b.box(11.6, 0.28, 1.60, PALETTE.brass, 0, topY, -wallR);
   b.box(1.60, 0.28, 11.6, PALETTE.brass, -wallR, topY, 0);
@@ -4839,16 +4858,17 @@ export function buildCastleL3(): AssetBundle {
     addGardenBed(2.85, 1.12, sx, topY + 0.26, wallR, true);
   }
 
-  // Monumental Bronze-Studded Glazed-Lapis South Gatehouse (`z = +6.82`, rising to `y = 9.05u`)
-  b.box(1.68, 6.20, 2.34, ACCENT.lapisDeep, -1.94, wallY, wallR + 0.14);
-  b.box(1.68, 6.20, 2.34, ACCENT.lapisDeep, 1.94, wallY, wallR + 0.14);
+  // Monumental Sunlit Dressed-Sandstone & Continuous Royal-Lapis-Frieze South Gatehouse (`z = +6.82`, rising to `y = 9.05u`)
+  b.box(1.68, 6.20, 2.34, sandstoneWall, -1.94, wallY, wallR + 0.14);
+  b.box(1.68, 6.20, 2.34, sandstoneWall, 1.94, wallY, wallR + 0.14);
+  b.box(5.66, 0.44, 2.42, ACCENT.lapisDeep, 0, wallY + 5.48, wallR + 0.14);
   b.box(1.86, 0.28, 2.50, ACCENT.brassBright, -1.94, wallY + 6.20, wallR + 0.14);
   b.box(1.86, 0.28, 2.50, ACCENT.brassBright, 1.94, wallY + 6.20, wallR + 0.14);
   // Crisp dark arched guardhouse windows on both South Gatehouse piers (ZERO daytime neon yellow!)
   for (const sx of [-1.94, 1.94]) {
     addDarkCastleWindowL3(sx, wallY + 3.18, wallR + 1.31, 0.54, 1.24, "+z");
   }
-  addRomanArch(b, 2.26, 1.72, 3.35, 2.06, ACCENT.lapisMid, 0, wallY + 2.02, wallR + 0.14, 0, 6);
+  addRomanArch(b, 2.26, 1.72, 3.35, 2.06, ACCENT.travertine, 0, wallY + 2.02, wallR + 0.14, 0, 6);
   // Bronze-studded monumental dark oak twin gates
   b.box(2.26, 2.56, 0.28, PALETTE.timberDark, 0, wallY, wallR - 0.16);
   for (const gx of [-0.62, 0.62]) {
@@ -4864,31 +4884,34 @@ export function buildCastleL3(): AssetBundle {
     b.cone(0.15, 0.32, 4, ACCENT.brassBright, sx, wallY + 7.16, wallR + 1.04, Math.PI / 4);
   }
 
-  // 4 Commanding Glazed-Lapis & Limestone Corner Bastion Towers (`tx = ±6.65, tz = ±6.65`, peak `14.6u`!)
+  // 4 Commanding Sunlit Sandstone & Travertine-Quoined Corner Bastion Towers (`tx = ±6.65, tz = ±6.65`, peak `14.6u`!)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const tx = sx * 6.65;
       const tz = sz * 6.65;
       // Battered stone tower plinth (y = 1.34..2.98, outer reach 6.65 + 1.775 = 8.425 <= 8.60)
       b.box(3.55, 1.64, 3.55, PALETTE.stoneDark, tx, wallY, tz);
-      // Lower deep Babylonian glazed-lapis tower shaft (y = 2.98..8.18)
-      b.box(3.16, 5.20, 3.16, ACCENT.lapisDeep, tx, wallY + 1.64, tz);
+      // Lower sunlit dressed-sandstone tower shaft (y = 2.98..8.18) with carved travertine corner quoins, brass stringcourse & royal-lapis frieze!
+      b.box(3.16, 5.20, 3.16, sandstoneWall, tx, wallY + 1.64, tz);
       for (const cx of [-1.52, 1.52]) {
         for (const cz of [-1.52, 1.52]) {
-          b.box(0.30, 5.26, 0.30, PALETTE.brass, tx + cx, wallY + 1.62, tz + cz);
+          b.box(0.32, 4.74, 0.32, PALETTE.stoneLight, tx + cx, wallY + 1.62, tz + cz);
         }
       }
+      b.box(3.26, 0.14, 3.26, PALETTE.brass, tx, wallY + 3.08, tz);
+      b.box(3.26, 0.46, 3.26, ACCENT.lapisDeep, tx, wallY + 6.38, tz);
       // Crisp recessed dark travertine-framed lancet slits on both outer tower faces (ZERO neon yellow!)
-      addDarkCastleWindowL3(tx, wallY + 3.68, tz + sz * 1.58, 0.48, 1.72, sz > 0 ? "+z" : "-z", false);
-      addDarkCastleWindowL3(tx + sx * 1.58, wallY + 3.68, tz, 0.48, 1.72, sx > 0 ? "+x" : "-x", false);
+      addDarkCastleWindowL3(tx, wallY + 3.62, tz + sz * 1.58, 0.48, 1.72, sz > 0 ? "+z" : "-z", false);
+      addDarkCastleWindowL3(tx + sx * 1.58, wallY + 3.62, tz, 0.48, 1.72, sx > 0 ? "+x" : "-x", false);
       // Mid-tower corbelled limestone balcony & lush emerald hanging-garden collar (y = 8.18..9.08)
       b.box(3.56, 0.42, 3.56, PALETTE.plasterCream, tx, wallY + 6.84, tz);
       b.box(3.64, 0.16, 3.64, ACCENT.brassBright, tx, wallY + 7.26, tz);
       addGardenBed(0.94, 0.94, tx + sx * 1.30, wallY + 7.40, tz + sz * 1.30, true);
-      // Upper stepped lapis-and-sandstone belfry lantern stage (y = 8.76..10.88)
-      b.box(2.44, 2.12, 2.44, ACCENT.lapisMid, tx, wallY + 7.42, tz);
-      addDarkCastleThroughWindowL3(tx, wallY + 7.88, tz, 0.62, 1.16, 2.44, false);
-      addDarkCastleThroughWindowL3(tx, wallY + 7.88, tz, 0.62, 1.16, 2.44, true);
+      // Upper stepped sunlit cream-travertine belfry lantern stage (y = 8.76..10.88) + inlaid royal-lapis collar!
+      b.box(2.44, 2.12, 2.44, PALETTE.plasterCream, tx, wallY + 7.42, tz);
+      b.box(2.54, 0.34, 2.54, ACCENT.lapisDeep, tx, wallY + 9.20, tz);
+      addDarkCastleThroughWindowL3(tx, wallY + 7.82, tz, 0.62, 1.14, 2.44, false, PALETTE.stoneLight);
+      addDarkCastleThroughWindowL3(tx, wallY + 7.82, tz, 0.62, 1.14, 2.44, true, PALETTE.stoneLight);
       b.box(2.78, 0.28, 2.78, PALETTE.plasterCream, tx, wallY + 9.54, tz);
       b.box(2.86, 0.14, 2.86, ACCENT.brassBright, tx, wallY + 9.82, tz);
       // Steep agent/royal terracotta ribbed spire (`roof`, y = 11.30 -> 14.02) + gilded spear finial (`14.68u`!)
@@ -4908,13 +4931,14 @@ export function buildCastleL3(): AssetBundle {
   // =========================================================================
   // TIER 2: STEPPED IMPERIAL PALACE DRUM, COLONNADED TERRACES & 4 BELVEDERES
   // =========================================================================
-  // Tier 2A: Broad Glazed-Lapis & Brass Ziggurat Palace Base (`11.2 × 11.2`, `y = 1.34 -> 6.80u`)
-  b.box(11.1, 5.12, 11.1, ACCENT.lapisDeep, 0, wallY, 0);
-  // Rhythmic exterior vertical brass ribs & warm limestone cornice deck (`y = 6.46 -> 6.82`)
+  // Tier 2A: Broad Sunlit Dressed-Sandstone, Brass-Ribbed & Royal-Lapis-Frieze Palace Base (`11.2 × 11.2`, `y = 1.34 -> 6.80u`)
+  b.box(11.1, 5.12, 11.1, sandstoneWall, 0, wallY, 0);
+  // Rhythmic exterior vertical brass pilasters (stopping cleanly below frieze!) + inlaid royal-lapis upper frieze + limestone deck
   for (const p of [-3.4, 0, 3.4]) {
-    b.box(0.34, 5.14, 11.34, PALETTE.brass, p, wallY, 0);
-    b.box(11.34, 5.14, 0.34, PALETTE.brass, 0, wallY, p);
+    b.box(0.34, 4.64, 11.34, PALETTE.brass, p, wallY, 0);
+    b.box(11.34, 4.64, 0.34, PALETTE.brass, 0, wallY, p);
   }
+  b.box(11.26, 0.48, 11.26, ACCENT.lapisDeep, 0, wallY + 4.64, 0);
   b.box(11.48, 0.36, 11.48, PALETTE.plasterCream, 0, wallY + 5.12, 0);
   // Monumental Grand Processional Ziggurat Stair Ramp rising from courtyard straight up to Tier 2 (+Z)!
   addWedge(b, 2.50, 5.38, 2.85, PALETTE.plasterWarm, 0, wallY, 4.95, Math.PI);
@@ -4953,7 +4977,7 @@ export function buildCastleL3(): AssetBundle {
     [4.26, -1.42],  [4.26, 1.42],
   ];
   for (const [cx, cz] of colCoords) {
-    b.cyl(0.24, 0.27, 3.84, 5, PALETTE.stoneLight, cx, t2Y + 0.14, cz);
+    addOpenCylL3(0.24, 0.27, 3.84, 5, PALETTE.stoneLight, cx, t2Y + 0.14, cz);
     b.box(0.60, 0.22, 0.60, ACCENT.brassBright, cx, t2Y + 3.90, cz);
   }
   // Projecting Imperial Colonnade Entablature Cornice + Hanging-Garden Parapet Ring (`y = 10.92 -> 11.98`)
@@ -4965,14 +4989,15 @@ export function buildCastleL3(): AssetBundle {
     addGardenBed(0.78, 4.8, s * 4.24, t2bY, 0, false);
   }
 
-  // 4 Inner Corner Turret Belvederes framing the soaring central dome (`±3.78, ±3.78`, peak `16.45u`!)
+  // 4 Inner Sunlit Travertine Corner Belvederes with inlaid royal-lapis frieze collars (`±3.78, ±3.78`, peak `16.45u`!)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const bx = sx * 3.78;
       const bz = sz * 3.78;
-      b.box(1.74, 2.95, 1.74, ACCENT.lapisDeep, bx, t2bY, bz);
-      addDarkCastleWindowL3(bx, t2bY + 0.78, bz + sz * 0.87, 0.54, 1.38, sz > 0 ? "+z" : "-z", false);
-      addDarkCastleWindowL3(bx + sx * 0.87, t2bY + 0.78, bz, 0.54, 1.38, sx > 0 ? "+x" : "-x", false);
+      b.box(1.74, 2.95, 1.74, PALETTE.plasterWarm, bx, t2bY, bz);
+      b.box(1.84, 0.36, 1.84, ACCENT.lapisDeep, bx, t2bY + 2.59, bz);
+      addDarkCastleWindowL3(bx, t2bY + 0.72, bz + sz * 0.87, 0.54, 1.38, sz > 0 ? "+z" : "-z", false, PALETTE.stoneLight);
+      addDarkCastleWindowL3(bx + sx * 0.87, t2bY + 0.72, bz, 0.54, 1.38, sx > 0 ? "+x" : "-x", false, PALETTE.stoneLight);
       b.box(1.98, 0.24, 1.98, PALETTE.plasterCream, bx, t2bY + 2.95, bz);
       b.box(2.04, 0.12, 2.04, ACCENT.brassBright, bx, t2bY + 3.19, bz);
       r.cone(1.42, 1.48, 4, PALETTE.whiteRoofBase, bx, t2bY + 3.31, bz, Math.PI / 4);
@@ -4980,15 +5005,16 @@ export function buildCastleL3(): AssetBundle {
     }
   }
 
-  // Tier 2C: Upper Honey-Sandstone & Brass-Ribbed Sovereign Sanctuary (`6.6 × 6.6`, `y = 11.52 -> 14.55u`)
+  // Tier 2C: Upper Honey-Sandstone, Brass-Ribbed & Royal-Lapis-Frieze Sovereign Sanctuary (`6.6 × 6.6`, `y = 11.52 -> 14.55u`)
   b.box(6.60, 2.70, 6.60, PALETTE.plasterWarm, 0, t2bY, 0);
   for (const p of [-2.1, 0, 2.1]) {
-    b.box(0.28, 2.74, 6.82, ACCENT.brassBright, p, t2bY, 0);
-    b.box(6.82, 2.74, 0.28, ACCENT.brassBright, 0, t2bY, p);
+    b.box(0.28, 2.34, 6.82, ACCENT.brassBright, p, t2bY, 0);
+    b.box(6.82, 2.34, 0.28, ACCENT.brassBright, 0, t2bY, p);
   }
+  b.box(6.72, 0.36, 6.72, ACCENT.lapisDeep, 0, t2bY + 2.34, 0);
   for (const p of [-1.05, 1.05]) {
-    addDarkCastleThroughWindowL3(p, t2bY + 0.62, 0, 0.72, 1.48, 6.60, false);
-    addDarkCastleThroughWindowL3(0, t2bY + 0.62, p, 0.72, 1.48, 6.60, true);
+    addDarkCastleThroughWindowL3(p, t2bY + 0.58, 0, 0.72, 1.44, 6.60, false, PALETTE.stoneLight);
+    addDarkCastleThroughWindowL3(0, t2bY + 0.58, p, 0.72, 1.44, 6.60, true, PALETTE.stoneLight);
   }
   b.box(7.05, 0.34, 7.05, PALETTE.plasterCream, 0, t2bY + 2.70, 0);
   b.box(7.16, 0.14, 7.16, ACCENT.brassBright, 0, t2bY + 3.04, 0);
@@ -4997,17 +5023,18 @@ export function buildCastleL3(): AssetBundle {
   // TIER 3: SOARING OCTAGONAL DRUM, COLOSSAL RIBBED DOME & ASTROLABE CROWN
   // =========================================================================
   const t3Y = t2bY + 3.18; // 14.70
-  // Soaring Octagonal Glazed-Lapis & Brass-Columned Clerestory Drum (`y = 14.70 -> 17.64u`)
+  // Soaring Octagonal Sunlit Cream-Travertine, Royal-Lapis-Frieze & Brass-Columned Clerestory Drum (`y = 14.70 -> 17.64u`)
   // Note: `cyl(..., 8, ..., ry = PI/8)` places flat faces at `i * PI/4` (apothem `r * cos(PI/8)`) and corners at `i * PI/4 + PI/8`!
-  b.cyl(3.16, 3.26, 2.66, 8, ACCENT.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
+  addOpenCylL3(3.16, 3.26, 2.66, 8, PALETTE.plasterCream, 0, t3Y, 0, Math.PI / 8);
+  addOpenCylL3(3.22, 3.24, 0.38, 8, ACCENT.lapisDeep, 0, t3Y + 2.28, 0, Math.PI / 8);
   const drumApothem = 3.21 * Math.cos(Math.PI / 8);
   for (let i = 0; i < 8; i++) {
     const faceA = (i / 8) * Math.PI * 2;
     const cornerA = faceA + Math.PI / 8;
     // Engaged gilded brass columns standing cleanly on all 8 octagonal corners!
-    b.cyl(0.15, 0.18, 2.70, 5, ACCENT.brassBright, Math.cos(cornerA) * 3.22, t3Y, Math.sin(cornerA) * 3.22);
-    // Articulated recessed dark clerestory lancets framed by carved travertine architraves on all 8 octagonal faces!
-    addOctagonalDrumWindowL3(faceA, drumApothem, t3Y + 0.56, 0.88, 1.48);
+    addOpenCylL3(0.15, 0.18, 2.70, 5, ACCENT.brassBright, Math.cos(cornerA) * 3.22, t3Y, Math.sin(cornerA) * 3.22);
+    // Articulated recessed dark clerestory lancets framed by carved limestone architraves on all 8 octagonal faces!
+    addOctagonalDrumWindowL3(faceA, drumApothem, t3Y + 0.52, 0.88, 1.46, PALETTE.stoneLight);
   }
   b.cyl(3.48, 3.28, 0.32, 8, PALETTE.plasterCream, 0, t3Y + 2.66, 0, 0, Math.PI / 8);
   b.cyl(3.56, 3.50, 0.14, 8, ACCENT.brassBright, 0, t3Y + 2.98, 0, 0, Math.PI / 8);
@@ -5028,7 +5055,7 @@ export function buildCastleL3(): AssetBundle {
 
   // Pillared Burnished-Brass & Limestone Lantern Cupola (`PALETTE.windowDark` recessed glass — crisp in daylight!)
   b.cyl(0.92, 1.22, 0.64, 8, ACCENT.brassBright, 0, domeY + 3.02, 0);
-  b.cyl(0.68, 0.68, 0.78, 8, PALETTE.windowDark, 0, domeY + 3.64, 0);
+  addOpenCylL3(0.68, 0.68, 0.78, 8, PALETTE.windowDark, 0, domeY + 3.64, 0);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
     b.box(0.11, 0.84, 0.11, ACCENT.brassBright, Math.cos(a) * 0.72, domeY + 3.62, Math.sin(a) * 0.72, -a);

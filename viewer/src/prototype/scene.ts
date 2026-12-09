@@ -30,21 +30,28 @@ import {
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
 import { createCityMotion } from "./motion";
 import { awaitPrefetchDay, prefetchResearchDay } from "./run-adapter";
-import type {
-  AtmospherePreset,
-  InfoView,
-  MachineEraVisualState,
-  ObservatoryState,
-  ObservatoryTelemetry,
-  OpenEriduTheme,
-  ProjectedLabel,
-  RenderDistancePreset,
-  ResearchDayFrame,
-  RisingLotDebug,
-  RunOption,
-  SelectedBuilding,
-  SpeechBubbleAnchor,
-  ZoomTier,
+import {
+  ARCHITECTURAL_STYLE_BY_ID,
+  DEFAULT_ARCHITECTURAL_STYLE,
+  DEFAULT_ROAD_APPEARANCE,
+  MAX_BUILDING_LEVEL,
+  type ArchitecturalStyleId,
+  type AtmospherePreset,
+  type CrossStyleStack,
+  type InfoView,
+  type MachineEraVisualState,
+  type ObservatoryState,
+  type ObservatoryTelemetry,
+  type OpenEriduTheme,
+  type ProjectedLabel,
+  type RenderDistancePreset,
+  type ResearchDayFrame,
+  type RisingLotDebug,
+  type RoadAppearanceId,
+  type RunOption,
+  type SelectedBuilding,
+  type SpeechBubbleAnchor,
+  type ZoomTier,
 } from "./types";
 
 /** Live Studio & Settings render snapshot (Render Distance + Atmosphere + Cinematic Lens + Living City). */
@@ -78,6 +85,14 @@ export interface MountedObservatoryScene {
   setCinematicLens(enabled: boolean): void;
   /** Studio & Settings: master toggle for living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows). */
   setLivingCityEnabled(enabled: boolean): void;
+  /** Sumer-Steampunk modular architectural style (`bastion_fort` | `rotunda_arcade` | `samarra_spiral` | `aqueduct_conservatory`). */
+  setArchitecturalStyle(style: ArchitecturalStyleId): void;
+  /** Interactive cross-style modular stacker (`null` = uniform style across base/body/crown). */
+  setCrossStyleStack(stack: CrossStyleStack | null): void;
+  /** Sumer-Steampunk road surfacing appearance (`auto` | `earth_cobble` | `travertine_avenue` | `basalt_bastion` | `lapis_tramway`). */
+  setRoadAppearance(road: RoadAppearanceId): void;
+  /** Interactive L1..L10 progression explorer (`null` = live run levels). */
+  setLevelPreviewOverride(level: number | null): void;
   getRenderSettings(): ObservatoryRenderSettings;
   getLivingCityStats(): LivingCityStats;
   dispose(): void;
@@ -243,6 +258,69 @@ export function mountObservatoryScene(
   let atmospherePreset: AtmospherePreset = state.atmospherePreset ?? "golden_hour";
   let cinematicLensOn = state.cinematicLens ?? false;
   let livingCityOn = state.livingCity ?? true;
+  let activeArchitecturalStyle: ArchitecturalStyleId = state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+  let activeCrossStyleStack: CrossStyleStack | null = state.crossStyleStack
+    ? { base: state.crossStyleStack.base, body: state.crossStyleStack.body, crown: state.crossStyleStack.crown }
+    : null;
+  let activeRoadAppearance: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
+  let activeLevelOverride: number | null =
+    typeof state.levelPreviewOverride === "number" && Number.isFinite(state.levelPreviewOverride)
+      ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(state.levelPreviewOverride)))
+      : null;
+  let lastHoverPickTs = 0;
+
+  function syncRoadsToMotion() {
+    motion.setRoadAppearance(activeRoadAppearance, activeArchitecturalStyle, activeLevelOverride);
+  }
+
+  function applyArchitecturalStyle(style: ArchitecturalStyleId) {
+    activeArchitecturalStyle = style;
+    arch.setArchitecturalStyle(style);
+    living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
+    syncRoadsToMotion();
+    shadowDirty = true;
+    emitProjectedLabels();
+  }
+
+  function applyCrossStyleStack(stack: CrossStyleStack | null) {
+    activeCrossStyleStack = stack ? { base: stack.base, body: stack.body, crown: stack.crown } : null;
+    arch.setCrossStyleStack(activeCrossStyleStack);
+    living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
+    shadowDirty = true;
+    emitProjectedLabels();
+  }
+
+  function applyRoadAppearance(road: RoadAppearanceId) {
+    activeRoadAppearance = road;
+    syncRoadsToMotion();
+  }
+
+  function applyLevelPreviewOverride(level: number | null) {
+    const next =
+      typeof level === "number" && Number.isFinite(level)
+        ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)))
+        : null;
+    activeLevelOverride = next;
+    arch.setLevelPreviewOverride(next);
+    motion.setLevelPreviewOverride(next);
+    living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
+    syncRoadsToMotion();
+    shadowDirty = true;
+    emitProjectedLabels();
+    emitSpeechBubbles();
+  }
+
+  if (state.levelPreviewOverride !== undefined && state.levelPreviewOverride !== null) {
+    arch.setLevelPreviewOverride(activeLevelOverride);
+    motion.setLevelPreviewOverride(activeLevelOverride);
+  }
+  if (state.architecturalStyle && state.architecturalStyle !== DEFAULT_ARCHITECTURAL_STYLE) {
+    arch.setArchitecturalStyle(activeArchitecturalStyle);
+  }
+  if (activeCrossStyleStack) {
+    arch.setCrossStyleStack(activeCrossStyleStack);
+  }
+  syncRoadsToMotion();
   let fogDistScale = 1;
   let fogBaseDensity = 0.0003;
   let fogWrittenDensity = -1;
@@ -651,6 +729,7 @@ export function mountObservatoryScene(
     lastY = e.clientY;
 
     if (dragMode === "pan") {
+      arch.setHoveredBuilding(null);
       movedPx += Math.hypot(dx, dy);
       const panScale = dist * 0.00175;
       const rightX = Math.cos(yaw);
@@ -661,16 +740,26 @@ export function mountObservatoryScene(
       desiredTarget.z -= (rightZ * dx - fwdZ * dy) * panScale;
       clampTarget();
     } else if (dragMode === "orbit") {
+      arch.setHoveredBuilding(null);
       movedPx += Math.hypot(dx, dy);
       desiredYaw -= dx * 0.0055;
       desiredPitch = clamp(desiredPitch + dy * 0.0048, MIN_PITCH, MAX_PITCH);
     } else if (graph) {
-      // Hover hex highlight — ONLY when the pointer is directly over the 3D canvas (never through HUD panels/drawers!)
-      if (e.target !== canvas) {
+      // Hover hex highlight + tactile brass building hover halo — ONLY when directly over the 3D canvas!
+      if (e.target !== canvas || state.cinema) {
         motion.setHoveredHex(null, null);
+        arch.setHoveredBuilding(null);
       } else if (rayToGround(e.clientX, e.clientY, _hit)) {
         const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
         motion.setHoveredHex(graph, hovered);
+        const nowTs = performance.now();
+        if (state.view === "city" && nowTs - lastHoverPickTs > 28) {
+          lastHoverPickTs = nowTs;
+          const hoveredBldg = arch.pickBuilding(_raycaster.ray);
+          arch.setHoveredBuilding(hoveredBldg);
+        } else if (state.view !== "city") {
+          arch.setHoveredBuilding(null);
+        }
       }
     }
   };
@@ -738,6 +827,7 @@ export function mountObservatoryScene(
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLeave = () => {
     motion.setHoveredHex(null, null);
+    arch.setHoveredBuilding(null);
   };
 
   canvas.addEventListener("pointerdown", onPointerDown);
@@ -848,7 +938,14 @@ export function mountObservatoryScene(
   // ---------------------------------------------------------------- Floating District Nameplates & Live Speech Bubbles Projection
   function emitSpeechBubbles() {
     if (!callbacks.onBubbles) return;
-    if (galleryMode || !graph || !frame || !(state.showSpeechBubbles ?? true) || state.cinema) {
+    if (
+      galleryMode ||
+      !graph ||
+      !frame ||
+      !(state.showSpeechBubbles ?? true) ||
+      state.cinema ||
+      frame.sourceId.startsWith("synthetic:max-")
+    ) {
       callbacks.onBubbles([]);
       return;
     }
@@ -1081,17 +1178,31 @@ export function mountObservatoryScene(
       }
     }
 
-    // Priority 2: Central Castle & River Harbor
+    // Priority 2: Central Castle & River Harbor (anchored cleanly above the styled Castle crown + reflects live preview/era level!)
     const castleNode = graph.nodes[0]!;
+    const effectiveCastleLevel =
+      activeLevelOverride !== null ? activeLevelOverride : frame.castle.level;
+    const isMaxedShowcase = frame.sourceId.startsWith("synthetic:max-") || Boolean(frame.architecturalStyle);
+    const isStyledActive = isMaxedShowcase || activeLevelOverride !== null || activeCrossStyleStack !== null;
+    const styleMeta = ARCHITECTURAL_STYLE_BY_ID[activeArchitecturalStyle];
+    const castleLabelText = isStyledActive
+      ? `${styleMeta.castleName} · L${effectiveCastleLevel}`
+      : `Castle L${effectiveCastleLevel}`;
+    const castleSubtext = isStyledActive
+      ? activeCrossStyleStack
+        ? "Cross-Style Modular Stack"
+        : styleMeta.shortName
+      : `${frame.castle.monumentsBuilt.length} monuments`;
+    const castleLabelY = isStyledActive ? arch.getCastleCrownY() + 3.2 : 14.5;
     tryAdd(
       "castle",
       "castle",
       castleNode.x,
-      14.5,
-      castleNode.z,
-      `Castle L${frame.castle.level}`,
-      `${frame.castle.monumentsBuilt.length} monuments`,
-      "#b65c42",
+      castleLabelY,
+      castleNode.z + (isStyledActive ? 5.0 : 0),
+      castleLabelText,
+      castleSubtext,
+      styleMeta.accentHex || "#b65c42",
       undefined,
       false,
       undefined,
@@ -1861,6 +1972,14 @@ export function mountObservatoryScene(
       cartFilter: state.cartFilter ?? "all",
       signalFilter: state.signalFilter ?? "all",
     });
+    if (prevSource !== nextFrame.sourceId && nextFrame.architecturalStyle) {
+      activeArchitecturalStyle = nextFrame.architecturalStyle;
+      arch.setArchitecturalStyle(nextFrame.architecturalStyle);
+      if (state.architecturalStyle !== nextFrame.architecturalStyle) {
+        state = { ...state, architecturalStyle: nextFrame.architecturalStyle };
+        callbacks.onStatePatch?.({ architecturalStyle: nextFrame.architecturalStyle });
+      }
+    }
     const rebuiltStructure = arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
     arch.setSelectedBuilding(state.selectedBuilding ?? null);
     applyCityThemeOverride(nextFrame.cityTheme);
@@ -1876,10 +1995,14 @@ export function mountObservatoryScene(
       shadowDirty = true;
     }
     motion.setHoveredHex(null, null);
+    arch.setHoveredBuilding(null);
+    motion.setLevelPreviewOverride(activeLevelOverride);
     motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
+    syncRoadsToMotion();
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
     if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
       living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
+      living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     }
     harborShips.setFrame(
       nextFrame,
@@ -1955,6 +2078,30 @@ export function mountObservatoryScene(
     if (state.renderDistance !== undefined && state.renderDistance !== renderDistancePreset) {
       applyRenderDistance(state.renderDistance);
     }
+    if (state.architecturalStyle !== undefined && state.architecturalStyle !== activeArchitecturalStyle) {
+      applyArchitecturalStyle(state.architecturalStyle);
+    }
+    const nextCross = state.crossStyleStack ?? null;
+    const crossChanged =
+      (nextCross === null) !== (activeCrossStyleStack === null) ||
+      (nextCross !== null &&
+        activeCrossStyleStack !== null &&
+        (nextCross.base !== activeCrossStyleStack.base ||
+          nextCross.body !== activeCrossStyleStack.body ||
+          nextCross.crown !== activeCrossStyleStack.crown));
+    if (crossChanged) {
+      applyCrossStyleStack(nextCross);
+    }
+    if (state.roadAppearance !== undefined && state.roadAppearance !== activeRoadAppearance) {
+      applyRoadAppearance(state.roadAppearance);
+    }
+    const nextLvl =
+      typeof state.levelPreviewOverride === "number" && Number.isFinite(state.levelPreviewOverride)
+        ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(state.levelPreviewOverride)))
+        : null;
+    if (nextLvl !== activeLevelOverride) {
+      applyLevelPreviewOverride(nextLvl);
+    }
     const atmosphereChanged = state.atmospherePreset !== undefined && state.atmospherePreset !== atmospherePreset;
     const lensChanged = state.cinematicLens !== undefined && state.cinematicLens !== cinematicLensOn;
     const livingChanged = state.livingCity !== undefined && state.livingCity !== livingCityOn;
@@ -1995,6 +2142,7 @@ export function mountObservatoryScene(
     }
     if (state.cinema || prev.view !== state.view) {
       motion.setHoveredHex(null, null);
+      arch.setHoveredBuilding(null);
     }
     if (
       prev.showLabels !== state.showLabels ||
@@ -2089,6 +2237,31 @@ export function mountObservatoryScene(
     setLivingCityEnabled(enabled);
     callbacks.onStatePatch?.({ livingCity: enabled });
   }
+  function publicSetArchitecturalStyle(style: ArchitecturalStyleId) {
+    state = { ...state, architecturalStyle: style };
+    applyArchitecturalStyle(style);
+    callbacks.onStatePatch?.({ architecturalStyle: style });
+  }
+  function publicSetCrossStyleStack(stack: CrossStyleStack | null) {
+    const clean = stack ? { base: stack.base, body: stack.body, crown: stack.crown } : null;
+    state = { ...state, crossStyleStack: clean };
+    applyCrossStyleStack(clean);
+    callbacks.onStatePatch?.({ crossStyleStack: clean });
+  }
+  function publicSetRoadAppearance(road: RoadAppearanceId) {
+    state = { ...state, roadAppearance: road };
+    applyRoadAppearance(road);
+    callbacks.onStatePatch?.({ roadAppearance: road });
+  }
+  function publicSetLevelPreviewOverride(level: number | null) {
+    const next =
+      typeof level === "number" && Number.isFinite(level)
+        ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)))
+        : null;
+    state = { ...state, levelPreviewOverride: next };
+    applyLevelPreviewOverride(next);
+    callbacks.onStatePatch?.({ levelPreviewOverride: next });
+  }
   const protoApi = {
     setState: (patch: Partial<ObservatoryState>) => {
       updateState({ ...state, ...patch });
@@ -2136,6 +2309,10 @@ export function mountObservatoryScene(
     setAtmospherePreset: (preset: AtmospherePreset) => publicSetAtmospherePreset(preset),
     setCinematicLens: (enabled: boolean) => publicSetCinematicLens(enabled),
     setLivingCityEnabled: (enabled: boolean) => publicSetLivingCity(enabled),
+    setArchitecturalStyle: (style: ArchitecturalStyleId) => publicSetArchitecturalStyle(style),
+    setCrossStyleStack: (stack: CrossStyleStack | null) => publicSetCrossStyleStack(stack),
+    setRoadAppearance: (road: RoadAppearanceId) => publicSetRoadAppearance(road),
+    setLevelPreviewOverride: (level: number | null) => publicSetLevelPreviewOverride(level),
     getRenderSettings,
     getLivingCityStats: () => ({ ...living.getStats() }) as Record<string, unknown>,
   };
@@ -2187,6 +2364,10 @@ export function mountObservatoryScene(
     setAtmospherePreset: publicSetAtmospherePreset,
     setCinematicLens: publicSetCinematicLens,
     setLivingCityEnabled: publicSetLivingCity,
+    setArchitecturalStyle: publicSetArchitecturalStyle,
+    setCrossStyleStack: publicSetCrossStyleStack,
+    setRoadAppearance: publicSetRoadAppearance,
+    setLevelPreviewOverride: publicSetLevelPreviewOverride,
     getRenderSettings,
     getLivingCityStats: () => living.getStats(),
     dispose,

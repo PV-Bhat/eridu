@@ -36,6 +36,12 @@ import {
   createSkyscraperPbrTextures,
 } from "./assets/skyscraper-textures";
 import {
+  createStyledMeshCache,
+  getRoleLevelSpec,
+  type BuildingVariant,
+  type CompiledSteampunkMesh,
+} from "./assets/steampunk-styles";
+import {
   computePavedJunctionCircles,
   isInRiver,
   obbIntersectsCircle,
@@ -57,11 +63,17 @@ import {
 } from "./materials";
 import { curbWidthForTier } from "./road-mesh";
 import {
+  ARCHITECTURAL_STYLE_BY_ID,
+  BUILDING_LEVEL_MILESTONES,
   COMMODITY_HEX,
+  DEFAULT_ARCHITECTURAL_STYLE,
+  MAX_BUILDING_LEVEL,
   type AgentDistrictData,
+  type ArchitecturalStyleId,
   type BlueprintRecord,
   type BuildingRole,
   type CityTowerPlacement,
+  type CrossStyleStack,
   type EconomicBuildingAnchor,
   type InfoView,
   type MachineEraVisualState,
@@ -2270,6 +2282,21 @@ export interface CityArchitecture {
   };
   /** Suppresses legacy `agentMeeple` cone and/or legacy `act2BargeBodyMesh` when upgraded external 3D systems are mounted. */
   setExternalSystems(opts: { agentCharacters?: boolean; harborShips?: boolean }): void;
+  /** Switch active Sumer-Steampunk modular architectural style (`bastion_fort` | `rotunda_arcade` | `samarra_spiral` | `aqueduct_conservatory`). */
+  setArchitecturalStyle(style: ArchitecturalStyleId): void;
+  /** Interactive L1..L10 progression explorer override (`null` = live run levels). */
+  setLevelPreviewOverride(level: number | null): void;
+  /** Interactive cross-style modular stacker (`null` = uniform style across base/body/crown). */
+  setCrossStyleStack(stack: CrossStyleStack | null): void;
+  /** Tactile warm brass hover ground-halo snapped cleanly beneath hovered buildings/castles. */
+  setHoveredBuilding(building: SelectedBuilding | null): void;
+  getActiveArchitecturalStyle(): ArchitecturalStyleId;
+  getCrossStyleStack(): CrossStyleStack | null;
+  getLevelPreviewOverride(): number | null;
+  /** World-space Y height of the central Castle crown (for unclipped floating nameplate positioning). */
+  getCastleCrownY(): number;
+  /** Rooftop steam-vent world anchors on L4+ kilns/bakeries & L7+ Sumer-Steampunk mid-rises. */
+  getSteampunkSteamAnchors(): ReadonlyArray<{ x: number; y: number; z: number }>;
   dispose(): void;
 }
 
@@ -2863,6 +2890,56 @@ export function createCityArchitecture(
   selectedBuildingGroup.add(selOuterMesh, selInnerMesh);
   selectedBuildingGroup.visible = false;
   group.add(selectedBuildingGroup);
+
+  // Tactile Game-Feel Hover Halo (warm burnished-brass ground ring snapped smoothly beneath hovered buildings/castles!)
+  const hoverBuildingGroup = new Group();
+  hoverBuildingGroup.name = "HoveredBuildingBrassHalo";
+  const hoverOuterGeo = new RingGeometry(0.88, 1.02, 40);
+  hoverOuterGeo.rotateX(-Math.PI / 2);
+  const hoverOuterMat = new MeshBasicMaterial({
+    color: 0xe6b65c,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const hoverInnerGeo = new RingGeometry(0.68, 0.76, 40);
+  hoverInnerGeo.rotateX(-Math.PI / 2);
+  const hoverInnerMat = new MeshBasicMaterial({
+    color: 0xffdea0,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const hoverOuterMesh = new Mesh(hoverOuterGeo, hoverOuterMat);
+  const hoverInnerMesh = new Mesh(hoverInnerGeo, hoverInnerMat);
+  hoverOuterMesh.renderOrder = 15;
+  hoverInnerMesh.renderOrder = 15;
+  hoverBuildingGroup.add(hoverOuterMesh, hoverInnerMesh);
+  hoverBuildingGroup.visible = false;
+  group.add(hoverBuildingGroup);
+
+  // Tactile Style-Switch / Level-Up Golden-Brass Shockwave Ring Pulse (radiates outward smoothly for 0.72s!)
+  const morphShockwaveGeo = new RingGeometry(0.86, 1.0, 64);
+  morphShockwaveGeo.rotateX(-Math.PI / 2);
+  const morphShockwaveMat = new MeshBasicMaterial({
+    color: 0xf4c468,
+    transparent: true,
+    opacity: 0.0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const morphShockwaveMesh = new Mesh(morphShockwaveGeo, morphShockwaveMat);
+  morphShockwaveMesh.name = "StyleMorphShockwaveRing";
+  morphShockwaveMesh.position.set(0, 0.32, 0);
+  morphShockwaveMesh.visible = false;
+  morphShockwaveMesh.renderOrder = 17;
+  group.add(morphShockwaveMesh);
 
   // ---------------------------------------------------------------- 7b. Flat Ground-Hugging Additive Gaussian Act II Evening Plaza Light Pools (ZERO vertical cones anywhere!)
   const makeSoftRadialGlowTexture = (rBase: number, gBase: number, bBase: number): CanvasTexture | null => {
@@ -3501,6 +3578,144 @@ export function createCityArchitecture(
     minZ: 0,
     maxZ: 0,
   };
+
+  // Sumer-Steampunk 10-Level × 4-Style Instanced Architecture System (60 FPS 5-channel PBR, zero Z-fighting!)
+  const styledMeshCache = createStyledMeshCache();
+  const styledCityGroup = new Group();
+  styledCityGroup.name = "SumerSteampunkStyledCity";
+  group.add(styledCityGroup);
+  let activeArchitecturalStyle: ArchitecturalStyleId = DEFAULT_ARCHITECTURAL_STYLE;
+  let architecturalStyleExplicit = false;
+  let activeCrossStyleStack: CrossStyleStack | null = null;
+  let levelPreviewOverride: number | null = null;
+  let lastEffectiveCityTier = -1;
+  let lastStyledCastleCrownY = 14.5;
+  let morphAnimStartSec = -1;
+  let morphOriginX = 0;
+  let morphOriginZ = 0;
+  let selectedBuildingId: string | null = null;
+  let hoveredBuildingId: string | null = null;
+
+  interface StyledChannelEntry {
+    mesh: Mesh;
+    channel: "solid" | "metallic" | "glazed" | "emissive" | "glass";
+    style: ArchitecturalStyleId;
+  }
+  interface StyledPickBucket {
+    mesh: InstancedMesh | Mesh;
+    isInstanced: boolean;
+    selectables: SelectedBuilding[];
+    height: number;
+  }
+  const styledChannelMeshes: StyledChannelEntry[] = [];
+  const styledPickBuckets: StyledPickBucket[] = [];
+  const styledEconomicAnchors: EconomicBuildingAnchor[] = [];
+  const steampunkSteamAnchors: Array<{ x: number; y: number; z: number }> = [];
+
+  const resolveSteampunkChannelMat = (
+    style: ArchitecturalStyleId,
+    channel: "solid" | "metallic" | "glazed" | "emissive" | "glass",
+    isWhiteout: boolean,
+  ): Material => {
+    if (isWhiteout && channel !== "emissive" && channel !== "glass") {
+      return skyscraperWhiteoutMat;
+    }
+    const set = mats.steampunkStyles?.[style];
+    if (set) {
+      if (channel === "solid") return set.solid;
+      if (channel === "metallic") return set.metallic;
+      if (channel === "glazed") return set.glazed;
+      if (channel === "emissive") return set.emissive;
+      return set.glass;
+    }
+    if (channel === "solid") return skyscraperSolidMat;
+    if (channel === "metallic") return skyscraperMetallicMat;
+    if (channel === "glazed") return skyscraperGlazedMat;
+    if (channel === "emissive") return skyscraperEmissiveMat;
+    return skyscraperGlassMat;
+  };
+
+  const syncStyledCityMaterials = (isWhiteout: boolean, isMacro: boolean) => {
+    const showGlass = !isWhiteout && !isMacro;
+    for (let i = 0; i < styledChannelMeshes.length; i++) {
+      const entry = styledChannelMeshes[i]!;
+      if (entry.channel === "emissive") {
+        entry.mesh.visible = !isWhiteout;
+      } else if (entry.channel === "glass") {
+        entry.mesh.visible = showGlass;
+      } else {
+        entry.mesh.material = resolveSteampunkChannelMat(entry.style, entry.channel, isWhiteout);
+      }
+    }
+  };
+
+  const formatNextMilestone = (level: number): string => {
+    const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+    if (clamped >= MAX_BUILDING_LEVEL) {
+      return "Apex L10 Reached — Full 10-floor Sumer-Steampunk silhouette";
+    }
+    const next = BUILDING_LEVEL_MILESTONES[clamped];
+    return next ? `L${next.level} ${next.title} — ${next.visualUnlock}` : `Level ${clamped + 1}`;
+  };
+
+  const pushCompiledMeshToStyledGroup = (
+    compiled: CompiledSteampunkMesh,
+    x: number,
+    y: number,
+    z: number,
+    ry: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    style: ArchitecturalStyleId,
+    isWhiteout: boolean,
+    isMacro: boolean,
+    selectable: SelectedBuilding | null,
+  ) => {
+    const holder = new Group();
+    holder.position.set(x, y, z);
+    holder.rotation.y = ry;
+    holder.scale.set(sx, sy, sz);
+
+    const addPart = (
+      geo: BufferGeometry | undefined,
+      channel: "solid" | "metallic" | "glazed" | "emissive" | "glass",
+      castShadow: boolean,
+      receiveShadow: boolean,
+    ): Mesh | null => {
+      if (!geo) return null;
+      const posAttr = geo.getAttribute("position");
+      if (!posAttr || posAttr.count === 0) return null;
+      const m = new Mesh(geo, resolveSteampunkChannelMat(style, channel, isWhiteout));
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      m.frustumCulled = false;
+      if (channel === "emissive") m.visible = !isWhiteout;
+      if (channel === "glass") {
+        m.renderOrder = 4;
+        m.visible = !isWhiteout && !isMacro;
+      }
+      holder.add(m);
+      styledChannelMeshes.push({ mesh: m, channel, style });
+      return m;
+    };
+
+    const solidMesh = addPart(compiled.solid, "solid", true, true);
+    addPart(compiled.metallic, "metallic", true, true);
+    addPart(compiled.glazed, "glazed", true, true);
+    addPart(compiled.emissive, "emissive", false, false);
+    addPart(compiled.glass, "glass", false, false);
+    styledCityGroup.add(holder);
+
+    if (solidMesh && selectable) {
+      styledPickBuckets.push({
+        mesh: solidMesh,
+        isInstanced: false,
+        selectables: [selectable],
+        height: compiled.bounds.height * sy,
+      });
+    }
+  };
   let lastFocusX = 0;
   let lastFocusZ = 0;
 
@@ -3825,12 +4040,13 @@ export function createCityArchitecture(
     bargeWakeMesh.visible = showSailingBarges && bargeWakeMesh.count > 0;
     const showAct2Annexes = !isMacro && machineEraVisual.active && activeView === "city" && lastAct2ActiveCount > 0;
     setAct2ExpansionVisible(showAct2Annexes);
-    // LOD-cull translucent skyscraper glass sheets only at extreme macro altitude while keeping solid towers & beacons crisp across the valley
+    // LOD-cull translucent skyscraper & styled-city glass sheets only at extreme macro altitude while keeping solid towers & beacons crisp across the valley
     const showTowerGlass = activeView === "city" && !isMacro;
     for (let si = 0; si < placedSkyscrapers.length; si++) {
       const sk = placedSkyscrapers[si]!;
       if (sk.glassMesh) sk.glassMesh.visible = showTowerGlass;
     }
+    syncStyledCityMaterials(activeView !== "city", isMacro);
     if (machineEraVisual.active && activeView === "city") {
       updateAct2Spectacle(lastAnimClockSec);
     }
@@ -4030,6 +4246,12 @@ export function createCityArchitecture(
         });
       }
     }
+    for (let si = 0; si < styledEconomicAnchors.length; si++) {
+      const sa = styledEconomicAnchors[si]!;
+      const id = seenIds.has(sa.id) ? `${sa.id}#s${si}` : sa.id;
+      seenIds.add(id);
+      out.push(id === sa.id ? sa : { ...sa, id });
+    }
     cachedEconomicAnchors = out;
     return cachedEconomicAnchors;
   }
@@ -4201,6 +4423,7 @@ export function createCityArchitecture(
       for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
       for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
     }
+    syncStyledCityMaterials(isWhiteout, currentLodTier === "macro_regional");
   }
 
   /** Pre-build right-half Split Compare overlays (`blockHeatMesh` / `awakeColumnMesh` / route colors) ONCE when Split Compare is toggled or metric changes. */
@@ -4240,6 +4463,7 @@ export function createCityArchitecture(
       for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
       for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
     }
+    syncStyledCityMaterials(isWhiteout, currentLodTier === "macro_regional");
     for (const pool of pools.values()) {
       if (WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key)) {
         pool.setWhiteoutHidden(isWhiteout);
@@ -4336,6 +4560,12 @@ export function createCityArchitecture(
         .sort();
       parts.push(`T:${builtTowers.join(",")}`);
     }
+    const crossKey = activeCrossStyleStack
+      ? `${activeCrossStyleStack.base}+${activeCrossStyleStack.body}+${activeCrossStyleStack.crown}`
+      : "uniform";
+    parts.push(
+      `S:${frame.architecturalStyle ?? activeArchitecturalStyle}:${architecturalStyleExplicit ? 1 : 0}:${crossKey}:${levelPreviewOverride ?? "live"}:${frame.cityTierLevel ?? 0}`,
+    );
     return parts.join("|");
   }
 
@@ -4437,6 +4667,67 @@ export function createCityArchitecture(
     districtPlazaAnchors.clear();
     agentHaloSpots.length = 0;
     placedQuarterBlocks.length = 0;
+
+    // Sumer-Steampunk 10-Level Styled City Mode:
+    // Activates cleanly for all 4 Maxed-Out Single-Style L10 Cities (`synthetic:max-*`), whenever the user selects a style,
+    // or whenever the L1..L10 Level Progression Explorer is active (keeping default legacy runs & all 18 grid.test.ts proofs 100% untouched!).
+    const isMaxedStyleCity = Boolean(frame.sourceId.startsWith("synthetic:max-")) || Boolean(frame.architecturalStyle);
+    const effStyle: ArchitecturalStyleId = frame.architecturalStyle && !architecturalStyleExplicit
+      ? frame.architecturalStyle
+      : activeArchitecturalStyle;
+    const useStyledMode =
+      isMaxedStyleCity ||
+      architecturalStyleExplicit ||
+      activeCrossStyleStack !== null ||
+      levelPreviewOverride !== null;
+    const effCityTier = Math.max(
+      1,
+      Math.min(
+        MAX_BUILDING_LEVEL,
+        Math.round(
+          levelPreviewOverride !== null
+            ? levelPreviewOverride
+            : isMaxedStyleCity
+              ? (frame.cityTierLevel ?? frame.castle.level ?? MAX_BUILDING_LEVEL)
+              : (frame.cityTierLevel ?? Math.min(MAX_BUILDING_LEVEL, Math.max(1, frame.castle.level * 3))),
+        ),
+      ),
+    );
+    if (
+      useStyledMode &&
+      lastBuiltSourceId === frame.sourceId &&
+      lastEffectiveCityTier > 0 &&
+      effCityTier > lastEffectiveCityTier
+    ) {
+      triggerStyleMorphFeedback();
+    }
+    lastEffectiveCityTier = effCityTier;
+    // Hide the legacy circular yellow `castlePlazaMesh` disc in Styled Mode (replaced by a sculpted dressed-stone ceremonial forecourt!)
+    castlePlazaMesh.visible = !useStyledMode;
+    styledCityGroup.clear();
+    styledChannelMeshes.length = 0;
+    styledPickBuckets.length = 0;
+    styledEconomicAnchors.length = 0;
+    steampunkSteamAnchors.length = 0;
+    const styledIsWhiteout = view !== "city";
+    const styledIsMacro = currentLodTier === "macro_regional";
+    interface StyledLotPlacement {
+      role: BuildingRole;
+      level: number;
+      variant: BuildingVariant;
+      x: number;
+      y: number;
+      z: number;
+      ry: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      halfW: number;
+      halfD: number;
+      height: number;
+      selectable: SelectedBuilding;
+    }
+    const styledPlacements: StyledLotPlacement[] = [];
 
     // Precompute exact paved-road OBBs & curved-junction fillet clearance circles ONCE per rebuild!
     const pavedRoadOBBs: OBB2D[] = [];
@@ -5057,19 +5348,37 @@ export function createCityArchitecture(
       pastoralFarmMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 2. Arched Stone River Bridges + Solid Submerged Limestone Pier Footings (`y = -1.8 -> +0.2` into sunken river!)
+    // 2. Arched Stone River Bridges (Sumer-Steampunk Styled Bridges when active, legacy Caesar arches otherwise!) + Solid Submerged Limestone Pier Footings
     const bridgePool = pools.get("bridgeArch")!;
     let pierCount = 0;
     for (let i = 0; i < graph.bridges.length; i++) {
       const b = graph.bridges[i]!;
-      const sz = Math.max(0.95, (b.span + 2.2) / 14.0);
-      bridgePool.push({
-        x: b.x, y: 0, z: b.z,
-        ry: Math.PI / 2 - b.angle,
-        sx: 1.06, sy: 0.92, sz,
-        seatIndex: -1, roofColorHex: 0xffffff,
-        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: i,
-      });
+      if (useStyledMode) {
+        const compiledBridge = styledMeshCache.getBridge(effStyle, Math.max(10.0, b.span + 2.2));
+        pushCompiledMeshToStyledGroup(
+          compiledBridge,
+          b.x,
+          -0.25,
+          b.z,
+          -b.angle,
+          1.0,
+          1.0,
+          1.0,
+          effStyle,
+          styledIsWhiteout,
+          styledIsMacro,
+          null,
+        );
+      } else {
+        const sz = Math.max(0.95, (b.span + 2.2) / 14.0);
+        bridgePool.push({
+          x: b.x, y: 0, z: b.z,
+          ry: Math.PI / 2 - b.angle,
+          sx: 1.06, sy: 0.92, sz,
+          seatIndex: -1, roofColorHex: 0xffffff,
+          isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: i,
+        });
+      }
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
       for (const frac of [-0.46, -0.18, 0.18, 0.46]) {
@@ -5203,7 +5512,7 @@ export function createCityArchitecture(
     harborAmphoraMesh.count = ampIdx;
     harborAmphoraMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. Central *Caesar IV* Symmetric Imperial Civic Forum (Colossal Castle L3 @ 1.14x = ~29.5u Undisputed Skyline Crown + 6 Symmetrical Monuments!)
+    // 3. Central Imperial Civic Forum (Sumer-Steampunk Styled L1..L10 Castle when active, Colossal Castle L3 otherwise!)
     const useCastleL3 = frame.castle.level >= 3 && Boolean(assetsAny.castleL3);
     const castleL3Bundle = assetsAny.castleL3 ?? assets.castle;
     // Seat re-sculpted Colossal Castle L3 (`17.2×17.2×25.5`) at `1.14x` (`~29.5u` peak — towering ~1.85x above the 3 Apex Ziggurats!)
@@ -5214,48 +5523,260 @@ export function createCityArchitecture(
         ? 1.38
         : 0.98 + Math.min(3, Math.max(0, frame.castle.level)) * 0.12;
     const castleCenterZ = castleNode.z + 5.0;
-    pools.get(useCastleL3 ? "castleL3" : "castle")!.push({
-      x: castleNode.x, y: 0.44, z: castleCenterZ, ry: 0.0,
-      sx: castleScale, sy: castleScale, sz: castleScale,
-      seatIndex: -1, roofColorHex: 0xb65c42,
-      isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
-      selectable: {
+    morphOriginX = castleNode.x;
+    morphOriginZ = castleCenterZ;
+    if (useStyledMode) {
+      const effCastleLvl = Math.max(
+        1,
+        Math.min(
+          MAX_BUILDING_LEVEL,
+          Math.round(
+            levelPreviewOverride !== null
+              ? levelPreviewOverride
+              : isMaxedStyleCity
+                ? Math.max(1, frame.castle.level)
+                : Math.max(1, frame.castle.level > 3 ? frame.castle.level : frame.castle.level * 3 + 1),
+          ),
+        ),
+      );
+      const styleMeta = ARCHITECTURAL_STYLE_BY_ID[effStyle];
+      const compiledCastle = styledMeshCache.getCastle(effCastleLvl, effStyle);
+      const scCastle = 1.04;
+      const castleCrownY = 0.44 + compiledCastle.bounds.height * scCastle;
+      lastStyledCastleCrownY = castleCrownY;
+      const castleReason =
+        levelPreviewOverride !== null
+          ? `Visual preview override at L${effCastleLvl}`
+          : isMaxedStyleCity
+            ? `Day ${frame.day} era tier (${effCastleLvl}/10) · ${compiledCastle.stories}/10 floors`
+            : `Sovereign Castle Level ${frame.castle.level} · ${frame.castle.monumentsBuilt.length} monuments`;
+      const castleSelectable: SelectedBuilding = {
         id: "castle-core",
         kind: "castle",
-        displayName: useCastleL3 ? "Sovereign Castle L3" : `Castle L${frame.castle.level}`,
-        level: frame.castle.level,
+        displayName: `${styleMeta.castleName} (L${effCastleLvl})`,
+        level: effCastleLvl,
+        maxLevel: MAX_BUILDING_LEVEL,
+        stories: compiledCastle.stories,
+        maxStories: 10,
+        roleTierTitle: styleMeta.castleName,
+        levelReason: castleReason,
+        styleId: effStyle,
+        nextMilestone: formatNextMilestone(effCastleLvl),
         countRepresented: 1,
         totalRoleCount: 1,
-        tierLabel: useCastleL3 ? "Sovereign Castle L3" : `Level ${frame.castle.level} Keep`,
+        tierLabel: `L${effCastleLvl} · ${compiledCastle.stories}F ${styleMeta.castleName}`,
         working: frame.castle.monumentsBuilt.length,
         starved: 0,
         idle: frame.castle.monumentsInProgress.length,
         worldPos: [castleNode.x, 0.44, castleCenterZ],
-        footprintRadius: Math.max(castleL3Bundle.bounds.width, castleL3Bundle.bounds.depth) * 0.52 * castleScale,
-      },
-    });
+        footprintRadius: Math.max(compiledCastle.bounds.width, compiledCastle.bounds.depth) * 0.52 * scCastle,
+      };
+      // Sculpted dressed-stone rectangular ceremonial forecourt terrace + paved civic axis leading toward the river bridge (replaces circular yellow disc!)
+      // NOTE: Do NOT push these non-vertex-colored meshes into `styledChannelMeshes` (which binds `vertexColors: true` solid mats!).
+      const forecourtApronMat = styledIsWhiteout
+        ? skyscraperWhiteoutMat
+        : mats.courtyardStoneMat;
+      const forecourtPodiumMat = styledIsWhiteout
+        ? skyscraperWhiteoutMat
+        : citadelTravertinePodiumMat;
+      const fW = Math.max(24, compiledCastle.bounds.width * scCastle + 6.4);
+      const fD = Math.max(26, compiledCastle.bounds.depth * scCastle + 7.6);
+      const forecourtApron = new Mesh(citadelApronGeo, forecourtApronMat);
+      forecourtApron.position.set(castleNode.x, 0.04, castleCenterZ);
+      forecourtApron.scale.set(fW, 1, fD);
+      forecourtApron.receiveShadow = true;
+      forecourtApron.castShadow = false;
+      forecourtApron.frustumCulled = false;
+      styledCityGroup.add(forecourtApron);
+
+      const forecourtStep = new Mesh(citadelPlinthGeo, forecourtPodiumMat);
+      forecourtStep.position.set(castleNode.x, 0.04, castleCenterZ);
+      forecourtStep.scale.set(fW - 3.2, 0.72, fD - 3.2);
+      forecourtStep.receiveShadow = true;
+      forecourtStep.castShadow = true;
+      forecourtStep.frustumCulled = false;
+      styledCityGroup.add(forecourtStep);
+
+      // Clear paved civic processional axis linking the Castle forecourt cleanly west toward the royal river bridge
+      const axisLen = Math.max(10, Math.min(22, castleNode.x - (riverCenterX(castleCenterZ) + riverHalfWidth(castleCenterZ) + 4)));
+      if (axisLen > 6) {
+        const civicAxis = new Mesh(citadelApronGeo, forecourtApronMat);
+        civicAxis.position.set(castleNode.x - fW * 0.5 - axisLen * 0.42, 0.03, castleCenterZ);
+        civicAxis.scale.set(axisLen, 0.85, 6.2);
+        civicAxis.receiveShadow = true;
+        civicAxis.castShadow = false;
+        civicAxis.frustumCulled = false;
+        styledCityGroup.add(civicAxis);
+      }
+      // 4 sculpted corner ceremonial cypress trees & warm brass lantern bollards framing the Castle forecourt
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const lx = castleNode.x + sx * (fW * 0.46);
+          const lz = castleCenterZ + sz * (fD * 0.46);
+          const bollard = new Mesh(citadelBollardGeo, forecourtPodiumMat);
+          bollard.position.set(lx, 0.08, lz);
+          bollard.castShadow = false;
+          bollard.receiveShadow = true;
+          bollard.frustumCulled = false;
+          styledCityGroup.add(bollard);
+
+          const lamp = new Mesh(citadelLampGeo, citadelLampMat);
+          lamp.position.set(lx, 0.08, lz);
+          lamp.visible = !styledIsWhiteout;
+          lamp.frustumCulled = false;
+          styledCityGroup.add(lamp);
+
+          const tx = castleNode.x + sx * (fW * 0.5 + 1.4);
+          const tz = castleCenterZ + sz * (fD * 0.5 + 1.2);
+          if (!isInRiver(tx, tz, 4.0)) {
+            pools.get("treeCypress")!.push({
+              x: tx, y: 0.06, z: tz, ry: (sx * 1.1 + sz * 0.7),
+              sx: 0.96, sy: 1.05, sz: 0.96,
+              seatIndex: -1, roofColorHex: 0xffffff,
+              isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: sx + sz,
+            });
+          }
+        }
+      }
+
+      pushCompiledMeshToStyledGroup(
+        compiledCastle,
+        castleNode.x,
+        0.44,
+        castleCenterZ,
+        0.0,
+        scCastle,
+        scCastle,
+        scCastle,
+        effStyle,
+        styledIsWhiteout,
+        styledIsMacro,
+        castleSelectable,
+      );
+      styledEconomicAnchors.push({
+        id: "castle-core",
+        seat: null,
+        kind: "castle",
+        poolKey: `styled_castle_${effStyle}`,
+        x: castleNode.x,
+        z: castleCenterZ,
+        yaw: 0,
+        halfW: compiledCastle.bounds.width * 0.5 * scCastle,
+        halfD: compiledCastle.bounds.depth * 0.5 * scCastle,
+        working: 1,
+        starved: 0,
+        level: effCastleLvl,
+      });
+      if (effCastleLvl >= 6) {
+        steampunkSteamAnchors.push({
+          x: castleNode.x + 2.4,
+          y: 0.44 + compiledCastle.bounds.height * scCastle * 0.82,
+          z: castleCenterZ - 1.8,
+        });
+      }
+    } else {
+      lastStyledCastleCrownY = isColossalCastleL3 ? 29.5 : 14.5;
+      pools.get(useCastleL3 ? "castleL3" : "castle")!.push({
+        x: castleNode.x, y: 0.44, z: castleCenterZ, ry: 0.0,
+        sx: castleScale, sy: castleScale, sz: castleScale,
+        seatIndex: -1, roofColorHex: 0xb65c42,
+        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
+        selectable: {
+          id: "castle-core",
+          kind: "castle",
+          displayName: useCastleL3 ? "Sovereign Castle L3" : `Castle L${frame.castle.level}`,
+          level: frame.castle.level,
+          maxLevel: MAX_BUILDING_LEVEL,
+          stories: BUILDING_LEVEL_MILESTONES[Math.max(0, Math.min(MAX_BUILDING_LEVEL - 1, frame.castle.level - 1))]?.stories ?? 2,
+          styleId: effStyle,
+          nextMilestone: formatNextMilestone(Math.max(1, frame.castle.level)),
+          countRepresented: 1,
+          totalRoleCount: 1,
+          tierLabel: useCastleL3 ? "Sovereign Castle L3" : `Level ${frame.castle.level} Keep`,
+          working: frame.castle.monumentsBuilt.length,
+          starved: 0,
+          idle: frame.castle.monumentsInProgress.length,
+          worldPos: [castleNode.x, 0.44, castleCenterZ],
+          footprintRadius: Math.max(castleL3Bundle.bounds.width, castleL3Bundle.bounds.depth) * 0.52 * castleScale,
+        },
+      });
+    }
 
     // Seat Harbor strictly flush at `y = 0.18` aligned to the exact unobstructed river-bank tangent!
-    pools.get("harbor")!.push({
-      x: berth.x, y: 0.18, z: berth.z, ry: berth.yaw,
-      sx: 1.24, sy: 1.24, sz: 1.24,
-      seatIndex: -1, roofColorHex: 0x4f7396,
-      isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
-      selectable: {
+    // In Styled Mode, render the grand Sumer-Steampunk brass-crane Steam Customs Harbor (`getHarbor`) instead of the legacy blue cottage!
+    if (useStyledMode) {
+      const compiledHarbor = styledMeshCache.getHarbor(effStyle, effCityTier);
+      const styleMeta = ARCHITECTURAL_STYLE_BY_ID[effStyle];
+      const harborSelectable: SelectedBuilding = {
         id: "harbor-quay",
         kind: "harbor",
-        displayName: "River Harbor",
-        level: 1,
+        displayName: `${styleMeta.shortName} Steam Harbor`,
+        level: effCityTier,
+        maxLevel: MAX_BUILDING_LEVEL,
+        stories: compiledHarbor.stories,
+        maxStories: 4,
+        roleTierTitle: "Steam Customs Harbor",
+        levelReason: `River quay customs house & steam crane (${styleMeta.name})`,
+        styleId: effStyle,
         countRepresented: 1,
         totalRoleCount: 1,
-        tierLabel: `${frame.castle.openTraders} Traders`,
+        tierLabel: `L${effCityTier} · ${frame.castle.openTraders} Traders`,
         working: frame.castle.openTraders,
         starved: 0,
         idle: 0,
         worldPos: [berth.x, 0.18, berth.z],
-        footprintRadius: 7.4,
-      },
-    });
+        footprintRadius: Math.max(compiledHarbor.bounds.width, compiledHarbor.bounds.depth) * 0.55,
+      };
+      pushCompiledMeshToStyledGroup(
+        compiledHarbor,
+        berth.x,
+        0.18,
+        berth.z,
+        berth.yaw,
+        1.08,
+        1.08,
+        1.08,
+        effStyle,
+        styledIsWhiteout,
+        styledIsMacro,
+        harborSelectable,
+      );
+      styledEconomicAnchors.push({
+        id: "harbor-quay",
+        seat: null,
+        kind: "harbor",
+        poolKey: `styled_harbor_${effStyle}`,
+        x: berth.x,
+        z: berth.z,
+        yaw: berth.yaw,
+        halfW: compiledHarbor.bounds.width * 0.54,
+        halfD: compiledHarbor.bounds.depth * 0.54,
+        working: Math.max(1, frame.castle.openTraders),
+        starved: 0,
+        level: effCityTier,
+      });
+    } else {
+      pools.get("harbor")!.push({
+        x: berth.x, y: 0.18, z: berth.z, ry: berth.yaw,
+        sx: 1.24, sy: 1.24, sz: 1.24,
+        seatIndex: -1, roofColorHex: 0x4f7396,
+        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
+        selectable: {
+          id: "harbor-quay",
+          kind: "harbor",
+          displayName: "River Harbor",
+          level: 1,
+          countRepresented: 1,
+          totalRoleCount: 1,
+          tierLabel: `${frame.castle.openTraders} Traders`,
+          working: frame.castle.openTraders,
+          starved: 0,
+          idle: 0,
+          worldPos: [berth.x, 0.18, berth.z],
+          footprintRadius: 7.4,
+        },
+      });
+    }
 
     // 3b. Moored River Barges Seated WITH Authentic 0.24u Hull Draft (`y = -0.82` in `y = -0.58` river water — ZERO floating!)
     const bargePool = pools.get("riverBarge");
@@ -5281,46 +5802,48 @@ export function createCityArchitecture(
       }
     }
 
-    // 3c. Symmetric 2×3 *Caesar IV* Imperial Civic Forum Colonnade Wings (crisp clearance inside seeded 52u×44u inland forum, ZERO road/curb overlap!)
-    const monumentSlots: readonly [number, number, number][] = [
-      [-7.4, -9.8, 0.0],
-      [0.0, -9.8, 0.0],
-      [7.4, -9.8, 0.0],
-      [-7.4, -14.0, 0.0],
-      [0.0, -14.0, 0.0],
-      [7.4, -14.0, 0.0],
-    ];
-    const allMonuments = [...frame.castle.monumentsBuilt, ...frame.castle.monumentsInProgress];
-    for (let m = 0; m < Math.min(monumentSlots.length, allMonuments.length); m++) {
-      const [ox, oz, mry] = monumentSlots[m]!;
-      const mx = castleNode.x + ox;
-      const mz = castleNode.z + oz;
-      if (isInRiver(mx, mz, 5.0)) continue;
-      const name = allMonuments[m]!;
-      const isBuilt = m < frame.castle.monumentsBuilt.length;
-      const ms = isBuilt ? 0.74 : 0.64;
-      const mKey = monumentKey(name);
-      pools.get(mKey)!.push({
-        x: mx, y: 0.09, z: mz, ry: mry, sx: ms, sy: ms, sz: ms,
-        seatIndex: -1,
-        roofColorHex: isBuilt ? 0xbe8d46 : 0x9ca5ae,
-        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: m,
-        selectable: {
-          id: `monument-${m}-${name}`,
-          kind: "monument",
-          displayName: name,
-          monumentName: name,
-          level: isBuilt ? frame.castle.level : 0,
-          countRepresented: 1,
-          totalRoleCount: 1,
-          tierLabel: isBuilt ? "Built Monument" : "In Progress",
-          working: isBuilt ? 1 : 0,
-          starved: 0,
-          idle: isBuilt ? 0 : 1,
-          worldPos: [mx, 0.1, mz],
-          footprintRadius: 4.0 * ms,
-        },
-      });
+    // 3c. Symmetric 2×3 *Caesar IV* Imperial Civic Forum Colonnade Wings (legacy runs only — omitted in Sumer-Steampunk Styled Mode so Greco-Roman temples NEVER clip the styled Castle terrace!)
+    if (!useStyledMode) {
+      const monumentSlots: readonly [number, number, number][] = [
+        [-7.4, -9.8, 0.0],
+        [0.0, -9.8, 0.0],
+        [7.4, -9.8, 0.0],
+        [-7.4, -14.0, 0.0],
+        [0.0, -14.0, 0.0],
+        [7.4, -14.0, 0.0],
+      ];
+      const allMonuments = [...frame.castle.monumentsBuilt, ...frame.castle.monumentsInProgress];
+      for (let m = 0; m < Math.min(monumentSlots.length, allMonuments.length); m++) {
+        const [ox, oz, mry] = monumentSlots[m]!;
+        const mx = castleNode.x + ox;
+        const mz = castleNode.z + oz;
+        if (isInRiver(mx, mz, 5.0)) continue;
+        const name = allMonuments[m]!;
+        const isBuilt = m < frame.castle.monumentsBuilt.length;
+        const ms = isBuilt ? 0.74 : 0.64;
+        const mKey = monumentKey(name);
+        pools.get(mKey)!.push({
+          x: mx, y: 0.09, z: mz, ry: mry, sx: ms, sy: ms, sz: ms,
+          seatIndex: -1,
+          roofColorHex: isBuilt ? 0xbe8d46 : 0x9ca5ae,
+          isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: m,
+          selectable: {
+            id: `monument-${m}-${name}`,
+            kind: "monument",
+            displayName: name,
+            monumentName: name,
+            level: isBuilt ? frame.castle.level : 0,
+            countRepresented: 1,
+            totalRoleCount: 1,
+            tierLabel: isBuilt ? "Built Monument" : "In Progress",
+            working: isBuilt ? 1 : 0,
+            starved: 0,
+            idle: isBuilt ? 0 : 1,
+            worldPos: [mx, 0.1, mz],
+            footprintRadius: 4.0 * ms,
+          },
+        });
+      }
     }
 
     // 3d. Royal Processional Forecourt Ornaments (South Fountain at `(18.2, 11.1)`, Twin Gilded Gate Statues at `z=7.6`, Forum Cypresses — 100% clear of `1.14x` Castle L3 `±9.8u` & South Forum walker orbits!)
@@ -5423,7 +5946,7 @@ export function createCityArchitecture(
     const aqueductPool = pools.get("decorAqueductArch");
     const aqCisternPool = pools.get("decorAqueductCistern");
     const aqEndCaps: { x: number; z: number; isStart: boolean }[] = [];
-    if (aqueductPool && frame.totalBuildings >= 500 && !isLargeCity) {
+    if (aqueductPool && (frame.totalBuildings >= 500 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) && !isLargeCity) {
       // Helper: ensure neither aqueduct pier (`ax ± 3.6`) drops onto a paved road!
       const pierHitsRoad = (px: number, pz: number): boolean => {
         for (let s = 0; s < graph.roadSegments.length; s++) {
@@ -5735,8 +6258,8 @@ export function createCityArchitecture(
     }
 
     // 4c. Quarter-Blocks-FIRST Pass: pack 8-10-house `urbanQuarterBlock`/`imperialQuarterBlock` into non-civic blocks with STRICT 8-point curb & road clearance!
-    //     At mid-Act I (`< 8k` bldgs, Day 68), populate 1 in 3 blocks; at full Empire (`>= 18k`, Day 100), pack EVERY eligible block wall-to-wall!
-    if (!isLargeCity && frame.totalBuildings >= 350 && (urbanQuarterPool || imperialQuarterPool)) {
+    //     Skipped when Sumer-Steampunk Styled Mode is active so 100% of urban lots stay pure single-style L1..L10 modular architecture!
+    if (!useStyledMode && !isLargeCity && frame.totalBuildings >= 350 && (urbanQuarterPool || imperialQuarterPool)) {
       const megaPoints: { x: number; z: number; r: number }[] = [];
       for (let p = 0; p < graph.zoneParcels.length; p++) {
         const zp = graph.zoneParcels[p]!;
@@ -5901,12 +6424,150 @@ export function createCityArchitecture(
         isGuildHall: boolean,
         stableSlotKey: string,
       ) => {
-        const pool = pools.get(poolKey);
-        if (!pool) return;
         const agg = agent.roles[role];
-        const b = pool.bundle.bounds;
         const isApex = poolKey === "apexZiggurat";
         const isTier4Citadel = poolKey.startsWith("citadel");
+
+        if (useStyledMode) {
+          // Real Day 1 -> Day 100 evolution: never force MAX_BUILDING_LEVEL when frame.day < 96!
+          const effLevel = Math.max(
+            1,
+            Math.min(
+              MAX_BUILDING_LEVEL,
+              Math.round(
+                levelPreviewOverride !== null
+                  ? levelPreviewOverride
+                  : isMaxedStyleCity
+                    ? Math.max(1, level)
+                    : isApex
+                      ? 10
+                      : isTier4Citadel
+                        ? 9
+                        : countRepresented >= 100
+                          ? 7
+                          : countRepresented >= 10
+                            ? 5
+                            : level,
+              ),
+            ),
+          );
+          const lotSeed =
+            Math.imul(bSerial + 1, 73) ^
+            Math.imul(Math.round(p.x * 2), 37) ^
+            Math.imul(Math.round(p.z * 2), 19) ^
+            Math.imul(i + 1, 53);
+          const variant = ((lotSeed >>> 0) % 3) as BuildingVariant;
+          const compiled = activeCrossStyleStack
+            ? styledMeshCache.getCrossStyle(
+                activeCrossStyleStack.base,
+                activeCrossStyleStack.body,
+                activeCrossStyleStack.crown,
+                effLevel,
+                role,
+                variant,
+              )
+            : styledMeshCache.getBuilding(role, effLevel, effStyle, variant);
+          const roleSpec = getRoleLevelSpec(role, effLevel);
+          // Preserve broad mid-rise architectural proportions (`6.2u–7.8u` bases) without shrinking into skinny needles!
+          const fitXZ = Math.min(
+            1.04,
+            (p.width + 0.85) / Math.max(1.4, compiled.bounds.width),
+            (p.depth + 0.85) / Math.max(1.4, compiled.bounds.depth),
+          );
+          const scXZ = Math.max(0.82, fitXZ);
+          const hw = compiled.bounds.width * 0.5 * scXZ;
+          const hd = compiled.bounds.depth * 0.5 * scXZ;
+          const scY = Math.max(0.92, Math.min(1.04, scXZ * 1.02));
+          const liftY = isGuildHall || plinthTier > 0 ? 0.08 : 0.03;
+          // Subtle deterministic quarter-turn yaw variety (`0`, `PI/2`, `PI`, `3*PI/2`) keyed to lot hash!
+          const yawQuarter = Math.floor(hash01(bSerial * 37 + Math.round(p.x * 3) * 17 + Math.round(p.z * 3) * 13 + i * 53) * 4);
+          const styledYaw = p.yaw + yawQuarter * (Math.PI * 0.5);
+          markBlockBuilt(p.x, p.z, Math.max(hw, hd) + 0.45);
+          const coordKey = `c:${Math.round(p.x * 2)}|${Math.round(p.z * 2)}`;
+          nextPlacedLotKeys.add(coordKey);
+          nextPlacedLotKeys.add(stableSlotKey);
+          const selId = `${agent.seat}-${role}-${bSerial++}`;
+          placedBuildingMeshCount++;
+          const buildingHeight = compiled.bounds.height * scY;
+          const totalRoleCnt = Math.max(1, agg.count);
+          const levelReason =
+            levelPreviewOverride !== null
+              ? `Visual preview override at L${effLevel}`
+              : isMaxedStyleCity
+                ? `Day ${frame.day} era tier (${effLevel}/10) · ${compiled.stories}/${roleSpec.maxStories} floors`
+                : `Driven by ${totalRoleCnt} ${role}${totalRoleCnt === 1 ? "" : "s"} in ${agent.displayName}'s district`;
+          const selectable: SelectedBuilding = {
+            id: selId,
+            kind: "role",
+            seat: agent.seat,
+            displayName: `L${effLevel} ${roleSpec.roleTitle}`,
+            role,
+            level: effLevel,
+            maxLevel: MAX_BUILDING_LEVEL,
+            stories: compiled.stories,
+            maxStories: roleSpec.maxStories,
+            roleTierTitle: roleSpec.roleTitle,
+            levelReason,
+            styleId: effStyle,
+            nextMilestone: roleSpec.unlockHint,
+            countRepresented,
+            totalRoleCount: totalRoleCnt,
+            tierLabel: `L${effLevel} · ${compiled.stories}F ${roleSpec.roleTitle}`,
+            working: agg.working,
+            starved: agg.starved,
+            idle: agg.idle,
+            worldPos: [p.x, liftY, p.z],
+            footprintRadius: Math.max(hw, hd) + 0.55,
+          };
+          styledPlacements.push({
+            role,
+            level: effLevel,
+            variant,
+            x: p.x,
+            y: liftY,
+            z: p.z,
+            ry: styledYaw,
+            sx: scXZ,
+            sy: scY,
+            sz: scXZ,
+            halfW: hw,
+            halfD: hd,
+            height: buildingHeight,
+            selectable,
+          });
+          styledEconomicAnchors.push({
+            id: selId,
+            seat: agent.seat,
+            kind: "role",
+            role,
+            poolKey: `styled_${effStyle}_${role}_L${effLevel}`,
+            x: p.x,
+            z: p.z,
+            yaw: styledYaw,
+            halfW: Math.max(0.9, hw),
+            halfD: Math.max(0.9, hd),
+            working: agg.working,
+            starved: agg.starved,
+            level: effLevel,
+          });
+          // Register rooftop steam-vent wisps for L4+ kilns & bakeries AND L7+ Sumer-Steampunk mid-rise rooftops!
+          if ((effLevel >= 4 && (role === "kiln" || role === "bakery")) || effLevel >= 7) {
+            const cosY = Math.cos(styledYaw);
+            const sinY = Math.sin(styledYaw);
+            const offX = hw * 0.32;
+            const offZ = -hd * 0.25;
+            steampunkSteamAnchors.push({
+              x: p.x + offX * cosY + offZ * sinY,
+              y: liftY + buildingHeight * 0.94,
+              z: p.z - offX * sinY + offZ * cosY,
+            });
+          }
+          return;
+        }
+
+        const pool = pools.get(poolKey);
+        if (!pool) return;
+        const b = pool.bundle.bounds;
         const padAllow = isApex ? 3.2 : isTier4Citadel ? 1.45 : plinthTier === 2 ? 0.95 : 0.08;
         const fitSc = Math.min(
           scaleBoost,
@@ -6009,6 +6670,10 @@ export function createCityArchitecture(
             displayName: roleDisplayName(role, tierLabel),
             role,
             level,
+            maxLevel: MAX_BUILDING_LEVEL,
+            stories: BUILDING_LEVEL_MILESTONES[Math.max(0, Math.min(MAX_BUILDING_LEVEL - 1, level - 1))]?.stories ?? 1,
+            styleId: effStyle,
+            nextMilestone: formatNextMilestone(level),
             countRepresented,
             totalRoleCount: Math.max(1, agg.count),
             tierLabel,
@@ -6509,10 +7174,13 @@ export function createCityArchitecture(
     // 6. Curb-Inset Warm Stone Urban Courtyard Pads + Grand West Bridgehead Market Forum + Varied 3-Style Row-Blocks + Parks!
     let padCount = 0;
     const treeBlockStep = isLargeCity ? 5 : 1;
-    const showBlockParks = !isLargeCity && frame.totalBuildings >= 300 && Boolean(parkPool || fountainPool);
+    const showBlockParks =
+      !isLargeCity &&
+      (frame.totalBuildings >= 300 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) &&
+      Boolean(parkPool || fountainPool);
     // Mid-Act I (Day 68 ~4k buildings) showcases distinct villas, workshops, parks & partial quarters;
     // Metropolis/Empire (Day 80-100, >= 6k..72k buildings) erupts into wall-to-wall connected terraces & arcades (`>= +40%` instances!).
-    const showDenseRowInfill = !isLargeCity && frame.totalBuildings >= 6000 && Boolean(rowHousePool || marketArcadePool || insulaRowPool);
+    const showDenseRowInfill = !useStyledMode && !isLargeCity && frame.totalBuildings >= 6000 && Boolean(rowHousePool || marketArcadePool || insulaRowPool);
     const royalBridgeZ = graph.bridges[0]?.z ?? 18.0;
     const westBridgeheadX = riverCenterX(royalBridgeZ) - riverHalfWidth(royalBridgeZ) - 24.5;
 
@@ -6528,7 +7196,7 @@ export function createCityArchitecture(
     });
     let totalRowTerracesPlaced = 0;
     const MAX_TOTAL_ROW_TERRACES = isEmpireScale ? 220 : isMetropolisEra ? 150 : 72;
-    const showQuarterBlocks = !isLargeCity && frame.totalBuildings >= 350 && Boolean(urbanQuarterPool || imperialQuarterPool);
+    const showQuarterBlocks = !useStyledMode && !isLargeCity && frame.totalBuildings >= 350 && Boolean(urbanQuarterPool || imperialQuarterPool);
 
     for (let bi = 0; bi < blockOrder.length; bi++) {
       const b = blockOrder[bi]!;
@@ -6539,7 +7207,7 @@ export function createCityArchitecture(
       const distCastle = Math.hypot(blk.x - castleNode.x, blk.z - castleNode.z);
       const isWestBridgeheadForum =
         !isLargeCity &&
-        frame.totalBuildings >= 300 &&
+        (frame.totalBuildings >= 300 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) &&
         blk.x < riverCenterX(blk.z) &&
         Math.abs(blk.z - royalBridgeZ) < 28 &&
         Math.abs(blk.x - westBridgeheadX) < 26;
@@ -6793,8 +7461,18 @@ export function createCityArchitecture(
       const blockArea = Math.max(1, blk.width * blk.depth);
       const coverage = (blockCoveredArea[b] ?? 0) / blockArea;
 
-      // Lay warm stone courtyard paving ONLY on genuinely built-out urban blocks (`coverage >= 0.58 && cnt >= 3`) -> ZERO stray isolated beige/white lot pads!
-      if (((coverage >= 0.58 && cnt >= 3) || isWestBridgeheadForum) && padCount < MAX_BLOCKS) {
+      // Lay warm dressed stone urban courtyard paving beneath occupied urban blocks:
+      //   - L1–L2 Village Softness (Carbon P1-5): when `useStyledMode && effCityTier <= 2`, keep earth soft (NO dark stone slabs!).
+      //   - Styled L3+ cities: pave EVERY occupied interior urban block AND inner-ring downtown blocks near the Castle (strictly inside `0.88 * cityExtentRadius` so rural meadows stay lush olive-green!).
+      const blockDistR = Math.hypot(blk.x, blk.z);
+      const isInnerDowntownBlock = distCastle <= Math.max(66, graph.cityExtentRadius * 0.54);
+      const isPavedStyledBlock =
+        useStyledMode &&
+        effCityTier >= 3 &&
+        (cnt >= 1 || isInnerDowntownBlock) &&
+        blockDistR <= Math.max(78, graph.cityExtentRadius * 0.88);
+      const allowLegacyPad = !useStyledMode && ((coverage >= 0.58 && cnt >= 3) || isWestBridgeheadForum);
+      if ((allowLegacyPad || (isPavedStyledBlock || (useStyledMode && effCityTier >= 3 && isWestBridgeheadForum))) && padCount < MAX_BLOCKS) {
         const padW = Math.max(2.0, blk.width - 0.65);
         const padD = Math.max(2.0, blk.depth - 0.65);
         _pos.set(blk.x, 0.035, blk.z);
@@ -6802,6 +7480,39 @@ export function createCityArchitecture(
         _scale.set(padW, 1, padD);
         _mat4.compose(_pos, _quat, _scale);
         cityBlockPadMesh.setMatrixAt(padCount++, _mat4);
+        // Add tasteful courtyard cypresses & warm brass streetlamps in open courtyard pockets of styled urban blocks!
+        if (isPavedStyledBlock && blk.width >= 9.5 && blk.depth >= 9.0) {
+          const pocketOffsets: readonly [number, number][] = [
+            [-blk.width * 0.28, -blk.depth * 0.26],
+            [blk.width * 0.28, blk.depth * 0.26],
+            [0, 0],
+          ];
+          for (let pi = 0; pi < pocketOffsets.length; pi++) {
+            const [ox, oz] = pocketOffsets[pi]!;
+            const px = blk.x + ox;
+            const pz = blk.z + oz;
+            if (!isSpotClearOfBuildings(px, pz, 2.2) || isInRiver(px, pz, 4.0)) continue;
+            if (pi === 2 && lampPool && lampCount < 252) {
+              lampPool.push({
+                x: px, y: 0.08, z: pz, ry: hash01(b * 43 + pi) * Math.PI * 2,
+                sx: 1.0, sy: 1.0, sz: 1.0,
+                seatIndex: blk.districtIndex - 1, roofColorHex: 0xffffff,
+                isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: b + pi,
+              });
+              lampCount++;
+            } else {
+              const treeKey = hash01(b * 31 + pi * 17) > 0.45 ? "treeCypress" : "treeBroadleaf";
+              const ts = 0.86 + hash01(b * 19 + pi * 23) * 0.28;
+              pools.get(treeKey)!.push({
+                x: px, y: 0.06, z: pz, ry: hash01(b * 71 + pi) * Math.PI * 2,
+                sx: ts, sy: ts, sz: ts,
+                seatIndex: blk.districtIndex - 1, roofColorHex: 0xffffff,
+                isFlattenable: true, isGuildHall: false, isAwakeTintTarget: false, phase: b + pi,
+              });
+              placedFootprints.push({ x: px, z: pz, r: 1.6 });
+            }
+          }
+        }
       }
 
       // Fill open block centers & inter-district plazas with varied *Caesar IV* parks, fountains & shade groves (skip already-packed blocks -> 50+ FPS!)
@@ -7418,6 +8129,308 @@ export function createCityArchitecture(
           });
         }
       }
+
+      // Register the styled Castle terrace footprint so ZERO statues, fountains, or trees clip the Citadel walls!
+      if (useStyledMode) {
+        const cAnchor = styledEconomicAnchors.find((a) => a.kind === "castle");
+        if (cAnchor) {
+          const chw = cAnchor.halfW + 1.2;
+          const chd = cAnchor.halfD + 1.2;
+          placedBuildingOBBs.push({
+            obb: { x: cAnchor.x, z: cAnchor.z, yaw: 0, halfW: chw, halfD: chd },
+            r: Math.hypot(chw, chd),
+          });
+        }
+      }
+      // Materialize batched 5-channel Sumer-Steampunk styled buildings (`styledPlacements`) into 60 FPS InstancedMeshes
+      // after enforcing strict paved-road OBB clearance (nudging gently inward FIRST so wide `6.2u–7.8u` buildings stay bold, never shrinking into skinny needles!)
+      // & registering every footprint OBB so trees/fountains never clip styled plazas!
+      if (styledPlacements.length > 0) {
+        const byRoleLevel = new Map<string, StyledLotPlacement[]>();
+        for (let si = 0; si < styledPlacements.length; si++) {
+          const sp = styledPlacements[si]!;
+          const firstHit = hitsAnyRoad(sp.x, sp.z, sp.ry, sp.halfW, sp.halfD, ROAD_CLEAR_PAD);
+          if (firstHit) {
+            const baseW = sp.halfW / Math.max(0.01, sp.sx);
+            const baseD = sp.halfD / Math.max(0.01, sp.sz);
+            let cleared = false;
+            // Step 1: Try nudging gently inward away from the road/junction up to 2.2u at FULL width first!
+            const dirs: readonly [number, number][] =
+              firstHit.kind === "road"
+                ? (() => {
+                    const rCos = Math.cos(firstHit.ro.yaw);
+                    const rSin = Math.sin(firstHit.ro.yaw);
+                    const relX = (sp.x - firstHit.ro.x) * rCos - (sp.z - firstHit.ro.z) * rSin;
+                    const pushSign = relX >= 0 ? 1 : -1;
+                    return [
+                      [rCos * pushSign, -rSin * pushSign],
+                      [-rCos * pushSign, rSin * pushSign],
+                      [rSin, rCos],
+                      [-rSin, -rCos],
+                    ];
+                  })()
+                : (() => {
+                    const vx = sp.x - firstHit.x;
+                    const vz = sp.z - firstHit.z;
+                    const vLen = Math.hypot(vx, vz) || 1;
+                    return [
+                      [vx / vLen, vz / vLen],
+                      [-vz / vLen, vx / vLen],
+                      [vz / vLen, -vx / vLen],
+                    ];
+                  })();
+            nudgeStyled: for (const step of [0.55, 1.15, 1.75, 2.35]) {
+              for (let di = 0; di < dirs.length; di++) {
+                const [dx, dz] = dirs[di]!;
+                const nx = sp.x + dx * step;
+                const nz = sp.z + dz * step;
+                if (isInRiver(nx, nz, 3.0)) continue;
+                if (!hitsAnyRoad(nx, nz, sp.ry, sp.halfW, sp.halfD, ROAD_CLEAR_PAD)) {
+                  sp.x = nx;
+                  sp.z = nz;
+                  sp.selectable.worldPos = [nx, sp.y, nz];
+                  cleared = true;
+                  break nudgeStyled;
+                }
+              }
+            }
+            // Step 2: If still clipping a tight corner, trim footprint smoothly (floor `0.68` so buildings stay substantial!)
+            if (!cleared) {
+              let lo = 0.68;
+              let hi = sp.sx;
+              if (!hitsAnyRoad(sp.x, sp.z, sp.ry, baseW * lo, baseD * lo, ROAD_CLEAR_PAD)) {
+                for (let it = 0; it < 10; it++) {
+                  const mid = (lo + hi) * 0.5;
+                  if (hitsAnyRoad(sp.x, sp.z, sp.ry, baseW * mid, baseD * mid, ROAD_CLEAR_PAD)) hi = mid;
+                  else lo = mid;
+                }
+                sp.sx = lo;
+                sp.sz = lo;
+                sp.halfW = baseW * lo;
+                sp.halfD = baseD * lo;
+                sp.selectable.footprintRadius = Math.max(sp.halfW, sp.halfD) + 0.55;
+                cleared = true;
+              }
+            }
+            if (!cleared) continue;
+          }
+          placedBuildingOBBs.push({
+            obb: { x: sp.x, z: sp.z, yaw: sp.ry, halfW: sp.halfW, halfD: sp.halfD },
+            r: Math.hypot(sp.halfW, sp.halfD),
+          });
+          const key = `${sp.role}|${sp.level}|${sp.variant}`;
+          let arr = byRoleLevel.get(key);
+          if (!arr) {
+            arr = [];
+            byRoleLevel.set(key, arr);
+          }
+          arr.push(sp);
+        }
+
+        for (const list of byRoleLevel.values()) {
+          const first = list[0]!;
+          const compiled = activeCrossStyleStack
+            ? styledMeshCache.getCrossStyle(
+                activeCrossStyleStack.base,
+                activeCrossStyleStack.body,
+                activeCrossStyleStack.crown,
+                first.level,
+                first.role,
+                first.variant,
+              )
+            : styledMeshCache.getBuilding(first.role, first.level, effStyle, first.variant);
+          const count = list.length;
+          const createChannelInstanced = (
+            geo: BufferGeometry | undefined,
+            channel: "solid" | "metallic" | "glazed" | "emissive" | "glass",
+            castShadow: boolean,
+            receiveShadow: boolean,
+          ): InstancedMesh | null => {
+            if (!geo) return null;
+            const posAttr = geo.getAttribute("position");
+            if (!posAttr || posAttr.count === 0) return null;
+            const im = new InstancedMesh(geo, resolveSteampunkChannelMat(effStyle, channel, styledIsWhiteout), count);
+            im.name = `Styled_${effStyle}_${first.role}_L${first.level}_v${first.variant}_${channel}`;
+            im.castShadow = castShadow;
+            im.receiveShadow = receiveShadow;
+            im.frustumCulled = false;
+            if (channel === "emissive") im.visible = !styledIsWhiteout;
+            if (channel === "glass") {
+              im.renderOrder = 4;
+              im.visible = !styledIsWhiteout && !styledIsMacro;
+            }
+            for (let idx = 0; idx < count; idx++) {
+              const sp = list[idx]!;
+              _pos.set(sp.x, sp.y, sp.z);
+              _quat.setFromAxisAngle(_up, sp.ry);
+              _scale.set(sp.sx, sp.sy, sp.sz);
+              _mat4.compose(_pos, _quat, _scale);
+              im.setMatrixAt(idx, _mat4);
+            }
+            im.instanceMatrix.needsUpdate = true;
+            styledCityGroup.add(im);
+            styledChannelMeshes.push({ mesh: im, channel, style: effStyle });
+            return im;
+          };
+
+          const solidIm = createChannelInstanced(compiled.solid, "solid", true, true);
+          createChannelInstanced(compiled.metallic, "metallic", true, true);
+          createChannelInstanced(compiled.glazed, "glazed", true, true);
+          createChannelInstanced(compiled.emissive, "emissive", false, false);
+          createChannelInstanced(compiled.glass, "glass", false, false);
+
+          if (solidIm) {
+            styledPickBuckets.push({
+              mesh: solidIm,
+              isInstanced: true,
+              selectables: list.map((sp) => sp.selectable),
+              height: compiled.bounds.height,
+            });
+          }
+        }
+      }
+
+      // Dense Urban Perimeter Street-Wall Infill Pass (`Fable #1` — `useStyledMode && effCityTier >= 3`):
+      // Lines occupied urban blocks & inner-ring downtown blocks near the Castle with cohesive 2–4 storey Sumer-Steampunk
+      // perimeter infill blocks (`getPerimeterInfill`, 3 variants, strict road + building OBB clearance, 60 FPS instanced!).
+      if (useStyledMode && effCityTier >= 3 && !isLargeCity) {
+        interface InfillInst {
+          x: number;
+          z: number;
+          ry: number;
+          sx: number;
+          sy: number;
+          sz: number;
+          variant: BuildingVariant;
+        }
+        const infillByVariant: [InfillInst[], InfillInst[], InfillInst[]] = [[], [], []];
+        const infillTemplates = [
+          styledMeshCache.getPerimeterInfill(effStyle, effCityTier, 0),
+          styledMeshCache.getPerimeterInfill(effStyle, effCityTier, 1),
+          styledMeshCache.getPerimeterInfill(effStyle, effCityTier, 2),
+        ] as const;
+        const maxInfillR = Math.max(76, graph.cityExtentRadius * 0.80);
+        const cForum = graph.castleForum;
+        let totalInfillPlaced = 0;
+        const MAX_PERIMETER_INFILL = effCityTier >= 7 ? 140 : 88;
+
+        for (let bi = 0; bi < blockOrder.length && totalInfillPlaced < MAX_PERIMETER_INFILL; bi++) {
+          const b = blockOrder[bi]!;
+          const blk = graph.cityBlocks[b]!;
+          if (blk.isCivicPlaza || blk.width < 8.4 || blk.depth < 8.4) continue;
+          const distR = Math.hypot(blk.x, blk.z);
+          if (distR > maxInfillR) continue;
+          const cnt = blockBuildCounts[b] ?? 0;
+          const distC = Math.hypot(blk.x - castleNode.x, blk.z - castleNode.z);
+          if (cnt === 0 && distC > Math.max(66, graph.cityExtentRadius * 0.54)) continue;
+
+          // Candidate edge-aligned street-wall slots along all 4 perimeter faces of the urban block
+          const halfBx = blk.width * 0.5;
+          const halfBz = blk.depth * 0.5;
+          const edgeOffsetZ = Math.max(1.8, halfBz - 2.35);
+          const edgeOffsetX = Math.max(1.8, halfBx - 2.35);
+          const edgeCandidates: Array<[number, number, number]> = [
+            [blk.x, blk.z - edgeOffsetZ, 0],
+            [blk.x, blk.z + edgeOffsetZ, Math.PI],
+            [blk.x - edgeOffsetX, blk.z, Math.PI * 0.5],
+            [blk.x + edgeOffsetX, blk.z, -Math.PI * 0.5],
+          ];
+          if (blk.width >= 17.5) {
+            edgeCandidates.push(
+              [blk.x - blk.width * 0.24, blk.z - edgeOffsetZ, 0],
+              [blk.x + blk.width * 0.24, blk.z + edgeOffsetZ, Math.PI],
+            );
+          }
+          if (blk.depth >= 17.5) {
+            edgeCandidates.push(
+              [blk.x - edgeOffsetX, blk.z - blk.depth * 0.24, Math.PI * 0.5],
+              [blk.x + edgeOffsetX, blk.z + blk.depth * 0.24, -Math.PI * 0.5],
+            );
+          }
+
+          for (let ei = 0; ei < edgeCandidates.length && totalInfillPlaced < MAX_PERIMETER_INFILL; ei++) {
+            const [ix, iz, iry] = edgeCandidates[ei]!;
+            if (isInRiver(ix, iz, 4.0)) continue;
+            if (
+              ix >= cForum.minX - 3.6 &&
+              ix <= cForum.maxX + 3.6 &&
+              iz >= cForum.minZ - 3.6 &&
+              iz <= cForum.maxZ + 3.6
+            ) {
+              continue;
+            }
+            const variant = (((b * 29 + ei * 17) >>> 0) % 3) as BuildingVariant;
+            const tpl = infillTemplates[variant]!;
+            const sx = 0.88 + hash01(b * 37 + ei * 13) * 0.14;
+            const sy = 0.90 + hash01(b * 53 + ei * 19) * 0.16;
+            const sz = 0.88 + hash01(b * 41 + ei * 23) * 0.12;
+            const hw = tpl.bounds.width * 0.5 * sx;
+            const hd = tpl.bounds.depth * 0.5 * sz;
+            if (hitsAnyRoad(ix, iz, iry, hw, hd, ROAD_CLEAR_PAD + 0.15)) continue;
+            const candOBB: OBB2D = { x: ix, z: iz, yaw: iry, halfW: hw, halfD: hd };
+            const candR = Math.hypot(hw, hd);
+            let overlaps = false;
+            for (let pi = 0; pi < placedBuildingOBBs.length; pi++) {
+              const existing = placedBuildingOBBs[pi]!;
+              const maxR = candR + existing.r + 0.42;
+              const dx = ix - existing.obb.x;
+              const dz = iz - existing.obb.z;
+              if (dx * dx + dz * dz > maxR * maxR) continue;
+              if (obbsOverlap(candOBB, existing.obb, 0.42)) {
+                overlaps = true;
+                break;
+              }
+            }
+            if (overlaps) continue;
+            placedBuildingOBBs.push({ obb: candOBB, r: candR });
+            infillByVariant[variant]!.push({ x: ix, z: iz, ry: iry, sx, sy, sz, variant });
+            totalInfillPlaced++;
+          }
+        }
+
+        for (let v = 0; v < 3; v++) {
+          const list = infillByVariant[v]!;
+          if (list.length === 0) continue;
+          const tpl = infillTemplates[v as BuildingVariant]!;
+          const cnt = list.length;
+          const makeInfillIm = (
+            geo: BufferGeometry | undefined,
+            channel: "solid" | "metallic" | "glazed" | "emissive" | "glass",
+            castShadow: boolean,
+            receiveShadow: boolean,
+          ) => {
+            if (!geo) return;
+            const posAttr = geo.getAttribute("position");
+            if (!posAttr || posAttr.count === 0) return;
+            const im = new InstancedMesh(geo, resolveSteampunkChannelMat(effStyle, channel, styledIsWhiteout), cnt);
+            im.name = `StyledInfill_${effStyle}_L${effCityTier}_v${v}_${channel}`;
+            im.castShadow = castShadow;
+            im.receiveShadow = receiveShadow;
+            im.frustumCulled = false;
+            if (channel === "emissive") im.visible = !styledIsWhiteout;
+            if (channel === "glass") {
+              im.renderOrder = 4;
+              im.visible = !styledIsWhiteout && !styledIsMacro;
+            }
+            for (let idx = 0; idx < cnt; idx++) {
+              const item = list[idx]!;
+              _pos.set(item.x, 0.04, item.z);
+              _quat.setFromAxisAngle(_up, item.ry);
+              _scale.set(item.sx, item.sy, item.sz);
+              _mat4.compose(_pos, _quat, _scale);
+              im.setMatrixAt(idx, _mat4);
+            }
+            im.instanceMatrix.needsUpdate = true;
+            styledCityGroup.add(im);
+            styledChannelMeshes.push({ mesh: im, channel, style: effStyle });
+          };
+          makeInfillIm(tpl.solid, "solid", true, true);
+          makeInfillIm(tpl.metallic, "metallic", true, true);
+          makeInfillIm(tpl.glazed, "glazed", true, true);
+          makeInfillIm(tpl.emissive, "emissive", false, false);
+          makeInfillIm(tpl.glass, "glass", false, false);
+        }
+      }
       const overlapsAnyOBB = (
         cand: OBB2D,
         candR: number,
@@ -7856,6 +8869,36 @@ export function createCityArchitecture(
             maxZ,
           };
         }
+      }
+      if (skylineBounds.towerCount === 0 && styledPlacements.length > 0) {
+        let minX = castleNode.x - 10;
+        let maxX = castleNode.x + 10;
+        let minZ = castleCenterZ - 10;
+        let maxZ = castleCenterZ + 10;
+        let maxH = 26;
+        for (let si = 0; si < styledPlacements.length; si++) {
+          const sp = styledPlacements[si]!;
+          const r = Math.hypot(sp.halfW, sp.halfD);
+          if (sp.x - r < minX) minX = sp.x - r;
+          if (sp.x + r > maxX) maxX = sp.x + r;
+          if (sp.z - r < minZ) minZ = sp.z - r;
+          if (sp.z + r > maxZ) maxZ = sp.z + r;
+          if (sp.height > maxH) maxH = sp.height;
+        }
+        const centerX = (minX + maxX) * 0.5;
+        const centerZ = (minZ + maxZ) * 0.5;
+        const spanRadius = Math.hypot((maxX - minX) * 0.5, (maxZ - minZ) * 0.5);
+        skylineBounds = {
+          towerCount: styledPlacements.length,
+          maxHeight: maxH,
+          centerX,
+          centerZ,
+          spanRadius,
+          minX,
+          maxX,
+          minZ,
+          maxZ,
+        };
       }
       const acceptedDecorOBBs: Array<{ obb: OBB2D; r: number }> = [];
       const DECOR_PLAZA_KEYS = [
@@ -8481,14 +9524,79 @@ export function createCityArchitecture(
   }
 
   function setSelectedBuilding(building: SelectedBuilding | null) {
+    selectedBuildingId = building?.id ?? null;
     if (!building) {
       selectedBuildingGroup.visible = false;
       return;
+    }
+    if (hoveredBuildingId === building.id) {
+      hoverBuildingGroup.visible = false;
     }
     const r = Math.max(2.6, building.footprintRadius * 1.20);
     selectedBuildingGroup.position.set(building.worldPos[0], 0.22, building.worldPos[2]);
     selectedBuildingGroup.scale.set(r, 1, r);
     selectedBuildingGroup.visible = true;
+  }
+
+  function setHoveredBuilding(building: SelectedBuilding | null) {
+    hoveredBuildingId = building?.id ?? null;
+    if (!building || building.id === selectedBuildingId || activeView !== "city") {
+      hoverBuildingGroup.visible = false;
+      return;
+    }
+    const r = Math.max(2.4, building.footprintRadius * 1.16);
+    hoverBuildingGroup.position.set(building.worldPos[0], 0.24, building.worldPos[2]);
+    hoverBuildingGroup.scale.set(r, 1, r);
+    hoverBuildingGroup.visible = true;
+  }
+
+  function triggerStyleMorphFeedback() {
+    morphAnimStartSec = lastAnimClockSec;
+    morphShockwaveMesh.position.set(morphOriginX, 0.34, morphOriginZ);
+    morphShockwaveMesh.scale.set(6, 1, 6);
+    morphShockwaveMat.opacity = 0.56;
+    morphShockwaveMesh.visible = activeView === "city";
+  }
+
+  function setArchitecturalStyle(style: ArchitecturalStyleId) {
+    const changed = activeArchitecturalStyle !== style || !architecturalStyleExplicit;
+    activeArchitecturalStyle = style;
+    architecturalStyleExplicit = true;
+    if (!changed) return;
+    triggerStyleMorphFeedback();
+    if (cachedGraph && cachedFrame) {
+      rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
+    }
+  }
+
+  function setCrossStyleStack(stack: CrossStyleStack | null) {
+    const prev = activeCrossStyleStack;
+    const same =
+      (prev === null && stack === null) ||
+      (prev !== null &&
+        stack !== null &&
+        prev.base === stack.base &&
+        prev.body === stack.body &&
+        prev.crown === stack.crown);
+    if (same) return;
+    activeCrossStyleStack = stack ? { base: stack.base, body: stack.body, crown: stack.crown } : null;
+    triggerStyleMorphFeedback();
+    if (cachedGraph && cachedFrame) {
+      rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
+    }
+  }
+
+  function setLevelPreviewOverride(level: number | null) {
+    const next =
+      typeof level === "number" && Number.isFinite(level)
+        ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)))
+        : null;
+    if (next === levelPreviewOverride) return;
+    levelPreviewOverride = next;
+    triggerStyleMorphFeedback();
+    if (cachedGraph && cachedFrame) {
+      rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
+    }
   }
 
   function pickBuilding(ray: Ray): SelectedBuilding | null {
@@ -8515,6 +9623,25 @@ export function createCityArchitecture(
       }
     }
 
+    // 2. Check Sumer-Steampunk Styled Buildings & Styled Castle (`styledPickBuckets`)!
+    if (styledPickBuckets.length > 0 && styledCityGroup.visible) {
+      for (let i = 0; i < styledPickBuckets.length; i++) {
+        const bucket = styledPickBuckets[i]!;
+        bucket.mesh.updateMatrixWorld();
+        const hits = _pickRaycaster.intersectObject(bucket.mesh, false);
+        if (hits.length === 0) continue;
+        const first = hits[0]!;
+        if (first.distance >= bestDist) continue;
+        const sel = bucket.isInstanced
+          ? (first.instanceId !== undefined ? bucket.selectables[first.instanceId] ?? null : null)
+          : (bucket.selectables[0] ?? null);
+        if (sel) {
+          bestDist = first.distance;
+          bestHit = sel;
+        }
+      }
+    }
+
     for (let p = 0; p < clickablePools.length; p++) {
       const pool = clickablePools[p]!;
       const res = pool.pick(_pickRaycaster, bestDist);
@@ -8530,6 +9657,10 @@ export function createCityArchitecture(
     const out: SelectedBuilding[] = [];
     for (let i = 0; i < placedSkyscrapers.length; i++) {
       out.push(placedSkyscrapers[i]!.selectable);
+    }
+    for (let i = 0; i < styledPickBuckets.length; i++) {
+      const sels = styledPickBuckets[i]!.selectables;
+      for (let j = 0; j < sels.length; j++) out.push(sels[j]!);
     }
     for (const pool of clickablePools) {
       if (!pool.isVisible || pool.entries.length === 0) continue;
@@ -8547,6 +9678,18 @@ export function createCityArchitecture(
         if (placedSkyscrapers[i]!.height > tallest.height) tallest = placedSkyscrapers[i]!;
       }
       return tallest.selectable;
+    }
+    if (styledPickBuckets.length > 0) {
+      let best: SelectedBuilding | null = null;
+      let bestH = -1;
+      for (let i = 0; i < styledPickBuckets.length; i++) {
+        const b = styledPickBuckets[i]!;
+        if (b.height > bestH && b.selectables.length > 0) {
+          bestH = b.height;
+          best = b.selectables[0]!;
+        }
+      }
+      if (best) return best;
     }
     // Prefer a prominent Sovereign Ziggurat, Citadel, Megacomplex, or Guild Hall!
     for (const key of [
@@ -8577,6 +9720,38 @@ export function createCityArchitecture(
     if (selectedBuildingGroup.visible) {
       const pulse = 1.0 + Math.sin(elapsedSec * 4.2) * 0.035;
       selOuterMesh.scale.set(pulse, 1, pulse);
+    }
+    if (hoverBuildingGroup.visible) {
+      const hp = 1.0 + Math.sin(elapsedSec * 5.2) * 0.04;
+      hoverOuterMesh.scale.set(hp, 1, hp);
+      hoverOuterMat.opacity = 0.62 + Math.sin(elapsedSec * 5.2) * 0.14;
+    }
+    // Crisp spring scale-pop (`0.86 -> 1.04 -> 1.0` over 360ms) + golden-brass shockwave ring pulse on style/level change!
+    if (morphAnimStartSec >= 0) {
+      const dtMorph = Math.max(0, elapsedSec - morphAnimStartSec);
+      const springT = Math.min(1, dtMorph / 0.36);
+      if (springT < 1) {
+        // Under-damped spring overshoot curve peaking smoothly at ~1.04 around t=0.62
+        const sy =
+          springT < 0.62
+            ? 0.86 + (1.04 - 0.86) * (1 - Math.pow(1 - springT / 0.62, 2.4))
+            : 1.04 - 0.04 * ((springT - 0.62) / 0.38);
+        styledCityGroup.scale.set(1, sy, 1);
+      } else {
+        styledCityGroup.scale.set(1, 1, 1);
+      }
+      const waveT = Math.min(1, dtMorph / 0.72);
+      if (waveT < 1 && activeView === "city") {
+        const easeOut = 1 - Math.pow(1 - waveT, 2.6);
+        const rad = 6 + easeOut * 150;
+        morphShockwaveMesh.scale.set(rad, 1, rad);
+        morphShockwaveMat.opacity = (1 - waveT) * (1 - waveT) * 0.56;
+        morphShockwaveMesh.visible = true;
+      } else {
+        morphShockwaveMesh.visible = false;
+        morphShockwaveMat.opacity = 0;
+        if (springT >= 1) morphAnimStartSec = -1;
+      }
     }
     if (machineEraVisual.active && machineGlowMesh.visible) {
       const p = Math.max(0, Math.min(1, machineEraVisual.progress));
@@ -8693,10 +9868,23 @@ export function createCityArchitecture(
     agentHaloGeo.dispose();
     agentBeamGeo.dispose();
     agentBeamMat.dispose();
+    selOuterMesh.visible = false;
     selRingOuterGeo.dispose();
     selRingOuterMat.dispose();
     selRingInnerGeo.dispose();
     selRingInnerMat.dispose();
+    hoverOuterGeo.dispose();
+    hoverOuterMat.dispose();
+    hoverInnerGeo.dispose();
+    hoverInnerMat.dispose();
+    morphShockwaveGeo.dispose();
+    morphShockwaveMat.dispose();
+    styledCityGroup.clear();
+    styledChannelMeshes.length = 0;
+    styledPickBuckets.length = 0;
+    styledEconomicAnchors.length = 0;
+    steampunkSteamAnchors.length = 0;
+    styledMeshCache.dispose();
     machineGlowGeo.dispose();
     machineGlowMat.dispose();
     twilightPoolGeo.dispose();
@@ -8775,6 +9963,15 @@ export function createCityArchitecture(
       }
       applyLodVisibility(currentAltitude);
     },
+    setArchitecturalStyle,
+    setCrossStyleStack,
+    setLevelPreviewOverride,
+    setHoveredBuilding,
+    getActiveArchitecturalStyle: () => activeArchitecturalStyle,
+    getCrossStyleStack: () => (activeCrossStyleStack ? { ...activeCrossStyleStack } : null),
+    getLevelPreviewOverride: () => levelPreviewOverride,
+    getCastleCrownY: () => lastStyledCastleCrownY,
+    getSteampunkSteamAnchors: () => steampunkSteamAnchors,
     getLodStats,
     setShowAgentPawns,
     setTradeProducerGood,

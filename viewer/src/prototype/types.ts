@@ -23,6 +23,164 @@ export const ATMOSPHERE_PRESET_IDS: readonly AtmospherePreset[] = ["golden_hour"
 export const DEFAULT_RENDER_DISTANCE: RenderDistancePreset = "far";
 export const DEFAULT_ATMOSPHERE_PRESET: AtmospherePreset = "golden_hour";
 
+/** 4 parallel, cross-stackable yet visually distinct Sumer-steampunk mid-rise architectural styles (L1..L10 + Castles). */
+export type ArchitecturalStyleId =
+  | "bastion_fort"
+  | "rotunda_arcade"
+  | "samarra_spiral"
+  | "aqueduct_conservatory";
+
+export const DEFAULT_ARCHITECTURAL_STYLE: ArchitecturalStyleId = "rotunda_arcade";
+
+export interface CrossStyleStack {
+  base: ArchitecturalStyleId;
+  body: ArchitecturalStyleId;
+  crown: ArchitecturalStyleId;
+}
+
+export interface ArchitecturalStyleMeta {
+  id: ArchitecturalStyleId;
+  name: string;
+  shortName: string;
+  silhouette: string;
+  tagline: string;
+  castleName: string;
+  defaultRoad: Exclude<RoadAppearanceId, "auto">;
+  accentHex: string;
+  maxedCityId: string;
+  maxedCityName: string;
+}
+
+/** Style-aware & era-aware Sumer-steampunk street/avenue/tramway appearances. */
+export type RoadAppearanceId =
+  | "auto"
+  | "earth_cobble"
+  | "travertine_avenue"
+  | "basalt_bastion"
+  | "lapis_tramway";
+
+export const DEFAULT_ROAD_APPEARANCE: RoadAppearanceId = "auto";
+
+export interface RoadAppearanceMeta {
+  id: RoadAppearanceId;
+  name: string;
+  shortName: string;
+  description: string;
+  accentHex: string;
+}
+
+export const ARCHITECTURAL_STYLES: readonly ArchitecturalStyleMeta[] = [
+  {
+    id: "bastion_fort",
+    name: "Bastion Fort",
+    shortName: "Bastion Fort",
+    silhouette: "Boxy Fortified Keep",
+    tagline: "Battered limestone & basalt blocks, corner watch-turrets, riveted bronze buttresses & crenellated ramparts",
+    castleName: "Ur-Kish Star Bastion",
+    defaultRoad: "basalt_bastion",
+    accentHex: "#c87d44",
+    maxedCityId: "synthetic:max-bastion_fort",
+    maxedCityName: "Ur-Kish · Bastion Fort",
+  },
+  {
+    id: "rotunda_arcade",
+    name: "Rotunda Dome",
+    shortName: "Rotunda Dome",
+    silhouette: "Round Arched Drums",
+    tagline: "Sculptural travertine drums, semicircular colonnaded arcades, ribbed cobalt-lapis domes & brass oculus bays",
+    castleName: "Eridu Grand Rotunda",
+    defaultRoad: "travertine_avenue",
+    accentHex: "#3b82b6",
+    maxedCityId: "synthetic:max-rotunda_arcade",
+    maxedCityName: "Eridu · Rotunda Dome",
+  },
+  {
+    id: "samarra_spiral",
+    name: "Samarra Spiral",
+    shortName: "Samarra Spiral",
+    silhouette: "Twisted Stepped Ramp",
+    tagline: "Malwiya-inspired bold twisting stories, exterior sandstone-and-copper spiral ramps & terracotta-cobalt glaze",
+    castleName: "Malwiya Helical Citadel",
+    defaultRoad: "lapis_tramway",
+    accentHex: "#d99b38",
+    maxedCityId: "synthetic:max-samarra_spiral",
+    maxedCityName: "Malwiya · Samarra Spiral",
+  },
+  {
+    id: "aqueduct_conservatory",
+    name: "Aqueduct Terrace",
+    shortName: "Aqueduct Terrace",
+    silhouette: "Arched Hanging Terraces",
+    tagline: "Connecting arched sandstone viaducts, cantilevered cypress garden terraces, copper water-lifts & verdigris conservatories",
+    castleName: "Enki Viaduct Palace",
+    defaultRoad: "lapis_tramway",
+    accentHex: "#3f9c82",
+    maxedCityId: "synthetic:max-aqueduct_conservatory",
+    maxedCityName: "Enki · Aqueduct Terrace",
+  },
+] as const;
+
+export const ARCHITECTURAL_STYLE_BY_ID: Readonly<Record<ArchitecturalStyleId, ArchitecturalStyleMeta>> = {
+  bastion_fort: ARCHITECTURAL_STYLES[0]!,
+  rotunda_arcade: ARCHITECTURAL_STYLES[1]!,
+  samarra_spiral: ARCHITECTURAL_STYLES[2]!,
+  aqueduct_conservatory: ARCHITECTURAL_STYLES[3]!,
+};
+
+export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
+  { id: "auto", name: "Match City Style", shortName: "Auto", description: "Adapts street surfacing to the active architectural style and era level", accentHex: "#d8b470" },
+  { id: "earth_cobble", name: "Packed Earth & Fieldstone", shortName: "Earth Cobble", description: "Sun-baked terracotta village roads with irregular limestone pavers", accentHex: "#b68052" },
+  { id: "travertine_avenue", name: "Dressed Travertine Avenue", shortName: "Travertine", description: "Herringbone warm limestone pavers, carved curbs & brass bollards", accentHex: "#d4be96" },
+  { id: "basalt_bastion", name: "Basalt & Riveted Bronze", shortName: "Basalt Bronze", description: "Dark volcanic basalt flagstones inlaid with riveted bronze expansion strips", accentHex: "#6f7782" },
+  { id: "lapis_tramway", name: "Lapis Mosaic Brass Tramway", shortName: "Brass Rails", description: "Sandstone & cobalt-lapis promenade fitted with twin parallel brass steam-tram rails", accentHex: "#3b82b6" },
+] as const;
+
+export const MAX_BUILDING_LEVEL = 10;
+export const MAX_CART_LEVEL = 10;
+
+export interface LevelMilestoneInfo {
+  level: number;
+  stories: number;
+  eraTag: string;
+  title: string;
+  visualUnlock: string;
+  throughputNote: string;
+}
+
+export const BUILDING_LEVEL_MILESTONES: readonly LevelMilestoneInfo[] = [
+  { level: 1, stories: 1, eraTag: "Founding", title: "Mudbrick Craft Plot", visualUnlock: "Timber frame & sun-baked clay walls", throughputNote: "Visual Tier 1 · Founding Settlement" },
+  { level: 2, stories: 2, eraTag: "Founding", title: "Dressed Stone Hall", visualUnlock: "Cut travertine plinth & terracotta eaves", throughputNote: "Visual Tier 2 · Masonry Plinths" },
+  { level: 3, stories: 2, eraTag: "Guild", title: "Arched Courtyard House", visualUnlock: "Cedar balconies, brick vents & carved lintels", throughputNote: "Visual Tier 3 · Guild Courtyard" },
+  { level: 4, stories: 3, eraTag: "Guild", title: "Brass-Flued Atelier", visualUnlock: "First riveted bronze boiler & glazed frieze", throughputNote: "Visual Tier 4 · Steam Draft" },
+  { level: 5, stories: 4, eraTag: "Steam", title: "Sumer-Steampunk Block", visualUnlock: "Mullioned amber glass bays & copper steam pipes", throughputNote: "Visual Tier 5 · Steamworks Era" },
+  { level: 6, stories: 5, eraTag: "Steam", title: "Stepped Civic Mid-Rise", visualUnlock: "First architectural setback & brass clerestory", throughputNote: "Visual Tier 6 · Stepped Mid-Rise" },
+  { level: 7, stories: 7, eraTag: "High-Guild", title: "High-Guild Urban Hall", visualUnlock: "Dual brass risers, terraced loggias & cupola", throughputNote: "Visual Tier 7 · Steam Carriage Era" },
+  { level: 8, stories: 8, eraTag: "High-Guild", title: "Clockwork Exchange Block", visualUnlock: "Arched conservatory deck & twin exhaust stacks", throughputNote: "Visual Tier 8 · Foundry Rail Era" },
+  { level: 9, stories: 9, eraTag: "Metropolis", title: "Grand Municipal High-Rise", visualUnlock: "Second setback, bronze crown ribs & warm lanterns", throughputNote: "Visual Tier 9 · Rail-Coach Metropolis" },
+  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Sumer-Steampunk Landmark", visualUnlock: "Full style silhouette, apex lantern & gilded brass filigree", throughputNote: "Visual Tier 10 · Apex Skyline" },
+] as const;
+
+export interface CartLevelMilestone {
+  level: number;
+  name: string;
+  propulsion: string;
+  visualSignature: string;
+  speedMult: number;
+}
+
+export const CART_LEVEL_MILESTONES: readonly CartLevelMilestone[] = [
+  { level: 1, name: "Timber Handcart", propulsion: "Manual", visualSignature: "Two-wheel wooden barrow with raw cargo sacks", speedMult: 1.0 },
+  { level: 2, name: "Oxen Plank Cart", propulsion: "Draft", visualSignature: "Heavy cedar bed with iron-banded spoked wheels", speedMult: 1.06 },
+  { level: 3, name: "Canvas Merchant Wagon", propulsion: "Draft", visualSignature: "Ribbed linen canopy & hanging brass oil lantern", speedMult: 1.12 },
+  { level: 4, name: "Painted Guild Dray", propulsion: "Dual-Axle", visualSignature: "Four-wheel plank freighter with glazed commodity crates", speedMult: 1.18 },
+  { level: 5, name: "Bronze-Banded Freighter", propulsion: "Geared Axle", visualSignature: "Riveted copper corner plates & brass leaf-springs", speedMult: 1.24 },
+  { level: 6, name: "Pressurized Boiler Cart", propulsion: "Early Steam", visualSignature: "Compact upright copper boiler & slender exhaust stack", speedMult: 1.32 },
+  { level: 7, name: "Sumer Steam-Carriage", propulsion: "Steam Engine", visualSignature: "Horizontal riveted brass boiler, spoked flywheels & amber headlamps", speedMult: 1.4 },
+  { level: 8, name: "Armored Foundry Traction", propulsion: "Twin-Piston Steam", visualSignature: "Basalt-and-brass engine cab, glowing firebox & steam plume", speedMult: 1.48 },
+  { level: 9, name: "Lapis Guild Rail-Coach", propulsion: "Rail Steam", visualSignature: "Glazed cobalt-lapis freight body with brass cowcatcher & twin stacks", speedMult: 1.56 },
+  { level: 10, name: "Apex Articulated Steam-Tram", propulsion: "Pneumatic Rail-Steam", visualSignature: "Sleek dual-bay copper-and-lapis steam-tram with gilded dome & rail lanterns", speedMult: 1.65 },
+] as const;
+
 export const BUILDING_ROLES = [
   "house",
   "great house",
@@ -231,6 +389,8 @@ export interface CartTrip {
   policyRefs?: CartPolicyRef[];
   /** Individual ledger legs contributing to this aggregated route. */
   legs?: CartLedgerLeg[];
+  /** Visual & mechanical cart evolution level (`1..10`), derived from sender/city progression. */
+  cartLevel?: number;
   label: string;
 }
 
@@ -684,6 +844,10 @@ export interface ResearchDayFrame {
   eventsLoadError?: string | null;
   /** Real recorded Act I timeline milestones (Castle L1/L2/L3, wealth crossings, monuments, policy surge). */
   milestones?: TimelineMilestone[];
+  /** Sumer-steampunk architectural style, road appearance & city level (`1..10`) metadata. */
+  architecturalStyle?: ArchitecturalStyleId;
+  defaultRoadAppearance?: Exclude<RoadAppearanceId, "auto">;
+  cityTierLevel?: number;
   /** OpenEridu: Agent-designed skyscraper blueprints, constructed towers, custom visual theme & PR provenance. */
   blueprints?: BlueprintRecord[];
   towers?: CityTowerPlacement[];
@@ -804,6 +968,18 @@ export interface SelectedBuilding {
   /** OpenEridu skyscraper provenance when `kind === "skyscraper"`. */
   blueprint?: BlueprintRecord;
   tower?: CityTowerPlacement;
+  /** Active architectural style & L1..L10 levelling metadata for Goal-Gradient Inspector UX. */
+  styleId?: ArchitecturalStyleId;
+  maxLevel?: number;
+  /** Actual rendered story count of the 3D mesh (matches `compiled.stories`, e.g. 6 for L10 Winery, 10 for L10 Guild Hall). */
+  stories?: number;
+  /** Role-specific L10 story ceiling (e.g. 4 for Farm, 6 for Winery, 8 for House, 10 for Guild Hall). */
+  maxStories?: number;
+  /** Role-specific architectural title (e.g. "Steam Distillery", "Botanical Conservatory", "Civic Guild Hall"). */
+  roleTierTitle?: string;
+  /** Honest explanation of why this lot is at its current level & what drives progression. */
+  levelReason?: string;
+  nextMilestone?: string;
 }
 
 export interface ObservatoryState {
@@ -841,6 +1017,16 @@ export interface ObservatoryState {
   cinematicLens?: boolean;
   /** Studio & Settings: living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows; default `true`). */
   livingCity?: boolean;
+  /** Active modular architectural style across buildings, castles & bridges (default `"rotunda_arcade"`). */
+  architecturalStyle?: ArchitecturalStyleId;
+  /** Optional interactive cross-style modular stack override (mix any Base + Body + Crown across the 4 styles). */
+  crossStyleStack?: CrossStyleStack | null;
+  /** Active road surfacing appearance (`"auto"` matches style & level, or explicit override). */
+  roadAppearance?: RoadAppearanceId;
+  /** Interactive Level Progression Explorer (`null` = live run levels, or `1..10` to inspect any city at that exact level). */
+  levelPreviewOverride?: number | null;
+  /** Optional subtle Web Audio tactile micro-feedback chimes on level-up / style switch (default `false`). */
+  soundFeedback?: boolean;
 }
 
 export interface ProjectedLabel {
@@ -902,6 +1088,11 @@ export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
   atmospherePreset: "golden_hour",
   cinematicLens: false,
   livingCity: true,
+  architecturalStyle: DEFAULT_ARCHITECTURAL_STYLE,
+  crossStyleStack: null,
+  roadAppearance: DEFAULT_ROAD_APPEARANCE,
+  levelPreviewOverride: null,
+  soundFeedback: false,
 };
 
 /** Public QA & debug hook on window.__ERIDU_PROTO__ for deterministic verification. */
@@ -953,6 +1144,11 @@ export interface ObservatoryDebugApi {
     fogDensity: number;
   };
   getLivingCityStats?: () => Record<string, unknown>;
+  /** Sumer-steampunk style, cross-style stacker, road appearance & L1..L10 progression explorer QA hooks. */
+  setArchitecturalStyle?: (style: ArchitecturalStyleId) => void;
+  setCrossStyleStack?: (stack: CrossStyleStack | null) => void;
+  setRoadAppearance?: (road: RoadAppearanceId) => void;
+  setLevelPreviewOverride?: (level: number | null) => void;
 }
 
 declare global {

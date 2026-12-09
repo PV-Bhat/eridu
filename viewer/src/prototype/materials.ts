@@ -39,7 +39,16 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
 import { atmosphereLut, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
-import type { AtmospherePreset, InfoView } from "./types";
+import {
+  createPolishedBrassRailMaps,
+  createRoadAppearanceTextureSets,
+  createSteampunkStyleMaterials,
+  type ConcreteRoadAppearanceId,
+  type SteampunkStyleMaterialSet,
+} from "./assets/steampunk-textures";
+import type { ArchitecturalStyleId, AtmospherePreset, InfoView, RoadAppearanceId } from "./types";
+
+export type { ConcreteRoadAppearanceId, SteampunkStyleMaterialSet } from "./assets/steampunk-textures";
 
 export interface ObservatoryMaterials {
   // Natural valley, ground, strata & water
@@ -87,13 +96,18 @@ export interface ObservatoryMaterials {
   agentMeepleMat: MeshStandardMaterial;
   agentGlowMat: MeshStandardMaterial;
 
-  // Flat ground-level unified road & civic plaza materials (Caesar IV sandstone cohesion)
+  /** 4 parallel Sumer-Steampunk architectural style PBR material sets (`solid`, `metallic`, `glazed`, `emissive`, `glass`). */
+  steampunkStyles: Record<ArchitecturalStyleId, SteampunkStyleMaterialSet>;
+
+  // Flat ground-level unified road & civic plaza materials (Caesar IV sandstone cohesion + 4 Sumer-Steampunk appearances)
   roadHighwayMat: MeshStandardMaterial;
   roadImperialMat: MeshStandardMaterial;
   roadLocalMat: MeshStandardMaterial;
   roadJunctionMat: MeshStandardMaterial;
   roadCurbMat: MeshStandardMaterial;
   roadPlinthMat: MeshStandardMaterial;
+  /** Polished brushed-brass material for 3D steam-tram rails (`lapis_tramway`) and avenue brass accents. */
+  roadRailMat: MeshStandardMaterial;
   courtyardStoneMat: MeshStandardMaterial;
   parkGrassMat: MeshStandardMaterial;
   roadDirtMat: MeshStandardMaterial;
@@ -131,6 +145,9 @@ export interface ObservatoryMaterials {
   setEnvironmentMap?: (envTex: Texture) => void;
   /** Syncs atmosphere-reactive materials (especially GTA river water reflections & sun-glint path) to active preset. */
   setAtmosphere?: (preset: AtmospherePreset) => void;
+  /** Live-switches all road, curb, junction & courtyard textures across the 4 Sumer-Steampunk road appearances with zero GPU leaks. */
+  setRoadAppearance: (appearance: Exclude<RoadAppearanceId, "auto">) => void;
+  getRoadAppearance?: () => Exclude<RoadAppearanceId, "auto">;
   dispose: () => void;
 }
 
@@ -353,13 +370,14 @@ function makeMeadowTextures(anisotropy: number): { albedo: CanvasTexture; normal
       height[y * size + x] = h;
 
       const idx = (y * size + x) * 4;
-      let r = 98 + h * 42 + dryClover * 26 + drySpeck * 44;
-      let g = 118 + h * 36 + dryClover * 12 + drySpeck * 24;
-      let b = 58 + h * 22 - dryClover * 6 + drySpeck * 8;
+      // Natural sunlit Mesopotamian olive-meadow sage (desaturated away from harsh neon green so golden-hour stonework is hero!)
+      let r = 112 + h * 36 + dryClover * 24 + drySpeck * 38;
+      let g = 116 + h * 30 + dryClover * 12 + drySpeck * 24;
+      let b = 68 + h * 20 - dryClover * 4 + drySpeck * 10;
       if (earthFleck > 0) {
-        r = r * (1 - earthFleck * 0.35) + 128 * (earthFleck * 0.35);
-        g = g * (1 - earthFleck * 0.42) + 104 * (earthFleck * 0.42);
-        b = b * (1 - earthFleck * 0.38) + 74 * (earthFleck * 0.38);
+        r = r * (1 - earthFleck * 0.35) + 132 * (earthFleck * 0.35);
+        g = g * (1 - earthFleck * 0.40) + 110 * (earthFleck * 0.40);
+        b = b * (1 - earthFleck * 0.36) + 80 * (earthFleck * 0.36);
       }
       aImg.data[idx] = Math.round(Math.max(42, Math.min(225, r)));
       aImg.data[idx + 1] = Math.round(Math.max(52, Math.min(220, g)));
@@ -1051,13 +1069,14 @@ function makeParkGrassTextures(anisotropy: number): {
       const h = Math.max(0, Math.min(1, 0.46 + glade * 0.22 + (bladeA + bladeB) * 0.72 + (tuft - 0.5) * 0.24));
       height[y * size + x] = h;
 
-      let r = 82 + glade * 34 + (tuft - 0.5) * 24 + dryClover * 26 + bladeA * 22;
-      let g = 114 + glade * 32 + (tuft - 0.5) * 22 + dryClover * 12 + bladeB * 18;
-      let b = 52 + glade * 16 + (tuft - 0.5) * 14 - dryClover * 4;
+      // Desaturated sunlit Mesopotamian olive-meadow park turf (harmonizes with warm sandstone & brass avenues!)
+      let r = 98 + glade * 30 + (tuft - 0.5) * 20 + dryClover * 24 + bladeA * 18;
+      let g = 110 + glade * 26 + (tuft - 0.5) * 18 + dryClover * 12 + bladeB * 15;
+      let b = 64 + glade * 15 + (tuft - 0.5) * 12 - dryClover * 3;
       if (earthShow > 0) {
-        r = r * (1 - earthShow * 0.42) + 126 * (earthShow * 0.42);
-        g = g * (1 - earthShow * 0.48) + 102 * (earthShow * 0.48);
-        b = b * (1 - earthShow * 0.42) + 70 * (earthShow * 0.42);
+        r = r * (1 - earthShow * 0.42) + 132 * (earthShow * 0.42);
+        g = g * (1 - earthShow * 0.46) + 108 * (earthShow * 0.46);
+        b = b * (1 - earthShow * 0.40) + 76 * (earthShow * 0.40);
       }
       if (flowerSpeck > 0) {
         r = Math.min(238, r + 52);
@@ -2572,7 +2591,7 @@ float eriduCloudShade(vec3 viewPos) {
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
   meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v9_fast";
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v10_olive";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
@@ -2687,8 +2706,9 @@ float eriduFbm2(vec2 p) {
           float fbmCross = eriduVNoise(tp * 0.0072 + vec2(9.1, -4.3));
           float glade = clamp(0.58 * fbmBroad + 0.42 * fbmMed * (1.0 - macroColorFade * 0.45), 0.0, 1.0);
           float meadowZone = 1.0 - smoothstep(4.5, 24.0, max(0.0, vTerrainWorldPos.y));
-          vec3 cloverShift = vec3(0.85, 0.93, 0.78);
-          vec3 sunlitShift = vec3(1.12, 1.05, 0.84);
+          // Natural sunlit Mesopotamian olive-meadow sage & golden-hay glades (desaturated away from harsh neon green!)
+          vec3 cloverShift = vec3(0.92, 0.90, 0.77);
+          vec3 sunlitShift = vec3(1.13, 1.03, 0.84);
           vec3 painterlyTint = mix(cloverShift, sunlitShift, smoothstep(0.22, 0.78, glade));
 
           // Soft warm sunlit harvest meadows in outer valley ring
@@ -2717,6 +2737,9 @@ float eriduFbm2(vec2 p) {
 
           vec3 finalTint = mix(hillTint, painterlyTint, meadowZone);
           vec3 litBase = diffuseColor.rgb * finalTint;
+          // Gently desaturate valley grass toward warm sunlit olive-meadow green so golden-hour stone buildings & roads stay hero!
+          float valleyGrassLum = dot(litBase, vec3(0.32, 0.56, 0.12));
+          litBase = mix(litBase, vec3(valleyGrassLum) * vec3(1.05, 1.00, 0.82), meadowZone * 0.30 * (1.0 - uWhiteout));
 
           // Multi-octave organic boundary warp (±36u — ZERO elliptical lawn moat!) reusing shared noise!
           float edgeOrganicWarp = (fbmCross - 0.5) * 52.0 + (fbmMed - 0.5) * 20.0;
@@ -2726,12 +2749,12 @@ float eriduFbm2(vec2 p) {
           float estateCluster = smoothstep(0.14, 0.46, fbmBroad);
           float agroMask = agroRadial * agroElev * (0.74 + 0.26 * estateCluster) * (1.0 - uWhiteout);
 
-          // Rich low-frequency (24-45u) grazing-pasture golden hay, olive pasture & warm sunlit loam across the peri-urban valley floor!
+          // Rich low-frequency (24-45u) grazing-pasture golden hay, warm olive pasture & sunlit loam across the peri-urban valley floor!
           float greenbeltRing = smoothstep(uCityRadius - 68.0, uCityRadius - 22.0, organicDist) * (1.0 - agroMask * 0.78) * agroElev * (1.0 - uWhiteout);
           if (greenbeltRing > 0.005) {
-            vec3 hayMeadow = vec3(0.44, 0.34, 0.085);
-            vec3 olivePasture = vec3(0.082, 0.175, 0.036);
-            vec3 warmLoam = vec3(0.34, 0.20, 0.068);
+            vec3 hayMeadow = vec3(0.42, 0.34, 0.11);
+            vec3 olivePasture = vec3(0.145, 0.172, 0.072);
+            vec3 warmLoam = vec3(0.34, 0.22, 0.088);
             vec3 beltCol = mix(olivePasture, hayMeadow, smoothstep(0.24, 0.72, 0.58 * fbmMed + 0.42 * fbmCross));
             beltCol = mix(beltCol, warmLoam, smoothstep(0.56, 0.80, fbmBroad) * 0.52);
             litBase = mix(litBase, beltCol, greenbeltRing * 0.80);
@@ -3545,9 +3568,10 @@ float eriduFbm2(vec2 p) {
   const impDividerCol = new Color(0x756c5e);
   const impKerbCol = new Color(0xdfd5c2);
   const impInfoCol = new Color(0xcfd5db);
+  const impTramTrackUniform = { value: 0.0 };
 
   const applyImperialHighwayShader = (mat: MeshStandardMaterial, worldScale: number): void => {
-    const key = `eridu_imperial_highway_v5_${worldScale}`;
+    const key = `eridu_imperial_highway_v6_${worldScale}`;
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
@@ -3557,6 +3581,7 @@ float eriduFbm2(vec2 p) {
       shader.uniforms.uDividerCol = { value: impDividerCol };
       shader.uniforms.uKerbCol = { value: impKerbCol };
       shader.uniforms.uInfoRoadCol = { value: impInfoCol };
+      shader.uniforms.uTramTrack = impTramTrackUniform;
       shader.vertexShader =
         "uniform float uWorldScale;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadLocalUv;\n" +
         shader.vertexShader.replace(
@@ -3589,6 +3614,7 @@ float eriduFbm2(vec2 p) {
         uniform vec3 uDividerCol;
         uniform vec3 uKerbCol;
         uniform vec3 uInfoRoadCol;
+        uniform float uTramTrack;
         varying vec3 vWorldRoadPos;
         varying vec2 vRoadLocalUv;
         ` +
@@ -3608,13 +3634,21 @@ float eriduFbm2(vec2 p) {
             float rutR = exp(-pow((rv - 0.68) / 0.048, 2.0));
             diffuseColor.rgb *= 1.0 - 0.055 * (rutL + rutR) * impCity;
 
-            // Soft-feathered charcoal-slate limestone runner strips + delicate burnished bronze trim melting into sandstone flagstones
+            // Soft-feathered runner strips + burnished bronze trim + optional cobalt-lapis tramway median & brass rails
             float stoneJoint = 0.90 + 0.10 * smoothstep(0.0, 0.14, abs(fract(vRoadLocalUv.x * 3.5) - 0.5));
             float basaltMask = smoothstep(0.084, 0.104, edge) * (1.0 - smoothstep(0.118, 0.140, edge));
             float bronzeMask = smoothstep(0.062, 0.072, edge) * (1.0 - smoothstep(0.084, 0.094, edge));
             float kerbMask = 1.0 - smoothstep(0.052, 0.062, edge);
             float centerJoint = 0.86 + 0.14 * smoothstep(0.0, 0.16, abs(fract(vRoadLocalUv.x * 2.4) - 0.5));
-            float centerMask = (1.0 - smoothstep(0.014, 0.025, abs(rv - 0.5))) * 0.36;
+            float centerWidth = mix(0.028, 0.095, uTramTrack);
+            float centerMask = (1.0 - smoothstep(centerWidth * 0.65, centerWidth, abs(rv - 0.5))) * mix(0.40, 0.94, uTramTrack);
+
+            // Parallel gleaming brass steam-tram rails & stone sleepers when uTramTrack > 0.5 (lapis_tramway)
+            float railDistL = abs(rv - 0.31);
+            float railDistR = abs(rv - 0.69);
+            float railMask = (1.0 - smoothstep(0.009, 0.017, min(railDistL, railDistR))) * uTramTrack;
+            float railGroove = (1.0 - smoothstep(0.016, 0.026, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
+            float sleeperMask = step(0.45, fract(vRoadLocalUv.x * 4.5)) * smoothstep(0.23, 0.27, rv) * (1.0 - smoothstep(0.73, 0.77, rv)) * uTramTrack;
 
             vec3 basaltCol = uBasaltCol * stoneJoint;
             vec3 bronzeCol = uBronzeCol * (0.94 + 0.06 * sin(vRoadLocalUv.x * 28.0));
@@ -3622,10 +3656,13 @@ float eriduFbm2(vec2 p) {
             vec3 kerbCol = uKerbCol * stoneJoint;
 
             vec3 highwayCol = diffuseColor.rgb;
+            highwayCol = mix(highwayCol, highwayCol * 0.86, sleeperMask * 0.45);
             highwayCol = mix(highwayCol, dividerCol, centerMask);
-            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.72);
-            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.90);
-            highwayCol = mix(highwayCol, kerbCol, kerbMask * 0.22);
+            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.78);
+            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92);
+            highwayCol = mix(highwayCol, kerbCol, kerbMask * 0.26);
+            highwayCol = mix(highwayCol, vec3(0.11, 0.095, 0.08), railGroove * 0.78);
+            highwayCol = mix(highwayCol, bronzeCol * 1.24, railMask * 0.96);
             diffuseColor.rgb = mix(highwayCol, uInfoRoadCol, uWhiteout);
             `,
           )
@@ -3633,9 +3670,14 @@ float eriduFbm2(vec2 p) {
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            float rEdge = min(clamp(vRoadLocalUv.y, 0.0, 1.0), 1.0 - clamp(vRoadLocalUv.y, 0.0, 1.0));
+            float rRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
+            float rEdge = min(rRv, 1.0 - rRv);
             float rBronze = smoothstep(0.062, 0.072, rEdge) * (1.0 - smoothstep(0.084, 0.094, rEdge)) * (1.0 - uWhiteout);
+            float rRail = (1.0 - smoothstep(0.009, 0.017, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
+            float rLapisCenter = (1.0 - smoothstep(0.062, 0.095, abs(rRv - 0.5))) * uTramTrack * (1.0 - uWhiteout);
             roughnessFactor = mix(roughnessFactor, 0.30, rBronze);
+            roughnessFactor = mix(roughnessFactor, 0.20, rLapisCenter * 0.80);
+            roughnessFactor = mix(roughnessFactor, 0.14, rRail);
             roughnessFactor = mix(roughnessFactor, 0.94, uWhiteout);
             `,
           )
@@ -3643,9 +3685,13 @@ float eriduFbm2(vec2 p) {
             "#include <metalnessmap_fragment>",
             `
             #include <metalnessmap_fragment>
-            float mEdge = min(clamp(vRoadLocalUv.y, 0.0, 1.0), 1.0 - clamp(vRoadLocalUv.y, 0.0, 1.0));
+            float mRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
+            float mEdge = min(mRv, 1.0 - mRv);
             float mBronze = smoothstep(0.062, 0.072, mEdge) * (1.0 - smoothstep(0.084, 0.094, mEdge)) * (1.0 - uWhiteout);
-            metalnessFactor = mix(metalnessFactor, 0.72, mBronze) * (1.0 - uWhiteout);
+            float mRail = (1.0 - smoothstep(0.009, 0.017, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
+            metalnessFactor = mix(metalnessFactor, 0.72, mBronze);
+            metalnessFactor = mix(metalnessFactor, 0.90, mRail);
+            metalnessFactor *= (1.0 - uWhiteout);
             `,
           )
           .replace(
@@ -3754,6 +3800,125 @@ float eriduFbm2(vec2 p) {
     envMapIntensity: 0.54,
   });
   applyWorldRoadUvShader(roadPlinthMat, 0.14, 0xe1e5e8, 0.95, 0.09);
+
+  // Polished gleaming brushed-brass 3D tramway rails & avenue brass fittings (`lapis_tramway` / `travertine_avenue`)
+  const brassRailPbr = createPolishedBrassRailMaps(maxAniso);
+  const roadRailMat = new MeshStandardMaterial({
+    map: brassRailPbr.albedo,
+    normalMap: brassRailPbr.normal,
+    normalScale: new Vector2(0.68, 0.68),
+    roughnessMap: brassRailPbr.roughness,
+    color: new Color(0xffe084),
+    emissive: new Color(0x725014),
+    emissiveIntensity: 0.44,
+    roughness: 0.18,
+    metalness: 0.90,
+    envMap,
+    envMapIntensity: 1.55,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  // 4 Sumer-Steampunk Style Material Sets + 4 Pre-Baked Road Appearance PBR Sets
+  const steampunkStyles = createSteampunkStyleMaterials(envMap, maxAniso);
+  const applySteampunkWhiteoutShader = (
+    mat: MeshStandardMaterial,
+    infoHex: number,
+    infoRoughness = 0.94,
+    isEmissive = false,
+  ): void => {
+    const key = `eridu_sp_whiteout_v1_${infoHex.toString(16)}_${infoRoughness}_${isEmissive ? 1 : 0}`;
+    const infoCol = new Color(infoHex);
+    mat.customProgramCacheKey = () => key;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWhiteout = whiteoutUniform;
+      shader.uniforms.uInfoCol = { value: infoCol };
+      shader.uniforms.uInfoRough = { value: infoRoughness };
+      let fShader =
+        `uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\n` +
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `
+            #include <color_fragment>
+            diffuseColor.rgb = mix(diffuseColor.rgb, uInfoCol, uWhiteout * 0.86);
+            `,
+          )
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
+            #include <roughnessmap_fragment>
+            roughnessFactor = mix(roughnessFactor, uInfoRough, uWhiteout);
+            `,
+          )
+          .replace(
+            "#include <metalnessmap_fragment>",
+            `
+            #include <metalnessmap_fragment>
+            metalnessFactor *= (1.0 - uWhiteout);
+            `,
+          );
+      if (isEmissive) {
+        fShader = fShader.replace(
+          "#include <emissivemap_fragment>",
+          `
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance *= (1.0 - uWhiteout);
+          `,
+        );
+      }
+      shader.fragmentShader = injectDisableShadows(shader, fShader);
+    };
+  };
+  applySteampunkWhiteoutShader(roadRailMat, 0xd4dae0, 0.92, true);
+  for (const styleSet of Object.values(steampunkStyles)) {
+    applySteampunkWhiteoutShader(styleSet.solid, 0xd8d3ca, 0.94, false);
+    applySteampunkWhiteoutShader(styleSet.metallic, 0xd2d6dc, 0.92, false);
+    applySteampunkWhiteoutShader(styleSet.glazed, 0xd4d9df, 0.92, false);
+    applySteampunkWhiteoutShader(styleSet.emissive, 0xe4e7eb, 0.94, true);
+    applySteampunkWhiteoutShader(styleSet.glass, 0xd9dfe5, 0.90, false);
+  }
+
+  const roadAppearanceSets = createRoadAppearanceTextureSets(maxAniso);
+  let activeRoadAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
+
+  const setRoadAppearance = (appearance: ConcreteRoadAppearanceId): void => {
+    const next = roadAppearanceSets[appearance] ?? roadAppearanceSets.travertine_avenue;
+    activeRoadAppearance = next.id;
+
+    const applyRoadPbr = (mat: MeshStandardMaterial, roughDelta = 0, metalDelta = 0) => {
+      mat.map = next.road.albedo;
+      mat.normalMap = next.road.normal;
+      mat.roughnessMap = next.road.roughness;
+      mat.normalScale.set(next.roadNormalScale, next.roadNormalScale);
+      mat.roughness = Math.max(0.45, Math.min(0.96, next.roadRoughness + roughDelta));
+      mat.metalness = Math.max(0.0, Math.min(0.45, next.roadMetalness + metalDelta));
+      mat.needsUpdate = true;
+    };
+
+    applyRoadPbr(roadHighwayMat, -0.02, 0.01);
+    applyRoadPbr(roadImperialMat, -0.04, 0.02);
+    applyRoadPbr(roadLocalMat, 0.0, 0.0);
+    applyRoadPbr(roadJunctionMat, 0.0, 0.0);
+
+    const applyCurbPbr = (mat: MeshStandardMaterial) => {
+      mat.map = next.curb.albedo;
+      mat.normalMap = next.curb.normal;
+      mat.roughnessMap = next.curb.roughness;
+      mat.color.setHex(next.curbColorHex);
+      mat.needsUpdate = true;
+    };
+    applyCurbPbr(roadCurbMat);
+    applyCurbPbr(roadPlinthMat);
+    applyCurbPbr(courtyardStoneMat);
+
+    impBasaltCol.setHex(next.highwayTrim.basaltHex);
+    impBronzeCol.setHex(next.highwayTrim.bronzeHex);
+    impDividerCol.setHex(next.highwayTrim.dividerHex);
+    impKerbCol.setHex(next.highwayTrim.kerbHex);
+    impTramTrackUniform.value = next.highwayTrim.railTrackStrength;
+  };
 
   const courtyardStoneMat = new MeshStandardMaterial({
     map: courtyardPbr.albedo,
@@ -4027,6 +4192,7 @@ float eriduFbm2(vec2 p) {
     roadJunctionMat,
     roadCurbMat,
     roadPlinthMat,
+    roadRailMat,
     courtyardStoneMat,
     parkGrassMat,
     roadDirtMat,
@@ -4035,6 +4201,10 @@ float eriduFbm2(vec2 p) {
     flattenedPadMat,
     policyHeatMat,
     awakeColumnMat,
+    ...steampunkStyles.bastion_fort.all,
+    ...steampunkStyles.rotunda_arcade.all,
+    ...steampunkStyles.samarra_spiral.all,
+    ...steampunkStyles.aqueduct_conservatory.all,
   ];
 
   const setEnvironmentMap = (nextEnv: Texture): void => {
@@ -4093,6 +4263,10 @@ float eriduFbm2(vec2 p) {
     roadJunctionMat.dispose();
     roadCurbMat.dispose();
     roadPlinthMat.dispose();
+    roadRailMat.dispose();
+    brassRailPbr.dispose();
+    for (const styleSet of Object.values(steampunkStyles)) styleSet.dispose();
+    for (const roadSet of Object.values(roadAppearanceSets)) roadSet.dispose();
     courtyardStoneMat.dispose();
     parkGrassMat.dispose();
     roadDirtMat.dispose();
@@ -4149,12 +4323,14 @@ float eriduFbm2(vec2 p) {
     rockMat,
     agentMeepleMat,
     agentGlowMat,
+    steampunkStyles,
     roadHighwayMat,
     roadImperialMat,
     roadLocalMat,
     roadJunctionMat,
     roadCurbMat,
     roadPlinthMat,
+    roadRailMat,
     courtyardStoneMat,
     parkGrassMat,
     roadDirtMat,
@@ -4190,6 +4366,8 @@ float eriduFbm2(vec2 p) {
     getCloudShadowStrength: () => cloudStrengthUniform.value,
     setEnvironmentMap,
     setAtmosphere,
+    setRoadAppearance,
+    getRoadAppearance: () => activeRoadAppearance,
     dispose,
   };
 }

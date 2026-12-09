@@ -23,7 +23,11 @@ import {
 import { hexSpiral } from "./grid";
 import { MUTED_ROOF_PALETTE } from "./materials";
 import {
+  ARCHITECTURAL_STYLES,
+  ARCHITECTURAL_STYLE_BY_ID,
   BUILDING_ROLES,
+  MAX_BUILDING_LEVEL,
+  MAX_CART_LEVEL,
   type AfterlifeLoadResult,
   type AfterlifePoint,
   type AfterlifeRegime,
@@ -32,6 +36,7 @@ import {
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
+  type ArchitecturalStyleId,
   type BlueprintRecord,
   type BuildingRole,
   type CartLedgerLeg,
@@ -46,6 +51,7 @@ import {
   type PolicyRecord,
   type PolicySignalInput,
   type ResearchDayFrame,
+  type RoadAppearanceId,
   type RoleAggregate,
   type RunOption,
   type SignalEdge,
@@ -506,9 +512,46 @@ function makeSyntheticRunOption(id: string, name: string, agents: number): RunOp
   };
 }
 
+export function parseMaxedStyleCityId(sourceId?: string | null): ArchitecturalStyleId | null {
+  if (!sourceId) return null;
+  const clean = sourceId.trim();
+  const matched = ARCHITECTURAL_STYLES.find(
+    (s) => s.maxedCityId === clean || `max-${s.id}` === clean,
+  );
+  return matched ? matched.id : null;
+}
+
+function makeMaxedStyleRunOption(styleId: ArchitecturalStyleId, baseScore: number): RunOption {
+  const meta = ARCHITECTURAL_STYLE_BY_ID[styleId];
+  const shortTitle = meta.maxedCityName.replace(/\s*\(L10 Max\)$/i, "");
+  return {
+    id: meta.maxedCityId,
+    name: shortTitle,
+    kind: "synthetic",
+    agents: 12,
+    days: 100,
+    status: "complete",
+    modelId: `steampunk-${styleId}`,
+    modelName: meta.name,
+    labId: "synthetic",
+    labName: "Sumer-Steampunk · L10 Max",
+    labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    labColor: meta.accentHex,
+    displayTitle: shortTitle,
+    scenario: "12 districts · L10 Max",
+    finalScore: baseScore,
+    isSmoke: false,
+    highestTier: MAX_BUILDING_LEVEL,
+  };
+}
+
 export const SYNTHETIC_RUNS: readonly RunOption[] = [
   makeSyntheticRunOption("synthetic:n100", "Synthetic N=100 Scale Benchmark", 100),
   makeSyntheticRunOption("synthetic:n37", "Synthetic N=37 Regional Benchmark", 37),
+  makeMaxedStyleRunOption("bastion_fort", 312_000),
+  makeMaxedStyleRunOption("rotunda_arcade", 324_000),
+  makeMaxedStyleRunOption("samarra_spiral", 308_000),
+  makeMaxedStyleRunOption("aqueduct_conservatory", 318_000),
 ];
 
 let cachedRunsPromise: Promise<RunOption[]> | null = null;
@@ -1940,6 +1983,36 @@ export function buildFrameFromRealDay(
       ? snapExt.urbanCongestionEfficiency
       : undefined;
 
+  const cityTierLevel = Math.max(
+    1,
+    Math.min(
+      MAX_BUILDING_LEVEL,
+      Math.round(
+        1 +
+          Math.max(0, Math.log10(Math.max(100, scoreInt / 25))) * 1.9 +
+          castle.level * 0.55,
+      ),
+    ),
+  );
+  const agentMaxLvlBySeat = new Map<string, number>();
+  for (let i = 0; i < agents.length; i++) {
+    const a = agents[i]!;
+    let mLvl = 1;
+    for (const r of Object.values(a.roles)) {
+      if (r.count > 0 && r.maxLevel > mLvl) mLvl = r.maxLevel;
+    }
+    agentMaxLvlBySeat.set(a.seat, mLvl);
+  }
+  for (let ci = 0; ci < carts.length; ci++) {
+    const c = carts[ci]!;
+    if (c.cartLevel !== undefined) continue;
+    const senderLvl = agentMaxLvlBySeat.get(c.fromSeat) ?? 1;
+    c.cartLevel = Math.max(
+      1,
+      Math.min(MAX_CART_LEVEL, Math.round(Math.max(senderLvl, cityTierLevel * 0.85))),
+    );
+  }
+
   return {
     sourceId,
     runName,
@@ -1981,6 +2054,7 @@ export function buildFrameFromRealDay(
     accountingDelta,
     eventsLoadError: null,
     milestones,
+    cityTierLevel,
     ...(snapBlueprints ? { blueprints: snapBlueprints } : {}),
     ...(snapTowers ? { towers: snapTowers } : {}),
     ...(snapExt.cityTheme !== undefined ? { cityTheme: snapExt.cityTheme } : {}),
@@ -2375,6 +2449,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
     }
 
     // Real road-bound cart trips (capped cleanly to keep N=100 smooth!)
+    const synthCartLvl = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(1 + maturity * 7)));
     if (carts.length < Math.min(150, agentCount * 2)) {
       const qty = Math.round(12 + maturity * 45);
       carts.push({
@@ -2387,6 +2462,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
         by: "policy",
         policyId: "p1",
         policyName: `ship_${prof.finishedGood}`,
+        cartLevel: synthCartLvl,
         label: `${agentName(seat)} → ${agentName(partnerSeat)}: ${qty} ${prof.finishedGood}`,
       });
       if (i % 3 === 0) {
@@ -2400,6 +2476,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
           by: i % 2 === 0 ? "policy" : "hand",
           policyId: i % 2 === 0 ? "p3" : undefined,
           policyName: i % 2 === 0 ? `clear_castle_${prof.finishedGood}` : undefined,
+          cartLevel: synthCartLvl,
           label: `${agentName(seat)} → ${i % 6 === 0 ? "Harbor" : "Castle"}: ${Math.round(qty * 0.6)} ${prof.finishedGood}`,
         });
       }
@@ -2495,6 +2572,424 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
     computeCost: 0,
     accountingDelta: 0,
     eventsLoadError: null,
+    cityTierLevel: Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(1 + progress * 7))),
+  };
+}
+
+/**
+ * Deterministic generator for the 4 Maxed-Out Single-Style L10 Sumer-Steampunk Showcase Cities:
+ *   - `synthetic:max-bastion_fort`           (Ur-Kish Bastion)
+ *   - `synthetic:max-rotunda_arcade`         (Eridu Rotunda)
+ *   - `synthetic:max-samarra_spiral`         (Malwiya Spiral)
+ *   - `synthetic:max-aqueduct_conservatory`  (Enki Gardens)
+ *
+ * Populates 12 thriving districts with ALL 12 BuildingRoles at Level 10, Castle Level 10,
+ * all 6 civic monuments built, active L10 steam-tram & carriage convoys across all 6 goods,
+ * and a realistic mid-size alternate-modern city score (~180k–320k over days 1..100).
+ */
+export function generateMaxedStyleCityFrame(
+  style: ArchitecturalStyleId,
+  requestedDay = 100,
+): ResearchDayFrame {
+  const meta = ARCHITECTURAL_STYLE_BY_ID[style];
+  const agentCount = 12;
+  const totalDays = 100;
+  const clampedDay = requestedDay <= 0 ? totalDays : Math.max(1, Math.min(totalDays, Math.round(requestedDay)));
+  const dayT = (clampedDay - 1) / Math.max(1, totalDays - 1);
+  // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at L10; Days 1..95 evolve smoothly L1 -> L10!
+  const eraLevel = clampedDay >= 96 ? MAX_BUILDING_LEVEL : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * 9));
+  const eraGrowth = (eraLevel - 1) / Math.max(1, MAX_BUILDING_LEVEL - 1);
+  const styleSeedOffset =
+    style === "bastion_fort" ? 11 : style === "rotunda_arcade" ? 29 : style === "samarra_spiral" ? 53 : 79;
+
+  const agents: AgentDistrictData[] = [];
+  const signalEdges: SignalEdge[] = [];
+  const carts: CartTrip[] = [];
+  const commodities = ["grain", "bread", "bricks", "timber", "cloth", "wine"] as const;
+
+  let totalBuildings = 0;
+  let awakeCount = 0;
+  const asleepCount = 0;
+  let totalPolicies = 0;
+  let totalFiringsToday = 0;
+  let totalLoopPassesToday = 0;
+
+  // Monotonic city score scaling smoothly from Day 1 (~18k founding) -> Day 50 (~148k steam mid-rise) -> Day 100 (~315k L10 apex)
+  const targetCityScore = Math.round(
+    (18_000 + Math.pow(dayT, 1.18) * 296_000) *
+      (style === "rotunda_arcade" ? 1.03 : style === "aqueduct_conservatory" ? 1.01 : style === "bastion_fort" ? 0.99 : 0.98),
+  );
+  const startWealth = agentCount * 147;
+
+  const resolvedRoadForEra: Exclude<RoadAppearanceId, "auto"> =
+    eraLevel <= 3
+      ? "earth_cobble"
+      : eraLevel <= 5
+        ? "travertine_avenue"
+        : eraLevel === 6
+          ? style === "bastion_fort"
+            ? "basalt_bastion"
+            : "travertine_avenue"
+          : meta.defaultRoad;
+
+  for (let i = 0; i < agentCount; i++) {
+    const seat = `Agent-${i + 1}`;
+    const [q, r] = hexSpiral(i + 1);
+    const prof = SYNTH_PROFILES[i % SYNTH_PROFILES.length]!;
+    const partnerIdx = (i + 1) % agentCount;
+    const partnerSeat = `Agent-${partnerIdx + 1}`;
+    const upstreamIdx = (i + agentCount - 1) % agentCount;
+    const upstreamSeat = `Agent-${upstreamIdx + 1}`;
+    const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
+    const h = ((i + 1) * 199 + clampedDay * 17 + styleSeedOffset * 13) % 997;
+
+    // Dense alternate-modern urban counts (~360-400 total buildings at Days 96..100, evolving organically from Day 1 L1!)
+    // Ensure each district's primary specialty (`prof.workshop` + `prof.extractor`) leads its counts truthfully.
+    const roles = {} as Record<BuildingRole, RoleAggregate>;
+    for (const role of BUILDING_ROLES) {
+      let maxCount = 1;
+      let unlockEra = 1;
+      if (role === "house") {
+        maxCount = 5 + (i % 2);
+        unlockEra = 1;
+      } else if (role === "great house") {
+        maxCount = 2 + (i % 3 === 0 ? 1 : 0);
+        unlockEra = 3;
+      } else if (role === "guild hall") {
+        maxCount = 1 + (i % 4 === 0 ? 1 : 0);
+        unlockEra = 2;
+      } else if (role === prof.workshop) {
+        maxCount = 3;
+        unlockEra = 1;
+      } else if (role === prof.extractor) {
+        maxCount = 2;
+        unlockEra = 1;
+      } else if (role === "farm" || role === "flax field" || role === "clay pit" || role === "woodlot") {
+        maxCount = 1;
+        unlockEra = 2;
+      } else {
+        // Secondary workshops: present cleanly at mid/max eras, always strictly <= primary workshop count
+        maxCount = 1;
+        unlockEra = 4;
+      }
+      const count =
+        eraLevel >= MAX_BUILDING_LEVEL
+          ? maxCount
+          : eraLevel < unlockEra
+            ? 0
+            : Math.max(1, Math.round(1 + eraGrowth * (maxCount - 1)));
+      roles[role] = {
+        role,
+        count,
+        maxLevel: count > 0 ? eraLevel : 0,
+        working: count,
+        starved: 0,
+        idle: 0,
+        pending: 0,
+      };
+    }
+    const seatBuildings = Object.values(roles).reduce((s, x) => s + x.count, 0);
+    totalBuildings += seatBuildings;
+
+    // All 12 showcase districts stay actively awake (eliminating contradictory ASLEEP badges next to Working buildings!)
+    const awake = true;
+    awakeCount++;
+
+    const signals: SignalRecord[] = [
+      {
+        id: `${seat}:${prof.signalName}`,
+        seat,
+        name: prof.signalName,
+        kind: "computed",
+        valueText: `${24 + (h % 36)}`,
+        on: true,
+        rose: clampedDay % 4 === i % 4,
+        broken: false,
+        readers: [partnerSeat, "castle"],
+      },
+      {
+        id: `${seat}:steam_pressure_ok`,
+        seat,
+        name: "steam_pressure_ok",
+        kind: "latch",
+        valueText: "100%",
+        on: true,
+        rose: false,
+        broken: false,
+        readers: [partnerSeat, upstreamSeat],
+      },
+    ];
+
+    const policies: PolicyRecord[] = [
+      {
+        id: `${seat}:p1`,
+        seat,
+        name: `dispatch_${prof.finishedGood}_tram`,
+        version: 4,
+        orderIndex: 0,
+        whenText: `${agentName(upstreamSeat)}'s ${upstreamProf.signalName} and its ${prof.finishedGood} >= 20`,
+        doText: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
+        elseText: "",
+        paused: false,
+        firedToday: 3 + (i % 3),
+        refusedToday: 0,
+        loopPassesToday: 1,
+        outcomeToday: "applied",
+        inwardSignals: [
+          {
+            ownerSeat: upstreamSeat,
+            signalName: upstreamProf.signalName,
+            mode: "sig",
+            valueText: "true",
+          },
+        ],
+        outwardBroadcasts: [
+          {
+            kind: "signal",
+            name: prof.signalName,
+            targetSeats: [partnerSeat],
+            summary: `Broadcast ${prof.signalName} to ${agentName(partnerSeat)}`,
+          },
+        ],
+        actions: [
+          {
+            verb: "give",
+            targetSeat: partnerSeat,
+            good: prof.finishedGood,
+            qty: 30 + (i % 15),
+            summary: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
+            executedToday: true,
+          },
+        ],
+      },
+      {
+        id: `${seat}:p2`,
+        seat,
+        name: `supply_${meta.shortName.toLowerCase().replace(/\s+/g, "_")}_citadel`,
+        version: 3,
+        orderIndex: 1,
+        whenText: `its ${prof.finishedGood} >= 15`,
+        doText: `deliver ${18 + (i % 10)} ${prof.finishedGood} to castle`,
+        elseText: "",
+        paused: false,
+        firedToday: 2,
+        refusedToday: 0,
+        loopPassesToday: 0,
+        outcomeToday: "applied",
+        inwardSignals: [],
+        outwardBroadcasts: [],
+        actions: [
+          {
+            verb: "deliver",
+            targetSeat: "castle",
+            good: prof.finishedGood,
+            qty: 18 + (i % 10),
+            summary: `deliver ${18 + (i % 10)} ${prof.finishedGood} to castle`,
+            executedToday: true,
+          },
+        ],
+      },
+    ];
+    totalPolicies += policies.length;
+    totalFiringsToday += policies.reduce((s, p) => s + p.firedToday, 0);
+    totalLoopPassesToday += policies.reduce((s, p) => s + p.loopPassesToday, 0);
+
+    const share = (0.88 + (i % 4) * 0.08) / agentCount;
+    const wealth = Math.round((targetCityScore + startWealth) * 0.78 * share);
+    const seatLedger = {
+      coin: Math.round(wealth * 0.30),
+      debt: 0,
+      stock: Math.round(wealth * 0.22),
+      escrow: Math.round(wealth * 0.06),
+      buildings: wealth - Math.round(wealth * 0.30) - Math.round(wealth * 0.22) - Math.round(wealth * 0.06),
+    };
+    const identity = deriveIdentity(roles, policies.length);
+
+    agents.push({
+      seat,
+      displayName: agentName(seat),
+      index: i,
+      q,
+      r,
+      colorHex: districtRoofColor(i),
+      coin: seatLedger.coin,
+      wealth,
+      workers: 36 + (i % 10) * 3,
+      stock: {
+        grain: 42 + (i % 14),
+        bread: 38 + (i % 12),
+        bricks: 55 + (i % 18),
+        timber: 48 + (i % 16),
+        cloth: 34 + (i % 12),
+        wine: 32 + (i % 10),
+      },
+      awake,
+      wakeCause: awake ? `${meta.castleName} guild cadence` : undefined,
+      sleepUntil: awake ? null : clampedDay + 2,
+      effort: "high",
+      computeSpentToday: awake ? 42 + (i % 16) : 0,
+      computeBalance: 2400 + i * 95,
+      roles,
+      totalBuildings: seatBuildings,
+      guildHallCount: roles["guild hall"].count,
+      maxHouseLevel: eraLevel,
+      signals,
+      policies,
+      policyCount: policies.length,
+      firingsToday: policies.reduce((s, p) => s + p.firedToday, 0),
+      refusalsToday: 0,
+      loopPassesToday: 1,
+      libraryImports: 1,
+      specialization: prof.name,
+      boardPost: null,
+      recentActions: [
+        {
+          day: clampedDay,
+          source: "auto",
+          sourceLabel: `dispatch_${prof.finishedGood}_tram`,
+          kind: "transfer",
+          detail: `Dispatched L${eraLevel} convoy with ${30 + (i % 15)} ${prof.finishedGood} to ${agentName(partnerSeat)}`,
+        },
+      ],
+      pendingBuildsToday: 0,
+      pendingUpgradesToday: 0,
+      homeBuildingName: `L${eraLevel} ${meta.shortName} Guild Hall`,
+      homeBuildingKind: eraLevel >= 7 ? "citadel" : eraLevel >= 4 ? "guild" : "house",
+      archetype: identity.archetype,
+      rankTitle: identity.rankTitle,
+      ledger: seatLedger,
+    });
+
+    signalEdges.push({
+      fromSeat: upstreamSeat,
+      toSeat: seat,
+      signals: [upstreamProf.signalName],
+      activeToday: true,
+      broken: false,
+      kind: "signal",
+      count: 1,
+    });
+    signalEdges.push({
+      fromSeat: "castle",
+      toSeat: seat,
+      signals: [`order:${prof.finishedGood}`],
+      activeToday: true,
+      broken: false,
+      kind: "order",
+      count: 1,
+    });
+
+    // Lively era-leveled convoys (`cartLevel = eraLevel`) covering ALL 6 commodities!
+    const primaryGood = commodities[i % commodities.length]!;
+    const secondaryGood = commodities[(i + 2) % commodities.length]!;
+    const qty1 = Math.round((10 + eraGrowth * 22) + (i % 14));
+    carts.push({
+      id: `max-${style}-d${clampedDay}-${seat}-peer`,
+      fromSeat: seat,
+      toSeat: partnerSeat,
+      toKind: "agent",
+      good: primaryGood,
+      qty: qty1,
+      by: "policy",
+      policyId: `${seat}:p1`,
+      policyName: `dispatch_${prof.finishedGood}_tram`,
+      cartLevel: eraLevel,
+      label: `${agentName(seat)} → ${agentName(partnerSeat)}: ${qty1} ${primaryGood} (L${eraLevel})`,
+    });
+    const toHarbor = i % 2 === 0;
+    const qty2 = Math.round((8 + eraGrowth * 16) + (i % 10));
+    carts.push({
+      id: `max-${style}-d${clampedDay}-${seat}-${toHarbor ? "harbor" : "castle"}`,
+      fromSeat: seat,
+      toSeat: toHarbor ? "harbor" : "castle",
+      toKind: toHarbor ? "harbor" : "castle",
+      good: secondaryGood,
+      qty: qty2,
+      by: toHarbor ? "hand" : "policy",
+      policyId: toHarbor ? undefined : `${seat}:p2`,
+      policyName: toHarbor ? undefined : `supply_${meta.shortName.toLowerCase().replace(/\s+/g, "_")}_citadel`,
+      cartLevel: eraLevel,
+      label: `${agentName(seat)} → ${toHarbor ? "Harbor" : meta.castleName}: ${qty2} ${secondaryGood} (L${eraLevel})`,
+    });
+  }
+
+  const sCoin = agents.reduce((s, a) => s + (a.ledger?.coin ?? a.coin), 0);
+  const sStock = agents.reduce((s, a) => s + (a.ledger?.stock ?? 0), 0);
+  const sEscrow = agents.reduce((s, a) => s + (a.ledger?.escrow ?? 0), 0);
+  const sBuildings = agents.reduce((s, a) => s + (a.ledger?.buildings ?? 0), 0);
+  const sTotalWealth = targetCityScore + startWealth;
+  const sPublicWorks = Math.max(0, sTotalWealth - (sCoin + sStock + sEscrow + sBuildings));
+
+  const shortTitle = meta.maxedCityName.replace(/\s*\(L10 Max\)$/i, "");
+  const unlockedMonuments =
+    eraLevel >= 8
+      ? ["market", "tavern", "town hall", "church", "temple", "watchtower"]
+      : eraLevel >= 5
+        ? ["market", "tavern", "town hall", "watchtower"]
+        : eraLevel >= 3
+          ? ["market", "tavern"]
+          : ["market"];
+
+  return {
+    sourceId: meta.maxedCityId,
+    runName: shortTitle,
+    isSynthetic: true,
+    day: clampedDay,
+    totalDays,
+    agentCount,
+    score: targetCityScore,
+    totalBuildings,
+    awakeCount,
+    asleepCount,
+    totalPolicies,
+    totalFiringsToday,
+    totalRefusalsToday: 0,
+    totalLoopPassesToday,
+    castle: {
+      level: eraLevel,
+      monumentsBuilt: unlockedMonuments,
+      monumentsInProgress: [],
+      openOrders: 4 + eraLevel,
+      openTraders: Math.max(2, Math.round(eraLevel * 0.6)),
+    },
+    agents,
+    signalEdges,
+    carts,
+    messages: [],
+    messagesTodayCount: 0,
+    boardPosts: [],
+    ledgerTotals: {
+      coin: sCoin,
+      debt: 0,
+      stock: sStock,
+      escrow: sEscrow,
+      buildings: sBuildings,
+      computeSurplus: agentCount * (180 + eraLevel * 67),
+      publicWorks: sPublicWorks,
+      totalWealth: sTotalWealth,
+    },
+    modelId: `steampunk-${style}`,
+    modelName: meta.name,
+    labId: "synthetic",
+    labName: eraLevel >= MAX_BUILDING_LEVEL ? "Sumer-Steampunk · L10 Max" : `Sumer-Steampunk · L${eraLevel}`,
+    labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    labColor: meta.accentHex,
+    displayTitle: shortTitle,
+    scenario: `12 districts · L${eraLevel}${eraLevel >= MAX_BUILDING_LEVEL ? " Max" : ""}`,
+    eriduVersion: "v11",
+    startWealth,
+    computeCost: 0,
+    accountingDelta: 0,
+    eventsLoadError: null,
+    architecturalStyle: style,
+    defaultRoadAppearance: resolvedRoadForEra,
+    cityTierLevel: eraLevel,
+    highestArchitecturalTier: eraLevel,
+    milestones: [
+      { day: 1, kind: "castle", title: `${meta.castleName} Founded`, detail: `L10 ${meta.name} grand terrace established` },
+      { day: 50, kind: "policy", title: "L10 Steam-Tram Network", detail: `All 12 districts linked via ${meta.defaultRoad.replace(/_/g, " ")}` },
+      { day: 100, kind: "wealth", title: `${meta.name} Peak`, detail: `10-floor mid-rise Sumer-Steampunk showcase complete` },
+    ],
   };
 }
 
@@ -3295,17 +3790,31 @@ const inFlightDayLoads = new Map<string, Promise<ResearchDayFrame>>();
 
 /** Background-prefetch adjacent research days (`day + 1`) sharing in-flight promises -> `<80ms` day steps! */
 export function prefetchResearchDay(sourceId: string, requestedDay: number): void {
-  if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37" || requestedDay <= 0) return;
+  if (
+    sourceId === "synthetic:n100" ||
+    sourceId === "synthetic:n37" ||
+    parseMaxedStyleCityId(sourceId) !== null ||
+    requestedDay <= 0
+  ) {
+    return;
+  }
   void loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
 }
 
 /** Await any in-flight or uncached prefetch of `requestedDay` so QA can measure pure prefetched step latency cleanly. */
 export async function awaitPrefetchDay(sourceId: string, requestedDay: number): Promise<void> {
-  if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37" || requestedDay <= 0) return;
+  if (
+    sourceId === "synthetic:n100" ||
+    sourceId === "synthetic:n37" ||
+    parseMaxedStyleCityId(sourceId) !== null ||
+    requestedDay <= 0
+  ) {
+    return;
+  }
   await loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
 }
 
-/** Load one day of either a real exported run or a synthetic N=37/N=100 benchmark. */
+/** Load one day of either a real exported run or a synthetic N=37/N=100/Maxed-Style benchmark. */
 export async function loadResearchDay(
   sourceId: string,
   requestedDay: number,
@@ -3323,6 +3832,8 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  const directMaxStyle = parseMaxedStyleCityId(sourceId);
+  if (directMaxStyle) return generateMaxedStyleCityFrame(directMaxStyle, requestedDay);
 
   let runs: RunOption[] = [];
   let resolvedId = sourceId;
@@ -3335,6 +3846,8 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  const resolvedMaxStyle = parseMaxedStyleCityId(resolvedId);
+  if (resolvedMaxStyle) return generateMaxedStyleCityFrame(resolvedMaxStyle, requestedDay);
   if (isCommunitySourceId(resolvedId)) {
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
   }
@@ -3474,6 +3987,13 @@ export function resolveInitialSource(
 ): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
+    const reqMaxStyle = parseMaxedStyleCityId(req);
+    if (reqMaxStyle) {
+      return {
+        sourceId: ARCHITECTURAL_STYLE_BY_ID[reqMaxStyle].maxedCityId,
+        defaultDay: 100,
+      };
+    }
     const exact = runs.find(
       (r) => r.id === req || r.name === req || r.communitySlug === req || r.id === `cities/${req}`,
     );
@@ -3485,9 +4005,10 @@ export function resolveInitialSource(
           corpusOnlyRunName: exact.name,
         };
       }
+      const isMaxStyle = parseMaxedStyleCityId(exact.id) !== null;
       return {
         sourceId: exact.id,
-        defaultDay: exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),
+        defaultDay: isMaxStyle ? 100 : exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),
       };
     }
     if (req === "synthetic:n100" || req === "synthetic:n37") {

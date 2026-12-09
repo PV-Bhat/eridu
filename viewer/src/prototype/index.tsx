@@ -20,13 +20,22 @@ import {
   type ModelMarkerShape,
 } from "./brand";
 import {
+  ARCHITECTURAL_STYLES,
+  ARCHITECTURAL_STYLE_BY_ID,
   ATMOSPHERE_PRESET_IDS,
+  BUILDING_LEVEL_MILESTONES,
   BUILDING_ROLES,
+  CART_LEVEL_MILESTONES,
   COMMODITY_HEX,
+  DEFAULT_ARCHITECTURAL_STYLE,
   DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
   DEFAULT_RENDER_DISTANCE,
+  DEFAULT_ROAD_APPEARANCE,
+  MAX_BUILDING_LEVEL,
+  MAX_CART_LEVEL,
   RENDER_DISTANCE_PRESETS,
+  ROAD_APPEARANCES,
   ROLE_ZONE,
   type AfterlifeLoadResult,
   type AfterlifeRegime,
@@ -35,9 +44,11 @@ import {
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
+  type ArchitecturalStyleId,
   type AtmospherePreset,
   type BuildingRole,
   type CartTrip,
+  type CrossStyleStack,
   type InfoView,
   type MachineEraVisualState,
   type ObservatoryState,
@@ -47,6 +58,7 @@ import {
   type ProjectedLabel,
   type RenderDistancePreset,
   type ResearchDayFrame,
+  type RoadAppearanceId,
   type RoleAggregate,
   type RoleZone,
   type RunOption,
@@ -74,7 +86,7 @@ import {
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
 import { BlueprintStudioModal } from "./blueprint-studio";
-import { TopNavigationBar, RunSelectorFunnel } from "./run-funnel";
+import { TopNavigationBar, RunSelectorFunnel, StyleSilhouetteIcon } from "./run-funnel";
 import { BottomTimelineDeck, resolveDeckContinuation } from "./timeline-deck";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
 import "./civilization-hub.css";
@@ -109,6 +121,115 @@ export function maxHeightForCityScore(score: number): number {
   if (!Number.isFinite(score) || score <= 10_000) return 14.0;
   const x = Math.log10(Math.max(10_000, score)) - 4.0;
   return Math.round(Math.min(260.0, 14.0 + 11.0 * x + 4.5 * x * x) * 10) / 10;
+}
+
+/** Safe Web Audio synthesized Sumer-Steampunk brass bell & soft pneumatic steam micro-feedback (zero external audio files). */
+let sharedAudioCtx: AudioContext | null = null;
+function playSteampunkFeedback(
+  enabled: boolean | undefined,
+  kind: "style" | "level" | "apex" | "road",
+  levelHint = 5,
+): void {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtor();
+    const ctx = sharedAudioCtx;
+    if (ctx.state === "suspended") void ctx.resume();
+    const now = ctx.currentTime;
+
+    const ringBrass = (freq: number, delay: number, dur: number, peakGain: number) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc1.type = "triangle";
+      osc2.type = "sine";
+      osc1.frequency.setValueAtTime(freq, now + delay);
+      osc2.frequency.setValueAtTime(freq * 2.756, now + delay); // bronze bell harmonic
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      osc1.start(now + delay);
+      osc2.start(now + delay);
+      osc1.stop(now + delay + dur + 0.02);
+      osc2.stop(now + delay + dur + 0.02);
+    };
+
+    const puffSteam = (delay: number, dur: number, peakGain: number) => {
+      const sampleCount = Math.max(256, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) data[i] = (Math.random() * 2 - 1) * 0.65;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1650, now + delay);
+      filter.Q.setValueAtTime(1.4, now + delay);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(peakGain, now + delay + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now + delay);
+      src.stop(now + delay + dur + 0.02);
+    };
+
+    if (kind === "apex") {
+      ringBrass(440, 0, 0.34, 0.055);
+      ringBrass(659.25, 0.085, 0.42, 0.06);
+      puffSteam(0.02, 0.16, 0.025);
+    } else if (kind === "level") {
+      const clamped = Math.max(1, Math.min(10, Math.round(levelHint)));
+      const baseFreq = 310 + (clamped - 1) * 34;
+      ringBrass(baseFreq, 0, 0.24, 0.048);
+      if (clamped >= 5) puffSteam(0.015, 0.12, 0.024);
+    } else if (kind === "road") {
+      ringBrass(246.94, 0, 0.15, 0.036);
+    } else {
+      ringBrass(392, 0, 0.28, 0.05);
+      puffSteam(0.01, 0.11, 0.018);
+    }
+  } catch {
+    /* Web Audio unavailable in headless/restricted environment */
+  }
+}
+
+export function parseArchitecturalStyleParam(raw: string | null | undefined): ArchitecturalStyleId | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "bastion_fort" || s === "rotunda_arcade" || s === "samarra_spiral" || s === "aqueduct_conservatory") {
+    return s;
+  }
+  return null;
+}
+
+export function parseRoadAppearanceParam(raw: string | null | undefined): RoadAppearanceId | null {
+  const r = (raw ?? "").trim().toLowerCase();
+  if (r === "auto" || r === "earth_cobble" || r === "travertine_avenue" || r === "basalt_bastion" || r === "lapis_tramway") {
+    return r;
+  }
+  return null;
+}
+
+export function parseLevelPreviewParam(raw: string | null | undefined): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n)) return null;
+  return Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(n)));
+}
+
+export function inferStyleFromSourceId(sourceId: string | null | undefined): ArchitecturalStyleId | null {
+  const clean = (sourceId ?? "").trim().toLowerCase();
+  const m = /(?:^|[:/])max-(bastion_fort|rotunda_arcade|samarra_spiral|aqueduct_conservatory)$/.exec(clean);
+  return m ? (m[1] as ArchitecturalStyleId) : null;
 }
 
 /** High-contrast commodity color hex CSS matched 1:1 with 3D Trade map & producer highlights. */
@@ -1653,7 +1774,7 @@ export function buildFullProvenanceText(opts: {
   ].join("\n");
 }
 
-/** Build a canonical shareable deep-link URL preserving city/run, era/act, day, view/lens, panel, seat/agent, zoom & split. */
+/** Build a canonical shareable deep-link URL preserving city/run, era/act, day, view/lens, panel, seat/agent, zoom, split & Sumer-Steampunk craft params. */
 export function buildDeepLinkUrl(
   baseOriginPath: string,
   params: {
@@ -1669,6 +1790,9 @@ export function buildDeepLinkUrl(
     seat?: string | null;
     zoom?: ZoomTier | "skyline";
     split?: boolean;
+    style?: ArchitecturalStyleId;
+    road?: RoadAppearanceId;
+    lvl?: number | null;
     keepPrototype?: boolean;
   },
 ): string {
@@ -1696,6 +1820,12 @@ export function buildDeepLinkUrl(
   if (targetSeat) sp.set(isCityMode ? "seat" : "agent", targetSeat);
   if (params.zoom && params.zoom !== "district") sp.set("zoom", params.zoom);
   if (params.split) sp.set("split", "1");
+  if (params.style && params.style !== DEFAULT_ARCHITECTURAL_STYLE) sp.set("style", params.style);
+  if (params.road && params.road !== DEFAULT_ROAD_APPEARANCE) sp.set("road", params.road);
+  if (params.lvl != null && Number.isFinite(params.lvl)) {
+    const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(params.lvl)));
+    sp.set("lvl", String(clamped));
+  }
   const qs = sp.toString();
   return qs ? `${baseOriginPath}?${qs}` : baseOriginPath;
 }
@@ -2188,6 +2318,7 @@ export function isLabelInHudSafeZone(
     return false; // Top-left Info-View Legend card
   }
   if (opts.hasInspector && label.x > vw - 404 - 58) return false; // Right Inspector / MMORPG Character Card
+  if (!opts.hasInspector && label.x > vw - 360 && label.y < 126) return false; // Top-right City Craft / Studio / Share pill
   if (opts.splitDividerX !== undefined && Math.abs(label.x - opts.splitDividerX) < 58) return false; // Split Compare vertical seam
   if (label.y > vh - 108 || label.y < 26) return false; // Bottom two-row Replay Deck & top edge
   return true;
@@ -2632,8 +2763,14 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   const next: ObservatoryState = { ...DEFAULT_OBSERVATORY_STATE };
   const cityParam = (p.get("city") ?? "").trim();
   const src = p.get("run") ?? p.get("source") ?? p.get("sourceId");
+  const maxedCityStyle = inferStyleFromSourceId(cityParam || src);
   if (cityParam) {
-    next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
+    if (maxedCityStyle) {
+      next.sourceId = ARCHITECTURAL_STYLE_BY_ID[maxedCityStyle].maxedCityId;
+      next.architecturalStyle = maxedCityStyle;
+    } else {
+      next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
+    }
   } else if (src && src.trim()) {
     const clean = src.trim();
     const synthNum = /^synthetic:(\d+)$/i.exec(clean);
@@ -2641,6 +2778,7 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
       next.sourceId = `synthetic:n${synthNum[1]}`;
     } else {
       next.sourceId = clean.includes("/") || clean.startsWith("synthetic:") ? clean : `runs/${clean}/export`;
+      if (maxedCityStyle) next.architecturalStyle = maxedCityStyle;
     }
   }
   const day = p.get("day");
@@ -2651,6 +2789,11 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     // Only clamp Act I day to 100 for classic E11 Machine Era deep links (NEVER clamp 160/200+ day OpenEridu community cities!)
     const isClassicMachineDay = !cityParam && rawActParam !== "1" && rawEraParam !== "swarm" && parsedDay > 100;
     next.day = isClassicMachineDay ? 100 : parsedDay;
+    if (p.get("play") !== "1" && p.get("play") !== "true") {
+      next.playing = false;
+    }
+  } else if (maxedCityStyle || next.sourceId.startsWith("synthetic:max-")) {
+    next.day = 100;
     if (p.get("play") !== "1" && p.get("play") !== "true") {
       next.playing = false;
     }
@@ -2695,6 +2838,13 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   if (prod === "none" || prod === "all" || prod === "grain" || prod === "bread" || prod === "cloth" || prod === "bricks" || prod === "timber" || prod === "wine") {
     next.tradeProducerGood = prod;
   }
+  const styleParam = parseArchitecturalStyleParam(p.get("style"));
+  if (styleParam) next.architecturalStyle = styleParam;
+  const roadParam = parseRoadAppearanceParam(p.get("road"));
+  if (roadParam) next.roadAppearance = roadParam;
+  const lvlParam = parseLevelPreviewParam(p.get("lvl") ?? p.get("level"));
+  if (lvlParam != null) next.levelPreviewOverride = lvlParam;
+  if (p.get("sound") === "1" || p.get("sound") === "true") next.soundFeedback = true;
   if (p.get("cinema") === "1" || p.get("cinema") === "true") next.cinema = true;
   if (p.get("playing") === "0" || p.get("playing") === "false") next.playing = false;
   return next;
@@ -7772,20 +7922,284 @@ function PolicyCircuitCard({
   );
 }
 
-/** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status across day advances. */
+const ROLE_LEVEL_FALLBACK: Readonly<Record<BuildingRole, { maxStories: number; title: string }>> = {
+  "guild hall": { maxStories: 10, title: "Civic Guild Exchange" },
+  "great house": { maxStories: 9, title: "Grand Terrace Manor" },
+  house: { maxStories: 8, title: "Courtyard Apartment Block" },
+  kiln: { maxStories: 6, title: "Foundry Kilnworks" },
+  bakery: { maxStories: 6, title: "Steam Mill & Bakery" },
+  weavery: { maxStories: 6, title: "Jacquard Loom Hall" },
+  joinery: { maxStories: 6, title: "Timber Gantry Works" },
+  winery: { maxStories: 6, title: "Steam Distillery" },
+  farm: { maxStories: 4, title: "Botanical Conservatory" },
+  "flax field": { maxStories: 4, title: "Retting & Flax Terrace" },
+  "clay pit": { maxStories: 4, title: "Quarry & Dredge Works" },
+  woodlot: { maxStories: 4, title: "Steam Sawmill Grove" },
+};
+
+/** Miniature progressive Sumer-Steampunk building silhouette (L1 hut -> L10 stepped mid-rise) for visual goal-gradient steppers. */
+function LevelSilhouetteGlyph({ level }: { level: number }) {
+  const lvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+  const totalH = Math.round(5 + ((lvl - 1) / 9) * 16); // 5px -> 21px
+  const baseY = 23;
+  const topY = baseY - totalH;
+  const hasSetback = lvl >= 6;
+  const hasCrown = lvl >= 8;
+  const midY = Math.round(baseY - totalH * 0.56);
+  return (
+    <svg viewBox="0 0 18 24" width="16" height="22" aria-hidden="true" class="obs-lvl-sil-svg">
+      {hasSetback ? (
+        <>
+          <rect x="2.5" y={midY} width="13" height={baseY - midY} rx="0.8" fill="currentColor" opacity="0.88" />
+          <rect x="4.5" y={topY + (hasCrown ? 3 : 0)} width="9" height={Math.max(2, midY - topY - (hasCrown ? 3 : 0) + 0.5)} rx="0.7" fill="currentColor" />
+          {hasCrown && <path d={`M6.5 ${topY + 3.2} L9 ${topY} L11.5 ${topY + 3.2} Z`} fill="currentColor" />}
+        </>
+      ) : (
+        <>
+          <rect x={lvl >= 4 ? "3.2" : "4"} y={topY + (lvl >= 4 ? 1.5 : 0)} width={lvl >= 4 ? "11.6" : "10"} height={Math.max(3, totalH - (lvl >= 4 ? 1.5 : 0))} rx="0.8" fill="currentColor" />
+          {lvl >= 4 && <rect x="6" y={topY} width="6" height="2" rx="0.5" fill="currentColor" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Goal-Gradient & Zeigarnik 10-Step Building Level Progression Bar (L1 -> L10) with Role-Accurate Floors, Era tag, active style & honest unlock reason. */
+function LevelProgressionTrack({
+  level,
+  styleId,
+  role,
+  stories,
+  maxStories,
+  roleTierTitle,
+  levelReason,
+  nextMilestone,
+  isPreview = false,
+  heading = "Level Progression",
+  customTitle,
+  compact = false,
+  onPreviewLevel,
+}: {
+  level: number;
+  styleId: ArchitecturalStyleId;
+  role?: BuildingRole;
+  stories?: number;
+  maxStories?: number;
+  roleTierTitle?: string;
+  levelReason?: string;
+  nextMilestone?: string;
+  isPreview?: boolean;
+  heading?: string;
+  customTitle?: string;
+  compact?: boolean;
+  onPreviewLevel?: (lvl: number) => void;
+}) {
+  const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+  const cur = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+  const next = clamped < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[clamped] ?? null : null;
+  const styleMeta = ARCHITECTURAL_STYLE_BY_ID[styleId] ?? ARCHITECTURAL_STYLE_BY_ID[DEFAULT_ARCHITECTURAL_STYLE];
+  const isApex = clamped >= MAX_BUILDING_LEVEL;
+  const roleFb = role ? ROLE_LEVEL_FALLBACK[role] : undefined;
+  const resolvedMaxStories = maxStories ?? roleFb?.maxStories ?? 10;
+  const resolvedStories =
+    stories != null && Number.isFinite(stories)
+      ? Math.max(1, Math.min(resolvedMaxStories, Math.round(stories)))
+      : roleFb
+        ? Math.max(1, Math.min(resolvedMaxStories, Math.round(1 + ((clamped - 1) / 9) * (resolvedMaxStories - 1))))
+        : Math.min(resolvedMaxStories, cur.stories);
+  const resolvedTitle =
+    customTitle ??
+    (roleTierTitle
+      ? `${roleTierTitle}${isApex ? " (L10 Cap)" : ""}`
+      : roleFb
+        ? `${roleFb.title}${isApex ? " (L10 Cap)" : ""}`
+        : cur.title);
+
+  return (
+    <div class={`obs-lvl-prog${compact ? " is-compact" : ""}${isApex ? " is-apex" : ""}`} style={`--style-accent:${styleMeta.accentHex}`}>
+      <div class="obs-lvl-prog-head">
+        <div class="obs-lvl-prog-left">
+          <span class="obs-lvl-era-pill">
+            <i class="obs-lvl-era-dot" aria-hidden="true" />
+            {cur.eraTag}
+          </span>
+          <b class="obs-lvl-num">L{clamped}</b>
+          <span class="obs-lvl-floors">
+            {resolvedStories} / {resolvedMaxStories} {resolvedMaxStories === 1 ? "floor" : "floors"}
+          </span>
+          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
+        </div>
+        <span class="obs-lvl-style-chip" title={`${styleMeta.name} — ${styleMeta.silhouette}`}>
+          <StyleSilhouetteIcon styleId={styleMeta.id} size={13} className="obs-lvl-style-ico" />
+          <span>{styleMeta.shortName}</span>
+        </span>
+      </div>
+
+      <div class="obs-lvl-steps" role="meter" aria-label={`${heading}: Level ${clamped} of ${MAX_BUILDING_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_BUILDING_LEVEL} aria-valuenow={clamped}>
+        {BUILDING_LEVEL_MILESTONES.map((m) => {
+          const achieved = m.level <= clamped;
+          const isCur = m.level === clamped;
+          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
+          return onPreviewLevel ? (
+            <button
+              key={m.level}
+              type="button"
+              class={cls}
+              onClick={() => onPreviewLevel(m.level)}
+              title={`Preview L${m.level}: ${m.title} — ${m.visualUnlock}`}
+              aria-label={`Preview Level ${m.level}: ${m.title}`}
+            >
+              <span>{m.level}</span>
+            </button>
+          ) : (
+            <span key={m.level} class={cls} title={`L${m.level}: ${m.title}`}>
+              <span>{m.level}</span>
+            </span>
+          );
+        })}
+      </div>
+
+      <div class="obs-lvl-current">
+        <b>{resolvedTitle}</b>
+        <small>{cur.visualUnlock} · <em>{cur.throughputNote}</em></small>
+        {levelReason && <small class="obs-lvl-reason"><b>Why this level:</b> {levelReason}</small>}
+      </div>
+
+      {next ? (
+        <div class="obs-lvl-next">
+          <div class="obs-lvl-next-copy">
+            <span class="obs-lvl-next-kicker">Next Unlock</span>
+            <span>
+              {nextMilestone ? (
+                <><b>L{next.level}</b> — {nextMilestone}</>
+              ) : (
+                <><b>L{next.level} {next.title}</b> — {next.visualUnlock}</>
+              )}
+            </span>
+          </div>
+          {onPreviewLevel && (
+            <button
+              type="button"
+              class="obs-lvl-next-btn"
+              onClick={() => onPreviewLevel(next.level)}
+              title={`Preview city at Level ${next.level}`}
+            >
+              Preview L{next.level}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="obs-lvl-apex-banner">
+          <span>★ Apex {resolvedMaxStories}-Floor {styleMeta.shortName} Achieved</span>
+          <small>{styleMeta.castleName} · L10 Cap</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Goal-Gradient 10-Step Cart Evolution Bar (L1 Timber Handcart -> L10 Apex Articulated Steam-Tram). */
+function CartEvolutionTrack({
+  cartLevel,
+  isPreview = false,
+  onPreviewLevel,
+}: {
+  cartLevel: number;
+  isPreview?: boolean;
+  onPreviewLevel?: (lvl: number) => void;
+}) {
+  const clamped = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(cartLevel)));
+  const cur = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
+  const next = clamped < MAX_CART_LEVEL ? CART_LEVEL_MILESTONES[clamped] ?? null : null;
+  const isApex = clamped >= MAX_CART_LEVEL;
+
+  return (
+    <div class={`obs-lvl-prog is-cart${isApex ? " is-apex" : ""}`}>
+      <div class="obs-lvl-prog-head">
+        <div class="obs-lvl-prog-left">
+          <span class="obs-lvl-era-pill">
+            <i class="obs-lvl-era-dot" aria-hidden="true" />
+            {cur.propulsion}
+          </span>
+          <b class="obs-lvl-num">L{clamped}</b>
+          <span class="obs-lvl-floors">{cur.speedMult.toFixed(2)}× speed</span>
+          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
+        </div>
+        <span class="obs-lvl-style-chip">Cart Tier</span>
+      </div>
+
+      <div class="obs-lvl-steps" role="meter" aria-label={`Cart Evolution: Level ${clamped} of ${MAX_CART_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_CART_LEVEL} aria-valuenow={clamped}>
+        {CART_LEVEL_MILESTONES.map((m) => {
+          const achieved = m.level <= clamped;
+          const isCur = m.level === clamped;
+          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
+          return onPreviewLevel ? (
+            <button
+              key={m.level}
+              type="button"
+              class={cls}
+              onClick={() => onPreviewLevel(m.level)}
+              title={`Preview L${m.level}: ${m.name} (${m.propulsion}, ${m.speedMult.toFixed(2)}×)`}
+            >
+              <span>{m.level}</span>
+            </button>
+          ) : (
+            <span key={m.level} class={cls} title={`L${m.level}: ${m.name}`}>
+              <span>{m.level}</span>
+            </span>
+          );
+        })}
+      </div>
+
+      <div class="obs-lvl-current">
+        <b>L{cur.level} {cur.name}</b>
+        <small>{cur.visualSignature}</small>
+      </div>
+
+      {next ? (
+        <div class="obs-lvl-next">
+          <div class="obs-lvl-next-copy">
+            <span class="obs-lvl-next-kicker">Next Cart Tier</span>
+            <span>
+              <b>L{next.level} {next.name}</b> · {next.propulsion} · {next.speedMult.toFixed(2)}×
+            </span>
+          </div>
+          {onPreviewLevel && (
+            <button type="button" class="obs-lvl-next-btn" onClick={() => onPreviewLevel(next.level)}>
+              Preview L{next.level}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="obs-lvl-apex-banner">
+          <span>★ Apex Articulated Steam-Tram</span>
+          <small>1.65× pneumatic rail-steam</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status & L1->L10 Cart Evolution bar. */
 function CartInspectorCard({
   cart,
+  frame,
+  levelPreviewOverride,
   status = "active",
   dayCaptured,
   onJumpSeat,
   onInspectPolicy,
+  onPreviewLevel,
   onClose,
 }: {
   cart: CartTrip;
+  frame?: ResearchDayFrame | null;
+  levelPreviewOverride?: number | null;
   status?: SelectedCartStatus;
   dayCaptured?: number;
   onJumpSeat: (seat: string) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
+  onPreviewLevel?: (lvl: number) => void;
   onClose: () => void;
 }) {
   const destLabel = cart.toKind === "castle" ? "Castle" : cart.toKind === "harbor" ? "Harbor" : agentName(cart.toSeat);
@@ -7794,17 +8208,31 @@ function CartInspectorCard({
     : status === "completed"
       ? `Transferred${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
       : null;
+  const senderAgent = frame?.agents.find((a) => a.seat === cart.fromSeat);
+  const senderMaxLvl = senderAgent
+    ? Math.max(1, senderAgent.maxHouseLevel || 1, ...Object.values(senderAgent.roles ?? {}).map((r) => r?.maxLevel ?? 0))
+    : 1;
+  const effectiveCartLevel = Math.max(
+    1,
+    Math.min(MAX_CART_LEVEL, Math.round(levelPreviewOverride ?? cart.cartLevel ?? frame?.cityTierLevel ?? senderMaxLvl)),
+  );
   return (
     <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
       <header class="obs-card-head">
         <div class="obs-head-title">
           <i class="obs-swatch" style={`background:${commodityColor(cart.good)}`} />
           <h3>{agentName(cart.fromSeat)} Cart</h3>
+          <span class="obs-bldg-tier">L{effectiveCartLevel}</span>
           {statusText && <span class={`obs-cart-status st-${status}`}>{statusText}</span>}
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
       </header>
       <div class="obs-cart-body">
+        <CartEvolutionTrack
+          cartLevel={effectiveCartLevel}
+          isPreview={levelPreviewOverride != null}
+          onPreviewLevel={onPreviewLevel}
+        />
         <div class="obs-cart-line">
           <span>Owner</span>
           <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(cart.fromSeat)}>
@@ -7910,6 +8338,9 @@ function groupMonumentNames(names: readonly string[]): Array<{ name: string; cou
 function BuildingInspectorCard({
   building,
   frame,
+  activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
+  levelPreviewOverride = null,
+  onPreviewLevel,
   onJumpSeat,
   onInspectPolicy,
   onOpenSettlementInfo,
@@ -7918,6 +8349,9 @@ function BuildingInspectorCard({
 }: {
   building: SelectedBuilding;
   frame: ResearchDayFrame;
+  activeStyle?: ArchitecturalStyleId;
+  levelPreviewOverride?: number | null;
+  onPreviewLevel?: (lvl: number) => void;
   onJumpSeat: (seat: string) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
@@ -7968,12 +8402,17 @@ function BuildingInspectorCard({
   const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
+  const effectiveStyleId: ArchitecturalStyleId = building.styleId ?? activeStyle ?? frame.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+  const effectiveStyleMeta = ARCHITECTURAL_STYLE_BY_ID[effectiveStyleId] ?? ARCHITECTURAL_STYLE_BY_ID[DEFAULT_ARCHITECTURAL_STYLE];
+  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? maxLevel)));
+  const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
+
   const tierBadge = building.kind === "skyscraper"
     ? `Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
     : building.kind === "role"
-      ? (building.countRepresented > 1 ? building.tierLabel : `L${Math.max(1, maxLevel)}`)
+      ? (building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
       : building.kind === "castle"
-        ? `L${frame.castle.level}`
+        ? `L${effectiveCastleLevel}`
         : building.kind === "harbor"
           ? "Port"
           : "Monument";
@@ -8019,8 +8458,17 @@ function BuildingInspectorCard({
                 </button>
                 <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
               </div>
-              <span class={`obs-awake-pill${ownerAgent.awake ? " awake" : " asleep"}`}>
-                {ownerAgent.awake ? "Awake" : "Asleep"}
+              <span
+                class={`obs-awake-pill${ownerAgent.awake ? " awake" : working > 0 ? " auto-policy" : " asleep"}`}
+                title={
+                  ownerAgent.awake
+                    ? "Agent is awake and actively reasoning"
+                    : working > 0
+                      ? "Agent is asleep while compiled automated policies keep this building operating"
+                      : "Agent is asleep between deliberation turns"
+                }
+              >
+                {ownerAgent.awake ? "Awake" : working > 0 ? "Automated Policy" : "Asleep"}
               </span>
             </div>
           );
@@ -8029,10 +8477,31 @@ function BuildingInspectorCard({
         {/* Real Eridu Telemetry by Building Kind */}
         {building.kind === "role" && (
           <>
+            <LevelProgressionTrack
+              level={effectiveRoleLevel}
+              styleId={effectiveStyleId}
+              role={building.role}
+              stories={levelPreviewOverride == null ? building.stories : undefined}
+              maxStories={building.maxStories}
+              roleTierTitle={building.roleTierTitle}
+              levelReason={
+                building.levelReason ??
+                (levelPreviewOverride != null
+                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live recorded lot is L${Math.max(1, maxLevel)})`
+                  : frame.sourceId.startsWith("synthetic:max-")
+                    ? `Maxed-out ${effectiveStyleMeta.name} architectural showcase (all roles L10)`
+                    : `Derived from district ${building.role ?? "building"} upgrades on Day ${frame.day}`)
+              }
+              nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
+              isPreview={levelPreviewOverride != null}
+              heading={`${building.displayName} Level`}
+              onPreviewLevel={onPreviewLevel}
+            />
+
             <div class="obs-bldg-kpis cols-3">
               <div><small>Lot</small><b>×{formatCompact(Math.max(1, building.countRepresented))}</b></div>
               <div><small>District Total</small><b>{formatCompact(totalRoleCount)}</b></div>
-              <div><small>Max Level</small><b>L{Math.max(1, maxLevel)}</b></div>
+              <div><small>Level / Max</small><b>L{effectiveRoleLevel} / L10</b></div>
             </div>
 
             <div class="obs-bldg-status">
@@ -8105,8 +8574,25 @@ function BuildingInspectorCard({
 
         {building.kind === "castle" && (
           <>
+            <LevelProgressionTrack
+              level={effectiveCastleLevel}
+              styleId={effectiveStyleId}
+              stories={levelPreviewOverride == null ? building.stories : undefined}
+              maxStories={building.maxStories ?? 10}
+              levelReason={
+                building.levelReason ??
+                (levelPreviewOverride != null
+                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live Castle is L${frame.castle.level})`
+                  : `Central civic citadel scaling with settlement orders & built monuments`)
+              }
+              nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
+              isPreview={levelPreviewOverride != null}
+              heading="Castle Citadel Progression"
+              customTitle={`${effectiveStyleMeta.castleName} · L${effectiveCastleLevel}`}
+              onPreviewLevel={onPreviewLevel}
+            />
             <div class="obs-bldg-kpis cols-2">
-              <div><small>Castle Level</small><b>L{frame.castle.level}</b></div>
+              <div><small>Castle Level</small><b>L{effectiveCastleLevel} / L10</b></div>
               <div><small>Monuments Built</small><b>{frame.castle.monumentsBuilt.length}</b></div>
               <div><small>Open Orders</small><b>{frame.castle.openOrders}</b></div>
               <div><small>Open Traders</small><b>{frame.castle.openTraders}</b></div>
@@ -8316,6 +8802,9 @@ const CHARACTER_TABS: readonly { id: CharacterCardTab; label: string }[] = [
 function AgentInspectorDrawer({
   agent,
   frame,
+  activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
+  levelPreviewOverride = null,
+  onPreviewLevel,
   initialTab = "policies",
   focusMessageId = null,
   selectedPolicyId,
@@ -8327,6 +8816,9 @@ function AgentInspectorDrawer({
 }: {
   agent: AgentDistrictData;
   frame: ResearchDayFrame;
+  activeStyle?: ArchitecturalStyleId;
+  levelPreviewOverride?: number | null;
+  onPreviewLevel?: (lvl: number) => void;
   initialTab?: CharacterCardTab;
   focusMessageId?: string | null;
   selectedPolicyId: string | null;
@@ -8914,6 +9406,29 @@ function AgentInspectorDrawer({
           </section>
 
           <section class="obs-sec">
+            <LevelProgressionTrack
+              level={Math.max(
+                1,
+                Math.min(
+                  MAX_BUILDING_LEVEL,
+                  Math.round(
+                    levelPreviewOverride ??
+                      Math.max(
+                        agent.maxHouseLevel || 1,
+                        ...nonZeroRoles.map((r) => r.maxLevel || 1),
+                      ),
+                  ),
+                ),
+              )}
+              styleId={activeStyle}
+              isPreview={levelPreviewOverride != null}
+              heading={`${agent.displayName} District Tier`}
+              compact
+              onPreviewLevel={onPreviewLevel}
+            />
+          </section>
+
+          <section class="obs-sec">
             <ZoneLevelAndPieBlock zones={zones} />
           </section>
 
@@ -8997,6 +9512,7 @@ function ProjectedOverlaysHost(props: {
   };
   policyCountBySeat: Map<string, number>;
   frame: ResearchDayFrame | null;
+  levelPreviewOverride?: number | null;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
 }) {
   const {
@@ -9011,6 +9527,7 @@ function ProjectedOverlaysHost(props: {
     hudSafeOpts,
     policyCountBySeat,
     frame,
+    levelPreviewOverride = null,
     onJumpToSeat,
   } = props;
   const [, setVersion] = useState(0);
@@ -9072,24 +9589,31 @@ function ProjectedOverlaysHost(props: {
     }));
     const padX = 5;
     const padY = 4;
+    const isMaxShowcase = Boolean(frame?.sourceId?.startsWith("synthetic:max-"));
+    const maxUnpinnedAgents = isMaxShowcase ? 6 : 999;
+    let unpinnedAgentCount = 0;
     const accepted: ProjectedLabel[] = [];
     for (const c of candidates) {
+      const isPinned = c.prio >= 100_000;
+      if (c.l.kind === "agent" && !isPinned && unpinnedAgentCount >= maxUnpinnedAgents) continue;
       const rect = {
         x1: c.l.x - c.w * 0.5 - padX,
         y1: c.l.y - c.h - padY,
         x2: c.l.x + c.w * 0.5 + padX,
         y2: c.l.y + padY,
       };
-      const isPinned = c.prio >= 100_000;
       const overlaps = occupied.some(
         (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
       );
       if (overlaps && !isPinned) continue;
       occupied.push(rect);
       accepted.push(c.l);
+      if (c.l.kind === "agent" && !isPinned) unpinnedAgentCount++;
     }
     return accepted;
   })();
+
+  const isShowcaseCity = Boolean(frame?.sourceId?.startsWith("synthetic:max-"));
 
   return (
     <>
@@ -9099,14 +9623,19 @@ function ProjectedOverlaysHost(props: {
             const isAgent = l.kind === "agent";
             const ident = isAgent ? identityMap.get(l.id) : undefined;
             const seatTag = isAgent ? l.text : null;
+            const labelText =
+              l.kind === "castle" && levelPreviewOverride != null
+                ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
+                : l.text;
             const hoverTitle = isAgent
               ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
-              : `${l.text}${l.subtext ? ` · ${l.subtext}` : ""}`;
+              : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
+            const muteShowcase = isShowcaseCity && isAgent && !l.selected && hoveredLabelId !== l.id && focusedLabelId !== l.id;
             return (
               <button
                 key={l.id}
                 type="button"
-                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}`}
+                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}${muteShowcase ? " is-showcase-muted" : ""}`}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
                 onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
@@ -9118,7 +9647,7 @@ function ProjectedOverlaysHost(props: {
                 aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
-                <span class="np-text">{ident?.nickname ?? l.text}</span>
+                <span class="np-text">{ident?.nickname ?? labelText}</span>
                 {seatTag && <span class="np-seat">{seatTag}</span>}
                 {isAgent && (
                   <i
@@ -9182,6 +9711,17 @@ export function PrototypeApp() {
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [craftOpen, setCraftOpen] = useState(false);
+  const [stackerOpen, setStackerOpen] = useState(false);
+  const prevCityTierRef = useRef<{ sourceId: string; tier: number } | null>(null);
+  const [brassToast, setBrassToast] = useState<{
+    key: number;
+    eyebrow: string;
+    title: string;
+    detail?: string;
+    accentHex?: string;
+  } | null>(null);
+  const brassToastTimerRef = useRef<number | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [cacheResetTick, setCacheResetTick] = useState(0);
@@ -9290,6 +9830,7 @@ export function PrototypeApp() {
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
     setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -9301,6 +9842,7 @@ export function PrototypeApp() {
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
     setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -9312,6 +9854,7 @@ export function PrototypeApp() {
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
     setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -9324,6 +9867,7 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setInfoOpen(false);
     setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -9336,6 +9880,7 @@ export function PrototypeApp() {
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
     setShareOpen(false);
+    setCraftOpen(false);
     setLeftDrawer("none");
     setHubOpenChats(openChats);
     setHubSection((cur) => {
@@ -9560,6 +10105,26 @@ export function PrototypeApp() {
           origSetState(patch);
           patchState(patch);
         };
+        const origSetStyle = api.setArchitecturalStyle?.bind(api);
+        api.setArchitecturalStyle = (style: ArchitecturalStyleId) => {
+          origSetStyle?.(style);
+          patchState({ architecturalStyle: style, crossStyleStack: null });
+        };
+        const origSetStack = api.setCrossStyleStack?.bind(api);
+        api.setCrossStyleStack = (stack: CrossStyleStack | null) => {
+          origSetStack?.(stack);
+          patchState({ crossStyleStack: stack });
+        };
+        const origSetRoad = api.setRoadAppearance?.bind(api);
+        api.setRoadAppearance = (road: RoadAppearanceId) => {
+          origSetRoad?.(road);
+          patchState({ roadAppearance: road });
+        };
+        const origSetLvl = api.setLevelPreviewOverride?.bind(api);
+        api.setLevelPreviewOverride = (level: number | null) => {
+          origSetLvl?.(level);
+          patchState({ levelPreviewOverride: level });
+        };
       }
     } catch (err) {
       console.error("[ERIDU WebGL init error]", err);
@@ -9661,6 +10226,9 @@ export function PrototypeApp() {
       seat: seatTag,
       zoom: skylineActive ? "skyline" : state.zoom,
       split: state.splitCompare,
+      style: state.architecturalStyle,
+      road: state.roadAppearance,
+      lvl: state.levelPreviewOverride,
       keepPrototype: keepProto,
     });
     return `${location.origin}${rel}`;
@@ -9676,6 +10244,9 @@ export function PrototypeApp() {
     state.selectedSeat,
     state.zoom,
     state.splitCompare,
+    state.architecturalStyle,
+    state.roadAppearance,
+    state.levelPreviewOverride,
     skylineActive,
     effectiveAfterlifeDay,
     activePanel,
@@ -9936,11 +10507,153 @@ export function PrototypeApp() {
     img.src = rawUrl;
   }, []);
 
+  const showBrassToast = useCallback((eyebrow: string, title: string, detail?: string, accentHex?: string) => {
+    if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
+    setBrassToast({ key: Date.now() + Math.random(), eyebrow, title, detail, accentHex });
+    brassToastTimerRef.current = window.setTimeout(() => {
+      setBrassToast(null);
+      brassToastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => () => {
+    if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
+  }, []);
+
+  const selectArchitecturalStyle = useCallback((styleId: ArchitecturalStyleId) => {
+    const meta = ARCHITECTURAL_STYLE_BY_ID[styleId];
+    patchState({ architecturalStyle: styleId, crossStyleStack: null });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setArchitecturalStyle?: (s: ArchitecturalStyleId) => void;
+      setCrossStyleStack?: (stack: CrossStyleStack | null) => void;
+    }) | null;
+    sc?.setCrossStyleStack?.(null);
+    sc?.setArchitecturalStyle?.(styleId);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "style");
+    showBrassToast("Architectural Style", meta.name, `${meta.silhouette} · ${meta.castleName}`, meta.accentHex);
+  }, [patchState, showBrassToast]);
+
+  const updateCrossStyleStack = useCallback((nextStack: CrossStyleStack | null) => {
+    patchState({ crossStyleStack: nextStack });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setCrossStyleStack?: (stack: CrossStyleStack | null) => void;
+    }) | null;
+    sc?.setCrossStyleStack?.(nextStack);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "style");
+    if (!nextStack) {
+      const curStyle = ARCHITECTURAL_STYLE_BY_ID[stateRef.current.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE];
+      showBrassToast("Uniform Style Restored", curStyle.name, "Base · Body · Crown unified", curStyle.accentHex);
+    } else {
+      const b = ARCHITECTURAL_STYLE_BY_ID[nextStack.base].shortName.split(" ")[0];
+      const m = ARCHITECTURAL_STYLE_BY_ID[nextStack.body].shortName.split(" ")[0];
+      const c = ARCHITECTURAL_STYLE_BY_ID[nextStack.crown].shortName.split(" ")[0];
+      showBrassToast("Modular Cross-Style Stack", `${b} · ${m} · ${c}`, "Base + Body + Crown socket-snapped");
+    }
+  }, [patchState, showBrassToast]);
+
+  // Celebratory Peak-End toast + chime when scrubbing/playing across city tier level-ups on maxed showcase cities!
+  useEffect(() => {
+    if (!frame || !frame.sourceId.startsWith("synthetic:max-")) {
+      prevCityTierRef.current = null;
+      return;
+    }
+    const curTier = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(frame.cityTierLevel ?? 1)));
+    const prev = prevCityTierRef.current;
+    prevCityTierRef.current = { sourceId: frame.sourceId, tier: curTier };
+    if (stateRef.current.levelPreviewOverride != null) return;
+    if (prev && prev.sourceId === frame.sourceId && curTier > prev.tier) {
+      const m = BUILDING_LEVEL_MILESTONES[curTier - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+      const cm = CART_LEVEL_MILESTONES[curTier - 1] ?? CART_LEVEL_MILESTONES[0]!;
+      playSteampunkFeedback(stateRef.current.soundFeedback, curTier >= MAX_BUILDING_LEVEL ? "apex" : "level", curTier);
+      showBrassToast(
+        `Day ${frame.day} · Level ${curTier} Reached`,
+        m.title,
+        `${m.eraTag} Era · ${cm.name} (${cm.speedMult.toFixed(2)}×)`,
+      );
+    }
+  }, [frame?.sourceId, frame?.day, frame?.cityTierLevel, showBrassToast]);
+
+  const selectRoadAppearance = useCallback((roadId: RoadAppearanceId) => {
+    const meta = ROAD_APPEARANCES.find((r) => r.id === roadId);
+    patchState({ roadAppearance: roadId });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setRoadAppearance?: (r: RoadAppearanceId) => void;
+    }) | null;
+    sc?.setRoadAppearance?.(roadId);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "road");
+    if (meta) showBrassToast("Road Surfacing", meta.name, meta.description, meta.accentHex);
+  }, [patchState, showBrassToast]);
+
+  const selectLevelPreview = useCallback((level: number | null) => {
+    const clamped = level == null ? null : Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+    patchState({ levelPreviewOverride: clamped });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setLevelPreviewOverride?: (lvl: number | null) => void;
+    }) | null;
+    sc?.setLevelPreviewOverride?.(clamped);
+    if (clamped == null) {
+      playSteampunkFeedback(stateRef.current.soundFeedback, "road");
+      showBrassToast("Level Explorer", "Live Run Levels", "Showing actual recorded building & cart tiers");
+    } else {
+      const m = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+      const cm = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
+      playSteampunkFeedback(stateRef.current.soundFeedback, clamped >= MAX_BUILDING_LEVEL ? "apex" : "level", clamped);
+      showBrassToast(
+        `Level ${clamped} · ${m.eraTag} Era`,
+        m.title,
+        `${m.stories} / 10 floors · ${cm.name} (${cm.speedMult.toFixed(2)}×)`,
+      );
+    }
+  }, [patchState, showBrassToast]);
+
+  const launchMaxedStyleCity = useCallback((styleId: ArchitecturalStyleId) => {
+    const meta = ARCHITECTURAL_STYLE_BY_ID[styleId];
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    setCraftOpen(false);
+    setArchiveOpen(false);
+    patchState({
+      sourceId: meta.maxedCityId,
+      day: 100,
+      playing: false,
+      architecturalStyle: styleId,
+      crossStyleStack: null,
+      roadAppearance: "auto",
+      levelPreviewOverride: null,
+      selectedSeat: null,
+      selectedPolicyId: null,
+      selectedCartId: null,
+      selectedBuilding: null,
+    });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setArchitecturalStyle?: (s: ArchitecturalStyleId) => void;
+      setCrossStyleStack?: (stack: CrossStyleStack | null) => void;
+      setRoadAppearance?: (r: RoadAppearanceId) => void;
+      setLevelPreviewOverride?: (lvl: number | null) => void;
+    }) | null;
+    sc?.setCrossStyleStack?.(null);
+    sc?.setArchitecturalStyle?.(styleId);
+    sc?.setRoadAppearance?.("auto");
+    sc?.setLevelPreviewOverride?.(null);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "apex");
+    showBrassToast(
+      "Maxed-Out L10 Style City",
+      meta.maxedCityName,
+      `${meta.castleName} · 10-floor mid-rises & Articulated Steam-Trams`,
+      meta.accentHex,
+    );
+  }, [patchState, showBrassToast]);
+
   const selectRunOption = useCallback((run: RunOption) => {
     if (isCorpusOnlyRun(run)) {
       setCorpusNotice(
         `Recorded 3D replay requires local runs/${run.name}/ — showing benchmark metrics from tracked corpus`,
       );
+      return;
+    }
+    const inferredMaxStyle = inferStyleFromSourceId(run.id) ?? inferStyleFromSourceId(run.name);
+    if (inferredMaxStyle) {
+      launchMaxedStyleCity(inferredMaxStyle);
       return;
     }
     setCorpusNotice(null);
@@ -9954,7 +10667,7 @@ export function PrototypeApp() {
       selectedCartId: null,
       selectedBuilding: null,
     });
-  }, [patchState]);
+  }, [patchState, launchMaxedStyleCity]);
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
@@ -9964,6 +10677,7 @@ export function PrototypeApp() {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
         if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
         if (shareOpen) { setShareOpen(false); return; }
+        if (craftOpen) { setCraftOpen(false); return; }
         if (hubSection !== null) { setHubSection(null); return; }
         if (railMenu !== "none") { setRailMenu("none"); return; }
         if (findingsOpen) { setFindingsOpen(false); return; }
@@ -9983,6 +10697,14 @@ export function PrototypeApp() {
       if (e.defaultPrevented) return;
       const target = e.target instanceof Element ? e.target : document.body;
       if (target.closest("input, select, textarea")) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const styleIdx = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : e.key === "4" ? 3 : -1;
+        if (styleIdx >= 0 && ARCHITECTURAL_STYLES[styleIdx]) {
+          e.preventDefault();
+          selectArchitecturalStyle(ARCHITECTURAL_STYLES[styleIdx]!.id);
+        }
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const onInteractiveControl = Boolean(target.closest("[role='slider'], [role='separator']"));
       const k = e.key.toLowerCase();
@@ -10082,7 +10804,7 @@ export function PrototypeApp() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, shareOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [patchState, triggerZoom, selectArchitecturalStyle, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -10377,7 +11099,7 @@ export function PrototypeApp() {
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
+    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || craftOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -10646,6 +11368,7 @@ export function PrototypeApp() {
           hudSafeOpts={hudSafeOpts}
           policyCountBySeat={policyCountBySeat}
           frame={frame}
+          levelPreviewOverride={state.levelPreviewOverride ?? null}
           onJumpToSeat={jumpToSeat}
         />
       </div>
@@ -10735,6 +11458,7 @@ export function PrototypeApp() {
               searchInputRef={searchInputRef}
               theme={theme}
               onToggleTheme={toggleTheme}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
               hubOpen={hubSection !== null}
             />
           )}
@@ -10838,7 +11562,7 @@ export function PrototypeApp() {
                 if (blueprintStudioOpen) setBlueprintStudioOpen(false);
                 else openBlueprintStudio(null);
               }}
-              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Cyber-Sumer Skyscrapers"
+              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Sumer-Steampunk Landmarks"
               aria-label="3D Blueprint Studio"
             >
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -11027,7 +11751,7 @@ export function PrototypeApp() {
                 <div class="eridu-seg-row" role="group" aria-label="3D Atmosphere Preset">
                   {ATMOSPHERE_PRESET_IDS.map((ap: AtmospherePreset) => {
                     const activeAp = state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET;
-                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Cyber Dusk";
+                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Brass Dusk";
                     return (
                       <button
                         key={ap}
@@ -11044,7 +11768,7 @@ export function PrototypeApp() {
 
                 <div class="eridu-pop-list" style="margin-top:4px;">
                   <label class="eridu-toggle-row">
-                    <span>Dark Cyber-Sumer UI</span>
+                    <span>Dark Sumer-Steampunk UI</span>
                     <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
                   </label>
                   <label class="eridu-toggle-row">
@@ -11054,6 +11778,18 @@ export function PrototypeApp() {
                   <label class="eridu-toggle-row">
                     <span>Cinematic Lens (Tilt-Shift)</span>
                     <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>Brass &amp; Steam Audio Feedback</span>
+                    <input
+                      type="checkbox"
+                      checked={state.soundFeedback ?? false}
+                      onChange={(e) => {
+                        const on = (e.currentTarget as HTMLInputElement).checked;
+                        patchState({ soundFeedback: on });
+                        if (on) playSteampunkFeedback(true, "style");
+                      }}
+                    />
                   </label>
                 </div>
 
@@ -11163,12 +11899,52 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Crisp Floating OpenEridu Quick Pill: Skyline Camera (only on skyscraper cities!) + Blueprint Studio + Share City */}
+          {/* Celebratory Brass Toast Banner (Peak-End Rule: non-blocking 2.4s feedback on style switch, L10 city launch, or level-up) */}
+          {brassToast && !state.cinema && (
+            <div
+              key={brassToast.key}
+              class="obs-toast-brass"
+              role="status"
+              aria-live="polite"
+              style={brassToast.accentHex ? `--toast-accent:${brassToast.accentHex}` : undefined}
+            >
+              <span class="obs-toast-pip" aria-hidden="true" />
+              <div class="obs-toast-body">
+                <small>{brassToast.eyebrow}</small>
+                <b>{brassToast.title}</b>
+                {brassToast.detail && <span>{brassToast.detail}</span>}
+              </div>
+            </div>
+          )}
+
+          {/* Crisp Floating City Craft & OpenEridu Quick Pill: Craft Style/Levels + Skyline + Blueprint Studio + Share */}
           {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
             const hasSkyscrapers = (frame.towers?.length ?? 0) > 0 || (frame.blueprints?.length ?? 0) > 0;
             const bpCount = frame.blueprints?.length ?? 0;
+            const activeStyleId: ArchitecturalStyleId = state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+            const activeStyleMeta = ARCHITECTURAL_STYLE_BY_ID[activeStyleId] ?? ARCHITECTURAL_STYLE_BY_ID[DEFAULT_ARCHITECTURAL_STYLE];
+            const lvlOverride = state.levelPreviewOverride ?? null;
+            const craftLvlLabel = lvlOverride != null ? `L${lvlOverride}` : frame.cityTierLevel ? `L${frame.cityTierLevel}` : "Live";
             return (
-              <div class="obs-openeridu-pill" role="toolbar" aria-label="OpenEridu Skyline & Sharing">
+              <div class="obs-openeridu-pill" role="toolbar" aria-label="City Craft, Skyline & Sharing">
+                <button
+                  type="button"
+                  class={`obs-oe-btn obs-oe-craft${craftOpen ? " is-active" : ""}`}
+                  style={`--style-accent:${activeStyleMeta.accentHex}`}
+                  onClick={() => {
+                    setCraftOpen((v) => !v);
+                    setShareOpen(false);
+                    setRailMenu("none");
+                    setInfoOpen(false);
+                  }}
+                  aria-expanded={craftOpen}
+                  title="City Craft — 4 Architectural Styles (Alt+1..4), Road Surfacing & L1→L10 Progression Explorer"
+                >
+                  <StyleSilhouetteIcon styleId={activeStyleId} size={14} className="obs-oe-style-ico" />
+                  <span class="obs-oe-style-lbl">{activeStyleMeta.shortName}</span>
+                  <em class={`obs-oe-count${lvlOverride != null ? " is-preview" : ""}`}>{craftLvlLabel}</em>
+                </button>
+                <span class="obs-oe-sep" aria-hidden="true" />
                 {hasSkyscrapers && (
                   <button
                     type="button"
@@ -11195,7 +11971,7 @@ export function PrototypeApp() {
                 <button
                   type="button"
                   class={`obs-oe-btn primary${shareOpen ? " is-active" : ""}`}
-                  onClick={() => { setShareOpen((v) => !v); setRailMenu("none"); setInfoOpen(false); }}
+                  onClick={() => { setShareOpen((v) => !v); setCraftOpen(false); setRailMenu("none"); setInfoOpen(false); }}
                   aria-expanded={shareOpen}
                   title="Share Direct Permalink & Submit Your City PR"
                 >
@@ -11207,6 +11983,278 @@ export function PrototypeApp() {
                   </svg>
                   <span>Share</span>
                 </button>
+              </div>
+            );
+          })()}
+
+          {/* Tactile Sumer-Steampunk City Craft Drawer (Merged 2x2 Style+L10 Grid, Growing Silhouettes, Collapsible Cross-Style Stacker — ZERO Scrollbar at 1440x900!) */}
+          {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
+            const activeStyleId: ArchitecturalStyleId = state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+            const activeStack: CrossStyleStack | null = state.crossStyleStack ?? null;
+            const activeRoadId: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
+            const activeRoadMeta = ROAD_APPEARANCES.find((r) => r.id === activeRoadId) ?? ROAD_APPEARANCES[0]!;
+            const lvlOverride = state.levelPreviewOverride ?? null;
+            const liveCityMaxLvl = Math.max(
+              1,
+              Math.min(
+                MAX_BUILDING_LEVEL,
+                Math.round(
+                  frame.cityTierLevel ??
+                    Math.max(
+                      frame.castle.level || 1,
+                      ...frame.agents.map((a) => a.maxHouseLevel || 1),
+                    ),
+                ),
+              ),
+            );
+            const shownLvl = lvlOverride ?? liveCityMaxLvl;
+            const shownMilestone = BUILDING_LEVEL_MILESTONES[shownLvl - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+            const shownCart = CART_LEVEL_MILESTONES[shownLvl - 1] ?? CART_LEVEL_MILESTONES[0]!;
+            const currentStackBase = activeStack?.base ?? activeStyleId;
+            const currentStackBody = activeStack?.body ?? activeStyleId;
+            const currentStackCrown = activeStack?.crown ?? activeStyleId;
+            const setStackSlot = (slot: keyof CrossStyleStack, val: ArchitecturalStyleId) => {
+              const next: CrossStyleStack = {
+                base: currentStackBase,
+                body: currentStackBody,
+                crown: currentStackCrown,
+                [slot]: val,
+              };
+              const isUniform = next.base === activeStyleId && next.body === activeStyleId && next.crown === activeStyleId;
+              updateCrossStyleStack(isUniform ? null : next);
+            };
+            return (
+              <div class="obs-craft-popover" role="dialog" aria-label="Sumer-Steampunk City Craft & Progression">
+                <header class="obs-craft-head">
+                  <div>
+                    <span class="obs-share-eyebrow">Sumer-Steampunk City Craft</span>
+                    <h3>Architectural Style, Roads &amp; L1–L10 Evolution</h3>
+                  </div>
+                  <div class="obs-craft-head-actions">
+                    <button
+                      type="button"
+                      class={`obs-craft-audio-pill${state.soundFeedback ? " is-active" : ""}`}
+                      aria-pressed={state.soundFeedback ?? false}
+                      title="Toggle tactile brass & steam micro-audio chimes on style/level changes"
+                      onClick={() => {
+                        const on = !(state.soundFeedback ?? false);
+                        patchState({ soundFeedback: on });
+                        if (on) playSteampunkFeedback(true, "style");
+                      }}
+                    >
+                      <span aria-hidden="true">{state.soundFeedback ? "🔊" : "🔇"}</span>
+                      <span>Audio</span>
+                    </button>
+                    <button type="button" class="obs-x" onClick={() => setCraftOpen(false)} aria-label="Close City Craft drawer">×</button>
+                  </div>
+                </header>
+
+                {/* 1. Single Merged 2x2 Architectural Style + Maxed L10 City Grid */}
+                <section class="obs-craft-sec" aria-label="Architectural Styles">
+                  <div class="obs-craft-sec-head">
+                    <h4>Architectural Style</h4>
+                    <span>Click tile to restyle · Alt+1–4</span>
+                  </div>
+                  <div class="obs-craft-style-grid">
+                    {ARCHITECTURAL_STYLES.map((st, idx) => {
+                      const isSel = activeStyleId === st.id && !activeStack;
+                      const isActiveMax = state.sourceId === st.maxedCityId;
+                      return (
+                        <div
+                          key={st.id}
+                          class={`obs-craft-style-card${isSel ? " is-active" : ""}`}
+                          style={`--style-accent:${st.accentHex}`}
+                        >
+                          <button
+                            type="button"
+                            class="obs-craft-style-main"
+                            aria-pressed={isSel}
+                            onClick={() => selectArchitecturalStyle(st.id)}
+                            title={`${st.name}: ${st.tagline}`}
+                          >
+                            <span class="obs-craft-style-ico" aria-hidden="true">
+                              <StyleSilhouetteIcon styleId={st.id} size={17} />
+                            </span>
+                            <span class="obs-craft-style-txt">
+                              <b>{st.name}</b>
+                              <small>{st.silhouette}</small>
+                            </span>
+                            <kbd>Alt+{idx + 1}</kbd>
+                          </button>
+                          <div class="obs-craft-style-foot">
+                            <span class="obs-craft-castle-lbl" title={st.castleName}>{st.castleName}</span>
+                            <button
+                              type="button"
+                              class={`obs-craft-l10-chip${isActiveMax ? " is-active" : ""}`}
+                              onClick={() => launchMaxedStyleCity(st.id)}
+                              title={`Launch maxed-out L10 ${st.name} city (${st.castleName})`}
+                            >
+                              {isActiveMax ? "Active ✓" : "L10 City ↗"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Collapsible Cross-Style Modular Stacker (Base · Body · Crown) */}
+                  <div class={`obs-craft-stacker${stackerOpen ? " is-open" : ""}`}>
+                    <button
+                      type="button"
+                      class="obs-craft-stacker-toggle"
+                      aria-expanded={stackerOpen}
+                      onClick={() => setStackerOpen((v) => !v)}
+                    >
+                      <span class="obs-craft-stacker-lbl">
+                        <b>Mix Modular Stack</b>
+                        <small>Base · Body · Crown</small>
+                      </span>
+                      <span class={`obs-craft-stacker-badge${activeStack ? " is-mixed" : ""}`}>
+                        {activeStack ? "Mixed" : "Uniform"}
+                      </span>
+                      <span class="obs-craft-stacker-caret" aria-hidden="true">{stackerOpen ? "▴" : "▾"}</span>
+                    </button>
+                    {stackerOpen && (
+                      <div class="obs-craft-stacker-body">
+                        {(["base", "body", "crown"] as const).map((slot) => {
+                          const curVal = slot === "base" ? currentStackBase : slot === "body" ? currentStackBody : currentStackCrown;
+                          const slotLabel = slot === "base" ? "Base" : slot === "body" ? "Body" : "Crown";
+                          return (
+                            <div key={slot} class="obs-craft-stack-row">
+                              <span class="obs-craft-stack-slot">{slotLabel}</span>
+                              <div class="obs-craft-stack-opts" role="group" aria-label={`${slotLabel} architectural style`}>
+                                {ARCHITECTURAL_STYLES.map((st) => {
+                                  const on = curVal === st.id;
+                                  const shortWord = st.shortName.split(" ")[0] ?? st.shortName;
+                                  return (
+                                    <button
+                                      key={st.id}
+                                      type="button"
+                                      class={`obs-craft-stack-opt${on ? " is-active" : ""}`}
+                                      style={`--style-accent:${st.accentHex}`}
+                                      aria-pressed={on}
+                                      onClick={() => setStackSlot(slot, st.id)}
+                                      title={`${slotLabel}: ${st.name}`}
+                                    >
+                                      {shortWord}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <div class="obs-craft-stack-actions">
+                          <small>Socket-snapped cross-style mixing across all 4 silhouettes</small>
+                          <button
+                            type="button"
+                            class="obs-craft-mode-btn"
+                            disabled={!activeStack}
+                            onClick={() => updateCrossStyleStack(null)}
+                          >
+                            Reset Uniform
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* 2. Interactive L1 -> L10 Level Progression Explorer with Visual Growing Silhouettes */}
+                <section class="obs-craft-sec" aria-label="Level Progression Explorer">
+                  <div class="obs-craft-sec-head">
+                    <h4>Level Progression Explorer</h4>
+                    <div class="obs-craft-mode-pills">
+                      <button
+                        type="button"
+                        class={`obs-craft-mode-btn${lvlOverride == null ? " is-active" : ""}`}
+                        aria-pressed={lvlOverride == null}
+                        onClick={() => selectLevelPreview(null)}
+                      >
+                        Live (L{liveCityMaxLvl})
+                      </button>
+                      <button
+                        type="button"
+                        class={`obs-craft-mode-btn${lvlOverride === MAX_BUILDING_LEVEL ? " is-active" : ""}`}
+                        onClick={() => selectLevelPreview(MAX_BUILDING_LEVEL)}
+                      >
+                        Apex L10
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="obs-craft-stepper is-silhouettes" role="group" aria-label="Preview city level 1 to 10">
+                    {BUILDING_LEVEL_MILESTONES.map((m) => {
+                      const isCur = shownLvl === m.level;
+                      const isDone = m.level <= shownLvl;
+                      return (
+                        <button
+                          key={m.level}
+                          type="button"
+                          class={`obs-craft-step-sil${isDone ? " is-done" : ""}${isCur ? " is-current" : ""}${lvlOverride === m.level ? " is-pinned" : ""}`}
+                          aria-pressed={lvlOverride === m.level}
+                          onClick={() => selectLevelPreview(m.level)}
+                          title={`L${m.level} ${m.title} · ${m.visualUnlock} · Carts: ${CART_LEVEL_MILESTONES[m.level - 1]?.name ?? ""}`}
+                        >
+                          <LevelSilhouetteGlyph level={m.level} />
+                          <span>{m.level}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="range"
+                    class="obs-craft-slider"
+                    min={1}
+                    max={MAX_BUILDING_LEVEL}
+                    step={1}
+                    value={shownLvl}
+                    aria-label="Slide city level from 1 to 10"
+                    onInput={(e) => selectLevelPreview(Number((e.currentTarget as HTMLInputElement).value))}
+                  />
+
+                  <div class="obs-craft-milestone-box">
+                    <div class="obs-craft-milestone-top">
+                      <span class="obs-lvl-era-pill">
+                        <i class="obs-lvl-era-dot" aria-hidden="true" />
+                        {shownMilestone.eraTag}
+                      </span>
+                      <b>L{shownLvl} {shownMilestone.title}</b>
+                      <span>Up to {shownMilestone.stories} floors</span>
+                    </div>
+                    <small class="obs-craft-milestone-sub">{shownMilestone.visualUnlock} · {shownMilestone.throughputNote}</small>
+                    <small class="obs-craft-milestone-cart">
+                      Carts: <b>L{shownCart.level} {shownCart.name}</b> ({shownCart.propulsion} · {shownCart.speedMult.toFixed(2)}×)
+                    </small>
+                  </div>
+                </section>
+
+                {/* 3. Road Appearance Selector */}
+                <section class="obs-craft-sec" aria-label="Road Appearance">
+                  <div class="obs-craft-sec-head">
+                    <h4>Road Surfacing</h4>
+                    <span>{activeRoadMeta.name}</span>
+                  </div>
+                  <div class="obs-craft-roads" role="group" aria-label="Road appearance presets">
+                    {ROAD_APPEARANCES.map((road) => {
+                      const isSel = activeRoadId === road.id;
+                      return (
+                        <button
+                          key={road.id}
+                          type="button"
+                          class={`obs-craft-road-btn${isSel ? " is-active" : ""}`}
+                          aria-pressed={isSel}
+                          onClick={() => selectRoadAppearance(road.id)}
+                          title={road.description}
+                        >
+                          <i class="obs-road-pip" style={`background:${road.accentHex}`} aria-hidden="true" />
+                          <span>{road.shortName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
               </div>
             );
           })()}
@@ -11311,16 +12359,22 @@ export function PrototypeApp() {
           {hubSection === null && !blueprintStudioOpen && (selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
+              frame={frame}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
               status={selectedCartResolved.status}
               dayCaptured={selectedCartResolved.dayCaptured}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
               onClose={() => patchState({ selectedCartId: null })}
             />
           ) : state.selectedBuilding && frame ? (
             <BuildingInspectorCard
               building={state.selectedBuilding}
               frame={frame}
+              activeStyle={state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
               onOpenSettlementInfo={() => setInfoOpen(true)}
@@ -11331,6 +12385,9 @@ export function PrototypeApp() {
             <AgentInspectorDrawer
               agent={selectedAgent}
               frame={frame}
+              activeStyle={state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
               initialTab={characterInitialTab}
               focusMessageId={focusMessageId}
               selectedPolicyId={state.selectedPolicyId}
@@ -11349,7 +12406,7 @@ export function PrototypeApp() {
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (
             <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>B</b> feed · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> clean HUD</span>
+              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>Alt+1–4</b> styles · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> clean HUD</span>
               <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
             </div>
           )}
@@ -11455,6 +12512,13 @@ export function PrototypeApp() {
                 onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
                 productionOpen={productionOpen}
                 onProductionOpenChange={setProductionOpen}
+                showcaseBadgeLabel={
+                  state.sourceId.startsWith("synthetic:max-")
+                    ? (state.levelPreviewOverride != null
+                        ? `L${state.levelPreviewOverride} Architectural Preview`
+                        : `L${frame?.cityTierLevel ?? MAX_BUILDING_LEVEL} Architectural Showcase`)
+                    : null
+                }
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
             );
@@ -11465,6 +12529,7 @@ export function PrototypeApp() {
             <BlueprintStudioModal
               frame={frame}
               initialBlueprintId={blueprintStudioInitialId}
+              activeStyle={state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE}
               theme={theme}
               onClose={() => setBlueprintStudioOpen(false)}
             />
@@ -11481,6 +12546,7 @@ export function PrototypeApp() {
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
+              onSelectMaxedStyleCity={launchMaxedStyleCity}
               onOpenFindings={openFindingsModal}
               onClose={() => setArchiveOpen(false)}
               theme={theme}

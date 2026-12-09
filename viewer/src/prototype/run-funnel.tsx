@@ -14,7 +14,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat, type ModelLabId } from "./brand";
-import type { AgentDistrictData, RunOption, ZoomTier } from "./types";
+import {
+  ARCHITECTURAL_STYLES,
+  type AgentDistrictData,
+  type ArchitecturalStyleId,
+  type RunOption,
+  type ZoomTier,
+} from "./types";
 import type { EnrichedRunOption, MachineDayDisplay } from "./index";
 import type { HubSection } from "./civilization-hub";
 import { buildAgentIdentityMap, type AgentColorIdentity } from "./avatar-mannequin";
@@ -217,6 +223,72 @@ function SearchIcon() {
   );
 }
 
+/** Distinctive geometric architectural emblem for each of the 4 parallel Sumer-Steampunk styles. */
+export function StyleSilhouetteIcon({
+  styleId,
+  size = 18,
+  className = "rf-ico",
+}: {
+  styleId: ArchitecturalStyleId;
+  size?: number;
+  className?: string;
+}) {
+  if (styleId === "bastion_fort") {
+    return (
+      <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" class={className}>
+        <path
+          d="M2.5 17.5H17.5M4 17.5V7.5H3V4.5H5.5V6H7.5V3.5H12.5V6H14.5V4.5H17V7.5H16V17.5M7.5 17.5V12.5H12.5V17.5M8.5 7.5H11.5M8.5 9.8H11.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.45"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (styleId === "rotunda_arcade") {
+    return (
+      <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" class={className}>
+        <path
+          d="M2.5 17.5H17.5M4.5 17.5V10.5H15.5V17.5M5.5 10.5C5.5 6.8 7.5 4.5 10 4.5C12.5 4.5 14.5 6.8 14.5 10.5M10 4.5V2.5M7.2 17.5V13.6C7.2 12.6 8 12 8.8 12C9.6 12 10 12.6 10 13.6V17.5M10 13.6C10 12.6 10.4 12 11.2 12C12 12 12.8 12.6 12.8 13.6V17.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.45"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (styleId === "samarra_spiral") {
+    return (
+      <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" class={className}>
+        <path
+          d="M2.5 17.5H17.5M4 17.5L5.4 13.8H14.6L16 17.5M5.8 13.8L7 10.2H13L14.2 13.8M7.3 10.2L8.3 6.8H11.7L12.7 10.2M8.6 6.8L10 3L11.4 6.8M4.8 15.8C8.2 14.6 11.8 14.6 15.2 13.4M6.5 11.9C9 11 11.2 11 13.6 10"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" class={className}>
+      <path
+        d="M2.5 17.5H17.5M3.5 17.5V10.5H16.5V17.5M5.5 10.5V7H14.5V10.5M7.5 7V4.5H12.5V7M5.5 17.5V14.2C5.5 13 6.5 12.2 7.5 12.2C8.5 12.2 9.5 13 9.5 14.2V17.5M10.5 17.5V14.2C10.5 13 11.5 12.2 12.5 12.2C13.5 12.2 14.5 13 14.5 14.2V17.5M7 4.5C7.6 3 9 2.5 10 3.2C11 2.5 12.4 3 13 4.5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
@@ -282,6 +354,8 @@ export interface TopNavigationBarProps {
   theme?: FunnelTheme;
   /** Renders the `☀ / ☾` theme toggle when provided. */
   onToggleTheme?: () => void;
+  /** Active visual level preview override (`1..10`) — updates run subtitle & dims score pill honestly. */
+  levelPreviewOverride?: number | null;
   /** True while the Civilization Hub veil is open (raises glass opacity for legibility over the hub). */
   hubOpen?: boolean;
   class?: string;
@@ -365,6 +439,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     onZoom,
     theme,
     onToggleTheme,
+    levelPreviewOverride = null,
     hubOpen = false,
   } = props;
 
@@ -401,22 +476,25 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
 
   const isRefRun = isReferenceSwarmRun(activeRun);
   const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
+  const maxStyleMeta = activeRun ? ARCHITECTURAL_STYLES.find((s) => s.maxedCityId === activeRun.id) ?? null : null;
   const commAuthor = activeRun?.submissionAuthor?.trim() || "";
   const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
   const subtitle = isAct2
     ? isRefRun
       ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
       : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
-    : isCommActive && commAuthor
-      ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-      : isRefRun
-        ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-        : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
+    : maxStyleMeta
+      ? `Day ${shownDay} / ${safeTotal} · ${maxStyleMeta.castleName} · ${agentCount} districts`
+      : isCommActive && commAuthor
+        ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+        : isRefRun
+          ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+          : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
 
   const citizensActive = hubSection === "citizens" || hubSection === "board";
   const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
   const seedKey = activeRun ? funnelSeedKey(activeRun) : null;
-  const runLabColor = activeRun?.labColor ?? "#c85a32";
+  const runLabColor = maxStyleMeta?.accentHex ?? activeRun?.labColor ?? "#c85a32";
   const panelId = "rf-topnav-panel";
   const toolsId = "rf-topnav-tools";
 
@@ -432,30 +510,50 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
       data-active-run={activeRun?.name ?? undefined}
     >
       <span class="rf-run-stripe" aria-hidden="true" />
-      <LabLogo
-        src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
-        labId={activeRun?.labId}
-        labName={activeRun?.labName ?? "ERiDU"}
-        size={compact ? "xs" : "sm"}
-        decorative
-      />
+      {maxStyleMeta ? (
+        <span class={`rf-logo rf-logo-${compact ? "xs" : "sm"}`} style={`--lab-color:${maxStyleMeta.accentHex};color:${maxStyleMeta.accentHex}`} aria-hidden="true">
+          <StyleSilhouetteIcon styleId={maxStyleMeta.id} size={compact ? 13 : 17} />
+        </span>
+      ) : (
+        <LabLogo
+          src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
+          labId={activeRun?.labId}
+          labName={activeRun?.labName ?? "ERiDU"}
+          size={compact ? "xs" : "sm"}
+          decorative
+        />
+      )}
       <span class="rf-run-text">
-        <b>{runLoadError ? runLoadError : isCommActive ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run") : (activeRun?.modelName ?? "Choose a run")}</b>
+        <b>
+          {runLoadError
+            ? runLoadError
+            : maxStyleMeta
+              ? maxStyleMeta.maxedCityName
+              : isCommActive
+                ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
+                : (activeRun?.modelName ?? "Choose a run")}
+        </b>
         {!compact && (
           <small>
             {runLoadError
               ? "Open the archive to choose a recorded run"
-              : activeRun
-                ? [
-                    isCommActive
-                      ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
-                      : (activeRun.labShort || activeRun.labName),
-                    activeRun.agents != null ? `${activeRun.agents} ${activeRun.agents === 1 ? "agent" : "agents"}` : null,
-                    seedKey ? `Seed #${seedKey}` : activeRun.kind === "synthetic" ? "Scale Benchmark" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "Simulation archive"}
+              : levelPreviewOverride != null
+                ? `Previewing L${levelPreviewOverride} · Day ${shownDay} City`
+                : maxStyleMeta
+                  ? (shownDay >= 96
+                      ? `Sumer-Steampunk · L10 Max · ${activeRun?.agents ?? agentCount ?? 12} districts`
+                      : `Sumer-Steampunk · Day ${shownDay} (L${Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9))}) · ${activeRun?.agents ?? agentCount ?? 12} districts`)
+                  : activeRun
+                    ? [
+                        isCommActive
+                          ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
+                          : (activeRun.labShort || activeRun.labName),
+                        activeRun.agents != null ? `${activeRun.agents} ${activeRun.agents === 1 ? "agent" : "agents"}` : null,
+                        seedKey ? `Seed #${seedKey}` : activeRun.kind === "synthetic" ? "Scale Benchmark" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "Simulation archive"}
           </small>
         )}
       </span>
@@ -506,7 +604,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
                 <b class="rf-era-title">{title}</b>
                 <small class="rf-era-sub">{subtitle}</small>
               </div>
-              <div class="rf-era-readout" data-machine-status={isAct2 ? readout.status : undefined}>
+              <div class={`rf-era-readout${levelPreviewOverride != null ? " is-preview-dim" : ""}`} data-machine-status={isAct2 ? readout.status : undefined}>
                 {isAct2 ? (
                   <>
                     <div class="rf-readout-cell">
@@ -913,6 +1011,8 @@ export interface RunSelectorFunnelProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
+  /** Optional dedicated callback to launch one of the 4 Maxed-Out L10 Sumer-Steampunk single-style showcase cities. */
+  onSelectMaxedStyleCity?: (styleId: ArchitecturalStyleId) => void;
   onOpenFindings: () => void;
   onClose: () => void;
   initialQuery?: Partial<RunFunnelQuery>;
@@ -942,11 +1042,11 @@ function scoreHeightCapMeters(score: number): number {
 }
 
 const LAB_PILL_ORDER: readonly { id: ModelLabId; label: string; logo: string; color: string }[] = [
-  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg"), color: "#10b981" },
-  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg"), color: "#e0815e" },
-  { id: "google", label: "Google", logo: resolvePublicUrl("/brand/models/gemini-color.svg"), color: "#60a5fa" },
-  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg"), color: "#cbd5e1" },
-  { id: "synthetic", label: "Synthetic", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png"), color: "#a78bfa" },
+  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg"), color: "#3f9c82" },
+  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg"), color: "#d4764c" },
+  { id: "google", label: "Google", logo: resolvePublicUrl("/brand/models/gemini-color.svg"), color: "#4d8ac4" },
+  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg"), color: "#c9baa6" },
+  { id: "synthetic", label: "Synthetic", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png"), color: "#d99b38" },
 ];
 
 const FUNNEL_SORTS: readonly { id: FunnelSort; label: string; title: string }[] = [
@@ -1008,6 +1108,7 @@ export function RunSelectorFunnel({
   catalogError = null,
   onRetryCatalog,
   onSelectRun,
+  onSelectMaxedStyleCity,
   onOpenFindings,
   onClose,
   initialQuery,
@@ -1216,7 +1317,44 @@ export function RunSelectorFunnel({
   if (needle) activeChips.push({ key: "search", label: `“${query.search.trim()}”`, clear: () => patch({ search: "" }) });
   if (!query.hideSmoke && counts.smoke > 0) activeChips.push({ key: "smoke", label: "Smoke tests shown", clear: () => patch({ hideSmoke: true }) });
 
+  const launchMaxedStyle = useCallback(
+    (styleId: ArchitecturalStyleId) => {
+      if (onSelectMaxedStyleCity) {
+        onSelectMaxedStyleCity(styleId);
+        onClose();
+        return;
+      }
+      const st = ARCHITECTURAL_STYLES.find((s) => s.id === styleId);
+      if (!st) return;
+      const existing = runs.find((r) => r.id === st.maxedCityId);
+      onSelectRun(
+        existing ?? {
+          id: st.maxedCityId,
+          name: st.maxedCityId,
+          kind: "synthetic",
+          agents: 12,
+          days: 100,
+          status: "complete",
+          displayTitle: st.maxedCityName,
+          scenario: "Sumer-Steampunk L10",
+        },
+      );
+      onClose();
+    },
+    [onSelectMaxedStyleCity, onSelectRun, onClose, runs],
+  );
+
   const onDialogKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      const idx = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : e.key === "4" ? 3 : -1;
+      const targetStyle = idx >= 0 ? ARCHITECTURAL_STYLES[idx] : undefined;
+      if (targetStyle) {
+        e.preventDefault();
+        e.stopPropagation();
+        launchMaxedStyle(targetStyle.id);
+        return;
+      }
+    }
     const t = e.target as HTMLElement | null;
     const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
     if (e.key === "/" && !typing) {
@@ -1286,6 +1424,52 @@ export function RunSelectorFunnel({
             </button>
           </div>
         </header>
+
+        {/* ── Above-the-Fold Maxed-Out L10 Sumer-Steampunk Style Cities Showcase Strip ── */}
+        {(!needle ||
+          ARCHITECTURAL_STYLES.some((st) =>
+            `${st.name} ${st.shortName} ${st.silhouette} ${st.castleName} ${st.maxedCityName} l10 steampunk style`.toLowerCase().includes(needle),
+          )) && (
+          <section class="rf-maxed-showcase" aria-label="Maxed-Out L10 Sumer-Steampunk Style Cities">
+            <div class="rf-maxed-head">
+              <div class="rf-maxed-title">
+                <span class="rf-maxed-eyebrow">Sumer-Steampunk L10 Showcase</span>
+                <h3>Maxed-Out L10 Single-Style Cities</h3>
+              </div>
+              <span class="rf-maxed-note">4 cross-stackable styles · 10-floor mid-rises · L10 Castles · Steam-Trams</span>
+            </div>
+            <div class="rf-maxed-grid">
+              {ARCHITECTURAL_STYLES.map((st, idx) => {
+                const isCurrent = activeSourceId === st.maxedCityId;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    class={`rf-maxed-card${isCurrent ? " is-active" : ""}`}
+                    style={`--style-accent:${st.accentHex}`}
+                    onClick={() => launchMaxedStyle(st.id)}
+                    title={`${st.maxedCityName} — ${st.castleName}: ${st.tagline}`}
+                    data-maxed-style={st.id}
+                    aria-current={isCurrent ? "true" : undefined}
+                  >
+                    <span class="rf-maxed-ribbon" aria-hidden="true" />
+                    <span class="rf-maxed-ico" aria-hidden="true">
+                      <StyleSilhouetteIcon styleId={st.id} size={18} />
+                    </span>
+                    <div class="rf-maxed-card-id">
+                      <b>{st.name}</b>
+                      <small>{st.silhouette}</small>
+                    </div>
+                    <div class="rf-maxed-right">
+                      <span class="rf-maxed-kbd">Alt+{idx + 1}</span>
+                      <span class="rf-maxed-cta">{isCurrent ? "Active ✓" : "L10 →"}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* ── Step 1: Provider / Lab ── */}
         <section class="rf-step" aria-label="Step 1: Model provider">
@@ -1448,7 +1632,7 @@ export function RunSelectorFunnel({
                 class="rf-scale-note"
                 title="Score bars use one fixed global log10 scale across the entire archive (they never rescale when filtering)"
               >
-                Score bars: global log<sub>10</sub> scale
+                Score bars: global log<sub>10</sub>{" "}scale
               </span>
               <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
                 <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
@@ -1625,7 +1809,7 @@ export function RunSelectorFunnel({
           <div class="rf-submit-summary">
             <span class="rf-submit-kicker">OpenEridu</span>
             <span class="rf-submit-copy">
-              Run your own agent swarm or custom mod, originate & adopt modular Cyber-Sumer building styles, and publish a verified permalink via GitHub PR.
+              Run your own agent swarm or custom mod, originate & adopt modular Sumer-Steampunk building styles, and publish a verified permalink via GitHub PR.
             </span>
             <button
               type="button"

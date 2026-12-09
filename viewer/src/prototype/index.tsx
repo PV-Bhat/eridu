@@ -90,13 +90,20 @@ import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon } from "./run-fu
 import {
   BottomTimelineDeck,
   resolveDeckContinuation,
+  RIVAL_ALL_LABS_ID,
+  selectTopDistinctLabRivals,
   SHOWCASE_CAMERA_BOOKMARKS,
   type RivalComparisonRun,
   type ShowcaseCameraPreset,
 } from "./timeline-deck";
 import { StoryWalkthroughCard, STORY_BEAT_IDS, type StoryWalkthroughContext } from "./story-walkthrough";
 import { composeStudioCardPng, formatShareSummary, type StudioCardMeta } from "./studio-card";
-import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
+import {
+  mountObservatoryScene,
+  type MountedObservatoryScene,
+  type ObservatoryCallbacks,
+  type ProjectedOverlayArcCallout,
+} from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
 
@@ -9573,11 +9580,12 @@ function AgentInspectorDrawer({
 interface ProjectedOverlayStore {
   labels: ProjectedLabel[];
   bubbles: SpeechBubbleAnchor[];
+  arcCallout: ProjectedOverlayArcCallout | null;
   listeners: Set<() => void>;
 }
 
 function createProjectedOverlayStore(): ProjectedOverlayStore {
-  return { labels: [], bubbles: [], listeners: new Set() };
+  return { labels: [], bubbles: [], arcCallout: null, listeners: new Set() };
 }
 
 function notifyProjectedOverlayStore(store: ProjectedOverlayStore) {
@@ -9607,6 +9615,7 @@ function ProjectedOverlaysHost(props: {
   frame: ResearchDayFrame | null;
   levelPreviewOverride?: number | null;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
+  onDismissArcCallout?: () => void;
 }) {
   const {
     store,
@@ -9622,6 +9631,7 @@ function ProjectedOverlaysHost(props: {
     frame,
     levelPreviewOverride = null,
     onJumpToSeat,
+    onDismissArcCallout,
   } = props;
   const [, setVersion] = useState(0);
 
@@ -9637,6 +9647,7 @@ function ProjectedOverlaysHost(props: {
   const [hoveredLabelId, setHoveredLabelId] = useState<string | null>(null);
   const labels = store.labels;
   const bubbles = store.bubbles;
+  const arcCallout = !cinema && !hudSafeOpts.hasModal ? store.arcCallout : null;
 
   const visibleBubbles =
     showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && bubbles.length > 0
@@ -9768,6 +9779,88 @@ function ProjectedOverlaysHost(props: {
           }}
         />
       )}
+
+      {arcCallout && (() => {
+        const { arc, sx, sy, pinned } = arcCallout;
+        const swatchHex = `#${arc.colorHex.toString(16).padStart(6, "0")}`;
+        const fromIdent = identityMap.get(arc.fromSeat);
+        const toIdent = identityMap.get(arc.toSeat);
+        const fromLabel = fromIdent ? `${fromIdent.nickname} (${arc.fromName})` : arc.fromName;
+        const toLabel = toIdent ? `${toIdent.nickname} (${arc.toName})` : arc.toName;
+        const fromShort = fromIdent?.nickname ?? arc.fromName;
+        const toShort = toIdent?.nickname ?? arc.toName;
+        const kindBadge = arc.broken
+          ? "BROKEN"
+          : arc.kind === "trade"
+            ? "TRADE"
+            : arc.kind === "policies"
+              ? "POLICY"
+              : "SIGNAL";
+        const jumpTab: CharacterCardTab =
+          arc.kind === "policies" ? "policies" : arc.kind === "signals" ? "signals" : "talk";
+        const canFocusFrom = arc.fromSeat !== "castle" && arc.fromSeat !== "harbor";
+        const canFocusTo = arc.toSeat !== "castle" && arc.toSeat !== "harbor";
+        return (
+          <div
+            class={`obs-arc-callout${pinned ? " is-pinned" : ""}${arc.broken ? " is-broken" : ""}`}
+            style={`left:${sx}px;top:${sy}px;--arc-accent:${swatchHex}`}
+            role={pinned ? "dialog" : "status"}
+            aria-label={`${fromLabel} to ${toLabel}: ${arc.summary}`}
+          >
+            <div class="oac-head">
+              <i class="oac-dot" style={`background:${swatchHex}`} aria-hidden="true" />
+              <span class="oac-route" title={`${fromLabel} → ${toLabel}`}>
+                <b>{fromShort}</b>
+                <span class="oac-arrow" aria-hidden="true">→</span>
+                <b>{toShort}</b>
+              </span>
+              <span class={`oac-badge kind-${arc.broken ? "broken" : arc.kind}`}>{kindBadge}</span>
+              {pinned && (
+                <button
+                  type="button"
+                  class="oac-close"
+                  onClick={() => onDismissArcCallout?.()}
+                  aria-label="Dismiss corridor readout"
+                  title="Dismiss (Esc)"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <div class="oac-summary">{arc.summary}</div>
+            {pinned ? (
+              <div class="oac-actions">
+                {canFocusFrom && (
+                  <button
+                    type="button"
+                    class="oac-action-btn"
+                    onClick={() => {
+                      onDismissArcCallout?.();
+                      onJumpToSeat(arc.fromSeat, jumpTab);
+                    }}
+                  >
+                    Inspect {fromShort}
+                  </button>
+                )}
+                {canFocusTo && (
+                  <button
+                    type="button"
+                    class="oac-action-btn"
+                    onClick={() => {
+                      onDismissArcCallout?.();
+                      onJumpToSeat(arc.toSeat, jumpTab);
+                    }}
+                  >
+                    Inspect {toShort}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div class="oac-hint">Click arc to pin &amp; inspect</div>
+            )}
+          </div>
+        );
+      })()}
     </>
   );
 }
@@ -10184,6 +10277,12 @@ export function PrototypeApp() {
           const store = overlayStoreRef.current;
           if (!store) return;
           store.bubbles = nextBubbles;
+          notifyProjectedOverlayStore(store);
+        },
+        onOverlayArcCallout: (nextCallout) => {
+          const store = overlayStoreRef.current;
+          if (!store) return;
+          store.arcCallout = nextCallout;
           notifyProjectedOverlayStore(store);
         },
         onSelectSeat: (seat) => {
@@ -11313,25 +11412,39 @@ export function PrototypeApp() {
 
   const rivalOptions = useMemo<RivalComparisonRun[]>(() => {
     const activeN = activeRunEnriched?.agents ?? frame?.agentCount ?? 0;
+    const activeLabId = activeRunEnriched?.labId ?? frame?.labId ?? null;
     const realRuns = runs.filter((r) => r.kind === "real" && !r.isSmoke && r.id !== state.sourceId);
     const sameScale = activeN > 0 ? realRuns.filter((r) => (r.agents ?? 0) === activeN) : [];
     const pool = sameScale.length > 0 ? sameScale : realRuns.filter((r) => (r.agents ?? 0) >= 5);
     const enriched = pool.map((r) => enrichRunOption(r));
     enriched.sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
-    // Prioritize distinct frontier models first so the dropdown immediately contrasts rival labs
+
+    // C2-EX-2: Prioritize contrasting frontier labs FIRST (e.g. OpenAI -> Anthropic & Google before sibling OpenAI runs)
     const picked: EnrichedRunOption[] = [];
+    const seenLabs = new Set<string>();
     const seenModels = new Set<string>();
+    // Pass 1: highest-scoring run from each CONTRASTING lab
     for (const r of enriched) {
-      if (!seenModels.has(r.modelName)) {
-        seenModels.add(r.modelName);
-        picked.push(r);
-      }
-      if (picked.length >= 10) break;
+      if (activeLabId && r.labId === activeLabId) continue;
+      if (seenLabs.has(r.labId)) continue;
+      seenLabs.add(r.labId);
+      seenModels.add(r.modelName);
+      picked.push(r);
+      if (picked.length >= 6) break;
     }
+    // Pass 2: distinct contrasting-lab models + distinct same-lab sibling models
+    for (const r of enriched) {
+      if (picked.length >= 10) break;
+      if (seenModels.has(r.modelName)) continue;
+      seenModels.add(r.modelName);
+      picked.push(r);
+    }
+    // Pass 3: additional seeds up to 12
     for (const r of enriched) {
       if (picked.length >= 12) break;
       if (!picked.some((p) => p.id === r.id)) picked.push(r);
     }
+
     return picked.map((r) => {
       const rawSeries = effectiveLoadedSeriesMap.get(r.name);
       const validSeries = isValidAfterlifeSeries(rawSeries) ? rawSeries : null;
@@ -11343,6 +11456,8 @@ export function PrototypeApp() {
         label: `${r.modelName}${seedSuffix}`,
         shortLabel: shortModel,
         color: r.labColor || "#e2b466",
+        labId: r.labId,
+        labName: r.labName,
         agentCount: r.agents ?? activeN,
         act1Points: rivalAct1BySource[r.id] ?? null,
         act2Series: validSeries,
@@ -11352,42 +11467,50 @@ export function PrototypeApp() {
         stallVerified: validSeries ? validSeries.stallVerified === true : r.afterlifeStallVerified === true,
       };
     });
-  }, [runs, state.sourceId, activeRunEnriched?.agents, frame?.agentCount, effectiveLoadedSeriesMap, rivalAct1BySource]);
+  }, [runs, state.sourceId, activeRunEnriched?.agents, activeRunEnriched?.labId, frame?.agentCount, frame?.labId, effectiveLoadedSeriesMap, rivalAct1BySource]);
 
   useEffect(() => {
     if (!selectedRivalId) {
       setRivalLoading(false);
       return;
     }
-    const targetRun = runs.find((r) => r.id === selectedRivalId);
-    if (!targetRun) return;
+    const targetIds =
+      selectedRivalId === RIVAL_ALL_LABS_ID
+        ? selectTopDistinctLabRivals(rivalOptions, 3).map((r) => r.sourceId)
+        : [selectedRivalId];
+    const targetRuns = targetIds
+      .map((id) => runs.find((r) => r.id === id))
+      .filter((r): r is RunOption => Boolean(r));
+    if (!targetRuns.length) return;
     let alive = true;
     const tasks: Promise<void>[] = [];
-    if (!rivalAct1BySource[targetRun.id] && !isCorpusOnlyRun(targetRun)) {
-      tasks.push(
-        loadTimelineSummary(targetRun.id, Math.max(1, targetRun.days || 100))
-          .then((pts) => {
-            if (!alive || !pts.length) return;
-            setRivalAct1BySource((prev) => ({
-              ...prev,
-              [targetRun.id]: pts.map((d) => ({ day: d.day, score: d.score })),
-            }));
-          })
-          .catch(() => { /* keep honest empty state */ }),
-      );
-    }
-    const hasAfterlifeCatalog = (targetRun.afterlifeLastDay ?? 0) > (targetRun.days || 100);
-    if (hasAfterlifeCatalog && !effectiveLoadedSeriesMap.get(targetRun.name)) {
-      tasks.push(
-        loadRunAfterlifeResult(targetRun.name)
-          .then((res) => {
-            if (!alive) return;
-            if (res.status === "ok" && res.series && isValidAfterlifeSeries(res.series)) {
-              handleSharedSeriesFetched([[targetRun.name, res.series]]);
-            }
-          })
-          .catch(() => { /* keep honest empty state */ }),
-      );
+    for (const targetRun of targetRuns) {
+      if (!rivalAct1BySource[targetRun.id] && !isCorpusOnlyRun(targetRun)) {
+        tasks.push(
+          loadTimelineSummary(targetRun.id, Math.max(1, targetRun.days || 100))
+            .then((pts) => {
+              if (!alive || !pts.length) return;
+              setRivalAct1BySource((prev) => ({
+                ...prev,
+                [targetRun.id]: pts.map((d) => ({ day: d.day, score: d.score })),
+              }));
+            })
+            .catch(() => { /* keep honest empty state */ }),
+        );
+      }
+      const hasAfterlifeCatalog = (targetRun.afterlifeLastDay ?? 0) > (targetRun.days || 100);
+      if (hasAfterlifeCatalog && !effectiveLoadedSeriesMap.get(targetRun.name)) {
+        tasks.push(
+          loadRunAfterlifeResult(targetRun.name)
+            .then((res) => {
+              if (!alive) return;
+              if (res.status === "ok" && res.series && isValidAfterlifeSeries(res.series)) {
+                handleSharedSeriesFetched([[targetRun.name, res.series]]);
+              }
+            })
+            .catch(() => { /* keep honest empty state */ }),
+        );
+      }
     }
     if (!tasks.length) {
       setRivalLoading(false);
@@ -11398,7 +11521,7 @@ export function PrototypeApp() {
       if (alive) setRivalLoading(false);
     });
     return () => { alive = false; };
-  }, [selectedRivalId, runs, rivalAct1BySource, effectiveLoadedSeriesMap, handleSharedSeriesFetched]);
+  }, [selectedRivalId, rivalOptions, runs, rivalAct1BySource, effectiveLoadedSeriesMap, handleSharedSeriesFetched]);
 
   const handleSelectRivalAtDay = useCallback((rivalSourceId: string, day: number, inAct2: boolean) => {
     const targetRun = runsRef.current.find((r) => r.id === rivalSourceId);
@@ -11472,7 +11595,8 @@ export function PrototypeApp() {
       patchState({ view: "city", splitCompare: false, playing: false });
       setProductionOpen(true);
       if (rivalOptions.length > 0 && !selectedRivalId) {
-        setSelectedRivalId(rivalOptions[0]!.sourceId);
+        const distinct = selectTopDistinctLabRivals(rivalOptions, 3);
+        setSelectedRivalId(distinct.length >= 2 ? RIVAL_ALL_LABS_ID : rivalOptions[0]!.sourceId);
       }
     }
   }, [validAfterlifeSeries?.lastDay, activeRunEnriched?.afterlifeLastDay, afterlifeInvalid, activeAfterlifeUnavailable, patchState, triggerShowcaseCameraPreset, scrubAfterlifeDay, rivalOptions, selectedRivalId]);
@@ -11816,6 +11940,7 @@ export function PrototypeApp() {
           frame={frame}
           levelPreviewOverride={state.levelPreviewOverride ?? null}
           onJumpToSeat={jumpToSeat}
+          onDismissArcCallout={() => sceneRef.current?.clearPinnedOverlayArc()}
         />
       </div>
 

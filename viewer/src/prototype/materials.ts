@@ -1834,8 +1834,8 @@ float eriduCloudShade(vec3 viewPos) {
     surfaceTag: AssetSurfaceTag = "body",
   ): void => {
     const key = flattenable
-      ? `eridu_whiteout_flat_v8_${surfaceTag}_${infoRoughness}`
-      : `eridu_whiteout_v8_${surfaceTag}_${infoRoughness}`;
+      ? `eridu_whiteout_flat_v9_model_${surfaceTag}_${infoRoughness}`
+      : `eridu_whiteout_v9_model_${surfaceTag}_${infoRoughness}`;
     const isRoof = surfaceTag === "roof";
     const isBrickPool = surfaceTag === "brick";
     const isTimberPool = surfaceTag === "timber";
@@ -2035,16 +2035,38 @@ float eriduCloudShade(vec3 viewPos) {
           }
         `;
 
+      // C2-AT-1: Sculptural Tufte / Cities: Skylines II architectural scale-model shading in semantic lenses (`uWhiteout > 0.005`):
+      // preserves directional sun-vs-shadow face depth, subtle roof-crest separation, wall-base crevice AO & window cavity relief
+      // while keeping Exporter/Importer/Hub/Inactive semantic hues 100% legible & distinct (0 extra draw calls, 0 city-view impact!).
+      const scaleModelWhiteoutGlsl = `
+          if (uWhiteout > 0.005) {
+            vec3 _wmN = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
+            float _wmSunDot = dot(_wmN, normalize(vec3(0.62, 0.58, 0.52)));
+            float _wmFaceShade = mix(0.76, 1.09, smoothstep(-0.65, 0.75, _wmSunDot));
+            float _wmUpMask = smoothstep(0.60, 0.82, _wmN.y);
+            float _wmRoofLift = ${isRoof ? "1.11" : "1.0 + _wmUpMask * 0.08"};
+            float _wmBaseAo = mix(0.74, 1.0, smoothstep(0.0, 1.25, max(0.0, vEriduWorldPos.y)));
+            float _wmHeightLift = mix(0.95, 1.08, smoothstep(1.5, 12.0, max(0.0, vEriduWorldPos.y)));
+            float _wmRecessAo = mix(1.0, 0.78, _mDarkRecess * (1.0 - _wmUpMask * 0.85));
+            float _wmScaleShade = _wmFaceShade * _wmRoofLift * _wmBaseAo * _wmHeightLift * _wmRecessAo;
+            vec3 _wmMod = diffuseColor.rgb * _wmScaleShade;
+            _wmMod += vec3(0.032, 0.036, 0.042) * _wmUpMask * (${isRoof ? "0.78" : "0.42"});
+            diffuseColor.rgb = mix(diffuseColor.rgb, _wmMod, uWhiteout);
+          }
+      `;
+
       const postColorMix = flattenable
         ? `
           #include <color_fragment>
           ${worldWeatheringGlsl}
           diffuseColor.rgb = mix(diffuseColor.rgb, uFlatAlabasterCol, uWhiteout * (1.0 - vInstanceTint));
+          ${scaleModelWhiteoutGlsl}
         `
         : `
           #include <color_fragment>
           ${worldWeatheringGlsl}
           diffuseColor.rgb = mix(diffuseColor.rgb, uLandmarkAlabasterCol, uWhiteout * 0.82 * (1.0 - vInstanceTint));
+          ${scaleModelWhiteoutGlsl}
         `;
 
       const fShader =
@@ -2104,7 +2126,7 @@ float eriduCloudShade(vec3 viewPos) {
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
-              float _normKeep = (1.0 - _mSuppressMap * 0.96) * (1.0 - uWhiteout * 0.85);
+              float _normKeep = (1.0 - _mSuppressMap * 0.96) * (1.0 - uWhiteout * 0.68);
               mapN.xy *= normalScale * _normKeep;
               normal = normalize( tbn * mapN );
             #elif defined( USE_BUMPMAP )

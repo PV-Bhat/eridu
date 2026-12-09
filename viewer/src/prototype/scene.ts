@@ -28,7 +28,7 @@ import {
   type LivingCityStats,
 } from "./living-city";
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
-import { createCityMotion } from "./motion";
+import { createCityMotion, type OverlayArcPickInfo } from "./motion";
 import { awaitPrefetchDay, prefetchResearchDay } from "./run-adapter";
 import {
   ARCHITECTURAL_STYLE_BY_ID,
@@ -76,12 +76,20 @@ export type ShowcaseCameraPreset =
   | "harbor"
   | "suburbs";
 
+export interface ProjectedOverlayArcCallout {
+  arc: OverlayArcPickInfo;
+  sx: number;
+  sy: number;
+  pinned: boolean;
+}
+
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
   focusSeat(seat: string): void;
   focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
   setHideHud(hidden: boolean): void;
+  clearPinnedOverlayArc(): void;
   setCameraPreset(preset: ShowcaseCameraPreset): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
   setPausedRender(paused: boolean): void;
@@ -118,6 +126,7 @@ export interface ObservatoryCallbacks {
   onSelectSeat?: (seat: string | null) => void;
   onSelectCart?: (cartId: string | null) => void;
   onSelectBuilding?: (building: SelectedBuilding | null) => void;
+  onOverlayArcCallout?: (callout: ProjectedOverlayArcCallout | null) => void;
   onStatePatch?: (patch: Partial<ObservatoryState>) => void;
   getRuns?: () => RunOption[];
 }
@@ -635,10 +644,23 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
 
+  let showcaseToastUntilMs = 0;
+
   function applyCameraPreset(
     preset: ShowcaseCameraPreset,
     immediate = false,
   ) {
+    if (
+      preset === "overview" ||
+      preset === "citadel" ||
+      preset === "harbor" ||
+      preset === "street" ||
+      preset === "street_close" ||
+      preset === "suburbs" ||
+      preset === "skyline"
+    ) {
+      showcaseToastUntilMs = performance.now() + 4500;
+    }
     const outer = graph?.outerRadius ?? 210;
     const cn = graph?.nodes[0];
     if (preset === "street" || preset === "street_close") {
@@ -788,6 +810,9 @@ export function mountObservatoryScene(
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "escape") {
+      if (pinnedArcId !== null) {
+        clearPinnedOverlayArc();
+      }
       arch.setSelectedBuilding(null);
       callbacks.onSelectBuilding?.(null);
       markFrameDirty();
@@ -822,6 +847,78 @@ export function mountObservatoryScene(
   let lastX = 0;
   let lastY = 0;
   let movedPx = 0;
+  let lastHoverArcId: string | null = null;
+  let pinnedArcId: string | null = null;
+  let lastArcCalloutKey = "";
+
+  function isOverlayArcPickingActive(clientX: number, rect: DOMRect): boolean {
+    if (state.cinema || hideHudMode || motion.getPickableOverlayArcCount() === 0) return false;
+    if (state.splitCompare) {
+      const ratio = clamp(state.splitRatio ?? 0.5, 0.2, 0.8);
+      return clientX - rect.left >= rect.width * ratio;
+    }
+    return state.view !== "city";
+  }
+
+  function emitOverlayArcCallout(
+    arc: OverlayArcPickInfo | null,
+    pinned: boolean,
+    pointerClientX?: number,
+    pointerClientY?: number,
+  ) {
+    if (!arc || state.cinema || hideHudMode) {
+      if (lastArcCalloutKey !== "") {
+        lastArcCalloutKey = "";
+        callbacks.onOverlayArcCallout?.(null);
+      }
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    let sx: number;
+    let sy: number;
+    if (!pinned && pointerClientX !== undefined && pointerClientY !== undefined) {
+      sx = pointerClientX - rect.left + 16;
+      sy = pointerClientY - rect.top - 18;
+    } else {
+      _proj.set(arc.worldAnchor.x, arc.worldAnchor.y, arc.worldAnchor.z).project(camera);
+      if (_proj.z < -1 || _proj.z > 1) {
+        if (lastArcCalloutKey !== "") {
+          lastArcCalloutKey = "";
+          callbacks.onOverlayArcCallout?.(null);
+        }
+        return;
+      }
+      sx = (_proj.x * 0.5 + 0.5) * w;
+      sy = (-_proj.y * 0.5 + 0.5) * h - 18;
+    }
+    const clampedX = Math.round(clamp(sx, 118, Math.max(120, w - 280)));
+    const clampedY = Math.round(clamp(sy, 90, Math.max(94, h - 150)));
+    const key = `${arc.id}|${pinned ? 1 : 0}|${clampedX}|${clampedY}`;
+    if (key === lastArcCalloutKey) return;
+    lastArcCalloutKey = key;
+    callbacks.onOverlayArcCallout?.({ arc, sx: clampedX, sy: clampedY, pinned });
+  }
+
+  function clearPinnedOverlayArc() {
+    const hadPinned = pinnedArcId !== null;
+    pinnedArcId = null;
+    lastHoverArcId = null;
+    const changed = motion.setHoveredOverlayArc(null);
+    emitOverlayArcCallout(null, false);
+    if (hadPinned || changed) markFrameDirty();
+  }
+
+  function syncPinnedOverlayArcProjection() {
+    if (pinnedArcId === null) return;
+    const liveArc = motion.getHoveredOverlayArc();
+    if (!liveArc || liveArc.id !== pinnedArcId || state.cinema || hideHudMode || (state.view === "city" && !state.splitCompare)) {
+      clearPinnedOverlayArc();
+      return;
+    }
+    emitOverlayArcCallout(liveArc, true);
+  }
 
   function rayToGround(clientX: number, clientY: number, out: Vector3): boolean {
     const rect = canvas.getBoundingClientRect();
@@ -853,6 +950,11 @@ export function mountObservatoryScene(
     if (dragMode === "pan") {
       arch.setHoveredBuilding(null);
       lastHoverBldgId = null;
+      if (pinnedArcId === null && lastHoverArcId !== null) {
+        lastHoverArcId = null;
+        motion.setHoveredOverlayArc(null);
+        emitOverlayArcCallout(null, false);
+      }
       movedPx += Math.hypot(dx, dy);
       const panScale = dist * 0.00175;
       const rightX = Math.cos(yaw);
@@ -866,39 +968,70 @@ export function mountObservatoryScene(
     } else if (dragMode === "orbit") {
       arch.setHoveredBuilding(null);
       lastHoverBldgId = null;
+      if (pinnedArcId === null && lastHoverArcId !== null) {
+        lastHoverArcId = null;
+        motion.setHoveredOverlayArc(null);
+        emitOverlayArcCallout(null, false);
+      }
       movedPx += Math.hypot(dx, dy);
       desiredYaw -= dx * 0.0055;
       desiredPitch = clamp(desiredPitch + dy * 0.0048, MIN_PITCH, MAX_PITCH);
       markFrameDirty();
     } else if (graph) {
-      // Hover hex highlight + tactile building footprint outline — throttled <= 24Hz (42ms) & wakes render-on-demand ONLY on actual hover change!
+      // Hover hex highlight + tactile building footprint outline + C2-NP-1 3D flow arc hover picking (throttled <= 24Hz)!
       if (e.target !== canvas || e.buttons !== 0 || state.cinema || hideHudMode) {
-        if (lastHoverHexId !== null || lastHoverBldgId !== null) {
+        if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
+        if (lastHoverHexId !== null || lastHoverBldgId !== null || (pinnedArcId === null && lastHoverArcId !== null)) {
           lastHoverHexId = null;
           lastHoverBldgId = null;
           motion.setHoveredHex(null, null);
           arch.setHoveredBuilding(null);
-          markFrameDirty();
-        }
-      } else if (state.view !== "city") {
-        if (lastHoverBldgId !== null) {
-          lastHoverBldgId = null;
-          arch.setHoveredBuilding(null);
-          markFrameDirty();
-        }
-        if (rayToGround(e.clientX, e.clientY, _hit)) {
-          const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
-          if (hovered !== lastHoverHexId) {
-            lastHoverHexId = hovered;
-            motion.setHoveredHex(graph, hovered);
-            markFrameDirty();
+          if (pinnedArcId === null && lastHoverArcId !== null) {
+            lastHoverArcId = null;
+            motion.setHoveredOverlayArc(null);
+            emitOverlayArcCallout(null, false);
           }
+          markFrameDirty();
         }
       } else {
         const nowTs = performance.now();
         if (nowTs - lastHoverPickTs >= 42) {
           lastHoverPickTs = nowTs;
-          if (rayToGround(e.clientX, e.clientY, _hit)) {
+          const rect = canvas.getBoundingClientRect();
+          const hasRay = rayToGround(e.clientX, e.clientY, _hit);
+          const overlayZone = isOverlayArcPickingActive(e.clientX, rect);
+          let pickedArc: OverlayArcPickInfo | null = null;
+          if (overlayZone && rect.width > 0 && rect.height > 0) {
+            pickedArc = motion.pickOverlayArc(_raycaster.ray);
+          }
+          const nextCursor = pickedArc ? "pointer" : "";
+          if (canvas.style.cursor !== nextCursor) canvas.style.cursor = nextCursor;
+
+          if (pinnedArcId === null) {
+            const nextArcId = pickedArc?.id ?? null;
+            if (nextArcId !== lastHoverArcId) {
+              lastHoverArcId = nextArcId;
+              const changed = motion.setHoveredOverlayArc(nextArcId);
+              if (changed) markFrameDirty();
+            }
+            emitOverlayArcCallout(pickedArc, false, e.clientX, e.clientY);
+          }
+
+          if (state.view !== "city" || overlayZone) {
+            if (lastHoverBldgId !== null) {
+              lastHoverBldgId = null;
+              arch.setHoveredBuilding(null);
+              markFrameDirty();
+            }
+            if (hasRay) {
+              const hovered = pickedArc ? null : pickHexIdAt(graph, _hit.x, _hit.z);
+              if (hovered !== lastHoverHexId) {
+                lastHoverHexId = hovered;
+                motion.setHoveredHex(graph, hovered);
+                markFrameDirty();
+              }
+            }
+          } else if (hasRay) {
             const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
             const hoveredBldg = arch.pickBuilding(_raycaster.ray);
             const nextBldgId = hoveredBldg?.id ?? null;
@@ -921,13 +1054,31 @@ export function mountObservatoryScene(
     try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
 
     if (wasPan && movedPx < 5 && graph) {
-      // Click-to-select priority: 1) Wheeled Carts -> 2) 3D Buildings (incl. Castle/Harbor/Monuments) -> 3) District ground!
+      // Click-to-select priority: 0) 3D Overlay Flow Arcs (Trade/Policies/Signals/Split right half) -> 1) Carts -> 2) Buildings -> 3) District ground!
       const rect = canvas.getBoundingClientRect();
       _ndc.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       _raycaster.setFromCamera(_ndc, camera);
+      if (isOverlayArcPickingActive(e.clientX, rect)) {
+        const pickedArc = motion.pickOverlayArc(_raycaster.ray);
+        if (pickedArc) {
+          if (pinnedArcId === pickedArc.id) {
+            clearPinnedOverlayArc();
+          } else {
+            pinnedArcId = pickedArc.id;
+            lastHoverArcId = pickedArc.id;
+            motion.setHoveredOverlayArc(pickedArc.id);
+            emitOverlayArcCallout(pickedArc, true);
+            markFrameDirty();
+          }
+          return;
+        }
+      }
+      if (pinnedArcId !== null) {
+        clearPinnedOverlayArc();
+      }
       const pickedCart = motion.pickCart(_raycaster.ray);
       if (pickedCart) {
         callbacks.onSelectBuilding?.(null);
@@ -982,11 +1133,17 @@ export function mountObservatoryScene(
 
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLeave = () => {
-    if (lastHoverHexId !== null || lastHoverBldgId !== null) {
+    if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
+    if (lastHoverHexId !== null || lastHoverBldgId !== null || (pinnedArcId === null && lastHoverArcId !== null)) {
       lastHoverHexId = null;
       lastHoverBldgId = null;
       motion.setHoveredHex(null, null);
       arch.setHoveredBuilding(null);
+      if (pinnedArcId === null && lastHoverArcId !== null) {
+        lastHoverArcId = null;
+        motion.setHoveredOverlayArc(null);
+        emitOverlayArcCallout(null, false);
+      }
       markFrameDirty();
     }
   };
@@ -1218,6 +1375,10 @@ export function mountObservatoryScene(
     const placed: [number, number][] = [];
     const maxBubbles = 5;
 
+    const nowMs = performance.now();
+    const showcaseToastActive = nowMs < showcaseToastUntilMs;
+    const topRightToolbarLeft = Math.max(w * 0.52, w - 450);
+
     for (let i = 0; i < candidates.length && out.length < maxBubbles; i++) {
       const c = candidates[i]!;
       const info = agentBySeat.get(c.seat);
@@ -1231,7 +1392,13 @@ export function mountObservatoryScene(
       if (_proj.z < -1 || _proj.z > 1) continue;
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
-      if (sx < 90 || sx > w - 90 || sy < 54 || sy > h - 96) continue;
+      // C2-SK-2: HUD-aware viewport safe margins (speech bubbles render ~74px ABOVE sy & ~210px wide).
+      // Clears Top Navigation Bar, Left Icon Rail, Bottom Timeline Dock, right edge, top-right
+      // City Craft/Studio/Photo/Share toolbar, active Split Bar, and active Showcase Camera toast!
+      if (sx < 116 || sx > w - 124 || sy < 146 || sy > h - 134) continue;
+      if (sx > topRightToolbarLeft && sy < 192) continue;
+      if (showcaseToastActive && Math.abs(sx - w * 0.5) < 235 && sy < 212) continue;
+      if (state.splitCompare && Math.abs(sx - w * 0.5) < 310 && sy < 188) continue;
 
       const isSel = c.seat === state.selectedSeat;
       if (!isSel) {
@@ -1295,7 +1462,14 @@ export function mountObservatoryScene(
       if (_proj.z < -1 || _proj.z > 1) return;
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
-      if (sx < 36 || sx > w - 36 || sy < 32 || sy > h - 68) return;
+      // C2-SK-2: HUD-aware nameplate safe margins (prevents Top Bar, Left Rail tooltip & Top-Right Toolbar overlaps).
+      if (force) {
+        if (sx < 68 || sx > w - 68 || sy < 80 || sy > h - 112) return;
+      } else {
+        if (sx < 116 || sx > w - 96 || sy < 86 || sy > h - 118) return;
+        if (sx < 210 && sy < 138) return;
+        if (sx > Math.max(w * 0.55, w - 430) && sy < 130) return;
+      }
 
       // Screen-space decluttering so N=100 Macro never becomes a wall of overlapping pills!
       if (!force) {
@@ -1364,11 +1538,12 @@ export function mountObservatoryScene(
       true,
     );
     const berthLabelPos = arch.getHarborBerthAnchor();
+    const harborLabelY = Math.max(12.2, arch.getHarborCrownY() + 2.2);
     tryAdd(
       "harbor",
       "harbor",
       berthLabelPos.x,
-      6.5,
+      harborLabelY,
       berthLabelPos.z,
       "Harbor",
       `${frame.castle.openTraders} traders`,
@@ -1412,6 +1587,7 @@ export function mountObservatoryScene(
     }
 
     callbacks.onLabels(out);
+    syncPinnedOverlayArcProjection();
   }
 
   // ---------------------------------------------------------------- Render Loop
@@ -1836,6 +2012,7 @@ export function mountObservatoryScene(
       lastHoverHexId = null;
       lastHoverBldgId = null;
       motion.setHoveredHex(null, null);
+      clearPinnedOverlayArc();
     } else {
       markFrameDirty();
     }
@@ -2350,9 +2527,12 @@ export function mountObservatoryScene(
     ) {
       syncPhotoModeHidden();
     }
-    if (state.cinema || hideHudMode || prev.view !== state.view) {
+    if (state.cinema || hideHudMode || prev.view !== state.view || (prev.splitCompare && !state.splitCompare)) {
       motion.setHoveredHex(null, null);
       arch.setHoveredBuilding(null);
+      clearPinnedOverlayArc();
+    } else if (needsOverlayOnly) {
+      syncPinnedOverlayArcProjection();
     }
     if (
       prev.showLabels !== state.showLabels ||
@@ -2513,6 +2693,7 @@ export function mountObservatoryScene(
       triangles: lastSceneTriangles,
       renderCount,
       idleSkippedFrames,
+      pickableOverlayArcs: motion.getPickableOverlayArcCount(),
       triStats: arch.getTriangleStats(),
       gpuRenderer: (() => {
         const gl = renderer.getContext();
@@ -2570,6 +2751,7 @@ export function mountObservatoryScene(
     focusSeat,
     focusBuilding,
     setHideHud,
+    clearPinnedOverlayArc,
     setCameraPreset: (preset) => applyCameraPreset(preset, false),
     setCameraPose,
     setPausedRender,

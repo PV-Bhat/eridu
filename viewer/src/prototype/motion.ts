@@ -85,13 +85,92 @@ const MAX_COVERAGE = 140;
 const MIN_CART_HEADWAY = 6.2;
 
 const _mat4 = new Matrix4();
+const _basisMat = new Matrix4();
 const _pos = new Vector3();
 const _quat = new Quaternion();
 const _scale = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _dir = new Vector3();
+const _side = new Vector3();
+const _norm = new Vector3();
+const _arrowNorm = new Vector3();
 const _xAxis = new Vector3(1, 0, 0);
 const _col = new Color();
+const _hlWhite = new Color(0xffffff);
+const _dimSlate = new Color(0x94a3b8);
+const _pickCenter = new Vector3();
+const _pickA = new Vector3();
+const _pickB = new Vector3();
+const _pickRayPt = new Vector3();
+const _pickSegPt = new Vector3();
+
+/** Smooth cubic endpoint taper for elevated parabolic flow ribbons (`t < 0.14` / `t > 0.86`). */
+function arcWidthTaper(t: number): number {
+  const edge = 0.14;
+  if (t < edge) {
+    const u = Math.max(0, t / edge);
+    return 0.24 + 0.76 * (u * u * (3 - 2 * u));
+  }
+  if (t > 1 - edge) {
+    const u = Math.max(0, (1 - t) / edge);
+    return 0.24 + 0.76 * (u * u * (3 - 2 * u));
+  }
+  return 1.0;
+}
+
+/**
+ * Twist-free, right-handed 3D ribbon/chevron basis:
+ *   - Local `+X` = unit 3D tangent `(tx, ty, tz)` (exact climbing/descending slope!)
+ *   - Local `+Z` = strictly horizontal right vector (ZERO lateral bank/roll!)
+ *   - Local `+Y` = upward-facing surface normal perpendicular to the arc
+ */
+function setRibbonBasisQuat(
+  tx: number,
+  ty: number,
+  tz: number,
+  outQuat: Quaternion,
+  outNormal?: Vector3,
+): void {
+  const len = Math.hypot(tx, ty, tz);
+  if (len < 1e-6) {
+    outQuat.identity();
+    if (outNormal) outNormal.set(0, 1, 0);
+    return;
+  }
+  _dir.set(tx / len, ty / len, tz / len);
+  const sLen = Math.hypot(-_dir.z, _dir.x);
+  if (sLen > 1e-5) {
+    _side.set(-_dir.z / sLen, 0, _dir.x / sLen);
+  } else {
+    _side.set(0, 0, 1);
+  }
+  _norm.crossVectors(_side, _dir);
+  _basisMat.makeBasis(_dir, _norm, _side);
+  outQuat.setFromRotationMatrix(_basisMat);
+  if (outNormal) outNormal.copy(_norm);
+}
+
+function formatCompactCorridorValue(n: number): string {
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function titleCaseToken(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function resolveSeatLabel(frame: ResearchDayFrame | null, seat: string): string {
+  if (seat === "castle") return "Citadel";
+  if (seat === "harbor") return "Harbor";
+  const agent = frame?.agents.find((a) => a.seat === seat);
+  if (agent?.displayName) return agent.displayName;
+  return titleCaseToken(seat);
+}
 
 export type CartCargoKind =
   | "cartTimber"
@@ -300,14 +379,32 @@ function makeRectOutlineGeometry(
 }
 
 function makeChevronGeo(): BufferGeometry {
+  // Sleek 2-triangle notched chevron dart (`>` silhouette pointing along `+X`, wings on `±Z`, normal `+Y`).
   const g = new BufferGeometry();
   const verts = new Float32Array([
-    1.15, 0.0, 0.0,
-    -0.75, 0.0, -0.82,
-    -0.75, 0.0, 0.82,
+    1.18, 0.0, 0.0,
+    -0.82, 0.0, -0.84,
+    -0.28, 0.0, 0.0,
+    1.18, 0.0, 0.0,
+    -0.28, 0.0, 0.0,
+    -0.82, 0.0, 0.84,
   ]);
-  const norms = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]);
-  const uvs = new Float32Array([1, 0.5, 0, 0, 0, 1]);
+  const norms = new Float32Array([
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+  ]);
+  const uvs = new Float32Array([
+    1, 0.5,
+    0, 0,
+    0.27, 0.5,
+    1, 0.5,
+    0.27, 0.5,
+    0, 1,
+  ]);
   g.setAttribute("position", new BufferAttribute(verts, 3));
   g.setAttribute("normal", new BufferAttribute(norms, 3));
   g.setAttribute("uv", new BufferAttribute(uvs, 2));
@@ -444,6 +541,37 @@ interface ActiveWalker {
   pauseTimer: number;
 }
 
+export type OverlayCorridorKind = "trade" | "policies" | "signals";
+
+export interface OverlayArcPickInfo {
+  /** Stable deterministic corridor ID (e.g. `trade|agent_4|castle|bread`). */
+  id: string;
+  kind: OverlayCorridorKind;
+  fromSeat: string;
+  toSeat: string;
+  fromName: string;
+  toName: string;
+  /** Commodity name for Trade corridors. */
+  good?: string;
+  /** Channel subtype for Policies (`action` | `import` | `signal`) or Signals (`signal` | `import` | `order` | `trader` | `market`). */
+  channel?: string;
+  /** Aggregate daily volume (Trade units) or edge weight (Policies/Signals). */
+  volume: number;
+  /** True when corridor is predominantly policy-driven or fired today. */
+  policyDriven: boolean;
+  policyVolume?: number;
+  handVolume?: number;
+  broken?: boolean;
+  /** Number of trips / policies / links bundled into this corridor. */
+  count: number;
+  /** Corridor RGB hex (`0xRRGGBB`) for UI swatch styling. */
+  colorHex: number;
+  /** World-space apex anchor for steady callout projection. */
+  worldAnchor: { x: number; y: number; z: number };
+  /** Concise human-readable metric readout (e.g. `18.4k Bread · Policy-driven`). */
+  summary: string;
+}
+
 interface OverlaySegment {
   ax: number;
   ay: number;
@@ -453,6 +581,8 @@ interface OverlaySegment {
   bz: number;
   width: number;
   colorHex: number;
+  isArc?: boolean;
+  corridorId?: string;
 }
 
 interface OverlayArrow {
@@ -464,8 +594,12 @@ interface OverlayArrow {
   slot: number;
   isArc: boolean;
   angle: number;
+  tanX?: number;
+  tanY?: number;
+  tanZ?: number;
   scale: number;
   colorHex: number;
+  corridorId?: string;
 }
 
 export interface ActiveCartSnapshot {
@@ -506,6 +640,10 @@ export interface CityMotionAndOverlays {
   setLevelPreviewOverride(level: number | null): void;
   animate(dtSec: number, playing: boolean, speed: number): void;
   pickCart(ray: Ray): string | null;
+  pickOverlayArc(ray: Ray): OverlayArcPickInfo | null;
+  setHoveredOverlayArc(id: string | null): boolean;
+  getHoveredOverlayArc(): OverlayArcPickInfo | null;
+  getPickableOverlayArcCount(): number;
   getActiveCartCount(): number;
   getActiveGiftRidersCount(): number;
   getActiveWalkersCount(): number;
@@ -998,9 +1136,12 @@ export function createCityMotion(
     walkerPools.set(kind, { body: wBody, roof: wRoof });
   }
 
-  // ---------------------------------------------------------------- 3. Crisp Non-Blooming Vector Overlays (100% Zero Z-Fighting!)
+  // ---------------------------------------------------------------- 3. Crisp Translucent Vector Overlays (C2-NP-1, 100% Zero Z-Fighting!)
   const vectorSegMat = new MeshBasicMaterial({
     color: 0xffffff,
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
     toneMapped: false,
     side: DoubleSide,
     polygonOffset: true,
@@ -1009,13 +1150,18 @@ export function createCityMotion(
   });
   const vectorArrowMat = new MeshBasicMaterial({
     color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
     toneMapped: false,
     side: DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -5,
     polygonOffsetUnits: -5,
   });
-  const segGeo = new BoxGeometry(1.0, 0.05, 1.0);
+  // Single-sheet flat ribbon plane in XZ (`+X` length, `±Z` tapered width, `+Y` normal) -> true 0.84 single-pass translucency!
+  const segGeo = new PlaneGeometry(1.0, 1.0);
+  segGeo.rotateX(-Math.PI / 2);
   const segMesh = new InstancedMesh(segGeo, vectorSegMat, MAX_OVERLAY_SEGS);
   segMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   segMesh.count = 0;
@@ -3945,26 +4091,75 @@ export function createCityMotion(
     speed: number;
     scale: number;
     colorHex: number;
+    corridorId?: string;
+  }
+
+  interface PickableOverlayArc {
+    info: OverlayArcPickInfo;
+    fromX: number;
+    fromZ: number;
+    dx: number;
+    dz: number;
+    perpX: number;
+    perpZ: number;
+    lateralBend: number;
+    baseY: number;
+    apexY: number;
+    arcOffsetY: number;
+    hitRadius: number;
+    boundCenterX: number;
+    boundCenterY: number;
+    boundCenterZ: number;
+    boundRadiusSq: number;
   }
 
   type AnimatedArrowTrack = AnimatedPolylineTrack | AnimatedArcTrack;
   const animatedArrowTracks: AnimatedArrowTrack[] = [];
+  const pickableArcs: PickableOverlayArc[] = [];
+  let hoveredOverlayArcId: string | null = null;
   let overlayArrowClock = 0;
   let overlayRouteCounter = 0;
 
+  interface RingSpec {
+    x: number;
+    z: number;
+    scale: number;
+    colorHex: number;
+    seatKey?: string;
+  }
+
+  let cachedOverlaySegs: OverlaySegment[] = [];
+  let cachedOverlayArrows: OverlayArrow[] = [];
+  let cachedOverlayRings: RingSpec[] = [];
+  let cachedOverlayBeacons: BeaconPinSpec[] = [];
+  let cachedOverlaySourceDiscs: SourceDiscSpec[] = [];
+  let cachedOverlaySelfDiamonds: SelfDiamondSpec[] = [];
+
+  function findHoveredArcInfo(): OverlayArcPickInfo | null {
+    if (!hoveredOverlayArcId) return null;
+    for (let i = 0; i < pickableArcs.length; i++) {
+      const a = pickableArcs[i]!;
+      if (a.info.id === hoveredOverlayArcId) return a.info;
+    }
+    return null;
+  }
+
   function syncAnimatedOverlayArrows() {
     if (animatedArrowTracks.length === 0) return;
+    const hasHover = hoveredOverlayArcId !== null;
     let outIdx = 0;
     for (let ti = 0; ti < animatedArrowTracks.length && outIdx < MAX_OVERLAY_ARROWS; ti++) {
       const tr = animatedArrowTracks[ti]!;
-      _col.setHex(tr.colorHex);
       if (tr.kind === "poly") {
+        _col.setHex(tr.colorHex);
+        if (hasHover) _col.lerp(_dimSlate, 0.58);
         const samples = tr.samples;
         const sCount = samples.length;
         if (sCount < 2 || tr.totalLen < 2.0) continue;
         const spacing = tr.spacing;
         const phase = (overlayArrowClock * tr.speed) % spacing;
         const startDist = tr.totalLen < spacing ? ((overlayArrowClock * tr.speed) % tr.totalLen) : phase;
+        const effScale = hasHover ? tr.scale * 0.80 : tr.scale;
         let sampleCursor = 1;
         let arrowSlot = 0;
         for (let d = startDist; d < tr.totalLen - 0.8 && outIdx < MAX_OVERLAY_ARROWS; d += spacing) {
@@ -3985,7 +4180,7 @@ export function createCityMotion(
             a.z + (b.z - a.z) * frac,
           );
           _quat.setFromAxisAngle(_up, b.angle);
-          _scale.set(tr.scale, 1, tr.scale);
+          _scale.set(effScale, 1, effScale);
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
           arrowMesh.setColorAt(outIdx, _col);
@@ -3993,23 +4188,36 @@ export function createCityMotion(
           outIdx++;
         }
       } else {
+        const isHighlighted = hasHover && tr.corridorId !== undefined && tr.corridorId === hoveredOverlayArcId;
+        const isDimmed = hasHover && !isHighlighted;
+        _col.setHex(tr.colorHex);
+        if (isHighlighted) _col.lerp(_hlWhite, 0.34);
+        else if (isDimmed) _col.lerp(_dimSlate, 0.58);
         const count = tr.count;
+        const effSpeed = isHighlighted ? tr.speed * 1.22 : tr.speed;
+        const highlightScaleMult = isHighlighted ? 1.28 : isDimmed ? 0.78 : 1.0;
         for (let k = 0; k < count && outIdx < MAX_OVERLAY_ARROWS; k++) {
-          const rawT = (overlayArrowClock * tr.speed + k / count) % 1;
-          const t = 0.08 + rawT * 0.84;
+          const rawT = (overlayArrowClock * effSpeed + k / count) % 1;
+          const t = 0.07 + rawT * 0.86;
           const arch = 4 * t * (1 - t);
           const archSlope = 4 * (1 - 2 * t);
           const bend = tr.lateralBend * arch;
           const px = tr.fromX + tr.dx * t + tr.perpX * bend;
           const pz = tr.fromZ + tr.dz * t + tr.perpZ * bend;
-          const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch;
-          const py = ribbonY + 0.18 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
+          const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch + (isHighlighted ? 0.38 : 0);
+          // True 3D parabolic tangent `(tanX, tanY, tanZ)` so chevrons pitch cleanly up on climb & down on descent!
           const tanX = tr.dx + tr.perpX * tr.lateralBend * archSlope;
+          const tanY = tr.apexY * archSlope;
           const tanZ = tr.dz + tr.perpZ * tr.lateralBend * archSlope;
-          const yaw = tr.lateralBend !== 0 ? -Math.atan2(tanZ, tanX) : tr.yaw;
-          _pos.set(px, py, pz);
-          _quat.setFromAxisAngle(_up, yaw);
-          _scale.set(tr.scale, 1, tr.scale);
+          setRibbonBasisQuat(tanX, tanY, tanZ, _quat, _arrowNorm);
+          const normalLift = 0.20 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
+          _pos.set(
+            px + _arrowNorm.x * normalLift,
+            ribbonY + _arrowNorm.y * normalLift,
+            pz + _arrowNorm.z * normalLift,
+          );
+          const envScale = tr.scale * highlightScaleMult * (0.72 + 0.28 * arcWidthTaper(t));
+          _scale.set(envScale, 1, envScale);
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
           arrowMesh.setColorAt(outIdx, _col);
@@ -4175,14 +4383,15 @@ export function createCityMotion(
     maxApex?: number;
     arrowCount?: number;
     lateralBend?: number;
+    corridorMeta?: Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex">;
   }
 
   /**
-   * Elevated parabolic arc connecting Source -> Destination (used for both focused inspection and
-   * NP-1 rooftop-clearing overview flow arcs in Trade, Policies & Signals):
-   *   - `dashed = false`: luminous SOLID arc
-   *   - `dashed = true`: crisp DASHED arc (incoming / broken-signal distinction)
-   *   - Optional `lateralBend` bows reciprocal A->B / B->A arcs cleanly apart with zero overlap or z-fighting.
+   * C2-NP-1 Tapered Translucent Elevated Parabolic Flow Arc connecting Source -> Destination:
+   *   - Smooth endpoint width taper (`t < 0.14` / `t > 0.86`) with single-sheet 0.84 translucency & zero z-fighting.
+   *   - True 3D-pitched directional chevrons aligned to the exact climbing/descending parabolic tangent.
+   *   - Optional `lateralBend` bows reciprocal A->B / B->A arcs cleanly apart.
+   *   - Optional `corridorMeta` registers the arc in `pickableArcs` for interactive hover/click picking & highlight!
    */
   function addParabolicArcToOverlay(
     from: Point2D,
@@ -4205,12 +4414,47 @@ export function createCityMotion(
     const minApex = opts?.minApex ?? 7.5;
     const maxApex = opts?.maxApex ?? 26.0;
     const apexY = Math.min(maxApex, Math.max(minApex, 5.5 + horizDist * 0.145));
-    const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
+    const steps = Math.max(16, Math.min(32, Math.round(horizDist / 3.4)));
     const yawAngle = -Math.atan2(dz, dx);
     const perpX = -dz / horizDist;
     const perpZ = dx / horizDist;
     const lateralBend = opts?.lateralBend ?? 0;
     const arrowCount = opts?.arrowCount ?? 3;
+    const corridorId = opts?.corridorMeta?.id;
+
+    if (opts?.corridorMeta) {
+      const apexX = from.x + dx * 0.5 + perpX * lateralBend;
+      const apexZ = from.z + dz * 0.5 + perpZ * lateralBend;
+      const apexWorldY = baseY + arcOffsetY + apexY;
+      const boundCenterX = from.x + dx * 0.5 + perpX * lateralBend * 0.5;
+      const boundCenterY = baseY + arcOffsetY + apexY * 0.5;
+      const boundCenterZ = from.z + dz * 0.5 + perpZ * lateralBend * 0.5;
+      const boundRadius =
+        Math.hypot(horizDist * 0.5, apexY * 0.5, Math.abs(lateralBend) * 0.5) +
+        Math.max(4.5, width * 3.0);
+      pickableArcs.push({
+        info: {
+          ...opts.corridorMeta,
+          colorHex,
+          worldAnchor: { x: apexX, y: apexWorldY, z: apexZ },
+        },
+        fromX: from.x,
+        fromZ: from.z,
+        dx,
+        dz,
+        perpX,
+        perpZ,
+        lateralBend,
+        baseY,
+        apexY,
+        arcOffsetY,
+        hitRadius: Math.max(0.75, width),
+        boundCenterX,
+        boundCenterY,
+        boundCenterZ,
+        boundRadiusSq: boundRadius * boundRadius,
+      });
+    }
 
     animatedArrowTracks.push({
       kind: "arc",
@@ -4230,6 +4474,7 @@ export function createCityMotion(
       speed: 0.13,
       scale: arrowScale,
       colorHex,
+      corridorId,
     });
 
     let arcArrowSlot = 0;
@@ -4237,6 +4482,7 @@ export function createCityMotion(
       if (dashed && s % 2 === 1) continue;
       const t0 = s / steps;
       const t1 = (s + (dashed ? 0.72 : 1.0)) / steps;
+      const tMid = (t0 + t1) * 0.5;
       const arch0 = 4 * t0 * (1 - t0);
       const arch1 = 4 * t1 * (1 - t1);
       const ax = from.x + dx * t0 + perpX * lateralBend * arch0;
@@ -4245,7 +4491,8 @@ export function createCityMotion(
       const bx = from.x + dx * t1 + perpX * lateralBend * arch1;
       const bz = from.z + dz * t1 + perpZ * lateralBend * arch1;
       const by = baseY + arcOffsetY + apexY * arch1;
-      segs.push({ ax, ay, az, bx, by, bz, width, colorHex });
+      const taperedWidth = width * arcWidthTaper(tMid);
+      segs.push({ ax, ay, az, bx, by, bz, width: taperedWidth, colorHex, isArc: true, corridorId });
 
       if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {
         const segYaw = lateralBend !== 0 ? -Math.atan2(bz - az, bx - ax) : yawAngle;
@@ -4258,8 +4505,12 @@ export function createCityMotion(
           slot: arcArrowSlot++,
           isArc: true,
           angle: segYaw,
+          tanX: bx - ax,
+          tanY: by - ay,
+          tanZ: bz - az,
           scale: arrowScale,
           colorHex,
+          corridorId,
         });
       }
     }
@@ -4271,6 +4522,7 @@ export function createCityMotion(
     height: number;
     radius: number;
     colorHex: number;
+    seatKey?: string;
   }
 
   interface SourceDiscSpec {
@@ -4278,6 +4530,7 @@ export function createCityMotion(
     z: number;
     scale: number;
     colorHex: number;
+    seatKey?: string;
   }
 
   interface SelfDiamondSpec {
@@ -4288,14 +4541,13 @@ export function createCityMotion(
     colorHex: number;
   }
 
-  function commitOverlayBuffers(
-    segs: readonly OverlaySegment[],
-    arrows: readonly OverlayArrow[],
-    rings: readonly { x: number; z: number; scale: number; colorHex: number }[],
-    beacons: readonly BeaconPinSpec[] = [],
-    sourceDiscs: readonly SourceDiscSpec[] = [],
-    selfDiamonds: readonly SelfDiamondSpec[] = [],
-  ) {
+  function applyOverlayVisuals() {
+    const hoveredInfo = findHoveredArcInfo();
+    const hasHover = hoveredInfo !== null;
+    const hoverFrom = hoveredInfo?.fromSeat ?? null;
+    const hoverTo = hoveredInfo?.toSeat ?? null;
+
+    const segs = cachedOverlaySegs;
     const sn = Math.min(MAX_OVERLAY_SEGS, segs.length);
     segMesh.count = sn;
     for (let i = 0; i < sn; i++) {
@@ -4305,13 +4557,19 @@ export function createCityMotion(
       const dz = s.bz - s.az;
       const len = Math.hypot(dx, dy, dz);
       if (len < 1e-4) continue;
-      _pos.set((s.ax + s.bx) * 0.5, (s.ay + s.by) * 0.5, (s.az + s.bz) * 0.5);
-      _dir.set(dx / len, dy / len, dz / len);
-      _quat.setFromUnitVectors(_xAxis, _dir);
-      _scale.set(len + s.width * 0.25, 1, s.width);
+      const isHighlighted = hasHover && s.corridorId !== undefined && s.corridorId === hoveredOverlayArcId;
+      const isDimmed = hasHover && !isHighlighted;
+      const liftY = isHighlighted ? 0.38 : 0;
+      const widthScale = isHighlighted ? s.width * 1.46 : isDimmed ? s.width * 0.82 : s.width;
+      const lenScale = s.isArc ? len * 1.014 : len + widthScale * 0.14;
+      _pos.set((s.ax + s.bx) * 0.5, (s.ay + s.by) * 0.5 + liftY, (s.az + s.bz) * 0.5);
+      setRibbonBasisQuat(dx, dy, dz, _quat);
+      _scale.set(lenScale, 1, widthScale);
       _mat4.compose(_pos, _quat, _scale);
       segMesh.setMatrixAt(i, _mat4);
       _col.setHex(s.colorHex);
+      if (isHighlighted) _col.lerp(_hlWhite, 0.24);
+      else if (isDimmed) _col.lerp(_dimSlate, 0.56);
       segMesh.setColorAt(i, _col);
     }
     segMesh.instanceMatrix.needsUpdate = true;
@@ -4320,70 +4578,103 @@ export function createCityMotion(
     if (animatedArrowTracks.length > 0) {
       syncAnimatedOverlayArrows();
     } else {
+      const arrows = cachedOverlayArrows;
       const an = Math.min(MAX_OVERLAY_ARROWS, arrows.length);
       arrowMesh.count = an;
       for (let i = 0; i < an; i++) {
         const a = arrows[i]!;
-        const arrowY = a.isArc
-          ? a.y + 0.16 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004
-          : a.roadY + 0.94 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
-        _pos.set(a.x, arrowY, a.z);
-        _quat.setFromAxisAngle(_up, a.angle);
-        _scale.set(a.scale, 1, a.scale);
+        const isHighlighted = hasHover && a.corridorId !== undefined && a.corridorId === hoveredOverlayArcId;
+        const isDimmed = hasHover && !isHighlighted;
+        const scaleMult = isHighlighted ? 1.28 : isDimmed ? 0.78 : 1.0;
+        if (a.isArc && a.tanX !== undefined && a.tanY !== undefined && a.tanZ !== undefined) {
+          setRibbonBasisQuat(a.tanX, a.tanY, a.tanZ, _quat, _arrowNorm);
+          const lift = 0.20 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
+          _pos.set(
+            a.x + _arrowNorm.x * lift,
+            a.y + (isHighlighted ? 0.38 : 0) + _arrowNorm.y * lift,
+            a.z + _arrowNorm.z * lift,
+          );
+        } else {
+          const arrowY = a.isArc
+            ? a.y + (isHighlighted ? 0.38 : 0) + 0.16 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004
+            : a.roadY + 0.94 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
+          _pos.set(a.x, arrowY, a.z);
+          _quat.setFromAxisAngle(_up, a.angle);
+        }
+        _scale.set(a.scale * scaleMult, 1, a.scale * scaleMult);
         _mat4.compose(_pos, _quat, _scale);
         arrowMesh.setMatrixAt(i, _mat4);
         _col.setHex(a.colorHex);
+        if (isHighlighted) _col.lerp(_hlWhite, 0.34);
+        else if (isDimmed) _col.lerp(_dimSlate, 0.58);
         arrowMesh.setColorAt(i, _col);
       }
       arrowMesh.instanceMatrix.needsUpdate = true;
       if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
     }
 
+    const rings = cachedOverlayRings;
     const rn = Math.min(MAX_ZONE_RINGS, rings.length);
     zoneRingMesh.count = rn;
     for (let i = 0; i < rn; i++) {
       const r = rings[i]!;
+      const isEndpoint = hasHover && r.seatKey !== undefined && (r.seatKey === hoverTo || r.seatKey === hoverFrom);
+      const ringScale = isEndpoint ? r.scale * 1.24 : hasHover ? r.scale * 0.90 : r.scale;
       _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17 + Math.min(24, i) * 0.016, r.z);
       _quat.identity();
-      _scale.set(r.scale, 1, r.scale);
+      _scale.set(ringScale, 1, ringScale);
       _mat4.compose(_pos, _quat, _scale);
       zoneRingMesh.setMatrixAt(i, _mat4);
       _col.setHex(r.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       zoneRingMesh.setColorAt(i, _col);
     }
     zoneRingMesh.instanceMatrix.needsUpdate = true;
     if (zoneRingMesh.instanceColor) zoneRingMesh.instanceColor.needsUpdate = true;
 
+    const sourceDiscs = cachedOverlaySourceDiscs;
     const dn = Math.min(MAX_SOURCE_DISCS, sourceDiscs.length);
     sourceDiscMesh.count = dn;
     for (let i = 0; i < dn; i++) {
       const d = sourceDiscs[i]!;
+      const isEndpoint = hasHover && d.seatKey !== undefined && (d.seatKey === hoverFrom || d.seatKey === hoverTo);
+      const discScale = isEndpoint ? d.scale * 1.24 : hasHover ? d.scale * 0.90 : d.scale;
       _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.195 + Math.min(24, i) * 0.016, d.z);
       _quat.identity();
-      _scale.set(d.scale, 1, d.scale);
+      _scale.set(discScale, 1, discScale);
       _mat4.compose(_pos, _quat, _scale);
       sourceDiscMesh.setMatrixAt(i, _mat4);
       _col.setHex(d.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       sourceDiscMesh.setColorAt(i, _col);
     }
     sourceDiscMesh.instanceMatrix.needsUpdate = true;
     if (sourceDiscMesh.instanceColor) sourceDiscMesh.instanceColor.needsUpdate = true;
 
+    const beacons = cachedOverlayBeacons;
     const bn = Math.min(MAX_BEACON_PINS, beacons.length);
     beaconPinMesh.count = bn;
     for (let i = 0; i < bn; i++) {
       const b = beacons[i]!;
+      const isEndpoint = hasHover && b.seatKey !== undefined && (b.seatKey === hoverFrom || b.seatKey === hoverTo);
+      const radScale = isEndpoint ? b.radius * 1.25 : hasHover ? b.radius * 0.85 : b.radius;
+      const hScale = isEndpoint ? b.height * 1.18 : hasHover ? b.height * 0.85 : b.height;
       _pos.set(b.x, roadElevationAt(b.x, b.z) + 0.18, b.z);
       _quat.identity();
-      _scale.set(b.radius, b.height, b.radius);
+      _scale.set(radScale, hScale, radScale);
       _mat4.compose(_pos, _quat, _scale);
       beaconPinMesh.setMatrixAt(i, _mat4);
       _col.setHex(b.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.25);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       beaconPinMesh.setColorAt(i, _col);
     }
     beaconPinMesh.instanceMatrix.needsUpdate = true;
     if (beaconPinMesh.instanceColor) beaconPinMesh.instanceColor.needsUpdate = true;
 
+    const selfDiamonds = cachedOverlaySelfDiamonds;
     const sdn = Math.min(MAX_SELF_DIAMONDS, selfDiamonds.length);
     selfDiamondMesh.count = sdn;
     for (let i = 0; i < sdn; i++) {
@@ -4400,6 +4691,27 @@ export function createCityMotion(
     if (selfDiamondMesh.instanceColor) selfDiamondMesh.instanceColor.needsUpdate = true;
   }
 
+  function commitOverlayBuffers(
+    segs: OverlaySegment[],
+    arrows: OverlayArrow[],
+    rings: RingSpec[],
+    beacons: BeaconPinSpec[] = [],
+    sourceDiscs: SourceDiscSpec[] = [],
+    selfDiamonds: SelfDiamondSpec[] = [],
+  ) {
+    cachedOverlaySegs = segs;
+    cachedOverlayArrows = arrows;
+    cachedOverlayRings = rings;
+    cachedOverlayBeacons = beacons;
+    cachedOverlaySourceDiscs = sourceDiscs;
+    cachedOverlaySelfDiamonds = selfDiamonds;
+    // Drop stale hovered corridor if the active day/view/filter no longer contains it
+    if (hoveredOverlayArcId !== null && !findHoveredArcInfo()) {
+      hoveredOverlayArcId = null;
+    }
+    applyOverlayVisuals();
+  }
+
   function seatWorldCenter(graph: CityRoadGraph, seat: string): Point2D | null {
     if (seat === "castle") return { x: graph.nodes[0]!.x, z: graph.nodes[0]!.z };
     if (seat === "harbor") return { x: graph.harborPos.x, z: graph.harborPos.z };
@@ -4414,15 +4726,16 @@ export function createCityMotion(
     policy: PolicyRecord,
     segs: OverlaySegment[],
     arrows: OverlayArrow[],
-    rings: { x: number; z: number; scale: number; colorHex: number }[],
+    rings: RingSpec[],
     beacons: BeaconPinSpec[],
     sourceDiscs: SourceDiscSpec[],
   ) {
     const ownerNodeIdx = graph.byId.get(policy.seat);
     if (ownerNodeIdx === undefined) return;
     const ownerNode = graph.nodes[ownerNodeIdx]!;
-    sourceDiscs.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.25, colorHex: 0x0ea5e9 });
-    beacons.push({ x: ownerNode.x, z: ownerNode.z, height: 9.5, radius: 1.0, colorHex: 0x0ea5e9 });
+    const ownerName = resolveSeatLabel(cachedFrame, policy.seat);
+    sourceDiscs.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.25, colorHex: 0x0ea5e9, seatKey: policy.seat });
+    beacons.push({ x: ownerNode.x, z: ownerNode.z, height: 9.5, radius: 1.0, colorHex: 0x0ea5e9, seatKey: policy.seat });
 
     let externalLegs = 0;
 
@@ -4433,10 +4746,25 @@ export function createCityMotion(
       const col = sig.broken ? 0xef4444 : 0x0ea5e9;
       const srcPt = seatWorldCenter(graph, sig.ownerSeat);
       if (srcPt) {
-        addParabolicArcToOverlay(srcPt, ownerNode, col, 0.72, true, segs, arrows, 1.35);
-        sourceDiscs.push({ x: srcPt.x, z: srcPt.z, scale: 1.15, colorHex: col });
-        beacons.push({ x: srcPt.x, z: srcPt.z, height: 7.4, radius: 0.82, colorHex: col });
-        rings.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.35, colorHex: col });
+        addParabolicArcToOverlay(srcPt, ownerNode, col, 0.72, true, segs, arrows, 1.35, {
+          corridorMeta: {
+            id: `policies|${sig.ownerSeat}|${policy.seat}|inward`,
+            kind: "policies",
+            fromSeat: sig.ownerSeat,
+            toSeat: policy.seat,
+            fromName: resolveSeatLabel(cachedFrame, sig.ownerSeat),
+            toName: ownerName,
+            channel: "signal",
+            volume: 1,
+            policyDriven: !sig.broken,
+            broken: sig.broken,
+            count: 1,
+            summary: sig.broken ? "Broken Input Signal" : "Policy Input Signal",
+          },
+        });
+        sourceDiscs.push({ x: srcPt.x, z: srcPt.z, scale: 1.15, colorHex: col, seatKey: sig.ownerSeat });
+        beacons.push({ x: srcPt.x, z: srcPt.z, height: 7.4, radius: 0.82, colorHex: col, seatKey: sig.ownerSeat });
+        rings.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.35, colorHex: col, seatKey: policy.seat });
         externalLegs++;
       }
     }
@@ -4448,8 +4776,22 @@ export function createCityMotion(
         seenOut.add(target);
         const dstPt = seatWorldCenter(graph, target);
         if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0x10b981, 0.72, false, segs, arrows, 1.35);
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981 });
+          addParabolicArcToOverlay(ownerNode, dstPt, 0x10b981, 0.72, false, segs, arrows, 1.35, {
+            corridorMeta: {
+              id: `policies|${policy.seat}|${target}|broadcast`,
+              kind: "policies",
+              fromSeat: policy.seat,
+              toSeat: target,
+              fromName: ownerName,
+              toName: resolveSeatLabel(cachedFrame, target),
+              channel: "import",
+              volume: 1,
+              policyDriven: true,
+              count: 1,
+              summary: "Policy Broadcast",
+            },
+          });
+          rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981, seatKey: target });
           externalLegs++;
         }
       }
@@ -4462,8 +4804,22 @@ export function createCityMotion(
         seenAct.add(act.targetSeat);
         const dstPt = seatWorldCenter(graph, act.targetSeat);
         if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0xf59e0b, 0.78, false, segs, arrows, 1.4);
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: act.targetSeat === "castle" ? 1.7 : 1.35, colorHex: 0xf59e0b });
+          addParabolicArcToOverlay(ownerNode, dstPt, 0xf59e0b, 0.78, false, segs, arrows, 1.4, {
+            corridorMeta: {
+              id: `policies|${policy.seat}|${act.targetSeat}|action`,
+              kind: "policies",
+              fromSeat: policy.seat,
+              toSeat: act.targetSeat,
+              fromName: ownerName,
+              toName: resolveSeatLabel(cachedFrame, act.targetSeat),
+              channel: "action",
+              volume: Math.max(1, policy.firedToday),
+              policyDriven: policy.firedToday > 0,
+              count: 1,
+              summary: policy.firedToday > 0 ? `Policy Action · Fired ${policy.firedToday}×` : "Policy Action · Armed",
+            },
+          });
+          rings.push({ x: dstPt.x, z: dstPt.z, scale: act.targetSeat === "castle" ? 1.7 : 1.35, colorHex: 0xf59e0b, seatKey: act.targetSeat });
           externalLegs++;
         }
       }
@@ -4522,7 +4878,8 @@ export function createCityMotion(
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
     animatedArrowTracks.length = 0;
-    const rings: { x: number; z: number; scale: number; colorHex: number }[] = [];
+    pickableArcs.length = 0;
+    const rings: RingSpec[] = [];
     const beacons: BeaconPinSpec[] = [];
     const sourceDiscs: SourceDiscSpec[] = [];
     const selfDiamonds: SelfDiamondSpec[] = [];
@@ -4539,10 +4896,10 @@ export function createCityMotion(
       if (count >= 2) return;
       sourceSeen.set(seatKey, count + 1);
       if (count === 0) {
-        sourceDiscs.push({ x: pt.x, z: pt.z, scale: seatKey === "castle" ? 1.45 : 1.12, colorHex });
+        sourceDiscs.push({ x: pt.x, z: pt.z, scale: seatKey === "castle" ? 1.45 : 1.12, colorHex, seatKey });
       }
       const offX = count === 0 ? -1.4 : 1.4;
-      beacons.push({ x: pt.x + offX, z: pt.z, height: pinHeight, radius: 0.78, colorHex });
+      beacons.push({ x: pt.x + offX, z: pt.z, height: pinHeight, radius: 0.78, colorHex, seatKey });
     };
 
     const pushDestMarker = (seatKey: string, pt: Point2D | null, colorHex: number) => {
@@ -4553,7 +4910,7 @@ export function createCityMotion(
       const idx = colors.length;
       colors.push(colorHex);
       const base = seatKey === "castle" ? 1.55 : 1.12;
-      rings.push({ x: pt.x, z: pt.z, scale: base + idx * 0.34, colorHex });
+      rings.push({ x: pt.x, z: pt.z, scale: base + idx * 0.34, colorHex, seatKey });
     };
 
     if (state.selectedSeat) {
@@ -4628,6 +4985,9 @@ export function createCityMotion(
         good: string;
         colorHex: number;
         qty: number;
+        policyQty: number;
+        handQty: number;
+        tripCount: number;
         path: readonly Point2D[];
       }
       const bundleMap = new Map<string, BundledTrade>();
@@ -4636,16 +4996,56 @@ export function createCityMotion(
         const col = commodityHexFor(trip.good, 0xf59e0b);
         const key = `${trip.fromSeat}|${trip.toSeat}|${trip.good}`;
         const prev = bundleMap.get(key);
+        const isPol = trip.by === "policy";
         if (prev) {
           prev.qty += trip.qty;
+          if (isPol) prev.policyQty += trip.qty;
+          else prev.handQty += trip.qty;
+          prev.tripCount++;
         } else {
-          bundleMap.set(key, { fromSeat: trip.fromSeat, toSeat: trip.toSeat, good: trip.good, colorHex: col, qty: trip.qty, path });
+          bundleMap.set(key, {
+            fromSeat: trip.fromSeat,
+            toSeat: trip.toSeat,
+            good: trip.good,
+            colorHex: col,
+            qty: trip.qty,
+            policyQty: isPol ? trip.qty : 0,
+            handQty: isPol ? 0 : trip.qty,
+            tripCount: 1,
+            path,
+          });
         }
       };
       for (let i = 0; i < activeCarts.length; i++) pushTrip(activeCarts[i]!.trip, activeCarts[i]!.path);
       for (let i = 0; i < activeGiftRiders.length; i++) pushTrip(activeGiftRiders[i]!.trip, activeGiftRiders[i]!.path);
 
       const bundled = [...bundleMap.values()].sort((a, b) => b.qty - a.qty);
+      const makeTradeCorridorMeta = (tr: BundledTrade): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const goodLabel = titleCaseToken(tr.good);
+        const policyPct = tr.qty > 0 ? Math.round((tr.policyQty / tr.qty) * 100) : 0;
+        const policyDriven = tr.policyQty > 0 && tr.policyQty >= tr.handQty;
+        const modeTag =
+          tr.policyQty > 0 && tr.handQty === 0
+            ? "Policy-driven"
+            : tr.handQty > 0 && tr.policyQty === 0
+              ? "Manual"
+              : `${policyPct}% Policy`;
+        return {
+          id: `trade|${tr.fromSeat}|${tr.toSeat}|${tr.good}`,
+          kind: "trade",
+          fromSeat: tr.fromSeat,
+          toSeat: tr.toSeat,
+          fromName: resolveSeatLabel(cachedFrame, tr.fromSeat),
+          toName: resolveSeatLabel(cachedFrame, tr.toSeat),
+          good: tr.good,
+          volume: tr.qty,
+          policyDriven,
+          policyVolume: tr.policyQty,
+          handVolume: tr.handQty,
+          count: tr.tripCount,
+          summary: `${formatCompactCorridorValue(tr.qty)} ${goodLabel} · ${modeTag}`,
+        };
+      };
 
       if (state.selectedSeat) {
         // Focused Selected-Agent Trade Mode: fade unrelated city routes to subtle 12% muted slate; elevate selected agent's outgoing SOLID & incoming DASHED arcs!
@@ -4663,15 +5063,16 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, 0.72, isIncoming, segs, arrows, 1.35);
+            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, 0.72, isIncoming, segs, arrows, 1.35, {
+              corridorMeta: makeTradeCorridorMeta(tr),
+            });
             pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 7.2);
             pushDestMarker(tr.toSeat, toPt, tr.colorHex);
           }
         }
       } else {
-        // NP-1: Overview Bundled Trade Corridors — promote top 14 highest-volume arteries into rooftop-clearing
-        // elevated parabolic arcs (clearing L10 blocks cleanly in Split Compare & Trade view!) while keeping
-        // secondary corridors (15..28) as subtle low-profile road filaments!
+        // NP-1 + C2-NP-1: Overview Bundled Trade Corridors — promote top 14 highest-volume arteries into rooftop-clearing
+        // tapered translucent parabolic arcs with 3D-pitched chevrons & hover picking while keeping secondary corridors (15..28) as subtle road filaments!
         const topRoutes = bundled.slice(0, 28);
         const primaryCount = Math.min(14, topRoutes.length);
         const primaryPairSet = new Set<string>();
@@ -4701,6 +5102,7 @@ export function createCityMotion(
               maxApex: 30.0,
               arrowCount: tr.qty >= 20 ? 3 : 2,
               lateralBend,
+              corridorMeta: makeTradeCorridorMeta(tr),
             });
             pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 6.8);
             pushDestMarker(tr.toSeat, toPt, tr.colorHex);
@@ -4712,28 +5114,103 @@ export function createCityMotion(
       }
     } else if (view === "policies") {
       // Render live inter-agent Policy interaction corridors (cross-agent policy actions + signal/import reads) with slowly flowing arrows!
-      const polBundles = new Map<string, { fromSeat: string; toSeat: string; colorHex: number; weight: number }>();
-      const pushPolEdge = (fromSeat: string, toSeat: string, colorHex: number, weight = 1) => {
+      interface BundledPolicyEdge {
+        fromSeat: string;
+        toSeat: string;
+        colorHex: number;
+        weight: number;
+        actionCount: number;
+        firedCount: number;
+        signalCount: number;
+        broken: boolean;
+        channel: string;
+      }
+      const polBundles = new Map<string, BundledPolicyEdge>();
+      const pushPolEdge = (
+        fromSeat: string,
+        toSeat: string,
+        colorHex: number,
+        weight: number,
+        kind: "action" | "import" | "signal",
+        fired: boolean,
+        broken: boolean,
+      ) => {
         if (!fromSeat || !toSeat || fromSeat === toSeat) return;
         const k = `${fromSeat}|${toSeat}`;
         const prev = polBundles.get(k);
-        if (prev) prev.weight += weight;
-        else polBundles.set(k, { fromSeat, toSeat, colorHex, weight });
+        if (prev) {
+          prev.weight += weight;
+          if (kind === "action") prev.actionCount++;
+          else prev.signalCount++;
+          if (fired) prev.firedCount++;
+          if (broken) prev.broken = true;
+          if (kind === "action" && prev.channel !== "action") prev.channel = "action";
+        } else {
+          polBundles.set(k, {
+            fromSeat,
+            toSeat,
+            colorHex,
+            weight,
+            actionCount: kind === "action" ? 1 : 0,
+            firedCount: fired ? 1 : 0,
+            signalCount: kind === "action" ? 0 : 1,
+            broken,
+            channel: kind,
+          });
+        }
       };
       for (const a of cachedFrame.agents) {
         for (const p of a.policies) {
           for (const act of p.actions) {
             if (act.targetSeat && act.targetSeat !== a.seat) {
-              pushPolEdge(a.seat, act.targetSeat, act.executedToday || p.firedToday > 0 ? 0xf97316 : 0x38bdf8, p.firedToday > 0 ? 2 : 1);
+              const fired = Boolean(act.executedToday || p.firedToday > 0);
+              pushPolEdge(a.seat, act.targetSeat, fired ? 0xf97316 : 0x38bdf8, fired ? 2 : 1, "action", fired, false);
             }
           }
         }
       }
       for (const e of cachedFrame.signalEdges) {
         const col = e.broken ? 0xef4444 : e.kind === "import" ? 0x10b981 : 0x0ea5e9;
-        pushPolEdge(e.fromSeat, e.toSeat, col, e.count ?? 1);
+        pushPolEdge(
+          e.fromSeat,
+          e.toSeat,
+          col,
+          e.count ?? 1,
+          e.kind === "import" ? "import" : "signal",
+          Boolean(e.activeToday),
+          Boolean(e.broken),
+        );
       }
       const ranked = [...polBundles.values()].sort((a, b) => b.weight - a.weight);
+      const makePolicyCorridorMeta = (edge: BundledPolicyEdge): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const totalLinks = Math.max(1, edge.actionCount + edge.signalCount);
+        const statusTag = edge.broken
+          ? "Broken Link"
+          : edge.firedCount > 0
+            ? "Fired today"
+            : "Armed";
+        const kindLabel =
+          edge.actionCount > 0
+            ? `${edge.actionCount} ${edge.actionCount === 1 ? "Policy" : "Policies"}`
+            : edge.channel === "import"
+              ? `${totalLinks} ${totalLinks === 1 ? "Import" : "Imports"}`
+              : `${totalLinks} ${totalLinks === 1 ? "Signal Link" : "Signal Links"}`;
+        return {
+          id: `policies|${edge.fromSeat}|${edge.toSeat}|${edge.channel}`,
+          kind: "policies",
+          fromSeat: edge.fromSeat,
+          toSeat: edge.toSeat,
+          fromName: resolveSeatLabel(cachedFrame, edge.fromSeat),
+          toName: resolveSeatLabel(cachedFrame, edge.toSeat),
+          channel: edge.channel,
+          volume: edge.weight,
+          policyDriven: edge.firedCount > 0 || edge.actionCount > 0,
+          broken: edge.broken,
+          count: totalLinks,
+          summary: `${kindLabel} · ${statusTag}`,
+        };
+      };
+
       if (state.selectedSeat) {
         for (const edge of ranked) {
           const isOut = edge.fromSeat === state.selectedSeat;
@@ -4742,13 +5219,15 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35);
+            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35, {
+              corridorMeta: makePolicyCorridorMeta(edge),
+            });
             pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 7.2);
             pushDestMarker(edge.toSeat, toPt, 0xf97316);
           }
         }
       } else {
-        // NP-1: Top 14 inter-agent policy corridors rise cleanly above rooftops as elevated parabolic arcs;
+        // NP-1 + C2-NP-1: Top 14 inter-agent policy corridors rise cleanly above rooftops as tapered translucent arcs;
         // secondary corridors (15..26) stay as subtle low-profile road filaments.
         const topPols = ranked.slice(0, 26);
         const primaryPolCount = Math.min(14, topPols.length);
@@ -4773,6 +5252,7 @@ export function createCityMotion(
               maxApex: 30.0,
               arrowCount: 2,
               lateralBend,
+              corridorMeta: makePolicyCorridorMeta(edge),
             });
             pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 6.8);
             pushDestMarker(edge.toSeat, toPt, 0xf97316);
@@ -4848,6 +5328,42 @@ export function createCityMotion(
       const eligible = cachedFrame.signalEdges.filter((e) => matchesSigFilter(e.kind));
       lastSignalsEdgesTotal = eligible.length;
 
+      const makeSignalCorridorMeta = (
+        fromSeat: string,
+        toSeat: string,
+        kind: string | undefined,
+        weight: number,
+        activeToday: boolean,
+        broken: boolean,
+      ): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const ch = kind ?? "signal";
+        const chLabel =
+          ch === "import"
+            ? "Library Import"
+            : ch === "market"
+              ? "Market Feed"
+              : ch === "order"
+                ? "Market Order"
+                : ch === "trader"
+                  ? "Trader Feed"
+                  : "Direct Signal";
+        const stateTag = broken ? "Broken" : activeToday ? "Active" : "Passive";
+        return {
+          id: `signals|${fromSeat}|${toSeat}|${ch}`,
+          kind: "signals",
+          fromSeat,
+          toSeat,
+          fromName: resolveSeatLabel(cachedFrame, fromSeat),
+          toName: resolveSeatLabel(cachedFrame, toSeat),
+          channel: ch,
+          volume: weight,
+          policyDriven: activeToday && !broken,
+          broken,
+          count: weight,
+          summary: `${chLabel} · ${stateTag} (${weight})`,
+        };
+      };
+
       if (state.selectedSeat) {
         // Focused Selected-Agent Signals Mode:
         //   - Outgoing (`fromSeat === selectedSeat`): luminous SOLID parabolic arcs -> TO hollow target rings
@@ -4871,7 +5387,10 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, e.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, col, 0.76, isIn, segs, arrows, 1.38);
+            const wCount = e.count ?? e.signals.length ?? 1;
+            addParabolicArcToOverlay(fromPt, toPt, col, 0.76, isIn, segs, arrows, 1.38, {
+              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, wCount, e.activeToday, e.broken),
+            });
             pushSourceMarker(e.fromSeat, fromPt, col, 7.6);
             pushDestMarker(e.toSeat, toPt, col);
             focusedDrawn++;
@@ -4931,7 +5450,7 @@ export function createCityMotion(
         }
 
         lastSignalsEdgesDrawn = ranked.length;
-        // NP-1: Top 14 highest-priority sensing channels rise as rooftop-clearing parabolic arcs;
+        // NP-1 + C2-NP-1: Top 14 highest-priority sensing channels rise as tapered translucent parabolic arcs;
         // secondary channels (15..30) render as subtle low-profile road filaments.
         const primarySigCount = Math.min(14, ranked.length);
         const primarySigPairs = new Set<string>();
@@ -4961,6 +5480,7 @@ export function createCityMotion(
               maxApex: 30.0,
               arrowCount: 2,
               lateralBend,
+              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, e.weight, e.activeToday, e.broken),
             });
             pushSourceMarker(e.fromSeat, fromPt, col, 6.8);
             pushDestMarker(e.toSeat, toPt, col);
@@ -5170,6 +5690,77 @@ export function createCityMotion(
     return bestId;
   }
 
+  function pickOverlayArc(ray: Ray): OverlayArcPickInfo | null {
+    if (pickableArcs.length === 0) return null;
+    let bestInfo: OverlayArcPickInfo | null = null;
+    let bestScore = Infinity;
+    let bestCamDist = Infinity;
+    const SAMPLES = 16;
+
+    for (let i = 0; i < pickableArcs.length; i++) {
+      const arc = pickableArcs[i]!;
+      _pickCenter.set(arc.boundCenterX, arc.boundCenterY, arc.boundCenterZ);
+      if (ray.distanceSqToPoint(_pickCenter) > arc.boundRadiusSq) continue;
+
+      let prevT = 0.04;
+      let prevArch = 4 * prevT * (1 - prevT);
+      _pickA.set(
+        arc.fromX + arc.dx * prevT + arc.perpX * arc.lateralBend * prevArch,
+        arc.baseY + arc.arcOffsetY + arc.apexY * prevArch,
+        arc.fromZ + arc.dz * prevT + arc.perpZ * arc.lateralBend * prevArch,
+      );
+
+      for (let s = 1; s <= SAMPLES; s++) {
+        const t = 0.04 + (0.92 * s) / SAMPLES;
+        const arch = 4 * t * (1 - t);
+        _pickB.set(
+          arc.fromX + arc.dx * t + arc.perpX * arc.lateralBend * arch,
+          arc.baseY + arc.arcOffsetY + arc.apexY * arch,
+          arc.fromZ + arc.dz * t + arc.perpZ * arc.lateralBend * arch,
+        );
+        const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+        const camDist = _pickRayPt.distanceTo(ray.origin);
+        const tol = Math.max(2.1, arc.hitRadius * 2.6 + camDist * 0.013);
+        const tolSq = tol * tol;
+        if (dSq <= tolSq) {
+          // Normalized ray-proximity score (0 = dead center on ribbon, 1 = edge of hit tube); tie-break closer to camera!
+          const score = dSq / tolSq;
+          if (score < bestScore - 0.08 || (Math.abs(score - bestScore) <= 0.08 && camDist < bestCamDist)) {
+            bestScore = score;
+            bestCamDist = camDist;
+            bestInfo = arc.info;
+          }
+        }
+        _pickA.copy(_pickB);
+      }
+    }
+    return bestInfo;
+  }
+
+  function setHoveredOverlayArc(id: string | null): boolean {
+    let normalized: string | null = null;
+    if (id !== null) {
+      for (let i = 0; i < pickableArcs.length; i++) {
+        if (pickableArcs[i]!.info.id === id) {
+          normalized = id;
+          break;
+        }
+      }
+    }
+    if (hoveredOverlayArcId === normalized) return false;
+    hoveredOverlayArcId = normalized;
+    applyOverlayVisuals();
+    return true;
+  }
+
+  function getHoveredOverlayArc(): OverlayArcPickInfo | null {
+    return findHoveredArcInfo();
+  }
+
+  function getPickableOverlayArcCount(): number {
+    return pickableArcs.length;
+  }
+
   function getActiveCartCount(): number {
     if (analysisHideTraffic) return 0;
     let n = 0;
@@ -5359,6 +5950,10 @@ export function createCityMotion(
     setLevelPreviewOverride,
     animate,
     pickCart,
+    pickOverlayArc,
+    setHoveredOverlayArc,
+    getHoveredOverlayArc,
+    getPickableOverlayArcCount,
     getActiveCartCount,
     getActiveGiftRidersCount,
     getActiveWalkersCount,

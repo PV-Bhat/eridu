@@ -117,6 +117,37 @@ const _xAxis = new Vector3(1, 0, 0);
 const _zAxis = new Vector3(0, 0, 1);
 const _col = new Color();
 const _white = new Color(0xffffff);
+const _sunClay = new Color(0xe2b890);
+const _roofHsl = { h: 0, s: 0, l: 0 };
+
+/**
+ * C2-SK-1: Sun-Baked Mediterranean Roof Luminance Floor & Per-Lot Tile Micro-Variation.
+ * Prevents dark/cool district colors (`Teal`, `Copper`, `Sage`, `Slate`) from collapsing to
+ * near-black charcoal when multiplied against terracotta roof vertex colors, while preserving
+ * clear district hue identity and deterministic per-lot sun-bleach variety (`city` view only).
+ */
+function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, isDistrict: boolean) {
+  out.setHex(hex);
+  if (isDistrict && hex !== 0xffffff) {
+    out.getHSL(_roofHsl);
+    if (_roofHsl.l < 0.44) {
+      out.setHSL(_roofHsl.h, Math.min(0.72, _roofHsl.s), 0.44 + (_roofHsl.l / 0.44) * 0.08);
+    } else if (_roofHsl.s > 0.72) {
+      out.setHSL(_roofHsl.h, 0.72, _roofHsl.l);
+    }
+    out.lerp(_sunClay, 0.26);
+  }
+  const h1 = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+  const h2 = (Math.sin(x * 39.3468 + z * 11.135) * 24634.6345) % 1;
+  const u1 = (h1 < 0 ? h1 + 1 : h1) - 0.5;
+  const u2 = (h2 < 0 ? h2 + 1 : h2) - 0.5;
+  if (hex !== 0xffffff) {
+    // Deterministic per-lot sun-bleach variation (±0.03 H, ±0.08 S, ±0.09 L)
+    out.offsetHSL(u1 * 0.06, u2 * 0.16, u1 * 0.14 + u2 * 0.04);
+  } else {
+    out.offsetHSL(0, 0, u1 * 0.06);
+  }
+}
 const _pickRaycaster = new Raycaster();
 
 export type LodTierName = "street_full" | "district_clean" | "wide_landmarks" | "macro_regional";
@@ -1153,11 +1184,7 @@ class AssetPool {
           if (view === "city") {
             b.body.setColorAt(bi, _white);
             if (b.roof) {
-              _col.setHex(e.roofColorHex);
-              // Subtle deterministic per-lot roof tone variation (±6%) so adjacent houses/blocks never look flat-tiled!
-              const vShift = (Math.sin(e.x * 12.9898 + e.z * 78.233) * 43758.5453) % 1;
-              const delta = ((vShift < 0 ? vShift + 1 : vShift) - 0.5) * 0.11;
-              _col.offsetHSL(delta * 0.18, delta * 0.25, delta);
+              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
               b.roof.setColorAt(bi, _col);
             }
           } else if (view === "policies") {
@@ -1281,10 +1308,7 @@ class AssetPool {
         if (view === "city") {
           b.body.setColorAt(bi, _white);
           if (b.roof) {
-            _col.setHex(e.roofColorHex);
-            const vShift = (Math.sin(e.x * 12.9898 + e.z * 78.233) * 43758.5453) % 1;
-            const delta = ((vShift < 0 ? vShift + 1 : vShift) - 0.5) * 0.11;
-            _col.offsetHSL(delta * 0.18, delta * 0.25, delta);
+            applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
             b.roof.setColorAt(bi, _col);
           }
         } else if (view === "policies") {
@@ -2415,6 +2439,8 @@ export interface CityArchitecture {
   getLevelPreviewOverride(): number | null;
   /** World-space Y height of the central Castle crown (for unclipped floating nameplate positioning). */
   getCastleCrownY(): number;
+  /** World-space Y height of the Harbor Pharos lighthouse crown (for unclipped Harbor beacon nameplate). */
+  getHarborCrownY(): number;
   /** Rooftop steam-vent world anchors on L4+ kilns/bakeries & L7+ Sumer-Steampunk mid-rises. */
   getSteampunkSteamAnchors(): ReadonlyArray<{ x: number; y: number; z: number }>;
   dispose(): void;
@@ -3956,6 +3982,7 @@ export function createCityArchitecture(
   let levelPreviewOverride: number | null = null;
   let lastEffectiveCityTier = -1;
   let lastStyledCastleCrownY = 14.5;
+  let lastHarborCrownY = 10.5;
   let morphAnimStartSec = -1;
   let morphOriginX = 0;
   let morphOriginZ = 0;
@@ -6248,6 +6275,7 @@ export function createCityArchitecture(
       const activeHarborPool = pools.get(harborPoolKey) ?? pools.get("harbor")!;
       const harborScale = harborPoolKey === "harbor" ? 1.24 : 1.12;
       const hBounds = activeHarborPool.bundle.bounds;
+      lastHarborCrownY = Math.max(10.0, 0.18 + hBounds.height * harborScale);
       const harborStories = effHarborTier >= 10 ? 4 : effHarborTier >= 7 ? 3 : effHarborTier >= 4 ? 2 : 1;
       const harborTitle =
         effHarborTier >= 10 ? "Grand Pharos Customs Harbor"
@@ -10947,6 +10975,7 @@ export function createCityArchitecture(
     getCrossStyleStack: () => (activeCrossStyleStack ? { ...activeCrossStyleStack } : null),
     getLevelPreviewOverride: () => levelPreviewOverride,
     getCastleCrownY: () => lastStyledCastleCrownY,
+    getHarborCrownY: () => lastHarborCrownY,
     getSteampunkSteamAnchors: () => steampunkSteamAnchors,
     getLodStats,
     setShowAgentPawns,

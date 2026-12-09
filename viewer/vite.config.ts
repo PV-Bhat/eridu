@@ -419,6 +419,37 @@ export default defineConfig({
       },
     },
   ],
+  build: {
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-three",
+              test: /[\\/]node_modules[\\/]three[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor-ui",
+              test: /[\\/]node_modules[\\/](?:preact|uplot|d3-)/,
+              priority: 25,
+            },
+            {
+              name: "classic-assets",
+              test: /[\\/]src[\\/]prototype[\\/]assets[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "engine-3d",
+              test: /[\\/]src[\\/]prototype[\\/](?:architecture|materials|motion|living-city|world|grid|harbor-ships|sound|steampunk-styles|uv)\.ts$/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

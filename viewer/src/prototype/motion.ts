@@ -848,6 +848,8 @@ export function createCityMotion(
     emissive: InstancedMesh | null;
   }
 
+  const _white = new Color(0xffffff);
+
   const leveledCartPools: LeveledCartPool[] = [];
   for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
     const asset = leveledCartSet.get(lvl);
@@ -858,6 +860,8 @@ export function createCityMotion(
     body.receiveShadow = true;
     body.count = 0;
     body.frustumCulled = false;
+    for (let j = 0; j < MAX_CARTS; j++) body.setColorAt(j, _white);
+    if (body.instanceColor) body.instanceColor.needsUpdate = true;
     group.add(body);
 
     const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
@@ -867,6 +871,8 @@ export function createCityMotion(
     metal.receiveShadow = true;
     metal.count = 0;
     metal.frustumCulled = false;
+    for (let j = 0; j < MAX_CARTS; j++) metal.setColorAt(j, _white);
+    if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
     group.add(metal);
 
     const cargo = new InstancedMesh(asset.cargo, cartCargoMat, MAX_CARTS);
@@ -887,6 +893,8 @@ export function createCityMotion(
       emissive.receiveShadow = false;
       emissive.count = 0;
       emissive.frustumCulled = false;
+      for (let j = 0; j < MAX_CARTS; j++) emissive.setColorAt(j, _white);
+      if (emissive.instanceColor) emissive.instanceColor.needsUpdate = true;
       group.add(emissive);
     }
 
@@ -923,6 +931,9 @@ export function createCityMotion(
     rBody.receiveShadow = true;
     rBody.count = 0;
     rBody.frustumCulled = false;
+    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
+    for (let j = 0; j < MAX_GIFT_RIDERS; j++) rBody.setColorAt(j, _white);
+    if (rBody.instanceColor) rBody.instanceColor.needsUpdate = true;
     group.add(rBody);
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
@@ -965,6 +976,9 @@ export function createCityMotion(
     wBody.receiveShadow = true;
     wBody.count = 0;
     wBody.frustumCulled = false;
+    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
+    for (let j = 0; j < PER_TIER_WALKER_CAP; j++) wBody.setColorAt(j, _white);
+    if (wBody.instanceColor) wBody.instanceColor.needsUpdate = true;
     group.add(wBody);
     let wRoof: InstancedMesh | null = null;
     if (bundle.roof) {
@@ -979,14 +993,25 @@ export function createCityMotion(
     walkerPools.set(kind, { body: wBody, roof: wRoof });
   }
 
-  // ---------------------------------------------------------------- 3. Crisp Non-Blooming Vector Overlays
-  const vectorLineMat = new MeshBasicMaterial({
+  // ---------------------------------------------------------------- 3. Crisp Non-Blooming Vector Overlays (100% Zero Z-Fighting!)
+  const vectorSegMat = new MeshBasicMaterial({
     color: 0xffffff,
     toneMapped: false,
     side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const vectorArrowMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    toneMapped: false,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
   });
   const segGeo = new BoxGeometry(1.0, 0.05, 1.0);
-  const segMesh = new InstancedMesh(segGeo, vectorLineMat, MAX_OVERLAY_SEGS);
+  const segMesh = new InstancedMesh(segGeo, vectorSegMat, MAX_OVERLAY_SEGS);
   segMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   segMesh.count = 0;
   segMesh.frustumCulled = false;
@@ -994,11 +1019,11 @@ export function createCityMotion(
   group.add(segMesh);
 
   const arrowGeo = makeChevronGeo();
-  const arrowMesh = new InstancedMesh(arrowGeo, vectorLineMat, MAX_OVERLAY_ARROWS);
+  const arrowMesh = new InstancedMesh(arrowGeo, vectorArrowMat, MAX_OVERLAY_ARROWS);
   arrowMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   arrowMesh.count = 0;
   arrowMesh.frustumCulled = false;
-  arrowMesh.renderOrder = 11;
+  arrowMesh.renderOrder = 13;
   group.add(arrowMesh);
 
   const coverageGeo = new BoxGeometry(36.0, 0.04, 30.0);
@@ -1034,7 +1059,7 @@ export function createCityMotion(
   zoneRingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   zoneRingMesh.count = 0;
   zoneRingMesh.frustumCulled = false;
-  zoneRingMesh.renderOrder = 13;
+  zoneRingMesh.renderOrder = 11;
   group.add(zoneRingMesh);
 
   // 2. Solid Glowing Filled Disc (`FROM` / Source Emitter marker — visually unmistakable vs hollow TO ring!)
@@ -1056,7 +1081,7 @@ export function createCityMotion(
   sourceDiscMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   sourceDiscMesh.count = 0;
   sourceDiscMesh.frustumCulled = false;
-  sourceDiscMesh.renderOrder = 12;
+  sourceDiscMesh.renderOrder = 11;
   group.add(sourceDiscMesh);
 
   // 3. Solid Vertical Emitter Pins (`FROM` / Source pins!)
@@ -1064,7 +1089,7 @@ export function createCityMotion(
   const beaconPinGeo = new CylinderGeometry(0.36, 0.64, 1.0, 10);
   beaconPinGeo.translate(0, 0.5, 0);
   const matAny = mats as ObservatoryMaterials & { agentGlowMat?: Material };
-  const beaconPinMat = matAny.agentGlowMat ?? vectorLineMat;
+  const beaconPinMat = matAny.agentGlowMat ?? vectorSegMat;
   const beaconPinMesh = new InstancedMesh(beaconPinGeo, beaconPinMat, MAX_BEACON_PINS);
   beaconPinMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   beaconPinMesh.count = 0;
@@ -1221,7 +1246,13 @@ export function createCityMotion(
   const _cartRollQuat = new Quaternion();
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
-  const _white = new Color(0xffffff);
+  // Dirty flags to eliminate redundant per-frame GPU color/matrix uploads when paused or unchanged
+  let cartColorsDirty = true;
+  let giftRiderColorsDirty = true;
+  let walkerColorsDirty = true;
+  let lastUploadedCartZoomLift = -1;
+  let lastUploadedShadowZoomLift = -1;
+  let lastUploadedShadowWalkers = false;
 
   function roadElevationAt(x: number, z: number): number {
     if (!cachedGraph) return 0.11;
@@ -1329,6 +1360,7 @@ export function createCityMotion(
           }
         }
       }
+      cartColorsDirty = true;
       syncCartMeshes();
       syncContactShadows();
     }
@@ -1851,6 +1883,8 @@ export function createCityMotion(
       }
     }
 
+    cartColorsDirty = true;
+    giftRiderColorsDirty = true;
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -2794,6 +2828,7 @@ export function createCityMotion(
 
     if (walkerActiveNodes.length === 0) {
       activeWalkers = [];
+      walkerColorsDirty = true;
       syncWalkerMeshes();
       syncContactShadows();
       return;
@@ -2804,6 +2839,7 @@ export function createCityMotion(
       // Only trim gracefully if targetCount shrank materially, or top-up below if the city grew.
       if (activeWalkers.length > targetCount + 8) {
         activeWalkers.length = targetCount;
+        walkerColorsDirty = true;
       }
       if (activeWalkers.length >= targetCount) {
         syncWalkerMeshes();
@@ -2812,6 +2848,7 @@ export function createCityMotion(
       }
     } else {
       activeWalkers = [];
+      walkerColorsDirty = true;
     }
 
     // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
@@ -2871,6 +2908,7 @@ export function createCityMotion(
       }
 
       if (activeWalkers.length > 0) {
+        walkerColorsDirty = true;
         syncWalkerMeshes();
         syncContactShadows();
         return;
@@ -3004,6 +3042,7 @@ export function createCityMotion(
       });
     }
 
+    walkerColorsDirty = true;
     syncWalkerMeshes();
     syncContactShadows();
   }
@@ -3197,10 +3236,11 @@ export function createCityMotion(
     }
     contactShadowMesh.count = idx;
     contactShadowMesh.instanceMatrix.needsUpdate = true;
+    lastUploadedShadowZoomLift = zoomLift;
+    lastUploadedShadowWalkers = currentAltitude < WALKER_CULL_ALT;
   }
 
   const _levelCounts = new Int32Array(MAX_CART_LEVEL);
-  const _levelPoolWhiteInited = new Uint8Array(MAX_CART_LEVEL);
 
   function syncCartMeshes() {
     let foundSelected = false;
@@ -3215,6 +3255,7 @@ export function createCityMotion(
       currentAltitude < 175;
     const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
     const zoomLift = cartZoomScaleLift();
+    const updateCargoColors = cartColorsDirty;
     let lanternIdx = 0;
     let puffIdx = 0;
 
@@ -3273,8 +3314,10 @@ export function createCityMotion(
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
       pool.cargo.setMatrixAt(idx, _mat4);
-      _col.setHex(c.cargoColorHex);
-      pool.cargo.setColorAt(idx, _col);
+      if (updateCargoColors) {
+        _col.setHex(c.cargoColorHex);
+        pool.cargo.setColorAt(idx, _col);
+      }
       if (pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
       }
@@ -3339,34 +3382,27 @@ export function createCityMotion(
     for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
       const pool = leveledCartPools[lvlIdx]!;
       const cnt = _levelCounts[lvlIdx]!;
+      const prevCnt = pool.body.count;
       pool.body.count = cnt;
-      pool.body.instanceMatrix.needsUpdate = true;
       pool.metal.count = cnt;
-      pool.metal.instanceMatrix.needsUpdate = true;
       pool.cargo.count = cnt;
-      pool.cargo.instanceMatrix.needsUpdate = true;
-      if (pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
-      if (pool.emissive) {
-        pool.emissive.count = cnt;
-        pool.emissive.instanceMatrix.needsUpdate = true;
-      }
-      if (cnt > 0 && !_levelPoolWhiteInited[lvlIdx]) {
-        for (let j = 0; j < MAX_CARTS; j++) {
-          pool.body.setColorAt(j, _white);
-          pool.metal.setColorAt(j, _white);
-          if (pool.emissive) pool.emissive.setColorAt(j, _white);
-        }
-        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-        if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
-        if (pool.emissive?.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
-        _levelPoolWhiteInited[lvlIdx] = 1;
+      if (pool.emissive) pool.emissive.count = cnt;
+      if (cnt > 0 || prevCnt > 0) {
+        pool.body.instanceMatrix.needsUpdate = true;
+        pool.metal.instanceMatrix.needsUpdate = true;
+        pool.cargo.instanceMatrix.needsUpdate = true;
+        if (updateCargoColors && pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
+        if (pool.emissive) pool.emissive.instanceMatrix.needsUpdate = true;
       }
     }
+    cartColorsDirty = false;
+    lastUploadedCartZoomLift = zoomLift;
   }
 
   function syncGiftRiderMeshes() {
     if (!giftRiderPool) return;
     const closeBob = currentAltitude < 135;
+    const updateRoofColors = giftRiderColorsDirty;
     let cnt = 0;
     for (let i = 0; i < activeGiftRiders.length && cnt < MAX_GIFT_RIDERS; i++) {
       const r = activeGiftRiders[i]!;
@@ -3388,11 +3424,12 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
 
       giftRiderPool.body.setMatrixAt(cnt, _mat4);
-      giftRiderPool.body.setColorAt(cnt, _white);
       if (giftRiderPool.roof) {
         giftRiderPool.roof.setMatrixAt(cnt, _mat4);
-        _col.setHex(r.senderColorHex);
-        giftRiderPool.roof.setColorAt(cnt, _col);
+        if (updateRoofColors) {
+          _col.setHex(r.senderColorHex);
+          giftRiderPool.roof.setColorAt(cnt, _col);
+        }
       }
       cnt++;
       if (isSel) {
@@ -3400,14 +3437,21 @@ export function createCityMotion(
         cartRingMesh.visible = true;
       }
     }
+    const prevCnt = giftRiderPool.body.count;
     giftRiderPool.body.count = cnt;
-    giftRiderPool.body.instanceMatrix.needsUpdate = true;
-    if (giftRiderPool.body.instanceColor) giftRiderPool.body.instanceColor.needsUpdate = true;
+    if (cnt > 0 || prevCnt > 0) {
+      giftRiderPool.body.instanceMatrix.needsUpdate = true;
+    }
     if (giftRiderPool.roof) {
       giftRiderPool.roof.count = cnt;
-      giftRiderPool.roof.instanceMatrix.needsUpdate = true;
-      if (giftRiderPool.roof.instanceColor) giftRiderPool.roof.instanceColor.needsUpdate = true;
+      if (cnt > 0 || prevCnt > 0) {
+        giftRiderPool.roof.instanceMatrix.needsUpdate = true;
+        if (updateRoofColors && giftRiderPool.roof.instanceColor) {
+          giftRiderPool.roof.instanceColor.needsUpdate = true;
+        }
+      }
     }
+    giftRiderColorsDirty = false;
   }
 
   const _walkerCounts = new Map<WalkerTierKind, number>();
@@ -3416,6 +3460,7 @@ export function createCityMotion(
     if (walkerPools.size === 0) return;
     if (currentAltitude >= WALKER_CULL_ALT) return;
 
+    const updateRoofColors = walkerColorsDirty;
     for (const kind of ALL_WALKER_KINDS) _walkerCounts.set(kind, 0);
 
     for (let i = 0; i < activeWalkers.length; i++) {
@@ -3437,11 +3482,12 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
 
       pool.body.setMatrixAt(idx, _mat4);
-      pool.body.setColorAt(idx, _white);
       if (pool.roof) {
         pool.roof.setMatrixAt(idx, _mat4);
-        _col.setHex(w.seatColorHex);
-        pool.roof.setColorAt(idx, _col);
+        if (updateRoofColors) {
+          _col.setHex(w.seatColorHex);
+          pool.roof.setColorAt(idx, _col);
+        }
       }
       _walkerCounts.set(w.kind, idx + 1);
     }
@@ -3450,15 +3496,22 @@ export function createCityMotion(
       const pool = walkerPools.get(kind);
       if (!pool) continue;
       const cnt = _walkerCounts.get(kind)!;
+      const prevCnt = pool.body.count;
       pool.body.count = cnt;
-      pool.body.instanceMatrix.needsUpdate = true;
-      if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+      if (cnt > 0 || prevCnt > 0) {
+        pool.body.instanceMatrix.needsUpdate = true;
+      }
       if (pool.roof) {
         pool.roof.count = cnt;
-        pool.roof.instanceMatrix.needsUpdate = true;
-        if (pool.roof.instanceColor) pool.roof.instanceColor.needsUpdate = true;
+        if (cnt > 0 || prevCnt > 0) {
+          pool.roof.instanceMatrix.needsUpdate = true;
+          if (updateRoofColors && pool.roof.instanceColor) {
+            pool.roof.instanceColor.needsUpdate = true;
+          }
+        }
       }
     }
+    walkerColorsDirty = false;
   }
 
   /**
@@ -3535,6 +3588,7 @@ export function createCityMotion(
           const p0 = c.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, MIN_CART_HEADWAY + 1.2)) {
             c.visible = true;
+            cartColorsDirty = true;
             c.t = 0.0;
             c.waitSec = 0;
             c.escapeTimer = 0;
@@ -3651,6 +3705,7 @@ export function createCityMotion(
       c.t += (c.worldSpeed * speedFactor * dt) / c.pathLen;
       if (c.t >= 1.0) {
         completedTripsCount++;
+        cartColorsDirty = true;
         if (c.daySpawned < lastDay) {
           c.visible = false;
         } else {
@@ -3683,6 +3738,7 @@ export function createCityMotion(
           const p0 = r.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, 4.4)) {
             r.visible = true;
+            giftRiderColorsDirty = true;
             r.t = 0.0;
             r.waitSec = 0;
             r.escapeTimer = 0;
@@ -3789,6 +3845,7 @@ export function createCityMotion(
       r.t += (r.worldSpeed * rSpeedFactor * dt) / r.pathLen;
       if (r.t >= 1.0) {
         completedTripsCount++;
+        giftRiderColorsDirty = true;
         if (r.daySpawned < lastDay) {
           r.visible = false;
         } else {
@@ -3814,6 +3871,7 @@ export function createCityMotion(
       if (!c.visible && c.daySpawned < lastDay) continue;
       activeCarts[write++] = c;
     }
+    if (write !== activeCarts.length) cartColorsDirty = true;
     activeCarts.length = write;
 
     let rWrite = 0;
@@ -3822,11 +3880,14 @@ export function createCityMotion(
       if (!r.visible && r.daySpawned < lastDay) continue;
       activeGiftRiders[rWrite++] = r;
     }
+    if (rWrite !== activeGiftRiders.length) giftRiderColorsDirty = true;
     activeGiftRiders.length = rWrite;
 
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
     stepWalkers(dt);
 
+    cartColorsDirty = true;
+    giftRiderColorsDirty = true;
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -3858,6 +3919,7 @@ export function createCityMotion(
     dx: number;
     dz: number;
     apexY: number;
+    arcOffsetY: number;
     yaw: number;
     count: number;
     speed: number;
@@ -3868,6 +3930,7 @@ export function createCityMotion(
   type AnimatedArrowTrack = AnimatedPolylineTrack | AnimatedArcTrack;
   const animatedArrowTracks: AnimatedArrowTrack[] = [];
   let overlayArrowClock = 0;
+  let overlayRouteCounter = 0;
 
   function syncAnimatedOverlayArrows() {
     if (animatedArrowTracks.length === 0) return;
@@ -3892,9 +3955,11 @@ export function createCityMotion(
           if (b.overWater) continue;
           const span = Math.max(1e-4, b.cumDist - a.cumDist);
           const frac = Math.max(0, Math.min(1, (d - a.cumDist) / span));
+          const ribbonY = a.y + (b.y - a.y) * frac;
+          const arrowY = ribbonY + 0.16 + (outIdx % 24) * 0.018;
           _pos.set(
             a.x + (b.x - a.x) * frac,
-            a.y + (b.y - a.y) * frac + 0.055,
+            arrowY,
             a.z + (b.z - a.z) * frac,
           );
           _quat.setFromAxisAngle(_up, b.angle);
@@ -3911,7 +3976,8 @@ export function createCityMotion(
           const t = 0.08 + rawT * 0.84;
           const px = tr.fromX + tr.dx * t;
           const pz = tr.fromZ + tr.dz * t;
-          const py = 1.6 + 4 * tr.apexY * t * (1 - t) + 0.14;
+          const ribbonY = 1.6 + tr.arcOffsetY + 4 * tr.apexY * t * (1 - t);
+          const py = ribbonY + 0.16 + (outIdx % 24) * 0.018;
           _pos.set(px, py, pz);
           _quat.setFromAxisAngle(_up, tr.yaw);
           _scale.set(tr.scale, 1, tr.scale);
@@ -3938,8 +4004,10 @@ export function createCityMotion(
     includeArrows = true,
   ) {
     if (path.length < 2) return;
-    // Keep ribbons strictly above raised stone quay walls (`0.20`) & guild/castle plazas (`0.18`) so ZERO ribbons bury leaving orphan arrowheads!
-    const effYOffset = Math.max(yOffset, 0.25);
+    // Deterministic per-route micro-elevation (`+0.18..+0.80u` above road surface) so crossing corridors NEVER overlap coplanarly!
+    const routeIdx = overlayRouteCounter++;
+    const routeMicroY = (routeIdx % 20) * 0.032;
+    const effYOffset = Math.max(yOffset, 0.18) + routeMicroY;
     let accum = 0;
     const stepLen = 3.8;
     const arrowSpacing = 24.0;
@@ -3990,7 +4058,7 @@ export function createCityMotion(
 
         const mx = (prevX + curX) * 0.5;
         const mz = (prevZ + curZ) * 0.5;
-        const my = (prevY + curY) * 0.5 + 0.045;
+        const my = (prevY + curY) * 0.5;
         const overWater = isOverOpenRiver(mx, mz);
         if (!overWater) {
           lastVisibleMid = { x: mx, y: my, z: mz, angle: -angle };
@@ -4040,7 +4108,7 @@ export function createCityMotion(
     ) {
       arrows.push({
         x: lastVisibleMid.x,
-        y: lastVisibleMid.y + 0.01,
+        y: lastVisibleMid.y,
         z: lastVisibleMid.z,
         angle: lastVisibleMid.angle,
         scale: arrowScale * 1.05,
@@ -4068,6 +4136,8 @@ export function createCityMotion(
     const dz = to.z - from.z;
     const horizDist = Math.hypot(dx, dz);
     if (horizDist < 2.0) return;
+    const routeIdx = overlayRouteCounter++;
+    const arcOffsetY = (routeIdx % 20) * 0.032;
     const apexY = Math.min(26.0, Math.max(7.5, 5.5 + horizDist * 0.14));
     const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
     const yawAngle = -Math.atan2(dz, dx);
@@ -4079,6 +4149,7 @@ export function createCityMotion(
       dx,
       dz,
       apexY,
+      arcOffsetY,
       yaw: yawAngle,
       count: 3,
       speed: 0.13,
@@ -4092,16 +4163,16 @@ export function createCityMotion(
       const t1 = (s + (dashed ? 0.72 : 1.0)) / steps;
       const ax = from.x + dx * t0;
       const az = from.z + dz * t0;
-      const ay = 1.6 + 4 * apexY * t0 * (1 - t0);
+      const ay = 1.6 + arcOffsetY + 4 * apexY * t0 * (1 - t0);
       const bx = from.x + dx * t1;
       const bz = from.z + dz * t1;
-      const by = 1.6 + 4 * apexY * t1 * (1 - t1);
+      const by = 1.6 + arcOffsetY + 4 * apexY * t1 * (1 - t1);
       segs.push({ ax, ay, az, bx, by, bz, width, colorHex });
 
       if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {
         arrows.push({
           x: (ax + bx) * 0.5,
-          y: (ay + by) * 0.5 + 0.12,
+          y: (ay + by) * 0.5,
           z: (az + bz) * 0.5,
           angle: yawAngle,
           scale: arrowScale,
@@ -4170,7 +4241,8 @@ export function createCityMotion(
       arrowMesh.count = an;
       for (let i = 0; i < an; i++) {
         const a = arrows[i]!;
-        _pos.set(a.x, a.y, a.z);
+        const arrowY = a.y + 0.16 + (i % 24) * 0.018;
+        _pos.set(a.x, arrowY, a.z);
         _quat.setFromAxisAngle(_up, a.angle);
         _scale.set(a.scale, 1, a.scale);
         _mat4.compose(_pos, _quat, _scale);
@@ -4186,7 +4258,7 @@ export function createCityMotion(
     zoneRingMesh.count = rn;
     for (let i = 0; i < rn; i++) {
       const r = rings[i]!;
-      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17, r.z);
+      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17 + (i % 24) * 0.02, r.z);
       _quat.identity();
       _scale.set(r.scale, 1, r.scale);
       _mat4.compose(_pos, _quat, _scale);
@@ -4201,7 +4273,7 @@ export function createCityMotion(
     sourceDiscMesh.count = dn;
     for (let i = 0; i < dn; i++) {
       const d = sourceDiscs[i]!;
-      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.19, d.z);
+      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.20 + (i % 24) * 0.02, d.z);
       _quat.identity();
       _scale.set(d.scale, 1, d.scale);
       _mat4.compose(_pos, _quat, _scale);
@@ -4346,10 +4418,16 @@ export function createCityMotion(
   let lastSignalsEdgesDrawn = 0;
 
   function updateOverlay(state: ObservatoryState, viewOverride?: InfoView) {
+    const cartSelChanged = selectedCartId !== state.selectedCartId;
     selectedCartId = state.selectedCartId;
+    if (cartSelChanged && cachedFrame) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+    }
     if (!cachedGraph || !cachedFrame) return;
     lastSignalsEdgesTotal = cachedFrame.signalEdges.length;
     lastSignalsEdgesDrawn = 0;
+    overlayRouteCounter = 0;
 
     const view = viewOverride ?? state.view;
     if (conduitView !== view) {
@@ -4805,7 +4883,11 @@ export function createCityMotion(
       cartRingMesh.visible = false;
       convoyLanternMesh.visible = false;
     } else if (conduitView === "city") {
-      syncCartMeshes();
+      // Skip redundant GPU cart matrix re-uploads on every tiny orbit/zoom tick while paused unless visibility or zoom-lift meaningfully changed!
+      const zoomLiftNow = cartZoomScaleLift();
+      if (changed || Math.abs(zoomLiftNow - lastUploadedCartZoomLift) > 0.008) {
+        syncCartMeshes();
+      }
     }
   }
 
@@ -4822,7 +4904,6 @@ export function createCityMotion(
 
   function setLodAltitude(altitude: number) {
     const walkerCullAlt = 112;
-    const prevAlt = currentAltitude;
     const prevShowWalkers = currentAltitude < walkerCullAlt;
     currentAltitude = altitude;
     // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
@@ -4835,7 +4916,11 @@ export function createCityMotion(
       applyRoadAppearanceAndLodVisibility();
     }
     applyDynamicVisibility();
-    if ((altitude > 75 || prevAlt > 75) && Math.abs(altitude - prevAlt) > 2) {
+    const zoomLiftNow = cartZoomScaleLift();
+    if (
+      Math.abs(zoomLiftNow - lastUploadedShadowZoomLift) > 0.008 ||
+      showWalkers !== lastUploadedShadowWalkers
+    ) {
       syncContactShadows();
     }
     if (showWalkers && !prevShowWalkers) {
@@ -5058,7 +5143,8 @@ export function createCityMotion(
     beaconPinGeo.dispose();
     selfDiamondGeo.dispose();
     rectOutlineGeo.dispose();
-    vectorLineMat.dispose();
+    vectorSegMat.dispose();
+    vectorArrowMat.dispose();
     selectedHexMat.dispose();
     hoveredHexMat.dispose();
     cartRingMesh.geometry.dispose();

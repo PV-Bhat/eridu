@@ -87,7 +87,12 @@ import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type A
 import { CivilizationHub, type HubSection } from "./civilization-hub";
 import { BlueprintStudioModal } from "./blueprint-studio";
 import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon } from "./run-funnel";
-import { BottomTimelineDeck, resolveDeckContinuation } from "./timeline-deck";
+import {
+  BottomTimelineDeck,
+  resolveDeckContinuation,
+  SHOWCASE_CAMERA_BOOKMARKS,
+  type ShowcaseCameraPreset,
+} from "./timeline-deck";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
@@ -2850,9 +2855,31 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   const lvlParam = parseLevelPreviewParam(p.get("lvl") ?? p.get("level"));
   if (lvlParam != null) next.levelPreviewOverride = lvlParam;
   if (p.get("sound") === "1" || p.get("sound") === "true") next.soundFeedback = true;
-  if (p.get("cinema") === "1" || p.get("cinema") === "true") next.cinema = true;
+  if (p.get("cinema") === "1" || p.get("cinema") === "true" || p.get("hideHud") === "1" || p.get("photo") === "1") next.cinema = true;
   if (p.get("playing") === "0" || p.get("playing") === "false") next.playing = false;
   return next;
+}
+
+const WELCOME_STORAGE_KEY = "eridu_welcome_dismissed_v1";
+
+/** Suppress the first-visit orientation pill when dismissed, in gallery/QA mode, or in Photo Mode. */
+export function shouldSuppressWelcomePill(search: string): boolean {
+  const p = new URLSearchParams(search);
+  if (
+    p.has("gallery") ||
+    p.has("qa") ||
+    p.get("cinema") === "1" ||
+    p.get("cinema") === "true" ||
+    p.get("hideHud") === "1" ||
+    p.get("photo") === "1"
+  ) {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(WELCOME_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 /** Pure summary stats for the active Policy Density metric across all agents in a day frame. */
@@ -8343,6 +8370,7 @@ function BuildingInspectorCard({
   frame,
   levelPreviewOverride = null,
   onPreviewLevel,
+  onFocusBuilding,
   onJumpSeat,
   onInspectPolicy,
   onOpenSettlementInfo,
@@ -8353,6 +8381,7 @@ function BuildingInspectorCard({
   frame: ResearchDayFrame;
   levelPreviewOverride?: number | null;
   onPreviewLevel?: (lvl: number) => void;
+  onFocusBuilding?: (building: SelectedBuilding) => void;
   onJumpSeat: (seat: string) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
@@ -8432,12 +8461,32 @@ function BuildingInspectorCard({
       aria-label={`${building.displayName} Building Inspector`}
     >
       <header class="obs-card-head">
-        <div class="obs-head-title">
-          <i class="obs-swatch" style={`background:${swatch}`} />
-          <h3 title={building.displayName}>{building.displayName}</h3>
-          <span class={`obs-bldg-tier${building.countRepresented >= 100 ? " mega" : ""}`}>{tierBadge}</span>
+        <div class="obs-head-title" style="align-items:flex-start;">
+          <i class="obs-swatch" style={`background:${swatch};margin-top:4px;`} />
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
+            <h3 title={building.displayName} style="white-space:normal;line-height:1.2;">{building.displayName}</h3>
+            <span class={`obs-bldg-tier${building.countRepresented >= 100 ? " mega" : ""}`} style="align-self:flex-start;">{tierBadge}</span>
+          </div>
         </div>
-        <button type="button" class="obs-x" onClick={onClose} aria-label="Close building inspector">×</button>
+        <div class="obs-head-actions">
+          {onFocusBuilding && (
+            <button
+              type="button"
+              class="obs-focus-btn"
+              onClick={() => onFocusBuilding(building)}
+              title="Smoothly glide camera onto this building"
+              aria-label={`Focus camera on ${building.displayName}`}
+            >
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.45" />
+                <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+                <path d="M8 1.4v2M8 12.6v2M1.4 8h2M12.6 8h2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+              <span>Focus</span>
+            </button>
+          )}
+          <button type="button" class="obs-x" onClick={onClose} aria-label="Close building inspector">×</button>
+        </div>
       </header>
 
       <div class="obs-bldg-body">
@@ -9719,6 +9768,10 @@ export function PrototypeApp() {
   const brassToastTimerRef = useRef<number | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
+  const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
+  const [tourMenuOpen, setTourMenuOpen] = useState(false);
+  const [welcomeVisible, setWelcomeVisible] = useState<boolean>(() => !shouldSuppressWelcomePill(location.search));
+  const welcomeTourTimersRef = useRef<number[]>([]);
   const [cacheResetTick, setCacheResetTick] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
@@ -10417,12 +10470,14 @@ export function PrototypeApp() {
 
   const triggerZoom = useCallback((zoom: ZoomTier) => {
     setSkylineActive(false);
+    setActiveCameraPreset(null);
     patchState({ zoom });
     sceneRef.current?.setCameraPreset(zoom);
   }, [patchState]);
 
   const triggerSkylineCamera = useCallback(() => {
     setSkylineActive(true);
+    setActiveCameraPreset(null);
     const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (preset: string) => void }) | null;
     sc?.setCameraPreset?.("skyline");
   }, []);
@@ -10515,6 +10570,117 @@ export function PrototypeApp() {
   useEffect(() => () => {
     if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
   }, []);
+
+  const stopWelcomeTour = useCallback(() => {
+    for (const id of welcomeTourTimersRef.current) window.clearTimeout(id);
+    welcomeTourTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    const cancelIfTouring = (e: Event) => {
+      if (!welcomeTourTimersRef.current.length) return;
+      if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
+      if (e.type === "pointerdown") {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target && !target.closest("canvas")) return;
+      }
+      stopWelcomeTour();
+    };
+    window.addEventListener("pointerdown", cancelIfTouring, { passive: true });
+    window.addEventListener("wheel", cancelIfTouring, { passive: true });
+    window.addEventListener("keydown", cancelIfTouring);
+    return () => {
+      window.removeEventListener("pointerdown", cancelIfTouring);
+      window.removeEventListener("wheel", cancelIfTouring);
+      window.removeEventListener("keydown", cancelIfTouring);
+      stopWelcomeTour();
+    };
+  }, [stopWelcomeTour]);
+
+  const dismissWelcome = useCallback(() => {
+    setWelcomeVisible(false);
+    try {
+      window.localStorage.setItem(WELCOME_STORAGE_KEY, "1");
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
+  const triggerShowcaseCameraPreset = useCallback((preset: ShowcaseCameraPreset, quiet = false) => {
+    if (!quiet) stopWelcomeTour();
+    setSkylineActive(false);
+    setActiveCameraPreset(preset);
+    const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (p: string) => void }) | null;
+    sc?.setCameraPreset?.(preset);
+    if (!quiet) {
+      const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
+      if (meta) showBrassToast("Showcase Camera", meta.label, meta.subtitle, "#d9a24b");
+    }
+  }, [stopWelcomeTour, showBrassToast]);
+
+  const startWelcomeTour = useCallback(() => {
+    dismissWelcome();
+    stopWelcomeTour();
+    const stops: readonly ShowcaseCameraPreset[] = ["overview", "citadel", "harbor", "street", "suburbs"];
+    const stepMs = 4000;
+    stops.forEach((preset, idx) => {
+      const id = window.setTimeout(() => {
+        triggerShowcaseCameraPreset(preset, true);
+        const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
+        if (meta) {
+          showBrassToast(
+            `20s Guided Tour · ${idx + 1}/${stops.length}`,
+            meta.label,
+            meta.subtitle,
+            "#d9a24b",
+          );
+        }
+      }, idx * stepMs);
+      welcomeTourTimersRef.current.push(id);
+    });
+    const endId = window.setTimeout(() => {
+      welcomeTourTimersRef.current = [];
+    }, stops.length * stepMs);
+    welcomeTourTimersRef.current.push(endId);
+  }, [dismissWelcome, stopWelcomeTour, triggerShowcaseCameraPreset, showBrassToast]);
+
+  const focusSelectedBuilding = useCallback((b: SelectedBuilding) => {
+    stopWelcomeTour();
+    setSkylineActive(false);
+    setActiveCameraPreset(null);
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      focusBuilding?: (worldPos: [number, number, number], radius?: number) => void;
+    }) | null;
+    const bExt = b as SelectedBuilding & {
+      footprintHalfW?: number;
+      footprintHalfD?: number;
+    };
+    if (b.worldPos && sc?.focusBuilding) {
+      const radius = Math.max(
+        bExt.footprintHalfW ?? 0,
+        bExt.footprintHalfD ?? 0,
+        b.kind === "castle" ? 13 : b.kind === "harbor" ? 11 : b.kind === "skyscraper" ? 9 : 5,
+      );
+      sc.focusBuilding(b.worldPos, radius);
+    } else if (b.seat) {
+      sceneRef.current?.focusSeat(b.seat);
+    }
+  }, [stopWelcomeTour]);
+
+  const enterPhotoMode = useCallback(() => {
+    setCraftOpen(false);
+    setShareOpen(false);
+    setRailMenu("none");
+    setInfoOpen(false);
+    setHelpOpen(false);
+    patchState({ cinema: true });
+  }, [patchState]);
+
+  // Keep 3D scene's optional hideHud flag synced cleanly with Photo Mode (`state.cinema`)
+  useEffect(() => {
+    const sc = sceneRef.current as (MountedObservatoryScene & { setHideHud?: (hidden: boolean) => void }) | null;
+    sc?.setHideHud?.(state.cinema);
+  }, [state.cinema]);
 
   // Celebratory Peak-End toast + chime when scrubbing/playing across city tier level-ups on maxed showcase cities!
   useEffect(() => {
@@ -11343,7 +11509,7 @@ export function PrototypeApp() {
       {error && !loadError && <div class="obs-error" role="alert">{error}</div>}
       {loading && !frame && !error && !loadError && <div class="obs-loading">Loading ERiDU v11 observatory…</div>}
 
-      {/* Clean HUD / Creator Mode: Crisp Dark-Obsidian Show HUD (H) + Capture PNG Pill (excluded from canvas-only captureSnapshotPng!) */}
+      {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (excluded from canvas-only captureSnapshotPng!) */}
       {state.cinema && (
         <div class="obs-cinema-bar" style="position:fixed;right:16px;bottom:14px;z-index:15;display:inline-flex;gap:8px;align-items:center;">
           <button
@@ -11361,11 +11527,11 @@ export function PrototypeApp() {
             class={`obs-cinema-exit subtle-pill${cinemaToastFaded ? " faded" : ""}`}
             style="position:static;"
             onClick={() => patchState({ cinema: false })}
-            title="Restore HUD (H or Tab)"
-            aria-label="Show HUD (H)"
+            title="Restore UI (H, Tab, or Escape)"
+            aria-label="Photo Mode — Press H to restore UI"
           >
             <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="" class="obs-cinema-ico" />
-            <span><b>Show HUD</b> (H)</span>
+            <span><b>Photo Mode</b> · Press H to restore UI</span>
           </button>
         </div>
       )}
@@ -11930,6 +12096,19 @@ export function PrototypeApp() {
                 </button>
                 <button
                   type="button"
+                  class="obs-oe-btn obs-oe-photo"
+                  onClick={enterPhotoMode}
+                  title="Photo Mode — hide all UI chrome for unobstructed 3D showcase (H)"
+                  aria-label="Enter Photo Mode (H)"
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <path d="M2.2 5.2h2.2l1-1.6h5.2l1 1.6h2.2a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H2.2A1.2 1.2 0 0 1 1 12.2V6.4a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+                    <circle cx="8" cy="9.2" r="2.3" fill="none" stroke="currentColor" stroke-width="1.35" />
+                  </svg>
+                  <span class="obs-oe-photo-lbl">Photo</span>
+                </button>
+                <button
+                  type="button"
                   class={`obs-oe-btn primary${shareOpen ? " is-active" : ""}`}
                   onClick={() => { setShareOpen((v) => !v); setCraftOpen(false); setRailMenu("none"); setInfoOpen(false); }}
                   aria-expanded={shareOpen}
@@ -12220,6 +12399,7 @@ export function PrototypeApp() {
               frame={frame}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
+              onFocusBuilding={focusSelectedBuilding}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
               onOpenSettlementInfo={() => setInfoOpen(true)}
@@ -12247,10 +12427,29 @@ export function PrototypeApp() {
             />
           ) : null)}
 
+          {/* Non-Blocking First-Visit Orientation Pill (bottom-left above timeline; suppressed in gallery/QA/Photo mode, Tour menu & after dismissal) */}
+          {welcomeVisible && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (
+            <div class="obs-welcome-pill" role="region" aria-label="First-visit orientation">
+              <span class="obs-welcome-dot" aria-hidden="true" />
+              <p class="obs-welcome-copy">
+                <b>AI agents build &amp; automate this city</b>
+                <span> · Click any building · Scrub Day 1→100 · Press <kbd>H</kbd> for Photo Mode</span>
+              </p>
+              <div class="obs-welcome-actions">
+                <button type="button" class="obs-welcome-btn primary" onClick={startWelcomeTour}>
+                  Start 20s Tour
+                </button>
+                <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
+                  Got it
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (
             <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> clean HUD</span>
+              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> Photo Mode</span>
               <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
             </div>
           )}
@@ -12342,6 +12541,9 @@ export function PrototypeApp() {
                 tourCount={tourStops.length}
                 tourIndex={tourIdx}
                 onStepTour={stepTour}
+                onSelectCameraPreset={triggerShowcaseCameraPreset}
+                activeCameraPreset={activeCameraPreset}
+                onTourMenuOpenChange={setTourMenuOpen}
                 showReplay={showEndOfRun}
                 onReplay={replayFromStart}
                 continuation={continuation}

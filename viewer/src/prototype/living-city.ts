@@ -817,7 +817,7 @@ const MAX_MOTES = 160;
 const MAX_LANTERNS = 1600;
 const MAX_PENNANT_SITES = 24;
 const PENNANTS_PER_SITE = 5;
-const MAX_BIRDS = 36;
+const MAX_BIRDS = 54;
 
 const FESTIVAL_PALETTE = [0xc8553d, 0xf2b134, 0x2f5d8a, 0xf4ede0, 0x7a9e3d, 0xb83b5e];
 
@@ -934,7 +934,7 @@ export function createLivingCity(): LivingCity {
   birdGeo.setAttribute("aBird", birdParams);
   birdGeo.setAttribute("aTint", birdTint);
   birdGeo.instanceCount = 0;
-  const birdFadeFar = { value: 520 };
+  const birdFadeFar = { value: 580 };
   const birdLight = { value: 1 };
   const birdUniforms = UniformsUtils.merge([UniformsLib.fog]);
   birdUniforms.uTime = timeUniform;
@@ -1362,17 +1362,30 @@ export function createLivingCity(): LivingCity {
       pennantTint.needsUpdate = true;
     }
 
-    // --- Bird flocks: swallows over the Castle & river bend, gulls over the harbor
+    // --- Bird flocks: swallows over the Castle & river bend, gulls over the harbor,
+    //     plus gentle high-altitude ambient swallows circling slowly over the sunlit river bend & harbor!
     {
       const castle = graph.nodes[0] ?? { x: 0, z: 0 };
       const bridge = graph.bridges[0];
       const bendZ = bridge ? bridge.z : 30;
       const bendX = bridge ? bridge.x : riverCenterX(bendZ);
       const harbor = graph.harborPos ?? { x: riverCenterX(-120), z: -120 };
-      const flocks = [
-        { x: castle.x, y: 36, z: castle.z, r: 26, count: 13, gull: false },
-        { x: bendX, y: 27, z: bendZ, r: 34, count: 12, gull: false },
-        { x: harbor.x, y: 21, z: harbor.z, r: 19, count: 9, gull: true },
+      const flocks: ReadonlyArray<{
+        x: number;
+        y: number;
+        z: number;
+        r: number;
+        count: number;
+        gull: boolean;
+        highThermal?: boolean;
+        dir: 1 | -1;
+      }> = [
+        { x: castle.x, y: 36, z: castle.z, r: 26, count: 13, gull: false, dir: 1 },
+        { x: bendX, y: 27, z: bendZ, r: 34, count: 12, gull: false, dir: -1 },
+        { x: harbor.x, y: 21, z: harbor.z, r: 19, count: 9, gull: true, dir: 1 },
+        // High-altitude sunlit thermal swallows wheeling slowly over the wide river bend & harbor approach
+        { x: bendX + 16, y: 54, z: bendZ - 24, r: 58, count: 10, gull: false, highThermal: true, dir: 1 },
+        { x: harbor.x - 14, y: 48, z: harbor.z + 26, r: 48, count: 8, gull: false, highThermal: true, dir: -1 },
       ];
       const fl = birdFlock.array as Float32Array;
       const bp = birdParams.array as Float32Array;
@@ -1380,18 +1393,21 @@ export function createLivingCity(): LivingCity {
       let b = 0;
       for (let f = 0; f < flocks.length; f++) {
         const fk = flocks[f]!;
-        const dir = f === 1 ? -1 : 1;
+        const dir = fk.dir;
         for (let j = 0; j < fk.count && b < MAX_BIRDS; j++, b++) {
           const seed = hash01(f * 19.3 + j * 2.17);
-          fl[b * 4] = fk.x + (hash01(j * 3.7 + f) - 0.5) * 8;
-          fl[b * 4 + 1] = fk.y + (hash01(j * 5.1 + f * 2) - 0.5) * 9;
-          fl[b * 4 + 2] = fk.z + (hash01(j * 6.3 + f * 3) - 0.5) * 8;
-          fl[b * 4 + 3] = fk.r * (0.6 + hash01(j * 8.9 + f) * 0.6);
+          const spreadXZ = fk.highThermal ? 14 : 8;
+          const spreadY = fk.highThermal ? 11 : 9;
+          fl[b * 4] = fk.x + (hash01(j * 3.7 + f) - 0.5) * spreadXZ;
+          fl[b * 4 + 1] = fk.y + (hash01(j * 5.1 + f * 2) - 0.5) * spreadY;
+          fl[b * 4 + 2] = fk.z + (hash01(j * 6.3 + f * 3) - 0.5) * spreadXZ;
+          fl[b * 4 + 3] = fk.r * (fk.highThermal ? 0.72 + hash01(j * 8.9 + f) * 0.48 : 0.6 + hash01(j * 8.9 + f) * 0.6);
           bp[b * 4] = seed;
-          bp[b * 4 + 1] = dir * (fk.gull ? 0.16 : 0.24) * (0.8 + hash01(j * 1.9 + f) * 0.45);
-          bp[b * 4 + 2] = fk.gull ? 6.2 + seed * 1.5 : 9.5 + seed * 3.5;
-          bp[b * 4 + 3] = fk.gull ? 1.25 + seed * 0.3 : 0.85 + seed * 0.3;
-          _col.setHex(fk.gull ? 0xf2efe6 : 0x2d2a30);
+          const baseOmega = fk.highThermal ? 0.105 : fk.gull ? 0.16 : 0.24;
+          bp[b * 4 + 1] = dir * baseOmega * (0.8 + hash01(j * 1.9 + f) * 0.45);
+          bp[b * 4 + 2] = fk.highThermal ? 7.8 + seed * 2.4 : fk.gull ? 6.2 + seed * 1.5 : 9.5 + seed * 3.5;
+          bp[b * 4 + 3] = fk.highThermal ? 0.72 + seed * 0.24 : fk.gull ? 1.25 + seed * 0.3 : 0.85 + seed * 0.3;
+          _col.setHex(fk.gull ? 0xf2efe6 : fk.highThermal ? 0x393640 : 0x2d2a30);
           bt[b * 3] = _col.r;
           bt[b * 3 + 1] = _col.g;
           bt[b * 3 + 2] = _col.b;
@@ -1519,7 +1535,7 @@ export function createLivingCity(): LivingCity {
       l.fadeNear.value = l.baseFadeNear * next;
       l.fadeFar.value = l.baseFadeFar * next;
     }
-    birdFadeFar.value = 520 * next;
+    birdFadeFar.value = 580 * next;
     pennantFadeFar.value = 200 * next;
     if (cachedAnchors.length > 0) selectSmokeEmitters();
     syncVisibility();

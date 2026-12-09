@@ -2179,7 +2179,7 @@
     justify-content: flex-end;
   }
 }
-@media (max-height: 700px) {
+@media (max-height: 740px) {
   .rf-head {
     padding: 9px 18px 8px 22px;
   }
@@ -2193,6 +2193,15 @@
   .rf-classic-ico {
     width: 34px;
     height: 34px;
+  }
+  .rf-classic-copy h3 {
+    font-size: 14px;
+  }
+  .rf-classic-copy p {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .rf-step {
     padding: 6px 18px 6px 22px;

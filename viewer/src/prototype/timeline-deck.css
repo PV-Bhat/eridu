@@ -2094,17 +2094,59 @@
 }
 .etd-plot-frontier-tag {
   position: absolute;
-  top: 4px;
+  bottom: 5px;
   left: 6px;
-  padding: 2px 6px;
+  z-index: 4;
+  padding: 2px 7px;
   border-radius: 6px;
-  background: rgba(24, 16, 12, 0.84);
-  border: 1px solid rgba(243, 156, 107, 0.45);
-  color: #f7c7a8;
+  background: rgba(18, 13, 10, 0.92);
+  border: 1px solid rgba(243, 156, 107, 0.56);
+  box-shadow: 0 2px 8px rgba(6, 3, 1, 0.65);
+  color: #ffd8c2;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.08em;
   white-space: nowrap;
+}
+.etd-svg-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--etd-line-hi);
+  background: var(--etd-panel);
+  color: var(--etd-ink);
+  font-size: 10.5px;
+  font-weight: 760;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.etd-svg-export-btn:hover {
+  background: var(--etd-panel-hi);
+  border-color: var(--etd-gold);
+  color: var(--etd-ink-strong);
+}
+.etd-svg-export-btn.is-done {
+  border-color: rgba(226, 180, 102, 0.72);
+  background: rgba(226, 180, 102, 0.2);
+  color: var(--etd-gold);
+}
+.etd-gate-switch-pill.is-trigger {
+  border-color: rgba(226, 180, 102, 0.55);
+  background: linear-gradient(135deg, rgba(226, 180, 102, 0.2), rgba(212, 92, 50, 0.16));
+  color: var(--etd-ink-strong);
+  cursor: pointer;
+}
+.etd-gate-switch-pill.is-trigger:hover:not(:disabled) {
+  border-color: var(--etd-gold);
+  filter: brightness(1.08);
+}
+.etd-gate-switch-pill.is-trigger.is-busy .etd-gate-dot {
+  animation: etd-live-pulse 1.4s ease-in-out infinite;
 }
 .etd-rb-pace-tag {
   flex: none;

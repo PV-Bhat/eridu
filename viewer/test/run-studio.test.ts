@@ -2,14 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   buildAgentLaunchBrief,
   buildExperimentCliCommand,
+  buildForkExperimentConfig,
   defaultExperimentConfig,
   estimateExperimentCost,
+  fetchLiveRunTail,
   fetchRunnerCapabilities,
+  incrementSeedValue,
   quoteShellArg,
   SANDBOX_RUN_ID_RE,
   sanitizeRunSlug,
+  startAfterlifeJob,
   startSandboxJob,
   STATIC_FALLBACK_CAPABILITIES,
+  STUDIO_PRESETS,
   suggestRunSlug,
   validateRunId,
   type ExperimentConfig,
@@ -233,5 +238,114 @@ describe("run-studio runner API client helpers", () => {
     if (!res.ok) {
       expect(res.error).toBe("Run ID already exists.");
     }
+  });
+
+  it("fetches /api/live-tail cleanly on localhost 200 and returns null on static 404", async () => {
+    const mock200 = (async () =>
+      new Response(
+        JSON.stringify({
+          run: "astra-castle-n20-02",
+          source: "astra-castle-n20-02.log",
+          lines: ["Day 74 score=751200"],
+          heartbeat: { day: 74, seats: 20, freeRamGb: 18.4 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+    const tail = await fetchLiveRunTail("astra-castle-n20-02", mock200);
+    expect(tail).not.toBeNull();
+    expect(tail?.lines).toEqual(["Day 74 score=751200"]);
+    expect(tail?.heartbeat?.day).toBe(74);
+
+    const mock404 = (async () => new Response("Not Found", { status: 404 })) as unknown as typeof fetch;
+    expect(await fetchLiveRunTail("astra-castle-n20-02", mock404)).toBeNull();
+  });
+
+  it("handles startAfterlifeJob 201 success and 409 error cleanly", async () => {
+    const mock201 = (async () =>
+      new Response(
+        JSON.stringify({
+          job: {
+            id: "aft-1",
+            runId: "fable-castle-n10-01",
+            mode: "afterlife",
+            days: 400,
+            committedDays: 100,
+            status: "running",
+            startedAt: "2026-12-10T00:00:00Z",
+            updatedAt: "2026-12-10T00:00:01Z",
+            logs: [],
+          },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+    const okRes = await startAfterlifeJob("fable-castle-n10-01", 400, mock201);
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.job.mode).toBe("afterlife");
+      expect(okRes.job.days).toBe(400);
+    }
+
+    const mock409 = (async () =>
+      new Response(JSON.stringify({ error: "Afterlife already exists." }), { status: 409 })) as unknown as typeof fetch;
+    const errRes = await startAfterlifeJob("fable-castle-n10-01", 400, mock409);
+    expect(errRes.ok).toBe(false);
+    if (!errRes.ok) expect(errRes.error).toBe("Afterlife already exists.");
+  });
+});
+
+describe("run-studio Cycle 6 fork-active-city & preset polish (C6-AP-1)", () => {
+  it("contains zero raw markdown backticks in STUDIO_PRESETS copy", () => {
+    for (const preset of STUDIO_PRESETS) {
+      expect(preset.summary).not.toContain("`");
+      expect(preset.title).not.toContain("`");
+    }
+  });
+
+  it("increments numeric and zero-padded seeds cleanly", () => {
+    expect(incrementSeedValue("01")).toBe("02");
+    expect(incrementSeedValue("09")).toBe("10");
+    expect(incrementSeedValue("42")).toBe("43");
+    expect(incrementSeedValue("seed-3")).toBe("seed-4");
+    expect(incrementSeedValue(undefined)).toBe("02");
+  });
+
+  it("builds a forked LLM experiment config preserving model, N, days, and incremented seed", () => {
+    const forked = buildForkExperimentConfig(
+      {
+        runName: "astra-castle-n20-02",
+        displayTitle: "GPT-6.2 Astra",
+        modelId: "gpt-6.2-astra@high",
+        seats: 20,
+        days: 100,
+        seed: "02",
+        rulesPreset: "castle",
+      },
+      ["astra-castle-n20-02"],
+    );
+    expect(forked.mode).toBe("llm_classic");
+    expect(forked.model).toBe("gpt-6.2-astra");
+    expect(forked.effort).toBe("high");
+    expect(forked.seats).toBe(20);
+    expect(forked.days).toBe(100);
+    expect(forked.seed).toBe("03");
+    expect(forked.baselineRunName).toBe("astra-castle-n20-02");
+    expect(forked.runId).not.toBe("astra-castle-n20-02");
+  });
+
+  it("builds a valid sandbox-<slug> fork when the active city is a sandbox", () => {
+    const forked = buildForkExperimentConfig(
+      {
+        runName: "sandbox-builder-n3-s42",
+        seats: 3,
+        days: 20,
+        seed: "42",
+        isSandbox: true,
+      },
+      ["sandbox-builder-n3-s42"],
+    );
+    expect(forked.mode).toBe("sandbox_bot");
+    expect(forked.bot).toBe("builder");
+    expect(forked.seed).toBe("43");
+    expect(SANDBOX_RUN_ID_RE.test(forked.runId)).toBe(true);
   });
 });

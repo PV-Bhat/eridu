@@ -95,11 +95,14 @@ import {
   STATIC_FALLBACK_CAPABILITIES,
   fetchRunnerCapabilities,
   fetchRunnerJobs,
+  startAfterlifeJob,
   stopRunnerJob,
+  type ActiveCityForkTemplate,
   type LiveCatalogRunSummary,
   type RunnerCapabilities,
   type RunnerJobInfo,
 } from "./run-studio";
+import { AgentWakeTracePanel } from "./wake-trace";
 import {
   BottomTimelineDeck,
   formatGapRatio,
@@ -132,7 +135,7 @@ const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: st
 export type SignalFilterMode = ObservatoryState["signalFilter"];
 export type TradeProducerGood = ObservatoryState["tradeProducerGood"];
 export type SocialFeedFilter = "all" | "posts" | "chat" | "today";
-export type CharacterCardTab = "talk" | "board" | "actions" | "policies" | "signals";
+export type CharacterCardTab = "talk" | "board" | "actions" | "policies" | "signals" | "trace";
 export type ObservatoryModalTab = "overview" | "trends" | "matrix";
 
 const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] = [
@@ -8934,6 +8937,7 @@ const CHARACTER_TABS: readonly { id: CharacterCardTab; label: string }[] = [
   { id: "actions", label: "Actions" },
   { id: "policies", label: "Policies" },
   { id: "signals", label: "Signals & Assets" },
+  { id: "trace", label: "Trace" },
 ];
 
 /** MMORPG-Style Agent Character Card (opens on clicking any Agent District, 3D Pawn, Speech Bubble, or Roster Row). */
@@ -8950,6 +8954,9 @@ function AgentInspectorDrawer({
   onJumpSeat,
   onFocus,
   onOpenPlayerCard,
+  runBase,
+  privateMode = false,
+  onJumpDay,
   onClose,
 }: {
   agent: AgentDistrictData;
@@ -8964,6 +8971,9 @@ function AgentInspectorDrawer({
   onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
   onFocus: () => void;
   onOpenPlayerCard?: (openChats?: boolean) => void;
+  runBase?: string;
+  privateMode?: boolean;
+  onJumpDay?: (day: number) => void;
   onClose: () => void;
 }) {
   const [cardTab, setCardTab] = useState<CharacterCardTab>(initialTab);
@@ -9167,9 +9177,11 @@ function AgentInspectorDrawer({
                 ? agent.policies.length
                 : t.id === "signals"
                   ? agent.signals.length
-                  : boardPost?.text
-                    ? 1
-                    : 0;
+                  : t.id === "trace"
+                    ? 0
+                    : boardPost?.text
+                      ? 1
+                      : 0;
           return (
             <button
               type="button"
@@ -9610,6 +9622,20 @@ function AgentInspectorDrawer({
           </section>
         </div>
       )}
+
+      {/* TAB 6: TRACE (UK AISI Inspect-View Per-Agent Wake & Policy Forensics — C6-LR-1) */}
+      {cardTab === "trace" && (
+        <section class="obs-rpg-body trace-tab" aria-label="Agent Wake Forensics Trace">
+          <AgentWakeTracePanel
+            seat={agent.seat}
+            day={frame.day}
+            runBase={runBase}
+            totalDays={frame.totalDays}
+            privateMode={privateMode}
+            onJumpDay={onJumpDay}
+          />
+        </section>
+      )}
     </div>
   );
 }
@@ -9959,6 +9985,7 @@ export function PrototypeApp() {
     live: boolean;
   } | null>(null);
   const pendingAutoWatchRunIdRef = useRef<string | null>(null);
+  const pendingAfterlifeRunRef = useRef<string | null>(null);
   const followingLiveRef = useRef(followingLive);
   followingLiveRef.current = followingLive;
   const [shareOpen, setShareOpen] = useState(false);
@@ -11354,12 +11381,43 @@ export function PrototypeApp() {
     return null;
   }, [runs, state.sourceId, frame, timeline]);
 
-  // ── Cycle 5 Coupled Live Simulation Studio, Runner Bridge & Incremental Live Streaming ──
+  // ── Cycle 5/6 Coupled Live Simulation Studio, Runner Bridge & Incremental Live Streaming ──
   const existingRunNames = useMemo(() => runs.map((r) => r.name), [runs]);
   const studioInitialConfig = useMemo(
     () => (activeRunEnriched ? { baselineRunName: activeRunEnriched.name } : undefined),
     [activeRunEnriched?.name],
   );
+  const activeCityTemplate = useMemo<ActiveCityForkTemplate | null>(() => {
+    if (!activeRunEnriched || activeRunEnriched.kind === "synthetic") return null;
+    const rawName = activeRunEnriched.name;
+    const rawModel = activeRunEnriched.rawModel ?? activeRunEnriched.modelId;
+    const isSandbox = /^sandbox-/i.test(rawName) || /^mock:/i.test(rawModel ?? "");
+    const isCoopPrompt = !isSandbox && /coop|contrib|prompt/i.test(`${rawName} ${activeRunEnriched.scenario ?? ""}`);
+    const daysCandidate = Math.max(5, Math.min(100, activeRunEnriched.days || frame?.totalDays || 100));
+    return {
+      runName: rawName,
+      displayTitle: activeRunEnriched.displayTitle || activeRunEnriched.modelName || rawName,
+      modelId: rawModel,
+      seats: activeRunEnriched.agents ?? frame?.agentCount ?? 10,
+      days: daysCandidate,
+      seed: activeRunEnriched.seed != null ? String(activeRunEnriched.seed) : undefined,
+      isSandbox,
+      isCoopPrompt,
+    };
+  }, [
+    activeRunEnriched?.kind,
+    activeRunEnriched?.name,
+    activeRunEnriched?.displayTitle,
+    activeRunEnriched?.modelName,
+    activeRunEnriched?.rawModel,
+    activeRunEnriched?.modelId,
+    activeRunEnriched?.agents,
+    activeRunEnriched?.days,
+    activeRunEnriched?.seed,
+    activeRunEnriched?.scenario,
+    frame?.agentCount,
+    frame?.totalDays,
+  ]);
 
   const liveCatalogRuns = useMemo<LiveCatalogRunSummary[]>(() => {
     const out: LiveCatalogRunSummary[] = [];
@@ -11530,6 +11588,78 @@ export function PrototypeApp() {
     }
   }, []);
 
+  const handleOpenFinalRun = useCallback(
+    (runId: string, openAct2 = false) => {
+      const cleanId = runId.trim();
+      if (!cleanId) return;
+      clearAfterlifeCache(cleanId);
+      const exportId = cleanId.includes("/") ? cleanId.replace(/\/live\/?$/i, "/export") : `runs/${cleanId}/export`;
+      setRunStudioOpen(false);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setBlueprintStudioOpen(false);
+      setHubSection(null);
+      setCorpusNotice(null);
+      setFollowingLive(false);
+      setLiveOverride(null);
+      setFocusMessageId(null);
+
+      void refreshRunsCatalog()
+        .then((fresh) => {
+          setRuns(fresh);
+          setCatalogError(null);
+          const matched = fresh.find(
+            (r) => r.id.toLowerCase() === exportId.toLowerCase() || r.name.toLowerCase() === cleanId.toLowerCase(),
+          );
+          const targetDay = matched ? Math.max(1, matched.days) : Math.max(1, frameRef.current?.totalDays ?? 100);
+          patchState({
+            sourceId: matched?.id ?? exportId,
+            day: targetDay,
+            playing: false,
+            selectedSeat: null,
+            selectedPolicyId: null,
+            selectedCartId: null,
+            selectedBuilding: null,
+          });
+          setAfterlifeRetryNonce((n) => n + 1);
+          if (openAct2) {
+            void loadRunAfterlifeResult(matched?.name ?? cleanId).then((res) => {
+              if (res.status === "ok" && res.series && res.series.lastDay > targetDay) {
+                setAfterlifeDay(res.series.lastDay);
+              }
+            });
+          } else {
+            setAfterlifeDay(null);
+          }
+        })
+        .catch(() => {
+          patchState({ sourceId: exportId, playing: false });
+          setAfterlifeRetryNonce((n) => n + 1);
+        });
+    },
+    [patchState],
+  );
+
+  const handleTriggerAfterlife = useCallback(async () => {
+    const runName = activeRunEnriched?.name;
+    if (!runName || !runnerCaps.localRunner) return;
+    const res = await startAfterlifeJob(runName, 400);
+    if (!res.ok) {
+      showBrassToast("0-LLM Act II Unavailable", runName, res.error, "#f87171");
+      return;
+    }
+    setRunnerJobs((prev) => [res.job, ...prev.filter((j) => j.id !== res.job.id)]);
+    pendingAfterlifeRunRef.current = runName;
+    showBrassToast(
+      "0-LLM Act II Started",
+      runName,
+      "Simulating autonomous policy continuation to Day 400 with 0 API calls",
+      "#34d399",
+    );
+    handleRefreshCatalog();
+  }, [activeRunEnriched?.name, runnerCaps.localRunner, showBrassToast, handleRefreshCatalog]);
+
   const handleToggleFollowLive = useCallback(() => {
     setFollowingLive((prev) => {
       const next = !prev;
@@ -11547,7 +11677,8 @@ export function PrototypeApp() {
     liveCatalogRuns.length > 0 ||
     runStudioOpen ||
     archiveOpen ||
-    pendingAutoWatchRunIdRef.current !== null;
+    pendingAutoWatchRunIdRef.current !== null ||
+    pendingAfterlifeRunRef.current !== null;
 
   useEffect(() => {
     if (!shouldPollCatalog) return;
@@ -11582,6 +11713,26 @@ export function PrototypeApp() {
             pendingAutoWatchRunIdRef.current = null;
           }
         }
+
+        const pendingAfterlife = pendingAfterlifeRunRef.current;
+        if (pendingAfterlife) {
+          const aftJob = latestJobs?.find(
+            (j) => j.mode === "afterlife" && j.runId.toLowerCase() === pendingAfterlife.toLowerCase(),
+          );
+          if (aftJob?.status === "complete") {
+            pendingAfterlifeRunRef.current = null;
+            clearAfterlifeCache(pendingAfterlife);
+            setAfterlifeRetryNonce((n) => n + 1);
+            showBrassToast(
+              "Act II Ready (0 LLM Calls)",
+              pendingAfterlife,
+              "Autonomous machine continuation to Day 400 is now unlocked",
+              "#dfad56",
+            );
+          } else if (aftJob && (aftJob.status === "failed" || aftJob.status === "stopped")) {
+            pendingAfterlifeRunRef.current = null;
+          }
+        }
       } catch {
         // Never disrupt the mounted 3D scene on transient poll failure
       }
@@ -11593,7 +11744,7 @@ export function PrototypeApp() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [shouldPollCatalog, runnerCaps.localRunner, handleWatchLiveRun]);
+  }, [shouldPollCatalog, runnerCaps.localRunner, handleWatchLiveRun, showBrassToast]);
 
   // Active live-run incremental horizon poller (4s) — refreshes manifest + summary without clearing cached past days
   useEffect(() => {
@@ -11612,6 +11763,32 @@ export function PrototypeApp() {
       try {
         const refreshed = await refreshLiveRunState(sourceId);
         if (!alive || !refreshed || stateRef.current.sourceId !== sourceId) return;
+
+        // C6-LR-3: Seamless live -> export auto-promotion & instant Act II awakening!
+        if (refreshed.promotedExportId && refreshed.promotedExportId !== sourceId) {
+          const runNameMatch = /^runs\/([^/]+)\//i.exec(refreshed.promotedExportId);
+          const promotedName = runNameMatch?.[1] ?? activeRunEnriched?.name ?? "";
+          if (promotedName) clearAfterlifeCache(promotedName);
+          setFollowingLive(false);
+          setLiveOverride(null);
+          handleRefreshCatalog();
+          patchState({
+            sourceId: refreshed.promotedExportId,
+            day: Math.max(1, refreshed.committedDays),
+            playing: false,
+          });
+          if (refreshed.afterlifeReady) {
+            setAfterlifeRetryNonce((n) => n + 1);
+            showBrassToast(
+              "Simulation Complete · Act II Ready",
+              promotedName || "Finalized City",
+              "Promoted to final export — Day 400 autonomous machine Act II unlocked",
+              "#dfad56",
+            );
+          }
+          return;
+        }
+
         setLiveOverride({
           sourceId,
           committedDays: refreshed.committedDays,
@@ -11645,7 +11822,7 @@ export function PrototypeApp() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeLiveStatus.isLiveRun, state.sourceId, patchState, handleRefreshCatalog]);
+  }, [activeLiveStatus.isLiveRun, state.sourceId, patchState, handleRefreshCatalog, showBrassToast, activeRunEnriched?.name]);
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
@@ -13526,6 +13703,13 @@ export function PrototypeApp() {
                 setHubOpenChats(Boolean(openChats));
                 setHubSection("citizens");
               }}
+              runBase={state.sourceId}
+              privateMode={runnerCaps.privateMode}
+              onJumpDay={(d) => {
+                setFollowingLive(false);
+                setAfterlifeDay(null);
+                patchState({ day: d, playing: false });
+              }}
               onClose={() => { setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
             />
           ) : null)}
@@ -13712,6 +13896,27 @@ export function PrototypeApp() {
                 targetDays={activeLiveStatus.targetDays}
                 followingLive={followingLive}
                 onToggleFollowLive={handleToggleFollowLive}
+                canTriggerAfterlife={Boolean(
+                  runnerCaps.localRunner &&
+                  runnerCaps.pythonAvailable &&
+                  activeRunEnriched &&
+                  activeRunEnriched.kind === "real" &&
+                  !activeRunEnriched.isCommunityCity &&
+                  !activeLiveStatus.isLiveRun &&
+                  /^runs\/[^/]+\/export\/?$/i.test(state.sourceId) &&
+                  !activeRunEnriched.afterlifeLastDay &&
+                  !validAfterlifeSeries,
+                )}
+                afterlifeTriggerRunning={Boolean(
+                  activeRunEnriched &&
+                  runnerJobs.some(
+                    (j) =>
+                      j.mode === "afterlife" &&
+                      j.runId.toLowerCase() === activeRunEnriched.name.toLowerCase() &&
+                      (j.status === "starting" || j.status === "running" || j.status === "exporting"),
+                  ),
+                )}
+                onTriggerAfterlife={handleTriggerAfterlife}
                 showReplay={showEndOfRun}
                 onReplay={replayFromStart}
                 continuation={continuation}
@@ -13779,28 +13984,31 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Cycle 5: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N) */}
+          {/* Cycle 5/6: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N) */}
           <NewRunStudio
             open={runStudioOpen}
             theme={theme}
             capabilities={runnerCaps}
             existingRunNames={existingRunNames}
             initialConfig={studioInitialConfig}
+            activeCityTemplate={activeCityTemplate}
             onClose={() => setRunStudioOpen(false)}
             onJobStarted={handleJobStarted}
             onWatchRun={handleWatchLiveRun}
             onRefreshCatalog={handleRefreshCatalog}
           />
 
-          {/* Cycle 5: Trigger-and-Detach Live Activity Pill & Log-Tail Drawer (0px when idle; collapsed pill suppressed while Economic Production is open!) */}
+          {/* Cycle 5/6: Trigger-and-Detach Live Activity Pill & Log-Tail Drawer (0px when idle; collapsed pill suppressed while Economic Production is open!) */}
           {!runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
             <LiveActivityDock
               jobs={runnerJobs}
               liveRuns={liveCatalogRuns}
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               theme={theme}
-              suppressCollapsedPill={productionOpen}
+              localRunnerAvailable={runnerCaps.localRunner}
+              suppressCollapsedPill={productionOpen || Boolean(state.selectedSeat) || Boolean(state.selectedBuilding) || Boolean(state.selectedCartId)}
               onWatchRun={handleWatchLiveRun}
+              onOpenFinalRun={handleOpenFinalRun}
               onStopJob={handleStopJob}
               onRefreshCatalog={handleRefreshCatalog}
               onOpenNewRun={openNewRunStudio}

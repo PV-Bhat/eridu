@@ -2210,134 +2210,283 @@ function buildWoodlotL3(): AssetBundle {
 // 2. SETTLEMENT CORE (8 Assets: Castle, Harbor, 6 Civic Monuments)
 // ================================================================================
 
+/**
+ * Early-Era Sunlit Sovereign Settlement Castle (`castle` / `ERIDU CITADEL · L1`, `14.0 × 14.0 × 11.6`, `animated: swayY`):
+ * Authentic Mesopotamian-Mediterranean ancestor of `castleL3..L10`:
+ *   - Warm dressed sandstone (`0xd8c39d`) curtain bastions & corner towers with carved `PALETTE.stoneLight` quoins,
+ *     rhythmic Sumerian buttresses, inlaid Babylonian royal-lapis cornice friezes & burnished-brass cresting.
+ *   - Carved travertine Roman-arched South Gatehouse & bronze-studded twin gates.
+ *   - Two-story sunlit Sovereign Keep with 360° travertine-framed dark mullioned windows, royal-lapis frieze,
+ *     terracotta hipped roof (`roof`), ribbed terracotta corner spires, and fluttering animated standard (`swayY`).
+ *   - Living courtyard with paired travertine olive-and-cypress garden planters, timber stables & supply yard.
+ */
 function buildCastle(): AssetBundle {
   const b = new MeshComposer();
   const r = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
 
-  // Grand stepped dressed-stone citadel terrace + wide front ceremonial stairs (+Z)
-  b.plinth(13.6, 13.6, 0.55, PALETTE.stoneDark, 0, 0, 0);
-  b.box(12.2, 0.08, 12.2, ACCENT.stonePaver, 0, 0.52, 0);
-  b.box(3.4, 0.20, 0.75, PALETTE.stoneLight, 0, 0, 6.62);
-  b.box(3.0, 0.38, 0.45, PALETTE.stoneLight, 0, 0, 6.45);
+  // Compact staggered dark mullioned window helper (ZERO daytime neon yellow, ZERO Z-fighting!)
+  const addCastleWindowL1 = (
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    facing: "+z" | "-z" | "+x" | "-x",
+    mullion = true,
+    frameHex: number = ACCENT.travertine,
+  ) => {
+    const ry = facing === "+z" ? 0 : facing === "-z" ? Math.PI : facing === "+x" ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const cos = Math.cos(ry);
+    const sin = Math.sin(ry);
+    const put = (bw: number, bh: number, bd: number, col: number, ly: number, lz: number) => {
+      b.box(bw, bh, bd, col, x + lz * sin, y + ly, z + lz * cos, ry);
+    };
+    put(w + 0.18, h + 0.18, 0.08, frameHex, -0.08, 0.02);
+    put(w, h, 0.08, PALETTE.windowDark, 0, 0.052);
+    if (mullion) {
+      put(0.055, h - 0.04, 0.06, PALETTE.brass, 0.02, 0.084);
+    }
+  };
 
-  const wallY = 0.55;
-  const wallH = 2.85;
+  // Compact emerald hanging-garden planter helper echoing castleL3's Babylonian battlements
+  const addL1GardenBed = (w: number, d: number, x: number, y: number, z: number, bright = false) => {
+    b.box(w, 0.24, d, ACCENT.hedgeDark, x, y, z);
+    b.box(w * 0.84, 0.18, d * 0.80, bright ? PALETTE.leafLight : PALETTE.leafMid, x, y + 0.22, z);
+  };
+
+  // 1. Stepped Dressed-Limestone Acropolis Plinth + Warm Travertine Courtyard + Ceremonial South Stairs (+Z)
+  b.plinth(13.6, 13.6, 0.34, PALETTE.stoneDark, 0, 0, 0);
+  b.box(13.0, 0.22, 13.0, PALETTE.stoneMid, 0, 0.34, 0);
+  b.box(12.2, 0.08, 12.2, ACCENT.travertine, 0, 0.52, 0);
+  // Central processional stone runner from South Gate straight to Keep portal (+0.02u proud of courtyard!)
+  b.box(2.10, 0.04, 5.10, ACCENT.stonePaver, 0, 0.58, 2.75);
+  // Wide 3-step ceremonial front approach stairs (strictly maxZ = 6.96 <= 7.00!)
+  b.box(3.55, 0.20, 0.72, PALETTE.stoneLight, 0, 0, 6.60);
+  b.box(3.15, 0.38, 0.48, PALETTE.plasterWarm, 0, 0, 6.42);
+  b.box(2.75, 0.55, 0.34, PALETTE.plasterCream, 0, 0, 6.24);
+  for (const sx of [-1.76, 1.76]) {
+    b.box(0.26, 0.54, 0.86, PALETTE.stoneLight, sx, 0, 6.50);
+    b.box(0.30, 0.08, 0.90, PALETTE.brass, sx, 0.54, 6.50);
+  }
+
+  const wallY = 0.56;
+  const wallH = 2.86;
   const wallR = 5.45;
+  const topY = wallY + wallH; // 3.42
 
-  // Outer crenellated curtain walls (North, East, West, and split South flanking gatehouse)
-  b.box(9.6, wallH, 0.92, PALETTE.stoneMid, 0, wallY, -wallR);
-  b.box(0.92, wallH, 9.6, PALETTE.stoneMid, -wallR, wallY, 0);
-  b.box(0.92, wallH, 9.6, PALETTE.stoneMid, wallR, wallY, 0);
-  b.box(3.15, wallH, 0.92, PALETTE.stoneMid, -3.55, wallY, wallR);
-  b.box(3.15, wallH, 0.92, PALETTE.stoneMid, 3.55, wallY, wallR);
+  // 2. Sunlit Dressed-Sandstone Outer Curtain Bastion Walls + Rhythmic Buttresses + Inlaid Royal-Lapis Frieze!
+  b.box(9.6, wallH, 0.94, sandstoneWall, 0, wallY, -wallR);
+  b.box(0.94, wallH, 9.6, sandstoneWall, -wallR, wallY, 0);
+  b.box(0.94, wallH, 9.6, sandstoneWall, wallR, wallY, 0);
+  b.box(3.15, wallH, 0.94, sandstoneWall, -3.55, wallY, wallR);
+  b.box(3.15, wallH, 0.94, sandstoneWall, 3.55, wallY, wallR);
 
-  // Wall-walk cornice & regular stone merlons/crenellations
-  const topY = wallY + wallH;
-  b.box(9.6, 0.22, 1.16, PALETTE.stoneLight, 0, topY, -wallR);
-  b.box(1.16, 0.22, 9.6, PALETTE.stoneLight, -wallR, topY, 0);
-  b.box(1.16, 0.22, 9.6, PALETTE.stoneLight, wallR, topY, 0);
-  b.box(3.15, 0.22, 1.16, PALETTE.stoneLight, -3.55, topY, wallR);
-  b.box(3.15, 0.22, 1.16, PALETTE.stoneLight, 3.55, topY, wallR);
+  // Rhythmic exterior Sumerian limestone buttress piers stopping cleanly beneath the royal-lapis frieze
+  for (const p of [-2.6, 0, 2.6]) {
+    b.box(0.42, wallH - 0.38, 0.24, PALETTE.stoneLight, p, wallY, -wallR - 0.52);
+    b.box(0.24, wallH - 0.38, 0.42, PALETTE.stoneLight, -wallR - 0.52, wallY, p);
+    b.box(0.24, wallH - 0.38, 0.42, PALETTE.stoneLight, wallR + 0.52, wallY, p);
+  }
+  for (const sx of [-3.55, 3.55]) {
+    b.box(0.42, wallH - 0.38, 0.24, PALETTE.stoneLight, sx, wallY, wallR + 0.52);
+  }
 
+  // Refined Babylonian Inlaid Royal-Lapis Cornice Frieze (`0.36u`) + Cream Travertine & Burnished-Brass Cresting!
+  b.box(9.66, 0.36, 1.04, ACCENT.lapisDeep, 0, topY - 0.36, -wallR);
+  b.box(1.04, 0.36, 9.66, ACCENT.lapisDeep, -wallR, topY - 0.36, 0);
+  b.box(1.04, 0.36, 9.66, ACCENT.lapisDeep, wallR, topY - 0.36, 0);
+  b.box(3.22, 0.36, 1.04, ACCENT.lapisDeep, -3.55, topY - 0.36, wallR);
+  b.box(3.22, 0.36, 1.04, ACCENT.lapisDeep, 3.55, topY - 0.36, wallR);
+
+  b.box(9.72, 0.20, 1.18, PALETTE.plasterCream, 0, topY, -wallR);
+  b.box(1.18, 0.20, 9.72, PALETTE.plasterCream, -wallR, topY, 0);
+  b.box(1.18, 0.20, 9.72, PALETTE.plasterCream, wallR, topY, 0);
+  b.box(3.26, 0.20, 1.18, PALETTE.plasterCream, -3.55, topY, wallR);
+  b.box(3.26, 0.20, 1.18, PALETTE.plasterCream, 3.55, topY, wallR);
+
+  b.box(9.78, 0.10, 1.24, PALETTE.brass, 0, topY + 0.20, -wallR);
+  b.box(1.24, 0.10, 9.78, PALETTE.brass, -wallR, topY + 0.20, 0);
+  b.box(1.24, 0.10, 9.78, PALETTE.brass, wallR, topY + 0.20, 0);
+  b.box(3.32, 0.10, 1.24, PALETTE.brass, -3.55, topY + 0.20, wallR);
+  b.box(3.32, 0.10, 1.24, PALETTE.brass, 3.55, topY + 0.20, wallR);
+
+  // Dressed-limestone parapet merlons + lush early-era emerald hanging-garden planters tucked behind the battlements!
   for (let i = -3; i <= 3; i++) {
     const p = i * 1.25;
-    b.box(0.62, 0.48, 0.34, PALETTE.stoneLight, p, topY + 0.22, -wallR - 0.40);
-    b.box(0.34, 0.48, 0.62, PALETTE.stoneLight, -wallR - 0.40, topY + 0.22, p);
-    b.box(0.34, 0.48, 0.62, PALETTE.stoneLight, wallR + 0.40, topY + 0.22, p);
+    b.box(0.58, 0.44, 0.30, PALETTE.plasterCream, p, topY + 0.30, -wallR - 0.42);
+    b.box(0.30, 0.44, 0.58, PALETTE.plasterCream, -wallR - 0.42, topY + 0.30, p);
+    b.box(0.30, 0.44, 0.58, PALETTE.plasterCream, wallR + 0.42, topY + 0.30, p);
   }
   for (const sx of [-4.05, -2.85, 2.85, 4.05]) {
-    b.box(0.62, 0.48, 0.34, PALETTE.stoneLight, sx, topY + 0.22, wallR + 0.40);
+    b.box(0.58, 0.44, 0.30, PALETTE.plasterCream, sx, topY + 0.30, wallR + 0.42);
+  }
+  for (const seg of [-2.25, 2.25]) {
+    addL1GardenBed(2.45, 0.56, seg, topY + 0.28, -wallR + 0.16, seg > 0);
+    addL1GardenBed(0.56, 2.45, -wallR + 0.16, topY + 0.28, seg, seg < 0);
+    addL1GardenBed(0.56, 2.45, wallR - 0.16, topY + 0.28, seg, seg > 0);
+  }
+  for (const sx of [-3.48, 3.48]) {
+    addL1GardenBed(2.05, 0.56, sx, topY + 0.28, wallR - 0.16, true);
   }
 
-  // Arched South Gatehouse with barbican piers, true Roman arch & portcullis
-  b.box(1.12, 3.75, 1.75, PALETTE.stoneLight, -1.45, wallY, wallR + 0.15);
-  b.box(1.12, 3.75, 1.75, PALETTE.stoneLight, 1.45, wallY, wallR + 0.15);
-  addRomanArch(b, 1.85, 1.35, 2.35, 1.55, PALETTE.stoneLight, 0, wallY + 1.40, wallR + 0.15, 0, 6);
-  // Dark recessed gateway passage + iron portcullis teeth
-  b.box(1.85, 1.85, 0.22, PALETTE.windowDark, 0, wallY, wallR - 0.18);
+  // 3. Sunlit Sandstone, Travertine-Arched & Royal-Lapis-Frieze South Gatehouse (`z = +5.60`)
+  for (const sx of [-1.45, 1.45]) {
+    b.box(1.18, 3.82, 1.78, sandstoneWall, sx, wallY, wallR + 0.15);
+    // Carved limestone outer corner quoins stopping cleanly below the continuous royal-lapis frieze
+    for (const qx of [-0.52, 0.52]) {
+      b.box(0.20, 3.44, 0.22, PALETTE.stoneLight, sx + qx, wallY, wallR + 0.96);
+    }
+    addCastleWindowL1(sx, wallY + 1.85, wallR + 1.04, 0.36, 0.84, "+z", false);
+  }
+  addRomanArch(b, 1.85, 1.35, 2.35, 1.56, ACCENT.travertine, 0, wallY + 1.40, wallR + 0.15, 0, 6);
+  // Bronze-studded monumental oak twin gates + wrought-iron portcullis teeth
+  b.box(1.85, 1.88, 0.22, PALETTE.timberDark, 0, wallY, wallR - 0.18);
+  for (const gx of [-0.48, 0.48]) {
+    for (const gy of [0.64, 1.30]) {
+      b.box(0.16, 0.16, 0.28, ACCENT.brassBright, gx, wallY + gy, wallR - 0.16);
+    }
+  }
   for (const gx of [-0.62, -0.22, 0.22, 0.62]) {
     b.box(0.08, 0.62, 0.08, PALETTE.iron, gx, wallY + 1.52, wallR + 0.42);
   }
-  b.box(4.25, 0.26, 1.98, PALETTE.stoneLight, 0, wallY + 3.75, wallR + 0.15);
+  // Continuous inlaid royal-lapis gatehouse entablature frieze cleanly beneath the cream cornice + brass crest!
+  b.box(4.12, 0.36, 1.86, ACCENT.lapisDeep, 0, wallY + 3.46, wallR + 0.15);
+  b.box(4.28, 0.24, 1.98, PALETTE.plasterCream, 0, wallY + 3.82, wallR + 0.15);
+  b.box(4.34, 0.10, 2.04, ACCENT.brassBright, 0, wallY + 4.06, wallR + 0.15);
   for (const mx of [-1.72, -0.62, 0.62, 1.72]) {
-    b.box(0.58, 0.52, 0.36, PALETTE.stoneLight, mx, wallY + 4.01, wallR + 0.94);
+    b.box(0.56, 0.46, 0.32, PALETTE.plasterCream, mx, wallY + 4.16, wallR + 0.94);
   }
+  addL1GardenBed(1.12, 0.68, -1.45, wallY + 4.14, wallR - 0.02, true);
+  addL1GardenBed(1.12, 0.68, 1.45, wallY + 4.14, wallR - 0.02, true);
 
-  // 4 Square Corner Battlement Towers with conical/pyramidal terracotta spires!
+  // 4. 4 Sunlit Sandstone & Travertine-Quoined Corner Bastion Towers with Brass-Ribbed Terracotta Spires!
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const tx = sx * 5.45;
       const tz = sz * 5.45;
-      b.box(2.55, 1.15, 2.55, PALETTE.stoneDark, tx, wallY, tz);
-      b.box(2.25, 4.35, 2.25, PALETTE.plasterWarm, tx, wallY + 1.15, tz);
-      // Corbelled parapet crown + corner merlons
-      b.box(2.68, 0.34, 2.68, PALETTE.stoneLight, tx, wallY + 5.45, tz);
-      for (const cx of [-1.12, 1.12]) {
-        for (const cz of [-1.12, 1.12]) {
-          b.box(0.46, 0.50, 0.46, PALETTE.stoneLight, tx + cx, wallY + 5.79, tz + cz);
+      // Battered stone tower plinth (outer reach 5.45 + 1.28 = 6.73 <= 7.00)
+      b.box(2.56, 1.16, 2.56, PALETTE.stoneDark, tx, wallY, tz);
+      // Sunlit dressed-sandstone tower shaft + carved limestone corner quoins + brass mid-stringcourse + royal-lapis frieze!
+      b.box(2.28, 4.30, 2.28, sandstoneWall, tx, wallY + 1.16, tz);
+      for (const cx of [-1.08, 1.08]) {
+        for (const cz of [-1.08, 1.08]) {
+          b.box(0.26, 3.92, 0.26, PALETTE.stoneLight, tx + cx, wallY + 1.14, tz + cz);
         }
       }
-      // Arrow slits on outer faces
-      b.box(0.18, 0.85, 0.10, PALETTE.windowDark, tx, wallY + 3.35, tz + sz * 1.12);
-      b.box(0.10, 0.85, 0.18, PALETTE.windowDark, tx + sx * 1.12, wallY + 3.35, tz);
-      // Steep pyramidal terracotta roof spire + brass finial
-      r.cone(1.88, 2.55, 4, PALETTE.whiteRoofBase, tx, wallY + 5.75, tz, Math.PI / 4);
-      b.cyl(0.05, 0.08, 0.48, 6, PALETTE.brass, tx, wallY + 8.26, tz);
+      b.box(2.36, 0.11, 2.36, PALETTE.brass, tx, wallY + 2.46, tz);
+      b.box(2.36, 0.38, 2.36, ACCENT.lapisDeep, tx, wallY + 5.08, tz);
+      // Carved travertine-framed dark mullioned lancet windows on both outer tower faces!
+      addCastleWindowL1(tx, wallY + 3.22, tz + sz * 1.14, 0.38, 1.08, sz > 0 ? "+z" : "-z", false);
+      addCastleWindowL1(tx + sx * 1.14, wallY + 3.22, tz, 0.38, 1.08, sx > 0 ? "+x" : "-x", false);
+      // Corbelled cream-travertine parapet crown + brass trim + corner merlons
+      b.box(2.68, 0.28, 2.68, PALETTE.plasterCream, tx, wallY + 5.46, tz);
+      b.box(2.74, 0.10, 2.74, ACCENT.brassBright, tx, wallY + 5.74, tz);
+      for (const cx of [-1.12, 1.12]) {
+        for (const cz of [-1.12, 1.12]) {
+          b.box(0.44, 0.44, 0.44, PALETTE.plasterCream, tx + cx, wallY + 5.84, tz + cz);
+        }
+      }
+      // Steep terracotta roof spire (`roof`) + 4 exact ridge-hugging angled brass hip ribs + gilded finial!
+      r.cone(1.88, 2.55, 4, PALETTE.whiteRoofBase, tx, wallY + 5.82, tz, Math.PI / 4);
+      const ribLen = Math.hypot(1.88, 2.55) * 0.97;
+      const ribTilt = Math.atan2(1.88, 2.55);
+      for (const ang of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        const rx = Math.cos(ang + Math.PI / 4) * 0.95;
+        const rz = Math.sin(ang + Math.PI / 4) * 0.95;
+        addCenteredBox(b, 0.085, ribLen, 0.085, ACCENT.brassBright, tx + rx, wallY + 7.11, tz + rz, 0, -(ang + Math.PI / 4), ribTilt);
+      }
+      b.cyl(0.05, 0.08, 0.48, 6, ACCENT.brassBright, tx, wallY + 8.32, tz);
     }
   }
 
-  // Inner Elevated Stone Keep (centered slightly North at z = -0.95)
+  // 5. Inner Elevated Two-Story Sunlit Sovereign Keep (`kz = -0.95`, 360° travertine-framed mullioned arches!)
   const kz = -0.95;
-  b.plinth(5.85, 5.25, 0.65, PALETTE.stoneDark, 0, wallY, kz);
-  b.box(5.15, 5.85, 4.55, PALETTE.plasterCream, 0, wallY + 0.65, kz);
-  // Corner stone buttresses on Keep
+  b.plinth(5.85, 5.25, 0.56, PALETTE.stoneDark, 0, wallY, kz);
+  b.box(5.55, 0.12, 4.95, PALETTE.stoneMid, 0, wallY + 0.56, kz);
+  // Ceremonial Keep entry steps (+Z)
+  b.box(2.14, 0.30, 0.58, PALETTE.stoneLight, 0, wallY, kz + 2.60);
+  b.box(1.84, 0.62, 0.34, PALETTE.plasterWarm, 0, wallY, kz + 2.42);
+  // Lower Keep story (`PALETTE.plasterWarm`) + mid-height travertine & brass belt cornice + upper story (`PALETTE.plasterCream`)
+  b.box(5.18, 2.42, 4.58, PALETTE.plasterWarm, 0, wallY + 0.66, kz);
+  b.box(5.44, 0.16, 4.84, ACCENT.travertine, 0, wallY + 3.04, kz);
+  b.box(5.50, 0.08, 4.90, PALETTE.brass, 0, wallY + 3.20, kz);
+  b.box(5.08, 3.22, 4.48, PALETTE.plasterCream, 0, wallY + 3.28, kz);
+  // Carved limestone corner buttress quoins stopping cleanly beneath the Keep's inlaid royal-lapis frieze!
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      b.box(0.68, 5.95, 0.68, PALETTE.stoneLight, sx * 2.52, wallY + 0.65, kz + sz * 2.22);
+      b.box(0.62, 5.44, 0.62, PALETTE.stoneLight, sx * 2.50, wallY + 0.66, kz + sz * 2.20);
     }
   }
-  // Keep grand entrance portal & upper royal arched windows
-  b.box(1.18, 1.65, 0.16, PALETTE.timberDark, 0, wallY + 0.65, kz + 2.26);
-  for (const wx of [-1.35, 0, 1.35]) {
-    b.box(0.52, 0.92, 0.14, PALETTE.windowDark, wx, wallY + 4.35, kz + 2.26);
-    b.box(0.64, 0.14, 0.22, PALETTE.stoneLight, wx, wallY + 4.25, kz + 2.30);
+  // Inlaid Babylonian royal-lapis frieze directly beneath the Keep parapet cornice
+  b.box(5.22, 0.40, 4.62, ACCENT.lapisDeep, 0, wallY + 6.10, kz);
+  // Grand Travertine-Arched Keep Entrance Portal (+Z) with bronze-studded dark oak double doors
+  for (const sx of [-0.66, 0.66]) {
+    b.box(0.24, 1.38, 0.24, ACCENT.travertine, sx, wallY + 0.66, kz + 2.34);
   }
-  // Keep machicolated parapet + grand hipped terracotta keep roof
-  b.box(5.65, 0.42, 5.05, PALETTE.stoneLight, 0, wallY + 6.48, kz);
-  r.hipRoof(5.45, 2.45, 4.85, 2.35, 1.65, PALETTE.whiteRoofBase, 0, wallY + 6.88, kz);
-  b.box(2.45, 0.14, 0.16, PALETTE.brass, 0, wallY + 9.32, kz);
+  addRomanArch(b, 1.12, 0.56, 0.88, 0.26, ACCENT.travertine, 0, wallY + 1.98, kz + 2.34, 0, 6);
+  b.box(1.12, 1.62, 0.16, PALETTE.timberDark, 0, wallY + 0.66, kz + 2.26);
+  for (const gx of [-0.30, 0.30]) {
+    b.box(0.12, 0.12, 0.20, ACCENT.brassBright, gx, wallY + 1.32, kz + 2.27);
+  }
+  // 360° Travertine-Framed Dark Mullioned Royal Windows (front +Z, rear -Z, and both flanks ±X!)
+  for (const wx of [-1.36, 0, 1.36]) {
+    addCastleWindowL1(wx, wallY + 4.24, kz + 2.24, 0.56, 1.12, "+z", true, PALETTE.stoneLight);
+    addCastleWindowL1(wx, wallY + 4.24, kz - 2.24, 0.56, 1.12, "-z", true, PALETTE.stoneLight);
+  }
+  for (const wz of [-0.95, 0.95]) {
+    addCastleWindowL1(-2.54, wallY + 4.24, kz + wz, 0.56, 1.12, "-x", true, PALETTE.stoneLight);
+    addCastleWindowL1(2.54, wallY + 4.24, kz + wz, 0.56, 1.12, "+x", true, PALETTE.stoneLight);
+  }
+  // Keep machicolated cream-travertine parapet + brass rim + grand hipped terracotta Keep roof (`roof`)
+  b.box(5.65, 0.34, 5.05, PALETTE.plasterCream, 0, wallY + 6.50, kz);
+  b.box(5.74, 0.12, 5.14, ACCENT.brassBright, 0, wallY + 6.84, kz);
+  r.hipRoof(5.45, 2.40, 4.85, 2.35, 1.65, PALETTE.whiteRoofBase, 0, wallY + 6.94, kz);
+  b.box(2.48, 0.14, 0.16, ACCENT.brassBright, 0, wallY + 9.34, kz);
 
-  // 4 Corner Royal Banner Standards atop the Keep corners + Central Animated Royal Keep Standard (`swayY`)!
+  // 4 Corner Royal Banner Standards seated cleanly on the Keep parapet corners + Central Animated Standard (`swayY`)!
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const bx = sx * 2.52;
-      const bz = kz + sz * 2.22;
-      b.cyl(0.05, 0.06, 2.35, 5, PALETTE.brass, bx, wallY + 6.90, bz);
+      const bx = sx * 2.66;
+      const bz = kz + sz * 2.36;
+      b.cyl(0.05, 0.06, 2.30, 5, ACCENT.brassBright, bx, wallY + 6.94, bz);
       b.box(0.92, 0.54, 0.06, PALETTE.clothCrimson, bx + sx * 0.44, wallY + 8.58, bz);
-      b.box(0.42, 0.42, 0.06, PALETTE.brass, bx + sx * 0.92, wallY + 8.64, bz);
+      b.box(0.42, 0.42, 0.06, ACCENT.brassBright, bx + sx * 0.92, wallY + 8.64, bz);
     }
   }
   // Tall central brass Keep Spire Mast with fluttering crimson-and-gold double pennant in `animated`!
-  b.cyl(0.06, 0.09, 1.38, 6, PALETTE.brass, 0, wallY + 9.38, kz);
-  b.dodeca(0.14, PALETTE.brass, 0, wallY + 10.82, kz);
+  b.cyl(0.06, 0.09, 1.38, 6, ACCENT.brassBright, 0, wallY + 9.38, kz);
+  b.dodeca(0.14, ACCENT.brassBright, 0, wallY + 10.82, kz);
   const anim = new MeshComposer();
   const flagPivot: readonly [number, number, number] = [0, wallY + 9.95, kz];
   anim.box(1.18, 0.66, 0.07, PALETTE.clothCrimson, 0.64, 0.06, 0);
   anim.box(0.58, 0.50, 0.07, PALETTE.clothCrimson, 1.36, 0.14, 0.06, 0.14);
-  anim.box(1.14, 0.12, 0.09, PALETTE.brass, 0.62, 0.34, 0);
-  anim.box(0.18, 0.18, 0.09, PALETTE.brass, 0.54, 0.30, 0);
+  anim.box(1.14, 0.12, 0.09, ACCENT.brassBright, 0.62, 0.34, 0);
+  anim.box(0.18, 0.18, 0.09, ACCENT.brassBright, 0.54, 0.30, 0);
 
-  // Living Courtyard: Stables lean-to (SW) + Commission Crate Yard (SE)
-  b.box(2.35, 1.25, 1.55, PALETTE.timberMid, -3.25, wallY, 3.05);
-  b.box(1.75, 0.92, 0.14, PALETTE.windowDark, -3.25, wallY, 2.28);
-  r.gableRoof(2.58, 0.65, 1.82, PALETTE.whiteRoofBase, -3.25, wallY + 1.25, 3.05);
-  addHaybale(b, 0.72, 0.42, 0.46, -1.85, wallY, 3.35, 0.2);
+  // 6. Living Sunlit Courtyard: Paired Travertine Olive/Cypress Garden Planters, Timber Stables & Supply Yard!
+  for (const sx of [-1.72, 1.72]) {
+    // Low carved travertine courtyard planter framing the processional runner
+    b.box(1.18, 0.28, 0.98, ACCENT.travertine, sx, wallY, 2.30);
+    addL1GardenBed(0.96, 0.78, sx, wallY + 0.24, 2.30, sx > 0);
+    // Slender Mediterranean courtyard cypress sprouting cleanly inside each royal planter
+    b.cyl(0.08, 0.10, 0.38, 5, PALETTE.timberDark, sx, wallY + 0.32, 2.30);
+    b.cone(0.36, 1.12, 5, PALETTE.leafDark, sx, wallY + 0.62, 2.30);
+    b.cone(0.25, 0.96, 5, PALETTE.leafMid, sx, wallY + 1.24, 2.30, 0.4);
+  }
+  // SW Courtyard Stables Lean-To (warm timber-framed plaster wall + terracotta roof + golden haybale)
+  b.box(2.25, 1.24, 1.48, PALETTE.plasterWarm, -3.45, wallY, 3.42);
+  b.box(2.32, 0.12, 1.54, PALETTE.timberDark, -3.45, wallY + 1.14, 3.42);
+  b.box(1.62, 0.90, 0.14, PALETTE.windowDark, -3.45, wallY, 2.68);
+  r.gableRoof(2.50, 0.62, 1.76, PALETTE.whiteRoofBase, -3.45, wallY + 1.24, 3.42);
+  addHaybale(b, 0.68, 0.40, 0.44, -2.02, wallY, 3.72, 0.2);
 
-  addCrate(b, 0.56, 2.65, wallY, 2.95, 0.15);
-  addCrate(b, 0.52, 3.32, wallY, 3.05, -0.2);
-  addCrate(b, 0.46, 2.95, wallY + 0.56, 3.00, 0.35);
-  addBarrel(b, 0.25, 0.58, 3.78, wallY, 2.35);
-  addSack(b, 0.24, 0.48, PALETTE.clothCream, 2.15, wallY, 3.32);
+  // SE Courtyard Royal Commission Crate & Barrel Yard
+  addCrate(b, 0.56, 2.82, wallY, 3.40, 0.15);
+  addCrate(b, 0.52, 3.48, wallY, 3.48, -0.2);
+  addCrate(b, 0.46, 3.12, wallY + 0.56, 3.44, 0.35);
+  addBarrel(b, 0.25, 0.58, 3.92, wallY, 2.72);
+  addSack(b, 0.24, 0.48, PALETTE.clothCream, 2.26, wallY, 3.68);
 
   return {
     id: "castle",

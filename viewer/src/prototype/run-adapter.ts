@@ -4071,12 +4071,16 @@ export interface LiveRunRefreshResult {
   live: boolean;
   summary: DaySummary[];
   score: number;
+  /** Set to `"runs/<name>/export"` when a watched live run's final export has landed on disk (C6-LR-3). */
+  promotedExportId?: string;
+  /** True when Act II (`machine_only.json`) is present for this run after completion (C6-LR-3). */
+  afterlifeReady?: boolean;
 }
 
 /**
  * Incrementally refresh a live-streaming run's manifest & daily summary (`Run.refreshLive()`).
- * Invalidates day-level `dayFrameCache` entries ONLY when `committedDays` actually increases,
- * preserving immutable committed snapshots inside `Run` for near-instant day stepping.
+ * Invalidates day-level `dayFrameCache` entries ONLY when `committedDays` actually increases
+ * (or when promoting `live -> export`), preserving immutable committed snapshots inside `Run`.
  */
 export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefreshResult | null> {
   if (
@@ -4090,10 +4094,16 @@ export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefr
   const run = await openCachedRun(sourceId);
   const refreshed = await run.refreshLive();
   const advanced = refreshed.committedDays > refreshed.prevCommittedDays;
-  const live =
-    /(?:^|\/)live\/?$/i.test(sourceId) &&
-    refreshed.status !== "complete" &&
-    refreshed.committedDays < refreshed.targetDays;
+  const isLiveBase = /(?:^|\/)live\/?$/i.test(sourceId);
+  const completedNow =
+    refreshed.status === "complete" ||
+    (refreshed.targetDays > 0 && refreshed.committedDays >= refreshed.targetDays);
+  let live = isLiveBase && !completedNow;
+
+  const cleanName = (
+    run.manifest.run_id ||
+    (/^runs\/([^/]+)\//i.exec(sourceId)?.[1] ?? "")
+  ).trim();
 
   if (advanced) {
     const prefix = `${sourceId}|`;
@@ -4103,20 +4113,40 @@ export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefr
     for (const key of Array.from(inFlightDayLoads.keys())) {
       if (key.startsWith(prefix)) inFlightDayLoads.delete(key);
     }
-    const cleanName = (run.manifest.run_id ?? "").trim();
     if (cleanName) {
       afterlifeLastErrorByRun.delete(cleanName);
     }
   }
-  // If a live run just completed its final export, clear its stale Run cache handle & afterlife guard so `machine_only.json` can load.
-  if (refreshed.status === "complete" && refreshed.committedDays >= refreshed.targetDays && refreshed.targetDays > 0) {
-    const cleanName = (run.manifest.run_id ?? "").trim();
+
+  let promotedExportId: string | undefined;
+  let afterlifeReady = false;
+
+  // C6-LR-3: Detect final `export/` & `machine_only.json` availability via `/runs.json?live=1` for seamless promotion!
+  if (isLiveBase && completedNow) {
+    const expectedExportId = sourceId.replace(/\/live\/?$/i, "/export");
+    try {
+      const freshCatalog = await refreshRunsCatalog();
+      const match = freshCatalog.find(
+        (r) => r.id === expectedExportId || (cleanName && r.name === cleanName && r.id.endsWith("/export")),
+      );
+      if (match && match.id.endsWith("/export")) {
+        promotedExportId = match.id;
+        live = false;
+        afterlifeReady = Boolean(match.afterlifeRegime && match.afterlifeRegime !== "none");
+      }
+    } catch {
+      // Non-fatal: still clear stale caches below
+    }
     if (cleanName) {
       liveRunsWithoutAfterlife.delete(cleanName);
       afterlifeRawCache.delete(cleanName);
+      afterlifeLastErrorByRun.delete(cleanName);
     }
-    const exportTwin = sourceId.replace(/\/live\/?$/i, "/export");
-    if (exportTwin !== sourceId) invalidateRunCache(exportTwin);
+    const prefix = `${sourceId}|`;
+    for (const key of Array.from(dayFrameCache.keys())) {
+      if (key.startsWith(prefix)) dayFrameCache.delete(key);
+    }
+    if (expectedExportId !== sourceId) invalidateRunCache(expectedExportId);
   }
 
   return {
@@ -4125,10 +4155,12 @@ export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefr
     committedDays: refreshed.committedDays,
     targetDays: refreshed.targetDays,
     advanced,
-    status: refreshed.status,
+    status: promotedExportId ? "complete" : refreshed.status,
     live,
     summary: Array.isArray(run.summary) ? [...run.summary] : [],
     score: refreshed.score,
+    ...(promotedExportId ? { promotedExportId } : {}),
+    afterlifeReady,
   };
 }
 
@@ -4144,7 +4176,7 @@ export interface RunnerCapabilities {
 export interface RunnerJobInfo {
   id: string;
   runId: string;
-  mode: "sandbox_bot";
+  mode: "sandbox_bot" | "afterlife";
   bot: "steward" | "builder";
   seats: number;
   days: number;
@@ -4157,6 +4189,20 @@ export interface RunnerJobInfo {
   score?: number;
   error?: string;
   logs: string[];
+}
+
+export interface LiveRunTailResponse {
+  run: string;
+  lines: string[];
+  source: string | null;
+  heartbeat?: {
+    day?: number;
+    seats?: number;
+    pid?: number;
+    codexWeeklyPctLeft?: number | null;
+    freeRamGb?: number | null;
+    updatedAt?: string;
+  } | null;
 }
 
 export interface StartSandboxJobRequest {
@@ -4210,6 +4256,28 @@ export async function fetchRunnerJobs(): Promise<RunnerJobInfo[]> {
   }
 }
 
+/** Fetch bounded live runner log tail & heartbeat for an external on-disk run (returns `null` cleanly on static hosts / 404). */
+export async function fetchLiveRunTail(runName: string): Promise<LiveRunTailResponse | null> {
+  const clean = runName.trim();
+  if (!clean || typeof fetch !== "function") return null;
+  try {
+    const res = await fetch(resolvePublicUrl(`/api/live-tail?run=${encodeURIComponent(clean)}`), {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<LiveRunTailResponse>;
+    if (!data || typeof data.run !== "string" || !Array.isArray(data.lines)) return null;
+    return {
+      run: data.run,
+      lines: data.lines.map((l) => String(l)),
+      source: typeof data.source === "string" ? data.source : null,
+      heartbeat: data.heartbeat ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function startSandboxJob(req: StartSandboxJobRequest): Promise<RunnerJobInfo> {
   const res = await fetch(resolvePublicUrl("/api/jobs/start"), {
     method: "POST",
@@ -4220,6 +4288,24 @@ export async function startSandboxJob(req: StartSandboxJobRequest): Promise<Runn
   if (!res.ok || !data.job) {
     throw new Error(data.error || `Failed to start sandbox job (HTTP ${res.status})`);
   }
+  return data.job;
+}
+
+/** Trigger a deterministic 0-LLM Act II machine continuation (`tools/machine_only.py`) on a completed run lacking `machine_only.json`. */
+export async function startAfterlifeJob(runId: string, to = 400): Promise<RunnerJobInfo> {
+  const clean = runId.trim();
+  const res = await fetch(resolvePublicUrl("/api/jobs/afterlife"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ runId: clean, to }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { job?: RunnerJobInfo; error?: string };
+  if (!res.ok || !data.job) {
+    throw new Error(data.error || `Failed to start Act II continuation (HTTP ${res.status})`);
+  }
+  liveRunsWithoutAfterlife.delete(clean);
+  afterlifeRawCache.delete(clean);
+  afterlifeLastErrorByRun.delete(clean);
   return data.job;
 }
 

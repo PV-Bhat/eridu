@@ -7699,6 +7699,32 @@
   border-color: rgba(158, 110, 32, 0.48);
 }
 
+/* Cycle 5 (C5-AP-5): Pulsing live indicator on left-rail Run Lab tile */
+.eridu-rail-live-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.72);
+  animation: eriduRailLivePulse 1.8s infinite;
+  pointer-events: none;
+}
+
+@keyframes eriduRailLivePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.68);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(52, 211, 153, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
 
 
 

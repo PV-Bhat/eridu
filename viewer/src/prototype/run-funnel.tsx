@@ -313,6 +313,32 @@ export function ClassicTempleIcon({
   );
 }
 
+/** Structural metadata extracted for live in-progress runs streaming on disk (`C5-EX-2`). */
+export interface LiveRunMeta {
+  isLive: boolean;
+  committed: number;
+  target: number;
+  pct: number;
+}
+
+export function getLiveRunMeta(run: RunOption | null | undefined): LiveRunMeta {
+  if (!run) return { isLive: false, committed: 0, target: 100, pct: 0 };
+  const ext = run as RunOption & {
+    live?: boolean;
+    committedDays?: number;
+    committed_days?: number;
+    targetDays?: number;
+  };
+  const statusLower = (run.status ?? "").trim().toLowerCase();
+  const isLive = Boolean(ext.live === true || statusLower === "in progress" || statusLower === "running" || run.id.endsWith("/live"));
+  const rawCommitted = ext.committedDays ?? ext.committed_days ?? run.days ?? 1;
+  const committed = Math.max(1, Math.round(Number.isFinite(rawCommitted) ? rawCommitted : 1));
+  const rawTarget = ext.targetDays ?? (run.days && run.days > committed ? run.days : 100);
+  const target = Math.max(committed, Math.round(Number.isFinite(rawTarget) ? rawTarget : 100));
+  const pct = Math.max(2, Math.min(100, (committed / Math.max(1, target)) * 100));
+  return { isLive, committed, target, pct };
+}
+
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
@@ -382,6 +408,14 @@ export interface TopNavigationBarProps {
   levelPreviewOverride?: number | null;
   /** True while the Civilization Hub veil is open (raises glass opacity for legibility over the hub). */
   hubOpen?: boolean;
+  /** C5-EX-2: Live streaming indicator when watching an in-progress run (auto-detected from `activeRun` if omitted). */
+  isLiveRun?: boolean;
+  liveCommittedDays?: number;
+  liveTargetDays?: number;
+  /** C5-EX-2 / C5-AP-5: Number of active live runs on disk (shows subtle pulsing indicator on Browse Runs). */
+  activeLiveCount?: number;
+  /** Optional quick trigger to open New Run Studio (`C5-AP-5`). */
+  onOpenNewRun?: () => void;
   class?: string;
 }
 
@@ -465,6 +499,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     onToggleTheme,
     levelPreviewOverride = null,
     hubOpen = false,
+    isLiveRun: isLiveRunProp,
+    liveCommittedDays,
+    liveTargetDays,
+    activeLiveCount = 0,
   } = props;
 
   const isControlled = typeof props.collapsed === "boolean";
@@ -498,6 +536,8 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const dayTarget = isAct2 ? protocolTargetDay : safeTotal;
   const eraProgress = Math.max(0, Math.min(1, isAct2 ? (shownDay - safeTotal) / Math.max(1, protocolTargetDay - safeTotal) : shownDay / safeTotal));
 
+  const liveMeta = getLiveRunMeta(activeRun);
+  const isLiveStreaming = !isAct2 && (isLiveRunProp ?? liveMeta.isLive);
   const isRefRun = isReferenceSwarmRun(activeRun);
   const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
   const isClassicMaxShowcase = Boolean(
@@ -506,17 +546,21 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const showcaseEra = Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9));
   const commAuthor = activeRun?.submissionAuthor?.trim() || "";
   const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
+  const liveCommittedShow = Math.max(1, Math.round(liveCommittedDays ?? liveMeta.committed));
+  const liveTargetShow = Math.max(liveCommittedShow, Math.round(liveTargetDays ?? Math.max(safeTotal, liveMeta.target)));
   const subtitle = isAct2
     ? isRefRun
       ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
       : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
-    : isClassicMaxShowcase
-      ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
-      : isCommActive && commAuthor
-        ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-        : isRefRun
-          ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-          : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
+    : isLiveStreaming
+      ? `LIVE · Day ${shownDay} (committed ${liveCommittedShow}/${liveTargetShow}) · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+      : isClassicMaxShowcase
+        ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
+        : isCommActive && commAuthor
+          ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+          : isRefRun
+            ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+            : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
 
   const citizensActive = hubSection === "citizens" || hubSection === "board";
   const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
@@ -587,6 +631,12 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
       <span class="rf-run-cta">
         <FunnelIcon />
         {!compact && <span>Browse Runs</span>}
+        {activeLiveCount > 0 && (
+          <span class="rf-run-live-pill" title={`${activeLiveCount} live ${activeLiveCount === 1 ? "simulation" : "simulations"} streaming now`}>
+            <i class="rf-live-dot" aria-hidden="true" />
+            {activeLiveCount}
+          </span>
+        )}
         <span class="rf-caret" aria-hidden="true">▾</span>
       </span>
     </button>
@@ -625,10 +675,18 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
       ) : (
         <div class={`rf-topnav-panel${toolsOpen ? " is-tools-open" : ""}`} id={panelId}>
           <div class="rf-topnav-row is-main">
-            <div class="rf-era-badge" data-era={era}>
+            <div class={`rf-era-badge${isLiveStreaming ? " is-live" : ""}`} data-era={era}>
               <span class="rf-era-dot" aria-hidden="true" />
               <div class="rf-era-text" role="status" aria-live="polite">
-                <b class="rf-era-title">{title}</b>
+                <div class="rf-era-title-row">
+                  <b class="rf-era-title">{title}</b>
+                  {isLiveStreaming && (
+                    <span class="rf-topnav-live-badge" data-live-indicator="topnav">
+                      <i class="rf-live-dot" aria-hidden="true" />
+                      LIVE
+                    </span>
+                  )}
+                </div>
                 <small class="rf-era-sub">{subtitle}</small>
               </div>
               <div class={`rf-era-readout${levelPreviewOverride != null ? " is-preview-dim" : ""}`} data-machine-status={isAct2 ? readout.status : undefined}>
@@ -1006,6 +1064,7 @@ export interface RunFunnelQuery {
   agents: "all" | number;
   seed: "all" | string;
   tag: "all" | string;
+  liveOnly?: boolean;
   hideSmoke: boolean;
   search: string;
   sort: FunnelSort;
@@ -1016,6 +1075,7 @@ export const DEFAULT_RUN_FUNNEL_QUERY: RunFunnelQuery = {
   agents: "all",
   seed: "all",
   tag: "all",
+  liveOnly: false,
   hideSmoke: true,
   search: "",
   sort: "score",
@@ -1242,6 +1302,10 @@ export interface RunSelectorFunnelProps {
   onSelectClassicMetropolis?: () => void;
   /** Legacy compatibility prop — routes to `onSelectClassicMetropolis` if provided. */
   onSelectMaxedStyleCity?: (styleId: ArchitecturalStyleId) => void;
+  /** C5-AP-5: Optional callback opening New Run Studio from the Browse Runs header (`+ New Run`). */
+  onOpenNewRun?: () => void;
+  /** C5-EX-2 / C5-AP-5: Optional live run count override (defaults to count of `live` runs in `runs`). */
+  activeLiveCount?: number;
   onOpenFindings: () => void;
   onClose: () => void;
   initialQuery?: Partial<RunFunnelQuery>;
@@ -1259,6 +1323,7 @@ interface FunnelRow {
   /** Validated machine-continuation score (null whenever invalid / load-failed / absent). */
   machineScore: number | null;
   perAgent: number;
+  live: LiveRunMeta;
 }
 
 type Facet = "lab" | "agents" | "seed" | "tag";
@@ -1289,6 +1354,7 @@ const FUNNEL_SORTS: readonly { id: FunnelSort; label: string; title: string }[] 
 
 function rowMatches(row: FunnelRow, q: RunFunnelQuery, needle: string, except?: Facet): boolean {
   const r = row.run;
+  if (q.liveOnly && !row.live.isLive) return false;
   if (except !== "lab" && q.lab !== "all" && r.labId !== q.lab) return false;
   if (except !== "agents" && q.agents !== "all" && r.agents !== q.agents) return false;
   if (except !== "seed" && q.seed !== "all" && row.seed !== q.seed) return false;
@@ -1340,6 +1406,8 @@ export function RunSelectorFunnel({
   onLaunchStory,
   onSelectClassicMetropolis,
   onSelectMaxedStyleCity,
+  onOpenNewRun,
+  activeLiveCount,
   onOpenFindings,
   onClose,
   initialQuery,
@@ -1371,6 +1439,7 @@ export function RunSelectorFunnel({
         const tag = funnelScenarioTag(run);
         const seed = funnelSeedKey(run);
         const perAgent = run.finalScore > 0 && run.agents && run.agents > 0 ? run.finalScore / run.agents : 0;
+        const live = getLiveRunMeta(run);
         const hay = [
           run.displayTitle,
           run.displaySubtitle,
@@ -1387,6 +1456,7 @@ export function RunSelectorFunnel({
           seed ? `#${seed} seed ${seed}` : "",
           run.agents != null ? `n${run.agents} n=${run.agents} ${run.agents} agents` : "",
           disp.badgeLabel,
+          live.isLive ? `live streaming in progress d${live.committed}` : "",
           run.isCommunityCity ? "openeridu community city skyscraper" : "",
           run.submissionAuthor ?? "",
           run.submissionTagline ?? "",
@@ -1397,10 +1467,19 @@ export function RunSelectorFunnel({
         ]
           .join(" ")
           .toLowerCase();
-        return { run, tag, seed, hay, disp, machineScore, perAgent };
+        return { run, tag, seed, hay, disp, machineScore, perAgent, live };
       }),
     [runs, enrichRun, resolveDisplay],
   );
+
+  const liveRows = useMemo(
+    () =>
+      rows
+        .filter((row) => row.live.isLive)
+        .sort((a, b) => (b.run.mtime ?? 0) - (a.run.mtime ?? 0) || b.live.committed - a.live.committed),
+    [rows],
+  );
+  const liveTotalCount = activeLiveCount ?? liveRows.length;
 
   const needle = query.search.trim().toLowerCase();
 
@@ -1560,6 +1639,9 @@ export function RunSelectorFunnel({
     setQuery((cur) => ({ ...DEFAULT_RUN_FUNNEL_QUERY, sort: cur.sort, hideSmoke: showAll ? false : true }));
 
   const activeChips: Array<{ key: string; label: string; clear: () => void; color?: string }> = [];
+  if (query.liveOnly) {
+    activeChips.push({ key: "live", label: "Live Now", color: "#e87a4f", clear: () => patch({ liveOnly: false }) });
+  }
   if (query.lab !== "all") {
     const m = universe.labMeta.get(query.lab);
     activeChips.push({ key: "lab", label: m?.label ?? query.lab, color: m?.color, clear: () => patch({ lab: "all" }) });
@@ -1659,6 +1741,19 @@ export function RunSelectorFunnel({
             <kbd aria-hidden="true">/</kbd>
           </label>
           <div class="rf-head-actions">
+            {onOpenNewRun && (
+              <button
+                type="button"
+                class="rf-new-run-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenNewRun();
+                }}
+                title="Open New Run Studio to launch a sandbox or generate an experiment brief (Shift+N)"
+              >
+                <span aria-hidden="true">+</span> New Run
+              </button>
+            )}
             <button
               type="button"
               class="rf-findings-btn"
@@ -1675,6 +1770,54 @@ export function RunSelectorFunnel({
             </button>
           </div>
         </header>
+
+        {/* ── C5-EX-2: Live Simulations Running Now Quick-Watch Strip ── */}
+        {liveRows.length > 0 && (!needle || liveRows.some((r) => r.hay.includes(needle))) && (
+          <section class="rf-live-strip" aria-label="Live simulations running now">
+            <div class="rf-live-strip-head">
+              <span class="rf-live-strip-eyebrow">
+                <i class="rf-live-dot" aria-hidden="true" />
+                Live Simulations Running Now ({liveTotalCount})
+              </span>
+              {liveRows.length > 3 && (
+                <button
+                  type="button"
+                  class="rf-live-all-link"
+                  onClick={() => patch({ liveOnly: true, lab: "all", tag: "all" })}
+                >
+                  Filter all live →
+                </button>
+              )}
+            </div>
+            <div class="rf-live-strip-items">
+              {liveRows
+                .filter((row) => !needle || row.hay.includes(needle))
+                .slice(0, 3)
+                .map((row) => (
+                  <button
+                    key={row.run.id}
+                    type="button"
+                    class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
+                    style={`--lab-color:${row.run.labColor}`}
+                    onClick={() => select(row.run)}
+                    data-watch-live={row.run.name}
+                    title={`Watch ${row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
+                  >
+                    <span class="rf-live-item-main">
+                      <i class="rf-lab-dot" aria-hidden="true" />
+                      <b>{row.run.modelShort}</b>
+                      <small>
+                        {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
+                      </small>
+                    </span>
+                    <span class="rf-live-item-cta">
+                      {row.run.id === activeSourceId ? "Watching ✓" : "Watch Live →"}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </section>
+        )}
 
         {/* ── Above-the-Fold Classic ERiDU Handcrafted L1–L10 Showcase Banner ── */}
         {(!needle ||
@@ -1756,9 +1899,9 @@ export function RunSelectorFunnel({
           <div class="rf-chip-row rf-lab-row" role="group" aria-label="Filter by AI Lab">
             <button
               type="button"
-              class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" ? " is-on" : ""}`}
-              aria-pressed={query.lab === "all" && query.tag !== "community"}
-              onClick={() => patch({ lab: "all", tag: query.tag === "community" ? "all" : query.tag })}
+              class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" && !query.liveOnly ? " is-on" : ""}`}
+              aria-pressed={query.lab === "all" && query.tag !== "community" && !query.liveOnly}
+              onClick={() => patch({ lab: "all", liveOnly: false, tag: query.tag === "community" ? "all" : query.tag })}
             >
               <span class="rf-lab-all-ico" aria-hidden="true">
                 <img src={resolvePublicUrl("/brand/eridu-sunburst-64.png")} alt="" />
@@ -1766,6 +1909,20 @@ export function RunSelectorFunnel({
               <span>All Labs</span>
               <em>{facets.labAll}</em>
             </button>
+            {liveRows.length > 0 && (
+              <button
+                type="button"
+                class={`rf-lab-pill is-live-pill${query.liveOnly ? " is-on" : ""}`}
+                style="--lab-color:#e87a4f"
+                aria-pressed={Boolean(query.liveOnly)}
+                onClick={() => patch({ liveOnly: !query.liveOnly, lab: "all", tag: "all" })}
+                title="Show only live in-progress simulations streaming on disk"
+              >
+                <i class="rf-live-dot" aria-hidden="true" />
+                <span>Live Now</span>
+                <em>{liveRows.length}</em>
+              </button>
+            )}
             <button
               type="button"
               class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
@@ -2173,6 +2330,16 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
   const modDetail = formatModSpecsSummary(r.customMods, rExt.modSpecs);
   return (
     <span class="rf-badges">
+      {row.live.isLive && (
+        <span
+          class="rf-badge is-live"
+          data-live-badge="true"
+          title={`Streaming live on disk · Day ${row.live.committed} of ${row.live.target} committed`}
+        >
+          <i class="rf-live-dot" aria-hidden="true" />
+          LIVE · D{row.live.committed}/{row.live.target}
+        </span>
+      )}
       {isActive && <span class="rf-badge is-active">ACTIVE</span>}
       {isComm && (
         r.verifiedStatus === "self_reported" ? (
@@ -2267,7 +2434,8 @@ function RunListingCard({
     <article
       data-archive-run={r.name}
       data-community-city={isComm ? (r.communitySlug ?? r.name) : undefined}
-      class={`rf-card${isActive ? " is-active" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
+      data-live-run={row.live.isLive ? "true" : undefined}
+      class={`rf-card${isActive ? " is-active" : ""}${row.live.isLive ? " is-live" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
       style={`--lab-color:${r.labColor}`}
       aria-label={`${r.modelName} · ${r.name}`}
       aria-current={isActive ? "true" : undefined}
@@ -2362,6 +2530,18 @@ function RunListingCard({
           {r.name}
         </code>
       </div>
+
+      {row.live.isLive && (
+        <div class="rf-card-live-meter" aria-label={`Live progress: Day ${row.live.committed} of ${row.live.target}`}>
+          <div class="rf-card-live-meta">
+            <span>Streaming live · Day {row.live.committed} / {row.live.target}</span>
+            <b>{Math.round(row.live.pct)}%</b>
+          </div>
+          <span class="rf-card-live-track" aria-hidden="true">
+            <i style={`width:${row.live.pct.toFixed(1)}%`} />
+          </span>
+        </div>
+      )}
 
       <div class="rf-score-panel">
         <div class="rf-score-main">

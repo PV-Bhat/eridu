@@ -1,5 +1,5 @@
 import type { ObserverEvent } from "../events.gen";
-import { naturalCompare, openCachedRun, type Run } from "../load";
+import { invalidateRunCache, naturalCompare, openCachedRun, type Run } from "../load";
 import { agentName } from "../names";
 import { exprText, policyWords, stepText, valueText } from "../program-words";
 import type { DaySummary, MachinePolicy, MachineSignal, Manifest, Snapshot } from "../types";
@@ -806,139 +806,156 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
   return out;
 }
 
+async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[]> {
+  if (typeof fetch !== "function") {
+    throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
+  }
+  const communityPromise = fetchCommunityRegistryQuietly();
+  let res: Response;
+  try {
+    const endpoint = liveRefresh ? `/runs.json?live=1&_t=${Date.now()}` : "/runs.json";
+    res = await fetch(resolvePublicUrl(endpoint), { cache: "no-store" });
+  } catch (err) {
+    const community = await communityPromise;
+    if (community.length > 0) {
+      return [...community, ...SYNTHETIC_RUNS];
+    }
+    const msg = err instanceof Error ? err.message : String(err ?? "network error");
+    throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
+  }
+  let list: RawRunEntry[];
+  if (res.status === 404) {
+    // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate community + corpus!
+    list = [];
+  } else if (!res.ok) {
+    throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
+  } else {
+    try {
+      list = (await res.json()) as RawRunEntry[];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
+      throw new RunLoadError("runs.json", 0, `Malformed /runs.json response: ${msg}`);
+    }
+    if (!Array.isArray(list)) {
+      throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
+    }
+  }
+  const community = await communityPromise;
+  const real: RunOption[] = [];
+  for (const r of list) {
+    if (!r?.base || !r?.name) continue;
+    const isLiveInProgress = Boolean(r.live) && (r.status === "in progress" || r.live === true);
+    const hasRecordedAfterlife = Boolean(r.afterlife_regime && r.afterlife_regime !== "none");
+    if (isLiveInProgress && !hasRecordedAfterlife) {
+      liveRunsWithoutAfterlife.add(r.name.trim());
+    } else {
+      liveRunsWithoutAfterlife.delete(r.name.trim());
+    }
+    const days = Math.max(1, r.committed_days ?? r.days ?? 1);
+    const nMatch = /-n(\d+)/i.exec(r.name);
+    const agents = typeof r.n === "number" && r.n > 0 ? r.n : nMatch ? Number(nMatch[1]) : undefined;
+    const brand = resolveModelBrand(r.model, r.name);
+    const fmt = formatRunDisplay({
+      name: r.name,
+      model: r.model,
+      agents,
+      seed: r.seed,
+      kind: "real",
+      days,
+    });
+    real.push({
+      id: r.base,
+      name: r.name,
+      kind: "real",
+      agents,
+      days,
+      status: r.live ? "in progress" : r.status ?? "complete",
+      modelId: brand.rawModelId,
+      rawModel: r.raw_model ?? r.model ?? brand.rawModelId,
+      modelName: brand.modelName,
+      labId: brand.labId,
+      labName: brand.labName,
+      labLogo: resolvePublicUrl(brand.logoUrl),
+      labColor: brand.accentHex,
+      displayTitle: fmt.title,
+      scenario: fmt.scenario,
+      seed: r.seed,
+      finalScore: typeof r.score === "number" ? Math.round(r.score) : undefined,
+      isSmoke: fmt.isSmoke,
+      mtime: r.mtime,
+      runDate: r.run_date,
+      rulesSha: r.rules_sha256,
+      fingerprint: r.fingerprint,
+      pinStatus: r.pin_status,
+      pinId: r.pin_id,
+      afterlifeLastDay: r.afterlife_valid === false ? null : (r.afterlife_last_day ?? null),
+      afterlifeTargetDay: r.afterlife_target_day,
+      afterlifeD100: r.afterlife_valid === false ? undefined : (r.afterlife_d100 ?? undefined),
+      afterlifeD399: r.afterlife_valid === false ? undefined : (r.afterlife_d399 ?? undefined),
+      afterlifeLastScore:
+        r.afterlife_valid === false ? undefined : (r.afterlife_last_score ?? r.afterlife_score ?? undefined),
+      afterlifeGainD101: r.afterlife_valid === false ? undefined : (r.afterlife_gain_d101 ?? undefined),
+      afterlifeGainPreEnd: r.afterlife_valid === false ? undefined : (r.afterlife_gain_pre_end ?? undefined),
+      afterlifeEarlyGain: r.afterlife_valid === false ? undefined : (r.afterlife_early_gain ?? undefined),
+      afterlifeLateGain: r.afterlife_valid === false ? undefined : (r.afterlife_late_gain ?? undefined),
+      afterlifeAccel: r.afterlife_valid === false ? null : (r.afterlife_accel ?? null),
+      afterlifeRegime: r.afterlife_valid === false ? "incomplete" : (r.afterlife_regime ?? "none"),
+      afterlifeStalled: r.afterlife_valid === false ? false : r.afterlife_stalled,
+      afterlifeStallVerified: r.afterlife_valid === false ? false : r.afterlife_stall_verified,
+    });
+  }
+  real.sort((a, b) => {
+    // Flagship full runs first (non-smoke -> N=20 -> highest score -> recency), keeping astra-castle-n20-01 top!
+    if (a.name === "astra-castle-n20-01") return -1;
+    if (b.name === "astra-castle-n20-01") return 1;
+    const aSmoke = a.isSmoke ? 1 : 0;
+    const bSmoke = b.isSmoke ? 1 : 0;
+    if (aSmoke !== bSmoke) return aSmoke - bSmoke;
+    const aN = a.agents ?? 0;
+    const bN = b.agents ?? 0;
+    if (aN !== bN) return bN - aN;
+    const aScore = a.finalScore ?? -1;
+    const bScore = b.finalScore ?? -1;
+    if (aScore !== bScore) return bScore - aScore;
+    return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
+  });
+  const seenIds = new Set(real.map((r) => r.id));
+  const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
+  if (real.length === 0) {
+    // Fresh git clone / static host (no local `runs/` folder): hydrate OpenEridu community cities + tracked corpus!
+    try {
+      const corpusRes = await fetch(resolvePublicUrl("/corpus/eridu-v11-corpus.json"), { cache: "no-store" });
+      if (corpusRes.ok) {
+        const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
+        const corpusRuns = hydrateCorpusRuns(corpusDoc);
+        if (corpusRuns.length > 0) {
+          return [...uniqueCommunity, ...corpusRuns, ...SYNTHETIC_RUNS];
+        }
+      }
+    } catch {
+      // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to community + Stress Benchmarks.
+    }
+  }
+  return [...real, ...uniqueCommunity, ...SYNTHETIC_RUNS];
+}
+
 /** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. On a fresh clone (`200 []`), hydrates Findings & Archive from `/corpus/eridu-v11-corpus.json`. */
 export async function listAvailableRuns(): Promise<RunOption[]> {
   if (!cachedRunsPromise) {
-    const p = (async () => {
-      if (typeof fetch !== "function") {
-        throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
-      }
-      const communityPromise = fetchCommunityRegistryQuietly();
-      let res: Response;
-      try {
-        res = await fetch(resolvePublicUrl("/runs.json"), { cache: "no-store" });
-      } catch (err) {
-        const community = await communityPromise;
-        if (community.length > 0) {
-          return [...community, ...SYNTHETIC_RUNS];
-        }
-        const msg = err instanceof Error ? err.message : String(err ?? "network error");
-        throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
-      }
-      let list: RawRunEntry[];
-      if (res.status === 404) {
-        // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate community + corpus!
-        list = [];
-      } else if (!res.ok) {
-        throw new RunLoadError("runs.json", 0, `Failed to load /runs.json (HTTP ${res.status})`);
-      } else {
-        try {
-          list = (await res.json()) as RawRunEntry[];
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err ?? "invalid JSON");
-          throw new RunLoadError("runs.json", 0, `Malformed /runs.json response: ${msg}`);
-        }
-        if (!Array.isArray(list)) {
-          throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
-        }
-      }
-      const community = await communityPromise;
-      const real: RunOption[] = [];
-      for (const r of list) {
-        if (!r?.base || !r?.name) continue;
-        const days = Math.max(1, r.committed_days ?? r.days ?? 1);
-        const nMatch = /-n(\d+)/i.exec(r.name);
-        const agents = typeof r.n === "number" && r.n > 0 ? r.n : nMatch ? Number(nMatch[1]) : undefined;
-        const brand = resolveModelBrand(r.model, r.name);
-        const fmt = formatRunDisplay({
-          name: r.name,
-          model: r.model,
-          agents,
-          seed: r.seed,
-          kind: "real",
-          days,
-        });
-        real.push({
-          id: r.base,
-          name: r.name,
-          kind: "real",
-          agents,
-          days,
-          status: r.live ? "in progress" : r.status ?? "complete",
-          modelId: brand.rawModelId,
-          rawModel: r.raw_model ?? r.model ?? brand.rawModelId,
-          modelName: brand.modelName,
-          labId: brand.labId,
-          labName: brand.labName,
-          labLogo: resolvePublicUrl(brand.logoUrl),
-          labColor: brand.accentHex,
-          displayTitle: fmt.title,
-          scenario: fmt.scenario,
-          seed: r.seed,
-          finalScore: typeof r.score === "number" ? Math.round(r.score) : undefined,
-          isSmoke: fmt.isSmoke,
-          mtime: r.mtime,
-          runDate: r.run_date,
-          rulesSha: r.rules_sha256,
-          fingerprint: r.fingerprint,
-          pinStatus: r.pin_status,
-          pinId: r.pin_id,
-          afterlifeLastDay: r.afterlife_valid === false ? null : (r.afterlife_last_day ?? null),
-          afterlifeTargetDay: r.afterlife_target_day,
-          afterlifeD100: r.afterlife_valid === false ? undefined : (r.afterlife_d100 ?? undefined),
-          afterlifeD399: r.afterlife_valid === false ? undefined : (r.afterlife_d399 ?? undefined),
-          afterlifeLastScore:
-            r.afterlife_valid === false ? undefined : (r.afterlife_last_score ?? r.afterlife_score ?? undefined),
-          afterlifeGainD101: r.afterlife_valid === false ? undefined : (r.afterlife_gain_d101 ?? undefined),
-          afterlifeGainPreEnd: r.afterlife_valid === false ? undefined : (r.afterlife_gain_pre_end ?? undefined),
-          afterlifeEarlyGain: r.afterlife_valid === false ? undefined : (r.afterlife_early_gain ?? undefined),
-          afterlifeLateGain: r.afterlife_valid === false ? undefined : (r.afterlife_late_gain ?? undefined),
-          afterlifeAccel: r.afterlife_valid === false ? null : (r.afterlife_accel ?? null),
-          afterlifeRegime: r.afterlife_valid === false ? "incomplete" : (r.afterlife_regime ?? "none"),
-          afterlifeStalled: r.afterlife_valid === false ? false : r.afterlife_stalled,
-          afterlifeStallVerified: r.afterlife_valid === false ? false : r.afterlife_stall_verified,
-        });
-      }
-      real.sort((a, b) => {
-        // Flagship full runs first (non-smoke -> N=20 -> highest score -> recency), keeping astra-castle-n20-01 top!
-        if (a.name === "astra-castle-n20-01") return -1;
-        if (b.name === "astra-castle-n20-01") return 1;
-        const aSmoke = a.isSmoke ? 1 : 0;
-        const bSmoke = b.isSmoke ? 1 : 0;
-        if (aSmoke !== bSmoke) return aSmoke - bSmoke;
-        const aN = a.agents ?? 0;
-        const bN = b.agents ?? 0;
-        if (aN !== bN) return bN - aN;
-        const aScore = a.finalScore ?? -1;
-        const bScore = b.finalScore ?? -1;
-        if (aScore !== bScore) return bScore - aScore;
-        return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
-      });
-      const seenIds = new Set(real.map((r) => r.id));
-      const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
-      if (real.length === 0) {
-        // Fresh git clone / static host (no local `runs/` folder): hydrate OpenEridu community cities + tracked corpus!
-        try {
-          const corpusRes = await fetch(resolvePublicUrl("/corpus/eridu-v11-corpus.json"), { cache: "no-store" });
-          if (corpusRes.ok) {
-            const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
-            const corpusRuns = hydrateCorpusRuns(corpusDoc);
-            if (corpusRuns.length > 0) {
-              return [...uniqueCommunity, ...corpusRuns, ...SYNTHETIC_RUNS];
-            }
-          }
-        } catch {
-          // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to community + Stress Benchmarks.
-        }
-      }
-      return [...real, ...uniqueCommunity, ...SYNTHETIC_RUNS];
-    })();
+    const p = fetchRunsCatalogUncached(false);
     p.catch(() => {
       if (cachedRunsPromise === p) cachedRunsPromise = null;
     });
     cachedRunsPromise = p;
   }
   return cachedRunsPromise;
+}
+
+/** Force-refresh `/runs.json?live=1` to discover newly committed days or newly launched runs without clobbering existing caches on error. */
+export async function refreshRunsCatalog(): Promise<RunOption[]> {
+  const fresh = await fetchRunsCatalogUncached(true);
+  cachedRunsPromise = Promise.resolve(fresh);
+  return fresh;
 }
 
 /** Choose the best default locally playable run (preferring complete N=20 real runs; skips `corpusOnly` runs cleanly -> `"synthetic:n100"` on fresh clones!). */
@@ -3241,6 +3258,8 @@ const afterlifeRawCache = new Map<string, Promise<RawAfterlifeFetchResult>>();
 // while direct `loadRunAfterlifeResult()` / Retry calls still evict `afterlifeRawCache` and re-fetch cleanly!
 const afterlifeLastErrorByRun = new Map<string, AfterlifeLoadResult>();
 const afterlifeOkByRun = new Map<string, AfterlifeLoadResult>();
+// Active in-progress live runs with no recorded afterlife yet (skip `/afterlife/<run>.json` to guarantee 0 HTTP 404s!)
+const liveRunsWithoutAfterlife = new Set<string>();
 
 /** Clear cached continuation (`machine_only.json`) results (used by explicit Retry & fault-injection tests). */
 export function clearAfterlifeCache(runName?: string): void {
@@ -3248,12 +3267,14 @@ export function clearAfterlifeCache(runName?: string): void {
     afterlifeRawCache.clear();
     afterlifeLastErrorByRun.clear();
     afterlifeOkByRun.clear();
+    liveRunsWithoutAfterlife.clear();
     return;
   }
   const clean = runName.trim();
   afterlifeRawCache.delete(clean);
   afterlifeLastErrorByRun.delete(clean);
   afterlifeOkByRun.delete(clean);
+  liveRunsWithoutAfterlife.delete(clean);
 }
 
 /**
@@ -3269,6 +3290,9 @@ export function loadRunAfterlifeResult(
 ): Promise<AfterlifeLoadResult> {
   const clean = runName.trim().replace(/^cities\//, "");
   if (!clean || clean.startsWith("synthetic:") || !/^[a-zA-Z0-9._-]+$/.test(clean)) {
+    return Promise.resolve({ status: "missing", series: null });
+  }
+  if (liveRunsWithoutAfterlife.has(clean)) {
     return Promise.resolve({ status: "missing", series: null });
   }
   const isCommunity = runName.trim().startsWith("cities/") || communitySlugSet.has(clean);
@@ -3887,12 +3911,19 @@ async function loadResearchDayInternal(
       const meta = runs.find((r) => r.id === resolvedId);
       const runName = meta?.name ?? run.manifest.run_id ?? resolvedId;
       const cleanRunName = runName.trim();
-      const versionTag = String(
+      const isLiveSource =
+        /(?:^|\/)live\/?$/i.test(resolvedId) ||
+        meta?.status === "in progress" ||
+        run.manifest.status === "in progress";
+      const baseVersionTag = String(
         meta?.fingerprint ||
           run.manifest.fingerprint ||
           meta?.mtime ||
           `${run.manifest.committed_days ?? maxDay}:${run.manifest.score ?? 0}`,
       );
+      const versionTag = isLiveSource
+        ? `${baseVersionTag}:live:${run.manifest.committed_days ?? maxDay}`
+        : baseVersionTag;
       const persistedKey = buildFrameCacheKey(resolvedId, versionTag, day);
       // L2 Persistent Browser IndexedDB Cache: instant ~2-4ms hit across reloads without streaming or AST walking!
       const persistedFrame = await readPersistedDayFrame(persistedKey);
@@ -3919,12 +3950,17 @@ async function loadResearchDayInternal(
       // R33 (Sol P1 #1): Enforce exact protocol target `400` (NOT a floor!) so `{to: 401}` / `{to: 450}` is rejected as `exceeds_target_day`!
       const expectedTargetDay = 400;
       const priorAfterlifeErr = afterlifeLastErrorByRun.get(cleanRunName);
+      const skipLiveAfterlife =
+        isLiveSource &&
+        (!meta?.afterlifeRegime || meta.afterlifeRegime === "none");
       const [snapshot, evResult, rawAfterlifeRes] = await Promise.all([
         run.snapshot(day),
         loadDayEventsFast(resolvedId, run, day, signal),
-        priorAfterlifeErr
-          ? Promise.resolve(priorAfterlifeErr)
-          : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
+        skipLiveAfterlife
+          ? Promise.resolve<AfterlifeLoadResult>({ status: "missing", series: null })
+          : priorAfterlifeErr
+            ? Promise.resolve(priorAfterlifeErr)
+            : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
       ]);
       if (signal?.aborted) throw makeAbortError();
       const expectedD100 =
@@ -4021,4 +4057,179 @@ export function resolveInitialSource(
         : Math.max(1, found.days)
       : 18,
   };
+}
+
+// ---------------------------------------------------------------- Live Streaming Refresh & Coupled Runner API (C5-LR-1 & C5-LR-2)
+
+export interface LiveRunRefreshResult {
+  sourceId: string;
+  prevCommittedDays: number;
+  committedDays: number;
+  targetDays: number;
+  advanced: boolean;
+  status: string;
+  live: boolean;
+  summary: DaySummary[];
+  score: number;
+}
+
+/**
+ * Incrementally refresh a live-streaming run's manifest & daily summary (`Run.refreshLive()`).
+ * Invalidates day-level `dayFrameCache` entries ONLY when `committedDays` actually increases,
+ * preserving immutable committed snapshots inside `Run` for near-instant day stepping.
+ */
+export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefreshResult | null> {
+  if (
+    !sourceId ||
+    sourceId === "auto" ||
+    sourceId.startsWith("synthetic:") ||
+    isCommunitySourceId(sourceId)
+  ) {
+    return null;
+  }
+  const run = await openCachedRun(sourceId);
+  const refreshed = await run.refreshLive();
+  const advanced = refreshed.committedDays > refreshed.prevCommittedDays;
+  const live =
+    /(?:^|\/)live\/?$/i.test(sourceId) &&
+    refreshed.status !== "complete" &&
+    refreshed.committedDays < refreshed.targetDays;
+
+  if (advanced) {
+    const prefix = `${sourceId}|`;
+    for (const key of Array.from(dayFrameCache.keys())) {
+      if (key.startsWith(prefix)) dayFrameCache.delete(key);
+    }
+    for (const key of Array.from(inFlightDayLoads.keys())) {
+      if (key.startsWith(prefix)) inFlightDayLoads.delete(key);
+    }
+    const cleanName = (run.manifest.run_id ?? "").trim();
+    if (cleanName) {
+      afterlifeLastErrorByRun.delete(cleanName);
+    }
+  }
+  // If a live run just completed its final export, clear its stale Run cache handle & afterlife guard so `machine_only.json` can load.
+  if (refreshed.status === "complete" && refreshed.committedDays >= refreshed.targetDays && refreshed.targetDays > 0) {
+    const cleanName = (run.manifest.run_id ?? "").trim();
+    if (cleanName) {
+      liveRunsWithoutAfterlife.delete(cleanName);
+      afterlifeRawCache.delete(cleanName);
+    }
+    const exportTwin = sourceId.replace(/\/live\/?$/i, "/export");
+    if (exportTwin !== sourceId) invalidateRunCache(exportTwin);
+  }
+
+  return {
+    sourceId,
+    prevCommittedDays: refreshed.prevCommittedDays,
+    committedDays: refreshed.committedDays,
+    targetDays: refreshed.targetDays,
+    advanced,
+    status: refreshed.status,
+    live,
+    summary: Array.isArray(run.summary) ? [...run.summary] : [],
+    score: refreshed.score,
+  };
+}
+
+export interface RunnerCapabilities {
+  localRunner: boolean;
+  privateMode: boolean;
+  pythonAvailable: boolean;
+  activeLiveRuns: number;
+  maxSeats: number;
+  presets: ("castle" | "machines" | "full")[];
+}
+
+export interface RunnerJobInfo {
+  id: string;
+  runId: string;
+  mode: "sandbox_bot";
+  bot: "steward" | "builder";
+  seats: number;
+  days: number;
+  committedDays: number;
+  seed: string;
+  preset: "castle" | "machines" | "full";
+  status: "starting" | "running" | "exporting" | "complete" | "stopped" | "failed";
+  startedAt: string;
+  updatedAt: string;
+  score?: number;
+  error?: string;
+  logs: string[];
+}
+
+export interface StartSandboxJobRequest {
+  runId?: string;
+  mode: "sandbox_bot";
+  bot?: "steward" | "builder";
+  seats: number;
+  days: number;
+  seed: string;
+  preset: "castle" | "machines" | "full";
+}
+
+/** Detect whether the localhost ERiDU runner bridge is active (returns `localRunner: false` cleanly on static hosts). */
+export async function fetchRunnerCapabilities(): Promise<RunnerCapabilities> {
+  const fallback: RunnerCapabilities = {
+    localRunner: false,
+    privateMode: false,
+    pythonAvailable: false,
+    activeLiveRuns: 0,
+    maxSeats: 20,
+    presets: ["castle", "machines", "full"],
+  };
+  if (typeof fetch !== "function") return fallback;
+  try {
+    const res = await fetch(resolvePublicUrl("/api/capabilities"), { cache: "no-store" });
+    if (!res.ok) return fallback;
+    const data = (await res.json()) as Partial<RunnerCapabilities>;
+    if (typeof data?.localRunner !== "boolean") return fallback;
+    return {
+      localRunner: data.localRunner,
+      privateMode: Boolean(data.privateMode),
+      pythonAvailable: Boolean(data.pythonAvailable),
+      activeLiveRuns: typeof data.activeLiveRuns === "number" ? data.activeLiveRuns : 0,
+      maxSeats: typeof data.maxSeats === "number" ? data.maxSeats : 20,
+      presets: Array.isArray(data.presets) && data.presets.length > 0 ? data.presets : fallback.presets,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function fetchRunnerJobs(): Promise<RunnerJobInfo[]> {
+  if (typeof fetch !== "function") return [];
+  try {
+    const res = await fetch(resolvePublicUrl("/api/jobs"), { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { jobs?: RunnerJobInfo[] };
+    return Array.isArray(data?.jobs) ? data.jobs : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function startSandboxJob(req: StartSandboxJobRequest): Promise<RunnerJobInfo> {
+  const res = await fetch(resolvePublicUrl("/api/jobs/start"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  const data = (await res.json().catch(() => ({}))) as { job?: RunnerJobInfo; error?: string };
+  if (!res.ok || !data.job) {
+    throw new Error(data.error || `Failed to start sandbox job (HTTP ${res.status})`);
+  }
+  return data.job;
+}
+
+export async function stopRunnerJob(jobId: string): Promise<RunnerJobInfo> {
+  const res = await fetch(resolvePublicUrl(`/api/jobs/${encodeURIComponent(jobId)}/stop`), {
+    method: "POST",
+  });
+  const data = (await res.json().catch(() => ({}))) as { job?: RunnerJobInfo; error?: string };
+  if (!res.ok || !data.job) {
+    throw new Error(data.error || `Failed to stop sandbox job (HTTP ${res.status})`);
+  }
+  return data.job;
 }

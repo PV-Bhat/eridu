@@ -2,8 +2,10 @@
 // folders, through data-guard.js: only files inside an observer/ folder, and inside a private/ folder only when
 // ERIDU_PRIVATE=1 is set (the opt-in that lets the Agent Inspector read prompts and replies). Vite's own static
 // serving is denied the fixtures, every private/ folder and every journal (docs/viewer-design.md, section F).
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -22,10 +24,30 @@ const GAME_CACHE_VERSION = 3;
 interface CachedRunCatalog {
   dirKey: string;
   dirMtimeMs: number;
+  liveStamp: string;
   builtAt: number;
   entries: ReturnType<typeof listRunsUncached>;
 }
 let runsCatalogMemo: CachedRunCatalog | null = null;
+
+export function invalidateRunsCatalogMemo() {
+  runsCatalogMemo = null;
+}
+
+function computeLiveManifestStamp(dir: string, entries: ReturnType<typeof listRunsUncached>): string {
+  const parts: string[] = [];
+  for (const e of entries) {
+    if (!e.live && e.status !== "in progress") continue;
+    const liveMan = path.join(dir, e.name, "live", "observer", "run_manifest.json");
+    const expMan = path.join(dir, e.name, "export", "observer", "run_manifest.json");
+    let lm = 0;
+    let em = 0;
+    try { lm = fs.statSync(liveMan).mtimeMs; } catch { /* ignore */ }
+    try { em = fs.statSync(expMan).mtimeMs; } catch { /* ignore */ }
+    parts.push(`${e.name}:${lm}:${em}`);
+  }
+  return parts.join("|");
+}
 
 const NON_TRANSFER_CAUSE_RE =
   /"cause"\s*:\s*"(?:production|consumption|upkeep|tax|processing|cost|refund|escrow_out|settled_escrow)"/;
@@ -147,7 +169,7 @@ export function summarizeAfterlife(runName: string, moPath: string, expectedD100
 
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,
 // or its live export while the run plays. Only names and manifest counts leave the server.
-export function listRuns(dirOverride?: string) {
+export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean }) {
   if (dirOverride) return listRunsUncached(dirOverride);
   const dir = path.join(repo, "runs");
   let dirMtimeMs = -1;
@@ -157,16 +179,23 @@ export function listRuns(dirOverride?: string) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [];
     throw err;
   }
-  if (
-    runsCatalogMemo &&
-    runsCatalogMemo.dirKey === dir &&
-    runsCatalogMemo.dirMtimeMs === dirMtimeMs &&
-    Date.now() - runsCatalogMemo.builtAt < 15_000
-  ) {
-    return runsCatalogMemo.entries;
+  if (!opts?.bypassCache && runsCatalogMemo && runsCatalogMemo.dirKey === dir && runsCatalogMemo.dirMtimeMs === dirMtimeMs) {
+    const hasLive = runsCatalogMemo.entries.some((e) => e.live || e.status === "in progress");
+    const ttlMs = hasLive ? 2_500 : 15_000;
+    if (Date.now() - runsCatalogMemo.builtAt < ttlMs) {
+      if (!hasLive || computeLiveManifestStamp(dir, runsCatalogMemo.entries) === runsCatalogMemo.liveStamp) {
+        return runsCatalogMemo.entries;
+      }
+    }
   }
   const entries = listRunsUncached(dir);
-  runsCatalogMemo = { dirKey: dir, dirMtimeMs, builtAt: Date.now(), entries };
+  runsCatalogMemo = {
+    dirKey: dir,
+    dirMtimeMs,
+    liveStamp: computeLiveManifestStamp(dir, entries),
+    builtAt: Date.now(),
+    entries,
+  };
   return entries;
 }
 
@@ -294,13 +323,14 @@ function listRunsUncached(dirOverride?: string) {
 
 export function createRunsJsonHandler(dirOverride?: string) {
   return (
-    _req: { url?: string },
+    req: { url?: string },
     res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
   ) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
     try {
-      res.end(JSON.stringify(listRuns(dirOverride)));
+      const bypassCache = typeof req?.url === "string" && /[?&]live=1(?:&|$)/.test(req.url);
+      res.end(JSON.stringify(listRuns(dirOverride, { bypassCache })));
     } catch (err) {
       res.statusCode = 500;
       const message = err instanceof Error ? err.message : String(err ?? "Failed to read runs catalog");
@@ -309,15 +339,516 @@ export function createRunsJsonHandler(dirOverride?: string) {
   };
 }
 
-function attachEriduMiddleware(middlewares: {
-  use: (
-    route: string,
-    handler: (
-      req: { url?: string },
-      res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void } & NodeJS.WritableStream,
-    ) => void,
-  ) => void;
+// ---------------------------------------------------------------- Localhost-Only Experiment Runner Bridge (C5-LR-2)
+
+export interface RunnerCapabilities {
+  localRunner: boolean;
+  privateMode: boolean;
+  pythonAvailable: boolean;
+  activeLiveRuns: number;
+  maxSeats: number;
+  presets: ("castle" | "machines" | "full")[];
+}
+
+export interface RunnerJobInfo {
+  id: string;
+  runId: string;
+  mode: "sandbox_bot";
+  bot: "steward" | "builder";
+  seats: number;
+  days: number;
+  committedDays: number;
+  seed: string;
+  preset: "castle" | "machines" | "full";
+  status: "starting" | "running" | "exporting" | "complete" | "stopped" | "failed";
+  startedAt: string;
+  updatedAt: string;
+  score?: number;
+  error?: string;
+  logs: string[];
+}
+
+export interface ValidatedSandboxStart {
+  runId: string;
+  mode: "sandbox_bot";
+  bot: "steward" | "builder";
+  seats: number;
+  days: number;
+  seed: string;
+  preset: "castle" | "machines" | "full";
+}
+
+const ALLOWED_SANDBOX_PRESETS = new Set(["castle", "machines", "full"]);
+const ALLOWED_SANDBOX_BOTS = new Set(["steward", "builder"]);
+const SANDBOX_RUN_ID_RE = /^sandbox-[a-z0-9_-]{3,40}$/;
+const SANDBOX_SEED_RE = /^[a-zA-Z0-9_-]{1,24}$/;
+const SANDBOX_JOB_ID_RE = /^job-[a-z0-9_-]{4,40}$/;
+const LOOPBACK_ADDRS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOOPBACK_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+const LOOPBACK_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+const MAX_CONCURRENT_SANDBOX_JOBS = 2;
+const MAX_JOB_LOG_LINES = 80;
+const MAX_JSON_BODY_BYTES = 8 * 1024;
+
+/** Strictly enforce localhost-only loopback access + same-origin CSRF protection for `/api/*` runner routes. */
+export function isLocalRunnerRequest(req: {
+  socket?: { remoteAddress?: string | null };
+  headers?: Record<string, string | string[] | undefined>;
+  method?: string;
+}): { ok: boolean; reason?: string } {
+  const remote = (req.socket?.remoteAddress ?? "").trim();
+  if (!LOOPBACK_ADDRS.has(remote)) {
+    return { ok: false, reason: "Runner API is restricted to localhost loopback (127.0.0.1 / ::1)" };
+  }
+  const rawHost = Array.isArray(req.headers?.host) ? req.headers?.host[0] : req.headers?.host;
+  if (rawHost && !LOOPBACK_HOST_RE.test(rawHost.trim())) {
+    return { ok: false, reason: "Invalid Host header for localhost runner API" };
+  }
+  const rawOrigin = Array.isArray(req.headers?.origin) ? req.headers?.origin[0] : req.headers?.origin;
+  if (rawOrigin) {
+    const origin = rawOrigin.trim();
+    if (!LOOPBACK_ORIGIN_RE.test(origin)) {
+      return { ok: false, reason: "Cross-origin requests to localhost runner API are forbidden" };
+    }
+    if (rawHost) {
+      try {
+        const parsed = new URL(origin);
+        if (parsed.host.toLowerCase() !== rawHost.trim().toLowerCase()) {
+          return { ok: false, reason: "Origin host mismatch" };
+        }
+      } catch {
+        return { ok: false, reason: "Malformed Origin header" };
+      }
+    }
+  }
+  return { ok: true };
+}
+
+/** Validate & normalize a `POST /api/jobs/start` request against the strict zero-key sandbox allowlist. */
+export function validateSandboxStartPayload(
+  raw: unknown,
+  opts?: { runsRoot?: string; existingRunNames?: ReadonlySet<string> },
+): { ok: true; value: ValidatedSandboxStart } | { ok: false; status: number; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, status: 400, error: "Request body must be a JSON object" };
+  }
+  const body = raw as Record<string, unknown>;
+  if (body.mode !== "sandbox_bot") {
+    return { ok: false, status: 400, error: 'Only mode="sandbox_bot" is permitted on the local runner bridge' };
+  }
+  const botRaw = body.bot === undefined ? "steward" : body.bot;
+  if (typeof botRaw !== "string" || !ALLOWED_SANDBOX_BOTS.has(botRaw)) {
+    return { ok: false, status: 400, error: 'bot must be "steward" or "builder"' };
+  }
+  const seats = Number(body.seats);
+  if (!Number.isInteger(seats) || seats < 1 || seats > 20) {
+    return { ok: false, status: 400, error: "seats must be an integer between 1 and 20" };
+  }
+  const days = Number(body.days);
+  if (!Number.isInteger(days) || days < 5 || days > 100) {
+    return { ok: false, status: 400, error: "days must be an integer between 5 and 100" };
+  }
+  const seedRaw = body.seed === undefined ? "1" : String(body.seed).trim();
+  if (!SANDBOX_SEED_RE.test(seedRaw)) {
+    return { ok: false, status: 400, error: "seed must match /^[a-zA-Z0-9_-]{1,24}$/" };
+  }
+  const presetRaw = body.preset === undefined ? "castle" : body.preset;
+  if (typeof presetRaw !== "string" || !ALLOWED_SANDBOX_PRESETS.has(presetRaw)) {
+    return { ok: false, status: 400, error: 'preset must be one of "castle", "machines", "full"' };
+  }
+
+  let runId: string;
+  if (body.runId === undefined || body.runId === null || String(body.runId).trim() === "") {
+    const suffix = crypto.randomBytes(2).toString("hex");
+    const safeSeed = seedRaw.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 8) || "1";
+    runId = `sandbox-${presetRaw}-n${seats}-s${safeSeed}-${suffix}`;
+  } else {
+    if (typeof body.runId !== "string") {
+      return { ok: false, status: 400, error: "runId must be a string" };
+    }
+    const candidate = body.runId.trim();
+    if (candidate.includes("..") || candidate.includes("/") || candidate.includes("\\") || !SANDBOX_RUN_ID_RE.test(candidate)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "runId must match /^sandbox-[a-z0-9_-]{3,40}$/ with no path separators",
+      };
+    }
+    runId = candidate;
+  }
+
+  if (opts?.existingRunNames?.has(runId)) {
+    return { ok: false, status: 409, error: `Run "${runId}" already exists; choose a fresh sandbox-* runId` };
+  }
+  if (opts?.runsRoot) {
+    const resolvedRoot = path.resolve(opts.runsRoot);
+    const targetDir = path.resolve(resolvedRoot, runId);
+    if (!targetDir.startsWith(resolvedRoot + path.sep)) {
+      return { ok: false, status: 400, error: "runId escapes runs directory" };
+    }
+    if (fs.existsSync(targetDir)) {
+      return { ok: false, status: 409, error: `Run "${runId}" already exists on disk; overwriting is disabled` };
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      runId,
+      mode: "sandbox_bot",
+      bot: botRaw as "steward" | "builder",
+      seats,
+      days,
+      seed: seedRaw,
+      preset: presetRaw as "castle" | "machines" | "full",
+    },
+  };
+}
+
+let cachedPythonExe: string | null | undefined = undefined;
+function detectPythonExecutable(): string | null {
+  if (cachedPythonExe !== undefined) return cachedPythonExe;
+  const candidates = [
+    process.env.ERIDU_PYTHON?.trim(),
+    process.platform === "win32"
+      ? path.join(process.env.LOCALAPPDATA ?? "", "Programs", "Python", "Python312", "python.exe")
+      : undefined,
+    "python",
+    "python3",
+  ].filter((c): c is string => Boolean(c));
+  for (const exe of candidates) {
+    if (path.isAbsolute(exe) && !fs.existsSync(exe)) continue;
+    try {
+      const check = spawnSync(exe, ["--version"], {
+        stdio: "ignore",
+        timeout: 3000,
+        shell: false,
+        windowsHide: true,
+      });
+      if (check.status === 0) {
+        cachedPythonExe = exe;
+        return exe;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  cachedPythonExe = null;
+  return null;
+}
+
+interface ManagedRunnerJob {
+  info: RunnerJobInfo;
+  proc: ChildProcess | null;
+}
+
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > MAX_JSON_BODY_BYTES) {
+        reject(new Error("Request body exceeds 8 KB limit"));
+        req.destroy();
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf8").trim();
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new Error("Malformed JSON request body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function appendJobLog(job: RunnerJobInfo, line: string) {
+  const clean = line.replace(/\r$/, "").trimEnd();
+  if (!clean) return;
+  job.logs.push(clean);
+  if (job.logs.length > MAX_JOB_LOG_LINES) {
+    job.logs.splice(0, job.logs.length - MAX_JOB_LOG_LINES);
+  }
+  job.updatedAt = new Date().toISOString();
+  const statusMatch = /\[sandbox\]\s+status=(starting|running|exporting|complete|stopped|failed)\b/.exec(clean);
+  if (statusMatch) {
+    job.status = statusMatch[1] as RunnerJobInfo["status"];
+  }
+  const dayMatch = /\bday=(\d+)\/(\d+)\b/.exec(clean);
+  if (dayMatch) {
+    const committed = Number(dayMatch[1]);
+    if (Number.isFinite(committed) && committed > job.committedDays) {
+      job.committedDays = committed;
+    }
+  }
+  const scoreMatch = /\bscore=(-?\d+)\b/.exec(clean);
+  if (scoreMatch) {
+    const score = Number(scoreMatch[1]);
+    if (Number.isFinite(score)) job.score = score;
+  }
+  if (clean.includes("live_exported") || clean.includes("status=complete") || clean.includes("status=stopped")) {
+    invalidateRunsCatalogMemo();
+  }
+}
+
+export function createRunnerBridge(opts?: {
+  repoRoot?: string;
+  runsRoot?: string;
+  pythonExe?: string | null;
+  spawnFn?: typeof spawn;
 }) {
+  const bridgeRepo = opts?.repoRoot ?? repo;
+  const bridgeRunsRoot = opts?.runsRoot ?? path.join(bridgeRepo, "runs");
+  const spawnImpl = opts?.spawnFn ?? spawn;
+  const jobs = new Map<string, ManagedRunnerJob>();
+
+  const sendJson = (res: ServerResponse, status: number, body: unknown) => {
+    res.statusCode = status;
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(body));
+  };
+
+  const guardLocal = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const check = isLocalRunnerRequest(req);
+    if (!check.ok) {
+      sendJson(res, 403, { error: check.reason ?? "Forbidden" });
+      return false;
+    }
+    return true;
+  };
+
+  const listJobInfos = (): RunnerJobInfo[] =>
+    Array.from(jobs.values())
+      .map((j) => ({ ...j.info, logs: [...j.info.logs] }))
+      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+
+  const activeJobCount = (): number => {
+    let count = 0;
+    for (const j of jobs.values()) {
+      if (j.info.status === "starting" || j.info.status === "running" || j.info.status === "exporting") {
+        count++;
+      }
+    }
+    return count;
+  };
+
+  const handleCapabilities = (req: IncomingMessage, res: ServerResponse) => {
+    if (!guardLocal(req, res)) return;
+    if ((req.method ?? "GET").toUpperCase() !== "GET") {
+      sendJson(res, 405, { error: "Method not allowed" });
+      return;
+    }
+    const py = opts?.pythonExe !== undefined ? opts.pythonExe : detectPythonExecutable();
+    let activeLiveRuns = 0;
+    try {
+      const catalog = listRuns(opts?.runsRoot);
+      activeLiveRuns = catalog.filter((r) => r.live || r.status === "in progress").length;
+    } catch {
+      activeLiveRuns = 0;
+    }
+    const caps: RunnerCapabilities = {
+      localRunner: true,
+      privateMode: process.env.ERIDU_PRIVATE === "1",
+      pythonAvailable: Boolean(py),
+      activeLiveRuns,
+      maxSeats: 20,
+      presets: ["castle", "machines", "full"],
+    };
+    sendJson(res, 200, caps);
+  };
+
+  const handleJobs = (req: IncomingMessage, res: ServerResponse) => {
+    if (!guardLocal(req, res)) return;
+    const method = (req.method ?? "GET").toUpperCase();
+    const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
+
+    if (method === "GET" && (rawUrl === "/" || rawUrl === "")) {
+      sendJson(res, 200, { jobs: listJobInfos() });
+      return;
+    }
+
+    if (method === "POST" && rawUrl === "/start") {
+      if (activeJobCount() >= MAX_CONCURRENT_SANDBOX_JOBS) {
+        sendJson(res, 429, { error: `At most ${MAX_CONCURRENT_SANDBOX_JOBS} concurrent sandbox jobs are allowed` });
+        return;
+      }
+      const py = opts?.pythonExe !== undefined ? opts.pythonExe : detectPythonExecutable();
+      if (!py) {
+        sendJson(res, 503, { error: "Python interpreter not found; set ERIDU_PYTHON or install Python 3.12" });
+        return;
+      }
+      const scriptPath = path.resolve(bridgeRepo, "tools", "sandbox_run.py");
+      if (!fs.existsSync(scriptPath)) {
+        sendJson(res, 503, { error: "tools/sandbox_run.py is missing" });
+        return;
+      }
+      readJsonBody(req)
+        .then((body) => {
+          const activeNames = new Set(Array.from(jobs.values()).map((j) => j.info.runId));
+          const check = validateSandboxStartPayload(body, { runsRoot: bridgeRunsRoot, existingRunNames: activeNames });
+          if (!check.ok) {
+            sendJson(res, check.status, { error: check.error });
+            return;
+          }
+          const cfg = check.value;
+          const targetDir = path.resolve(bridgeRunsRoot, cfg.runId);
+          fs.mkdirSync(bridgeRunsRoot, { recursive: true });
+          const id = `job-${crypto.randomBytes(4).toString("hex")}`;
+          const now = new Date().toISOString();
+          const info: RunnerJobInfo = {
+            id,
+            runId: cfg.runId,
+            mode: cfg.mode,
+            bot: cfg.bot,
+            seats: cfg.seats,
+            days: cfg.days,
+            committedDays: 0,
+            seed: cfg.seed,
+            preset: cfg.preset,
+            status: "starting",
+            startedAt: now,
+            updatedAt: now,
+            logs: [`[bridge] spawning ${cfg.bot} sandbox "${cfg.runId}" (N=${cfg.seats}, D=${cfg.days}, preset=${cfg.preset})`],
+          };
+
+          const args = [
+            scriptPath,
+            "--out",
+            targetDir,
+            "--bot",
+            cfg.bot,
+            "--seats",
+            String(cfg.seats),
+            "--days",
+            String(cfg.days),
+            "--seed",
+            cfg.seed,
+            "--preset",
+            cfg.preset,
+            "--export-every",
+            cfg.days <= 40 ? "2" : "4",
+          ];
+          const child = spawnImpl(py, args, {
+            cwd: bridgeRepo,
+            shell: false,
+            windowsHide: true,
+            env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+          });
+          const entry: ManagedRunnerJob = { info, proc: child };
+          jobs.set(id, entry);
+
+          let outBuf = "";
+          let errBuf = "";
+          const drain = (chunk: Buffer | string, isErr: boolean) => {
+            const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+            if (isErr) {
+              errBuf += text;
+              const lines = errBuf.split("\n");
+              errBuf = lines.pop() ?? "";
+              for (const ln of lines) appendJobLog(info, `[stderr] ${ln}`);
+            } else {
+              outBuf += text;
+              const lines = outBuf.split("\n");
+              outBuf = lines.pop() ?? "";
+              for (const ln of lines) appendJobLog(info, ln);
+            }
+          };
+          child.stdout?.on("data", (c) => drain(c, false));
+          child.stderr?.on("data", (c) => drain(c, true));
+          child.on("error", (err) => {
+            info.status = "failed";
+            info.error = err.message;
+            appendJobLog(info, `[bridge] spawn error: ${err.message}`);
+            entry.proc = null;
+          });
+          child.on("close", (code) => {
+            if (outBuf.trim()) appendJobLog(info, outBuf);
+            if (errBuf.trim()) appendJobLog(info, `[stderr] ${errBuf}`);
+            entry.proc = null;
+            if (info.status !== "stopped" && info.status !== "complete") {
+              if (code === 0) {
+                info.status = "complete";
+              } else {
+                info.status = "failed";
+                info.error = info.error ?? `Sandbox process exited with code ${code ?? "null"}`;
+              }
+            }
+            info.updatedAt = new Date().toISOString();
+            invalidateRunsCatalogMemo();
+          });
+
+          sendJson(res, 201, { job: { ...info, logs: [...info.logs] } });
+        })
+        .catch((err) => {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        });
+      return;
+    }
+
+    const stopMatch = /^\/([^/]+)\/stop$/i.exec(rawUrl);
+    if (method === "POST" && stopMatch) {
+      const jobId = decodeURIComponent(stopMatch[1] ?? "");
+      if (!SANDBOX_JOB_ID_RE.test(jobId)) {
+        sendJson(res, 400, { error: "Invalid job ID" });
+        return;
+      }
+      const entry = jobs.get(jobId);
+      if (!entry) {
+        sendJson(res, 404, { error: `Job "${jobId}" not found` });
+        return;
+      }
+      if (entry.proc && !entry.proc.killed) {
+        try {
+          entry.proc.kill("SIGTERM");
+        } catch {
+          try { entry.proc.kill(); } catch { /* ignore */ }
+        }
+      }
+      if (entry.info.status !== "complete" && entry.info.status !== "failed") {
+        entry.info.status = "stopped";
+      }
+      appendJobLog(entry.info, "[bridge] stop requested by user");
+      sendJson(res, 200, { job: { ...entry.info, logs: [...entry.info.logs] } });
+      return;
+    }
+
+    sendJson(res, 404, { error: "Unknown runner bridge route" });
+  };
+
+  const cleanup = () => {
+    for (const entry of jobs.values()) {
+      if (entry.proc && !entry.proc.killed) {
+        try { entry.proc.kill(); } catch { /* ignore */ }
+      }
+    }
+  };
+
+  return { handleCapabilities, handleJobs, cleanup, jobs };
+}
+
+function attachEriduMiddleware(
+  middlewares: {
+    use: (
+      route: string,
+      handler: (
+        req: IncomingMessage,
+        res: ServerResponse,
+      ) => void,
+    ) => void;
+  },
+  httpServer?: { once?: (event: string, fn: () => void) => void } | null,
+) {
+  const runnerBridge = createRunnerBridge();
+  httpServer?.once?.("close", () => runnerBridge.cleanup());
+  middlewares.use("/api/capabilities", runnerBridge.handleCapabilities);
+  middlewares.use("/api/jobs", runnerBridge.handleJobs);
   middlewares.use("/runs.json", createRunsJsonHandler());
   middlewares.use("/corpus/eridu-v11-corpus.json", (_req, res) => {
     const corpusPath = path.resolve(repo, "docs", "eridu-v11-corpus.json");
@@ -363,6 +894,14 @@ function attachEriduMiddleware(middlewares: {
     const srcRel = `${baseRel}/observer/events/${dayStem}.jsonl`;
     const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1");
     if (!file) {
+      // Transient Windows atomic-swap window while `live_export.py` / `sandbox_run.py` renames `live.new -> live`
+      const liveMatch = /^runs\/([a-zA-Z0-9._-]+)\/live$/i.exec(baseRel);
+      if (liveMatch && fs.existsSync(path.resolve(repo, "runs", liveMatch[1]!, "run.sqlite"))) {
+        res.statusCode = 503;
+        res.setHeader("Retry-After", "1");
+        res.end();
+        return;
+      }
       res.statusCode = 404;
       res.end();
       return;
@@ -408,10 +947,16 @@ export default defineConfig({
         },
       },
       configureServer(server) {
-        attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
+        attachEriduMiddleware(
+          server.middlewares as Parameters<typeof attachEriduMiddleware>[0],
+          server.httpServer,
+        );
       },
       configurePreviewServer(server) {
-        attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
+        attachEriduMiddleware(
+          server.middlewares as Parameters<typeof attachEriduMiddleware>[0],
+          server.httpServer,
+        );
       },
       writeBundle(options) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");

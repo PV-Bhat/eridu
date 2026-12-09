@@ -79,6 +79,8 @@ import {
   loadResearchDay,
   loadRunAfterlife,
   loadRunAfterlifeResult,
+  refreshLiveRunState,
+  refreshRunsCatalog,
   resolveInitialSource,
   resolvePublicUrl,
   RunLoadError,
@@ -86,7 +88,18 @@ import {
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
 import { BlueprintStudioModal } from "./blueprint-studio";
-import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, type StrategicGapStory } from "./run-funnel";
+import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, getLiveRunMeta, type StrategicGapStory } from "./run-funnel";
+import {
+  LiveActivityDock,
+  NewRunStudio,
+  STATIC_FALLBACK_CAPABILITIES,
+  fetchRunnerCapabilities,
+  fetchRunnerJobs,
+  stopRunnerJob,
+  type LiveCatalogRunSummary,
+  type RunnerCapabilities,
+  type RunnerJobInfo,
+} from "./run-studio";
 import {
   BottomTimelineDeck,
   formatGapRatio,
@@ -3019,51 +3032,21 @@ async function loadObservatoryHistory(sourceId: string, totalDays: number): Prom
 }
 
 /** Load lightweight per-day summary points for the full-width sparkline scrubber & Economy Scores header. */
-async function loadTimelineSummary(sourceId: string, totalDays: number): Promise<TimelineDayPoint[]> {
-  if (!sourceId || sourceId === "auto") return [];
-  if (sourceId.startsWith("synthetic:")) {
-    const maxDay = Math.max(1, totalDays);
-    const step = maxDay > 24 ? Math.ceil(maxDay / 24) : 1;
-    const days: number[] = [];
-    for (let d = 1; d <= maxDay; d += step) days.push(d);
-    if (days[days.length - 1] !== maxDay) days.push(maxDay);
-    const frames = await Promise.all(days.map((d) => loadResearchDay(sourceId, d)));
-    return frames.map((f, idx) => ({
-      day: f.day,
-      score: f.score,
-      wealth: f.agents.reduce((s, a) => s + a.wealth, 0),
-      buildingsValue: f.totalBuildings,
-      workers: f.agents.reduce((s, a) => s + a.workers, 0),
-      policies: f.totalPolicies,
-      ordersSettled: 0,
-      refusals: f.totalRefusalsToday,
-      milestone: idx === 0 || idx === frames.length - 1 || f.totalPolicies > (frames[idx - 1]?.totalPolicies ?? 0) + 8,
-    }));
-  }
-  let rows: Array<{
-    day: number;
-    score: number;
-    wealth: number;
-    components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
-    workers?: number;
-    automation?: { policies?: number; signals?: number };
-    orders_settled?: number;
-    refusals?: number;
-    gives?: number;
-    takes?: number;
-  }> = [];
-  if (isCommunitySourceId(sourceId)) {
-    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
-    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
-    if (res.ok) {
-      const parsed = (await res.json()) as { days?: typeof rows } | typeof rows;
-      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
-    }
-    rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
-  } else {
-    const run = await openCachedRun(sourceId);
-    rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
-  }
+type RawSummaryTimelineRow = {
+  day: number;
+  score: number;
+  wealth: number;
+  components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
+  workers?: number;
+  automation?: { policies?: number; signals?: number };
+  orders_settled?: number;
+  refusals?: number;
+  gives?: number;
+  takes?: number;
+};
+
+function mapSummaryRowsToTimelinePoints(rawRows: readonly RawSummaryTimelineRow[]): TimelineDayPoint[] {
+  const rows = [...rawRows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
   const thresholds = [10_000, 100_000, 1_000_000, 10_000_000];
   let nextThreshIdx = 0;
   let sawPolicies = false;
@@ -3091,6 +3074,42 @@ async function loadTimelineSummary(sourceId: string, totalDays: number): Promise
       milestone,
     };
   });
+}
+
+async function loadTimelineSummary(sourceId: string, totalDays: number): Promise<TimelineDayPoint[]> {
+  if (!sourceId || sourceId === "auto") return [];
+  if (sourceId.startsWith("synthetic:")) {
+    const maxDay = Math.max(1, totalDays);
+    const step = maxDay > 24 ? Math.ceil(maxDay / 24) : 1;
+    const days: number[] = [];
+    for (let d = 1; d <= maxDay; d += step) days.push(d);
+    if (days[days.length - 1] !== maxDay) days.push(maxDay);
+    const frames = await Promise.all(days.map((d) => loadResearchDay(sourceId, d)));
+    return frames.map((f, idx) => ({
+      day: f.day,
+      score: f.score,
+      wealth: f.agents.reduce((s, a) => s + a.wealth, 0),
+      buildingsValue: f.totalBuildings,
+      workers: f.agents.reduce((s, a) => s + a.workers, 0),
+      policies: f.totalPolicies,
+      ordersSettled: 0,
+      refusals: f.totalRefusalsToday,
+      milestone: idx === 0 || idx === frames.length - 1 || f.totalPolicies > (frames[idx - 1]?.totalPolicies ?? 0) + 8,
+    }));
+  }
+  let rows: RawSummaryTimelineRow[] = [];
+  if (isCommunitySourceId(sourceId)) {
+    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
+    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as { days?: RawSummaryTimelineRow[] } | RawSummaryTimelineRow[];
+      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
+    }
+  } else {
+    const run = await openCachedRun(sourceId);
+    rows = [...run.summary];
+  }
+  return mapSummaryRowsToTimelinePoints(rows);
 }
 
 /** Pure SVG Pie Chart (Cities: Skylines District / Outside Connections / City Information style). */
@@ -9929,6 +9948,19 @@ export function PrototypeApp() {
   const [storyAuto, setStoryAuto] = useState(true);
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
+  const [runStudioOpen, setRunStudioOpen] = useState(false);
+  const [runnerCaps, setRunnerCaps] = useState<RunnerCapabilities>(STATIC_FALLBACK_CAPABILITIES);
+  const [runnerJobs, setRunnerJobs] = useState<RunnerJobInfo[]>([]);
+  const [followingLive, setFollowingLive] = useState(true);
+  const [liveOverride, setLiveOverride] = useState<{
+    sourceId: string;
+    committedDays: number;
+    targetDays: number;
+    live: boolean;
+  } | null>(null);
+  const pendingAutoWatchRunIdRef = useRef<string | null>(null);
+  const followingLiveRef = useRef(followingLive);
+  followingLiveRef.current = followingLive;
   const [shareOpen, setShareOpen] = useState(false);
   const [craftOpen, setCraftOpen] = useState(false);
   const prevCityTierRef = useRef<{ sourceId: string; tier: number } | null>(null);
@@ -10088,10 +10120,24 @@ export function PrototypeApp() {
   const openBlueprintStudio = useCallback((blueprintId?: string | null) => {
     setBlueprintStudioInitialId(blueprintId ?? null);
     setBlueprintStudioOpen(true);
+    setRunStudioOpen(false);
     setFindingsOpen(false);
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+  }, []);
+
+  const openNewRunStudio = useCallback(() => {
+    setRunStudioOpen(true);
+    setFindingsOpen(false);
+    setArchiveOpen(false);
+    setScoresOpen(false);
+    setInfoOpen(false);
+    setBlueprintStudioOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
@@ -11116,6 +11162,7 @@ export function PrototypeApp() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
+        if (runStudioOpen) { setRunStudioOpen(false); return; }
         if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
         if (storyActive) { setStoryActive(false); return; }
         if (shareOpen) { setShareOpen(false); return; }
@@ -11151,6 +11198,10 @@ export function PrototypeApp() {
       else if (k === "x") triggerZoom("district");
       else if (k === "c") triggerZoom("macro");
       else if (k === "v" && !e.repeat) setState((prev) => ({ ...prev, splitCompare: !prev.splitCompare }));
+      else if (e.shiftKey && k === "n" && !e.repeat) {
+        e.preventDefault();
+        setRunStudioOpen((open) => !open);
+      }
       else if (k === "n") setState((prev) => ({ ...prev, showLabels: !prev.showLabels }));
       else if (k === "g" && !e.repeat) toggleHubSection("citizens");
       else if (k === "b" && !e.repeat) toggleHubSection("board");
@@ -11211,6 +11262,7 @@ export function PrototypeApp() {
           if (afterlifeDayRef.current <= total + 1) setAfterlifeDay(null);
           else setAfterlifeDay(afterlifeDayRef.current - 1);
         } else {
+          setFollowingLive(false);
           patchState({ day: Math.max(1, stateRef.current.day - 1), playing: false });
         }
       }
@@ -11219,6 +11271,7 @@ export function PrototypeApp() {
         if (loadErrorRef.current || !frameRef.current) return;
         e.preventDefault();
         setAfterlifeDay(null);
+        setFollowingLive(false);
         patchState({ day: 1, playing: false });
       }
       else if (e.key === "End") {
@@ -11238,7 +11291,7 @@ export function PrototypeApp() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, runStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -11300,6 +11353,299 @@ export function PrototypeApp() {
     }
     return null;
   }, [runs, state.sourceId, frame, timeline]);
+
+  // ── Cycle 5 Coupled Live Simulation Studio, Runner Bridge & Incremental Live Streaming ──
+  const existingRunNames = useMemo(() => runs.map((r) => r.name), [runs]);
+  const studioInitialConfig = useMemo(
+    () => (activeRunEnriched ? { baselineRunName: activeRunEnriched.name } : undefined),
+    [activeRunEnriched?.name],
+  );
+
+  const liveCatalogRuns = useMemo<LiveCatalogRunSummary[]>(() => {
+    const out: LiveCatalogRunSummary[] = [];
+    for (const r of runs) {
+      const meta = getLiveRunMeta(r);
+      if (!meta.isLive) continue;
+      out.push({
+        id: r.id,
+        name: r.name,
+        modelName: r.modelName,
+        agents: r.agents,
+        days: meta.target,
+        status: r.status,
+        finalScore: r.finalScore,
+        committedDays: meta.committed,
+        live: true,
+      });
+    }
+    return out;
+  }, [runs]);
+
+  const activeLiveJobCount = useMemo(
+    () => runnerJobs.filter((j) => j.status === "starting" || j.status === "running" || j.status === "exporting").length,
+    [runnerJobs],
+  );
+
+  const activeLiveCount = useMemo(() => {
+    const jobNames = new Set(runnerJobs.map((j) => j.runId.toLowerCase()));
+    const extCount = liveCatalogRuns.filter((r) => !jobNames.has(r.name.toLowerCase())).length;
+    return activeLiveJobCount + extCount;
+  }, [runnerJobs, liveCatalogRuns, activeLiveJobCount]);
+
+  const activeLiveStatus = useMemo(() => {
+    const matchedRun = runs.find((r) => r.id === state.sourceId);
+    const catalogMeta = getLiveRunMeta(matchedRun);
+    const matchedJob = runnerJobs.find(
+      (j) =>
+        j.runId.toLowerCase() === (matchedRun?.name ?? "").toLowerCase() ||
+        state.sourceId.includes(`runs/${j.runId}/`),
+    );
+    const jobActive = Boolean(
+      matchedJob && (matchedJob.status === "starting" || matchedJob.status === "running" || matchedJob.status === "exporting"),
+    );
+    const ov = liveOverride && liveOverride.sourceId === state.sourceId ? liveOverride : null;
+    const isLiveRun = ov ? ov.live : (catalogMeta.isLive || jobActive || /(?:^|\/)live\/?$/i.test(state.sourceId));
+    const committedDays = Math.max(
+      1,
+      ov?.committedDays ?? 0,
+      matchedJob?.committedDays ?? 0,
+      catalogMeta.isLive ? catalogMeta.committed : 0,
+      frame?.totalDays ?? 1,
+    );
+    // Bug A: Prioritize authoritative target horizon (manifest override -> active runner job -> catalog target -> frame total)
+    // and NEVER let a fallback 100 override a shorter run (e.g. a 20-day sandbox).
+    const explicitRunTarget = (matchedRun as (RunOption & { targetDays?: number }) | undefined)?.targetDays;
+    const authoritativeTarget =
+      (ov && ov.targetDays > 0 ? ov.targetDays : null) ??
+      (matchedJob && matchedJob.days > 0 ? matchedJob.days : null) ??
+      (typeof explicitRunTarget === "number" && explicitRunTarget > 0 ? explicitRunTarget : null) ??
+      (catalogMeta.isLive ? catalogMeta.target : null) ??
+      frame?.totalDays ??
+      committedDays;
+    const targetDays = Math.max(committedDays, authoritativeTarget);
+    return { isLiveRun, committedDays, targetDays };
+  }, [runs, state.sourceId, runnerJobs, liveOverride, frame?.totalDays]);
+
+  // Reset per-source live override when switching runs
+  useEffect(() => {
+    setLiveOverride(null);
+    setFollowingLive(true);
+  }, [state.sourceId]);
+
+  // Probe local runner bridge capabilities once on mount (404 on static hosts -> graceful fallback)
+  useEffect(() => {
+    let alive = true;
+    void fetchRunnerCapabilities().then((caps) => {
+      if (!alive) return;
+      setRunnerCaps(caps);
+      if (caps.localRunner) {
+        void fetchRunnerJobs().then((jobs) => {
+          if (alive) setRunnerJobs(jobs);
+        });
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleWatchLiveRun = useCallback(
+    (runNameOrId: string) => {
+      const needle = runNameOrId.trim().toLowerCase();
+      if (!needle) return;
+      const list = runsRef.current;
+      const matched =
+        list.find((r) => r.id.toLowerCase() === needle) ??
+        list.find((r) => r.name.toLowerCase() === needle && getLiveRunMeta(r).isLive) ??
+        list.find((r) => r.name.toLowerCase() === needle);
+      const targetSourceId = matched
+        ? matched.id
+        : runNameOrId.includes("/")
+          ? runNameOrId
+          : `runs/${runNameOrId}/live`;
+      const meta = getLiveRunMeta(matched);
+      const targetDay = matched ? Math.max(1, meta.isLive ? meta.committed : matched.days) : 1;
+
+      setRunStudioOpen(false);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setBlueprintStudioOpen(false);
+      setHubSection(null);
+      setCorpusNotice(null);
+      setAfterlifeDay(null);
+      setFollowingLive(true);
+      setFocusMessageId(null);
+      patchState({
+        sourceId: targetSourceId,
+        day: targetDay,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    },
+    [patchState],
+  );
+
+  const handleRefreshCatalog = useCallback(() => {
+    void refreshRunsCatalog()
+      .then((fresh) => {
+        setRuns(fresh);
+        setCatalogError(null);
+      })
+      .catch(() => {
+        // Keep existing catalog intact on transient refresh errors
+      });
+    if (runnerCaps.localRunner) {
+      void fetchRunnerJobs().then((jobs) => setRunnerJobs(jobs));
+    }
+  }, [runnerCaps.localRunner]);
+
+  const handleJobStarted = useCallback(
+    (job: RunnerJobInfo) => {
+      setRunnerJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
+      pendingAutoWatchRunIdRef.current = job.runId;
+      setFollowingLive(true);
+      setRunStudioOpen(false);
+      showBrassToast(
+        "Live Sandbox Launched",
+        job.runId,
+        `${job.bot} · N=${job.seats} · ${job.days} days — auto-switching once Day 1 commits`,
+        "#34d399",
+      );
+      handleRefreshCatalog();
+    },
+    [showBrassToast, handleRefreshCatalog],
+  );
+
+  const handleStopJob = useCallback(async (jobId: string) => {
+    const res = await stopRunnerJob(jobId);
+    if (res.ok && res.job) {
+      setRunnerJobs((prev) => prev.map((j) => (j.id === jobId ? res.job! : j)));
+    } else {
+      const fresh = await fetchRunnerJobs();
+      setRunnerJobs(fresh);
+    }
+  }, []);
+
+  const handleToggleFollowLive = useCallback(() => {
+    setFollowingLive((prev) => {
+      const next = !prev;
+      if (next) {
+        setAfterlifeDay(null);
+        patchState({ day: activeLiveStatus.committedDays, playing: false });
+      }
+      return next;
+    });
+  }, [activeLiveStatus.committedDays, patchState]);
+
+  // Lightweight catalog & jobs poller (3.5s) — active ONLY while jobs/live runs exist or Studio/Browse is open
+  const shouldPollCatalog =
+    activeLiveJobCount > 0 ||
+    liveCatalogRuns.length > 0 ||
+    runStudioOpen ||
+    archiveOpen ||
+    pendingAutoWatchRunIdRef.current !== null;
+
+  useEffect(() => {
+    if (!shouldPollCatalog) return;
+    let alive = true;
+    const poll = async () => {
+      let latestJobs: RunnerJobInfo[] | null = null;
+      if (runnerCaps.localRunner) {
+        latestJobs = await fetchRunnerJobs();
+        if (!alive) return;
+        setRunnerJobs(latestJobs);
+      }
+      try {
+        const freshRuns = await refreshRunsCatalog();
+        if (!alive) return;
+        setRuns(freshRuns);
+        setCatalogError(null);
+
+        const pendingRunId = pendingAutoWatchRunIdRef.current;
+        if (pendingRunId) {
+          const pendingJob = latestJobs?.find((j) => j.runId === pendingRunId);
+          const pendingCatalog = freshRuns.find((r) => r.name.toLowerCase() === pendingRunId.toLowerCase());
+          const jobReady = Boolean(pendingJob && (pendingJob.committedDays >= 1 || pendingJob.status === "complete"));
+          if (jobReady || pendingCatalog) {
+            pendingAutoWatchRunIdRef.current = null;
+            const targetId = pendingCatalog
+              ? pendingCatalog.id
+              : pendingJob?.status === "complete"
+                ? `runs/${pendingRunId}/export`
+                : `runs/${pendingRunId}/live`;
+            handleWatchLiveRun(targetId);
+          } else if (pendingJob && (pendingJob.status === "failed" || pendingJob.status === "stopped")) {
+            pendingAutoWatchRunIdRef.current = null;
+          }
+        }
+      } catch {
+        // Never disrupt the mounted 3D scene on transient poll failure
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [shouldPollCatalog, runnerCaps.localRunner, handleWatchLiveRun]);
+
+  // Active live-run incremental horizon poller (4s) — refreshes manifest + summary without clearing cached past days
+  useEffect(() => {
+    if (
+      !activeLiveStatus.isLiveRun ||
+      !state.sourceId ||
+      state.sourceId === "auto" ||
+      state.sourceId.startsWith("synthetic:") ||
+      isCommunitySourceId(state.sourceId)
+    ) {
+      return;
+    }
+    let alive = true;
+    const sourceId = state.sourceId;
+    const pollLiveHorizon = async () => {
+      try {
+        const refreshed = await refreshLiveRunState(sourceId);
+        if (!alive || !refreshed || stateRef.current.sourceId !== sourceId) return;
+        setLiveOverride({
+          sourceId,
+          committedDays: refreshed.committedDays,
+          targetDays: refreshed.targetDays,
+          live: refreshed.live,
+        });
+        if (refreshed.summary.length > 0) {
+          setTimeline(mapSummaryRowsToTimelinePoints(refreshed.summary));
+        }
+        if (refreshed.advanced) {
+          if (followingLiveRef.current && afterlifeDayRef.current == null) {
+            if (stateRef.current.day === refreshed.committedDays) {
+              setRetryNonce((n) => n + 1);
+            } else {
+              patchState({ day: refreshed.committedDays, playing: false });
+            }
+          }
+        }
+        if (!refreshed.live && refreshed.status === "complete") {
+          handleRefreshCatalog();
+        }
+      } catch {
+        // Ignore transient Windows live-swap rename races; next tick retries cleanly
+      }
+    };
+    void pollLiveHorizon();
+    const timer = window.setInterval(() => {
+      void pollLiveHorizon();
+    }, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [activeLiveStatus.isLiveRun, state.sourceId, patchState, handleRefreshCatalog]);
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
@@ -12226,7 +12572,7 @@ export function PrototypeApp() {
             <TopNavigationBar
               activeRun={activeRunEnriched ?? null}
               day={frame?.day ?? state.day}
-              totalDays={frame?.totalDays ?? 100}
+              totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
               agentCount={frame?.agentCount ?? 0}
               act1Score={frame?.score}
               effectiveAfterlifeDay={effectiveAfterlifeDay}
@@ -12257,6 +12603,11 @@ export function PrototypeApp() {
               onToggleTheme={toggleTheme}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               hubOpen={hubSection !== null}
+              isLiveRun={activeLiveStatus.isLiveRun}
+              liveCommittedDays={activeLiveStatus.committedDays}
+              liveTargetDays={activeLiveStatus.targetDays}
+              activeLiveCount={activeLiveCount}
+              onOpenNewRun={openNewRunStudio}
             />
           )}
 
@@ -12375,6 +12726,27 @@ export function PrototypeApp() {
                 <span class="obs-rail-badge">{frame!.blueprints!.length}</span>
               )}
               <span class="eridu-rail-tip" aria-hidden="true"><b>Studio</b></span>
+            </button>
+
+            {/* 5B. Run Lab — Launch Live Bot Sandbox or Generate CLI / Agent Launch Brief (Shift+N) */}
+            <button
+              type="button"
+              class={`eridu-rail-tile obs-rail-runlab${runStudioOpen ? " is-active" : ""}`}
+              aria-pressed={runStudioOpen}
+              onClick={() => {
+                if (runStudioOpen) setRunStudioOpen(false);
+                else openNewRunStudio();
+              }}
+              title="Run Lab — Launch Live Simulation or Copy Agent Brief (Shift+N)"
+              aria-label="Run Lab — New Simulation"
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M10 4.2V15.8M4.2 10H15.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              </svg>
+              {activeLiveCount > 0 && (
+                <span class="eridu-rail-live-dot" aria-label={`${activeLiveCount} live simulation running`} />
+              )}
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Run Lab</b><kbd>Shift+N</kbd></span>
             </button>
 
             <div class="eridu-rail-divider" />
@@ -13228,7 +13600,7 @@ export function PrototypeApp() {
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (
             <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> Photo Mode</span>
+              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>Shift+N</b> Run Lab · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> Photo Mode</span>
               <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
             </div>
           )}
@@ -13304,7 +13676,11 @@ export function PrototypeApp() {
                     if (afterlifeDay <= safeTotal + 1) setAfterlifeDay(null);
                     else setAfterlifeDay(afterlifeDay - 1);
                   } else {
-                    patchState({ day: Math.max(1, curAct1Day - 1), playing: false });
+                    const nextDay = Math.max(1, curAct1Day - 1);
+                    if (activeLiveStatus.isLiveRun && nextDay < activeLiveStatus.committedDays) {
+                      setFollowingLive(false);
+                    }
+                    patchState({ day: nextDay, playing: false });
                   }
                 }}
                 onStepForward={() => {
@@ -13314,7 +13690,8 @@ export function PrototypeApp() {
                   } else if (curAct1Day >= safeTotal && canAct2 && maxAfter > safeTotal) {
                     scrubAfterlifeDay(safeTotal + 1);
                   } else {
-                    patchState({ day: Math.min(safeTotal, curAct1Day + 1), playing: false });
+                    const maxAct1 = activeLiveStatus.isLiveRun ? activeLiveStatus.committedDays : safeTotal;
+                    patchState({ day: Math.min(maxAct1, curAct1Day + 1), playing: false });
                   }
                 }}
                 tourCount={tourStops.length}
@@ -13330,6 +13707,11 @@ export function PrototypeApp() {
                 onSelectRivalId={setSelectedRivalId}
                 onSelectRivalAtDay={handleSelectRivalAtDay}
                 rivalLoading={rivalLoading}
+                isLiveRun={activeLiveStatus.isLiveRun}
+                committedDays={activeLiveStatus.committedDays}
+                targetDays={activeLiveStatus.targetDays}
+                followingLive={followingLive}
+                onToggleFollowLive={handleToggleFollowLive}
                 showReplay={showEndOfRun}
                 onReplay={replayFromStart}
                 continuation={continuation}
@@ -13338,7 +13720,14 @@ export function PrototypeApp() {
                 machineDisplay={machineDisplay}
                 machineChip={{ text: chip.text, cls: chip.cls }}
                 llmCallsText={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}
-                onScrubDay={(d) => { setClampedNotice(null); setAfterlifeDay(null); patchState({ day: d, playing: false }); }}
+                onScrubDay={(d) => {
+                  setClampedNotice(null);
+                  setAfterlifeDay(null);
+                  if (activeLiveStatus.isLiveRun) {
+                    setFollowingLive(d >= activeLiveStatus.committedDays);
+                  }
+                  patchState({ day: d, playing: false });
+                }}
                 onScrubAfterlifeDay={scrubAfterlifeDay}
                 onRetryAfterlife={retryAfterlife}
                 onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
@@ -13382,9 +13771,39 @@ export function PrototypeApp() {
               onSelectRun={selectRunOption}
               onLaunchStory={handleLaunchStory}
               onSelectClassicMetropolis={launchClassicMaxedCity}
+              onOpenNewRun={openNewRunStudio}
+              activeLiveCount={activeLiveCount}
               onOpenFindings={openFindingsModal}
               onClose={() => setArchiveOpen(false)}
               theme={theme}
+            />
+          )}
+
+          {/* Cycle 5: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N) */}
+          <NewRunStudio
+            open={runStudioOpen}
+            theme={theme}
+            capabilities={runnerCaps}
+            existingRunNames={existingRunNames}
+            initialConfig={studioInitialConfig}
+            onClose={() => setRunStudioOpen(false)}
+            onJobStarted={handleJobStarted}
+            onWatchRun={handleWatchLiveRun}
+            onRefreshCatalog={handleRefreshCatalog}
+          />
+
+          {/* Cycle 5: Trigger-and-Detach Live Activity Pill & Log-Tail Drawer (0px when idle; collapsed pill suppressed while Economic Production is open!) */}
+          {!runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
+            <LiveActivityDock
+              jobs={runnerJobs}
+              liveRuns={liveCatalogRuns}
+              activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
+              theme={theme}
+              suppressCollapsedPill={productionOpen}
+              onWatchRun={handleWatchLiveRun}
+              onStopJob={handleStopJob}
+              onRefreshCatalog={handleRefreshCatalog}
+              onOpenNewRun={openNewRunStudio}
             />
           )}
 

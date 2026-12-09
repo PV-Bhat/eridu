@@ -1497,6 +1497,12 @@
 .eridu-timeline-dock.is-act2 .etd-end-btn { padding: 0 6px; font-size: 10.5px; }
 .eridu-timeline-dock.is-act2 .etd-era { flex: 0 0 auto; gap: 5px; overflow: visible; }
 .eridu-timeline-dock.is-act2 .etd-era-title { flex-shrink: 0; min-width: max-content; overflow: visible; text-overflow: clip; font-size: 13px; }
+/* C5-EX-1 Bug D: Zero truncation on live-run bottom topbar at 1280–1440px */
+.eridu-timeline-dock.is-live-dock .etd-topbar { gap: 6px; }
+.eridu-timeline-dock.is-live-dock .etd-tb-left { gap: 5px; }
+.eridu-timeline-dock.is-live-dock .etd-tb-right { gap: 5px; }
+.eridu-timeline-dock.is-live-dock .etd-era { flex: 0 0 auto; gap: 5px; overflow: visible; }
+.eridu-timeline-dock.is-live-dock .etd-era-title { flex-shrink: 0; min-width: max-content; overflow: visible; text-overflow: clip; font-size: 13px; }
 
 /* ── EX-2: Ghost Rival Trajectory Overlay & Same-Day Model Swap ──────────── */
 .etd-rival-wrap {
@@ -1970,6 +1976,182 @@
 [data-theme="light"] .eridu-timeline-dock .etd-curve-label em,
 .eridu-timeline-dock[data-theme="light"] .etd-curve-label em {
   color: #b42318;
+}
+
+/* ── C5-EX-1 / C5-EX-4: Live Streaming Timeline Horizon & Pace-Setter Styling ── */
+.etd-live-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 122, 79, 0.54);
+  background: linear-gradient(135deg, rgba(223, 110, 69, 0.24), rgba(226, 180, 102, 0.14));
+  color: #ffd8c2;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.etd-live-btn:hover {
+  filter: brightness(1.1);
+  border-color: var(--etd-gold);
+}
+.etd-live-btn.is-following {
+  border-color: rgba(243, 156, 107, 0.85);
+  background: linear-gradient(135deg, rgba(212, 88, 46, 0.42), rgba(226, 180, 102, 0.22));
+  color: #fff6ee;
+  box-shadow: 0 0 12px rgba(224, 112, 70, 0.35);
+}
+.etd-live-dot {
+  flex: none;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #ff7a52;
+  box-shadow: 0 0 0 2px rgba(255, 122, 82, 0.28), 0 0 8px #ff7a52;
+  animation: etd-live-pulse 1.8s ease-in-out infinite;
+}
+@keyframes etd-live-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.26); opacity: 0.72; }
+}
+
+.etd-pending-horizon {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    repeating-linear-gradient(
+      -52deg,
+      rgba(226, 186, 144, 0.09) 0 4px,
+      transparent 4px 10px
+    ),
+    rgba(10, 7, 5, 0.32);
+  border-left: 1.5px dashed rgba(243, 156, 107, 0.72);
+}
+.etd-frontier-pin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.etd-frontier-dot {
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #ff7a52;
+  border: 1.5px solid #fff7ee;
+  box-shadow: 0 0 10px rgba(255, 122, 82, 0.85);
+  animation: etd-live-pulse 1.8s ease-in-out infinite;
+}
+.etd-frontier-tag {
+  position: absolute;
+  top: -17px;
+  left: 0;
+  transform: translateX(-50%);
+  padding: 1.5px 5px;
+  border-radius: 6px;
+  background: rgba(180, 62, 28, 0.94);
+  border: 1px solid rgba(255, 198, 165, 0.55);
+  color: #fff8f2;
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.etd-plot-pending {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    repeating-linear-gradient(
+      -52deg,
+      rgba(226, 186, 144, 0.06) 0 5px,
+      transparent 5px 12px
+    ),
+    rgba(10, 7, 5, 0.2);
+  border-left: 1.5px dashed rgba(243, 156, 107, 0.65);
+}
+.etd-plot-frontier-tag {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(24, 16, 12, 0.84);
+  border: 1px solid rgba(243, 156, 107, 0.45);
+  color: #f7c7a8;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.etd-rb-pace-tag {
+  flex: none;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(224, 112, 70, 0.22);
+  border: 1px solid rgba(243, 156, 107, 0.5);
+  color: #ffd8c2;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .eridu-timeline-dock .etd-live-btn,
+.eridu-timeline-dock[data-theme="light"] .etd-live-btn {
+  background: rgba(180, 70, 32, 0.12);
+  border-color: rgba(180, 70, 32, 0.48);
+  color: #8f3214;
+}
+[data-theme="light"] .eridu-timeline-dock .etd-live-btn.is-following,
+.eridu-timeline-dock[data-theme="light"] .etd-live-btn.is-following {
+  background: #b44620;
+  border-color: #8f3214;
+  color: #ffffff;
+}
+[data-theme="light"] .eridu-timeline-dock .etd-pending-horizon,
+.eridu-timeline-dock[data-theme="light"] .etd-pending-horizon,
+[data-theme="light"] .eridu-timeline-dock .etd-plot-pending,
+.eridu-timeline-dock[data-theme="light"] .etd-plot-pending {
+  background:
+    repeating-linear-gradient(
+      -52deg,
+      rgba(120, 82, 48, 0.09) 0 5px,
+      transparent 5px 12px
+    ),
+    rgba(120, 82, 48, 0.05);
+  border-left-color: rgba(180, 70, 32, 0.62);
+}
+[data-theme="light"] .eridu-timeline-dock .etd-plot-frontier-tag,
+.eridu-timeline-dock[data-theme="light"] .etd-plot-frontier-tag,
+[data-theme="light"] .eridu-timeline-dock .etd-rb-pace-tag,
+.eridu-timeline-dock[data-theme="light"] .etd-rb-pace-tag {
+  background: rgba(253, 248, 242, 0.92);
+  border-color: rgba(180, 70, 32, 0.42);
+  color: #8f3214;
 }
 
 @media (max-width: 1340px) {

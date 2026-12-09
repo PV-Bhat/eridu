@@ -7181,6 +7181,257 @@
 [data-theme="light"] .etd-tour-check,
 [data-theme="light"] .etd-tour-play { color: #8f560e; }
 
+/* ---------- Cycle 1 UI-1: Creator Studio Card Export & Share Summary ---------- */
+.obs-share-studio-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.obs-share-studio-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 7px;
+}
+.obs-share-studio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(226, 186, 144, 0.28);
+  background: rgba(255, 238, 216, 0.06);
+  color: #f4ece0;
+  font: 700 11px/1 var(--obs-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, filter 140ms ease, transform 140ms ease;
+}
+.obs-share-studio-btn:hover {
+  background: rgba(255, 238, 216, 0.13);
+  border-color: rgba(223, 173, 86, 0.56);
+}
+.obs-share-studio-btn.primary {
+  border-color: rgba(242, 202, 126, 0.62);
+  background: linear-gradient(135deg, rgba(226, 177, 88, 0.94), rgba(196, 98, 56, 0.9));
+  color: #1c1206;
+  font-weight: 760;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 224, 0.45);
+}
+.obs-share-studio-btn.primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+}
+.obs-share-studio-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+[data-theme="light"] .obs-share-studio-btn:not(.primary) {
+  background: rgba(96, 66, 42, 0.07);
+  border-color: rgba(96, 66, 42, 0.22);
+  color: #241b14;
+}
+
+/* ---------- Cycle 1 UI-2: ERiDU Brand Wordmark & Self-Documenting Left Icon Rail ---------- */
+.obs-left-rail.is-minimal-rail {
+  overflow: visible;
+}
+.eridu-rail-emblem.has-wordmark {
+  height: auto;
+  padding: 3px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.eridu-rail-emblem.has-wordmark img {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: block;
+}
+.eridu-rail-wordmark {
+  font: 800 8px/1 var(--obs-sans);
+  letter-spacing: 0.14em;
+  color: #f3d28c;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  user-select: none;
+}
+[data-theme="light"] .eridu-rail-wordmark {
+  color: #7c4c10;
+  text-shadow: none;
+}
+.eridu-rail-tile {
+  position: relative;
+}
+.eridu-rail-tip {
+  position: absolute;
+  left: calc(100% + 11px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  z-index: 45;
+  pointer-events: none;
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: var(--cs-glass-strong, rgba(22, 16, 12, 0.96));
+  border: 1px solid rgba(223, 173, 86, 0.36);
+  box-shadow: 0 10px 26px -8px rgba(4, 2, 1, 0.85), inset 0 1px 0 rgba(255, 236, 198, 0.18);
+  backdrop-filter: blur(18px) saturate(155%);
+  white-space: nowrap;
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+.eridu-rail-tip b {
+  font: 700 11.5px/1 var(--obs-sans);
+  color: #fff6e8;
+}
+.eridu-rail-tip kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  font: 700 9.5px/1 var(--cs-font-mono, monospace);
+  color: #f3ce88;
+  background: rgba(223, 173, 86, 0.16);
+  border: 1px solid rgba(223, 173, 86, 0.36);
+}
+.eridu-rail-tile:hover .eridu-rail-tip,
+.eridu-rail-tile:focus-visible .eridu-rail-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+[data-theme="light"] .eridu-rail-tip {
+  background: rgba(252, 247, 240, 0.97);
+  border-color: rgba(158, 110, 32, 0.34);
+  box-shadow: 0 10px 24px -8px rgba(74, 48, 26, 0.3);
+}
+[data-theme="light"] .eridu-rail-tip b { color: #1e1610; }
+[data-theme="light"] .eridu-rail-tip kbd {
+  color: #7d5314;
+  background: rgba(169, 119, 35, 0.15);
+  border-color: rgba(169, 119, 35, 0.38);
+}
+
+/* ---------- Cycle 1 UI-3: Uncluttered Flush-Right Split-Compare Legend Dock ---------- */
+.obs-legend-card.in-split.is-right-docked {
+  max-height: calc(100vh - 208px) !important;
+  border-radius: 14px;
+  border-color: rgba(223, 173, 86, 0.3);
+  box-shadow: 0 18px 44px -14px rgba(6, 3, 2, 0.84), inset 0 1px 0 rgba(255, 234, 194, 0.16);
+}
+.obs-legend-card.in-split.is-right-docked .obs-card-head {
+  padding: 5px 10px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-legend-body {
+  padding: 5px 9px 6px;
+  gap: 4px;
+}
+.obs-legend-card.in-split.is-right-docked .eridu-house-legend {
+  padding: 5px 7px;
+  gap: 3px;
+}
+.obs-legend-card.in-split.is-right-docked .eridu-house-legend-head {
+  font-size: 9px;
+}
+.obs-legend-card.in-split.is-right-docked .eridu-color-rule {
+  display: none;
+}
+.obs-legend-card.in-split.is-right-docked .eridu-house-legend-grid {
+  gap: 2px 6px;
+}
+.obs-legend-card.in-split.is-right-docked .eridu-house-swatch {
+  font-size: 9.5px;
+  line-height: 1.15;
+}
+.obs-legend-card.in-split.is-right-docked .obs-flow-gauge {
+  padding: 4px 7px;
+  gap: 3px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-flow-top {
+  font-size: 9.5px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-chk-btn {
+  padding: 3px 3px;
+  font-size: 9px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-prod-block {
+  padding: 4px 7px;
+  gap: 3px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-prod-chips {
+  gap: 3px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-prod-btn {
+  padding: 2px 5px;
+  font-size: 9px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-legend {
+  padding: 3px 6px;
+  gap: 2px 6px;
+  font-size: 9px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-head {
+  margin-top: 0;
+  font-size: 9px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-unit-sub {
+  font-size: 9px;
+  margin-top: -2px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-bars {
+  gap: 2.5px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-bar-row {
+  gap: 5px;
+  font-size: 9.5px;
+  line-height: 1.15;
+}
+.obs-legend-card.in-split.is-right-docked .obs-trade-pie-row {
+  gap: 6px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-goods-grid.two-col {
+  gap: 3px;
+}
+.obs-legend-card.in-split.is-right-docked .obs-hint {
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.2;
+}
+.obs-legend-pill.is-right-docked {
+  position: fixed;
+  z-index: 16;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: var(--cs-glass-strong, rgba(24, 18, 14, 0.92));
+  border: 1px solid rgba(223, 173, 86, 0.44);
+  color: #f8ecd4;
+  box-shadow: 0 12px 28px -10px rgba(6, 3, 2, 0.8), inset 0 1px 0 rgba(255, 236, 198, 0.18);
+  backdrop-filter: blur(20px) saturate(155%);
+}
+.obs-legend-pill.is-right-docked:hover {
+  background: rgba(223, 173, 86, 0.22);
+  border-color: rgba(242, 202, 126, 0.72);
+  color: #fff8ee;
+}
+.obs-legend-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e5b762;
+  box-shadow: 0 0 8px rgba(229, 183, 98, 0.8);
+}
+.obs-legend-collapse-btn {
+  font-size: 13px;
+  padding: 0 5px;
+}
+[data-theme="light"] .obs-legend-pill.is-right-docked {
+  background: rgba(252, 247, 240, 0.95);
+  border-color: rgba(158, 110, 32, 0.4);
+  color: #241b14;
+}
+
 /* Responsive Integrity at 1280x720 & 1024x640 (zero overlapping pills, zero clipped controls) */
 @media (max-width: 1120px) {
   .obs-openeridu-pill {

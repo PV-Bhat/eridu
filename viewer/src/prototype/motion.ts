@@ -459,6 +459,10 @@ interface OverlayArrow {
   x: number;
   y: number;
   z: number;
+  roadY: number;
+  routeIdx: number;
+  slot: number;
+  isArc: boolean;
   angle: number;
   scale: number;
   colorHex: number;
@@ -489,6 +493,7 @@ export interface CityMotionAndOverlays {
   ): void;
   updateOverlay(state: ObservatoryState, viewOverride?: InfoView): void;
   setOverlayVisible(visible: boolean): void;
+  setHideHud(hidden: boolean): void;
   setAnalysisTrafficHidden(hidden: boolean): void;
   setHoveredHex(graph: CityRoadGraph | null, hexId: string | null): void;
   setLodAltitude(altitude: number): void;
@@ -1253,6 +1258,10 @@ export function createCityMotion(
   let lastUploadedCartZoomLift = -1;
   let lastUploadedShadowZoomLift = -1;
   let lastUploadedShadowWalkers = false;
+  let hudHidden = false;
+  let selectedHexDesiredVisible = false;
+  let hoveredHexDesiredVisible = false;
+  let cartRingDesiredVisible = false;
 
   function roadElevationAt(x: number, z: number): number {
     if (!cachedGraph) return 0.11;
@@ -3364,7 +3373,8 @@ export function createCityMotion(
 
       if (isSel) {
         cartRingMesh.position.set(c.worldX, y + 0.14, c.worldZ);
-        cartRingMesh.visible = true;
+        cartRingDesiredVisible = true;
+        cartRingMesh.visible = !hudHidden;
         foundSelected = true;
       }
     }
@@ -3377,7 +3387,10 @@ export function createCityMotion(
     convoyLanternMesh.count = lanternIdx;
     if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
-    if (!foundSelected) cartRingMesh.visible = false;
+    if (!foundSelected) {
+      cartRingDesiredVisible = false;
+      cartRingMesh.visible = false;
+    }
 
     for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
       const pool = leveledCartPools[lvlIdx]!;
@@ -3434,7 +3447,8 @@ export function createCityMotion(
       cnt++;
       if (isSel) {
         cartRingMesh.position.set(r.worldX, r.worldY + 0.14, r.worldZ);
-        cartRingMesh.visible = true;
+        cartRingDesiredVisible = true;
+        cartRingMesh.visible = !hudHidden;
       }
     }
     const prevCnt = giftRiderPool.body.count;
@@ -3886,8 +3900,7 @@ export function createCityMotion(
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
     stepWalkers(dt);
 
-    cartColorsDirty = true;
-    giftRiderColorsDirty = true;
+    // Note: cartColorsDirty & giftRiderColorsDirty are already gated strictly on spawn/completion/compaction above!
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -3896,6 +3909,7 @@ export function createCityMotion(
   interface AnimatedPolylineSample {
     x: number;
     y: number;
+    roadY: number;
     z: number;
     angle: number;
     cumDist: number;
@@ -3905,6 +3919,7 @@ export function createCityMotion(
   interface AnimatedPolylineTrack {
     kind: "poly";
     samples: AnimatedPolylineSample[];
+    routeIdx: number;
     totalLen: number;
     spacing: number;
     speed: number;
@@ -3920,6 +3935,7 @@ export function createCityMotion(
     dz: number;
     apexY: number;
     arcOffsetY: number;
+    routeIdx: number;
     yaw: number;
     count: number;
     speed: number;
@@ -3946,6 +3962,7 @@ export function createCityMotion(
         const phase = (overlayArrowClock * tr.speed) % spacing;
         const startDist = tr.totalLen < spacing ? ((overlayArrowClock * tr.speed) % tr.totalLen) : phase;
         let sampleCursor = 1;
+        let arrowSlot = 0;
         for (let d = startDist; d < tr.totalLen - 0.8 && outIdx < MAX_OVERLAY_ARROWS; d += spacing) {
           while (sampleCursor < sCount - 1 && samples[sampleCursor]!.cumDist < d) {
             sampleCursor++;
@@ -3955,8 +3972,9 @@ export function createCityMotion(
           if (b.overWater) continue;
           const span = Math.max(1e-4, b.cumDist - a.cumDist);
           const frac = Math.max(0, Math.min(1, (d - a.cumDist) / span));
-          const ribbonY = a.y + (b.y - a.y) * frac;
-          const arrowY = ribbonY + 0.16 + (outIdx % 24) * 0.018;
+          const roadElev = a.roadY + (b.roadY - a.roadY) * frac;
+          // Strictly above the highest non-wrapping route plane (`0.90u`) with non-wrapping per-route + per-slot separation!
+          const arrowY = roadElev + 0.94 + Math.min(48, tr.routeIdx) * 0.012 + (arrowSlot % 4) * 0.004;
           _pos.set(
             a.x + (b.x - a.x) * frac,
             arrowY,
@@ -3967,6 +3985,7 @@ export function createCityMotion(
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
           arrowMesh.setColorAt(outIdx, _col);
+          arrowSlot++;
           outIdx++;
         }
       } else {
@@ -3977,7 +3996,7 @@ export function createCityMotion(
           const px = tr.fromX + tr.dx * t;
           const pz = tr.fromZ + tr.dz * t;
           const ribbonY = 1.6 + tr.arcOffsetY + 4 * tr.apexY * t * (1 - t);
-          const py = ribbonY + 0.16 + (outIdx % 24) * 0.018;
+          const py = ribbonY + 0.16 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
           _pos.set(px, py, pz);
           _quat.setFromAxisAngle(_up, tr.yaw);
           _scale.set(tr.scale, 1, tr.scale);
@@ -4004,15 +4023,16 @@ export function createCityMotion(
     includeArrows = true,
   ) {
     if (path.length < 2) return;
-    // Deterministic per-route micro-elevation (`+0.18..+0.80u` above road surface) so crossing corridors NEVER overlap coplanarly!
+    // Non-wrapping deterministic per-route height (`0.18..0.90u` above road surface) so all 28+ corridors sit on strictly distinct planes!
     const routeIdx = overlayRouteCounter++;
-    const routeMicroY = (routeIdx % 20) * 0.032;
-    const effYOffset = Math.max(yOffset, 0.18) + routeMicroY;
+    const routeY = 0.18 + Math.min(48, routeIdx) * 0.015;
+    const effYOffset = Math.max(yOffset, routeY);
     let accum = 0;
     const stepLen = 3.8;
     const arrowSpacing = 24.0;
     let emittedSegCount = 0;
-    let lastVisibleMid: { x: number; y: number; z: number; angle: number } | null = null;
+    let emittedArrowSlot = 0;
+    let lastVisibleMid: { x: number; y: number; roadY: number; z: number; angle: number } | null = null;
     const isOverOpenRiver = (x: number, z: number) =>
       isInRiver(x, z, 0.8) && roadElevationAt(x, z) < 0.45;
 
@@ -4029,11 +4049,13 @@ export function createCityMotion(
       const subCount = Math.max(1, Math.ceil(legLen / stepLen));
       let prevX = a.x;
       let prevZ = a.z;
-      let prevY = roadElevationAt(prevX, prevZ) + effYOffset;
+      let prevRoadY = roadElevationAt(prevX, prevZ);
+      let prevY = prevRoadY + effYOffset;
       if (animSamples && animSamples.length === 0) {
         animSamples.push({
           x: prevX,
           y: prevY,
+          roadY: prevRoadY,
           z: prevZ,
           angle: -angle,
           cumDist: 0,
@@ -4045,7 +4067,8 @@ export function createCityMotion(
         const f = s / subCount;
         const curX = a.x + (b.x - a.x) * f;
         const curZ = a.z + (b.z - a.z) * f;
-        const curY = roadElevationAt(curX, curZ) + effYOffset;
+        const curRoadY = roadElevationAt(curX, curZ);
+        const curY = curRoadY + effYOffset;
         const subLen = Math.hypot(curX - prevX, curZ - prevZ);
         if (subLen < 0.25) continue;
 
@@ -4059,15 +4082,17 @@ export function createCityMotion(
         const mx = (prevX + curX) * 0.5;
         const mz = (prevZ + curZ) * 0.5;
         const my = (prevY + curY) * 0.5;
+        const mRoadY = (prevRoadY + curRoadY) * 0.5;
         const overWater = isOverOpenRiver(mx, mz);
         if (!overWater) {
-          lastVisibleMid = { x: mx, y: my, z: mz, angle: -angle };
+          lastVisibleMid = { x: mx, y: my, roadY: mRoadY, z: mz, angle: -angle };
         }
         totalCumDist += subLen;
         if (animSamples) {
           animSamples.push({
             x: curX,
             y: curY,
+            roadY: curRoadY,
             z: curZ,
             angle: -angle,
             cumDist: totalCumDist,
@@ -4077,10 +4102,22 @@ export function createCityMotion(
 
         accum += subLen;
         if (includeArrows && accum >= arrowSpacing && subLen >= 1.4 && !overWater) {
-          arrows.push({ x: mx, y: my, z: mz, angle: -angle, scale: arrowScale, colorHex });
+          arrows.push({
+            x: mx,
+            y: my,
+            z: mz,
+            roadY: mRoadY,
+            routeIdx,
+            slot: emittedArrowSlot++,
+            isArc: false,
+            angle: -angle,
+            scale: arrowScale,
+            colorHex,
+          });
           accum = 0;
         }
         prevX = curX;
+        prevRoadY = curRoadY;
         prevY = curY;
         prevZ = curZ;
       }
@@ -4090,6 +4127,7 @@ export function createCityMotion(
       animatedArrowTracks.push({
         kind: "poly",
         samples: animSamples,
+        routeIdx,
         totalLen: totalCumDist,
         spacing: arrowSpacing,
         speed: 5.2,
@@ -4110,6 +4148,10 @@ export function createCityMotion(
         x: lastVisibleMid.x,
         y: lastVisibleMid.y,
         z: lastVisibleMid.z,
+        roadY: lastVisibleMid.roadY,
+        routeIdx,
+        slot: emittedArrowSlot++,
+        isArc: false,
         angle: lastVisibleMid.angle,
         scale: arrowScale * 1.05,
         colorHex,
@@ -4137,7 +4179,7 @@ export function createCityMotion(
     const horizDist = Math.hypot(dx, dz);
     if (horizDist < 2.0) return;
     const routeIdx = overlayRouteCounter++;
-    const arcOffsetY = (routeIdx % 20) * 0.032;
+    const arcOffsetY = Math.min(48, routeIdx) * 0.024;
     const apexY = Math.min(26.0, Math.max(7.5, 5.5 + horizDist * 0.14));
     const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
     const yawAngle = -Math.atan2(dz, dx);
@@ -4150,6 +4192,7 @@ export function createCityMotion(
       dz,
       apexY,
       arcOffsetY,
+      routeIdx,
       yaw: yawAngle,
       count: 3,
       speed: 0.13,
@@ -4157,6 +4200,7 @@ export function createCityMotion(
       colorHex,
     });
 
+    let arcArrowSlot = 0;
     for (let s = 0; s < steps; s++) {
       if (dashed && s % 2 === 1) continue;
       const t0 = s / steps;
@@ -4174,6 +4218,10 @@ export function createCityMotion(
           x: (ax + bx) * 0.5,
           y: (ay + by) * 0.5,
           z: (az + bz) * 0.5,
+          roadY: 0,
+          routeIdx,
+          slot: arcArrowSlot++,
+          isArc: true,
           angle: yawAngle,
           scale: arrowScale,
           colorHex,
@@ -4241,7 +4289,9 @@ export function createCityMotion(
       arrowMesh.count = an;
       for (let i = 0; i < an; i++) {
         const a = arrows[i]!;
-        const arrowY = a.y + 0.16 + (i % 24) * 0.018;
+        const arrowY = a.isArc
+          ? a.y + 0.16 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004
+          : a.roadY + 0.94 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
         _pos.set(a.x, arrowY, a.z);
         _quat.setFromAxisAngle(_up, a.angle);
         _scale.set(a.scale, 1, a.scale);
@@ -4258,7 +4308,7 @@ export function createCityMotion(
     zoneRingMesh.count = rn;
     for (let i = 0; i < rn; i++) {
       const r = rings[i]!;
-      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17 + (i % 24) * 0.02, r.z);
+      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17 + Math.min(24, i) * 0.016, r.z);
       _quat.identity();
       _scale.set(r.scale, 1, r.scale);
       _mat4.compose(_pos, _quat, _scale);
@@ -4273,7 +4323,7 @@ export function createCityMotion(
     sourceDiscMesh.count = dn;
     for (let i = 0; i < dn; i++) {
       const d = sourceDiscs[i]!;
-      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.20 + (i % 24) * 0.02, d.z);
+      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.195 + Math.min(24, i) * 0.016, d.z);
       _quat.identity();
       _scale.set(d.scale, 1, d.scale);
       _mat4.compose(_pos, _quat, _scale);
@@ -4477,11 +4527,14 @@ export function createCityMotion(
         const n = cachedGraph.nodes[idx]!;
         selectedHexOutline.position.set(n.x, 0.14, n.z);
         selectedHexOutline.rotation.set(0, n.rotY, 0);
-        selectedHexOutline.visible = true;
+        selectedHexDesiredVisible = true;
+        selectedHexOutline.visible = !hudHidden;
       } else {
+        selectedHexDesiredVisible = false;
         selectedHexOutline.visible = false;
       }
     } else {
+      selectedHexDesiredVisible = false;
       selectedHexOutline.visible = false;
     }
 
@@ -4837,18 +4890,29 @@ export function createCityMotion(
 
   function setHoveredHex(graph: CityRoadGraph | null, hexId: string | null) {
     if (!graph || !hexId || hexId === "castle") {
+      hoveredHexDesiredVisible = false;
       hoveredHexOutline.visible = false;
       return;
     }
     const idx = graph.byId.get(hexId);
     if (idx === undefined) {
+      hoveredHexDesiredVisible = false;
       hoveredHexOutline.visible = false;
       return;
     }
     const n = graph.nodes[idx]!;
     hoveredHexOutline.position.set(n.x, 0, n.z);
     hoveredHexOutline.rotation.set(0, n.rotY, 0);
-    hoveredHexOutline.visible = true;
+    hoveredHexDesiredVisible = true;
+    hoveredHexOutline.visible = !hudHidden;
+  }
+
+  function setHideHud(hidden: boolean) {
+    if (hudHidden === hidden) return;
+    hudHidden = hidden;
+    selectedHexOutline.visible = selectedHexDesiredVisible && !hudHidden;
+    hoveredHexOutline.visible = hoveredHexDesiredVisible && !hudHidden;
+    cartRingMesh.visible = cartRingDesiredVisible && !hudHidden;
   }
 
   function applyDynamicVisibility() {
@@ -4880,6 +4944,7 @@ export function createCityMotion(
       syncContactShadows();
     }
     if (!showVehicles) {
+      cartRingDesiredVisible = false;
       cartRingMesh.visible = false;
       convoyLanternMesh.visible = false;
     } else if (conduitView === "city") {
@@ -5163,6 +5228,7 @@ export function createCityMotion(
     rebuild,
     updateOverlay,
     setOverlayVisible,
+    setHideHud,
     setAnalysisTrafficHidden,
     setHoveredHex,
     setLodAltitude,

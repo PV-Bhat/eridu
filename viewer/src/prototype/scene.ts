@@ -291,9 +291,38 @@ export function mountObservatoryScene(
     motion.setRoadAppearance(activeRoadAppearance, "rotunda_arcade", effectiveCityLevel);
   }
 
+  function syncResolvedSelectedBuilding() {
+    const prev = state.selectedBuilding;
+    if (!prev) return;
+    const resolved = arch.getResolvedSelectedBuilding();
+    const changed =
+      !resolved ||
+      resolved.id !== prev.id ||
+      resolved.level !== prev.level ||
+      resolved.tierLabel !== prev.tierLabel ||
+      resolved.footprintHalfW !== prev.footprintHalfW ||
+      resolved.footprintHalfD !== prev.footprintHalfD ||
+      Math.hypot(resolved.worldPos[0] - prev.worldPos[0], resolved.worldPos[2] - prev.worldPos[2]) > 0.05;
+    if (changed) {
+      state = { ...state, selectedBuilding: resolved };
+      callbacks.onSelectBuilding?.(resolved);
+    }
+  }
+
+  function syncPhotoModeHidden() {
+    const hidden = hideHudMode || Boolean(state.cinema);
+    arch.setHighlightsHidden(hidden);
+    (motion as { setHideHud?: (h: boolean) => void }).setHideHud?.(hidden);
+    if (hidden) {
+      motion.setHoveredHex(null, null);
+      arch.setHoveredBuilding(null);
+    }
+  }
+
   function applyArchitecturalStyle(style: ArchitecturalStyleId) {
     activeArchitecturalStyle = style;
     arch.setArchitecturalStyle(style);
+    syncResolvedSelectedBuilding();
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
     shadowDirty = true;
@@ -303,6 +332,7 @@ export function mountObservatoryScene(
   function applyCrossStyleStack(stack: CrossStyleStack | null) {
     activeCrossStyleStack = stack ? { base: stack.base, body: stack.body, crown: stack.crown } : null;
     arch.setCrossStyleStack(activeCrossStyleStack);
+    syncResolvedSelectedBuilding();
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     shadowDirty = true;
     emitProjectedLabels();
@@ -320,6 +350,7 @@ export function mountObservatoryScene(
         : null;
     activeLevelOverride = next;
     arch.setLevelPreviewOverride(next);
+    syncResolvedSelectedBuilding();
     motion.setLevelPreviewOverride(next);
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
@@ -723,10 +754,7 @@ export function mountObservatoryScene(
     if (hideHudMode === next && Boolean(state.hideHud) === next) return;
     hideHudMode = next;
     state = { ...state, hideHud: next };
-    if (next) {
-      motion.setHoveredHex(null, null);
-      arch.setHoveredBuilding(null);
-    }
+    syncPhotoModeHidden();
     overlaysDirty = false;
     emitProjectedLabels();
     emitSpeechBubbles();
@@ -1749,6 +1777,8 @@ export function mountObservatoryScene(
       shadowDirty = false;
     }
     if (state.splitCompare) {
+      // Flush any deferred composer resize (e.g. after resizing while in Trade view) BEFORE reading `composer.readBuffer`!
+      (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
       // Zero-Alloc Pixel-Locked Single-WebGL Split View: City (Left) vs Active Info-View (Right)!
       // Renders both halves into `composer.readBuffer` so Filmic LUT + Tilt-Shift (`cinematicLens`) run cleanly on `vUv.x < uSplitX`
       // while the Right whiteout analysis half stays 100% crisp and ungraded!
@@ -1987,6 +2017,7 @@ export function mountObservatoryScene(
     if (state.playing) {
       mats.updateMaterials(animSec);
       arch.animate(animSec);
+      if (arch.consumeShadowRefresh()) shadowDirty = true;
       living.animate(animSec);
       lighting.updateSkyDrift(animSec);
     }
@@ -2052,7 +2083,12 @@ export function mountObservatoryScene(
       }
     }
     const rebuiltStructure = arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
-    arch.setSelectedBuilding(state.selectedBuilding ?? null);
+    if (rebuiltStructure && state.selectedBuilding) {
+      syncResolvedSelectedBuilding();
+    } else {
+      arch.setSelectedBuilding(state.selectedBuilding ?? null);
+    }
+    syncPhotoModeHidden();
     applyCityThemeOverride(nextFrame.cityTheme);
     const skyline = arch.getSkylineBounds();
     if (skyline.maxHeight > 18) {
@@ -2213,6 +2249,12 @@ export function mountObservatoryScene(
     }
     if (state.hideHud !== undefined && Boolean(state.hideHud) !== hideHudMode) {
       hideHudMode = Boolean(state.hideHud);
+    }
+    if (
+      prev.cinema !== state.cinema ||
+      Boolean(prev.hideHud) !== hideHudMode
+    ) {
+      syncPhotoModeHidden();
     }
     if (state.cinema || hideHudMode || prev.view !== state.view) {
       motion.setHoveredHex(null, null);

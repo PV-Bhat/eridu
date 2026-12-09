@@ -400,6 +400,13 @@ export default defineConfig({
     preact(),
     {
       name: "eridu-data",
+      transformIndexHtml: {
+        order: "pre",
+        handler(html) {
+          const siteUrl = (process.env.VITE_SITE_URL ?? "").trim().replace(/\/+$/, "");
+          return html.replace(/%VITE_SITE_URL%/g, siteUrl);
+        },
+      },
       configureServer(server) {
         attachEriduMiddleware(server.middlewares as Parameters<typeof attachEriduMiddleware>[0]);
       },

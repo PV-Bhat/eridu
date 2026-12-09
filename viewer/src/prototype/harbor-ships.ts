@@ -41,7 +41,6 @@ import {
   PlaneGeometry,
   QuadraticBezierCurve3,
   Quaternion,
-  RingGeometry,
   SphereGeometry,
   SRGBColorSpace,
   Vector3,
@@ -221,60 +220,78 @@ function makeKelvinWakeTex(): CanvasTexture | null {
   if (!ctx) return null;
   ctx.clearRect(0, 0, 256, 256);
 
-  // V-wake originates at top-center (x=128, y=14) and fans symmetrically downward (y=14 -> 250)
+  // Delicate translucent lacy Kelvin V-wake (ZERO opaque central chalk wedge so AT-1 turquoise water shines through!)
   for (const side of [-1, 1] as const) {
-    // Primary Kelvin foam crest arm
-    const grad = ctx.createLinearGradient(128, 12, 128 + side * 112, 248);
-    grad.addColorStop(0.0, "rgba(245, 252, 255, 0.0)");
-    grad.addColorStop(0.12, "rgba(245, 252, 255, 0.92)");
-    grad.addColorStop(0.55, "rgba(225, 245, 252, 0.56)");
-    grad.addColorStop(1.0, "rgba(210, 240, 250, 0.0)");
+    // 1. Soft pale-seafoam outer diverging wave wash
+    const washGrad = ctx.createLinearGradient(128, 14, 128 + side * 112, 248);
+    washGrad.addColorStop(0.0, "rgba(212, 244, 248, 0.0)");
+    washGrad.addColorStop(0.14, "rgba(218, 246, 250, 0.42)");
+    washGrad.addColorStop(0.55, "rgba(202, 238, 245, 0.22)");
+    washGrad.addColorStop(1.0, "rgba(190, 232, 242, 0.0)");
 
-    ctx.strokeStyle = grad;
+    ctx.strokeStyle = washGrad;
     ctx.lineCap = "round";
-    for (let layer = 0; layer < 3; layer++) {
-      ctx.lineWidth = layer === 0 ? 18 : layer === 1 ? 10 : 5;
-      ctx.globalAlpha = layer === 0 ? 0.34 : layer === 1 ? 0.62 : 0.88;
-      ctx.beginPath();
-      ctx.moveTo(128 + side * (5 + layer * 2), 18);
-      ctx.quadraticCurveTo(
-        128 + side * (52 + layer * 4),
-        126,
-        128 + side * (108 - layer * 5),
-        244,
-      );
-      ctx.stroke();
-    }
+    ctx.globalAlpha = 0.52;
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(128 + side * 7, 18);
+    ctx.quadraticCurveTo(128 + side * 52, 126, 128 + side * 106, 244);
+    ctx.stroke();
 
-    // Feathered secondary wavelets inside the Kelvin arms
-    ctx.globalAlpha = 0.42;
-    ctx.lineWidth = 4;
-    for (let k = 1; k <= 6; k++) {
-      const t = k / 7;
-      const px = 128 + side * (12 + t * 88);
-      const py = 26 + t * 195;
+    // 2. Broken lacy foam-crest filigree along the diverging Kelvin arm
+    const crestGrad = ctx.createLinearGradient(128, 16, 128 + side * 108, 244);
+    crestGrad.addColorStop(0.0, "rgba(232, 250, 252, 0.0)");
+    crestGrad.addColorStop(0.12, "rgba(236, 252, 255, 0.72)");
+    crestGrad.addColorStop(0.58, "rgba(216, 244, 248, 0.34)");
+    crestGrad.addColorStop(1.0, "rgba(204, 238, 246, 0.0)");
+    ctx.strokeStyle = crestGrad;
+    ctx.setLineDash([16, 9, 8, 7]);
+    ctx.lineWidth = 4.2;
+    ctx.globalAlpha = 0.68;
+    ctx.beginPath();
+    ctx.moveTo(128 + side * 9, 20);
+    ctx.quadraticCurveTo(128 + side * 56, 124, 128 + side * 102, 238);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 3. Feathered echelon cusp wavelets angled inward along each Kelvin arm
+    ctx.strokeStyle = "rgba(224, 248, 252, 0.48)";
+    ctx.lineWidth = 2.6;
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 9;
+      const px = 128 + side * (11 + t * 88);
+      const py = 24 + t * 204;
+      ctx.globalAlpha = (1 - t * 0.78) * 0.46;
       ctx.beginPath();
       ctx.moveTo(px, py);
-      ctx.lineTo(px - side * (10 + t * 16), py + 18);
+      ctx.quadraticCurveTo(
+        px - side * (6 + t * 8),
+        py + 8,
+        px - side * (12 + t * 15),
+        py + 19,
+      );
       ctx.stroke();
     }
   }
 
-  // Central churning propeller / rudder slipstream foam
-  ctx.globalAlpha = 0.55;
-  const centerGrad = ctx.createLinearGradient(128, 16, 128, 225);
-  centerGrad.addColorStop(0.0, "rgba(248, 253, 255, 0.0)");
-  centerGrad.addColorStop(0.16, "rgba(245, 252, 255, 0.78)");
-  centerGrad.addColorStop(0.65, "rgba(220, 244, 252, 0.28)");
-  centerGrad.addColorStop(1.0, "rgba(205, 238, 248, 0.0)");
-  ctx.fillStyle = centerGrad;
-  ctx.beginPath();
-  ctx.moveTo(120, 18);
-  ctx.lineTo(136, 18);
-  ctx.lineTo(154, 224);
-  ctx.lineTo(102, 224);
-  ctx.closePath();
-  ctx.fill();
+  // 4. Gossamer rudder slipstream (feathered lace streaks only — NO solid white triangle!)
+  ctx.setLineDash([10, 10, 5, 8]);
+  ctx.lineWidth = 2.4;
+  for (const offset of [-5, 0, 5]) {
+    const g = ctx.createLinearGradient(128 + offset, 18, 128 + offset * 2.2, 185);
+    g.addColorStop(0.0, "rgba(224, 248, 252, 0.0)");
+    g.addColorStop(0.16, "rgba(224, 248, 252, 0.32)");
+    g.addColorStop(0.65, "rgba(206, 240, 246, 0.12)");
+    g.addColorStop(1.0, "rgba(196, 234, 244, 0.0)");
+    ctx.strokeStyle = g;
+    ctx.globalAlpha = offset === 0 ? 0.44 : 0.30;
+    ctx.beginPath();
+    ctx.moveTo(128 + offset, 20);
+    ctx.lineTo(128 + offset * 2.4, 182);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1.0;
 
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
@@ -291,29 +308,44 @@ function makeFoamStampTex(): CanvasTexture | null {
   if (!ctx) return null;
   ctx.clearRect(0, 0, 128, 128);
 
-  // Soft churning turbulent foam puff with lacy bubble clusters
-  const base = ctx.createRadialGradient(64, 64, 6, 64, 64, 58);
-  base.addColorStop(0.0, "rgba(245, 252, 255, 0.75)");
-  base.addColorStop(0.45, "rgba(224, 244, 252, 0.44)");
-  base.addColorStop(0.80, "rgba(204, 236, 248, 0.14)");
-  base.addColorStop(1.0, "rgba(190, 230, 245, 0.0)");
+  // Airy lacy seafoam eddy wash (deliberately translucent so overlapping curved trail stamps never stack into opaque chalk!)
+  const base = ctx.createRadialGradient(64, 64, 10, 64, 64, 58);
+  base.addColorStop(0.0, "rgba(216, 244, 248, 0.28)");
+  base.addColorStop(0.48, "rgba(204, 238, 245, 0.16)");
+  base.addColorStop(0.80, "rgba(192, 232, 242, 0.05)");
+  base.addColorStop(1.0, "rgba(182, 226, 238, 0.0)");
   ctx.fillStyle = base;
   ctx.beginPath();
   ctx.arc(64, 64, 58, 0, Math.PI * 2);
   ctx.fill();
 
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.25;
-    const r = 12 + ((i * 17) % 28);
+  // Twin lacy hull-eddy foam wisps & broken crescent ripples
+  ctx.lineCap = "round";
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.28;
+    const r = 16 + ((i * 19) % 28);
     const bx = 64 + Math.cos(a) * r;
     const by = 64 + Math.sin(a) * r;
-    const br = 5 + (i % 5) * 2.2;
-    const g = ctx.createRadialGradient(bx, by, 1, bx, by, br);
-    g.addColorStop(0, "rgba(255, 255, 255, 0.65)");
-    g.addColorStop(1, "rgba(235, 248, 255, 0.0)");
+    const br = 5 + (i % 4) * 2.4;
+    ctx.strokeStyle = i % 2 === 0 ? "rgba(232, 250, 253, 0.34)" : "rgba(210, 242, 248, 0.24)";
+    ctx.lineWidth = 1.6 + (i % 3) * 0.7;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, a - 0.9, a + 0.95);
+    ctx.stroke();
+  }
+
+  // Subtle fine seafoam bubble flecks along twin longitudinal vortex lines
+  for (let i = 0; i < 12; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const fx = 64 + side * (12 + ((i * 7) % 18));
+    const fy = 26 + ((i * 13) % 76);
+    const fr = 3.5 + (i % 3) * 1.8;
+    const g = ctx.createRadialGradient(fx, fy, 0.5, fx, fy, fr);
+    g.addColorStop(0, "rgba(238, 252, 255, 0.32)");
+    g.addColorStop(1, "rgba(216, 244, 248, 0.0)");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.arc(fx, fy, fr, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -332,17 +364,74 @@ function makeBowSprayTex(): CanvasTexture | null {
   if (!ctx) return null;
   ctx.clearRect(0, 0, 128, 128);
 
-  // Curved cutwater foam crescent hugging the bow prow
-  ctx.strokeStyle = "rgba(250, 254, 255, 0.92)";
+  // Feathered seafoam cutwater collar hugging the bow prow (soft mist + delicate lacy crest)
   ctx.lineCap = "round";
-  for (let i = 0; i < 3; i++) {
-    ctx.lineWidth = 14 - i * 4;
-    ctx.globalAlpha = 0.34 + i * 0.26;
+  const layers: readonly [number, string, number][] = [
+    [13, "rgba(212, 244, 248, 0.26)", 0],
+    [6.5, "rgba(228, 250, 253, 0.48)", 3],
+    [2.8, "rgba(244, 253, 255, 0.68)", 5],
+  ];
+  for (const [lw, style, inset] of layers) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.moveTo(22 + i * 4, 108);
-    ctx.quadraticCurveTo(64, 14 + i * 4, 106 - i * 4, 108);
+    ctx.moveTo(24 + inset, 108);
+    ctx.quadraticCurveTo(64, 18 + inset, 104 - inset, 108);
     ctx.stroke();
   }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeIdleRippleTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Soft radial-feathered concentric mooring ripple (replaces hard-edged geometric RingGeometry hoops!)
+  const ring = ctx.createRadialGradient(64, 64, 34, 64, 64, 62);
+  ring.addColorStop(0.0, "rgba(210, 242, 248, 0.0)");
+  ring.addColorStop(0.28, "rgba(214, 244, 248, 0.16)");
+  ring.addColorStop(0.56, "rgba(228, 250, 253, 0.56)");
+  ring.addColorStop(0.76, "rgba(214, 244, 248, 0.24)");
+  ring.addColorStop(1.0, "rgba(200, 236, 245, 0.0)");
+  ctx.fillStyle = ring;
+  ctx.beginPath();
+  ctx.arc(64, 64, 62, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Faint secondary inner lap-ripple echo
+  const inner = ctx.createRadialGradient(64, 64, 22, 64, 64, 38);
+  inner.addColorStop(0.0, "rgba(210, 242, 248, 0.0)");
+  inner.addColorStop(0.50, "rgba(220, 246, 250, 0.24)");
+  inner.addColorStop(1.0, "rgba(204, 238, 246, 0.0)");
+  ctx.fillStyle = inner;
+  ctx.beginPath();
+  ctx.arc(64, 64, 38, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gentle organic wave-break feathering around the circumference so it feels like live river lap, not a stamped circle
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 6; i++) {
+    const a = i * (Math.PI / 3) + 0.35;
+    const gx = 64 + Math.cos(a) * 50;
+    const gy = 64 + Math.sin(a) * 50;
+    const cut = ctx.createRadialGradient(gx, gy, 2, gx, gy, 15);
+    cut.addColorStop(0.0, "rgba(0, 0, 0, 0.42)");
+    cut.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
+    ctx.fillStyle = cut;
+    ctx.beginPath();
+    ctx.arc(gx, gy, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
@@ -543,6 +632,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const wakeVTex = makeKelvinWakeTex();
   const foamStampTex = makeFoamStampTex();
   const bowSprayTex = makeBowSprayTex();
+  const idleRippleTex = makeIdleRippleTex();
   const waterShadowTex = makeShipWaterShadowTex();
 
   const hullGeo = buildCurvedMerchantHullGeo();
@@ -570,7 +660,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const stampGeo = new PlaneGeometry(1.0, 1.0);
   stampGeo.rotateX(-Math.PI * 0.5);
 
-  const idleRingGeo = new RingGeometry(0.84, 1.0, 28);
+  const idleRingGeo = new PlaneGeometry(2.0, 2.0);
   idleRingGeo.rotateX(-Math.PI * 0.5);
 
   const waterShadowGeo = new CircleGeometry(1.0, 24);
@@ -618,12 +708,12 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     polygonOffsetUnits: -1,
   });
 
-  // Layer 2: World-space churning stern foam trail InstancedMesh (curves smoothly along ship path!)
+  // Layer 2: World-space churning stern foam trail InstancedMesh (lacy translucent seafoam harmonizing with AT-1 turquoise water!)
   const foamStampMat = new MeshBasicMaterial({
-    color: 0xf0fbff,
+    color: 0xd8f4f6,
     map: foamStampTex ?? undefined,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.28,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -634,11 +724,12 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   wakeStampMesh.renderOrder = 3;
   group.add(wakeStampMesh);
 
-  // Layer 4: Concentric expanding idle ripples around moored ships at the Harbor pier
+  // Layer 4: Concentric radial-feathered expanding idle ripples around moored ships at the Harbor pier
   const idleRingMat = new MeshBasicMaterial({
-    color: 0xe6f8ff,
+    color: 0xd8f4f6,
+    map: idleRippleTex ?? undefined,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.24,
     depthWrite: false,
     side: DoubleSide,
     polygonOffset: true,
@@ -977,9 +1068,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       cargoMats.push(cMat);
     }
 
-    // 5. Layer 1: Speed-reactive Kelvin V-wake mesh anchored cleanly on water surface
+    // 5. Layer 1: Speed-reactive translucent lacy Kelvin V-wake mesh anchored cleanly on water surface
     const wakeVMat = new MeshBasicMaterial({
-      color: 0xf2fcff,
+      color: 0xd8f4f6,
       map: wakeVTex ?? undefined,
       transparent: true,
       opacity: 0.0,
@@ -993,9 +1084,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     wakeVMesh.renderOrder = 2;
     root.add(wakeVMesh);
 
-    // 6. Layer 3: Bow cutwater spray collar
+    // 6. Layer 3: Delicate feathered bow cutwater spray collar
     const bowSprayMat = new MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xe2f7f9,
       map: bowSprayTex ?? undefined,
       transparent: true,
       opacity: 0.0,
@@ -1342,10 +1433,10 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     st.z = ship.z - cosY * (2.55 * ship.scale);
     st.yaw = ship.yaw;
     st.age = 0;
-    st.maxAge = 3.2 + speedNorm * 1.4;
-    st.baseW = (1.65 + speedNorm * 0.95) * ship.scale;
-    st.baseL = (2.15 + speedNorm * 1.15) * ship.scale;
-    st.intensity = Math.min(1.0, speedNorm * 1.15);
+    st.maxAge = 2.4 + speedNorm * 1.0;
+    st.baseW = (1.32 + speedNorm * 0.68) * ship.scale;
+    st.baseL = (1.72 + speedNorm * 0.85) * ship.scale;
+    st.intensity = Math.min(1.0, speedNorm * 1.05);
   }
 
   function claimFreeBerthSlot(shipId: number): number {
@@ -1615,23 +1706,23 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const wakeVis = speedNorm > 0.08;
       s.wakeVMesh.visible = wakeVis;
       if (wakeVis) {
-        s.wakeVMat.opacity = Math.min(0.76, speedNorm * 0.78);
-        s.wakeVMesh.scale.set(0.62 + speedNorm * 0.62, 1.0, 0.50 + speedNorm * 0.75);
+        s.wakeVMat.opacity = Math.min(0.36, speedNorm * 0.38);
+        s.wakeVMesh.scale.set(0.58 + speedNorm * 0.54, 1.0, 0.48 + speedNorm * 0.66);
       }
 
       const bowVis = speedNorm > 0.22;
       s.bowSprayMesh.visible = bowVis;
       if (bowVis) {
         const bowT = (speedNorm - 0.22) / 0.78;
-        s.bowSprayMat.opacity = Math.min(0.84, bowT * 0.85 * (0.86 + 0.14 * Math.sin(elapsedSec * 9.5 + s.phase)));
-        const bs = 0.72 + bowT * 0.45;
+        s.bowSprayMat.opacity = Math.min(0.40, bowT * 0.42 * (0.86 + 0.14 * Math.sin(elapsedSec * 9.5 + s.phase)));
+        const bs = 0.68 + bowT * 0.38;
         s.bowSprayMesh.scale.set(bs, 1.0, bs);
       }
 
       // ---- 4. Emit Layer 2 World-Space Curved Stern Foam Stamps ----
       if (dt > 0 && s.speed > 0.65) {
-        s.wakeAccum += dt * (0.85 + speedNorm * 1.5);
-        if (s.wakeAccum >= 0.24) {
+        s.wakeAccum += dt * (0.85 + speedNorm * 1.35);
+        if (s.wakeAccum >= 0.34) {
           s.wakeAccum = 0;
           emitSternWakeStamp(s, speedNorm);
         }
@@ -1709,13 +1800,13 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         continue;
       }
       const u = st.age / st.maxAge;
-      const expand = 1.0 + u * 1.95;
-      const fade = Math.pow(1.0 - u, 1.35) * st.intensity;
+      const expand = 1.0 + u * 1.35;
+      const fade = Math.pow(1.0 - u, 1.55) * st.intensity;
       if (fade < 0.03) continue;
       const w = sampleRiverWave(st.x, st.z, elapsedSec, 0.7);
       _pos.set(st.x, waterY + w.y + 0.042, st.z);
       _quat.setFromAxisAngle(_up, st.yaw);
-      _scale.set(st.baseW * expand * (0.45 + 0.55 * fade), 1.0, st.baseL * (1.0 + u * 0.75) * (0.45 + 0.55 * fade));
+      _scale.set(st.baseW * expand * (0.18 + 0.82 * fade), 1.0, st.baseL * (1.0 + u * 0.65) * (0.18 + 0.82 * fade));
       _mat4.compose(_pos, _quat, _scale);
       wakeStampMesh.setMatrixAt(stampDrawCount++, _mat4);
     }
@@ -1746,6 +1837,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     wakeVTex?.dispose();
     foamStampTex?.dispose();
     bowSprayTex?.dispose();
+    idleRippleTex?.dispose();
     waterShadowTex?.dispose();
   }
 

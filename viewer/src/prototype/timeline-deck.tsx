@@ -57,7 +57,10 @@ export type ProductionTab = "score" | "delta" | "activity" | "sectors";
 export type ProductionScale = "linear" | "log";
 export type ActivityMetric = "policies" | "workers" | "ordersSettled" | "refusals" | "buildingsValue";
 
-/** Real recorded peer run for side-by-side trajectory comparison inside the Pop-Out Production Graph (EX-2). */
+/** Sentinel rival ID activating the 1-click "Top 3 Frontier Labs" multi-curve comparison mode (C2-EX-2). */
+export const RIVAL_ALL_LABS_ID = "__top3_labs__";
+
+/** Real recorded peer run for side-by-side trajectory comparison inside the Pop-Out Production Graph (EX-2 / C2-EX-2). */
 export interface RivalComparisonRun {
   /** Run sourceId (`run.id`), passed back to `onSelectRivalAtDay`. */
   sourceId: string;
@@ -69,6 +72,10 @@ export interface RivalComparisonRun {
   shortLabel: string;
   /** Official lab accent color from `brand.ts` (`run.labColor`). */
   color: string;
+  /** Lab identifier from `brand.ts` (`openai`, `anthropic`, `google`, etc.) for cross-lab grouping. */
+  labId?: string;
+  /** Display lab name (e.g. "Anthropic", "Google"). */
+  labName?: string;
   /** Agent count N for matched-scale comparison. */
   agentCount: number;
   /** Real recorded Act I daily score series (when loaded/cached — strictly empirical). */
@@ -83,6 +90,50 @@ export interface RivalComparisonRun {
   afterlifeLastDay?: number | null;
   /** True when the rival hit a verified early stall. */
   stallVerified?: boolean;
+}
+
+/**
+ * Pick up to `maxCount` distinct-lab peer runs for the "Top 3 Frontier Labs" multi-curve overlay (C2-EX-2).
+ * Prefers each lab's highest-ranked run that actually has recorded Act II continuation data when `preferAfterlife` is true.
+ */
+export function selectTopDistinctLabRivals(
+  options: readonly RivalComparisonRun[],
+  maxCount = 3,
+  preferAfterlife = true,
+): RivalComparisonRun[] {
+  const out: RivalComparisonRun[] = [];
+  const seenLabs = new Set<string>();
+  const hasAfterlifeData = (r: RivalComparisonRun) =>
+    Boolean(r.act2Series && r.act2Series.points.length > 0) || (r.afterlifeLastDay != null && r.afterlifeLastDay > 100);
+
+  if (preferAfterlife) {
+    for (const r of options) {
+      if (!hasAfterlifeData(r)) continue;
+      const key = (r.labId || r.shortLabel).toLowerCase();
+      if (seenLabs.has(key)) continue;
+      seenLabs.add(key);
+      out.push(r);
+      if (out.length >= maxCount) return out;
+    }
+  }
+  for (const r of options) {
+    const key = (r.labId || r.shortLabel).toLowerCase();
+    if (seenLabs.has(key)) continue;
+    seenLabs.add(key);
+    out.push(r);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
+function formatGapRatio(ratio: number): string {
+  if (!Number.isFinite(ratio) || ratio <= 0) return "—";
+  if (ratio >= 1_000_000) return `${fmtStat(ratio)}×`;
+  if (ratio >= 10_000) return `${Math.round(ratio / 1_000)}k×`;
+  if (ratio >= 1_000) return `${(ratio / 1_000).toFixed(1)}k×`;
+  if (ratio >= 100) return `${Math.round(ratio)}×`;
+  if (ratio >= 10) return `${ratio.toFixed(1)}×`;
+  return `${ratio.toFixed(2)}×`;
 }
 
 /** Curated Cities: Skylines-style showcase camera bookmarks. */
@@ -246,6 +297,115 @@ export function dayFromSlotRatio(ratio: number, startDay: number, endDay: number
   const n = Math.max(1, endDay - startDay + 1);
   const r = clamp(Number.isFinite(ratio) ? ratio : 0, 0, 1);
   return clamp(startDay + Math.floor(r * n), startDay, endDay);
+}
+
+/** Pure helper: deterministically derive clickable empirical Act II inflection diamonds from `AfterlifeSeries.points` (C2-EX-1). */
+export function deriveAct2InflectionMilestones(
+  series: AfterlifeSeries | null | undefined,
+  safeTotal: number,
+): TimelineMilestone[] {
+  if (!series || !series.points.length) return [];
+  const pts = series.points
+    .filter((p) => Number.isFinite(p.day) && Number.isFinite(p.score) && p.day > safeTotal)
+    .slice()
+    .sort((a, b) => a.day - b.day);
+  if (!pts.length) return [];
+
+  const maxDay = pts[pts.length - 1]!.day;
+  const span = Math.max(1, maxDay - safeTotal);
+  const d100 = Number.isFinite(series.d100Score) && series.d100Score > 0 ? series.d100Score : 0;
+
+  interface Candidate { priority: number; milestone: TimelineMilestone; allowEdge?: boolean }
+  const cands: Candidate[] = [];
+
+  if (series.stallVerified === true) {
+    const isRev = series.regime === "reversal";
+    cands.push({
+      priority: 100,
+      allowEdge: true,
+      milestone: {
+        day: series.lastDay,
+        kind: "monument",
+        title: isRev ? "Reversal Point" : "Growth Stall",
+        detail: `${fmtStat(series.lastScore)} · daily gain < 0.1%/day (0 LLM calls)`,
+      },
+    });
+  }
+
+  if (d100 > 0) {
+    const multTargets: ReadonlyArray<{ mult: number; prio: number }> = [
+      { mult: 2, prio: 86 },
+      { mult: 10, prio: 84 },
+      { mult: 25, prio: 76 },
+    ];
+    for (const { mult, prio } of multTargets) {
+      const hit = pts.find((p) => p.score >= d100 * mult);
+      if (hit) {
+        cands.push({
+          priority: prio,
+          milestone: {
+            day: hit.day,
+            kind: "wealth",
+            title: `${mult}× Day ${safeTotal}`,
+            detail: `Crossed ${fmtStat(hit.score)} with 0 LLM calls`,
+          },
+        });
+      }
+    }
+  }
+
+  const wealthTargets: ReadonlyArray<{ threshold: number; label: string; prio: number }> = [
+    { threshold: 10_000_000, label: "10M", prio: 72 },
+    { threshold: 100_000_000, label: "100M", prio: 82 },
+    { threshold: 500_000_000, label: "500M", prio: 80 },
+    { threshold: 1_000_000_000, label: "1B", prio: 88 },
+  ];
+  for (const { threshold, label, prio } of wealthTargets) {
+    if (d100 > 0 && d100 * 1.15 >= threshold) continue;
+    const hit = pts.find((p) => p.score >= threshold);
+    if (hit) {
+      cands.push({
+        priority: prio,
+        milestone: {
+          day: hit.day,
+          kind: "wealth",
+          title: `${label} Wealth`,
+          detail: `Machine economy reached ${fmtStat(hit.score)}`,
+        },
+      });
+    }
+  }
+
+  let peakPt: AfterlifePoint | null = null;
+  for (const p of pts) {
+    if (!Number.isFinite(p.dailyGain) || p.dailyGain <= 0) continue;
+    if (!peakPt || p.dailyGain > peakPt.dailyGain) peakPt = p;
+  }
+  if (peakPt && peakPt.day > safeTotal + 2) {
+    cands.push({
+      priority: 74,
+      allowEdge: peakPt.day >= maxDay - 2,
+      milestone: {
+        day: peakPt.day,
+        kind: "castle",
+        title: "Peak Daily Output",
+        detail: `+${fmtStat(peakPt.dailyGain)}/day · Score ${fmtStat(peakPt.score)}`,
+      },
+    });
+  }
+
+  const minGap = Math.max(8, Math.round(span * 0.065));
+  cands.sort((a, b) => b.priority - a.priority || a.milestone.day - b.milestone.day);
+  const picked: TimelineMilestone[] = [];
+  for (const c of cands) {
+    const d = c.milestone.day;
+    if (!c.allowEdge && (d < safeTotal + 3 || d > maxDay - 2)) continue;
+    if (picked.some((p) => Math.abs(p.day - d) < minGap)) continue;
+    picked.push(c.milestone);
+    if (picked.length >= 7) break;
+  }
+  picked.sort((a, b) => a.day - b.day);
+  return picked;
 }
 
 /** Pure helper: derive strictly empirical `(day, value)` rival trajectory points for Act I or Act II (EX-2). */
@@ -830,22 +990,30 @@ function ProductionStage(props: ProductionStageProps) {
     };
   }, [rivalMenuOpen]);
 
-  const activeRival = useMemo(
-    () => (selectedRivalId ? rivalOptions.find((r) => r.sourceId === selectedRivalId) ?? null : null),
-    [rivalOptions, selectedRivalId],
+  const topDistinctLabRivals = useMemo(
+    () => selectTopDistinctLabRivals(rivalOptions, 3),
+    [rivalOptions],
   );
+  const isMultiLabMode = selectedRivalId === RIVAL_ALL_LABS_ID && topDistinctLabRivals.length >= 2;
+  const activeRivals = useMemo<RivalComparisonRun[]>(() => {
+    if (!selectedRivalId) return [];
+    if (selectedRivalId === RIVAL_ALL_LABS_ID) return topDistinctLabRivals;
+    const one = rivalOptions.find((r) => r.sourceId === selectedRivalId);
+    return one ? [one] : [];
+  }, [selectedRivalId, topDistinctLabRivals, rivalOptions]);
+  const activeRival = activeRivals.length === 1 ? activeRivals[0]! : null;
   const canCompareRival = (tab === "score" || tab === "delta") && rivalOptions.length > 0;
-  const rivalCurvePts = useMemo(
-    () => (activeRival && (tab === "score" || tab === "delta")
-      ? buildRivalCurvePoints(activeRival, act, tab, startDay, endDay)
-      : []),
-    [activeRival, act, tab, startDay, endDay],
-  );
-  const rivalValByDay = useMemo(() => {
-    const m = new Map<number, number>();
-    for (const p of rivalCurvePts) m.set(p.day, p.value);
-    return m;
-  }, [rivalCurvePts]);
+
+  const rivalSeriesList = useMemo(() => {
+    if (!activeRivals.length || (tab !== "score" && tab !== "delta")) return [];
+    const dashes = ["6 4", "10 3.5 2 3.5", "3 3"];
+    return activeRivals.map((rival, idx) => {
+      const pts = buildRivalCurvePoints(rival, act, tab, startDay, endDay);
+      const byDay = new Map<number, number>();
+      for (const p of pts) byDay.set(p.day, p.value);
+      return { rival, pts, byDay, dash: dashes[idx % dashes.length]! };
+    });
+  }, [activeRivals, act, tab, startDay, endDay]);
 
   const act2Series = continuation.kind === "ok" ? continuation.series : null;
   const d100 = act2Series?.d100Score ?? 0;
@@ -874,24 +1042,31 @@ function ProductionStage(props: ProductionStageProps) {
 
   const isSigned = tab === "delta";
   const effScale: ProductionScale = tab === "activity" ? "linear" : scale;
+  const allRivalValues = useMemo(
+    () => rivalSeriesList.flatMap((s) => s.pts.map((p) => p.value)),
+    [rivalSeriesList],
+  );
   const yScale = useMemo(
-    () => makeBarScale([...bars.map(valueOf), ...rivalCurvePts.map((p) => p.value)], effScale, isSigned),
-    [bars, valueOf, rivalCurvePts, effScale, isSigned],
+    () => makeBarScale([...bars.map(valueOf), ...allRivalValues], effScale, isSigned),
+    [bars, valueOf, allRivalValues, effScale, isSigned],
   );
 
-  const rivalSvgGeom = useMemo(() => {
-    if (!rivalCurvePts.length) return null;
-    const step = Math.max(1, Math.floor(rivalCurvePts.length / 180));
-    const sampled = rivalCurvePts.filter((_, i) => i % step === 0 || i === rivalCurvePts.length - 1);
-    const coords = sampled.map((p) => {
-      const x = (slotCenterPct(p.day, startDay, endDay) / 100) * 1000;
-      const y = (1 - yScale.y(p.value)) * 100;
-      return { day: p.day, x, y };
-    });
-    const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
-    const last = coords[coords.length - 1]!;
-    return { polyline, last };
-  }, [rivalCurvePts, startDay, endDay, yScale]);
+  const rivalSvgList = useMemo(() => {
+    return rivalSeriesList
+      .filter((s) => s.pts.length > 0)
+      .map((s) => {
+        const step = Math.max(1, Math.floor(s.pts.length / 180));
+        const sampled = s.pts.filter((_, i) => i % step === 0 || i === s.pts.length - 1);
+        const coords = sampled.map((p) => {
+          const x = (slotCenterPct(p.day, startDay, endDay) / 100) * 1000;
+          const y = (1 - yScale.y(p.value)) * 100;
+          return { day: p.day, x, y };
+        });
+        const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+        const last = coords[coords.length - 1]!;
+        return { ...s, polyline, last };
+      });
+  }, [rivalSeriesList, startDay, endDay, yScale]);
 
   const n = Math.max(1, endDay - startDay + 1);
   const barAt = useCallback((day: number): ProductionBar | null => {
@@ -1013,21 +1188,35 @@ function ProductionStage(props: ProductionStageProps) {
             <div class="etd-rival-wrap" ref={rivalMenuRef}>
               <button
                 type="button"
-                class={`etd-rival-btn${activeRival ? " is-on" : ""}`}
+                class={`etd-rival-btn${activeRivals.length > 0 ? " is-on" : ""}${isMultiLabMode ? " is-multi" : ""}`}
                 style={activeRival ? `--rival-col:${activeRival.color}` : undefined}
                 aria-haspopup="menu"
                 aria-expanded={rivalMenuOpen}
                 onClick={() => setRivalMenuOpen((v) => !v)}
-                title="Overlay a matched-scale peer model's empirical trajectory"
+                title="Overlay matched-scale peer model trajectories"
               >
-                <span class="etd-rival-dot" aria-hidden="true" />
-                <span>{activeRival ? `vs ${activeRival.shortLabel}` : "vs Rival"}</span>
+                {isMultiLabMode ? (
+                  <span class="etd-rival-dots" aria-hidden="true">
+                    {topDistinctLabRivals.map((r) => (
+                      <i key={r.sourceId} style={`background:${r.color}`} />
+                    ))}
+                  </span>
+                ) : (
+                  <span class="etd-rival-dot" aria-hidden="true" />
+                )}
+                <span>
+                  {isMultiLabMode
+                    ? `vs Top ${topDistinctLabRivals.length} Labs`
+                    : activeRival
+                      ? `vs ${activeRival.shortLabel}`
+                      : "vs Rival"}
+                </span>
                 <i aria-hidden="true">{rivalMenuOpen ? "▴" : "▾"}</i>
               </button>
               {rivalMenuOpen && (
                 <div class="etd-rival-pop" role="menu" aria-label="Select rival model trajectory">
-                  <span class="etd-rival-head">Compare Matched-Scale Peer Run</span>
-                  {activeRival && (
+                  <span class="etd-rival-head">Compare Matched-Scale Peer Runs</span>
+                  {activeRivals.length > 0 && (
                     <button
                       type="button"
                       role="menuitem"
@@ -1035,6 +1224,26 @@ function ProductionStage(props: ProductionStageProps) {
                       onClick={() => { onSelectRivalId(null); setRivalMenuOpen(false); }}
                     >
                       <span class="etd-rival-txt"><b>Clear Rival Overlay</b><small>Show active run only</small></span>
+                    </button>
+                  )}
+                  {topDistinctLabRivals.length >= 2 && (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isMultiLabMode}
+                      class={`etd-rival-item is-multi-opt${isMultiLabMode ? " is-active" : ""}`}
+                      onClick={() => { onSelectRivalId(isMultiLabMode ? null : RIVAL_ALL_LABS_ID); setRivalMenuOpen(false); }}
+                    >
+                      <span class="etd-rival-dots" aria-hidden="true">
+                        {topDistinctLabRivals.map((r) => (
+                          <i key={r.sourceId} style={`background:${r.color}`} />
+                        ))}
+                      </span>
+                      <span class="etd-rival-txt">
+                        <b>Top {topDistinctLabRivals.length} Frontier Labs</b>
+                        <small>{topDistinctLabRivals.map((r) => r.shortLabel).join(" · ")}</small>
+                      </span>
+                      {isMultiLabMode && <span class="etd-rival-check" aria-hidden="true">✓</span>}
                     </button>
                   )}
                   {rivalOptions.map((r) => {
@@ -1059,7 +1268,7 @@ function ProductionStage(props: ProductionStageProps) {
                         <span class="etd-rival-dot" aria-hidden="true" />
                         <span class="etd-rival-txt">
                           <b>{r.label}</b>
-                          <small>N={r.agentCount} · {subScore}</small>
+                          <small>{r.labName ? `${r.labName} · ` : ""}N={r.agentCount} · {subScore}</small>
                         </span>
                         {isSel && <span class="etd-rival-check" aria-hidden="true">✓</span>}
                       </button>
@@ -1125,49 +1334,76 @@ function ProductionStage(props: ProductionStageProps) {
                     <b class="pos">{((Number.isFinite(exactFocusScore) ? exactFocusScore : focusBar.score) / d100).toFixed(2)}×</b>
                   </span>
                 )}
-                {activeRival && (tab === "score" || tab === "delta") && (() => {
+                {activeRivals.length > 0 && (tab === "score" || tab === "delta") && (() => {
                   const fDay = exactFocusDay ?? focusBar.day;
-                  const rVal = rivalValByDay.get(fDay);
-                  const rLastDay = activeRival.act2Series?.lastDay ?? activeRival.afterlifeLastDay ?? null;
                   const activeVal = tab === "score"
                     ? (focusBar.bucketed && Number.isFinite(exactFocusScore) ? exactFocusScore : focusBar.score)
                     : (focusBar.bucketed && Number.isFinite(exactFocusGain) ? exactFocusGain : focusBar.delta);
-                  let gapText: string;
-                  if (rivalLoading && !rivalCurvePts.length) {
-                    gapText = `Loading ${activeRival.shortLabel}…`;
-                  } else if (act === "act2" && rLastDay != null && fDay > rLastDay) {
-                    gapText = activeRival.stallVerified
-                      ? `${activeRival.shortLabel} stalled D${rLastDay}`
-                      : `${activeRival.shortLabel} ended D${rLastDay}`;
-                  } else if (rVal != null && Number.isFinite(rVal)) {
-                    if (tab === "score" && Number.isFinite(activeVal) && activeVal > 0 && rVal > 0) {
-                      const ratio = activeVal / rVal;
-                      const ratioStr = ratio >= 10 ? `${ratio.toFixed(1)}×` : `${ratio.toFixed(2)}×`;
-                      gapText = `${ratioStr} vs ${activeRival.shortLabel} (${fmtStat(rVal)})`;
-                    } else {
-                      gapText = `${activeRival.shortLabel}: ${tab === "delta" ? signed(rVal) : fmtStat(rVal)}`;
+
+                  const formatGap = (s: typeof rivalSeriesList[number], compact: boolean): string => {
+                    const r = s.rival;
+                    const rVal = s.byDay.get(fDay);
+                    const rLastDay = r.act2Series?.lastDay ?? r.afterlifeLastDay ?? null;
+                    if (rivalLoading && !s.pts.length) return compact ? `${r.shortLabel} …` : `Loading ${r.shortLabel}…`;
+                    if (act === "act2" && rLastDay != null && fDay > rLastDay) {
+                      return r.stallVerified
+                        ? `${r.shortLabel} ${compact ? "stall" : "stalled"} D${rLastDay}`
+                        : `${r.shortLabel} D${rLastDay}`;
                     }
-                  } else {
-                    gapText = `${activeRival.shortLabel}: no D${fDay} data`;
+                    if (rVal != null && Number.isFinite(rVal)) {
+                      if (tab === "score" && Number.isFinite(activeVal) && activeVal > 0 && rVal > 0) {
+                        const ratioStr = formatGapRatio(activeVal / rVal);
+                        return compact
+                          ? `${r.shortLabel} ${ratioStr}`
+                          : `${ratioStr} vs ${r.shortLabel} (${fmtStat(rVal)})`;
+                      }
+                      return `${r.shortLabel} ${tab === "delta" ? signed(rVal) : fmtStat(rVal)}`;
+                    }
+                    return compact ? `${r.shortLabel} —` : `${r.shortLabel}: no D${fDay} data`;
+                  };
+
+                  if (isMultiLabMode) {
+                    return (
+                      <div class="etd-rb-multilab" role="group" aria-label="Multi-lab rival comparison">
+                        {rivalSeriesList.map((s) => (
+                          <button
+                            key={s.rival.sourceId}
+                            type="button"
+                            class="etd-rb-labchip"
+                            style={`--rival-col:${s.rival.color}`}
+                            disabled={!onSelectRivalAtDay}
+                            onClick={() => onSelectRivalAtDay?.(s.rival.sourceId, fDay, act === "act2")}
+                            title={`Click to switch city to ${s.rival.label} at Day ${fDay}`}
+                          >
+                            <span class="etd-rival-dot" aria-hidden="true" />
+                            <b>{formatGap(s, true)}</b>
+                            {onSelectRivalAtDay && <em aria-hidden="true">→</em>}
+                          </button>
+                        ))}
+                      </div>
+                    );
                   }
+
+                  const s0 = rivalSeriesList[0];
+                  if (!s0) return null;
                   return (
-                    <span class="etd-rb-rival" style={`--rival-col:${activeRival.color}`}>
+                    <span class="etd-rb-rival" style={`--rival-col:${s0.rival.color}`}>
                       <span class="etd-rival-dot" aria-hidden="true" />
-                      <b>{gapText}</b>
+                      <b>{formatGap(s0, false)}</b>
                       {onSelectRivalAtDay && (
                         <button
                           type="button"
                           class="etd-rival-swap"
-                          onClick={() => onSelectRivalAtDay(activeRival.sourceId, fDay, act === "act2")}
-                          title={`Switch city to ${activeRival.label} at Day ${fDay}`}
+                          onClick={() => onSelectRivalAtDay(s0.rival.sourceId, fDay, act === "act2")}
+                          title={`Switch city to ${s0.rival.label} at Day ${fDay}`}
                         >
-                          Swap to {activeRival.shortLabel} →
+                          Swap to {s0.rival.shortLabel} →
                         </button>
                       )}
                     </span>
                   );
                 })()}
-                {!activeRival && <span class="etd-rb-hint">Click or drag any bar to scrub exact day</span>}
+                {activeRivals.length === 0 && <span class="etd-rb-hint">Click or drag any bar to scrub exact day</span>}
               </div>
             )}
             <div
@@ -1264,38 +1500,44 @@ function ProductionStage(props: ProductionStageProps) {
                   </div>
                 );
               })}
-              {activeRival && rivalSvgGeom && (tab === "score" || tab === "delta") && (() => {
+              {rivalSvgList.length > 0 && (tab === "score" || tab === "delta") && (() => {
                 const fDay = exactFocusDay ?? focusBar?.day ?? null;
-                const rVal = fDay != null ? rivalValByDay.get(fDay) : undefined;
-                const dotX = fDay != null ? (slotCenterPct(fDay, startDay, endDay) / 100) * 1000 : null;
-                const dotY = rVal != null && Number.isFinite(rVal) ? (1 - yScale.y(rVal)) * 100 : null;
                 return (
                   <svg class="etd-rival-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
-                    <polyline
-                      fill="none"
-                      stroke="rgba(16, 11, 8, 0.78)"
-                      stroke-width="4.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      vector-effect="non-scaling-stroke"
-                      points={rivalSvgGeom.polyline}
-                    />
-                    <polyline
-                      fill="none"
-                      stroke={activeRival.color}
-                      stroke-width="2.2"
-                      stroke-dasharray="6 4"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      vector-effect="non-scaling-stroke"
-                      points={rivalSvgGeom.polyline}
-                    />
-                    {act === "act2" && activeRival.stallVerified && (
-                      <circle cx={rivalSvgGeom.last.x.toFixed(1)} cy={rivalSvgGeom.last.y.toFixed(1)} r="4" fill="#ff9685" stroke="#18120e" stroke-width="1.5" vector-effect="non-scaling-stroke" />
-                    )}
-                    {dotX != null && dotY != null && (
-                      <circle cx={dotX.toFixed(1)} cy={dotY.toFixed(1)} r="4.5" fill={activeRival.color} stroke="#fffaf2" stroke-width="1.8" vector-effect="non-scaling-stroke" />
-                    )}
+                    {rivalSvgList.map((s) => {
+                      const rVal = fDay != null ? s.byDay.get(fDay) : undefined;
+                      const dotX = fDay != null ? (slotCenterPct(fDay, startDay, endDay) / 100) * 1000 : null;
+                      const dotY = rVal != null && Number.isFinite(rVal) ? (1 - yScale.y(rVal)) * 100 : null;
+                      return (
+                        <g key={s.rival.sourceId}>
+                          <polyline
+                            fill="none"
+                            stroke="rgba(16, 11, 8, 0.78)"
+                            stroke-width="4.2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            vector-effect="non-scaling-stroke"
+                            points={s.polyline}
+                          />
+                          <polyline
+                            fill="none"
+                            stroke={s.rival.color}
+                            stroke-width="2.2"
+                            stroke-dasharray={s.dash}
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            vector-effect="non-scaling-stroke"
+                            points={s.polyline}
+                          />
+                          {act === "act2" && s.rival.stallVerified && (
+                            <circle cx={s.last.x.toFixed(1)} cy={s.last.y.toFixed(1)} r="4" fill="#ff9685" stroke="#18120e" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+                          )}
+                          {dotX != null && dotY != null && (
+                            <circle cx={dotX.toFixed(1)} cy={dotY.toFixed(1)} r="4.5" fill={s.rival.color} stroke="#fffaf2" stroke-width="1.8" vector-effect="non-scaling-stroke" />
+                          )}
+                        </g>
+                      );
+                    })}
                   </svg>
                 );
               })()}
@@ -1597,6 +1839,10 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     for (const p of act2Series?.points ?? []) m.set(p.day, p);
     return m;
   }, [act2Series]);
+  const act2Milestones = useMemo(
+    () => deriveAct2InflectionMilestones(act2Series, safeTotal),
+    [act2Series, safeTotal],
+  );
 
   const act1Delta = (day: number): number => {
     const p = pointByDay.get(day);
@@ -1967,6 +2213,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             endDay={maxAfterDay}
             value={afterlifeDay}
             curve={act2Series?.points ?? []}
+            milestones={act2Milestones}
             disabled={transportDisabled || act2Blocked || continuation.kind === "loading"}
             paused={!playing}
             ariaLabel={`Act II: Only Policies and Signals Remain (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}

@@ -571,7 +571,6 @@
 /* ── Tier 2: Monumental Full-Width Scrubber Lane (100% of inner deck!) ───── */
 .etd-lane-stage {
   position: relative;
-  z-index: 1;
   width: 100%;
   margin-top: 8px;
 }
@@ -741,12 +740,12 @@
 .etd-lane.is-paused .etd-head-knob { background: var(--etd-pause); box-shadow: 0 0 9px rgba(240, 178, 92, 0.5); }
 .etd-lane.is-paused .etd-head-pill { background: var(--etd-pause); color: var(--etd-on-pause); }
 
-/* Lane tooltip */
+/* Lane tooltip — floats cleanly IN FRONT OF and CLEAR ABOVE .etd-topbar */
 .etd-tip {
   position: absolute;
-  bottom: calc(100% + 14px);
+  bottom: calc(100% + 46px);
   transform: translateX(-50%);
-  z-index: 12;
+  z-index: 40;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1367,7 +1366,7 @@
 .eridu-timeline-dock.is-act2 .etd-latch { padding: 0 6px; font-size: 10.5px; }
 .eridu-timeline-dock.is-act2 .etd-end-btn { padding: 0 6px; font-size: 10.5px; }
 .eridu-timeline-dock.is-act2 .etd-era { flex: 0 0 auto; gap: 5px; overflow: visible; }
-.eridu-timeline-dock.is-act2 .etd-era-title { flex-shrink: 0; min-width: max-content; overflow: visible; font-size: 13px; }
+.eridu-timeline-dock.is-act2 .etd-era-title { flex-shrink: 0; min-width: max-content; overflow: visible; text-overflow: clip; font-size: 13px; }
 
 /* ── EX-2: Ghost Rival Trajectory Overlay & Same-Day Model Swap ──────────── */
 .etd-rival-wrap {
@@ -1404,6 +1403,55 @@
   background: var(--rival-col, var(--etd-muted));
   box-shadow: 0 0 6px color-mix(in srgb, var(--rival-col, var(--etd-gold)) 65%, transparent);
 }
+.etd-rival-dots {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+}
+.etd-rival-dots i {
+  display: block;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(18, 12, 8, 0.7);
+}
+.etd-rival-btn.is-multi {
+  border-color: rgba(226, 180, 102, 0.56);
+  background: linear-gradient(135deg, rgba(226, 180, 102, 0.16), rgba(224, 112, 70, 0.12));
+}
+.etd-rival-item.is-multi-opt {
+  background: linear-gradient(135deg, rgba(226, 180, 102, 0.12), rgba(224, 112, 70, 0.08));
+  border: 1px solid rgba(226, 180, 102, 0.28);
+  margin-bottom: 3px;
+}
+.etd-rival-item.is-multi-opt:hover {
+  background: linear-gradient(135deg, rgba(226, 180, 102, 0.22), rgba(224, 112, 70, 0.14));
+}
+.etd-rb-multilab {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.etd-rb-labchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rival-col, var(--etd-gold)) 52%, transparent);
+  background: color-mix(in srgb, var(--rival-col, var(--etd-gold)) 15%, rgba(16, 11, 8, 0.6));
+  color: var(--etd-ink-strong);
+  font-size: 10.5px;
+  white-space: nowrap;
+  transition: filter 120ms ease, transform 120ms ease;
+}
+.etd-rb-labchip:hover:not(:disabled) { filter: brightness(1.14); transform: translateY(-0.5px); }
+.etd-rb-labchip b { font-weight: 760; }
+.etd-rb-labchip em { font-style: normal; opacity: 0.8; font-size: 9.5px; }
 .etd-rival-pop {
   position: absolute;
   right: 0;
@@ -1753,7 +1801,9 @@
 [data-theme="light"] .eridu-timeline-dock .etd-rival-btn.is-on,
 .eridu-timeline-dock[data-theme="light"] .etd-rival-btn.is-on,
 [data-theme="light"] .eridu-timeline-dock .etd-rb-rival,
-.eridu-timeline-dock[data-theme="light"] .etd-rb-rival {
+.eridu-timeline-dock[data-theme="light"] .etd-rb-rival,
+[data-theme="light"] .eridu-timeline-dock .etd-rb-labchip,
+.eridu-timeline-dock[data-theme="light"] .etd-rb-labchip {
   background: color-mix(in srgb, var(--rival-col, #8a5a12) 12%, rgba(255, 255, 255, 0.92));
   color: #0c0a09;
 }

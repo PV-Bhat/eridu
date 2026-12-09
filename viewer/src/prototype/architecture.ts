@@ -2590,14 +2590,8 @@ export function createCityArchitecture(
     "urbanRowHouses",
     "houseL4",
     "imperialRowInsula",
-    "urbanMidriseBlockL6",
-    "urbanMidriseBlockL8",
-    "urbanMidriseBlockL10",
   ]);
   const SPLIT_GRID_POOLS = new Set<string>([
-    "houseL1",
-    "houseL2",
-    "houseL3",
     "houseL4",
     "houseL5",
     "houseL6",
@@ -4987,10 +4981,73 @@ export function createCityArchitecture(
       return false;
     };
 
-    // 1. Lush *Caesar III* Countryside: Natural Woodland Copses + River Reeds + Golden Wheat & Olive Orchard Patchwork!
+    // 1. Lush *Caesar III* Countryside: Natural Woodland Copses + River Reeds + Suburban Cottage Skirt + Golden Wheat & Olive Orchard Patchwork!
     const flatRadius = Math.max(150, graph.cityExtentRadius + 32);
     const isLargeCity = frame.agentCount > 36;
     const castleNode = graph.nodes[0]!;
+
+    // Compute true outer urban radius from actual placed city blocks so farmland, copses & suburban skirt hug the real town edge!
+    let actualUrbanR = 64;
+    for (let b = 0; b < graph.cityBlocks.length; b++) {
+      const blk = graph.cityBlocks[b]!;
+      const outer = Math.hypot(blk.x, blk.z) + Math.hypot(blk.width, blk.depth) * 0.5;
+      if (outer > actualUrbanR) actualUrbanR = outer;
+    }
+    const eastHarborCoreX = riverCenterX(0) + 34;
+    const coreScaleR = Math.max(46, actualUrbanR * 0.72);
+    /** Normalized distance from the twin Civic & Riverfront Downtown Core (0 = Citadel/Harbor core, >= 0.78 = outer city perimeter). */
+    const computeCoreDistanceT = (wx: number, wz: number): number => {
+      const dWest = Math.hypot(wx - castleNode.x, wz - castleNode.z);
+      const dEast = Math.hypot(wx - eastHarborCoreX, wz);
+      return Math.min(dWest, dEast) / coreScaleR;
+    };
+
+    /**
+     * Natural Concentric Urban -> Mid-Rise -> Suburban Skyline Taper (for L4+ cities & Level Preview):
+     *   - Inner Core (`tCore <= 0.48`): Full apex L9–L10
+     *   - Mid-Ring (`0.48 < tCore <= 0.78`): Step-down to L5–L8 (district guild hall stays proud at `max(base - 2, 4)`)
+     *   - Outer City Perimeter (`tCore > 0.78`): Warm human-scale L2–L4 Mediterranean villas & workshops
+     *   - Level Preview (`levelPreviewOverride !== null`): Inner + Mid-Ring (`tCore <= 0.76`) hold exact preview level;
+     *     only the outermost perimeter (`tCore > 0.76`) tapers `-1..-3` levels (clamped >= 1).
+     *   - Legacy `level <= 3` runs (`!isMaxedStyleCity && levelPreviewOverride === null && effCityTier <= 3`): 100% untouched!
+     */
+    const taperBuildingLevel = (
+      rawLvl: number,
+      wx: number,
+      wz: number,
+      role: BuildingRole,
+      lotHash: number,
+    ): number => {
+      const base = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(rawLvl)));
+      if (!isMaxedStyleCity && levelPreviewOverride === null && effCityTier <= 3 && base <= 3) {
+        return base;
+      }
+      if (base <= 2) return base;
+      const tCore = computeCoreDistanceT(wx, wz);
+      if (levelPreviewOverride !== null) {
+        if (tCore <= 0.76) return base;
+        const drop = tCore > 0.96 ? 3 : tCore > 0.86 ? 2 : 1;
+        return Math.max(1, base - drop);
+      }
+      if (tCore <= 0.48) {
+        return base;
+      }
+      if (tCore <= 0.78) {
+        if (role === "guild hall") {
+          return Math.max(Math.min(base, 4), base - 2);
+        }
+        const frac = (tCore - 0.48) / 0.30;
+        const targetCap = Math.round(8 - frac * 3); // 8 -> 5
+        const jitter = lotHash % 3 === 0 ? -1 : 0;
+        return Math.max(2, Math.min(base, Math.max(5, targetCap + jitter)));
+      }
+      // Outer City Perimeter (`tCore > 0.78`): warm L2–L4 terracotta villas & workshops stepping cleanly to the countryside!
+      if (role === "guild hall") {
+        return Math.max(2, Math.min(base, 4));
+      }
+      const outerCap = tCore > 0.95 ? 2 + (lotHash % 2) : 3 + (lotHash % 2);
+      return Math.max(1, Math.min(base, outerCap));
+    };
 
     // Fast countryside clearance check (keeps ALL copses, wheat patches & orchards strictly clear of roads, blocks, Castle, Aqueducts & river!)
     const isClearCountrysideSpot = (wx: number, wz: number, blockMargin: number, roadMargin: number): boolean => {
@@ -5093,11 +5150,11 @@ export function createCityArchitecture(
         farmCount: fc,
         flaxCount: flc,
         lvl: Math.max(1, Math.min(3, Math.max(a.roles.farm.maxLevel, a.roles["flax field"].maxLevel))),
-        remainingClusters: Math.min(4, Math.max(1, Math.ceil(total / 4))),
+        remainingClusters: Math.min(6, Math.max(1, Math.ceil(total / 3))),
       });
     }
 
-    const maxEdgeClusters = totalRealFarms > 0 ? Math.min(20, Math.max(1, Math.ceil(totalRealFarms / 3))) : 0;
+    const maxEdgeClusters = totalRealFarms > 0 ? Math.min(36, Math.max(1, Math.ceil(totalRealFarms / 2))) : 0;
     let edgeClustersPlaced = 0;
 
     if ((wheatPool || orchardPool) && !isLargeCity && farmingOwners.length > 0 && maxEdgeClusters > 0) {
@@ -5171,8 +5228,8 @@ export function createCityArchitecture(
               placedInCluster++;
               continue;
             }
-            const wantOrchard = (gx + gz + fSeed) % 3 === 0 && orchardCount < 48;
-            const pool = wantOrchard ? orchardPool ?? wheatPool : wheatCount < 72 ? wheatPool : orchardPool;
+            const wantOrchard = (gx + gz + fSeed) % 3 === 0 && orchardCount < 84;
+            const pool = wantOrchard ? orchardPool ?? wheatPool : wheatCount < 120 ? wheatPool : orchardPool;
             if (!pool) continue;
             if (pool === wheatPool) wheatCount++;
             else if (pool === orchardPool) orchardCount++;
@@ -5246,22 +5303,23 @@ export function createCityArchitecture(
         placeFarmCluster(cx, cz, laneYaw, fSeed++);
       }
 
-      // Priority 2: Supplement remaining inner rural valley belt ONLY up to real farming agents' cluster quotas!
+      // Priority 2: Supplement remaining inner rural valley belt tightly around `actualUrbanR` (ONLY up to real farming agents' cluster quotas!)
       const farmRings: readonly number[] = [
-        Math.max(82, graph.cityExtentRadius * 0.68),
-        Math.max(114, graph.cityExtentRadius * 0.88),
+        Math.max(64, actualUrbanR * 0.86),
+        Math.max(88, actualUrbanR * 1.08),
+        Math.max(114, actualUrbanR * 1.30),
       ];
       for (let ri = 0; ri < farmRings.length && edgeClustersPlaced < maxEdgeClusters; ri++) {
         const ringR = farmRings[ri]!;
-        const countOnRing = 12 + ri * 4;
+        const countOnRing = 14 + ri * 4;
         for (let k = 0; k < countOnRing && edgeClustersPlaced < maxEdgeClusters; k++) {
-          if (wheatCount >= 72 && orchardCount >= 48) break;
+          if (wheatCount >= 120 && orchardCount >= 84) break;
           const ang = (k / countOnRing) * Math.PI * 2 + ri * 0.41;
-          const dist = ringR + (hash01(fSeed * 29) - 0.5) * 18;
+          const dist = ringR + (hash01(fSeed * 29) - 0.5) * 16;
           const cx = Math.cos(ang) * dist;
           const cz = Math.sin(ang) * dist;
           const yaw = Math.floor(hash01(fSeed * 43) * 4) * (Math.PI * 0.5);
-          if (isClearCountrysideSpot(cx, cz, 4.0, 2.2)) {
+          if (isClearCountrysideSpot(cx, cz, 3.6, 2.6)) {
             placeFarmCluster(cx, cz, yaw, fSeed);
           }
           fSeed++;
@@ -5269,34 +5327,250 @@ export function createCityArchitecture(
       }
     }
 
-    // 1c. Sweeping Mediterranean Woodland Belts (~450 lush instanced trees in 2 draw calls hugging riverbanks & climbing foothills, culled at Macro LOD!)
-    const copseCount = isLargeCity ? 18 : 36;
+    // 1b-suburb. Lush Suburban Fringe Cottage & Garden Villa Skirt (feathers the outer city edge organically into farms & meadows!)
+    const suburbanSpots: { x: number; z: number; r: number }[] = [];
+    if (!isLargeCity && frame.agents.length > 0 && (frame.totalBuildings >= 200 || (isMaxedStyleCity && effCityTier >= 3))) {
+      const maxSuburbanCottages = isMaxedStyleCity
+        ? Math.min(72, Math.max(24, Math.round(22 + effCityTier * 5.0)))
+        : frame.totalBuildings >= 18000
+          ? 64
+          : frame.totalBuildings >= 3000
+            ? 48
+            : 32;
+      const isClearSuburbanSpot = (cx: number, cz: number, yaw: number): boolean => {
+        if (Math.hypot(cx, cz) > flatRadius - 8) return false;
+        if (isInRiver(cx, cz, 11.5)) return false;
+        if (hitsAqueductLine(cx, cz, 8.5)) return false;
+        if (!isClearCountrysideSpot(cx, cz, 3.4, 5.8)) return false;
+        if (sampleValleyHeight(cx, cz, flatRadius) > 3.2) return false;
+        // Strict OBB check against EVERY paved road + junction fillet circle (guarantees 100% Round 38 zero road clipping!)
+        const testOBB: OBB2D = { x: cx, z: cz, yaw, halfW: 3.1, halfD: 3.1 };
+        const testR = 4.4;
+        for (let r = 0; r < pavedRoadOBBs.length; r++) {
+          const ro = pavedRoadOBBs[r]!;
+          const maxR = testR + Math.hypot(ro.halfW, ro.halfD) + 1.65;
+          const dx = cx - ro.x;
+          const dz = cz - ro.z;
+          if (dx * dx + dz * dz > maxR * maxR) continue;
+          if (obbsOverlap(testOBB, ro, 1.65)) return false;
+        }
+        for (let j = 0; j < pavedJunctionCircles.length; j++) {
+          const jc = pavedJunctionCircles[j]!;
+          const maxR = testR + jc.r + 1.65;
+          const dx = cx - jc.x;
+          const dz = cz - jc.z;
+          if (dx * dx + dz * dz > maxR * maxR) continue;
+          if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, 1.65)) return false;
+        }
+        for (let fi = 0; fi < farmCenters.length; fi++) {
+          const fc = farmCenters[fi]!;
+          if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + 3.2) ** 2) return false;
+        }
+        for (let si = 0; si < suburbanSpots.length; si++) {
+          const sp = suburbanSpots[si]!;
+          if ((cx - sp.x) ** 2 + (cz - sp.z) ** 2 < 4.9 * 4.9) return false;
+        }
+        return true;
+      };
+
+      const findNearestSeat = (cx: number, cz: number): { idx: number; agent: AgentDistrictData } => {
+        let bestIdx = 0;
+        let bestDSq = Infinity;
+        for (let ai = 0; ai < frame.agents.length; ai++) {
+          const n = graph.nodes[ai + 1];
+          if (!n) continue;
+          const dSq = (cx - n.x) ** 2 + (cz - n.z) ** 2;
+          if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestIdx = ai;
+          }
+        }
+        return { idx: bestIdx, agent: frame.agents[bestIdx]! };
+      };
+
+      let subPlaced = 0;
+      let subSerial = 1;
+      const tryPlaceSuburbanCottage = (cx: number, cz: number, yaw: number, allowL3: boolean) => {
+        if (subPlaced >= maxSuburbanCottages) return;
+        if (!isClearSuburbanSpot(cx, cz, yaw)) return;
+        const h = hash01(subSerial * 71 + 19);
+        const tierKey = allowL3 && h > 0.84 ? "houseL3" : h > 0.44 ? "houseL2" : "houseL1";
+        const cPool = pools.get(tierKey);
+        if (!cPool) return;
+        const near = findNearestSeat(cx, cz);
+        const sc = 0.86 + hash01(subSerial * 43 + 7) * 0.16;
+        const lvlNum = tierKey === "houseL3" ? 3 : tierKey === "houseL2" ? 2 : 1;
+        const agg = near.agent.roles.house;
+        const storySpec = classicRoleStorySpec("house", lvlNum);
+        cPool.push({
+          x: cx,
+          y: 0.02,
+          z: cz,
+          ry: yaw,
+          sx: sc,
+          sy: sc,
+          sz: sc,
+          seatIndex: near.idx,
+          roofColorHex: near.agent.colorHex,
+          isFlattenable: true,
+          isGuildHall: false,
+          isAwakeTintTarget: true,
+          phase: subSerial * 0.61,
+          role: "house",
+          selectable: {
+            id: `${near.agent.seat}-suburb-${subSerial}`,
+            kind: "role",
+            seat: near.agent.seat,
+            displayName: tierKey === "houseL3" ? "Suburban Garden Villa" : "Suburban Homestead",
+            role: "house",
+            level: lvlNum,
+            maxLevel: MAX_BUILDING_LEVEL,
+            stories: storySpec.stories,
+            maxStories: storySpec.maxStories,
+            roleTierTitle: tierKey === "houseL3" ? "Suburban Garden Villa" : "Suburban Cottage",
+            levelReason: `Peri-urban garden cottage on the outskirts of ${near.agent.displayName}'s district`,
+            nextMilestone: formatNextMilestone(lvlNum),
+            countRepresented: 1,
+            totalRoleCount: Math.max(1, agg.count),
+            tierLabel: `L${lvlNum} · Suburban Fringe`,
+            working: agg.working,
+            starved: agg.starved,
+            idle: agg.idle,
+            worldPos: [cx, 0.02, cz],
+            footprintRadius: 2.6 * sc,
+          },
+        });
+        suburbanSpots.push({ x: cx, z: cz, r: 3.4 });
+        subPlaced++;
+        // Cozy yard cypress or broadleaf shade tree tucked beside the cottage!
+        const treeAng = yaw + (subSerial % 2 === 0 ? 1.15 : -1.15);
+        const tx = cx + Math.cos(treeAng) * 3.1;
+        const tz = cz + Math.sin(treeAng) * 3.1;
+        if (isClearCountrysideSpot(tx, tz, 1.8, 3.2) && !hitsAqueductLine(tx, tz, 6.2)) {
+          const ts = 0.88 + hash01(subSerial * 59) * 0.34;
+          pools.get(subSerial % 3 === 0 ? "treeBroadleaf" : "treeCypress")!.push({
+            x: tx,
+            y: 0.02,
+            z: tz,
+            ry: treeAng,
+            sx: ts,
+            sy: ts,
+            sz: ts,
+            seatIndex: near.idx,
+            roofColorHex: 0xffffff,
+            isFlattenable: true,
+            isGuildHall: false,
+            isAwakeTintTarget: false,
+            phase: subSerial * 0.8,
+          });
+        }
+        subSerial++;
+      };
+
+      // Priority A: Cluster cozy cottages along rural dirt `"lane"` shoulders leading out of town!
+      for (let s = 0; s < graph.roadSegments.length && subPlaced < Math.floor(maxSuburbanCottages * 0.45); s++) {
+        const seg = graph.roadSegments[s]!;
+        if (seg.tier !== "lane" || seg.length < 10) continue;
+        const nu = graph.roadNodes[seg.u]!;
+        const nv = graph.roadNodes[seg.v]!;
+        const dx = nv.x - nu.x;
+        const dz = nv.z - nu.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const ux = dx / len;
+        const uz = dz / len;
+        const nx = -uz;
+        const nz = ux;
+        const laneYaw = Math.atan2(ux, uz);
+        for (const tFrac of [0.35, 0.72]) {
+          for (const side of [-1, 1] as const) {
+            const off = 6.8 + hash01(s * 17 + side * 7 + tFrac * 31) * 2.4;
+            const cx = nu.x + dx * tFrac + nx * off * side;
+            const cz = nu.z + dz * tFrac + nz * off * side;
+            tryPlaceSuburbanCottage(cx, cz, laneYaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5), false);
+          }
+        }
+      }
+
+      // Priority B: Organic feathering ring `4u..28u` outside outer city blocks (including NE pasture below aqueduct & outer riverbanks!)
+      const outerBlockCandidates = [...graph.cityBlocks]
+        .filter((blk) => !blk.isCivicPlaza)
+        .sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
+      const blockProbeCap = Math.min(outerBlockCandidates.length, 36);
+      for (let bi = 0; bi < blockProbeCap && subPlaced < maxSuburbanCottages; bi++) {
+        const blk = outerBlockCandidates[bi]!;
+        const rLen = Math.hypot(blk.x, blk.z) || 1;
+        const outX = blk.x / rLen;
+        const outZ = blk.z / rLen;
+        const tanX = -outZ;
+        const tanZ = outX;
+        const baseStep = Math.max(blk.width, blk.depth) * 0.5 + 6.5;
+        const offsets: readonly [number, number][] = [
+          [baseStep + 2.0, -4.5],
+          [baseStep + 3.5, 4.5],
+          [baseStep + 10.5, 0.0],
+          [baseStep + 16.0, -6.5],
+          [baseStep + 17.5, 6.5],
+        ];
+        for (let oi = 0; oi < offsets.length && subPlaced < maxSuburbanCottages; oi++) {
+          const [radOff, tanOff] = offsets[oi]!;
+          const cx = blk.x + outX * radOff + tanX * tanOff;
+          const cz = blk.z + outZ * radOff + tanZ * tanOff;
+          const yaw = Math.atan2(-outX, -outZ) + (hash01(bi * 29 + oi * 13) - 0.5) * 0.55;
+          tryPlaceSuburbanCottage(cx, cz, yaw, oi < 2);
+        }
+      }
+
+      // Priority C: Sweep a gentle peri-urban compass ring filling any remaining open pockets between `actualUrbanR * 0.78` and `actualUrbanR + 24`!
+      const ringSlots = 36;
+      for (let k = 0; k < ringSlots && subPlaced < maxSuburbanCottages; k++) {
+        const ang = (k / ringSlots) * Math.PI * 2 + 0.17;
+        for (const rMult of [0.84, 1.02, 1.18]) {
+          if (subPlaced >= maxSuburbanCottages) break;
+          const dist = Math.max(58, actualUrbanR * rMult) + (hash01(k * 37 + rMult * 19) - 0.5) * 10;
+          const cx = Math.cos(ang) * dist;
+          const cz = Math.sin(ang) * dist;
+          const yaw = Math.floor(hash01(k * 53 + rMult * 11) * 4) * (Math.PI * 0.5);
+          tryPlaceSuburbanCottage(cx, cz, yaw, rMult < 0.95);
+        }
+      }
+    }
+
+    // 1c. Sweeping Mediterranean Woodland Belts (lush instanced olive/broadleaf & cypress groves hugging outer town skirt, riverbanks & foothills!)
+    const copseCount = isLargeCity ? 18 : 44;
     let treeSerial = 1;
     for (let c = 0; c < copseCount; c++) {
       const a = (c / copseCount) * Math.PI * 2 + (hash01(c * 47 + 5) - 0.5) * 0.22;
       const band = c % 4;
       const dist =
         band === 0
-          ? Math.max(82, graph.cityExtentRadius * 0.72) + hash01(c * 53) * 42
+          ? Math.max(68, actualUrbanR * 0.88) + hash01(c * 53) * 26
           : band === 1
-            ? Math.max(122, graph.cityExtentRadius + 6) + hash01(c * 59) * 62
+            ? Math.max(96, actualUrbanR * 1.12) + hash01(c * 59) * 44
             : band === 2
-              ? Math.max(168, graph.cityExtentRadius + 46) + hash01(c * 63) * 76
+              ? Math.max(146, actualUrbanR + 40) + hash01(c * 63) * 68
               : flatRadius + 8 + hash01(c * 61 + 2) * 124;
       const cx = Math.cos(a) * dist;
       const cz = Math.sin(a) * dist;
       if (isInRiver(cx, cz, 12.5)) continue;
       const cty = sampleValleyHeight(cx, cz, flatRadius);
       if (cty > 40) continue;
-      if (band < 3 && !isClearCountrysideSpot(cx, cz, 5.8, 6.8)) continue;
+      if (band < 3 && !isClearCountrysideSpot(cx, cz, 5.2, 6.4)) continue;
       let nearFarm = false;
       for (const fc of farmCenters) {
-        if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + 8.5) ** 2) {
+        if ((cx - fc.x) ** 2 + (cz - fc.z) ** 2 < (fc.r + 5.5) ** 2) {
           nearFarm = true;
           break;
         }
       }
       if (nearFarm) continue;
+      let nearSuburb = false;
+      for (const sp of suburbanSpots) {
+        if ((cx - sp.x) ** 2 + (cz - sp.z) ** 2 < 6.4 * 6.4) {
+          nearSuburb = true;
+          break;
+        }
+      }
+      if (nearSuburb) continue;
 
       const groveTrees = isLargeCity ? 7 : 9 + (c % 5);
       const groveRadius = 11.5 + hash01(c * 71) * 13.5;
@@ -5310,6 +5584,15 @@ export function createCityArchitecture(
         const s = 1.55 + hash01(treeSerial * 61) * 1.45;
         if (hitsAqueductLine(tx, tz, 3.6 + 1.4 * s)) continue;
         if (band < 3 && !isClearCountrysideSpot(tx, tz, 2.2, 3.8)) continue;
+        let treeHitsSuburb = false;
+        for (let si = 0; si < suburbanSpots.length; si++) {
+          const sp = suburbanSpots[si]!;
+          if ((tx - sp.x) ** 2 + (tz - sp.z) ** 2 < 4.2 * 4.2) {
+            treeHitsSuburb = true;
+            break;
+          }
+        }
+        if (treeHitsSuburb) continue;
         const ty = sampleValleyHeight(tx, tz, flatRadius);
         if (ty > 44) continue;
         const key = hash01(treeSerial * 23) > 0.38 ? "treeBroadleaf" : "treeCypress";
@@ -5363,7 +5646,7 @@ export function createCityArchitecture(
       terrainMat.userData as { uCityRadius?: { value: number } } | undefined
     )?.uCityRadius;
     if (terrainCityRadiusUniform) {
-      terrainCityRadiusUniform.value = Math.max(86, graph.cityExtentRadius * 0.84);
+      terrainCityRadiusUniform.value = Math.max(62, Math.min(graph.cityExtentRadius * 0.76, actualUrbanR * 0.94));
     }
     {
       let cypIdx = 0;
@@ -5894,6 +6177,65 @@ export function createCityArchitecture(
       });
     }
 
+    // 3d-2. Enrich wide outer corners of the Sovereign Citadel's Forum with formal paired tall cypresses, warm market stalls & statuary (strictly road- & terrace-clear!)
+    if (!isLargeCity && (frame.totalBuildings >= 250 || (isMaxedStyleCity && effCityTier >= 3))) {
+      const forumTerraceSpan = isColossalCastleL3 ? 19.8 : 15.2;
+      const forumClearOfRoads = (fx: number, fz: number, pad: number): boolean => {
+        if (isInRiver(fx, fz, pad + 2.5)) return false;
+        if (Math.abs(fx - castleNode.x) < forumTerraceSpan * 0.5 + 1.4 && Math.abs(fz - castleCenterZ) < forumTerraceSpan * 0.5 + 1.4) {
+          return false;
+        }
+        const testOBB: OBB2D = { x: fx, z: fz, yaw: 0, halfW: pad, halfD: pad };
+        for (let r = 0; r < pavedRoadOBBs.length; r++) {
+          if (obbsOverlap(testOBB, pavedRoadOBBs[r]!, 0.45)) return false;
+        }
+        for (let j = 0; j < pavedJunctionCircles.length; j++) {
+          const jc = pavedJunctionCircles[j]!;
+          if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, 0.45)) return false;
+        }
+        return true;
+      };
+      const forumStallPool = pools.get("decorMarketStall");
+      const cornerRadX = forumTerraceSpan * 0.5 + 3.2;
+      const cornerRadZ = forumTerraceSpan * 0.5 + 3.2;
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          const bx = castleNode.x + sx * cornerRadX;
+          const bz = castleCenterZ + sz * cornerRadZ;
+          // Formal pair of tall Mediterranean cypresses framing each outer piazza corner
+          for (const [dx, dz] of [[0, 0], [sx * -2.2, sz * 1.1]] as const) {
+            const tx = bx + dx;
+            const tz = bz + dz;
+            if (!forumClearOfRoads(tx, tz, 1.0)) continue;
+            pools.get("treeCypress")!.push({
+              x: tx, y: 0.09, z: tz, ry: (sx * 1.3 + sz * 0.9),
+              sx: 0.96, sy: 1.12, sz: 0.96,
+              seatIndex: -1, roofColorHex: 0xffffff,
+              isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: tx + tz,
+            });
+          }
+          // Warm civic market stalls on south corners & statuary on north corners of the royal piazza
+          const ax = castleNode.x + sx * (cornerRadX - 1.0);
+          const az = castleCenterZ + sz * (cornerRadZ - 3.6);
+          if (sz > 0 && forumStallPool && forumClearOfRoads(ax, az, 1.8)) {
+            forumStallPool.push({
+              x: ax, y: 0.09, z: az, ry: sx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
+              sx: 1.04, sy: 1.04, sz: 1.04,
+              seatIndex: -1, roofColorHex: 0xc26a3d,
+              isFlattenable: true, isGuildHall: false, isAwakeTintTarget: false, phase: ax,
+            });
+          } else if (sz < 0 && forumStatue && forumClearOfRoads(ax, az, 1.4)) {
+            forumStatue.push({
+              x: ax, y: 0.09, z: az, ry: sx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
+              sx: 0.92, sy: 0.98, sz: 0.92,
+              seatIndex: -1, roofColorHex: 0xc47b3e,
+              isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: ax,
+            });
+          }
+        }
+      }
+    }
+
     // 4. Wayside Cypresses + Tier-0 Boulevard Streetlamps + Unbroken Cistern-Capped Stone-and-Brass Aqueduct Viaducts!
     const waysideStep = isLargeCity ? 6 : 3;
     let waysideCount = 0;
@@ -6163,12 +6505,29 @@ export function createCityArchitecture(
       wantImperial: boolean,
       blk?: { x: number; z: number },
     ): { pool: AssetPool; name: string; tier: string; lvl: number; rep: number; scale: number } => {
-      // On 72k-building mega-runs (`!isMaxedStyleCity && levelPreviewOverride === null`), promote prime downtown blocks
-      // (`distFromCastle <= 52`) to high-detail `urbanMidriseBlockL6/L8/L10` so Street triangles stay well under 2.45M;
-      // on `synthetic:max-eridu` and Level Preview Explorer, promote EVERY urban block across the city!
-      const distFromCastle = blk ? Math.hypot(blk.x - castleNode.x, blk.z - castleNode.z) : 0;
-      const allowMidriseBlock = isMaxedStyleCity || levelPreviewOverride !== null || distFromCastle <= 52;
-      if (allowMidriseBlock && effCityTier >= 10 && urbanMidriseL10Pool) {
+      // Concentric Urban -> Mid-Rise -> Suburban skyline taper on connected city blocks!
+      // On 72k mega-runs (`!isMaxedStyleCity && levelPreviewOverride === null`), keep Street triangles under 2.45M by
+      // limiting high-poly `urbanMidriseBlock` to the inner downtown core (`tCore <= 0.48`); on `max-eridu` & Level Preview,
+      // taper smoothly across Inner Core (`L9–10`) -> Mid-Ring (`L6–8`) -> Outer Perimeter (`L3–4`)!
+      const tCore = blk ? computeCoreDistanceT(blk.x, blk.z) : 0;
+      let blockTier = effCityTier;
+      if (levelPreviewOverride !== null) {
+        if (tCore > 0.76) {
+          blockTier = Math.max(3, effCityTier - (tCore > 0.94 ? 3 : 2));
+        }
+      } else if (isMaxedStyleCity) {
+        if (tCore > 0.78) {
+          blockTier = Math.min(effCityTier, 4);
+        } else if (tCore > 0.48) {
+          blockTier = Math.min(effCityTier, tCore > 0.65 ? 6 : 8);
+        }
+      } else {
+        // Real runs: promote inner downtown core blocks (`tCore <= 0.48`) cleanly while preserving lean outer blocks for 60 FPS!
+        if (tCore > 0.48) {
+          blockTier = Math.min(effCityTier, 4);
+        }
+      }
+      if (blockTier >= 10 && urbanMidriseL10Pool) {
         const useAlt = levelPreviewOverride === null && urbanMidriseL8Pool && (bIdx + qIdx) % 4 === 0;
         const p = useAlt ? urbanMidriseL8Pool! : urbanMidriseL10Pool;
         return {
@@ -6180,7 +6539,7 @@ export function createCityArchitecture(
           scale: 0.96,
         };
       }
-      if (allowMidriseBlock && effCityTier >= 8 && urbanMidriseL8Pool) {
+      if (blockTier >= 8 && urbanMidriseL8Pool) {
         const useAlt = levelPreviewOverride === null && urbanMidriseL6Pool && (bIdx + qIdx) % 4 === 0;
         const p = useAlt ? urbanMidriseL6Pool! : urbanMidriseL8Pool;
         return {
@@ -6192,17 +6551,17 @@ export function createCityArchitecture(
           scale: 0.96,
         };
       }
-      if (allowMidriseBlock && effCityTier >= 6 && urbanMidriseL6Pool) {
+      if (blockTier >= 6 && urbanMidriseL6Pool) {
         return {
           pool: urbanMidriseL6Pool,
           name: "Courtyard Mid-Rise Block",
           tier: "L6 · Mid-Rise Block",
-          lvl: Math.min(7, effCityTier),
+          lvl: Math.min(7, blockTier),
           rep: 8,
           scale: 0.96,
         };
       }
-      const qPool = wantImperial ? imperialQuarterPool! : (urbanQuarterPool ?? imperialQuarterPool)!;
+      const qPool = wantImperial && tCore <= 0.78 ? imperialQuarterPool! : (urbanQuarterPool ?? imperialQuarterPool)!;
       const isImp = qPool === imperialQuarterPool;
       return {
         pool: qPool,
@@ -6349,7 +6708,7 @@ export function createCityArchitecture(
         if (blk.isCivicPlaza) continue;
         if (blk.width < 10.2 || blk.depth < 10.0) continue;
         if (!isMetropolisEra && !isMaxedStyleCity && b % 3 !== 0) continue;
-        if (!isEmpireScale && (isMetropolisEra || isMaxedStyleCity) && b % 2 !== 0) continue;
+        if (!isEmpireScale && !(isMaxedStyleCity && effCityTier >= 6) && (isMetropolisEra || isMaxedStyleCity) && b % 2 !== 0) continue;
         if (blk.x < riverCenterX(blk.z) && Math.abs(blk.z - royalBridgeZ0) < 28 && Math.abs(blk.x - westForumX0) < 26) continue;
         const seatIdx = blk.districtIndex - 1;
         const seatAgent = frame.agents[seatIdx];
@@ -6644,10 +7003,10 @@ export function createCityArchitecture(
           return;
         }
 
-        // Seamless L1–L10 Classic ERiDU Pool Resolution:
-        // - Live legacy runs (`levelPreviewOverride === null && level <= 3`): preserves 100% of Original ERiDU pools & legacy grid.test.ts proofs.
-        // - Handcrafted L4–L10 tiers (`level >= 4` or `levelPreviewOverride !== null`): resolves directly to our 96 artisan Classic ERiDU pools!
-        const effLvl = Math.max(
+        // Seamless L1–L10 Classic ERiDU Pool Resolution with Natural Concentric Urban -> Mid-Rise -> Suburban Skyline Taper:
+        // - Live legacy runs (`levelPreviewOverride === null && effCityTier <= 3 && level <= 3`): 100% untouched!
+        // - Handcrafted L4–L10 tiers (`level >= 4` or `levelPreviewOverride !== null`): tapers smoothly from L9–10 Downtown Core -> L5–8 Mid-Ring -> L2–4 Outer Perimeter!
+        const rawEffLvl = Math.max(
           1,
           Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride !== null ? levelPreviewOverride : level)),
         );
@@ -6657,6 +7016,7 @@ export function createCityArchitecture(
             Math.imul(Math.round(p.z * 2), 19) ^
             Math.imul(i + 1, 53)) >>>
           0;
+        const effLvl = taperBuildingLevel(rawEffLvl, p.x, p.z, role, lotHash);
         // Charming organic roofline variety on dense L6+ houses (`~35%` L-1 in live play; `~18%` L-1 when scrubbing preview so every step visibly pops!)
         const variedLvl =
           role === "house" && effLvl >= 6 && (levelPreviewOverride !== null ? lotHash % 5 === 0 : lotHash % 3 === 0)
@@ -7317,7 +7677,7 @@ export function createCityArchitecture(
     const showDenseRowInfill =
       !isLargeCity &&
       !(levelPreviewOverride !== null && levelPreviewOverride <= 3) &&
-      frame.totalBuildings >= 6000 &&
+      (frame.totalBuildings >= 6000 || (isMaxedStyleCity && effCityTier >= 4)) &&
       Boolean(rowHousePool || marketArcadePool || insulaRowPool);
     const royalBridgeZ = graph.bridges[0]?.z ?? 18.0;
     const westBridgeheadX = riverCenterX(royalBridgeZ) - riverHalfWidth(royalBridgeZ) - 24.5;
@@ -7432,7 +7792,10 @@ export function createCityArchitecture(
       }
 
       // 6a-1. Ultra-Dense Lean-Poly Full-Quarter Courtyard & Mid-Rise Housing Blocks (STRICT 8-point curb & road clearance -> ZERO road overhangs!)
-      const allowBlockQuarter = isEmpireScale || ((isMetropolisEra || isMaxedStyleCity) ? b % 2 === 0 : b % 3 === 0);
+      const allowBlockQuarter =
+        isEmpireScale ||
+        (isMaxedStyleCity && effCityTier >= 6) ||
+        ((isMetropolisEra || isMaxedStyleCity) ? b % 2 === 0 : b % 3 === 0);
       if (showQuarterBlocks && allowBlockQuarter && !isWestBridgeheadForum && seatAgent && (seatAgent.totalBuildings >= 35 || (isMaxedStyleCity && effCityTier >= 5)) && blk.width >= 10.2 && blk.depth >= 10.0) {
         const qSpots: readonly [number, number][] =
           blk.width >= 20.6
@@ -7519,21 +7882,27 @@ export function createCityArchitecture(
         }
       }
 
-      // 6a. Shoulder-to-Shoulder Varied 3-Style Connected Urban Terraces on Day 68 / Day 100 (Non-Repetitive Skyline + 50+ FPS Budget!)
-      if (showDenseRowInfill && seatAgent && seatAgent.totalBuildings >= 40 && blk.width >= 11.0 && blk.depth >= 10.0) {
+      // 6a. Shoulder-to-Shoulder Varied 3-Style Connected Urban Terraces on Day 68 / Day 100 & Maxed Metropolis (tapered by `tCore`!)
+      const minRowSeatBuildings = isMaxedStyleCity ? 18 : 40;
+      if (showDenseRowInfill && seatAgent && seatAgent.totalBuildings >= minRowSeatBuildings && blk.width >= 11.0 && blk.depth >= 10.0) {
         const existingCnt = blockBuildCounts[b] ?? 0;
         const styleCycle = (b * 5 + seatIdx * 3) % 3;
+        const blockTCore = computeCoreDistanceT(blk.x, blk.z);
         const pickRowStyle = (ri: number, si: number): { pool: AssetPool; key: string; w: number; halfD: number; name: string; tier: string; lvl: number; rep: number } => {
-          // Once high-poly terrace budget (210) is filled on prime downtown/riverfront blocks, use lightweight houseL3/L4 for outer blocks -> 50+ FPS Street!
+          // Once high-poly terrace budget is filled on prime downtown/riverfront blocks, use lightweight tapered houses -> 50+ FPS Street!
           if (totalRowTerracesPlaced >= MAX_TOTAL_ROW_TERRACES) {
             const hKey = (b + ri + si) % 2 === 0 ? "houseL4" : "houseL3";
             return { pool: pools.get(hKey)!, key: hKey, w: 5.2, halfD: 1.9, name: "Townhouse", tier: hKey === "houseL4" ? "L4" : "L3", lvl: hKey === "houseL4" ? 4 : 3, rep: 1 };
+          }
+          // Outer city perimeter (`blockTCore > 0.78`): warm low-rise Mediterranean row houses & villas stepping smoothly to countryside!
+          if (blockTCore > 0.78 && rowHousePool) {
+            return { pool: rowHousePool, key: "urbanRowHouses", w: 6.8, halfD: 1.5, name: "Mediterranean Row Houses", tier: "Urban Terrace", lvl: 3, rep: 3 };
           }
           const roll = (styleCycle + ri + si) % 3;
           if (roll === 0 && marketArcadePool) {
             return { pool: marketArcadePool, key: "urbanMarketArcade", w: 6.8, halfD: 1.55, name: "Guild Market Arcade", tier: "Urban Arcade", lvl: 3, rep: 5 };
           }
-          if (roll === 1 && insulaRowPool && (blk.distFromGuild < 38 || seatAgent.totalBuildings >= 800)) {
+          if (roll === 1 && insulaRowPool && (blockTCore <= 0.56 || blk.distFromGuild < 38 || seatAgent.totalBuildings >= 800)) {
             return { pool: insulaRowPool, key: "imperialRowInsula", w: 7.2, halfD: 1.65, name: "Imperial Terrace Insula", tier: "×10 Imperial Terrace", lvl: 4, rep: 10 };
           }
           if (rowHousePool) {
@@ -7608,22 +7977,129 @@ export function createCityArchitecture(
         }
       }
 
+      // 6a-2. ZERO Empty Parking-Lot Slabs: any inner/riverfront block (`distCastle <= 78` or West Bridgehead) still under-occupied (`cnt <= 2`)
+      // is richly dressed as a cohesive Mediterranean Civic Garden & Market Square BEFORE deciding courtyard paving!
+      if (
+        !isLargeCity &&
+        (frame.totalBuildings >= 250 || (isMaxedStyleCity && effCityTier >= 3)) &&
+        (distCastle <= 78 || isWestBridgeheadForum) &&
+        (blockBuildCounts[b] ?? 0) <= 2 &&
+        blk.width >= 9.2 &&
+        blk.depth >= 8.8 &&
+        (parkPool || fountainPool || stallPool)
+      ) {
+        const plazaColor = seatAgent?.colorHex ?? 0xb65c42;
+        const spotClearOfRoads = (px: number, pz: number, pad: number): boolean => {
+          if (isInRiver(px, pz, pad + 2.0)) return false;
+          const tOBB: OBB2D = { x: px, z: pz, yaw: 0, halfW: pad, halfD: pad };
+          for (let r = 0; r < pavedRoadOBBs.length; r++) {
+            if (obbsOverlap(tOBB, pavedRoadOBBs[r]!, 0.35)) return false;
+          }
+          for (let j = 0; j < pavedJunctionCircles.length; j++) {
+            const jc = pavedJunctionCircles[j]!;
+            if (obbIntersectsCircle(tOBB, jc.x, jc.z, jc.r, 0.35)) return false;
+          }
+          return true;
+        };
+        let dressedItems = 0;
+        // Centerpiece: lush turf park garden or terraced fountain plaza
+        const centerPool = b % 2 === 0 ? (fountainPool ?? parkPool) : (parkPool ?? fountainPool);
+        if (centerPool && isSpotClearOfBuildings(blk.x, blk.z, 2.0) && spotClearOfRoads(blk.x, blk.z, 2.0)) {
+          centerPool.push({
+            x: blk.x, y: 0.055, z: blk.z, ry: ((b % 4) * Math.PI) * 0.5,
+            sx: 1.08, sy: 1.08, sz: 1.08,
+            seatIndex: seatIdx, roofColorHex: plazaColor,
+            isFlattenable: centerPool !== fountainPool, isGuildHall: false, isAwakeTintTarget: false, phase: b + 0.3,
+            selectable: {
+              id: `civic-square-${b}`,
+              kind: "monument",
+              seat: seatAgent?.seat,
+              displayName: centerPool === fountainPool ? "Civic Fountain Piazza" : "Mediterranean Civic Garden",
+              monumentName: centerPool === fountainPool ? "Civic Fountain Piazza" : "Mediterranean Civic Garden",
+              level: 1,
+              countRepresented: 1,
+              totalRoleCount: 1,
+              tierLabel: "Civic Square",
+              working: 1, starved: 0, idle: 0,
+              worldPos: [blk.x, 0.06, blk.z],
+              footprintRadius: 3.1,
+            },
+          });
+          placedFootprints.push({ x: blk.x, z: blk.z, r: 2.5 });
+          dressedItems++;
+        }
+        // Flanking pavilion gazebo & colorful market awnings
+        const sideSpanX = Math.min(5.2, blk.width * 0.30);
+        const sideSpanZ = Math.min(3.6, blk.depth * 0.28);
+        if (gazeboPool && isSpotClearOfBuildings(blk.x - sideSpanX, blk.z, 1.6) && spotClearOfRoads(blk.x - sideSpanX, blk.z, 1.5)) {
+          gazeboPool.push({
+            x: blk.x - sideSpanX, y: 0.055, z: blk.z, ry: Math.PI * 0.5,
+            sx: 0.96, sy: 0.96, sz: 0.96,
+            seatIndex: seatIdx, roofColorHex: plazaColor,
+            isFlattenable: true, isGuildHall: false, isAwakeTintTarget: false, phase: b + 1.1,
+          });
+          placedFootprints.push({ x: blk.x - sideSpanX, z: blk.z, r: 1.9 });
+          dressedItems++;
+        }
+        if (stallPool) {
+          for (const [sox, soz, sry] of [
+            [sideSpanX, -sideSpanZ * 0.6, -Math.PI * 0.5],
+            [sideSpanX, sideSpanZ * 0.6, -Math.PI * 0.5],
+            [0, -sideSpanZ, 0.0],
+          ] as const) {
+            const sx = blk.x + sox;
+            const sz = blk.z + soz;
+            if (!isSpotClearOfBuildings(sx, sz, 1.4) || !spotClearOfRoads(sx, sz, 1.3)) continue;
+            stallPool.push({
+              x: sx, y: 0.055, z: sz, ry: sry,
+              sx: 1.02, sy: 1.02, sz: 1.02,
+              seatIndex: seatIdx, roofColorHex: plazaColor,
+              isFlattenable: true, isGuildHall: false, isAwakeTintTarget: false, phase: b + sox,
+            });
+            placedFootprints.push({ x: sx, z: sz, r: 1.5 });
+            dressedItems++;
+          }
+        }
+        // Generous shade canopy framing all 4 corners of the civic square
+        const treeOffX = Math.max(2.4, blk.width * 0.36);
+        const treeOffZ = Math.max(2.2, blk.depth * 0.34);
+        for (const [cox, coz] of [
+          [-treeOffX, -treeOffZ], [treeOffX, -treeOffZ],
+          [-treeOffX, treeOffZ], [treeOffX, treeOffZ],
+        ] as const) {
+          const tx = blk.x + cox;
+          const tz = blk.z + coz;
+          if (!isSpotClearOfBuildings(tx, tz, 1.2) || !spotClearOfRoads(tx, tz, 1.0)) continue;
+          const tKey = (b + (cox > 0 ? 1 : 0) + (coz > 0 ? 1 : 0)) % 2 === 0 ? "treeBroadleaf" : "treeCypress";
+          const ts = 0.94 + hash01(b * 37 + cox * 7 + coz * 13) * 0.28;
+          pools.get(tKey)!.push({
+            x: tx, y: 0.05, z: tz, ry: hash01(b * 19 + cox) * Math.PI * 2,
+            sx: ts, sy: ts, sz: ts,
+            seatIndex: seatIdx, roofColorHex: 0xffffff,
+            isFlattenable: true, isGuildHall: false, isAwakeTintTarget: false, phase: b + cox,
+          });
+          placedFootprints.push({ x: tx, z: tz, r: 1.4 });
+        }
+        if (dressedItems > 0) {
+          blockBuildCounts[b] = (blockBuildCounts[b] ?? 0) + dressedItems;
+        }
+      }
+
       const cnt = blockBuildCounts[b] ?? 0;
       const blockArea = Math.max(1, blk.width * blk.depth);
       const coverage = (blockCoveredArea[b] ?? 0) / blockArea;
 
-      // Lay warm dressed stone urban courtyard paving beneath occupied urban blocks:
+      // Lay warm dressed stone urban courtyard paving ONLY beneath genuinely occupied/dressed urban blocks (ZERO bare empty gray slabs!):
       //   - L1–L2 Village Softness: keep village grass soft (NO stone slabs!).
-      //   - L3+ dense urban blocks: pave warm stone courtyards cleanly under occupied urban blocks!
+      //   - L3+ dense urban blocks: pave warm travertine courtyards strictly where `cnt >= 1`!
       const blockDistR = Math.hypot(blk.x, blk.z);
-      const isInnerDowntownBlock = distCastle <= Math.max(66, graph.cityExtentRadius * 0.54);
       const isPavedStyledBlock =
         isMaxedStyleCity &&
         effCityTier >= 3 &&
-        (cnt >= 1 || isInnerDowntownBlock) &&
+        cnt >= 1 &&
         blockDistR <= Math.max(78, graph.cityExtentRadius * 0.88);
-      const allowLegacyPad = !isMaxedStyleCity && ((coverage >= 0.58 && cnt >= 3) || isWestBridgeheadForum);
-      if ((allowLegacyPad || isPavedStyledBlock || (isMaxedStyleCity && effCityTier >= 3 && isWestBridgeheadForum)) && padCount < MAX_BLOCKS) {
+      const allowLegacyPad = !isMaxedStyleCity && ((coverage >= 0.58 && cnt >= 3) || (isWestBridgeheadForum && cnt >= 1));
+      if ((allowLegacyPad || isPavedStyledBlock || (isMaxedStyleCity && effCityTier >= 3 && isWestBridgeheadForum && cnt >= 1)) && padCount < MAX_BLOCKS) {
         const padW = Math.max(2.0, blk.width - 0.65);
         const padD = Math.max(2.0, blk.depth - 0.65);
         _pos.set(blk.x, 0.035, blk.z);

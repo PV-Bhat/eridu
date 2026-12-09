@@ -1132,21 +1132,21 @@
   background: var(--rf-surface-3);
 }
 
-/* Funnel steps */
+/* Funnel steps (C4-EX-1: compact vertical rhythm so full Run Cards sit cleanly above the fold) */
 .rf-step {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
-  padding: 8px 20px 8px 24px;
+  gap: 10px;
+  padding: 5px 20px 5px 24px;
   border-bottom: 1px solid var(--rf-border);
 }
 .rf-step-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding-top: 6px;
-  font: 700 10.5px/1 var(--rf-sans);
+  gap: 7px;
+  padding-top: 4px;
+  font: 700 10px/1 var(--rf-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--rf-muted);
@@ -1154,10 +1154,10 @@
 .rf-step-label i {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 7px;
-  font: 800 10.5px/1 var(--rf-sans);
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  font: 800 10px/1 var(--rf-sans);
   font-style: normal;
   letter-spacing: 0;
   color: var(--rf-gold);
@@ -1168,14 +1168,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 .rf-lab-pill,
 .rf-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   border: 1px solid var(--rf-border-2);
   background: var(--rf-surface);
   color: var(--rf-ink-2);
@@ -1184,42 +1184,42 @@
   transition: background 0.16s var(--rf-ease), border-color 0.16s var(--rf-ease), color 0.16s var(--rf-ease), opacity 0.16s;
 }
 .rf-lab-pill {
-  height: 34px;
-  padding: 0 11px 0 7px;
-  border-radius: 12px;
-  font: 650 12.5px/1 var(--rf-sans);
+  height: 28px;
+  padding: 0 8px 0 6px;
+  border-radius: 10px;
+  font: 650 11.5px/1 var(--rf-sans);
 }
 .rf-lab-pill .rf-lab-dot {
-  width: 6px;
-  height: 6px;
+  width: 5.5px;
+  height: 5.5px;
 }
 .rf-lab-all-ico {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   background: var(--rf-gold-soft);
   border: 1px solid color-mix(in srgb, var(--rf-gold) 35%, transparent);
 }
 .rf-lab-all-ico img {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
 }
 .rf-chip {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 9px;
-  font: 600 11.5px/1 var(--rf-sans);
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font: 600 11px/1 var(--rf-sans);
   font-variant-numeric: tabular-nums;
 }
 .rf-lab-pill em,
 .rf-chip em {
   font-style: normal;
-  font: 700 10.5px/1 var(--rf-sans);
+  font: 700 10px/1 var(--rf-sans);
   font-variant-numeric: tabular-nums;
-  padding: 3px 6px;
-  border-radius: 6px;
+  padding: 2.5px 5px;
+  border-radius: 5px;
   color: var(--rf-muted);
   background: var(--rf-surface-2);
 }
@@ -2048,10 +2048,10 @@
   font-size: 13.5px;
 }
 
-/* ---------- Refined Single-Banner Classic ERiDU L1–L10 Showcase ---------- */
+/* ---------- Refined Single-Banner Classic ERiDU L1–L10 Showcase (C4-EX-1 compact) ---------- */
 .rf-classic-showcase {
   flex: none;
-  padding: 10px 20px 10px 24px;
+  padding: 6px 20px 6px 24px;
   border-bottom: 1px solid color-mix(in srgb, var(--rf-gold) 26%, var(--rf-border));
   background:
     linear-gradient(105deg, color-mix(in srgb, var(--rf-gold) 12%, transparent), color-mix(in srgb, var(--rf-terra) 7%, transparent) 55%, transparent),
@@ -2061,12 +2061,12 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px 10px 16px;
-  border-radius: 14px;
+  gap: 11px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--rf-gold) 36%, var(--rf-border));
   background: linear-gradient(155deg, color-mix(in srgb, var(--rf-gold) 13%, var(--rf-card-2)), var(--rf-card) 72%);
-  box-shadow: var(--rf-rim), 0 10px 26px -16px rgba(0, 0, 0, 0.62);
+  box-shadow: var(--rf-rim), 0 8px 20px -14px rgba(0, 0, 0, 0.6);
   overflow: hidden;
 }
 .rf-classic-banner.is-active {
@@ -2085,9 +2085,9 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   color: var(--rf-gold);
   background: color-mix(in srgb, var(--rf-gold) 16%, transparent);
   border: 1px solid color-mix(in srgb, var(--rf-gold) 44%, transparent);
@@ -2095,45 +2095,48 @@
 .rf-classic-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   flex: 1;
 }
 .rf-classic-top-row {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 .rf-maxed-eyebrow {
-  font: 800 9.5px/1.1 var(--rf-sans);
+  font: 800 9px/1.1 var(--rf-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--rf-gold);
 }
 .rf-classic-pill {
-  padding: 2px 7px;
+  padding: 1.5px 6px;
   border-radius: 999px;
-  font: 700 9.5px/1.1 var(--rf-sans);
+  font: 700 9px/1.1 var(--rf-sans);
   color: var(--rf-amber-ink);
   background: var(--rf-gold-soft);
   border: 1px solid color-mix(in srgb, var(--rf-gold) 40%, transparent);
 }
 .rf-classic-copy h3 {
   margin: 0;
-  font: 760 15px/1.2 var(--rf-sans);
+  font: 760 13.5px/1.2 var(--rf-sans);
   color: var(--rf-ink);
 }
 .rf-classic-copy p {
   margin: 0;
-  font: 500 11.5px/1.35 var(--rf-sans);
+  font: 500 11px/1.25 var(--rf-sans);
   color: var(--rf-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rf-classic-actions {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 .rf-maxed-kbd {
   padding: 2px 5.5px;
@@ -2144,9 +2147,9 @@
   border: 1px solid var(--rf-border-2);
 }
 .rf-classic-cta {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 10px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
   border: 1px solid color-mix(in srgb, var(--rf-gold) 58%, transparent);
   background: linear-gradient(135deg, rgba(223, 173, 86, 0.92), rgba(196, 93, 54, 0.9));
   color: #1c1206;
@@ -2214,15 +2217,15 @@
   }
 }
 
-/* ---------- C3-EX-3: Curated Strategic Gap Stories Quick-Launch Strip ---------- */
+/* ---------- C3-EX-3 / C4-EX-1: Compact Strategic Gap Stories Quick-Launch Strip ---------- */
 .rf-stories-strip {
   flex: none;
-  padding: 8px 20px 9px 24px;
+  padding: 5px 20px 6px 24px;
   border-bottom: 1px solid var(--rf-border);
   background: var(--rf-surface);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .rf-stories-head {
   display: flex;
@@ -2231,19 +2234,19 @@
   gap: 10px;
 }
 .rf-stories-eyebrow {
-  font: 800 9.5px/1.1 var(--rf-sans);
+  font: 800 9px/1.1 var(--rf-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--rf-gold);
 }
 .rf-stories-head small {
-  font: 500 10.5px/1.2 var(--rf-sans);
+  font: 500 10px/1.15 var(--rf-sans);
   color: var(--rf-muted);
 }
 .rf-stories-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
 }
 .rf-story-card {
   --story-accent: var(--rf-gold);
@@ -2251,10 +2254,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  padding: 8px 10px 8px 12px;
-  border-radius: 11px;
+  padding: 6px 9px 6px 10px;
+  border-radius: 10px;
   border: 1px solid var(--rf-border);
   border-left: 3px solid var(--story-accent);
   background: linear-gradient(155deg, color-mix(in srgb, var(--story-accent) 9%, var(--rf-card-2)), var(--rf-card) 74%);

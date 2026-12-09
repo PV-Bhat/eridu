@@ -1153,6 +1153,54 @@
 .etd-bar-tip b { color: var(--etd-ink-strong); font-size: 12.5px; }
 .etd-bar-tip span { color: var(--etd-ink); }
 
+/* C4-EX-2: Direct End-of-Curve Rival Series Labels & Stall Callout Pins */
+.etd-curve-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.etd-curve-label {
+  position: absolute;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 17px;
+  padding: 0 6px 0 5px;
+  border-radius: 999px;
+  background: rgba(18, 13, 10, 0.88);
+  border: 1px solid color-mix(in srgb, var(--rival-col, var(--etd-gold)) 68%, transparent);
+  box-shadow: 0 2px 8px rgba(6, 3, 1, 0.65);
+  color: #fff8ee;
+  font-size: 9.5px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.etd-curve-label.is-right {
+  right: 5px;
+}
+.etd-curve-label b {
+  font-weight: 760;
+  letter-spacing: 0.01em;
+}
+.etd-curve-label.is-stall {
+  border-color: rgba(255, 150, 133, 0.72);
+  background: rgba(32, 14, 12, 0.92);
+}
+.etd-curve-label em {
+  font-style: normal;
+  font-weight: 800;
+  color: #ffb4a8;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+.etd-curve-label .etd-rival-dot {
+  width: 6px;
+  height: 6px;
+}
+
 /* Sector Breakdown + C3-EX-2 "Why This Run Scaled" 4-KPI Causal Diagnosis Strip */
 .etd-stage:has(.etd-stage-body.is-sectors) {
   height: 286px;
@@ -1907,6 +1955,21 @@
 .eridu-timeline-dock[data-theme="light"] .etd-why-kpi.tone-coral {
   background: rgba(180, 35, 24, 0.08);
   border-left-color: #b42318;
+}
+[data-theme="light"] .eridu-timeline-dock .etd-curve-label,
+.eridu-timeline-dock[data-theme="light"] .etd-curve-label {
+  background: rgba(253, 250, 244, 0.94);
+  color: #1c1917;
+  box-shadow: 0 2px 8px rgba(60, 40, 22, 0.18);
+}
+[data-theme="light"] .eridu-timeline-dock .etd-curve-label.is-stall,
+.eridu-timeline-dock[data-theme="light"] .etd-curve-label.is-stall {
+  background: rgba(254, 242, 240, 0.96);
+  border-color: rgba(180, 35, 24, 0.6);
+}
+[data-theme="light"] .eridu-timeline-dock .etd-curve-label em,
+.eridu-timeline-dock[data-theme="light"] .etd-curve-label em {
+  color: #b42318;
 }
 
 @media (max-width: 1340px) {

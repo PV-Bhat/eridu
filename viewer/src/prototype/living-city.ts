@@ -687,18 +687,21 @@ const BIRD_VERT = /* glsl */ `
     vec2 right = vec2(-fwd.y, fwd.x);
 
     vec3 p = position * aBird.w;
-    // Swallow rhythm: bursts of flapping between graceful glides.
+    // Swallow & gull rhythm: bursts of flapping between graceful glides.
     float glide = smoothstep(-0.25, 0.55, sin(uTime * 0.42 + seed * 17.0));
     float flap = sin(uTime * aBird.z + seed * 20.0) * mix(0.12, 1.0, glide);
     float span = abs(position.x);
-    p.y += span * span * aBird.w * flap * 0.85;
+    p.y += span * span * aBird.w * flap * 0.82;
     // Bank gently into the thermal turn.
-    p.y += position.x * aBird.w * 0.32 * dir;
+    p.y += position.x * aBird.w * 0.30 * dir;
 
     vec3 world = centre + vec3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z);
     vec4 mv = modelViewMatrix * vec4(world, 1.0);
-    vTint = aTint;
-    vShade = 0.78 + 0.22 * clamp(flap * 0.5 + 0.5, 0.0, 1.0);
+    // Natural gull/swallow plumage: darker charcoal-slate primary wingtips & dorsal sunlit highlight
+    float tipDark = smoothstep(0.58, 0.98, span);
+    vTint = mix(aTint, aTint * vec3(0.40, 0.42, 0.46), tipDark * 0.78);
+    float dorsalCatch = clamp(0.48 + flap * 0.32 + position.y * 2.8 + smoothstep(-0.22, 0.42, position.z) * 0.10, 0.0, 1.0);
+    vShade = mix(0.68, 1.03, dorsalCatch);
     vFade = 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, length(mv.xyz));
     #ifdef USE_FOG
       vFogDepth = -mv.z;
@@ -914,16 +917,30 @@ export function createLivingCity(): LivingCity {
   const lanterns = makeParticleLayer("DuskLanterns", MODE_LANTERN, MAX_LANTERNS, AdditiveBlending, 380, 900);
   const particleLayers = [smoke, glints, mist, motes, lanterns];
 
-  // ---------------------------------------------------------------- Birds (articulated V-wing swallows & gulls)
+  // ---------------------------------------------------------------- Birds (sleek 18-vertex swept-wing gulls & swallows)
   const birdBase = new BufferGeometry();
-  // nose, tail, elbows & tips (x: span, z: forward)
-  const N = [0, 0, 0.36];
-  const T = [0, 0, -0.3];
-  const EL = [-0.46, 0, 0.04];
-  const TL = [-1.0, 0, -0.3];
-  const ER = [0.46, 0, 0.04];
-  const TR = [1.0, 0, -0.3];
-  const birdVerts = [...N, ...EL, ...T, ...EL, ...TL, ...T, ...N, ...T, ...ER, ...ER, ...T, ...TR];
+  // Slender fuselage, arched forward wrists, tapered swept primaries & forked tail (x: span, y: camber, z: forward)
+  const N = [0, 0.02, 0.44];
+  const C = [0, -0.005, -0.18];
+  const WL = [-0.46, 0.055, 0.16];
+  const EL = [-0.32, 0.015, -0.06];
+  const TipL = [-1.0, -0.02, -0.24];
+  const TailBaseL = [-0.11, 0.0, -0.04];
+  const TailL = [-0.13, -0.015, -0.42];
+  const WR = [0.46, 0.055, 0.16];
+  const ER = [0.32, 0.015, -0.06];
+  const TipR = [1.0, -0.02, -0.24];
+  const TailBaseR = [0.11, 0.0, -0.04];
+  const TailR = [0.13, -0.015, -0.42];
+  // 6 sculpted triangles = 18 vertices total (0 extra draw calls)
+  const birdVerts = [
+    ...N, ...WL, ...C,
+    ...WL, ...TipL, ...EL,
+    ...C, ...TailL, ...TailBaseL,
+    ...N, ...C, ...WR,
+    ...WR, ...ER, ...TipR,
+    ...C, ...TailBaseR, ...TailR,
+  ];
   birdBase.setAttribute("position", new Float32BufferAttribute(birdVerts, 3));
   const birdGeo = new InstancedBufferGeometry();
   birdGeo.setAttribute("position", birdBase.getAttribute("position"));
@@ -1406,8 +1423,14 @@ export function createLivingCity(): LivingCity {
           const baseOmega = fk.highThermal ? 0.105 : fk.gull ? 0.16 : 0.24;
           bp[b * 4 + 1] = dir * baseOmega * (0.8 + hash01(j * 1.9 + f) * 0.45);
           bp[b * 4 + 2] = fk.highThermal ? 7.8 + seed * 2.4 : fk.gull ? 6.2 + seed * 1.5 : 9.5 + seed * 3.5;
-          bp[b * 4 + 3] = fk.highThermal ? 0.72 + seed * 0.24 : fk.gull ? 1.25 + seed * 0.3 : 0.85 + seed * 0.3;
-          _col.setHex(fk.gull ? 0xf2efe6 : fk.highThermal ? 0x393640 : 0x2d2a30);
+          bp[b * 4 + 3] = fk.highThermal ? 0.44 + seed * 0.16 : fk.gull ? 0.70 + seed * 0.22 : 0.50 + seed * 0.18;
+          _col.setHex(
+            fk.gull
+              ? (seed > 0.5 ? 0xdad4c8 : 0xcbc7be)
+              : fk.highThermal
+                ? 0x3b3842
+                : 0x302c34,
+          );
           bt[b * 3] = _col.r;
           bt[b * 3 + 1] = _col.g;
           bt[b * 3 + 2] = _col.b;

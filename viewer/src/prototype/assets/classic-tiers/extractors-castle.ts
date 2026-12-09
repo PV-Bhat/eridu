@@ -581,7 +581,7 @@ function addDarkCastleWindow(
   }
 }
 
-/** Articulated travertine-framed recessed dark clerestory window on an octagonal drum face at azimuth `faceA`. */
+/** Articulated limestone/travertine-framed recessed dark clerestory window on an octagonal drum face at azimuth `faceA`. */
 function addOctagonalDrumWindow(
   b: MeshComposer,
   faceA: number,
@@ -589,6 +589,7 @@ function addOctagonalDrumWindow(
   y: number,
   w: number,
   h: number,
+  frameHex: number = RURAL.travertine,
 ): void {
   const ry = -faceA + Math.PI * 0.5;
   const ca = Math.cos(faceA);
@@ -600,10 +601,10 @@ function addOctagonalDrumWindow(
     b.box(bw, bh, bd, col, ca * rPos + tx * along, y + dy, sa * rPos + tz * along, ry);
   };
   put(w, h, 0.12, PALETTE.windowDark, 0, 0, 0.02);
-  put(w + 0.20, 0.10, 0.17, RURAL.travertine, 0, -0.06, 0.05);
-  put(w + 0.22, 0.11, 0.17, RURAL.travertine, 0, h - 0.01, 0.05);
-  put(0.10, h + 0.04, 0.14, RURAL.travertine, -(w * 0.5 + 0.05), -0.02, 0.04);
-  put(0.10, h + 0.04, 0.14, RURAL.travertine, w * 0.5 + 0.05, -0.02, 0.04);
+  put(w + 0.20, 0.10, 0.17, frameHex, 0, -0.06, 0.05);
+  put(w + 0.22, 0.11, 0.17, frameHex, 0, h - 0.01, 0.05);
+  put(0.10, h + 0.04, 0.14, frameHex, -(w * 0.5 + 0.05), -0.02, 0.04);
+  put(0.10, h + 0.04, 0.14, frameHex, w * 0.5 + 0.05, -0.02, 0.04);
   put(0.055, h - 0.04, 0.13, PALETTE.brass, 0, 0.02, 0.06);
 }
 
@@ -2515,15 +2516,17 @@ interface CastleTierSpec {
 
 /**
  * Shared artisan Sovereign Castle sculptor continuing Original ERiDU's beloved `buildCastleL3()` lineage:
- *   - Cream sandstone bastion curtain walls, deep Babylonian royal lapis (`0x1c385e`), emerald hanging gardens,
- *     ribbed terracotta spires (`roof`), grand ceremonial south staircase, colossal curved-rib Grand Dome (`roof`),
- *     and animated rotating celestial brass astrolabe (`spinY`).
+ *   - Sunlit Mediterranean-Mesopotamian dressed sandstone (`0xd8c39d`) & cream travertine (`PALETTE.plasterCream`)
+ *     bastion curtain walls, towers, belvederes & octagonal drums accented by refined inlaid Babylonian royal-lapis
+ *     cornice friezes (`0x1c385e`), carved limestone quoins, burnished-brass pilasters & geodesic meridian ribs,
+ *     emerald hanging gardens, ribbed terracotta spires & Grand Dome (`roof`), and rotating celestial brass astrolabe!
  *   - Strictly ZERO daytime bright-yellow painted window squares (`PALETTE.windowDark` + dressed limestone/brass frames!).
  *   - 100% anchored geometry: every pillar, stair, wing, turret, buttress & spire seats cleanly on solid masonry below!
  */
 function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   const b = new MeshComposer();
   const r = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
 
   const {
     id,
@@ -2552,7 +2555,7 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   // TIER 1: STEPPED ACROPOLIS PLINTH, CEREMONIAL SOUTH STAIRS & CURTAIN WALLS
   // =========================================================================
   b.box(plinthW, wallY * 0.48, plinthW, PALETTE.stoneDark, 0, 0, 0);
-  b.box(plinthW - 0.54, wallY * 0.42, plinthW - 0.54, RURAL.lapisDeep, 0, wallY * 0.48, 0);
+  b.box(plinthW - 0.54, wallY * 0.42, plinthW - 0.54, PALETTE.stoneMid, 0, wallY * 0.48, 0);
   b.box(plinthW - 1.06, wallY * 0.14, plinthW - 1.06, RURAL.stonePaver, 0, wallY * 0.88, 0);
 
   // Grand Sweeping Ceremonial South Staircase (+Z, strictly inside `z <= boundsW * 0.5 - 0.08`)
@@ -2595,12 +2598,12 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     }
   }
 
-  // Deep Babylonian Royal-Lapis Frieze & Burnished-Brass Cornice along all curtain walls
-  b.box(11.5, 0.58, 1.44, RURAL.lapisMid, 0, topY - 0.68, -wallR);
-  b.box(1.44, 0.58, 11.5, RURAL.lapisMid, -wallR, topY - 0.68, 0);
-  b.box(1.44, 0.58, 11.5, RURAL.lapisMid, wallR, topY - 0.68, 0);
-  b.box(3.64, 0.58, 1.44, RURAL.lapisMid, -4.22, topY - 0.68, wallR);
-  b.box(3.64, 0.58, 1.44, RURAL.lapisMid, 4.22, topY - 0.68, wallR);
+  // Refined Inlaid Babylonian Royal-Lapis Frieze (`0.48u`) & Burnished-Brass Cornice along all curtain walls
+  b.box(11.5, 0.48, 1.44, RURAL.lapisDeep, 0, topY - 0.54, -wallR);
+  b.box(1.44, 0.48, 11.5, RURAL.lapisDeep, -wallR, topY - 0.54, 0);
+  b.box(1.44, 0.48, 11.5, RURAL.lapisDeep, wallR, topY - 0.54, 0);
+  b.box(3.64, 0.48, 1.44, RURAL.lapisDeep, -4.22, topY - 0.54, wallR);
+  b.box(3.64, 0.48, 1.44, RURAL.lapisDeep, 4.22, topY - 0.54, wallR);
 
   b.box(11.6, 0.28, 1.60, PALETTE.brass, 0, topY, -wallR);
   b.box(1.60, 0.28, 11.6, PALETTE.brass, -wallR, topY, 0);
@@ -2618,17 +2621,22 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     addCastleGardenBed(b, 2.85, 1.12, sx, topY + 0.26, wallR, true);
   }
 
-  // Monumental Bronze-Studded Glazed-Lapis South Gatehouse (evolves with Barbican Turrets on L5+!)
+  // Monumental Sunlit Dressed-Sandstone & Continuous Royal-Lapis-Frieze South Gatehouse (evolves with Barbican Turrets on L5+!)
   const gatePierH = spec.hasBarbicanTurrets ? wallH + 2.65 : wallH + 1.98;
-  b.box(1.74, gatePierH, 2.38, RURAL.lapisDeep, -1.94, wallY, wallR + 0.14);
-  b.box(1.74, gatePierH, 2.38, RURAL.lapisDeep, 1.94, wallY, wallR + 0.14);
-  b.box(1.92, 0.28, 2.54, RURAL.brassBright, -1.94, wallY + gatePierH, wallR + 0.14);
-  b.box(1.92, 0.28, 2.54, RURAL.brassBright, 1.94, wallY + gatePierH, wallR + 0.14);
+  for (const sx of [-1.94, 1.94]) {
+    b.box(1.74, gatePierH, 2.38, sandstoneWall, sx, wallY, wallR + 0.14);
+    // Carved limestone outer corner quoins stopping cleanly below the continuous royal-lapis entablature frieze
+    for (const qx of [-0.79, 0.79]) {
+      b.box(0.24, gatePierH - 0.76, 0.26, PALETTE.stoneLight, sx + qx, wallY, wallR + 1.24);
+    }
+    b.box(1.92, 0.28, 2.54, RURAL.brassBright, sx, wallY + gatePierH, wallR + 0.14);
+  }
+  b.box(5.68, 0.44, 2.46, RURAL.lapisDeep, 0, wallY + gatePierH - 0.74, wallR + 0.14);
   // Crisp dark arched guardhouse windows on both South Gatehouse piers (ZERO yellow squares!)
   for (const sx of [-1.94, 1.94]) {
     addDarkCastleWindow(b, sx, wallY + 3.25, wallR + 1.33, 0.54, 1.24, "+z", { archCap: true, mullions: true });
   }
-  addRomanArch(b, 2.26, 1.76, 3.45, 2.08, RURAL.lapisMid, 0, wallY + 2.04, wallR + 0.14, 0, 6);
+  addRomanArch(b, 2.26, 1.76, 3.45, 2.08, RURAL.travertine, 0, wallY + 2.04, wallR + 0.14, 0, 6);
   // Bronze-studded monumental dark oak twin gates + iron portcullis teeth
   b.box(2.26, 2.58, 0.28, PALETTE.timberDark, 0, wallY, wallR - 0.16);
   for (const gx of [-0.62, 0.62]) {
@@ -2646,6 +2654,7 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     for (const sx of [-1.94, 1.94]) {
       if (spec.hasDomedBelvederes) {
         b.cyl(0.86, 0.92, 1.15, 8, PALETTE.plasterCream, sx, wallY + gatePierH + 0.26, wallR + 0.14);
+        b.cyl(0.90, 0.91, 0.22, 8, RURAL.lapisDeep, sx, wallY + gatePierH + 1.16, wallR + 0.14);
         b.cyl(0.98, 0.98, 0.14, 8, RURAL.brassBright, sx, wallY + gatePierH + 1.38, wallR + 0.14);
         const barbDomeY = wallY + gatePierH + 1.50;
         r.dome(0.94, 8, PALETTE.whiteRoofBase, sx, barbDomeY, wallR + 0.14, 0.96);
@@ -2679,7 +2688,7 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   }
 
   // =========================================================================
-  // 4 COMMANDING GLAZED-LAPIS & SANDSTONE CORNER BASTION TOWERS (`±6.65, ±6.65`)
+  // 4 COMMANDING SUNLIT SANDSTONE & TRAVERTINE-QUOINED CORNER BASTION TOWERS (`±6.65, ±6.65`)
   // =========================================================================
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -2688,14 +2697,16 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
       const plinthH = 1.66;
       // Grounded stone tower plinth (outer reach 6.65 + 1.775 = 8.425 <= 8.80)
       b.box(3.55, plinthH, 3.55, PALETTE.stoneDark, tx, wallY, tz);
-      // Lower deep royal-lapis tower shaft with vertical burnished-brass corner pilasters
+      // Lower sunlit dressed-sandstone tower shaft with carved limestone corner quoins, brass mid-stringcourse & royal-lapis frieze!
       const shaftY = wallY + plinthH;
-      b.box(3.18, cornerTowerH, 3.18, RURAL.lapisDeep, tx, shaftY, tz);
-      for (const cx of [-1.53, 1.53]) {
-        for (const cz of [-1.53, 1.53]) {
-          b.box(0.30, cornerTowerH + 0.06, 0.30, PALETTE.brass, tx + cx, shaftY - 0.02, tz + cz);
+      b.box(3.18, cornerTowerH, 3.18, sandstoneWall, tx, shaftY, tz);
+      for (const cx of [-1.52, 1.52]) {
+        for (const cz of [-1.52, 1.52]) {
+          b.box(0.32, cornerTowerH - 0.48, 0.32, PALETTE.stoneLight, tx + cx, shaftY - 0.02, tz + cz);
         }
       }
+      b.box(3.28, 0.14, 3.28, PALETTE.brass, tx, shaftY + cornerTowerH * 0.28, tz);
+      b.box(3.28, 0.48, 3.28, RURAL.lapisDeep, tx, shaftY + cornerTowerH - 0.48, tz);
       // Crisp dark arched lancet windows on BOTH outer tower faces (ZERO yellow rectangles!)
       const winY = shaftY + cornerTowerH * 0.42;
       addDarkCastleWindow(b, tx, winY, tz + sz * 1.59, 0.50, 1.72, sz > 0 ? "+z" : "-z", {
@@ -2713,12 +2724,13 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
       b.box(3.68, 0.16, 3.68, RURAL.brassBright, tx, balcY + 0.42, tz);
       addCastleGardenBed(b, 0.96, 0.96, tx + sx * 1.30, balcY + 0.56, tz + sz * 1.30, true);
 
-      // Upper stepped lapis-and-sandstone belfry lantern stage
+      // Upper stepped sunlit cream-travertine belfry lantern stage + inlaid royal-lapis collar!
       const belfryY = balcY + 0.58;
-      b.box(2.48, cornerBelfryH, 2.48, RURAL.lapisMid, tx, belfryY, tz);
-      // Crisp recessed dark belfry arches on all 4 faces
-      const bWinH = Math.min(1.48, cornerBelfryH * 0.56);
-      const bWinY = belfryY + cornerBelfryH * 0.22;
+      b.box(2.48, cornerBelfryH, 2.48, PALETTE.plasterCream, tx, belfryY, tz);
+      b.box(2.58, 0.36, 2.58, RURAL.lapisDeep, tx, belfryY + cornerBelfryH - 0.36, tz);
+      // Crisp recessed dark belfry arches on all 4 faces (stopping cleanly below royal-lapis collar)
+      const bWinH = Math.min(1.42, cornerBelfryH * 0.52);
+      const bWinY = belfryY + cornerBelfryH * 0.18;
       addDarkCastleWindow(b, tx, bWinY, tz + 1.24, 0.62, bWinH, "+z", { archCap: true, mullions: true });
       addDarkCastleWindow(b, tx, bWinY, tz - 1.24, 0.62, bWinH, "-z", { archCap: true, mullions: true });
       addDarkCastleWindow(b, tx + 1.24, bWinY, tz, 0.62, bWinH, "+x", { archCap: true, mullions: true });
@@ -2746,12 +2758,13 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   // =========================================================================
   // TIER 2: STEPPED IMPERIAL PALACE CORE, ROYAL WINGS, COLONNADE & BELVEDERES
   // =========================================================================
-  // Tier 2A: Broad Glazed-Lapis & Brass-Ribbed Palace Base (`11.2 × 11.2`, grounded at `wallY`)
-  b.box(11.15, t2aH, 11.15, RURAL.lapisDeep, 0, wallY, 0);
+  // Tier 2A: Broad Sunlit Dressed-Sandstone, Brass-Ribbed & Royal-Lapis-Frieze Palace Base (`11.2 × 11.2`, grounded at `wallY`)
+  b.box(11.15, t2aH, 11.15, sandstoneWall, 0, wallY, 0);
   for (const p of [-3.4, 0, 3.4]) {
-    b.box(0.34, t2aH + 0.04, 11.38, PALETTE.brass, p, wallY, 0);
-    b.box(11.38, t2aH + 0.04, 0.34, PALETTE.brass, 0, wallY, p);
+    b.box(0.34, t2aH - 0.48, 11.38, PALETTE.brass, p, wallY, 0);
+    b.box(11.38, t2aH - 0.48, 0.34, PALETTE.brass, 0, wallY, p);
   }
+  b.box(11.30, 0.48, 11.30, RURAL.lapisDeep, 0, wallY + t2aH - 0.48, 0);
   b.box(11.54, 0.38, 11.54, PALETTE.plasterCream, 0, wallY + t2aH, 0);
   const t2Y = wallY + t2aH + 0.38;
 
@@ -2799,16 +2812,18 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     }
   }
 
-  // L7+: Twin Clockwork Observatory Turrets rising cleanly on the East & West Royal Wing shoulders!
+  // L7+: Twin Sunlit Travertine & Royal-Lapis-Frieze Clockwork Observatory Turrets rising cleanly on the Royal Wing shoulders!
   if (spec.hasObservatoryTurrets) {
     const obsBaseY = t2Y + 2.64;
     const obsH = spec.hasDoubleDrum ? 4.45 : 3.55;
     for (const sx of [-1, 1]) {
       const ox = sx * 4.86;
-      b.cyl(1.02, 1.08, obsH, 8, RURAL.lapisDeep, ox, obsBaseY, 0, 0, Math.PI / 8);
+      b.cyl(1.02, 1.08, obsH, 8, PALETTE.plasterWarm, ox, obsBaseY, 0, 0, Math.PI / 8);
+      b.cyl(1.10, 1.12, 0.14, 8, PALETTE.brass, ox, obsBaseY + obsH * 0.24, 0, 0, Math.PI / 8);
+      b.cyl(1.07, 1.09, 0.38, 8, RURAL.lapisDeep, ox, obsBaseY + obsH - 0.38, 0, 0, Math.PI / 8);
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * Math.PI * 2;
-        b.box(0.38, 1.28, 0.14, PALETTE.windowDark, ox + Math.sin(a) * 1.02, obsBaseY + obsH * 0.38, Math.cos(a) * 1.02, a);
+        b.box(0.38, 1.18, 0.14, PALETTE.windowDark, ox + Math.sin(a) * 1.02, obsBaseY + obsH * 0.34, Math.cos(a) * 1.02, a);
       }
       b.cyl(1.18, 1.10, 0.24, 8, PALETTE.plasterCream, ox, obsBaseY + obsH, 0, 0, Math.PI / 8);
       b.cyl(1.24, 1.20, 0.12, 8, RURAL.brassBright, ox, obsBaseY + obsH + 0.24, 0, 0, Math.PI / 8);
@@ -2849,18 +2864,24 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     addCastleGardenBed(b, 0.80, 4.82, s * 4.26, t2bY, 0, false);
   }
 
-  // 4 Inner Corner Belvedere Turrets (`±3.78, ±3.78`, grounded solidly on `t2bY`!)
+  // 4 Inner Sunlit Travertine Corner Belvedere Turrets with corner quoins & inlaid royal-lapis friezes (`±3.78, ±3.78`)!
   const belvH = spec.hasDomedBelvederes ? 3.55 : 2.98;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const bx = sx * 3.78;
       const bz = sz * 3.78;
-      b.box(1.76, belvH, 1.76, RURAL.lapisDeep, bx, t2bY, bz);
-      addDarkCastleWindow(b, bx, t2bY + 0.78, bz + sz * 0.88, 0.56, 1.38, sz > 0 ? "+z" : "-z", {
+      b.box(1.76, belvH, 1.76, PALETTE.plasterWarm, bx, t2bY, bz);
+      for (const qx of [-0.82, 0.82]) {
+        for (const qz of [-0.82, 0.82]) {
+          b.box(0.24, belvH - 0.38, 0.24, PALETTE.stoneLight, bx + qx, t2bY, bz + qz);
+        }
+      }
+      b.box(1.86, 0.36, 1.86, RURAL.lapisDeep, bx, t2bY + belvH - 0.36, bz);
+      addDarkCastleWindow(b, bx, t2bY + 0.68, bz + sz * 0.88, 0.56, 1.32, sz > 0 ? "+z" : "-z", {
         archCap: true,
         mullions: true,
       });
-      addDarkCastleWindow(b, bx + sx * 0.88, t2bY + 0.78, bz, 0.56, 1.38, sx > 0 ? "+x" : "-x", {
+      addDarkCastleWindow(b, bx + sx * 0.88, t2bY + 0.68, bz, 0.56, 1.32, sx > 0 ? "+x" : "-x", {
         archCap: true,
         mullions: true,
       });
@@ -2897,17 +2918,18 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     }
   }
 
-  // Tier 2C: Upper Honey-Sandstone & Brass-Ribbed Sovereign Sanctuary (`6.65 × 6.65`)
+  // Tier 2C: Upper Honey-Sandstone, Brass-Ribbed & Royal-Lapis-Frieze Sovereign Sanctuary (`6.65 × 6.65`)
   b.box(6.65, t2cH, 6.65, PALETTE.plasterWarm, 0, t2bY, 0);
   for (const p of [-2.12, 0, 2.12]) {
-    b.box(0.28, t2cH + 0.04, 6.86, RURAL.brassBright, p, t2bY, 0);
-    b.box(6.86, t2cH + 0.04, 0.28, RURAL.brassBright, 0, t2bY, p);
+    b.box(0.28, t2cH - 0.38, 6.86, RURAL.brassBright, p, t2bY, 0);
+    b.box(6.86, t2cH - 0.38, 0.28, RURAL.brassBright, 0, t2bY, p);
   }
+  b.box(6.76, 0.38, 6.76, RURAL.lapisDeep, 0, t2bY + t2cH - 0.38, 0);
   for (const p of [-1.06, 1.06]) {
-    addDarkCastleWindow(b, p, t2bY + 0.62, 3.33, 0.72, t2cH * 0.54, "+z", { archCap: true, mullions: true });
-    addDarkCastleWindow(b, p, t2bY + 0.62, -3.33, 0.72, t2cH * 0.54, "-z", { archCap: true, mullions: true });
-    addDarkCastleWindow(b, 3.33, t2bY + 0.62, p, 0.72, t2cH * 0.54, "+x", { archCap: true, mullions: true });
-    addDarkCastleWindow(b, -3.33, t2bY + 0.62, p, 0.72, t2cH * 0.54, "-x", { archCap: true, mullions: true });
+    addDarkCastleWindow(b, p, t2bY + 0.52, 3.33, 0.72, t2cH * 0.50, "+z", { archCap: true, mullions: true });
+    addDarkCastleWindow(b, p, t2bY + 0.52, -3.33, 0.72, t2cH * 0.50, "-z", { archCap: true, mullions: true });
+    addDarkCastleWindow(b, 3.33, t2bY + 0.52, p, 0.72, t2cH * 0.50, "+x", { archCap: true, mullions: true });
+    addDarkCastleWindow(b, -3.33, t2bY + 0.52, p, 0.72, t2cH * 0.50, "-x", { archCap: true, mullions: true });
   }
   b.box(7.12, 0.36, 7.12, PALETTE.plasterCream, 0, t2bY + t2cH, 0);
   b.box(7.24, 0.16, 7.24, RURAL.brassBright, 0, t2bY + t2cH + 0.36, 0);
@@ -2933,12 +2955,14 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   const drumR = domeR - 0.08;
   const octCos = Math.cos(Math.PI / 8);
   if (spec.hasDoubleDrum) {
-    // L8–L10: Majestic Double-Story Stepped Octagonal Great Drum (lower lapis gallery + upper cream limestone clerestory!)
+    // L8–L10: Majestic Double-Story Stepped Sunlit Sandstone & Cream-Travertine Great Drum with royal-lapis friezes!
     const hLow = drumH * 0.52;
     const hUp = drumH * 0.48;
-    b.cyl(drumR, drumR + 0.10, hLow, 8, RURAL.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
+    b.cyl(drumR, drumR + 0.10, hLow, 8, sandstoneWall, 0, t3Y, 0, 0, Math.PI / 8);
+    b.cyl(drumR + 0.05, drumR + 0.07, 0.34, 8, RURAL.lapisDeep, 0, t3Y + hLow - 0.34, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.24, drumR + 0.12, 0.24, 8, PALETTE.plasterCream, 0, t3Y + hLow, 0, 0, Math.PI / 8);
-    b.cyl(drumR - 0.18, drumR - 0.12, hUp, 8, PALETTE.plasterWarm, 0, t3Y + hLow + 0.24, 0, 0, Math.PI / 8);
+    b.cyl(drumR - 0.18, drumR - 0.12, hUp, 8, PALETTE.plasterCream, 0, t3Y + hLow + 0.24, 0, 0, Math.PI / 8);
+    b.cyl(drumR - 0.12, drumR - 0.11, 0.30, 8, RURAL.lapisDeep, 0, t3Y + hLow + 0.24 + hUp - 0.30, 0, 0, Math.PI / 8);
     const lowApothem = (drumR + 0.05) * octCos;
     const upApothem = (drumR - 0.15) * octCos;
     for (let i = 0; i < 8; i++) {
@@ -2946,20 +2970,21 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
       const cornerA = faceA + Math.PI / 8;
       b.cyl(0.15, 0.18, hLow + 0.06, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR + 0.08), t3Y, Math.sin(cornerA) * (drumR + 0.08));
       b.cyl(0.13, 0.16, hUp + 0.04, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR - 0.10), t3Y + hLow + 0.24, Math.sin(cornerA) * (drumR - 0.10));
-      // Articulated travertine-framed dark clerestory lancets on all 8 octagonal faces (ZERO yellow rectangles!)
-      addOctagonalDrumWindow(b, faceA, lowApothem, t3Y + hLow * 0.22, 0.88, hLow * 0.56);
-      addOctagonalDrumWindow(b, faceA, upApothem, t3Y + hLow + 0.24 + hUp * 0.20, 0.74, hUp * 0.56);
+      // Articulated travertine/limestone-framed dark clerestory lancets on all 8 octagonal faces (ZERO yellow rectangles!)
+      addOctagonalDrumWindow(b, faceA, lowApothem, t3Y + hLow * 0.17, 0.88, hLow * 0.52, RURAL.travertine);
+      addOctagonalDrumWindow(b, faceA, upApothem, t3Y + hLow + 0.24 + hUp * 0.17, 0.74, hUp * 0.52, PALETTE.stoneLight);
     }
     b.cyl(drumR + 0.16, drumR - 0.04, 0.34, 8, PALETTE.plasterCream, 0, t3Y + drumH + 0.24, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.24, drumR + 0.18, 0.16, 8, RURAL.brassBright, 0, t3Y + drumH + 0.58, 0, 0, Math.PI / 8);
   } else {
-    b.cyl(drumR, drumR + 0.10, drumH, 8, RURAL.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
+    b.cyl(drumR, drumR + 0.10, drumH, 8, PALETTE.plasterCream, 0, t3Y, 0, 0, Math.PI / 8);
+    b.cyl(drumR + 0.05, drumR + 0.07, 0.38, 8, RURAL.lapisDeep, 0, t3Y + drumH - 0.38, 0, 0, Math.PI / 8);
     const singleApothem = (drumR + 0.05) * octCos;
     for (let i = 0; i < 8; i++) {
       const faceA = (i / 8) * Math.PI * 2;
       const cornerA = faceA + Math.PI / 8;
       b.cyl(0.15, 0.18, drumH + 0.04, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR + 0.08), t3Y, Math.sin(cornerA) * (drumR + 0.08));
-      addOctagonalDrumWindow(b, faceA, singleApothem, t3Y + drumH * 0.22, 0.88, drumH * 0.56);
+      addOctagonalDrumWindow(b, faceA, singleApothem, t3Y + drumH * 0.19, 0.88, drumH * 0.54, PALETTE.stoneLight);
     }
     b.cyl(drumR + 0.32, drumR + 0.12, 0.34, 8, PALETTE.plasterCream, 0, t3Y + drumH, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.40, drumR + 0.34, 0.16, 8, RURAL.brassBright, 0, t3Y + drumH + 0.34, 0, 0, Math.PI / 8);

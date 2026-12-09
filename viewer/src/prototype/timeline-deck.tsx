@@ -147,7 +147,7 @@ export function selectTopDistinctLabRivals(
   return out;
 }
 
-function formatGapRatio(ratio: number): string {
+export function formatGapRatio(ratio: number): string {
   if (!Number.isFinite(ratio) || ratio <= 0) return "—";
   if (ratio >= 1_000_000) return `${fmtStat(ratio)}×`;
   if (ratio >= 10_000) return `${Math.round(ratio / 1_000)}k×`;
@@ -1093,6 +1093,58 @@ function ProductionStage(props: ProductionStageProps) {
       });
   }, [rivalSeriesList, startDay, endDay, yScale]);
 
+  // C4-EX-2: Collision-deconflicted inline end-of-curve labels & stall pins inside `.etd-plot`
+  const rivalEndLabels = useMemo(() => {
+    if (!rivalSvgList.length || (tab !== "score" && tab !== "delta")) return [];
+    const MIN_GAP_PCT = 13.0; // >= ~20px inside 164px plot height
+    const MIN_Y = 8;
+    const MAX_Y = 92;
+
+    const items = rivalSvgList.map((s) => {
+      const xPct = s.last.x / 10;
+      const isStall = Boolean(act === "act2" && s.rival.stallVerified && s.last.day < endDay - 1);
+      const rightPinned = !isStall && xPct >= 82;
+      return {
+        id: s.rival.sourceId,
+        shortLabel: s.rival.shortLabel,
+        color: s.rival.color,
+        xPct,
+        yPct: clamp(s.last.y, MIN_Y, MAX_Y),
+        isStall,
+        stallDay: s.last.day,
+        rightPinned,
+      };
+    });
+
+    // Deconflict vertically among right-pinned labels (greedy forward + backward clamp pass)
+    const rightGroup = items.filter((it) => it.rightPinned).sort((a, b) => a.yPct - b.yPct);
+    for (let i = 1; i < rightGroup.length; i++) {
+      const prev = rightGroup[i - 1]!;
+      const cur = rightGroup[i]!;
+      if (cur.yPct - prev.yPct < MIN_GAP_PCT) cur.yPct = prev.yPct + MIN_GAP_PCT;
+    }
+    if (rightGroup.length > 0 && rightGroup[rightGroup.length - 1]!.yPct > MAX_Y) {
+      rightGroup[rightGroup.length - 1]!.yPct = MAX_Y;
+      for (let i = rightGroup.length - 2; i >= 0; i--) {
+        const next = rightGroup[i + 1]!;
+        const cur = rightGroup[i]!;
+        if (next.yPct - cur.yPct < MIN_GAP_PCT) cur.yPct = Math.max(MIN_Y, next.yPct - MIN_GAP_PCT);
+      }
+    }
+
+    // Also deconflict any mid-plot stalled labels against each other if close in X
+    const midGroup = items.filter((it) => !it.rightPinned).sort((a, b) => a.yPct - b.yPct);
+    for (let i = 1; i < midGroup.length; i++) {
+      const prev = midGroup[i - 1]!;
+      const cur = midGroup[i]!;
+      if (Math.abs(cur.xPct - prev.xPct) < 22 && cur.yPct - prev.yPct < MIN_GAP_PCT) {
+        cur.yPct = Math.min(MAX_Y, prev.yPct + MIN_GAP_PCT);
+      }
+    }
+
+    return items;
+  }, [rivalSvgList, tab, act, endDay]);
+
   const n = Math.max(1, endDay - startDay + 1);
   const barAt = useCallback((day: number): ProductionBar | null => {
     for (const b of bars) if (day >= b.startDay && day <= b.endDay) return b;
@@ -1566,6 +1618,25 @@ function ProductionStage(props: ProductionStageProps) {
                   </svg>
                 );
               })()}
+              {rivalEndLabels.length > 0 && (
+                <div class="etd-curve-labels" aria-hidden="true">
+                  {rivalEndLabels.map((lbl) => (
+                    <span
+                      key={lbl.id}
+                      class={`etd-curve-label${lbl.rightPinned ? " is-right" : " is-mid"}${lbl.isStall ? " is-stall" : ""}`}
+                      style={
+                        lbl.rightPinned
+                          ? `top:${lbl.yPct.toFixed(2)}%;--rival-col:${lbl.color}`
+                          : `top:${lbl.yPct.toFixed(2)}%;left:${clamp(lbl.xPct + 1.1, 4, 80).toFixed(2)}%;--rival-col:${lbl.color}`
+                      }
+                    >
+                      <span class="etd-rival-dot" />
+                      <b>{lbl.shortLabel}</b>
+                      {lbl.isStall && <em>✕ D{lbl.stallDay}</em>}
+                    </span>
+                  ))}
+                </div>
+              )}
               {hoverDay != null && (() => {
                 const b = barAt(hoverDay);
                 if (!b) return null;

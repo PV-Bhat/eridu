@@ -535,8 +535,10 @@ const PARTICLE_VERT = /* glsl */ `
       c.z += sin(uTime * 0.35 + seed * 31.0) * 0.8;
       c.x += cos(uTime * 0.29 + seed * 17.0) * 0.5;
       float tw = max(0.0, sin(uTime * (1.7 + seed * 2.9) + seed * 43.0));
-      alpha = tw * tw * tw * tw * tw * tw;
-      size *= 0.6 + 0.6 * alpha;
+      alpha = tw * tw * tw * tw * tw;
+      size *= 0.52 + 0.52 * alpha;
+      // Keep wave-crest glints strictly view-horizontal (never randomly rotated discs)
+      rot = 0.0;
     #elif PARTICLE_MODE == ${MODE_MIST}
       // Delicate sparkling translucent water spray droplets arcing gracefully from the fountain finial back into the basin
       float t = fract(uTime / aParams.w + aParams.y);
@@ -562,9 +564,14 @@ const PARTICLE_VERT = /* glsl */ `
     #endif
 
     vec4 mv = modelViewMatrix * vec4(c, 1.0);
-    float cr = cos(rot);
-    float sr = sin(rot);
-    vec2 corner = vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr);
+    #if PARTICLE_MODE == ${MODE_GLINT}
+      // ~3.45:1 view-horizontal wave-crest shimmer ribbon
+      vec2 corner = vec2(position.x * 1.92, position.y * 0.56);
+    #else
+      float cr = cos(rot);
+      float sr = sin(rot);
+      vec2 corner = vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr);
+    #endif
     mv.xy += corner * size;
     float dist = length(mv.xyz);
     alpha *= 1.0 - smoothstep(uFadeNear, uFadeFar, dist);
@@ -624,6 +631,16 @@ const PARTICLE_FRAG = /* glsl */ `
       float edgeMask = 1.0 - smoothstep(0.45, 0.98, r2s);
       a = lobes * feather * edgeMask * 0.78;
       col = mix(uColor2, uColor, clamp(0.42 + qs.y * 0.38 + swirl1 * 0.22, 0.0, 1.0));
+    #elif PARTICLE_MODE == ${MODE_GLINT}
+      // Anisotropic sunlit horizontal wave-crest shimmer (ZERO circular white polka-dots!)
+      float crestX = exp(-q.x * q.x * 4.2);
+      float crestY = exp(-q.y * q.y * 15.0);
+      float softSheen = exp(-(q.x * q.x * 2.2 + q.y * q.y * 6.5)) * 0.24;
+      float streak = crestX * crestY * 0.88 + softSheen;
+      float rippleMod = 0.78 + 0.22 * cos(q.x * 5.2 + vSeed * 19.0 + uTime * 2.6);
+      float edgeFade = 1.0 - smoothstep(0.68, 1.0, r2);
+      a = streak * rippleMod * edgeFade;
+      col = mix(uColor2, uColor, clamp(crestX * crestY * 1.15, 0.0, 1.0));
     #elif PARTICLE_MODE == ${MODE_MIST}
       // Crisp sparkling translucent water spray droplet
       float dropCore = exp(-r2 * 18.0);
@@ -1450,9 +1467,9 @@ export function createLivingCity(): LivingCity {
       smoke.color.value.setHex(machineEraVisual.active ? 0xe6d0be : 0xb4a4a8);
       smoke.color2.value.setHex(machineEraVisual.active ? 0x907466 : 0x685c66);
       smoke.opacity.value = machineEraVisual.active ? 0.36 : 0.25;
-      glints.color.value.setRGB(2.6, 1.55, 0.7);
-      glints.color2.value.setRGB(1.2, 0.55, 0.25);
-      glints.opacity.value = 0.55;
+      glints.color.value.setRGB(1.50, 0.98, 0.52);
+      glints.color2.value.setRGB(0.75, 0.42, 0.22);
+      glints.opacity.value = 0.34;
       mist.color.value.setHex(0xc8d8f0);
       mist.opacity.value = 0.44;
       motes.opacity.value = 0.0;
@@ -1465,9 +1482,9 @@ export function createLivingCity(): LivingCity {
       smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6f3ec);
       smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8d6d0);
       smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.29;
-      glints.color.value.setRGB(2.8, 2.75, 2.55);
-      glints.color2.value.setRGB(1.1, 1.2, 1.3);
-      glints.opacity.value = 0.95;
+      glints.color.value.setRGB(1.45, 1.50, 1.48);
+      glints.color2.value.setRGB(0.68, 0.86, 0.92);
+      glints.opacity.value = 0.36;
       mist.color.value.setHex(0xeaf6ff);
       mist.opacity.value = 0.62;
       motes.color.value.setRGB(1.8, 1.7, 1.4);
@@ -1481,9 +1498,9 @@ export function createLivingCity(): LivingCity {
       smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6efe2);
       smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8cfc2);
       smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.30;
-      glints.color.value.setRGB(3.0, 2.3, 1.25);
-      glints.color2.value.setRGB(1.3, 0.85, 0.4);
-      glints.opacity.value = 1.0;
+      glints.color.value.setRGB(1.55, 1.32, 0.86);
+      glints.color2.value.setRGB(0.82, 0.70, 0.44);
+      glints.opacity.value = 0.42;
       mist.color.value.setHex(0xf4f8ff);
       mist.opacity.value = 0.58;
       motes.color.value.setRGB(2.4, 1.85, 0.95);

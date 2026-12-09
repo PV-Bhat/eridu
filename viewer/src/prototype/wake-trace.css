@@ -403,3 +403,213 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ── Cycle 7 C7-LR-2: Cross-Day Anomaly Jump Bar & Expandable E-10 Policy Drawer ── */
+
+.wt-anomaly-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.wt-jump-chip {
+  appearance: none;
+  border: 1px solid var(--wt-border-soft);
+  background: var(--wt-surface);
+  color: var(--wt-ink-muted);
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wt-jump-chip.is-alert:not(:disabled) {
+  background: var(--wt-danger-soft);
+  border-color: rgba(248, 113, 113, 0.36);
+  color: var(--wt-danger);
+}
+
+.wt-jump-chip.is-gold:not(:disabled) {
+  background: var(--wt-gold-soft);
+  border-color: rgba(223, 173, 86, 0.38);
+  color: var(--wt-gold);
+}
+
+.wt-jump-chip.is-emerald:not(:disabled) {
+  background: var(--wt-emerald-soft);
+  border-color: rgba(52, 211, 153, 0.36);
+  color: var(--wt-emerald);
+}
+
+.wt-jump-chip:hover:not(:disabled) {
+  border-color: var(--wt-gold);
+  color: var(--wt-ink);
+}
+
+.wt-jump-chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wt-step.is-expandable .wt-step-top {
+  cursor: pointer;
+}
+
+.wt-step.is-expandable .wt-step-top:hover .wt-e10-cue {
+  color: var(--wt-gold);
+  border-color: var(--wt-gold);
+}
+
+.wt-step-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.wt-e10-cue {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--wt-border-soft);
+  background: var(--wt-surface-alt);
+  color: var(--wt-ink-muted);
+  white-space: nowrap;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.wt-failed-step-tag {
+  color: var(--wt-danger);
+  font-weight: 700;
+}
+
+.wt-e10-drawer {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--wt-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wt-e10-import {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--wt-gold-soft);
+  color: var(--wt-gold);
+  border: 1px solid rgba(223, 173, 86, 0.32);
+}
+
+.wt-e10-import.is-broken {
+  background: var(--wt-danger-soft);
+  color: var(--wt-danger);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.wt-e10-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wt-e10-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--wt-ink-dim);
+}
+
+.wt-e10-reads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wt-read-chip {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--wt-code-bg);
+  border: 1px solid var(--wt-border-soft);
+  color: var(--wt-ink-muted);
+}
+
+.wt-read-chip strong {
+  color: var(--wt-emerald);
+  font-weight: 700;
+}
+
+.wt-e10-code {
+  display: block;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--wt-code-bg);
+  border: 1px solid var(--wt-border-soft);
+  color: var(--wt-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wt-e10-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wt-e10-step-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--wt-code-bg);
+  border: 1px solid var(--wt-border-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.38;
+}
+
+.wt-e10-step-line.is-failed-step {
+  background: var(--wt-danger-soft);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.wt-e10-step-idx {
+  color: var(--wt-ink-dim);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wt-e10-step-line.is-failed-step .wt-e10-step-idx {
+  color: var(--wt-danger);
+}
+
+.wt-e10-step-body {
+  color: var(--wt-ink);
+  word-break: break-word;
+  flex: 1 1 auto;
+}
+
+.wt-e10-step-fail {
+  color: var(--wt-danger);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

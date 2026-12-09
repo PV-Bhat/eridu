@@ -236,6 +236,8 @@ export interface BottomTimelineDeckProps {
   followingLive?: boolean;
   /** Toggle Follow Live mode (clicking snaps to the live frontier or pauses auto-follow). */
   onToggleFollowLive?: () => void;
+  /** Explicit Follow Live setter (`C7-EX-1`, invoked with `true` when clicking the live frontier snap pin). */
+  onFollowLiveChange?: (following: boolean) => void;
 
   /* C6-LR-4: Optional localhost 0-LLM Act II machine continuation trigger when no Act II exists yet */
   canTriggerAfterlife?: boolean;
@@ -712,6 +714,8 @@ interface DeckLaneProps {
   onScrub: (day: number, phase: ScrubPhase) => void;
   /** Optional live-streaming committed frontier day (`committedDays < endDay`); days after this render as hatched pending horizon. */
   liveFrontierDay?: number | null;
+  /** C7-EX-1: Called when user clicks the glowing live-frontier pin to snap straight to live & resume Follow Live. */
+  onSnapLiveFrontier?: () => void;
   /** Custom key handling (return true when handled). */
   onKey?: (key: string, cur: number) => boolean;
 }
@@ -719,7 +723,8 @@ interface DeckLaneProps {
 function DeckLane(props: DeckLaneProps) {
   const {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
-    ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub, liveFrontierDay = null, onKey,
+    ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub,
+    liveFrontierDay = null, onSnapLiveFrontier, onKey,
   } = props;
   const elRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -807,13 +812,19 @@ function DeckLane(props: DeckLaneProps) {
       else if (d % 10 === 0) minor.push(pct);
     }
     const labels: Array<{ pct: number; text: string; edge?: "start" | "end" }> = [];
-    labels.push({ pct: slotCenterPct(startDay, startDay, endDay), text: `D${startDay}`, edge: "start" });
-    for (let d = Math.ceil(startDay / major) * major; d <= endDay; d += major) {
-      const pct = slotCenterPct(d, startDay, endDay);
-      if (pct < (startCap ? 15 : 5) || pct > (endCap ? 85 : 93)) continue;
-      labels.push({ pct, text: `${d}` });
+    const startPct = slotCenterPct(startDay, startDay, endDay);
+    const endPct = slotCenterPct(endDay, startDay, endDay);
+    labels.push({ pct: startPct, text: `D${startDay}`, edge: "start" });
+    if (endDay > startDay) {
+      for (let d = Math.ceil(startDay / major) * major; d <= endDay; d += major) {
+        if (d === startDay || d === endDay) continue;
+        const pct = slotCenterPct(d, startDay, endDay);
+        if (pct < (startCap ? 15 : 5) || pct > (endCap ? 85 : 93)) continue;
+        if (Math.abs(pct - startPct) < 4.5 || Math.abs(pct - endPct) < 4.5) continue;
+        labels.push({ pct, text: `${d}` });
+      }
+      labels.push({ pct: endPct, text: `D${endDay}`, edge: "end" });
     }
-    labels.push({ pct: slotCenterPct(endDay, startDay, endDay), text: `D${endDay}`, edge: "end" });
     return { minor, majors, labels };
   }, [n, startDay, endDay, startCap, endCap]);
 
@@ -919,17 +930,32 @@ function DeckLane(props: DeckLaneProps) {
 
         {message && <div class="etd-lane-msg">{message}</div>}
 
-        {hasPendingFrontier && frontierPct != null && !message && (
-          <>
-            <div class="etd-pending-horizon" style={`left:${frontierPct.toFixed(3)}%`} aria-hidden="true" />
-            <div class="etd-frontier-pin" style={`left:${frontierPct.toFixed(3)}%`} aria-hidden="true">
-              <span class="etd-frontier-dot" />
-              {shownDay != null && liveFrontierDay != null && shownDay < liveFrontierDay - 1 && (
-                <em class="etd-frontier-tag">LIVE D{liveFrontierDay}</em>
-              )}
-            </div>
-          </>
-        )}
+        {hasPendingFrontier && frontierPct != null && !message && (() => {
+          const tooCloseToHead = headPct != null && Math.abs(headPct - frontierPct) < 6.5;
+          const showFrontierTag = shownDay != null && liveFrontierDay != null && shownDay < liveFrontierDay && !tooCloseToHead;
+          return (
+            <>
+              <div class="etd-pending-horizon" style={`left:${frontierPct.toFixed(3)}%`} aria-hidden="true" />
+              <button
+                type="button"
+                class="etd-frontier-pin"
+                style={`left:${frontierPct.toFixed(3)}%`}
+                disabled={disabled}
+                aria-label={`Jump to live frontier Day ${liveFrontierDay}`}
+                title={`Jump to live frontier Day ${liveFrontierDay} & follow live`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onSnapLiveFrontier) onSnapLiveFrontier();
+                  else if (liveFrontierDay != null) onScrubRef.current(liveFrontierDay, "key");
+                }}
+              >
+                <span class="etd-frontier-dot" aria-hidden="true" />
+                {showFrontierTag && <em class="etd-frontier-tag">LIVE D{liveFrontierDay}</em>}
+              </button>
+            </>
+          );
+        })()}
 
         {!message && milestones.slice(0, 14).map((m) => {
           if (m.day < startDay || m.day > endDay) return null;
@@ -2199,7 +2225,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
     onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false,
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
-    isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive,
+    isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive, onFollowLiveChange,
     canTriggerAfterlife = false, afterlifeTriggerRunning = false, onTriggerAfterlife,
     hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
   } = props;
@@ -2863,6 +2889,11 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             curve={sortedTimeline}
             milestones={milestones}
             liveFrontierDay={hasLiveHorizon ? safeCommitted : null}
+            onSnapLiveFrontier={() => {
+              onScrubDayRef.current(safeCommitted);
+              if (onFollowLiveChange) onFollowLiveChange(true);
+              else if (!followingLive && onToggleFollowLive) onToggleFollowLive();
+            }}
             disabled={transportDisabled}
             paused={!playing}
             ariaLabel={isLiveRun ? `Live Act I simulation — Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : "Act I: Agents Playing — simulation day scrubber"}

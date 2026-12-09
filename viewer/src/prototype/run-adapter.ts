@@ -4195,6 +4195,8 @@ export interface LiveRunTailResponse {
   run: string;
   lines: string[];
   source: string | null;
+  paceSecPerDay?: number | null;
+  etaSeconds?: number | null;
   heartbeat?: {
     day?: number;
     seats?: number;
@@ -4271,6 +4273,8 @@ export async function fetchLiveRunTail(runName: string): Promise<LiveRunTailResp
       run: data.run,
       lines: data.lines.map((l) => String(l)),
       source: typeof data.source === "string" ? data.source : null,
+      paceSecPerDay: typeof data.paceSecPerDay === "number" && Number.isFinite(data.paceSecPerDay) ? data.paceSecPerDay : null,
+      etaSeconds: typeof data.etaSeconds === "number" && Number.isFinite(data.etaSeconds) ? data.etaSeconds : null,
       heartbeat: data.heartbeat ?? null,
     };
   } catch {

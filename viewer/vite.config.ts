@@ -372,6 +372,8 @@ export interface LiveRunTailResponse {
   run: string;
   lines: string[];
   source: string | null;
+  paceSecPerDay?: number | null;
+  etaSeconds?: number | null;
   heartbeat?: {
     day?: number;
     seats?: number;
@@ -591,7 +593,265 @@ export function validateAfterlifeStartPayload(
   };
 }
 
-/** Read at most the last `maxBytes` bytes & `maxLines` non-empty lines from a log file inside `allowedRoot`. */
+/** Redact local OS user home directory paths (`C:\Users\<user>`, `/Users/<user>`, `/home/<user>`) to `~` so usernames never leak into the UI. */
+export function redactSensitiveHomePaths(text: string): string {
+  return text
+    .replace(/[A-Za-z]:\\Users\\[^\\/\s"'`<>|]+/gi, "~")
+    .replace(/[A-Za-z]:\/Users\/[^\\/\s"'`<>|]+/gi, "~")
+    .replace(/(?<![A-Za-z0-9_])(?:\/Users|\/home)\/[^\\/\s"'`<>|]+/g, "~");
+}
+
+function formatCompactCount(val: number): string {
+  const abs = Math.abs(val);
+  if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${Math.round(val / 1_000)}k`;
+  if (abs >= 1_000) return `${(val / 1_000).toFixed(1)}k`;
+  return String(Math.round(val));
+}
+
+function formatCompactEta(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+}
+
+/** Estimate real-time simulation pace (`paceSecPerDay`) & remaining `etaSeconds` from `.live.log` export timestamps or run elapsed wall time. */
+export function computeLivePaceAndEta(opts: {
+  liveLogLines?: readonly string[] | null;
+  committedDays: number;
+  targetDays: number;
+  manifestMtimeMs?: number;
+  startTimeMs?: number;
+}): { paceSecPerDay: number | null; etaSeconds: number | null } {
+  const { liveLogLines, committedDays, targetDays, manifestMtimeMs, startTimeMs } = opts;
+  if (!Number.isFinite(committedDays) || committedDays <= 0) {
+    return { paceSecPerDay: null, etaSeconds: null };
+  }
+
+  let spanSec: number | null = null;
+  if (Array.isArray(liveLogLines) && liveLogLines.length >= 2) {
+    let firstAbs: number | null = null;
+    let prevAbs: number | null = null;
+    let dayOffset = 0;
+    for (const ln of liveLogLines) {
+      const m = /^(\d{2}):(\d{2}):(\d{2})\b/.exec(ln.trim());
+      if (!m) continue;
+      const tod = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+      let abs = dayOffset + tod;
+      if (prevAbs !== null && abs < prevAbs - 3600) {
+        dayOffset += 86400;
+        abs = dayOffset + tod;
+      }
+      if (firstAbs === null) firstAbs = abs;
+      prevAbs = abs;
+    }
+    if (firstAbs !== null && prevAbs !== null && prevAbs - firstAbs >= 5) {
+      spanSec = prevAbs - firstAbs;
+    }
+  }
+
+  if (
+    spanSec === null &&
+    typeof manifestMtimeMs === "number" &&
+    typeof startTimeMs === "number" &&
+    manifestMtimeMs > startTimeMs
+  ) {
+    const wallSec = (manifestMtimeMs - startTimeMs) / 1000;
+    if (wallSec >= 5 && wallSec <= 86400 * 14) {
+      spanSec = wallSec;
+    }
+  }
+
+  if (spanSec === null) {
+    return { paceSecPerDay: null, etaSeconds: null };
+  }
+  const pace = Math.round((spanSec / committedDays) * 10) / 10;
+  if (!Number.isFinite(pace) || pace <= 0 || pace > 86400) {
+    return { paceSecPerDay: null, etaSeconds: null };
+  }
+  const remaining = targetDays > committedDays ? targetDays - committedDays : 0;
+  const etaSeconds = remaining > 0 ? Math.round(remaining * pace) : null;
+  return { paceSecPerDay: pace, etaSeconds };
+}
+
+function readBoundedEventSampleLines(allowedRoot: string, eventsPath: string, edgeBytes = 128 * 1024): string[] {
+  try {
+    const realRoot = fs.realpathSync.native(allowedRoot);
+    const realFile = fs.realpathSync.native(eventsPath);
+    const rel = path.relative(
+      process.platform === "win32" ? realRoot.toLowerCase() : realRoot,
+      process.platform === "win32" ? realFile.toLowerCase() : realFile,
+    );
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return [];
+    const st = fs.statSync(realFile);
+    if (!st.isFile() || st.size <= 0) return [];
+    const fd = fs.openSync(realFile, "r");
+    try {
+      if (st.size <= edgeBytes * 2) {
+        const buf = Buffer.alloc(st.size);
+        fs.readSync(fd, buf, 0, st.size, 0);
+        return buf.toString("utf8").split(/\r?\n/).filter((l) => l.trim().length > 0);
+      }
+      const headBuf = Buffer.alloc(edgeBytes);
+      const tailBuf = Buffer.alloc(edgeBytes);
+      fs.readSync(fd, headBuf, 0, edgeBytes, 0);
+      fs.readSync(fd, tailBuf, 0, edgeBytes, st.size - edgeBytes);
+      const headLines = headBuf.toString("utf8").split(/\r?\n/);
+      headLines.pop(); // drop potentially truncated final line
+      const tailText = tailBuf.toString("utf8");
+      const firstNl = tailText.indexOf("\n");
+      const tailLines = (firstNl >= 0 ? tailText.slice(firstNl + 1) : tailText).split(/\r?\n/);
+      return [...headLines, ...tailLines].filter((l) => l.trim().length > 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+}
+
+/** Synthesize concise, PII-safe Live Observer telemetry lines from `live/observer/aggregates/daily_summary.json` & latest `events/day-NNN.jsonl`. */
+export function buildLiveObserverPulseLines(
+  allowedRoot: string,
+  observerDir: string,
+  opts?: { committedDays?: number; targetDays?: number; paceSecPerDay?: number | null; etaSeconds?: number | null; lastExportTick?: string | null },
+): string[] {
+  const out: string[] = [];
+  let latestDay = opts?.committedDays ?? 0;
+
+  if (opts?.lastExportTick || opts?.paceSecPerDay) {
+    const parts: string[] = [];
+    if (opts.lastExportTick) parts.push(`last export ${opts.lastExportTick}`);
+    if (typeof opts.paceSecPerDay === "number" && opts.paceSecPerDay > 0) {
+      parts.push(`pace ~${Math.round(opts.paceSecPerDay)}s/day`);
+    }
+    if (typeof opts.etaSeconds === "number" && opts.etaSeconds > 0 && opts.targetDays) {
+      parts.push(`ETA ~${formatCompactEta(opts.etaSeconds)} to D${opts.targetDays}`);
+    }
+    if (parts.length > 0) {
+      out.push(`[live] ${parts.join(" · ")}`);
+    }
+  }
+
+  const summaryPath = path.join(observerDir, "aggregates", "daily_summary.json");
+  try {
+    const realRoot = fs.realpathSync.native(allowedRoot);
+    if (fs.existsSync(summaryPath)) {
+      const realSum = fs.realpathSync.native(summaryPath);
+      const rel = path.relative(
+        process.platform === "win32" ? realRoot.toLowerCase() : realRoot,
+        process.platform === "win32" ? realSum.toLowerCase() : realSum,
+      );
+      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+        const st = fs.statSync(realSum);
+        if (st.isFile() && st.size <= 8 * 1024 * 1024) {
+          const doc = JSON.parse(fs.readFileSync(realSum, "utf8")) as {
+            days?: Array<{
+              day?: number;
+              score?: number;
+              workers?: number;
+              orders_settled?: number;
+              posts?: number;
+              refusals?: number;
+              automation?: { policies?: number; signals?: number };
+            }>;
+          };
+          const days = Array.isArray(doc?.days) ? doc.days : [];
+          if (days.length > 0) {
+            const sliceStart = Math.max(0, days.length - 5);
+            for (let i = sliceStart; i < days.length; i++) {
+              const cur = days[i]!;
+              const prev = i > 0 ? days[i - 1] : null;
+              const dNum = typeof cur.day === "number" ? cur.day : i + 1;
+              if (dNum > latestDay) latestDay = dNum;
+              const score = typeof cur.score === "number" ? cur.score : 0;
+              const delta = prev && typeof prev.score === "number" ? score - prev.score : null;
+              const deltaTxt = delta !== null ? ` (${delta >= 0 ? "+" : ""}${formatCompactCount(delta)})` : "";
+              const workers = typeof cur.workers === "number" ? ` · workers ${formatCompactCount(cur.workers)}` : "";
+              const pol = typeof cur.automation?.policies === "number" ? ` · pol ${cur.automation.policies}` : "";
+              const orders = typeof cur.orders_settled === "number" ? ` · orders ${cur.orders_settled}` : "";
+              const ref = typeof cur.refusals === "number" ? ` · refusals ${cur.refusals}` : "";
+              out.push(`[observer] D${dNum} score ${formatCompactCount(score)}${deltaTxt}${workers}${pol}${orders}${ref}`);
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // non-fatal if mid-export
+  }
+
+  if (latestDay > 0) {
+    const dayPad = String(latestDay).padStart(3, "0");
+    const eventsPath = path.join(observerDir, "events", `day-${dayPad}.jsonl`);
+    const sampleLines = readBoundedEventSampleLines(allowedRoot, eventsPath);
+    if (sampleLines.length > 0) {
+      let builds = 0;
+      let monuments = 0;
+      let refusals = 0;
+      const boardHighlights: string[] = [];
+      const milestoneHighlights: string[] = [];
+      for (const raw of sampleLines) {
+        if (
+          !raw.includes('"building_placed"') &&
+          !raw.includes('"castle_completed"') &&
+          !raw.includes('"monument_completed"') &&
+          !raw.includes('"monument_progressed"') &&
+          !raw.includes('"board_posted"') &&
+          !raw.includes('"action_refused"')
+        ) {
+          continue;
+        }
+        try {
+          const ev = JSON.parse(raw) as { type?: string; seat?: string | null; data?: Record<string, unknown> };
+          if (ev.type === "building_placed") {
+            builds++;
+          } else if (ev.type === "action_refused") {
+            refusals++;
+          } else if (ev.type === "castle_completed") {
+            monuments++;
+            if (milestoneHighlights.length < 2) {
+              milestoneHighlights.push(`[event] D${latestDay} Citadel completed L${String(ev.data?.level ?? "?")}`);
+            }
+          } else if (ev.type === "monument_completed" || ev.type === "monument_progressed") {
+            monuments++;
+            if (milestoneHighlights.length < 2 && ev.type === "monument_completed") {
+              milestoneHighlights.push(`[event] D${latestDay} Monument completed: ${String(ev.data?.kind ?? "monument")}`);
+            }
+          } else if (ev.type === "board_posted" && boardHighlights.length < 2) {
+            const txt = String(ev.data?.text ?? "").replace(/\s+/g, " ").trim();
+            if (txt) {
+              const snippet = txt.length > 78 ? `${txt.slice(0, 75)}…` : txt;
+              boardHighlights.push(`[board] ${ev.seat ?? "City"}: ${redactSensitiveHomePaths(snippet)}`);
+            }
+          }
+        } catch {
+          // skip malformed line
+        }
+      }
+      if (builds > 0 || monuments > 0 || refusals > 0 || boardHighlights.length > 0) {
+        const counts = [
+          builds > 0 ? `${builds} builds` : null,
+          monuments > 0 ? `${monuments} monument/citadel` : null,
+          boardHighlights.length > 0 ? `${boardHighlights.length}+ board posts` : null,
+          refusals > 0 ? `${refusals} refusals` : null,
+        ].filter(Boolean);
+        if (counts.length > 0) {
+          out.push(`[observer] D${latestDay} sample: ${counts.join(" · ")}`);
+        }
+      }
+      out.push(...milestoneHighlights, ...boardHighlights);
+    }
+  }
+
+  return out.map(redactSensitiveHomePaths);
+}
+
+/** Read at most the last `maxBytes` bytes & `maxLines` non-empty lines from a log file inside `allowedRoot` (with OS home-path PII redaction). */
 export function readBoundedTailLines(
   allowedRoot: string,
   candidatePath: string,
@@ -625,7 +885,7 @@ export function readBoundedTailLines(
     }
     const lines = text
       .split(/\r?\n/)
-      .map((l) => l.trimEnd())
+      .map((l) => redactSensitiveHomePaths(l.trimEnd()))
       .filter((l) => l.length > 0);
     return lines.length > maxLines ? lines.slice(-maxLines) : lines;
   } catch {
@@ -697,7 +957,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 function appendJobLog(job: RunnerJobInfo, line: string) {
-  const clean = line.replace(/\r$/, "").trimEnd();
+  const clean = redactSensitiveHomePaths(line.replace(/\r$/, "").trimEnd());
   if (!clean) return;
   job.logs.push(clean);
   if (job.logs.length > MAX_JOB_LOG_LINES) {
@@ -824,18 +1084,35 @@ export function createRunnerBridge(opts?: {
     }
 
     const resolvedRoot = path.resolve(bridgeRunsRoot);
-    const logCandidates = [`${runParam}.log`, `${runParam}.live.log`];
+    const primaryLogPath = path.resolve(resolvedRoot, `${runParam}.log`);
+    const liveLogPath = path.resolve(resolvedRoot, `${runParam}.live.log`);
+
+    const primaryTail = primaryLogPath.startsWith(resolvedRoot + path.sep)
+      ? readBoundedTailLines(resolvedRoot, primaryLogPath, MAX_JOB_LOG_LINES, MAX_TAIL_BYTES)
+      : null;
+    const liveLogTail = liveLogPath.startsWith(resolvedRoot + path.sep)
+      ? readBoundedTailLines(resolvedRoot, liveLogPath, MAX_JOB_LOG_LINES, MAX_TAIL_BYTES)
+      : null;
+
+    let primaryLogMtimeMs = 0;
+    try {
+      if (primaryTail !== null) primaryLogMtimeMs = fs.statSync(primaryLogPath).mtimeMs;
+    } catch {
+      primaryLogMtimeMs = 0;
+    }
+
     let lines: string[] = [];
     let source: string | null = null;
-    for (const fileName of logCandidates) {
-      const candidate = path.resolve(resolvedRoot, fileName);
-      if (!candidate.startsWith(resolvedRoot + path.sep)) continue;
-      const tail = readBoundedTailLines(resolvedRoot, candidate, MAX_JOB_LOG_LINES, MAX_TAIL_BYTES);
-      if (tail !== null && (tail.length > 0 || source === null)) {
-        lines = tail;
-        source = fileName;
-        if (tail.length > 0) break;
-      }
+    if (primaryTail !== null && primaryTail.length > 0) {
+      lines = [...primaryTail];
+      source = `${runParam}.log`;
+    } else if (liveLogTail !== null && liveLogTail.length > 0) {
+      lines = [...liveLogTail];
+      source = `${runParam}.live.log`;
+    } else if (primaryTail !== null) {
+      source = `${runParam}.log`;
+    } else if (liveLogTail !== null) {
+      source = `${runParam}.live.log`;
     }
 
     let heartbeat: LiveRunTailResponse["heartbeat"] = null;
@@ -865,23 +1142,69 @@ export function createRunnerBridge(opts?: {
       }
     }
 
-    const liveManPath = path.resolve(resolvedRoot, runParam, "live", "observer", "run_manifest.json");
+    const liveObserverDir = path.resolve(resolvedRoot, runParam, "live", "observer");
+    const liveManPath = path.resolve(liveObserverDir, "run_manifest.json");
     const expManPath = path.resolve(resolvedRoot, runParam, "export", "observer", "run_manifest.json");
-    const runDirExists =
-      (liveManPath.startsWith(resolvedRoot + path.sep) && fs.existsSync(liveManPath)) ||
-      (expManPath.startsWith(resolvedRoot + path.sep) && fs.existsSync(expManPath));
+    const hasLiveMan = liveManPath.startsWith(resolvedRoot + path.sep) && fs.existsSync(liveManPath);
+    const hasExpMan = expManPath.startsWith(resolvedRoot + path.sep) && fs.existsSync(expManPath);
+    const runDirExists = hasLiveMan || hasExpMan;
 
-    if (!heartbeat && liveManPath.startsWith(resolvedRoot + path.sep) && fs.existsSync(liveManPath)) {
+    let committedDays = heartbeat?.day ?? 0;
+    let targetDays = 100;
+    let liveManMtimeMs = 0;
+    if (hasLiveMan) {
       try {
-        const lm = JSON.parse(fs.readFileSync(liveManPath, "utf8")) as { committed_days?: number; n?: number };
-        const st = fs.statSync(liveManPath);
-        heartbeat = {
-          day: typeof lm.committed_days === "number" ? lm.committed_days : undefined,
-          seats: typeof lm.n === "number" ? lm.n : undefined,
-          updatedAt: new Date(st.mtimeMs).toISOString(),
+        const lm = JSON.parse(fs.readFileSync(liveManPath, "utf8")) as {
+          committed_days?: number;
+          days?: number;
+          n?: number;
         };
+        const st = fs.statSync(liveManPath);
+        liveManMtimeMs = st.mtimeMs;
+        if (typeof lm.committed_days === "number") committedDays = lm.committed_days;
+        if (typeof lm.days === "number" && lm.days > 0) targetDays = lm.days;
+        if (!heartbeat) {
+          heartbeat = {
+            day: typeof lm.committed_days === "number" ? lm.committed_days : undefined,
+            seats: typeof lm.n === "number" ? lm.n : undefined,
+            updatedAt: new Date(st.mtimeMs).toISOString(),
+          };
+        }
       } catch {
         // ignore transient read
+      }
+    }
+
+    const { paceSecPerDay, etaSeconds } = computeLivePaceAndEta({
+      liveLogLines: liveLogTail,
+      committedDays,
+      targetDays,
+      manifestMtimeMs: liveManMtimeMs || undefined,
+      startTimeMs: primaryLogMtimeMs || undefined,
+    });
+
+    const lastExportTick =
+      liveLogTail && liveLogTail.length > 0
+        ? (/^(\d{2}:\d{2}:\d{2})\b/.exec(liveLogTail[liveLogTail.length - 1] ?? "")?.[1] ?? null)
+        : null;
+
+    const rawLogSparseOrStale =
+      primaryTail === null ||
+      primaryTail.length < 6 ||
+      (liveManMtimeMs > 0 && primaryLogMtimeMs > 0 && liveManMtimeMs - primaryLogMtimeMs > 60_000);
+
+    if (hasLiveMan && rawLogSparseOrStale) {
+      const pulseLines = buildLiveObserverPulseLines(resolvedRoot, liveObserverDir, {
+        committedDays,
+        targetDays,
+        paceSecPerDay,
+        etaSeconds,
+        lastExportTick,
+      });
+      if (pulseLines.length > 0) {
+        const baseLines = primaryTail && primaryTail.length > 0 ? primaryTail.slice(-4) : [];
+        lines = [...baseLines, ...pulseLines].slice(-MAX_JOB_LOG_LINES);
+        source = baseLines.length > 0 ? `${runParam}.log + live/observer` : "live/observer";
       }
     }
 
@@ -894,6 +1217,8 @@ export function createRunnerBridge(opts?: {
       run: runParam,
       lines,
       source,
+      paceSecPerDay,
+      etaSeconds,
       heartbeat,
     };
     sendJson(res, 200, payload);

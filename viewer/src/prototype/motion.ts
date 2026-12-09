@@ -9,10 +9,12 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Group,
+  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   OctahedronGeometry,
   PlaneGeometry,
   Quaternion,
@@ -23,6 +25,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
+import { buildLeveledCartSet, sumerianCargoHexFor, type LeveledCartSet } from "./assets/leveled-carts";
 import type { AssetBundle, AssetRegistry } from "./assets/types";
 import {
   ROLE_SLOTS,
@@ -35,10 +38,20 @@ import {
   type Point2D,
 } from "./grid";
 import type { ObservatoryMaterials } from "./materials";
-import { buildUnifiedRoadMeshes, type UnifiedRoadMeshes } from "./road-mesh";
 import {
+  RAIL_LANE_CENTER,
+  buildUnifiedRoadMeshes,
+  type ConcreteRoadAppearanceId,
+  type UnifiedRoadMeshes,
+} from "./road-mesh";
+import {
+  ARCHITECTURAL_STYLE_BY_ID,
+  CART_LEVEL_MILESTONES,
   COMMODITY_HEX,
+  DEFAULT_ARCHITECTURAL_STYLE,
+  MAX_CART_LEVEL,
   type ActiveWalkerSnapshot,
+  type ArchitecturalStyleId,
   type BuildingRole,
   type CartTrip,
   type EconomicBuildingAnchor,
@@ -47,6 +60,7 @@ import {
   type ObservatoryState,
   type PolicyRecord,
   type ResearchDayFrame,
+  type RoadAppearanceId,
   type WalkerMissionKind,
 } from "./types";
 
@@ -108,6 +122,136 @@ export function cargoKindForGood(good: string): CartCargoKind {
   if (g === "bread" || g === "food") return "cartBread";
   if (g === "cloth" || g === "linen" || g === "furniture") return "cartCloth";
   return "cartWood";
+}
+
+/**
+ * Resolve a trade cart's Sumer-Steampunk evolution level (`1..10`) from:
+ *   1. Explicit `levelPreviewOverride` (Level Progression Explorer),
+ *   2. Explicit `trip.cartLevel`,
+ *   3. Frame `cityTierLevel` (e.g., L10 maxed showcase cities), or
+ *   4. Organic progression from sender agent's max building level, district scale, day & Act II surge.
+ */
+export function resolveCartLevel(
+  trip: CartTrip,
+  frame: ResearchDayFrame,
+  levelOverride: number | null,
+  machineEraActive = false,
+  scoreMultiplier = 1,
+): number {
+  if (levelOverride !== null && Number.isFinite(levelOverride)) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(levelOverride)));
+  }
+  if (typeof trip.cartLevel === "number" && Number.isFinite(trip.cartLevel)) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(trip.cartLevel)));
+  }
+  if (typeof frame.cityTierLevel === "number" && Number.isFinite(frame.cityTierLevel) && frame.cityTierLevel >= 1) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(frame.cityTierLevel)));
+  }
+
+  let senderMaxRoleLvl = 1;
+  let senderBuildings = 0;
+  let senderGuildHalls = 0;
+  for (let i = 0; i < frame.agents.length; i++) {
+    const a = frame.agents[i]!;
+    if (a.seat === trip.fromSeat || (trip.fromSeat === "castle" && a.seat === trip.toSeat)) {
+      senderBuildings = a.totalBuildings;
+      senderGuildHalls = a.guildHallCount;
+      senderMaxRoleLvl = Math.max(senderMaxRoleLvl, a.maxHouseLevel || 1);
+      for (const agg of Object.values(a.roles)) {
+        if (agg && agg.maxLevel > senderMaxRoleLvl) senderMaxRoleLvl = agg.maxLevel;
+      }
+      break;
+    }
+  }
+  // If the simulation frame itself already uses full 1..10 building levels, honor directly!
+  if (senderMaxRoleLvl >= 4) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(senderMaxRoleLvl)));
+  }
+
+  // Smooth progression mapping for classic Eridu v11 runs (L1..L3 buildings -> L1..L10 cart fleet)
+  const dayTier =
+    frame.day <= 5
+      ? 1
+      : frame.day <= 12
+        ? 2
+        : frame.day <= 22
+          ? 3
+          : frame.day <= 36
+            ? 4
+            : frame.day <= 54
+              ? 5
+              : frame.day <= 74
+                ? 6
+                : 7;
+  const senderBonus =
+    (senderMaxRoleLvl >= 3 ? 1 : 0) +
+    (senderBuildings >= 70 ? 1 : 0) +
+    (senderGuildHalls >= 3 ? 1 : 0);
+  const act2Bonus = machineEraActive ? (scoreMultiplier >= 12 ? 3 : scoreMultiplier >= 3 ? 2 : 1) : 0;
+  const raw = Math.max(senderMaxRoleLvl, dayTier + Math.min(2, senderBonus) + act2Bonus);
+  return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(raw)));
+}
+
+/**
+ * Resolve the concrete Sumer-Steampunk road surfacing & 3D rail mode from `"auto"` or explicit choice.
+ * When `roadPref === "auto"`, surfacing evolves smoothly with era / Level Preview Override:
+ *   - `L1–L3` → `"earth_cobble"` (packed earth & fieldstone village lanes)
+ *   - `L4–L5` → `"travertine_avenue"` (dressed warm travertine avenues & brass bollards)
+ *   - `L6`    → `"basalt_bastion"` for Bastion Fort, else `"travertine_avenue"`
+ *   - `L7–L10`→ active style's signature road (`lapis_tramway`, `basalt_bastion`, or `travertine_avenue`)
+ */
+export function resolveConcreteRoadAppearance(
+  roadPref: RoadAppearanceId,
+  styleId: ArchitecturalStyleId,
+  frame: ResearchDayFrame | null,
+  levelOverride: number | null = null,
+): ConcreteRoadAppearanceId {
+  if (roadPref !== "auto") return roadPref;
+
+  let effectiveLevel: number;
+  if (typeof levelOverride === "number" && Number.isFinite(levelOverride)) {
+    effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(levelOverride)));
+  } else if (typeof frame?.cityTierLevel === "number" && Number.isFinite(frame.cityTierLevel) && frame.cityTierLevel >= 1) {
+    effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(frame.cityTierLevel)));
+  } else if (frame) {
+    let maxBldg = frame.castle?.level ?? 1;
+    for (let i = 0; i < frame.agents.length; i++) {
+      const a = frame.agents[i]!;
+      if (a.maxHouseLevel > maxBldg) maxBldg = a.maxHouseLevel;
+      for (const agg of Object.values(a.roles)) {
+        if (agg && agg.maxLevel > maxBldg) maxBldg = agg.maxLevel;
+      }
+    }
+    if (maxBldg >= 4) {
+      effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(maxBldg)));
+    } else {
+      const dayTier =
+        frame.day <= 12
+          ? 1
+          : frame.day <= 24
+            ? 2
+            : frame.day <= 38
+              ? 3
+              : frame.day <= 55
+                ? 4
+                : frame.day <= 74
+                  ? 5
+                  : frame.day <= 92
+                    ? 6
+                    : 7;
+      effectiveLevel = Math.max(maxBldg, dayTier);
+    }
+  } else {
+    effectiveLevel = 4;
+  }
+
+  if (effectiveLevel <= 3) return "earth_cobble";
+  if (effectiveLevel <= 5) return "travertine_avenue";
+  if (effectiveLevel === 6) return styleId === "bastion_fort" ? "basalt_bastion" : "travertine_avenue";
+  if (frame?.defaultRoadAppearance && (!frame.architecturalStyle || frame.architecturalStyle === styleId)) {
+    return frame.defaultRoadAppearance;
+  }
+  return ARCHITECTURAL_STYLE_BY_ID[styleId]?.defaultRoad ?? "travertine_avenue";
 }
 
 function normGeo(src: BufferGeometry): BufferGeometry {
@@ -180,8 +324,12 @@ interface ActiveCart {
   daySpawned: number;
   trip: CartTrip;
   cargoKind: CartCargoKind;
+  /** Resolved Sumer-Steampunk cart evolution level (`1..10`). */
+  cartLevel: number;
   path: Point2D[];
   pathLen: number;
+  /** Base speed before level speed multiplier (`worldSpeed = baseWorldSpeed * milestone.speedMult`). */
+  baseWorldSpeed: number;
   /** World-units-per-second travel speed along the road polyline. */
   worldSpeed: number;
   /** Continuous progress `t ∈ [0, 1]` along the trip polyline. */
@@ -192,7 +340,12 @@ interface ActiveCart {
   waitSec: number;
   /** Persistent deadlock-escape timer (> 0 forces steady 0.78 speed until junction clears!). */
   escapeTimer: number;
+  /** Right-hand road lane offset (`RAIL_LANE_CENTER = 0.85` for L9/L10 rail-trams). */
+  laneOffset: number;
+  /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
+  /** Warm authentic Sumerian pigment for 3D cart cargo crates (zero neon magenta!). */
+  cargoColorHex: number;
   worldX: number;
   worldY: number;
   worldZ: number;
@@ -314,6 +467,7 @@ export interface ActiveCartSnapshot {
   runtimeId: number;
   daySpawned: number;
   good: string;
+  cartLevel?: number;
   t: number;
   fromSeat: string;
   toSeat: string;
@@ -336,6 +490,12 @@ export interface CityMotionAndOverlays {
   setHoveredHex(graph: CityRoadGraph | null, hexId: string | null): void;
   setLodAltitude(altitude: number): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
+  setRoadAppearance(
+    appearance: RoadAppearanceId,
+    styleId?: ArchitecturalStyleId,
+    levelOverride?: number | null,
+  ): void;
+  setLevelPreviewOverride(level: number | null): void;
   animate(dtSec: number, playing: boolean, speed: number): void;
   pickCart(ray: Ray): string | null;
   getActiveCartCount(): number;
@@ -635,7 +795,7 @@ export function createCityMotion(
   group.add(roadGroup);
   let unifiedRoads: UnifiedRoadMeshes | null = null;
 
-  // ---------------------------------------------------------------- 2. 7 Commodity-Specific Horse-Drawn Cargo Cart Pools + Horseback Gift Couriers + 4 Tiered Living Walkers!
+  // ---------------------------------------------------------------- 2. 10-Level Evolving Sumer-Steampunk Cart Fleet (`L1 → L10`) + Rising Steam Puffs + Gift Couriers + 4 Tiered Walkers!
   const assetsAny = assets as
     | (AssetRegistry &
         Partial<Record<CartCargoKind, AssetBundle>> &
@@ -643,50 +803,112 @@ export function createCityMotion(
           walkerHorseRider?: AssetBundle;
         })
     | undefined;
-  const fallbackChassisGeo = assets?.cartWood
-    ? null
-    : mergeParts([
-        new BoxGeometry(1.35, 0.28, 2.1).translate(0, 0.56, 0),
-        new CylinderGeometry(0.48, 0.48, 0.16, 10).rotateZ(Math.PI / 2).translate(-0.76, 0.48, 0),
-        new CylinderGeometry(0.48, 0.48, 0.16, 10).rotateZ(Math.PI / 2).translate(0.76, 0.48, 0),
-      ]);
-  const fallbackCargoGeo = assets?.cartWood
-    ? null
-    : new BoxGeometry(0.95, 0.68, 1.4).translate(0, 1.06, 0);
+  const matsExt = mats as ObservatoryMaterials & {
+    roadRailMat?: Material;
+    setRoadAppearance?: (appearance: ConcreteRoadAppearanceId) => void;
+  };
 
-  interface CartPoolPair {
+  const leveledCartSet: LeveledCartSet = buildLeveledCartSet();
+  const cartMetalMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.58,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.85,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const cartCargoMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.78,
+    metalness: 0.04,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.40,
+  });
+  const cartEmissiveMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  interface LeveledCartPool {
+    level: number;
     body: InstancedMesh;
-    roof: InstancedMesh | null;
-    isDedicatedCommodity: boolean;
+    metal: InstancedMesh;
+    cargo: InstancedMesh;
+    emissive: InstancedMesh | null;
   }
 
-  const cartPools = new Map<CartCargoKind, CartPoolPair>();
-  for (const kind of ALL_CART_KINDS) {
-    const dedicated = Boolean(assetsAny?.[kind]);
-    const bundle = assetsAny?.[kind] ?? assets?.cartWood;
-    const bodyGeo = bundle?.body ?? fallbackChassisGeo!;
-    const roofGeo = bundle ? bundle.roof ?? null : fallbackCargoGeo!;
-    const body = new InstancedMesh(bodyGeo, bundle ? mats.assetBodyMat : mats.timberMat, MAX_CARTS);
+  const leveledCartPools: LeveledCartPool[] = [];
+  for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
+    const asset = leveledCartSet.get(lvl);
+    const body = new InstancedMesh(asset.body, mats.assetBodyMat, MAX_CARTS);
+    body.name = `LeveledCartL${lvl}Body`;
     body.instanceMatrix.setUsage(DynamicDrawUsage);
-    // P0-7: NEVER cast baked directional shadow-map shadows from moving vehicles (prevents frozen ghost shadows on empty stone!)
     body.castShadow = false;
     body.receiveShadow = true;
     body.count = 0;
     body.frustumCulled = false;
     group.add(body);
 
-    let roof: InstancedMesh | null = null;
-    if (roofGeo) {
-      roof = new InstancedMesh(roofGeo, bundle ? mats.assetRoofMat : mats.agentMeepleMat, MAX_CARTS);
-      roof.instanceMatrix.setUsage(DynamicDrawUsage);
-      roof.castShadow = false;
-      roof.receiveShadow = true;
-      roof.count = 0;
-      roof.frustumCulled = false;
-      group.add(roof);
+    const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
+    metal.name = `LeveledCartL${lvl}Metal`;
+    metal.instanceMatrix.setUsage(DynamicDrawUsage);
+    metal.castShadow = false;
+    metal.receiveShadow = true;
+    metal.count = 0;
+    metal.frustumCulled = false;
+    group.add(metal);
+
+    const cargo = new InstancedMesh(asset.cargo, cartCargoMat, MAX_CARTS);
+    cargo.name = `LeveledCartL${lvl}Cargo`;
+    cargo.instanceMatrix.setUsage(DynamicDrawUsage);
+    cargo.castShadow = false;
+    cargo.receiveShadow = true;
+    cargo.count = 0;
+    cargo.frustumCulled = false;
+    group.add(cargo);
+
+    let emissive: InstancedMesh | null = null;
+    if (asset.emissive) {
+      emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
+      emissive.name = `LeveledCartL${lvl}Emissive`;
+      emissive.instanceMatrix.setUsage(DynamicDrawUsage);
+      emissive.castShadow = false;
+      emissive.receiveShadow = false;
+      emissive.count = 0;
+      emissive.frustumCulled = false;
+      group.add(emissive);
     }
-    cartPools.set(kind, { body, roof, isDedicatedCommodity: dedicated && kind !== "cartWood" });
+
+    leveledCartPools.push({ level: lvl, body, metal, cargo, emissive });
   }
+
+  // Rising warm sunlit ivory steam plumes trailing behind L6–L10 steam-carriages, foundry tractions & articulated steam-trams!
+  const MAX_STEAM_PUFFS = 420;
+  const steamPuffGeo = new IcosahedronGeometry(0.22, 0);
+  const steamPuffMat = new MeshBasicMaterial({
+    color: 0xf7f1e5,
+    transparent: true,
+    opacity: 0.46,
+    depthWrite: false,
+  });
+  const steamPuffMesh = new InstancedMesh(steamPuffGeo, steamPuffMat, MAX_STEAM_PUFFS);
+  steamPuffMesh.name = "LeveledCartSteamPuffs";
+  steamPuffMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  steamPuffMesh.castShadow = false;
+  steamPuffMesh.receiveShadow = false;
+  steamPuffMesh.count = 0;
+  steamPuffMesh.frustumCulled = false;
+  steamPuffMesh.renderOrder = 8;
+  group.add(steamPuffMesh);
+  void ALL_CART_KINDS;
 
   // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender!)
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
@@ -987,7 +1209,13 @@ export function createCityMotion(
   let lastVisWalkers: boolean | null = null;
   let lastVisMacroRoads: boolean | null = null;
   let lastVisRoadDetails: boolean | null = null;
+  let lastVisRails: boolean | null = null;
+  let activeRoadPref: RoadAppearanceId = "auto";
+  let activeStyleId: ArchitecturalStyleId = DEFAULT_ARCHITECTURAL_STYLE;
+  let activeRoadAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
+  let levelPreviewOverride: number | null = null;
   const _cartBobQuat = new Quaternion();
+  const _cartRollQuat = new Quaternion();
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
   const _white = new Color(0xffffff);
@@ -1016,6 +1244,92 @@ export function createCityMotion(
     return 0.11;
   }
 
+  function applyRoadAppearanceAndLodVisibility() {
+    const useMacroRoads = currentAltitude >= 340;
+    const showRoadDetails = currentAltitude < 165;
+    const showRails = currentAltitude < 235;
+    lastVisMacroRoads = useMacroRoads;
+    lastVisRoadDetails = showRoadDetails;
+    lastVisRails = showRails;
+    if (unifiedRoads) {
+      unifiedRoads.setRoadAppearance(activeRoadAppearance);
+      unifiedRoads.highwayMesh.visible = !useMacroRoads;
+      unifiedRoads.localMesh.visible = !useMacroRoads;
+      unifiedRoads.junctionMesh.visible = !useMacroRoads;
+      unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
+      unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
+      unifiedRoads.railMesh.visible = unifiedRoads.railMesh.visible && !useMacroRoads && showRails;
+      unifiedRoads.accentMesh.visible = unifiedRoads.accentMesh.visible && !useMacroRoads && showRoadDetails;
+    }
+    if (macroRoads) {
+      macroRoads.setRoadAppearance(activeRoadAppearance);
+      macroRoads.highwayMesh.visible = useMacroRoads;
+      macroRoads.localMesh.visible = useMacroRoads;
+      macroRoads.junctionMesh.visible = useMacroRoads;
+      macroRoads.railMesh.visible = false;
+      macroRoads.accentMesh.visible = false;
+    }
+  }
+
+  function setRoadAppearance(
+    appearance: RoadAppearanceId,
+    styleId?: ArchitecturalStyleId,
+    levelOverride?: number | null,
+  ) {
+    activeRoadPref = appearance;
+    if (styleId !== undefined) activeStyleId = styleId;
+    const effLevelOverride = levelOverride !== undefined ? levelOverride : levelPreviewOverride;
+    const resolved = resolveConcreteRoadAppearance(activeRoadPref, activeStyleId, cachedFrame, effLevelOverride);
+    activeRoadAppearance = resolved;
+    matsExt.setRoadAppearance?.(resolved);
+    applyRoadAppearanceAndLodVisibility();
+  }
+
+  function setLevelPreviewOverride(level: number | null) {
+    const next = level === null ? null : Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(level)));
+    if (levelPreviewOverride === next) return;
+    levelPreviewOverride = next;
+    // Refresh era/level-aware `"auto"` road surfacing & 3D rails immediately when Level Preview changes!
+    if (activeRoadPref === "auto") {
+      const nextRoad = resolveConcreteRoadAppearance("auto", activeStyleId, cachedFrame, levelPreviewOverride);
+      if (nextRoad !== activeRoadAppearance) {
+        activeRoadAppearance = nextRoad;
+        matsExt.setRoadAppearance?.(nextRoad);
+        applyRoadAppearanceAndLodVisibility();
+      }
+    }
+    if (cachedFrame && activeCarts.length > 0) {
+      for (let i = 0; i < activeCarts.length; i++) {
+        const c = activeCarts[i]!;
+        const resolved = resolveCartLevel(
+          c.trip,
+          cachedFrame,
+          levelPreviewOverride,
+          machineEraVisual.active,
+          machineEraVisual.scoreMultiplier ?? 1,
+        );
+        c.cartLevel = resolved;
+        const speedMult = CART_LEVEL_MILESTONES[resolved - 1]?.speedMult ?? 1.0;
+        c.worldSpeed = c.baseWorldSpeed * speedMult;
+        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track!
+        if (leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
+          const railPath = findSeatRoadPath(cachedGraph, c.trip.fromSeat, c.trip.toSeat, RAIL_LANE_CENTER);
+          if (railPath.length >= 2) {
+            c.path = railPath;
+            c.pathLen = polylineLength(railPath);
+            c.laneOffset = RAIL_LANE_CENTER;
+            const s = samplePolyline(railPath, Math.max(0, Math.min(1, c.t)));
+            c.worldX = s.x;
+            c.worldZ = s.z;
+            c.yaw = s.yaw;
+          }
+        }
+      }
+      syncCartMeshes();
+      syncContactShadows();
+    }
+  }
+
   function buildRoadNetwork(graph: CityRoadGraph, frame: ResearchDayFrame) {
     const { segments, maskKey } = selectEraActiveRoadSegments(graph, frame);
     if (unifiedRoads && maskKey === lastRoadMaskKey) return;
@@ -1028,6 +1342,8 @@ export function createCityMotion(
         unifiedRoads.laneMesh,
         unifiedRoads.junctionMesh,
         unifiedRoads.curbMesh,
+        unifiedRoads.railMesh,
+        unifiedRoads.accentMesh,
       );
       unifiedRoads.dispose();
       unifiedRoads = null;
@@ -1044,6 +1360,7 @@ export function createCityMotion(
       roadJunctionMat: mats.roadJunctionMat,
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
+      roadRailMat: matsExt.roadRailMat,
     });
     // Round 28/29 Region/Macro connected arterial + bridge + riverfront boulevard mesh (ZERO bridges terminating in bare grass, ZERO open-field dead-end stubs!)
     const macroSegments = selectMacroRegionRoadSegments(segments, graph);
@@ -1053,6 +1370,7 @@ export function createCityMotion(
       roadJunctionMat: mats.roadJunctionMat,
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
+      roadRailMat: matsExt.roadRailMat,
     });
 
     roadGroup.add(
@@ -1061,22 +1379,13 @@ export function createCityMotion(
       unifiedRoads.laneMesh,
       unifiedRoads.junctionMesh,
       unifiedRoads.curbMesh,
+      unifiedRoads.railMesh,
+      unifiedRoads.accentMesh,
       macroRoads.highwayMesh,
       macroRoads.localMesh,
       macroRoads.junctionMesh,
     );
-    const useMacroRoads = currentAltitude >= 340;
-    const showRoadDetails = currentAltitude < 165;
-    lastVisMacroRoads = useMacroRoads;
-    lastVisRoadDetails = showRoadDetails;
-    unifiedRoads.highwayMesh.visible = !useMacroRoads;
-    unifiedRoads.localMesh.visible = !useMacroRoads;
-    unifiedRoads.junctionMesh.visible = !useMacroRoads;
-    unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
-    unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
-    macroRoads.highwayMesh.visible = useMacroRoads;
-    macroRoads.localMesh.visible = useMacroRoads;
-    macroRoads.junctionMesh.visible = useMacroRoads;
+    applyRoadAppearanceAndLodVisibility();
 
     // Cache main arterial highway + riverfront boulevard + bridge segments for Act II Luminous Trade-Flow Conduits
     conduitSegs.length = 0;
@@ -1390,8 +1699,17 @@ export function createCityMotion(
     };
 
     const makeCart = (trip: CartTrip, idx: number, initialT: number, spawnDelay: number): ActiveCart | null => {
-      // Dedicated outer right-hand lane (`0.78..0.88`, clamped inside every street tier in grid.ts -> ZERO curb overhang!)
-      const lane = 0.78 + (idx % 2) * 0.10;
+      const cartLevel = resolveCartLevel(
+        trip,
+        frame,
+        levelPreviewOverride,
+        machineEraVisual.active,
+        machineEraVisual.scoreMultiplier ?? 1,
+      );
+      const isRailLevel = leveledCartSet.get(cartLevel).isRail;
+      // L9/L10 rail-coaches & steam-trams lock dead-center onto the `+0.85u` 3D brass tramway track;
+      // L1–L8 wheeled carts roll smoothly in the right-hand carriageway lane (`0.78..0.88`, ZERO curb overhang!).
+      const lane = isRailLevel ? RAIL_LANE_CENTER : 0.78 + (idx % 2) * 0.10;
       const path = findSeatRoadPath(graph, trip.fromSeat, trip.toSeat, lane);
       if (path.length < 2) return null;
       const pathLen = polylineLength(path);
@@ -1415,19 +1733,25 @@ export function createCityMotion(
         }
       }
       const sample = samplePolyline(path, useT);
+      const baseWorldSpeed = 9.4 + (idx % 5) * 0.95;
+      const speedMult = CART_LEVEL_MILESTONES[cartLevel - 1]?.speedMult ?? 1.0;
       return {
         runtimeId: nextRuntimeId++,
         daySpawned: frame.day,
         trip,
         cargoKind: cargoKindForGood(trip.good),
+        cartLevel,
         path,
         pathLen,
-        worldSpeed: 9.8 + (idx % 5) * 1.15,
+        baseWorldSpeed,
+        worldSpeed: baseWorldSpeed * speedMult,
         t: useT,
         spawnDelay: delay,
         waitSec: 0,
         escapeTimer: 0,
+        laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
+        cargoColorHex: sumerianCargoHexFor(trip.good, 0xc99642),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
@@ -2823,6 +3147,12 @@ export function createCityMotion(
     syncWalkerMeshes();
   }
 
+  /** Gentle far-zoom scale lift so carts stay legible in District/Wide views while locking millimeter-exact to rails at Street zoom! */
+  function cartZoomScaleLift(): number {
+    const altT = Math.max(0, Math.min(1, (currentAltitude - 75) / 140));
+    return 1.0 + altT * 0.28;
+  }
+
   /** Sync the single instanced soft contact-shadow pool beneath ALL visible carts, riders & walkers (ZERO ghost baked shadows!). */
   function syncContactShadows() {
     if (analysisHideTraffic || currentAltitude >= 275) {
@@ -2830,13 +3160,15 @@ export function createCityMotion(
       return;
     }
     contactShadowMesh.visible = true;
+    const zoomLift = cartZoomScaleLift();
     let idx = 0;
     for (let i = 0; i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
+      const asset = leveledCartSet.get(c.cartLevel);
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(1.55, 1, 2.95);
+      _scale.set(asset.shadowScale[0] * zoomLift, 1, asset.shadowScale[1] * zoomLift);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
@@ -2863,62 +3195,120 @@ export function createCityMotion(
     contactShadowMesh.instanceMatrix.needsUpdate = true;
   }
 
-  const _poolCounts = new Map<CartCargoKind, number>();
-  const _cartPoolColorInited = new Set<CartCargoKind>();
+  const _levelCounts = new Int32Array(MAX_CART_LEVEL);
+  const _levelPoolWhiteInited = new Uint8Array(MAX_CART_LEVEL);
 
   function syncCartMeshes() {
     let foundSelected = false;
-    const closeBob = currentAltitude < 90;
+    const closeBob = currentAltitude < 105;
 
-    // Zero-alloc count reset across all 7 commodity pools
-    for (const kind of ALL_CART_KINDS) _poolCounts.set(kind, 0);
+    // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
+    _levelCounts.fill(0);
     const showLanterns =
       machineEraVisual.active &&
       conduitView === "city" &&
       !analysisHideTraffic &&
       currentAltitude < 175;
+    const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
+    const zoomLift = cartZoomScaleLift();
     let lanternIdx = 0;
+    let puffIdx = 0;
 
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const pool = cartPools.get(c.cargoKind)!;
-      const idx = _poolCounts.get(c.cargoKind)!;
+      const lvlIdx = Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1));
+      const pool = leveledCartPools[lvlIdx]!;
+      const asset = leveledCartSet.levels[lvlIdx]!;
+      const idx = _levelCounts[lvlIdx]!;
       if (idx >= MAX_CARTS) continue;
 
       const baseY = roadElevationAt(c.worldX, c.worldZ);
-      const bobY = closeBob ? Math.abs(Math.sin(simClock * 9.5 + c.runtimeId * 1.7)) * 0.045 : 0;
-      const y = baseY + bobY;
+      let bobY = 0;
+      let pitchRad = 0;
+      let rollRad = 0;
+      if (closeBob) {
+        if (asset.isRail) {
+          // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence)
+          const rp = simClock * 5.2 + c.runtimeId * 1.3;
+          bobY = Math.abs(Math.sin(rp)) * 0.008;
+          pitchRad = Math.sin(rp) * 0.005;
+        } else if (asset.isSteam) {
+          // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration
+          const sp = simClock * 13.5 + c.runtimeId * 1.9;
+          bobY = Math.abs(Math.sin(sp)) * 0.026;
+          pitchRad = Math.sin(sp) * 0.015;
+          rollRad = Math.sin(sp * 2.0) * 0.008;
+        } else {
+          // Tactile timber/draft cart suspension bounce on stone cobbles
+          const cp = simClock * 9.5 + c.runtimeId * 1.7;
+          bobY = Math.abs(Math.sin(cp)) * 0.042;
+          pitchRad = Math.sin(cp) * 0.020;
+        }
+      }
+      const railSeatLift = asset.isRail && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
+      const y = baseY + railSeatLift + bobY;
       c.worldY = y;
 
       const isSel = selectedCartId === c.trip.id;
-      // P0-6: `0.94×` scale keeps heavy freight wagons (`1.41u` wide) strictly INSIDE `3.4u` local streets with zero curb overhang!
-      const sc = isSel ? 1.28 : 0.94;
+      // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
+      const sc = (isSel ? 1.24 : 0.94) * zoomLift;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (closeBob) {
-        _cartBobQuat.setFromAxisAngle(_cartXAxis, Math.sin(simClock * 9.5 + c.runtimeId * 1.7) * 0.02);
+        _cartBobQuat.setFromAxisAngle(_cartXAxis, pitchRad);
         _quat.multiply(_cartBobQuat);
+        if (rollRad !== 0) {
+          _cartRollQuat.setFromAxisAngle(_cartZAxis, rollRad);
+          _quat.multiply(_cartRollQuat);
+        }
       }
       _scale.set(sc, sc, sc);
       _mat4.compose(_pos, _quat, _scale);
 
       pool.body.setMatrixAt(idx, _mat4);
-      if (!pool.isDedicatedCommodity) {
-        pool.body.setColorAt(idx, _white);
-        if (pool.roof) {
-          pool.roof.setMatrixAt(idx, _mat4);
-          _col.setHex(c.goodColorHex);
-          pool.roof.setColorAt(idx, _col);
-        }
-      } else if (pool.roof) {
-        pool.roof.setMatrixAt(idx, _mat4);
+      pool.metal.setMatrixAt(idx, _mat4);
+      pool.cargo.setMatrixAt(idx, _mat4);
+      _col.setHex(c.cargoColorHex);
+      pool.cargo.setColorAt(idx, _col);
+      if (pool.emissive) {
+        pool.emissive.setMatrixAt(idx, _mat4);
       }
-      _poolCounts.set(c.cargoKind, idx + 1);
+      _levelCounts[lvlIdx] = idx + 1;
+
+      // Billowing warm sunlit ivory steam plumes trailing behind L6–L10 exhaust stacks (`~1.5×` enhanced presence)!
+      if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
+        const sinY = Math.sin(c.yaw);
+        const cosY = Math.cos(c.yaw);
+        const puffsPerVent = asset.steamVents.length > 1 ? 3 : 4;
+        for (let v = 0; v < asset.steamVents.length; v++) {
+          const [vx, vy, vz] = asset.steamVents[v]!;
+          const worldVentX = c.worldX + (vx * cosY + vz * sinY) * sc;
+          const worldVentY = y + vy * sc;
+          const worldVentZ = c.worldZ + (-vx * sinY + vz * cosY) * sc;
+          for (let p = 0; p < puffsPerVent && puffIdx < MAX_STEAM_PUFFS; p++) {
+            const age = (((simClock * 0.64 + c.runtimeId * 0.23 + v * 0.37 + p / puffsPerVent) % 1) + 1) % 1;
+            const rise = (0.12 + age * 2.05) * sc;
+            const driftAft = age * 1.50 * sc;
+            const sway = Math.sin(simClock * 2.4 + c.runtimeId + p * 2.1) * 0.16 * age * sc;
+            const puffSc = Math.sin(age * Math.PI) * (0.58 + age * 1.22) * sc;
+            if (puffSc < 0.04) continue;
+            _pos.set(
+              worldVentX - sinY * driftAft + cosY * sway,
+              worldVentY + rise,
+              worldVentZ - cosY * driftAft - sinY * sway,
+            );
+            _quat.setFromAxisAngle(_up, age * 2.6 + c.runtimeId);
+            _scale.set(puffSc * 1.18, puffSc * 0.88, puffSc * 1.18);
+            _mat4.compose(_pos, _quat, _scale);
+            steamPuffMesh.setMatrixAt(puffIdx++, _mat4);
+          }
+        }
+      }
 
       if (showLanterns && lanternIdx < MAX_CARTS) {
         const lPulse = 0.88 + 0.16 * Math.sin(simClock * 6.0 + c.runtimeId * 1.3);
-        _pos.set(c.worldX, y + 1.52, c.worldZ);
+        _pos.set(c.worldX, y + asset.bounds.height * sc * 0.82 + 0.35, c.worldZ);
         _quat.identity();
         _scale.set(lPulse, lPulse, lPulse);
         _mat4.compose(_pos, _quat, _scale);
@@ -2932,34 +3322,40 @@ export function createCityMotion(
       }
     }
 
+    steamPuffMesh.visible = showSteam && puffIdx > 0;
+    steamPuffMesh.count = puffIdx;
+    if (puffIdx > 0) steamPuffMesh.instanceMatrix.needsUpdate = true;
+
     convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
     convoyLanternMesh.count = lanternIdx;
     if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
     if (!foundSelected) cartRingMesh.visible = false;
 
-    for (const kind of ALL_CART_KINDS) {
-      const pool = cartPools.get(kind)!;
-      const cnt = _poolCounts.get(kind)!;
+    for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
+      const pool = leveledCartPools[lvlIdx]!;
+      const cnt = _levelCounts[lvlIdx]!;
       pool.body.count = cnt;
       pool.body.instanceMatrix.needsUpdate = true;
-      if (pool.isDedicatedCommodity) {
-        if (!_cartPoolColorInited.has(kind)) {
-          for (let j = 0; j < MAX_CARTS; j++) {
-            pool.body.setColorAt(j, _white);
-            if (pool.roof) pool.roof.setColorAt(j, _white);
-          }
-          if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-          if (pool.roof?.instanceColor) pool.roof.instanceColor.needsUpdate = true;
-          _cartPoolColorInited.add(kind);
-        }
-      } else {
-        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-        if (pool.roof?.instanceColor) pool.roof.instanceColor.needsUpdate = true;
+      pool.metal.count = cnt;
+      pool.metal.instanceMatrix.needsUpdate = true;
+      pool.cargo.count = cnt;
+      pool.cargo.instanceMatrix.needsUpdate = true;
+      if (pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
+      if (pool.emissive) {
+        pool.emissive.count = cnt;
+        pool.emissive.instanceMatrix.needsUpdate = true;
       }
-      if (pool.roof) {
-        pool.roof.count = cnt;
-        pool.roof.instanceMatrix.needsUpdate = true;
+      if (cnt > 0 && !_levelPoolWhiteInited[lvlIdx]) {
+        for (let j = 0; j < MAX_CARTS; j++) {
+          pool.body.setColorAt(j, _white);
+          pool.metal.setColorAt(j, _white);
+          if (pool.emissive) pool.emissive.setColorAt(j, _white);
+        }
+        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+        if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
+        if (pool.emissive?.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
+        _levelPoolWhiteInited[lvlIdx] = 1;
       }
     }
   }
@@ -4339,7 +4735,19 @@ export function createCityMotion(
       lastRoadMaskKey = "";
       lastWalkerMaskKey = "";
     }
+    if (state.levelPreviewOverride !== undefined) {
+      levelPreviewOverride =
+        state.levelPreviewOverride === null
+          ? null
+          : Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(state.levelPreviewOverride)));
+    }
+    activeRoadPref = state.roadAppearance ?? "auto";
+    activeStyleId = state.architecturalStyle ?? frame.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+    const nextRoadAppearance = resolveConcreteRoadAppearance(activeRoadPref, activeStyleId, frame, levelPreviewOverride);
+    activeRoadAppearance = nextRoadAppearance;
+    matsExt.setRoadAppearance?.(nextRoadAppearance);
     buildRoadNetwork(graph, frame);
+    applyRoadAppearanceAndLodVisibility();
     syncCartsForFrame(graph, frame);
     syncWalkersForFrame(graph, frame, buildingAnchors);
     updateOverlay(state);
@@ -4368,9 +4776,15 @@ export function createCityMotion(
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
     lastVisWalkers = showWalkers;
-    for (const pool of cartPools.values()) {
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const pool = leveledCartPools[i]!;
       pool.body.visible = showVehicles;
-      if (pool.roof) pool.roof.visible = showVehicles;
+      pool.metal.visible = showVehicles;
+      pool.cargo.visible = showVehicles;
+      if (pool.emissive) pool.emissive.visible = showVehicles;
+    }
+    if (!showVehicles) {
+      steamPuffMesh.visible = false;
     }
     if (giftRiderPool) {
       giftRiderPool.body.visible = showVehicles;
@@ -4386,7 +4800,7 @@ export function createCityMotion(
     if (!showVehicles) {
       cartRingMesh.visible = false;
       convoyLanternMesh.visible = false;
-    } else if (machineEraVisual.active && conduitView === "city") {
+    } else if (conduitView === "city") {
       syncCartMeshes();
     }
   }
@@ -4404,30 +4818,22 @@ export function createCityMotion(
 
   function setLodAltitude(altitude: number) {
     const walkerCullAlt = 112;
+    const prevAlt = currentAltitude;
     const prevShowWalkers = currentAltitude < walkerCullAlt;
     currentAltitude = altitude;
     // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
-    // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, and switching to connected `macroRoads` at `>= 340u`!
+    // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, keeping gleaming brass rails visible to `235u`, and switching to connected `macroRoads` at `>= 340u`!
     const useMacroRoads = altitude >= 340;
     const showRoadDetails = altitude < 165;
+    const showRails = altitude < 235;
     const showWalkers = !analysisHideTraffic && altitude < walkerCullAlt;
-    if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails) {
-      lastVisMacroRoads = useMacroRoads;
-      lastVisRoadDetails = showRoadDetails;
-      if (unifiedRoads) {
-        unifiedRoads.highwayMesh.visible = !useMacroRoads;
-        unifiedRoads.localMesh.visible = !useMacroRoads;
-        unifiedRoads.junctionMesh.visible = !useMacroRoads;
-        unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
-        unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
-      }
-      if (macroRoads) {
-        macroRoads.highwayMesh.visible = useMacroRoads;
-        macroRoads.localMesh.visible = useMacroRoads;
-        macroRoads.junctionMesh.visible = useMacroRoads;
-      }
+    if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails || showRails !== lastVisRails) {
+      applyRoadAppearanceAndLodVisibility();
     }
     applyDynamicVisibility();
+    if ((altitude > 75 || prevAlt > 75) && Math.abs(altitude - prevAlt) > 2) {
+      syncContactShadows();
+    }
     if (showWalkers && !prevShowWalkers) {
       syncWalkerMeshes();
     }
@@ -4552,6 +4958,7 @@ export function createCityMotion(
         runtimeId: c.runtimeId,
         daySpawned: c.daySpawned,
         good: c.trip.good,
+        cartLevel: c.cartLevel,
         t: Math.round(c.t * 1000) / 1000,
         fromSeat: c.trip.fromSeat,
         toSeat: c.trip.toSeat,
@@ -4586,17 +4993,26 @@ export function createCityMotion(
 
   function getInstanceCount(): number {
     let dynamicUnits = 0;
-    for (const p of cartPools.values()) {
-      if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const p = leveledCartPools[i]!;
+      if (p.body.visible) {
+        dynamicUnits += p.body.count + p.metal.count + p.cargo.count + (p.emissive ? p.emissive.count : 0);
+      }
     }
+    if (steamPuffMesh.visible) dynamicUnits += steamPuffMesh.count;
     if (giftRiderPool && giftRiderPool.body.visible) {
       dynamicUnits += giftRiderPool.body.count + (giftRiderPool.roof ? giftRiderPool.roof.count : 0);
     }
     for (const p of walkerPools.values()) {
       if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
     }
+    const roadMeshCount = unifiedRoads
+      ? (unifiedRoads.curbMesh.visible ? 5 : 3) +
+        (unifiedRoads.railMesh.visible ? 1 : 0) +
+        (unifiedRoads.accentMesh.visible ? 1 : 0)
+      : 0;
     return (
-      (unifiedRoads ? (unifiedRoads.curbMesh.visible ? 5 : 3) : 0) +
+      roadMeshCount +
       dynamicUnits +
       (contactShadowMesh.visible ? contactShadowMesh.count : 0) +
       (segMesh.visible ? segMesh.count : 0) +
@@ -4619,8 +5035,12 @@ export function createCityMotion(
       macroRoads.dispose();
       macroRoads = null;
     }
-    fallbackChassisGeo?.dispose();
-    fallbackCargoGeo?.dispose();
+    leveledCartSet.dispose();
+    cartMetalMat.dispose();
+    cartCargoMat.dispose();
+    cartEmissiveMat.dispose();
+    steamPuffGeo.dispose();
+    steamPuffMat.dispose();
     contactShadowGeo.dispose();
     contactShadowMat.dispose();
     segGeo.dispose();
@@ -4657,6 +5077,8 @@ export function createCityMotion(
     setHoveredHex,
     setLodAltitude,
     setMachineEraVisual,
+    setRoadAppearance,
+    setLevelPreviewOverride,
     animate,
     pickCart,
     getActiveCartCount,

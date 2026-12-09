@@ -99,26 +99,26 @@ export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePal
     terrainWarmth: 0.0,
     terrainNight: 0.0,
   },
-  // Cities: Skylines signature warm late-afternoon golden hour (social-media default).
+  // Warm Mesopotamian Golden Hour steampunk mood (low sculpting sun, sunlit amber sky & soft valley haze).
   golden_hour: {
-    sunColor: 0xffdfa8,
-    sunIntensity: 3.05,
-    sunOffset: [228, 122, 148],
-    fillColor: 0x8ab4e8,
-    fillIntensity: 0.36,
-    hemiSky: 0x8ec5ff,
-    hemiGround: 0x7c5a3c,
-    hemiIntensity: 0.64,
-    zenith: 0x4a86c8,
-    horizon: 0xffcf9e,
-    sunHalo: 0xffd38f,
-    skyGround: 0xd9b893,
-    fogColor: 0xf0cfa6,
-    fogDensity: 0.00028,
-    exposure: 1.05,
-    bloom: 0.0,
-    cloudShadow: 0.3,
-    terrainWarmth: 0.42,
+    sunColor: 0xffd796,
+    sunIntensity: 3.15,
+    sunOffset: [238, 108, 142],
+    fillColor: 0x8eb8ec,
+    fillIntensity: 0.40,
+    hemiSky: 0x9ac6fa,
+    hemiGround: 0x875f3d,
+    hemiIntensity: 0.68,
+    zenith: 0x3f7ac0,
+    horizon: 0xffc68c,
+    sunHalo: 0xffce84,
+    skyGround: 0xdab48c,
+    fogColor: 0xf2cca0,
+    fogDensity: 0.00031,
+    exposure: 1.06,
+    bloom: 0.02,
+    cloudShadow: 0.28,
+    terrainWarmth: 0.50,
     terrainNight: 0.0,
   },
   // Dramatic Cyber-Sumer twilight: lapis sky, calmer muted sunset horizon (~25% cooler distant hill bounce so the warm city skyline leads!) & glowing golden window lanterns.
@@ -473,6 +473,8 @@ export interface LivingCity {
     visual: MachineEraVisualState,
     extraStacks?: ReadonlyArray<{ x: number; y: number; z: number }>,
   ): void;
+  /** Gentle rising warm steam wisps anchored directly to L4+ kiln/bakery flues & L7+ Sumer-Steampunk mid-rise rooftops. */
+  setSteampunkSteamAnchors(anchors: ReadonlyArray<{ x: number; y: number; z: number }>): void;
   /** Advance GPU animation clock (call ONLY while playing -> unified Play/Pause freeze). */
   animate(elapsedSec: number): void;
   getStats(): LivingCityStats;
@@ -1006,6 +1008,7 @@ export function createLivingCity(): LivingCity {
   let smokeOpacityMult = 1.0;
   let cachedAnchors: ReadonlyArray<EconomicBuildingAnchor> = [];
   let cachedExtraStacks: ReadonlyArray<{ x: number; y: number; z: number }> = [];
+  let cachedSteampunkAnchors: ReadonlyArray<{ x: number; y: number; z: number }> = [];
   let machineEraVisual: MachineEraVisualState = { active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 };
   // Reused smoke selection scratch (grown only on rebuild -> zero per-frame allocations).
   let smokeScoreIdx: number[] = [];
@@ -1052,6 +1055,8 @@ export function createLivingCity(): LivingCity {
       if (a.kind === "castle") w = 0.55;
       else if (a.kind === "role" && a.role) {
         w = SMOKE_ROLE_WEIGHT[a.role] ?? 0;
+        // L7+ Sumer-Steampunk mid-rise guild halls & civic roofs vent gentle warm boiler steam!
+        if (w <= 0 && (a.level ?? 1) >= 7) w = 0.44;
         // Workshops only smoke while actively working; houses always keep a hearth going.
         if (w > 0 && a.role !== "house" && a.role !== "great house" && a.working <= 0) w *= 0.25;
       }
@@ -1112,6 +1117,39 @@ export function createLivingCity(): LivingCity {
       }
     }
 
+    // 1b. 1.5× warm rising steampunk steam wisps from L4+ kilns, bakeries & L7+ Sumer-Steampunk mid-rise rooftops (clearly visible at District zoom!)
+    if (cachedSteampunkAnchors.length > 0 && usedEmitters < MAX_SMOKE_EMITTERS) {
+      const steamCap = Math.min(
+        MAX_SMOKE_EMITTERS,
+        usedEmitters + Math.min(28, Math.max(14, Math.ceil(smokeEmitterBudget * 0.78))),
+      );
+      for (let si = 0; si < cachedSteampunkAnchors.length && usedEmitters < steamCap; si++) {
+        const st = cachedSteampunkAnchors[si]!;
+        const dx = st.x - focusX;
+        const dz = st.z - focusZ;
+        if (dx * dx + dz * dz > r2) continue;
+        if (!isWellSpaced(st.x, st.z)) continue;
+        pickedX.push(st.x);
+        pickedZ.push(st.z);
+        usedEmitters++;
+        const life = 11.5 + hash01(si * 4.31 + 1.3) * 10.0;
+        const emitterSeed = hash01(si * 1.61803 + 11.9);
+        const puffCount = 4 + Math.min(3, Math.floor(hash01(si * 7.19 + 0.7) * 4));
+        // 1.5× scale boost so steampunk rooftop boiler wisps read warmly and clearly from District aerial views!
+        const baseSize = 0.78 + hash01(si * 6.37 + 2.1) * 0.66;
+        for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
+          const phaseJitter = (hash01(si * 19.1 + j * 13.7) - 0.5) * (0.42 / puffCount);
+          arr[p * 3] = st.x;
+          arr[p * 3 + 1] = st.y;
+          arr[p * 3 + 2] = st.z;
+          prm[p * 4] = hash01(si * 15.7 + j * 5.3);
+          prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
+          prm[p * 4 + 2] = baseSize * (0.82 + hash01(si * 5.9 + j * 3.1) * 0.48);
+          prm[p * 4 + 3] = life * (0.88 + hash01(si * 3.9 + j * 4.7) * 0.24);
+        }
+      }
+    }
+
     // 2. Fill remaining smoke emitter budget from real D100 kilns, bakeries, wineries, joineries & houses near focus (well spaced!)
     const targetEmitters = Math.min(MAX_SMOKE_EMITTERS, smokeEmitterBudget);
     const sortLimit = Math.min(cand, targetEmitters * 4);
@@ -1143,7 +1181,13 @@ export function createLivingCity(): LivingCity {
       pickedX.push(cx);
       pickedZ.push(cz);
       usedEmitters++;
-      const cy = isCastle ? 12.5 : isHouse ? 2.7 + lvl * 0.75 : 3.1 + lvl * 0.95;
+      const cy = isCastle
+        ? (lvl >= 6 ? 12.5 + lvl * 1.65 : 12.5)
+        : lvl >= 4
+          ? 2.2 + lvl * 2.05
+          : isHouse
+            ? 2.7 + lvl * 0.75
+            : 3.1 + lvl * 0.95;
       const strength = isCastle ? 1.05 : a.role === "kiln" ? 1.15 : isHouse ? 0.65 : 0.88;
       // Slow lazy 14..28s hearth wisp lifecycle + varied puff count (3..7) + organic irregular timing!
       const life = (isHouse ? 16.0 : 14.0) + hash01(ai * 2.31 + 0.4) * 12.0;
@@ -1515,6 +1559,14 @@ export function createLivingCity(): LivingCity {
     applyAtmosphereLook();
   }
 
+  function setSteampunkSteamAnchors(anchors: ReadonlyArray<{ x: number; y: number; z: number }>) {
+    cachedSteampunkAnchors = anchors;
+    if (cachedAnchors.length > 0 || cachedSteampunkAnchors.length > 0) {
+      selectSmokeEmitters();
+    }
+    syncVisibility();
+  }
+
   function animate(elapsedSec: number) {
     timeUniform.value = elapsedSec;
   }
@@ -1556,6 +1608,7 @@ export function createLivingCity(): LivingCity {
     setAtmosphere,
     setDrawDistanceMultiplier,
     setMachineEraVisual,
+    setSteampunkSteamAnchors,
     animate,
     getStats,
     dispose,

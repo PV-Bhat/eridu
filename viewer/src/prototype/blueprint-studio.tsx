@@ -42,17 +42,19 @@ import {
   normalizeModularStack,
   validateModularStack,
 } from "./assets/modular-buildings";
-import type {
-  BlueprintAppendageKind,
-  BlueprintFacadeStyle,
-  BlueprintPlanShape,
-  BlueprintRecord,
-  BlueprintSection,
-  BlueprintSpec,
-  BlueprintWindowPattern,
-  CyberSumerMaterialId,
-  ModularStackSpec,
-  ResearchDayFrame,
+import {
+  ARCHITECTURAL_STYLE_BY_ID,
+  type ArchitecturalStyleId,
+  type BlueprintAppendageKind,
+  type BlueprintFacadeStyle,
+  type BlueprintPlanShape,
+  type BlueprintRecord,
+  type BlueprintSection,
+  type BlueprintSpec,
+  type BlueprintWindowPattern,
+  type CyberSumerMaterialId,
+  type ModularStackSpec,
+  type ResearchDayFrame,
 } from "./types";
 import "./blueprint-studio.css";
 
@@ -211,7 +213,7 @@ function makeStarterModularRecord(spec: BlueprintSpec, idx: number): BlueprintRe
     totalHeightMeters: totalHeight,
     scoreHeightCapMeters: maxHeightForCityScore(STARTER_MODULAR_PRESETS[idx]?.targetScore ?? 500_000),
     blueprintHash: hash,
-    structuralNotes: ["Starter Modular Cyber-Sumer combination — click Remix to customize any floor, roof, wing, or palette."],
+    structuralNotes: ["Starter Modular Sumer-Steampunk combination — click Remix to customize any floor, roof, wing, or palette."],
   };
 }
 
@@ -501,6 +503,7 @@ export interface BlueprintStudioModalProps {
   frame: ResearchDayFrame;
   initialBlueprintId?: string | null;
   initialTab?: "catalog" | "sandbox";
+  activeStyle?: ArchitecturalStyleId;
   theme?: "dark" | "light";
   onJumpSeat?: (seat: string) => void;
   onClose: () => void;
@@ -510,6 +513,7 @@ export function BlueprintStudioModal({
   frame,
   initialBlueprintId = null,
   initialTab = "catalog",
+  activeStyle,
   theme,
   onJumpSeat,
   onClose,
@@ -882,10 +886,17 @@ export function BlueprintStudioModal({
                     <b>{frame.blueprints!.length}</b> {frame.blueprints!.length === 1 ? "modular combination" : "modular combinations"} ·{" "}
                     <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} standing on Day {frame.day} · Current city cap{" "}
                     <b>{fmtHeight(maxHeightForCityScore(frame.score))}</b>
+                    {activeStyle && ARCHITECTURAL_STYLE_BY_ID[activeStyle] ? (
+                      <> · City Style: <b>{ARCHITECTURAL_STYLE_BY_ID[activeStyle].shortName}</b></>
+                    ) : null}
                   </>
                 ) : (
                   <>
-                    Starter Modular Blueprints · Stack <b>32 Cyber-Sumer modules</b> across <b>8 palettes</b> · Peers adopt styles for <b>-15% resources</b>
+                    Starter Modular Blueprints · Stack <b>32 Sumer-Steampunk modules</b> across <b>8 palettes</b>
+                    {activeStyle && ARCHITECTURAL_STYLE_BY_ID[activeStyle] ? (
+                      <> · Active City Style: <b>{ARCHITECTURAL_STYLE_BY_ID[activeStyle].name}</b></>
+                    ) : null}
+                    {" "}· Peers adopt styles for <b>-15% resources</b>
                   </>
                 )}
               </p>
@@ -953,7 +964,7 @@ export function BlueprintStudioModal({
 
                 {!isLiveCityBlueprints && (
                   <div class="oe-cat-notice">
-                    <b>Starter Modular Blueprints.</b> No landmarks certified by Day {frame.day} yet — preview curated Cyber-Sumer stacks or scrub ahead to watch agents originate and adopt styles!
+                    <b>Starter Modular Blueprints.</b> No landmarks certified by Day {frame.day} yet — preview curated Sumer-Steampunk stacks or scrub ahead to watch agents originate and adopt styles!
                   </div>
                 )}
 
@@ -1387,9 +1398,9 @@ export function BlueprintStudioModal({
                       </div>
                     </div>
 
-                    {/* 1. Style Palette (8 Cohesive Cyber-Sumer Palettes) */}
+                    {/* 1. Style Palette (8 Cohesive Sumer-Steampunk Palettes) */}
                     <div>
-                      <div class="oe-sec-label">1. Style Palette (8 Cyber-Sumer Swatches)</div>
+                      <div class="oe-sec-label">1. Style Palette (8 Sumer-Steampunk Swatches)</div>
                       <div class="oe-palette-grid">
                         {MODULAR_PALETTES.map((p) => {
                           const on = modStack.style === p.id;
@@ -1956,7 +1967,7 @@ export function BlueprintStudioModal({
                   <div class="oe-stage-title-pill">
                     <h3>{liveSandboxSpec.name || "Untitled Landmark"}</h3>
                     <small>
-                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Cyber-Sumer Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
+                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Sumer-Steampunk Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
                     </small>
                   </div>
                   <div class="oe-stage-controls">

@@ -2,8 +2,12 @@ import {
   BufferAttribute,
   BufferGeometry,
   Mesh,
+  MeshStandardMaterial,
   type Material,
 } from "three";
+import type { RoadAppearanceId } from "./types";
+
+export type ConcreteRoadAppearanceId = Exclude<RoadAppearanceId, "auto">;
 
 /**
  * Project Eridu — Round 8 Cities: Skylines Arbitrary-Angle Filleted Road, Curb & Dirt-Lane Mesh Builder
@@ -75,6 +79,12 @@ export interface UnifiedRoadGeometries {
   junction: BufferGeometry;
   /** All extruded 3D raised limestone sidewalk curbs (straight edges + filleted corners). */
   curb: BufferGeometry;
+  /** Dual-lane parallel 3D brass steam-tram rails & sleepers along highways & avenues (`ROAD_SURFACE_Y + 0.034`, zero Z-fighting). */
+  rails: BufferGeometry;
+  /** Style-matched 3D roadside avenue brass bollards along highway & avenue sidewalks. */
+  roadsideAccents: BufferGeometry;
+  /** Heavy chamfered basalt-and-bronze roadside parapet stones for `basalt_bastion` highways & avenues. */
+  bastionAccents: BufferGeometry;
   /** Per-segment trimmed start/end distances `[trimU, trimV]` for downstream OBB pruning. */
   segmentTrims: readonly (readonly [number, number])[];
   /** Per-node effective junction radius for downstream OBB corner clearance. */
@@ -87,11 +97,20 @@ export interface UnifiedRoadMeshes {
   laneMesh: Mesh;
   junctionMesh: Mesh;
   curbMesh: Mesh;
+  railMesh: Mesh;
+  accentMesh: Mesh;
   geometries: UnifiedRoadGeometries;
+  setRoadAppearance: (appearance: ConcreteRoadAppearanceId) => void;
+  getRoadAppearance: () => ConcreteRoadAppearanceId;
   dispose: () => void;
 }
 
 export const ROAD_SURFACE_Y = 0.095;
+export const RAIL_TOP_Y = ROAD_SURFACE_Y + 0.034;
+export const RAIL_BOTTOM_Y = ROAD_SURFACE_Y + 0.003;
+export const RAIL_HALF_GAUGE = 0.58;
+/** Dual-lane tramway track centerlines (`±0.85u`) on highways & avenues — matches L9/L10 right-hand rail lane! */
+export const RAIL_LANE_CENTER = 0.85;
 export const LANE_SURFACE_Y = 0.072;
 export const CURB_TOP_Y = 0.21;
 export const CURB_BOTTOM_Y = -0.02;
@@ -208,6 +227,159 @@ function pushCurbStrip(
   }
 }
 
+/** Emit an oriented 3D rectangular prism (top + 4 vertical walls) directly into a `MeshBuf`. */
+function pushOrientedBox(
+  buf: MeshBuf,
+  cx: number,
+  cz: number,
+  ux: number,
+  uz: number,
+  rx: number,
+  rz: number,
+  halfLen: number,
+  halfWidth: number,
+  yBot: number,
+  yTop: number,
+  uvScale = 0.45,
+): void {
+  const fLx = cx + ux * halfLen - rx * halfWidth;
+  const fLz = cz + uz * halfLen - rz * halfWidth;
+  const fRx = cx + ux * halfLen + rx * halfWidth;
+  const fRz = cz + uz * halfLen + rz * halfWidth;
+  const bLx = cx - ux * halfLen - rx * halfWidth;
+  const bLz = cz - uz * halfLen - rz * halfWidth;
+  const bRx = cx - ux * halfLen + rx * halfWidth;
+  const bRz = cz - uz * halfLen + rz * halfWidth;
+
+  const uLen = halfLen * 2 * uvScale;
+  const uWid = halfWidth * 2 * uvScale;
+
+  buf.upQuad(bLx, bLz, 0, 0, bRx, bRz, 0, uWid, fRx, fRz, uLen, uWid, fLx, fLz, uLen, 0, yTop);
+  buf.vertQuad(bLx, bLz, fLx, fLz, yBot, yTop, -rx, -rz, 0, uLen);
+  buf.vertQuad(fRx, fRz, bRx, bRz, yBot, yTop, rx, rz, 0, uLen);
+  buf.vertQuad(fLx, fLz, fRx, fRz, yBot, yTop, ux, uz, 0, uWid);
+  buf.vertQuad(bRx, bRz, bLx, bLz, yBot, yTop, -ux, -uz, 0, uWid);
+}
+
+/**
+ * Emit dual-lane gleaming 3D brass tramway rail bars + recessed bronze sleepers along a straight carriageway span.
+ * Wide highways & avenues (`hw >= 1.95u`) receive TWO parallel tracks centered at `±RAIL_LANE_CENTER` (`±0.85u`)
+ * straddling a crisp `~0.40u` cobalt-lapis central mosaic median so oncoming L9/L10 trams ride dead-center on BOTH tracks!
+ */
+function pushTramwayRailSpan(
+  buf: MeshBuf,
+  ax: number,
+  az: number,
+  ux: number,
+  uz: number,
+  rx: number,
+  rz: number,
+  spanLen: number,
+  hw: number,
+): void {
+  if (spanLen < 1.2) return;
+  const inset = Math.min(0.28, spanLen * 0.12);
+  const railLen = spanLen - inset * 2;
+  if (railLen < 0.6) return;
+  const mid = inset + railLen * 0.5;
+  const cx = ax + ux * mid;
+  const cz = az + uz * mid;
+  const halfLen = railLen * 0.5;
+  const railHalfW = 0.072;
+
+  const trackCenters: readonly number[] = hw >= 1.95 ? [-RAIL_LANE_CENTER, RAIL_LANE_CENTER] : [0];
+  const tieStep = 2.5;
+  const tieTopY = ROAD_SURFACE_Y + 0.015;
+  const tieBotY = ROAD_SURFACE_Y + 0.003;
+  const nTies = Math.floor(railLen / tieStep);
+  const firstTie = inset + (railLen - Math.max(0, nTies - 1) * tieStep) * 0.5;
+
+  for (let t = 0; t < trackCenters.length; t++) {
+    const tc = trackCenters[t]!;
+    // Twin parallel 3D raised brass rail bars (`y = ROAD_SURFACE_Y + 0.003 .. ROAD_SURFACE_Y + 0.034`)
+    for (const side of [-1, 1] as const) {
+      const off = tc + side * RAIL_HALF_GAUGE;
+      pushOrientedBox(
+        buf,
+        cx + rx * off,
+        cz + rz * off,
+        ux,
+        uz,
+        rx,
+        rz,
+        halfLen,
+        railHalfW,
+        RAIL_BOTTOM_Y,
+        RAIL_TOP_Y,
+        0.35,
+      );
+    }
+
+    // Crisp bronze tie-bar sleepers bridging each track's rails every ~2.5u (strictly below rail crown!)
+    for (let i = 0; i < nTies; i++) {
+      const d = firstTie + i * tieStep;
+      pushOrientedBox(
+        buf,
+        ax + ux * d + rx * tc,
+        az + uz * d + rz * tc,
+        ux,
+        uz,
+        rx,
+        rz,
+        0.075,
+        RAIL_HALF_GAUGE - railHalfW - 0.012,
+        tieBotY,
+        tieTopY,
+        0.4,
+      );
+    }
+  }
+}
+
+/** Emit style-matched roadside bollards (`travertine_avenue`/`lapis_tramway`) and bastion parapets (`basalt_bastion`) atop raised curbs. */
+function pushRoadsideAccentsSpan(
+  bollardBuf: MeshBuf,
+  bastionBuf: MeshBuf,
+  ax: number,
+  az: number,
+  ux: number,
+  uz: number,
+  rx: number,
+  rz: number,
+  spanLen: number,
+  hw: number,
+  cw: number,
+): void {
+  const margin = 1.65;
+  if (spanLen <= margin * 2 + 0.5 || cw < 0.25) return;
+  const usable = spanLen - margin * 2;
+  const step = 6.8;
+  const count = Math.max(1, Math.min(18, Math.floor(usable / step) + 1));
+  const spacing = count === 1 ? 0 : usable / (count - 1);
+  const curbOff = hw + cw * 0.54;
+  const baseY = CURB_TOP_Y;
+
+  for (let i = 0; i < count; i++) {
+    const dist = count === 1 ? spanLen * 0.5 : margin + i * spacing;
+    const px = ax + ux * dist;
+    const pz = az + uz * dist;
+
+    for (const side of [-1, 1] as const) {
+      const bx = px + rx * (side * curbOff);
+      const bz = pz + rz * (side * curbOff);
+
+      // 1. Sleek Sumer-Steampunk turned brass/stone avenue bollard (plinth + shaft + finial cap)
+      pushOrientedBox(bollardBuf, bx, bz, ux, uz, rx, rz, 0.11, 0.11, baseY, baseY + 0.11, 0.8);
+      pushOrientedBox(bollardBuf, bx, bz, ux, uz, rx, rz, 0.072, 0.072, baseY + 0.11, baseY + 0.48, 0.8);
+      pushOrientedBox(bollardBuf, bx, bz, ux, uz, rx, rz, 0.105, 0.105, baseY + 0.48, baseY + 0.57, 0.8);
+
+      // 2. Heavy chamfered volcanic-basalt & bronze bastion parapet stone block
+      pushOrientedBox(bastionBuf, bx, bz, ux, uz, rx, rz, 0.54, 0.15, baseY, baseY + 0.34, 0.5);
+      pushOrientedBox(bastionBuf, bx, bz, ux, uz, rx, rz, 0.46, 0.175, baseY + 0.34, baseY + 0.43, 0.5);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- Arbitrary-Angle Junction & Segment Builder
 
 interface IncidentArm {
@@ -236,6 +408,9 @@ export function buildUnifiedRoadGeometries(
   const laneBuf = new MeshBuf();
   const junctionBuf = new MeshBuf();
   const curbBuf = new MeshBuf();
+  const railBuf = new MeshBuf();
+  const bollardBuf = new MeshBuf();
+  const bastionBuf = new MeshBuf();
 
   const segTrimU = new Float32Array(segments.length);
   const segTrimV = new Float32Array(segments.length);
@@ -615,6 +790,14 @@ export function buildUnifiedRoadGeometries(
           [{ x: ax + rx * (hw + cw), z: az + rz * (hw + cw) }, { x: bx + rx * (hw + cw), z: bz + rz * (hw + cw) }],
         );
       }
+
+      // Dual-lane 3D brass tramway rail bars & roadside bollards/parapets on all highways & avenues!
+      if (seg.tier === "highway" || seg.tier === "avenue") {
+        pushTramwayRailSpan(railBuf, ax, az, ux, uz, rx, rz, spanLen, hw);
+        if (cw > 0) {
+          pushRoadsideAccentsSpan(bollardBuf, bastionBuf, ax, az, ux, uz, rx, rz, spanLen, hw, cw);
+        }
+      }
     }
   }
 
@@ -629,6 +812,9 @@ export function buildUnifiedRoadGeometries(
     lane: laneBuf.toGeometry(),
     junction: junctionBuf.toGeometry(),
     curb: curbBuf.toGeometry(),
+    rails: railBuf.toGeometry(),
+    roadsideAccents: bollardBuf.toGeometry(),
+    bastionAccents: bastionBuf.toGeometry(),
     segmentTrims,
     nodeRadii: Array.from(nodeRadii),
   };
@@ -643,9 +829,38 @@ export function buildUnifiedRoadMeshes(
     roadJunctionMat?: Material;
     roadCurbMat?: Material;
     roadDirtMat?: Material;
+    roadRailMat?: Material;
+    roadAccentMat?: Material;
+    roadBastionAccentMat?: Material;
   },
 ): UnifiedRoadMeshes {
   const geometries = buildUnifiedRoadGeometries(nodes, segments);
+
+  const ownedFallbackMats: Material[] = [];
+  let railMat = mats.roadRailMat;
+  if (!railMat) {
+    railMat = new MeshStandardMaterial({
+      color: 0xe6bc58,
+      roughness: 0.24,
+      metalness: 0.76,
+      emissive: 0x3b2608,
+      emissiveIntensity: 0.28,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    ownedFallbackMats.push(railMat);
+  }
+  const bollardMat = mats.roadAccentMat ?? railMat;
+  let bastionMat = mats.roadBastionAccentMat;
+  if (!bastionMat) {
+    bastionMat = new MeshStandardMaterial({
+      color: 0x52565e,
+      roughness: 0.72,
+      metalness: 0.24,
+    });
+    ownedFallbackMats.push(bastionMat);
+  }
 
   const highwayMesh = new Mesh(geometries.highway, mats.roadHighwayMat);
   highwayMesh.name = "UnifiedHighways";
@@ -677,19 +892,67 @@ export function buildUnifiedRoadMeshes(
   curbMesh.castShadow = false;
   curbMesh.frustumCulled = false;
 
+  const railMesh = new Mesh(geometries.rails, railMat);
+  railMesh.name = "UnifiedBrassTramRails";
+  railMesh.receiveShadow = true;
+  railMesh.castShadow = false;
+  railMesh.frustumCulled = false;
+  railMesh.visible = false;
+
+  const accentMesh = new Mesh(geometries.roadsideAccents, bollardMat);
+  accentMesh.name = "UnifiedRoadsideAccents";
+  accentMesh.receiveShadow = true;
+  accentMesh.castShadow = false;
+  accentMesh.frustumCulled = false;
+  accentMesh.visible = true;
+
+  let activeAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
+  const setRoadAppearance = (appearance: ConcreteRoadAppearanceId): void => {
+    activeAppearance = appearance;
+    if (appearance === "lapis_tramway") {
+      railMesh.visible = true;
+      accentMesh.geometry = geometries.roadsideAccents;
+      accentMesh.material = bollardMat;
+      accentMesh.visible = true;
+    } else if (appearance === "basalt_bastion") {
+      railMesh.visible = false;
+      accentMesh.geometry = geometries.bastionAccents;
+      accentMesh.material = bastionMat;
+      accentMesh.visible = true;
+    } else if (appearance === "travertine_avenue") {
+      railMesh.visible = false;
+      accentMesh.geometry = geometries.roadsideAccents;
+      accentMesh.material = bollardMat;
+      accentMesh.visible = true;
+    } else {
+      // "earth_cobble": clean rural village cobbles — hide 3D rails & avenue bollards!
+      railMesh.visible = false;
+      accentMesh.visible = false;
+    }
+  };
+  setRoadAppearance(activeAppearance);
+
   return {
     highwayMesh,
     localMesh,
     laneMesh,
     junctionMesh,
     curbMesh,
+    railMesh,
+    accentMesh,
     geometries,
+    setRoadAppearance,
+    getRoadAppearance: () => activeAppearance,
     dispose: () => {
       geometries.highway.dispose();
       geometries.local.dispose();
       geometries.lane.dispose();
       geometries.junction.dispose();
       geometries.curb.dispose();
+      geometries.rails.dispose();
+      geometries.roadsideAccents.dispose();
+      geometries.bastionAccents.dispose();
+      for (const m of ownedFallbackMats) m.dispose();
     },
   };
 }

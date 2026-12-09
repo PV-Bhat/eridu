@@ -23,32 +23,35 @@
   --cs-font-display: "SF Pro Display", var(--obs-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   --cs-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* --- Mineral palette (harmonized with carved kiln-clay seal) --- */
-  --cs-gold: #e2b466;
-  --cs-gold-bright: #f2cc85;
-  --cs-gold-deep: #ad7e34;
-  --cs-gold-ink: #ecc276;           /* burnished gold ink on kiln basalt (≥ 8:1) */
-  --cs-terracotta: #c85a32;
-  --cs-terracotta-bright: #df6e45;
+  /* --- Mineral & Sumer-Steampunk palette (sun-baked stone, riveted brass, kiln-clay, glazed lapis & verdigris) --- */
+  --cs-gold: #dfad56;
+  --cs-gold-bright: #f2ca7e;
+  --cs-gold-deep: #a6762c;
+  --cs-gold-ink: #ecc374;           /* burnished brass ink on kiln basalt (≥ 8:1) */
+  --cs-brass: #d9a44b;
+  --cs-copper: #c87644;
+  --cs-verdigris: #3f9c82;
+  --cs-terracotta: #c45d36;
+  --cs-terracotta-bright: #dc7248;
   --cs-cedar: #8b5a2b;
   --cs-cedar-bright: #b07a45;
-  --cs-lapis: #3b82f6;
-  --cs-lapis-bright: #38bdf8;
-  --cs-lapis-deep: #1d4ed8;
-  --cs-jade: #2e8b7d;               /* muted mineral teal (semantic data only, never neon chrome) */
-  --cs-mineral-teal: #2e8b7d;
-  --cs-violet: #a78bfa;
-  --cs-danger: #f87171;
+  --cs-lapis: #3b7eb6;
+  --cs-lapis-bright: #6ca6d8;
+  --cs-lapis-deep: #255585;
+  --cs-jade: #3f9c82;               /* patinated verdigris bronze (semantic data only, zero neon) */
+  --cs-mineral-teal: #3f9c82;
+  --cs-violet: #9e7ec7;
+  --cs-danger: #e2645a;
   --cs-warn: #e2b466;
 
-  /* --- Warm kiln-fired obsidian-umber / dark basalt grounds --- */
-  --cs-bg-0: #110d0b;
-  --cs-bg-1: #181310;
-  --cs-bg-2: #211a15;
-  --cs-glass: rgba(24, 18, 14, 0.84);
-  --cs-glass-strong: rgba(26, 20, 16, 0.94);
-  --cs-glass-soft: rgba(33, 26, 21, 0.72);
-  --cs-veil: rgba(15, 11, 9, 0.72);   /* warm smoked-basalt veil over the 3D city */
+  /* --- Warm kiln-fired obsidian-slate / volcanic basalt grounds --- */
+  --cs-bg-0: #120f0d;
+  --cs-bg-1: #191512;
+  --cs-bg-2: #221c17;
+  --cs-glass: rgba(24, 19, 16, 0.86);
+  --cs-glass-strong: rgba(27, 21, 17, 0.95);
+  --cs-glass-soft: rgba(34, 27, 22, 0.74);
+  --cs-veil: rgba(15, 12, 10, 0.74);   /* warm smoked-basalt veil over the 3D city */
 
   /* Raised tiles on glass (warm alabaster tint at very low alpha) */
   --cs-surface-1: rgba(255, 232, 204, 0.04);
@@ -76,9 +79,9 @@
   --cs-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.38), 0 4px 12px rgba(0, 0, 0, 0.26);
   --cs-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.36), 0 18px 42px -10px rgba(0, 0, 0, 0.6);
   --cs-shadow-3: 0 4px 12px rgba(0, 0, 0, 0.42), 0 34px 90px -14px rgba(0, 0, 0, 0.75);
-  --cs-glow-gold: 0 0 0 1px rgba(216, 169, 86, 0.45), 0 0 22px -4px rgba(216, 169, 86, 0.55);
-  --cs-glow-lapis: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 22px -4px rgba(56, 189, 248, 0.55);
-  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(56, 189, 248, 0.7);
+  --cs-glow-gold: 0 0 0 1px rgba(217, 164, 75, 0.48), 0 0 20px -4px rgba(217, 164, 75, 0.45);
+  --cs-glow-lapis: 0 0 0 1px rgba(108, 166, 216, 0.45), 0 0 20px -4px rgba(59, 126, 182, 0.45);
+  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(223, 173, 86, 0.78);
 
   --cs-blur: blur(28px) saturate(165%);
   --cs-blur-soft: blur(18px) saturate(150%);
@@ -135,22 +138,25 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  --cs-gold: #b8862f;
-  --cs-gold-bright: #d8a956;
-  --cs-gold-deep: #8a6220;
-  --cs-gold-ink: #85601f;           /* ≥ 4.8:1 on travertine */
-  --cs-terracotta: #b84e27;
-  --cs-terracotta-bright: #c85a32;
+  --cs-gold: #a97723;
+  --cs-gold-bright: #cf9c40;
+  --cs-gold-deep: #7f5718;
+  --cs-gold-ink: #7d5616;           /* ≥ 5.2:1 on sun-parchment travertine */
+  --cs-brass: #9e6e20;
+  --cs-copper: #a8562b;
+  --cs-verdigris: #2a7863;
+  --cs-terracotta: #b04b25;
+  --cs-terracotta-bright: #c45d36;
   --cs-cedar: #7a4b22;
   --cs-cedar-bright: #8b5a2b;
-  --cs-lapis: #2563eb;
-  --cs-lapis-bright: #0284c7;
-  --cs-lapis-deep: #1d4ed8;
-  --cs-jade: #257367;
-  --cs-mineral-teal: #257367;
-  --cs-violet: #7c3aed;
-  --cs-danger: #dc2626;
-  --cs-warn: #b45309;
+  --cs-lapis: #2a5f94;
+  --cs-lapis-bright: #3b7eb6;
+  --cs-lapis-deep: #1e4770;
+  --cs-jade: #2a7863;
+  --cs-mineral-teal: #2a7863;
+  --cs-violet: #6d4fa3;
+  --cs-danger: #bd352c;
+  --cs-warn: #a65c14;
 
   --cs-bg-0: #efe8dc;
   --cs-bg-1: #f6f1e8;
@@ -182,9 +188,9 @@
   --cs-shadow-1: 0 1px 2px rgba(60, 40, 18, 0.08), 0 4px 12px rgba(60, 40, 18, 0.06);
   --cs-shadow-2: 0 2px 6px rgba(60, 40, 18, 0.07), 0 18px 42px -10px rgba(60, 40, 18, 0.2);
   --cs-shadow-3: 0 4px 12px rgba(60, 40, 18, 0.08), 0 34px 90px -14px rgba(60, 40, 18, 0.28);
-  --cs-glow-gold: 0 0 0 1px rgba(168, 122, 46, 0.5), 0 0 18px -6px rgba(168, 122, 46, 0.5);
-  --cs-glow-lapis: 0 0 0 1px rgba(37, 99, 235, 0.45), 0 0 18px -6px rgba(37, 99, 235, 0.45);
-  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(37, 99, 235, 0.6);
+  --cs-glow-gold: 0 0 0 1px rgba(158, 110, 32, 0.5), 0 0 18px -6px rgba(158, 110, 32, 0.45);
+  --cs-glow-lapis: 0 0 0 1px rgba(42, 95, 148, 0.45), 0 0 18px -6px rgba(42, 95, 148, 0.4);
+  --cs-focus-ring: 0 0 0 2px var(--cs-bg-1), 0 0 0 4px rgba(169, 119, 35, 0.65);
 
   --cs-tex-basalt: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.26  0 0 0 0 0.14  0 0 0 0.06 0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>");
   --cs-tex-stone: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='t'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.06' numOctaves='4' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.55  0 0 0 0 0.42  0 0 0 0 0.26  0 0 0 0.07 0'/></filter><rect width='260' height='260' filter='url(%23t)'/></svg>");

@@ -130,6 +130,8 @@ export interface BottomTimelineDeckProps {
   hideScoreReadout?: boolean;
   /** Optional external ref to the `<footer>` (e.g. existing `dockRef`). */
   dockRef?: { current: HTMLElement | null };
+  /** Optional curated warm-brass badge shown in place of the disabled Act II toggle on architectural showcase cities. */
+  showcaseBadgeLabel?: string | null;
   /** Cyber-Sumer theme (dark default). Also honours any ancestor `[data-theme="light"]`. */
   theme?: "dark" | "light";
   className?: string;
@@ -1100,7 +1102,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
     onScrubDay, onScrubAfterlifeDay, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
-    hideScoreReadout = false, dockRef, theme, className,
+    hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
   } = props;
 
   const uid = useMemo(() => `etd${++deckUid}`, []);
@@ -1301,6 +1303,14 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     }
   };
 
+  const isMaxShowcase = sourceId.startsWith("synthetic:max-");
+  const resolvedShowcaseBadge =
+    showcaseBadgeLabel !== undefined
+      ? showcaseBadgeLabel
+      : isMaxShowcase
+        ? "L10 Architectural Showcase"
+        : null;
+
   const gateStatus: { text: string; tone: string; retry?: string } = (() => {
     switch (continuation.kind) {
       case "none": return { text: "No Act II recorded", tone: "tone-slate" };
@@ -1492,6 +1502,11 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                   End · D{maxAfterDay}
                 </button>
               )}
+            </div>
+          ) : !hasAct2 && resolvedShowcaseBadge ? (
+            <div class="etd-showcase-pill" role="status" aria-label={resolvedShowcaseBadge} title="Curated Sumer-Steampunk maxed architectural showcase city">
+              <span class="etd-showcase-dot" aria-hidden="true" />
+              <b>{resolvedShowcaseBadge}</b>
             </div>
           ) : (
             <div class={`etd-gate-inline is-act1${hasAct2 ? "" : " is-empty"}`} role="group" aria-label="Agents Removed shifter">

@@ -237,6 +237,11 @@ export interface BottomTimelineDeckProps {
   /** Toggle Follow Live mode (clicking snaps to the live frontier or pauses auto-follow). */
   onToggleFollowLive?: () => void;
 
+  /* C6-LR-4: Optional localhost 0-LLM Act II machine continuation trigger when no Act II exists yet */
+  canTriggerAfterlife?: boolean;
+  afterlifeTriggerRunning?: boolean;
+  onTriggerAfterlife?: () => void;
+
   /* Act II continuation */
   continuation: DeckContinuation;
   /** Catalog-advertised last machine day (`activeRunEnriched?.afterlifeLastDay`). */
@@ -1027,6 +1032,219 @@ interface ProductionStageProps {
   committedDays?: number;
 }
 
+function escSvg(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/**
+ * Synthesize a self-contained, theme-matched publication-grade SVG of the active Economic Production
+ * & Cross-Lab Strategic Gap / Pace-Setter chart (`C6-EX-1`).
+ */
+export function buildProductionChartSvg(opts: {
+  act: "act1" | "act2";
+  tab: ProductionTab;
+  scale: ProductionScale;
+  metricName: string;
+  startDay: number;
+  endDay: number;
+  currentDay: number | null;
+  totalDays: number;
+  hasLiveHorizon: boolean;
+  liveCommitted: number;
+  bars: readonly ProductionBar[];
+  valueOf: (b: ProductionBar) => number;
+  yScale: BarScale;
+  isSigned: boolean;
+  rivals: ReadonlyArray<{
+    rival: RivalComparisonRun;
+    pts: ReadonlyArray<{ day: number; value: number }>;
+    byDay: ReadonlyMap<number, number>;
+    dash: string;
+  }>;
+  endLabels: ReadonlyArray<{
+    shortLabel: string;
+    color: string;
+    xPct: number;
+    yPct: number;
+    isStall: boolean;
+    stallDay: number;
+    rightPinned: boolean;
+  }>;
+  runTitle: string;
+  runName: string;
+  agentCount?: number | null;
+  activeScoreText: string;
+  activeDeltaText?: string;
+  theme: "dark" | "light";
+}): string {
+  const W = 1200;
+  const H = 450;
+  const px = 76;
+  const py = 96;
+  const pw = 1084;
+  const ph = 280;
+  const n = Math.max(1, opts.endDay - opts.startDay + 1);
+  const light = opts.theme === "light";
+
+  const bg = light ? "#fdfaf4" : "#17120e";
+  const panelBg = light ? "#f5efe4" : "#201914";
+  const border = light ? "rgba(68,48,28,0.2)" : "rgba(226,186,144,0.22)";
+  const gridCol = light ? "rgba(68,48,28,0.13)" : "rgba(226,186,144,0.14)";
+  const zeroCol = light ? "rgba(68,48,28,0.42)" : "rgba(226,186,144,0.45)";
+  const inkStrong = light ? "#0c0a09" : "#fff8ee";
+  const ink = light ? "#292524" : "#e6dacb";
+  const muted = light ? "#574f48" : "#a89886";
+  const accent = opts.act === "act2" ? (light ? "#b44620" : "#e87a4f") : (light ? "#8a5a12" : "#e2b466");
+  const barPos = opts.act === "act2" ? (light ? "#b44620" : "#df6e45") : (light ? "#9e6a16" : "#d9a24b");
+  const barNeg = light ? "#b42318" : "#df5d49";
+  const barAct = light ? "#1d4ed8" : "#6ca6d8";
+  const pillBg = light ? "#fffcf7" : "#140f0c";
+  const haloCol = light ? "rgba(253,250,244,0.85)" : "rgba(16,11,8,0.82)";
+
+  const eyebrow =
+    opts.act === "act1"
+      ? opts.hasLiveHorizon
+        ? `LIVE STREAM · D1→D${opts.liveCommitted} OF D${opts.endDay}${opts.rivals.length ? " · PACE TARGET" : ""}`
+        : `ACT I · AGENTS PLAYING · D1→D${opts.totalDays}`
+      : `ACT II · AUTONOMOUS MACHINE · D${opts.totalDays}→D${opts.endDay} · 0 LLM CALLS`;
+
+  const scaleTag = opts.tab === "activity" ? "Linear" : opts.scale === "log" ? "Log10" : "Linear";
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escSvg(`Project ERiDU Economic Production — ${opts.runTitle}`)}">`,
+    `<defs>`,
+    `<linearGradient id="eriduTopBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#f6d58f"/><stop offset="55%" stop-color="${accent}"/><stop offset="100%" stop-color="#c45d36"/></linearGradient>`,
+    `<pattern id="eriduPendingHatch" width="10" height="10" patternTransform="rotate(-48)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="10" stroke="${light ? "rgba(120,82,48,0.16)" : "rgba(226,186,144,0.14)"}" stroke-width="3"/></pattern>`,
+    `</defs>`,
+    `<rect width="${W}" height="${H}" rx="18" fill="${bg}" stroke="${border}" stroke-width="1.2"/>`,
+    `<rect x="0" y="0" width="${W}" height="4" fill="url(#eriduTopBar)"/>`,
+    `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="10" fill="${panelBg}" stroke="${border}" stroke-width="1"/>`,
+  );
+
+  // Header
+  const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  parts.push(
+    `<text x="${px}" y="34" fill="${accent}" font-family="${font}" font-size="11" font-weight="800" letter-spacing="1.4">${escSvg(eyebrow)}</text>`,
+    `<text x="${px}" y="62" fill="${inkStrong}" font-family="${font}" font-size="21" font-weight="800">${escSvg(`Project ERiDU · ${opts.runTitle}`)}</text>`,
+    `<text x="${px}" y="82" fill="${muted}" font-family="${font}" font-size="12" font-weight="600">${escSvg(`${opts.metricName} (${scaleTag} scale) · Active Day ${opts.currentDay ?? opts.endDay}: ${opts.activeScoreText}${opts.activeDeltaText ? ` · Δ/day ${opts.activeDeltaText}` : ""}`)}</text>`,
+  );
+
+  // Y gridlines & labels
+  for (const t of opts.yScale.ticks) {
+    const yy = py + (1 - t.t) * ph;
+    const isZero = Math.abs(t.t - opts.yScale.zero) < 1e-6;
+    parts.push(
+      `<line x1="${px}" y1="${yy.toFixed(1)}" x2="${px + pw}" y2="${yy.toFixed(1)}" stroke="${isZero ? zeroCol : gridCol}" stroke-width="${isZero ? 1.4 : 1}" stroke-dasharray="${isZero ? "" : "3 3"}"/>`,
+      `<text x="${px - 10}" y="${(yy + 4).toFixed(1)}" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="700">${escSvg(t.label)}</text>`,
+    );
+  }
+
+  // Live pending horizon
+  if (opts.hasLiveHorizon) {
+    const fx = px + ((opts.liveCommitted - opts.startDay + 1) / n) * pw;
+    const fw = Math.max(0, px + pw - fx);
+    parts.push(
+      `<rect x="${fx.toFixed(1)}" y="${py}" width="${fw.toFixed(1)}" height="${ph}" fill="url(#eriduPendingHatch)"/>`,
+      `<line x1="${fx.toFixed(1)}" y1="${py}" x2="${fx.toFixed(1)}" y2="${py + ph}" stroke="${accent}" stroke-width="1.6" stroke-dasharray="5 4"/>`,
+      `<rect x="${(fx + 8).toFixed(1)}" y="${(py + ph - 24).toFixed(1)}" width="118" height="18" rx="6" fill="${pillBg}" stroke="${accent}" stroke-width="1"/>`,
+      `<text x="${(fx + 15).toFixed(1)}" y="${(py + ph - 11.5).toFixed(1)}" fill="${accent}" font-family="${font}" font-size="10" font-weight="800">${escSvg(`LIVE D${opts.liveCommitted} → D${opts.endDay}`)}</text>`,
+    );
+  }
+
+  // Bars
+  for (const b of opts.bars) {
+    const v = opts.valueOf(b);
+    if (!Number.isFinite(v)) continue;
+    const bx = px + ((b.startDay - opts.startDay) / n) * pw;
+    const bw = Math.max(1.5, ((b.endDay - b.startDay + 1) / n) * pw - (n > 80 ? 1 : 2));
+    const yv = opts.yScale.y(v);
+    let topNorm = 1 - yv;
+    let hNorm = yv;
+    let fill = opts.tab === "activity" ? barAct : barPos;
+    if (opts.isSigned) {
+      if (v >= 0) {
+        topNorm = 1 - yv;
+        hNorm = yv - opts.yScale.zero;
+        fill = barPos;
+      } else {
+        topNorm = 1 - opts.yScale.zero;
+        hNorm = opts.yScale.zero - yv;
+        fill = barNeg;
+      }
+    }
+    const bh = Math.max(2, hNorm * ph);
+    const by = py + topNorm * ph;
+    const isCur = opts.currentDay != null && opts.currentDay >= b.startDay && opts.currentDay <= b.endDay;
+    const isFuture = opts.currentDay != null && b.startDay > opts.currentDay;
+    parts.push(
+      `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${fill}" fill-opacity="${isFuture ? "0.35" : "0.92"}"${isCur ? ` stroke="${inkStrong}" stroke-width="1.6"` : ""}/>`,
+    );
+  }
+
+  // Rival curves
+  const xOfDay = (d: number) => px + (slotCenterPct(d, opts.startDay, opts.endDay) / 100) * pw;
+  for (const r of opts.rivals) {
+    if (!r.pts.length) continue;
+    const step = Math.max(1, Math.floor(r.pts.length / 180));
+    const sampled = r.pts.filter((_, i) => i % step === 0 || i === r.pts.length - 1);
+    const poly = sampled
+      .map((p) => `${xOfDay(p.day).toFixed(1)},${(py + (1 - opts.yScale.y(p.value)) * ph).toFixed(1)}`)
+      .join(" ");
+    parts.push(
+      `<polyline fill="none" stroke="${haloCol}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>`,
+      `<polyline fill="none" stroke="${escSvg(r.rival.color)}" stroke-width="2.4" stroke-dasharray="${escSvg(r.dash)}" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>`,
+    );
+    if (opts.currentDay != null) {
+      const rVal = r.byDay.get(opts.currentDay);
+      if (rVal != null && Number.isFinite(rVal)) {
+        const cx = xOfDay(opts.currentDay);
+        const cy = py + (1 - opts.yScale.y(rVal)) * ph;
+        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.8" fill="${escSvg(r.rival.color)}" stroke="${inkStrong}" stroke-width="1.8"/>`);
+      }
+    }
+  }
+
+  // Inline end-of-curve labels
+  for (const lbl of opts.endLabels) {
+    const text = lbl.isStall ? `${lbl.shortLabel} ✕ D${lbl.stallDay}` : lbl.shortLabel;
+    const pillW = Math.max(56, text.length * 6.5 + 22);
+    const lx = lbl.rightPinned ? px + pw - pillW - 6 : px + (clamp(lbl.xPct + 1.1, 4, 80) / 100) * pw;
+    const ly = py + (lbl.yPct / 100) * ph;
+    parts.push(
+      `<rect x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" width="${pillW.toFixed(1)}" height="19" rx="9.5" fill="${pillBg}" stroke="${escSvg(lbl.isStall ? barNeg : lbl.color)}" stroke-width="1.2"/>`,
+      `<circle cx="${(lx + 9).toFixed(1)}" cy="${ly.toFixed(1)}" r="3.4" fill="${escSvg(lbl.color)}"/>`,
+      `<text x="${(lx + 16).toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" fill="${inkStrong}" font-family="${font}" font-size="10.5" font-weight="750">${escSvg(text)}</text>`,
+    );
+  }
+
+  // X ticks
+  const major = n > 200 ? 50 : n > 60 ? 10 : n > 14 ? 5 : n > 7 ? 2 : 1;
+  const xTickDays = new Set<number>([opts.startDay, opts.endDay]);
+  for (let d = Math.ceil(opts.startDay / major) * major; d <= opts.endDay; d += major) xTickDays.add(d);
+  for (const d of xTickDays) {
+    const tx = xOfDay(d);
+    const label = d === opts.startDay || d === opts.endDay ? `D${d}` : String(d);
+    parts.push(
+      `<text x="${tx.toFixed(1)}" y="${py + ph + 18}" text-anchor="middle" fill="${muted}" font-family="${font}" font-size="11" font-weight="700">${escSvg(label)}</text>`,
+    );
+  }
+
+  // Provenance footer
+  const agentPart = opts.agentCount ? ` · ${opts.agentCount} agents` : "";
+  parts.push(
+    `<line x1="${px}" y1="408" x2="${px + pw}" y2="408" stroke="${border}" stroke-width="1"/>`,
+    `<text x="${px}" y="430" fill="${ink}" font-family="${font}" font-size="11.5" font-weight="650">${escSvg(`Run: ${opts.runName}${agentPart} · Day ${opts.currentDay ?? opts.endDay}/${opts.endDay}`)}</text>`,
+    `<text x="${px + pw}" y="430" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="650">${escSvg("Project ERiDU v11 · Open-Source Multi-Agent Observatory")}</text>`,
+    `</svg>`,
+  );
+  return parts.join("\n");
+}
+
 function ProductionStage(props: ProductionStageProps) {
   const {
     id, act, startDay, endDay, currentDay, totalDays, timeline, continuation, frame, plotBox,
@@ -1040,6 +1258,7 @@ function ProductionStage(props: ProductionStageProps) {
   const lastDayRef = useRef<number | null>(null);
   const [hoverDay, setHoverDay] = useState<number | null>(null);
   const [rivalMenuOpen, setRivalMenuOpen] = useState(false);
+  const [svgExported, setSvgExported] = useState(false);
 
   useEffect(() => {
     if (!rivalMenuOpen) return;
@@ -1265,6 +1484,67 @@ function ProductionStage(props: ProductionStageProps) {
   const tabDef = TAB_DEFS.find((t) => t.id === tab)!;
   const metricName = tab === "score" ? "Score" : tab === "delta" ? "Δ Score/day" : tab === "activity" ? ACTIVITY_LABEL[activityMetric] : "Sectors";
 
+  const handleExportChartSvg = useCallback(() => {
+    if (!bars.length || tab === "sectors") return;
+    try {
+      const isLight = Boolean(plotRef.current?.closest?.('[data-theme="light"]'));
+      const runName = frame?.runName ?? "eridu-run";
+      const runTitle = frame?.displayTitle ?? frame?.modelName ?? runName;
+      const activeDayNum = exactFocusDay ?? currentDay ?? endDay;
+      const activeScoreTxt =
+        tab === "delta"
+          ? signed(focusValue)
+          : tab === "score" && focusBar?.bucketed && Number.isFinite(exactFocusScore)
+            ? fmtStat(exactFocusScore)
+            : Number.isFinite(focusValue)
+              ? fmtStat(focusValue)
+              : "—";
+      const deltaTxt = Number.isFinite(exactFocusGain) ? signed(exactFocusGain) : undefined;
+      const svg = buildProductionChartSvg({
+        act,
+        tab,
+        scale: effScale,
+        metricName,
+        startDay,
+        endDay,
+        currentDay: activeDayNum,
+        totalDays,
+        hasLiveHorizon,
+        liveCommitted,
+        bars,
+        valueOf,
+        yScale,
+        isSigned,
+        rivals: rivalSeriesList,
+        endLabels: rivalEndLabels,
+        runTitle,
+        runName,
+        agentCount: frame?.agentCount ?? null,
+        activeScoreText: activeScoreTxt,
+        activeDeltaText: deltaTxt,
+        theme: isLight ? "light" : "dark",
+      });
+      const slug = runName.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "").slice(0, 48) || "run";
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `eridu-production-${slug}-d${activeDayNum}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSvgExported(true);
+      window.setTimeout(() => setSvgExported(false), 2000);
+    } catch {
+      /* ignore export denial */
+    }
+  }, [
+    bars, tab, frame, exactFocusDay, currentDay, endDay, focusValue, focusBar, exactFocusScore, exactFocusGain,
+    act, effScale, metricName, startDay, totalDays, hasLiveHorizon, liveCommitted, valueOf, yScale, isSigned,
+    rivalSeriesList, rivalEndLabels,
+  ]);
+
   return (
     <section
       id={id}
@@ -1312,6 +1592,20 @@ function ProductionStage(props: ProductionStageProps) {
               <button type="button" aria-pressed={scale === "linear"} onClick={() => onScale("linear")}>Linear</button>
               <button type="button" aria-pressed={scale === "log"} onClick={() => onScale("log")}>Log</button>
             </div>
+          )}
+          {tab !== "sectors" && bars.length > 0 && !blocked && (
+            <button
+              type="button"
+              class={`etd-svg-export-btn${svgExported ? " is-done" : ""}`}
+              onClick={handleExportChartSvg}
+              title="Download publication-grade vector SVG of this production & rival chart"
+              aria-label="Export Economic Production chart as SVG"
+            >
+              <svg viewBox="0 0 16 16" width="11.5" height="11.5" aria-hidden="true">
+                <path d="M8 2.2v7.6M5 7l3 3 3-3M2.8 11.8v1.4a1 1 0 001 1h8.4a1 1 0 001-1v-1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>{svgExported ? "SVG ✓" : "SVG"}</span>
+            </button>
           )}
           {canCompareRival && onSelectRivalId && (
             <div class="etd-rival-wrap" ref={rivalMenuRef}>
@@ -1906,6 +2200,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false,
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
     isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive,
+    canTriggerAfterlife = false, afterlifeTriggerRunning = false, onTriggerAfterlife,
     hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
   } = props;
 
@@ -2463,6 +2758,22 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             <div class="etd-showcase-pill" role="status" aria-label={resolvedShowcaseBadge} title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
               <span class="etd-showcase-dot" aria-hidden="true" />
               <b>{resolvedShowcaseBadge}</b>
+            </div>
+          ) : !hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
+            <div class="etd-gate-inline is-act1 is-triggerable" role="group" aria-label="Trigger autonomous machine continuation">
+              <button
+                type="button"
+                class={`etd-gate-switch-pill is-trigger${afterlifeTriggerRunning ? " is-busy" : ""}`}
+                disabled={transportDisabled || afterlifeTriggerRunning}
+                onClick={onTriggerAfterlife}
+                title="Run deterministic 0-LLM Act II autonomous continuation (Days 100 → 400) via local runner"
+                aria-label="Run zero-LLM Act II autonomous continuation"
+              >
+                <span class="etd-gate-dot" aria-hidden="true" />
+                <b class="etd-gate-lbl">{afterlifeTriggerRunning ? "Running Act II…" : "Run 0-LLM Act II"}</b>
+                <span class="etd-gate-meta">D{safeTotal}→D400</span>
+                <span class="etd-gate-chev" aria-hidden="true">{afterlifeTriggerRunning ? "⋯" : "→"}</span>
+              </button>
             </div>
           ) : (
             <div class={`etd-gate-inline is-act1${hasAct2 ? "" : " is-empty"}`} role="group" aria-label="Agents Removed shifter">

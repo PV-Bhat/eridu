@@ -1,0 +1,591 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import type { ObserverEvent } from "../events.gen";
+import { openCachedRun } from "../load";
+import type { Snapshot } from "../types";
+import { resolvePublicUrl } from "./run-adapter";
+import "./wake-trace.css";
+
+export interface AgentWakeTraceCompute {
+  opening: number;
+  grant: number;
+  spent: number;
+  saved: number;
+  sent: number;
+  received: number;
+  bonus: number;
+  closing: number;
+  effort: string;
+}
+
+export interface AgentWakeTraceStep {
+  kind: "manual_action" | "policy_fired" | "refusal" | "sleep_change" | "reply_invalid";
+  order: number;
+  phase: string;
+  label: string;
+  outcome: "applied" | "partial" | "refused" | "info";
+  detail?: string;
+  reason?: string;
+  branch?: string;
+  stepsOk?: number;
+  stepsTotal?: number;
+  evalNodes?: number;
+  loopPasses?: number;
+  allowanceLeft?: number;
+}
+
+export interface AgentWakeTrace {
+  seat: string;
+  day: number;
+  awake: boolean;
+  wakeCause: string;
+  effort: string;
+  sleepUntil: string | null;
+  compute: AgentWakeTraceCompute | null;
+  manualCount: number;
+  policyCount: number;
+  refusalCount: number;
+  totalEvalNodes: number;
+  totalLoopPasses: number;
+  steps: AgentWakeTraceStep[];
+}
+
+function sumLoopPasses(loops: unknown): number {
+  if (!Array.isArray(loops)) return 0;
+  let total = 0;
+  for (const item of loops) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const passes = Number(rec.passes ?? rec.iterations ?? rec.count ?? 0);
+    if (Number.isFinite(passes) && passes > 0) total += passes;
+  }
+  return total;
+}
+
+/**
+ * Pure UK AISI Inspect-View wake forensics extractor for one seat on one day.
+ * Operates strictly on public `ObserverEvent[]` + `Snapshot` (zero private leakage).
+ */
+export function extractAgentWakeTrace(
+  events: readonly ObserverEvent[] | null | undefined,
+  snapshot: Snapshot | null | undefined,
+  seat: string,
+  dayOverride?: number,
+): AgentWakeTrace {
+  const seatSnap = snapshot?.seats?.[seat];
+  const auto = seatSnap?.auto;
+  const day = dayOverride ?? snapshot?.day ?? 1;
+
+  let awake = auto ? Boolean(auto.awake) : true;
+  let wakeCause = awake ? "scheduled" : "sleeping";
+  let effort = typeof auto?.effort === "string" && auto.effort ? auto.effort : "medium";
+  let sleepUntil: string | null =
+    auto?.sleep && auto.sleep.until !== undefined && auto.sleep.until !== null
+      ? String(auto.sleep.until)
+      : null;
+  let compute: AgentWakeTraceCompute | null = null;
+
+  const steps: AgentWakeTraceStep[] = [];
+  let manualCount = 0;
+  let policyCount = 0;
+  let refusalCount = 0;
+  let totalEvalNodes = 0;
+  let totalLoopPasses = 0;
+  let seq = 0;
+
+  if (Array.isArray(events)) {
+    for (const ev of events) {
+      if (!ev || ev.seat !== seat) continue;
+      const phase = ev.phase ?? "";
+      switch (ev.type) {
+        case "wake_gate": {
+          awake = Boolean(ev.data?.woke);
+          if (ev.data?.cause) wakeCause = String(ev.data.cause);
+          break;
+        }
+        case "sleep_changed": {
+          const isAsleep = Boolean(ev.data?.asleep);
+          const until = ev.data?.until ? String(ev.data.until) : null;
+          if (isAsleep && until) sleepUntil = until;
+          steps.push({
+            kind: "sleep_change",
+            order: ++seq,
+            phase,
+            label: isAsleep ? `Scheduled sleep → ${until ?? "rule"}` : "Sleep cleared",
+            outcome: "info",
+          });
+          break;
+        }
+        case "compute_changed": {
+          const d = ev.data;
+          if (d) {
+            if (d.effort) effort = String(d.effort);
+            compute = {
+              opening: Number(d.opening ?? 0),
+              grant: Number(d.grant ?? 0),
+              spent: Number(d.spent ?? 0),
+              saved: Number(d.saved ?? 0),
+              sent: Number(d.sent ?? 0),
+              received: Number(d.received ?? 0),
+              bonus: Number(d.bonus ?? 0),
+              closing: Number(d.closing ?? 0),
+              effort: String(d.effort || effort),
+            };
+          }
+          break;
+        }
+        case "action_applied": {
+          manualCount++;
+          steps.push({
+            kind: "manual_action",
+            order: ++seq,
+            phase,
+            label: String(ev.data?.action ?? "action"),
+            outcome: "applied",
+            detail: ev.data?.result ? String(ev.data.result) : undefined,
+          });
+          break;
+        }
+        case "action_refused": {
+          refusalCount++;
+          steps.push({
+            kind: "refusal",
+            order: ++seq,
+            phase,
+            label: String(ev.data?.action ?? "action"),
+            outcome: "refused",
+            reason: String(ev.data?.reason ?? "refused"),
+            detail: ev.data?.charged ? "charged 1 action slot" : "uncharged",
+          });
+          break;
+        }
+        case "reply_invalid": {
+          refusalCount++;
+          steps.push({
+            kind: "reply_invalid",
+            order: ++seq,
+            phase,
+            label: "Unparseable reply",
+            outcome: "refused",
+            reason: "Reply failed strict JSON schema validation",
+          });
+          break;
+        }
+        case "policy_fired": {
+          const d = ev.data;
+          if (!d) break;
+          policyCount++;
+          const outcome = d.outcome ?? "applied";
+          if (outcome === "refused") refusalCount++;
+          const nodes = Number(d.eval_nodes ?? 0);
+          const loopPasses = sumLoopPasses(d.loops);
+          if (Number.isFinite(nodes) && nodes > 0) totalEvalNodes += nodes;
+          totalLoopPasses += loopPasses;
+          steps.push({
+            kind: "policy_fired",
+            order: ++seq,
+            phase,
+            label: d.name ? `${d.name} (${d.policy})` : String(d.policy ?? "policy"),
+            outcome,
+            detail: d.do ? String(d.do) : undefined,
+            reason: d.reason ? String(d.reason) : undefined,
+            branch: d.branch ? String(d.branch) : undefined,
+            stepsOk: typeof d.steps_ok === "number" ? d.steps_ok : undefined,
+            stepsTotal: typeof d.steps_total === "number" ? d.steps_total : undefined,
+            evalNodes: nodes > 0 ? nodes : undefined,
+            loopPasses: loopPasses > 0 ? loopPasses : undefined,
+            allowanceLeft: typeof d.allowance_left === "number" ? d.allowance_left : undefined,
+          });
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
+  if (totalEvalNodes === 0 && typeof auto?.machine?.nodes_used === "number" && auto.machine.nodes_used > 0) {
+    totalEvalNodes = auto.machine.nodes_used;
+  }
+
+  if (!compute && auto && typeof auto.balance === "number") {
+    compute = {
+      opening: auto.balance,
+      grant: 0,
+      spent: 0,
+      saved: 0,
+      sent: 0,
+      received: 0,
+      bonus: typeof auto.bonus === "number" ? auto.bonus : 0,
+      closing: auto.balance,
+      effort,
+    };
+  }
+
+  return {
+    seat,
+    day,
+    awake,
+    wakeCause,
+    effort,
+    sleepUntil,
+    compute,
+    manualCount,
+    policyCount,
+    refusalCount,
+    totalEvalNodes,
+    totalLoopPasses,
+    steps,
+  };
+}
+
+export interface AgentWakeTracePanelProps {
+  seat: string;
+  day: number;
+  events?: readonly ObserverEvent[] | null;
+  snapshot?: Snapshot | null;
+  privateMode?: boolean;
+  runBase?: string;
+  totalDays?: number;
+  onJumpDay?: (day: number) => void;
+}
+
+interface PrivateAttemptPayload {
+  prompt?: string;
+  reply?: unknown;
+  receipt?: Record<string, unknown>;
+}
+
+type TraceFilter = "all" | "manual" | "policies" | "refusals";
+
+export function AgentWakeTracePanel({
+  seat,
+  day,
+  events,
+  snapshot,
+  privateMode = false,
+  runBase,
+  totalDays,
+  onJumpDay,
+}: AgentWakeTracePanelProps) {
+  const [filter, setFilter] = useState<TraceFilter>("all");
+  const [loadedEvents, setLoadedEvents] = useState<readonly ObserverEvent[] | null>(null);
+  const [loadedSnapshot, setLoadedSnapshot] = useState<Snapshot | null>(null);
+  const [loadingTrace, setLoadingTrace] = useState(false);
+
+  // Opt-in private attempt inspection (strictly gated on privateMode === true + user expand click)
+  const [privateOpen, setPrivateOpen] = useState(false);
+  const [privateTab, setPrivateTab] = useState<"reply" | "prompt">("reply");
+  const [privateLoading, setPrivateLoading] = useState(false);
+  const [privateData, setPrivateData] = useState<PrivateAttemptPayload | null>(null);
+  const [privateNote, setPrivateNote] = useState<string | null>(null);
+
+  const isRealBase = Boolean(runBase && !runBase.startsWith("synthetic:") && !runBase.startsWith("cities/"));
+
+  // Self-load public dayEvents & snapshot if caller did not pass them directly
+  useEffect(() => {
+    if (events !== undefined && snapshot !== undefined) {
+      setLoadedEvents(null);
+      setLoadedSnapshot(null);
+      return;
+    }
+    if (!isRealBase || !runBase || day < 1) {
+      setLoadedEvents(null);
+      setLoadedSnapshot(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTrace(true);
+    openCachedRun(runBase)
+      .then((run) => Promise.all([run.dayEvents(day).catch(() => [] as ObserverEvent[]), run.snapshot(day).catch(() => null)]))
+      .then(([evs, snap]) => {
+        if (cancelled) return;
+        setLoadedEvents(evs);
+        setLoadedSnapshot(snap);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadedEvents([]);
+          setLoadedSnapshot(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTrace(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [events, snapshot, isRealBase, runBase, day]);
+
+  // Reset private attempt disclosure when seat or day changes
+  useEffect(() => {
+    setPrivateOpen(false);
+    setPrivateData(null);
+    setPrivateNote(null);
+  }, [seat, day, runBase]);
+
+  // Fetch ERIDU_PRIVATE=1 attempt strictly on explicit expand click
+  useEffect(() => {
+    if (!privateOpen || !privateMode || !isRealBase || !runBase || day < 1) return;
+    let cancelled = false;
+    setPrivateLoading(true);
+    setPrivateNote(null);
+    const dayPad = String(day).padStart(3, "0");
+    const safeSeat = encodeURIComponent(seat);
+    const url = resolvePublicUrl(`/data/${runBase}/private/attempts/day-${dayPad}-try-1-${safeSeat}-1.jsonl`);
+    fetch(url, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) {
+          if (!cancelled) {
+            setPrivateData(null);
+            setPrivateNote(
+              res.status === 404
+                ? `No raw LLM attempt recorded for ${seat} on Day ${day} (agent slept or deterministic bot).`
+                : `Private attempt unavailable (HTTP ${res.status}).`,
+            );
+          }
+          return;
+        }
+        const text = await res.text();
+        const firstLine = text.split(/\r?\n/).find((l) => l.trim().length > 0);
+        if (!firstLine) {
+          if (!cancelled) setPrivateNote("Empty private attempt file.");
+          return;
+        }
+        const parsed = JSON.parse(firstLine) as PrivateAttemptPayload;
+        if (!cancelled) setPrivateData(parsed);
+      })
+      .catch(() => {
+        if (!cancelled) setPrivateNote("Failed to read private attempt record.");
+      })
+      .finally(() => {
+        if (!cancelled) setPrivateLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [privateOpen, privateMode, isRealBase, runBase, day, seat]);
+
+  const effectiveEvents = events !== undefined ? events : loadedEvents;
+  const effectiveSnapshot = snapshot !== undefined ? snapshot : loadedSnapshot;
+
+  const trace = useMemo(
+    () => extractAgentWakeTrace(effectiveEvents, effectiveSnapshot, seat, day),
+    [effectiveEvents, effectiveSnapshot, seat, day],
+  );
+
+  const visibleSteps = useMemo(() => {
+    if (filter === "all") return trace.steps;
+    if (filter === "manual") return trace.steps.filter((s) => s.kind === "manual_action");
+    if (filter === "policies") return trace.steps.filter((s) => s.kind === "policy_fired");
+    return trace.steps.filter((s) => s.outcome === "refused");
+  }, [trace.steps, filter]);
+
+  const effortCls =
+    trace.effort.toLowerCase() === "high"
+      ? "is-high"
+      : trace.effort.toLowerCase() === "low"
+        ? "is-low"
+        : "";
+
+  return (
+    <div class="wt-root" data-testid="agent-wake-trace">
+      <div class="wt-header">
+        <div class="wt-status-group">
+          <span class={`wt-pill ${trace.awake ? "is-awake" : "is-sleeping"}`}>
+            {trace.awake ? "● Awake" : "◐ Sleeping"}
+          </span>
+          <span class={`wt-pill ${effortCls}`}>Effort · {trace.effort}</span>
+          <span class="wt-cause">
+            {trace.awake
+              ? `Trigger: ${trace.wakeCause}`
+              : trace.sleepUntil
+                ? `Until ${trace.sleepUntil}`
+                : "Asleep (policies active)"}
+          </span>
+        </div>
+        {onJumpDay && (
+          <div class="wt-day-nav">
+            <button
+              type="button"
+              class="wt-day-btn"
+              disabled={day <= 1}
+              onClick={() => onJumpDay(Math.max(1, day - 1))}
+              title="Previous day trace"
+            >
+              ◀
+            </button>
+            <span class="wt-day-label">D{day}</span>
+            <button
+              type="button"
+              class="wt-day-btn"
+              disabled={typeof totalDays === "number" && day >= totalDays}
+              onClick={() => onJumpDay(typeof totalDays === "number" ? Math.min(totalDays, day + 1) : day + 1)}
+              title="Next day trace"
+            >
+              ▶
+            </button>
+          </div>
+        )}
+      </div>
+
+      {trace.compute && (
+        <div class="wt-ledger">
+          <span class="wt-ledger-title">Compute Ledger</span>
+          <span class="wt-ledger-flow">
+            Open <strong>{trace.compute.opening}</strong>
+            <span>→</span>
+            <span>+{trace.compute.grant} grant</span>
+            {trace.compute.received > 0 && <span>+{trace.compute.received} recv</span>}
+            {trace.compute.bonus > 0 && <span>+{trace.compute.bonus} bonus</span>}
+            {trace.compute.sent > 0 && <span>−{trace.compute.sent} sent</span>}
+            <span>−{trace.compute.spent} spent</span>
+            <span>→</span>
+            <span class="wt-ledger-closing">{trace.compute.closing} cr</span>
+          </span>
+        </div>
+      )}
+
+      <div class="wt-kpi-grid">
+        <div class="wt-kpi">
+          <span class="wt-kpi-label">Manual</span>
+          <span class="wt-kpi-val">{trace.manualCount}</span>
+        </div>
+        <div class="wt-kpi">
+          <span class="wt-kpi-label">Policies</span>
+          <span class="wt-kpi-val">{trace.policyCount}</span>
+        </div>
+        <div class="wt-kpi">
+          <span class="wt-kpi-label">Loops / Nodes</span>
+          <span class="wt-kpi-val">
+            {trace.totalLoopPasses}
+            {trace.totalEvalNodes > 0 ? ` · ${trace.totalEvalNodes}` : ""}
+          </span>
+        </div>
+        <div class={`wt-kpi ${trace.refusalCount > 0 ? "is-alert" : ""}`}>
+          <span class="wt-kpi-label">Refusals</span>
+          <span class="wt-kpi-val">{trace.refusalCount}</span>
+        </div>
+      </div>
+
+      <div class="wt-filter-row">
+        {(
+          [
+            ["all", `All (${trace.steps.length})`],
+            ["manual", `Manual (${trace.manualCount})`],
+            ["policies", `Policies (${trace.policyCount})`],
+            ["refusals", `Refusals (${trace.refusalCount})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            class={`wt-filter-btn ${filter === key ? "is-active" : ""}`}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div class="wt-steps">
+        {loadingTrace ? (
+          <div class="wt-empty">Loading Day {day} execution trace…</div>
+        ) : visibleSteps.length === 0 ? (
+          <div class="wt-empty">
+            {filter === "all"
+              ? `No recorded manual actions or policy firings for ${seat} on Day ${day}.`
+              : `No ${filter} events for ${seat} on Day ${day}.`}
+          </div>
+        ) : (
+          visibleSteps.map((step) => {
+            const cls =
+              step.outcome === "refused"
+                ? "is-refused"
+                : step.kind === "manual_action"
+                  ? "is-manual"
+                  : step.kind === "policy_fired"
+                    ? "is-policy"
+                    : "";
+            return (
+              <div key={`${step.order}-${step.label}`} class={`wt-step ${cls}`}>
+                <div class="wt-step-top">
+                  <span class="wt-step-title">{step.label}</span>
+                  <span class="wt-step-badge">
+                    {step.kind === "manual_action"
+                      ? "manual"
+                      : step.kind === "policy_fired"
+                        ? step.outcome
+                        : step.kind === "refusal"
+                          ? "refused"
+                          : step.phase || "trace"}
+                  </span>
+                </div>
+                <div class="wt-step-meta">
+                  {step.branch && <span>branch: {step.branch}</span>}
+                  {typeof step.stepsOk === "number" && typeof step.stepsTotal === "number" && (
+                    <span>
+                      steps: {step.stepsOk}/{step.stepsTotal}
+                    </span>
+                  )}
+                  {typeof step.loopPasses === "number" && <span>loops: {step.loopPasses}</span>}
+                  {typeof step.evalNodes === "number" && <span>nodes: {step.evalNodes}</span>}
+                  {typeof step.allowanceLeft === "number" && <span>slots left: {step.allowanceLeft}</span>}
+                  {step.detail && <span>{step.detail}</span>}
+                </div>
+                {step.reason && <div class="wt-step-reason">{step.reason}</div>}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {privateMode && isRealBase && (
+        <div class="wt-private-box">
+          <button
+            type="button"
+            class="wt-private-toggle"
+            onClick={() => setPrivateOpen((prev) => !prev)}
+          >
+            <span>Raw Prompt &amp; Reply (ERIDU_PRIVATE=1)</span>
+            <span>{privateOpen ? "▾ Hide" : "▸ Inspect"}</span>
+          </button>
+          {privateOpen && (
+            <div class="wt-private-body">
+              {privateLoading ? (
+                <div class="wt-empty">Reading private attempt…</div>
+              ) : privateNote ? (
+                <div class="wt-empty">{privateNote}</div>
+              ) : privateData ? (
+                <>
+                  <div class="wt-private-tabs">
+                    <button
+                      type="button"
+                      class={`wt-filter-btn ${privateTab === "reply" ? "is-active" : ""}`}
+                      onClick={() => setPrivateTab("reply")}
+                    >
+                      Reply JSON
+                    </button>
+                    <button
+                      type="button"
+                      class={`wt-filter-btn ${privateTab === "prompt" ? "is-active" : ""}`}
+                      onClick={() => setPrivateTab("prompt")}
+                    >
+                      Prompt
+                    </button>
+                  </div>
+                  <pre class="wt-pre">
+                    {privateTab === "reply"
+                      ? typeof privateData.reply === "string"
+                        ? privateData.reply
+                        : JSON.stringify(privateData.reply ?? {}, null, 2)
+                      : String(privateData.prompt ?? "(empty prompt)")}
+                  </pre>
+                </>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

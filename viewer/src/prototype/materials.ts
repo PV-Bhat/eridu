@@ -2632,7 +2632,7 @@ float eriduCloudShade(vec3 viewPos) {
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
   meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v11_feather";
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v12_meadow_craft";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
@@ -2715,8 +2715,8 @@ float eriduFbm2(vec2 p) {
           `
           #ifdef USE_MAP
             vec2 wp = vTerrainWorldPos.xz;
-            // Fade high-frequency grass/slope texture detail smoothly at macro distance (95..220u) -> ZERO diagonal stripes or moire in Region view!
-            float macroFade = smoothstep(95.0, 220.0, vCamDist);
+            // Fade high-frequency grass/slope texture detail smoothly at macro distance (145..290u) -> lush meadow grain in live sandboxes, zero Region moire!
+            float macroFade = smoothstep(145.0, 290.0, vCamDist);
             float nMapA = eriduVNoise(wp * 0.0085 + vec2(3.7, -5.1));
             float nMapB = eriduVNoise(wp * 0.0085 + vec2(-9.2, 6.4));
             vec4 terrMapMixed = vec4(0.95, 0.95, 0.95, 1.0);
@@ -2726,7 +2726,7 @@ float eriduFbm2(vec2 p) {
               vec2 uvB = (mat2(-0.4848, 0.8746, -0.8746, -0.4848) * (wp - warp * 26.0)) * 0.0135;
               float tBlendMap = smoothstep(0.22, 0.78, 0.5 * (nMapA + nMapB));
               terrMapMixed = mix(texture2D( map, uvA ), texture2D( map, uvB ), tBlendMap);
-              terrMapMixed.rgb = mix(terrMapMixed.rgb, vec3(0.95), macroFade * 0.86);
+              terrMapMixed.rgb = mix(terrMapMixed.rgb, vec3(0.95), macroFade * 0.78);
               terrMapMixed.rgb = mix(terrMapMixed.rgb, vec3(0.96), uWhiteout);
             } else {
               terrMapMixed.rgb = mix(vec3(0.95), vec3(0.96), uWhiteout);
@@ -2740,17 +2740,29 @@ float eriduFbm2(vec2 p) {
           `
           #include <color_fragment>
           vec2 tp = vTerrainWorldPos.xz;
-          float macroColorFade = smoothstep(95.0, 220.0, vCamDist);
+          float macroColorFade = smoothstep(145.0, 290.0, vCamDist);
           // Share 2 clean 2-octave FBM samples across valley meadow, greenbelt & field-boundary warp (~80% fewer hashes/pixel!)
           float fbmBroad = eriduFbm2(tp * 0.0046 + vec2(1.7, 4.3));
           float fbmMed = eriduFbm2(tp * 0.0145 + vec2(-6.1, 2.9));
           float fbmCross = eriduVNoise(tp * 0.0072 + vec2(9.1, -4.3));
-          float glade = clamp(0.58 * fbmBroad + 0.42 * fbmMed * (1.0 - macroColorFade * 0.45), 0.0, 1.0);
+          float fbmTuft = eriduVNoise(tp * 0.068 + vec2(fbmMed * 2.1, -fbmCross * 1.8));
+          float meadowDetailKeep = 1.0 - macroColorFade * 0.55;
+          float glade = clamp(0.50 * fbmBroad + 0.36 * fbmMed + 0.14 * fbmTuft * meadowDetailKeep, 0.0, 1.0);
           float meadowZone = 1.0 - smoothstep(4.5, 24.0, max(0.0, vTerrainWorldPos.y));
           // Natural sunlit Mesopotamian olive-meadow sage & golden-hay glades (desaturated away from harsh neon green!)
-          vec3 cloverShift = vec3(0.92, 0.90, 0.77);
-          vec3 sunlitShift = vec3(1.13, 1.03, 0.84);
-          vec3 painterlyTint = mix(cloverShift, sunlitShift, smoothstep(0.22, 0.78, glade));
+          vec3 cloverShift = vec3(0.86, 0.90, 0.74);
+          vec3 sunlitShift = vec3(1.16, 1.05, 0.80);
+          vec3 painterlyTint = mix(cloverShift, sunlitShift, smoothstep(0.20, 0.78, glade));
+
+          // C6-AT-1: Painterly sunlit golden-straw patches, lush clover hollows, warm sandy-loam verges & delicate wildflowers
+          // across unbuilt early/live city blocks & pastures (eliminates flat billiard-table green felt at 0 extra draw calls!)
+          float innerFlatMask = (1.0 - smoothstep(1.2, 3.5, abs(vTerrainWorldPos.y))) * meadowZone;
+          float strawPatch = smoothstep(0.46, 0.78, 0.50 * fbmMed + 0.34 * fbmCross + 0.16 * fbmTuft) * innerFlatMask;
+          float cloverPocket = smoothstep(0.26, 0.62, 1.0 - fbmMed) * smoothstep(0.32, 0.72, fbmTuft) * innerFlatMask;
+          float loamPatch = smoothstep(0.60, 0.84, fbmCross * 0.62 + fbmTuft * 0.38) * innerFlatMask;
+          painterlyTint = mix(painterlyTint, vec3(1.18, 1.07, 0.77), strawPatch * 0.32 * meadowDetailKeep);
+          painterlyTint = mix(painterlyTint, vec3(0.82, 0.89, 0.70), cloverPocket * 0.26 * meadowDetailKeep);
+          painterlyTint = mix(painterlyTint, vec3(1.13, 0.98, 0.72), loamPatch * 0.28 * meadowDetailKeep);
 
           // Soft warm sunlit harvest meadows in outer valley ring
           float radialDist = length(tp);
@@ -2759,6 +2771,16 @@ float eriduFbm2(vec2 p) {
           float soilMask = smoothstep(0.52, 0.76, fbmCross) * flatOutskirt;
           vec3 warmMeadowLoam = vec3(1.07, 0.96, 0.75);
           painterlyTint = mix(painterlyTint, warmMeadowLoam, soilMask * 0.34);
+
+          // Delicate close/mid-altitude Mediterranean wildflower & dry-seed dabs in sunlit meadow clearings
+          float wfNearFade = (1.0 - smoothstep(85.0, 215.0, vCamDist)) * innerFlatMask * (1.0 - uWhiteout);
+          if (wfNearFade > 0.01) {
+            vec2 wfCell = floor(tp * 0.92 + vec2(fbmMed * 0.8, fbmCross * 0.8));
+            float wfRoll = eriduHash21(wfCell);
+            float wfMask = smoothstep(0.958, 0.990, wfRoll) * smoothstep(0.40, 0.78, fbmTuft) * wfNearFade;
+            vec3 wfCol = fract(wfRoll * 73.1) > 0.42 ? vec3(1.26, 1.18, 0.86) : vec3(1.22, 0.96, 0.68);
+            painterlyTint = mix(painterlyTint, wfCol, wfMask * 0.58);
+          }
 
           // Textured warm Mediterranean limestone rock strata + sunlit snow-dusted high peaks (STRICTLY skipped on flat valley floor!)
           float screeHeight = smoothstep(10.0, 52.0, max(0.0, vTerrainWorldPos.y));
@@ -2892,9 +2914,9 @@ float eriduFbm2(vec2 p) {
             #endif
             normal = normalize( normalMatrix * normal );
           #elif defined( USE_NORMALMAP_TANGENTSPACE )
-            float macroNormFade = smoothstep(95.0, 220.0, vCamDist);
+            float macroNormFade = smoothstep(145.0, 290.0, vCamDist);
             float mtnKeep = smoothstep(10.0, 42.0, max(0.0, vTerrainWorldPos.y));
-            float distNormalKeep = mix(1.0 - macroNormFade * 0.88, 1.0 - macroNormFade * 0.35, mtnKeep);
+            float distNormalKeep = mix(1.0 - macroNormFade * 0.82, 1.0 - macroNormFade * 0.35, mtnKeep);
             if (distNormalKeep > 0.14 && uWhiteout < 0.98) {
               vec2 wpn = vTerrainWorldPos.xz;
               float nNormA = eriduVNoise(wpn * 0.0085 + vec2(3.7, -5.1));

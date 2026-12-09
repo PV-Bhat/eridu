@@ -33,19 +33,48 @@ export interface RunnerCapabilities {
 export interface RunnerJobInfo {
   id: string;
   runId: string;
-  mode: "sandbox_bot";
-  bot: RunnerBotKind;
-  seats: number;
+  mode: "sandbox_bot" | "afterlife";
+  bot?: RunnerBotKind;
+  seats?: number;
   days: number;
   committedDays: number;
-  seed: string;
-  preset: RunnerPreset;
+  seed?: string;
+  preset?: RunnerPreset;
   status: RunnerJobStatus;
   startedAt: string;
   updatedAt: string;
   score?: number;
   error?: string;
   logs: string[];
+}
+
+export interface LiveRunTailHeartbeat {
+  day?: number;
+  seats?: number;
+  pid?: number;
+  codexWeeklyPctLeft?: number | null;
+  freeRamGb?: number | null;
+  updatedAt?: string;
+}
+
+export interface LiveRunTailResponse {
+  run: string;
+  lines: string[];
+  source: string | null;
+  heartbeat?: LiveRunTailHeartbeat | null;
+}
+
+export interface ActiveCityForkTemplate {
+  runName: string;
+  displayTitle?: string;
+  modelId?: string;
+  seats?: number;
+  days?: number;
+  seed?: string;
+  rulesPreset?: RunnerPreset;
+  isSandbox?: boolean;
+  bot?: RunnerBotKind;
+  isCoopPrompt?: boolean;
 }
 
 export interface StartSandboxJobRequest {
@@ -142,9 +171,9 @@ export const MODEL_CHOICES: readonly ModelChoice[] = [
 export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
   {
     id: "sandbox_bot",
-    title: "Instant Bot Sandbox",
-    badge: "0 API Keys · Live",
-    summary: "Deterministic Steward or Builder civilization streamed day-by-day straight into the 3D city.",
+    title: "Bot Sandbox",
+    badge: "0-Key · Live",
+    summary: "Steward or Builder bots streaming live into 3D.",
     patch: {
       presetId: "sandbox_bot",
       mode: "sandbox_bot",
@@ -157,9 +186,9 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
   },
   {
     id: "classic_castle",
-    title: "Classic Castle N=10",
+    title: "Classic N=10",
     badge: "Benchmark",
-    summary: "Canonical 10-agent 100-day ERiDU v11 benchmark run with Castle + live exporter + Day 400 afterlife.",
+    summary: "100-day Castle run + live exporter + D400 afterlife.",
     patch: {
       presetId: "classic_castle",
       mode: "llm_classic",
@@ -173,9 +202,9 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
   },
   {
     id: "coop_prompt",
-    title: "Co-op Prompt Variant",
+    title: "Co-op Prompt",
     badge: "Prompt Lab",
-    summary: "Run the cooperative contribution prompt harness (`run_opus_prompt_exp.py`) with live 45s snapshots.",
+    summary: "Cooperative prompt harness with live 45s snapshots.",
     patch: {
       presetId: "coop_prompt",
       mode: "llm_coop_prompt",
@@ -190,9 +219,9 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
   },
   {
     id: "custom",
-    title: "Custom Experiment",
+    title: "Custom Run",
     badge: "Full Control",
-    summary: "Customize seats (1–20), horizon (5–100d), rules preset, model, effort, and seed.",
+    summary: "Tune seats (1–20), horizon, rules, model & seed.",
     patch: {
       presetId: "custom",
     },
@@ -215,6 +244,82 @@ const TERRA_CAP = { seats: 10, days: 6, calls: 400 } as const;
 export function clampInt(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/** Increment a numeric or trailing-number seed while preserving zero-padding (`"01"` -> `"02"`, `"42"` -> `"43"`). */
+export function incrementSeedValue(seed?: string | null): string {
+  const raw = (seed ?? "").trim();
+  if (!raw) return "02";
+  const match = /^(.*?)(\d+)$/.exec(raw);
+  if (!match) return `${raw}-2`;
+  const prefix = match[1] ?? "";
+  const digits = match[2] ?? "1";
+  const nextNum = Number(digits) + 1;
+  const padded = digits.length > 1 && digits.startsWith("0")
+    ? String(nextNum).padStart(digits.length, "0")
+    : String(nextNum);
+  return `${prefix}${padded}`;
+}
+
+/**
+ * Build a ready-to-run forked ExperimentConfig from the currently watched city (`C6-AP-1`),
+ * bumping the seed cleanly and preserving model, effort, seats, horizon, rules preset, and baselineRunName.
+ */
+export function buildForkExperimentConfig(
+  tpl: ActiveCityForkTemplate,
+  existingRunNames: readonly string[] = [],
+): ExperimentConfig {
+  const nameLower = tpl.runName.toLowerCase();
+  const isSandbox = Boolean(tpl.isSandbox || /^sandbox-/i.test(tpl.runName));
+  const isCoopPrompt = !isSandbox && Boolean(tpl.isCoopPrompt || /coop|contrib|prompt/i.test(nameLower));
+
+  let parsedModel = (tpl.modelId ?? "").trim();
+  let parsedEffort: ReasoningEffort = "medium";
+  if (parsedModel.includes("@")) {
+    const [mPart, ePart] = parsedModel.split("@");
+    parsedModel = (mPart ?? "").trim();
+    const eLow = (ePart ?? "").trim().toLowerCase();
+    if (eLow === "low" || eLow === "medium" || eLow === "high") parsedEffort = eLow;
+  }
+  if (!parsedModel || /^mock:/i.test(parsedModel)) {
+    parsedModel = isCoopPrompt ? "claude-opus-5-5" : "gemini-3-flash-preview";
+  }
+
+  const bot: RunnerBotKind =
+    tpl.bot ?? (nameLower.includes("builder") ? "builder" : "steward");
+  const rulesPreset: RunnerPreset =
+    tpl.rulesPreset ??
+    (nameLower.includes("machine") ? "machines" : nameLower.includes("full") ? "full" : "castle");
+
+  const mode: ExperimentMode = isSandbox
+    ? "sandbox_bot"
+    : isCoopPrompt
+      ? "llm_coop_prompt"
+      : "llm_classic";
+
+  const seats = clampInt(tpl.seats ?? 10, 1, 20, 10);
+  const days = clampInt(tpl.days ?? (isSandbox ? 40 : 100), 5, 100, isSandbox ? 40 : 100);
+  const nextSeed = incrementSeedValue(tpl.seed);
+
+  const partial: ExperimentConfig = {
+    presetId: isSandbox ? "sandbox_bot" : isCoopPrompt ? "coop_prompt" : "custom",
+    mode,
+    bot,
+    model: parsedModel,
+    effort: parsedEffort,
+    seats,
+    days,
+    seed: nextSeed,
+    rulesPreset,
+    runId: "",
+    liveExportEvery: 45,
+    baselineRunName: tpl.runName,
+  };
+
+  return {
+    ...partial,
+    runId: suggestRunSlug(partial, existingRunNames),
+  };
 }
 
 /**
@@ -674,6 +779,69 @@ export async function stopRunnerJob(
   }
 }
 
+/**
+ * Fetch read-only live log tail & runner heartbeat for an external on-disk live run (`C6-LR-2` + `C6-AP-3`).
+ * Gracefully returns `null` on static hosts (HTTP 404/403) or network errors with zero console noise.
+ */
+export async function fetchLiveRunTail(
+  runName: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LiveRunTailResponse | null> {
+  const clean = runName.trim();
+  if (!clean) return null;
+  try {
+    const res = await fetchImpl(apiUrl(`/api/live-tail?run=${encodeURIComponent(clean)}`), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<LiveRunTailResponse>;
+    return {
+      run: typeof data.run === "string" ? data.run : clean,
+      lines: Array.isArray(data.lines) ? data.lines.filter((l): l is string => typeof l === "string") : [],
+      source: typeof data.source === "string" ? data.source : null,
+      heartbeat: data.heartbeat && typeof data.heartbeat === "object" ? data.heartbeat : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Trigger deterministic 0-LLM Act II machine continuation (`POST /api/jobs/afterlife`, `C6-LR-4`). */
+export async function startAfterlifeJob(
+  runId: string,
+  to = 400,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; job: RunnerJobInfo } | { ok: false; error: string }> {
+  try {
+    const res = await fetchImpl(apiUrl("/api/jobs/afterlife"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ runId: runId.trim(), to: clampInt(to, 120, 400, 400) }),
+    });
+    const text = await res.text();
+    let parsed: { job?: RunnerJobInfo; error?: string } = {};
+    try {
+      parsed = text ? (JSON.parse(text) as { job?: RunnerJobInfo; error?: string }) : {};
+    } catch {
+      parsed = {};
+    }
+    if (!res.ok || !parsed.job) {
+      return {
+        ok: false,
+        error: parsed.error || `Afterlife runner declined launch (HTTP ${res.status}).`,
+      };
+    }
+    return { ok: true, job: parsed.job };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not reach local runner bridge.",
+    };
+  }
+}
+
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -707,6 +875,8 @@ export interface NewRunStudioProps {
   capabilities: RunnerCapabilities | null;
   existingRunNames: readonly string[];
   initialConfig?: Partial<ExperimentConfig>;
+  /** Currently active city metadata for 1-click "Fork Active City" loop (`C6-AP-1`). */
+  activeCityTemplate?: ActiveCityForkTemplate | null;
   onClose: () => void;
   onJobStarted?: (job: RunnerJobInfo) => void;
   onWatchRun?: (runId: string) => void;
@@ -719,6 +889,7 @@ export function NewRunStudio({
   capabilities,
   existingRunNames,
   initialConfig,
+  activeCityTemplate,
   onClose,
   onJobStarted,
   onWatchRun,
@@ -728,6 +899,7 @@ export function NewRunStudio({
     defaultExperimentConfig(existingRunNames, initialConfig),
   );
   const [slugTouched, setSlugTouched] = useState<boolean>(Boolean(initialConfig?.runId));
+  const [forkApplied, setForkApplied] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launchedJob, setLaunchedJob] = useState<RunnerJobInfo | null>(null);
@@ -744,6 +916,7 @@ export function NewRunStudio({
       const next = defaultExperimentConfig(existingRunNames, initialConfig);
       setCfg(next);
       setSlugTouched(Boolean(initialConfig?.runId));
+      setForkApplied(false);
       setLaunchError(null);
       setLaunchedJob(null);
       setCopiedKind(null);
@@ -787,6 +960,7 @@ export function NewRunStudio({
     (preset: StudioPresetCard) => {
       setLaunchError(null);
       setLaunchedJob(null);
+      setForkApplied(false);
       setSlugTouched(false);
       setCfg((prev) => {
         const merged: ExperimentConfig = { ...prev, ...preset.patch };
@@ -796,6 +970,23 @@ export function NewRunStudio({
     },
     [existingRunNames],
   );
+
+  const handleForkActiveCity = useCallback(() => {
+    if (!activeCityTemplate) return;
+    setLaunchError(null);
+    setLaunchedJob(null);
+    setSlugTouched(false);
+    setForkApplied(true);
+    setCfg(buildForkExperimentConfig(activeCityTemplate, existingRunNames));
+  }, [activeCityTemplate, existingRunNames]);
+
+  const modelChoicesWithActive = useMemo(() => {
+    if (!cfg.model || MODEL_CHOICES.some((m) => m.id === cfg.model)) return MODEL_CHOICES;
+    return [
+      { id: cfg.model, label: cfg.model, lab: "Forked", terraTier: /flash|mini|haiku/i.test(cfg.model) },
+      ...MODEL_CHOICES,
+    ];
+  }, [cfg.model]);
 
   const estimate = useMemo(() => estimateExperimentCost(cfg), [cfg]);
   const validation = useMemo(
@@ -880,7 +1071,7 @@ export function NewRunStudio({
           </div>
           <h2 class="rs-studio-title">New Run Studio</h2>
           <p class="rs-studio-subtitle">
-            Launch a live civilization or hand off a reproducible benchmark brief while the 3D city stays interactive.
+            Launch live, fork the active city, or hand off a benchmark brief.
           </p>
         </div>
         <button
@@ -896,9 +1087,33 @@ export function NewRunStudio({
 
       {/* Scrollable Body */}
       <div class="rs-studio-body">
-        {/* Preset Cards */}
-        <section class="rs-section" aria-label="Experiment presets">
-          <div class="rs-section-label">1. Choose Experiment Template</div>
+        {/* 1-Click Fork Active City Strip (C6-AP-1) */}
+        {activeCityTemplate && (
+          <div class={`rs-fork-strip ${forkApplied ? "is-applied" : ""}`}>
+            <div class="rs-fork-copy">
+              <span class="rs-fork-eyebrow">Active City</span>
+              <strong class="rs-fork-name" title={activeCityTemplate.runName}>
+                {activeCityTemplate.displayTitle || activeCityTemplate.runName}
+              </strong>
+              <span class="rs-fork-meta">
+                N={activeCityTemplate.seats ?? 10} · {activeCityTemplate.days ?? 100}d
+              </span>
+            </div>
+            <button
+              type="button"
+              class="rs-fork-btn"
+              onClick={handleForkActiveCity}
+              title={`Pre-fill Studio from ${activeCityTemplate.runName} with Seed #${incrementSeedValue(activeCityTemplate.seed)}`}
+            >
+              {forkApplied
+                ? `Forked · Seed #${cfg.seed} ✓`
+                : `Fork Seed #${incrementSeedValue(activeCityTemplate.seed)} →`}
+            </button>
+          </div>
+        )}
+
+        {/* Compact Above-the-Fold Preset Cards */}
+        <section class="rs-section rs-section-compact" aria-label="Experiment presets">
           <div class="rs-preset-grid">
             {STUDIO_PRESETS.map((preset) => {
               const active = cfg.presetId === preset.id;
@@ -906,7 +1121,7 @@ export function NewRunStudio({
                 <button
                   key={preset.id}
                   type="button"
-                  class={`rs-preset-card ${active ? "is-active" : ""}`}
+                  class={`rs-preset-card is-compact ${active ? "is-active" : ""}`}
                   onClick={() => applyPreset(preset)}
                 >
                   <div class="rs-preset-top">
@@ -921,8 +1136,7 @@ export function NewRunStudio({
         </section>
 
         {/* Mode & Runner Configuration */}
-        <section class="rs-section" aria-label="Simulation parameters">
-          <div class="rs-section-label">2. Configure Simulation</div>
+        <section class="rs-section rs-section-compact" aria-label="Simulation parameters">
 
           {/* Mode Tabs */}
           <div class="rs-segmented" role="tablist" aria-label="Execution mode">
@@ -980,7 +1194,7 @@ export function NewRunStudio({
                   value={cfg.model}
                   onChange={(ev) => updateCfg({ model: (ev.currentTarget as HTMLSelectElement).value })}
                 >
-                  {MODEL_CHOICES.map((m) => (
+                  {modelChoicesWithActive.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label} ({m.lab})
                     </option>
@@ -1005,43 +1219,44 @@ export function NewRunStudio({
             </div>
           )}
 
-          {/* Agents (N) */}
-          <div class="rs-field-row">
-            <div class="rs-field-head">
-              <label class="rs-field-label">Agents (N)</label>
-              <span class="rs-field-val">{cfg.seats} seats</span>
+          {/* Compact Agents (N) + Act I Horizon Pair */}
+          <div class="rs-compact-pair">
+            <div class="rs-field">
+              <div class="rs-field-head">
+                <label class="rs-field-label">Agents (N)</label>
+                <span class="rs-field-val">N={cfg.seats}</span>
+              </div>
+              <div class="rs-chip-row rs-chip-compact">
+                {SEAT_CHIPS.filter((n) => n <= maxSeats).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    class={`rs-chip rs-chip-sm ${cfg.seats === n ? "is-active" : ""}`}
+                    onClick={() => updateCfg({ seats: n })}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div class="rs-chip-row">
-              {SEAT_CHIPS.filter((n) => n <= maxSeats).map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  class={`rs-chip ${cfg.seats === n ? "is-active" : ""}`}
-                  onClick={() => updateCfg({ seats: n })}
-                >
-                  N={n}
-                </button>
-              ))}
-            </div>
-          </div>
 
-          {/* Days Horizon */}
-          <div class="rs-field-row">
-            <div class="rs-field-head">
-              <label class="rs-field-label">Act I Horizon</label>
-              <span class="rs-field-val">{cfg.days} days</span>
-            </div>
-            <div class="rs-chip-row">
-              {DAY_CHIPS.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  class={`rs-chip ${cfg.days === d ? "is-active" : ""}`}
-                  onClick={() => updateCfg({ days: d })}
-                >
-                  {d}d
-                </button>
-              ))}
+            <div class="rs-field">
+              <div class="rs-field-head">
+                <label class="rs-field-label">Act I Days</label>
+                <span class="rs-field-val">{cfg.days}d</span>
+              </div>
+              <div class="rs-chip-row rs-chip-compact">
+                {DAY_CHIPS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    class={`rs-chip rs-chip-sm ${cfg.days === d ? "is-active" : ""}`}
+                    onClick={() => updateCfg({ days: d })}
+                  >
+                    {d}d
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -1317,13 +1532,22 @@ export interface LiveActivityDockProps {
   liveRuns: readonly LiveCatalogRunSummary[];
   activeRunName?: string | null;
   theme?: "dark" | "light";
+  /** True when the localhost runner bridge is available for `/api/live-tail` streaming. */
+  localRunnerAvailable?: boolean;
   /** Hide the collapsed floating pill while adjacent bottom-right panels (e.g. Economic Production) are open unless the user expanded the dock. */
   suppressCollapsedPill?: boolean;
   onWatchRun: (runNameOrId: string) => void;
+  /** Open a completed job's finalized `/export` run and optionally jump directly into Act II (`C6-AP-3`). */
+  onOpenFinalRun?: (runId: string, openAct2?: boolean) => void;
   onStopJob?: (jobId: string) => void;
   onRefreshCatalog?: () => void;
   onOpenNewRun?: () => void;
 }
+
+type DockSelection =
+  | { kind: "job"; id: string }
+  | { kind: "disk"; runName: string }
+  | null;
 
 function isJobActive(status: RunnerJobStatus): boolean {
   return status === "starting" || status === "running" || status === "exporting";
@@ -1345,15 +1569,19 @@ export function LiveActivityDock({
   liveRuns,
   activeRunName,
   theme,
+  localRunnerAvailable = true,
   suppressCollapsedPill = false,
   onWatchRun,
+  onOpenFinalRun,
   onStopJob,
   onRefreshCatalog,
   onOpenNewRun,
 }: LiveActivityDockProps) {
   const [expanded, setExpanded] = useState(false);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<DockSelection>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [diskTail, setDiskTail] = useState<LiveRunTailResponse | null>(null);
+  const [diskTailLoading, setDiskTailLoading] = useState(false);
   const logTailRef = useRef<HTMLPreElement | null>(null);
 
   // Deduplicate live catalog runs that are already represented in `jobs`
@@ -1371,27 +1599,70 @@ export function LiveActivityDock({
   const headlineJob = activeJobs[0] ?? jobs[0] ?? null;
   const headlineExternal = !headlineJob ? externalLiveRuns[0] ?? null : null;
 
-  // Track active log viewer selection
+  // Resolve active inspected target (local runner job OR external on-disk live run)
   const inspectedJob = useMemo(() => {
-    if (selectedJobId) {
-      const found = jobs.find((j) => j.id === selectedJobId);
+    if (selection?.kind === "job") {
+      const found = jobs.find((j) => j.id === selection.id);
       if (found) return found;
     }
+    if (selection?.kind === "disk") return null;
     return activeJobs[0] ?? jobs[0] ?? null;
-  }, [jobs, activeJobs, selectedJobId]);
+  }, [jobs, activeJobs, selection]);
+
+  const inspectedDiskRun = useMemo(() => {
+    if (selection?.kind === "disk") {
+      const found = externalLiveRuns.find((r) => r.name.toLowerCase() === selection.runName.toLowerCase());
+      if (found) return found;
+    }
+    if (inspectedJob) return null;
+    return externalLiveRuns[0] ?? null;
+  }, [externalLiveRuns, selection, inspectedJob]);
+
+  // Poll `/api/live-tail?run=<name>` when an external LIVE DISK run is selected & dock is expanded
+  useEffect(() => {
+    if (!expanded || !inspectedDiskRun) {
+      setDiskTail(null);
+      setDiskTailLoading(false);
+      return;
+    }
+    if (!localRunnerAvailable) {
+      setDiskTail(null);
+      setDiskTailLoading(false);
+      return;
+    }
+    let alive = true;
+    const runName = inspectedDiskRun.name;
+    setDiskTailLoading(true);
+    const loadTail = async () => {
+      const res = await fetchLiveRunTail(runName);
+      if (!alive) return;
+      setDiskTail(res);
+      setDiskTailLoading(false);
+    };
+    void loadTail();
+    const timer = window.setInterval(() => {
+      void loadTail();
+    }, 3500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [expanded, inspectedDiskRun?.name, localRunnerAvailable]);
 
   // Keep stdout tail pinned to bottom as new lines arrive
   useEffect(() => {
     if (expanded && logTailRef.current) {
       logTailRef.current.scrollTop = logTailRef.current.scrollHeight;
     }
-  }, [expanded, inspectedJob?.logs.length]);
+  }, [expanded, inspectedJob?.logs.length, diskTail?.lines.length]);
 
   // 0px clutter when nothing is live or tracked, or when collapsed pill is suppressed behind open Production chart
   if (totalEntries === 0 || (!expanded && suppressCollapsedPill)) return null;
 
   const pillLabel = headlineJob
-    ? `${headlineJob.runId} · Day ${headlineJob.committedDays}/${headlineJob.days}`
+    ? headlineJob.mode === "afterlife"
+      ? `${headlineJob.runId} · Act II D${headlineJob.committedDays}/${headlineJob.days}`
+      : `${headlineJob.runId} · Day ${headlineJob.committedDays}/${headlineJob.days}`
     : headlineExternal
       ? `${headlineExternal.name} · Day ${headlineExternal.committedDays ?? headlineExternal.days}/${headlineExternal.days}`
       : "Live Activity";
@@ -1455,8 +1726,10 @@ export function LiveActivityDock({
           <div class="rs-live-list">
             {jobs.map((job) => {
               const active = isJobActive(job.status);
+              const isAfterlife = job.mode === "afterlife";
+              const isComplete = job.status === "complete";
               const pct = Math.min(100, Math.round((job.committedDays / Math.max(1, job.days)) * 100));
-              const canWatch = job.committedDays >= 1 || job.status === "complete";
+              const canWatch = job.committedDays >= 1 || isComplete;
               const isWatching = activeRunName?.toLowerCase() === job.runId.toLowerCase();
               const isSelected = inspectedJob?.id === job.id;
 
@@ -1464,15 +1737,21 @@ export function LiveActivityDock({
                 <article
                   key={job.id}
                   class={`rs-job-card ${isSelected ? "is-selected" : ""}`}
-                  onClick={() => setSelectedJobId(job.id)}
+                  onClick={() => setSelection({ kind: "job", id: job.id })}
                 >
                   <div class="rs-job-top">
                     <div class="rs-job-id-row">
-                      <span class={`rs-status-badge is-${job.status}`}>{job.status}</span>
+                      <span class={`rs-status-badge is-${job.status}`}>
+                        {isAfterlife ? `act ii · ${job.status}` : job.status}
+                      </span>
                       <strong class="rs-job-name">{job.runId}</strong>
                     </div>
                     <span class="rs-job-meta">
-                      {job.bot} · N={job.seats} · {formatElapsed(job.startedAt, job.updatedAt, active)}
+                      {isAfterlife
+                        ? `0-LLM → D${job.days}`
+                        : `${job.bot ?? "bot"}${job.seats ? ` · N=${job.seats}` : ""}`}
+                      {" · "}
+                      {formatElapsed(job.startedAt, job.updatedAt, active)}
                     </span>
                   </div>
 
@@ -1489,15 +1768,29 @@ export function LiveActivityDock({
                   {job.error && <div class="rs-job-err">{job.error}</div>}
 
                   <div class="rs-job-actions" onClick={(ev) => ev.stopPropagation()}>
-                    <button
-                      type="button"
-                      class={`rs-watch-btn ${isWatching ? "is-watching" : ""}`}
-                      disabled={!canWatch}
-                      onClick={() => onWatchRun(job.runId)}
-                      title={canWatch ? "Open this live city in the 3D observatory" : "Waiting for Day 1 snapshot…"}
-                    >
-                      {isWatching ? "Watching Live ●" : canWatch ? "Watch Live in 3D →" : "Preparing Day 1…"}
-                    </button>
+                    {isComplete ? (
+                      <button
+                        type="button"
+                        class="rs-watch-btn is-complete-cta"
+                        onClick={() => {
+                          if (onOpenFinalRun) onOpenFinalRun(job.runId, true);
+                          else onWatchRun(job.runId);
+                        }}
+                        title="Open finalized city export and Act II machine continuation"
+                      >
+                        {isAfterlife ? "Open Act II (D400) →" : "Open Final + Act II (D400) →"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        class={`rs-watch-btn ${isWatching ? "is-watching" : ""}`}
+                        disabled={!canWatch}
+                        onClick={() => onWatchRun(job.runId)}
+                        title={canWatch ? "Open this live city in the 3D observatory" : "Waiting for Day 1 snapshot…"}
+                      >
+                        {isWatching ? "Watching Live ●" : canWatch ? "Watch Live in 3D →" : "Preparing Day 1…"}
+                      </button>
+                    )}
                     {active && onStopJob && (
                       <button
                         type="button"
@@ -1523,8 +1816,13 @@ export function LiveActivityDock({
             {externalLiveRuns.map((run) => {
               const committed = run.committedDays ?? run.days;
               const isWatching = activeRunName?.toLowerCase() === run.name.toLowerCase();
+              const isSelected = inspectedDiskRun?.name.toLowerCase() === run.name.toLowerCase();
               return (
-                <article key={run.id} class="rs-job-card">
+                <article
+                  key={run.id}
+                  class={`rs-job-card ${isSelected ? "is-selected" : ""}`}
+                  onClick={() => setSelection({ kind: "disk", runName: run.name })}
+                >
                   <div class="rs-job-top">
                     <div class="rs-job-id-row">
                       <span class="rs-status-badge is-running">live disk</span>
@@ -1535,9 +1833,9 @@ export function LiveActivityDock({
                       {run.agents ? ` · N=${run.agents}` : ""}
                     </span>
                   </div>
-                  <div class="rs-progress-row">
+                  <div class="rs-progress-row" onClick={(ev) => ev.stopPropagation()}>
                     <span class="rs-progress-label">
-                      Day {committed}
+                      Day {committed}/{run.days}
                       {typeof run.finalScore === "number" ? ` · Score ${fmtStat(run.finalScore)}` : ""}
                     </span>
                     <button
@@ -1553,8 +1851,8 @@ export function LiveActivityDock({
             })}
           </div>
 
-          {/* Capped Stdout Log Tail for Selected Job */}
-          {inspectedJob && (
+          {/* Live Output Tail: Local Runner Job OR External LIVE DISK Run (`C6-AP-3`) */}
+          {inspectedJob ? (
             <div class="rs-log-section">
               <div class="rs-log-head">
                 <span>Live Output · {inspectedJob.runId}</span>
@@ -1566,7 +1864,63 @@ export function LiveActivityDock({
                   : "Waiting for runner stdout…"}
               </pre>
             </div>
-          )}
+          ) : inspectedDiskRun ? (
+            <div class="rs-log-section">
+              <div class="rs-log-head">
+                <span>
+                  Live Runner · {inspectedDiskRun.name}
+                  {diskTail?.source ? ` (${diskTail.source})` : ""}
+                </span>
+                <span>
+                  {diskTailLoading
+                    ? "Loading…"
+                    : diskTail && diskTail.lines.length > 0
+                      ? `${diskTail.lines.length} lines`
+                      : `Day ${inspectedDiskRun.committedDays ?? inspectedDiskRun.days}/${inspectedDiskRun.days}`}
+                </span>
+              </div>
+              {diskTail?.heartbeat && (
+                <div class="rs-heartbeat-bar">
+                  {typeof diskTail.heartbeat.day === "number" && (
+                    <span>Day {diskTail.heartbeat.day}</span>
+                  )}
+                  {typeof diskTail.heartbeat.seats === "number" && (
+                    <span>N={diskTail.heartbeat.seats}</span>
+                  )}
+                  {typeof diskTail.heartbeat.pid === "number" && (
+                    <span>PID {diskTail.heartbeat.pid}</span>
+                  )}
+                  {typeof diskTail.heartbeat.freeRamGb === "number" && (
+                    <span>RAM {diskTail.heartbeat.freeRamGb.toFixed(1)} GB free</span>
+                  )}
+                  {typeof diskTail.heartbeat.codexWeeklyPctLeft === "number" && (
+                    <span>Quota {Math.round(diskTail.heartbeat.codexWeeklyPctLeft)}%</span>
+                  )}
+                </div>
+              )}
+              {diskTail && diskTail.lines.length > 0 ? (
+                <pre ref={logTailRef} class="rs-log-tail">
+                  {diskTail.lines.join("\n")}
+                </pre>
+              ) : (
+                <div class="rs-milestone-fallback">
+                  <span>
+                    <strong>{inspectedDiskRun.modelName ?? "External Simulation"}</strong>
+                    {inspectedDiskRun.agents ? ` · ${inspectedDiskRun.agents} agents` : ""}
+                    {" · "}Day {inspectedDiskRun.committedDays ?? inspectedDiskRun.days}/{inspectedDiskRun.days}
+                    {typeof inspectedDiskRun.finalScore === "number"
+                      ? ` · Score ${fmtStat(inspectedDiskRun.finalScore)}`
+                      : ""}
+                  </span>
+                  <span class="rs-milestone-hint">
+                    {localRunnerAvailable
+                      ? "Streaming snapshots from disk (no .log tail file detected yet)."
+                      : "Static mode — live runner stdout available on localhost."}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : null}
         </section>
       )}
 

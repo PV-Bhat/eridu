@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error: plain ES module verified alongside test/guard.test.js
 import { allowedFile } from "../data-guard.js";
+import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
+import { extractAgentWakeTrace } from "../src/prototype/wake-trace";
+import type { Snapshot } from "../src/types";
 
 interface FakeEmitter {
   on(event: string, fn: (...args: unknown[]) => void): void;
@@ -31,6 +34,16 @@ type BridgeMod = {
     raw: unknown,
     opts?: { runsRoot?: string; existingRunNames?: ReadonlySet<string> },
   ) => { ok: true; value: Record<string, unknown> } | { ok: false; status: number; error: string };
+  validateAfterlifeStartPayload: (
+    raw: unknown,
+    opts: { runsRoot: string; activeRunIds?: ReadonlySet<string> },
+  ) => { ok: true; value: Record<string, unknown> } | { ok: false; status: number; error: string };
+  readBoundedTailLines: (
+    allowedRoot: string,
+    candidatePath: string,
+    maxLines?: number,
+    maxBytes?: number,
+  ) => string[] | null;
   createRunnerBridge: (opts?: {
     repoRoot?: string;
     runsRoot?: string;
@@ -38,6 +51,7 @@ type BridgeMod = {
     spawnFn?: (exe: string, args: string[], opts: Record<string, unknown>) => unknown;
   }) => {
     handleCapabilities: (req: unknown, res: unknown) => void;
+    handleLiveTail: (req: unknown, res: unknown) => void;
     handleJobs: (req: unknown, res: unknown) => void;
     cleanup: () => void;
   };
@@ -156,6 +170,57 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     fsMod.writeFileSync(pathMod.join(runsDir, "sandbox-existing", "run.sqlite"), "sqlite");
     fsMod.mkdirSync(pathMod.join(tmpDir, "tools"), { recursive: true });
     fsMod.writeFileSync(pathMod.join(tmpDir, "tools", "sandbox_run.py"), "# stub\n");
+    fsMod.writeFileSync(pathMod.join(tmpDir, "tools", "machine_only.py"), "# stub\n");
+
+    // C6-LR-2 live log + heartbeat fixtures
+    const longLog = Array.from({ length: 120 }, (_, i) => `[day ${i + 1}] tick ok score=${(i + 1) * 10}`).join("\n") + "\n";
+    fsMod.writeFileSync(pathMod.join(runsDir, "astra-live-tail.log"), longLog);
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "codex_contrib_status.json"),
+      JSON.stringify({
+        updated_at: "2026-04-20T01:02:03Z",
+        codex_weekly_pct_left: 72.5,
+        free_ram_gb: 14.2,
+        active: { "astra-live-tail": { day: 37, seats: 20, pid: 4321 } },
+      }),
+    );
+
+    // C6-LR-4 completed runs fixtures (eligible vs already has machine_only.json vs in-progress export)
+    fsMod.mkdirSync(pathMod.join(runsDir, "completed-no-mo", "export", "observer"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "completed-no-mo", "export", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "complete", committed_days: 100, days: 100, n: 5, seed: "7", score: 12000 }),
+    );
+    fsMod.writeFileSync(pathMod.join(runsDir, "completed-no-mo", "run.sqlite"), "sqlite");
+
+    fsMod.mkdirSync(pathMod.join(runsDir, "completed-no-mo-2", "export", "observer"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "completed-no-mo-2", "export", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "complete", committed_days: 100, days: 100, n: 3, seed: "2", score: 8000 }),
+    );
+    fsMod.writeFileSync(pathMod.join(runsDir, "completed-no-mo-2", "run.sqlite"), "sqlite");
+
+    fsMod.mkdirSync(pathMod.join(runsDir, "completed-no-mo-3", "export", "observer"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "completed-no-mo-3", "export", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "complete", committed_days: 100, days: 100, n: 3, seed: "3", score: 8100 }),
+    );
+    fsMod.writeFileSync(pathMod.join(runsDir, "completed-no-mo-3", "run.sqlite"), "sqlite");
+
+    fsMod.mkdirSync(pathMod.join(runsDir, "completed-has-mo", "export", "observer"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "completed-has-mo", "export", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "complete", committed_days: 100, days: 100, n: 5, seed: "9", score: 15000 }),
+    );
+    fsMod.writeFileSync(pathMod.join(runsDir, "completed-has-mo", "run.sqlite"), "sqlite");
+    fsMod.writeFileSync(pathMod.join(runsDir, "completed-has-mo", "machine_only.json"), JSON.stringify({ days: [] }));
+
+    fsMod.mkdirSync(pathMod.join(runsDir, "still-running-export", "export", "observer"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "still-running-export", "export", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "in progress", committed_days: 40, days: 100, n: 5, seed: "1", score: 4000 }),
+    );
+    fsMod.writeFileSync(pathMod.join(runsDir, "still-running-export", "run.sqlite"), "sqlite");
   });
 
   afterAll(() => {
@@ -245,7 +310,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     expect(resCaps.json()).toMatchObject({
       localRunner: true,
       pythonAvailable: true,
-      activeLiveRuns: 1,
+      activeLiveRuns: 2, // sandbox-existing + still-running-export in beforeAll fixture
       maxSeats: 20,
       presets: ["castle", "machines", "full"],
     });
@@ -317,9 +382,302 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     await res.done;
     expect(res.status).toBe(200);
     const entries = res.json();
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ name: "sandbox-existing", live: true, committed_days: 3, days: 20 });
-    expect(bridgeMod.listRuns(runsDir)[0]!.committed_days).toBe(3);
+    const sandboxEntry = entries.find((e: { name: string }) => e.name === "sandbox-existing");
+    expect(sandboxEntry).toMatchObject({ name: "sandbox-existing", live: true, committed_days: 3, days: 20 });
+    expect(bridgeMod.listRuns(runsDir).find((e) => e.name === "sandbox-existing")!.committed_days).toBe(3);
+  });
+
+  it("C6-LR-2: serves bounded localhost-only live log tails + heartbeat and blocks traversal", async () => {
+    const bridge = bridgeMod.createRunnerBridge({
+      repoRoot: tmpDir,
+      runsRoot: runsDir,
+      pythonExe: "python-mock",
+    });
+
+    const res403 = makeRes();
+    bridge.handleLiveTail(makeReq({ remoteAddress: "198.51.100.7", url: "/?run=astra-live-tail" }), res403.res);
+    await res403.done;
+    expect(res403.status).toBe(403);
+
+    for (const bad of ["", "../tools/sandbox_run", ".env", "a/b", "bad;cmd"]) {
+      const res400 = makeRes();
+      bridge.handleLiveTail(makeReq({ url: `/?run=${encodeURIComponent(bad)}` }), res400.res);
+      await res400.done;
+      expect(res400.status).toBe(400);
+    }
+
+    const res404 = makeRes();
+    bridge.handleLiveTail(makeReq({ url: "/?run=nonexistent-run-xyz" }), res404.res);
+    await res404.done;
+    expect(res404.status).toBe(404);
+
+    const resOk = makeRes();
+    bridge.handleLiveTail(makeReq({ url: "/?run=astra-live-tail" }), resOk.res);
+    await resOk.done;
+    expect(resOk.status).toBe(200);
+    const body = resOk.json();
+    expect(body.run).toBe("astra-live-tail");
+    expect(body.source).toBe("astra-live-tail.log");
+    expect(body.lines).toHaveLength(80);
+    expect(body.lines[0]).toBe("[day 41] tick ok score=410");
+    expect(body.lines[79]).toBe("[day 120] tick ok score=1200");
+    expect(body.heartbeat).toMatchObject({
+      day: 37,
+      seats: 20,
+      pid: 4321,
+      codexWeeklyPctLeft: 72.5,
+      freeRamGb: 14.2,
+    });
+
+    // Fallback to live/observer/run_manifest.json when no .log or codex_contrib_status entry exists
+    const resFallback = makeRes();
+    bridge.handleLiveTail(makeReq({ url: "/?run=sandbox-existing" }), resFallback.res);
+    await resFallback.done;
+    expect(resFallback.status).toBe(200);
+    expect(resFallback.json()).toMatchObject({
+      run: "sandbox-existing",
+      source: null,
+      lines: [],
+      heartbeat: { day: 3, seats: 5 },
+    });
+
+    // Containment check prevents escaping runsRoot
+    expect(bridgeMod.readBoundedTailLines(runsDir, pathMod.join(tmpDir, "tools", "sandbox_run.py"))).toBeNull();
+    bridge.cleanup();
+  });
+
+  it("C6-LR-4: validates & spawns 0-LLM afterlife machine_only.py with shell:false and concurrency cap", async () => {
+    const { validateAfterlifeStartPayload } = bridgeMod;
+    expect(validateAfterlifeStartPayload({ runId: "completed-no-mo", to: 400 }, { runsRoot: runsDir }).ok).toBe(true);
+    expect(validateAfterlifeStartPayload({ runId: "../escape", to: 400 }, { runsRoot: runsDir }).ok).toBe(false);
+    expect(validateAfterlifeStartPayload({ runId: ".env", to: 400 }, { runsRoot: runsDir }).ok).toBe(false);
+    expect(validateAfterlifeStartPayload({ runId: "completed-no-mo", to: 119 }, { runsRoot: runsDir }).ok).toBe(false);
+    expect(validateAfterlifeStartPayload({ runId: "completed-no-mo", to: 401 }, { runsRoot: runsDir }).ok).toBe(false);
+
+    const missing = validateAfterlifeStartPayload({ runId: "does-not-exist", to: 400 }, { runsRoot: runsDir });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.status).toBe(404);
+
+    const exists = validateAfterlifeStartPayload({ runId: "completed-has-mo", to: 400 }, { runsRoot: runsDir });
+    expect(exists.ok).toBe(false);
+    if (!exists.ok) expect(exists.status).toBe(409);
+
+    const inProg = validateAfterlifeStartPayload({ runId: "still-running-export", to: 400 }, { runsRoot: runsDir });
+    expect(inProg.ok).toBe(false);
+    if (!inProg.ok) expect(inProg.status).toBe(400);
+
+    const dupActive = validateAfterlifeStartPayload(
+      { runId: "completed-no-mo", to: 400 },
+      { runsRoot: runsDir, activeRunIds: new Set(["completed-no-mo"]) },
+    );
+    expect(dupActive.ok).toBe(false);
+    if (!dupActive.ok) expect(dupActive.status).toBe(409);
+
+    const spawned: { exe: string; args: string[]; opts: Record<string, unknown>; child: ReturnType<typeof makeFakeChild> }[] = [];
+    const bridge = bridgeMod.createRunnerBridge({
+      repoRoot: tmpDir,
+      runsRoot: runsDir,
+      pythonExe: "python-mock",
+      spawnFn: (exe, args, opts) => {
+        const child = makeFakeChild();
+        spawned.push({ exe, args, opts, child });
+        return child;
+      },
+    });
+
+    const res403 = makeRes();
+    bridge.handleJobs(
+      makeReq({ method: "POST", url: "/afterlife", remoteAddress: "203.0.113.9", body: { runId: "completed-no-mo" } }),
+      res403.res,
+    );
+    await res403.done;
+    expect(res403.status).toBe(403);
+
+    const res1 = makeRes();
+    bridge.handleJobs(
+      makeReq({ method: "POST", url: "/afterlife", body: { runId: "completed-no-mo", to: 400 } }),
+      res1.res,
+    );
+    await res1.done;
+    expect(res1.status).toBe(201);
+    const job1 = res1.json().job;
+    expect(job1).toMatchObject({ runId: "completed-no-mo", mode: "afterlife", days: 400, status: "running" });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.opts.shell).toBe(false);
+    expect(spawned[0]!.args[0]).toContain("machine_only.py");
+    expect(spawned[0]!.args.slice(-2)).toEqual(["--to", "400"]);
+
+    spawned[0]!.child.stdout.emit("data", "completed-no-mo: day 100 12,000 -> day 400 84,500\n");
+    const resList = makeRes();
+    bridge.handleJobs(makeReq({ method: "GET", url: "/" }), resList.res);
+    await resList.done;
+    expect(resList.json().jobs[0]).toMatchObject({ id: job1.id, committedDays: 400, score: 84500 });
+
+    const res2 = makeRes();
+    bridge.handleJobs(
+      makeReq({ method: "POST", url: "/afterlife", body: { runId: "completed-no-mo-2", to: 300 } }),
+      res2.res,
+    );
+    await res2.done;
+    expect(res2.status).toBe(201);
+
+    const res3 = makeRes();
+    bridge.handleJobs(
+      makeReq({ method: "POST", url: "/afterlife", body: { runId: "completed-no-mo-3", to: 300 } }),
+      res3.res,
+    );
+    await res3.done;
+    expect(res3.status).toBe(429);
+
+    spawned[0]!.child.emit("close", 0);
+    const resAfterClose = makeRes();
+    bridge.handleJobs(makeReq({ method: "GET", url: "/" }), resAfterClose.res);
+    await resAfterClose.done;
+    const finished = resAfterClose.json().jobs.find((j: { id: string }) => j.id === job1.id);
+    expect(finished.status).toBe("complete");
+    bridge.cleanup();
+  });
+});
+
+describe("C6-LR-1: extractAgentWakeTrace per-agent forensics", () => {
+  it("extracts wake gate, compute waterfall, manual actions, policy loops/nodes, refusals, and sleep", () => {
+    const events: ObserverEvent[] = [
+      {
+        type: "wake_gate",
+        day: 12,
+        phase: "open",
+        seat: "Agent-1",
+        provenance: "engine",
+        data: { woke: true, cause: "signal:grain_low" },
+      },
+      {
+        type: "compute_changed",
+        day: 12,
+        phase: "open",
+        seat: "Agent-1",
+        provenance: "engine",
+        data: {
+          opening: 20,
+          grant: 10,
+          spent: 8,
+          saved: 2,
+          sent: 3,
+          received: 1,
+          returned: 0,
+          lost: 0,
+          bonus: 4,
+          closing: 24,
+          effort: "high",
+        },
+      },
+      {
+        type: "action_applied",
+        day: 12,
+        phase: "actions",
+        seat: "Agent-1",
+        provenance: "manual",
+        data: { action: "build mill", result: "built mill #2" },
+      },
+      {
+        type: "action_refused",
+        day: 12,
+        phase: "actions",
+        seat: "Agent-1",
+        provenance: "manual",
+        data: { action: "buy timber", reason: "insufficient_coin", charged: false },
+      },
+      {
+        type: "policy_fired",
+        day: 12,
+        phase: "policies",
+        seat: "Agent-1",
+        provenance: "engine",
+        data: {
+          policy: "P-1",
+          name: "bake_loop",
+          version: 3,
+          trigger: "expr",
+          do: "bake bread",
+          branch: "do",
+          outcome: "applied",
+          reason: "",
+          allowance_left: 5,
+          outflow_value: 0,
+          steps_ok: 2,
+          steps_total: 2,
+          eval_nodes: 14,
+          loops: [{ passes: 3 }, { passes: 2 }],
+        },
+      },
+      {
+        type: "sleep_changed",
+        day: 12,
+        phase: "close",
+        seat: "Agent-1",
+        provenance: "manual",
+        data: { asleep: true, until: "day 16" },
+      },
+      // Event for another seat must be ignored
+      {
+        type: "action_applied",
+        day: 12,
+        phase: "actions",
+        seat: "Agent-2",
+        provenance: "manual",
+        data: { action: "harvest", result: "ok" },
+      },
+    ];
+
+    const trace = extractAgentWakeTrace(events, null, "Agent-1", 12);
+    expect(trace.seat).toBe("Agent-1");
+    expect(trace.day).toBe(12);
+    expect(trace.awake).toBe(true);
+    expect(trace.wakeCause).toBe("signal:grain_low");
+    expect(trace.effort).toBe("high");
+    expect(trace.sleepUntil).toBe("day 16");
+    expect(trace.manualCount).toBe(1);
+    expect(trace.policyCount).toBe(1);
+    expect(trace.refusalCount).toBe(1);
+    expect(trace.totalEvalNodes).toBe(14);
+    expect(trace.totalLoopPasses).toBe(5);
+    expect(trace.compute).toMatchObject({ opening: 20, grant: 10, spent: 8, closing: 24, bonus: 4 });
+    expect(trace.steps).toHaveLength(4);
+    expect(trace.steps[2]).toMatchObject({
+      kind: "policy_fired",
+      label: "bake_loop (P-1)",
+      branch: "do",
+      evalNodes: 14,
+      loopPasses: 5,
+      allowanceLeft: 5,
+    });
+  });
+
+  it("falls back to snapshot auto state when day events are absent", () => {
+    const snap = {
+      day: 25,
+      seats: {
+        "Agent-3": {
+          auto: {
+            awake: false,
+            effort: "low",
+            balance: 45,
+            bonus: 6,
+            sleep: { until: "day 30" },
+            machine: { nodes_used: 9 },
+          },
+        },
+      },
+    } as unknown as Snapshot;
+
+    const trace = extractAgentWakeTrace([], snap, "Agent-3");
+    expect(trace.day).toBe(25);
+    expect(trace.awake).toBe(false);
+    expect(trace.wakeCause).toBe("sleeping");
+    expect(trace.effort).toBe("low");
+    expect(trace.sleepUntil).toBe("day 30");
+    expect(trace.totalEvalNodes).toBe(9);
+    expect(trace.compute).toMatchObject({ opening: 45, closing: 45, bonus: 6 });
+    expect(trace.steps).toHaveLength(0);
   });
 });
 

@@ -339,6 +339,36 @@ export function getLiveRunMeta(run: RunOption | null | undefined): LiveRunMeta {
   return { isLive, committed, target, pct };
 }
 
+/**
+ * C6-EX-2: Clean display identity for local deterministic bot sandboxes (`sandbox-*` / `mock:*`)
+ * without modifying protected `brand.ts` — replaces cryptic `"Bot / Lab"` with `"Steward Bot Sandbox / Instant Sandbox"`.
+ */
+export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined): {
+  isSandbox: boolean;
+  modelName: string;
+  modelShort: string;
+  labName: string;
+  labShort: string;
+} | null {
+  if (!run) return null;
+  const rawProbe = `${run.rawModel ?? ""} ${run.modelId ?? ""} ${run.name ?? ""}`.toLowerCase();
+  const isSandbox =
+    run.name.toLowerCase().startsWith("sandbox-") ||
+    rawProbe.includes("mock:") ||
+    (run.modelName.trim().toLowerCase() === "bot" && (run.labName.trim().toLowerCase() === "lab" || run.labId === "unknown"));
+  if (!isSandbox) return null;
+  const isBuilder = rawProbe.includes("builder");
+  const modelName = isBuilder ? "Builder Bot Sandbox" : "Steward Bot Sandbox";
+  const modelShort = isBuilder ? "Builder Bot" : "Steward Bot";
+  return {
+    isSandbox: true,
+    modelName,
+    modelShort,
+    labName: "Instant Sandbox",
+    labShort: "Instant Sandbox",
+  };
+}
+
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
@@ -537,6 +567,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const eraProgress = Math.max(0, Math.min(1, isAct2 ? (shownDay - safeTotal) / Math.max(1, protocolTargetDay - safeTotal) : shownDay / safeTotal));
 
   const liveMeta = getLiveRunMeta(activeRun);
+  const sandboxId = resolveSandboxIdentity(activeRun);
   const isLiveStreaming = !isAct2 && (isLiveRunProp ?? liveMeta.isLive);
   const isRefRun = isReferenceSwarmRun(activeRun);
   const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
@@ -600,9 +631,11 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             ? runLoadError
             : isClassicMaxShowcase
               ? CLASSIC_MAXED_CITY_NAME
-              : isCommActive
-                ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
-                : (activeRun?.modelName ?? "Choose a run")}
+              : sandboxId
+                ? sandboxId.modelName
+                : isCommActive
+                  ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
+                  : (activeRun?.modelName ?? "Choose a run")}
         </b>
         {!compact && (
           <small>
@@ -616,9 +649,11 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
                       : `Day ${shownDay} (L${showcaseEra}) · ${activeRun?.agents ?? agentCount ?? 12} districts`)
                   : activeRun
                     ? [
-                        isCommActive
-                          ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
-                          : (activeRun.labShort || activeRun.labName),
+                        sandboxId
+                          ? sandboxId.labShort
+                          : isCommActive
+                            ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
+                            : (activeRun.labShort || activeRun.labName),
                         activeRun.agents != null ? `${activeRun.agents} ${activeRun.agents === 1 ? "agent" : "agents"}` : null,
                         seedKey ? `Seed #${seedKey}` : activeRun.kind === "synthetic" ? "Scale Benchmark" : null,
                       ]
@@ -1771,51 +1806,53 @@ export function RunSelectorFunnel({
           </div>
         </header>
 
-        {/* ── C5-EX-2: Live Simulations Running Now Quick-Watch Strip ── */}
+        {/* ── C5-EX-2 / C6-EX-2: Single-Row Live Simulations Running Now Strip ── */}
         {liveRows.length > 0 && (!needle || liveRows.some((r) => r.hay.includes(needle))) && (
           <section class="rf-live-strip" aria-label="Live simulations running now">
-            <div class="rf-live-strip-head">
-              <span class="rf-live-strip-eyebrow">
-                <i class="rf-live-dot" aria-hidden="true" />
-                Live Simulations Running Now ({liveTotalCount})
-              </span>
-              {liveRows.length > 3 && (
-                <button
-                  type="button"
-                  class="rf-live-all-link"
-                  onClick={() => patch({ liveOnly: true, lab: "all", tag: "all" })}
-                >
-                  Filter all live →
-                </button>
-              )}
-            </div>
+            <span class="rf-live-strip-eyebrow">
+              <i class="rf-live-dot" aria-hidden="true" />
+              Live Now ({liveTotalCount})
+            </span>
             <div class="rf-live-strip-items">
               {liveRows
                 .filter((row) => !needle || row.hay.includes(needle))
                 .slice(0, 3)
-                .map((row) => (
-                  <button
-                    key={row.run.id}
-                    type="button"
-                    class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
-                    style={`--lab-color:${row.run.labColor}`}
-                    onClick={() => select(row.run)}
-                    data-watch-live={row.run.name}
-                    title={`Watch ${row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
-                  >
-                    <span class="rf-live-item-main">
-                      <i class="rf-lab-dot" aria-hidden="true" />
-                      <b>{row.run.modelShort}</b>
-                      <small>
-                        {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
-                      </small>
-                    </span>
-                    <span class="rf-live-item-cta">
-                      {row.run.id === activeSourceId ? "Watching ✓" : "Watch Live →"}
-                    </span>
-                  </button>
-                ))}
+                .map((row) => {
+                  const sb = resolveSandboxIdentity(row.run);
+                  const shortTitle = sb ? sb.modelShort : row.run.modelShort;
+                  return (
+                    <button
+                      key={row.run.id}
+                      type="button"
+                      class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
+                      style={`--lab-color:${row.run.labColor}`}
+                      onClick={() => select(row.run)}
+                      data-watch-live={row.run.name}
+                      title={`Watch ${sb ? sb.modelName : row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
+                    >
+                      <span class="rf-live-item-main">
+                        <i class="rf-lab-dot" aria-hidden="true" />
+                        <b>{shortTitle}</b>
+                        <small>
+                          {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
+                        </small>
+                      </span>
+                      <span class="rf-live-item-cta">
+                        {row.run.id === activeSourceId ? "Live ✓" : "Watch →"}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
+            {liveRows.length > 3 && (
+              <button
+                type="button"
+                class="rf-live-all-link"
+                onClick={() => patch({ liveOnly: true, lab: "all", tag: "all" })}
+              >
+                All live →
+              </button>
+            )}
           </section>
         )}
 
@@ -2180,19 +2217,19 @@ export function RunSelectorFunnel({
                     >
                       <td class="col-model">
                         <div class="rf-row-model">
-                          <LabLogo src={r.labLogo} labId={r.labId} labName={r.labName} size="sm" />
+                          <LabLogo src={r.labLogo} labId={r.labId} labName={resolveSandboxIdentity(r)?.labName ?? r.labName} size="sm" />
                           <div class="rf-row-text">
                             <div class="rf-row-top">
                               <button
                                 type="button"
                                 class="rf-row-btn"
-                                aria-label={`Load ${r.modelName} (${r.name})`}
+                                aria-label={`Load ${resolveSandboxIdentity(r)?.modelName ?? r.modelName} (${r.name})`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   select(r);
                                 }}
                               >
-                                {r.modelName}
+                                {resolveSandboxIdentity(r)?.modelName ?? r.modelName}
                               </button>
                               <RunBadges row={row} isActive={isActive} />
                             </div>
@@ -2238,12 +2275,12 @@ export function RunSelectorFunnel({
           )}
         </div>
 
-        {/* ── OpenEridu Community Submission Quick-Guide Bar ── */}
+        {/* ── OpenEridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
         <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
           <div class="rf-submit-summary">
             <span class="rf-submit-kicker">OpenEridu</span>
             <span class="rf-submit-copy">
-              Run your own agent swarm or custom mod, originate & adopt modular Sumer-Steampunk building styles, and publish a verified permalink via GitHub PR.
+              Launch an instant bot sandbox or frontier-model swarm, author Classic ERiDU landmarks or policies, and publish a verified permalink via GitHub PR.
             </span>
             <button
               type="button"
@@ -2428,6 +2465,13 @@ function RunListingCard({
             : "0 LLM calls · compiled policies only";
 
   const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
+  const sandboxId = resolveSandboxIdentity(r);
+  const cardModelTitle = sandboxId ? sandboxId.modelName : isComm ? r.displayTitle || r.modelName : r.modelName;
+  const cardLabEyebrow = sandboxId
+    ? sandboxId.labName
+    : isComm
+      ? `${r.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
+      : r.labName;
   const scoreDay = r.days && r.days > 0 ? r.days : 100;
 
   return (
@@ -2437,29 +2481,29 @@ function RunListingCard({
       data-live-run={row.live.isLive ? "true" : undefined}
       class={`rf-card${isActive ? " is-active" : ""}${row.live.isLive ? " is-live" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
       style={`--lab-color:${r.labColor}`}
-      aria-label={`${r.modelName} · ${r.name}`}
+      aria-label={`${cardModelTitle} · ${r.name}`}
       aria-current={isActive ? "true" : undefined}
       onClick={() => onSelect(r)}
     >
       <span class="rf-card-ribbon" aria-hidden="true" />
       <header class="rf-card-head">
-        <LabLogo src={r.labLogo} labId={r.labId} labName={r.labName} size="lg" />
+        <LabLogo src={r.labLogo} labId={r.labId} labName={cardLabEyebrow} size="lg" />
         <div class="rf-card-titles">
           <span class="rf-card-eyebrow">
             <i class="rf-lab-dot" aria-hidden="true" />
-            {isComm ? `${r.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}` : r.labName}
+            {cardLabEyebrow}
           </span>
           <h3 class="rf-card-model">
             <button
               type="button"
               class="rf-card-model-btn"
-              aria-label={`Load ${r.modelName} (${r.name})`}
+              aria-label={`Load ${cardModelTitle} (${r.name})`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelect(r);
               }}
             >
-              {isComm ? r.displayTitle || r.modelName : r.modelName}
+              {cardModelTitle}
             </button>
           </h3>
           {isComm && r.submissionTagline && <small class="rf-card-tagline">{r.submissionTagline}</small>}

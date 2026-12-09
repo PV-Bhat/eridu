@@ -2592,7 +2592,7 @@ float eriduCloudShade(vec3 viewPos) {
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
   meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v10_olive";
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v11_feather";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
@@ -2745,20 +2745,20 @@ float eriduFbm2(vec2 p) {
           // Multi-octave organic boundary warp (±36u — ZERO elliptical lawn moat!) reusing shared noise!
           float edgeOrganicWarp = (fbmCross - 0.5) * 52.0 + (fbmMed - 0.5) * 20.0;
           float organicDist = radialDist + edgeOrganicWarp;
-          float agroRadial = smoothstep(uCityRadius - 36.0, uCityRadius - 6.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
+          float agroRadial = smoothstep(uCityRadius - 24.0, uCityRadius + 6.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
           float agroElev = 1.0 - smoothstep(3.5, 13.5, max(0.0, vTerrainWorldPos.y));
           float estateCluster = smoothstep(0.14, 0.46, fbmBroad);
           float agroMask = agroRadial * agroElev * (0.74 + 0.26 * estateCluster) * (1.0 - uWhiteout);
 
-          // Rich low-frequency (24-45u) grazing-pasture golden hay, warm olive pasture & sunlit loam across the peri-urban valley floor!
-          float greenbeltRing = smoothstep(uCityRadius - 68.0, uCityRadius - 22.0, organicDist) * (1.0 - agroMask * 0.78) * agroElev * (1.0 - uWhiteout);
+          // Soft peri-urban grazing-meadow feathering (warm olive pasture, golden hay & sunlit loam) bridging outer cottages directly into valley farmland!
+          float greenbeltRing = smoothstep(uCityRadius - 42.0, uCityRadius - 4.0, organicDist) * (1.0 - agroMask * 0.72) * agroElev * (1.0 - uWhiteout);
           if (greenbeltRing > 0.005) {
             vec3 hayMeadow = vec3(0.42, 0.34, 0.11);
             vec3 olivePasture = vec3(0.145, 0.172, 0.072);
             vec3 warmLoam = vec3(0.34, 0.22, 0.088);
             vec3 beltCol = mix(olivePasture, hayMeadow, smoothstep(0.24, 0.72, 0.58 * fbmMed + 0.42 * fbmCross));
             beltCol = mix(beltCol, warmLoam, smoothstep(0.56, 0.80, fbmBroad) * 0.52);
-            litBase = mix(litBase, beltCol, greenbeltRing * 0.80);
+            litBase = mix(litBase, beltCol, greenbeltRing * 0.74);
           }
 
           if (agroMask > 0.005) {
@@ -3915,7 +3915,17 @@ float eriduFbm2(vec2 p) {
     };
     applyCurbPbr(roadCurbMat);
     applyCurbPbr(roadPlinthMat);
-    applyCurbPbr(courtyardStoneMat);
+
+    // Keep Castle Plaza, Guild Plazas & urban courtyards permanently on warm travertine flagstone PBR
+    // (never overwrite with 1D striped curb maps!) — tint subtly per road tier only.
+    const courtyardTintByRoad: Record<ConcreteRoadAppearanceId, number> = {
+      earth_cobble: 0xdfd0b4,
+      travertine_avenue: 0xe9dcc2,
+      basalt_bastion: 0xd9d1c2,
+      lapis_tramway: 0xe4d7be,
+    };
+    courtyardStoneMat.color.setHex(courtyardTintByRoad[next.id]);
+    courtyardStoneMat.needsUpdate = true;
 
     impBasaltCol.setHex(next.highwayTrim.basaltHex);
     impBronzeCol.setHex(next.highwayTrim.bronzeHex);

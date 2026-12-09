@@ -2635,33 +2635,33 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
     const h = ((i + 1) * 199 + clampedDay * 17 + 29 * 13) % 997;
 
-    // Dense Classic ERiDU metropolis (~381 total buildings at Days 96..100, evolving organically from Day 1 L1!)
+    // Dense Classic ERiDU metropolis (~630 total buildings / ~52 per district at Days 96..100, evolving organically from Day 1 L1!)
     // Ensure each district's primary specialty (`prof.workshop` + `prof.extractor`) leads its counts truthfully.
     const roles = {} as Record<BuildingRole, RoleAggregate>;
     for (const role of BUILDING_ROLES) {
       let maxCount = 1;
       let unlockEra = 1;
       if (role === "house") {
-        maxCount = 11 + (i % 3);
+        maxCount = 18 + (i % 4);
         unlockEra = 1;
       } else if (role === "great house") {
-        maxCount = 3 + (i % 2);
+        maxCount = 5 + (i % 2);
         unlockEra = 3;
       } else if (role === "guild hall") {
-        maxCount = 2 + (i % 4 === 0 ? 1 : 0);
+        maxCount = 3 + (i % 3 === 0 ? 1 : 0);
         unlockEra = 2;
       } else if (role === prof.workshop) {
-        maxCount = 4;
+        maxCount = 5;
         unlockEra = 1;
       } else if (role === prof.extractor) {
-        maxCount = 3;
+        maxCount = 4;
         unlockEra = 1;
       } else if (role === "farm" || role === "flax field" || role === "clay pit" || role === "woodlot") {
-        maxCount = 1;
+        maxCount = 2 + ((i + role.length) % 2);
         unlockEra = 2;
       } else {
-        // Secondary workshops: present cleanly at mid/max eras, always strictly <= primary workshop count
-        maxCount = 1;
+        // Secondary workshops: present cleanly at mid/max eras, always strictly < primary workshop count
+        maxCount = 2;
         unlockEra = 4;
       }
       const count =

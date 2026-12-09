@@ -91,8 +91,11 @@ import {
   BottomTimelineDeck,
   resolveDeckContinuation,
   SHOWCASE_CAMERA_BOOKMARKS,
+  type RivalComparisonRun,
   type ShowcaseCameraPreset,
 } from "./timeline-deck";
+import { StoryWalkthroughCard, STORY_BEAT_IDS, type StoryWalkthroughContext } from "./story-walkthrough";
+import { composeStudioCardPng, formatShareSummary, type StudioCardMeta } from "./studio-card";
 import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
@@ -3408,6 +3411,7 @@ function InfoViewLegendCard({
   if (view === "city") return null;
 
   const [collapsedInSplit, setCollapsedInSplit] = useState(false);
+  const [rightDockCollapsed, setRightDockCollapsed] = useState(false);
   const eventsUnavailable = Boolean(frame?.eventsUnavailable);
   const pStats = useMemo(() => policyMetricStats(frame, policyMetric), [frame, policyMetric]);
   const tradeMix = useMemo(() => commodityMixOf(frame?.carts ?? [], cartFilter), [frame?.carts, cartFilter]);
@@ -3444,10 +3448,32 @@ function InfoViewLegendCard({
   const constrainRightForAgentInspector = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector >= 280;
   const viewLabel = INFO_VIEWS.find((v) => v.id === view)?.label ?? "Lens";
 
-  // Reset manual expand/collapse whenever exiting tight agent-drawer Split state
+  // Reset manual expand/collapse whenever exiting tight agent-drawer Split state or exiting Split Compare
   useEffect(() => {
     if (!(tightWithInspector && rightInspectorKind === "agent")) setCollapsedInSplit(false);
   }, [tightWithInspector, rightInspectorKind]);
+  useEffect(() => {
+    if (!splitCompare) setRightDockCollapsed(false);
+  }, [splitCompare]);
+
+  const flushRightInSplit = splitCompare && rightInspectorKind === "none";
+
+  if (flushRightInSplit && rightDockCollapsed) {
+    return (
+      <button
+        type="button"
+        class="obs-legend-pill is-right-docked"
+        style="right:14px;left:auto;top:calc(var(--topnav-bottom, 68px) + 46px);"
+        onClick={() => setRightDockCollapsed(false)}
+        title={`Expand ${viewLabel} legend`}
+        aria-expanded="false"
+      >
+        <span class="obs-legend-pill-dot" aria-hidden="true" />
+        <span>{viewLabel}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+    );
+  }
 
   if (compactPillInSplit) {
     const pillLeft = dockLeftInSplit
@@ -3468,26 +3494,39 @@ function InfoViewLegendCard({
   }
 
   const cardStyle = splitCompare
-    ? dockBottomInSplit
-      ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
-      : dockLeftInSplit
-        ? `left:${railLeftOffset}px;width:min(252px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-        : constrainRightForAgentInspector
-          ? `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-          : isSplitNarrow
-            ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-            : `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 24px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+    ? flushRightInSplit
+      ? `right:14px;left:auto;width:min(264px, calc(${rightPanePct}% - 22px));top:calc(var(--topnav-bottom, 68px) + 46px);max-height:calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 58px);overflow-y:auto;`
+      : dockBottomInSplit
+        ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
+        : dockLeftInSplit
+          ? `left:${railLeftOffset}px;width:min(252px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+          : constrainRightForAgentInspector
+            ? `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+            : isSplitNarrow
+              ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+              : `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 24px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
     : `left:${railLeftOffset}px;`;
 
   return (
     <section
-      class={`obs-legend-card v-${view}${splitCompare ? " in-split" : ""}${isSplitNarrow ? " in-split-narrow" : ""}${dockBottomInSplit ? " split-dock-bottom" : ""}`}
+      class={`obs-legend-card v-${view}${splitCompare ? " in-split" : ""}${flushRightInSplit ? " is-right-docked" : ""}${isSplitNarrow ? " in-split-narrow" : ""}${dockBottomInSplit ? " split-dock-bottom" : ""}`}
       style={cardStyle}
       aria-label="Info-View Legend"
     >
       <header class="obs-card-head">
         <h3>{viewLabel}</h3>
         <div class="obs-head-actions">
+          {flushRightInSplit && (
+            <button
+              type="button"
+              class="obs-x obs-legend-collapse-btn"
+              onClick={() => setRightDockCollapsed(true)}
+              aria-label={`Collapse ${viewLabel} legend`}
+              title="Collapse legend to compact pill"
+            >
+              ▴
+            </button>
+          )}
           {tightWithInspector && rightInspectorKind === "agent" && (
             <button type="button" class="obs-x" onClick={() => setCollapsedInSplit(false)} aria-label="Collapse legend" title="Collapse legend">▴</button>
           )}
@@ -9762,6 +9801,12 @@ export function PrototypeApp() {
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
   const [productionOpen, setProductionOpen] = useState(false);
+  const [selectedRivalId, setSelectedRivalId] = useState<string | null>(null);
+  const [rivalAct1BySource, setRivalAct1BySource] = useState<Record<string, readonly { day: number; score: number }[]>>({});
+  const [rivalLoading, setRivalLoading] = useState(false);
+  const [storyActive, setStoryActive] = useState(false);
+  const [storyBeatIdx, setStoryBeatIdx] = useState(0);
+  const [storyAuto, setStoryAuto] = useState(true);
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -9776,6 +9821,8 @@ export function PrototypeApp() {
   } | null>(null);
   const brassToastTimerRef = useRef<number | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  const [studioCardBusy, setStudioCardBusy] = useState(false);
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
   const [tourMenuOpen, setTourMenuOpen] = useState(false);
@@ -10513,23 +10560,71 @@ export function PrototypeApp() {
     }
   }, [currentCanonicalUrl]);
 
+  const buildStudioCardMeta = useCallback((): StudioCardMeta => {
+    const curFrame = frameRef.current;
+    const afterDay = afterlifeDayRef.current;
+    const isAct2 = afterDay != null;
+    const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
+    const act1Total = curFrame?.totalDays ?? stateRef.current.day;
+    const runMatch = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+    const enriched = runMatch ? enrichRunOption(runMatch) : null;
+    const totalHorizon = isAct2
+      ? Math.max(400, curFrame?.afterlife?.lastDay ?? enriched?.afterlifeLastDay ?? afterDay!)
+      : act1Total;
+    const isMaxShowcase =
+      stateRef.current.sourceId === CLASSIC_MAXED_CITY_ID ||
+      stateRef.current.sourceId.startsWith("synthetic:max-");
+    const modelName = isMaxShowcase
+      ? CLASSIC_MAXED_CITY_NAME
+      : (enriched?.displayTitle ?? enriched?.modelName ?? curFrame?.modelName ?? curFrame?.runName ?? "ERiDU City");
+    const labName = isMaxShowcase ? "Classic ERiDU" : (enriched?.labName ?? null);
+    const labColor = isMaxShowcase ? "#d9a24b" : (enriched?.labColor ?? "#d9a24b");
+    const act2Valid = isAct2 && curFrame?.afterlife && isValidAfterlifeSeries(curFrame.afterlife);
+    const act2Pt = act2Valid
+      ? curFrame!.afterlife!.points.find((p) => p.day === afterDay) ?? null
+      : null;
+    const scoreText = isAct2
+      ? (act2Pt ? fmtStat(act2Pt.score) : "—")
+      : (curFrame?.score != null && Number.isFinite(curFrame.score) ? fmtStat(curFrame.score) : "—");
+    const d100 = curFrame?.afterlife?.d100Score ?? curFrame?.score ?? 0;
+    const multText = isAct2 && act2Pt && d100 > 0
+      ? `${(act2Pt.score / d100).toFixed(act2Pt.score / d100 >= 10 ? 1 : 2)}×`
+      : null;
+    const viewLabel = INFO_VIEWS.find((v) => v.id === stateRef.current.view)?.label ?? "City";
+    return {
+      modelName,
+      labName,
+      labColor,
+      runName: curFrame?.runName ?? "city",
+      agents: curFrame?.agentCount ?? enriched?.agents ?? null,
+      day: activeDay,
+      totalDays: totalHorizon,
+      isAct2,
+      scoreText,
+      multText,
+      llmCallsText: isAct2 ? (act2Valid ? "0 LLM Calls" : "Autonomous Machine") : "LLM Swarm",
+      viewLabel,
+      splitCompare: stateRef.current.splitCompare,
+      permalink: currentCanonicalUrl,
+      emblemUrl: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    };
+  }, [currentCanonicalUrl]);
+
+  const copyShareSummary = useCallback(() => {
+    try {
+      const blurb = formatShareSummary(buildStudioCardMeta());
+      void navigator.clipboard?.writeText(blurb);
+      setSummaryCopied(true);
+      window.setTimeout(() => setSummaryCopied(false), 2000);
+    } catch { /* ignore clipboard denial */ }
+  }, [buildStudioCardMeta]);
+
   const captureStill = useCallback(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { captureSnapshotPng?: () => string | null }) | null;
     const rawUrl = sc?.captureSnapshotPng?.() ?? sc?.captureDataUrl?.();
     if (!rawUrl) return;
-    const curFrame = frameRef.current;
-    const modelLabel = curFrame?.modelName ?? curFrame?.runName ?? "City";
-    const afterDay = afterlifeDayRef.current;
-    const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
-    const act1Total = curFrame?.totalDays ?? stateRef.current.day;
-    const totalHorizon = afterDay != null
-      ? Math.max(400, curFrame?.afterlife?.lastDay ?? afterDay)
-      : act1Total;
-    const dayStamp = afterDay != null
-      ? `Machine Day ${afterDay}/${totalHorizon}`
-      : `Day ${activeDay}/${totalHorizon}`;
-    const stamp = `ERiDU v11  ·  ${modelLabel}  ·  ${dayStamp}`;
-    const filename = `eridu-v11-${curFrame?.runName ?? "city"}-${afterDay != null ? `m${afterDay}` : `d${activeDay}`}-${stateRef.current.view}.png`;
+    const meta = buildStudioCardMeta();
+    const filename = `eridu-v11-${meta.runName}-${meta.isAct2 ? `m${meta.day}` : `d${meta.day}`}-${stateRef.current.view}.png`;
 
     const download = (href: string) => {
       const a = document.createElement("a");
@@ -10538,43 +10633,12 @@ export function PrototypeApp() {
       a.click();
     };
 
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const out = document.createElement("canvas");
-        out.width = img.naturalWidth || img.width;
-        out.height = img.naturalHeight || img.height;
-        const ctx = out.getContext("2d");
-        if (!ctx) { download(rawUrl); return; }
-        ctx.drawImage(img, 0, 0);
-        // Subtle creator studio stamp in bottom-right corner
-        const fontSize = Math.max(12, Math.round(out.height * 0.015));
-        ctx.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-        const padX = Math.round(fontSize * 0.9);
-        const padY = Math.round(fontSize * 0.55);
-        const textW = ctx.measureText(stamp).width;
-        const boxW = textW + padX * 2;
-        const boxH = fontSize + padY * 2;
-        const bx = out.width - boxW - 18;
-        const by = out.height - boxH - 16;
-        ctx.fillStyle = "rgba(11, 17, 28, 0.78)";
-        ctx.strokeStyle = "rgba(224, 116, 64, 0.52)";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#f1f5f9";
-        ctx.textBaseline = "middle";
-        ctx.fillText(stamp, bx + padX, by + boxH / 2 + 0.5);
-        download(out.toDataURL("image/png"));
-      } catch {
-        download(rawUrl);
-      }
-    };
-    img.onerror = () => download(rawUrl);
-    img.src = rawUrl;
-  }, []);
+    setStudioCardBusy(true);
+    void composeStudioCardPng(rawUrl, meta)
+      .then((cardUrl) => download(cardUrl))
+      .catch(() => download(rawUrl))
+      .finally(() => setStudioCardBusy(false));
+  }, [buildStudioCardMeta]);
 
   const showBrassToast = useCallback((eyebrow: string, title: string, detail?: string, accentHex?: string) => {
     if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
@@ -10833,6 +10897,7 @@ export function PrototypeApp() {
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
         if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
+        if (storyActive) { setStoryActive(false); return; }
         if (shareOpen) { setShareOpen(false); return; }
         if (craftOpen) { setCraftOpen(false); return; }
         if (hubSection !== null) { setHubSection(null); return; }
@@ -11234,6 +11299,238 @@ export function PrototypeApp() {
     }
   }, [tourStops, tourIdx, scrubAfterlifeDay, patchState]);
 
+  // ── EX-2: Matched-scale empirical Rival Comparison Overlay & Same-Day Model Swap ──
+  const pendingSwapRivalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingSwapRivalRef.current) {
+      const nextRival = pendingSwapRivalRef.current;
+      pendingSwapRivalRef.current = null;
+      setSelectedRivalId(nextRival !== state.sourceId ? nextRival : null);
+    } else {
+      setSelectedRivalId(null);
+    }
+  }, [state.sourceId]);
+
+  const rivalOptions = useMemo<RivalComparisonRun[]>(() => {
+    const activeN = activeRunEnriched?.agents ?? frame?.agentCount ?? 0;
+    const realRuns = runs.filter((r) => r.kind === "real" && !r.isSmoke && r.id !== state.sourceId);
+    const sameScale = activeN > 0 ? realRuns.filter((r) => (r.agents ?? 0) === activeN) : [];
+    const pool = sameScale.length > 0 ? sameScale : realRuns.filter((r) => (r.agents ?? 0) >= 5);
+    const enriched = pool.map((r) => enrichRunOption(r));
+    enriched.sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
+    // Prioritize distinct frontier models first so the dropdown immediately contrasts rival labs
+    const picked: EnrichedRunOption[] = [];
+    const seenModels = new Set<string>();
+    for (const r of enriched) {
+      if (!seenModels.has(r.modelName)) {
+        seenModels.add(r.modelName);
+        picked.push(r);
+      }
+      if (picked.length >= 10) break;
+    }
+    for (const r of enriched) {
+      if (picked.length >= 12) break;
+      if (!picked.some((p) => p.id === r.id)) picked.push(r);
+    }
+    return picked.map((r) => {
+      const rawSeries = effectiveLoadedSeriesMap.get(r.name);
+      const validSeries = isValidAfterlifeSeries(rawSeries) ? rawSeries : null;
+      const shortModel = r.modelName.replace(/^Claude\s+/i, "").replace(/^Gemini\s+/i, "").replace(/^GPT-/i, "GPT-");
+      const seedSuffix = r.seed ? ` · #${r.seed}` : "";
+      return {
+        sourceId: r.id,
+        runName: r.name,
+        label: `${r.modelName}${seedSuffix}`,
+        shortLabel: shortModel,
+        color: r.labColor || "#e2b466",
+        agentCount: r.agents ?? activeN,
+        act1Points: rivalAct1BySource[r.id] ?? null,
+        act2Series: validSeries,
+        finalScore: r.finalScore ?? null,
+        afterlifeLastScore: validSeries ? validSeries.lastScore : (r.afterlifeLastScore ?? null),
+        afterlifeLastDay: validSeries ? validSeries.lastDay : (r.afterlifeLastDay ?? null),
+        stallVerified: validSeries ? validSeries.stallVerified === true : r.afterlifeStallVerified === true,
+      };
+    });
+  }, [runs, state.sourceId, activeRunEnriched?.agents, frame?.agentCount, effectiveLoadedSeriesMap, rivalAct1BySource]);
+
+  useEffect(() => {
+    if (!selectedRivalId) {
+      setRivalLoading(false);
+      return;
+    }
+    const targetRun = runs.find((r) => r.id === selectedRivalId);
+    if (!targetRun) return;
+    let alive = true;
+    const tasks: Promise<void>[] = [];
+    if (!rivalAct1BySource[targetRun.id] && !isCorpusOnlyRun(targetRun)) {
+      tasks.push(
+        loadTimelineSummary(targetRun.id, Math.max(1, targetRun.days || 100))
+          .then((pts) => {
+            if (!alive || !pts.length) return;
+            setRivalAct1BySource((prev) => ({
+              ...prev,
+              [targetRun.id]: pts.map((d) => ({ day: d.day, score: d.score })),
+            }));
+          })
+          .catch(() => { /* keep honest empty state */ }),
+      );
+    }
+    const hasAfterlifeCatalog = (targetRun.afterlifeLastDay ?? 0) > (targetRun.days || 100);
+    if (hasAfterlifeCatalog && !effectiveLoadedSeriesMap.get(targetRun.name)) {
+      tasks.push(
+        loadRunAfterlifeResult(targetRun.name)
+          .then((res) => {
+            if (!alive) return;
+            if (res.status === "ok" && res.series && isValidAfterlifeSeries(res.series)) {
+              handleSharedSeriesFetched([[targetRun.name, res.series]]);
+            }
+          })
+          .catch(() => { /* keep honest empty state */ }),
+      );
+    }
+    if (!tasks.length) {
+      setRivalLoading(false);
+      return;
+    }
+    setRivalLoading(true);
+    Promise.allSettled(tasks).finally(() => {
+      if (alive) setRivalLoading(false);
+    });
+    return () => { alive = false; };
+  }, [selectedRivalId, runs, rivalAct1BySource, effectiveLoadedSeriesMap, handleSharedSeriesFetched]);
+
+  const handleSelectRivalAtDay = useCallback((rivalSourceId: string, day: number, inAct2: boolean) => {
+    const targetRun = runsRef.current.find((r) => r.id === rivalSourceId);
+    if (!targetRun) return;
+    if (isCorpusOnlyRun(targetRun)) {
+      selectRunOption(targetRun);
+      return;
+    }
+    const prevSource = stateRef.current.sourceId;
+    const prevIsReal = runsRef.current.some((r) => r.id === prevSource && r.kind === "real");
+    pendingSwapRivalRef.current = prevIsReal ? prevSource : null;
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    const resolved = resolveInitialSource(runsRef.current, targetRun.id);
+    const maxAct1 = Math.max(1, targetRun.days || 100);
+    const rivalMaxAfter = targetRun.afterlifeLastDay ?? 0;
+    if (inAct2 && rivalMaxAfter > maxAct1) {
+      const clampedAfter = Math.max(maxAct1 + 1, Math.min(rivalMaxAfter, Math.round(day)));
+      patchState({
+        sourceId: resolved.sourceId,
+        day: maxAct1,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+      setAfterlifeDay(clampedAfter);
+    } else {
+      setAfterlifeDay(null);
+      patchState({
+        sourceId: resolved.sourceId,
+        day: Math.max(1, Math.min(maxAct1, Math.round(day))),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    }
+  }, [patchState, selectRunOption]);
+
+  // ── EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough ──
+  const applyStoryBeat = useCallback((beatIdx: number) => {
+    const safeIdx = Math.max(0, Math.min(STORY_BEAT_IDS.length - 1, beatIdx));
+    const beatId = STORY_BEAT_IDS[safeIdx]!;
+    const safeTotal = Math.max(1, frameRef.current?.totalDays ?? 100);
+    const curMaxAfter = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
+    const canEnterAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable && curMaxAfter > safeTotal;
+
+    if (beatId === "agents-policies") {
+      setAfterlifeDay(null);
+      setProductionOpen(false);
+      const midDay = Math.max(1, Math.min(safeTotal, Math.round(safeTotal * 0.55)));
+      patchState({ day: midDay, view: "policies", splitCompare: false, playing: false });
+      triggerShowcaseCameraPreset("overview", true);
+    } else if (beatId === "division-of-labor") {
+      setAfterlifeDay(null);
+      setProductionOpen(false);
+      patchState({ view: "trade", splitCompare: true, playing: false });
+    } else if (beatId === "agents-removed") {
+      patchState({ view: "city", splitCompare: false, playing: false });
+      if (canEnterAct2) {
+        const targetAct2 = Math.max(safeTotal + 1, Math.min(curMaxAfter, Math.round(safeTotal + (curMaxAfter - safeTotal) * 0.55)));
+        scrubAfterlifeDay(targetAct2);
+        setProductionOpen(true);
+      } else {
+        setProductionOpen(true);
+      }
+    } else if (beatId === "compare-models") {
+      patchState({ view: "city", splitCompare: false, playing: false });
+      setProductionOpen(true);
+      if (rivalOptions.length > 0 && !selectedRivalId) {
+        setSelectedRivalId(rivalOptions[0]!.sourceId);
+      }
+    }
+  }, [validAfterlifeSeries?.lastDay, activeRunEnriched?.afterlifeLastDay, afterlifeInvalid, activeAfterlifeUnavailable, patchState, triggerShowcaseCameraPreset, scrubAfterlifeDay, rivalOptions, selectedRivalId]);
+
+  const startStoryWalkthrough = useCallback(() => {
+    dismissWelcome();
+    stopWelcomeTour();
+    setHubSection(null);
+    setRailMenu("none");
+    setShareOpen(false);
+    setCraftOpen(false);
+    setInfoOpen(false);
+    setHelpOpen(false);
+    setStoryActive(true);
+    setStoryAuto(true);
+    setStoryBeatIdx(0);
+    applyStoryBeat(0);
+  }, [dismissWelcome, stopWelcomeTour, applyStoryBeat]);
+
+  const selectStoryBeat = useCallback((idx: number, manual = true) => {
+    const clamped = Math.max(0, Math.min(STORY_BEAT_IDS.length - 1, idx));
+    if (manual) setStoryAuto(false);
+    setStoryBeatIdx(clamped);
+    applyStoryBeat(clamped);
+  }, [applyStoryBeat]);
+
+  const closeStoryWalkthrough = useCallback(() => {
+    setStoryActive(false);
+    setStoryAuto(false);
+    patchState({ splitCompare: false, view: "city" });
+  }, [patchState]);
+
+  const loadRecordedAct2RunForStory = useCallback(() => {
+    const candidates = runsRef.current
+      .filter((r) => r.kind === "real" && !r.isSmoke && !isCorpusOnlyRun(r) && (r.afterlifeLastDay ?? 0) > (r.days || 100))
+      .sort((a, b) => (b.afterlifeLastScore ?? b.finalScore ?? 0) - (a.afterlifeLastScore ?? a.finalScore ?? 0));
+    const best = candidates[0];
+    if (!best) {
+      openArchiveModal();
+      return;
+    }
+    const maxA = best.afterlifeLastDay ?? 400;
+    const midAfter = Math.round(((best.days || 100) + maxA) / 2);
+    handleSelectRivalAtDay(best.id, midAfter, true);
+    setProductionOpen(true);
+  }, [handleSelectRivalAtDay, openArchiveModal]);
+
+  useEffect(() => {
+    if (!storyActive || !storyAuto) return;
+    if (storyBeatIdx >= STORY_BEAT_IDS.length - 1) return;
+    const id = window.setTimeout(() => {
+      const next = storyBeatIdx + 1;
+      setStoryBeatIdx(next);
+      applyStoryBeat(next);
+    }, 11000);
+    return () => window.clearTimeout(id);
+  }, [storyActive, storyAuto, storyBeatIdx, applyStoryBeat]);
+
   const buildingScaleRatio = useMemo(() => {
     const apiRatio = window.__ERIDU_PROTO__?.getBuildingScaleRatio?.();
     if (apiRatio && apiRatio > 0) return apiRatio;
@@ -11616,7 +11913,7 @@ export function PrototypeApp() {
           <nav class="obs-left-rail is-minimal-rail" aria-label="ERiDU Primary Views">
             <button
               type="button"
-              class="eridu-rail-emblem"
+              class="eridu-rail-emblem has-wordmark"
               onClick={() => {
                 setHubSection(null);
                 setRailMenu("none");
@@ -11629,6 +11926,7 @@ export function PrototypeApp() {
               aria-label="Project ERiDU Home"
             >
               <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="ERiDU" />
+              <span class="eridu-rail-wordmark" aria-hidden="true">ERiDU</span>
             </button>
 
             <div class="eridu-rail-divider" />
@@ -11650,6 +11948,7 @@ export function PrototypeApp() {
                 <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                 <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Lenses</b><kbd>1–5</kbd></span>
             </button>
 
             {/* 2. Citizens / MMO Agent Civilization Hub */}
@@ -11665,6 +11964,7 @@ export function PrototypeApp() {
                 <circle cx="10" cy="6.2" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7" />
                 <path d="M4.5 16.8C5.2 13 7.2 11.4 10 11.4C12.8 11.4 14.8 13 15.5 16.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Citizens</b><kbd>G</kbd></span>
             </button>
 
             {/* 3. Networks (Connections, Policy Web & Trade Web — live day-scrubbable!) */}
@@ -11682,6 +11982,7 @@ export function PrototypeApp() {
                 <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
                 <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Networks</b></span>
             </button>
 
             {/* 4. Research Findings */}
@@ -11700,6 +12001,7 @@ export function PrototypeApp() {
                 <rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6" />
                 <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Findings</b><kbd>F</kbd></span>
             </button>
 
             {/* 5. OpenEridu 3D Blueprint Studio & Skyline Catalog */}
@@ -11711,7 +12013,7 @@ export function PrototypeApp() {
                 if (blueprintStudioOpen) setBlueprintStudioOpen(false);
                 else openBlueprintStudio(null);
               }}
-              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Sumer-Steampunk Landmarks"
+              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Classic ERiDU Landmarks"
               aria-label="3D Blueprint Studio"
             >
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -11721,11 +12023,12 @@ export function PrototypeApp() {
               {(frame?.blueprints?.length ?? 0) > 0 && (
                 <span class="obs-rail-badge">{frame!.blueprints!.length}</span>
               )}
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Studio</b></span>
             </button>
 
             <div class="eridu-rail-divider" />
 
-            {/* 6. Studio & Settings */}
+            {/* 6. Display & Settings */}
             <button
               type="button"
               class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
@@ -11734,8 +12037,8 @@ export function PrototypeApp() {
                 setHubSection(null);
                 setRailMenu((m) => (m === "studio" ? "none" : "studio"));
               }}
-              title="Studio, Economy & Cache Settings"
-              aria-label="Studio & Settings"
+              title="Display, Atmosphere & Cache Settings"
+              aria-label="Display & Settings"
             >
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
                 <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
@@ -11743,6 +12046,7 @@ export function PrototypeApp() {
                 <circle cx="13" cy="10" r="1.8" fill="currentColor" />
                 <circle cx="8.5" cy="14" r="1.8" fill="currentColor" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Display</b></span>
             </button>
           </nav>
 
@@ -12382,6 +12686,32 @@ export function PrototypeApp() {
 
                 {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
 
+                <div class="obs-share-studio-box">
+                  <span class="obs-share-lbl">Creator Studio Card &amp; Social Export</span>
+                  <div class="obs-share-studio-row">
+                    <button
+                      type="button"
+                      class="obs-share-studio-btn primary"
+                      disabled={studioCardBusy}
+                      onClick={captureStill}
+                      title="Download branded ERiDU Studio Card PNG with live model, day, score & Act II multiplier"
+                    >
+                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                        <path d="M8 2.2v7.4M5 6.8L8 9.8l3-3M2.5 12.6h11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                      <span>{studioCardBusy ? "Rendering Card…" : "Download Studio Card (PNG)"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="obs-share-studio-btn"
+                      onClick={copyShareSummary}
+                      title="Copy ready-to-paste X / YouTube / educator summary with model score & permalink"
+                    >
+                      <span>{summaryCopied ? "Summary Copied ✓" : "Copy Share Summary"}</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div class="obs-share-link-box">
                   <label class="obs-share-lbl" for="obs-share-url-input">Direct Permalink (City, Day, Act, Lens, Camera &amp; Seat)</label>
                   <div class="obs-share-url-row">
@@ -12461,8 +12791,8 @@ export function PrototypeApp() {
             />
           ) : null)}
 
-          {/* Non-Blocking First-Visit Orientation Pill (bottom-left above timeline; suppressed in gallery/QA/Photo mode, Tour menu & after dismissal) */}
-          {welcomeVisible && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (() => {
+          {/* Non-Blocking First-Visit Orientation Pill (bottom-left above timeline; suppressed in gallery/QA/Photo mode, Story Walkthrough, Tour menu & after dismissal) */}
+          {welcomeVisible && !storyActive && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (() => {
             const maxHorizonDay = Math.max(
               frame.totalDays || 100,
               activeRunEnriched?.afterlifeLastDay ?? 0,
@@ -12476,14 +12806,55 @@ export function PrototypeApp() {
                   <span> · Click any building · Scrub Day 1→{maxHorizonDay} · Press <kbd>H</kbd> for Photo Mode</span>
                 </p>
                 <div class="obs-welcome-actions">
-                  <button type="button" class="obs-welcome-btn primary" onClick={startWelcomeTour}>
-                    Start 20s Tour
+                  <button type="button" class="obs-welcome-btn primary" onClick={startStoryWalkthrough}>
+                    4-Beat Story Tour
                   </button>
                   <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
                     Got it
                   </button>
                 </div>
               </div>
+            );
+          })()}
+
+          {/* EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough */}
+          {storyActive && frame && (() => {
+            const safeTotal = Math.max(1, frame.totalDays || 100);
+            const totalCarts = frame.carts?.length ?? 0;
+            const policyCarts = frame.carts?.filter((c) => c.by === "policy").length ?? 0;
+            const storyCtx: StoryWalkthroughContext = {
+              modelTitle: activeRunEnriched?.displayTitle ?? frame.displayTitle ?? frame.runName,
+              agentCount: frame.agentCount,
+              day: frame.day,
+              totalDays: safeTotal,
+              score: frame.score,
+              totalPolicies: frame.totalPolicies,
+              asleepCount: frame.asleepCount,
+              policyCartSharePct: totalCarts > 0 ? (policyCarts / totalCarts) * 100 : null,
+              hasAct2: (activeRunEnriched?.afterlifeLastDay ?? validAfterlifeSeries?.lastDay ?? 0) > safeTotal,
+              isShowcaseCity: state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-"),
+              act2Day: effectiveAfterlifeDay,
+              act2ScoreText: machineDisplay.dayScoreText,
+              act2MultText: machineDisplay.multVsD100Text,
+              act2StallDay: validAfterlifeSeries?.stallVerified ? validAfterlifeSeries.lastDay : null,
+            };
+            return (
+              <StoryWalkthroughCard
+                active={storyActive}
+                beatIndex={storyBeatIdx}
+                autoAdvancing={storyAuto}
+                context={storyCtx}
+                productionOpen={productionOpen}
+                theme={theme}
+                onSelectBeat={(i) => selectStoryBeat(i, true)}
+                onPrev={() => selectStoryBeat(storyBeatIdx - 1, true)}
+                onNext={() => selectStoryBeat(storyBeatIdx + 1, true)}
+                onToggleAuto={() => setStoryAuto((v) => !v)}
+                onClose={closeStoryWalkthrough}
+                onLoadRecordedAct2Run={loadRecordedAct2RunForStory}
+                onOpenFindings={() => { setStoryActive(false); openFindingsModal(); }}
+                onOpenBrowseRuns={() => { setStoryActive(false); openArchiveModal(); }}
+              />
             );
           })()}
 
@@ -12585,6 +12956,13 @@ export function PrototypeApp() {
                 onSelectCameraPreset={triggerShowcaseCameraPreset}
                 activeCameraPreset={activeCameraPreset}
                 onTourMenuOpenChange={setTourMenuOpen}
+                onStartStoryWalkthrough={startStoryWalkthrough}
+                storyWalkthroughActive={storyActive}
+                rivalOptions={rivalOptions}
+                selectedRivalId={selectedRivalId}
+                onSelectRivalId={setSelectedRivalId}
+                onSelectRivalAtDay={handleSelectRivalAtDay}
+                rivalLoading={rivalLoading}
                 showReplay={showEndOfRun}
                 onReplay={replayFromStart}
                 continuation={continuation}

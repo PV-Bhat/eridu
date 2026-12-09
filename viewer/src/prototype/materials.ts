@@ -2956,74 +2956,74 @@ float eriduFbm2(vec2 p) {
   });
   applyStandardWhiteoutShader(quayWallMat, 0xdfe4e8, 0.94);
 
-  // GTA-Style Hyper-Realistic River Water: 3D wave sync (`sampleRiverWave`), dual-direction multi-octave animated ripples,
-  // crisp Schlick Fresnel skybox/cloud reflection, atmosphere-reactive specular sun path & churning shoreline/quay foam!
+  // Craft River Water (`AT-1`): organic dual-scale current normals (zero diagonal corduroy stripes),
+  // luminous Mediterranean jade-turquoise shallow bank absorption, rhythmic lacy quay-edge lap-foam & golden-hour Fresnel sky reflection!
   const riverWaterMat = new MeshStandardMaterial({
     color: new Color(0xffffff),
     normalMap: waterRippleNormal,
     normalScale: new Vector2(0.0, 0.0),
-    roughness: 0.14,
-    metalness: 0.06,
+    roughness: 0.13,
+    metalness: 0.05,
     envMap,
-    envMapIntensity: 1.15,
+    envMapIntensity: 1.18,
     polygonOffset: false,
     depthWrite: true,
   });
-  riverWaterMat.customProgramCacheKey = () => "eridu_river_water_v9_gta";
-  const waterShallowCol = new Color(0x286768);
-  const waterMidCol = new Color(0x184f5e);
-  const waterDeepCol = new Color(0x0c3342);
-  const waterQuayShadowCol = new Color(0x0d2834);
-  const waterSkyZenithCol = new Color(0x4a82c0);
-  const waterSkyHorizonCol = new Color(0xf8c68e);
-  const waterCloudCol = new Color(0xfff1dc);
-  const waterSunCol = new Color(0xffdda2);
+  riverWaterMat.customProgramCacheKey = () => "eridu_river_water_v10_turquoise_craft";
+  const waterShallowCol = new Color(0x36968e);
+  const waterMidCol = new Color(0x1b5e73);
+  const waterDeepCol = new Color(0x0e3b52);
+  const waterQuayShadowCol = new Color(0x0d2b38);
+  const waterSkyZenithCol = new Color(0x4b86c6);
+  const waterSkyHorizonCol = new Color(0xf8ca94);
+  const waterCloudCol = new Color(0xfff3df);
+  const waterSunCol = new Color(0xffe0a8);
   const waterSunDir = new Vector3(228, 122, 148).normalize();
-  const waterSunGlintStrength = { value: 1.15 };
-  const waterFoamCol = new Color(0xe8e6dc);
+  const waterSunGlintStrength = { value: 1.05 };
+  const waterFoamCol = new Color(0xf2efe4);
   const waterInfoCol = new Color(0xc3d4e3);
 
   const applyWaterAtmosphere = (preset: AtmospherePreset): void => {
     if (preset === "mediterranean") {
-      waterShallowCol.setHex(0x329498);
-      waterMidCol.setHex(0x1a6d82);
-      waterDeepCol.setHex(0x0d425a);
-      waterQuayShadowCol.setHex(0x0f3245);
+      waterShallowCol.setHex(0x3da8a6);
+      waterMidCol.setHex(0x1c738a);
+      waterDeepCol.setHex(0x0f4762);
+      waterQuayShadowCol.setHex(0x0f3447);
       waterSkyZenithCol.setHex(0x387cd4);
-      waterSkyHorizonCol.setHex(0xd4eaf8);
+      waterSkyHorizonCol.setHex(0xd6ecfa);
       waterCloudCol.setHex(0xf8fbff);
       waterSunCol.setHex(0xfff7e6);
       waterSunDir.set(160, 255, 118).normalize();
-      waterSunGlintStrength.value = 1.05;
-      waterFoamCol.setHex(0xeef8fa);
-      riverWaterMat.envMapIntensity = 1.18;
+      waterSunGlintStrength.value = 0.98;
+      waterFoamCol.setHex(0xf4fafc);
+      riverWaterMat.envMapIntensity = 1.20;
     } else if (preset === "cyber_dusk") {
-      waterShallowCol.setHex(0x1d4b5e);
-      waterMidCol.setHex(0x12344d);
-      waterDeepCol.setHex(0x091d30);
-      waterQuayShadowCol.setHex(0x081726);
-      waterSkyZenithCol.setHex(0x19284f);
-      waterSkyHorizonCol.setHex(0xe88848);
-      waterCloudCol.setHex(0xffb478);
-      waterSunCol.setHex(0xff9c4a);
+      waterShallowCol.setHex(0x225d6e);
+      waterMidCol.setHex(0x133954);
+      waterDeepCol.setHex(0x092036);
+      waterQuayShadowCol.setHex(0x081828);
+      waterSkyZenithCol.setHex(0x1b2c56);
+      waterSkyHorizonCol.setHex(0xeb8d4d);
+      waterCloudCol.setHex(0xffb87e);
+      waterSunCol.setHex(0xffa152);
       waterSunDir.set(238, 74, 122).normalize();
-      waterSunGlintStrength.value = 1.38;
-      waterFoamCol.setHex(0xc9b8b0);
-      riverWaterMat.envMapIntensity = 1.25;
+      waterSunGlintStrength.value = 1.28;
+      waterFoamCol.setHex(0xd6c4b8);
+      riverWaterMat.envMapIntensity = 1.26;
     } else {
       // golden_hour (default)
-      waterShallowCol.setHex(0x286768);
-      waterMidCol.setHex(0x184f5e);
-      waterDeepCol.setHex(0x0c3342);
-      waterQuayShadowCol.setHex(0x0d2834);
-      waterSkyZenithCol.setHex(0x4a82c0);
-      waterSkyHorizonCol.setHex(0xf8c68e);
-      waterCloudCol.setHex(0xfff1dc);
-      waterSunCol.setHex(0xffdda2);
+      waterShallowCol.setHex(0x36968e);
+      waterMidCol.setHex(0x1b5e73);
+      waterDeepCol.setHex(0x0e3b52);
+      waterQuayShadowCol.setHex(0x0d2b38);
+      waterSkyZenithCol.setHex(0x4b86c6);
+      waterSkyHorizonCol.setHex(0xf8ca94);
+      waterCloudCol.setHex(0xfff3df);
+      waterSunCol.setHex(0xffe0a8);
       waterSunDir.set(228, 122, 148).normalize();
-      waterSunGlintStrength.value = 1.18;
-      waterFoamCol.setHex(0xe8e6dc);
-      riverWaterMat.envMapIntensity = 1.15;
+      waterSunGlintStrength.value = 1.05;
+      waterFoamCol.setHex(0xf2efe4);
+      riverWaterMat.envMapIntensity = 1.18;
     }
   };
 
@@ -3066,9 +3066,9 @@ float eriduFbm2(vec2 p) {
           float wp2 = dot(wBasePos.xz, vec2(-0.68, 0.73)) * 0.34 - uTime * 1.95;
           float wp3 = dot(wBasePos.xz, vec2(0.79, 0.61)) * 0.51 - uTime * 2.35;
 
-          float wa1 = 0.072 * vAmpScale;
-          float wa2 = 0.042 * vAmpScale;
-          float wa3 = 0.022 * vAmpScale;
+          float wa1 = 0.068 * vAmpScale;
+          float wa2 = 0.036 * vAmpScale;
+          float wa3 = 0.018 * vAmpScale;
 
           float wDispY = wa1 * sin(wp1) + wa2 * sin(wp2) + wa3 * sin(wp3);
           float wc1 = wa1 * 0.21 * cos(wp1);
@@ -3076,8 +3076,9 @@ float eriduFbm2(vec2 p) {
           float wc3 = wa3 * 0.51 * cos(wp3);
           float wDx = wc1 * 0.24 + wc2 * -0.68 + wc3 * 0.79;
           float wDz = wc1 * 0.97 + wc2 * 0.73 + wc3 * 0.61;
-          objectNormal = normalize(vec3(-wDx * 1.65, 1.0, -wDz * 1.65));
-          vWaveCrest = clamp(wDispY / max(0.001, 0.136), -1.0, 1.0);
+          // Gentle vertex swell normal (prevents repetitive diagonal plane-wave corduroy stripes; fine current normals live in fragment!)
+          objectNormal = normalize(vec3(-wDx * 0.55, 1.0, -wDz * 0.55));
+          vWaveCrest = clamp(wDispY / max(0.001, 0.122), -1.0, 1.0);
           vWaveSlope = vec2(wDx, wDz);
           `,
         )
@@ -3111,6 +3112,28 @@ float eriduFbm2(vec2 p) {
       varying vec3 vRiverWorldPos;
       varying float vWaveCrest;
       varying vec2 vWaveSlope;
+
+      float rwHash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float rwNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(rwHash(i), rwHash(i + vec2(1.0, 0.0)), u.x),
+          mix(rwHash(i + vec2(0.0, 1.0)), rwHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      float rwFbm(vec2 p) {
+        float v = 0.60 * rwNoise(p);
+        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.09 + vec2(13.7, -9.4);
+        v += 0.40 * rwNoise(p);
+        return v;
+      }
       ` +
       shader.fragmentShader
         .replace(
@@ -3118,52 +3141,49 @@ float eriduFbm2(vec2 p) {
           `
           #include <color_fragment>
           float rCamDist = length(cameraPosition - vRiverWorldPos);
-          float rDetailFade = 1.0 - smoothstep(180.0, 620.0, rCamDist);
+          float rDetailFade = 1.0 - smoothstep(200.0, 680.0, rCamDist);
           float rCenterDist = abs(vRiverUv.x - 0.5); // 0 = center channel, 0.5 = quay edge
           float rEdgeDist = max(0.0, 0.5 - rCenterDist);
-          float rLapWave = (
-            0.015 * sin(vRiverWorldPos.z * 0.22 + uTime * 2.1 + 0.9 * cos(vRiverWorldPos.x * 0.28)) +
-            0.008 * cos(vRiverWorldPos.z * 0.47 - uTime * 2.65 + 0.6 * sin(vRiverWorldPos.x * 0.35))
-          ) * rDetailFade;
-          float rDepthT = clamp((rEdgeDist + rLapWave) / 0.19, 0.0, 1.0);
-          vec3 rCol = mix(uShallowCol, uMidCol, smoothstep(0.0, 0.44, rDepthT));
-          rCol = mix(rCol, uDeepCol, smoothstep(0.38, 1.0, rDepthT));
 
-          // Wet limestone quay wall contact shadow right at bank interface
-          float rQuayShadow = 1.0 - smoothstep(0.0, 0.048, rEdgeDist);
-          rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.62);
+          // Organic shoreline depth warp + gentle rhythmic lap motion (no straight mechanical bank stripes)
+          float rBankWarp = (rwFbm(vRiverWorldPos.xz * 0.085 + vec2(0.0, -uTime * 0.18)) - 0.5) * 0.048;
+          float rLapWave = (rwNoise(vec2(vRiverWorldPos.z * 0.24 - uTime * 0.55, vRiverWorldPos.x * 0.18)) - 0.5) * 0.022 * rDetailFade;
 
-          // Volumetric subsurface emerald-turquoise glow through raised 3D wave crests
-          rCol += vec3(0.024, 0.056, 0.052) * max(0.0, vWaveCrest) * rDetailFade;
-          rCol *= 1.0 - 0.10 * max(0.0, -vWaveCrest) * rDetailFade;
+          // Sunlit Mediterranean jade-turquoise shallow bank absorption -> rich royal lapis-teal mid-channel -> deep indigo center
+          float rDepthT = clamp((rEdgeDist + rBankWarp + rLapWave) / 0.25, 0.0, 1.0);
+          vec3 rCol = mix(uShallowCol, uMidCol, smoothstep(0.0, 0.46, rDepthT));
+          rCol = mix(rCol, uDeepCol, smoothstep(0.36, 1.0, rDepthT));
 
-          // Domain-warped sunlit shallow-water riverbed caustics along banks
-          float rWarpA = 0.52 * sin(vRiverWorldPos.z * 0.19 + vRiverWorldPos.x * 0.13);
-          float rWarpB = 0.46 * cos(vRiverWorldPos.x * 0.23 - vRiverWorldPos.z * 0.17);
-          vec2 rp = vRiverWorldPos.xz - vec2(0.0, uTime * 1.65) + vec2(rWarpA, rWarpB);
-          float cA = sin(dot(rp, vec2(0.866, 0.500)) * 1.25 + 0.55 * cos(dot(rp, vec2(-0.500, 0.866)) * 0.68));
-          float cB = sin(dot(rp, vec2(-0.422, 0.906)) * 1.48 - uTime * 1.05 + 0.45 * sin(dot(rp, vec2(0.906, 0.422)) * 0.58));
-          float rCaustic = pow(max(0.0, 1.0 - abs(cA + cB) * 0.5), 4.0);
-          float rCausticMask = (1.0 - smoothstep(0.03, 0.22, rEdgeDist)) * smoothstep(0.01, 0.045, rEdgeDist) * rDetailFade;
-          rCol += vec3(0.050, 0.075, 0.056) * rCaustic * rCausticMask;
+          // Subtle wet-masonry contact shadow hugging the immediate stone quay waterline
+          float rQuayShadow = 1.0 - smoothstep(0.0, 0.026, rEdgeDist);
+          rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.46);
 
-          // Subtle GTA-style downstream mid-channel flow streaks (elongated organic current ribbons)
-          float rStreakWarp = 0.75 * sin(vRiverWorldPos.z * 0.08 + vRiverWorldPos.x * 0.14);
-          float rStreakA = sin(vRiverWorldPos.x * 1.35 + rStreakWarp + 0.45 * sin(vRiverWorldPos.z * 0.16 - uTime * 0.95));
-          float rStreakB = cos(vRiverWorldPos.x * 2.15 - rStreakWarp * 0.7 + 0.5 * cos(vRiverWorldPos.z * 0.24 - uTime * 1.35));
-          float rCurrentStreak = pow(max(0.0, 0.5 + 0.5 * rStreakA * rStreakB), 5.0) * smoothstep(0.08, 0.24, rEdgeDist) * rDetailFade;
-          rCol = mix(rCol, uFoamCol, rCurrentStreak * 0.085);
+          // Warm sunlit emerald-turquoise shallow-shelf scattering just outside the quay contact shadow
+          float rShallowGlow = smoothstep(0.012, 0.052, rEdgeDist) * (1.0 - smoothstep(0.065, 0.22, rEdgeDist));
+          rCol += vec3(0.022, 0.052, 0.046) * rShallowGlow * (0.65 + 0.35 * rDetailFade);
+          rCol += vec3(0.014, 0.036, 0.034) * max(0.0, vWaveCrest) * rDetailFade;
+          rCol *= 1.0 - 0.06 * max(0.0, -vWaveCrest) * rDetailFade;
 
-          // Animated churning shoreline & quay edge foam (abs(vUv.x - 0.5) > 0.42) + lapping whitewater wavelets
-          float rShoreCoord = rCenterDist + rLapWave;
-          float rOuterFoam = smoothstep(0.422, 0.496, rShoreCoord);
-          float rInnerLapBand = smoothstep(0.415, 0.455, rShoreCoord) * (1.0 - smoothstep(0.462, 0.490, rShoreCoord));
-          float rFoamChurnA = 0.5 + 0.5 * sin(vRiverWorldPos.z * 0.62 - uTime * 2.4 + 1.4 * cos(vRiverWorldPos.x * 0.85 + uTime * 0.9));
-          float rFoamChurnB = 0.5 + 0.5 * cos(vRiverWorldPos.z * 1.38 + uTime * 3.1 - 1.1 * sin(vRiverWorldPos.x * 1.25));
-          float rFoamLace = smoothstep(0.28, 0.88, rFoamChurnA * 0.62 + rFoamChurnB * 0.38);
-          float rShoreFoam = (rOuterFoam * (0.38 + 0.62 * rFoamLace) + rInnerLapBand * rFoamLace * 0.42) * rDetailFade;
-          float rCrestFoam = smoothstep(0.62, 0.96, vWaveCrest) * smoothstep(0.42, 0.90, rFoamChurnA) * 0.16 * rDetailFade;
-          float rFoamAmount = clamp(rShoreFoam * 0.62 + rCrestFoam, 0.0, 0.72);
+          // Organic domain-warped shallow riverbed caustics along sunlit banks
+          vec2 rCausticWarp = vec2(
+            rwNoise(vRiverWorldPos.xz * 0.14 + vec2(uTime * 0.12, -uTime * 0.24)),
+            rwNoise(vRiverWorldPos.xz * 0.14 + vec2(-uTime * 0.16, -uTime * 0.19) + vec2(7.3, 4.1))
+          ) - 0.5;
+          vec2 rp = vRiverWorldPos.xz - vec2(0.0, uTime * 1.15) + rCausticWarp * 2.4;
+          float cA = sin(dot(rp, vec2(0.866, 0.500)) * 1.12 + 0.55 * cos(dot(rp, vec2(-0.500, 0.866)) * 0.64));
+          float cB = sin(dot(rp, vec2(-0.422, 0.906)) * 1.32 - uTime * 0.85 + 0.45 * sin(dot(rp, vec2(0.906, 0.422)) * 0.56));
+          float rCaustic = pow(max(0.0, 1.0 - abs(cA + cB) * 0.5), 4.2);
+          float rCausticMask = smoothstep(0.014, 0.048, rEdgeDist) * (1.0 - smoothstep(0.06, 0.22, rEdgeDist)) * rDetailFade;
+          rCol += vec3(0.048, 0.072, 0.056) * rCaustic * rCausticMask;
+
+          // Delicate, organically broken rhythmic quay-edge lap-foam fringe (zero wide painted bands or straight diagonal streaks!)
+          float rFoamNoise = rwFbm(vec2(vRiverWorldPos.z * 0.38 - uTime * 0.42, vRiverWorldPos.x * 0.52 + uTime * 0.16));
+          float rLapCycle = 0.5 + 0.5 * sin(rEdgeDist * 68.0 - uTime * 2.15 + rFoamNoise * 5.2);
+          float rQuayRim = 1.0 - smoothstep(0.004, 0.030, rEdgeDist + (rFoamNoise - 0.5) * 0.018);
+          float rLapBand = smoothstep(0.010, 0.024, rEdgeDist) * (1.0 - smoothstep(0.028, 0.062, rEdgeDist)) * smoothstep(0.56, 0.94, rLapCycle * (0.45 + 0.55 * rFoamNoise));
+          float rShoreFoam = (rQuayRim * smoothstep(0.28, 0.82, rFoamNoise) * 0.68 + rLapBand * 0.44) * (0.35 + 0.65 * rDetailFade);
+          float rCrestFoam = smoothstep(0.74, 0.99, vWaveCrest) * smoothstep(0.58, 0.92, rFoamNoise) * 0.08 * rDetailFade;
+          float rFoamAmount = clamp(rShoreFoam + rCrestFoam, 0.0, 0.56);
           rCol = mix(rCol, uFoamCol, rFoamAmount);
 
           diffuseColor.rgb = mix(rCol, uInfoWaterCol, uWhiteout);
@@ -3173,8 +3193,8 @@ float eriduFbm2(vec2 p) {
           "#include <roughnessmap_fragment>",
           `
           #include <roughnessmap_fragment>
-          float rFoamRoughMask = smoothstep(0.422, 0.496, abs(vRiverUv.x - 0.5));
-          roughnessFactor = mix(mix(roughnessFactor, 0.58, rFoamRoughMask * 0.65), 0.94, uWhiteout);
+          float rFoamRoughMask = 1.0 - smoothstep(0.0, 0.052, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)));
+          roughnessFactor = mix(mix(roughnessFactor, 0.54, rFoamRoughMask * 0.55), 0.94, uWhiteout);
           `,
         )
         .replace(
@@ -3182,54 +3202,37 @@ float eriduFbm2(vec2 p) {
           `
           #include <normal_fragment_maps>
           float nCamDist = length(cameraPosition - vRiverWorldPos);
-          float nDetailFade = 1.0 - smoothstep(150.0, 560.0, nCamDist);
+          float nDetailFade = 1.0 - smoothstep(170.0, 620.0, nCamDist);
           float wt = uTime;
-          vec2 nWarp = vec2(
-            0.46 * sin(vRiverWorldPos.z * 0.21 + vRiverWorldPos.x * 0.15),
-            0.40 * cos(vRiverWorldPos.x * 0.25 - vRiverWorldPos.z * 0.18)
-          );
-          // Layer A: Downstream current multi-octave swells
-          vec2 wpDown = vRiverWorldPos.xz - vec2(0.0, wt * 1.65) + nWarp;
-          // Layer B: Cross-breeze capillary wavelets moving at ~65 deg to channel for realistic GTA diamond water chop
-          vec2 wpCross = vRiverWorldPos.xz + vec2(wt * 1.18, -wt * 0.54) - nWarp * 0.65;
 
-          vec2 wd1 = vec2(0.9455, 0.3256);
-          vec2 wd2 = vec2(0.3907, 0.9205);
-          vec2 wd3 = vec2(-0.4067, 0.9135);
-          vec2 wd4 = vec2(-0.8746, 0.4848);
-          vec2 wc1 = vec2(0.8480, -0.5299);
-          vec2 wc2 = vec2(-0.6293, -0.7771);
-          vec2 wc3 = vec2(0.2588, -0.9659);
+          // Organic dual-scale current normals via finite-difference FBM + irrationally rotated normal-map ripples
+          // (completely eliminates repetitive diagonal white ripple stripes across both wide overview and harbor close-up!)
+          vec2 nFlowA = vRiverWorldPos.xz * vec2(0.19, 0.14) + vec2(0.0, -wt * 0.42);
+          vec2 nFlowB = (mat2(0.8746, -0.4848, 0.4848, 0.8746) * vRiverWorldPos.xz) * 0.34 + vec2(wt * 0.24, -wt * 0.31);
+          vec2 nWarpA = vec2(rwNoise(nFlowA * 0.55 + vec2(4.1, 1.9)), rwNoise(nFlowA * 0.55 + vec2(-3.7, 8.2))) - 0.5;
+          vec2 nWarpB = vec2(rwNoise(nFlowB * 0.60 + vec2(-6.3, 2.7)), rwNoise(nFlowB * 0.60 + vec2(5.4, -4.9))) - 0.5;
+          vec2 pN1 = nFlowA + nWarpA * 0.85;
+          vec2 pN2 = nFlowB + nWarpB * 0.65;
 
-          float ph1 = dot(wpDown, wd1) * 2.15 - wt * 1.45 + 0.55 * sin(dot(wpDown, wd3) * 0.82);
-          float ph2 = dot(wpDown, wd2) * 3.12 - wt * 1.85 + 0.48 * cos(dot(wpDown, wd4) * 1.02);
-          float ph3 = dot(wpDown, wd3) * 4.35 - wt * 2.15 + 0.42 * sin(dot(wpDown, wd1) * 0.90);
-          float ph4 = dot(wpDown, wd4) * 5.75 + wt * 1.80 + 0.36 * cos(dot(wpDown, wd2) * 1.10);
+          float gX1 = rwNoise(pN1 + vec2(0.18, 0.0)) - rwNoise(pN1 - vec2(0.18, 0.0));
+          float gZ1 = rwNoise(pN1 + vec2(0.0, 0.18)) - rwNoise(pN1 - vec2(0.0, 0.18));
+          float gX2 = rwNoise(pN2 + vec2(0.16, 0.0)) - rwNoise(pN2 - vec2(0.16, 0.0));
+          float gZ2 = rwNoise(pN2 + vec2(0.0, 0.16)) - rwNoise(pN2 - vec2(0.0, 0.16));
 
-          float pc1 = dot(wpCross, wc1) * 3.65 - wt * 2.35;
-          float pc2 = dot(wpCross, wc2) * 5.40 - wt * 2.95;
-          float pc3 = dot(wpCross, wc3) * 7.85 - wt * 3.45;
+          vec2 rSlope = vec2(gX1, gZ1) * 0.22 + (mat2(0.8746, 0.4848, -0.4848, 0.8746) * vec2(gX2, gZ2)) * 0.15;
 
-          vec2 rSlope = (
-            wd1 * cos(ph1) * 0.048 +
-            wd2 * cos(ph2) * 0.038 +
-            wd3 * cos(ph3) * 0.028 +
-            wd4 * cos(ph4) * 0.020 +
-            wc1 * cos(pc1) * 0.026 +
-            wc2 * cos(pc2) * 0.019 +
-            wc3 * cos(pc3) * 0.014
-          );
-
-          // Layer C: Dual-scrolling high-frequency micro-ripple normal map for pinpoint specular breakup close-up
+          // Irrationally rotated dual-scale micro-ripple normal map for crisp close-up capillary shimmer (zero axis-aligned grid!)
           #ifdef USE_NORMALMAP
-            vec2 microUvA = vRiverWorldPos.xz * 0.13 + vec2(wt * 0.018, -wt * 0.082);
-            vec2 microUvB = vRiverWorldPos.xz * 0.24 + vec2(-wt * 0.048, -wt * 0.056);
+            vec2 microUvA = (mat2(0.8746, -0.4848, 0.4848, 0.8746) * (vRiverWorldPos.xz + nWarpA * 1.8)) * 0.11 + vec2(wt * 0.016, -wt * 0.068);
+            vec2 microUvB = (mat2(0.6018, 0.7986, -0.7986, 0.6018) * (vRiverWorldPos.xz - nWarpB * 1.4)) * 0.19 + vec2(-wt * 0.036, -wt * 0.048);
             vec2 mA = texture2D(normalMap, microUvA).xy * 2.0 - 1.0;
             vec2 mB = texture2D(normalMap, microUvB).xy * 2.0 - 1.0;
-            rSlope += (mA * 0.032 + mB * 0.024);
+            vec2 mRotA = mat2(0.8746, 0.4848, -0.4848, 0.8746) * mA;
+            vec2 mRotB = mat2(0.6018, -0.7986, 0.7986, 0.6018) * mB;
+            rSlope += (mRotA * 0.030 + mRotB * 0.022);
           #endif
 
-          rSlope *= nDetailFade * (1.0 - uWhiteout);
+          rSlope *= (0.28 + 0.72 * nDetailFade) * (1.0 - uWhiteout);
           normal = normalize(normal + (viewMatrix * vec4(rSlope.x, 0.0, rSlope.y, 0.0)).xyz);
           `,
         )
@@ -3241,44 +3244,40 @@ float eriduFbm2(vec2 p) {
           vec3 rN = normalize(normal);
           float rCityMask = 1.0 - uWhiteout;
 
-          // Physical Schlick Fresnel skybox & drifting cloud reflection at grazing angles vs deep volumetric water looking down
+          // Physical Schlick Fresnel skybox & golden-hour horizon reflection at grazing angles vs turquoise depth looking down
           float rNdotV = max(dot(rN, rV), 0.0);
-          float rFresnel = 0.03 + 0.97 * pow(1.0 - rNdotV, 4.1);
+          float rFresnel = 0.035 + 0.965 * pow(1.0 - rNdotV, 3.6);
           vec3 rWorldV = normalize(cameraPosition - vRiverWorldPos);
           vec3 rWorldN = normalize((vec4(rN, 0.0) * viewMatrix).xyz);
           vec3 rReflDir = reflect(-rWorldV, rWorldN);
           float rSkyElev = clamp(rReflDir.y, 0.0, 1.0);
-          vec3 rSkyRefl = mix(uSkyHorizonCol, uSkyZenithCol, pow(rSkyElev, 0.58));
+          vec3 rSkyRefl = mix(uSkyHorizonCol, uSkyZenithCol, pow(rSkyElev, 0.54));
 
-          // Reflected soft drifting sky clouds across the water surface
-          vec2 rCloudUv = rReflDir.xz / (rSkyElev + 0.24) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
-          float rCloudWisp = smoothstep(
-            0.25,
-            0.88,
-            0.5 + 0.30 * sin(rCloudUv.x * 2.3 + cos(rCloudUv.y * 1.9)) + 0.22 * cos(rCloudUv.y * 3.4 - sin(rCloudUv.x * 2.7))
-          );
-          rSkyRefl = mix(rSkyRefl, uCloudCol, rCloudWisp * 0.28 * (1.0 - rSkyElev * 0.55));
-          // Dampen mirror reflection slightly right inside aerated shore foam
-          float rFoamSuppress = 1.0 - smoothstep(0.435, 0.495, abs(vRiverUv.x - 0.5)) * 0.55;
-          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyRefl, clamp(rFresnel * 0.78 * rFoamSuppress, 0.0, 0.82) * rCityMask);
+          // Soft sunlit drifting sky cloud bands mirrored gently across the current
+          vec2 rCloudUv = rReflDir.xz / (rSkyElev + 0.24) * 1.25 + vec2(uTime * 0.010, uTime * 0.004);
+          float rCloudWisp = smoothstep(0.32, 0.84, rwFbm(rCloudUv * 1.45));
+          rSkyRefl = mix(rSkyRefl, uCloudCol, rCloudWisp * 0.26 * (1.0 - rSkyElev * 0.52));
 
-          // GTA-style shimmering sun-glint path riding the 3D waves & cross-breeze capillary wavelets
-          float sFade = 1.0 - smoothstep(160.0, 580.0, length(cameraPosition - vRiverWorldPos));
+          // Suppress mirror sheen inside lacy quay-edge lap-foam
+          float rFoamSuppress = 1.0 - (1.0 - smoothstep(0.0, 0.045, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)))) * 0.58;
+          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyRefl, clamp(rFresnel * 0.72 * rFoamSuppress, 0.0, 0.78) * rCityMask);
+
+          // Warm golden-hour grazing Fresnel sheen + organic wave-crest specular sun sparkle
+          float sFade = 1.0 - smoothstep(180.0, 620.0, length(cameraPosition - vRiverWorldPos));
           vec3 sunWorldDir = normalize(uSunDir);
           vec3 sunViewDir = normalize((viewMatrix * vec4(sunWorldDir, 0.0)).xyz);
           vec3 halfDir = normalize(rV + sunViewDir);
           float NdotH = max(dot(rN, halfDir), 0.0);
 
-          float specSheen = pow(NdotH, 52.0) * 0.24;
-          float specCore = pow(NdotH, 260.0) * 0.92;
-          float cap1 = sin(dot(vRiverWorldPos.xz, vec2(4.91, 3.27)) - uTime * 3.6 + 0.65 * cos(vRiverWorldPos.z * 0.85));
-          float cap2 = cos(dot(vRiverWorldPos.xz, vec2(-3.43, 5.17)) + uTime * 2.9 + 0.65 * sin(vRiverWorldPos.x * 0.95));
-          float capMask = smoothstep(0.58, 0.98, 0.5 + 0.5 * cap1 * cap2);
-          float diamondGlint = pow(NdotH, 128.0) * capMask * 0.82;
-          float horizonSunGlow = pow(max(dot(rReflDir, sunWorldDir), 0.0), 24.0) * rFresnel * 0.36;
+          float specSheen = pow(NdotH, 48.0) * 0.22;
+          float specCore = pow(NdotH, 220.0) * 0.76;
+          float glintN = rwNoise(vRiverWorldPos.xz * vec2(1.45, 0.72) + vec2(uTime * 0.65, -uTime * 1.15));
+          float diamondGlint = pow(NdotH, 110.0) * smoothstep(0.54, 0.92, glintN) * 0.62;
+          float horizonSunGlow = pow(max(dot(rReflDir, sunWorldDir), 0.0), 18.0) * rFresnel * 0.34;
+          vec3 grazingSkySheen = rSkyRefl * rFresnel * 0.14 * (1.0 - rSkyElev * 0.45);
 
           totalEmissiveRadiance +=
-            uSunCol * ((specSheen + specCore + diamondGlint) * sFade + horizonSunGlow) * uSunGlintStrength * rFoamSuppress * rCityMask;
+            (uSunCol * ((specSheen + specCore + diamondGlint) * sFade + horizonSunGlow) * uSunGlintStrength + grazingSkySheen) * rFoamSuppress * rCityMask;
           `,
         );
     shader.fragmentShader = injectDisableShadows(shader, fWaterShader);

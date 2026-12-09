@@ -281,7 +281,17 @@ export function mountObservatoryScene(
       ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(state.levelPreviewOverride)))
       : null;
   let lastHoverPickTs = 0;
+  let lastHoverHexId: string | null = null;
+  let lastHoverBldgId: string | null = null;
   let hideHudMode = Boolean(state.hideHud);
+  // NP-4: Smart render-on-demand dirty flag & render counter (skips redundant 60 FPS GPU draws when paused & settled!)
+  let frameDirty = true;
+  let renderCount = 0;
+  let idleSkippedFrames = 0;
+  let wasIdlePaused = false;
+  function markFrameDirty() {
+    frameDirty = true;
+  }
 
   function syncRoadsToMotion() {
     const effectiveCityLevel =
@@ -326,6 +336,7 @@ export function mountObservatoryScene(
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
     shadowDirty = true;
+    markFrameDirty();
     emitProjectedLabels();
   }
 
@@ -335,12 +346,14 @@ export function mountObservatoryScene(
     syncResolvedSelectedBuilding();
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     shadowDirty = true;
+    markFrameDirty();
     emitProjectedLabels();
   }
 
   function applyRoadAppearance(road: RoadAppearanceId) {
     activeRoadAppearance = road;
     syncRoadsToMotion();
+    markFrameDirty();
   }
 
   function applyLevelPreviewOverride(level: number | null) {
@@ -355,6 +368,7 @@ export function mountObservatoryScene(
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
     shadowDirty = true;
+    markFrameDirty();
     emitProjectedLabels();
     emitSpeechBubbles();
   }
@@ -618,6 +632,7 @@ export function mountObservatoryScene(
     cameraDirty = false;
     overlaysDirty = true;
     aqueductVisDirty = true;
+    markFrameDirty();
   }
 
   function applyCameraPreset(
@@ -707,6 +722,8 @@ export function mountObservatoryScene(
       pitch = desiredPitch;
       yaw = desiredYaw;
       syncCameraFromSpherical();
+    } else {
+      markFrameDirty();
     }
   }
 
@@ -738,6 +755,7 @@ export function mountObservatoryScene(
     desiredPitch = clamp(desiredPitch, 0.50, 0.68);
     // Frame the town from a flattering 3/4 angle facing its front Guild Hall portico & Main Street!
     desiredYaw = node.rotY + 0.42;
+    markFrameDirty();
   }
 
   function focusBuilding(worldPos: readonly [number, number, number], radius = 5.0) {
@@ -747,6 +765,7 @@ export function mountObservatoryScene(
     desiredDist = clamp(Math.max(40, r * 7.2), 40, 108);
     desiredPitch = clamp(desiredPitch, 0.38, 0.56);
     clampTarget();
+    markFrameDirty();
   }
 
   function setHideHud(hidden: boolean) {
@@ -755,6 +774,7 @@ export function mountObservatoryScene(
     hideHudMode = next;
     state = { ...state, hideHud: next };
     syncPhotoModeHidden();
+    markFrameDirty();
     overlaysDirty = false;
     emitProjectedLabels();
     emitSpeechBubbles();
@@ -770,6 +790,7 @@ export function mountObservatoryScene(
     if (k === "escape") {
       arch.setSelectedBuilding(null);
       callbacks.onSelectBuilding?.(null);
+      markFrameDirty();
       return;
     }
     if (k === "home") {
@@ -783,6 +804,7 @@ export function mountObservatoryScene(
       k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright"
     ) {
       keys.add(k);
+      markFrameDirty();
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -830,6 +852,7 @@ export function mountObservatoryScene(
 
     if (dragMode === "pan") {
       arch.setHoveredBuilding(null);
+      lastHoverBldgId = null;
       movedPx += Math.hypot(dx, dy);
       const panScale = dist * 0.00175;
       const rightX = Math.cos(yaw);
@@ -839,20 +862,37 @@ export function mountObservatoryScene(
       desiredTarget.x -= (rightX * dx - fwdX * dy) * panScale;
       desiredTarget.z -= (rightZ * dx - fwdZ * dy) * panScale;
       clampTarget();
+      markFrameDirty();
     } else if (dragMode === "orbit") {
       arch.setHoveredBuilding(null);
+      lastHoverBldgId = null;
       movedPx += Math.hypot(dx, dy);
       desiredYaw -= dx * 0.0055;
       desiredPitch = clamp(desiredPitch + dy * 0.0048, MIN_PITCH, MAX_PITCH);
+      markFrameDirty();
     } else if (graph) {
-      // Hover hex highlight + tactile building footprint outline — throttled <= 24Hz (42ms) & skipped while dragging or outside "city" view!
+      // Hover hex highlight + tactile building footprint outline — throttled <= 24Hz (42ms) & wakes render-on-demand ONLY on actual hover change!
       if (e.target !== canvas || e.buttons !== 0 || state.cinema || hideHudMode) {
-        motion.setHoveredHex(null, null);
-        arch.setHoveredBuilding(null);
+        if (lastHoverHexId !== null || lastHoverBldgId !== null) {
+          lastHoverHexId = null;
+          lastHoverBldgId = null;
+          motion.setHoveredHex(null, null);
+          arch.setHoveredBuilding(null);
+          markFrameDirty();
+        }
       } else if (state.view !== "city") {
-        arch.setHoveredBuilding(null);
+        if (lastHoverBldgId !== null) {
+          lastHoverBldgId = null;
+          arch.setHoveredBuilding(null);
+          markFrameDirty();
+        }
         if (rayToGround(e.clientX, e.clientY, _hit)) {
-          motion.setHoveredHex(graph, pickHexIdAt(graph, _hit.x, _hit.z));
+          const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
+          if (hovered !== lastHoverHexId) {
+            lastHoverHexId = hovered;
+            motion.setHoveredHex(graph, hovered);
+            markFrameDirty();
+          }
         }
       } else {
         const nowTs = performance.now();
@@ -860,9 +900,15 @@ export function mountObservatoryScene(
           lastHoverPickTs = nowTs;
           if (rayToGround(e.clientX, e.clientY, _hit)) {
             const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
-            motion.setHoveredHex(graph, hovered);
             const hoveredBldg = arch.pickBuilding(_raycaster.ray);
-            arch.setHoveredBuilding(hoveredBldg);
+            const nextBldgId = hoveredBldg?.id ?? null;
+            if (hovered !== lastHoverHexId || nextBldgId !== lastHoverBldgId) {
+              lastHoverHexId = hovered;
+              lastHoverBldgId = nextBldgId;
+              motion.setHoveredHex(graph, hovered);
+              arch.setHoveredBuilding(hoveredBldg);
+              markFrameDirty();
+            }
           }
         }
       }
@@ -886,6 +932,7 @@ export function mountObservatoryScene(
       if (pickedCart) {
         callbacks.onSelectBuilding?.(null);
         callbacks.onSelectCart?.(pickedCart);
+        markFrameDirty();
         return;
       }
       const pickedBuilding = arch.pickBuilding(_raycaster.ray);
@@ -894,10 +941,12 @@ export function mountObservatoryScene(
           arch.setSelectedBuilding(null);
           callbacks.onSelectBuilding?.(null);
           callbacks.onSelectSeat?.(pickedBuilding.seat);
+          markFrameDirty();
           return;
         }
         arch.setSelectedBuilding(pickedBuilding);
         callbacks.onSelectBuilding?.(pickedBuilding);
+        markFrameDirty();
         return;
       }
       if (_raycaster.ray.intersectPlane(_groundPlane, _hit)) {
@@ -909,6 +958,7 @@ export function mountObservatoryScene(
         } else {
           callbacks.onSelectSeat?.(null);
         }
+        markFrameDirty();
       }
     }
     void downX;
@@ -927,12 +977,18 @@ export function mountObservatoryScene(
       desiredTarget.lerp(beforeHit, (1 - ratio) * 0.38);
       clampTarget();
     }
+    markFrameDirty();
   };
 
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLeave = () => {
-    motion.setHoveredHex(null, null);
-    arch.setHoveredBuilding(null);
+    if (lastHoverHexId !== null || lastHoverBldgId !== null) {
+      lastHoverHexId = null;
+      lastHoverBldgId = null;
+      motion.setHoveredHex(null, null);
+      arch.setHoveredBuilding(null);
+      markFrameDirty();
+    }
   };
 
   canvas.addEventListener("pointerdown", onPointerDown);
@@ -1010,6 +1066,7 @@ export function mountObservatoryScene(
     // Photographic CC0 cloud skybox + PMREM IBL in Act I city view (cleanly disabled in whiteout analysis lenses & Act II dynamic twilight!)
     lighting.setSkyboxPreset(atmospherePreset, isAct1CitySky, (envTex) => {
       mats.setEnvironmentMap?.(envTex);
+      markFrameDirty();
     });
     if (!isAct1CitySky) {
       lighting.setSkyboxActive(false);
@@ -1034,6 +1091,7 @@ export function mountObservatoryScene(
     lighting.bloomPass.setSize(bw, bh);
     overlaysDirty = true;
     aqueductVisDirty = true;
+    markFrameDirty();
   }
 
   const ro = new ResizeObserver(() => resize());
@@ -1669,6 +1727,7 @@ export function mountObservatoryScene(
     lastSunElevKey = -1;
     syncSunPositionForTarget();
     shadowDirty = true;
+    markFrameDirty();
   }
 
   function applyAtmospherePreset(preset: AtmospherePreset) {
@@ -1687,6 +1746,7 @@ export function mountObservatoryScene(
       lighting.setInfoViewLighting(state.view);
       applyNeutralAnalysisLighting();
     }
+    markFrameDirty();
   }
 
   function applyRenderDistance(preset: RenderDistancePreset) {
@@ -1710,16 +1770,19 @@ export function mountObservatoryScene(
     cameraDirty = true;
     shadowDirty = true;
     aqueductVisDirty = true;
+    markFrameDirty();
   }
 
   function setLivingCityEnabled(enabled: boolean) {
     livingCityOn = enabled;
     syncLivingCityView();
+    markFrameDirty();
   }
 
   function setCinematicLens(enabled: boolean) {
     cinematicLensOn = enabled;
     syncLivingCityView();
+    markFrameDirty();
   }
 
   function getRenderSettings(): ObservatoryRenderSettings {
@@ -1760,6 +1823,7 @@ export function mountObservatoryScene(
       if (!state.selectedSeat) motion.updateOverlay(state);
       if (!state.selectedBuilding) arch.setSelectedBuilding(null);
     }
+    markFrameDirty();
     if (renderPaused && graph && frame) {
       renderFrame();
       callbacks.onTelemetry?.(currentTelemetry());
@@ -1768,10 +1832,19 @@ export function mountObservatoryScene(
 
   function setPausedRender(paused: boolean) {
     renderPaused = paused;
-    if (paused) motion.setHoveredHex(null, null);
+    if (paused) {
+      lastHoverHexId = null;
+      lastHoverBldgId = null;
+      motion.setHoveredHex(null, null);
+    } else {
+      markFrameDirty();
+    }
   }
 
   function renderFrame() {
+    frameDirty = false;
+    renderCount++;
+    (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
     if (shadowDirty && lighting.sunLight.castShadow) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
@@ -2012,29 +2085,48 @@ export function mountObservatoryScene(
       syncCameraFromSpherical();
     }
 
-    // Unified Play/Pause semantics (P0-4): freeze water, buildings, barges, ships, characters, carts, riders & walkers together when PAUSED!
-    const animSec = elapsedSec * machineAnimSpeedMult;
-    if (state.playing) {
-      mats.updateMaterials(animSec);
-      arch.animate(animSec);
-      if (arch.consumeShadowRefresh()) shadowDirty = true;
-      living.animate(animSec);
-      lighting.updateSkyDrift(animSec);
-    }
-    harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
-    agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
-    motion.animate(dt, state.playing, state.speed * machineCartSpeedMult);
+    // NP-4: Zero-Idle-Draw Smart Render-on-Demand when PAUSED & camera settled!
+    // Skips redundant 60 FPS WebGL + EffectComposer passes (~95% GPU savings, especially in 2x-pass Split Compare!)
+    // while waking in < 1ms on ANY camera move, hover/selection, state change, rise animation, resize, or Play toggle.
+    const hasActiveRise = arch.getRisingLotCount() > 0;
+    const shouldRender = state.playing || cameraMoving || frameDirty || shadowDirty || hasActiveRise;
 
-    renderFrame();
+    if (shouldRender) {
+      if (wasIdlePaused) {
+        wasIdlePaused = false;
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
+      const animSec = elapsedSec * machineAnimSpeedMult;
+      if (state.playing) {
+        mats.updateMaterials(animSec);
+        arch.animate(animSec);
+        if (arch.consumeShadowRefresh()) shadowDirty = true;
+        living.animate(animSec);
+        lighting.updateSkyDrift(animSec);
+      } else if (hasActiveRise) {
+        arch.animate(animSec);
+        if (arch.consumeShadowRefresh()) shadowDirty = true;
+      }
+      harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+      agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+      motion.animate(dt, state.playing, state.speed * machineCartSpeedMult);
+
+      renderFrame();
+
+      fpsAccum += dt;
+      fpsFrames++;
+      if (fpsAccum >= 0.4) {
+        currentFps = fpsFrames / fpsAccum;
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
+    } else {
+      wasIdlePaused = true;
+      idleSkippedFrames++;
+    }
 
     // Dirty-gated floating labels & speech bubbles (30Hz silky glide while moving, 0Hz when settled!) + telemetry (~4Hz)
-    fpsAccum += dt;
-    fpsFrames++;
-    if (fpsAccum >= 0.4) {
-      currentFps = fpsFrames / fpsAccum;
-      fpsAccum = 0;
-      fpsFrames = 0;
-    }
     if (overlaysDirty && ts - lastLabelEmit > 32) {
       lastLabelEmit = ts;
       overlaysDirty = false;
@@ -2150,6 +2242,7 @@ export function mountObservatoryScene(
     }
     aqueductVisDirty = true;
     overlaysDirty = false;
+    markFrameDirty();
     emitProjectedLabels();
     emitSpeechBubbles();
     lastBuildMs = Math.round((performance.now() - buildT0) * 10) / 10;
@@ -2159,6 +2252,7 @@ export function mountObservatoryScene(
   function updateState(nextState: ObservatoryState) {
     const prev = state;
     state = { ...nextState };
+    markFrameDirty();
 
     if (prev.zoom !== state.zoom) {
       applyCameraPreset(state.zoom, false);
@@ -2292,6 +2386,7 @@ export function mountObservatoryScene(
     _raycaster.setFromCamera(_ndc, camera);
     const hit = arch.pickBuilding(_raycaster.ray);
     arch.setSelectedBuilding(hit);
+    markFrameDirty();
     callbacks.onSelectBuilding?.(hit);
     return hit;
   }
@@ -2416,6 +2511,8 @@ export function mountObservatoryScene(
       dockedShips: harborShips.getDockedShipCount(),
       drawCalls: lastSceneDrawCalls,
       triangles: lastSceneTriangles,
+      renderCount,
+      idleSkippedFrames,
       triStats: arch.getTriangleStats(),
       gpuRenderer: (() => {
         const gl = renderer.getContext();

@@ -3933,6 +3933,10 @@ export function createCityMotion(
     fromZ: number;
     dx: number;
     dz: number;
+    perpX: number;
+    perpZ: number;
+    lateralBend: number;
+    baseY: number;
     apexY: number;
     arcOffsetY: number;
     routeIdx: number;
@@ -3993,12 +3997,18 @@ export function createCityMotion(
         for (let k = 0; k < count && outIdx < MAX_OVERLAY_ARROWS; k++) {
           const rawT = (overlayArrowClock * tr.speed + k / count) % 1;
           const t = 0.08 + rawT * 0.84;
-          const px = tr.fromX + tr.dx * t;
-          const pz = tr.fromZ + tr.dz * t;
-          const ribbonY = 1.6 + tr.arcOffsetY + 4 * tr.apexY * t * (1 - t);
-          const py = ribbonY + 0.16 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
+          const arch = 4 * t * (1 - t);
+          const archSlope = 4 * (1 - 2 * t);
+          const bend = tr.lateralBend * arch;
+          const px = tr.fromX + tr.dx * t + tr.perpX * bend;
+          const pz = tr.fromZ + tr.dz * t + tr.perpZ * bend;
+          const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch;
+          const py = ribbonY + 0.18 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
+          const tanX = tr.dx + tr.perpX * tr.lateralBend * archSlope;
+          const tanZ = tr.dz + tr.perpZ * tr.lateralBend * archSlope;
+          const yaw = tr.lateralBend !== 0 ? -Math.atan2(tanZ, tanX) : tr.yaw;
           _pos.set(px, py, pz);
-          _quat.setFromAxisAngle(_up, tr.yaw);
+          _quat.setFromAxisAngle(_up, yaw);
           _scale.set(tr.scale, 1, tr.scale);
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
@@ -4159,10 +4169,20 @@ export function createCityMotion(
     }
   }
 
+  interface ParabolicArcOptions {
+    baseY?: number;
+    minApex?: number;
+    maxApex?: number;
+    arrowCount?: number;
+    lateralBend?: number;
+  }
+
   /**
-   * Elevated parabolic arc connecting Source -> Destination for selected-agent focused inspection:
-   *   - `dashed = false`: luminous SOLID arc (outgoing FROM selected agent!)
-   *   - `dashed = true`: crisp DASHED arc (incoming TO selected agent!)
+   * Elevated parabolic arc connecting Source -> Destination (used for both focused inspection and
+   * NP-1 rooftop-clearing overview flow arcs in Trade, Policies & Signals):
+   *   - `dashed = false`: luminous SOLID arc
+   *   - `dashed = true`: crisp DASHED arc (incoming / broken-signal distinction)
+   *   - Optional `lateralBend` bows reciprocal A->B / B->A arcs cleanly apart with zero overlap or z-fighting.
    */
   function addParabolicArcToOverlay(
     from: Point2D,
@@ -4173,16 +4193,24 @@ export function createCityMotion(
     segs: OverlaySegment[],
     arrows: OverlayArrow[],
     arrowScale = 1.35,
+    opts?: ParabolicArcOptions,
   ) {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const horizDist = Math.hypot(dx, dz);
     if (horizDist < 2.0) return;
     const routeIdx = overlayRouteCounter++;
-    const arcOffsetY = Math.min(48, routeIdx) * 0.024;
-    const apexY = Math.min(26.0, Math.max(7.5, 5.5 + horizDist * 0.14));
+    const arcOffsetY = Math.min(48, routeIdx) * 0.036;
+    const baseY = opts?.baseY ?? 1.6;
+    const minApex = opts?.minApex ?? 7.5;
+    const maxApex = opts?.maxApex ?? 26.0;
+    const apexY = Math.min(maxApex, Math.max(minApex, 5.5 + horizDist * 0.145));
     const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
     const yawAngle = -Math.atan2(dz, dx);
+    const perpX = -dz / horizDist;
+    const perpZ = dx / horizDist;
+    const lateralBend = opts?.lateralBend ?? 0;
+    const arrowCount = opts?.arrowCount ?? 3;
 
     animatedArrowTracks.push({
       kind: "arc",
@@ -4190,11 +4218,15 @@ export function createCityMotion(
       fromZ: from.z,
       dx,
       dz,
+      perpX,
+      perpZ,
+      lateralBend,
+      baseY,
       apexY,
       arcOffsetY,
       routeIdx,
       yaw: yawAngle,
-      count: 3,
+      count: arrowCount,
       speed: 0.13,
       scale: arrowScale,
       colorHex,
@@ -4205,15 +4237,18 @@ export function createCityMotion(
       if (dashed && s % 2 === 1) continue;
       const t0 = s / steps;
       const t1 = (s + (dashed ? 0.72 : 1.0)) / steps;
-      const ax = from.x + dx * t0;
-      const az = from.z + dz * t0;
-      const ay = 1.6 + arcOffsetY + 4 * apexY * t0 * (1 - t0);
-      const bx = from.x + dx * t1;
-      const bz = from.z + dz * t1;
-      const by = 1.6 + arcOffsetY + 4 * apexY * t1 * (1 - t1);
+      const arch0 = 4 * t0 * (1 - t0);
+      const arch1 = 4 * t1 * (1 - t1);
+      const ax = from.x + dx * t0 + perpX * lateralBend * arch0;
+      const az = from.z + dz * t0 + perpZ * lateralBend * arch0;
+      const ay = baseY + arcOffsetY + apexY * arch0;
+      const bx = from.x + dx * t1 + perpX * lateralBend * arch1;
+      const bz = from.z + dz * t1 + perpZ * lateralBend * arch1;
+      const by = baseY + arcOffsetY + apexY * arch1;
       segs.push({ ax, ay, az, bx, by, bz, width, colorHex });
 
       if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {
+        const segYaw = lateralBend !== 0 ? -Math.atan2(bz - az, bx - ax) : yawAngle;
         arrows.push({
           x: (ax + bx) * 0.5,
           y: (ay + by) * 0.5,
@@ -4222,7 +4257,7 @@ export function createCityMotion(
           routeIdx,
           slot: arcArrowSlot++,
           isArc: true,
-          angle: yawAngle,
+          angle: segYaw,
           scale: arrowScale,
           colorHex,
         });
@@ -4634,13 +4669,45 @@ export function createCityMotion(
           }
         }
       } else {
-        // Overview Bundled Trade Corridors (max 28 clearest corridors + unambiguous FROM solid disc vs TO hollow ring!)
+        // NP-1: Overview Bundled Trade Corridors — promote top 14 highest-volume arteries into rooftop-clearing
+        // elevated parabolic arcs (clearing L10 blocks cleanly in Split Compare & Trade view!) while keeping
+        // secondary corridors (15..28) as subtle low-profile road filaments!
         const topRoutes = bundled.slice(0, 28);
-        for (const tr of topRoutes) {
-          const w = 0.54 + Math.min(0.46, Math.log10(Math.max(1, tr.qty)) * 0.16);
-          addPolylineToOverlay(tr.path, tr.colorHex, w, 0.15, segs, arrows, 1.18, true);
-          pushSourceMarker(tr.fromSeat, seatWorldCenter(cachedGraph, tr.fromSeat), tr.colorHex, 6.4);
-          pushDestMarker(tr.toSeat, seatWorldCenter(cachedGraph, tr.toSeat), tr.colorHex);
+        const primaryCount = Math.min(14, topRoutes.length);
+        const primaryPairSet = new Set<string>();
+        for (let i = 0; i < primaryCount; i++) {
+          const tr = topRoutes[i]!;
+          primaryPairSet.add(`${tr.fromSeat}|${tr.toSeat}`);
+        }
+        const pairMultiIdx = new Map<string, number>();
+        for (let i = 0; i < topRoutes.length; i++) {
+          const tr = topRoutes[i]!;
+          const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
+          if (i < primaryCount && fromPt && toPt) {
+            const logVol = Math.log10(Math.max(1, tr.qty));
+            const w = 0.52 + Math.min(0.46, logVol * 0.16);
+            const arrowScale = 1.12 + Math.min(0.32, logVol * 0.10);
+            const hasReciprocal = primaryPairSet.has(`${tr.toSeat}|${tr.fromSeat}`);
+            const dirKey = `${tr.fromSeat}|${tr.toSeat}`;
+            const multiSlot = pairMultiIdx.get(dirKey) ?? 0;
+            pairMultiIdx.set(dirKey, multiSlot + 1);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const baseBend = hasReciprocal ? Math.min(5.2, span * 0.075) : 0;
+            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
+            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, w, false, segs, arrows, arrowScale, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: tr.qty >= 20 ? 3 : 2,
+              lateralBend,
+            });
+            pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 6.8);
+            pushDestMarker(tr.toSeat, toPt, tr.colorHex);
+          } else {
+            // Secondary corridors (15..28): subtle low-profile road filaments without competing arrows
+            addPolylineToOverlay(tr.path, tr.colorHex, 0.34, 0.15, segs, arrows, 0.9, false);
+          }
         }
       }
     } else if (view === "policies") {
@@ -4681,12 +4748,38 @@ export function createCityMotion(
           }
         }
       } else {
-        for (const edge of ranked.slice(0, 26)) {
-          const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
-          const w = 0.52 + Math.min(0.42, Math.log2(edge.weight + 1) * 0.14);
-          addPolylineToOverlay(path, edge.colorHex, w, 0.16, segs, arrows, 1.18, true);
-          pushSourceMarker(edge.fromSeat, seatWorldCenter(cachedGraph, edge.fromSeat), 0x10b981, 6.4);
-          pushDestMarker(edge.toSeat, seatWorldCenter(cachedGraph, edge.toSeat), 0xf97316);
+        // NP-1: Top 14 inter-agent policy corridors rise cleanly above rooftops as elevated parabolic arcs;
+        // secondary corridors (15..26) stay as subtle low-profile road filaments.
+        const topPols = ranked.slice(0, 26);
+        const primaryPolCount = Math.min(14, topPols.length);
+        const primaryPolPairs = new Set<string>();
+        for (let i = 0; i < primaryPolCount; i++) {
+          const e = topPols[i]!;
+          primaryPolPairs.add(`${e.fromSeat}|${e.toSeat}`);
+        }
+        for (let i = 0; i < topPols.length; i++) {
+          const edge = topPols[i]!;
+          const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
+          if (i < primaryPolCount && fromPt && toPt) {
+            const logW = Math.log2(edge.weight + 1);
+            const w = 0.50 + Math.min(0.42, logW * 0.14);
+            const hasReciprocal = primaryPolPairs.has(`${edge.toSeat}|${edge.fromSeat}`);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const lateralBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
+            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, w, false, segs, arrows, 1.18, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: 2,
+              lateralBend,
+            });
+            pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 6.8);
+            pushDestMarker(edge.toSeat, toPt, 0xf97316);
+          } else {
+            const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
+            addPolylineToOverlay(path, edge.colorHex, 0.32, 0.16, segs, arrows, 0.9, false);
+          }
         }
       }
     } else if (view === "signals") {
@@ -4838,15 +4931,44 @@ export function createCityMotion(
         }
 
         lastSignalsEdgesDrawn = ranked.length;
+        // NP-1: Top 14 highest-priority sensing channels rise as rooftop-clearing parabolic arcs;
+        // secondary channels (15..30) render as subtle low-profile road filaments.
+        const primarySigCount = Math.min(14, ranked.length);
+        const primarySigPairs = new Set<string>();
+        for (let i = 0; i < primarySigCount; i++) {
+          const s = ranked[i]!;
+          primarySigPairs.add(`${s.fromSeat}|${s.toSeat}`);
+        }
+        const sigPairMulti = new Map<string, number>();
         for (let i = 0; i < ranked.length; i++) {
           const e = ranked[i]!;
-          const lane = e.kind === "order" ? 0.65 : e.kind === "trader" ? -0.65 : e.kind === "market" ? 0.0 : ((i % 3) - 1) * 0.45;
-          const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, lane);
           const col = channelColor(e.kind, e.activeToday, e.broken);
-          const w = 0.56 + Math.min(0.42, Math.log2(e.weight + 1) * 0.14);
-          addPolylineToOverlay(path, col, w, 0.16, segs, arrows, 1.24, true);
-          pushSourceMarker(e.fromSeat, seatWorldCenter(cachedGraph, e.fromSeat), col, 6.8);
-          pushDestMarker(e.toSeat, seatWorldCenter(cachedGraph, e.toSeat), col);
+          const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, e.toSeat);
+          if (i < primarySigCount && fromPt && toPt) {
+            const logW = Math.log2(e.weight + 1);
+            const w = 0.52 + Math.min(0.40, logW * 0.14);
+            const hasReciprocal = primarySigPairs.has(`${e.toSeat}|${e.fromSeat}`);
+            const dirKey = `${e.fromSeat}|${e.toSeat}`;
+            const multiSlot = sigPairMulti.get(dirKey) ?? 0;
+            sigPairMulti.set(dirKey, multiSlot + 1);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const baseBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
+            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
+            addParabolicArcToOverlay(fromPt, toPt, col, w, e.broken, segs, arrows, 1.2, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: 2,
+              lateralBend,
+            });
+            pushSourceMarker(e.fromSeat, fromPt, col, 6.8);
+            pushDestMarker(e.toSeat, toPt, col);
+          } else {
+            const lane = e.kind === "order" ? 0.65 : e.kind === "trader" ? -0.65 : e.kind === "market" ? 0.0 : ((i % 3) - 1) * 0.45;
+            const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, lane);
+            addPolylineToOverlay(path, col, 0.32, 0.16, segs, arrows, 0.9, false);
+          }
         }
       }
     }

@@ -28,6 +28,11 @@ import {
   type Camera,
   type Material,
 } from "three";
+import {
+  createClassicHighTierRegistry,
+  disposeClassicHighTierRegistry,
+  type ClassicHighTierKey,
+} from "./assets";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
 import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
 import {
@@ -768,9 +773,8 @@ class AssetPool {
 
     // Precompute Street ground-contact underside-stripped geometry (Round 34 Sol #7: skip completely for organic/park/flower/hero pools!) + lightweight District/Region LOD geometry
     const isHero =
-      key === "castle" ||
-      key === "castleL3" ||
-      key === "harbor" ||
+      key.startsWith("castle") ||
+      key.startsWith("harbor") ||
       key === "bridgeArch" ||
       key === "apexZiggurat" ||
       key.startsWith("citadel");
@@ -1154,9 +1158,9 @@ class AssetPool {
             const rHex =
               e.seatIndex >= 0
                 ? (seatRouteHex?.[e.seatIndex] ?? 0)
-                : this.key === "castle" || this.key === "castleL3"
+                : this.key.startsWith("castle")
                   ? castleRouteHex
-                  : this.key === "harbor"
+                  : this.key.startsWith("harbor")
                     ? harborRouteHex
                     : 0;
             if (rHex > 0) {
@@ -1186,9 +1190,9 @@ class AssetPool {
             const rHex =
               e.seatIndex >= 0
                 ? (seatRouteHex?.[e.seatIndex] ?? 0)
-                : this.key === "castle" || this.key === "castleL3"
+                : this.key.startsWith("castle")
                   ? castleRouteHex
-                  : this.key === "harbor"
+                  : this.key.startsWith("harbor")
                     ? harborRouteHex
                     : 0;
             if (isHighlightedProducer && prodGood) {
@@ -1279,9 +1283,9 @@ class AssetPool {
           const rHex =
             e.seatIndex >= 0
               ? (seatRouteHex?.[e.seatIndex] ?? 0)
-              : this.key === "castle" || this.key === "castleL3"
+              : this.key.startsWith("castle")
                 ? castleRouteHex
-                : this.key === "harbor"
+                : this.key.startsWith("harbor")
                   ? harborRouteHex
                   : 0;
           if (rHex > 0) {
@@ -1311,9 +1315,9 @@ class AssetPool {
           const rHex =
             e.seatIndex >= 0
               ? (seatRouteHex?.[e.seatIndex] ?? 0)
-              : this.key === "castle" || this.key === "castleL3"
+              : this.key.startsWith("castle")
                 ? castleRouteHex
-                : this.key === "harbor"
+                : this.key.startsWith("harbor")
                   ? harborRouteHex
                   : 0;
           if (isHighlightedProducer && prodGood) {
@@ -1432,7 +1436,13 @@ class AssetPool {
     const mode = this.animMode as string;
     const id = this.bundle.id;
     const isHarborShip = id === "harbor";
-    const isPennant = id === "castle" || id.startsWith("guildHall") || id === "megaGuild" || id === "megaResidential";
+    const isPennant =
+      id === "castle" ||
+      id.startsWith("guildHall") ||
+      id.startsWith("greatHouse") ||
+      id.startsWith("flaxField") ||
+      id === "megaGuild" ||
+      id === "megaResidential";
     const isBucket = id.startsWith("clayPit");
 
     for (let q = 0; q < this.buckets.length; q++) {
@@ -2164,6 +2174,90 @@ function roleDisplayName(role: BuildingRole, tierLabel: string): string {
     .join(" ");
 }
 
+function classicRoleStorySpec(role: BuildingRole, level: number): {
+  stories: number;
+  maxStories: number;
+  roleTitle: string;
+} {
+  const lvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+  switch (role) {
+    case "house": {
+      const stories = Math.min(9, Math.max(1, lvl <= 2 ? lvl : lvl - 1));
+      const roleTitle =
+        lvl >= 10 ? "Grand Mid-Rise Mansion"
+          : lvl >= 8 ? "Stepped Arcade Residence"
+            : lvl >= 6 ? "Courtyard Apartment House"
+              : lvl >= 4 ? "Atrium Insula"
+                : lvl >= 2 ? "Townhouse"
+                  : "Mudbrick Cottage";
+      return { stories, maxStories: 9, roleTitle };
+    }
+    case "great house": {
+      const stories = Math.min(9, Math.max(2, lvl <= 3 ? 2 : lvl - 1));
+      const roleTitle =
+        lvl >= 9 ? "Palatial Hanging-Garden Estate"
+          : lvl >= 6 ? "Aristocratic Terraced Manor"
+            : lvl >= 4 ? "Patrician Courtyard Villa"
+              : "Great House";
+      return { stories, maxStories: 9, roleTitle };
+    }
+    case "guild hall": {
+      const stories = Math.min(10, Math.max(2, lvl));
+      const roleTitle =
+        lvl >= 9 ? "Grand Celestial Guild Exchange"
+          : lvl >= 6 ? "Monumental Civic Basilica"
+            : lvl >= 4 ? "Colonnaded Guild Hall"
+              : "Guild Hall";
+      return { stories, maxStories: 10, roleTitle };
+    }
+    case "bakery": {
+      const stories = Math.min(6, Math.max(1, Math.ceil(lvl * 0.6)));
+      const roleTitle = lvl >= 8 ? "Grand Windmill Bakehouse" : lvl >= 4 ? "Artisan Mill & Bakery" : "Bakery";
+      return { stories, maxStories: 6, roleTitle };
+    }
+    case "weavery": {
+      const stories = Math.min(6, Math.max(1, Math.ceil(lvl * 0.6)));
+      const roleTitle = lvl >= 8 ? "Clerestory Silk Weavery" : lvl >= 4 ? "Watermill Loom Hall" : "Weavery";
+      return { stories, maxStories: 6, roleTitle };
+    }
+    case "kiln": {
+      const stories = Math.min(6, Math.max(1, Math.ceil(lvl * 0.6)));
+      const roleTitle = lvl >= 8 ? "Master Ceramic Brickworks" : lvl >= 4 ? "Vaulted Brick Kiln" : "Kiln";
+      return { stories, maxStories: 6, roleTitle };
+    }
+    case "joinery": {
+      const stories = Math.min(6, Math.max(1, Math.ceil(lvl * 0.6)));
+      const roleTitle = lvl >= 8 ? "Shipwright & Joinery Hall" : lvl >= 4 ? "Half-Timbered Joinery" : "Joinery";
+      return { stories, maxStories: 6, roleTitle };
+    }
+    case "winery": {
+      const stories = Math.min(6, Math.max(1, Math.ceil(lvl * 0.6)));
+      const roleTitle = lvl >= 8 ? "Vineyard Palazzo & Alembic" : lvl >= 4 ? "Terraced Vineyard Cellar" : "Winery";
+      return { stories, maxStories: 6, roleTitle };
+    }
+    case "farm": {
+      const stories = Math.min(4, Math.max(1, Math.ceil(lvl * 0.4)));
+      const roleTitle = lvl >= 7 ? "Grand Granary Harvest Estate" : lvl >= 4 ? "Terraced Grain Estate" : "Farm";
+      return { stories, maxStories: 4, roleTitle };
+    }
+    case "flax field": {
+      const stories = Math.min(4, Math.max(1, Math.ceil(lvl * 0.4)));
+      const roleTitle = lvl >= 7 ? "Royal Linen Conservatory" : lvl >= 4 ? "Retting-Pool Flax Estate" : "Flax Field";
+      return { stories, maxStories: 4, roleTitle };
+    }
+    case "clay pit": {
+      const stories = Math.min(4, Math.max(1, Math.ceil(lvl * 0.4)));
+      const roleTitle = lvl >= 7 ? "Terracotta Quarry Works" : lvl >= 4 ? "Terraced Clay Quarry" : "Clay Pit";
+      return { stories, maxStories: 4, roleTitle };
+    }
+    case "woodlot": {
+      const stories = Math.min(4, Math.max(1, Math.ceil(lvl * 0.4)));
+      const roleTitle = lvl >= 7 ? "Timber Sawmill Manor" : lvl >= 4 ? "Cypress Grove & Sawmill" : "Woodlot";
+      return { stories, maxStories: 4, roleTitle };
+    }
+  }
+}
+
 /** Shader field-grid rotation angle (matches `mat2(cos(a), -sin(a), sin(a), cos(a))` in `materials.ts`). */
 export const PASTORAL_FIELD_SHADER_ANGLE = 0.314;
 /** Exact Three.js Y-rotation aligning local `+X = (cos(yaw), -sin(yaw))` with the shader's inverse painted field `+X` axis (`0.0°` error!). */
@@ -2464,41 +2558,61 @@ export function createCityArchitecture(
   };
   const pools = new Map<string, AssetPool>();
   const clickablePools: AssetPool[] = [];
+  const classicHighTiers = createClassicHighTierRegistry();
+  const buildingMorphGroup = new Group();
+  buildingMorphGroup.name = "ClassicBuildingMorphGroup";
+  group.add(buildingMorphGroup);
 
   const flatBodyMat = mats.assetBodyFlatMat ?? mats.assetBodyMat;
   const flatRoofMat = mats.assetRoofFlatMat ?? mats.assetRoofMat;
   const FLATTENABLE_POOL_KEYS = new Set<string>([
-    "houseL1", "houseL2", "houseL3", "houseL4", "greatHouse",
+    "houseL1", "houseL2", "houseL3", "houseL4",
+    "houseL5", "houseL6", "houseL7", "houseL8", "houseL9", "houseL10",
+    "greatHouse",
+    "greatHouseL4", "greatHouseL5", "greatHouseL6", "greatHouseL7", "greatHouseL8", "greatHouseL9", "greatHouseL10",
     "urbanRowHouses", "urbanMarketArcade", "imperialRowInsula",
     "urbanQuarterBlock", "imperialQuarterBlock",
-    "farmL1", "farmL2", "farmL3",
-    "flaxFieldL1", "flaxFieldL2", "flaxFieldL3",
+    "urbanMidriseBlockL6", "urbanMidriseBlockL8", "urbanMidriseBlockL10",
+    "farmL1", "farmL2", "farmL3", "farmL4", "farmL5", "farmL6", "farmL7", "farmL8", "farmL9", "farmL10",
+    "flaxFieldL1", "flaxFieldL2", "flaxFieldL3", "flaxFieldL4", "flaxFieldL5", "flaxFieldL6", "flaxFieldL7", "flaxFieldL8", "flaxFieldL9", "flaxFieldL10",
     "ruralEdgeFarmL1", "ruralEdgeFarmL2", "ruralEdgeFarmL3",
     "ruralEdgeFlaxL1", "ruralEdgeFlaxL2", "ruralEdgeFlaxL3",
-    "clayPitL1", "clayPitL2", "clayPitL3",
-    "woodlotL1", "woodlotL2", "woodlotL3",
+    "clayPitL1", "clayPitL2", "clayPitL3", "clayPitL4", "clayPitL5", "clayPitL6", "clayPitL7", "clayPitL8", "clayPitL9", "clayPitL10",
+    "woodlotL1", "woodlotL2", "woodlotL3", "woodlotL4", "woodlotL5", "woodlotL6", "woodlotL7", "woodlotL8", "woodlotL9", "woodlotL10",
     "decorParkGarden", "decorFountainPlaza", "decorGazebo", "decorStatuePlinth", "decorMarketStall",
     "ruralOrchardPlot", "ruralWheatPatch",
   ]);
 
-  // Round 34 GPU perf: `3×3` tight spatial bucketing on the 2 heaviest urban block pools + `2×2` on 6 secondary urban pools!
+  // Round 34 GPU perf: `3×3` tight spatial bucketing on the 2 heaviest urban block pools + `2×2` on secondary urban pools!
   // Keeps Street >= 48–50 FPS via per-bucket `>75u` distant LOD swap while saving ~20 Region/District draws!
   const SPLIT_GRID_3X3_POOLS = new Set<string>([
     "imperialQuarterBlock",
     "urbanRowHouses",
     "houseL4",
     "imperialRowInsula",
+    "urbanMidriseBlockL6",
+    "urbanMidriseBlockL8",
+    "urbanMidriseBlockL10",
   ]);
   const SPLIT_GRID_POOLS = new Set<string>([
     "houseL1",
     "houseL2",
     "houseL3",
     "houseL4",
+    "houseL5",
+    "houseL6",
+    "houseL7",
+    "houseL8",
+    "houseL9",
+    "houseL10",
     "urbanRowHouses",
     "urbanMarketArcade",
     "imperialRowInsula",
     "urbanQuarterBlock",
     "imperialQuarterBlock",
+    "urbanMidriseBlockL6",
+    "urbanMidriseBlockL8",
+    "urbanMidriseBlockL10",
   ]);
   // Purely decorative micro-pools hidden on whiteout InfoViews & Right Split pane to cut ~500k–1.5M non-analytical tris!
   const WHITEOUT_HIDDEN_DECOR_POOLS = new Set<string>([
@@ -2622,7 +2736,12 @@ export function createCityArchitecture(
       gridDim,
       roofDepthMatOverride,
     );
-    pool.addTo(group);
+    const isMorphableBuildingPool =
+      (lodCategory === "building" || lodCategory === "landmark" || lodCategory === "macro_landmark") &&
+      key !== "bridgeArch" &&
+      !key.startsWith("decorAqueduct") &&
+      !key.startsWith("macroAqueduct");
+    pool.addTo(isMorphableBuildingPool ? buildingMorphGroup : group);
     pools.set(key, pool);
     if (clickable) clickablePools.push(pool);
     return pool;
@@ -2688,6 +2807,41 @@ export function createCityArchitecture(
   registerPool("castle", assets.castle, 2, "macro_landmark", true, true, true, "stone");
   registerPool("castleL3", assetsAny.castleL3 ?? assets.castle, 2, "macro_landmark", true, true, true, "stone");
   registerPool("harbor", assets.harbor, 2, "landmark", true, true, true, "timber");
+
+  // 96 Individually Handcrafted Classic ERiDU L4–L10 High-Tier Asset Pools (100% Original ERiDU DNA + district roof tinting!)
+  for (const lvl of [5, 6, 7, 8, 9, 10] as const) {
+    const k = `houseL${lvl}` as ClassicHighTierKey;
+    registerPool(k, classicHighTiers[k], MAX_AGENTS * 18, "building", true, true, true, "plaster");
+  }
+  for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
+    const ghKey = `greatHouseL${lvl}` as ClassicHighTierKey;
+    registerPool(ghKey, classicHighTiers[ghKey], MAX_AGENTS * 5, "building", true, true, true, "plaster");
+    const guildKey = `guildHallL${lvl}` as ClassicHighTierKey;
+    registerPool(guildKey, classicHighTiers[guildKey], MAX_AGENTS * 4, "landmark", true, true, true, "stone");
+    const castleKey = `castleL${lvl}` as ClassicHighTierKey;
+    registerPool(castleKey, classicHighTiers[castleKey], 2, "macro_landmark", true, true, true, "stone");
+  }
+  for (const blockKey of ["urbanMidriseBlockL6", "urbanMidriseBlockL8", "urbanMidriseBlockL10"] as const) {
+    registerPool(blockKey, classicHighTiers[blockKey], MAX_AGENTS * 16, "building", true, true, true, "plaster");
+  }
+  for (const base of ["bakery", "weavery", "kiln", "joinery", "winery"] as const) {
+    const surf: PoolSurfaceKind =
+      base === "kiln" || base === "bakery" ? "brick" : base === "joinery" ? "timber" : "plaster";
+    for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
+      const k = `${base}L${lvl}` as ClassicHighTierKey;
+      registerPool(k, classicHighTiers[k], MAX_AGENTS * 8, "building", true, true, true, surf);
+    }
+  }
+  for (const base of ["farm", "flaxField", "clayPit", "woodlot"] as const) {
+    const surf: PoolSurfaceKind = base === "woodlot" ? "timber" : base === "clayPit" ? "brick" : "universal";
+    for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
+      const k = `${base}L${lvl}` as ClassicHighTierKey;
+      registerPool(k, classicHighTiers[k], MAX_AGENTS * 6, "building", true, true, true, surf);
+    }
+  }
+  for (const harborKey of ["harborL4", "harborL7", "harborL10"] as const) {
+    registerPool(harborKey, classicHighTiers[harborKey], 2, "macro_landmark", true, true, true, "timber");
+  }
   registerPool("monumentMarket", assets.monumentMarket, 4, "landmark", true, true, true, "stone");
   registerPool("monumentTavern", assets.monumentTavern, 4, "landmark", true, true, true, "plaster");
   registerPool("monumentTownHall", assets.monumentTownHall, 4, "landmark", true, true, true, "stone");
@@ -4138,7 +4292,7 @@ export function createCityArchitecture(
       if (
         pool.key === "agentMeeple" ||
         pool.key === "bridgeArch" ||
-        pool.key === "harbor" ||
+        pool.key.startsWith("harbor") ||
         pool.key === "riverBarge"
       ) {
         continue;
@@ -4188,8 +4342,8 @@ export function createCityArchitecture(
       ) {
         continue;
       }
-      const isHarbor = k === "harbor";
-      const isCastle = k === "castle" || k === "castleL3";
+      const isHarbor = k.startsWith("harbor");
+      const isCastle = k.startsWith("castle");
       const isWarehouse = k === "warehouse";
       const isMonument = k.startsWith("monument");
       if (
@@ -4488,12 +4642,9 @@ export function createCityArchitecture(
   }
 
   function roleTierKey(role: BuildingRole, level: number): string {
-    const lvl = Math.max(1, Math.min(3, Math.round(level)));
-    if (role === "house") {
-      const hl = Math.max(1, Math.min(4, Math.round(level)));
-      return `houseL${hl}`;
-    }
-    if (role === "great house") return "greatHouse";
+    const lvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+    if (role === "house") return `houseL${lvl}`;
+    if (role === "great house") return lvl <= 3 ? "greatHouse" : `greatHouseL${lvl}`;
     if (role === "guild hall") return `guildHallL${lvl}`;
     if (role === "flax field") return `flaxFieldL${lvl}`;
     if (role === "clay pit") return `clayPitL${lvl}`;
@@ -4668,18 +4819,12 @@ export function createCityArchitecture(
     agentHaloSpots.length = 0;
     placedQuarterBlocks.length = 0;
 
-    // Sumer-Steampunk 10-Level Styled City Mode:
-    // Activates cleanly for all 4 Maxed-Out Single-Style L10 Cities (`synthetic:max-*`), whenever the user selects a style,
-    // or whenever the L1..L10 Level Progression Explorer is active (keeping default legacy runs & all 18 grid.test.ts proofs 100% untouched!).
+    // 100% Handcrafted Classic ERiDU L1–L10 Architecture Engine (procedural 4-style tower override retired cleanly!).
     const isMaxedStyleCity = Boolean(frame.sourceId.startsWith("synthetic:max-")) || Boolean(frame.architecturalStyle);
     const effStyle: ArchitecturalStyleId = frame.architecturalStyle && !architecturalStyleExplicit
       ? frame.architecturalStyle
       : activeArchitecturalStyle;
-    const useStyledMode =
-      isMaxedStyleCity ||
-      architecturalStyleExplicit ||
-      activeCrossStyleStack !== null ||
-      levelPreviewOverride !== null;
+    const useStyledMode = false;
     const effCityTier = Math.max(
       1,
       Math.min(
@@ -4689,12 +4834,12 @@ export function createCityArchitecture(
             ? levelPreviewOverride
             : isMaxedStyleCity
               ? (frame.cityTierLevel ?? frame.castle.level ?? MAX_BUILDING_LEVEL)
-              : (frame.cityTierLevel ?? Math.min(MAX_BUILDING_LEVEL, Math.max(1, frame.castle.level * 3))),
+              : (frame.cityTierLevel ?? Math.min(MAX_BUILDING_LEVEL, Math.max(1, frame.castle.level))),
         ),
       ),
     );
     if (
-      useStyledMode &&
+      (isMaxedStyleCity || levelPreviewOverride !== null) &&
       lastBuiltSourceId === frame.sourceId &&
       lastEffectiveCityTier > 0 &&
       effCityTier > lastEffectiveCityTier
@@ -4702,8 +4847,8 @@ export function createCityArchitecture(
       triggerStyleMorphFeedback();
     }
     lastEffectiveCityTier = effCityTier;
-    // Hide the legacy circular yellow `castlePlazaMesh` disc in Styled Mode (replaced by a sculpted dressed-stone ceremonial forecourt!)
-    castlePlazaMesh.visible = !useStyledMode;
+    // Keep Original ERiDU's warm circular sandstone Castle forecourt plaza visible!
+    castlePlazaMesh.visible = true;
     styledCityGroup.clear();
     styledChannelMeshes.length = 0;
     styledPickBuckets.length = 0;
@@ -4834,7 +4979,7 @@ export function createCityArchitecture(
       { z: Math.round(maxBlkZ + 14.0), xStart: -104, xEnd: 104 },
     ];
     const hitsAqueductLine = (px: number, pz: number, pad: number): boolean => {
-      if (frame.totalBuildings < 500 || frame.agentCount > 36) return false;
+      if ((frame.totalBuildings < 500 && !(isMaxedStyleCity && effCityTier >= 5)) || frame.agentCount > 36) return false;
       for (let v = 0; v < viaductRuns.length; v++) {
         const vr = viaductRuns[v]!;
         if (px >= vr.xStart - 12 && px <= vr.xEnd + 12 && Math.abs(pz - vr.z) < pad) return true;
@@ -5512,171 +5657,54 @@ export function createCityArchitecture(
     harborAmphoraMesh.count = ampIdx;
     harborAmphoraMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. Central Imperial Civic Forum (Sumer-Steampunk Styled L1..L10 Castle when active, Colossal Castle L3 otherwise!)
-    const useCastleL3 = frame.castle.level >= 3 && Boolean(assetsAny.castleL3);
+    // 3. Central Imperial Civic Forum — 100% Handcrafted Classic ERiDU Sovereign Citadel (L1–L2 Keep -> L3 Colossal Castle -> L4..L10 Sovereign Citadels!)
+    const effCastleLvl = Math.max(
+      1,
+      Math.min(
+        MAX_BUILDING_LEVEL,
+        Math.round(levelPreviewOverride !== null ? levelPreviewOverride : Math.max(1, frame.castle.level)),
+      ),
+    );
+    const castlePoolKey =
+      effCastleLvl >= 4
+        ? `castleL${effCastleLvl}`
+        : effCastleLvl >= 3 && Boolean(assetsAny.castleL3)
+          ? "castleL3"
+          : "castle";
+    const activeCastlePool = pools.get(castlePoolKey) ?? pools.get("castleL3") ?? pools.get("castle")!;
+    const useCastleL3 = effCastleLvl >= 3 && Boolean(assetsAny.castleL3);
     const castleL3Bundle = assetsAny.castleL3 ?? assets.castle;
-    // Seat re-sculpted Colossal Castle L3 (`17.2×17.2×25.5`) at `1.14x` (`~29.5u` peak — towering ~1.85x above the 3 Apex Ziggurats!)
-    const isColossalCastleL3 = useCastleL3 && castleL3Bundle.bounds.height >= 20.0;
-    const castleScale = isColossalCastleL3
-      ? 1.14
-      : useCastleL3
-        ? 1.38
-        : 0.98 + Math.min(3, Math.max(0, frame.castle.level)) * 0.12;
+    // Seat Colossal Castle L3 (`17.2×17.2×25.5`) at `1.14x` (`~29.5u`) and handcrafted `castleL4..L10` (`<=17.6×17.6`, `26.5..34.0u`) at `1.04x`!
+    const isColossalCastleL3 = effCastleLvl >= 4 || (useCastleL3 && castleL3Bundle.bounds.height >= 20.0);
+    const castleScale =
+      effCastleLvl >= 4
+        ? 1.04
+        : isColossalCastleL3
+          ? 1.14
+          : useCastleL3
+            ? 1.38
+            : 0.98 + Math.min(3, Math.max(0, effCastleLvl)) * 0.12;
     const castleCenterZ = castleNode.z + 5.0;
     morphOriginX = castleNode.x;
     morphOriginZ = castleCenterZ;
-    if (useStyledMode) {
-      const effCastleLvl = Math.max(
-        1,
-        Math.min(
-          MAX_BUILDING_LEVEL,
-          Math.round(
-            levelPreviewOverride !== null
-              ? levelPreviewOverride
-              : isMaxedStyleCity
-                ? Math.max(1, frame.castle.level)
-                : Math.max(1, frame.castle.level > 3 ? frame.castle.level : frame.castle.level * 3 + 1),
-          ),
-        ),
-      );
-      const styleMeta = ARCHITECTURAL_STYLE_BY_ID[effStyle];
-      const compiledCastle = styledMeshCache.getCastle(effCastleLvl, effStyle);
-      const scCastle = 1.04;
-      const castleCrownY = 0.44 + compiledCastle.bounds.height * scCastle;
+    {
+      const cBounds = activeCastlePool.bundle.bounds;
+      const castleCrownY = 0.44 + cBounds.height * castleScale;
       lastStyledCastleCrownY = castleCrownY;
+      const castleStories = Math.min(10, Math.max(2, effCastleLvl));
+      const castleRoleTitle =
+        effCastleLvl >= 9 ? "Sovereign Imperial Citadel"
+          : effCastleLvl >= 6 ? "Grand Royal Citadel"
+            : effCastleLvl >= 4 ? "Terraced Royal Citadel"
+              : useCastleL3 ? "Sovereign Castle"
+                : "Civic Citadel Keep";
       const castleReason =
         levelPreviewOverride !== null
-          ? `Visual preview override at L${effCastleLvl}`
+          ? `Previewing Classic Eridu L${effCastleLvl}`
           : isMaxedStyleCity
-            ? `Day ${frame.day} era tier (${effCastleLvl}/10) · ${compiledCastle.stories}/10 floors`
-            : `Sovereign Castle Level ${frame.castle.level} · ${frame.castle.monumentsBuilt.length} monuments`;
-      const castleSelectable: SelectedBuilding = {
-        id: "castle-core",
-        kind: "castle",
-        displayName: `${styleMeta.castleName} (L${effCastleLvl})`,
-        level: effCastleLvl,
-        maxLevel: MAX_BUILDING_LEVEL,
-        stories: compiledCastle.stories,
-        maxStories: 10,
-        roleTierTitle: styleMeta.castleName,
-        levelReason: castleReason,
-        styleId: effStyle,
-        nextMilestone: formatNextMilestone(effCastleLvl),
-        countRepresented: 1,
-        totalRoleCount: 1,
-        tierLabel: `L${effCastleLvl} · ${compiledCastle.stories}F ${styleMeta.castleName}`,
-        working: frame.castle.monumentsBuilt.length,
-        starved: 0,
-        idle: frame.castle.monumentsInProgress.length,
-        worldPos: [castleNode.x, 0.44, castleCenterZ],
-        footprintRadius: Math.max(compiledCastle.bounds.width, compiledCastle.bounds.depth) * 0.52 * scCastle,
-      };
-      // Sculpted dressed-stone rectangular ceremonial forecourt terrace + paved civic axis leading toward the river bridge (replaces circular yellow disc!)
-      // NOTE: Do NOT push these non-vertex-colored meshes into `styledChannelMeshes` (which binds `vertexColors: true` solid mats!).
-      const forecourtApronMat = styledIsWhiteout
-        ? skyscraperWhiteoutMat
-        : mats.courtyardStoneMat;
-      const forecourtPodiumMat = styledIsWhiteout
-        ? skyscraperWhiteoutMat
-        : citadelTravertinePodiumMat;
-      const fW = Math.max(24, compiledCastle.bounds.width * scCastle + 6.4);
-      const fD = Math.max(26, compiledCastle.bounds.depth * scCastle + 7.6);
-      const forecourtApron = new Mesh(citadelApronGeo, forecourtApronMat);
-      forecourtApron.position.set(castleNode.x, 0.04, castleCenterZ);
-      forecourtApron.scale.set(fW, 1, fD);
-      forecourtApron.receiveShadow = true;
-      forecourtApron.castShadow = false;
-      forecourtApron.frustumCulled = false;
-      styledCityGroup.add(forecourtApron);
-
-      const forecourtStep = new Mesh(citadelPlinthGeo, forecourtPodiumMat);
-      forecourtStep.position.set(castleNode.x, 0.04, castleCenterZ);
-      forecourtStep.scale.set(fW - 3.2, 0.72, fD - 3.2);
-      forecourtStep.receiveShadow = true;
-      forecourtStep.castShadow = true;
-      forecourtStep.frustumCulled = false;
-      styledCityGroup.add(forecourtStep);
-
-      // Clear paved civic processional axis linking the Castle forecourt cleanly west toward the royal river bridge
-      const axisLen = Math.max(10, Math.min(22, castleNode.x - (riverCenterX(castleCenterZ) + riverHalfWidth(castleCenterZ) + 4)));
-      if (axisLen > 6) {
-        const civicAxis = new Mesh(citadelApronGeo, forecourtApronMat);
-        civicAxis.position.set(castleNode.x - fW * 0.5 - axisLen * 0.42, 0.03, castleCenterZ);
-        civicAxis.scale.set(axisLen, 0.85, 6.2);
-        civicAxis.receiveShadow = true;
-        civicAxis.castShadow = false;
-        civicAxis.frustumCulled = false;
-        styledCityGroup.add(civicAxis);
-      }
-      // 4 sculpted corner ceremonial cypress trees & warm brass lantern bollards framing the Castle forecourt
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const lx = castleNode.x + sx * (fW * 0.46);
-          const lz = castleCenterZ + sz * (fD * 0.46);
-          const bollard = new Mesh(citadelBollardGeo, forecourtPodiumMat);
-          bollard.position.set(lx, 0.08, lz);
-          bollard.castShadow = false;
-          bollard.receiveShadow = true;
-          bollard.frustumCulled = false;
-          styledCityGroup.add(bollard);
-
-          const lamp = new Mesh(citadelLampGeo, citadelLampMat);
-          lamp.position.set(lx, 0.08, lz);
-          lamp.visible = !styledIsWhiteout;
-          lamp.frustumCulled = false;
-          styledCityGroup.add(lamp);
-
-          const tx = castleNode.x + sx * (fW * 0.5 + 1.4);
-          const tz = castleCenterZ + sz * (fD * 0.5 + 1.2);
-          if (!isInRiver(tx, tz, 4.0)) {
-            pools.get("treeCypress")!.push({
-              x: tx, y: 0.06, z: tz, ry: (sx * 1.1 + sz * 0.7),
-              sx: 0.96, sy: 1.05, sz: 0.96,
-              seatIndex: -1, roofColorHex: 0xffffff,
-              isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: sx + sz,
-            });
-          }
-        }
-      }
-
-      pushCompiledMeshToStyledGroup(
-        compiledCastle,
-        castleNode.x,
-        0.44,
-        castleCenterZ,
-        0.0,
-        scCastle,
-        scCastle,
-        scCastle,
-        effStyle,
-        styledIsWhiteout,
-        styledIsMacro,
-        castleSelectable,
-      );
-      styledEconomicAnchors.push({
-        id: "castle-core",
-        seat: null,
-        kind: "castle",
-        poolKey: `styled_castle_${effStyle}`,
-        x: castleNode.x,
-        z: castleCenterZ,
-        yaw: 0,
-        halfW: compiledCastle.bounds.width * 0.5 * scCastle,
-        halfD: compiledCastle.bounds.depth * 0.5 * scCastle,
-        working: 1,
-        starved: 0,
-        level: effCastleLvl,
-      });
-      if (effCastleLvl >= 6) {
-        steampunkSteamAnchors.push({
-          x: castleNode.x + 2.4,
-          y: 0.44 + compiledCastle.bounds.height * scCastle * 0.82,
-          z: castleCenterZ - 1.8,
-        });
-      }
-    } else {
-      lastStyledCastleCrownY = isColossalCastleL3 ? 29.5 : 14.5;
-      pools.get(useCastleL3 ? "castleL3" : "castle")!.push({
+            ? `Day ${frame.day} era tier (L${effCastleLvl}/10) · ${castleStories}/10 floors`
+            : `Sovereign Citadel Level ${effCastleLvl} · ${frame.castle.monumentsBuilt.length} monuments`;
+      activeCastlePool.push({
         x: castleNode.x, y: 0.44, z: castleCenterZ, ry: 0.0,
         sx: castleScale, sy: castleScale, sz: castleScale,
         seatIndex: -1, roofColorHex: 0xb65c42,
@@ -5684,96 +5712,74 @@ export function createCityArchitecture(
         selectable: {
           id: "castle-core",
           kind: "castle",
-          displayName: useCastleL3 ? "Sovereign Castle L3" : `Castle L${frame.castle.level}`,
-          level: frame.castle.level,
+          displayName: effCastleLvl >= 4 ? `Eridu Citadel (L${effCastleLvl})` : useCastleL3 ? "Sovereign Castle L3" : `Castle L${effCastleLvl}`,
+          level: effCastleLvl,
           maxLevel: MAX_BUILDING_LEVEL,
-          stories: BUILDING_LEVEL_MILESTONES[Math.max(0, Math.min(MAX_BUILDING_LEVEL - 1, frame.castle.level - 1))]?.stories ?? 2,
-          styleId: effStyle,
-          nextMilestone: formatNextMilestone(Math.max(1, frame.castle.level)),
+          stories: castleStories,
+          maxStories: 10,
+          roleTierTitle: castleRoleTitle,
+          levelReason: castleReason,
+          nextMilestone: formatNextMilestone(effCastleLvl),
           countRepresented: 1,
           totalRoleCount: 1,
-          tierLabel: useCastleL3 ? "Sovereign Castle L3" : `Level ${frame.castle.level} Keep`,
+          tierLabel: `L${effCastleLvl} · ${castleRoleTitle}`,
           working: frame.castle.monumentsBuilt.length,
           starved: 0,
           idle: frame.castle.monumentsInProgress.length,
           worldPos: [castleNode.x, 0.44, castleCenterZ],
-          footprintRadius: Math.max(castleL3Bundle.bounds.width, castleL3Bundle.bounds.depth) * 0.52 * castleScale,
+          footprintRadius: Math.max(cBounds.width, cBounds.depth) * 0.52 * castleScale,
         },
       });
     }
 
-    // Seat Harbor strictly flush at `y = 0.18` aligned to the exact unobstructed river-bank tangent!
-    // In Styled Mode, render the grand Sumer-Steampunk brass-crane Steam Customs Harbor (`getHarbor`) instead of the legacy blue cottage!
-    if (useStyledMode) {
-      const compiledHarbor = styledMeshCache.getHarbor(effStyle, effCityTier);
-      const styleMeta = ARCHITECTURAL_STYLE_BY_ID[effStyle];
-      const harborSelectable: SelectedBuilding = {
-        id: "harbor-quay",
-        kind: "harbor",
-        displayName: `${styleMeta.shortName} Steam Harbor`,
-        level: effCityTier,
-        maxLevel: MAX_BUILDING_LEVEL,
-        stories: compiledHarbor.stories,
-        maxStories: 4,
-        roleTierTitle: "Steam Customs Harbor",
-        levelReason: `River quay customs house & steam crane (${styleMeta.name})`,
-        styleId: effStyle,
-        countRepresented: 1,
-        totalRoleCount: 1,
-        tierLabel: `L${effCityTier} · ${frame.castle.openTraders} Traders`,
-        working: frame.castle.openTraders,
-        starved: 0,
-        idle: 0,
-        worldPos: [berth.x, 0.18, berth.z],
-        footprintRadius: Math.max(compiledHarbor.bounds.width, compiledHarbor.bounds.depth) * 0.55,
-      };
-      pushCompiledMeshToStyledGroup(
-        compiledHarbor,
-        berth.x,
-        0.18,
-        berth.z,
-        berth.yaw,
-        1.08,
-        1.08,
-        1.08,
-        effStyle,
-        styledIsWhiteout,
-        styledIsMacro,
-        harborSelectable,
-      );
-      styledEconomicAnchors.push({
-        id: "harbor-quay",
-        seat: null,
-        kind: "harbor",
-        poolKey: `styled_harbor_${effStyle}`,
-        x: berth.x,
-        z: berth.z,
-        yaw: berth.yaw,
-        halfW: compiledHarbor.bounds.width * 0.54,
-        halfD: compiledHarbor.bounds.depth * 0.54,
-        working: Math.max(1, frame.castle.openTraders),
-        starved: 0,
-        level: effCityTier,
-      });
-    } else {
-      pools.get("harbor")!.push({
+    // Seat Handcrafted Classic ERiDU Harbor strictly flush at `y = 0.18` aligned to the exact unobstructed river-bank tangent!
+    // Smoothly evolves `harbor` (L1–L3) -> `harborL4` (L4–L6) -> `harborL7` (L7–L9) -> `harborL10` (L10)!
+    {
+      const effHarborTier = effCityTier;
+      const harborPoolKey =
+        effHarborTier >= 10
+          ? "harborL10"
+          : effHarborTier >= 7
+            ? "harborL7"
+            : effHarborTier >= 4
+              ? "harborL4"
+              : "harbor";
+      const activeHarborPool = pools.get(harborPoolKey) ?? pools.get("harbor")!;
+      const harborScale = harborPoolKey === "harbor" ? 1.24 : 1.12;
+      const hBounds = activeHarborPool.bundle.bounds;
+      const harborStories = effHarborTier >= 10 ? 4 : effHarborTier >= 7 ? 3 : effHarborTier >= 4 ? 2 : 1;
+      const harborTitle =
+        effHarborTier >= 10 ? "Grand Pharos Customs Harbor"
+          : effHarborTier >= 7 ? "Beacon River Harbor"
+            : effHarborTier >= 4 ? "Stone Customs Harbor"
+              : "River Harbor";
+      activeHarborPool.push({
         x: berth.x, y: 0.18, z: berth.z, ry: berth.yaw,
-        sx: 1.24, sy: 1.24, sz: 1.24,
+        sx: harborScale, sy: harborScale, sz: harborScale,
         seatIndex: -1, roofColorHex: 0x4f7396,
         isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
         selectable: {
           id: "harbor-quay",
           kind: "harbor",
-          displayName: "River Harbor",
-          level: 1,
+          displayName: harborTitle,
+          level: effHarborTier,
+          maxLevel: MAX_BUILDING_LEVEL,
+          stories: harborStories,
+          maxStories: 4,
+          roleTierTitle: harborTitle,
+          levelReason:
+            levelPreviewOverride !== null
+              ? `Previewing Classic Eridu L${effHarborTier}`
+              : `River quay customs house & cargo wharf · ${frame.castle.openTraders} traders`,
+          nextMilestone: formatNextMilestone(effHarborTier),
           countRepresented: 1,
           totalRoleCount: 1,
-          tierLabel: `${frame.castle.openTraders} Traders`,
+          tierLabel: `L${effHarborTier} · ${frame.castle.openTraders} Traders`,
           working: frame.castle.openTraders,
           starved: 0,
           idle: 0,
           worldPos: [berth.x, 0.18, berth.z],
-          footprintRadius: 7.4,
+          footprintRadius: Math.max(7.4, Math.max(hBounds.width, hBounds.depth) * 0.54 * harborScale),
         },
       });
     }
@@ -5946,7 +5952,7 @@ export function createCityArchitecture(
     const aqueductPool = pools.get("decorAqueductArch");
     const aqCisternPool = pools.get("decorAqueductCistern");
     const aqEndCaps: { x: number; z: number; isStart: boolean }[] = [];
-    if (aqueductPool && (frame.totalBuildings >= 500 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) && !isLargeCity) {
+    if (aqueductPool && (frame.totalBuildings >= 500 || (isMaxedStyleCity && effCityTier >= 5)) && !isLargeCity) {
       // Helper: ensure neither aqueduct pier (`ax ± 3.6`) drops onto a paved road!
       const pierHitsRoad = (px: number, pz: number): boolean => {
         for (let s = 0; s < graph.roadSegments.length; s++) {
@@ -6148,6 +6154,65 @@ export function createCityArchitecture(
     const insulaRowPool = pools.get("imperialRowInsula");
     const urbanQuarterPool = pools.get("urbanQuarterBlock");
     const imperialQuarterPool = pools.get("imperialQuarterBlock");
+    const urbanMidriseL6Pool = pools.get("urbanMidriseBlockL6");
+    const urbanMidriseL8Pool = pools.get("urbanMidriseBlockL8");
+    const urbanMidriseL10Pool = pools.get("urbanMidriseBlockL10");
+    const pickQuarterPoolForTier = (
+      bIdx: number,
+      qIdx: number,
+      wantImperial: boolean,
+      blk?: { x: number; z: number },
+    ): { pool: AssetPool; name: string; tier: string; lvl: number; rep: number; scale: number } => {
+      // On 72k-building mega-runs (`!isMaxedStyleCity && levelPreviewOverride === null`), promote prime downtown blocks
+      // (`distFromCastle <= 52`) to high-detail `urbanMidriseBlockL6/L8/L10` so Street triangles stay well under 2.45M;
+      // on `synthetic:max-eridu` and Level Preview Explorer, promote EVERY urban block across the city!
+      const distFromCastle = blk ? Math.hypot(blk.x - castleNode.x, blk.z - castleNode.z) : 0;
+      const allowMidriseBlock = isMaxedStyleCity || levelPreviewOverride !== null || distFromCastle <= 52;
+      if (allowMidriseBlock && effCityTier >= 10 && urbanMidriseL10Pool) {
+        const useAlt = levelPreviewOverride === null && urbanMidriseL8Pool && (bIdx + qIdx) % 4 === 0;
+        const p = useAlt ? urbanMidriseL8Pool! : urbanMidriseL10Pool;
+        return {
+          pool: p,
+          name: useAlt ? "Grand Stepped Mid-Rise Block" : "Apex Mediterranean Mid-Rise Block",
+          tier: useAlt ? "L8 · Mid-Rise Block" : "L10 · Apex Mid-Rise Block",
+          lvl: useAlt ? 8 : 10,
+          rep: useAlt ? 10 : 12,
+          scale: 0.96,
+        };
+      }
+      if (allowMidriseBlock && effCityTier >= 8 && urbanMidriseL8Pool) {
+        const useAlt = levelPreviewOverride === null && urbanMidriseL6Pool && (bIdx + qIdx) % 4 === 0;
+        const p = useAlt ? urbanMidriseL6Pool! : urbanMidriseL8Pool;
+        return {
+          pool: p,
+          name: useAlt ? "Courtyard Mid-Rise Block" : "Grand Stepped Mid-Rise Block",
+          tier: useAlt ? "L6 · Mid-Rise Block" : "L8 · Mid-Rise Block",
+          lvl: useAlt ? 6 : 8,
+          rep: useAlt ? 8 : 10,
+          scale: 0.96,
+        };
+      }
+      if (allowMidriseBlock && effCityTier >= 6 && urbanMidriseL6Pool) {
+        return {
+          pool: urbanMidriseL6Pool,
+          name: "Courtyard Mid-Rise Block",
+          tier: "L6 · Mid-Rise Block",
+          lvl: Math.min(7, effCityTier),
+          rep: 8,
+          scale: 0.96,
+        };
+      }
+      const qPool = wantImperial ? imperialQuarterPool! : (urbanQuarterPool ?? imperialQuarterPool)!;
+      const isImp = qPool === imperialQuarterPool;
+      return {
+        pool: qPool,
+        name: isImp ? "Imperial Skybridge Quarter" : "Mediterranean Courtyard Quarter",
+        tier: isImp ? "×10 Imperial Quarter" : "×8 Urban Quarter",
+        lvl: isImp ? 4 : 3,
+        rep: isImp ? 10 : 8,
+        scale: isImp ? 0.94 : 0.98,
+      };
+    };
 
     // Grand Stepped Sandstone Royal Terrace directly underneath `1.14x` Colossal Castle L3 / Keep (`19.8×19.8`)!
     const castleTerraceSpan = isColossalCastleL3 ? 19.8 : 15.2;
@@ -6257,9 +6322,13 @@ export function createCityArchitecture(
       }
     }
 
-    // 4c. Quarter-Blocks-FIRST Pass: pack 8-10-house `urbanQuarterBlock`/`imperialQuarterBlock` into non-civic blocks with STRICT 8-point curb & road clearance!
-    //     Skipped when Sumer-Steampunk Styled Mode is active so 100% of urban lots stay pure single-style L1..L10 modular architecture!
-    if (!useStyledMode && !isLargeCity && frame.totalBuildings >= 350 && (urbanQuarterPool || imperialQuarterPool)) {
+    // 4c. Quarter-Blocks-FIRST Pass: pack 8-12-house connected Mediterranean courtyard & mid-rise blocks with STRICT 8-point curb & road clearance!
+    const allowQuarterPass =
+      !isLargeCity &&
+      !(levelPreviewOverride !== null && levelPreviewOverride <= 3) &&
+      (frame.totalBuildings >= 350 || (isMaxedStyleCity && effCityTier >= 5)) &&
+      Boolean(urbanQuarterPool || imperialQuarterPool || urbanMidriseL6Pool);
+    if (allowQuarterPass) {
       const megaPoints: { x: number; z: number; r: number }[] = [];
       for (let p = 0; p < graph.zoneParcels.length; p++) {
         const zp = graph.zoneParcels[p]!;
@@ -6279,12 +6348,12 @@ export function createCityArchitecture(
         const blk = graph.cityBlocks[b]!;
         if (blk.isCivicPlaza) continue;
         if (blk.width < 10.2 || blk.depth < 10.0) continue;
-        if (!isMetropolisEra && b % 3 !== 0) continue;
-        if (!isEmpireScale && isMetropolisEra && b % 2 !== 0) continue;
+        if (!isMetropolisEra && !isMaxedStyleCity && b % 3 !== 0) continue;
+        if (!isEmpireScale && (isMetropolisEra || isMaxedStyleCity) && b % 2 !== 0) continue;
         if (blk.x < riverCenterX(blk.z) && Math.abs(blk.z - royalBridgeZ0) < 28 && Math.abs(blk.x - westForumX0) < 26) continue;
         const seatIdx = blk.districtIndex - 1;
         const seatAgent = frame.agents[seatIdx];
-        if (!seatAgent || seatAgent.totalBuildings < 35) continue;
+        if (!seatAgent || (seatAgent.totalBuildings < 35 && !(isMaxedStyleCity && effCityTier >= 5))) continue;
         const qSpots: readonly [number, number][] =
           blk.width >= 20.6
             ? [[blk.x - 4.95, blk.z], [blk.x + 4.95, blk.z]]
@@ -6298,21 +6367,22 @@ export function createCityArchitecture(
             Boolean(imperialQuarterPool) &&
             ((blk.distFromGuild < 46 && (b + qi) % 2 === 0) ||
               (isEmpireScale && (b + qi) % 3 !== 0));
-          const qPool = wantImperial ? imperialQuarterPool! : (urbanQuarterPool ?? imperialQuarterPool)!;
+          const qPick = pickQuarterPoolForTier(b, qi, wantImperial, blk);
+          const qPool = qPick.pool;
           const isImp = qPool === imperialQuarterPool;
           const qRot = ((b * 3 + qi + seatIdx) % 4) * (Math.PI * 0.5);
-          const desiredScale = isImp ? 0.94 : 0.98;
           const fit = fitQuarterBlockInsideBlock(
             blk,
             qx,
             qz,
             qPool.bundle.bounds.width,
             qPool.bundle.bounds.depth,
-            desiredScale,
+            qPick.scale,
             qRot,
           );
           if (!fit) continue;
           const qScale = fit.sc;
+          const qStorySpec = classicRoleStorySpec("house", qPick.lvl);
           qPool.push({
             x: qx, y: 0.04, z: qz, ry: qRot,
             sx: qScale, sy: isEmpireScale && isImp ? qScale * 1.12 : qScale, sz: qScale,
@@ -6323,12 +6393,21 @@ export function createCityArchitecture(
               id: `${seatAgent.seat}-quarter-pre-${b}-${qi}`,
               kind: "role",
               seat: seatAgent.seat,
-              displayName: isImp ? "Imperial Skybridge Quarter" : "Mediterranean Courtyard Quarter",
+              displayName: qPick.name,
               role: "house",
-              level: isImp ? 4 : 3,
-              countRepresented: isImp ? 10 : 8,
+              level: qPick.lvl,
+              maxLevel: MAX_BUILDING_LEVEL,
+              stories: qStorySpec.stories,
+              maxStories: qStorySpec.maxStories,
+              roleTierTitle: qPick.name,
+              levelReason:
+                levelPreviewOverride !== null
+                  ? `Previewing Classic Eridu L${effCityTier}`
+                  : `Connected residential urban block (${qPick.rep} residences)`,
+              nextMilestone: formatNextMilestone(qPick.lvl),
+              countRepresented: qPick.rep,
               totalRoleCount: Math.max(1, seatAgent.roles.house.count),
-              tierLabel: isImp ? "×10 Imperial Quarter" : "×8 Urban Quarter",
+              tierLabel: qPick.tier,
               working: seatAgent.roles.house.working,
               starved: seatAgent.roles.house.starved,
               idle: seatAgent.roles.house.idle,
@@ -6565,17 +6644,48 @@ export function createCityArchitecture(
           return;
         }
 
-        const pool = pools.get(poolKey);
+        // Seamless L1–L10 Classic ERiDU Pool Resolution:
+        // - Live legacy runs (`levelPreviewOverride === null && level <= 3`): preserves 100% of Original ERiDU pools & legacy grid.test.ts proofs.
+        // - Handcrafted L4–L10 tiers (`level >= 4` or `levelPreviewOverride !== null`): resolves directly to our 96 artisan Classic ERiDU pools!
+        const effLvl = Math.max(
+          1,
+          Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride !== null ? levelPreviewOverride : level)),
+        );
+        const lotHash =
+          (Math.imul(bSerial + 1, 73) ^
+            Math.imul(Math.round(p.x * 2), 37) ^
+            Math.imul(Math.round(p.z * 2), 19) ^
+            Math.imul(i + 1, 53)) >>>
+          0;
+        // Charming organic roofline variety on dense L6+ houses (`~35%` L-1 in live play; `~18%` L-1 when scrubbing preview so every step visibly pops!)
+        const variedLvl =
+          role === "house" && effLvl >= 6 && (levelPreviewOverride !== null ? lotHash % 5 === 0 : lotHash % 3 === 0)
+            ? effLvl - 1
+            : effLvl;
+        let resolvedPoolKey = poolKey;
+        if (levelPreviewOverride !== null) {
+          resolvedPoolKey = roleTierKey(role, variedLvl);
+        } else if (
+          !isApex &&
+          !isTier4Citadel &&
+          !poolKey.startsWith("mega") &&
+          (variedLvl >= 4 || isMaxedStyleCity)
+        ) {
+          resolvedPoolKey = roleTierKey(role, variedLvl);
+        }
+        const pool = pools.get(resolvedPoolKey) ?? pools.get(poolKey);
         if (!pool) return;
         const b = pool.bundle.bounds;
-        const padAllow = isApex ? 3.2 : isTier4Citadel ? 1.45 : plinthTier === 2 ? 0.95 : 0.08;
+        const padAllow = isApex ? 3.2 : isTier4Citadel ? 1.45 : plinthTier === 2 ? 0.95 : variedLvl >= 4 ? 0.65 : 0.08;
         const fitSc = Math.min(
           scaleBoost,
           (p.width + padAllow) / Math.max(1.0, b.width),
           (p.depth + padAllow) / Math.max(1.0, b.depth),
         );
-        // Cap the 3 Apex Ziggurats strictly `<= 16.5u` peak (`0.86..0.92` scale) so `1.14x` Castle L3 (`~29.5u`) is undisputed skyline sovereign!
-        const sc = isApex ? Math.max(0.86, Math.min(0.92, fitSc)) : Math.max(isTier4Citadel ? 0.78 : 0.64, fitSc);
+        // Cap the 3 Apex Ziggurats strictly `<= 16.5u` peak (`0.86..0.92` scale) so Castle is undisputed skyline sovereign!
+        const sc = isApex
+          ? Math.max(0.86, Math.min(0.92, fitSc))
+          : Math.max(isTier4Citadel ? 0.78 : variedLvl >= 4 ? 0.74 : 0.64, fitSc);
         // Exact podium top math: tier-2 top = `0.64 + 0.44 * 1.38 = 1.2472` -> `liftY = 1.255` (ZERO buried base!)
         const liftY = isApex ? 1.255 : plinthTier === 2 ? 1.255 : plinthTier === 1 ? 0.42 : isGuildHall ? 0.08 : 0.03;
 
@@ -6642,6 +6752,27 @@ export function createCityArchitecture(
         const isBrandNewLot = isConsecutiveAdvance && prevPlacedLotKeys.size > 0 && !alreadyStood;
         const selId = `${agent.seat}-${role}-${bSerial++}`;
         placedBuildingMeshCount++;
+        const storySpec = classicRoleStorySpec(role, effLvl);
+        const totalRoleCnt = Math.max(1, agg.count);
+        const displayTierLabel =
+          levelPreviewOverride !== null || effLvl >= 4
+            ? `L${effLvl} · ${storySpec.stories}F ${storySpec.roleTitle}`
+            : tierLabel;
+        const levelReason =
+          levelPreviewOverride !== null
+            ? `Previewing Classic Eridu L${effLvl}`
+            : isMaxedStyleCity
+              ? `Day ${frame.day} era tier (L${effLvl}/10) · ${storySpec.stories}/${storySpec.maxStories} floors`
+              : `Level ${effLvl} ${role} (${totalRoleCnt} in ${agent.displayName}'s district)`;
+
+        // Subtle warm artisan chimney smoke wisps on active kilns & bakeries (`living-city.ts`)!
+        if ((role === "kiln" || role === "bakery") && effLvl >= 2 && agg.starved < Math.max(1, agg.count)) {
+          steampunkSteamAnchors.push({
+            x: p.x,
+            y: liftY + b.height * baseSy * verticalBoost * 0.92,
+            z: p.z,
+          });
+        }
 
         pool.push({
           x: p.x,
@@ -6667,16 +6798,18 @@ export function createCityArchitecture(
             id: selId,
             kind: "role",
             seat: agent.seat,
-            displayName: roleDisplayName(role, tierLabel),
+            displayName: effLvl >= 4 ? `L${effLvl} ${storySpec.roleTitle}` : roleDisplayName(role, tierLabel),
             role,
-            level,
+            level: effLvl,
             maxLevel: MAX_BUILDING_LEVEL,
-            stories: BUILDING_LEVEL_MILESTONES[Math.max(0, Math.min(MAX_BUILDING_LEVEL - 1, level - 1))]?.stories ?? 1,
-            styleId: effStyle,
-            nextMilestone: formatNextMilestone(level),
+            stories: storySpec.stories,
+            maxStories: storySpec.maxStories,
+            roleTierTitle: storySpec.roleTitle,
+            levelReason,
+            nextMilestone: formatNextMilestone(effLvl),
             countRepresented,
-            totalRoleCount: Math.max(1, agg.count),
-            tierLabel,
+            totalRoleCount: totalRoleCnt,
+            tierLabel: displayTierLabel,
             working: agg.working,
             starved: agg.starved,
             idle: agg.idle,
@@ -6733,14 +6866,15 @@ export function createCityArchitecture(
             preferMega: true, allowSpillover: false, checkClearIfNew: false,
           });
         } else if (gc >= 10) {
+          const gLvl = Math.max(3, guildAgg.maxLevel);
           plannedBuildings.push({
             slotKey: `s:${agent.seat}|guild hall|center`,
-            poolKey: "guildHallL3", role: "guild hall", level: 3, countRepresented: 10,
-            tierLabel: "×10 Compound", plinthTier: 0, scaleBoost: 1.12, isGuildHall: true,
+            poolKey: roleTierKey("guild hall", gLvl), role: "guild hall", level: gLvl, countRepresented: 10,
+            tierLabel: gLvl >= 4 ? `L${gLvl} Guild Hall` : "×10 Compound", plinthTier: 0, scaleBoost: gLvl >= 4 ? 1.04 : 1.12, isGuildHall: true,
             preferMega: true, allowSpillover: false, checkClearIfNew: false,
           });
         } else {
-          const gLvl = gc >= 4 ? 3 : gc >= 2 ? 2 : Math.max(1, guildAgg.maxLevel);
+          const gLvl = Math.max(gc >= 4 ? 3 : gc >= 2 ? 2 : 1, guildAgg.maxLevel);
           plannedBuildings.push({
             slotKey: `s:${agent.seat}|guild hall|center`,
             poolKey: roleTierKey("guild hall", gLvl), role: "guild hall", level: gLvl, countRepresented: Math.max(1, gc),
@@ -6817,7 +6951,7 @@ export function createCityArchitecture(
             ? Math.min(compoundCap, Math.max(1, Math.floor(Math.log2(count / 5))))
             : 0;
         for (let k = 0; k < compoundCount; k++) {
-          if (role === "house" && !isLargeCity && count >= 24 && (rowHousePool || marketArcadePool || insulaRowPool)) {
+          if (role === "house" && lvl <= 4 && levelPreviewOverride === null && !isLargeCity && count >= 24 && (rowHousePool || marketArcadePool || insulaRowPool)) {
             const styleRoll = (i + k * 2) % 3;
             const poolKey =
               styleRoll === 0 && insulaRowPool && (lvl >= 3 || count >= 120)
@@ -7176,11 +7310,15 @@ export function createCityArchitecture(
     const treeBlockStep = isLargeCity ? 5 : 1;
     const showBlockParks =
       !isLargeCity &&
-      (frame.totalBuildings >= 300 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) &&
+      (frame.totalBuildings >= 300 || (isMaxedStyleCity && effCityTier >= 5)) &&
       Boolean(parkPool || fountainPool);
     // Mid-Act I (Day 68 ~4k buildings) showcases distinct villas, workshops, parks & partial quarters;
     // Metropolis/Empire (Day 80-100, >= 6k..72k buildings) erupts into wall-to-wall connected terraces & arcades (`>= +40%` instances!).
-    const showDenseRowInfill = !useStyledMode && !isLargeCity && frame.totalBuildings >= 6000 && Boolean(rowHousePool || marketArcadePool || insulaRowPool);
+    const showDenseRowInfill =
+      !isLargeCity &&
+      !(levelPreviewOverride !== null && levelPreviewOverride <= 3) &&
+      frame.totalBuildings >= 6000 &&
+      Boolean(rowHousePool || marketArcadePool || insulaRowPool);
     const royalBridgeZ = graph.bridges[0]?.z ?? 18.0;
     const westBridgeheadX = riverCenterX(royalBridgeZ) - riverHalfWidth(royalBridgeZ) - 24.5;
 
@@ -7196,7 +7334,11 @@ export function createCityArchitecture(
     });
     let totalRowTerracesPlaced = 0;
     const MAX_TOTAL_ROW_TERRACES = isEmpireScale ? 220 : isMetropolisEra ? 150 : 72;
-    const showQuarterBlocks = !useStyledMode && !isLargeCity && frame.totalBuildings >= 350 && Boolean(urbanQuarterPool || imperialQuarterPool);
+    const showQuarterBlocks =
+      !isLargeCity &&
+      !(levelPreviewOverride !== null && levelPreviewOverride <= 3) &&
+      (frame.totalBuildings >= 350 || (isMaxedStyleCity && effCityTier >= 5)) &&
+      Boolean(urbanQuarterPool || imperialQuarterPool || urbanMidriseL6Pool);
 
     for (let bi = 0; bi < blockOrder.length; bi++) {
       const b = blockOrder[bi]!;
@@ -7207,7 +7349,7 @@ export function createCityArchitecture(
       const distCastle = Math.hypot(blk.x - castleNode.x, blk.z - castleNode.z);
       const isWestBridgeheadForum =
         !isLargeCity &&
-        (frame.totalBuildings >= 300 || (useStyledMode && (isMaxedStyleCity || effCityTier >= 5))) &&
+        (frame.totalBuildings >= 300 || (isMaxedStyleCity && effCityTier >= 5)) &&
         blk.x < riverCenterX(blk.z) &&
         Math.abs(blk.z - royalBridgeZ) < 28 &&
         Math.abs(blk.x - westBridgeheadX) < 26;
@@ -7289,9 +7431,9 @@ export function createCityArchitecture(
         }
       }
 
-      // 6a-1. Ultra-Dense Lean-Poly Full-Quarter Courtyard Housing Blocks (STRICT 8-point curb & road clearance -> ZERO road overhangs!)
-      const allowBlockQuarter = isEmpireScale || (isMetropolisEra ? b % 2 === 0 : b % 3 === 0);
-      if (showQuarterBlocks && allowBlockQuarter && !isWestBridgeheadForum && seatAgent && seatAgent.totalBuildings >= 35 && blk.width >= 10.2 && blk.depth >= 10.0) {
+      // 6a-1. Ultra-Dense Lean-Poly Full-Quarter Courtyard & Mid-Rise Housing Blocks (STRICT 8-point curb & road clearance -> ZERO road overhangs!)
+      const allowBlockQuarter = isEmpireScale || ((isMetropolisEra || isMaxedStyleCity) ? b % 2 === 0 : b % 3 === 0);
+      if (showQuarterBlocks && allowBlockQuarter && !isWestBridgeheadForum && seatAgent && (seatAgent.totalBuildings >= 35 || (isMaxedStyleCity && effCityTier >= 5)) && blk.width >= 10.2 && blk.depth >= 10.0) {
         const qSpots: readonly [number, number][] =
           blk.width >= 20.6
             ? [
@@ -7309,21 +7451,21 @@ export function createCityArchitecture(
             Boolean(imperialQuarterPool) &&
             ((blk.distFromGuild < 44 && (b + qi) % 2 === 0) ||
               (isMetropolisEra && seatAgent.totalBuildings >= 850 && (b + qi) % 3 !== 0));
-          const qPool = wantImperial ? imperialQuarterPool! : (urbanQuarterPool ?? imperialQuarterPool)!;
-          const isImp = qPool === imperialQuarterPool;
+          const qPick = pickQuarterPoolForTier(b, qi, wantImperial, blk);
+          const qPool = qPick.pool;
           const qRot = ((b * 3 + qi + seatIdx) % 4) * (Math.PI * 0.5);
-          const desiredScale = isImp ? 0.94 : 0.98;
           const fit = fitQuarterBlockInsideBlock(
             blk,
             qx,
             qz,
             qPool.bundle.bounds.width,
             qPool.bundle.bounds.depth,
-            desiredScale,
+            qPick.scale,
             qRot,
           );
           if (!fit) continue;
           const qScale = fit.sc;
+          const qStorySpec = classicRoleStorySpec("house", qPick.lvl);
           qPool.push({
             x: qx,
             y: 0.04,
@@ -7343,12 +7485,21 @@ export function createCityArchitecture(
               id: `${seatAgent.seat}-quarter-${b}-${qi}`,
               kind: "role",
               seat: seatAgent.seat,
-              displayName: isImp ? "Imperial Skybridge Quarter" : "Mediterranean Courtyard Quarter",
+              displayName: qPick.name,
               role: "house",
-              level: isImp ? 4 : 3,
-              countRepresented: isImp ? 10 : 8,
+              level: qPick.lvl,
+              maxLevel: MAX_BUILDING_LEVEL,
+              stories: qStorySpec.stories,
+              maxStories: qStorySpec.maxStories,
+              roleTierTitle: qPick.name,
+              levelReason:
+                levelPreviewOverride !== null
+                  ? `Previewing Classic Eridu L${effCityTier}`
+                  : `Connected residential urban block (${qPick.rep} residences)`,
+              nextMilestone: formatNextMilestone(qPick.lvl),
+              countRepresented: qPick.rep,
               totalRoleCount: Math.max(1, seatAgent.roles.house.count),
-              tierLabel: isImp ? "×10 Imperial Quarter" : "×8 Urban Quarter",
+              tierLabel: qPick.tier,
               working: seatAgent.roles.house.working,
               starved: seatAgent.roles.house.starved,
               idle: seatAgent.roles.house.idle,
@@ -7462,17 +7613,17 @@ export function createCityArchitecture(
       const coverage = (blockCoveredArea[b] ?? 0) / blockArea;
 
       // Lay warm dressed stone urban courtyard paving beneath occupied urban blocks:
-      //   - L1–L2 Village Softness (Carbon P1-5): when `useStyledMode && effCityTier <= 2`, keep earth soft (NO dark stone slabs!).
-      //   - Styled L3+ cities: pave EVERY occupied interior urban block AND inner-ring downtown blocks near the Castle (strictly inside `0.88 * cityExtentRadius` so rural meadows stay lush olive-green!).
+      //   - L1–L2 Village Softness: keep village grass soft (NO stone slabs!).
+      //   - L3+ dense urban blocks: pave warm stone courtyards cleanly under occupied urban blocks!
       const blockDistR = Math.hypot(blk.x, blk.z);
       const isInnerDowntownBlock = distCastle <= Math.max(66, graph.cityExtentRadius * 0.54);
       const isPavedStyledBlock =
-        useStyledMode &&
+        isMaxedStyleCity &&
         effCityTier >= 3 &&
         (cnt >= 1 || isInnerDowntownBlock) &&
         blockDistR <= Math.max(78, graph.cityExtentRadius * 0.88);
-      const allowLegacyPad = !useStyledMode && ((coverage >= 0.58 && cnt >= 3) || isWestBridgeheadForum);
-      if ((allowLegacyPad || (isPavedStyledBlock || (useStyledMode && effCityTier >= 3 && isWestBridgeheadForum))) && padCount < MAX_BLOCKS) {
+      const allowLegacyPad = !isMaxedStyleCity && ((coverage >= 0.58 && cnt >= 3) || isWestBridgeheadForum);
+      if ((allowLegacyPad || isPavedStyledBlock || (isMaxedStyleCity && effCityTier >= 3 && isWestBridgeheadForum)) && padCount < MAX_BLOCKS) {
         const padW = Math.max(2.0, blk.width - 0.65);
         const padD = Math.max(2.0, blk.depth - 0.65);
         _pos.set(blk.x, 0.035, blk.z);
@@ -7882,7 +8033,7 @@ export function createCityArchitecture(
     act2MoteAnchors.length = 0;
     const castleAnchor = graph.nodes[0];
     if (castleAnchor) {
-      const castleTopY = useCastleL3 ? 25.8 : 16.5;
+      const castleTopY = lastStyledCastleCrownY;
       act2CrownTargets.push({
         x: castleAnchor.x,
         y: castleTopY,
@@ -7894,7 +8045,11 @@ export function createCityArchitecture(
       });
       act2MoteAnchors.push({ x: castleAnchor.x, y: 3.2, z: castleCenterZ, radius: 10.5, phase: 0 });
     }
-    const landmarkPools = ["apexZiggurat", "citadelGuild", "citadelWorkshop", "megaGuild", "guildHallL3", "guildHallL2"];
+    const landmarkPools = [
+      "apexZiggurat", "citadelGuild", "citadelWorkshop", "megaGuild",
+      "guildHallL10", "guildHallL9", "guildHallL8", "guildHallL7", "guildHallL6", "guildHallL5", "guildHallL4",
+      "guildHallL3", "guildHallL2",
+    ];
     const crownedSeats = new Set<number>();
     for (let li = 0; li < landmarkPools.length && act2CrownTargets.length < MAX_ACT2_RINGS; li++) {
       const lp = pools.get(landmarkPools[li]!);
@@ -7972,7 +8127,7 @@ export function createCityArchitecture(
         if (
           pool.key === "agentMeeple" ||
           pool.key === "bridgeArch" ||
-          pool.key === "harbor" ||
+          pool.key.startsWith("harbor") ||
           pool.key === "riverBarge"
         ) {
           return false;
@@ -8115,7 +8270,7 @@ export function createCityArchitecture(
       // and ZERO city trees (`treeCypress`, `treeBroadleaf`) overlap ANY placed building (extractor, workshop, house, guild hall, warehouse, Castle, Harbor) with >= 0.80u margin!
       const placedBuildingOBBs: Array<{ obb: OBB2D; r: number }> = [];
       for (const pool of pools.values()) {
-        const isBuildingOrHarbor = isRoadCheckedBuildingPool(pool) || pool.key === "harbor";
+        const isBuildingOrHarbor = isRoadCheckedBuildingPool(pool) || pool.key.startsWith("harbor");
         if (!isBuildingOrHarbor || pool.entries.length === 0) continue;
         const hx = Math.max(0.6, pool.meshHalfX);
         const hz = Math.max(0.6, pool.meshHalfZ);
@@ -9700,9 +9855,23 @@ export function createCityArchitecture(
       "megaGuild",
       "megaResidential",
       "megaWorkshop",
+      "guildHallL10",
+      "guildHallL9",
+      "guildHallL8",
+      "guildHallL7",
+      "guildHallL6",
+      "guildHallL5",
+      "guildHallL4",
       "guildHallL3",
       "guildHallL2",
       "guildHallL1",
+      "castleL10",
+      "castleL9",
+      "castleL8",
+      "castleL7",
+      "castleL6",
+      "castleL5",
+      "castleL4",
       "castleL3",
       "castle",
     ]) {
@@ -9734,10 +9903,12 @@ export function createCityArchitecture(
         // Under-damped spring overshoot curve peaking smoothly at ~1.04 around t=0.62
         const sy =
           springT < 0.62
-            ? 0.86 + (1.04 - 0.86) * (1 - Math.pow(1 - springT / 0.62, 2.4))
-            : 1.04 - 0.04 * ((springT - 0.62) / 0.38);
+            ? 0.90 + (1.035 - 0.90) * (1 - Math.pow(1 - springT / 0.62, 2.4))
+            : 1.035 - 0.035 * ((springT - 0.62) / 0.38);
+        buildingMorphGroup.scale.set(1, sy, 1);
         styledCityGroup.scale.set(1, sy, 1);
       } else {
+        buildingMorphGroup.scale.set(1, 1, 1);
         styledCityGroup.scale.set(1, 1, 1);
       }
       const waveT = Math.min(1, dtMorph / 0.72);
@@ -9885,6 +10056,7 @@ export function createCityArchitecture(
     styledEconomicAnchors.length = 0;
     steampunkSteamAnchors.length = 0;
     styledMeshCache.dispose();
+    disposeClassicHighTierRegistry(classicHighTiers);
     machineGlowGeo.dispose();
     machineGlowMat.dispose();
     twilightPoolGeo.dispose();

@@ -154,6 +154,13 @@ export function createAssetRegistry(): AssetRegistry {
   };
 }
 
+export {
+  createClassicHighTierRegistry,
+  disposeClassicHighTierRegistry,
+  type ClassicHighTierKey,
+  type ClassicHighTierRegistry,
+} from "./classic-tiers";
+
 /** Dispose all GPU BufferGeometries owned by an `AssetRegistry`. */
 export function disposeAssetRegistry(registry: AssetRegistry): void {
   const seen = new Set<object>();

@@ -1504,7 +1504,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
               )}
             </div>
           ) : !hasAct2 && resolvedShowcaseBadge ? (
-            <div class="etd-showcase-pill" role="status" aria-label={resolvedShowcaseBadge} title="Curated Sumer-Steampunk maxed architectural showcase city">
+            <div class="etd-showcase-pill" role="status" aria-label={resolvedShowcaseBadge} title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
               <span class="etd-showcase-dot" aria-hidden="true" />
               <b>{resolvedShowcaseBadge}</b>
             </div>

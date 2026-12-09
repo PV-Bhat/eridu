@@ -19,7 +19,7 @@
  *    to guarantee ZERO Z-fighting!
  *
  * 2. Four Distinct Sumer-Steampunk Road Appearance PBR Sets (`RoadAppearanceTextureSet`):
- *    - `earth_cobble`: packed terracotta village earth & irregular fieldstone cobbles.
+ *    - `earth_cobble`: sunlit Mediterranean sandy-buff packed earth & smooth worn pale limestone flagstones.
  *    - `travertine_avenue`: herringbone & dressed warm Mediterranean travertine pavers.
  *    - `basalt_bastion`: dark volcanic basalt flagstones inlaid with riveted bronze expansion strips.
  *    - `lapis_tramway`: warm sandstone + cobalt-lapis mosaic median + parallel brass steam-tram rails
@@ -906,7 +906,7 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
   const buf = allocPbrBuffers();
   if (!buf) {
     const fb: Record<ConcreteRoadAppearanceId, readonly [number, number, number]> = {
-      earth_cobble: [176, 140, 102],
+      earth_cobble: [205, 185, 152],
       travertine_avenue: [210, 192, 160],
       basalt_bastion: [92, 88, 84],
       lapis_tramway: [198, 182, 152],
@@ -931,42 +931,99 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
       let rough = 0.80;
 
       if (id === "earth_cobble") {
-        // Warm sun-baked reddish-ochre packed village earth with visible cart wheel ruts & irregular pale fieldstones
-        const cell = isCurb ? 48 : 64;
-        const row = Math.floor(y / cell);
-        const sx = (x + (row % 2) * (cell >> 1)) % TEX_SIZE;
-        const col = Math.floor(sx / cell);
-        const lx = sx % cell;
-        const ly = y % cell;
-        const cSeed = hash2i(col * 31 + row * 17, row * 43 + 9);
-        const jx = (cSeed - 0.5) * 10;
-        const jy = (hash2i(col * 19, row * 29) - 0.5) * 10;
-        const dx = (lx - cell * 0.5 + jx) / (cell * 0.44);
-        const dy = (ly - cell * 0.5 + jy) / (cell * 0.40);
-        const dist = Math.hypot(dx, dy);
-        const uNorm = x / TEX_SIZE;
-        const wheelRut = !isCurb
-          ? Math.exp(-Math.pow((uNorm - 0.30) / 0.075, 2)) + Math.exp(-Math.pow((uNorm - 0.70) / 0.075, 2))
-          : 0.0;
-        const hasCobble = isCurb ? dist < 0.94 : cSeed > 0.34 && wheelRut < 0.45 && dist < 0.86;
-
-        if (hasCobble) {
-          const dome = clamp01(1.0 - dist * dist * 0.72);
-          const stoneTone = 0.88 + (cSeed - 0.5) * 0.20;
-          hVal = clamp01(0.48 + 0.44 * dome + grit * 0.6);
-          rC = (196 + wear * 110) * stoneTone * (0.84 + 0.16 * dome);
-          gC = (162 + wear * 90) * stoneTone * (0.84 + 0.16 * dome);
-          bC = (118 + wear * 70) * stoneTone * (0.84 + 0.16 * dome);
-          rough = clamp01(0.86 - dome * 0.10 + grit * 0.22);
+        // Clean, sunlit warm Mediterranean sandy-buff packed earth (#cdb998) & smooth worn pale limestone country road (Caesar III / Anno 1800 charm!)
+        if (isCurb) {
+          // Neat pale worn dressed limestone country edge kerbstones with soft warm buff-sand joints
+          const slab = 64;
+          const row = Math.floor(y / slab);
+          const sx = (x + (row % 2) * 32) % TEX_SIZE;
+          const col = Math.floor(sx / slab);
+          const lx = sx % slab;
+          const ly = y % slab;
+          const edge = Math.min(lx, slab - 1 - lx, ly, slab - 1 - ly);
+          const isSandJoint = edge < 2.6;
+          const bevel = isSandJoint ? 0.0 : edge < 7.0 ? (edge - 2.6) / 4.4 : 1.0;
+          const seed = hash2i(col * 29 + row * 13, row * 37 + 5);
+          const softGrain = (hash2i(x >> 1, y >> 1) - 0.5) * 0.045;
+          hVal = isSandJoint ? 0.34 + softGrain : clamp01(0.56 + 0.30 * bevel + softGrain);
+          if (isSandJoint) {
+            rC = 196 + softGrain * 60;
+            gC = 176 + softGrain * 52;
+            bC = 142 + softGrain * 42;
+            rough = 0.90;
+          } else {
+            const t = (seed - 0.5) * 14 + wear * 55;
+            const bMul = 0.92 + 0.08 * bevel;
+            rC = (224 + t) * bMul;
+            gC = (210 + t * 0.94) * bMul;
+            bC = (182 + t * 0.84) * bMul;
+            rough = clamp01(0.80 - bevel * 0.10 + softGrain * 0.2);
+          }
         } else {
-          // Sun-baked warm reddish-ochre packed earth & darker cart ruts (reads unmistakably warm village dirt from aerial zoom!)
-          const dirtSwirl = Math.sin(uA * 4 + Math.cos(vA * 5)) * 11;
-          const rutDark = 1.0 - wheelRut * 0.20;
-          hVal = clamp01(0.24 - wheelRut * 0.10 + grit * 0.9);
-          rC = (176 + dirtSwirl + grit * 135) * rutDark;
-          gC = (118 + dirtSwirl * 0.75 + grit * 100) * rutDark;
-          bC = (72 + dirtSwirl * 0.45 + grit * 75) * rutDark;
-          rough = 0.95;
+          // Isotropic sunlit warm Mediterranean sandy-buff packed earth (#cdb998) & worn pale limestone flagstones
+          // (True Voronoi polygonal flagstones with wide drifted-sand joints; zero stripes, zero circular polka dots!)
+          const softDriftA = Math.sin(uA * 2 + 0.4) * Math.cos(vA * 2 - 0.7);
+          const softDriftB = Math.cos(uA * 3 - 1.1) * Math.sin(vA * 3 + 0.5);
+          const softDriftC = Math.sin(uA * 4 + 1.3) * Math.sin(vA * 2 + 0.9);
+          const driftField = clamp01(0.5 + softDriftA * 0.28 + softDriftB * 0.18 + softDriftC * 0.12);
+          const fineSand = (hash2i(x * 3 + 7, y * 5 + 11) - 0.5) * 0.044;
+          const microDust = (hash2i((x >> 1) * 13 + 5, (y >> 1) * 17 + 3) - 0.5) * 0.036;
+          const smoothUndul = (driftField - 0.5) * 10.0;
+
+          // Base sunlit warm Mediterranean sandy-buff packed earth (#cdb998 -> 205, 185, 152)
+          const sandR = 204 + smoothUndul + (fineSand + microDust) * 68;
+          const sandG = 184 + smoothUndul * 0.92 + (fineSand + microDust) * 60;
+          const sandB = 151 + smoothUndul * 0.80 + (fineSand + microDust) * 48;
+
+          // Seamless 12×12 toroidal Voronoi polygonal pale limestone country flagstones embedded in sandy buff earth
+          const gridN = 12;
+          const cellSize = TEX_SIZE / gridN;
+          const gx0 = Math.floor(x / cellSize);
+          const gy0 = Math.floor(y / cellSize);
+          let minD1 = 999;
+          let minD2 = 999;
+          let bestSeed = 0;
+          let bestHeight = 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            const cy = (gy0 + oy + gridN) % gridN;
+            for (let ox = -1; ox <= 1; ox++) {
+              const cx = (gx0 + ox + gridN) % gridN;
+              const jx = (hash2i(cx + 37, cy + 53) - 0.5) * 0.62;
+              const jy = (hash2i(cx + 113, cy + 179) - 0.5) * 0.62;
+              const px = (gx0 + ox + 0.5 + jx) * cellSize;
+              const py = (gy0 + oy + 0.5 + jy) * cellSize;
+              const d = Math.hypot(x - px, y - py) / cellSize;
+              if (d < minD1) {
+                minD2 = minD1;
+                minD1 = d;
+                bestSeed = hash2i(cx + 251, cy + 389);
+                bestHeight = hash2i(cx + 503, cy + 617);
+              } else if (d < minD2) {
+                minD2 = d;
+              }
+            }
+          }
+
+          // Polygonal limestone flagstone mask with soft sandy-earth mortar joints (no circular blob clipping!)
+          const vorEdge = minD2 - minD1;
+          const jointW = 0.095 + driftField * 0.055; // Sand drifts softly wider across joints in sunlit patches
+          const flagMask = clamp01((vorEdge - jointW) / 0.095);
+          // Smooth stone visibility: worn pale limestone stones peek naturally through packed sandy earth
+          const stoneExpose = clamp01(0.28 + (1.0 - driftField) * 0.50 + (bestHeight - 0.5) * 0.24);
+          const blend = flagMask * stoneExpose;
+
+          // Pale sunlit worn limestone face (#ded0b6..#d3c2a4), subtle bevel dome toward center
+          const tone = (bestSeed - 0.5) * 16;
+          const faceDoming = clamp01(0.95 + flagMask * 0.05);
+          const stR = (224 + tone + fineSand * 46) * faceDoming;
+          const stG = (210 + tone * 0.94 + fineSand * 42) * faceDoming;
+          const stB = (182 + tone * 0.84 + fineSand * 36) * faceDoming;
+
+          rC = sandR * (1 - blend) + stR * blend;
+          gC = sandG * (1 - blend) + stG * blend;
+          bC = sandB * (1 - blend) + stB * blend;
+          hVal = clamp01(0.40 + 0.34 * blend + smoothUndul * 0.005 + fineSand * 0.35);
+          rough = clamp01(0.91 - 0.13 * blend + microDust * 0.2);
         }
       } else if (id === "travertine_avenue") {
         // Bright warm cream herringbone travertine pavers with crisp terracotta curb border strips
@@ -1098,11 +1155,12 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
             bC = 104;
             rough = 0.90;
           } else if (isLapisBorder) {
-            const tile = (x % 16) < 2 ? 0.74 : 1.0;
-            rC = 32 * tile;
-            gC = 86 * tile;
-            bC = 176 * tile;
-            rough = 0.20;
+            // Deep royal Babylonian lapis (#1f4678 .. #28538a) harmonizing with Original ERiDU Castle & Guild Halls
+            const tile = (x % 16) < 2 ? 0.78 : 1.0;
+            rC = 34 * tile;
+            gC = 74 * tile;
+            bC = 126 * tile;
+            rough = 0.24;
           } else {
             const t = (seed - 0.5) * 18;
             rC = 216 + t;
@@ -1144,21 +1202,23 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
             const isGoldBorder = Math.abs(Math.abs(uNorm - 0.5) - 0.096) < 0.011;
             hVal = isGrout ? 0.20 : 0.78;
             if (isGoldBorder) {
-              rC = 226;
-              gC = 182;
-              bC = 88;
-              rough = 0.24;
+              rC = 216;
+              gC = 174;
+              bC = 90;
+              rough = 0.26;
             } else if (isGrout) {
-              rC = 126;
-              gC = 122;
+              rC = 136;
+              gC = 128;
               bC = 114;
               rough = 0.86;
             } else {
+              // Deep royal Babylonian lapis lazuli (#1f4678 .. #28538a) with delicate warm pyrite mineral shimmer
               const v = 0.88 + tSeed * 0.24;
-              rC = 28 * v;
-              gC = 86 * v;
-              bC = 184 * v;
-              rough = 0.18;
+              const isPyrite = hash2i(x * 7 + 3, y * 13 + 5) > 0.985;
+              rC = isPyrite ? 172 : 34 * v;
+              gC = isPyrite ? 148 : 74 * v;
+              bC = isPyrite ? 92 : 128 * v;
+              rough = 0.22;
             }
           } else {
             // Dressed sandstone flanks + transverse carved granite tram sleepers across the track bed
@@ -1216,7 +1276,7 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
     }
   }
 
-  return finalizePbrBuffers(buf, id === "earth_cobble" ? 2.1 : 1.85, anisotropy);
+  return finalizePbrBuffers(buf, id === "earth_cobble" ? 1.45 : 1.85, anisotropy);
 }
 
 /** Builds all 4 distinct Sumer-Steampunk road appearance PBR texture sets (`earth_cobble`, `travertine_avenue`, `basalt_bastion`, `lapis_tramway`). */
@@ -1252,11 +1312,11 @@ export function createRoadAppearanceTextureSets(
   };
 
   return {
-    earth_cobble: buildRoadSet("earth_cobble", 0.90, 0.02, 0.94, 0xd8b892, {
-      basaltHex: 0xa26640,
-      bronzeHex: 0xb68458,
-      dividerHex: 0x9c663e,
-      kerbHex: 0xd4b28a,
+    earth_cobble: buildRoadSet("earth_cobble", 0.88, 0.02, 0.64, 0xe8dcc6, {
+      basaltHex: 0xbda886,
+      bronzeHex: 0xcab695,
+      dividerHex: 0xc4b08e,
+      kerbHex: 0xe2d6be,
       railTrackStrength: 0.0,
     }),
     travertine_avenue: buildRoadSet("travertine_avenue", 0.72, 0.04, 0.84, 0xefe2c6, {
@@ -1274,9 +1334,9 @@ export function createRoadAppearanceTextureSets(
       railTrackStrength: 0.0,
     }),
     lapis_tramway: buildRoadSet("lapis_tramway", 0.66, 0.11, 0.86, 0xeae0c8, {
-      basaltHex: 0x1e56a8,
-      bronzeHex: 0xe6b64e,
-      dividerHex: 0x1c58b8,
+      basaltHex: 0x1f4678,
+      bronzeHex: 0xd9aa4c,
+      dividerHex: 0x28538a,
       kerbHex: 0xe2d6be,
       railTrackStrength: 1.0,
     }),

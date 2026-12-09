@@ -127,12 +127,16 @@ export const ARCHITECTURAL_STYLE_BY_ID: Readonly<Record<ArchitecturalStyleId, Ar
   aqueduct_conservatory: ARCHITECTURAL_STYLES[3]!,
 };
 
+/** Flagship handcrafted Classic ERiDU L1–L10 evolution & maxed metropolis showcase run ID. */
+export const CLASSIC_MAXED_CITY_ID = "synthetic:max-eridu";
+export const CLASSIC_MAXED_CITY_NAME = "Eridu Grand Metropolis";
+
 export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
-  { id: "auto", name: "Match City Style", shortName: "Auto", description: "Adapts street surfacing to the active architectural style and era level", accentHex: "#d8b470" },
-  { id: "earth_cobble", name: "Packed Earth & Fieldstone", shortName: "Earth Cobble", description: "Sun-baked terracotta village roads with irregular limestone pavers", accentHex: "#b68052" },
+  { id: "auto", name: "Match Era Level", shortName: "Auto", description: "Evolves streets naturally from sunlit country lanes to travertine avenues, bronze flagstones & brass tramways", accentHex: "#d8b470" },
+  { id: "earth_cobble", name: "Sunlit Country Lane", shortName: "Country Lane", description: "Warm sandy-buff packed earth road bordered by worn pale limestone kerbstones", accentHex: "#cdb998" },
   { id: "travertine_avenue", name: "Dressed Travertine Avenue", shortName: "Travertine", description: "Herringbone warm limestone pavers, carved curbs & brass bollards", accentHex: "#d4be96" },
-  { id: "basalt_bastion", name: "Basalt & Riveted Bronze", shortName: "Basalt Bronze", description: "Dark volcanic basalt flagstones inlaid with riveted bronze expansion strips", accentHex: "#6f7782" },
-  { id: "lapis_tramway", name: "Lapis Mosaic Brass Tramway", shortName: "Brass Rails", description: "Sandstone & cobalt-lapis promenade fitted with twin parallel brass steam-tram rails", accentHex: "#3b82b6" },
+  { id: "basalt_bastion", name: "Basalt & Riveted Bronze", shortName: "Basalt Bronze", description: "Volcanic basalt flagstones inlaid with riveted bronze expansion strips", accentHex: "#7b8085" },
+  { id: "lapis_tramway", name: "Royal Lapis Brass Tramway", shortName: "Brass Rails", description: "Travertine & deep Babylonian lapis promenade fitted with dual-lane brass steam-tram rails", accentHex: "#28538a" },
 ] as const;
 
 export const MAX_BUILDING_LEVEL = 10;
@@ -148,16 +152,16 @@ export interface LevelMilestoneInfo {
 }
 
 export const BUILDING_LEVEL_MILESTONES: readonly LevelMilestoneInfo[] = [
-  { level: 1, stories: 1, eraTag: "Founding", title: "Mudbrick Craft Plot", visualUnlock: "Timber frame & sun-baked clay walls", throughputNote: "Visual Tier 1 · Founding Settlement" },
-  { level: 2, stories: 2, eraTag: "Founding", title: "Dressed Stone Hall", visualUnlock: "Cut travertine plinth & terracotta eaves", throughputNote: "Visual Tier 2 · Masonry Plinths" },
-  { level: 3, stories: 2, eraTag: "Guild", title: "Arched Courtyard House", visualUnlock: "Cedar balconies, brick vents & carved lintels", throughputNote: "Visual Tier 3 · Guild Courtyard" },
-  { level: 4, stories: 3, eraTag: "Guild", title: "Brass-Flued Atelier", visualUnlock: "First riveted bronze boiler & glazed frieze", throughputNote: "Visual Tier 4 · Steam Draft" },
-  { level: 5, stories: 4, eraTag: "Steam", title: "Sumer-Steampunk Block", visualUnlock: "Mullioned amber glass bays & copper steam pipes", throughputNote: "Visual Tier 5 · Steamworks Era" },
-  { level: 6, stories: 5, eraTag: "Steam", title: "Stepped Civic Mid-Rise", visualUnlock: "First architectural setback & brass clerestory", throughputNote: "Visual Tier 6 · Stepped Mid-Rise" },
-  { level: 7, stories: 7, eraTag: "High-Guild", title: "High-Guild Urban Hall", visualUnlock: "Dual brass risers, terraced loggias & cupola", throughputNote: "Visual Tier 7 · Steam Carriage Era" },
-  { level: 8, stories: 8, eraTag: "High-Guild", title: "Clockwork Exchange Block", visualUnlock: "Arched conservatory deck & twin exhaust stacks", throughputNote: "Visual Tier 8 · Foundry Rail Era" },
-  { level: 9, stories: 9, eraTag: "Metropolis", title: "Grand Municipal High-Rise", visualUnlock: "Second setback, bronze crown ribs & warm lanterns", throughputNote: "Visual Tier 9 · Rail-Coach Metropolis" },
-  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Sumer-Steampunk Landmark", visualUnlock: "Full style silhouette, apex lantern & gilded brass filigree", throughputNote: "Visual Tier 10 · Apex Skyline" },
+  { level: 1, stories: 1, eraTag: "Founding", title: "Timber & Clay Homestead", visualUnlock: "Handcrafted mudbrick cottages, granaries & country lanes", throughputNote: "Classic Eridu · Tier 1" },
+  { level: 2, stories: 2, eraTag: "Founding", title: "Stone-Plinth Townhouse", visualUnlock: "Limestone plinths, pitched terracotta eaves & wooden shutters", throughputNote: "Classic Eridu · Tier 2" },
+  { level: 3, stories: 2, eraTag: "Guild", title: "Courtyard Villa & Craft Hall", visualUnlock: "Peristyle courtyards, spinning windmills & twin brick kilns", throughputNote: "Classic Eridu · Tier 3" },
+  { level: 4, stories: 3, eraTag: "Guild", title: "Atrium Insula & Workshop", visualUnlock: "Multi-story atrium villas, shop awnings & travertine avenues", throughputNote: "Classic Eridu · Tier 4" },
+  { level: 5, stories: 4, eraTag: "Civic", title: "Terraced Mediterranean Block", visualUnlock: "Stepped tiled roofs, cedar pergolas, belvederes & granary mills", throughputNote: "Classic Eridu · Tier 5" },
+  { level: 6, stories: 5, eraTag: "Civic", title: "Colonnaded Courtyard Mid-Rise", visualUnlock: "Connected 4–5F urban blocks, arched loggias & boiler carts", throughputNote: "Classic Eridu · Tier 6" },
+  { level: 7, stories: 6, eraTag: "High-Guild", title: "Hanging-Garden Terrace Hall", visualUnlock: "Hanging cypress terraces, copper stills, jib cranes & steam carriages", throughputNote: "Classic Eridu · Tier 7" },
+  { level: 8, stories: 7, eraTag: "High-Guild", title: "Grand Arcade Residence", visualUnlock: "Stepped 6–7F Bologna-Babylon arcades, clock towers & bronze streets", throughputNote: "Classic Eridu · Tier 8" },
+  { level: 9, stories: 8, eraTag: "Metropolis", title: "Lapis-Trimmed Grand Mid-Rise", visualUnlock: "Deep royal lapis friezes, hanging gardens & rail-coach tramways", throughputNote: "Classic Eridu · Tier 9" },
+  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Classic Eridu Landmark", visualUnlock: "Full 8–10F handcrafted residences, domed guild halls & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10 Apex" },
 ] as const;
 
 export interface CartLevelMilestone {

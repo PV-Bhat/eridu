@@ -6259,17 +6259,17 @@
   }
 }
 
-/* Tactile Sumer-Steampunk City Craft Drawer */
+/* Clean Classic ERiDU City Craft Drawer (ZERO scrollbar at 1440x900 & 1024x640) */
 .obs-craft-popover {
   position: fixed;
   top: calc(var(--topnav-bottom, 68px) + 42px);
   right: 16px;
-  width: min(458px, calc(100vw - 32px));
+  width: min(464px, calc(100vw - 32px));
   max-height: calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 50px);
   overflow-y: auto;
   z-index: 33;
-  padding: 8px 12px 9px;
-  border-radius: 16px;
+  padding: 12px 15px 13px;
+  border-radius: 18px;
   background: var(--cs-glass-strong, rgba(25, 20, 16, 0.95));
   border: 1px solid rgba(223, 173, 86, 0.28);
   box-shadow: 0 24px 60px -16px rgba(6, 3, 2, 0.88), inset 0 1px 0 rgba(255, 232, 194, 0.18);
@@ -6277,7 +6277,7 @@
   color: #f4ece0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 10px;
   animation: obs-drawer-spring 220ms cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 @keyframes obs-drawer-spring {
@@ -6294,7 +6294,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 .obs-craft-head-actions {
   display: inline-flex;
@@ -6306,13 +6306,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 8px;
+  height: 25px;
+  padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid rgba(226, 186, 144, 0.2);
-  background: rgba(255, 238, 216, 0.05);
+  border: 1px solid rgba(226, 186, 144, 0.22);
+  background: rgba(255, 238, 216, 0.055);
   color: #cbbba7;
-  font: 660 10px/1 var(--obs-sans);
+  font: 660 10.5px/1 var(--obs-sans);
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -6327,15 +6327,15 @@
 }
 .obs-craft-head h3 {
   margin: 0;
-  font: 740 13px/1.15 var(--obs-sans);
+  font: 750 14px/1.2 var(--obs-sans);
   color: #fff6ea;
 }
 .obs-craft-sec {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 5px;
-  border-top: 1px solid rgba(226, 186, 144, 0.13);
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(226, 186, 144, 0.14);
 }
 .obs-craft-sec-head {
   display: flex;
@@ -6346,241 +6346,47 @@
 .obs-craft-sec-head h4 {
   margin: 0;
   font: 760 10px/1.1 var(--obs-sans);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
   color: #ecc374;
 }
 .obs-craft-sec-head > span {
-  font: 550 10px/1.1 var(--obs-sans);
+  font: 550 10.5px/1.1 var(--obs-sans);
   color: #bdaea0;
 }
-.obs-craft-style-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.obs-craft-style-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  border-radius: 11px;
-  border: 1px solid color-mix(in srgb, var(--style-accent) 26%, rgba(226, 186, 144, 0.16));
-  background: rgba(255, 238, 216, 0.045);
-  overflow: hidden;
-  transition: transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1), border-color 150ms ease, background 150ms ease;
-}
-.obs-craft-style-card:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--style-accent) 60%, transparent);
-  background: color-mix(in srgb, var(--style-accent) 11%, rgba(255, 238, 216, 0.05));
-}
-.obs-craft-style-card.is-active {
-  border-color: var(--style-accent);
-  background: color-mix(in srgb, var(--style-accent) 18%, rgba(26, 20, 16, 0.88));
-  box-shadow: inset 0 1px 0 rgba(255, 236, 202, 0.2), 0 0 0 1px color-mix(in srgb, var(--style-accent) 42%, transparent);
-}
-.obs-craft-style-main {
-  position: relative;
+.obs-craft-launch-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 8px 4px;
-  border: 0;
-  background: transparent;
-  color: #f4ece0;
-  text-align: left;
-  cursor: pointer;
-}
-.obs-craft-style-ico {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--style-accent) 82%, #fff4e0);
-  background: color-mix(in srgb, var(--style-accent) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--style-accent) 38%, transparent);
-}
-.obs-craft-style-txt {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5px;
-  min-width: 0;
-  flex: 1;
-}
-.obs-craft-style-txt b {
-  font: 730 11.5px/1.15 var(--obs-sans);
-  color: #fff6ea;
-  padding-right: 34px;
-  white-space: nowrap;
-}
-.obs-craft-style-txt small {
-  font: 500 9.8px/1.15 var(--obs-sans);
-  color: #c5b6a6;
-  white-space: nowrap;
-}
-.obs-craft-style-main kbd {
-  position: absolute;
-  top: 5px;
-  right: 6px;
-  padding: 1.5px 4px;
-  border-radius: 4px;
-  font: 700 8.5px/1 var(--cs-font-mono, monospace);
-  color: #b7a897;
-  background: rgba(14, 10, 8, 0.62);
-  border: 1px solid rgba(226, 186, 144, 0.18);
-  pointer-events: none;
-}
-.obs-craft-style-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 3px 8px 4px;
-  border-top: 1px solid rgba(226, 186, 144, 0.1);
-  background: rgba(12, 9, 7, 0.34);
-}
-.obs-craft-castle-lbl {
-  font: 540 9.5px/1.1 var(--obs-sans);
-  color: #b5a695;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.obs-craft-l10-chip {
-  flex: none;
-  height: 19px;
-  padding: 0 7px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--style-accent) 44%, rgba(226, 186, 144, 0.2));
-  background: color-mix(in srgb, var(--style-accent) 18%, rgba(24, 18, 14, 0.8));
-  color: #f8e8c8;
-  font: 720 9.5px/1 var(--obs-sans);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 140ms ease, border-color 140ms ease;
-}
-.obs-craft-l10-chip:hover {
-  background: color-mix(in srgb, var(--style-accent) 34%, rgba(24, 18, 14, 0.9));
-  border-color: var(--style-accent);
-}
-.obs-craft-l10-chip.is-active {
-  background: rgba(223, 173, 86, 0.28);
-  border-color: #f2ca7e;
-  color: #fff4d8;
-}
-
-/* Collapsible Cross-Style Modular Stacker */
-.obs-craft-stacker {
-  margin-top: 2px;
-  border-radius: 10px;
-  border: 1px solid rgba(226, 186, 144, 0.16);
-  background: rgba(14, 10, 8, 0.45);
-  overflow: hidden;
-}
-.obs-craft-stacker-toggle {
+  justify-content: center;
+  gap: 8px;
   width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 9px;
-  border: 0;
-  background: transparent;
-  color: #f2e7d8;
-  cursor: pointer;
-  text-align: left;
-}
-.obs-craft-stacker-toggle:hover {
-  background: rgba(255, 238, 216, 0.05);
-}
-.obs-craft-stacker-lbl {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-}
-.obs-craft-stacker-lbl b {
-  font: 720 10.5px/1.1 var(--obs-sans);
-  color: #f2ca7e;
-}
-.obs-craft-stacker-lbl small {
-  font: 500 10px/1.1 var(--obs-sans);
-  color: #b7a897;
-}
-.obs-craft-stacker-badge {
-  padding: 2px 6px;
-  border-radius: 999px;
-  font: 700 9px/1 var(--obs-sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #bfb09f;
-  background: rgba(255, 238, 216, 0.07);
-  border: 1px solid rgba(226, 186, 144, 0.16);
-}
-.obs-craft-stacker-badge.is-mixed {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(242, 202, 126, 0.58);
+  background: linear-gradient(135deg, rgba(226, 177, 88, 0.94), rgba(196, 98, 56, 0.9));
   color: #1c1206;
-  background: #e5b762;
-  border-color: #f7da9c;
-}
-.obs-craft-stacker-caret {
-  font-size: 10px;
-  color: #b7a897;
-}
-.obs-craft-stacker-body {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px 9px 8px;
-  border-top: 1px solid rgba(226, 186, 144, 0.12);
-}
-.obs-craft-stack-row {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  align-items: center;
-  gap: 6px;
-}
-.obs-craft-stack-slot {
-  font: 700 10px/1 var(--obs-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #cbbba7;
-}
-.obs-craft-stack-opts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-}
-.obs-craft-stack-opt {
-  height: 22px;
-  padding: 0 4px;
-  border-radius: 6px;
-  border: 1px solid rgba(226, 186, 144, 0.16);
-  background: rgba(255, 238, 216, 0.04);
-  color: #d6c8b6;
-  font: 650 10px/1 var(--obs-sans);
+  font: 760 12px/1 var(--obs-sans);
+  letter-spacing: 0.01em;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 224, 0.48), 0 8px 20px -10px rgba(223, 173, 86, 0.68);
+  transition: transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1), filter 150ms ease, background 150ms ease;
 }
-.obs-craft-stack-opt:hover {
-  border-color: color-mix(in srgb, var(--style-accent) 60%, transparent);
-  color: #fff6ea;
+.obs-craft-launch-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
 }
-.obs-craft-stack-opt.is-active {
-  border-color: var(--style-accent);
-  background: color-mix(in srgb, var(--style-accent) 26%, rgba(20, 15, 12, 0.9));
-  color: #fff8ee;
+.obs-craft-launch-btn:active {
+  transform: translateY(0) scale(0.985);
 }
-.obs-craft-stack-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 2px;
+.obs-craft-launch-btn.is-active {
+  background: linear-gradient(135deg, rgba(223, 173, 86, 0.24), rgba(196, 98, 56, 0.16));
+  border-color: rgba(242, 202, 126, 0.68);
+  color: #fbe3ae;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 196, 0.18);
 }
-.obs-craft-stack-actions small {
-  font: 500 9.5px/1.2 var(--obs-sans);
-  color: #a99a89;
+.obs-craft-launch-ico {
+  flex: none;
 }
 .obs-craft-mode-btn:disabled {
   opacity: 0.42;
@@ -6703,9 +6509,9 @@
 .obs-craft-milestone-box {
   display: flex;
   flex-direction: column;
-  gap: 1.5px;
-  padding: 4px 8px;
-  border-radius: 9px;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 10px;
   background: rgba(14, 10, 8, 0.58);
   border: 1px solid rgba(226, 186, 144, 0.16);
 }
@@ -6739,7 +6545,7 @@
 .obs-craft-roads {
   display: flex;
   flex-wrap: nowrap;
-  gap: 3px;
+  gap: 4px;
 }
 .obs-craft-road-btn {
   display: inline-flex;
@@ -6747,13 +6553,13 @@
   justify-content: center;
   gap: 4px;
   flex: 1 1 auto;
-  height: 23px;
-  padding: 0 5.5px;
+  height: 27px;
+  padding: 0 6px;
   border-radius: 999px;
   border: 1px solid rgba(226, 186, 144, 0.18);
   background: rgba(255, 238, 216, 0.045);
   color: #ded0be;
-  font: 650 9.8px/1 var(--obs-sans);
+  font: 650 10px/1 var(--obs-sans);
   white-space: nowrap;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -7015,7 +6821,6 @@
   box-shadow: 0 22px 54px -18px rgba(74, 48, 26, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 [data-theme="light"] .obs-craft-head h3,
-[data-theme="light"] .obs-craft-style-txt b,
 [data-theme="light"] .obs-craft-milestone-top b,
 [data-theme="light"] .obs-lvl-num,
 [data-theme="light"] .obs-lvl-current b {
@@ -7023,7 +6828,6 @@
 }
 [data-theme="light"] .obs-craft-sec-head h4 { color: #9c681a; }
 [data-theme="light"] .obs-craft-sec-head > span,
-[data-theme="light"] .obs-craft-style-txt small,
 [data-theme="light"] .obs-craft-milestone-sub,
 [data-theme="light"] .obs-craft-milestone-cart,
 [data-theme="light"] .obs-craft-road-desc,
@@ -7033,36 +6837,30 @@
 [data-theme="light"] .obs-lvl-next-copy {
   color: #544537;
 }
-[data-theme="light"] .obs-craft-style-card,
 [data-theme="light"] .obs-craft-road-btn,
 [data-theme="light"] .obs-craft-mode-btn,
-[data-theme="light"] .obs-craft-stack-opt {
-  background: rgba(96, 66, 42, 0.05);
-  border-color: rgba(96, 66, 42, 0.16);
+[data-theme="light"] .obs-craft-audio-pill {
+  background: rgba(96, 66, 42, 0.06);
+  border-color: rgba(96, 66, 42, 0.18);
   color: #2b2119;
 }
-[data-theme="light"] .obs-craft-style-main,
-[data-theme="light"] .obs-craft-stacker-toggle {
-  color: #241b14;
+[data-theme="light"] .obs-craft-road-btn.is-active,
+[data-theme="light"] .obs-craft-mode-btn.is-active,
+[data-theme="light"] .obs-craft-audio-pill.is-active {
+  background: rgba(169, 119, 35, 0.2);
+  border-color: rgba(169, 119, 35, 0.56);
+  color: #3a2407;
 }
-[data-theme="light"] .obs-craft-style-foot,
-[data-theme="light"] .obs-craft-stacker {
-  background: rgba(96, 66, 42, 0.06);
-  border-color: rgba(96, 66, 42, 0.14);
+[data-theme="light"] .obs-craft-launch-btn.is-active {
+  background: rgba(169, 119, 35, 0.18);
+  border-color: rgba(169, 119, 35, 0.56);
+  color: #5b3808;
 }
-[data-theme="light"] .obs-craft-castle-lbl,
-[data-theme="light"] .obs-craft-stacker-lbl small,
-[data-theme="light"] .obs-craft-stack-slot,
 [data-theme="light"] .obs-lvl-reason {
   color: #5c4b3c;
 }
-[data-theme="light"] .obs-craft-stacker-lbl b,
 [data-theme="light"] .obs-lvl-reason b {
   color: #8f560e;
-}
-[data-theme="light"] .obs-craft-l10-chip {
-  background: color-mix(in srgb, var(--style-accent) 16%, #fffcf7);
-  color: #2a1e14;
 }
 [data-theme="light"] .obs-craft-step-sil {
   background: rgba(96, 66, 42, 0.08);
@@ -7137,14 +6935,15 @@
   .obs-craft-popover {
     top: calc(var(--topnav-bottom, 62px) + 38px);
     max-height: calc(100vh - var(--topnav-bottom, 62px) - var(--dock-h, 102px) - 44px);
-    gap: 8px;
+    padding: 9px 12px 10px;
+    gap: 7px;
   }
   .obs-craft-sec {
     padding-top: 7px;
     gap: 5px;
   }
-  .obs-craft-style-btn {
-    padding: 6px 8px;
+  .obs-craft-launch-btn {
+    height: 31px;
   }
   .obs-toast-brass {
     padding: 6px 12px;

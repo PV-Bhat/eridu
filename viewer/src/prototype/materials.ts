@@ -4520,8 +4520,8 @@ export function createLightingAndPost(
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.bias = -0.00032;
+  sunLight.shadow.normalBias = 0.028;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -4551,6 +4551,7 @@ export function createLightingAndPost(
     {
       type: HalfFloatType,
       samples: useComposerSamples,
+      stencilBuffer: false,
     },
   );
 
@@ -4570,9 +4571,36 @@ export function createLightingAndPost(
 
   const outputPass = new OutputPass();
   // Analytic 3D-style Filmic Color-Grading LUT pass (Cities: Skylines II / Manor Lords film stock; active in `city` view only).
-  const lutPass = new ShaderPass(createFilmicLutShaderConfig(Math.max(1, w * pixelRatio), Math.max(1, h * pixelRatio)));
-  lutPass.enabled = true;
+  const lutCfg = createFilmicLutShaderConfig(Math.max(1, w * pixelRatio), Math.max(1, h * pixelRatio));
+  const lutPass = new ShaderPass(lutCfg);
+  lutPass.enabled = false;
   composer.addPass(lutPass);
+
+  // Fast-path fused LUT + ACES Filmic ToneMapping + sRGB Output pass: eliminates the extra full-screen
+  // HalfFloat write/read + OutputPass draw whenever Cinematic Tilt-Shift Lens is OFF (99% of daylight frames!).
+  const fusedLutFrag = lutCfg.fragmentShader
+    .replace(
+      /gl_FragColor\s*=\s*base;\s*return;/,
+      "gl_FragColor = base;\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>\n          return;",
+    )
+    .replace(
+      /gl_FragColor\s*=\s*vec4\(outCol,\s*base\.a\);/,
+      "gl_FragColor = vec4(outCol, base.a);\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>",
+    );
+  const lutOutputPass = new ShaderPass({
+    ...lutCfg,
+    name: "EriduFilmicLutOutputShader",
+    fragmentShader: fusedLutFrag,
+  });
+  lutOutputPass.material.toneMapped = true;
+  // Share uniform object references with `lutPass` (including `uSplitX` mutated by Split Compare in scene.ts)
+  for (const key of Object.keys(lutPass.uniforms)) {
+    if (key === "tDiffuse") continue;
+    lutOutputPass.uniforms[key] = lutPass.uniforms[key]!;
+    lutOutputPass.material.uniforms[key] = lutPass.uniforms[key]!;
+  }
+  lutOutputPass.enabled = true;
+  composer.addPass(lutOutputPass);
 
   // Social-media Cinematic Lens (tilt-shift miniature focus band + vignette + vibrance) in linear HDR before OutputPass.
   const lensPass = new ShaderPass({
@@ -4634,12 +4662,26 @@ export function createLightingAndPost(
   });
   lensPass.enabled = false;
   composer.addPass(lensPass);
+  outputPass.enabled = false;
   composer.addPass(outputPass);
 
   let requestedBloom = 0;
   let shadowCoverage = 1;
   let lastShadowHalfSize = d;
   const lensBloomFloor = 0.045;
+  let lutActive = true;
+  let pendingComposerW = w;
+  let pendingComposerH = h;
+  let pendingComposerPr = pixelRatio;
+  let composerSizeDirty = false;
+
+  const syncPostPassRouting = (): void => {
+    const canFuseLutOutput = lutActive && !lensPass.enabled;
+    lutOutputPass.enabled = canFuseLutOutput;
+    lutPass.enabled = lutActive && lensPass.enabled;
+    outputPass.enabled = !canFuseLutOutput && (bloomPass.enabled || lensPass.enabled);
+  };
+  syncPostPassRouting();
 
   const setInfoViewLighting = (view: InfoView): void => {
     if (view === "city") {
@@ -4686,6 +4728,7 @@ export function createLightingAndPost(
     const s = Math.max(0, Math.min(0.25, Math.max(strength, lensPass.enabled ? lensBloomFloor : 0)));
     bloomPass.strength = s;
     bloomPass.enabled = s > 0.005;
+    syncPostPassRouting();
   };
 
   const setCinematicLens = (enabled: boolean): void => {
@@ -4713,7 +4756,8 @@ export function createLightingAndPost(
     u.uTerracottaRichness!.value = cfg.terracottaRichness;
     u.uMicroContrast!.value = cfg.microContrast;
     u.uStrength!.value = enabled ? Math.max(0, Math.min(1, strength)) : 0;
-    lutPass.enabled = enabled && strength > 0.005;
+    lutActive = enabled && strength > 0.005;
+    syncPostPassRouting();
   };
 
   // Local CC0 2K equirectangular photographic cloud skyboxes + PMREM IBL reflection cache
@@ -4808,26 +4852,41 @@ export function createLightingAndPost(
     skyMat.uniforms.uSkyRotation!.value = elapsedSec * 0.0042;
   };
 
+  const applyComposerSizeIfDirty = (): void => {
+    if (!composerSizeDirty) return;
+    composerSizeDirty = false;
+    composer.setPixelRatio(pendingComposerPr);
+    composer.setSize(pendingComposerW, pendingComposerH);
+    const bw = Math.max(1, Math.floor((pendingComposerW * pendingComposerPr) / 2));
+    const bh = Math.max(1, Math.floor((pendingComposerH * pendingComposerPr) / 2));
+    bloomPass.resolution.set(bw, bh);
+    bloomPass.setSize(bw, bh);
+    const fullW = Math.max(1, pendingComposerW * pendingComposerPr);
+    const fullH = Math.max(1, pendingComposerH * pendingComposerPr);
+    (lutPass.uniforms.uResolution!.value as Vector2).set(fullW, fullH);
+    (lensPass.uniforms.uResolution!.value as Vector2).set(fullW, fullH);
+  };
+
   const resize = (width: number, height: number): void => {
     const safeW = Math.max(1, Math.floor(width));
     const safeH = Math.max(1, Math.floor(height));
     const pr = Math.min(window.devicePixelRatio || 1, maxDpr);
     renderer.setPixelRatio(pr);
     renderer.setSize(safeW, safeH, false);
-    composer.setPixelRatio(pr);
-    composer.setSize(safeW, safeH);
-    const bw = Math.max(1, Math.floor((safeW * pr) / 2));
-    const bh = Math.max(1, Math.floor((safeH * pr) / 2));
-    bloomPass.resolution.set(bw, bh);
-    bloomPass.setSize(bw, bh);
-    const fullW = Math.max(1, safeW * pr);
-    const fullH = Math.max(1, safeH * pr);
-    (lutPass.uniforms.uResolution!.value as Vector2).set(fullW, fullH);
-    (lensPass.uniforms.uResolution!.value as Vector2).set(fullW, fullH);
+    pendingComposerW = safeW;
+    pendingComposerH = safeH;
+    pendingComposerPr = pr;
+    composerSizeDirty = true;
+    if (bloomPass.enabled || lutActive || lensPass.enabled) {
+      applyComposerSizeIfDirty();
+    }
   };
 
   const render = (): void => {
-    if (bloomPass.enabled || lutPass.enabled || lensPass.enabled) {
+    const lutStrength = Number(lutPass.uniforms.uStrength?.value ?? 0);
+    const needsComposer = bloomPass.enabled || lensPass.enabled || (lutActive && lutStrength > 0.005);
+    if (needsComposer) {
+      applyComposerSizeIfDirty();
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -4847,7 +4906,9 @@ export function createLightingAndPost(
     skyPmrem?.dispose();
     renderTarget.dispose();
     lutPass.dispose();
+    lutOutputPass.dispose();
     lensPass.dispose();
+    outputPass.dispose();
     composer.dispose();
   };
 
@@ -4867,7 +4928,7 @@ export function createLightingAndPost(
     isCinematicLensEnabled: () => lensPass.enabled,
     setShadowCoverage,
     setAtmosphereLut,
-    isLutEnabled: () => lutPass.enabled,
+    isLutEnabled: () => lutActive,
     setSkyboxPreset,
     setSkyboxActive,
     updateSkyDrift,

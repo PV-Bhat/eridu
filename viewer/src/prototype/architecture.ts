@@ -961,6 +961,23 @@ class AssetPool {
   push(entry: AssetEntry) {
     if (this.entries.length >= this.capacity) return;
     if (entry.riseStartSec !== undefined) this.hasRisingEntries = true;
+    if (entry.selectable) {
+      if (entry.selectable.footprintShape === undefined) {
+        entry.selectable.footprintShape =
+          this.key === "decorFountainPlaza" || this.key === "decorGazebo" || this.key === "agentMeeple"
+            ? "circle"
+            : "rect";
+      }
+      if (entry.selectable.footprintHalfW === undefined) {
+        entry.selectable.footprintHalfW = Math.max(0.65, this.bundle.bounds.width * 0.5 * entry.sx);
+      }
+      if (entry.selectable.footprintHalfD === undefined) {
+        entry.selectable.footprintHalfD = Math.max(0.65, this.bundle.bounds.depth * 0.5 * entry.sz);
+      }
+      if (entry.selectable.footprintYaw === undefined) {
+        entry.selectable.footprintYaw = entry.ry;
+      }
+    }
     this.entries.push(entry);
     this.matricesDirty = true;
   }
@@ -3008,67 +3025,225 @@ export function createCityArchitecture(
   awakeColumnMesh.frustumCulled = false;
   group.add(awakeColumnMesh);
 
-  // ---------------------------------------------------------------- 7. Clean Single Luminous Building Selection Ring (NO yellow/cyan clash!)
-  const selRingOuterGeo = new RingGeometry(0.95, 1.12, 44);
-  selRingOuterGeo.rotateX(-Math.PI / 2);
-  const selRingOuterMat = new MeshBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.88,
-    depthWrite: false,
-    side: DoubleSide,
-    toneMapped: false,
-  });
-  const selRingInnerGeo = new RingGeometry(0.90, 0.95, 44);
-  selRingInnerGeo.rotateX(-Math.PI / 2);
-  const selRingInnerMat = new MeshBasicMaterial({
-    color: 0xe0f2fe,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-    side: DoubleSide,
-    toneMapped: false,
-  });
-  const selectedBuildingGroup = new Group();
-  selectedBuildingGroup.name = "SelectedBuildingHighlightRing";
-  const selOuterMesh = new Mesh(selRingOuterGeo, selRingOuterMat);
-  const selInnerMesh = new Mesh(selRingInnerGeo, selRingInnerMat);
-  selOuterMesh.renderOrder = 16;
-  selInnerMesh.renderOrder = 16;
-  selectedBuildingGroup.add(selOuterMesh, selInnerMesh);
-  selectedBuildingGroup.visible = false;
-  group.add(selectedBuildingGroup);
+  // ---------------------------------------------------------------- 7. Cities: Skylines Exact Oriented Building Base-Perimeter Outlines
+  // Crisp rectangular base-perimeter frames (inner edge + soft outer halo + 4 architectural L-corner brackets) rotated by `footprintYaw`
+  // with `polygonOffset` (ZERO z-fighting!) and automatic circular fallback ONLY for circular fountains/gazebos/pawns!
+  const footprintStripGeo = new PlaneGeometry(1, 1);
+  footprintStripGeo.rotateX(-Math.PI / 2);
 
-  // Tactile Game-Feel Hover Halo (warm burnished-brass ground ring snapped smoothly beneath hovered buildings/castles!)
-  const hoverBuildingGroup = new Group();
-  hoverBuildingGroup.name = "HoveredBuildingBrassHalo";
-  const hoverOuterGeo = new RingGeometry(0.88, 1.02, 40);
-  hoverOuterGeo.rotateX(-Math.PI / 2);
-  const hoverOuterMat = new MeshBasicMaterial({
-    color: 0xe6b65c,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-    side: DoubleSide,
-    toneMapped: false,
-  });
-  const hoverInnerGeo = new RingGeometry(0.68, 0.76, 40);
-  hoverInnerGeo.rotateX(-Math.PI / 2);
-  const hoverInnerMat = new MeshBasicMaterial({
-    color: 0xffdea0,
-    transparent: true,
-    opacity: 0.34,
-    depthWrite: false,
-    side: DoubleSide,
-    toneMapped: false,
-  });
-  const hoverOuterMesh = new Mesh(hoverOuterGeo, hoverOuterMat);
-  const hoverInnerMesh = new Mesh(hoverInnerGeo, hoverInnerMat);
-  hoverOuterMesh.renderOrder = 15;
-  hoverInnerMesh.renderOrder = 15;
-  hoverBuildingGroup.add(hoverOuterMesh, hoverInnerMesh);
-  hoverBuildingGroup.visible = false;
-  group.add(hoverBuildingGroup);
+  interface FootprintHighlightRig {
+    root: Group;
+    rectGroup: Group;
+    circleGroup: Group;
+    circleOuterMesh: Mesh;
+    outerMat: MeshBasicMaterial;
+    innerMat: MeshBasicMaterial;
+    cornerMat: MeshBasicMaterial;
+    circleOuterGeo: RingGeometry;
+    circleInnerGeo: RingGeometry;
+    apply: (building: SelectedBuilding, baseYOffset: number, pad: number) => void;
+    dispose: () => void;
+  }
+
+  const createFootprintHighlightRig = (
+    name: string,
+    outerHex: number,
+    outerOpacity: number,
+    innerHex: number,
+    innerOpacity: number,
+    cornerHex: number,
+    cornerOpacity: number,
+    renderOrderBase: number,
+  ): FootprintHighlightRig => {
+    const root = new Group();
+    root.name = name;
+    root.visible = false;
+
+    const outerMat = new MeshBasicMaterial({
+      color: outerHex,
+      transparent: true,
+      opacity: outerOpacity,
+      depthWrite: false,
+      side: DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const innerMat = new MeshBasicMaterial({
+      color: innerHex,
+      transparent: true,
+      opacity: innerOpacity,
+      depthWrite: false,
+      side: DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const cornerMat = new MeshBasicMaterial({
+      color: cornerHex,
+      transparent: true,
+      opacity: cornerOpacity,
+      depthWrite: false,
+      side: DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+
+    const rectGroup = new Group();
+    const makeBar = (mat: MeshBasicMaterial, ro: number) => {
+      const m = new Mesh(footprintStripGeo, mat);
+      m.renderOrder = ro;
+      m.frustumCulled = false;
+      rectGroup.add(m);
+      return m;
+    };
+    // 4 soft outer halo edges (N, S, E, W)
+    const outN = makeBar(outerMat, renderOrderBase);
+    const outS = makeBar(outerMat, renderOrderBase);
+    const outE = makeBar(outerMat, renderOrderBase);
+    const outW = makeBar(outerMat, renderOrderBase);
+    // 4 crisp inner perimeter edges (N, S, E, W)
+    const inN = makeBar(innerMat, renderOrderBase + 1);
+    const inS = makeBar(innerMat, renderOrderBase + 1);
+    const inE = makeBar(innerMat, renderOrderBase + 1);
+    const inW = makeBar(innerMat, renderOrderBase + 1);
+    // 8 crisp architectural corner-bracket L-ticks (2 legs × 4 corners)
+    const cX: Mesh[] = [];
+    const cZ: Mesh[] = [];
+    for (let ci = 0; ci < 4; ci++) {
+      cX.push(makeBar(cornerMat, renderOrderBase + 2));
+      cZ.push(makeBar(cornerMat, renderOrderBase + 2));
+    }
+
+    const circleGroup = new Group();
+    const circleOuterGeo = new RingGeometry(0.92, 1.08, 44);
+    circleOuterGeo.rotateX(-Math.PI / 2);
+    const circleInnerGeo = new RingGeometry(0.84, 0.92, 44);
+    circleInnerGeo.rotateX(-Math.PI / 2);
+    const circleOuterMesh = new Mesh(circleOuterGeo, innerMat);
+    const circleInnerMesh = new Mesh(circleInnerGeo, cornerMat);
+    circleOuterMesh.renderOrder = renderOrderBase + 1;
+    circleInnerMesh.renderOrder = renderOrderBase + 2;
+    circleGroup.add(circleOuterMesh, circleInnerMesh);
+    circleGroup.visible = false;
+
+    root.add(rectGroup, circleGroup);
+    group.add(root);
+
+    const setBar = (m: Mesh, cx: number, cy: number, cz: number, sx: number, sz: number) => {
+      m.position.set(cx, cy, cz);
+      m.scale.set(sx, 1, sz);
+    };
+
+    const apply = (building: SelectedBuilding, baseYOffset: number, pad: number) => {
+      const baseY = Math.max(0.02, building.worldPos[1]);
+      root.position.set(building.worldPos[0], baseY + baseYOffset, building.worldPos[2]);
+      const useRect =
+        building.footprintShape !== "circle" &&
+        typeof building.footprintHalfW === "number" &&
+        typeof building.footprintHalfD === "number" &&
+        building.footprintHalfW > 0.1 &&
+        building.footprintHalfD > 0.1;
+      if (useRect) {
+        rectGroup.visible = true;
+        circleGroup.visible = false;
+        root.rotation.set(0, building.footprintYaw ?? 0, 0);
+        const hw = Math.max(0.85, building.footprintHalfW! + pad);
+        const hd = Math.max(0.85, building.footprintHalfD! + pad);
+        const minSide = Math.min(hw, hd);
+        const tIn = Math.max(0.22, Math.min(0.46, minSide * 0.095));
+        const tOut = tIn * 2.25;
+        const cLen = Math.max(1.05, Math.min(3.4, minSide * 0.50));
+        const cThick = tIn * 1.48;
+
+        // Soft outer halo hugging outside the perimeter frame
+        const outHw = hw + tIn * 0.55 + tOut * 0.42;
+        const outHd = hd + tIn * 0.55 + tOut * 0.42;
+        setBar(outN, 0, 0.0, -outHd, outHw * 2 + tOut, tOut);
+        setBar(outS, 0, 0.0, outHd, outHw * 2 + tOut, tOut);
+        setBar(outE, outHw, 0.0, 0, tOut, Math.max(0.1, outHd * 2 - tOut));
+        setBar(outW, -outHw, 0.0, 0, tOut, Math.max(0.1, outHd * 2 - tOut));
+
+        // Crisp glowing inner perimeter frame
+        setBar(inN, 0, 0.008, -hd, hw * 2 + tIn, tIn);
+        setBar(inS, 0, 0.008, hd, hw * 2 + tIn, tIn);
+        setBar(inE, hw, 0.008, 0, tIn, Math.max(0.1, hd * 2 - tIn));
+        setBar(inW, -hw, 0.008, 0, tIn, Math.max(0.1, hd * 2 - tIn));
+
+        // 4 subtle architectural L-corner brackets
+        const corners: readonly [number, number][] = [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ];
+        for (let ci = 0; ci < 4; ci++) {
+          const [sx, sz] = corners[ci]!;
+          const ex = sx * (hw + cThick * 0.12);
+          const ez = sz * (hd + cThick * 0.12);
+          setBar(cX[ci]!, ex - sx * (cLen * 0.5), 0.016, ez, cLen, cThick);
+          setBar(cZ[ci]!, ex, 0.016, ez - sz * (cLen * 0.5), cThick, cLen);
+        }
+      } else {
+        rectGroup.visible = false;
+        circleGroup.visible = true;
+        root.rotation.set(0, 0, 0);
+        const r = Math.max(2.1, building.footprintRadius * 1.12);
+        circleGroup.scale.set(r, 1, r);
+      }
+      root.visible = true;
+    };
+
+    const dispose = () => {
+      circleOuterGeo.dispose();
+      circleInnerGeo.dispose();
+      outerMat.dispose();
+      innerMat.dispose();
+      cornerMat.dispose();
+    };
+
+    return {
+      root,
+      rectGroup,
+      circleGroup,
+      circleOuterMesh,
+      outerMat,
+      innerMat,
+      cornerMat,
+      circleOuterGeo,
+      circleInnerGeo,
+      apply,
+      dispose,
+    };
+  };
+
+  const selectedHighlight = createFootprintHighlightRig(
+    "SelectedBuildingFootprintOutline",
+    0x38bdf8,
+    0.48,
+    0x38bdf8,
+    0.98,
+    0xe0f2fe,
+    0.96,
+    16,
+  );
+  const selectedBuildingGroup = selectedHighlight.root;
+
+  const hoverHighlight = createFootprintHighlightRig(
+    "HoveredBuildingFootprintOutline",
+    0xf0c46c,
+    0.28,
+    0xf0c46c,
+    0.82,
+    0xfff1c4,
+    0.92,
+    14,
+  );
+  const hoverBuildingGroup = hoverHighlight.root;
 
   // Tactile Style-Switch / Level-Up Golden-Brass Shockwave Ring Pulse (radiates outward smoothly for 0.72s!)
   const morphShockwaveGeo = new RingGeometry(0.86, 1.0, 64);
@@ -8732,6 +8907,9 @@ export function createCityArchitecture(
           if (e.selectable) {
             e.selectable.worldPos = [e.x, e.y, e.z];
             e.selectable.footprintRadius = Math.max(hx * e.sx, hz * e.sz);
+            e.selectable.footprintHalfW = Math.max(0.65, pool.bundle.bounds.width * 0.5 * e.sx);
+            e.selectable.footprintHalfD = Math.max(0.65, pool.bundle.bounds.depth * 0.5 * e.sz);
+            e.selectable.footprintYaw = e.ry;
           }
           writeEntries.push(e);
         }
@@ -9428,6 +9606,10 @@ export function createCityArchitecture(
             idle: 0,
             worldPos: [chosenX, 0.04, chosenZ],
             footprintRadius: Math.max(halfW, halfD) + 1.8,
+            footprintHalfW: halfW + 0.65,
+            footprintHalfD: halfD + 0.65,
+            footprintYaw: chosenYaw,
+            footprintShape: "rect",
             blueprint: bp,
             tower,
           };
@@ -10163,10 +10345,7 @@ export function createCityArchitecture(
     if (hoveredBuildingId === building.id) {
       hoverBuildingGroup.visible = false;
     }
-    const r = Math.max(2.6, building.footprintRadius * 1.20);
-    selectedBuildingGroup.position.set(building.worldPos[0], 0.22, building.worldPos[2]);
-    selectedBuildingGroup.scale.set(r, 1, r);
-    selectedBuildingGroup.visible = true;
+    selectedHighlight.apply(building, 0.14, 0.36);
   }
 
   function setHoveredBuilding(building: SelectedBuilding | null) {
@@ -10175,10 +10354,7 @@ export function createCityArchitecture(
       hoverBuildingGroup.visible = false;
       return;
     }
-    const r = Math.max(2.4, building.footprintRadius * 1.16);
-    hoverBuildingGroup.position.set(building.worldPos[0], 0.24, building.worldPos[2]);
-    hoverBuildingGroup.scale.set(r, 1, r);
-    hoverBuildingGroup.visible = true;
+    hoverHighlight.apply(building, 0.16, 0.28);
   }
 
   function triggerStyleMorphFeedback() {
@@ -10363,13 +10539,22 @@ export function createCityArchitecture(
   function animate(elapsedSec: number) {
     lastAnimClockSec = elapsedSec;
     if (selectedBuildingGroup.visible) {
-      const pulse = 1.0 + Math.sin(elapsedSec * 4.2) * 0.035;
-      selOuterMesh.scale.set(pulse, 1, pulse);
+      const wave = Math.sin(elapsedSec * 4.0);
+      selectedHighlight.outerMat.opacity = 0.30 + wave * 0.08;
+      selectedHighlight.innerMat.opacity = 0.88 + wave * 0.08;
+      if (selectedHighlight.circleGroup.visible) {
+        const pulse = 1.0 + wave * 0.025;
+        selectedHighlight.circleOuterMesh.scale.set(pulse, 1, pulse);
+      }
     }
     if (hoverBuildingGroup.visible) {
-      const hp = 1.0 + Math.sin(elapsedSec * 5.2) * 0.04;
-      hoverOuterMesh.scale.set(hp, 1, hp);
-      hoverOuterMat.opacity = 0.62 + Math.sin(elapsedSec * 5.2) * 0.14;
+      const wave = Math.sin(elapsedSec * 5.0);
+      hoverHighlight.outerMat.opacity = 0.24 + wave * 0.08;
+      hoverHighlight.innerMat.opacity = 0.74 + wave * 0.12;
+      if (hoverHighlight.circleGroup.visible) {
+        const hp = 1.0 + wave * 0.03;
+        hoverHighlight.circleOuterMesh.scale.set(hp, 1, hp);
+      }
     }
     // Crisp spring scale-pop (`0.86 -> 1.04 -> 1.0` over 360ms) + golden-brass shockwave ring pulse on style/level change!
     if (morphAnimStartSec >= 0) {
@@ -10515,15 +10700,11 @@ export function createCityArchitecture(
     agentHaloGeo.dispose();
     agentBeamGeo.dispose();
     agentBeamMat.dispose();
-    selOuterMesh.visible = false;
-    selRingOuterGeo.dispose();
-    selRingOuterMat.dispose();
-    selRingInnerGeo.dispose();
-    selRingInnerMat.dispose();
-    hoverOuterGeo.dispose();
-    hoverOuterMat.dispose();
-    hoverInnerGeo.dispose();
-    hoverInnerMat.dispose();
+    selectedBuildingGroup.visible = false;
+    hoverBuildingGroup.visible = false;
+    selectedHighlight.dispose();
+    hoverHighlight.dispose();
+    footprintStripGeo.dispose();
     morphShockwaveGeo.dispose();
     morphShockwaveMat.dispose();
     styledCityGroup.clear();

@@ -65,11 +65,24 @@ export interface ObservatoryRenderSettings {
   fogDensity: number;
 }
 
+export type ShowcaseCameraPreset =
+  | ZoomTier
+  | "hero"
+  | "street_close"
+  | "river_bridge"
+  | "skyline"
+  | "overview"
+  | "citadel"
+  | "harbor"
+  | "suburbs";
+
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
   focusSeat(seat: string): void;
-  setCameraPreset(preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline"): void;
+  focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
+  setHideHud(hidden: boolean): void;
+  setCameraPreset(preset: ShowcaseCameraPreset): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
   setPausedRender(paused: boolean): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
@@ -268,6 +281,7 @@ export function mountObservatoryScene(
       ? Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(state.levelPreviewOverride)))
       : null;
   let lastHoverPickTs = 0;
+  let hideHudMode = Boolean(state.hideHud);
 
   function syncRoadsToMotion() {
     const effectiveCityLevel =
@@ -457,6 +471,7 @@ export function mountObservatoryScene(
   const _lookAtPt = new Vector3();
   const lastShadowTarget = new Vector3(1e6, 0, 1e6);
   let lastShadowDist = -1;
+  let lastShadowAlt = -1;
   let lastLodTier: ZoomTier = "district";
   let shadowDirty = true;
   let yaw = 0.56;
@@ -539,16 +554,21 @@ export function mountObservatoryScene(
       camera.updateProjectionMatrix();
     }
 
-    // Dirty-flag directional shadow updates ONLY when camera target/distance/LOD meaningfully moves (3x GPU speedup!)
+    // High-FPS Quantized Shadow-Map Sync: NEVER re-rasterize directional shadows while smoothly orbiting or tiny panning!
+    // Triggers ONLY on LOD tier change, >= 10u target displacement, or >= 22% altitude shift.
     const tier = detectZoomTier(alt);
+    const altRatioDelta =
+      lastShadowAlt <= 0 ? 1 : Math.abs(alt - lastShadowAlt) / Math.max(1, lastShadowAlt);
     if (
       tier !== lastLodTier ||
-      lastShadowTarget.distanceToSquared(target) > 64 ||
-      Math.abs(dist - lastShadowDist) > 16
+      lastShadowTarget.distanceToSquared(target) >= 100 ||
+      altRatioDelta >= 0.22 ||
+      lastShadowDist < 0
     ) {
       lastLodTier = tier;
       lastShadowTarget.copy(target);
       lastShadowDist = dist;
+      lastShadowAlt = alt;
       syncSunPositionForTarget();
       const skyline = arch.getSkylineBounds();
       const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
@@ -570,25 +590,51 @@ export function mountObservatoryScene(
   }
 
   function applyCameraPreset(
-    preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline",
+    preset: ShowcaseCameraPreset,
     immediate = false,
   ) {
     const outer = graph?.outerRadius ?? 210;
+    const cn = graph?.nodes[0];
     if (preset === "street" || preset === "street_close") {
       const focusNode = state.selectedSeat && graph?.byId.has(state.selectedSeat)
         ? graph.nodes[graph.byId.get(state.selectedSeat)!]!
-        : graph?.nodes[0] ?? { x: 8, z: 0 };
+        : cn ?? { x: 8, z: 0 };
       desiredTarget.set(focusNode.x, MIN_TARGET_Y, focusNode.z);
-      // Full-silhouette Street framing: keeps entire Sovereign Castle L3 dome + foreground carts unobstructed!
-      desiredDist = preset === "street_close" ? 62 : 90;
+      // Full-silhouette Street framing: keeps entire Sovereign Citadel dome + sunlit street promenade unobstructed!
+      desiredDist = preset === "street_close" ? 62 : 84;
+      desiredPitch = 0.42;
+      desiredYaw = 0.54;
+    } else if (preset === "citadel") {
+      // Curated Showcase: Sovereign Citadel Piazza, royal cypresses, market stalls & downtown mid-rise skyline
+      desiredTarget.set(cn ? cn.x : 14, MIN_TARGET_Y + 3.5, cn ? cn.z + 5.0 : 5);
+      desiredDist = 82;
+      desiredPitch = 0.42;
+      desiredYaw = 0.52;
+    } else if (preset === "harbor") {
+      // Curated Showcase: Riverfront, Stone Bridges, Customs Harbor, Pharos Beacon & docking trade ships
+      const berth = arch.getHarborBerthAnchor();
+      desiredTarget.set(berth.x - 4.0, MIN_TARGET_Y + 1.5, berth.z + 2.0);
+      desiredDist = 78;
       desiredPitch = 0.44;
+      desiredYaw = -0.68;
+    } else if (preset === "suburbs") {
+      // Curated Showcase: Concentric skyline taper, suburban cottage skirt, golden wheat fields & olive groves
+      const subR = Math.max(54, outer * 0.46);
+      desiredTarget.set(subR * 0.82, MIN_TARGET_Y + 1.0, subR * 0.66);
+      desiredDist = 132;
+      desiredPitch = 0.38;
+      desiredYaw = 0.72;
+    } else if (preset === "overview") {
+      // Curated Showcase: Grand Metropolis Valley framing Eridu Citadel, Euphrates bend, bridges, skyline taper & farmland
+      desiredTarget.set(cn ? cn.x * 0.32 : -4, MIN_TARGET_Y, cn ? cn.z * 0.36 : 4);
+      desiredDist = clamp(outer * 0.94, 188, 270);
+      desiredPitch = 0.56;
       desiredYaw = 0.54;
     } else if (preset === "skyline") {
       // Unclipped heroic skyline framing centered on exact geometric midpoint of all placed skyscrapers,
       // computing perspective frustum distance from BOTH horizontal `spanRadius` AND vertical `crownClearH`
       // so ZERO towers clip left, right, or top at 1440×900 or 1280×720 on Ziggurat Metro & Crimson Basalt!
       const skyline = arch.getSkylineBounds();
-      const cn = graph?.nodes[0];
       const cx = skyline.towerCount > 0 ? skyline.centerX : (cn ? cn.x * 0.4 : 0);
       const cz = skyline.towerCount > 0 ? skyline.centerZ : (cn ? cn.z * 0.4 : 0);
       const crownClearH = Math.max(28, skyline.maxHeight * 1.24);
@@ -619,7 +665,6 @@ export function mountObservatoryScene(
       desiredYaw = 0.50;
     } else {
       // "district" | "hero": Classic sunlit Caesar III / PT City vista framing seeded inland Castle, river bridges & perimeter highways
-      const cn = graph?.nodes[0];
       desiredTarget.set(cn ? cn.x * 0.38 : -4, MIN_TARGET_Y, cn ? cn.z * 0.38 : 4);
       desiredDist = clamp(outer * 0.86, 175, 255);
       desiredPitch = 0.60;
@@ -662,6 +707,29 @@ export function mountObservatoryScene(
     desiredPitch = clamp(desiredPitch, 0.50, 0.68);
     // Frame the town from a flattering 3/4 angle facing its front Guild Hall portico & Main Street!
     desiredYaw = node.rotY + 0.42;
+  }
+
+  function focusBuilding(worldPos: readonly [number, number, number], radius = 5.0) {
+    const r = Math.max(2.2, Number.isFinite(radius) ? radius : 5.0);
+    const liftY = Math.max(MIN_TARGET_Y, (worldPos[1] || 0) + Math.min(8.0, r * 0.55));
+    desiredTarget.set(worldPos[0], liftY, worldPos[2]);
+    desiredDist = clamp(Math.max(40, r * 7.2), 40, 108);
+    desiredPitch = clamp(desiredPitch, 0.38, 0.56);
+    clampTarget();
+  }
+
+  function setHideHud(hidden: boolean) {
+    const next = Boolean(hidden);
+    if (hideHudMode === next && Boolean(state.hideHud) === next) return;
+    hideHudMode = next;
+    state = { ...state, hideHud: next };
+    if (next) {
+      motion.setHoveredHex(null, null);
+      arch.setHoveredBuilding(null);
+    }
+    overlaysDirty = false;
+    emitProjectedLabels();
+    emitSpeechBubbles();
   }
 
   // Keyboard navigation state (WASD / Arrows ground glide, Q/E yaw, Home overview)
@@ -749,20 +817,25 @@ export function mountObservatoryScene(
       desiredYaw -= dx * 0.0055;
       desiredPitch = clamp(desiredPitch + dy * 0.0048, MIN_PITCH, MAX_PITCH);
     } else if (graph) {
-      // Hover hex highlight + tactile brass building hover halo — ONLY when directly over the 3D canvas!
-      if (e.target !== canvas || state.cinema) {
+      // Hover hex highlight + tactile building footprint outline — throttled <= 24Hz (42ms) & skipped while dragging or outside "city" view!
+      if (e.target !== canvas || e.buttons !== 0 || state.cinema || hideHudMode) {
         motion.setHoveredHex(null, null);
         arch.setHoveredBuilding(null);
-      } else if (rayToGround(e.clientX, e.clientY, _hit)) {
-        const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
-        motion.setHoveredHex(graph, hovered);
+      } else if (state.view !== "city") {
+        arch.setHoveredBuilding(null);
+        if (rayToGround(e.clientX, e.clientY, _hit)) {
+          motion.setHoveredHex(graph, pickHexIdAt(graph, _hit.x, _hit.z));
+        }
+      } else {
         const nowTs = performance.now();
-        if (state.view === "city" && nowTs - lastHoverPickTs > 28) {
+        if (nowTs - lastHoverPickTs >= 42) {
           lastHoverPickTs = nowTs;
-          const hoveredBldg = arch.pickBuilding(_raycaster.ray);
-          arch.setHoveredBuilding(hoveredBldg);
-        } else if (state.view !== "city") {
-          arch.setHoveredBuilding(null);
+          if (rayToGround(e.clientX, e.clientY, _hit)) {
+            const hovered = pickHexIdAt(graph, _hit.x, _hit.z);
+            motion.setHoveredHex(graph, hovered);
+            const hoveredBldg = arch.pickBuilding(_raycaster.ray);
+            arch.setHoveredBuilding(hoveredBldg);
+          }
         }
       }
     }
@@ -948,6 +1021,7 @@ export function mountObservatoryScene(
       !frame ||
       !(state.showSpeechBubbles ?? true) ||
       state.cinema ||
+      hideHudMode ||
       frame.sourceId.startsWith("synthetic:max-")
     ) {
       callbacks.onBubbles([]);
@@ -1107,7 +1181,7 @@ export function mountObservatoryScene(
 
   function emitProjectedLabels() {
     if (!callbacks.onLabels) return;
-    if (galleryMode || !graph || !frame || !state.showLabels || state.cinema) {
+    if (galleryMode || !graph || !frame || !state.showLabels || state.cinema || hideHudMode) {
       callbacks.onLabels([]);
       return;
     }
@@ -1218,35 +1292,37 @@ export function mountObservatoryScene(
       undefined,
     );
 
-    // Priority 3: Agent Districts (sorted nearest camera first so foreground districts always win!)
-    const agentOrder = frame.agents.map((a, i) => {
-      const n = graph!.nodes[i + 1]!;
-      const dSq = (n.x - camera.position.x) ** 2 + (n.z - camera.position.z) ** 2;
-      return { a, n, dSq };
-    });
-    agentOrder.sort((u, v) => u.dSq - v.dSq);
+    // Priority 3: Agent Districts (Smart Nameplate LOD: smoothly hide secondary district pills when zoomed closely < 54u onto street detail!)
+    if (camera.position.y >= 54) {
+      const agentOrder = frame.agents.map((a, i) => {
+        const n = graph!.nodes[i + 1]!;
+        const dSq = (n.x - camera.position.x) ** 2 + (n.z - camera.position.z) ** 2;
+        return { a, n, dSq };
+      });
+      agentOrder.sort((u, v) => u.dSq - v.dSq);
 
-    const maxLabels = frame.agentCount > 40 ? 28 : frame.agentCount + 2;
-    for (const { a, n } of agentOrder) {
-      if (out.length >= maxLabels) break;
-      if (a.seat === state.selectedSeat) continue;
-      let sub = a.specialization;
-      if (state.view === "policies") sub = `${a.policyCount} pol · ${a.firingsToday} fired`;
-      else if (state.view === "awake") sub = a.awake ? `Awake · ${a.computeSpentToday}c` : "Asleep";
-      else if (state.view === "signals") sub = `${a.signals.length} sig`;
-      tryAdd(
-        a.seat,
-        "agent",
-        n.x,
-        6.2,
-        n.z,
-        a.displayName,
-        sub,
-        `#${a.colorHex.toString(16).padStart(6, "0")}`,
-        a.awake,
-        false,
-        a.policyCount,
-      );
+      const maxLabels = frame.agentCount > 40 ? 28 : frame.agentCount + 2;
+      for (const { a, n } of agentOrder) {
+        if (out.length >= maxLabels) break;
+        if (a.seat === state.selectedSeat) continue;
+        let sub = a.specialization;
+        if (state.view === "policies") sub = `${a.policyCount} pol · ${a.firingsToday} fired`;
+        else if (state.view === "awake") sub = a.awake ? `Awake · ${a.computeSpentToday}c` : "Asleep";
+        else if (state.view === "signals") sub = `${a.signals.length} sig`;
+        tryAdd(
+          a.seat,
+          "agent",
+          n.x,
+          6.2,
+          n.z,
+          a.displayName,
+          sub,
+          `#${a.colorHex.toString(16).padStart(6, "0")}`,
+          a.awake,
+          false,
+          a.policyCount,
+        );
+      }
     }
 
     callbacks.onLabels(out);
@@ -2135,7 +2211,10 @@ export function mountObservatoryScene(
     if (prev.selectedSeat !== state.selectedSeat && frame) {
       agentChars.sync(frame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     }
-    if (state.cinema || prev.view !== state.view) {
+    if (state.hideHud !== undefined && Boolean(state.hideHud) !== hideHudMode) {
+      hideHudMode = Boolean(state.hideHud);
+    }
+    if (state.cinema || hideHudMode || prev.view !== state.view) {
       motion.setHoveredHex(null, null);
       arch.setHoveredBuilding(null);
     }
@@ -2143,6 +2222,7 @@ export function mountObservatoryScene(
       prev.showLabels !== state.showLabels ||
       prev.showSpeechBubbles !== state.showSpeechBubbles ||
       prev.cinema !== state.cinema ||
+      Boolean(prev.hideHud) !== hideHudMode ||
       prev.view !== state.view ||
       prev.selectedSeat !== state.selectedSeat
     ) {
@@ -2266,7 +2346,9 @@ export function mountObservatoryScene(
     getTelemetry: () => currentTelemetry(),
     getRuns: () => callbacks.getRuns?.() ?? [],
     focusSeat: (seat: string) => focusSeat(seat),
-    setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge" | "skyline") => applyCameraPreset(preset, true),
+    focusBuilding: (worldPos: readonly [number, number, number], radius?: number) => focusBuilding(worldPos, radius),
+    setHideHud: (hidden: boolean) => setHideHud(hidden),
+    setCameraPreset: (preset: ShowcaseCameraPreset) => applyCameraPreset(preset, true),
     setCameraPose: (pos: [number, number, number], tgt: [number, number, number]) => setCameraPose(pos, tgt),
     setPausedRender,
     captureDataUrl,
@@ -2347,6 +2429,8 @@ export function mountObservatoryScene(
     updateState,
     setFrame,
     focusSeat,
+    focusBuilding,
+    setHideHud,
     setCameraPreset: (preset) => applyCameraPreset(preset, false),
     setCameraPose,
     setPausedRender,

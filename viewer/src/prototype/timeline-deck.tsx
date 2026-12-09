@@ -57,6 +57,21 @@ export type ProductionTab = "score" | "delta" | "activity" | "sectors";
 export type ProductionScale = "linear" | "log";
 export type ActivityMetric = "policies" | "workers" | "ordersSettled" | "refusals" | "buildingsValue";
 
+/** Curated Cities: Skylines-style showcase camera bookmarks. */
+export type ShowcaseCameraPreset = "overview" | "citadel" | "harbor" | "street" | "suburbs";
+
+export const SHOWCASE_CAMERA_BOOKMARKS: readonly {
+  id: ShowcaseCameraPreset;
+  label: string;
+  subtitle: string;
+}[] = [
+  { id: "overview", label: "Grand Overview", subtitle: "Grand Metropolis Valley" },
+  { id: "citadel", label: "Citadel Piazza", subtitle: "Eridu Sovereign Citadel" },
+  { id: "harbor", label: "River & Harbor", subtitle: "Riverfront, Bridges & Port" },
+  { id: "street", label: "Street Life", subtitle: "Sunlit Promenade & Carts" },
+  { id: "suburbs", label: "Suburban Fringe", subtitle: "Skyline Taper & Countryside" },
+];
+
 export interface BottomTimelineDeckProps {
   /** Active run source id (used for Act I cached-day scrub throttling). */
   sourceId: string;
@@ -92,6 +107,11 @@ export interface BottomTimelineDeckProps {
   tourCount?: number;
   tourIndex?: number;
   onStepTour?: () => void;
+  /** Curated 1-click Cities: Skylines showcase camera presets rendered inside the `Tour ▾` menu. */
+  onSelectCameraPreset?: (preset: ShowcaseCameraPreset) => void;
+  activeCameraPreset?: ShowcaseCameraPreset | null;
+  /** Optional listener notified when the `Tour ▾` menu opens or closes (avoids overlapping nearby helper pills). */
+  onTourMenuOpenChange?: (open: boolean) => void;
   showReplay?: boolean;
   onReplay?: () => void;
 
@@ -1098,10 +1118,11 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     playing, speed, speeds = DEFAULT_SPEEDS, transportDisabled = false, playDisabled = false,
     canStepBack = true, canStepForward = true, loadFailed = false,
     onTogglePlay, onSetSpeed, onStepBack, onStepForward,
-    tourCount = 0, tourIndex = -1, onStepTour, showReplay = false, onReplay,
+    tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null, showReplay = false, onReplay,
     continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
     onScrubDay, onScrubAfterlifeDay, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
+    onTourMenuOpenChange,
     hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
   } = props;
 
@@ -1113,11 +1134,36 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
   const prefsRef = useRef<DeckPrefs | null>(null);
   if (!prefsRef.current) prefsRef.current = loadPrefs();
-  const [openState, setOpenState] = useState<boolean>(prefsRef.current.open);
+  const [barsOpenState, setOpenState] = useState<boolean>(prefsRef.current.open);
+  const [tourMenuOpen, setTourMenuOpen] = useState(false);
+  const tourMenuRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<ProductionTab>(prefsRef.current.tab);
   const [scale, setScale] = useState<ProductionScale>(prefsRef.current.scale);
   const [activity, setActivity] = useState<ActivityMetric>(prefsRef.current.activity);
-  const barsOpen = productionOpen ?? openState;
+  const barsOpen = productionOpen ?? barsOpenState;
+
+  useEffect(() => { setTourMenuOpen(false); }, [resetKey]);
+  useEffect(() => { onTourMenuOpenChange?.(tourMenuOpen); }, [tourMenuOpen, onTourMenuOpenChange]);
+  useEffect(() => {
+    if (!tourMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (tourMenuRef.current && !tourMenuRef.current.contains(e.target as Node)) {
+        setTourMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setTourMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [tourMenuOpen]);
   const setBarsOpen = useCallback((v: boolean) => {
     if (productionOpen === undefined) setOpenState(v);
     onProductionOpenChange?.(v);
@@ -1401,16 +1447,73 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             ))}
           </div>
 
-          {tourCount > 0 && onStepTour && (
-            <button
-              type="button"
-              class={`etd-chip-btn${tourIndex >= 0 ? " active" : ""}`}
-              disabled={transportDisabled}
-              onClick={onStepTour}
-              title="Step through recorded milestones & turning points"
-            >
-              Tour {tourIndex >= 0 ? `${tourIndex + 1}/${tourCount}` : "▸"}
-            </button>
+          {(onSelectCameraPreset || (tourCount > 0 && onStepTour)) && (
+            <div class="etd-tour-wrap" ref={tourMenuRef}>
+              <button
+                type="button"
+                class={`etd-chip-btn etd-tour-trigger${tourMenuOpen || tourIndex >= 0 || activeCameraPreset != null ? " active" : ""}`}
+                disabled={transportDisabled}
+                aria-haspopup="menu"
+                aria-expanded={tourMenuOpen}
+                onClick={() => setTourMenuOpen((v) => !v)}
+                title="Curated 1-click showcase camera views & guided timeline tour"
+              >
+                <span>Tour{tourIndex >= 0 ? ` ${tourIndex + 1}/${tourCount}` : ""}</span>
+                <i class="etd-tour-caret" aria-hidden="true">{tourMenuOpen ? "▴" : "▾"}</i>
+              </button>
+              {tourMenuOpen && (
+                <div class="etd-tour-pop" role="menu" aria-label="Showcase camera views and guided tour">
+                  {onSelectCameraPreset && (
+                    <div class="etd-tour-sec">
+                      <span class="etd-tour-eyebrow">Showcase Camera Views</span>
+                      {SHOWCASE_CAMERA_BOOKMARKS.map((bm) => {
+                        const isCur = activeCameraPreset === bm.id;
+                        return (
+                          <button
+                            key={bm.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isCur}
+                            class={`etd-tour-item${isCur ? " is-active" : ""}`}
+                            onClick={() => {
+                              onSelectCameraPreset(bm.id);
+                              setTourMenuOpen(false);
+                            }}
+                          >
+                            <span class="etd-tour-dot" aria-hidden="true" />
+                            <span class="etd-tour-txt">
+                              <b>{bm.label}</b>
+                              <small>{bm.subtitle}</small>
+                            </span>
+                            {isCur && <span class="etd-tour-check" aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {tourCount > 0 && onStepTour && (
+                    <div class="etd-tour-sec is-guided">
+                      <span class="etd-tour-eyebrow">Timeline Milestones</span>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="etd-tour-item is-step"
+                        onClick={() => {
+                          onStepTour();
+                          setTourMenuOpen(false);
+                        }}
+                      >
+                        <span class="etd-tour-play" aria-hidden="true">▸</span>
+                        <span class="etd-tour-txt">
+                          <b>{tourIndex >= 0 ? `Next Milestone (${tourIndex + 1}/${tourCount})` : "Step Guided Tour"}</b>
+                          <small>Jump across recorded turning points</small>
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           {showReplay && onReplay && (
             <button type="button" class="etd-chip-btn replay" disabled={transportDisabled} onClick={onReplay} title="Replay from Day 1" aria-label="Replay from Day 1">

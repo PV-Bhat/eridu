@@ -969,6 +969,11 @@ export interface SelectedBuilding {
   idle: number;
   worldPos: [number, number, number];
   footprintRadius: number;
+  /** Exact scaled oriented base footprint half-extents (world units) & Y-rotation for Cities: Skylines perimeter outlines. */
+  footprintHalfW?: number;
+  footprintHalfD?: number;
+  footprintYaw?: number;
+  footprintShape?: "rect" | "circle";
   /** OpenEridu skyscraper provenance when `kind === "skyscraper"`. */
   blueprint?: BlueprintRecord;
   tower?: CityTowerPlacement;
@@ -1031,6 +1036,8 @@ export interface ObservatoryState {
   levelPreviewOverride?: number | null;
   /** Optional subtle Web Audio tactile micro-feedback chimes on level-up / style switch (default `false`). */
   soundFeedback?: boolean;
+  /** Photo / Showcase Mode (`H`): hides HUD chrome and floating 3D-projected nameplates for clean screenshots. */
+  hideHud?: boolean;
 }
 
 export interface ProjectedLabel {
@@ -1107,7 +1114,20 @@ export interface ObservatoryDebugApi {
   getTelemetry: () => ObservatoryTelemetry;
   getRuns: () => RunOption[];
   focusSeat: (seat: string) => void;
-  setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge") => void;
+  focusBuilding?: (worldPos: readonly [number, number, number], radius?: number) => void;
+  setHideHud?: (hidden: boolean) => void;
+  setCameraPreset: (
+    preset:
+      | ZoomTier
+      | "hero"
+      | "street_close"
+      | "river_bridge"
+      | "skyline"
+      | "overview"
+      | "citadel"
+      | "harbor"
+      | "suburbs",
+  ) => void;
   setCameraPose: (pos: [number, number, number], target: [number, number, number]) => void;
   captureDataUrl: () => string | null;
   /** Optional Round 9/15/16 QA hooks for verifying persistent carts+riders, live world coords & deadlock-free wait times. */

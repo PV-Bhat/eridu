@@ -795,6 +795,21 @@ export function buildBoxySilhouetteGeometry(
       const tallRow = triCount >= 1200 && topA - plinthTop >= 3.45;
       pushArticulatedWing(minX + insetX, maxX - insetX, plinthTop, topA, minZ + insetZ, cz - gapZ, Math.min(1, facadeR * 1.01), facadeG, facadeB * 0.98, ["+x", "-x"], true, tallRow);
       pushArticulatedWing(minX + insetX, maxX - insetX, plinthTop, topB, cz + gapZ, maxZ - insetZ, facadeR * 0.98, facadeG * 0.93, facadeB * 0.85, ["+x", "-x"], true, tallRow && topB - plinthTop >= 3.45);
+    } else if (w > 3.2 && d > 3.2 && triCount >= 400) {
+      // C5-AW-1: Mid-size single-lot buildings (houseL1..L3, mega*, workshops): dressed limestone plinth +
+      // articulated Mediterranean facade on all 4 street-visible walls (eliminates last blank overview boxes!)
+      const plinthTop = Math.min(yTop, yBase + 0.24);
+      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.85, facadeG * 0.83, facadeB * 0.78);
+      const wingH = Math.max(0.45, yTop - plinthTop);
+      const singleTwin = w >= 4.4 && d >= 4.4 && triCount >= 1200;
+      const singleTwoStories = wingH >= 3.45 && triCount >= (singleTwin ? 1750 : 1200);
+      pushArticulatedWing(
+        minX + insetX, maxX - insetX, plinthTop, yTop, minZ + insetZ, maxZ - insetZ,
+        facadeR, facadeG, facadeB,
+        ["+z", "-z", "+x", "-x"],
+        singleTwin,
+        singleTwoStories,
+      );
     } else if (bodyH > 3.2 && !roofBounds) {
       const splitY = yBase + bodyH * 0.68;
       pushSolidBox(minX + insetX, maxX - insetX, yBase, splitY, minZ + insetZ, maxZ - insetZ, facadeR, facadeG, facadeB);

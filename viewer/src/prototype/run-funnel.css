@@ -2365,6 +2365,237 @@
   }
 }
 
+/* ---------- C5-EX-2 / C5-AP-5: Live Simulations Discovery, Badges & "+ New Run" CTA ---------- */
+.rf-live-dot {
+  flex: none;
+  display: inline-block;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #ff7a52;
+  box-shadow: 0 0 0 2px rgba(255, 122, 82, 0.25), 0 0 8px #ff7a52;
+  animation: rf-live-pulse 1.8s ease-in-out infinite;
+}
+@keyframes rf-live-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.26); opacity: 0.72; }
+}
+.rf-era-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rf-topnav-live-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font: 850 9px/1.1 var(--rf-sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff6ee;
+  background: linear-gradient(135deg, rgba(212, 88, 46, 0.85), rgba(180, 62, 28, 0.92));
+  border: 1px solid rgba(255, 198, 165, 0.55);
+}
+.rf-run-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 5.5px;
+  border-radius: 999px;
+  font: 800 9.5px/1 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  color: #ffd8c2;
+  background: rgba(212, 88, 46, 0.34);
+  border: 1px solid rgba(243, 156, 107, 0.55);
+}
+.rf-new-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--rf-gold) 65%, transparent);
+  background: linear-gradient(135deg, rgba(223, 173, 86, 0.94), rgba(196, 93, 54, 0.9));
+  color: #1c1206;
+  font: 780 12.5px/1 var(--rf-sans);
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.48), 0 6px 16px -8px rgba(223, 173, 86, 0.65);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms var(--rf-ease), filter 140ms ease;
+}
+.rf-new-run-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.rf-new-run-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.rf-live-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 20px 7px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rf-terra-hi) 38%, var(--rf-border));
+  background:
+    linear-gradient(95deg, color-mix(in srgb, var(--rf-terra) 16%, transparent), color-mix(in srgb, var(--rf-gold) 7%, transparent) 60%, transparent),
+    var(--rf-surface);
+}
+.rf-live-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rf-live-strip-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 850 9.5px/1.1 var(--rf-sans);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--rf-terra-ink);
+}
+.rf-live-all-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--rf-gold);
+  font: 700 10.5px/1 var(--rf-sans);
+  cursor: pointer;
+}
+.rf-live-all-link:hover {
+  text-decoration: underline;
+}
+.rf-live-strip-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.rf-live-item {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rf-terra-hi) 42%, var(--rf-border));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lab-color, var(--rf-terra)) 12%, var(--rf-card-2)), var(--rf-card) 75%);
+  box-shadow: var(--rf-rim);
+  color: var(--rf-ink);
+  cursor: pointer;
+  transition: transform 140ms var(--rf-ease), border-color 140ms var(--rf-ease);
+}
+.rf-live-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--rf-terra-hi);
+}
+.rf-live-item.is-active {
+  border-color: var(--rf-gold);
+}
+.rf-live-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rf-live-item-main b {
+  font: 740 12px/1.15 var(--rf-sans);
+  color: var(--rf-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-live-item-main small {
+  font: 600 10.5px/1.15 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-ink-2);
+  white-space: nowrap;
+}
+.rf-live-item-cta {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 760 10.5px/1 var(--rf-sans);
+  color: #fff8f2;
+  background: linear-gradient(135deg, #d86238, #b44620);
+  border: 1px solid rgba(255, 208, 178, 0.35);
+  white-space: nowrap;
+}
+
+.rf-lab-pill.is-live-pill {
+  border-color: color-mix(in srgb, var(--rf-terra-hi) 52%, transparent);
+  color: var(--rf-terra-ink);
+  background: color-mix(in srgb, var(--rf-terra) 14%, var(--rf-surface));
+}
+.rf-badge.is-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff6ee;
+  background: linear-gradient(135deg, rgba(212, 88, 46, 0.9), rgba(176, 56, 24, 0.92));
+  border: 1px solid rgba(255, 200, 168, 0.5);
+}
+.rf-card.is-live {
+  border-color: color-mix(in srgb, var(--rf-terra-hi) 46%, var(--rf-border));
+}
+.rf-card-live-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--rf-terra) 11%, var(--rf-surface));
+  border: 1px solid color-mix(in srgb, var(--rf-terra-hi) 28%, var(--rf-border));
+}
+.rf-card-live-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font: 600 10.5px/1.15 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-ink-2);
+}
+.rf-card-live-meta b {
+  font-weight: 800;
+  color: var(--rf-terra-ink);
+}
+.rf-card-live-track {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--rf-surface-3);
+  overflow: hidden;
+}
+.rf-card-live-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--rf-terra-hi), var(--rf-gold));
+}
+
+[data-theme="light"] .rf-run-live-pill,
+.rf-topnav[data-theme="light"] .rf-run-live-pill {
+  color: #8f3214;
+  background: rgba(180, 70, 32, 0.14);
+  border-color: rgba(180, 70, 32, 0.42);
+}
+[data-theme="light"] .rf-new-run-btn,
+.rf-funnel[data-theme="light"] .rf-new-run-btn {
+  color: #1c1206;
+}
+
 /* OpenEridu Submit Your City (PR) quick-guide bar */
 .rf-submit-bar {
   flex: none;

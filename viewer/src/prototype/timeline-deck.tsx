@@ -225,6 +225,18 @@ export interface BottomTimelineDeckProps {
   onSelectRivalAtDay?: (sourceId: string, day: number, inAct2: boolean) => void;
   rivalLoading?: boolean;
 
+  /* C5-EX-1 / C5-EX-4: Live Streaming Timeline Horizon & Pace-Setter Benchmark Overlay */
+  /** True when the active run is currently streaming live on disk (`live: true` / `status === "in progress"`). */
+  isLiveRun?: boolean;
+  /** Number of Act I days committed so far on a live streaming run (e.g. 53). */
+  committedDays?: number;
+  /** Target full Act I horizon on a live streaming run (e.g. 100). */
+  targetDays?: number;
+  /** True when auto-following the live frontier (`D{committedDays}`). */
+  followingLive?: boolean;
+  /** Toggle Follow Live mode (clicking snaps to the live frontier or pauses auto-follow). */
+  onToggleFollowLive?: () => void;
+
   /* Act II continuation */
   continuation: DeckContinuation;
   /** Catalog-advertised last machine day (`activeRunEnriched?.afterlifeLastDay`). */
@@ -693,6 +705,8 @@ interface DeckLaneProps {
   laneRef?: { current: HTMLDivElement | null };
   renderTip: (day: number) => ComponentChildren;
   onScrub: (day: number, phase: ScrubPhase) => void;
+  /** Optional live-streaming committed frontier day (`committedDays < endDay`); days after this render as hatched pending horizon. */
+  liveFrontierDay?: number | null;
   /** Custom key handling (return true when handled). */
   onKey?: (key: string, cur: number) => boolean;
 }
@@ -700,7 +714,7 @@ interface DeckLaneProps {
 function DeckLane(props: DeckLaneProps) {
   const {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
-    ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub, onKey,
+    ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub, liveFrontierDay = null, onKey,
   } = props;
   const elRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -730,7 +744,17 @@ function DeckLane(props: DeckLaneProps) {
     return () => window.removeEventListener("blur", clear);
   }, []);
 
+  const maxScrubDay = liveFrontierDay != null && liveFrontierDay >= startDay ? Math.min(endDay, liveFrontierDay) : endDay;
+  const hasPendingFrontier = liveFrontierDay != null && liveFrontierDay >= startDay && liveFrontierDay < endDay;
+  const frontierPct = hasPendingFrontier ? ((liveFrontierDay - startDay + 1) / n) * 100 : null;
+
   const dayAt = useCallback((clientX: number): number => {
+    const rect = (draggingRef.current && rectRef.current) || elRef.current?.getBoundingClientRect();
+    if (!rect) return value ?? startDay;
+    return clamp(dayFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay), startDay, maxScrubDay);
+  }, [value, startDay, endDay, maxScrubDay]);
+
+  const hoverDayAt = useCallback((clientX: number): number => {
     const rect = (draggingRef.current && rectRef.current) || elRef.current?.getBoundingClientRect();
     if (!rect) return value ?? startDay;
     return dayFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay);
@@ -768,7 +792,7 @@ function DeckLane(props: DeckLaneProps) {
   }, [curve, startDay, endDay]);
 
   const grid = useMemo(() => {
-    const major = n > 200 ? 50 : n > 60 ? 10 : n > 25 ? 5 : 1;
+    const major = n > 200 ? 50 : n > 60 ? 10 : n > 14 ? 5 : n > 7 ? 2 : 1;
     const minor: number[] = [];
     const majors: number[] = [];
     for (let d = startDay; d <= endDay; d++) {
@@ -823,12 +847,15 @@ function DeckLane(props: DeckLaneProps) {
           if (disabled) return;
           if (draggingRef.current && (e.buttons & 1) === 0) { endDrag(e.currentTarget, e.pointerId); return; }
           if (!draggingRef.current && (e.target as Element | null)?.closest?.(".etd-diamond")) return;
-          const d = dayAt(e.clientX);
-          if (!hover || hover.day !== d || hover.milestone) setHover({ day: d });
-          if (draggingRef.current && d !== lastDayRef.current) {
-            lastDayRef.current = d;
-            setDragDay(d);
-            onScrubRef.current(d, "move");
+          const hd = draggingRef.current ? dayAt(e.clientX) : hoverDayAt(e.clientX);
+          if (!hover || hover.day !== hd || hover.milestone) setHover({ day: hd });
+          if (draggingRef.current) {
+            const d = dayAt(e.clientX);
+            if (d !== lastDayRef.current) {
+              lastDayRef.current = d;
+              setDragDay(d);
+              onScrubRef.current(d, "move");
+            }
           }
         }}
         onPointerUp={(e) => endDrag(e.currentTarget, e.pointerId)}
@@ -847,11 +874,11 @@ function DeckLane(props: DeckLaneProps) {
           else if (e.key === "PageDown") next = cur - big;
           else if (e.key === "PageUp") next = cur + big;
           else if (e.key === "Home") next = startDay;
-          else if (e.key === "End") next = endDay;
+          else if (e.key === "End") next = maxScrubDay;
           if (next == null) return;
           e.preventDefault();
           e.stopPropagation();
-          onScrubRef.current(clamp(next, startDay, endDay), "key");
+          onScrubRef.current(clamp(next, startDay, maxScrubDay), "key");
         }}
       >
         <svg class="etd-lane-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
@@ -886,6 +913,18 @@ function DeckLane(props: DeckLaneProps) {
         </svg>
 
         {message && <div class="etd-lane-msg">{message}</div>}
+
+        {hasPendingFrontier && frontierPct != null && !message && (
+          <>
+            <div class="etd-pending-horizon" style={`left:${frontierPct.toFixed(3)}%`} aria-hidden="true" />
+            <div class="etd-frontier-pin" style={`left:${frontierPct.toFixed(3)}%`} aria-hidden="true">
+              <span class="etd-frontier-dot" />
+              {shownDay != null && liveFrontierDay != null && shownDay < liveFrontierDay - 1 && (
+                <em class="etd-frontier-tag">LIVE D{liveFrontierDay}</em>
+              )}
+            </div>
+          </>
+        )}
 
         {!message && milestones.slice(0, 14).map((m) => {
           if (m.day < startDay || m.day > endDay) return null;
@@ -984,6 +1023,8 @@ interface ProductionStageProps {
   onSelectRivalId?: (sourceId: string | null) => void;
   onSelectRivalAtDay?: (sourceId: string, day: number, inAct2: boolean) => void;
   rivalLoading?: boolean;
+  isLiveRun?: boolean;
+  committedDays?: number;
 }
 
 function ProductionStage(props: ProductionStageProps) {
@@ -991,6 +1032,7 @@ function ProductionStage(props: ProductionStageProps) {
     id, act, startDay, endDay, currentDay, totalDays, timeline, continuation, frame, plotBox,
     tab, scale, activity, disabled, onTab, onScale, onActivity, onScrub, onRetry, onClose,
     rivalOptions = [], selectedRivalId = null, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
+    isLiveRun = false, committedDays,
   } = props;
   const plotRef = useRef<HTMLDivElement | null>(null);
   const rivalMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1016,8 +1058,8 @@ function ProductionStage(props: ProductionStageProps) {
   }, [rivalMenuOpen]);
 
   const topDistinctLabRivals = useMemo(
-    () => selectTopDistinctLabRivals(rivalOptions, 3),
-    [rivalOptions],
+    () => selectTopDistinctLabRivals(rivalOptions, 3, act === "act2"),
+    [rivalOptions, act],
   );
   const isMultiLabMode = selectedRivalId === RIVAL_ALL_LABS_ID && topDistinctLabRivals.length >= 2;
   const activeRivals = useMemo<RivalComparisonRun[]>(() => {
@@ -1048,10 +1090,12 @@ function ProductionStage(props: ProductionStageProps) {
     return m;
   }, [act2Series]);
 
+  const liveCommitted = act === "act1" && isLiveRun ? Math.max(1, Math.min(endDay, Math.round(committedDays ?? totalDays))) : endDay;
+  const hasLiveHorizon = act === "act1" && isLiveRun && liveCommitted < endDay;
   const bars = useMemo<ProductionBar[]>(() => {
-    if (act === "act1") return buildAct1Bars(timeline, totalDays);
+    if (act === "act1") return buildAct1Bars(timeline, hasLiveHorizon ? liveCommitted : totalDays);
     return act2Series ? buildAct2Bars(act2Series.points, startDay, 100) : [];
-  }, [act, timeline, totalDays, act2Series, startDay]);
+  }, [act, timeline, totalDays, act2Series, startDay, hasLiveHorizon, liveCommitted]);
 
   const availableActivity = useMemo(() => {
     const keys = Object.keys(ACTIVITY_LABEL) as ActivityMetric[];
@@ -1151,16 +1195,18 @@ function ProductionStage(props: ProductionStageProps) {
     return null;
   }, [bars]);
 
-  const exactDayAtX = (clientX: number): number => {
+  const exactDayAtX = (clientX: number, clampToLive = false): number => {
     const r = plotRef.current?.getBoundingClientRect();
     if (!r) return currentDay ?? startDay;
     const plotRatio = clamp((clientX - r.left) / Math.max(1, r.width), 0, 0.999999);
     const rawDay = dayFromSlotRatio(plotRatio, startDay, endDay);
-    const b = barAt(rawDay);
-    if (!b || !b.bucketed) return b ? b.day : rawDay;
+    const limitDay = clampToLive && hasLiveHorizon ? liveCommitted : endDay;
+    const clampedRaw = clamp(rawDay, startDay, limitDay);
+    const b = barAt(clampedRaw);
+    if (!b || !b.bucketed) return b ? b.day : clampedRaw;
     const barLeftRatio = (b.startDay - startDay) / n;
     const barWidthRatio = Math.max(1e-6, (b.endDay - b.startDay + 1) / n);
-    return exactDayInBucket((plotRatio - barLeftRatio) / barWidthRatio, b);
+    return clamp(exactDayInBucket((plotRatio - barLeftRatio) / barWidthRatio, b), startDay, limitDay);
   };
 
   const focusBar = (hoverDay != null ? barAt(hoverDay) : null) ?? (currentDay != null ? barAt(currentDay) : null) ?? bars[bars.length - 1] ?? null;
@@ -1228,7 +1274,13 @@ function ProductionStage(props: ProductionStageProps) {
     >
       <header class="etd-stage-head">
         <div class="etd-stage-title">
-          <span class="etd-stage-eyebrow">{act === "act1" ? `Act I · Agents Playing · D1→D${totalDays}` : `Act II · Autonomous Machine · D${totalDays}→D${endDay} · 0 LLM`}</span>
+          <span class="etd-stage-eyebrow">
+            {act === "act1"
+              ? hasLiveHorizon
+                ? `LIVE STREAM · D1→D${liveCommitted} of D${endDay}${activeRivals.length > 0 ? " · Pace Target Active" : ""}`
+                : `Act I · Agents Playing · D1→D${totalDays}`
+              : `Act II · Autonomous Machine · D${totalDays}→D${endDay} · 0 LLM`}
+          </span>
           <b>Economic Production</b>
         </div>
         <div class="etd-stage-tabs" role="tablist" aria-label="Production metric">
@@ -1442,6 +1494,7 @@ function ProductionStage(props: ProductionStageProps) {
                   if (isMultiLabMode) {
                     return (
                       <div class="etd-rb-multilab" role="group" aria-label="Multi-lab rival comparison">
+                        {hasLiveHorizon && <span class="etd-rb-pace-tag" title="Finished frontier runs plotted across full horizon as live pace targets">Pace · D{fDay}</span>}
                         {rivalSeriesList.map((s) => (
                           <button
                             key={s.rival.sourceId}
@@ -1498,13 +1551,13 @@ function ProductionStage(props: ProductionStageProps) {
                 if (disabled || e.button !== 0) return;
                 draggingRef.current = true;
                 e.currentTarget.setPointerCapture(e.pointerId);
-                const d = exactDayAtX(e.clientX);
+                const d = exactDayAtX(e.clientX, true);
                 lastDayRef.current = d;
                 setHoverDay(d);
                 onScrub(d, "down");
               }}
               onPointerMove={(e) => {
-                const d = exactDayAtX(e.clientX);
+                const d = exactDayAtX(e.clientX, draggingRef.current);
                 setHoverDay(d);
                 if (!draggingRef.current) return;
                 if ((e.buttons & 1) === 0) { draggingRef.current = false; return; }
@@ -1524,11 +1577,12 @@ function ProductionStage(props: ProductionStageProps) {
               onKeyDown={(e) => {
                 if (disabled || !bars.length) return;
                 const cur = currentDay ?? startDay;
+                const limitDay = hasLiveHorizon ? liveCommitted : endDay;
                 let targetDay: number | null = null;
                 if (e.key === "ArrowLeft") targetDay = Math.max(startDay, cur - 1);
-                else if (e.key === "ArrowRight") targetDay = Math.min(endDay, cur + 1);
+                else if (e.key === "ArrowRight") targetDay = Math.min(limitDay, cur + 1);
                 else if (e.key === "Home") targetDay = startDay;
-                else if (e.key === "End") targetDay = endDay;
+                else if (e.key === "End") targetDay = limitDay;
                 if (targetDay == null) return;
                 e.preventDefault();
                 e.stopPropagation();
@@ -1538,6 +1592,14 @@ function ProductionStage(props: ProductionStageProps) {
               {yScale.ticks.map((t) => (
                 <i class={`etd-hgrid${Math.abs(t.t - yScale.zero) < 1e-6 ? " zero" : ""}`} style={`bottom:${(t.t * 100).toFixed(2)}%`} aria-hidden="true" />
               ))}
+              {hasLiveHorizon && (() => {
+                const fPct = ((liveCommitted - startDay + 1) / n) * 100;
+                return (
+                  <div class="etd-plot-pending" style={`left:${fPct.toFixed(3)}%`} aria-hidden="true">
+                    <span class="etd-plot-frontier-tag">LIVE D{liveCommitted} → D{endDay}</span>
+                  </div>
+                );
+              })()}
               <div class="etd-yaxis-inline" aria-hidden="true">
                 {yScale.ticks.map((t) => (
                   <span style={`bottom:${(t.t * 100).toFixed(2)}%`}>{t.label}</span>
@@ -1843,6 +1905,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
     onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false,
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
+    isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive,
     hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
   } = props;
 
@@ -1902,10 +1965,13 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify({ open: barsOpen, tab, scale, activity } satisfies DeckPrefs)); } catch { /* ignore */ }
   }, [barsOpen, tab, scale, activity]);
 
-  /* Act geometry */
+  /* Act geometry (C5-EX-1 / C5-EX-4: live runs honor true targetDays without hardcoding 100 while clamping scrubs to committedDays) */
   const safeTotal = Math.max(1, Math.round(totalDays));
-  const clampedDay = clamp(Math.round(currentDay), 1, safeTotal);
+  const safeCommitted = isLiveRun ? Math.max(1, Math.round(committedDays ?? safeTotal)) : safeTotal;
+  const liveHorizon = isLiveRun ? Math.max(safeCommitted, Math.round(targetDays ?? safeTotal)) : safeTotal;
+  const clampedDay = clamp(Math.round(currentDay), 1, safeCommitted);
   const inAct2 = afterlifeDay != null && afterlifeDay > safeTotal;
+  const hasLiveHorizon = Boolean(isLiveRun && !inAct2 && liveHorizon > safeCommitted);
   const hasAct2 = continuation.kind !== "none";
   const seriesLast = continuation.kind === "ok" ? continuation.series.lastDay : null;
   const maxAfterDay = Math.max(safeTotal + 1, seriesLast ?? afterlifeLastDay ?? protocolTargetDay);
@@ -2059,10 +2125,15 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   const todayDelta = act1Delta(clampedDay);
   const act2TargetDay = maxAfterDay > safeTotal ? maxAfterDay : protocolTargetDay;
   const displayDay = loadFailed ? null : inAct2 ? afterlifeDay : clampedDay;
-  const denominator = inAct2 ? act2TargetDay : safeTotal;
+  const denominator = inAct2 ? act2TargetDay : (isLiveRun ? liveHorizon : safeTotal);
   const md = machineDisplay;
   const compactGainText = formatCompactDailyGain(md?.dailyGainText);
-  const inlineEraTitle = inAct2 && (plotBox == null || plotBox.width < 1380) ? "Policies & Signals" : era.title;
+  const inlineEraTitle =
+    inAct2 && (plotBox == null || plotBox.width < 1380)
+      ? "Policies & Signals"
+      : isLiveRun && !inAct2
+        ? "Live"
+        : era.title;
 
   const act2LaneMessage: ComponentChildren | null = (() => {
     if (continuation.kind === "missing") return <><b>Continuation missing (404)</b><span>No recorded Act II for this run — nothing is extrapolated.</span></>;
@@ -2106,7 +2177,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   return (
     <footer
       ref={(el) => { footerRef.current = el; if (dockRef) dockRef.current = el; }}
-      class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${barsOpen ? " bars-open" : ""}${className ? ` ${className}` : ""}`}
+      class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${isLiveRun && !inAct2 ? " is-live-dock" : ""}${barsOpen ? " bars-open" : ""}${className ? ` ${className}` : ""}`}
       aria-label={`ERiDU Timeline Deck — ${era.title}`}
       data-era={inAct2 ? "machine" : "swarm"}
       data-theme={theme}
@@ -2117,7 +2188,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
           id={stageId}
           act={inAct2 ? "act2" : "act1"}
           startDay={inAct2 ? act2Start : 1}
-          endDay={inAct2 ? maxAfterDay : safeTotal}
+          endDay={inAct2 ? maxAfterDay : liveHorizon}
           currentDay={inAct2 ? afterlifeDay : clampedDay}
           totalDays={safeTotal}
           timeline={sortedTimeline}
@@ -2139,6 +2210,8 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
           onSelectRivalId={handleSelectRivalId}
           onSelectRivalAtDay={onSelectRivalAtDay}
           rivalLoading={rivalLoading}
+          isLiveRun={isLiveRun && !inAct2}
+          committedDays={safeCommitted}
         />
       )}
 
@@ -2169,7 +2242,27 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             <small>Day</small>
             <b>{displayDay ?? "—"}</b>
             {!loadFailed && <span>/{denominator}</span>}
-            {!playing && !loadFailed && <em class="etd-paused">Paused</em>}
+            {isLiveRun && !inAct2 && !loadFailed ? (
+              <button
+                type="button"
+                class={`etd-live-btn${followingLive ? " is-following" : ""}`}
+                onClick={() => {
+                  if (onToggleFollowLive) onToggleFollowLive();
+                  else onScrubDayRef.current(safeCommitted);
+                }}
+                aria-pressed={followingLive}
+                title={
+                  followingLive
+                    ? `Following live frontier (Day ${safeCommitted}/${liveHorizon}) — click to pause live follow`
+                    : `Live simulation at Day ${safeCommitted}/${liveHorizon} — click to snap to live frontier`
+                }
+              >
+                <span class="etd-live-dot" aria-hidden="true" />
+                <span>{followingLive ? `LIVE · D${safeCommitted}/${liveHorizon}` : `Follow Live D${safeCommitted}`}</span>
+              </button>
+            ) : (
+              !playing && !loadFailed && <em class="etd-paused">Paused</em>
+            )}
           </div>
 
           <div class="etd-steps" role="group" aria-label="Step single day">
@@ -2454,23 +2547,33 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             uid={uid}
             variant="act1"
             startDay={1}
-            endDay={safeTotal}
+            endDay={liveHorizon}
             value={loadFailed ? null : clampedDay}
             curve={sortedTimeline}
             milestones={milestones}
+            liveFrontierDay={hasLiveHorizon ? safeCommitted : null}
             disabled={transportDisabled}
             paused={!playing}
-            ariaLabel="Act I: Agents Playing — simulation day scrubber"
-            valueText={`Day ${clampedDay} of ${safeTotal}`}
+            ariaLabel={isLiveRun ? `Live Act I simulation — Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : "Act I: Agents Playing — simulation day scrubber"}
+            valueText={isLiveRun ? `Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `Day ${clampedDay} of ${safeTotal}`}
             resetKey={resetKey}
             laneRef={laneRef}
             onScrub={scrubAct1}
             renderTip={(day) => {
+              if (hasLiveHorizon && day > safeCommitted) {
+                return (
+                  <>
+                    <em>Pending · Live Run</em>
+                    <b>Day {day}</b>
+                    <span>Awaiting simulation commit (live at D{safeCommitted}/{liveHorizon})</span>
+                  </>
+                );
+              }
               const p = pointByDay.get(day);
               const dd = act1Delta(day);
               return (
                 <>
-                  <em>Preview</em>
+                  <em>{isLiveRun && day === safeCommitted ? "Live Frontier" : "Preview"}</em>
                   <b>Day {day}</b>
                   {p ? (
                     <span>

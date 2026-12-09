@@ -71,6 +71,59 @@ export class Run {
     return this;
   }
 
+  /** Incrementally reload live run metadata & daily summary while preserving immutable cached past-day snapshots. */
+  async refreshLive(): Promise<{
+    prevCommittedDays: number;
+    committedDays: number;
+    targetDays: number;
+    status: string;
+    score: number;
+  }> {
+    const prevCommittedDays = Math.max(0, this.manifest?.committed_days ?? this.summary?.length ?? 0);
+    const [nextManifest, nextSummaryDoc, nextCompute] = await Promise.all([
+      this.json<Manifest>("observer/run_manifest.json"),
+      this.json<{ days: DaySummary[] }>("observer/aggregates/daily_summary.json"),
+      this.json<ComputeSummary>("observer/aggregates/compute_summary.json").catch(() => this.compute),
+    ]);
+    this.manifest = nextManifest;
+    this.summary = Array.isArray(nextSummaryDoc?.days) ? nextSummaryDoc.days : this.summary;
+    if (nextCompute) this.compute = nextCompute;
+
+    const committedDays = Math.max(
+      0,
+      nextManifest.committed_days ?? (Array.isArray(this.summary) ? this.summary.length : prevCommittedDays),
+    );
+    const targetDays = Math.max(committedDays, nextManifest.days ?? committedDays);
+
+    // Clear any cached snapshot/event entries beyond the previous frontier so newly committed days fetch cleanly.
+    if (committedDays > prevCommittedDays) {
+      for (const day of Array.from(this.snapshots.keys())) {
+        if (day > prevCommittedDays) this.snapshots.delete(day);
+      }
+      for (const day of Array.from(this.resolvedSnapshots.keys())) {
+        if (day > prevCommittedDays) this.resolvedSnapshots.delete(day);
+      }
+      for (const day of Array.from(this.events.keys())) {
+        if (day > prevCommittedDays) this.events.delete(day);
+      }
+    }
+
+    const latestRow = this.summary.length > 0 ? this.summary[this.summary.length - 1] : undefined;
+    const score =
+      typeof nextManifest.score === "number" && Number.isFinite(nextManifest.score)
+        ? Math.round(nextManifest.score)
+        : typeof latestRow?.score === "number" && Number.isFinite(latestRow.score)
+          ? Math.round(latestRow.score)
+          : 0;
+    return {
+      prevCommittedDays,
+      committedDays,
+      targetDays,
+      status: nextManifest.status ?? (committedDays >= targetDays && targetDays > 0 ? "complete" : "in progress"),
+      score,
+    };
+  }
+
   /** Synchronously return a previously resolved snapshot if already cached. */
   peekSnapshot(day: number): Snapshot | undefined {
     return this.resolvedSnapshots.get(day);
@@ -160,17 +213,39 @@ export function registerRun(base: string, run: Run) {
 export function openCachedRun(base: string, makeFetch?: (base: string) => FetchText): Promise<Run> {
   let p = runCache.get(base);
   if (!p) {
+    const isLiveBase = /(?:^|\/)live\/?$/i.test(base);
     const fetcher: FetchText = makeFetch
       ? makeFetch(base)
       : async (path: string) => {
-          const res = await fetch(`/data/${base}/${path}`, { cache: "no-store" });
-          return res.ok ? await res.text() : null;
+          const delays = isLiveBase ? [80, 200] : [];
+          for (let attempt = 0; attempt <= delays.length; attempt++) {
+            const url = isLiveBase
+              ? `/data/${base}/${path}?_t=${Date.now()}`
+              : `/data/${base}/${path}`;
+            const res = await fetch(url, { cache: "no-store" });
+            if (res.ok) return await res.text();
+            if (attempt < delays.length && (res.status === 404 || res.status === 503)) {
+              await new Promise((r) => setTimeout(r, delays[attempt]));
+              continue;
+            }
+            return null;
+          }
+          return null;
         };
     p = new Run(fetcher).open();
     p.catch(() => runCache.delete(base));
     runCache.set(base, p);
   }
   return p;
+}
+
+/** Invalidate a single cached Run (or all cached runs when `base` is omitted). */
+export function invalidateRunCache(base?: string) {
+  if (!base) {
+    runCache.clear();
+    return;
+  }
+  runCache.delete(base);
 }
 
 /** Clear the shared run cache (useful for tests). */

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { allowedFile } from "../data-guard.js";
 import type { ObserverEvent } from "../src/events.gen";
 import { Run } from "../src/load";
-import { extractAgentWakeTrace } from "../src/prototype/wake-trace";
+import { extractAgentWakeTrace, findNextAnomalyDay } from "../src/prototype/wake-trace";
 import type { Snapshot } from "../src/types";
 
 interface FakeEmitter {
@@ -44,6 +44,14 @@ type BridgeMod = {
     maxLines?: number,
     maxBytes?: number,
   ) => string[] | null;
+  redactSensitiveHomePaths: (text: string) => string;
+  computeLivePaceAndEta: (opts: {
+    liveLogLines?: readonly string[] | null;
+    committedDays: number;
+    targetDays: number;
+    manifestMtimeMs?: number;
+    startTimeMs?: number;
+  }) => { paceSecPerDay: number | null; etaSeconds: number | null };
   createRunnerBridge: (opts?: {
     repoRoot?: string;
     runsRoot?: string;
@@ -221,6 +229,40 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
       JSON.stringify({ status: "in progress", committed_days: 40, days: 100, n: 5, seed: "1", score: 4000 }),
     );
     fsMod.writeFileSync(pathMod.join(runsDir, "still-running-export", "run.sqlite"), "sqlite");
+
+    // C7-LR-1 stale 2-line log with OS username PII + rich live/observer pulse fixtures
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "astra-pulse-test.log"),
+      "codex timeout set to 600 s for this process\npre-flight: isolated home C:\\Users\\astro\\.armor-exchange\\codex-home (no AGENTS.md)\n",
+    );
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "astra-pulse-test.live.log"),
+      "22:16:46 exported\n23:10:00 exported\n00:26:44 exported\n",
+    );
+    fsMod.mkdirSync(pathMod.join(runsDir, "astra-pulse-test", "live", "observer", "aggregates"), { recursive: true });
+    fsMod.mkdirSync(pathMod.join(runsDir, "astra-pulse-test", "live", "observer", "events"), { recursive: true });
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "astra-pulse-test", "live", "observer", "run_manifest.json"),
+      JSON.stringify({ status: "in progress", committed_days: 12, days: 100, n: 20, score: 42000 }),
+    );
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "astra-pulse-test", "live", "observer", "aggregates", "daily_summary.json"),
+      JSON.stringify({
+        days: [
+          { day: 11, score: 36000, workers: 410, orders_settled: 2, refusals: 1, automation: { policies: 18 } },
+          { day: 12, score: 42000, workers: 480, orders_settled: 4, refusals: 2, automation: { policies: 24 } },
+        ],
+      }),
+    );
+    fsMod.writeFileSync(
+      pathMod.join(runsDir, "astra-pulse-test", "live", "observer", "events", "day-012.jsonl"),
+      [
+        JSON.stringify({ type: "building_placed", day: 12, seat: "Agent-1", data: { building: "b1", building_type: "kiln" } }),
+        JSON.stringify({ type: "castle_completed", day: 12, seat: null, data: { level: 2, book_value: 2000 } }),
+        JSON.stringify({ type: "board_posted", day: 12, seat: "Agent-1", data: { text: "Delivering timber from /home/secretuser/work" } }),
+        JSON.stringify({ type: "action_refused", day: 12, seat: "Agent-2", data: { action: "buy", reason: "no_coin" } }),
+      ].join("\n") + "\n",
+    );
   });
 
   afterAll(() => {
@@ -310,7 +352,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     expect(resCaps.json()).toMatchObject({
       localRunner: true,
       pythonAvailable: true,
-      activeLiveRuns: 2, // sandbox-existing + still-running-export in beforeAll fixture
+      activeLiveRuns: 3, // sandbox-existing + still-running-export + observer-pulse fixture in beforeAll
       maxSeats: 20,
       presets: ["castle", "machines", "full"],
     });
@@ -443,6 +485,53 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
 
     // Containment check prevents escaping runsRoot
     expect(bridgeMod.readBoundedTailLines(runsDir, pathMod.join(tmpDir, "tools", "sandbox_run.py"))).toBeNull();
+    bridge.cleanup();
+  });
+
+  it("C7-LR-1: redacts OS home-path PII, computes midnight-crossing pace/ETA, and synthesizes live/observer pulse", async () => {
+    const { redactSensitiveHomePaths, computeLivePaceAndEta } = bridgeMod;
+
+    expect(redactSensitiveHomePaths("home C:\\Users\\astro\\.armor-exchange\\codex-home")).toBe(
+      "home ~\\.armor-exchange\\codex-home",
+    );
+    expect(redactSensitiveHomePaths("path D:/Users/jane.doe/Eridu/runs")).toBe("path ~/Eridu/runs");
+    expect(redactSensitiveHomePaths("mac /Users/alice/dev/eridu linux /home/bob/.config")).toBe(
+      "mac ~/dev/eridu linux ~/.config",
+    );
+    expect(redactSensitiveHomePaths("GET /api/live-tail?run=astra-castle-n20-02")).toBe(
+      "GET /api/live-tail?run=astra-castle-n20-02",
+    );
+
+    const pace = computeLivePaceAndEta({
+      liveLogLines: ["22:16:46 exported", "23:45:00 exported", "00:26:44 exported"],
+      committedDays: 89,
+      targetDays: 100,
+    });
+    expect(pace.paceSecPerDay).toBeCloseTo(87.6, 0);
+    expect(pace.etaSeconds).toBeGreaterThan(900);
+    expect(pace.etaSeconds).toBeLessThan(1050);
+
+    const bridge = bridgeMod.createRunnerBridge({
+      repoRoot: tmpDir,
+      runsRoot: runsDir,
+      pythonExe: "python-mock",
+    });
+    const res = makeRes();
+    bridge.handleLiveTail(makeReq({ url: "/?run=astra-pulse-test" }), res.res);
+    await res.done;
+    expect(res.status).toBe(200);
+    const body = res.json();
+    expect(body.source).toBe("astra-pulse-test.log + live/observer");
+    expect(body.paceSecPerDay).toBeGreaterThan(0);
+    expect(body.etaSeconds).toBeGreaterThan(0);
+    const joined = body.lines.join("\n");
+    expect(joined).not.toContain("astro");
+    expect(joined).not.toContain("secretuser");
+    expect(joined).toContain("~\\.armor-exchange\\codex-home");
+    expect(joined).toContain("[live] last export 00:26:44");
+    expect(joined).toContain("[observer] D12 score 42k (+6.0k)");
+    expect(joined).toContain("[event] D12 Citadel completed L2");
+    expect(joined).toContain("[board] Agent-1: Delivering timber from ~/work");
     bridge.cleanup();
   });
 
@@ -678,6 +767,96 @@ describe("C6-LR-1: extractAgentWakeTrace per-agent forensics", () => {
     expect(trace.totalEvalNodes).toBe(9);
     expect(trace.compute).toMatchObject({ opening: 45, closing: 45, bonus: 6 });
     expect(trace.steps).toHaveLength(0);
+  });
+
+  it("C7-LR-2: resolves E-10 policy source, deduplicated signal reads, failed_step, and cross-day anomaly jumps", () => {
+    const snap = {
+      day: 87,
+      seats: {
+        "Agent-1": {
+          auto: {
+            awake: true,
+            effort: "medium",
+            balance: 80,
+            bonus: 2,
+            sleep: null,
+            machine: {
+              nodes_used: 780,
+              signals: {
+                "Agent-1/s6": { id: "Agent-1/s6", name: "timber_stock", kind: "expr", value: 3570 },
+                s5: { id: "s5", name: "free_workers", kind: "expr", value: 37 },
+              },
+              policies: {
+                p52: {
+                  id: "Agent-1/p52",
+                  name: "expand_brickworks",
+                  version: 2,
+                  when: { op: ">=", args: ["timber_stock", 1000] },
+                  do: [{ op: "build", type: "kiln" }, { op: "upgrade", type: "kiln" }],
+                  else: [],
+                  import: "Agent-3/p12",
+                },
+              },
+              policy_order: ["p52"],
+            },
+          },
+        },
+      },
+    } as unknown as Snapshot;
+
+    const events: ObserverEvent[] = [
+      {
+        type: "policy_fired",
+        day: 87,
+        phase: "policies",
+        seat: "Agent-1",
+        provenance: "engine",
+        data: {
+          policy: "Agent-1/p52",
+          name: "expand_brickworks",
+          version: 2,
+          trigger: "expr",
+          do: "let",
+          branch: "do",
+          outcome: "partial",
+          reason: "insufficient_coin",
+          failed_step: 1,
+          allowance_left: 2,
+          outflow_value: 0,
+          steps_ok: 1,
+          steps_total: 2,
+          eval_nodes: 780,
+          reads: [
+            { kind: "signal", mode: "sig", ref: "Agent-1/s6", value: 3570 },
+            { kind: "signal", mode: "sig", ref: "Agent-1/s5", value: 37 },
+            { kind: "signal", mode: "sig", ref: "Agent-1/s5", value: 37 },
+          ],
+          loops: [{ passes: 39 }, { passes: 6 }],
+        },
+      },
+    ];
+
+    const trace = extractAgentWakeTrace(events, snap, "Agent-1", 87);
+    expect(trace.steps).toHaveLength(1);
+    const step = trace.steps[0]!;
+    expect(step.failedStep).toBe(1);
+    expect(step.reads).toHaveLength(2);
+    expect(step.reads![0]).toMatchObject({ ref: "Agent-1/s6", name: "timber_stock", valueText: "3570" });
+    expect(step.reads![1]).toMatchObject({ ref: "Agent-1/s5", name: "free_workers", valueText: "37" });
+    expect(step.policySource).toMatchObject({
+      policyId: "Agent-1/p52",
+      name: "expand_brickworks",
+      version: 2,
+      branchLabel: "do",
+      importedFrom: "Agent-3/p12",
+    });
+    expect(step.policySource!.branchSteps).toHaveLength(2);
+    expect(step.policySource!.triggerText).toContain("timber_stock");
+
+    expect(findNextAnomalyDay([4, 12, 27, 45], 12, "prev")).toBe(4);
+    expect(findNextAnomalyDay([4, 12, 27, 45], 12, "next")).toBe(27);
+    expect(findNextAnomalyDay([4, 12, 27, 45], 4, "prev")).toBeNull();
+    expect(findNextAnomalyDay([4, 12, 27, 45], 45, "next")).toBeNull();
   });
 });
 

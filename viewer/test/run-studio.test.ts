@@ -7,6 +7,7 @@ import {
   estimateExperimentCost,
   fetchLiveRunTail,
   fetchRunnerCapabilities,
+  formatPaceAndEta,
   incrementSeedValue,
   quoteShellArg,
   SANDBOX_RUN_ID_RE,
@@ -240,7 +241,7 @@ describe("run-studio runner API client helpers", () => {
     }
   });
 
-  it("fetches /api/live-tail cleanly on localhost 200 and returns null on static 404", async () => {
+  it("fetches /api/live-tail cleanly on localhost 200 with pace/ETA and returns null on static 404", async () => {
     const mock200 = (async () =>
       new Response(
         JSON.stringify({
@@ -248,6 +249,8 @@ describe("run-studio runner API client helpers", () => {
           source: "astra-castle-n20-02.log",
           lines: ["Day 74 score=751200"],
           heartbeat: { day: 74, seats: 20, freeRamGb: 18.4 },
+          paceSecPerDay: 92,
+          etaSeconds: 2392,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as unknown as typeof fetch;
@@ -255,6 +258,11 @@ describe("run-studio runner API client helpers", () => {
     expect(tail).not.toBeNull();
     expect(tail?.lines).toEqual(["Day 74 score=751200"]);
     expect(tail?.heartbeat?.day).toBe(74);
+    expect(tail?.paceSecPerDay).toBe(92);
+    expect(tail?.etaSeconds).toBe(2392);
+    expect(formatPaceAndEta(tail?.paceSecPerDay, tail?.etaSeconds)).toBe("1.5m/d · ETA 40m");
+    expect(formatPaceAndEta(14, 180)).toBe("14s/d · ETA 3m");
+    expect(formatPaceAndEta(null, null)).toBeNull();
 
     const mock404 = (async () => new Response("Not Found", { status: 404 })) as unknown as typeof fetch;
     expect(await fetchLiveRunTail("astra-castle-n20-02", mock404)).toBeNull();

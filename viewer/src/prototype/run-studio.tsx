@@ -62,6 +62,33 @@ export interface LiveRunTailResponse {
   lines: string[];
   source: string | null;
   heartbeat?: LiveRunTailHeartbeat | null;
+  paceSecPerDay?: number | null;
+  etaSeconds?: number | null;
+}
+
+/** Format live runner pace (`sec/day`) and ETA (`seconds`) into a crisp compact badge string (`C7-LR-1`). */
+export function formatPaceAndEta(
+  paceSecPerDay?: number | null,
+  etaSeconds?: number | null,
+): string | null {
+  const parts: string[] = [];
+  if (typeof paceSecPerDay === "number" && Number.isFinite(paceSecPerDay) && paceSecPerDay > 0) {
+    if (paceSecPerDay < 60) {
+      parts.push(`${Math.round(paceSecPerDay)}s/d`);
+    } else {
+      parts.push(`${(paceSecPerDay / 60).toFixed(1)}m/d`);
+    }
+  }
+  if (typeof etaSeconds === "number" && Number.isFinite(etaSeconds) && etaSeconds > 0) {
+    if (etaSeconds < 60) {
+      parts.push(`ETA ${Math.round(etaSeconds)}s`);
+    } else if (etaSeconds < 3600) {
+      parts.push(`ETA ${Math.round(etaSeconds / 60)}m`);
+    } else {
+      parts.push(`ETA ${(etaSeconds / 3600).toFixed(1)}h`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export interface ActiveCityForkTemplate {
@@ -802,6 +829,14 @@ export async function fetchLiveRunTail(
       lines: Array.isArray(data.lines) ? data.lines.filter((l): l is string => typeof l === "string") : [],
       source: typeof data.source === "string" ? data.source : null,
       heartbeat: data.heartbeat && typeof data.heartbeat === "object" ? data.heartbeat : null,
+      paceSecPerDay:
+        typeof data.paceSecPerDay === "number" && Number.isFinite(data.paceSecPerDay)
+          ? data.paceSecPerDay
+          : null,
+      etaSeconds:
+        typeof data.etaSeconds === "number" && Number.isFinite(data.etaSeconds)
+          ? data.etaSeconds
+          : null,
     };
   } catch {
     return null;
@@ -1138,12 +1173,12 @@ export function NewRunStudio({
         {/* Mode & Runner Configuration */}
         <section class="rs-section rs-section-compact" aria-label="Simulation parameters">
 
-          {/* Mode Tabs */}
+          {/* Mode Tabs (crisp single-line labels — C7-AP-2) */}
           <div class="rs-segmented" role="tablist" aria-label="Execution mode">
             {(
               [
-                { id: "sandbox_bot", label: "Bot Sandbox (0-Key)" },
-                { id: "llm_classic", label: "LLM Benchmark" },
+                { id: "sandbox_bot", label: "Bot Sandbox" },
+                { id: "llm_classic", label: "LLM Classic" },
                 { id: "llm_coop_prompt", label: "Co-op Prompt" },
               ] as const
             ).map((tab) => (
@@ -1536,6 +1571,8 @@ export interface LiveActivityDockProps {
   localRunnerAvailable?: boolean;
   /** Hide the collapsed floating pill while adjacent bottom-right panels (e.g. Economic Production) are open unless the user expanded the dock. */
   suppressCollapsedPill?: boolean;
+  /** Notifies parent when the floating activity drawer expands/collapses so 3D HUD safe-insets stay collision-free (`C7-SK-1`). */
+  onExpandedChange?: (expanded: boolean) => void;
   onWatchRun: (runNameOrId: string) => void;
   /** Open a completed job's finalized `/export` run and optionally jump directly into Act II (`C6-AP-3`). */
   onOpenFinalRun?: (runId: string, openAct2?: boolean) => void;
@@ -1571,6 +1608,7 @@ export function LiveActivityDock({
   theme,
   localRunnerAvailable = true,
   suppressCollapsedPill = false,
+  onExpandedChange,
   onWatchRun,
   onOpenFinalRun,
   onStopJob,
@@ -1594,6 +1632,12 @@ export function LiveActivityDock({
   const activeJobs = useMemo(() => jobs.filter((j) => isJobActive(j.status)), [jobs]);
   const totalLiveCount = activeJobs.length + externalLiveRuns.length;
   const totalEntries = jobs.length + externalLiveRuns.length;
+
+  // Report expanded drawer state upward for dynamic 3D HUD safe-insets (`C7-SK-1`)
+  useEffect(() => {
+    onExpandedChange?.(expanded && totalEntries > 0);
+  }, [expanded, totalEntries, onExpandedChange]);
+  useEffect(() => () => { onExpandedChange?.(false); }, [onExpandedChange]);
 
   // Pick a headline entry for the collapsed pill
   const headlineJob = activeJobs[0] ?? jobs[0] ?? null;
@@ -1879,25 +1923,30 @@ export function LiveActivityDock({
                       : `Day ${inspectedDiskRun.committedDays ?? inspectedDiskRun.days}/${inspectedDiskRun.days}`}
                 </span>
               </div>
-              {diskTail?.heartbeat && (
-                <div class="rs-heartbeat-bar">
-                  {typeof diskTail.heartbeat.day === "number" && (
-                    <span>Day {diskTail.heartbeat.day}</span>
-                  )}
-                  {typeof diskTail.heartbeat.seats === "number" && (
-                    <span>N={diskTail.heartbeat.seats}</span>
-                  )}
-                  {typeof diskTail.heartbeat.pid === "number" && (
-                    <span>PID {diskTail.heartbeat.pid}</span>
-                  )}
-                  {typeof diskTail.heartbeat.freeRamGb === "number" && (
-                    <span>RAM {diskTail.heartbeat.freeRamGb.toFixed(1)} GB free</span>
-                  )}
-                  {typeof diskTail.heartbeat.codexWeeklyPctLeft === "number" && (
-                    <span>Quota {Math.round(diskTail.heartbeat.codexWeeklyPctLeft)}%</span>
-                  )}
-                </div>
-              )}
+              {(() => {
+                const paceBadge = formatPaceAndEta(diskTail?.paceSecPerDay, diskTail?.etaSeconds);
+                if (!diskTail?.heartbeat && !paceBadge) return null;
+                return (
+                  <div class="rs-heartbeat-bar">
+                    {typeof diskTail?.heartbeat?.day === "number" && (
+                      <span>Day {diskTail.heartbeat.day}</span>
+                    )}
+                    {typeof diskTail?.heartbeat?.seats === "number" && (
+                      <span>N={diskTail.heartbeat.seats}</span>
+                    )}
+                    {paceBadge && <span class="is-pace">{paceBadge}</span>}
+                    {typeof diskTail?.heartbeat?.pid === "number" && (
+                      <span>PID {diskTail.heartbeat.pid}</span>
+                    )}
+                    {typeof diskTail?.heartbeat?.freeRamGb === "number" && (
+                      <span>RAM {diskTail.heartbeat.freeRamGb.toFixed(1)} GB free</span>
+                    )}
+                    {typeof diskTail?.heartbeat?.codexWeeklyPctLeft === "number" && (
+                      <span>Quota {Math.round(diskTail.heartbeat.codexWeeklyPctLeft)}%</span>
+                    )}
+                  </div>
+                );
+              })()}
               {diskTail && diskTail.lines.length > 0 ? (
                 <pre ref={logTailRef} class="rs-log-tail">
                   {diskTail.lines.join("\n")}

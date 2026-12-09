@@ -97,7 +97,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 15px 9px;
+  padding: 9px 14px 8px;
   border-bottom: 1px solid var(--rs-border-soft);
   background: linear-gradient(180deg, rgba(223, 173, 86, 0.09), transparent);
 }
@@ -182,20 +182,20 @@
 .rs-studio-body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 10px 15px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.rs-section {
+  padding: 8px 14px 10px;
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
 
-.rs-section-compact {
+.rs-section {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+}
+
+.rs-section-compact {
+  gap: 5px;
 }
 
 /* 1-Click Fork Active City Strip (C6-AP-1) */
@@ -204,8 +204,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
-  border-radius: 10px;
+  padding: 5px 9px;
+  border-radius: 9px;
   border: 1px solid var(--rs-border);
   background: linear-gradient(135deg, rgba(223, 173, 86, 0.11), rgba(52, 211, 153, 0.05));
 }
@@ -298,8 +298,8 @@
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
+  gap: 2px;
+  padding: 5px 8px;
   border-radius: 9px;
   border: 1px solid var(--rs-border-soft);
   background: var(--rs-card);
@@ -373,8 +373,9 @@
   color: var(--rs-ink-muted);
   font-size: 11px;
   font-weight: 600;
-  padding: 6px 6px;
+  padding: 5px 6px;
   border-radius: 7px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -394,7 +395,7 @@
 .rs-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .rs-field-head {
@@ -693,12 +694,12 @@
 
 /* Action Footer */
 .rs-studio-footer {
-  padding: 12px 18px 15px;
+  padding: 9px 14px 11px;
   border-top: 1px solid var(--rs-border-soft);
   background: var(--rs-glass-soft);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .rs-primary-btn {
@@ -707,11 +708,11 @@
   border: 1px solid rgba(240, 194, 110, 0.55);
   background: linear-gradient(135deg, #dfad56, #c68635);
   color: #17100a;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.01em;
-  padding: 10px 14px;
-  border-radius: 11px;
+  padding: 8.5px 12px;
+  border-radius: 10px;
   cursor: pointer;
   transition: filter 0.14s ease, transform 0.12s ease;
 }
@@ -1160,6 +1161,12 @@
   background: var(--rs-gold-soft);
   border: 1px solid var(--rs-border-soft);
   font-variant-numeric: tabular-nums;
+}
+
+.rs-heartbeat-bar span.is-pace {
+  background: var(--rs-emerald-soft);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--rs-emerald);
 }
 
 .rs-milestone-fallback {

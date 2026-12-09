@@ -2803,3 +2803,299 @@
     transform: none;
   }
 }
+
+/* ---------- Cycle 7 C7-NP-5: Truthful Regime Chip (LLM | 0 LLM | BOT | SIM) in TopNavigationBar ---------- */
+.rf-regime-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font: 820 9px/1.15 var(--rf-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.rf-regime-chip.is-llm {
+  color: #f6d58f;
+  background: rgba(223, 173, 86, 0.16);
+  border: 1px solid rgba(223, 173, 86, 0.42);
+}
+.rf-regime-chip.is-zero-llm {
+  color: #6ee7d4;
+  background: rgba(30, 156, 140, 0.22);
+  border: 1px solid rgba(64, 200, 180, 0.48);
+}
+.rf-regime-chip.is-bot {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.44);
+}
+[data-theme="light"] .rf-regime-chip.is-llm,
+.rf-topnav[data-theme="light"] .rf-regime-chip.is-llm {
+  color: #824f0c;
+  background: rgba(186, 130, 36, 0.15);
+  border-color: rgba(168, 114, 28, 0.42);
+}
+[data-theme="light"] .rf-regime-chip.is-zero-llm,
+.rf-topnav[data-theme="light"] .rf-regime-chip.is-zero-llm {
+  color: #0f766e;
+  background: rgba(20, 148, 132, 0.14);
+  border-color: rgba(15, 118, 110, 0.4);
+}
+[data-theme="light"] .rf-regime-chip.is-bot,
+.rf-topnav[data-theme="light"] .rf-regime-chip.is-bot {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(3, 105, 161, 0.38);
+}
+
+/* ---------- Cycle 7 C7-RF-1: 1-Click "Compare A vs B" Card Toggle & Sticky Head-to-Head Tray ---------- */
+.rf-card-foot-left,
+.rf-row-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rf-compare-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--rf-border);
+  background: var(--rf-surface-2);
+  color: var(--rf-ink-2);
+  font: 740 11px/1 var(--rf-sans);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.rf-compare-btn:hover {
+  border-color: var(--rf-gold);
+  color: var(--rf-ink);
+  background: color-mix(in srgb, var(--rf-gold) 14%, var(--rf-surface-2));
+}
+.rf-compare-btn.is-picked.slot-a {
+  border-color: rgba(223, 173, 86, 0.72);
+  background: rgba(223, 173, 86, 0.22);
+  color: #fce2a6;
+}
+.rf-compare-btn.is-picked.slot-b {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+}
+.rf-card.is-compare-picked.slot-a {
+  box-shadow: 0 0 0 1.5px rgba(223, 173, 86, 0.72), var(--rf-shadow-card);
+}
+.rf-card.is-compare-picked.slot-b {
+  box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.68), var(--rf-shadow-card);
+}
+
+.rf-compare-tray {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 9px 20px 9px 24px;
+  border-top: 1px solid color-mix(in srgb, var(--rf-gold) 44%, var(--rf-border));
+  background:
+    linear-gradient(95deg, rgba(223, 173, 86, 0.14), rgba(56, 189, 248, 0.08) 55%, rgba(196, 93, 54, 0.1)),
+    var(--rf-surface);
+  box-shadow: 0 -10px 24px -14px rgba(0, 0, 0, 0.65);
+  animation: rf-rise-in 180ms var(--rf-ease);
+}
+.rf-compare-slots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.rf-compare-eyebrow {
+  font: 820 9.5px/1 var(--rf-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rf-gold);
+}
+.rf-compare-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px 4px 5px;
+  border-radius: 10px;
+  background: var(--rf-card);
+  border: 1px solid color-mix(in srgb, var(--lab-color, var(--rf-gold)) 52%, var(--rf-border));
+  color: var(--rf-ink);
+  font: 600 11.5px/1 var(--rf-sans);
+  max-width: 260px;
+}
+.rf-compare-chip b {
+  font-weight: 740;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-compare-chip small {
+  font: 600 10.5px/1 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-ink-2);
+  white-space: nowrap;
+}
+.rf-compare-slot-tag {
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  font: 820 10px/1 var(--rf-sans);
+}
+.rf-compare-chip.slot-a .rf-compare-slot-tag {
+  background: rgba(223, 173, 86, 0.24);
+  color: #f8d88a;
+}
+.rf-compare-chip.slot-b .rf-compare-slot-tag {
+  background: rgba(56, 189, 248, 0.22);
+  color: #93c5fd;
+}
+.rf-compare-rm {
+  border: 0;
+  background: transparent;
+  color: var(--rf-ink-3);
+  font: 700 13px/1 var(--rf-sans);
+  padding: 0 2px;
+  cursor: pointer;
+}
+.rf-compare-rm:hover {
+  color: var(--rf-ink);
+}
+.rf-compare-vs {
+  font: 760 10.5px/1 var(--rf-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--rf-ink-3);
+}
+.rf-compare-swap {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--rf-border);
+  background: var(--rf-surface-2);
+  color: var(--rf-ink-2);
+  font: 700 12px/1 var(--rf-sans);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rf-compare-swap:hover {
+  border-color: var(--rf-gold);
+  color: var(--rf-gold);
+}
+.rf-compare-placeholder {
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--rf-border);
+  color: var(--rf-ink-3);
+  font: 600 11px/1 var(--rf-sans);
+}
+.rf-compare-gaps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rf-compare-gap-pill {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(223, 173, 86, 0.16);
+  border: 1px solid rgba(223, 173, 86, 0.42);
+  color: #f6d58f;
+  font: 760 10.5px/1 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rf-compare-gap-pill.is-d400 {
+  background: rgba(30, 156, 140, 0.18);
+  border-color: rgba(64, 200, 180, 0.46);
+  color: #6ee7d4;
+}
+.rf-compare-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.rf-compare-clear {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--rf-border);
+  background: transparent;
+  color: var(--rf-ink-2);
+  font: 650 11.5px/1 var(--rf-sans);
+  cursor: pointer;
+}
+.rf-compare-clear:hover {
+  border-color: var(--rf-ink-3);
+  color: var(--rf-ink);
+}
+.rf-compare-launch {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rf-gold) 68%, transparent);
+  background: linear-gradient(135deg, rgba(223, 173, 86, 0.96), rgba(196, 93, 54, 0.92));
+  color: #1c1206;
+  font: 780 12px/1 var(--rf-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.48), 0 6px 16px -8px rgba(223, 173, 86, 0.65);
+  transition: transform 140ms var(--rf-ease), filter 140ms ease, opacity 140ms ease;
+}
+.rf-compare-launch:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.rf-compare-launch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+[data-theme="light"] .rf-compare-btn.is-picked.slot-a,
+.rf-funnel[data-theme="light"] .rf-compare-btn.is-picked.slot-a {
+  color: #7c4d0e;
+  background: rgba(186, 130, 36, 0.16);
+}
+[data-theme="light"] .rf-compare-btn.is-picked.slot-b,
+.rf-funnel[data-theme="light"] .rf-compare-btn.is-picked.slot-b {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.15);
+}
+[data-theme="light"] .rf-compare-chip.slot-a .rf-compare-slot-tag,
+.rf-funnel[data-theme="light"] .rf-compare-chip.slot-a .rf-compare-slot-tag {
+  color: #7c4d0e;
+}
+[data-theme="light"] .rf-compare-chip.slot-b .rf-compare-slot-tag,
+.rf-funnel[data-theme="light"] .rf-compare-chip.slot-b .rf-compare-slot-tag {
+  color: #0369a1;
+}
+[data-theme="light"] .rf-compare-gap-pill,
+.rf-funnel[data-theme="light"] .rf-compare-gap-pill {
+  color: #7c4d0e;
+  background: rgba(186, 130, 36, 0.16);
+}
+[data-theme="light"] .rf-compare-gap-pill.is-d400,
+.rf-funnel[data-theme="light"] .rf-compare-gap-pill.is-d400 {
+  color: #0f766e;
+  background: rgba(20, 148, 132, 0.14);
+}

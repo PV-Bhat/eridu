@@ -568,8 +568,9 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
 
   const liveMeta = getLiveRunMeta(activeRun);
   const sandboxId = resolveSandboxIdentity(activeRun);
+  const isBotSandbox = Boolean(sandboxId);
   const isLiveStreaming = !isAct2 && (isLiveRunProp ?? liveMeta.isLive);
-  const isRefRun = isReferenceSwarmRun(activeRun);
+  const isRefRun = !isBotSandbox && isReferenceSwarmRun(activeRun);
   const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
   const isClassicMaxShowcase = Boolean(
     activeRun && (activeRun.id === CLASSIC_MAXED_CITY_ID || activeRun.id.startsWith("synthetic:max-")),
@@ -577,21 +578,34 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const showcaseEra = Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9));
   const commAuthor = activeRun?.submissionAuthor?.trim() || "";
   const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
+  const eraRegimePill: { code: "0 LLM" | "BOT" | "SIM" | "LLM"; cls: string; title: string } = isAct2
+    ? { code: "0 LLM", cls: "is-zero-llm", title: "Autonomous Machine era — 0 LLM calls; only compiled policies & signals execute" }
+    : isBotSandbox
+      ? { code: "BOT", cls: "is-bot", title: "Deterministic 0-API-key local bot sandbox (no LLM calls)" }
+      : isClassicMaxShowcase || isRefRun
+        ? { code: "SIM", cls: "is-bot", title: "Deterministic reference policy simulation (no LLM calls)" }
+        : { code: "LLM", cls: "is-llm", title: "LLM multi-agent swarm active" };
   const liveCommittedShow = Math.max(1, Math.round(liveCommittedDays ?? liveMeta.committed));
   const liveTargetShow = Math.max(liveCommittedShow, Math.round(liveTargetDays ?? Math.max(safeTotal, liveMeta.target)));
   const subtitle = isAct2
-    ? isRefRun
-      ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
-      : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
+    ? isBotSandbox
+      ? `Day ${shownDay} / ${protocolTargetDay} · Deterministic Bot Policy Engine · Autonomous Machine`
+      : isRefRun
+        ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
+        : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
     : isLiveStreaming
-      ? `LIVE · Day ${shownDay} (committed ${liveCommittedShow}/${liveTargetShow}) · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-      : isClassicMaxShowcase
-        ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
-        : isCommActive && commAuthor
-          ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-          : isRefRun
-            ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-            : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
+      ? isBotSandbox
+        ? `LIVE · Day ${shownDay} (${liveCommittedShow}/${liveTargetShow}) · Deterministic Bot Sandbox · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+        : `LIVE · Day ${shownDay} (committed ${liveCommittedShow}/${liveTargetShow}) · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+      : isBotSandbox
+        ? `Day ${shownDay} / ${safeTotal} · Deterministic Bot Sandbox · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+        : isClassicMaxShowcase
+          ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
+          : isCommActive && commAuthor
+            ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+            : isRefRun
+              ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
+              : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
 
   const citizensActive = hubSection === "citizens" || hubSection === "board";
   const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
@@ -715,6 +729,13 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
               <div class="rf-era-text" role="status" aria-live="polite">
                 <div class="rf-era-title-row">
                   <b class="rf-era-title">{title}</b>
+                  <span
+                    class={`rf-regime-chip ${eraRegimePill.cls}`}
+                    data-regime-pill={eraRegimePill.code}
+                    title={eraRegimePill.title}
+                  >
+                    {eraRegimePill.code}
+                  </span>
                   {isLiveStreaming && (
                     <span class="rf-topnav-live-badge" data-live-indicator="topnav">
                       <i class="rf-live-dot" aria-hidden="true" />
@@ -1331,6 +1352,8 @@ export interface RunSelectorFunnelProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
+  /** C7-RF-1: Launch a head-to-head comparison (loads `runA` in 3D + opens ProductionStage with `runB` pinned as rival). */
+  onCompareRuns?: (runA: RunOption, runB: RunOption) => void;
   /** C3-EX-3: Launch a curated Strategic Gap Story (switches run, day, era, lens & rival cleanly). */
   onLaunchStory?: (story: StrategicGapStory) => void;
   /** Optional dedicated callback to launch the handcrafted Classic ERiDU L1–L10 showcase metropolis (`synthetic:max-eridu`). */
@@ -1429,6 +1452,29 @@ function sortRows(rows: FunnelRow[], q: RunFunnelQuery): FunnelRow[] {
   });
 }
 
+function formatHeadToHeadGap(
+  valA: number | null,
+  valB: number | null,
+  labelA: string,
+  labelB: string,
+  suffix: string,
+): string | null {
+  if (valA == null || valB == null || !Number.isFinite(valA) || !Number.isFinite(valB) || valA <= 0 || valB <= 0) {
+    return null;
+  }
+  const aLeads = valA >= valB;
+  const ratio = aLeads ? valA / valB : valB / valA;
+  if (ratio < 1.03) return `Even ${suffix}`;
+  const leader = aLeads ? labelA : labelB;
+  const mult =
+    ratio >= 1000
+      ? `${(ratio / 1000).toFixed(1)}k×`
+      : ratio >= 10
+        ? `${Math.round(ratio)}×`
+        : `${ratio.toFixed(1)}×`;
+  return `${leader} ${mult} ${suffix}`;
+}
+
 export function RunSelectorFunnel({
   runs,
   activeSourceId,
@@ -1438,6 +1484,7 @@ export function RunSelectorFunnel({
   catalogError = null,
   onRetryCatalog,
   onSelectRun,
+  onCompareRuns,
   onLaunchStory,
   onSelectClassicMetropolis,
   onSelectMaxedStyleCity,
@@ -1452,6 +1499,7 @@ export function RunSelectorFunnel({
   const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
   const [view, setView] = useState<FunnelView>(initialView);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [submitGuideOpen, setSubmitGuideOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -1654,6 +1702,40 @@ export function RunSelectorFunnel({
     onSelectRun(run);
     onClose();
   };
+
+  const toggleCompare = useCallback((e: Event, runId: string) => {
+    e.stopPropagation();
+    setCompareIds((cur) => {
+      if (cur.includes(runId)) return cur.filter((id) => id !== runId);
+      if (cur.length < 2) return [...cur, runId];
+      return [cur[0]!, runId];
+    });
+  }, []);
+
+  const swapCompare = useCallback(() => {
+    setCompareIds((cur) => (cur.length === 2 ? [cur[1]!, cur[0]!] : cur));
+  }, []);
+
+  const clearCompare = useCallback(() => setCompareIds([]), []);
+
+  const { compareA, compareB } = useMemo(() => {
+    const byId = new Map(rows.map((r) => [r.run.id, r] as const));
+    return {
+      compareA: compareIds[0] ? byId.get(compareIds[0]) ?? null : null,
+      compareB: compareIds[1] ? byId.get(compareIds[1]) ?? null : null,
+    };
+  }, [rows, compareIds]);
+
+  const launchCompare = useCallback(() => {
+    if (!compareA || !compareB) return;
+    if (onCompareRuns) {
+      onCompareRuns(compareA.run, compareB.run);
+      onClose();
+      return;
+    }
+    onSelectRun(compareA.run);
+    onClose();
+  }, [compareA, compareB, onCompareRuns, onSelectRun, onClose]);
 
   const copyRunLink = async (e: Event, run: EnrichedRunOption) => {
     e.stopPropagation();
@@ -2175,17 +2257,23 @@ export function RunSelectorFunnel({
             </div>
           ) : view === "cards" ? (
             <div class="rf-grid">
-              {visible.map((row) => (
-                <RunListingCard
-                  key={row.run.id}
-                  row={row}
-                  isActive={row.run.id === activeSourceId}
-                  barPct={logBarPct(row.run.finalScore, gMin, gMax)}
-                  copied={copiedId === row.run.id}
-                  onSelect={select}
-                  onCopy={copyRunLink}
-                />
-              ))}
+              {visible.map((row) => {
+                const slotIdx = compareIds.indexOf(row.run.id);
+                const compareSlot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
+                return (
+                  <RunListingCard
+                    key={row.run.id}
+                    row={row}
+                    isActive={row.run.id === activeSourceId}
+                    compareSlot={compareSlot}
+                    barPct={logBarPct(row.run.finalScore, gMin, gMax)}
+                    copied={copiedId === row.run.id}
+                    onSelect={select}
+                    onToggleCompare={toggleCompare}
+                    onCopy={copyRunLink}
+                  />
+                );
+              })}
             </div>
           ) : (
             <table class="rf-table">
@@ -2255,17 +2343,35 @@ export function RunSelectorFunnel({
                         </div>
                       </td>
                       <td class="act">
-                        <button
-                          type="button"
-                          class={`rf-copy-btn${copiedId === r.id ? " is-copied" : ""}`}
-                          onClick={(e) => {
-                            void copyRunLink(e, r);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          title="Copy shareable run link"
-                        >
-                          {copiedId === r.id ? "Copied!" : "Copy"}
-                        </button>
+                        <div class="rf-row-acts">
+                          {(() => {
+                            const slotIdx = compareIds.indexOf(r.id);
+                            const slot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
+                            return (
+                              <button
+                                type="button"
+                                class={`rf-compare-btn${slot ? ` is-picked slot-${slot.toLowerCase()}` : ""}`}
+                                aria-pressed={slot !== null}
+                                onClick={(e) => toggleCompare(e, r.id)}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                title={slot ? `Remove from Compare slot ${slot}` : "Select for head-to-head Compare A vs B"}
+                              >
+                                {slot ? `✓ ${slot}` : "+ vs"}
+                              </button>
+                            );
+                          })()}
+                          <button
+                            type="button"
+                            class={`rf-copy-btn${copiedId === r.id ? " is-copied" : ""}`}
+                            onClick={(e) => {
+                              void copyRunLink(e, r);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            title="Copy shareable run link"
+                          >
+                            {copiedId === r.id ? "Copied!" : "Copy"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2274,6 +2380,96 @@ export function RunSelectorFunnel({
             </table>
           )}
         </div>
+
+        {/* ── C7-RF-1: Sticky Head-to-Head Compare A vs B Tray ── */}
+        {compareA && (() => {
+          const nameA = resolveSandboxIdentity(compareA.run)?.modelShort ?? compareA.run.modelShort;
+          const nameB = compareB ? (resolveSandboxIdentity(compareB.run)?.modelShort ?? compareB.run.modelShort) : "";
+          const d100Gap = compareB
+            ? formatHeadToHeadGap(compareA.run.finalScore, compareB.run.finalScore, nameA, nameB, "D100")
+            : null;
+          const d400Gap = compareB
+            ? formatHeadToHeadGap(compareA.machineScore, compareB.machineScore, nameA, nameB, "D400")
+            : null;
+          return (
+            <section class="rf-compare-tray" aria-label="Head-to-head run comparison">
+              <div class="rf-compare-slots">
+                <span class="rf-compare-eyebrow">Compare</span>
+                <span class="rf-compare-chip slot-a" style={`--lab-color:${compareA.run.labColor}`}>
+                  <i class="rf-compare-slot-tag" aria-hidden="true">A</i>
+                  <i class="rf-lab-dot" aria-hidden="true" />
+                  <b>{nameA}</b>
+                  <small>
+                    {compareA.run.agents != null ? `N=${compareA.run.agents} · ` : ""}
+                    {compareA.run.finalScore > 0 ? fmtStat(compareA.run.finalScore) : "—"}
+                  </small>
+                  <button
+                    type="button"
+                    class="rf-compare-rm"
+                    onClick={(e) => toggleCompare(e, compareA.run.id)}
+                    aria-label={`Remove ${nameA} from Compare`}
+                  >
+                    ×
+                  </button>
+                </span>
+                {compareB ? (
+                  <button
+                    type="button"
+                    class="rf-compare-swap"
+                    onClick={swapCompare}
+                    title="Swap primary 3D city (A) and rival overlay (B)"
+                    aria-label="Swap Compare A and B"
+                  >
+                    ⇄
+                  </button>
+                ) : (
+                  <span class="rf-compare-vs" aria-hidden="true">vs</span>
+                )}
+                {compareB ? (
+                  <span class="rf-compare-chip slot-b" style={`--lab-color:${compareB.run.labColor}`}>
+                    <i class="rf-compare-slot-tag" aria-hidden="true">B</i>
+                    <i class="rf-lab-dot" aria-hidden="true" />
+                    <b>{nameB}</b>
+                    <small>
+                      {compareB.run.agents != null ? `N=${compareB.run.agents} · ` : ""}
+                      {compareB.run.finalScore > 0 ? fmtStat(compareB.run.finalScore) : "—"}
+                    </small>
+                    <button
+                      type="button"
+                      class="rf-compare-rm"
+                      onClick={(e) => toggleCompare(e, compareB.run.id)}
+                      aria-label={`Remove ${nameB} from Compare`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : (
+                  <span class="rf-compare-placeholder">Pick a 2nd run (+ vs) to compare…</span>
+                )}
+                {(d100Gap || d400Gap) && (
+                  <span class="rf-compare-gaps">
+                    {d100Gap && <span class="rf-compare-gap-pill">{d100Gap}</span>}
+                    {d400Gap && <span class="rf-compare-gap-pill is-d400">{d400Gap}</span>}
+                  </span>
+                )}
+              </div>
+              <div class="rf-compare-actions">
+                <button type="button" class="rf-compare-clear" onClick={clearCompare}>
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  class="rf-compare-launch"
+                  disabled={!compareB}
+                  data-compare-launch="true"
+                  onClick={launchCompare}
+                >
+                  Launch A vs B in 3D + Production →
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
         {/* ── OpenEridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
         <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
@@ -2424,16 +2620,20 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
 function RunListingCard({
   row,
   isActive,
+  compareSlot,
   barPct,
   copied,
   onSelect,
+  onToggleCompare,
   onCopy,
 }: {
   row: FunnelRow;
   isActive: boolean;
+  compareSlot: "A" | "B" | null;
   barPct: number;
   copied: boolean;
   onSelect: (run: EnrichedRunOption) => void;
+  onToggleCompare: (e: Event, runId: string) => void;
   onCopy: (e: Event, run: EnrichedRunOption) => Promise<void>;
 }) {
   const r = row.run;
@@ -2479,7 +2679,7 @@ function RunListingCard({
       data-archive-run={r.name}
       data-community-city={isComm ? (r.communitySlug ?? r.name) : undefined}
       data-live-run={row.live.isLive ? "true" : undefined}
-      class={`rf-card${isActive ? " is-active" : ""}${row.live.isLive ? " is-live" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
+      class={`rf-card${isActive ? " is-active" : ""}${compareSlot ? ` is-compare-picked slot-${compareSlot.toLowerCase()}` : ""}${row.live.isLive ? " is-live" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
       style={`--lab-color:${r.labColor}`}
       aria-label={`${cardModelTitle} · ${r.name}`}
       aria-current={isActive ? "true" : undefined}
@@ -2612,17 +2812,30 @@ function RunListingCard({
       </div>
 
       <footer class="rf-card-foot">
-        <button
-          type="button"
-          class={`rf-copy-btn${copied ? " is-copied" : ""}`}
-          onClick={(e) => {
-            void onCopy(e, r);
-          }}
-          onKeyDown={(e) => e.stopPropagation()}
-          title="Copy shareable run link"
-        >
-          {copied ? "Copied!" : "Copy Link"}
-        </button>
+        <div class="rf-card-foot-left">
+          <button
+            type="button"
+            class={`rf-compare-btn${compareSlot ? ` is-picked slot-${compareSlot.toLowerCase()}` : ""}`}
+            aria-pressed={compareSlot !== null}
+            onClick={(e) => onToggleCompare(e, r.id)}
+            onKeyDown={(e) => e.stopPropagation()}
+            data-compare-toggle={r.name}
+            title={compareSlot ? `Remove from Compare slot ${compareSlot}` : "Select for head-to-head Compare A vs B"}
+          >
+            {compareSlot ? `✓ ${compareSlot}` : "+ vs"}
+          </button>
+          <button
+            type="button"
+            class={`rf-copy-btn${copied ? " is-copied" : ""}`}
+            onClick={(e) => {
+              void onCopy(e, r);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            title="Copy shareable run link"
+          >
+            {copied ? "Copied!" : "Copy Link"}
+          </button>
+        </div>
         <button
           type="button"
           class="rf-cta"

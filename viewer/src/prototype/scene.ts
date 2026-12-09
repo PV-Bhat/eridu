@@ -83,12 +83,22 @@ export interface ProjectedOverlayArcCallout {
   pinned: boolean;
 }
 
+/** C7-SK-1: Extra viewport safe insets (px) for open HUD drawers (New Run Studio, Active Jobs, ProductionStage, Inspectors). */
+export interface HudSafeInsets {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
   focusSeat(seat: string): void;
   focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
   setHideHud(hidden: boolean): void;
+  /** C7-SK-1: Dynamic extra HUD drawer insets (px) so open slide-overs/ProductionStage never slice 3D bubbles or nameplates. */
+  setHudSafeInsets(insets: HudSafeInsets): void;
   clearPinnedOverlayArc(): void;
   setCameraPreset(preset: ShowcaseCameraPreset): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
@@ -1256,6 +1266,30 @@ export function mountObservatoryScene(
   resize();
 
   // ---------------------------------------------------------------- Floating District Nameplates & Live Speech Bubbles Projection
+  const hudSafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  function setHudSafeInsets(insets: HudSafeInsets) {
+    const nextTop = Math.max(0, Math.round(insets.top ?? 0));
+    const nextRight = Math.max(0, Math.round(insets.right ?? 0));
+    const nextBottom = Math.max(0, Math.round(insets.bottom ?? 0));
+    const nextLeft = Math.max(0, Math.round(insets.left ?? 0));
+    if (
+      hudSafeInsets.top === nextTop &&
+      hudSafeInsets.right === nextRight &&
+      hudSafeInsets.bottom === nextBottom &&
+      hudSafeInsets.left === nextLeft
+    ) {
+      return;
+    }
+    hudSafeInsets.top = nextTop;
+    hudSafeInsets.right = nextRight;
+    hudSafeInsets.bottom = nextBottom;
+    hudSafeInsets.left = nextLeft;
+    overlaysDirty = false;
+    emitProjectedLabels();
+    emitSpeechBubbles();
+  }
+
   function emitSpeechBubbles() {
     if (!callbacks.onBubbles) return;
     if (
@@ -1378,6 +1412,10 @@ export function mountObservatoryScene(
     const nowMs = performance.now();
     const showcaseToastActive = nowMs < showcaseToastUntilMs;
     const topRightToolbarLeft = Math.max(w * 0.52, w - 450);
+    const bubbleMinX = 116 + hudSafeInsets.left;
+    const bubbleMaxX = w - 124 - hudSafeInsets.right;
+    const bubbleMinY = 146 + hudSafeInsets.top;
+    const bubbleMaxY = h - 134 - hudSafeInsets.bottom;
 
     for (let i = 0; i < candidates.length && out.length < maxBubbles; i++) {
       const c = candidates[i]!;
@@ -1392,13 +1430,13 @@ export function mountObservatoryScene(
       if (_proj.z < -1 || _proj.z > 1) continue;
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
-      // C2-SK-2: HUD-aware viewport safe margins (speech bubbles render ~74px ABOVE sy & ~210px wide).
-      // Clears Top Navigation Bar, Left Icon Rail, Bottom Timeline Dock, right edge, top-right
-      // City Craft/Studio/Photo/Share toolbar, active Split Bar, and active Showcase Camera toast!
-      if (sx < 116 || sx > w - 124 || sy < 146 || sy > h - 134) continue;
-      if (sx > topRightToolbarLeft && sy < 192) continue;
-      if (showcaseToastActive && Math.abs(sx - w * 0.5) < 235 && sy < 212) continue;
-      if (state.splitCompare && Math.abs(sx - w * 0.5) < 310 && sy < 188) continue;
+      // C2-SK-2 + C7-SK-1: HUD-drawer-aware viewport safe margins (speech bubbles render ~74px ABOVE sy & ~210px wide).
+      // Clears Top Navigation Bar, Left Icon Rail, Bottom Timeline Dock, active bottom/side HUD drawers
+      // (Economic Production, New Run Studio, Active Jobs, Inspectors), top-right toolbar, Split Bar, and Showcase toast!
+      if (sx < bubbleMinX || sx > bubbleMaxX || sy < bubbleMinY || sy > bubbleMaxY) continue;
+      if (sx > topRightToolbarLeft && sy < 192 + hudSafeInsets.top) continue;
+      if (showcaseToastActive && Math.abs(sx - w * 0.5) < 235 && sy < 212 + hudSafeInsets.top) continue;
+      if (state.splitCompare && Math.abs(sx - w * 0.5) < 310 && sy < 188 + hudSafeInsets.top) continue;
 
       const isSel = c.seat === state.selectedSeat;
       if (!isSel) {
@@ -1443,6 +1481,14 @@ export function mountObservatoryScene(
     const h = canvas.clientHeight || 1;
     const out: ProjectedLabel[] = [];
     const placedBoxes: [number, number][] = [];
+    const forceMinX = 68 + hudSafeInsets.left;
+    const forceMaxX = w - (hudSafeInsets.right > 0 ? 78 + hudSafeInsets.right : 68);
+    const forceMinY = 80 + hudSafeInsets.top;
+    const forceMaxY = h - (hudSafeInsets.bottom > 0 ? 120 + hudSafeInsets.bottom : 112);
+    const labelMinX = 116 + hudSafeInsets.left;
+    const labelMaxX = w - 96 - hudSafeInsets.right;
+    const labelMinY = 86 + hudSafeInsets.top;
+    const labelMaxY = h - 118 - hudSafeInsets.bottom;
 
     const tryAdd = (
       id: string,
@@ -1462,13 +1508,14 @@ export function mountObservatoryScene(
       if (_proj.z < -1 || _proj.z > 1) return;
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
-      // C2-SK-2: HUD-aware nameplate safe margins (prevents Top Bar, Left Rail tooltip & Top-Right Toolbar overlaps).
+      // C2-SK-2 + C7-SK-1: HUD-drawer-aware nameplate safe margins (clears Top Bar, Left Rail,
+      // Top-Right Toolbar, AND any active bottom/side HUD drawers including on landmarks!).
       if (force) {
-        if (sx < 68 || sx > w - 68 || sy < 80 || sy > h - 112) return;
+        if (sx < forceMinX || sx > forceMaxX || sy < forceMinY || sy > forceMaxY) return;
       } else {
-        if (sx < 116 || sx > w - 96 || sy < 86 || sy > h - 118) return;
-        if (sx < 210 && sy < 138) return;
-        if (sx > Math.max(w * 0.55, w - 430) && sy < 130) return;
+        if (sx < labelMinX || sx > labelMaxX || sy < labelMinY || sy > labelMaxY) return;
+        if (sx < 210 + hudSafeInsets.left && sy < 138 + hudSafeInsets.top) return;
+        if (sx > Math.max(w * 0.55, w - 430) && sy < 130 + hudSafeInsets.top) return;
       }
 
       // Screen-space decluttering so N=100 Macro never becomes a wall of overlapping pills!
@@ -2710,6 +2757,8 @@ export function mountObservatoryScene(
     setCrossStyleStack: (stack: CrossStyleStack | null) => publicSetCrossStyleStack(stack),
     setRoadAppearance: (road: RoadAppearanceId) => publicSetRoadAppearance(road),
     setLevelPreviewOverride: (level: number | null) => publicSetLevelPreviewOverride(level),
+    setHudSafeInsets,
+    getHudSafeInsets: () => ({ ...hudSafeInsets }),
     getRenderSettings,
     getLivingCityStats: () => ({ ...living.getStats() }) as Record<string, unknown>,
   };
@@ -2751,6 +2800,7 @@ export function mountObservatoryScene(
     focusSeat,
     focusBuilding,
     setHideHud,
+    setHudSafeInsets,
     clearPinnedOverlayArc,
     setCameraPreset: (preset) => applyCameraPreset(preset, false),
     setCameraPose,

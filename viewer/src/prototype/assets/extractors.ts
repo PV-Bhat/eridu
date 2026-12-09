@@ -3021,69 +3021,155 @@ function buildMonumentWatchtower(): AssetBundle {
 // ================================================================================
 
 /**
- * Authentic Caesar III Multi-Arch Dressed-Stone River Bridge:
+ * Authentic Roman-Sumerian Multi-Arch Dressed-Stone River Viaduct (`bridgeArch`):
  * - Spans along Z (`depth = 14.0`, `z in [-7.0, +7.0]`), `width = 6.0` (`x in [-3.0, +3.0]`).
- * - EXACT roadway deck surface at `y = 1.35` across the entire river span (`z in [-5.8, +5.8]`),
- *   with smooth dressed-stone approach ramps descending to `y = 0.08` at `z = ±7.0`!
- * - Side stone parapets sit cleanly outside the roadway (`|x| >= 2.52`) so road/trade/signal ribbons NEVER clip!
+ * - EXACT warm honey-travertine roadway deck surface at `y = 1.35` across the entire river span (`z in [-5.95, +5.95]`),
+ *   with smooth approach ramps descending to `y = 0.04` at `z = ±7.0`!
+ * - Proud dressed-stone arch-ring voussoirs & central travertine/brass keystones across all 3 open Roman arch spans,
+ *   projecting travertine deck cornice + slim inlaid Babylonian royal-lapis spandrel stringcourse, chamfered starling
+ *   cutwater piers, and antique wrought-iron/brass cutwater bridge lamp bollards + bridgehead urns cleanly outside
+ *   the `|x| <= 2.2` roadway corridor!
  */
 function buildBridgeArch(): AssetBundle {
   const b = new MeshComposer();
   const deckY = 1.35;
+  const sandstoneWall = 0xd8c39d;
+  const lanternParchment = 0xd8c394;
 
-  // 2 Cutwater Stone River Piers at z = ±2.25 (grounded cleanly at y = 0.0, within x in [-3, +3])
+  // 1. 2 Sculpted Cutwater Stone River Piers at z = ±2.25 (grounded cleanly at y = 0.0, strictly x in [-3, +3])
   for (const pz of [-2.25, 2.25]) {
-    b.box(5.20, 0.32, 1.05, PALETTE.stoneDark, 0, 0, pz);
-    b.box(4.98, 0.96, 0.86, PALETTE.stoneMid, 0, 0.32, pz);
-    // Pointed upstream & downstream triangular cutwater prows
-    b.cyl(0.38, 0.48, 1.12, 3, PALETTE.stoneMid, -2.48, 0, pz, 0, -Math.PI / 2);
-    b.cyl(0.38, 0.48, 1.12, 3, PALETTE.stoneMid, 2.48, 0, pz, 0, Math.PI / 2);
-    b.box(5.40, 0.14, 0.98, PALETTE.stoneLight, 0, 1.20, pz);
+    b.box(5.24, 0.32, 1.08, PALETTE.stoneDark, 0, 0, pz);
+    b.box(5.02, 0.94, 0.88, sandstoneWall, 0, 0.32, pz);
+    // Pointed upstream & downstream triangular starling cutwater prows with stepped plinth & beveled travertine cap!
+    for (const side of [-1, 1] as const) {
+      const px = side * 2.50;
+      const ry = side * (Math.PI / 2);
+      b.cyl(0.41, 0.48, 0.34, 3, PALETTE.stoneDark, px, 0, pz, 0, ry);
+      b.cyl(0.37, 0.42, 0.84, 3, sandstoneWall, px, 0.34, pz, 0, ry);
+      b.cone(0.44, 0.24, 3, ACCENT.travertine, px, 1.18, pz, ry);
+    }
+    // Projecting travertine pier impost cap (`top = 1.32 <= 1.35`)
+    b.box(5.36, 0.14, 1.00, ACCENT.travertine, 0, 1.18, pz);
   }
 
-  // 2 Solid End Abutment Piers at z = ±5.65
+  // 2. 2 Solid Dressed-Stone End Abutment Piers at z = ±5.65 with carved limestone corner quoins
   for (const az of [-5.65, 5.65]) {
-    b.box(5.45, 0.32, 0.85, PALETTE.stoneDark, 0, 0, az);
-    b.box(5.28, 0.98, 0.72, PALETTE.stoneMid, 0, 0.32, az);
+    b.box(5.48, 0.32, 0.88, PALETTE.stoneDark, 0, 0, az);
+    b.box(5.30, 0.98, 0.74, sandstoneWall, 0, 0.32, az);
+    for (const sx of [-2.56, 2.56]) {
+      b.box(0.22, 0.98, 0.78, PALETTE.stoneLight, sx, 0.32, az);
+    }
   }
 
-  // 3 True Open Curved Roman Stone Arches spanning along Z (rotated ry = PI/2 so arch opens along Z!)
-  // Central wide arch (z = -1.85..+1.85, span = 3.70)
-  addRomanArch(b, 3.70, 0.92, 1.15, 5.04, PALETTE.stoneLight, 0, 0.14, 0, Math.PI / 2, 8);
-  // North & South flanking arches (z = ±3.95, span = 2.60)
-  addRomanArch(b, 2.60, 0.86, 1.15, 5.04, PALETTE.stoneLight, 0, 0.14, -3.95, Math.PI / 2, 6);
-  addRomanArch(b, 2.60, 0.86, 1.15, 5.04, PALETTE.stoneLight, 0, 0.14, 3.95, Math.PI / 2, 6);
-
-  // Crisp Flat Flagstone Roadway Deck: top surface at EXACTLY y = 1.35 across z in [-5.95, +5.95]
-  b.box(4.92, 0.12, 11.90, ACCENT.stonePaver, 0, deckY - 0.12, 0);
-  // Subtle road curb stones flush at y = 1.35 along roadway edges
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneMid, -2.36, deckY - 0.14, 0);
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneMid, 2.36, deckY - 0.14, 0);
-
-  // Smooth Dressed-Stone Approach Ramps sloping cleanly from y = 1.35 at z = ±5.95 to y = 0.06 at z = ±7.0
-  addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.stonePaver, 0, 0.04, -6.475, 0);
-  addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.stonePaver, 0, 0.04, 6.475, Math.PI);
-  // Low stone ramp side wing-walls
-  for (const sx of [-2.68, 2.68]) {
-    addWedge(b, 0.42, deckY + 0.35, 1.08, PALETTE.stoneMid, sx, 0, -6.46, 0);
-    addWedge(b, 0.42, deckY + 0.35, 1.08, PALETTE.stoneMid, sx, 0, 6.46, Math.PI);
+  // 3. 3 True Open Curved Roman Stone Arches spanning along Z + Proud Dressed-Stone Voussoir Hood Moldings & Keystones!
+  const arches: readonly { cz: number; spanW: number; archH: number; segs: number }[] = [
+    { cz: 0, spanW: 3.70, archH: 0.92, segs: 8 },
+    { cz: -3.95, spanW: 2.60, archH: 0.86, segs: 6 },
+    { cz: 3.95, spanW: 2.60, archH: 0.86, segs: 6 },
+  ];
+  for (const arch of arches) {
+    addRomanArch(b, arch.spanW, arch.archH, 1.15, 5.04, sandstoneWall, 0, 0.14, arch.cz, Math.PI / 2, arch.segs);
+    const rZ = arch.spanW * 0.5;
+    // Proud radial voussoir arch-ring molding blocks & central travertine/brass keystone on BOTH flanks (`x = ±2.54`)!
+    for (let i = 0; i < arch.segs; i++) {
+      const a0 = Math.PI - (i / arch.segs) * Math.PI;
+      const a1 = Math.PI - ((i + 1) / arch.segs) * Math.PI;
+      const z0 = arch.cz + Math.cos(a0) * rZ;
+      const y0 = 0.14 + Math.sin(a0) * arch.archH;
+      const z1 = arch.cz + Math.cos(a1) * rZ;
+      const y1 = 0.14 + Math.sin(a1) * arch.archH;
+      const dz = z1 - z0;
+      const dy = y1 - y0;
+      const segLen = Math.hypot(dz, dy) + 0.035;
+      // Outward radial offset into the spandrel ring so the voussoirs frame the arch cleanly without intruding below intrados
+      const nLen = segLen || 1;
+      const nz = -dy / nLen;
+      const ny = dz / nLen;
+      const off = 0.065;
+      const zm = (z0 + z1) * 0.5 + nz * off;
+      const ym = Math.min(1.16, (y0 + y1) * 0.5 + ny * off);
+      const pitchX = -Math.atan2(dy, dz);
+      const vHex = i % 2 === 0 ? ACCENT.travertine : PALETTE.stoneLight;
+      for (const side of [-1, 1] as const) {
+        addCenteredBox(b, 0.14, 0.13, segLen, vHex, side * 2.54, ym, zm, pitchX, 0, 0);
+      }
+    }
+    // Proud carved travertine keystone + gleaming burnished-brass boss stud crowning each arch apex (proud of stringcourse!)
+    const keyY = Math.min(1.07, 0.14 + arch.archH + 0.02);
+    for (const side of [-1, 1] as const) {
+      addCenteredBox(b, 0.22, 0.24, 0.28, ACCENT.travertine, side * 2.65, keyY, arch.cz, 0, 0, 0);
+      addCenteredBox(b, 0.24, 0.11, 0.13, ACCENT.brassBright, side * 2.67, keyY, arch.cz, 0, 0, 0);
+    }
   }
 
-  // Sculpted Stone Parapet Balustrades cleanly outside roadway (x = ±2.68, width = 0.42 -> inner face at ±2.47!)
+  // 4. Crisp Flat Honey-Travertine Flagstone Roadway Deck: top surface at EXACTLY y = 1.35 across z in [-5.95, +5.95]!
+  b.box(4.92, 0.12, 11.90, ACCENT.travertine, 0, deckY - 0.12, 0);
+  // Subtle dressed limestone road curb stones flush at y = 1.35 along roadway edges
+  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, -2.36, deckY - 0.14, 0);
+  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, 2.36, deckY - 0.14, 0);
+
+  // Smooth Honey-Travertine Approach Ramps sloping cleanly from y = 1.35 at z = ±5.95 to y = 0.04 at z = ±7.0
+  addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.travertine, 0, 0.04, -6.475, 0);
+  addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.travertine, 0, 0.04, 6.475, Math.PI);
+  // Warm sandstone approach ramp wing-walls cleanly outside roadway (x = ±2.68)
   for (const sx of [-2.68, 2.68]) {
-    b.box(0.42, 0.54, 11.90, PALETTE.stoneMid, sx, deckY - 0.04, 0);
-    b.box(0.50, 0.14, 12.00, PALETTE.stoneLight, sx, deckY + 0.50, 0);
-    // Carved stone pier bollards over river piers & abutments
+    addWedge(b, 0.42, deckY + 0.35, 1.08, sandstoneWall, sx, 0, -6.46, 0);
+    addWedge(b, 0.42, deckY + 0.35, 1.08, sandstoneWall, sx, 0, 6.46, Math.PI);
+  }
+
+  // 5. Projecting Travertine Cornice, Inlaid Royal-Lapis Spandrel Stringcourse, Carved Parapets & Pier Lantern Bollards!
+  //    Every part sits strictly outside |x| <= 2.38 (well clear of the |x| <= 2.2 roadway corridor!) and inside |x| <= 2.97!
+  for (const side of [-1, 1] as const) {
+    const sx = side * 2.68;
+    // Slim inlaid Babylonian royal-lapis spandrel stringcourse (`y = 1.12..1.24`) + projecting travertine cornice (`y = 1.24..1.35`)
+    b.box(0.24, 0.12, 11.90, ACCENT.lapisDeep, side * 2.60, 1.12, 0);
+    b.box(0.48, 0.11, 12.00, ACCENT.travertine, side * 2.69, 1.24, 0);
+
+    // Sculpted sandstone parapet balustrade + rhythmic carved limestone pilasters + beveled cream coping cap
+    b.box(0.40, 0.48, 11.90, sandstoneWall, sx, deckY, 0);
+    for (const pz of [-3.95, -0.95, 0.95, 3.95]) {
+      b.box(0.46, 0.48, 0.24, PALETTE.stoneLight, sx, deckY, pz);
+    }
+    b.box(0.48, 0.11, 12.02, PALETTE.plasterCream, sx, deckY + 0.48, 0);
+
+    // 4 Sculpted Cutwater Pier & Bridgehead Pedestals per side (`z = -5.75, -2.25, +2.25, +5.75`)
     for (const bz of [-5.75, -2.25, 2.25, 5.75]) {
-      b.box(0.54, 0.82, 0.60, PALETTE.stoneLight, sx, deckY - 0.04, bz);
-      b.box(0.60, 0.12, 0.66, PALETTE.plasterWarm, sx, deckY + 0.78, bz);
+      const isRiverPier = Math.abs(bz) < 3.0;
+      b.box(0.52, 0.68, 0.56, sandstoneWall, sx, deckY, bz);
+      b.box(0.56, 0.10, 0.60, ACCENT.lapisDeep, sx, deckY + 0.54, bz);
+      b.box(0.58, 0.10, 0.62, PALETTE.plasterCream, sx, deckY + 0.68, bz);
+
+      const capTopY = deckY + 0.78; // 2.13
+      if (isRiverPier) {
+        // Wrought-iron & burnished-brass classical bridge lamp bollard with warm honey-parchment glass (ZERO neon yellow!)
+        b.cyl(0.10, 0.15, 0.12, 6, PALETTE.iron, sx, capTopY, bz);
+        b.cyl(0.115, 0.115, 0.05, 6, PALETTE.brass, sx, capTopY + 0.12, bz);
+        b.cyl(0.055, 0.075, 0.16, 6, PALETTE.iron, sx, capTopY + 0.16, bz);
+        // Muted warm honey-parchment lantern core framed by 4 wrought-iron corner bars
+        b.cyl(0.115, 0.095, 0.24, 6, lanternParchment, sx, capTopY + 0.32, bz);
+        b.cyl(0.125, 0.125, 0.035, 6, PALETTE.iron, sx, capTopY + 0.30, bz);
+        for (const lx of [-0.085, 0.085]) {
+          for (const lz of [-0.085, 0.085]) {
+            b.box(0.026, 0.25, 0.026, PALETTE.iron, sx + lx, capTopY + 0.32, bz + lz);
+          }
+        }
+        // Stepped antique-iron pyramidal lantern hood + gilded brass finial (peak y = 2.90 <= 2.95!)
+        b.cone(0.175, 0.14, 6, PALETTE.iron, sx, capTopY + 0.56, bz);
+        b.cyl(0.02, 0.04, 0.09, 5, ACCENT.brassBright, sx, capTopY + 0.68, bz);
+      } else {
+        // Sculpted classical travertine & burnished-brass bridgehead amphora urn bollard (peak y = 2.56!)
+        b.box(0.36, 0.09, 0.36, ACCENT.travertine, sx, capTopY, bz);
+        b.cyl(0.14, 0.08, 0.16, 8, PALETTE.brass, sx, capTopY + 0.09, bz);
+        b.cyl(0.16, 0.14, 0.06, 8, ACCENT.brassBright, sx, capTopY + 0.25, bz);
+        b.cone(0.10, 0.12, 6, ACCENT.brassBright, sx, capTopY + 0.31, bz);
+      }
     }
   }
 
   return {
     id: "bridgeArch",
     body: b.build(),
-    bounds: { width: 6.0, depth: 14.0, height: 2.3 },
+    bounds: { width: 6.0, depth: 14.0, height: 2.95 },
   };
 }
 

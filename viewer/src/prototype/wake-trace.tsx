@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { openCachedRun } from "../load";
-import type { Snapshot } from "../types";
+import type { AutoSnapshot, MachinePolicy, Snapshot } from "../types";
 import { resolvePublicUrl } from "./run-adapter";
 import "./wake-trace.css";
 
@@ -17,6 +17,25 @@ export interface AgentWakeTraceCompute {
   effort: string;
 }
 
+export interface AgentWakeTraceSignalRead {
+  ref: string;
+  name?: string;
+  mode?: string;
+  valueText: string;
+}
+
+export interface AgentWakeTracePolicySource {
+  policyId: string;
+  name?: string;
+  version?: number;
+  triggerText: string;
+  branchLabel: "do" | "else";
+  branchSteps: string[];
+  importedFrom?: string;
+  importBroken?: boolean;
+  importError?: string;
+}
+
 export interface AgentWakeTraceStep {
   kind: "manual_action" | "policy_fired" | "refusal" | "sleep_change" | "reply_invalid";
   order: number;
@@ -26,11 +45,24 @@ export interface AgentWakeTraceStep {
   detail?: string;
   reason?: string;
   branch?: string;
+  policyId?: string;
+  failedStep?: number | null;
   stepsOk?: number;
   stepsTotal?: number;
   evalNodes?: number;
   loopPasses?: number;
   allowanceLeft?: number;
+  reads?: AgentWakeTraceSignalRead[];
+  policySource?: AgentWakeTracePolicySource;
+}
+
+export interface SeatAnomalyIndex {
+  refusalDays: number[];
+  sleepDays: number[];
+  peakNodesDay: number | null;
+  peakNodesValue: number;
+  scannedDays: number;
+  totalDays: number;
 }
 
 export interface AgentWakeTrace {
@@ -60,6 +92,135 @@ function sumLoopPasses(loops: unknown): number {
   }
   return total;
 }
+
+function formatCompactExpr(val: unknown, maxLen = 180): string {
+  if (val === null || val === undefined) return "—";
+  if (typeof val === "string") return val.length > maxLen ? `${val.slice(0, maxLen - 1)}…` : val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  try {
+    const raw = JSON.stringify(val);
+    return raw.length > maxLen ? `${raw.slice(0, maxLen - 1)}…` : raw;
+  } catch {
+    return String(val);
+  }
+}
+
+function extractSignalReads(
+  rawReads: unknown,
+  auto: AutoSnapshot | undefined,
+): AgentWakeTraceSignalRead[] | undefined {
+  if (!Array.isArray(rawReads) || rawReads.length === 0) return undefined;
+  const sigMap = auto?.machine?.signals;
+  const resolveSigName = (ref: string): string | undefined => {
+    if (!sigMap) return undefined;
+    const direct = sigMap[ref];
+    if (direct?.name) return direct.name;
+    const shortRef = ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1) : ref;
+    const byShort = sigMap[shortRef];
+    if (byShort?.name) return byShort.name;
+    for (const sig of Object.values(sigMap)) {
+      if (sig && (sig.id === ref || sig.id === shortRef) && sig.name) return sig.name;
+    }
+    return undefined;
+  };
+
+  const out: AgentWakeTraceSignalRead[] = [];
+  const seen = new Set<string>();
+  for (const item of rawReads) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const ref = String(rec.ref ?? rec.signal ?? rec.id ?? "").trim();
+    if (!ref) continue;
+    const mode = rec.mode ? String(rec.mode) : undefined;
+    const valueText = formatCompactExpr(rec.value, 48);
+    const dedupeKey = `${ref}|${mode ?? ""}|${valueText}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      ref,
+      name: resolveSigName(ref),
+      mode,
+      valueText,
+    });
+    if (out.length >= 12) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function resolvePolicySource(
+  auto: AutoSnapshot | undefined,
+  policyId: string,
+  policyName: string | undefined,
+  branch: string | undefined,
+): AgentWakeTracePolicySource | undefined {
+  if (!auto) return undefined;
+  const shortId = policyId.includes("/") ? policyId.slice(policyId.lastIndexOf("/") + 1) : policyId;
+  const branchLabel: "do" | "else" = branch === "else" ? "else" : "do";
+
+  const machPolicies = auto.machine?.policies;
+  if (machPolicies && typeof machPolicies === "object") {
+    let found: MachinePolicy | undefined = machPolicies[policyId] ?? machPolicies[shortId];
+    if (!found) {
+      for (const p of Object.values(machPolicies)) {
+        if (!p) continue;
+        if (p.id === policyId || p.id === shortId || (policyName && p.name === policyName)) {
+          found = p;
+          break;
+        }
+      }
+    }
+    if (found) {
+      const rawSteps = branchLabel === "else" ? found.else : found.do;
+      const stepsArr = Array.isArray(rawSteps) ? rawSteps.map((s) => formatCompactExpr(s, 180)) : [];
+      return {
+        policyId: found.id || policyId,
+        name: found.name || policyName,
+        version: typeof found.version === "number" ? found.version : undefined,
+        triggerText: formatCompactExpr(found.when, 220),
+        branchLabel,
+        branchSteps: stepsArr,
+        importedFrom: found.import ? String(found.import) : undefined,
+        importBroken: Boolean(found.import_broken),
+        importError: found.import_error ? String(found.import_error) : undefined,
+      };
+    }
+  }
+
+  if (Array.isArray(auto.policies) && auto.policies.length > 0) {
+    const legacy = auto.policies.find((p) => p && (p.id === policyId || p.id === shortId));
+    if (legacy) {
+      return {
+        policyId: legacy.id || policyId,
+        name: policyName,
+        triggerText: legacy.trigger ? `${legacy.trigger}: ${legacy.when}` : String(legacy.when ?? "—"),
+        branchLabel: "do",
+        branchSteps: [formatCompactExpr(legacy.do, 180)],
+      };
+    }
+  }
+  return undefined;
+}
+
+/** Pure helper returning the closest anomaly day strictly before or after `currentDay` from a sorted day list. */
+export function findNextAnomalyDay(
+  days: readonly number[],
+  currentDay: number,
+  direction: "prev" | "next",
+): number | null {
+  if (!Array.isArray(days) || days.length === 0) return null;
+  if (direction === "prev") {
+    for (let i = days.length - 1; i >= 0; i--) {
+      if (days[i]! < currentDay) return days[i]!;
+    }
+    return null;
+  }
+  for (let i = 0; i < days.length; i++) {
+    if (days[i]! > currentDay) return days[i]!;
+  }
+  return null;
+}
+
+const seatAnomalyCache = new Map<string, SeatAnomalyIndex>();
 
 /**
  * Pure UK AISI Inspect-View wake forensics extractor for one seat on one day.
@@ -180,20 +341,28 @@ export function extractAgentWakeTrace(
           const loopPasses = sumLoopPasses(d.loops);
           if (Number.isFinite(nodes) && nodes > 0) totalEvalNodes += nodes;
           totalLoopPasses += loopPasses;
+          const policyId = String(d.policy ?? "policy");
+          const failedStep = typeof d.failed_step === "number" ? d.failed_step : null;
+          const reads = extractSignalReads(d.reads, auto);
+          const policySource = resolvePolicySource(auto, policyId, d.name, d.branch);
           steps.push({
             kind: "policy_fired",
             order: ++seq,
             phase,
-            label: d.name ? `${d.name} (${d.policy})` : String(d.policy ?? "policy"),
+            label: d.name ? `${d.name} (${policyId})` : policyId,
             outcome,
             detail: d.do ? String(d.do) : undefined,
             reason: d.reason ? String(d.reason) : undefined,
             branch: d.branch ? String(d.branch) : undefined,
+            policyId,
+            failedStep,
             stepsOk: typeof d.steps_ok === "number" ? d.steps_ok : undefined,
             stepsTotal: typeof d.steps_total === "number" ? d.steps_total : undefined,
             evalNodes: nodes > 0 ? nodes : undefined,
             loopPasses: loopPasses > 0 ? loopPasses : undefined,
             allowanceLeft: typeof d.allowance_left === "number" ? d.allowance_left : undefined,
+            reads,
+            policySource,
           });
           break;
         }
@@ -271,6 +440,9 @@ export function AgentWakeTracePanel({
   const [loadedEvents, setLoadedEvents] = useState<readonly ObserverEvent[] | null>(null);
   const [loadedSnapshot, setLoadedSnapshot] = useState<Snapshot | null>(null);
   const [loadingTrace, setLoadingTrace] = useState(false);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [anomalyIndex, setAnomalyIndex] = useState<SeatAnomalyIndex | null>(null);
+  const [scanningAnomalies, setScanningAnomalies] = useState(false);
 
   // Opt-in private attempt inspection (strictly gated on privateMode === true + user expand click)
   const [privateOpen, setPrivateOpen] = useState(false);
@@ -316,12 +488,121 @@ export function AgentWakeTracePanel({
     };
   }, [events, snapshot, isRealBase, runBase, day]);
 
-  // Reset private attempt disclosure when seat or day changes
+  // Reset private attempt disclosure & expanded policy drawers when seat or day changes
   useEffect(() => {
     setPrivateOpen(false);
     setPrivateData(null);
     setPrivateNote(null);
+    setExpandedSteps({});
   }, [seat, day, runBase]);
+
+  // Lazy-cached cross-day anomaly scan (Refusal days, First Sleep, Peak Nodes) across public run snapshots
+  useEffect(() => {
+    if (!isRealBase || !runBase || !onJumpDay) {
+      setAnomalyIndex(null);
+      setScanningAnomalies(false);
+      return;
+    }
+    const horizon = typeof totalDays === "number" && totalDays > 0 ? totalDays : day;
+    if (horizon < 2) {
+      setAnomalyIndex(null);
+      setScanningAnomalies(false);
+      return;
+    }
+    const cacheKey = `${runBase}::${seat}::${horizon}`;
+    const cached = seatAnomalyCache.get(cacheKey);
+    if (cached) {
+      setAnomalyIndex(cached);
+      setScanningAnomalies(false);
+      return;
+    }
+    let cancelled = false;
+    setScanningAnomalies(true);
+    openCachedRun(runBase)
+      .then(async (run) => {
+        const maxDay = Math.min(horizon, run.manifest.committed_days || horizon);
+        const refusalSet = new Set<number>();
+        const sleepSet = new Set<number>();
+        let peakNodesDay: number | null = null;
+        let peakNodesValue = 0;
+
+        // Pass 1: lightweight snapshot scan in small batches (8 days at a time)
+        const BATCH = 8;
+        for (let start = 1; start <= maxDay; start += BATCH) {
+          if (cancelled) return;
+          const end = Math.min(maxDay, start + BATCH - 1);
+          const batchDays = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+          const snaps = await Promise.all(batchDays.map((d) => run.snapshot(d).catch(() => null)));
+          for (let i = 0; i < snaps.length; i++) {
+            const snap = snaps[i];
+            const d = batchDays[i]!;
+            const auto = snap?.seats?.[seat]?.auto;
+            if (!auto) continue;
+            if (auto.awake === false) sleepSet.add(d);
+            const nodes = typeof auto.machine?.nodes_used === "number" ? auto.machine.nodes_used : 0;
+            if (nodes > peakNodesValue) {
+              peakNodesValue = nodes;
+              peakNodesDay = d;
+            }
+            const hist = auto.machine?.history;
+            if (hist && typeof hist === "object") {
+              for (const entries of Object.values(hist)) {
+                if (!Array.isArray(entries)) continue;
+                for (const h of entries) {
+                  if (h && typeof h.day === "number" && (h.outcome === "refused" || h.outcome === "partial")) {
+                    refusalSet.add(h.day);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Pass 2: check dayEvents only on days where city-wide daily_summary recorded refusals > 0 (capped at 24 days)
+        const summaryRefusalDays = (run.summary ?? [])
+          .filter((r) => typeof r.day === "number" && r.day <= maxDay && (r.refusals ?? 0) > 0 && !refusalSet.has(r.day))
+          .map((r) => r.day);
+        const toProbe = summaryRefusalDays.slice(-24);
+        for (let i = 0; i < toProbe.length; i += 4) {
+          if (cancelled) return;
+          const slice = toProbe.slice(i, i + 4);
+          const evBatches = await Promise.all(slice.map((d) => run.dayEvents(d).catch(() => [] as ObserverEvent[])));
+          for (let j = 0; j < slice.length; j++) {
+            const evs = evBatches[j]!;
+            const hasSeatRefusal = evs.some(
+              (ev) =>
+                ev &&
+                ev.seat === seat &&
+                (ev.type === "action_refused" ||
+                  ev.type === "reply_invalid" ||
+                  (ev.type === "policy_fired" && ev.data?.outcome === "refused")),
+            );
+            if (hasSeatRefusal) refusalSet.add(slice[j]!);
+          }
+        }
+
+        if (cancelled) return;
+        const result: SeatAnomalyIndex = {
+          refusalDays: Array.from(refusalSet).sort((a, b) => a - b),
+          sleepDays: Array.from(sleepSet).sort((a, b) => a - b),
+          peakNodesDay,
+          peakNodesValue,
+          scannedDays: maxDay,
+          totalDays: maxDay,
+        };
+        seatAnomalyCache.set(cacheKey, result);
+        setAnomalyIndex(result);
+      })
+      .catch(() => {
+        if (!cancelled) setAnomalyIndex(null);
+      })
+      .finally(() => {
+        if (!cancelled) setScanningAnomalies(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRealBase, runBase, seat, totalDays, onJumpDay]);
 
   // Fetch ERIDU_PRIVATE=1 attempt strictly on explicit expand click
   useEffect(() => {
@@ -380,6 +661,17 @@ export function AgentWakeTracePanel({
     return trace.steps.filter((s) => s.outcome === "refused");
   }, [trace.steps, filter]);
 
+  const effectiveRefusalDays = useMemo(() => {
+    const set = new Set<number>(anomalyIndex?.refusalDays ?? []);
+    if (trace.refusalCount > 0) set.add(day);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [anomalyIndex, trace.refusalCount, day]);
+
+  const prevRefusalDay = useMemo(() => findNextAnomalyDay(effectiveRefusalDays, day, "prev"), [effectiveRefusalDays, day]);
+  const nextRefusalDay = useMemo(() => findNextAnomalyDay(effectiveRefusalDays, day, "next"), [effectiveRefusalDays, day]);
+  const firstSleepDay = anomalyIndex && anomalyIndex.sleepDays.length > 0 ? anomalyIndex.sleepDays[0]! : null;
+  const peakNodesDay = anomalyIndex?.peakNodesDay ?? null;
+
   const effortCls =
     trace.effort.toLowerCase() === "high"
       ? "is-high"
@@ -427,6 +719,51 @@ export function AgentWakeTracePanel({
           </div>
         )}
       </div>
+
+      {onJumpDay && isRealBase && (anomalyIndex || scanningAnomalies) && (
+        <div class="wt-anomaly-bar" data-testid="wake-trace-anomaly-bar">
+          <button
+            type="button"
+            class={`wt-jump-chip ${prevRefusalDay !== null ? "is-alert" : ""}`}
+            disabled={prevRefusalDay === null}
+            onClick={() => prevRefusalDay !== null && onJumpDay(prevRefusalDay)}
+            title={prevRefusalDay !== null ? `Jump to previous refusal day (D${prevRefusalDay})` : "No earlier refusal day"}
+          >
+            ◀ Refusal{prevRefusalDay !== null ? ` D${prevRefusalDay}` : ""}
+          </button>
+          <button
+            type="button"
+            class={`wt-jump-chip ${nextRefusalDay !== null ? "is-alert" : ""}`}
+            disabled={nextRefusalDay === null}
+            onClick={() => nextRefusalDay !== null && onJumpDay(nextRefusalDay)}
+            title={nextRefusalDay !== null ? `Jump to next refusal day (D${nextRefusalDay})` : "No later refusal day"}
+          >
+            Refusal ▶{nextRefusalDay !== null ? ` D${nextRefusalDay}` : ""}
+          </button>
+          <button
+            type="button"
+            class={`wt-jump-chip ${firstSleepDay !== null ? "is-gold" : ""}`}
+            disabled={firstSleepDay === null || firstSleepDay === day}
+            onClick={() => firstSleepDay !== null && onJumpDay(firstSleepDay)}
+            title={firstSleepDay !== null ? `Jump to first sleep day (D${firstSleepDay})` : "Agent stayed awake across scanned days"}
+          >
+            {firstSleepDay !== null ? `First Sleep D${firstSleepDay}` : scanningAnomalies ? "Scanning…" : "No Sleep"}
+          </button>
+          <button
+            type="button"
+            class={`wt-jump-chip ${peakNodesDay !== null ? "is-emerald" : ""}`}
+            disabled={peakNodesDay === null || peakNodesDay === day}
+            onClick={() => peakNodesDay !== null && onJumpDay(peakNodesDay)}
+            title={
+              peakNodesDay !== null
+                ? `Jump to peak E-10 eval nodes day (D${peakNodesDay}, ${anomalyIndex?.peakNodesValue ?? 0} nodes)`
+                : "No E-10 node telemetry recorded"
+            }
+          >
+            {peakNodesDay !== null ? `Peak Nodes D${peakNodesDay}` : "Peak Nodes —"}
+          </button>
+        </div>
+      )}
 
       {trace.compute && (
         <div class="wt-ledger">
@@ -498,6 +835,11 @@ export function AgentWakeTracePanel({
           </div>
         ) : (
           visibleSteps.map((step) => {
+            const stepKey = `${step.order}-${step.label}`;
+            const hasE10Peek =
+              step.kind === "policy_fired" &&
+              Boolean(step.policySource || (step.reads && step.reads.length > 0) || typeof step.failedStep === "number");
+            const isExpanded = Boolean(expandedSteps[stepKey]);
             const cls =
               step.outcome === "refused"
                 ? "is-refused"
@@ -507,17 +849,41 @@ export function AgentWakeTracePanel({
                     ? "is-policy"
                     : "";
             return (
-              <div key={`${step.order}-${step.label}`} class={`wt-step ${cls}`}>
-                <div class="wt-step-top">
+              <div key={stepKey} class={`wt-step ${cls} ${hasE10Peek ? "is-expandable" : ""}`}>
+                <div
+                  class="wt-step-top"
+                  onClick={
+                    hasE10Peek
+                      ? () => setExpandedSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }))
+                      : undefined
+                  }
+                  role={hasE10Peek ? "button" : undefined}
+                  tabIndex={hasE10Peek ? 0 : undefined}
+                  onKeyDown={
+                    hasE10Peek
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setExpandedSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }));
+                          }
+                        }
+                      : undefined
+                  }
+                >
                   <span class="wt-step-title">{step.label}</span>
-                  <span class="wt-step-badge">
-                    {step.kind === "manual_action"
-                      ? "manual"
-                      : step.kind === "policy_fired"
-                        ? step.outcome
-                        : step.kind === "refusal"
-                          ? "refused"
-                          : step.phase || "trace"}
+                  <span class="wt-step-top-right">
+                    {hasE10Peek && (
+                      <span class="wt-e10-cue">{isExpanded ? "▾ E-10" : "▸ E-10"}</span>
+                    )}
+                    <span class="wt-step-badge">
+                      {step.kind === "manual_action"
+                        ? "manual"
+                        : step.kind === "policy_fired"
+                          ? step.outcome
+                          : step.kind === "refusal"
+                            ? "refused"
+                            : step.phase || "trace"}
+                    </span>
                   </span>
                 </div>
                 <div class="wt-step-meta">
@@ -527,12 +893,67 @@ export function AgentWakeTracePanel({
                       steps: {step.stepsOk}/{step.stepsTotal}
                     </span>
                   )}
+                  {typeof step.failedStep === "number" && (
+                    <span class="wt-failed-step-tag">failed step #{step.failedStep}</span>
+                  )}
                   {typeof step.loopPasses === "number" && <span>loops: {step.loopPasses}</span>}
                   {typeof step.evalNodes === "number" && <span>nodes: {step.evalNodes}</span>}
                   {typeof step.allowanceLeft === "number" && <span>slots left: {step.allowanceLeft}</span>}
                   {step.detail && <span>{step.detail}</span>}
                 </div>
                 {step.reason && <div class="wt-step-reason">{step.reason}</div>}
+                {hasE10Peek && isExpanded && (
+                  <div class="wt-e10-drawer" data-testid="policy-e10-drawer">
+                    {step.policySource?.importedFrom && (
+                      <div class={`wt-e10-import ${step.policySource.importBroken ? "is-broken" : ""}`}>
+                        {step.policySource.importBroken
+                          ? `Broken library import (${step.policySource.importedFrom}): ${step.policySource.importError ?? "mismatch"}`
+                          : `Imported library policy · ${step.policySource.importedFrom}`}
+                      </div>
+                    )}
+                    {step.reads && step.reads.length > 0 && (
+                      <div class="wt-e10-section">
+                        <span class="wt-e10-label">Signal Reads ({step.reads.length})</span>
+                        <div class="wt-e10-reads">
+                          {step.reads.map((r) => (
+                            <span key={`${r.ref}-${r.valueText}`} class="wt-read-chip" title={r.ref}>
+                              <strong>{r.name ?? r.ref}</strong> = {r.valueText}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {step.policySource && (
+                      <>
+                        <div class="wt-e10-section">
+                          <span class="wt-e10-label">
+                            When Trigger{typeof step.policySource.version === "number" ? ` (v${step.policySource.version})` : ""}
+                          </span>
+                          <code class="wt-e10-code">{step.policySource.triggerText}</code>
+                        </div>
+                        {step.policySource.branchSteps.length > 0 && (
+                          <div class="wt-e10-section">
+                            <span class="wt-e10-label">
+                              {step.policySource.branchLabel.toUpperCase()} Branch ({step.policySource.branchSteps.length} steps)
+                            </span>
+                            <ol class="wt-e10-steps">
+                              {step.policySource.branchSteps.map((stText, idx) => {
+                                const isFailed = typeof step.failedStep === "number" && step.failedStep === idx;
+                                return (
+                                  <li key={idx} class={`wt-e10-step-line ${isFailed ? "is-failed-step" : ""}`}>
+                                    <span class="wt-e10-step-idx">#{idx}</span>
+                                    <code class="wt-e10-step-body">{stText}</code>
+                                    {isFailed && <span class="wt-e10-step-fail">← failed</span>}
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })

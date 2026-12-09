@@ -819,23 +819,43 @@ export function buildBibtexCitation(opts?: {
   rulesSha?: string;
   day?: number;
   score?: number;
+  isSandbox?: boolean;
+  isLive?: boolean;
+  committedDays?: number;
+  targetDays?: number;
 }): string {
   const key = opts?.runName
     ? `eridu_v11_${opts.runName.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`
     : "project_eridu_v11_2026";
+  const isSandbox = Boolean(
+    opts?.isSandbox ||
+      /^sandbox-/i.test(opts?.runName ?? "") ||
+      /^mock:/i.test(opts?.modelId ?? ""),
+  );
   const noteParts: string[] = [];
   if (opts?.runName) noteParts.push(`Run: ${opts.runName}`);
-  if (opts?.modelId) noteParts.push(`Model: ${opts.modelId}`);
+  if (isSandbox) {
+    noteParts.push("Regime: Deterministic Bot Sandbox (0 API keys)");
+  } else if (opts?.modelId) {
+    noteParts.push(`Model: ${opts.modelId}`);
+  }
   if (opts?.seed) noteParts.push(`Seed: ${opts.seed}`);
   if (opts?.rulesSha) noteParts.push(`Rules SHA: ${opts.rulesSha.slice(0, 12)}`);
+  if (opts?.isLive) {
+    const c = opts.committedDays ?? opts.day ?? 1;
+    const t = opts.targetDays ?? Math.max(c, 100);
+    noteParts.push(`Status: Live In-Progress Run (Day ${c}/${t})`);
+  }
   if (opts?.score !== undefined && opts?.day !== undefined) {
     noteParts.push(`Day ${opts.day} Score: ${Math.round(opts.score).toLocaleString("en-US")}`);
   }
-  noteParts.push(
-    opts?.pinStatus === "verified"
-      ? "Model snapshot pin verified"
-      : "Reproducibility note: model recorded under live provider alias (immutable digest unpinned)",
-  );
+  if (!isSandbox) {
+    noteParts.push(
+      opts?.pinStatus === "verified"
+        ? "Model snapshot pin verified"
+        : "Reproducibility note: model recorded under live provider alias (immutable digest unpinned)",
+    );
+  }
   const title = opts?.title
     ? `Project ERiDU v11: ${opts.title}`
     : "Project ERiDU v11: Multi-Agent Civilization Benchmark and Observatory";
@@ -8936,7 +8956,7 @@ const CHARACTER_TABS: readonly { id: CharacterCardTab; label: string }[] = [
   { id: "board", label: "Board" },
   { id: "actions", label: "Actions" },
   { id: "policies", label: "Policies" },
-  { id: "signals", label: "Signals & Assets" },
+  { id: "signals", label: "Signals" },
   { id: "trace", label: "Trace" },
 ];
 
@@ -9975,6 +9995,7 @@ export function PrototypeApp() {
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [runStudioOpen, setRunStudioOpen] = useState(false);
+  const [dockExpanded, setDockExpanded] = useState(false);
   const [runnerCaps, setRunnerCaps] = useState<RunnerCapabilities>(STATIC_FALLBACK_CAPABILITIES);
   const [runnerJobs, setRunnerJobs] = useState<RunnerJobInfo[]>([]);
   const [followingLive, setFollowingLive] = useState(true);
@@ -10863,7 +10884,11 @@ export function PrototypeApp() {
       isAct2,
       scoreText,
       multText,
-      llmCallsText: isAct2 ? (act2Valid ? "0 LLM Calls" : "Autonomous Machine") : "LLM Swarm",
+      llmCallsText: isAct2
+        ? (act2Valid ? "0 LLM Calls" : "Autonomous Machine")
+        : (/^sandbox-/i.test(curFrame?.runName ?? runMatch?.name ?? "") || /^mock:/i.test(enriched?.rawModel ?? ""))
+          ? "0 API Keys (Bot)"
+          : "LLM Swarm",
       viewLabel,
       splitCompare: stateRef.current.splitCompare,
       ...(rivalGaps.length > 0 ? { rivalGaps } : {}),
@@ -10897,14 +10922,25 @@ export function PrototypeApp() {
       const scoreVal = isAct2
         ? (act2Pt?.score ?? undefined)
         : (curFrame?.score != null && Number.isFinite(curFrame.score) ? curFrame.score : undefined);
+      const runName = curFrame?.runName ?? runMatch?.name ?? undefined;
+      const rawModelId = enriched?.rawModel ?? curFrame?.modelName ?? undefined;
+      const isSandboxRun = Boolean(
+        /^sandbox-/i.test(runName ?? "") || /^mock:/i.test(rawModelId ?? ""),
+      );
+      const liveMeta = getLiveRunMeta(runMatch);
       const bibtex = buildBibtexCitation({
-        runName: curFrame?.runName ?? runMatch?.name ?? undefined,
+        runName,
         title: curFrame?.submission?.title ?? enriched?.displayTitle ?? enriched?.modelName ?? undefined,
-        modelId: enriched?.rawModel ?? curFrame?.modelName ?? undefined,
+        modelId: rawModelId,
+        pinStatus: enriched?.pinStatus,
         seed: runMatch?.seed != null ? String(runMatch.seed) : undefined,
         rulesSha: curFrame?.submission?.bundleSha256 ?? curFrame?.rulesSha ?? undefined,
         day: activeDay,
         score: scoreVal,
+        isSandbox: isSandboxRun,
+        isLive: liveMeta.isLive || /(?:^|\/)live\/?$/i.test(stateRef.current.sourceId),
+        committedDays: liveMeta.isLive ? liveMeta.committed : activeDay,
+        targetDays: liveMeta.isLive ? liveMeta.target : (curFrame?.totalDays ?? activeDay),
       });
       void navigator.clipboard?.writeText(bibtex);
       setBibtexCopied(true);
@@ -11483,6 +11519,35 @@ export function PrototypeApp() {
     const targetDays = Math.max(committedDays, authoritativeTarget);
     return { isLiveRun, committedDays, targetDays };
   }, [runs, state.sourceId, runnerJobs, liveOverride, frame?.totalDays]);
+
+  // C7-SK-1: Push active HUD drawer safe-zone insets into Three.js 3D bubble & nameplate culling
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    if (state.cinema) {
+      sc.setHudSafeInsets({ top: 0, right: 0, bottom: 0, left: 0 });
+      return;
+    }
+    const hasInspector = Boolean(state.selectedSeat || state.selectedBuilding || state.selectedCartId);
+    const right = Math.max(
+      runStudioOpen ? 464 : 0,
+      dockExpanded ? 444 : 0,
+      hasInspector ? 404 : 0,
+    );
+    const bottom = productionOpen ? 296 : 0;
+    const left = hubSection !== null ? 440 : 0;
+    sc.setHudSafeInsets({ top: 0, right, bottom, left });
+  }, [
+    Boolean(frame),
+    state.cinema,
+    productionOpen,
+    runStudioOpen,
+    dockExpanded,
+    hubSection,
+    state.selectedSeat,
+    state.selectedBuilding,
+    state.selectedCartId,
+  ]);
 
   // Reset per-source live override when switching runs
   useEffect(() => {
@@ -12136,6 +12201,13 @@ export function PrototypeApp() {
       if (picked.length >= 12) break;
       addPicked(r);
     }
+    // C7-RF-1: Always include explicitly selected head-to-head rival (even across scales or custom seeds)
+    if (selectedRivalId && selectedRivalId !== RIVAL_ALL_LABS_ID && selectedRivalId !== state.sourceId && !pickedIds.has(selectedRivalId)) {
+      const explicitMatch = runs.find((r) => r.id === selectedRivalId);
+      if (explicitMatch) {
+        addPicked(enrichRunOption(explicitMatch));
+      }
+    }
 
     return picked.map((r) => {
       const rawSeries = effectiveLoadedSeriesMap.get(r.name);
@@ -12159,7 +12231,7 @@ export function PrototypeApp() {
         stallVerified: validSeries ? validSeries.stallVerified === true : r.afterlifeStallVerified === true,
       };
     });
-  }, [runs, state.sourceId, activeRunEnriched?.agents, activeRunEnriched?.labId, frame?.agentCount, frame?.labId, effectiveLoadedSeriesMap, rivalAct1BySource]);
+  }, [runs, state.sourceId, selectedRivalId, activeRunEnriched?.agents, activeRunEnriched?.labId, frame?.agentCount, frame?.labId, effectiveLoadedSeriesMap, rivalAct1BySource]);
   rivalOptionsRef.current = rivalOptions;
 
   useEffect(() => {
@@ -12312,6 +12384,44 @@ export function PrototypeApp() {
       });
     }
   }, [patchState, selectRunOption]);
+
+  // C7-RF-1: 1-click Head-to-Head "Compare A vs B" launch from Browse Runs
+  const handleCompareRuns = useCallback(
+    (runA: RunOption, runB: RunOption) => {
+      const targetA = runsRef.current.find((r) => r.id === runA.id) ?? runA;
+      const targetB = runsRef.current.find((r) => r.id === runB.id) ?? runB;
+      if (isCorpusOnlyRun(targetA)) {
+        selectRunOption(targetA);
+        return;
+      }
+      setStoryActive(false);
+      setCorpusNotice(null);
+      setFocusMessageId(null);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setRunStudioOpen(false);
+      setAfterlifeDay(null);
+      const resolvedA = resolveInitialSource(runsRef.current, targetA.id);
+      const nextRival = targetB.id && targetB.id !== resolvedA.sourceId ? targetB.id : null;
+      if (resolvedA.sourceId === stateRef.current.sourceId) {
+        setSelectedRivalId(nextRival);
+      } else {
+        pendingSwapRivalRef.current = nextRival;
+      }
+      setProductionOpen(true);
+      patchState({
+        sourceId: resolvedA.sourceId,
+        day: resolvedA.defaultDay,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    },
+    [patchState, selectRunOption],
+  );
 
   // ── EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough ──
   const applyStoryBeat = useCallback((beatIdx: number) => {
@@ -13896,6 +14006,7 @@ export function PrototypeApp() {
                 targetDays={activeLiveStatus.targetDays}
                 followingLive={followingLive}
                 onToggleFollowLive={handleToggleFollowLive}
+                onFollowLiveChange={setFollowingLive}
                 canTriggerAfterlife={Boolean(
                   runnerCaps.localRunner &&
                   runnerCaps.pythonAvailable &&
@@ -13974,6 +14085,7 @@ export function PrototypeApp() {
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
+              onCompareRuns={handleCompareRuns}
               onLaunchStory={handleLaunchStory}
               onSelectClassicMetropolis={launchClassicMaxedCity}
               onOpenNewRun={openNewRunStudio}
@@ -14007,6 +14119,7 @@ export function PrototypeApp() {
               theme={theme}
               localRunnerAvailable={runnerCaps.localRunner}
               suppressCollapsedPill={productionOpen || Boolean(state.selectedSeat) || Boolean(state.selectedBuilding) || Boolean(state.selectedCartId)}
+              onExpandedChange={setDockExpanded}
               onWatchRun={handleWatchLiveRun}
               onOpenFinalRun={handleOpenFinalRun}
               onStopJob={handleStopJob}

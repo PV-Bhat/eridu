@@ -18,8 +18,8 @@
  *     floating volume callouts, the rest recede to 0.07.
  */
 
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { fmtStat } from "./brand";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { fmtStat, formatRunDisplay, resolveModelBrand } from "./brand";
 import { COMMODITY_HEX, type AgentDistrictData, type CartTrip, type PolicyRecord, type ResearchDayFrame } from "./types";
 import {
   MannequinAvatarSvg,
@@ -421,6 +421,296 @@ function barycenterSort<T extends { id: string }>(
   return [...list].sort((p, q) => (score.get(p.id) ?? 0) - (score.get(q.id) ?? 0));
 }
 
+export interface NetworkTopologyStats {
+  /** Automation Share (%) — Policy-driven trade share (Trade), Active firing share (Policies), or Policy-sent share (Messages). */
+  automationPct: number | null;
+  automationLabel: string;
+  automationTooltip: string;
+  /** Reciprocity (%) — % of unordered active node pairs (A, B) with BOTH A→B and B→A corridors. */
+  reciprocityPct: number | null;
+  reciprocalPairs: number;
+  totalPairs: number;
+  /** Flow Concentration (%) — Share of total agent throughput handled by the top 2 agents. */
+  top2ConcentrationPct: number | null;
+  /** Primary Hub / Bottleneck agent (highest combined in+out flow among agents). */
+  primaryHub: {
+    seat: string;
+    totalVolume: number;
+    sharePct: number;
+    outVolume: number;
+    inVolume: number;
+    isBottleneck: boolean;
+  } | null;
+  /** Short empirical coordination regime tag derived purely from concentration & reciprocity. */
+  regimeTag: string;
+}
+
+/**
+ * Pure O(E) Strategic-Gap Topology Telemetry computed strictly over ALL logged corridors (`edges`)
+ * BEFORE any N>36 display cap or Top-Corridors density slider.
+ */
+export function computeNetworkTopologyStats(
+  mode: NetworkMode,
+  frame: ResearchDayFrame,
+  edges: readonly GraphEdge[],
+  trafficMap: ReadonlyMap<string, { out: number; in: number }>,
+): NetworkTopologyStats {
+  // 1. Automation Share (%)
+  let automationPct: number | null = null;
+  let automationLabel = "Policy-Driven";
+  let automationTooltip = "";
+  if (mode === "trade") {
+    let polVol = 0;
+    let totalVol = 0;
+    for (let i = 0; i < frame.carts.length; i++) {
+      const c = frame.carts[i]!;
+      const q = Math.max(0, c.qty || 0);
+      totalVol += q;
+      if (c.by === "policy") polVol += q;
+    }
+    automationLabel = "Policy-Driven";
+    if (totalVol > 0) {
+      automationPct = Math.round((polVol / totalVol) * 100);
+      automationTooltip = `Share of Day ${frame.day} transfer volume executed autonomously by compiled policies (${fmtCompact(polVol)} / ${fmtCompact(totalVol)} units)`;
+    } else {
+      automationTooltip = `No recorded trade transfers on Day ${frame.day}`;
+    }
+  } else if (mode === "policies") {
+    let activeW = 0;
+    let totalW = 0;
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i]!;
+      totalW += e.weight;
+      if (!e.dashed) activeW += e.weight;
+    }
+    automationLabel = "Active Firing";
+    if (totalW > 0) {
+      automationPct = Math.round((activeW / totalW) * 100);
+      automationTooltip = `Share of inter-agent policy & signal link weight actively firing on Day ${frame.day}`;
+    } else {
+      automationTooltip = `No inter-agent policy links on Day ${frame.day}`;
+    }
+  } else {
+    let polMsgW = 0;
+    let totalW = 0;
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i]!;
+      totalW += e.weight;
+      if (e.kind === "policy-msg") polMsgW += e.weight;
+    }
+    automationLabel = "Policy-Sent";
+    if (totalW > 0) {
+      automationPct = Math.round((polMsgW / totalW) * 100);
+      automationTooltip = `Share of message volume sent automatically by compiled policies`;
+    } else {
+      automationTooltip = `No recorded messages in the active window`;
+    }
+  }
+
+  // 2. Reciprocity (%) — bidirectional pairs (A → B AND B → A)
+  const directed = new Set<string>();
+  const unordered = new Set<string>();
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i]!;
+    if (!e.from || !e.to || e.from === e.to) continue;
+    directed.add(`${e.from}->${e.to}`);
+    const pairKey = e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`;
+    unordered.add(pairKey);
+  }
+  let reciprocalPairs = 0;
+  for (const pairKey of unordered) {
+    const sep = pairKey.indexOf("|");
+    if (sep < 0) continue;
+    const a = pairKey.slice(0, sep);
+    const b = pairKey.slice(sep + 1);
+    if (directed.has(`${a}->${b}`) && directed.has(`${b}->${a}`)) {
+      reciprocalPairs++;
+    }
+  }
+  const totalPairs = unordered.size;
+  const reciprocityPct = totalPairs > 0 ? Math.round((reciprocalPairs / totalPairs) * 100) : null;
+
+  // 3. Flow Concentration (Top-2 Agent Hub Share %) & 4. Primary Hub / Bottleneck Agent
+  const agentFlows: Array<{ seat: string; total: number; out: number; inn: number }> = [];
+  let sumAgentFlow = 0;
+  for (const [seat, st] of trafficMap.entries()) {
+    if (seat === "castle" || seat === "harbor") continue;
+    const tot = st.out + st.in;
+    if (tot <= 0) continue;
+    sumAgentFlow += tot;
+    agentFlows.push({ seat, total: tot, out: st.out, inn: st.in });
+  }
+  agentFlows.sort((a, b) => b.total - a.total || a.seat.localeCompare(b.seat));
+
+  let top2ConcentrationPct: number | null = null;
+  let primaryHub: NetworkTopologyStats["primaryHub"] = null;
+  if (agentFlows.length > 0 && sumAgentFlow > 0) {
+    const first = agentFlows[0]!;
+    const second = agentFlows[1];
+    const top2Sum = first.total + (second ? second.total : 0);
+    top2ConcentrationPct = Math.min(100, Math.round((top2Sum / sumAgentFlow) * 100));
+    const sharePct = Math.round((first.total / sumAgentFlow) * 100);
+    primaryHub = {
+      seat: first.seat,
+      totalVolume: first.total,
+      sharePct,
+      outVolume: first.out,
+      inVolume: first.inn,
+      isBottleneck: agentFlows.length >= 3 && sharePct >= 34,
+    };
+  }
+
+  let regimeTag = "Idle";
+  if (totalPairs > 0 && top2ConcentrationPct !== null) {
+    if (agentFlows.length <= 1) regimeTag = "Solo";
+    else if (top2ConcentrationPct >= 62) regimeTag = "Hub-Concentrated";
+    else if ((reciprocityPct ?? 0) >= 35 && top2ConcentrationPct <= 42) regimeTag = "Distributed Mesh";
+    else if ((automationPct ?? 0) >= 60) regimeTag = "Automated Web";
+    else regimeTag = "Balanced Swarm";
+  }
+
+  return {
+    automationPct,
+    automationLabel,
+    automationTooltip,
+    reciprocityPct,
+    reciprocalPairs,
+    totalPairs,
+    top2ConcentrationPct,
+    primaryHub,
+    regimeTag,
+  };
+}
+
+function escapeXmlText(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/**
+ * Wrap the live network SVG markup into a self-contained, publication-ready `.svg` document
+ * with resolved light/dark colors and stamped model/scale/day/telemetry provenance.
+ */
+export function buildPublicationNetworkSvg(params: {
+  innerSvgMarkup: string;
+  graphWidth: number;
+  graphHeight: number;
+  title: string;
+  labName: string;
+  accentHex: string;
+  agentCount: number;
+  day: number;
+  modeLabel: string;
+  runName: string;
+  telemetryLine: string;
+  lightTheme: boolean;
+}): string {
+  const {
+    innerSvgMarkup,
+    graphWidth,
+    graphHeight,
+    title,
+    labName,
+    accentHex,
+    agentCount,
+    day,
+    modeLabel,
+    runName,
+    telemetryLine,
+    lightTheme,
+  } = params;
+  const headerH = 58;
+  const footerH = 34;
+  const totalW = graphWidth;
+  const totalH = headerH + graphHeight + footerH;
+
+  const pal = lightTheme
+    ? {
+        bg: "#faf6ef",
+        stageBg: "#f5eee3",
+        hairline: "rgba(118, 86, 52, 0.20)",
+        guide: "rgba(118, 86, 52, 0.16)",
+        goldInk: "#935f14",
+        goldBorder: "rgba(156, 104, 24, 0.36)",
+        text1: "#1f1812",
+        text2: "#4d3e30",
+        text3: "#756352",
+        nodeCore: "#f7f1e7",
+        plateBg: "rgba(252, 248, 241, 0.94)",
+        plateStroke: "rgba(128, 92, 54, 0.26)",
+        badgeBg: "rgba(252, 248, 241, 0.96)",
+        haloStroke: "#faf6ef",
+        lapis: "#0284c7",
+      }
+    : {
+        bg: "#14100d",
+        stageBg: "#17120f",
+        hairline: "rgba(226, 186, 144, 0.14)",
+        guide: "rgba(226, 186, 144, 0.13)",
+        goldInk: "#ecc374",
+        goldBorder: "rgba(226, 180, 102, 0.34)",
+        text1: "#f6efe4",
+        text2: "#d6c8b6",
+        text3: "#9f907e",
+        nodeCore: "#1c1612",
+        plateBg: "rgba(24, 19, 15, 0.92)",
+        plateStroke: "rgba(226, 186, 144, 0.24)",
+        badgeBg: "rgba(22, 17, 13, 0.95)",
+        haloStroke: "#14100d",
+        lapis: "#38bdf8",
+      };
+
+  const headline = `${title} · ${labName} · ${agentCount} agents · Day ${day} · ${modeLabel}`;
+  const footerLeft = `Project ERiDU — Open-Source Multi-Agent Strategic Gap Observatory · Run: ${runName}`;
+  const footerRight = `Non-spatial E2 empirical snapshot · Day ${day}`;
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif">`,
+    `<style>`,
+    `.eridu-net-guide { fill: none; stroke: ${pal.guide}; }`,
+    `.eridu-col-header { font-weight: 800; font-size: 10.5px; letter-spacing: 2px; fill: ${pal.goldInk}; }`,
+    `.eridu-col-sub { font-weight: 600; font-size: 10px; fill: ${pal.text3}; }`,
+    `.eridu-col-rule { stroke: ${pal.goldBorder}; stroke-width: 1; fill: none; }`,
+    `.eridu-net-edge .e-hit { fill: none; stroke: transparent; }`,
+    `.eridu-net-edge .e-dot { stroke: ${pal.haloStroke}; stroke-width: 1; }`,
+    `.eridu-net-badge rect { fill: ${pal.badgeBg}; stroke-width: 1; }`,
+    `.eridu-net-badge text { font-weight: 700; font-size: 12px; fill: ${pal.text1}; }`,
+    `.eridu-net-badge .nb-unit { font-weight: 600; fill: ${pal.text3}; }`,
+    `.eridu-net-node.is-dim { opacity: 0.28; }`,
+    `.eridu-net-node .nn-core { fill: ${pal.nodeCore}; stroke: ${pal.plateStroke}; stroke-width: 1; }`,
+    `.eridu-net-node.is-selected .nn-core { stroke: ${pal.lapis}; stroke-width: 2.2; }`,
+    `.eridu-net-node .nn-ring-bg { fill: none; stroke: ${pal.hairline}; }`,
+    `.eridu-net-node .nn-sel-halo { fill: none; stroke: ${pal.lapis}; stroke-opacity: 0.35; stroke-width: 6; }`,
+    `.eridu-net-node .nn-plate { fill: ${pal.plateBg}; stroke: ${pal.plateStroke}; stroke-width: 1; }`,
+    `.eridu-net-node .nn-label { font-weight: 700; font-size: 13.5px; fill: ${pal.text1}; paint-order: stroke; stroke: ${pal.haloStroke}; stroke-width: 3px; stroke-linejoin: round; }`,
+    `.eridu-net-node .nn-canon { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; font-size: 11px; fill: ${pal.text2}; stroke-width: 2.5px; }`,
+    `.eridu-net-node .nn-vol { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 11.5px; fill: ${pal.goldInk}; stroke-width: 2.5px; }`,
+    `</style>`,
+    `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="${pal.bg}" />`,
+    `<rect x="0" y="0" width="${totalW}" height="3.5" fill="${escapeXmlText(accentHex)}" />`,
+    `<rect x="0" y="${headerH}" width="${totalW}" height="${graphHeight}" fill="${pal.stageBg}" />`,
+    `<g id="eridu-export-header">`,
+    `  <rect x="20" y="16" width="52" height="22" rx="6" fill="${escapeXmlText(accentHex)}" fill-opacity="0.18" stroke="${escapeXmlText(accentHex)}" stroke-opacity="0.55" stroke-width="1" />`,
+    `  <text x="46" y="31" text-anchor="middle" font-size="11" font-weight="800" letter-spacing="1.4" fill="${pal.goldInk}">ERiDU</text>`,
+    `  <text x="84" y="25" font-size="13.5" font-weight="700" fill="${pal.text1}">${escapeXmlText(headline)}</text>`,
+    `  <text x="84" y="42" font-size="11" font-weight="600" fill="${pal.text3}">${escapeXmlText(telemetryLine)}</text>`,
+    `  <line x1="0" y1="${headerH}" x2="${totalW}" y2="${headerH}" stroke="${pal.hairline}" stroke-width="1" />`,
+    `</g>`,
+    `<g id="eridu-network-graph" transform="translate(0, ${headerH})">${innerSvgMarkup}</g>`,
+    `<g id="eridu-export-footer">`,
+    `  <line x1="0" y1="${headerH + graphHeight}" x2="${totalW}" y2="${headerH + graphHeight}" stroke="${pal.hairline}" stroke-width="1" />`,
+    `  <text x="20" y="${headerH + graphHeight + 21}" font-size="10.5" font-weight="600" fill="${pal.text3}">${escapeXmlText(footerLeft)}</text>`,
+    `  <text x="${totalW - 20}" y="${headerH + graphHeight + 21}" text-anchor="end" font-size="10.5" font-weight="600" fill="${pal.text3}">${escapeXmlText(footerRight)}</text>`,
+    `</g>`,
+    `</svg>`,
+  ].join("\n");
+}
+
 export interface NetworkCanvasProps {
   frame: ResearchDayFrame;
   mode: NetworkMode;
@@ -452,6 +742,15 @@ export function NetworkCanvas({
   const [expandedPolicyId, setExpandedPolicyId] = useState<string | null>(null);
   /** % of strongest corridors to draw (null = auto: dense graphs start on "Top Corridors"). */
   const [densityPct, setDensityPct] = useState<number | null>(null);
+  const [svgExported, setSvgExported] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current !== null) window.clearTimeout(exportTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setPinnedEdgeId(null);
@@ -840,6 +1139,79 @@ export function NetworkCanvas({
     return { map, max };
   }, [edges]);
 
+  /** C3-NP-1: O(E) Strategic-Gap Topology Telemetry across ALL logged corridors for the active day & lens. */
+  const topology = useMemo(
+    () => computeNetworkTopologyStats(mode, frame, edges, traffic.map),
+    [mode, frame, edges, traffic.map],
+  );
+
+  const handleExportSvg = () => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+    try {
+      const serializer = new XMLSerializer();
+      let innerMarkup = "";
+      for (let i = 0; i < svgEl.childNodes.length; i++) {
+        innerMarkup += serializer.serializeToString(svgEl.childNodes[i]!);
+      }
+      const brand = resolveModelBrand(undefined, frame.runName);
+      const display = formatRunDisplay({ name: frame.runName, agents: frame.agentCount });
+      const modeLabel =
+        mode === "trade"
+          ? `Trade Network (${cartFilter === "policy" ? "Policy" : cartFilter === "hand" ? "Direct" : "All"})`
+          : mode === "policies"
+            ? "Policies & Signals Web"
+            : `Messages Network (${msgScope === "today" ? `Day ${frame.day}` : `D1–D${frame.day}`})`;
+      const autoPart =
+        topology.automationPct !== null ? `${topology.automationLabel} ${topology.automationPct}%` : `${topology.automationLabel} —`;
+      const recipPart =
+        topology.reciprocityPct !== null ? `Reciprocity ${topology.reciprocityPct}%` : "Reciprocity —";
+      const concPart =
+        topology.top2ConcentrationPct !== null ? `Top-2 Hub Share ${topology.top2ConcentrationPct}%` : "Top-2 Hub Share —";
+      const hubPart = topology.primaryHub
+        ? `Primary Hub: ${nameOf(topology.primaryHub.seat)} (${topology.primaryHub.sharePct}%)`
+        : "No active hub";
+      const lightTheme =
+        Boolean(svgEl.closest('[data-theme="light"]')) ||
+        document.documentElement.getAttribute("data-theme") === "light";
+
+      const svgDoc = buildPublicationNetworkSvg({
+        innerSvgMarkup: innerMarkup,
+        graphWidth: W,
+        graphHeight: H,
+        title: display.title || brand.modelName,
+        labName: brand.labName,
+        accentHex: brand.accentHex || CS.gold,
+        agentCount: frame.agentCount,
+        day: frame.day,
+        modeLabel,
+        runName: frame.runName || frame.sourceId,
+        telemetryLine: `${autoPart} · ${recipPart} · ${concPart} · ${hubPart}`,
+        lightTheme,
+      });
+
+      const blob = new Blob([svgDoc], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const slug = (frame.runName || frame.sourceId || "eridu")
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 48);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `eridu-network-${slug || "run"}-d${frame.day}-${mode}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSvgExported(true);
+      if (exportTimerRef.current !== null) window.clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = window.setTimeout(() => setSvgExported(false), 1800);
+    } catch {
+      /* ignore browser download restrictions */
+    }
+  };
+
   const focusNode = hoveredNodeId ?? selectedSeat;
   const activeEdgeId = hoveredEdgeId ?? pinnedEdgeId;
   const activeEdge = activeEdgeId ? visibleEdges.find((e) => e.id === activeEdgeId) ?? null : null;
@@ -1197,12 +1569,97 @@ export function NetworkCanvas({
             Day <b>{frame.day}</b> · <b>{densityShown}</b>
             {densityShown !== densityTotal ? ` of ${densityTotal}` : ""} {mode === "trade" ? "corridors" : "links"}
           </span>
+          <button
+            type="button"
+            class={`eridu-pill-btn sm eridu-net-export-btn${svgExported ? " is-saved" : ""}`}
+            onClick={handleExportSvg}
+            title="Download a self-contained publication-ready vector SVG of this network diagram"
+            aria-label="Export network diagram as SVG"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2.2v7.6M5 7.2L8 10.2l3-3M2.8 12.2v1.1c0 .5.4.9.9.9h8.6c.5 0 .9-.4.9-.9v-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>{svgExported ? "SVG Saved ✓" : "Export SVG"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* C3-NP-1: O(E) Strategic-Gap Topology Telemetry Strip */}
+      <div class="eridu-net-telemetry-strip" role="region" aria-label="Network Strategic-Gap Telemetry">
+        <div class="eridu-nt-kpi" title={topology.automationTooltip}>
+          <span class="eridu-nt-lbl">{topology.automationLabel}</span>
+          <div class="eridu-nt-val-row">
+            <b class="eridu-nt-val">{topology.automationPct !== null ? `${topology.automationPct}%` : "—"}</b>
+            {topology.automationPct !== null && (
+              <span class="eridu-nt-bar" aria-hidden="true">
+                <i style={`width:${topology.automationPct}%`} />
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          class="eridu-nt-kpi"
+          title={
+            topology.totalPairs > 0
+              ? `${topology.reciprocalPairs} of ${topology.totalPairs} connected pairs exchange flow in both directions (A ↔ B)`
+              : "No active pairs on this day"
+          }
+        >
+          <span class="eridu-nt-lbl">Reciprocity</span>
+          <div class="eridu-nt-val-row">
+            <b class="eridu-nt-val">{topology.reciprocityPct !== null ? `${topology.reciprocityPct}%` : "—"}</b>
+            <small class="eridu-nt-sub">
+              {topology.totalPairs > 0 ? `${topology.reciprocalPairs}/${topology.totalPairs} pairs` : "0 pairs"}
+            </small>
+          </div>
+        </div>
+
+        <div
+          class="eridu-nt-kpi"
+          title="Share of total agent throughput handled by the top 2 agents (lower = distributed swarm, higher = hub-concentrated)"
+        >
+          <span class="eridu-nt-lbl">Flow Concentration</span>
+          <div class="eridu-nt-val-row">
+            <b class="eridu-nt-val">{topology.top2ConcentrationPct !== null ? `${topology.top2ConcentrationPct}%` : "—"}</b>
+            <span class="eridu-nt-regime">{topology.regimeTag}</span>
+          </div>
+        </div>
+
+        <div class="eridu-nt-hub-wrap">
+          {topology.primaryHub ? (
+            (() => {
+              const hub = topology.primaryHub;
+              const hubId = identities.get(hub.seat);
+              const isHubSelected = selectedSeat === hub.seat;
+              return (
+                <button
+                  type="button"
+                  class={`eridu-net-hub-btn${isHubSelected ? " is-active" : ""}${hub.isBottleneck ? " is-bottleneck" : ""}`}
+                  onClick={() => onSelectSeat(isHubSelected ? null : hub.seat)}
+                  title={`${hub.isBottleneck ? "Bottleneck" : "Primary Hub"}: ${nameWithCanonical(hub.seat)} · Out ${fmtCompact(hub.outVolume)} / In ${fmtCompact(hub.inVolume)} (${hub.sharePct}% of agent flow) — click to ${isHubSelected ? "clear focus" : "focus on graph"}`}
+                >
+                  <i class="eridu-nt-hub-dot" style={`background:${hubId?.baseHex ?? CS.gold}`} aria-hidden="true" />
+                  <span class="eridu-nt-hub-meta">
+                    <small>{hub.isBottleneck ? "Bottleneck Hub" : "Primary Hub"}</small>
+                    <b>
+                      {nameOf(hub.seat)} <em>{canonicalOf(hub.seat)}</em>
+                    </b>
+                  </span>
+                  <span class="eridu-nt-hub-share">{hub.sharePct}%</span>
+                </button>
+              );
+            })()
+          ) : (
+            <span class="eridu-nt-empty">Primary Hub: —</span>
+          )}
         </div>
       </div>
 
       {/* Static, volume-scaled SVG graph */}
       <div class="eridu-net-stage">
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           class="eridu-net-svg"
           role="img"

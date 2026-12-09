@@ -86,7 +86,7 @@ import {
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
 import { BlueprintStudioModal } from "./blueprint-studio";
-import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon } from "./run-funnel";
+import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, type StrategicGapStory } from "./run-funnel";
 import {
   BottomTimelineDeck,
   resolveDeckContinuation,
@@ -1808,6 +1808,8 @@ export function buildDeepLinkUrl(
     style?: ArchitecturalStyleId;
     road?: RoadAppearanceId;
     lvl?: number | null;
+    rival?: string | null;
+    prod?: boolean;
     keepPrototype?: boolean;
   },
 ): string {
@@ -1841,16 +1843,21 @@ export function buildDeepLinkUrl(
     const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(params.lvl)));
     sp.set("lvl", String(clamped));
   }
+  if (params.prod) sp.set("prod", "1");
+  const cleanRival = (params.rival ?? "").trim();
+  if (cleanRival) sp.set("rival", cleanRival);
   const qs = sp.toString();
   return qs ? `${baseOriginPath}?${qs}` : baseOriginPath;
 }
 
-/** Parse canonical panel & Act II era overrides from URL query (`?panel=findings`, `?view=findings`, `?era=machine&day=250`, `?city=slug&act=2&day=200`). */
+/** Parse canonical panel, Act II era, Production Stage & Rival Comparison overrides from URL query. */
 export function initialPanelAndEraFromSearch(search: string): {
   panel: ObservatoryPanel;
   era: ObservatoryEra;
   machineDay: number | null;
   skylineZoom?: boolean;
+  productionOpen?: boolean;
+  rivalParam?: string;
 } {
   const p = new URLSearchParams(search);
   const rawPanel = (p.get("panel") ?? "").trim().toLowerCase();
@@ -1872,7 +1879,17 @@ export function initialPanelAndEraFromSearch(search: string): {
       : "swarm";
   const machineDay = era === "machine" ? Math.max(101, dayNum ?? 250) : null;
   const skylineZoom = (p.get("zoom") ?? "").trim().toLowerCase() === "skyline";
-  return skylineZoom ? { panel, era, machineDay, skylineZoom: true } : { panel, era, machineDay };
+  const rawProd = (p.get("prod") ?? "").trim().toLowerCase();
+  const productionOpen = rawProd === "1" || rawProd === "true";
+  const rivalParam = (p.get("rival") ?? "").trim();
+  return {
+    panel,
+    era,
+    machineDay,
+    ...(skylineZoom ? { skylineZoom: true } : {}),
+    ...(productionOpen ? { productionOpen: true } : {}),
+    ...(rivalParam ? { rivalParam } : {}),
+  };
 }
 
 /** Human compass direction from axial hex coordinates (e.g. (-1, 0) -> "W District · (-1, 0)"). */
@@ -9893,8 +9910,16 @@ export function PrototypeApp() {
   const [railMenu, setRailMenu] = useState<"none" | "lenses" | "studio">("none");
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
-  const [productionOpen, setProductionOpen] = useState(false);
-  const [selectedRivalId, setSelectedRivalId] = useState<string | null>(null);
+  const [productionOpen, setProductionOpen] = useState(
+    () => Boolean(initMetaRef.current?.productionOpen || initMetaRef.current?.rivalParam),
+  );
+  const [selectedRivalId, setSelectedRivalId] = useState<string | null>(() => {
+    const r = initMetaRef.current?.rivalParam;
+    if (!r) return null;
+    if (r === RIVAL_ALL_LABS_ID || r.toLowerCase() === "top3") return RIVAL_ALL_LABS_ID;
+    return null;
+  });
+  const pendingUrlRivalRef = useRef<string | null>(initMetaRef.current?.rivalParam ?? null);
   const [rivalAct1BySource, setRivalAct1BySource] = useState<Record<string, readonly { day: number; score: number }[]>>({});
   const [rivalLoading, setRivalLoading] = useState(false);
   const [storyActive, setStoryActive] = useState(false);
@@ -9915,6 +9940,8 @@ export function PrototypeApp() {
   const brassToastTimerRef = useRef<number | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
+  const [bibtexCopied, setBibtexCopied] = useState(false);
+  const [sharePrOpen, setSharePrOpen] = useState(false);
   const [studioCardBusy, setStudioCardBusy] = useState(false);
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
@@ -10420,6 +10447,12 @@ export function PrototypeApp() {
         ?? (state.sourceId.startsWith("cities/") ? state.sourceId.slice("cities/".length).split("/")[0] : null));
     const runSlug = frame.isSynthetic ? frame.sourceId : frame.runName;
     const seatTag = state.selectedSeat ? agentName(state.selectedSeat) : null;
+    const rivalParam =
+      productionOpen && selectedRivalId
+        ? selectedRivalId === RIVAL_ALL_LABS_ID
+          ? RIVAL_ALL_LABS_ID
+          : (runs.find((r) => r.id === selectedRivalId)?.name ?? null)
+        : null;
     const rel = buildDeepLinkUrl(location.pathname, {
       run: runSlug,
       city: citySlug,
@@ -10434,6 +10467,8 @@ export function PrototypeApp() {
       split: state.splitCompare,
       road: state.roadAppearance,
       lvl: state.levelPreviewOverride,
+      rival: rivalParam,
+      prod: productionOpen,
       keepPrototype: keepProto,
     });
     return `${location.origin}${rel}`;
@@ -10454,6 +10489,8 @@ export function PrototypeApp() {
     skylineActive,
     effectiveAfterlifeDay,
     activePanel,
+    productionOpen,
+    selectedRivalId,
   ]);
 
   // Debounce browser history.replaceState (180ms) so fast timeline scrubbing NEVER floods Chromium's history IPC limiter or flickers the URL bar!
@@ -10717,6 +10754,36 @@ export function PrototypeApp() {
       window.setTimeout(() => setSummaryCopied(false), 2000);
     } catch { /* ignore clipboard denial */ }
   }, [buildStudioCardMeta]);
+
+  const copyShareBibtex = useCallback(() => {
+    try {
+      const curFrame = frameRef.current;
+      const afterDay = afterlifeDayRef.current;
+      const isAct2 = afterDay != null;
+      const runMatch = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+      const enriched = runMatch ? enrichRunOption(runMatch) : null;
+      const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
+      const act2Valid = isAct2 && curFrame?.afterlife && isValidAfterlifeSeries(curFrame.afterlife);
+      const act2Pt = act2Valid
+        ? curFrame!.afterlife!.points.find((p) => p.day === afterDay) ?? null
+        : null;
+      const scoreVal = isAct2
+        ? (act2Pt?.score ?? undefined)
+        : (curFrame?.score != null && Number.isFinite(curFrame.score) ? curFrame.score : undefined);
+      const bibtex = buildBibtexCitation({
+        runName: curFrame?.runName ?? runMatch?.name ?? undefined,
+        title: curFrame?.submission?.title ?? enriched?.displayTitle ?? enriched?.modelName ?? undefined,
+        modelId: enriched?.rawModel ?? curFrame?.modelName ?? undefined,
+        seed: runMatch?.seed != null ? String(runMatch.seed) : undefined,
+        rulesSha: curFrame?.submission?.bundleSha256 ?? curFrame?.rulesSha ?? undefined,
+        day: activeDay,
+        score: scoreVal,
+      });
+      void navigator.clipboard?.writeText(bibtex);
+      setBibtexCopied(true);
+      window.setTimeout(() => setBibtexCopied(false), 2000);
+    } catch { /* ignore clipboard denial */ }
+  }, []);
 
   const captureStill = useCallback(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { captureSnapshotPng?: () => string | null }) | null;
@@ -11398,17 +11465,40 @@ export function PrototypeApp() {
     }
   }, [tourStops, tourIdx, scrubAfterlifeDay, patchState]);
 
-  // ── EX-2: Matched-scale empirical Rival Comparison Overlay & Same-Day Model Swap ──
+  // ── EX-2 / C3-EX-1 / C3-EX-2: Matched-scale empirical Rival Comparison Overlay, Permalink Restore & Same-Day Model Swap ──
   const pendingSwapRivalRef = useRef<string | null>(null);
+  const prevRivalSourceRef = useRef<string>(state.sourceId);
   useEffect(() => {
+    const prev = prevRivalSourceRef.current;
+    prevRivalSourceRef.current = state.sourceId;
     if (pendingSwapRivalRef.current) {
       const nextRival = pendingSwapRivalRef.current;
       pendingSwapRivalRef.current = null;
       setSelectedRivalId(nextRival !== state.sourceId ? nextRival : null);
-    } else {
-      setSelectedRivalId(null);
+      return;
     }
+    // Preserve URL-bootstrapped `?rival=...` while initial sourceId settles from `"auto"` to the resolved run.
+    if (prev === state.sourceId || prev === "auto") return;
+    setSelectedRivalId(null);
   }, [state.sourceId]);
+
+  // C3-EX-2: Resolve `?rival=<runName|__top3_labs__>` once catalog loads.
+  useEffect(() => {
+    const raw = pendingUrlRivalRef.current;
+    if (!raw || !runs.length || !state.sourceId || state.sourceId === "auto") return;
+    pendingUrlRivalRef.current = null;
+    if (raw === RIVAL_ALL_LABS_ID || raw.toLowerCase() === "top3") {
+      setSelectedRivalId(RIVAL_ALL_LABS_ID);
+      return;
+    }
+    const lower = raw.toLowerCase();
+    const matched = runs.find(
+      (r) => r.id === raw || r.name === raw || r.name.toLowerCase() === lower,
+    );
+    if (matched && matched.id !== state.sourceId) {
+      setSelectedRivalId(matched.id);
+    }
+  }, [runs, state.sourceId]);
 
   const rivalOptions = useMemo<RivalComparisonRun[]>(() => {
     const activeN = activeRunEnriched?.agents ?? frame?.agentCount ?? 0;
@@ -11419,30 +11509,55 @@ export function PrototypeApp() {
     const enriched = pool.map((r) => enrichRunOption(r));
     enriched.sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
 
-    // C2-EX-2: Prioritize contrasting frontier labs FIRST (e.g. OpenAI -> Anthropic & Google before sibling OpenAI runs)
+    const hasAct2 = (r: EnrichedRunOption) =>
+      (r.afterlifeLastDay ?? 0) > (r.days || 100) && (r.afterlifeLastScore ?? 0) > 0;
+    const byAct2Desc = [...enriched]
+      .filter(hasAct2)
+      .sort((a, b) => (b.afterlifeLastScore ?? 0) - (a.afterlifeLastScore ?? 0));
+
+    // C3-EX-1: Guarantee contrasting frontier labs FIRST with BOTH Act II continuation coverage (e.g. Claude Opus 5.5)
+    // AND Day 100 leaders (e.g. Fable 5.2), before filling same-lab siblings.
     const picked: EnrichedRunOption[] = [];
-    const seenLabs = new Set<string>();
-    const seenModels = new Set<string>();
-    // Pass 1: highest-scoring run from each CONTRASTING lab
-    for (const r of enriched) {
-      if (activeLabId && r.labId === activeLabId) continue;
-      if (seenLabs.has(r.labId)) continue;
-      seenLabs.add(r.labId);
-      seenModels.add(r.modelName);
+    const pickedIds = new Set<string>();
+    const addPicked = (r: EnrichedRunOption) => {
+      if (pickedIds.has(r.id)) return false;
+      pickedIds.add(r.id);
       picked.push(r);
+      return true;
+    };
+    const seenAct2Labs = new Set<string>();
+    const seenD100Labs = new Set<string>();
+    const seenModels = new Set<string>();
+
+    // Pass 1A: strongest Act II continuation run from each CONTRASTING lab
+    for (const r of byAct2Desc) {
+      if (activeLabId && r.labId === activeLabId) continue;
+      if (seenAct2Labs.has(r.labId)) continue;
+      seenAct2Labs.add(r.labId);
+      seenModels.add(r.modelName);
+      addPicked(r);
       if (picked.length >= 6) break;
     }
-    // Pass 2: distinct contrasting-lab models + distinct same-lab sibling models
+    // Pass 1B: highest Day 100 run from each CONTRASTING lab (if distinct from Pass 1A)
     for (const r of enriched) {
-      if (picked.length >= 10) break;
+      if (activeLabId && r.labId === activeLabId) continue;
+      if (seenD100Labs.has(r.labId)) continue;
+      seenD100Labs.add(r.labId);
+      seenModels.add(r.modelName);
+      addPicked(r);
+      if (picked.length >= 9) break;
+    }
+    // Pass 2: distinct contrasting-lab & same-lab sibling models (preferring Act II runs first)
+    for (const r of [...byAct2Desc, ...enriched]) {
+      if (picked.length >= 11) break;
       if (seenModels.has(r.modelName)) continue;
       seenModels.add(r.modelName);
-      picked.push(r);
+      addPicked(r);
     }
     // Pass 3: additional seeds up to 12
     for (const r of enriched) {
       if (picked.length >= 12) break;
-      if (!picked.some((p) => p.id === r.id)) picked.push(r);
+      addPicked(r);
     }
 
     return picked.map((r) => {
@@ -11474,9 +11589,15 @@ export function PrototypeApp() {
       setRivalLoading(false);
       return;
     }
+    // C3-EX-1: In multi-lab mode, preload BOTH Act I and Act II top distinct-lab representatives so switching acts is instant.
     const targetIds =
       selectedRivalId === RIVAL_ALL_LABS_ID
-        ? selectTopDistinctLabRivals(rivalOptions, 3).map((r) => r.sourceId)
+        ? Array.from(
+            new Set([
+              ...selectTopDistinctLabRivals(rivalOptions, 3, true).map((r) => r.sourceId),
+              ...selectTopDistinctLabRivals(rivalOptions, 3, false).map((r) => r.sourceId),
+            ]),
+          )
         : [selectedRivalId];
     const targetRuns = targetIds
       .map((id) => runs.find((r) => r.id === id))
@@ -11555,6 +11676,56 @@ export function PrototypeApp() {
       patchState({
         sourceId: resolved.sourceId,
         day: Math.max(1, Math.min(maxAct1, Math.round(day))),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    }
+  }, [patchState, selectRunOption]);
+
+  // ── C3-EX-3: Launch curated Strategic Gap Story from RunSelectorFunnel ──
+  const handleLaunchStory = useCallback((story: StrategicGapStory) => {
+    const targetRun = runsRef.current.find((r) => r.id === story.run.id) ?? story.run;
+    if (isCorpusOnlyRun(targetRun)) {
+      selectRunOption(targetRun);
+      return;
+    }
+    setStoryActive(false);
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    const resolved = resolveInitialSource(runsRef.current, targetRun.id);
+    const maxAct1 = Math.max(1, targetRun.days || 100);
+    const maxAfter = targetRun.afterlifeLastDay ?? 0;
+    const nextRival = story.rivalId && story.rivalId !== resolved.sourceId ? story.rivalId : null;
+    if (resolved.sourceId === stateRef.current.sourceId) {
+      setSelectedRivalId(nextRival);
+    } else {
+      pendingSwapRivalRef.current = nextRival;
+    }
+    setProductionOpen(Boolean(story.productionOpen));
+    if (story.era === "machine" && maxAfter > maxAct1) {
+      const clampedAfter = Math.max(maxAct1 + 1, Math.min(maxAfter, Math.round(story.day)));
+      patchState({
+        sourceId: resolved.sourceId,
+        day: maxAct1,
+        view: story.view,
+        splitCompare: Boolean(story.splitCompare),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+      setAfterlifeDay(clampedAfter);
+    } else {
+      setAfterlifeDay(null);
+      patchState({
+        sourceId: resolved.sourceId,
+        day: Math.max(1, Math.min(maxAct1, Math.round(story.day))),
+        view: story.view,
+        splitCompare: Boolean(story.splitCompare),
         playing: false,
         selectedSeat: null,
         selectedPolicyId: null,
@@ -12812,20 +12983,20 @@ export function PrototypeApp() {
                 {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
 
                 <div class="obs-share-studio-box">
-                  <span class="obs-share-lbl">Creator Studio Card &amp; Social Export</span>
-                  <div class="obs-share-studio-row">
-                    <button
-                      type="button"
-                      class="obs-share-studio-btn primary"
-                      disabled={studioCardBusy}
-                      onClick={captureStill}
-                      title="Download branded ERiDU Studio Card PNG with live model, day, score & Act II multiplier"
-                    >
-                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                        <path d="M8 2.2v7.4M5 6.8L8 9.8l3-3M2.5 12.6h11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
-                      </svg>
-                      <span>{studioCardBusy ? "Rendering Card…" : "Download Studio Card (PNG)"}</span>
-                    </button>
+                  <span class="obs-share-lbl">Creator Studio Card, Social &amp; Academic Citation</span>
+                  <button
+                    type="button"
+                    class="obs-share-studio-btn primary is-full"
+                    disabled={studioCardBusy}
+                    onClick={captureStill}
+                    title="Download branded ERiDU Studio Card PNG with live model, day, score & Act II multiplier"
+                  >
+                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                      <path d="M8 2.2v7.4M5 6.8L8 9.8l3-3M2.5 12.6h11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>{studioCardBusy ? "Rendering Card…" : "Download Studio Card (PNG)"}</span>
+                  </button>
+                  <div class="obs-share-studio-row is-pair">
                     <button
                       type="button"
                       class="obs-share-studio-btn"
@@ -12833,6 +13004,14 @@ export function PrototypeApp() {
                       title="Copy ready-to-paste X / YouTube / educator summary with model score & permalink"
                     >
                       <span>{summaryCopied ? "Summary Copied ✓" : "Copy Share Summary"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="obs-share-studio-btn"
+                      onClick={copyShareBibtex}
+                      title="Copy academic BibTeX citation with active run, model, seed, rules SHA & score provenance"
+                    >
+                      <span>{bibtexCopied ? "Citation Copied ✓" : "Copy Citation (BibTeX)"}</span>
                     </button>
                   </div>
                 </div>
@@ -12854,16 +13033,24 @@ export function PrototypeApp() {
                   </div>
                 </div>
 
-                <div class="obs-share-pr-box">
-                  <div class="obs-share-pr-head">
-                    <h4>Submit Your City via Pull Request</h4>
-                    <span>3 steps · CI-verified</span>
-                  </div>
-                  <ol class="obs-share-pr-steps">
-                    <li><code>python -m openeridu.cli run --agents 10 --days 100 --slug my-city</code></li>
-                    <li><code>python tools/verify_submission.py submissions/my-city</code></li>
-                    <li><code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code></li>
-                  </ol>
+                <div class={`obs-share-pr-box${sharePrOpen ? " is-open" : ""}`}>
+                  <button
+                    type="button"
+                    class="obs-share-pr-toggle"
+                    aria-expanded={sharePrOpen}
+                    onClick={() => setSharePrOpen((v) => !v)}
+                  >
+                    <span class="obs-share-pr-title">Contribute a City via PR</span>
+                    <span class="obs-share-pr-meta">3 steps · CI-verified</span>
+                    <span class="obs-share-pr-caret" aria-hidden="true">{sharePrOpen ? "▴" : "▾"}</span>
+                  </button>
+                  {sharePrOpen && (
+                    <ol class="obs-share-pr-steps">
+                      <li><code>python -m openeridu.cli run --agents 10 --days 100 --slug my-city</code></li>
+                      <li><code>python tools/verify_submission.py submissions/my-city</code></li>
+                      <li><code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code></li>
+                    </ol>
+                  )}
                 </div>
               </div>
             );
@@ -13138,6 +13325,7 @@ export function PrototypeApp() {
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
+              onLaunchStory={handleLaunchStory}
               onSelectClassicMetropolis={launchClassicMaxedCity}
               onOpenFindings={openFindingsModal}
               onClose={() => setArchiveOpen(false)}

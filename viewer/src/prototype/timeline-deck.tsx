@@ -93,34 +93,55 @@ export interface RivalComparisonRun {
 }
 
 /**
- * Pick up to `maxCount` distinct-lab peer runs for the "Top 3 Frontier Labs" multi-curve overlay (C2-EX-2).
- * Prefers each lab's highest-ranked run that actually has recorded Act II continuation data when `preferAfterlife` is true.
+ * Pick up to `maxCount` distinct-lab peer runs for the "Top 3 Frontier Labs" multi-curve overlay (C2-EX-2 / C3-EX-1).
+ * Groups by lab preserving contrasting-lab order from `options` and picks each lab's strongest Act II run
+ * when `preferAfterlife` is true (or highest Day 100 run when false).
  */
 export function selectTopDistinctLabRivals(
   options: readonly RivalComparisonRun[],
   maxCount = 3,
   preferAfterlife = true,
 ): RivalComparisonRun[] {
-  const out: RivalComparisonRun[] = [];
-  const seenLabs = new Set<string>();
   const hasAfterlifeData = (r: RivalComparisonRun) =>
     Boolean(r.act2Series && r.act2Series.points.length > 0) || (r.afterlifeLastDay != null && r.afterlifeLastDay > 100);
+  const act2ScoreOf = (r: RivalComparisonRun) =>
+    r.act2Series?.lastScore ?? r.afterlifeLastScore ?? r.finalScore ?? 0;
+
+  // Preserve first-seen lab order (index.tsx places contrasting labs ahead of same-lab siblings).
+  const labOrder: string[] = [];
+  const byLab = new Map<string, RivalComparisonRun[]>();
+  for (const r of options) {
+    const key = (r.labId || r.shortLabel).toLowerCase();
+    let list = byLab.get(key);
+    if (!list) {
+      list = [];
+      byLab.set(key, list);
+      labOrder.push(key);
+    }
+    list.push(r);
+  }
+
+  const out: RivalComparisonRun[] = [];
+  const pickedLabs = new Set<string>();
 
   if (preferAfterlife) {
-    for (const r of options) {
-      if (!hasAfterlifeData(r)) continue;
-      const key = (r.labId || r.shortLabel).toLowerCase();
-      if (seenLabs.has(key)) continue;
-      seenLabs.add(key);
-      out.push(r);
+    for (const key of labOrder) {
+      const candidates = (byLab.get(key) ?? []).filter(hasAfterlifeData);
+      if (!candidates.length) continue;
+      candidates.sort((a, b) => act2ScoreOf(b) - act2ScoreOf(a));
+      pickedLabs.add(key);
+      out.push(candidates[0]!);
       if (out.length >= maxCount) return out;
     }
   }
-  for (const r of options) {
-    const key = (r.labId || r.shortLabel).toLowerCase();
-    if (seenLabs.has(key)) continue;
-    seenLabs.add(key);
-    out.push(r);
+
+  for (const key of labOrder) {
+    if (pickedLabs.has(key)) continue;
+    const candidates = [...(byLab.get(key) ?? [])];
+    if (!candidates.length) continue;
+    candidates.sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
+    pickedLabs.add(key);
+    out.push(candidates[0]!);
     if (out.length >= maxCount) break;
   }
   return out;
@@ -801,6 +822,7 @@ function DeckLane(props: DeckLaneProps) {
         onPointerMove={(e) => {
           if (disabled) return;
           if (draggingRef.current && (e.buttons & 1) === 0) { endDrag(e.currentTarget, e.pointerId); return; }
+          if (!draggingRef.current && (e.target as Element | null)?.closest?.(".etd-diamond")) return;
           const d = dayAt(e.clientX);
           if (!hover || hover.day !== d || hover.milestone) setHover({ day: d });
           if (draggingRef.current && d !== lastDayRef.current) {
@@ -878,7 +900,10 @@ function DeckLane(props: DeckLaneProps) {
               disabled={disabled}
               aria-label={`Jump to milestone Day ${m.day}: ${m.title}`}
               onPointerDown={(e) => e.stopPropagation()}
-              onMouseEnter={() => setHover({ day: m.day, milestone: m })}
+              onPointerEnter={() => { if (!draggingRef.current) setHover({ day: m.day, milestone: m }); }}
+              onPointerMove={(e) => { if (!draggingRef.current) e.stopPropagation(); }}
+              onPointerLeave={() => { if (!draggingRef.current) setHover(null); }}
+              onMouseEnter={() => { if (!draggingRef.current) setHover({ day: m.day, milestone: m }); }}
               onFocus={() => setHover({ day: m.day, milestone: m })}
               onMouseLeave={() => { if (!draggingRef.current) setHover(null); }}
               onBlur={() => setHover(null)}
@@ -1282,9 +1307,9 @@ function ProductionStage(props: ProductionStageProps) {
         </div>
       </header>
 
-      <div class="etd-stage-body" id={`${id}-body`} role="tabpanel" aria-label={tabDef.label}>
+      <div class={`etd-stage-body${tab === "sectors" ? " is-sectors" : ""}`} id={`${id}-body`} role="tabpanel" aria-label={tabDef.label}>
         {tab === "sectors" ? (
-          <SectorBreakdown frame={frame ?? null} act={act} totalDays={totalDays} />
+          <SectorBreakdown frame={frame ?? null} act={act} totalDays={totalDays} continuation={continuation} />
         ) : blocked ? (
           <div class="etd-stage-blocked" style={plotStyle}>{blocked}</div>
         ) : (
@@ -1567,7 +1592,17 @@ function ProductionStage(props: ProductionStageProps) {
   );
 }
 
-function SectorBreakdown({ frame, act, totalDays }: { frame: ResearchDayFrame | null; act: "act1" | "act2"; totalDays: number }) {
+function SectorBreakdown({
+  frame,
+  act,
+  totalDays,
+  continuation,
+}: {
+  frame: ResearchDayFrame | null;
+  act: "act1" | "act2";
+  totalDays: number;
+  continuation: DeckContinuation;
+}) {
   const data = useMemo(() => {
     if (!frame) return null;
     const stock: Record<string, number> = {};
@@ -1583,40 +1618,137 @@ function SectorBreakdown({ frame, act, totalDays }: { frame: ResearchDayFrame | 
       .sort((a, b) => b.wealth - a.wealth)
       .slice(0, 8);
     const maxW = Math.max(1, ...agents.map((a) => Math.abs(a.wealth)));
-    return { goods, maxQ, agents, maxW };
-  }, [frame]);
+
+    const nAgents = Math.max(1, frame.agentCount || frame.agents.length);
+    const policiesPerAgent = (frame.totalPolicies / nAgents).toFixed(1);
+    const totalCarts = frame.carts?.length ?? 0;
+    const policyCarts = totalCarts > 0 ? frame.carts.filter((c) => c.by === "policy").length : 0;
+    const policyTradePct = totalCarts > 0 ? Math.round((policyCarts / totalCarts) * 100) : null;
+    const sleepPct = Math.round((frame.asleepCount / nAgents) * 100);
+
+    let verdictVal = "Act I only";
+    let verdictSub = "No machine run";
+    let verdictTone: "gold" | "terra" | "coral" | "muted" = "muted";
+    if (continuation.kind === "ok") {
+      const s = continuation.series;
+      const mult = s.d100Score > 0 && Number.isFinite(s.lastScore) ? s.lastScore / s.d100Score : null;
+      const multTxt = mult != null ? `${mult >= 100 ? Math.round(mult) : mult.toFixed(1)}×` : fmtStat(s.lastScore);
+      if (s.stallVerified) {
+        verdictVal = `Stalled D${s.lastDay}`;
+        verdictSub = `${multTxt} · 0 LLM`;
+        verdictTone = "coral";
+      } else {
+        const regLabel =
+          s.regime === "accelerating" ? "Accelerating" :
+          s.regime === "linear" ? "Near-Linear" :
+          s.regime === "decelerating" ? "Decelerating" :
+          s.regime === "reversal" ? "Reversal" :
+          s.regime === "incomplete" ? `Incomplete D${s.lastDay}` :
+          "Compounding";
+        verdictVal = `${regLabel} · ${multTxt}`;
+        verdictSub = `D${s.lastDay} · ${fmtStat(s.lastScore)}`;
+        verdictTone = s.regime === "reversal" ? "coral" : "terra";
+      }
+    } else if (continuation.kind === "loading") {
+      verdictVal = "Loading…";
+      verdictSub = "Fetching Act II";
+      verdictTone = "muted";
+    } else if (continuation.kind === "missing") {
+      verdictVal = "No Act II";
+      verdictSub = "Act I recorded";
+      verdictTone = "muted";
+    } else if (continuation.kind === "invalid") {
+      verdictVal = "Invalid Act II";
+      verdictSub = "Validation failed";
+      verdictTone = "coral";
+    } else if (continuation.kind === "error") {
+      verdictVal = "Load error";
+      verdictSub = "Retry required";
+      verdictTone = "coral";
+    }
+
+    return {
+      goods,
+      maxQ,
+      agents,
+      maxW,
+      kpis: [
+        {
+          id: "policies",
+          label: "Compiled Policies",
+          value: fmtStat(frame.totalPolicies),
+          sub: `${policiesPerAgent}/agent`,
+          tone: "gold" as const,
+        },
+        {
+          id: "trade",
+          label: "Policy-Driven Trade",
+          value: policyTradePct != null ? `${policyTradePct}%` : "—",
+          sub: totalCarts > 0 ? `${policyCarts}/${totalCarts} routes` : "No active routes",
+          tone: policyTradePct != null && policyTradePct >= 60 ? ("terra" as const) : ("gold" as const),
+        },
+        {
+          id: "sleep",
+          label: "Autonomous Sleep",
+          value: `${sleepPct}%`,
+          sub: `${frame.asleepCount}/${frame.agentCount} asleep`,
+          tone: sleepPct >= 50 ? ("gold" as const) : ("muted" as const),
+        },
+        {
+          id: "verdict",
+          label: "Act II Verdict",
+          value: verdictVal,
+          sub: verdictSub,
+          tone: verdictTone,
+        },
+      ],
+    };
+  }, [frame, continuation]);
 
   if (!frame || !data) return <div class="etd-stage-blocked centered"><span class="etd-stage-msg">Day snapshot not loaded.</span></div>;
   return (
-    <div class="etd-sectors">
-      <div class="etd-sector-panel">
-        <h5>Settlement stock by good <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`}</small></h5>
-        <ul>
-          {data.goods.map((g) => (
-            <li key={g.good}>
-              <span class="etd-hlabel"><i class="etd-swatch" style={`background:${commodityCss(g.good)}`} />{g.good}</span>
-              <span class="etd-htrack"><i class="etd-hbar" style={`width:${((g.qty / data.maxQ) * 100).toFixed(2)}%;background:${commodityCss(g.good)}`} /></span>
-              <b>{fmtStat(g.qty)}</b>
-            </li>
-          ))}
-        </ul>
+    <div class="etd-sector-wrap">
+      <div class="etd-why-strip" role="group" aria-label="Why this run scaled — causal KPIs">
+        {data.kpis.map((k) => (
+          <div key={k.id} class={`etd-why-kpi tone-${k.tone}`}>
+            <span class="etd-why-lbl">{k.label}</span>
+            <div class="etd-why-row">
+              <b>{k.value}</b>
+              <small>{k.sub}</small>
+            </div>
+          </div>
+        ))}
       </div>
-      <div class="etd-sector-panel">
-        <h5>Top agent wealth <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`} · {frame.agentCount} agents</small></h5>
-        <ul>
-          {data.agents.map((a, i) => (
-            <li key={a.seat}>
-              <span class="etd-hlabel"><i class="etd-rank">{i + 1}</i>{a.displayName}</span>
-              <span class="etd-htrack">
-                <i
-                  class="etd-hbar wealth"
-                  style={`width:${((Math.abs(a.wealth) / data.maxW) * 100).toFixed(2)}%;--agent:#${a.colorHex.toString(16).padStart(6, "0")}`}
-                />
-              </span>
-              <b>{fmtStat(a.wealth)}</b>
-            </li>
-          ))}
-        </ul>
+      <div class="etd-sectors">
+        <div class="etd-sector-panel">
+          <h5>Settlement stock by good <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`}</small></h5>
+          <ul>
+            {data.goods.map((g) => (
+              <li key={g.good}>
+                <span class="etd-hlabel"><i class="etd-swatch" style={`background:${commodityCss(g.good)}`} />{g.good}</span>
+                <span class="etd-htrack"><i class="etd-hbar" style={`width:${((g.qty / data.maxQ) * 100).toFixed(2)}%;background:${commodityCss(g.good)}`} /></span>
+                <b>{fmtStat(g.qty)}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div class="etd-sector-panel">
+          <h5>Top agent wealth <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`} · {frame.agentCount} agents</small></h5>
+          <ul>
+            {data.agents.map((a, i) => (
+              <li key={a.seat}>
+                <span class="etd-hlabel"><i class="etd-rank">{i + 1}</i>{a.displayName}</span>
+                <span class="etd-htrack">
+                  <i
+                    class="etd-hbar wealth"
+                    style={`width:${((Math.abs(a.wealth) / data.maxW) * 100).toFixed(2)}%;--agent:#${a.colorHex.toString(16).padStart(6, "0")}`}
+                  />
+                </span>
+                <b>{fmtStat(a.wealth)}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   );

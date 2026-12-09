@@ -6049,29 +6049,44 @@
   background: #d8653b;
 }
 .obs-share-pr-box {
-  padding: 10px 11px;
   border-radius: 12px;
   background: rgba(14, 10, 8, 0.64);
   border: 1px solid rgba(226, 186, 144, 0.16);
+  overflow: hidden;
 }
-.obs-share-pr-head {
+.obs-share-pr-toggle {
+  width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 7px;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 0;
+  background: transparent;
+  color: #f4ece0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
 }
-.obs-share-pr-head h4 {
-  margin: 0;
+.obs-share-pr-toggle:hover {
+  background: rgba(255, 238, 216, 0.05);
+}
+.obs-share-pr-title {
   font: 700 11.5px/1.2 var(--obs-sans);
   color: #f2cc85;
+  flex: 1;
 }
-.obs-share-pr-head span {
-  font-size: 10px;
+.obs-share-pr-meta {
+  font: 550 10px/1.1 var(--obs-sans);
   color: #a99885;
+}
+.obs-share-pr-caret {
+  font-size: 11px;
+  color: #c8b8a4;
 }
 .obs-share-pr-steps {
   margin: 0;
-  padding-left: 16px;
+  padding: 8px 11px 10px 26px;
+  border-top: 1px solid rgba(226, 186, 144, 0.12);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -6080,13 +6095,27 @@
 }
 .obs-share-pr-steps code {
   display: block;
-  padding: 4px 6px;
+  padding: 5px 7px;
   border-radius: 6px;
-  background: rgba(255, 238, 216, 0.05);
+  background: rgba(255, 238, 216, 0.055);
   color: #f4e6d2;
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
   font-size: 10px;
-  word-break: break-all;
+  white-space: pre;
+  word-break: normal;
+  overflow-x: auto;
+}
+[data-theme="light"] .obs-share-pr-box {
+  background: rgba(96, 66, 42, 0.06);
+  border-color: rgba(96, 66, 42, 0.16);
+}
+[data-theme="light"] .obs-share-pr-title { color: #8f560e; }
+[data-theme="light"] .obs-share-pr-meta,
+[data-theme="light"] .obs-share-pr-caret,
+[data-theme="light"] .obs-share-pr-steps { color: #544537; }
+[data-theme="light"] .obs-share-pr-steps code {
+  background: rgba(96, 66, 42, 0.08);
+  color: #241b14;
 }
 
 /* Skyscraper Inspector Rows */
@@ -7191,6 +7220,12 @@
   display: grid;
   grid-template-columns: 1.25fr 1fr;
   gap: 7px;
+}
+.obs-share-studio-row.is-pair {
+  grid-template-columns: 1fr 1fr;
+}
+.obs-share-studio-btn.is-full {
+  width: 100%;
 }
 .obs-share-studio-btn {
   display: inline-flex;

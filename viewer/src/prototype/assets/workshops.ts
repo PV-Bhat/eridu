@@ -3318,8 +3318,9 @@ function hangingGardenRing(
 }
 
 /**
- * Sumerpunk stepped ziggurat masonry tier with rhythmic vertical pilaster ribs, top brass cornice band,
- * and optional glowing warm-amber clerestory windows nestled cleanly between the ribs.
+ * Sunlit Mesopotamian-Mediterranean stepped ziggurat masonry tier with rhythmic vertical pilaster ribs,
+ * optional glazed royal-lapis inlaid frieze, brass cornice band, and crisp recessed dark-mullioned
+ * clerestory windows framed by dressed limestone sills and lintels.
  */
 function brassRibbedTier(
   body: MeshComposer,
@@ -3334,41 +3335,52 @@ function brassRibbedTier(
   ribsPerSide: number,
   opts: {
     corniceHex?: number;
+    friezeHex?: number;
     amberWindows?: boolean;
     windowBand?: boolean;
   } = {},
 ): void {
   body.box(w, h, d, wallHex, cx, y, cz);
+  if (opts.friezeHex !== undefined) {
+    const fh = Math.min(0.26, h * 0.14);
+    body.box(w + 0.06, fh, d + 0.06, opts.friezeHex, cx, y + h - 0.08 - fh, cz);
+  }
   body.box(w + 0.16, 0.12, d + 0.16, opts.corniceHex ?? PALETTE.brass, cx, y + h - 0.08, cz);
 
   const hw = w * 0.5;
   const hd = d * 0.5;
+  const ribH = h - 0.08;
   for (let i = 0; i < ribsPerSide; i++) {
     const t = ribsPerSide > 1 ? i / (ribsPerSide - 1) - 0.5 : 0;
     const rx = t * (w - 0.34);
     const rz = t * (d - 0.34);
-    body.box(0.14, h - 0.04, 0.12, ribHex, cx + rx, y, cz + hd + 0.02);
-    body.box(0.14, h - 0.04, 0.12, ribHex, cx + rx, y, cz - hd - 0.02);
-    body.box(0.12, h - 0.04, 0.14, ribHex, cx + hw + 0.02, y, cz + rz);
-    body.box(0.12, h - 0.04, 0.14, ribHex, cx - hw - 0.02, y, cz + rz);
+    body.box(0.14, ribH, 0.12, ribHex, cx + rx, y, cz + hd + 0.02);
+    body.box(0.14, ribH, 0.12, ribHex, cx + rx, y, cz - hd - 0.02);
+    body.box(0.12, ribH, 0.14, ribHex, cx + hw + 0.02, y, cz + rz);
+    body.box(0.12, ribH, 0.14, ribHex, cx - hw - 0.02, y, cz + rz);
   }
 
   if (opts.amberWindows && ribsPerSide >= 3) {
-    const wh = Math.min(0.86, h * 0.48);
-    const wy = y + h * 0.34;
+    const wh = Math.min(0.84, h * 0.44);
+    const wy = y + h * 0.30;
+    body.box(w + 0.09, 0.06, d + 0.09, PALETTE.stoneLight, cx, wy - 0.04, cz);
+    body.box(w + 0.09, 0.06, d + 0.09, PALETTE.stoneLight, cx, wy + wh - 0.01, cz);
     for (let i = 0; i < ribsPerSide - 1; i++) {
       const t = (i + 0.5) / (ribsPerSide - 1) - 0.5;
       const wx = t * (w - 0.34);
       const wz = t * (d - 0.34);
-      body.box(0.18, wh, 0.06, SUMER.amberGlass, cx + wx, wy, cz + hd + 0.01);
-      body.box(0.18, wh, 0.06, SUMER.amberGlass, cx + wx, wy, cz - hd - 0.01);
-      body.box(0.06, wh, 0.18, SUMER.amberGlass, cx + hw + 0.01, wy, cz + wz);
-      body.box(0.06, wh, 0.18, SUMER.amberGlass, cx - hw - 0.01, wy, cz + wz);
+      body.box(0.24, wh, 0.05, PALETTE.windowDark, cx + wx, wy, cz + hd + 0.01);
+      body.box(0.24, wh, 0.05, PALETTE.windowDark, cx + wx, wy, cz - hd - 0.01);
+      body.box(0.05, wh, 0.24, PALETTE.windowDark, cx + hw + 0.01, wy, cz + wz);
+      body.box(0.05, wh, 0.24, PALETTE.windowDark, cx - hw - 0.01, wy, cz + wz);
     }
   } else if (opts.windowBand) {
-    const wy = y + h * 0.52;
-    body.box(w - 0.45, 0.22, d + 0.06, SUMER.amberBright, cx, wy, cz);
-    body.box(w + 0.06, 0.22, d - 0.45, SUMER.amberBright, cx, wy, cz);
+    const bh = Math.min(0.42, h * 0.22);
+    const wy = y + h * 0.42;
+    body.box(w - 0.42, bh, d + 0.05, PALETTE.windowDark, cx, wy, cz);
+    body.box(w + 0.05, bh, d - 0.42, PALETTE.windowDark, cx, wy, cz);
+    body.box(w + 0.10, 0.06, d + 0.10, PALETTE.stoneLight, cx, wy - 0.04, cz);
+    body.box(w + 0.10, 0.06, d + 0.10, PALETTE.stoneLight, cx, wy + bh - 0.01, cz);
   }
 }
 
@@ -3571,28 +3583,32 @@ function buildCelestialHalo(rOuter: number, rInner: number, pivot: readonly [num
 }
 
 /**
- * 1. Hanging-Garden Terraced Ziggurat Quarter (`×500` Houses — `citadelResidential`).
- * 4-tier stepped sandstone & glazed-lapis urban ziggurat draped with lush cascading hanging-garden
- * hedges & terraced cypresses on every tier, arched sandstone colonnades, brass skybridges, twin
- * lapis-tiled corner watch-loggias (`roof`), and a warm-amber glowing rooftop conservatory pavilion!
+ * 1. Sunlit Hanging-Garden Terraced Ziggurat Quarter (`×500` Houses — `citadelResidential`).
+ * 4-tier stepped cream-travertine & dressed-sandstone urban ziggurat accented with refined glazed-lapis
+ * friezes, draped with lush cascading hanging-garden hedges & terraced cypresses on every tier, arched
+ * limestone colonnades, brass skybridges, twin sunlit sandstone corner watch-loggias (`roof`), and a
+ * dark-mullioned Mediterranean belvedere conservatory crowned by an overhanging tiled hipped roof!
  */
 export function buildCitadelResidential(): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
 
-  // Stepped sandstone & lapis urban podium + ceremonial entrance stairs
+  // Stepped limestone urban podium + ceremonial entrance stairs
   body.box(7.24, 0.22, 7.24, PALETTE.stoneDark, 0, 0, 0);
   body.box(6.92, 0.18, 6.92, PALETTE.stoneLight, 0, 0.22, 0);
   body.box(2.40, 0.20, 0.56, PALETTE.stoneLight, 0, 0, 3.38);
   body.box(2.04, 0.18, 0.36, PALETTE.plasterCream, 0, 0.20, 3.24);
   const baseY = 0.40;
 
-  // Tier 1: Grand Sandstone & Glazed-Lapis Colonnaded Base (6.50 × 2.10 × 6.50, y = 0.40..2.50)
+  // Tier 1: Grand Sunlit Sandstone Colonnaded Base (6.46 × 2.10 × 6.46, y = 0.40..2.50)
   brassRibbedTier(body, 0, baseY, 0, 6.46, 2.10, 6.46, PALETTE.plasterWarm, PALETTE.stoneLight, 6, {
     corniceHex: PALETTE.brass,
+    friezeHex: SUMER.lapisDeep,
   });
-  // Recessed ground colonnade arcade on front +Z & side faces + lapis lower wainscoting
-  body.box(6.54, 0.44, 6.54, SUMER.lapisDeep, 0, baseY, 0);
+  // Dressed stone base plinth molding + slim inlaid royal-lapis dado fillet + ground front colonnade
+  body.box(6.54, 0.24, 6.54, PALETTE.stoneMid, 0, baseY, 0);
+  body.box(6.56, 0.09, 6.56, SUMER.lapisDeep, 0, baseY + 0.24, 0);
   body.box(3.80, 1.42, 0.14, PALETTE.windowDark, 0, baseY + 0.04, 3.22);
   for (const cx of [-1.72, -0.86, 0, 0.86, 1.72]) {
     classicalColumn(body, cx, baseY, 3.32, 0.11, 1.56);
@@ -3607,24 +3623,29 @@ export function buildCitadelResidential(): AssetBundle {
     cypressTree(body, sx, baseY + 2.10, -2.78, 1.65, false);
   }
 
-  // Tier 2: Sunlit Sandstone Terraced Residence Tier (4.86 × 1.95 × 4.86, y = 2.50..4.45)
+  // Tier 2: Sunlit Cream Travertine Terraced Residence Tier (4.86 × 1.95 × 4.86, y = 2.50..4.45)
   const t2Y = baseY + 2.10;
   brassRibbedTier(body, 0, t2Y, 0, 4.86, 1.95, 4.86, PALETTE.plasterCream, SUMER.sandstoneGold, 5, {
     corniceHex: PALETTE.brass,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   hangingGardenRing(body, 0, t2Y + 1.95, 0, 4.82, 4.82, 0.42, 0.34);
 
-  // Twin Glazed-Lapis Corner Watch-Loggias on Front Shoulders + Brass-Railed Skybridges!
+  // Twin Sunlit Sandstone & Glazed-Lapis Frieze Corner Watch-Loggias + Brass-Railed Skybridges!
   for (const sx of [-1, 1]) {
     const lx = sx * 2.56;
     const lz = 2.48;
-    body.box(1.30, 3.45, 1.30, SUMER.lapisGlaze, lx, t2Y, lz);
+    body.box(1.30, 3.45, 1.30, sandstoneWall, lx, t2Y, lz);
     body.box(1.38, 0.12, 1.38, PALETTE.brass, lx, t2Y + 1.80, lz);
+    body.box(1.34, 0.22, 1.34, SUMER.lapisDeep, lx, t2Y + 3.14, lz);
     body.box(1.38, 0.12, 1.38, PALETTE.stoneLight, lx, t2Y + 3.36, lz);
-    // Open arched loggia windows near top
-    body.box(0.74, 0.68, 1.34, SUMER.amberGlass, lx, t2Y + 2.52, lz);
-    body.box(1.34, 0.68, 0.74, SUMER.amberGlass, lx, t2Y + 2.52, lz);
+    // Shaded dark-mullioned open arched loggia bays near top
+    body.box(1.36, 0.06, 1.36, PALETTE.stoneLight, lx, t2Y + 2.42, lz);
+    body.box(0.76, 0.64, 1.34, PALETTE.windowDark, lx, t2Y + 2.48, lz);
+    body.box(1.34, 0.64, 0.76, PALETTE.windowDark, lx, t2Y + 2.48, lz);
+    body.box(0.11, 0.68, 1.38, PALETTE.stoneLight, lx, t2Y + 2.46, lz);
+    body.box(1.38, 0.68, 0.11, PALETTE.stoneLight, lx, t2Y + 2.46, lz);
     hippedRoofWithEaves(body, roof, 1.30, t2Y + 3.45, 1.30, 0.86, lx, lz, {
       ridgeW: 0.16,
       ridgeD: 0.16,
@@ -3639,34 +3660,41 @@ export function buildCitadelResidential(): AssetBundle {
     body.box(0.58, 0.24, 0.07, PALETTE.brass, sx * 2.02, t2Y + 2.04, 1.88, -sx * 0.45);
   }
 
-  // Tier 3: Lapis-and-Sandstone Upper Residence Terrace (3.42 × 1.85 × 3.42, y = 4.45..6.30)
+  // Tier 3: Dressed Sandstone & Glazed-Lapis Frieze Upper Residence Terrace (3.42 × 1.85 × 3.42, y = 4.45..6.30)
   const t3Y = t2Y + 1.95;
-  brassRibbedTier(body, 0, t3Y, 0, 3.42, 1.85, 3.42, SUMER.lapisDeep, PALETTE.brass, 4, {
-    corniceHex: SUMER.sandstoneGold,
+  brassRibbedTier(body, 0, t3Y, 0, 3.42, 1.85, 3.42, sandstoneWall, PALETTE.stoneLight, 4, {
+    corniceHex: PALETTE.brass,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   hangingGardenRing(body, 0, t3Y + 1.85, 0, 3.38, 3.38, 0.36, 0.30);
 
-  // Tier 4: Warm-Amber Glowing Rooftop Conservatory Pavilion (`roof` summit cap, apex ~9.42 <= 9.6!)
+  // Tier 4: Sunlit Mediterranean Belvedere Conservatory Pavilion (`roof` overhanging hipped cap, apex ~9.44 <= 9.6!)
   const t4Y = t3Y + 1.85;
-  body.box(2.16, 1.66, 2.16, PALETTE.plasterCream, 0, t4Y, 0);
-  // Warm amber conservatory greenhouse glass framed by burnished brass mullions
-  body.box(1.76, 1.18, 2.22, SUMER.amberGlass, 0, t4Y + 0.26, 0);
-  body.box(2.22, 1.18, 1.76, SUMER.amberGlass, 0, t4Y + 0.26, 0);
+  body.box(2.18, 1.66, 2.18, PALETTE.plasterCream, 0, t4Y, 0);
+  body.box(2.26, 0.08, 2.26, PALETTE.stoneLight, 0, t4Y + 0.40, 0);
+  // Crisp recessed dark-mullioned conservatory arches framed by travertine corner piers & burnished brass mullions
+  body.box(1.78, 1.02, 2.22, PALETTE.windowDark, 0, t4Y + 0.48, 0);
+  body.box(2.22, 1.02, 1.78, PALETTE.windowDark, 0, t4Y + 0.48, 0);
+  body.box(0.10, 1.06, 2.26, PALETTE.brass, 0, t4Y + 0.46, 0);
+  body.box(2.26, 1.06, 0.10, PALETTE.brass, 0, t4Y + 0.46, 0);
+  body.box(2.24, 0.06, 2.24, PALETTE.brass, 0, t4Y + 1.18, 0);
+  body.box(2.22, 0.16, 2.22, SUMER.lapisDeep, 0, t4Y + 1.50, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      body.box(0.18, 1.68, 0.18, PALETTE.brass, sx * 1.04, t4Y, sz * 1.04);
+      body.box(0.22, 1.66, 0.22, PALETTE.stoneLight, sx * 1.00, t4Y, sz * 1.00);
+      body.box(0.10, 1.66, 0.10, PALETTE.brass, sx * 1.07, t4Y, sz * 1.07);
     }
   }
-  hippedRoofWithEaves(body, roof, 2.16, t4Y + 1.66, 2.16, 0.94, 0, 0, {
-    ridgeW: 0.42,
-    ridgeD: 0.42,
-    overhang: 0.36,
+  hippedRoofWithEaves(body, roof, 2.22, t4Y + 1.66, 2.22, 1.04, 0, 0, {
+    ridgeW: 0.26,
+    ridgeD: 0.26,
+    overhang: 0.42,
     corniceColor: PALETTE.brass,
     ridgeColor: SUMER.brassBright,
   });
-  body.cyl(0.045, 0.065, 0.30, 6, SUMER.brassBright, 0, t4Y + 2.64, 0);
-  octa(body, 0.13, SUMER.amberBright, 0, t4Y + 2.98, 0, 0.9, 1.35, 0.9);
+  body.cyl(0.045, 0.065, 0.26, 6, SUMER.brassBright, 0, t4Y + 2.68, 0);
+  octa(body, 0.11, SUMER.brassBright, 0, t4Y + 3.00, 0, 0.9, 1.30, 0.9);
 
   const animated = buildGardenCascade([0, baseY + 3.55, 0]);
 
@@ -3715,11 +3743,13 @@ export function buildCitadelWorkshop(): AssetBundle {
   for (const fx of [hx - 1.48, hx, hx + 1.48]) {
     glowingFirebox(body, fx, baseY + 0.08, hz + hd * 0.5 - 0.02, 0.84, 1.12);
   }
-  // Glowing amber gothic/steampunk clerestory windows on the cathedral flanks
+  // Shaded recessed gothic/industrial clerestory windows on the cathedral flanks framed by stone sills & iron mullions
   for (const sx of [-1, 1]) {
     for (const wz of [-1.05, 0.35]) {
-      body.box(0.08, 1.45, 0.62, SUMER.amberGlass, hx + sx * (hw * 0.5 - 0.01), baseY + 2.35, hz + wz);
-      body.box(0.11, 1.52, 0.08, PALETTE.iron, hx + sx * (hw * 0.5 + 0.01), baseY + 2.35, hz + wz);
+      body.box(0.08, 1.45, 0.62, PALETTE.windowDark, hx + sx * (hw * 0.5 - 0.01), baseY + 2.35, hz + wz);
+      body.box(0.12, 0.08, 0.72, PALETTE.stoneLight, hx + sx * (hw * 0.5 + 0.01), baseY + 2.31, hz + wz);
+      body.box(0.12, 0.08, 0.72, PALETTE.stoneLight, hx + sx * (hw * 0.5 + 0.01), baseY + 3.78, hz + wz);
+      body.box(0.11, 1.50, 0.08, PALETTE.iron, hx + sx * (hw * 0.5 + 0.01), baseY + 2.35, hz + wz);
     }
   }
 
@@ -3731,9 +3761,9 @@ export function buildCitadelWorkshop(): AssetBundle {
     gableOver: 0.22,
     thickness: 0.15,
   });
-  // Clerestory iron-and-glass ridge lantern
+  // Clerestory iron-louvered ridge lantern
   body.box(1.52, 0.88, 3.10, PALETTE.iron, hx, baseY + hh + 1.38, hz);
-  body.box(1.58, 0.48, 2.75, SUMER.amberGlass, hx, baseY + hh + 1.58, hz);
+  body.box(1.58, 0.48, 2.75, PALETTE.windowDark, hx, baseY + hh + 1.58, hz);
   overhangingGableRoof(body, roof, 3.16, baseY + hh + 2.24, 1.56, 0.68, hx, hz, Math.PI * 0.5, {
     wallColor: PALETTE.iron,
     trimColor: PALETTE.brass,
@@ -3876,12 +3906,13 @@ export function buildCitadelExtractor(): AssetBundle {
   flourSack(body, -0.52, baseY, 1.15, 1.10);
   flourSack(body, -0.10, baseY, 1.18, 1.05);
 
-  // Hydraulic Stone & Lapis Wind-Turbine Pump Tower (x = 2.02, z = 0.46)
+  // Hydraulic Sunlit Sandstone & Glazed-Lapis Banded Wind-Turbine Pump Tower (x = 2.02, z = 0.46)
   const tx = 2.02;
   const tz = 0.46;
   body.cyl(1.18, 1.32, 0.78, 8, PALETTE.stoneDark, tx, baseY, tz, 0, Math.PI / 8);
-  body.cyl(0.96, 1.12, 3.92, 8, SUMER.lapisDeep, tx, baseY + 0.78, tz, 0, Math.PI / 8);
+  body.cyl(0.96, 1.12, 3.92, 8, 0xd8c39d, tx, baseY + 0.78, tz, 0, Math.PI / 8);
   openCyl(body, 1.08, 1.08, 0.14, 8, PALETTE.brass, tx, baseY + 2.45, tz, Math.PI / 8);
+  openCyl(body, 1.00, 1.02, 0.38, 8, SUMER.lapisDeep, tx, baseY + 4.18, tz, Math.PI / 8);
   // Receiving turquoise cistern basin collar halfway up the pump tower
   body.cyl(1.22, 1.12, 0.32, 8, PALETTE.stoneLight, tx, baseY + 4.56, tz, 0, Math.PI / 8);
   body.cyl(1.26, 1.26, 0.10, 8, PALETTE.brass, tx, baseY + 4.86, tz, 0, Math.PI / 8);
@@ -3894,17 +3925,18 @@ export function buildCitadelExtractor(): AssetBundle {
 }
 
 /**
- * 4. Stepped Lapis & Brass Astrolabe Basilica (`×500` Guild Halls — `citadelGuild`).
- * Directly channels `sumerpunk_concept_keyframe`! Monumental stepped limestone & glazed-lapis
- * ziggurat-basilica with grand exterior processional ramp stairs, 4 cobalt-blue buttressed corner
- * bastions topped with emerald garden beds, vertical burnished-brass facade ribs, ribbed domed
- * sanctuary (`roof`), and a slowly orbiting gilded brass armillary/astrolabe sphere (`spinY`)!
+ * 4. Sunlit Sandstone & Glazed-Lapis Astrolabe Basilica (`×500` Guild Halls — `citadelGuild`).
+ * Monumental stepped limestone & dressed-sandstone ziggurat-basilica accented with glazed royal-lapis
+ * friezes, grand exterior processional ramp stairs, 4 sunlit buttressed corner bastions topped with
+ * emerald garden beds, vertical burnished-brass facade ribs, ribbed domed sanctuary (`roof`), and a
+ * slowly orbiting gilded brass armillary/astrolabe sphere (`spinY`)!
  */
 export function buildCitadelGuild(): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
 
-  // 3-tiered monumental stepped limestone & lapis acropolis foundation
+  // 3-tiered monumental stepped limestone acropolis foundation
   body.box(7.62, 0.26, 7.62, PALETTE.stoneDark, 0, 0, 0);
   body.box(7.24, 0.24, 7.24, PALETTE.stoneMid, 0, 0.26, 0);
   body.box(6.86, 0.22, 6.86, PALETTE.stoneLight, 0, 0.50, 0);
@@ -3912,28 +3944,33 @@ export function buildCitadelGuild(): AssetBundle {
 
   // Grand exterior processional ramp stairway climbing straight up the front +Z face!
   processionalRamp(body, 0, 0, 3.74, baseY + 2.48, 2.08, 1.56, 0);
-  // Twin bronze processional braziers flanking the ramp foot
+  // Twin bronze processional standards flanking the ramp foot
   for (const sx of [-1.25, 1.25]) {
     body.box(0.36, 0.62, 0.36, PALETTE.stoneLight, sx, 0.26, 3.55);
     body.cyl(0.20, 0.12, 0.20, 6, PALETTE.brass, sx, 0.88, 3.55);
-    octa(body, 0.13, SUMER.amberBright, sx, 1.18, 3.55, 0.85, 1.35, 0.85);
+    octa(body, 0.12, SUMER.brassBright, sx, 1.16, 3.55, 0.85, 1.30, 0.85);
   }
 
-  // 4 Iconic Glazed Lapis-Cobalt Buttressed Corner Bastions (like Keyframe 1's Ishtar towers!)
+  // 4 Sunlit Dressed-Sandstone Buttressed Corner Bastions with glazed royal-lapis upper friezes!
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const bx = sx * 2.52;
       const bz = sz * 2.52;
-      body.box(1.72, 3.92, 1.72, SUMER.lapisDeep, bx, baseY, bz);
-      body.box(1.56, 3.70, 1.56, SUMER.lapisGlaze, bx, baseY + 0.16, bz);
-      // Corner burnished-brass vertical edge ribs & mid cornice
+      // Lower sandstone bastion body + stepped cream upper shaft
+      body.box(1.72, 2.08, 1.72, sandstoneWall, bx, baseY, bz);
+      body.box(1.64, 1.76, 1.64, PALETTE.plasterCream, bx, baseY + 2.08, bz);
+      // Mid burnished-brass cornice, glazed royal-lapis upper frieze & limestone crown
       body.box(1.80, 0.14, 1.80, PALETTE.brass, bx, baseY + 2.05, bz);
+      body.box(1.70, 0.26, 1.70, SUMER.lapisDeep, bx, baseY + 3.56, bz);
       body.box(1.82, 0.16, 1.82, PALETTE.stoneLight, bx, baseY + 3.82, bz);
-      // Arched recessed dark bastion portal + amber upper slit
+      // Recessed dark bastion portal + stone lintel + dark recessed upper lancet windows
       body.box(0.68, 1.25, 1.76, PALETTE.windowDark, bx, baseY + 0.04, bz);
       body.box(1.76, 1.25, 0.68, PALETTE.windowDark, bx, baseY + 0.04, bz);
-      body.box(0.32, 0.72, 1.76, SUMER.amberGlass, bx, baseY + 2.52, bz);
-      body.box(1.76, 0.72, 0.32, SUMER.amberGlass, bx, baseY + 2.52, bz);
+      body.box(0.84, 0.10, 1.78, PALETTE.stoneLight, bx, baseY + 1.29, bz);
+      body.box(1.78, 0.10, 0.84, PALETTE.stoneLight, bx, baseY + 1.29, bz);
+      body.box(1.70, 0.06, 1.70, PALETTE.stoneLight, bx, baseY + 2.46, bz);
+      body.box(0.34, 0.78, 1.68, PALETTE.windowDark, bx, baseY + 2.52, bz);
+      body.box(1.68, 0.78, 0.34, PALETTE.windowDark, bx, baseY + 2.52, bz);
       // Lush emerald hanging-garden rooftop bed + slender cypress atop every bastion!
       hangingGardenRing(body, bx, baseY + 3.96, bz, 1.56, 1.56, 0.34, 0.32);
       cypressTree(body, bx, baseY + 3.96, bz, 1.48, false);
@@ -3941,9 +3978,10 @@ export function buildCitadelGuild(): AssetBundle {
   }
 
   // Stepped Central Ziggurat-Basilica Sanctuary
-  // Tier 1: Sandstone Sanctuary Hall with rhythmic burnished-brass facade ribs (4.65 × 2.52 × 4.65)
+  // Tier 1: Sunlit Cream Travertine Sanctuary Hall with burnished-brass facade ribs (4.64 × 2.52 × 4.64)
   brassRibbedTier(body, 0, baseY, 0, 4.64, 2.52, 4.64, PALETTE.plasterCream, PALETTE.brass, 6, {
     corniceHex: SUMER.brassBright,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   archedDoorway(body, 0, baseY + 2.52, 1.78, 1.06, 1.48, "+z", {
@@ -3952,10 +3990,11 @@ export function buildCitadelGuild(): AssetBundle {
     step: false,
   });
 
-  // Tier 2: Glazed-Lapis & Brass Council Tier (3.56 × 2.08 × 3.56, y = 3.24..5.32)
+  // Tier 2: Golden Sandstone & Glazed-Lapis Frieze Council Tier (3.56 × 2.08 × 3.56, y = 3.24..5.32)
   const t2Y = baseY + 2.52;
-  brassRibbedTier(body, 0, t2Y, 0, 3.56, 2.08, 3.56, SUMER.lapisDeep, SUMER.brassBright, 5, {
-    corniceHex: PALETTE.stoneLight,
+  brassRibbedTier(body, 0, t2Y, 0, 3.56, 2.08, 3.56, SUMER.sandstoneGold, PALETTE.stoneLight, 5, {
+    corniceHex: PALETTE.brass,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   hangingGardenRing(body, 0, t2Y + 2.08, 0, 3.52, 3.52, 0.32, 0.28);
@@ -3963,10 +4002,11 @@ export function buildCitadelGuild(): AssetBundle {
   // Elevated Octagonal Colonnaded Rotunda Drum (y = 5.32..6.54)
   const drumY = t2Y + 2.08;
   body.cyl(1.56, 1.64, 1.18, 8, PALETTE.plasterCream, 0, drumY, 0, 0, Math.PI / 8);
+  body.cyl(1.60, 1.62, 0.18, 8, SUMER.lapisDeep, 0, drumY + 0.94, 0, 0, Math.PI / 8);
   body.cyl(1.68, 1.60, 0.16, 8, PALETTE.brass, 0, drumY + 1.12, 0, 0, Math.PI / 8);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    centeredBox(body, 0.40, 0.68, 0.12, SUMER.amberGlass, Math.sin(a) * 1.54, drumY + 0.56, Math.cos(a) * 1.54, 0, a, 0);
+    centeredBox(body, 0.40, 0.66, 0.10, PALETTE.windowDark, Math.sin(a) * 1.54, drumY + 0.54, Math.cos(a) * 1.54, 0, a, 0);
     const pa = a + Math.PI / 8;
     centeredBox(body, 0.16, 1.12, 0.18, PALETTE.brass, Math.sin(pa) * 1.60, drumY + 0.56, Math.cos(pa) * 1.60, 0, pa, 0);
   }
@@ -3983,7 +4023,7 @@ export function buildCitadelGuild(): AssetBundle {
   // Octagonal Observatory Cupola Pedestal supporting the orbiting Armillary Sphere (y = 7.98..8.66)
   const pedY = domeY + 1.38;
   body.cyl(0.68, 0.76, 0.22, 8, PALETTE.stoneLight, 0, pedY, 0, 0, Math.PI / 8);
-  body.cyl(0.46, 0.54, 0.42, 8, SUMER.lapisDeep, 0, pedY + 0.22, 0, 0, Math.PI / 8);
+  body.cyl(0.46, 0.54, 0.42, 8, SUMER.lapisGlaze, 0, pedY + 0.22, 0, 0, Math.PI / 8);
   body.cyl(0.56, 0.52, 0.12, 8, PALETTE.brass, 0, pedY + 0.62, 0, 0, Math.PI / 8);
 
   // SLOWLY ORBITING GILDED BRASS ARMILLARY / ASTROLABE SPHERE (`spinY`)
@@ -3994,16 +4034,17 @@ export function buildCitadelGuild(): AssetBundle {
 }
 
 /**
- * 5. Sovereign Sumerpunk Ziggurat & Hanging Gardens (`×1,000+ Apex` — `apexZiggurat`).
- * The literal 3D centerpiece of `sumerpunk_concept_keyframe_v2` towering `15.2u` high!
- * 5-tier stepped sandstone, deep lapis-obsidian, and burnished-bronze ziggurat encircled by
+ * 5. Sovereign Sunlit Ziggurat & Hanging Gardens (`×1,000+ Apex` — `apexZiggurat`).
+ * The literal 3D centerpiece towering `15.2u` high in sunlit Mediterranean-Mesopotamian travertine!
+ * 5-tier stepped dressed-sandstone, warm travertine, and glazed-lapis-frieze ziggurat encircled by
  * lush emerald hanging-garden terraces, monumental central processional ramp stairways,
- * 4 radial arched stone viaduct portals, 4 corner domed shrine pavilions (`roof`), glowing
- * warm-amber clerestory windows, and a rotating gilded celestial brass-ring halo (`spinY`)!
+ * 4 radial arched stone viaduct portals, 4 corner domed shrine pavilions (`roof`), crisp dark
+ * recessed colonnaded clerestories, and a rotating gilded celestial brass-ring halo (`spinY`)!
  */
 export function buildApexZiggurat(): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
+  const sandstoneWall = 0xd8c39d;
 
   // Sovereign 2-stepped Acropolis Foundation Terrace (9.22 × 9.22 × 0.64)
   body.box(9.22, 0.34, 9.22, PALETTE.stoneDark, 0, 0, 0);
@@ -4011,7 +4052,7 @@ export function buildApexZiggurat(): AssetBundle {
   body.box(8.94, 0.08, 8.94, PALETTE.brass, 0, 0.58, 0);
   const baseY = 0.64;
 
-  // 4 Radial Arched Stone Viaduct Portals on ±Z and ±X axes (echoing Keyframe 2's radial causeways!)
+  // 4 Radial Arched Stone Viaduct Portals on ±Z and ±X axes
   for (let i = 0; i < 4; i++) {
     const ry = i * Math.PI * 0.5;
     const [gx, gz] = rotXZ(0, 0, 0, 4.18, ry);
@@ -4020,76 +4061,88 @@ export function buildApexZiggurat(): AssetBundle {
     body.box(2.04, 0.16, 0.82, PALETTE.brass, gx, baseY + 1.82, gz, ry);
   }
 
-  // 4 Corner Domed Shrine Pavilions (`roof` domes!) + lush emerald garden beds (straight from Keyframe 2!)
+  // 4 Corner Sunlit Travertine Domed Shrine Pavilions (`roof` domes!) + lush emerald garden beds
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const px = sx * 3.42;
       const pz = sz * 3.42;
-      body.box(1.74, 1.72, 1.74, SUMER.lapisDeep, px, baseY, pz);
+      body.box(1.74, 1.72, 1.74, PALETTE.plasterCream, px, baseY, pz);
+      body.box(1.78, 0.22, 1.78, SUMER.lapisDeep, px, baseY + 1.44, pz);
       body.box(1.82, 0.14, 1.82, PALETTE.brass, px, baseY + 1.66, pz);
-      body.box(0.62, 0.96, 1.78, SUMER.amberGlass, px, baseY + 0.34, pz);
-      body.box(1.78, 0.96, 0.62, SUMER.amberGlass, px, baseY + 0.34, pz);
+      body.box(1.80, 0.06, 1.80, PALETTE.stoneLight, px, baseY + 0.22, pz);
+      body.box(0.64, 1.00, 1.78, PALETTE.windowDark, px, baseY + 0.28, pz);
+      body.box(1.78, 1.00, 0.64, PALETTE.windowDark, px, baseY + 0.28, pz);
       roof.dome(0.86, 8, PALETTE.whiteRoofBase, px, baseY + 1.78, pz, 0.92);
       body.cyl(0.035, 0.05, 0.34, 6, SUMER.brassBright, px, baseY + 2.54, pz);
-      octa(body, 0.11, SUMER.amberBright, px, baseY + 2.92, pz, 0.85, 1.35, 0.85);
+      octa(body, 0.11, SUMER.brassBright, px, baseY + 2.92, pz, 0.85, 1.35, 0.85);
       // Encircling emerald corner garden hedges
       body.box(0.46, 0.36, 1.76, PALETTE.leafMid, px - sx * 1.12, baseY, pz);
       body.box(1.76, 0.36, 0.46, PALETTE.leafLight, px, baseY, pz - sz * 1.12);
     }
   }
 
-  // ---- 5-TIER STEPPED SUMERPUNK ZIGGURAT (y = 0.64..11.68) ----
+  // ---- 5-TIER STEPPED SUNLIT MESOPOTAMIAN ZIGGURAT (y = 0.64..11.68) ----
 
-  // Tier 1: Lapis-Obsidian Sovereign Base with burnished bronze ribs + lush hanging gardens (7.08 × 2.50 × 7.08)
-  brassRibbedTier(body, 0, baseY, 0, 7.08, 2.50, 7.08, SUMER.lapisObsidian, PALETTE.brass, 5, {
+  // Tier 1: Dressed Sandstone Sovereign Base with carved limestone ribs + glazed-lapis frieze (7.08 × 2.50 × 7.08)
+  brassRibbedTier(body, 0, baseY, 0, 7.08, 2.50, 7.08, sandstoneWall, PALETTE.stoneLight, 5, {
     corniceHex: SUMER.brassBright,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   hangingGardenRing(body, 0, baseY + 2.50, 0, 7.02, 7.02, 0.50, 0.40);
 
-  // Tier 2: Sunlit Sandstone & Lapis Terraced Tier + hanging gardens (5.64 × 2.28 × 5.64, y = 3.14..5.42)
+  // Tier 2: Warm Travertine Terraced Tier + hanging gardens (5.64 × 2.28 × 5.64, y = 3.14..5.42)
   const t2Y = baseY + 2.50;
-  brassRibbedTier(body, 0, t2Y, 0, 5.64, 2.28, 5.64, SUMER.sandstoneGold, SUMER.lapisDeep, 4, {
+  brassRibbedTier(body, 0, t2Y, 0, 5.64, 2.28, 5.64, PALETTE.plasterWarm, SUMER.sandstoneGold, 4, {
     corniceHex: PALETTE.brass,
+    friezeHex: SUMER.lapisDeep,
     amberWindows: true,
   });
   hangingGardenRing(body, 0, t2Y + 2.28, 0, 5.58, 5.58, 0.44, 0.36);
 
-  // Tier 3: Lapis-Obsidian Glyph-Band Tier (4.36 × 2.10 × 4.36, y = 5.42..7.52)
+  // Tier 3: Golden Sandstone Colonnaded Clerestory Tier (4.36 × 2.10 × 4.36, y = 5.42..7.52)
   const t3Y = t2Y + 2.28;
-  brassRibbedTier(body, 0, t3Y, 0, 4.36, 2.10, 4.36, SUMER.lapisObsidian, SUMER.brassBright, 4, {
+  brassRibbedTier(body, 0, t3Y, 0, 4.36, 2.10, 4.36, SUMER.sandstoneGold, PALETTE.stoneLight, 4, {
     corniceHex: SUMER.brassBright,
+    friezeHex: SUMER.lapisDeep,
     windowBand: true,
   });
   hangingGardenRing(body, 0, t3Y + 2.10, 0, 4.32, 4.32, 0.36, 0.30);
 
-  // Tier 4: Golden Sandstone & Brass Gallery Tier with corner pinnacle spires (3.24 × 1.92 × 3.24, y = 7.52..9.44)
+  // Tier 4: Cream Limestone & Brass Gallery Tier with corner pinnacle spires (3.24 × 1.92 × 3.24, y = 7.52..9.44)
   const t4Y = t3Y + 2.10;
   brassRibbedTier(body, 0, t4Y, 0, 3.24, 1.92, 3.24, PALETTE.plasterCream, PALETTE.brass, 3, {
     corniceHex: SUMER.brassBright,
+    friezeHex: SUMER.lapisGlaze,
     amberWindows: true,
   });
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       body.cyl(0.06, 0.12, 0.92, 6, SUMER.brassBright, sx * 1.48, t4Y + 1.92, sz * 1.48);
-      octa(body, 0.13, SUMER.amberBright, sx * 1.48, t4Y + 2.88, sz * 1.48, 0.85, 1.4, 0.85);
+      octa(body, 0.12, SUMER.brassBright, sx * 1.48, t4Y + 2.88, sz * 1.48, 0.85, 1.35, 0.85);
     }
   }
 
-  // Tier 5: Radiant Golden-Amber Summit Shrine Sanctuary (2.18 × 2.18 × 2.18, y = 9.44..11.62)
+  // Tier 5: Sunlit Colonnaded Limestone & Brass Summit Shrine Sanctuary (2.20 × 2.18 × 2.20, y = 9.44..11.62)
   const t5Y = t4Y + 1.92;
-  body.box(2.18, 2.18, 2.18, SUMER.sandstoneGold, 0, t5Y, 0);
-  body.box(1.58, 1.56, 2.24, SUMER.amberBright, 0, t5Y + 0.32, 0);
-  body.box(2.24, 1.56, 1.58, SUMER.amberBright, 0, t5Y + 0.32, 0);
+  body.box(2.20, 2.18, 2.20, PALETTE.plasterCream, 0, t5Y, 0);
+  body.box(2.28, 0.08, 2.28, PALETTE.stoneLight, 0, t5Y + 0.42, 0);
+  // Grand shaded dark sanctuary colonnade arches framed by travertine piers & central mullions
+  body.box(1.68, 1.38, 2.24, PALETTE.windowDark, 0, t5Y + 0.50, 0);
+  body.box(2.24, 1.38, 1.68, PALETTE.windowDark, 0, t5Y + 0.50, 0);
+  body.box(0.14, 1.40, 2.28, PALETTE.stoneLight, 0, t5Y + 0.48, 0);
+  body.box(2.28, 1.40, 0.14, PALETTE.stoneLight, 0, t5Y + 0.48, 0);
+  body.box(2.26, 0.22, 2.26, SUMER.lapisDeep, 0, t5Y + 1.88, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      body.box(0.24, 2.22, 0.24, SUMER.brassBright, sx * 1.04, t5Y, sz * 1.04);
+      body.box(0.26, 2.18, 0.26, PALETTE.stoneLight, sx * 1.01, t5Y, sz * 1.01);
+      body.box(0.12, 2.20, 0.12, SUMER.brassBright, sx * 1.09, t5Y, sz * 1.09);
     }
   }
-  body.box(2.42, 0.18, 2.42, PALETTE.brass, 0, t5Y + 2.12, 0);
-  // Stepped agent-colored summit shrine roof cap (`roof`, y = 11.72..12.42)
-  roof.hipRoof(2.38, 0.72, 2.38, 0.96, 0.96, PALETTE.whiteRoofBase, 0, t5Y + 2.28, 0);
-  body.cyl(0.32, 0.44, 0.36, 8, PALETTE.brass, 0, t5Y + 2.98, 0);
+  body.box(2.46, 0.18, 2.46, PALETTE.brass, 0, t5Y + 2.10, 0);
+  // Overhanging agent-colored tiled summit shrine roof cap (`roof`, y = 11.72..12.50)
+  roof.hipRoof(2.58, 0.78, 2.58, 0.78, 0.78, PALETTE.whiteRoofBase, 0, t5Y + 2.28, 0);
+  body.cyl(0.32, 0.44, 0.34, 8, PALETTE.brass, 0, t5Y + 3.04, 0);
 
   // Monumental Grand Central Processional Ramp Stairway climbing uninterrupted up the front (+Z) face!
   processionalRamp(body, 0, baseY, 4.24, t4Y + 1.80, 1.56, 1.18, 0);
@@ -4347,8 +4400,6 @@ export function buildImperialRowInsula(): AssetBundle {
   const sandstoneWall = 0xd8c39d;
   const travertinePier = 0xcbbda5;
   const shutterBronze = 0x5c4f41;
-  const amberWarm = 0xdba44c;
-  const amberSoft = 0xe7bc68;
 
   // Continuous dressed-limestone imperial sidewalk plinth (7.18 × 3.04 × 0.30) — seamless shoulder-to-shoulder lock!
   body.box(7.18, 0.16, 3.04, PALETTE.stoneDark, 0, 0, 0);
@@ -4359,7 +4410,7 @@ export function buildImperialRowInsula(): AssetBundle {
   body.box(6.76, 1.18, 2.16, PALETTE.windowDark, 0, baseY, 0);
   for (const bx of [-2.28, 0, 2.28]) {
     body.box(0.86, 0.66, 2.20, ACCENT.bronzeDoor, bx, baseY, 0);
-    body.box(0.82, 0.20, 2.20, amberWarm, bx, baseY + 0.72, 0);
+    body.box(0.88, 0.06, 2.22, PALETTE.brass, bx, baseY + 0.67, 0);
   }
   // Warm dressed-travertine corner & bay-divider piers with buttressed base collars & sleek inlaid deep-lapis flutes!
   for (const px of [-3.41, -1.16, 1.16, 3.41]) {
@@ -4432,14 +4483,16 @@ export function buildImperialRowInsula(): AssetBundle {
       steppedParapet(body, sx * 2.64, s4Y, sz * 1.24, 0.92, 0.14, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
     }
   }
-  // Refined deep-lapis & brass framed warm honey-amber clerestory arcade (5 glowing arched bays front & rear!)
-  body.box(3.56, 0.66, 2.16, lapisTrim, 0, s4Y + 0.20, 0);
-  body.box(3.68, 0.07, 2.24, PALETTE.brass, 0, s4Y + 0.84, 0);
+  // Sunlit travertine, glazed-lapis frieze & brass framed recessed dark clerestory arcade (5 bays front & rear!)
+  body.box(3.60, 0.68, 2.14, PALETTE.plasterCream, 0, s4Y + 0.18, 0);
+  body.box(3.66, 0.06, 2.22, PALETTE.stoneLight, 0, s4Y + 0.18, 0);
+  body.box(3.64, 0.12, 2.18, lapisTrim, 0, s4Y + 0.74, 0);
+  body.box(3.68, 0.07, 2.24, PALETTE.brass, 0, s4Y + 0.86, 0);
   for (const wx of [-1.40, -0.70, 0, 0.70, 1.40]) {
-    body.box(0.44, 0.54, 2.20, amberWarm, wx, s4Y + 0.24, 0);
+    body.box(0.46, 0.50, 2.19, PALETTE.windowDark, wx, s4Y + 0.24, 0);
   }
   for (const mx of [-1.05, -0.35, 0.35, 1.05]) {
-    body.box(0.09, 0.62, 2.24, SUMER.brassBright, mx, s4Y + 0.22, 0);
+    body.box(0.09, 0.56, 2.22, SUMER.brassBright, mx, s4Y + 0.22, 0);
   }
   hippedRoofWithEaves(body, roof, 4.18, s4Y + 0.94, 2.10, 0.74, 0, 0, {
     ridgeW: 2.65,
@@ -4449,16 +4502,17 @@ export function buildImperialRowInsula(): AssetBundle {
     ridgeColor: SUMER.brassBright,
   });
 
-  // ---- TWIN SANDSTONE-AND-LAPIS CORNER SKYLIGHT LANTERN TOWERS (x = ±2.64, apex ~5.72 <= 5.80!) ----
+  // ---- TWIN SANDSTONE-AND-LAPIS CORNER BELVEDERE LANTERN TOWERS (x = ±2.64, apex ~5.72 <= 5.80!) ----
   for (const sx of [-1, 1]) {
     const tx = sx * 2.64;
     body.box(1.42, 1.12, 1.88, sandstoneWall, tx, s4Y, 0);
+    body.box(1.48, 0.06, 1.94, PALETTE.stoneLight, tx, s4Y + 0.26, 0);
     body.box(1.46, 0.14, 1.92, lapisTrim, tx, s4Y + 0.90, 0);
     body.box(1.50, 0.09, 1.96, PALETTE.brass, tx, s4Y + 1.04, 0);
-    body.box(0.92, 0.54, 1.94, amberSoft, tx, s4Y + 0.30, 0);
-    body.box(1.48, 0.54, 1.20, amberSoft, tx, s4Y + 0.30, 0);
-    body.box(0.10, 0.58, 1.98, lapisTrim, tx, s4Y + 0.28, 0);
-    body.box(1.52, 0.58, 0.10, lapisTrim, tx, s4Y + 0.28, 0);
+    body.box(0.92, 0.54, 1.93, PALETTE.windowDark, tx, s4Y + 0.32, 0);
+    body.box(1.47, 0.54, 1.20, PALETTE.windowDark, tx, s4Y + 0.32, 0);
+    body.box(0.10, 0.58, 1.97, PALETTE.stoneLight, tx, s4Y + 0.30, 0);
+    body.box(1.51, 0.58, 0.10, PALETTE.stoneLight, tx, s4Y + 0.30, 0);
     hippedRoofWithEaves(body, roof, 1.42, s4Y + 1.12, 1.88, 0.54, tx, 0, {
       ridgeW: 0.18,
       ridgeD: 0.42,

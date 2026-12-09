@@ -581,6 +581,75 @@ function addDarkCastleWindow(
   }
 }
 
+/** Articulated travertine-framed recessed dark clerestory window on an octagonal drum face at azimuth `faceA`. */
+function addOctagonalDrumWindow(
+  b: MeshComposer,
+  faceA: number,
+  faceRadius: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const ry = -faceA + Math.PI * 0.5;
+  const ca = Math.cos(faceA);
+  const sa = Math.sin(faceA);
+  const tx = -sa;
+  const tz = ca;
+  const put = (bw: number, bh: number, bd: number, col: number, along: number, dy: number, radialOff: number) => {
+    const rPos = faceRadius + radialOff;
+    b.box(bw, bh, bd, col, ca * rPos + tx * along, y + dy, sa * rPos + tz * along, ry);
+  };
+  put(w, h, 0.12, PALETTE.windowDark, 0, 0, 0.02);
+  put(w + 0.20, 0.10, 0.17, RURAL.travertine, 0, -0.06, 0.05);
+  put(w + 0.22, 0.11, 0.17, RURAL.travertine, 0, h - 0.01, 0.05);
+  put(0.10, h + 0.04, 0.14, RURAL.travertine, -(w * 0.5 + 0.05), -0.02, 0.04);
+  put(0.10, h + 0.04, 0.14, RURAL.travertine, w * 0.5 + 0.05, -0.02, 0.04);
+  put(0.055, h - 0.04, 0.13, PALETTE.brass, 0, 0.02, 0.06);
+}
+
+/** Smooth 4-segment ellipsoid-hugging geodesic brass meridian dome ribs (eliminates kinked 2-segment dome bars!). */
+function addGeodesicDomeRibs(
+  b: MeshComposer,
+  cx: number,
+  domeBaseY: number,
+  cz: number,
+  domeRadius: number,
+  scaleY: number,
+  ribCount: number,
+  ribDepth: number,
+  ribWidth: number,
+  proud: number,
+  thetas: readonly number[],
+  phaseOffset = 0,
+): void {
+  for (let i = 0; i < ribCount; i++) {
+    const a = (i / ribCount) * Math.PI * 2 + phaseOffset;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    for (let k = 0; k < thetas.length - 1; k++) {
+      const th0 = thetas[k]!;
+      const th1 = thetas[k + 1]!;
+      const s0 = Math.sin(th0);
+      const c0 = Math.cos(th0);
+      const n0Len = Math.hypot(scaleY * s0, c0) || 1;
+      const r0 = domeRadius * s0 + proud * ((scaleY * s0) / n0Len);
+      const y0 = domeBaseY + domeRadius * scaleY * c0 + proud * (c0 / n0Len);
+
+      const s1 = Math.sin(th1);
+      const c1 = Math.cos(th1);
+      const n1Len = Math.hypot(scaleY * s1, c1) || 1;
+      const r1 = domeRadius * s1 + proud * ((scaleY * s1) / n1Len);
+      const y1 = domeBaseY + domeRadius * scaleY * c1 + proud * (c1 / n1Len);
+
+      const rMid = (r0 + r1) * 0.5;
+      const yMid = (y0 + y1) * 0.5;
+      const segLen = Math.hypot(r0 - r1, y1 - y0) + ribDepth * 0.42;
+      const tiltZ = Math.atan2(r0 - r1, y1 - y0);
+      centeredBox(b, ribDepth, segLen, ribWidth, RURAL.brassBright, cx + ca * rMid, yMid, cz + sa * rMid, 0, -a, tiltZ);
+    }
+  }
+}
+
 /** Lush continuous emerald hanging-garden planter bed for Castle & Royal Terrace parapets. */
 function addCastleGardenBed(b: MeshComposer, w: number, d: number, x: number, y: number, z: number, bright = false): void {
   b.box(w, 0.34, d, RURAL.hedgeDark, x, y, z);
@@ -2578,7 +2647,21 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
       if (spec.hasDomedBelvederes) {
         b.cyl(0.86, 0.92, 1.15, 8, PALETTE.plasterCream, sx, wallY + gatePierH + 0.26, wallR + 0.14);
         b.cyl(0.98, 0.98, 0.14, 8, RURAL.brassBright, sx, wallY + gatePierH + 1.38, wallR + 0.14);
-        r.dome(0.94, 10, PALETTE.whiteRoofBase, sx, wallY + gatePierH + 1.50, wallR + 0.14, 0.96);
+        const barbDomeY = wallY + gatePierH + 1.50;
+        r.dome(0.94, 8, PALETTE.whiteRoofBase, sx, barbDomeY, wallR + 0.14, 0.96);
+        addGeodesicDomeRibs(
+          b,
+          sx,
+          barbDomeY,
+          wallR + 0.14,
+          0.94,
+          0.96,
+          4,
+          0.075,
+          0.075,
+          0.025,
+          [Math.PI * 0.495, Math.PI * 0.370, Math.PI * 0.245, Math.PI * 0.130, Math.PI * 0.040],
+        );
         b.cyl(0.05, 0.08, 0.46, 6, RURAL.brassBright, sx, wallY + gatePierH + 2.38, wallR + 0.14);
       } else {
         r.cone(1.24, 1.72, 4, PALETTE.whiteRoofBase, sx, wallY + gatePierH + 0.28, wallR + 0.14, Math.PI / 4);
@@ -2784,10 +2867,31 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
       b.box(2.02, 0.26, 2.02, PALETTE.plasterCream, bx, t2bY + belvH, bz);
       b.box(2.08, 0.14, 2.08, RURAL.brassBright, bx, t2bY + belvH + 0.26, bz);
       if (spec.hasDomedBelvederes) {
-        r.dome(1.02, 10, PALETTE.whiteRoofBase, bx, t2bY + belvH + 0.38, bz, 1.02);
+        const belvDomeY = t2bY + belvH + 0.38;
+        r.dome(1.02, 8, PALETTE.whiteRoofBase, bx, belvDomeY, bz, 1.02);
+        addGeodesicDomeRibs(
+          b,
+          bx,
+          belvDomeY,
+          bz,
+          1.02,
+          1.02,
+          4,
+          0.08,
+          0.08,
+          0.025,
+          [Math.PI * 0.495, Math.PI * 0.370, Math.PI * 0.245, Math.PI * 0.130, Math.PI * 0.040],
+        );
         b.cyl(0.05, 0.08, 0.52, 6, RURAL.brassBright, bx, t2bY + belvH + 1.38, bz);
       } else {
         r.cone(1.44, 1.54, 4, PALETTE.whiteRoofBase, bx, t2bY + belvH + 0.38, bz, Math.PI / 4);
+        const bRibLen = Math.hypot(1.02, 1.54) * 0.96;
+        const bRibTilt = Math.atan2(1.02, 1.54);
+        for (const ang of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+          const rx = Math.cos(ang + Math.PI / 4) * 0.52;
+          const rz = Math.sin(ang + Math.PI / 4) * 0.52;
+          centeredBox(b, 0.08, bRibLen, 0.08, RURAL.brassBright, bx + rx, t2bY + belvH + 1.12, bz + rz, 0, -(ang + Math.PI / 4), bRibTilt);
+        }
         b.cyl(0.05, 0.08, 0.46, 5, RURAL.brassBright, bx, t2bY + belvH + 1.88, bz);
       }
     }
@@ -2827,6 +2931,7 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   }
 
   const drumR = domeR - 0.08;
+  const octCos = Math.cos(Math.PI / 8);
   if (spec.hasDoubleDrum) {
     // L8–L10: Majestic Double-Story Stepped Octagonal Great Drum (lower lapis gallery + upper cream limestone clerestory!)
     const hLow = drumH * 0.52;
@@ -2834,41 +2939,50 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
     b.cyl(drumR, drumR + 0.10, hLow, 8, RURAL.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.24, drumR + 0.12, 0.24, 8, PALETTE.plasterCream, 0, t3Y + hLow, 0, 0, Math.PI / 8);
     b.cyl(drumR - 0.18, drumR - 0.12, hUp, 8, PALETTE.plasterWarm, 0, t3Y + hLow + 0.24, 0, 0, Math.PI / 8);
+    const lowApothem = (drumR + 0.05) * octCos;
+    const upApothem = (drumR - 0.15) * octCos;
     for (let i = 0; i < 8; i++) {
       const faceA = (i / 8) * Math.PI * 2;
       const cornerA = faceA + Math.PI / 8;
       b.cyl(0.15, 0.18, hLow + 0.06, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR + 0.08), t3Y, Math.sin(cornerA) * (drumR + 0.08));
       b.cyl(0.13, 0.16, hUp + 0.04, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR - 0.10), t3Y + hLow + 0.24, Math.sin(cornerA) * (drumR - 0.10));
-      // Crisp dark arched clerestory lancets centered cleanly on all 8 octagonal faces (ZERO yellow rectangles!)
-      b.box(0.92, hLow * 0.56, 0.24, PALETTE.windowDark, Math.cos(faceA) * (drumR - 0.16), t3Y + hLow * 0.24, Math.sin(faceA) * (drumR - 0.16), -faceA + Math.PI / 2);
-      b.box(0.76, hUp * 0.56, 0.22, PALETTE.windowDark, Math.cos(faceA) * (drumR - 0.32), t3Y + hLow + 0.24 + hUp * 0.22, Math.sin(faceA) * (drumR - 0.32), -faceA + Math.PI / 2);
+      // Articulated travertine-framed dark clerestory lancets on all 8 octagonal faces (ZERO yellow rectangles!)
+      addOctagonalDrumWindow(b, faceA, lowApothem, t3Y + hLow * 0.22, 0.88, hLow * 0.56);
+      addOctagonalDrumWindow(b, faceA, upApothem, t3Y + hLow + 0.24 + hUp * 0.20, 0.74, hUp * 0.56);
     }
     b.cyl(drumR + 0.16, drumR - 0.04, 0.34, 8, PALETTE.plasterCream, 0, t3Y + drumH + 0.24, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.24, drumR + 0.18, 0.16, 8, RURAL.brassBright, 0, t3Y + drumH + 0.58, 0, 0, Math.PI / 8);
   } else {
     b.cyl(drumR, drumR + 0.10, drumH, 8, RURAL.lapisDeep, 0, t3Y, 0, 0, Math.PI / 8);
+    const singleApothem = (drumR + 0.05) * octCos;
     for (let i = 0; i < 8; i++) {
       const faceA = (i / 8) * Math.PI * 2;
       const cornerA = faceA + Math.PI / 8;
       b.cyl(0.15, 0.18, drumH + 0.04, 5, RURAL.brassBright, Math.cos(cornerA) * (drumR + 0.08), t3Y, Math.sin(cornerA) * (drumR + 0.08));
-      b.box(0.92, drumH * 0.56, 0.24, PALETTE.windowDark, Math.cos(faceA) * (drumR - 0.16), t3Y + drumH * 0.24, Math.sin(faceA) * (drumR - 0.16), -faceA + Math.PI / 2);
+      addOctagonalDrumWindow(b, faceA, singleApothem, t3Y + drumH * 0.22, 0.88, drumH * 0.56);
     }
     b.cyl(drumR + 0.32, drumR + 0.12, 0.34, 8, PALETTE.plasterCream, 0, t3Y + drumH, 0, 0, Math.PI / 8);
     b.cyl(drumR + 0.40, drumR + 0.34, 0.16, 8, RURAL.brassBright, 0, t3Y + drumH + 0.34, 0, 0, Math.PI / 8);
   }
 
-  // Colossal 16-Facet Curved-Rib Imperial Grand Dome (`roof`) + 8 Sculpted Curved Burnished-Brass Ribs!
+  // Colossal 16-Facet Curved-Rib Imperial Grand Dome (`roof`) + 8 Smooth 4-Segment Geodesic Burnished-Brass Meridian Ribs!
   const domeY = t3Y + drumH + (spec.hasDoubleDrum ? 0.70 : 0.46);
   const effDomeR = spec.hasDoubleDrum ? domeR - 0.04 : domeR;
   r.dome(effDomeR, 16, PALETTE.whiteRoofBase, 0, domeY, 0, domeScaleY);
   const domePeakH = effDomeR * domeScaleY;
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    centeredBox(b, 0.16, domePeakH * 0.76, 0.18, RURAL.brassBright, ca * (effDomeR * 0.89), domeY + domePeakH * 0.35, sa * (effDomeR * 0.89), 0, -a, 0.42);
-    centeredBox(b, 0.15, domePeakH * 0.56, 0.17, RURAL.brassBright, ca * (effDomeR * 0.52), domeY + domePeakH * 0.83, sa * (effDomeR * 0.52), 0, -a, 1.04);
-  }
+  addGeodesicDomeRibs(
+    b,
+    0,
+    domeY,
+    0,
+    effDomeR,
+    domeScaleY,
+    8,
+    0.14,
+    0.15,
+    0.04,
+    [Math.PI * 0.505, Math.PI * 0.405, Math.PI * 0.270, Math.PI * 0.175, Math.PI * 0.105],
+  );
 
   // Pillared Burnished-Brass & Limestone Lantern Cupola (`dark recessed glass` — crisp in daylight!)
   const cupBaseY = domeY + domePeakH - 0.32;

@@ -2206,6 +2206,160 @@
   .rf-step {
     padding: 6px 18px 6px 22px;
   }
+  .rf-stories-strip {
+    padding: 6px 18px 7px 22px;
+  }
+  .rf-story-card {
+    padding: 6px 9px;
+  }
+}
+
+/* ---------- C3-EX-3: Curated Strategic Gap Stories Quick-Launch Strip ---------- */
+.rf-stories-strip {
+  flex: none;
+  padding: 8px 20px 9px 24px;
+  border-bottom: 1px solid var(--rf-border);
+  background: var(--rf-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rf-stories-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rf-stories-eyebrow {
+  font: 800 9.5px/1.1 var(--rf-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rf-gold);
+}
+.rf-stories-head small {
+  font: 500 10.5px/1.2 var(--rf-sans);
+  color: var(--rf-muted);
+}
+.rf-stories-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.rf-story-card {
+  --story-accent: var(--rf-gold);
+  --story-ink: var(--rf-amber-ink);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--rf-border);
+  border-left: 3px solid var(--story-accent);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--story-accent) 9%, var(--rf-card-2)), var(--rf-card) 74%);
+  box-shadow: var(--rf-rim);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 150ms var(--rf-ease), border-color 150ms var(--rf-ease), box-shadow 150ms var(--rf-ease);
+}
+.rf-story-card.accent-terra {
+  --story-accent: var(--rf-terra-hi);
+  --story-ink: var(--rf-terra-ink);
+}
+.rf-story-card.accent-coral {
+  --story-accent: var(--rf-red);
+  --story-ink: var(--rf-red);
+}
+.rf-story-card.accent-gold {
+  --story-accent: var(--rf-gold);
+  --story-ink: var(--rf-amber-ink);
+}
+.rf-story-card.accent-lapis {
+  --story-accent: var(--rf-lapis-hi);
+  --story-ink: var(--rf-lapis-hi);
+}
+.rf-story-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--story-accent) 62%, transparent);
+  box-shadow: var(--rf-rim), 0 8px 18px -12px color-mix(in srgb, var(--story-accent) 65%, transparent);
+}
+.rf-story-card:active {
+  transform: translateY(0) scale(0.99);
+}
+.rf-story-card.is-active {
+  border-color: var(--story-accent);
+  box-shadow: var(--rf-rim), 0 0 0 1px color-mix(in srgb, var(--story-accent) 45%, transparent);
+}
+.rf-story-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.rf-story-eyebrow {
+  font: 800 8.5px/1.1 var(--rf-sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--story-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-story-metric {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font: 750 9.5px/1.1 var(--rf-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--story-ink);
+  background: color-mix(in srgb, var(--story-accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--story-accent) 36%, transparent);
+  white-space: nowrap;
+}
+.rf-story-title {
+  font: 740 12.5px/1.2 var(--rf-sans);
+  color: var(--rf-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-story-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.rf-story-foot small {
+  font: 500 10.5px/1.25 var(--rf-sans);
+  color: var(--rf-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-story-foot em {
+  flex: none;
+  font-style: normal;
+  font: 750 11px/1 var(--rf-sans);
+  color: var(--story-ink);
+  opacity: 0.85;
+  transition: transform 140ms var(--rf-ease);
+}
+.rf-story-card:hover .rf-story-foot em {
+  transform: translateX(2px);
+  opacity: 1;
+}
+@media (max-width: 980px) {
+  .rf-stories-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .rf-stories-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* OpenEridu Submit Your City (PR) quick-guide bar */

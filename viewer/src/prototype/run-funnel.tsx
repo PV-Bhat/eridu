@@ -26,6 +26,7 @@ import type { EnrichedRunOption, MachineDayDisplay } from "./index";
 import type { HubSection } from "./civilization-hub";
 import { buildAgentIdentityMap, type AgentColorIdentity } from "./avatar-mannequin";
 import { isCorpusOnlyRun, resolvePublicUrl } from "./run-adapter";
+import { RIVAL_ALL_LABS_ID } from "./timeline-deck";
 import "./run-funnel.css";
 
 /* ───────────────────────────── Shared helpers ───────────────────────────── */
@@ -1020,6 +1021,185 @@ export const DEFAULT_RUN_FUNNEL_QUERY: RunFunnelQuery = {
   sort: "score",
 };
 
+export interface StrategicGapStory {
+  id: "zero-llm-machine" | "ceiling-stall" | "prompt-scaling" | "solo-vs-swarm";
+  eyebrow: string;
+  title: string;
+  metric: string;
+  caption: string;
+  run: EnrichedRunOption;
+  day: number;
+  era: "swarm" | "machine";
+  view: "city" | "policies" | "trade";
+  splitCompare?: boolean;
+  productionOpen?: boolean;
+  rivalId?: string | null;
+  accent: "terra" | "coral" | "gold" | "lapis";
+}
+
+/**
+ * Derive up to 4 curated "Strategic Gap Stories" strictly from live validated playable runs (C3-EX-3).
+ * Never fabricates metrics; omits any story whose backing run is absent, corpus-only, or invalid.
+ */
+export function deriveStrategicGapStories(
+  rows: readonly { run: EnrichedRunOption; disp: FunnelRunDisplay; tag: string }[],
+): StrategicGapStory[] {
+  const playable = rows.filter(
+    ({ run }) =>
+      run.kind === "real" &&
+      !run.isSmoke &&
+      !run.isCommunityCity &&
+      !run.id.startsWith("cities/") &&
+      !isCorpusOnlyRun(run),
+  );
+  if (!playable.length) return [];
+
+  const stories: StrategicGapStory[] = [];
+  const usedIds = new Set<string>();
+
+  // 1. Zero-LLM Machine Peak: highest validated non-stalled Act II multiplier (D100 -> D350+)
+  const act2PeakCandidates = playable
+    .filter(
+      ({ run, disp }) =>
+        disp.hasContinuation &&
+        disp.isValid &&
+        !disp.loadFailed &&
+        disp.score != null &&
+        disp.score > 0 &&
+        !run.afterlifeStalled &&
+        !run.afterlifeStallVerified &&
+        (disp.lastDay ?? 0) >= 350,
+    )
+    .sort((a, b) => {
+      const ma = (a.disp.score ?? 0) / Math.max(1, a.run.finalScore);
+      const mb = (b.disp.score ?? 0) / Math.max(1, b.run.finalScore);
+      return mb - ma || (b.disp.score ?? 0) - (a.disp.score ?? 0);
+    });
+  const peak = act2PeakCandidates[0];
+  if (peak && peak.disp.score != null) {
+    const mult = peak.run.finalScore > 0 ? peak.disp.score / peak.run.finalScore : 0;
+    const multTxt = mult >= 100 ? `${Math.round(mult)}×` : `${mult.toFixed(1)}×`;
+    const lastDay = peak.disp.lastDay ?? 400;
+    usedIds.add(peak.run.id);
+    stories.push({
+      id: "zero-llm-machine",
+      eyebrow: "0-LLM Machine Peak",
+      title: `${peak.run.modelShort} Autonomous Peak`,
+      metric: `${multTxt} · ${fmtStat(peak.disp.score)}`,
+      caption: `D100→D${lastDay} with 0 LLM calls · Top 3 Labs`,
+      run: peak.run,
+      day: Math.min(251, lastDay),
+      era: "machine",
+      view: "city",
+      productionOpen: true,
+      rivalId: RIVAL_ALL_LABS_ID,
+      accent: "terra",
+    });
+  }
+
+  // 2. Supply-Chain Stall: strongest verified Act II stall
+  const stallCandidates = playable
+    .filter(
+      ({ run, disp }) =>
+        !usedIds.has(run.id) &&
+        disp.hasContinuation &&
+        disp.isValid &&
+        !disp.loadFailed &&
+        run.afterlifeStallVerified === true &&
+        (disp.lastDay ?? 0) > (run.days || 100),
+    )
+    .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0));
+  const stall = stallCandidates[0];
+  if (stall) {
+    const lastDay = stall.disp.lastDay ?? 163;
+    usedIds.add(stall.run.id);
+    stories.push({
+      id: "ceiling-stall",
+      eyebrow: "Supply-Chain Stall",
+      title: `${stall.run.modelShort} Stalls at D${lastDay}`,
+      metric: `Stalled D${lastDay}`,
+      caption: `Fragile policy graph halts without LLM rescue`,
+      run: stall.run,
+      day: lastDay,
+      era: "machine",
+      view: "city",
+      productionOpen: true,
+      rivalId: RIVAL_ALL_LABS_ID,
+      accent: "coral",
+    });
+  }
+
+  // 3. Cooperative Prompt Scaling: highest-scoring prompt experiment vs matched-scale same-lab baseline
+  const promptCandidates = playable
+    .filter(({ run, tag }) => !usedIds.has(run.id) && tag === "prompt" && (run.finalScore ?? 0) > 0)
+    .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0));
+  const promptHit = promptCandidates[0];
+  if (promptHit) {
+    const baseMatch = playable
+      .filter(
+        ({ run, tag }) =>
+          run.id !== promptHit.run.id &&
+          tag !== "prompt" &&
+          run.labId === promptHit.run.labId &&
+          (promptHit.run.agents == null || run.agents === promptHit.run.agents) &&
+          (run.finalScore ?? 0) > 0,
+      )
+      .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0))[0];
+    const lift = baseMatch && baseMatch.run.finalScore > 0 ? promptHit.run.finalScore / baseMatch.run.finalScore : null;
+    const metric =
+      lift != null && lift >= 1.2
+        ? `${lift >= 10 ? lift.toFixed(1) : lift.toFixed(2)}× vs base`
+        : `D100 ${fmtStat(promptHit.run.finalScore)}`;
+    usedIds.add(promptHit.run.id);
+    stories.push({
+      id: "prompt-scaling",
+      eyebrow: "Prompt Scaling",
+      title: `${promptHit.run.modelShort} Prompt Surge`,
+      metric,
+      caption: `N=${promptHit.run.agents ?? "?"} · Cooperative trade vs baseline`,
+      run: promptHit.run,
+      day: promptHit.run.days || 100,
+      era: "swarm",
+      view: "trade",
+      splitCompare: true,
+      productionOpen: true,
+      rivalId: baseMatch?.run.id ?? RIVAL_ALL_LABS_ID,
+      accent: "gold",
+    });
+  }
+
+  // 4. Swarm Policy Mesh: strongest remaining N>=10 run (preferring a lab contrasting story #1)
+  const peakLab = peak?.run.labId ?? null;
+  const swarmCandidates = playable
+    .filter(({ run }) => !usedIds.has(run.id) && (run.agents ?? 0) >= 10 && (run.finalScore ?? 0) > 0)
+    .sort((a, b) => {
+      const ca = peakLab && a.run.labId !== peakLab ? 1 : 0;
+      const cb = peakLab && b.run.labId !== peakLab ? 1 : 0;
+      return cb - ca || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
+    });
+  const swarmHit = swarmCandidates[0];
+  if (swarmHit) {
+    usedIds.add(swarmHit.run.id);
+    stories.push({
+      id: "solo-vs-swarm",
+      eyebrow: "Swarm Policy Mesh",
+      title: `${swarmHit.run.modelShort} N=${swarmHit.run.agents} Policies`,
+      metric: `D100 ${fmtStat(swarmHit.run.finalScore)}`,
+      caption: `Split 3D city × live Policy & Signal graph (D55)`,
+      run: swarmHit.run,
+      day: Math.min(55, swarmHit.run.days || 100),
+      era: "swarm",
+      view: "policies",
+      splitCompare: true,
+      productionOpen: false,
+      rivalId: null,
+      accent: "lapis",
+    });
+  }
+
+  return stories;
+}
+
 export interface RunSelectorFunnelProps {
   /** Raw catalog (`runs`). */
   runs: readonly RunOption[];
@@ -1037,6 +1217,8 @@ export interface RunSelectorFunnelProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
+  /** C3-EX-3: Launch a curated Strategic Gap Story (switches run, day, era, lens & rival cleanly). */
+  onLaunchStory?: (story: StrategicGapStory) => void;
   /** Optional dedicated callback to launch the handcrafted Classic ERiDU L1–L10 showcase metropolis (`synthetic:max-eridu`). */
   onSelectClassicMetropolis?: () => void;
   /** Legacy compatibility prop — routes to `onSelectClassicMetropolis` if provided. */
@@ -1136,6 +1318,7 @@ export function RunSelectorFunnel({
   catalogError = null,
   onRetryCatalog,
   onSelectRun,
+  onLaunchStory,
   onSelectClassicMetropolis,
   onSelectMaxedStyleCity,
   onOpenFindings,
@@ -1205,6 +1388,30 @@ export function RunSelectorFunnel({
   const visible = useMemo(
     () => sortRows(rows.filter((row) => rowMatches(row, query, needle)), query),
     [rows, query, needle],
+  );
+
+  // C3-EX-3: Curated "Strategic Gap Stories" derived strictly from live validated playable runs.
+  const gapStories = useMemo(() => {
+    const all = deriveStrategicGapStories(rows);
+    if (!needle) return all;
+    return all.filter((s) =>
+      `${s.eyebrow} ${s.title} ${s.metric} ${s.caption} ${s.run.modelName} ${s.run.labName} ${s.run.name}`
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [rows, needle]);
+
+  const launchStory = useCallback(
+    (story: StrategicGapStory) => {
+      if (onLaunchStory) {
+        onLaunchStory(story);
+        onClose();
+        return;
+      }
+      onSelectRun(story.run);
+      onClose();
+    },
+    [onLaunchStory, onSelectRun, onClose],
   );
 
   // Faceted live counts: each facet counts matches against ALL OTHER active filters.
@@ -1485,6 +1692,39 @@ export function RunSelectorFunnel({
                     : "Open L10 Metropolis →"}
                 </button>
               </div>
+            </div>
+          </section>
+        )}
+
+        {/* ── C3-EX-3: Curated Strategic Gap Stories Quick-Launch Strip ── */}
+        {gapStories.length > 0 && (
+          <section class="rf-stories-strip" aria-label="Curated Strategic Gap Stories">
+            <div class="rf-stories-head">
+              <span class="rf-stories-eyebrow">Strategic Gap Stories</span>
+              <small>1-click empirical jump · live recorded runs</small>
+            </div>
+            <div class="rf-stories-grid">
+              {gapStories.map((story) => (
+                <button
+                  key={story.id}
+                  type="button"
+                  class={`rf-story-card accent-${story.accent}${activeSourceId === story.run.id ? " is-active" : ""}`}
+                  style={`--lab-color:${story.run.labColor}`}
+                  onClick={() => launchStory(story)}
+                  data-gap-story={story.id}
+                  title={`${story.title} — ${story.caption}`}
+                >
+                  <div class="rf-story-top">
+                    <span class="rf-story-eyebrow">{story.eyebrow}</span>
+                    <span class="rf-story-metric">{story.metric}</span>
+                  </div>
+                  <strong class="rf-story-title">{story.title}</strong>
+                  <span class="rf-story-foot">
+                    <small>{story.caption}</small>
+                    <em aria-hidden="true">→</em>
+                  </span>
+                </button>
+              ))}
             </div>
           </section>
         )}

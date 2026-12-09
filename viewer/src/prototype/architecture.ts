@@ -3624,7 +3624,7 @@ export function createCityArchitecture(
   if (act2BargeBodyMesh) {
     act2BargeBodyMesh.name = "SailingRiverCargoBargeMesh";
     act2BargeBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    act2BargeBodyMesh.castShadow = true;
+    act2BargeBodyMesh.castShadow = false;
     act2BargeBodyMesh.receiveShadow = true;
     act2BargeBodyMesh.frustumCulled = false;
     act2BargeBodyMesh.visible = false;

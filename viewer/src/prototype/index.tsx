@@ -8432,19 +8432,21 @@ function BuildingInspectorCard({
   const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
-  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? lotLevel)));
+  const liveDistrictRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(liveRoleAgg?.maxLevel ?? building.level ?? 1)));
+  const renderedLotLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
+  // `building.level` is already kept in sync with the visible tapered 3D lot via `reResolveSelectedBuilding()`,
+  // so keep badge, progression bar, and floor count truthful to the actual visible building even on outer tapered lots!
+  const effectiveRoleLevel = renderedLotLevel;
   const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
   const headerDisplayName =
-    building.kind === "role" && levelPreviewOverride != null && building.role
-      ? (ROLE_LEVEL_FALLBACK[building.role]?.title ?? building.displayName)
-      : building.kind === "castle" && levelPreviewOverride != null
-        ? "Eridu Sovereign Citadel"
-        : building.displayName;
+    building.kind === "castle" && levelPreviewOverride != null
+      ? "Eridu Sovereign Citadel"
+      : building.displayName;
 
   const tierBadge = building.kind === "skyscraper"
     ? `Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
     : building.kind === "role"
-      ? (levelPreviewOverride != null ? `L${effectiveRoleLevel}` : building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
+      ? (building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
       : building.kind === "castle"
         ? `L${effectiveCastleLevel}`
         : building.kind === "harbor"
@@ -8534,18 +8536,20 @@ function BuildingInspectorCard({
             <LevelProgressionTrack
               level={effectiveRoleLevel}
               role={building.role}
-              stories={levelPreviewOverride == null ? building.stories : undefined}
+              stories={building.stories}
               maxStories={building.maxStories}
-              roleTierTitle={levelPreviewOverride == null ? building.roleTierTitle : undefined}
+              roleTierTitle={building.roleTierTitle}
               levelReason={
                 levelPreviewOverride != null
-                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live lot is L${Math.max(1, lotLevel)})`
+                  ? effectiveRoleLevel < levelPreviewOverride
+                    ? `Outer lot tapered to L${effectiveRoleLevel} under L${levelPreviewOverride} city preview (live district ${building.role ?? "role"} is L${liveDistrictRoleLevel})`
+                    : `Visual preview pinned to Level ${levelPreviewOverride} (live district ${building.role ?? "role"} is L${liveDistrictRoleLevel})`
                   : (building.levelReason ??
                     (frame.sourceId === CLASSIC_MAXED_CITY_ID || frame.sourceId.startsWith("synthetic:max-")
                       ? `Classic ERiDU handcrafted L1–L10 showcase (Day ${frame.day})`
                       : `Derived from district ${building.role ?? "building"} upgrades on Day ${frame.day}`))
               }
-              nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
+              nextMilestone={building.nextMilestone}
               isPreview={levelPreviewOverride != null}
               heading={`${headerDisplayName} Level`}
               onPreviewLevel={onPreviewLevel}

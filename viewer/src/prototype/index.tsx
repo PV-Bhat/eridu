@@ -8413,7 +8413,7 @@ function BuildingInspectorCard({
   const idle = liveRoleAgg?.idle ?? building.idle;
   const statusTotal = Math.max(1, working + starved + idle);
   const totalRoleCount = liveRoleAgg?.count ?? building.totalRoleCount;
-  const maxLevel = liveRoleAgg?.maxLevel ?? building.level;
+  const lotLevel = building.level > 0 ? building.level : (liveRoleAgg?.maxLevel ?? 1);
 
   const relatedPolicies = useMemo(() => {
     if (building.kind !== "role" || !building.role || !ownerAgent) return [];
@@ -8432,13 +8432,19 @@ function BuildingInspectorCard({
   const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
-  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? maxLevel)));
+  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? lotLevel)));
   const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
+  const headerDisplayName =
+    building.kind === "role" && levelPreviewOverride != null && building.role
+      ? (ROLE_LEVEL_FALLBACK[building.role]?.title ?? building.displayName)
+      : building.kind === "castle" && levelPreviewOverride != null
+        ? "Eridu Sovereign Citadel"
+        : building.displayName;
 
   const tierBadge = building.kind === "skyscraper"
     ? `Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
     : building.kind === "role"
-      ? (building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
+      ? (levelPreviewOverride != null ? `L${effectiveRoleLevel}` : building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
       : building.kind === "castle"
         ? `L${effectiveCastleLevel}`
         : building.kind === "harbor"
@@ -8464,7 +8470,7 @@ function BuildingInspectorCard({
         <div class="obs-head-title" style="align-items:flex-start;">
           <i class="obs-swatch" style={`background:${swatch};margin-top:4px;`} />
           <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
-            <h3 title={building.displayName} style="white-space:normal;line-height:1.2;">{building.displayName}</h3>
+            <h3 title={headerDisplayName} style="white-space:normal;line-height:1.2;">{headerDisplayName}</h3>
             <span class={`obs-bldg-tier${building.countRepresented >= 100 ? " mega" : ""}`} style="align-self:flex-start;">{tierBadge}</span>
           </div>
         </div>
@@ -8530,18 +8536,18 @@ function BuildingInspectorCard({
               role={building.role}
               stories={levelPreviewOverride == null ? building.stories : undefined}
               maxStories={building.maxStories}
-              roleTierTitle={building.roleTierTitle}
+              roleTierTitle={levelPreviewOverride == null ? building.roleTierTitle : undefined}
               levelReason={
-                building.levelReason ??
-                (levelPreviewOverride != null
-                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live recorded lot is L${Math.max(1, maxLevel)})`
-                  : frame.sourceId === CLASSIC_MAXED_CITY_ID || frame.sourceId.startsWith("synthetic:max-")
-                    ? `Classic ERiDU handcrafted L1–L10 showcase (Day ${frame.day})`
-                    : `Derived from district ${building.role ?? "building"} upgrades on Day ${frame.day}`)
+                levelPreviewOverride != null
+                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live lot is L${Math.max(1, lotLevel)})`
+                  : (building.levelReason ??
+                    (frame.sourceId === CLASSIC_MAXED_CITY_ID || frame.sourceId.startsWith("synthetic:max-")
+                      ? `Classic ERiDU handcrafted L1–L10 showcase (Day ${frame.day})`
+                      : `Derived from district ${building.role ?? "building"} upgrades on Day ${frame.day}`))
               }
               nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
               isPreview={levelPreviewOverride != null}
-              heading={`${building.displayName} Level`}
+              heading={`${headerDisplayName} Level`}
               onPreviewLevel={onPreviewLevel}
             />
 
@@ -8626,10 +8632,9 @@ function BuildingInspectorCard({
               stories={levelPreviewOverride == null ? building.stories : undefined}
               maxStories={building.maxStories ?? 10}
               levelReason={
-                building.levelReason ??
-                (levelPreviewOverride != null
+                levelPreviewOverride != null
                   ? `Visual preview pinned to Level ${levelPreviewOverride} (live Castle is L${frame.castle.level})`
-                  : `Central civic citadel scaling with settlement orders & built monuments`)
+                  : (building.levelReason ?? `Central civic citadel scaling with settlement orders & built monuments`)
               }
               nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
               isPreview={levelPreviewOverride != null}
@@ -10510,8 +10515,17 @@ export function PrototypeApp() {
     if (!rawUrl) return;
     const curFrame = frameRef.current;
     const modelLabel = curFrame?.modelName ?? curFrame?.runName ?? "City";
-    const stamp = `ERiDU v11  ·  ${modelLabel}  ·  Day ${stateRef.current.day}/${curFrame?.totalDays ?? stateRef.current.day}`;
-    const filename = `eridu-v11-${curFrame?.runName ?? "city"}-d${stateRef.current.day}-${stateRef.current.view}.png`;
+    const afterDay = afterlifeDayRef.current;
+    const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
+    const act1Total = curFrame?.totalDays ?? stateRef.current.day;
+    const totalHorizon = afterDay != null
+      ? Math.max(400, curFrame?.afterlife?.lastDay ?? afterDay)
+      : act1Total;
+    const dayStamp = afterDay != null
+      ? `Machine Day ${afterDay}/${totalHorizon}`
+      : `Day ${activeDay}/${totalHorizon}`;
+    const stamp = `ERiDU v11  ·  ${modelLabel}  ·  ${dayStamp}`;
+    const filename = `eridu-v11-${curFrame?.runName ?? "city"}-${afterDay != null ? `m${afterDay}` : `d${activeDay}`}-${stateRef.current.view}.png`;
 
     const download = (href: string) => {
       const a = document.createElement("a");
@@ -10579,7 +10593,23 @@ export function PrototypeApp() {
   useEffect(() => {
     const cancelIfTouring = (e: Event) => {
       if (!welcomeTourTimersRef.current.length) return;
-      if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
+      if (e.type === "keydown") {
+        const ke = e as KeyboardEvent;
+        const target = ke.target instanceof Element ? ke.target : null;
+        if (target?.closest("input, select, textarea")) return;
+        const k = ke.key.toLowerCase();
+        const cancelsTour =
+          ke.key === "Escape" ||
+          k === "w" ||
+          k === "a" ||
+          k === "s" ||
+          k === "d" ||
+          ke.key === "ArrowUp" ||
+          ke.key === "ArrowDown" ||
+          ke.key === "ArrowLeft" ||
+          ke.key === "ArrowRight";
+        if (!cancelsTour) return;
+      }
       if (e.type === "pointerdown") {
         const target = e.target instanceof Element ? e.target : null;
         if (target && !target.closest("canvas")) return;
@@ -11370,8 +11400,8 @@ export function PrototypeApp() {
           </div>
         )}
 
-        {/* Pixel-Locked Draggable Split Compare Divider + Tags */}
-        {state.splitCompare && (
+        {/* Pixel-Locked Draggable Split Compare Divider + Tags (hidden cleanly in Photo Mode!) */}
+        {state.splitCompare && !state.cinema && (
           <div class="obs-split-overlay">
             <div
               class="obs-split-divider"
@@ -12428,23 +12458,30 @@ export function PrototypeApp() {
           ) : null)}
 
           {/* Non-Blocking First-Visit Orientation Pill (bottom-left above timeline; suppressed in gallery/QA/Photo mode, Tour menu & after dismissal) */}
-          {welcomeVisible && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (
-            <div class="obs-welcome-pill" role="region" aria-label="First-visit orientation">
-              <span class="obs-welcome-dot" aria-hidden="true" />
-              <p class="obs-welcome-copy">
-                <b>AI agents build &amp; automate this city</b>
-                <span> · Click any building · Scrub Day 1→100 · Press <kbd>H</kbd> for Photo Mode</span>
-              </p>
-              <div class="obs-welcome-actions">
-                <button type="button" class="obs-welcome-btn primary" onClick={startWelcomeTour}>
-                  Start 20s Tour
-                </button>
-                <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
-                  Got it
-                </button>
+          {welcomeVisible && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (() => {
+            const maxHorizonDay = Math.max(
+              frame.totalDays || 100,
+              activeRunEnriched?.afterlifeLastDay ?? 0,
+              validAfterlifeSeries?.lastDay ?? 0,
+            );
+            return (
+              <div class="obs-welcome-pill" role="region" aria-label="First-visit orientation">
+                <span class="obs-welcome-dot" aria-hidden="true" />
+                <p class="obs-welcome-copy">
+                  <b>AI agents build &amp; automate this city</b>
+                  <span> · Click any building · Scrub Day 1→{maxHorizonDay} · Press <kbd>H</kbd> for Photo Mode</span>
+                </p>
+                <div class="obs-welcome-actions">
+                  <button type="button" class="obs-welcome-btn primary" onClick={startWelcomeTour}>
+                    Start 20s Tour
+                  </button>
+                  <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
+                    Got it
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (

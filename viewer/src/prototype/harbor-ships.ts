@@ -26,6 +26,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -348,6 +349,29 @@ function makeBowSprayTex(): CanvasTexture | null {
   return tex;
 }
 
+function makeShipWaterShadowTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 58);
+  g.addColorStop(0.0, "rgba(8, 30, 40, 0.96)");
+  g.addColorStop(0.52, "rgba(10, 38, 50, 0.62)");
+  g.addColorStop(0.82, "rgba(12, 44, 56, 0.20)");
+  g.addColorStop(1.0, "rgba(12, 44, 56, 0.0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 // ---------------------------------------------------------------- Custom Sculpted Ship Geometries
 
 /**
@@ -519,6 +543,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const wakeVTex = makeKelvinWakeTex();
   const foamStampTex = makeFoamStampTex();
   const bowSprayTex = makeBowSprayTex();
+  const waterShadowTex = makeShipWaterShadowTex();
 
   const hullGeo = buildCurvedMerchantHullGeo();
   const cabinGeo = new BoxGeometry(1.18, 0.72, 1.05);
@@ -548,6 +573,10 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const idleRingGeo = new RingGeometry(0.84, 1.0, 28);
   idleRingGeo.rotateX(-Math.PI * 0.5);
 
+  const waterShadowGeo = new CircleGeometry(1.0, 24);
+  waterShadowGeo.rotateX(-Math.PI * 0.5);
+  waterShadowGeo.scale(1.52, 1.0, 3.25);
+
   const traceOrbGeo = new SphereGeometry(0.16, 8, 6);
 
   // Shared base PBR materials (rich cedar, oak, warm cream canvas, brass lantern — zero brick seams!)
@@ -576,6 +605,17 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   });
   const lanternMat = new MeshBasicMaterial({
     color: 0xffd275,
+  });
+  // Soft dark-teal grounded water contact-shadow ellipse right beneath each vessel at waterline (replaces frozen shadow-map blobs!)
+  const waterShadowMat = new MeshBasicMaterial({
+    color: 0x0a2530,
+    map: waterShadowTex ?? undefined,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 
   // Layer 2: World-space churning stern foam trail InstancedMesh (curves smoothly along ship path!)
@@ -793,6 +833,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     mastMat,
     sailMat,
     lanternMat,
+    waterShadowMat,
     foamStampMat,
     idleRingMat,
   ];
@@ -813,6 +854,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     bowSprayGeo,
     stampGeo,
     idleRingGeo,
+    waterShadowGeo,
     traceOrbGeo,
   ];
 
@@ -820,31 +862,42 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     const root = new Group();
     root.name = `MerchantShip_${i}`;
 
+    // Grounded soft dark-teal contact-shadow ellipse flat on the waterline (ZERO frozen directional shadows on water!)
+    const waterShadowMesh = new Mesh(waterShadowGeo, waterShadowMat);
+    waterShadowMesh.position.set(0, 0.032, 0.05);
+    waterShadowMesh.castShadow = false;
+    waterShadowMesh.receiveShadow = false;
+    waterShadowMesh.renderOrder = 1;
+    root.add(waterShadowMesh);
+
     const hullPivot = new Group();
     root.add(hullPivot);
 
-    // 1. Curved cedar planked hull + stern rudder sweep
+    // 1. Curved cedar planked hull + stern rudder sweep (castShadow = false so shadowMap.autoUpdate=false never leaves frozen water shadows!)
     const hullMesh = new Mesh(hullGeo, hullMat);
-    hullMesh.castShadow = true;
+    hullMesh.castShadow = false;
     hullMesh.receiveShadow = true;
     hullPivot.add(hullMesh);
 
     const rudderMesh = new Mesh(rudderGeo, mastMat);
     rudderMesh.position.set(0, 0.08, -2.55);
+    rudderMesh.castShadow = false;
     hullPivot.add(rudderMesh);
 
     // 2. Aft steering cabin + warm glowing brass lantern
     const cabinMesh = new Mesh(cabinGeo, cabinMat);
     cabinMesh.position.set(0, 0.72, -1.48);
-    cabinMesh.castShadow = true;
+    cabinMesh.castShadow = false;
     hullPivot.add(cabinMesh);
 
     const cabinRoof = new Mesh(cabinRoofGeo, hullMat);
     cabinRoof.position.set(0, 1.12, -1.48);
+    cabinRoof.castShadow = false;
     hullPivot.add(cabinRoof);
 
     const lantern = new Mesh(lanternGeo, lanternMat);
     lantern.position.set(0, 1.24, -2.02);
+    lantern.castShadow = false;
     hullPivot.add(lantern);
 
     // 3. Hinged Tabernacle Mast Group (folds smoothly aft ~79° when passing under stone river bridges!)
@@ -854,20 +907,22 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
     const mastMesh = new Mesh(mastGeo, mastMat);
     mastMesh.position.set(0, 1.53, 0);
-    mastMesh.castShadow = true;
+    mastMesh.castShadow = false;
     mastPivot.add(mastMesh);
 
     const yardTop = new Mesh(yardGeo, mastMat);
     yardTop.position.set(0, 2.70, 0.05);
+    yardTop.castShadow = false;
     mastPivot.add(yardTop);
 
     const yardBot = new Mesh(yardGeo, mastMat);
     yardBot.position.set(0, 0.72, 0.05);
+    yardBot.castShadow = false;
     mastPivot.add(yardBot);
 
     const sailMesh = new Mesh(sailGeo, sailMat);
     sailMesh.position.set(0, 1.71, 0.07);
-    sailMesh.castShadow = true;
+    sailMesh.castShadow = false;
     mastPivot.add(sailMesh);
 
     const stripeMat = new MeshStandardMaterial({
@@ -878,6 +933,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     ownedMaterials.push(stripeMat);
     const stripeMesh = new Mesh(stripeGeo, stripeMat);
     stripeMesh.position.set(0, 0.0, 0.44);
+    stripeMesh.castShadow = false;
     sailMesh.add(stripeMesh);
 
     const pennantMat = new MeshStandardMaterial({
@@ -888,6 +944,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     ownedMaterials.push(pennantMat);
     const pennantMesh = new Mesh(pennantGeo, pennantMat);
     pennantMesh.position.set(0, 3.36, -0.39);
+    pennantMesh.castShadow = false;
     mastPivot.add(pennantMesh);
 
     // 4. Visible stacked trade cargo crates & clay amphorae on deck (neutral timber/canvas until recorded Harbor events arrive!)
@@ -914,7 +971,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       cm.position.set(cx, cy, cz);
       cm.scale.setScalar(cs);
       cm.rotation.y = (ci * 0.7) % 1.2;
-      cm.castShadow = true;
+      cm.castShadow = false;
       hullPivot.add(cm);
       cargoMeshes.push(cm);
       cargoMats.push(cMat);
@@ -1689,6 +1746,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     wakeVTex?.dispose();
     foamStampTex?.dispose();
     bowSprayTex?.dispose();
+    waterShadowTex?.dispose();
   }
 
   return {

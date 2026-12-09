@@ -1452,7 +1452,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
               <button
                 type="button"
                 class={`etd-chip-btn etd-tour-trigger${tourMenuOpen || tourIndex >= 0 || activeCameraPreset != null ? " active" : ""}`}
-                disabled={transportDisabled}
+                disabled={transportDisabled && !onSelectCameraPreset}
                 aria-haspopup="menu"
                 aria-expanded={tourMenuOpen}
                 onClick={() => setTourMenuOpen((v) => !v)}
@@ -1498,7 +1498,9 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                         type="button"
                         role="menuitem"
                         class="etd-tour-item is-step"
+                        disabled={transportDisabled}
                         onClick={() => {
+                          if (transportDisabled) return;
                           onStepTour();
                           setTourMenuOpen(false);
                         }}

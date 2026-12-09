@@ -182,6 +182,8 @@ export interface LightingAndPost {
     uSunColor: { value: Color };
     uSunDir: { value: Vector3 };
   };
+  /** Flushes any deferred composer/bloom resize immediately (used before Split Compare reads `composer.readBuffer`). */
+  ensureComposerSize: () => void;
   resize: (width: number, height: number) => void;
   render: () => void;
   dispose: () => void;
@@ -4387,6 +4389,36 @@ float eriduFbm2(vec2 p) {
   };
 }
 
+const FUSED_LUT_BYPASS_RE = /gl_FragColor\s*=\s*base;\s*return;/;
+const FUSED_LUT_FINAL_RE = /gl_FragColor\s*=\s*vec4\(outCol,\s*base\.a\);/;
+
+/**
+ * Pure helper that fuses Three.js `#include <tonemapping_fragment>` and
+ * `#include <colorspace_fragment>` directly into the Filmic LUT fragment shader
+ * on both exit paths (early bypass & graded output), eliminating a redundant
+ * full-screen HalfFloat round-trip + `OutputPass` draw. Throws cleanly if the
+ * upstream `createFilmicLutShaderConfig` markers ever drift.
+ */
+export function buildFusedFilmicLutOutputFragmentShader(baseFrag: string): string {
+  if (!FUSED_LUT_BYPASS_RE.test(baseFrag)) {
+    throw new Error("buildFusedFilmicLutOutputFragmentShader: missing bypass marker `gl_FragColor = base; return;`");
+  }
+  if (!FUSED_LUT_FINAL_RE.test(baseFrag)) {
+    throw new Error(
+      "buildFusedFilmicLutOutputFragmentShader: missing final output marker `gl_FragColor = vec4(outCol, base.a);`",
+    );
+  }
+  return baseFrag
+    .replace(
+      FUSED_LUT_BYPASS_RE,
+      "gl_FragColor = base;\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>\n          return;",
+    )
+    .replace(
+      FUSED_LUT_FINAL_RE,
+      "gl_FragColor = vec4(outCol, base.a);\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>",
+    );
+}
+
 export function createLightingAndPost(
   renderer: WebGLRenderer,
   scene: Scene,
@@ -4578,29 +4610,26 @@ export function createLightingAndPost(
 
   // Fast-path fused LUT + ACES Filmic ToneMapping + sRGB Output pass: eliminates the extra full-screen
   // HalfFloat write/read + OutputPass draw whenever Cinematic Tilt-Shift Lens is OFF (99% of daylight frames!).
-  const fusedLutFrag = lutCfg.fragmentShader
-    .replace(
-      /gl_FragColor\s*=\s*base;\s*return;/,
-      "gl_FragColor = base;\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>\n          return;",
-    )
-    .replace(
-      /gl_FragColor\s*=\s*vec4\(outCol,\s*base\.a\);/,
-      "gl_FragColor = vec4(outCol, base.a);\n          #include <tonemapping_fragment>\n          #include <colorspace_fragment>",
-    );
-  const lutOutputPass = new ShaderPass({
-    ...lutCfg,
-    name: "EriduFilmicLutOutputShader",
-    fragmentShader: fusedLutFrag,
-  });
-  lutOutputPass.material.toneMapped = true;
-  // Share uniform object references with `lutPass` (including `uSplitX` mutated by Split Compare in scene.ts)
-  for (const key of Object.keys(lutPass.uniforms)) {
-    if (key === "tDiffuse") continue;
-    lutOutputPass.uniforms[key] = lutPass.uniforms[key]!;
-    lutOutputPass.material.uniforms[key] = lutPass.uniforms[key]!;
+  let lutOutputPass: ShaderPass | null = null;
+  try {
+    const fusedLutFrag = buildFusedFilmicLutOutputFragmentShader(lutCfg.fragmentShader);
+    lutOutputPass = new ShaderPass({
+      ...lutCfg,
+      name: "EriduFilmicLutOutputShader",
+      fragmentShader: fusedLutFrag,
+    });
+    lutOutputPass.material.toneMapped = true;
+    // Share uniform object references with `lutPass` (including `uSplitX` mutated by Split Compare in scene.ts)
+    for (const key of Object.keys(lutPass.uniforms)) {
+      if (key === "tDiffuse") continue;
+      lutOutputPass.uniforms[key] = lutPass.uniforms[key]!;
+      lutOutputPass.material.uniforms[key] = lutPass.uniforms[key]!;
+    }
+    lutOutputPass.enabled = true;
+    composer.addPass(lutOutputPass);
+  } catch (err) {
+    console.warn("[Eridu] Falling back to unfused LUT + OutputPass:", err);
   }
-  lutOutputPass.enabled = true;
-  composer.addPass(lutOutputPass);
 
   // Social-media Cinematic Lens (tilt-shift miniature focus band + vignette + vibrance) in linear HDR before OutputPass.
   const lensPass = new ShaderPass({
@@ -4676,10 +4705,10 @@ export function createLightingAndPost(
   let composerSizeDirty = false;
 
   const syncPostPassRouting = (): void => {
-    const canFuseLutOutput = lutActive && !lensPass.enabled;
-    lutOutputPass.enabled = canFuseLutOutput;
-    lutPass.enabled = lutActive && lensPass.enabled;
-    outputPass.enabled = !canFuseLutOutput && (bloomPass.enabled || lensPass.enabled);
+    const canFuseLutOutput = lutOutputPass !== null && lutActive && !lensPass.enabled;
+    if (lutOutputPass) lutOutputPass.enabled = canFuseLutOutput;
+    lutPass.enabled = lutActive && !canFuseLutOutput;
+    outputPass.enabled = !canFuseLutOutput && (bloomPass.enabled || lutActive || lensPass.enabled);
   };
   syncPostPassRouting();
 
@@ -4906,7 +4935,7 @@ export function createLightingAndPost(
     skyPmrem?.dispose();
     renderTarget.dispose();
     lutPass.dispose();
-    lutOutputPass.dispose();
+    lutOutputPass?.dispose();
     lensPass.dispose();
     outputPass.dispose();
     composer.dispose();
@@ -4934,6 +4963,7 @@ export function createLightingAndPost(
     updateSkyDrift,
     getLoadedSkyboxes: () => Array.from(skyTexCache.keys()),
     skyUniforms: skyMat.uniforms as unknown as LightingAndPost["skyUniforms"],
+    ensureComposerSize: applyComposerSizeIfDirty,
     resize,
     render,
     dispose,

@@ -969,10 +969,10 @@ class AssetPool {
             : "rect";
       }
       if (entry.selectable.footprintHalfW === undefined) {
-        entry.selectable.footprintHalfW = Math.max(0.65, this.bundle.bounds.width * 0.5 * entry.sx);
+        entry.selectable.footprintHalfW = Math.max(0.65, this.meshHalfX * entry.sx);
       }
       if (entry.selectable.footprintHalfD === undefined) {
-        entry.selectable.footprintHalfD = Math.max(0.65, this.bundle.bounds.depth * 0.5 * entry.sz);
+        entry.selectable.footprintHalfD = Math.max(0.65, this.meshHalfZ * entry.sz);
       }
       if (entry.selectable.footprintYaw === undefined) {
         entry.selectable.footprintYaw = entry.ry;
@@ -1363,12 +1363,13 @@ class AssetPool {
     this.lastRouteRevision = routeRevision;
   }
 
-  /** Smooth 0.65s ease-out cubic spring-rise for newly constructed/upgraded buildings on consecutive day advance (ZERO cost once settled!). */
-  stepRise(elapsedSec: number, view: InfoView, macroBoostFactor = 1.0) {
-    if (!this.hasRisingEntries || !this.visibleFlag || this.entries.length === 0) return;
+  /** Smooth 0.65s ease-out cubic spring-rise for newly constructed/upgraded buildings on consecutive day advance (returns true if any lot settled this frame!). */
+  stepRise(elapsedSec: number, view: InfoView, macroBoostFactor = 1.0): boolean {
+    if (!this.hasRisingEntries || !this.visibleFlag || this.entries.length === 0) return false;
     const boost = this.lodCategory === "macro_landmark" && this.key !== "bridgeArch" ? macroBoostFactor : 1.0;
     const flattenNow = view === "trade" && !this.shaderFlattens;
     let stillRising = false;
+    let anySettled = false;
 
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
@@ -1398,6 +1399,7 @@ class AssetPool {
         bucketChanged = true;
         if (rawT >= 1.0) {
           e.riseStartSec = undefined;
+          anySettled = true;
         } else {
           stillRising = true;
         }
@@ -1408,6 +1410,7 @@ class AssetPool {
       }
     }
     if (!stillRising) this.hasRisingEntries = false;
+    return anySettled;
   }
 
   /** Continuous luminous floating bob for MMORPG Agent Pawns (`agentMeeple`) above their glowing ground halo! */
@@ -2327,6 +2330,12 @@ export interface CityArchitecture {
   getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint>;
   getEconomicBuildingAnchors(): ReadonlyArray<EconomicBuildingAnchor>;
   setSelectedBuilding(building: SelectedBuilding | null): void;
+  /** Returns the latest re-resolved `SelectedBuilding` after a rebuild / level-preview change (or `null` if gone). */
+  getResolvedSelectedBuilding(): SelectedBuilding | null;
+  /** Suppresses selection & hover ground outlines cleanly in Photo Mode while preserving underlying selection state. */
+  setHighlightsHidden(hidden: boolean): void;
+  /** Returns true (once) when newly risen buildings or morph animations settled to full height and directional shadows should refresh. */
+  consumeShadowRefresh(): boolean;
   pickBuilding(ray: Ray): SelectedBuilding | null;
   getSampleClickableBuilding(): SelectedBuilding | null;
   getClickableBuildings(): readonly SelectedBuilding[];
@@ -3039,6 +3048,7 @@ export function createCityArchitecture(
     outerMat: MeshBasicMaterial;
     innerMat: MeshBasicMaterial;
     cornerMat: MeshBasicMaterial;
+    xrayMat: MeshBasicMaterial;
     circleOuterGeo: RingGeometry;
     circleInnerGeo: RingGeometry;
     apply: (building: SelectedBuilding, baseYOffset: number, pad: number) => void;
@@ -3053,6 +3063,7 @@ export function createCityArchitecture(
     innerOpacity: number,
     cornerHex: number,
     cornerOpacity: number,
+    xrayOpacity: number,
     renderOrderBase: number,
   ): FootprintHighlightRig => {
     const root = new Group();
@@ -3092,6 +3103,16 @@ export function createCityArchitecture(
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
+    // Subtle Cities: Skylines X-ray back-edge pass (`depthTest: false`) so all 4 sides read cleanly even behind tall L10 walls!
+    const xrayMat = new MeshBasicMaterial({
+      color: cornerHex,
+      transparent: true,
+      opacity: xrayOpacity,
+      depthTest: false,
+      depthWrite: false,
+      side: DoubleSide,
+      toneMapped: false,
+    });
 
     const rectGroup = new Group();
     const makeBar = (mat: MeshBasicMaterial, ro: number) => {
@@ -3111,12 +3132,20 @@ export function createCityArchitecture(
     const inS = makeBar(innerMat, renderOrderBase + 1);
     const inE = makeBar(innerMat, renderOrderBase + 1);
     const inW = makeBar(innerMat, renderOrderBase + 1);
-    // 8 crisp architectural corner-bracket L-ticks (2 legs × 4 corners)
+    // 8 crisp architectural corner-bracket L-ticks (2 legs × 4 corners) + subtle X-ray back-edge silhouette pass
     const cX: Mesh[] = [];
     const cZ: Mesh[] = [];
+    const xN = makeBar(xrayMat, renderOrderBase + 3);
+    const xS = makeBar(xrayMat, renderOrderBase + 3);
+    const xE = makeBar(xrayMat, renderOrderBase + 3);
+    const xW = makeBar(xrayMat, renderOrderBase + 3);
+    const xCX: Mesh[] = [];
+    const xCZ: Mesh[] = [];
     for (let ci = 0; ci < 4; ci++) {
       cX.push(makeBar(cornerMat, renderOrderBase + 2));
       cZ.push(makeBar(cornerMat, renderOrderBase + 2));
+      xCX.push(makeBar(xrayMat, renderOrderBase + 3));
+      xCZ.push(makeBar(xrayMat, renderOrderBase + 3));
     }
 
     const circleGroup = new Group();
@@ -3126,9 +3155,11 @@ export function createCityArchitecture(
     circleInnerGeo.rotateX(-Math.PI / 2);
     const circleOuterMesh = new Mesh(circleOuterGeo, innerMat);
     const circleInnerMesh = new Mesh(circleInnerGeo, cornerMat);
+    const circleXrayMesh = new Mesh(circleOuterGeo, xrayMat);
     circleOuterMesh.renderOrder = renderOrderBase + 1;
     circleInnerMesh.renderOrder = renderOrderBase + 2;
-    circleGroup.add(circleOuterMesh, circleInnerMesh);
+    circleXrayMesh.renderOrder = renderOrderBase + 3;
+    circleGroup.add(circleOuterMesh, circleInnerMesh, circleXrayMesh);
     circleGroup.visible = false;
 
     root.add(rectGroup, circleGroup);
@@ -3159,6 +3190,7 @@ export function createCityArchitecture(
         const tOut = tIn * 2.25;
         const cLen = Math.max(1.05, Math.min(3.4, minSide * 0.50));
         const cThick = tIn * 1.48;
+        const tXray = tIn * 0.78;
 
         // Soft outer halo hugging outside the perimeter frame
         const outHw = hw + tIn * 0.55 + tOut * 0.42;
@@ -3168,13 +3200,18 @@ export function createCityArchitecture(
         setBar(outE, outHw, 0.0, 0, tOut, Math.max(0.1, outHd * 2 - tOut));
         setBar(outW, -outHw, 0.0, 0, tOut, Math.max(0.1, outHd * 2 - tOut));
 
-        // Crisp glowing inner perimeter frame
+        // Crisp glowing inner perimeter frame + subtle X-ray back-edge pass
         setBar(inN, 0, 0.008, -hd, hw * 2 + tIn, tIn);
         setBar(inS, 0, 0.008, hd, hw * 2 + tIn, tIn);
         setBar(inE, hw, 0.008, 0, tIn, Math.max(0.1, hd * 2 - tIn));
         setBar(inW, -hw, 0.008, 0, tIn, Math.max(0.1, hd * 2 - tIn));
 
-        // 4 subtle architectural L-corner brackets
+        setBar(xN, 0, 0.012, -hd, hw * 2 + tXray, tXray);
+        setBar(xS, 0, 0.012, hd, hw * 2 + tXray, tXray);
+        setBar(xE, hw, 0.012, 0, tXray, Math.max(0.1, hd * 2 - tXray));
+        setBar(xW, -hw, 0.012, 0, tXray, Math.max(0.1, hd * 2 - tXray));
+
+        // 4 subtle architectural L-corner brackets + X-ray brackets
         const corners: readonly [number, number][] = [
           [-1, -1],
           [1, -1],
@@ -3187,12 +3224,14 @@ export function createCityArchitecture(
           const ez = sz * (hd + cThick * 0.12);
           setBar(cX[ci]!, ex - sx * (cLen * 0.5), 0.016, ez, cLen, cThick);
           setBar(cZ[ci]!, ex, 0.016, ez - sz * (cLen * 0.5), cThick, cLen);
+          setBar(xCX[ci]!, ex - sx * (cLen * 0.5), 0.018, ez, cLen, tIn);
+          setBar(xCZ[ci]!, ex, 0.018, ez - sz * (cLen * 0.5), tIn, cLen);
         }
       } else {
         rectGroup.visible = false;
         circleGroup.visible = true;
         root.rotation.set(0, 0, 0);
-        const r = Math.max(2.1, building.footprintRadius * 1.12);
+        const r = Math.max(2.1, building.footprintRadius + pad * 0.85);
         circleGroup.scale.set(r, 1, r);
       }
       root.visible = true;
@@ -3204,6 +3243,7 @@ export function createCityArchitecture(
       outerMat.dispose();
       innerMat.dispose();
       cornerMat.dispose();
+      xrayMat.dispose();
     };
 
     return {
@@ -3214,6 +3254,7 @@ export function createCityArchitecture(
       outerMat,
       innerMat,
       cornerMat,
+      xrayMat,
       circleOuterGeo,
       circleInnerGeo,
       apply,
@@ -3229,6 +3270,7 @@ export function createCityArchitecture(
     0.98,
     0xe0f2fe,
     0.96,
+    0.24,
     16,
   );
   const selectedBuildingGroup = selectedHighlight.root;
@@ -3241,6 +3283,7 @@ export function createCityArchitecture(
     0.82,
     0xfff1c4,
     0.92,
+    0.16,
     14,
   );
   const hoverBuildingGroup = hoverHighlight.root;
@@ -8907,8 +8950,8 @@ export function createCityArchitecture(
           if (e.selectable) {
             e.selectable.worldPos = [e.x, e.y, e.z];
             e.selectable.footprintRadius = Math.max(hx * e.sx, hz * e.sz);
-            e.selectable.footprintHalfW = Math.max(0.65, pool.bundle.bounds.width * 0.5 * e.sx);
-            e.selectable.footprintHalfD = Math.max(0.65, pool.bundle.bounds.depth * 0.5 * e.sz);
+            e.selectable.footprintHalfW = Math.max(0.65, hx * e.sx);
+            e.selectable.footprintHalfD = Math.max(0.65, hz * e.sz);
             e.selectable.footprintYaw = e.ry;
           }
           writeEntries.push(e);
@@ -9918,6 +9961,7 @@ export function createCityArchitecture(
 
     applyView(view, policyMetric);
     applyLodVisibility(currentAltitude);
+    reResolveSelectedBuilding();
     return true;
   }
 
@@ -10336,25 +10380,120 @@ export function createCityArchitecture(
     updateAct2Spectacle(lastAnimClockSec);
   }
 
+  let selectedBuildingSnapshot: SelectedBuilding | null = null;
+  let resolvedSelectedBuilding: SelectedBuilding | null = null;
+  let highlightsHidden = false;
+  let riseShadowPending = false;
+
+  function reResolveSelectedBuilding() {
+    const prev = selectedBuildingSnapshot;
+    if (!prev) {
+      resolvedSelectedBuilding = null;
+      selectedBuildingGroup.visible = false;
+      return;
+    }
+    let matched: SelectedBuilding | null = null;
+    // 1. Exact ID match across skyscrapers & clickable pools
+    for (let i = 0; i < placedSkyscrapers.length; i++) {
+      if (placedSkyscrapers[i]!.selectable.id === prev.id) {
+        matched = placedSkyscrapers[i]!.selectable;
+        break;
+      }
+    }
+    if (!matched) {
+      for (const pool of clickablePools) {
+        for (let i = 0; i < pool.entries.length; i++) {
+          const sel = pool.entries[i]!.selectable;
+          if (sel && sel.id === prev.id) {
+            matched = sel;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+    }
+    // 2. Fallback for Castle / Harbor kind or closest matching seat + role within 6u
+    if (!matched && (prev.kind === "castle" || prev.kind === "harbor")) {
+      for (const pool of clickablePools) {
+        for (let i = 0; i < pool.entries.length; i++) {
+          const sel = pool.entries[i]!.selectable;
+          if (sel && sel.kind === prev.kind) {
+            matched = sel;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+    }
+    if (!matched && prev.seat && prev.role) {
+      let bestDSq = 36.0; // <= 6.0u
+      for (const pool of clickablePools) {
+        for (let i = 0; i < pool.entries.length; i++) {
+          const sel = pool.entries[i]!.selectable;
+          if (!sel || sel.seat !== prev.seat || sel.role !== prev.role) continue;
+          const dx = sel.worldPos[0] - prev.worldPos[0];
+          const dz = sel.worldPos[2] - prev.worldPos[2];
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDSq) {
+            bestDSq = dSq;
+            matched = sel;
+          }
+        }
+      }
+    }
+    resolvedSelectedBuilding = matched;
+    selectedBuildingId = matched?.id ?? null;
+    if (matched) {
+      selectedBuildingSnapshot = matched;
+      if (highlightsHidden) {
+        selectedBuildingGroup.visible = false;
+      } else {
+        selectedHighlight.apply(matched, 0.14, 0.88);
+      }
+    } else {
+      selectedBuildingGroup.visible = false;
+    }
+  }
+
   function setSelectedBuilding(building: SelectedBuilding | null) {
+    selectedBuildingSnapshot = building;
+    resolvedSelectedBuilding = building;
     selectedBuildingId = building?.id ?? null;
-    if (!building) {
+    if (!building || highlightsHidden) {
       selectedBuildingGroup.visible = false;
       return;
     }
     if (hoveredBuildingId === building.id) {
       hoverBuildingGroup.visible = false;
     }
-    selectedHighlight.apply(building, 0.14, 0.36);
+    selectedHighlight.apply(building, 0.14, 0.88);
   }
 
   function setHoveredBuilding(building: SelectedBuilding | null) {
     hoveredBuildingId = building?.id ?? null;
-    if (!building || building.id === selectedBuildingId || activeView !== "city") {
+    if (!building || building.id === selectedBuildingId || activeView !== "city" || highlightsHidden) {
       hoverBuildingGroup.visible = false;
       return;
     }
-    hoverHighlight.apply(building, 0.16, 0.28);
+    hoverHighlight.apply(building, 0.16, 0.72);
+  }
+
+  function setHighlightsHidden(hidden: boolean) {
+    const next = Boolean(hidden);
+    if (highlightsHidden === next) return;
+    highlightsHidden = next;
+    if (next) {
+      selectedBuildingGroup.visible = false;
+      hoverBuildingGroup.visible = false;
+    } else if (resolvedSelectedBuilding ?? selectedBuildingSnapshot) {
+      selectedHighlight.apply((resolvedSelectedBuilding ?? selectedBuildingSnapshot)!, 0.14, 0.88);
+    }
+  }
+
+  function consumeShadowRefresh(): boolean {
+    if (!riseShadowPending) return false;
+    riseShadowPending = false;
+    return true;
   }
 
   function triggerStyleMorphFeedback() {
@@ -10582,7 +10721,10 @@ export function createCityArchitecture(
       } else {
         morphShockwaveMesh.visible = false;
         morphShockwaveMat.opacity = 0;
-        if (springT >= 1) morphAnimStartSec = -1;
+        if (springT >= 1) {
+          morphAnimStartSec = -1;
+          riseShadowPending = true;
+        }
       }
     }
     if (machineEraVisual.active && machineGlowMesh.visible) {
@@ -10612,10 +10754,12 @@ export function createCityArchitecture(
     // 0. Smooth sailing river cargo barges + foamy stern wakes riding live 3D waves in BOTH Act I & Act II!
     updateSailingRiverBarges(elapsedSec);
 
-    // 1. Smooth 0.65s day-advance spring-rise on newly built/upgraded buildings & 0.85s skyscraper rise (ZERO CPU once settled!)
+    // 1. Smooth 0.65s day-advance spring-rise on newly built/upgraded buildings & 0.85s skyscraper rise (refreshes shadows once settled!)
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
     for (const pool of pools.values()) {
-      pool.stepRise(elapsedSec, activeView, boost);
+      if (pool.stepRise(elapsedSec, activeView, boost)) {
+        riseShadowPending = true;
+      }
     }
     for (let si = 0; si < placedSkyscrapers.length; si++) {
       const sk = placedSkyscrapers[si]!;
@@ -10625,7 +10769,10 @@ export function createCityArchitecture(
       const xz = 0.76 + 0.24 * ease;
       const y = 0.12 + 0.88 * ease;
       sk.root.scale.set(xz, y, xz);
-      if (rawT >= 1.0) sk.riseStartSec = undefined;
+      if (rawT >= 1.0) {
+        sk.riseStartSec = undefined;
+        riseShadowPending = true;
+      }
     }
 
     // 2. Luminous floating bob for MMORPG Agent Pawns & pulsing halo rings (Act I only, up to District/Wide zoom!)
@@ -10810,6 +10957,9 @@ export function createCityArchitecture(
     getBuildingRoadFootprints,
     getEconomicBuildingAnchors,
     setSelectedBuilding,
+    getResolvedSelectedBuilding: () => resolvedSelectedBuilding,
+    setHighlightsHidden,
+    consumeShadowRefresh,
     pickBuilding,
     getSampleClickableBuilding,
     getClickableBuildings,

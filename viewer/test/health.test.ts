@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { check, validate } from "../src/contract";
 import { health, viewWealth } from "../src/health";
 import { Run } from "../src/load";
+import { createFilmicLutShaderConfig } from "../src/prototype/living-city";
+import { buildFusedFilmicLutOutputFragmentShader } from "../src/prototype/materials";
 
 const files = import.meta.glob("../fixtures/bot-run/observer/**/*", { query: "?raw", import: "default", eager: true }) as
   Record<string, string>;
@@ -199,5 +201,23 @@ describe("missing or contradictory evidence is never green (Sol, review 3)", () 
     const e = { day: 1, phase: "close", type: "toString", seat: null, provenance: "engine", data: {}, seq: 1, try: 1,
       phase_order: 6 };
     expect(validate(e).length).toBeGreaterThan(0);
+  });
+});
+
+describe("buildFusedFilmicLutOutputFragmentShader (fused LUT + OutputPass guard)", () => {
+  it("preserves tone-mapping and colorspace includes on both bypass and graded exits", () => {
+    const baseFrag = createFilmicLutShaderConfig(1280, 720).fragmentShader;
+    const fused = buildFusedFilmicLutOutputFragmentShader(baseFrag);
+    expect(fused.match(/#include <tonemapping_fragment>/g)?.length).toBe(2);
+    expect(fused.match(/#include <colorspace_fragment>/g)?.length).toBe(2);
+  });
+
+  it("throws cleanly when an upstream LUT shader exit marker is missing", () => {
+    expect(() =>
+      buildFusedFilmicLutOutputFragmentShader("void main() { gl_FragColor = vec4(outCol, base.a); }"),
+    ).toThrow(/missing bypass marker/);
+    expect(() =>
+      buildFusedFilmicLutOutputFragmentShader("void main() { gl_FragColor = base; return; }"),
+    ).toThrow(/missing final output marker/);
   });
 });

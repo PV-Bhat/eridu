@@ -3900,9 +3900,31 @@ async function loadResearchDayInternal(
       return cached;
     }
 
-    const existing = !signal ? inFlightDayLoads.get(cacheKey) : undefined;
+    // Always share an in-flight background prefetch (even when caller passes an AbortSignal),
+    // racing only the caller's wait against `signal` so playback never duplicate-fetches `day + 1`.
+    const existing = inFlightDayLoads.get(cacheKey);
     if (existing) {
-      const frame = await existing;
+      const frame = signal
+        ? await new Promise<ResearchDayFrame>((resolve, reject) => {
+            if (signal.aborted) {
+              reject(makeAbortError());
+              return;
+            }
+            const onAbort = () => reject(makeAbortError());
+            signal.addEventListener("abort", onAbort, { once: true });
+            existing.then(
+              (val) => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(val);
+              },
+              (err) => {
+                signal.removeEventListener("abort", onAbort);
+                reject(err);
+              },
+            );
+          })
+        : await existing;
+      if (signal?.aborted) throw makeAbortError();
       scheduleNextDay();
       return frame;
     }

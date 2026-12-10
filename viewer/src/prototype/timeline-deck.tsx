@@ -260,6 +260,8 @@ export interface BottomTimelineDeckProps {
   /* Navigation */
   onScrubDay: (day: number) => void;
   onScrubAfterlifeDay: (day: number) => void;
+  /** Fires `true` on pointerdown and `false` on pointerup/cancel so playback can pause cleanly mid-drag without clobbering user play/pause intent. */
+  onScrubbingChange?: (active: boolean) => void;
   /** Optional override when the Agents Removed gate is thrown (defaults to `onScrubAfterlifeDay(target)`). */
   onEnterAgentsRemoved?: (targetDay: number) => void;
   /** Optional override for the `← Agents Playing` latch (defaults to `onScrubDay(totalDays)`). */
@@ -712,6 +714,8 @@ interface DeckLaneProps {
   laneRef?: { current: HTMLDivElement | null };
   renderTip: (day: number) => ComponentChildren;
   onScrub: (day: number, phase: ScrubPhase) => void;
+  onScrubbingChange?: (active: boolean) => void;
+  onDragDayChange?: (day: number | null) => void;
   /** Optional live-streaming committed frontier day (`committedDays < endDay`); days after this render as hatched pending horizon. */
   liveFrontierDay?: number | null;
   /** C7-EX-1: Called when user clicks the glowing live-frontier pin to snap straight to live & resume Follow Live. */
@@ -724,6 +728,7 @@ function DeckLane(props: DeckLaneProps) {
   const {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
     ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub,
+    onScrubbingChange, onDragDayChange,
     liveFrontierDay = null, onSnapLiveFrontier, onKey,
   } = props;
   const elRef = useRef<HTMLDivElement | null>(null);
@@ -732,6 +737,10 @@ function DeckLane(props: DeckLaneProps) {
   const lastDayRef = useRef<number | null>(null);
   const onScrubRef = useRef(onScrub);
   onScrubRef.current = onScrub;
+  const onScrubbingChangeRef = useRef(onScrubbingChange);
+  onScrubbingChangeRef.current = onScrubbingChange;
+  const onDragDayChangeRef = useRef(onDragDayChange);
+  onDragDayChangeRef.current = onDragDayChange;
   const [hover, setHover] = useState<{ day: number; milestone?: TimelineMilestone } | null>(null);
   const [dragDay, setDragDay] = useState<number | null>(null);
 
@@ -745,13 +754,25 @@ function DeckLane(props: DeckLaneProps) {
 
   useEffect(() => {
     const clear = () => {
-      draggingRef.current = false;
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        onScrubbingChangeRef.current?.(false);
+      }
       rectRef.current = null;
+      lastDayRef.current = null;
       setDragDay(null);
+      onDragDayChangeRef.current?.(null);
       setHover(null);
     };
     window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("blur", clear);
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        onScrubbingChangeRef.current?.(false);
+      }
+      onDragDayChangeRef.current?.(null);
+    };
   }, []);
 
   const maxScrubDay = liveFrontierDay != null && liveFrontierDay >= startDay ? Math.min(endDay, liveFrontierDay) : endDay;
@@ -780,8 +801,10 @@ function DeckLane(props: DeckLaneProps) {
       try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
     }
     setDragDay(null);
+    onDragDayChangeRef.current?.(null);
     setHover(null);
     if (last != null) onScrubRef.current(last, "up");
+    onScrubbingChangeRef.current?.(false);
   }, []);
 
   const curveGeom = useMemo(() => {
@@ -852,10 +875,12 @@ function DeckLane(props: DeckLaneProps) {
           const r = e.currentTarget.getBoundingClientRect();
           rectRef.current = { left: r.left, width: Math.max(1, r.width) };
           draggingRef.current = true;
+          onScrubbingChangeRef.current?.(true);
           e.currentTarget.setPointerCapture(e.pointerId);
           const d = dayAt(e.clientX);
           lastDayRef.current = d;
           setDragDay(d);
+          onDragDayChangeRef.current?.(d);
           setHover({ day: d });
           onScrubRef.current(d, "down");
         }}
@@ -870,6 +895,7 @@ function DeckLane(props: DeckLaneProps) {
             if (d !== lastDayRef.current) {
               lastDayRef.current = d;
               setDragDay(d);
+              onDragDayChangeRef.current?.(d);
               onScrubRef.current(d, "move");
             }
           }
@@ -1047,6 +1073,8 @@ interface ProductionStageProps {
   onScale: (s: ProductionScale) => void;
   onActivity: (m: ActivityMetric) => void;
   onScrub: (day: number, phase: ScrubPhase) => void;
+  onScrubbingChange?: (active: boolean) => void;
+  onDragDayChange?: (day: number | null) => void;
   onRetry?: () => void;
   onClose: () => void;
   rivalOptions?: readonly RivalComparisonRun[];
@@ -1274,7 +1302,7 @@ export function buildProductionChartSvg(opts: {
 function ProductionStage(props: ProductionStageProps) {
   const {
     id, act, startDay, endDay, currentDay, totalDays, timeline, continuation, frame, plotBox,
-    tab, scale, activity, disabled, onTab, onScale, onActivity, onScrub, onRetry, onClose,
+    tab, scale, activity, disabled, onTab, onScale, onActivity, onScrub, onScrubbingChange, onDragDayChange, onRetry, onClose,
     rivalOptions = [], selectedRivalId = null, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
     isLiveRun = false, committedDays,
   } = props;
@@ -1282,9 +1310,39 @@ function ProductionStage(props: ProductionStageProps) {
   const rivalMenuRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const lastDayRef = useRef<number | null>(null);
+  const onScrubbingChangeRef = useRef(onScrubbingChange);
+  onScrubbingChangeRef.current = onScrubbingChange;
+  const onDragDayChangeRef = useRef(onDragDayChange);
+  onDragDayChangeRef.current = onDragDayChange;
   const [hoverDay, setHoverDay] = useState<number | null>(null);
   const [rivalMenuOpen, setRivalMenuOpen] = useState(false);
   const [svgExported, setSvgExported] = useState(false);
+
+  const finishPlotDrag = useCallback((el?: HTMLElement | null, pointerId?: number) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (el && pointerId !== undefined && el.hasPointerCapture(pointerId)) {
+      try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
+    }
+    const last = lastDayRef.current;
+    lastDayRef.current = null;
+    onDragDayChangeRef.current?.(null);
+    if (last != null) onScrub(last, "up");
+    onScrubbingChangeRef.current?.(false);
+  }, [onScrub]);
+
+  useEffect(() => {
+    const clear = () => finishPlotDrag();
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("blur", clear);
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        onDragDayChangeRef.current?.(null);
+        onScrubbingChangeRef.current?.(false);
+      }
+    };
+  }, [finishPlotDrag]);
 
   useEffect(() => {
     if (!rivalMenuOpen) return;
@@ -1870,29 +1928,28 @@ function ProductionStage(props: ProductionStageProps) {
               onPointerDown={(e) => {
                 if (disabled || e.button !== 0) return;
                 draggingRef.current = true;
+                onScrubbingChangeRef.current?.(true);
                 e.currentTarget.setPointerCapture(e.pointerId);
                 const d = exactDayAtX(e.clientX, true);
                 lastDayRef.current = d;
                 setHoverDay(d);
+                onDragDayChangeRef.current?.(d);
                 onScrub(d, "down");
               }}
               onPointerMove={(e) => {
                 const d = exactDayAtX(e.clientX, draggingRef.current);
                 setHoverDay(d);
                 if (!draggingRef.current) return;
-                if ((e.buttons & 1) === 0) { draggingRef.current = false; return; }
-                if (d !== lastDayRef.current) { lastDayRef.current = d; onScrub(d, "move"); }
-              }}
-              onPointerUp={(e) => {
-                if (!draggingRef.current) return;
-                draggingRef.current = false;
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                if ((e.buttons & 1) === 0) { finishPlotDrag(e.currentTarget, e.pointerId); return; }
+                if (d !== lastDayRef.current) {
+                  lastDayRef.current = d;
+                  onDragDayChangeRef.current?.(d);
+                  onScrub(d, "move");
                 }
-                if (lastDayRef.current != null) onScrub(lastDayRef.current, "up");
-                lastDayRef.current = null;
               }}
-              onPointerCancel={() => { draggingRef.current = false; }}
+              onPointerUp={(e) => finishPlotDrag(e.currentTarget, e.pointerId)}
+              onPointerCancel={() => finishPlotDrag()}
+              onLostPointerCapture={() => finishPlotDrag()}
               onPointerLeave={() => { if (!draggingRef.current) setHoverDay(null); }}
               onKeyDown={(e) => {
                 if (disabled || !bars.length) return;
@@ -2221,7 +2278,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     onTogglePlay, onSetSpeed, onStepBack, onStepForward,
     tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null, showReplay = false, onReplay,
     continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
-    onScrubDay, onScrubAfterlifeDay, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
+    onScrubDay, onScrubAfterlifeDay, onScrubbingChange, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
     onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false,
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
@@ -2245,6 +2302,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   const [scale, setScale] = useState<ProductionScale>(prefsRef.current.scale);
   const [activity, setActivity] = useState<ActivityMetric>(prefsRef.current.activity);
   const [rivalIdState, setRivalIdState] = useState<string | null>(null);
+  const [activeDragDay, setActiveDragDay] = useState<number | null>(null);
   const barsOpen = productionOpen ?? barsOpenState;
   const activeRivalId = controlledRivalId !== undefined ? controlledRivalId : rivalIdState;
   const handleSelectRivalId = useCallback((id: string | null) => {
@@ -2352,14 +2410,14 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     if (day === lastEmitDayRef.current && pendingDayRef.current === null) return;
     if (isDayCached(sourceId, day)) {
       const elapsed = performance.now() - lastEmitTsRef.current;
-      if (elapsed >= 80) { flushAct1(day); return; }
+      if (elapsed >= 60) { flushAct1(day); return; }
       pendingDayRef.current = day;
       if (timerRef.current === null) {
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           const t = pendingDayRef.current;
           if (t !== null) flushAct1(t);
-        }, Math.max(16, 80 - elapsed));
+        }, Math.max(16, 60 - elapsed));
       }
       return;
     }
@@ -2369,7 +2427,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
       timerRef.current = null;
       const t = pendingDayRef.current;
       if (t !== null) flushAct1(t);
-    }, 180);
+    }, 110);
   }, [sourceId, isDayCached, flushAct1]);
 
   useEffect(() => () => clearTimer(), []);
@@ -2377,13 +2435,15 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     clearTimer();
     pendingDayRef.current = null;
     lastEmitDayRef.current = null;
+    setActiveDragDay(null);
   }, [sourceId, safeTotal]);
 
   const scrubAct1 = useCallback((day: number, phase: ScrubPhase) => {
     if (phase === "key") { clearTimer(); pendingDayRef.current = null; lastEmitDayRef.current = null; onScrubDayRef.current(day); return; }
     if (phase === "down") {
+      // Flush immediately on pointerdown (cached or uncached) so single-clicks feel instant and state.day updates right away.
       lastEmitDayRef.current = null;
-      if (isDayCached(sourceId, day)) flushAct1(day); else scheduleAct1(day);
+      flushAct1(day);
       return;
     }
     if (phase === "move") { scheduleAct1(day); return; }
@@ -2392,7 +2452,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     if (pending !== null) flushAct1(pending);
     else if (lastEmitDayRef.current !== day) flushAct1(day);
     lastEmitDayRef.current = null;
-  }, [sourceId, isDayCached, flushAct1, scheduleAct1]);
+  }, [flushAct1, scheduleAct1]);
 
   const lastAfterEmitRef = useRef<number | null>(null);
   const scrubAct2 = useCallback((day: number, phase: ScrubPhase) => {
@@ -2445,7 +2505,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   const shownScore = currentScore ?? pointByDay.get(clampedDay)?.score ?? null;
   const todayDelta = act1Delta(clampedDay);
   const act2TargetDay = maxAfterDay > safeTotal ? maxAfterDay : protocolTargetDay;
-  const displayDay = loadFailed ? null : inAct2 ? afterlifeDay : clampedDay;
+  const displayDay = loadFailed ? null : (activeDragDay ?? (inAct2 ? afterlifeDay : clampedDay));
   const denominator = inAct2 ? act2TargetDay : (isLiveRun ? liveHorizon : safeTotal);
   const md = machineDisplay;
   const compactGainText = formatCompactDailyGain(md?.dailyGainText);
@@ -2524,6 +2584,8 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
           onScale={setScale}
           onActivity={setActivity}
           onScrub={inAct2 ? scrubAct2 : scrubAct1}
+          onScrubbingChange={onScrubbingChange}
+          onDragDayChange={setActiveDragDay}
           onRetry={onRetryAfterlife}
           onClose={() => setBarsOpen(false)}
           rivalOptions={rivalOptions}
@@ -2855,6 +2917,8 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             message={act2LaneMessage}
             laneRef={laneRef}
             onScrub={scrubAct2}
+            onScrubbingChange={onScrubbingChange}
+            onDragDayChange={setActiveDragDay}
             onKey={(key, cur) => {
               if (key === "ArrowLeft" && cur <= act2Start) { exitAct2(); return true; }
               return false;
@@ -2901,6 +2965,8 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             resetKey={resetKey}
             laneRef={laneRef}
             onScrub={scrubAct1}
+            onScrubbingChange={onScrubbingChange}
+            onDragDayChange={setActiveDragDay}
             renderTip={(day) => {
               if (hasLiveHorizon && day > safeCommitted) {
                 return (

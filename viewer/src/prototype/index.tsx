@@ -79,6 +79,7 @@ import {
   loadResearchDay,
   loadRunAfterlife,
   loadRunAfterlifeResult,
+  prefetchResearchDay,
   refreshLiveRunState,
   refreshRunsCatalog,
   resolveInitialSource,
@@ -396,6 +397,35 @@ const ZONE_META: readonly { zone: RoleZone; label: string; color: string; maxCap
 ];
 
 const SPEEDS = [1, 2, 4, 8] as const;
+
+/** Proportional Act I day-advancement cadence (deadline-compensated so 1×/2×/4×/8× scale cleanly even on N=20 cities). */
+export function act1PlaybackStepSpec(speed: number, totalDays: number): { ms: number; step: number } {
+  const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  if (s >= 8) return totalDays > 25 ? { ms: 240, step: 2 } : { ms: 130, step: 1 };
+  if (s >= 4) return { ms: 250, step: 1 };
+  if (s >= 2) return { ms: 500, step: 1 };
+  return { ms: 1000, step: 1 };
+}
+
+/** Proportional Act II (D101→D400) machine-era cadence across 1×/2×/4×/8×. */
+export function act2PlaybackStepSpec(speed: number): { ms: number; step: number } {
+  const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  if (s >= 8) return { ms: 180, step: 4 };
+  if (s >= 4) return { ms: 200, step: 2 };
+  if (s >= 2) return { ms: 225, step: 1 };
+  return { ms: 450, step: 1 };
+}
+
+/** Lightweight structural signature so unchanged 3.5s live catalog polls never trigger state churn or reset timers. */
+export function runsCatalogSignature(list: readonly RunOption[]): string {
+  let out = `${list.length}`;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i]!;
+    const meta = getLiveRunMeta(r);
+    out += `;${r.id}|${r.status ?? ""}|${r.days}|${meta.committed}|${meta.target}|${r.mtime ?? ""}|${r.finalScore ?? ""}|${r.afterlifeLastDay ?? ""}|${r.afterlifeRegime ?? ""}`;
+  }
+  return out;
+}
 
 export type RunArchiveSort = "score" | "newest" | "model" | "scale";
 export type RunArchiveLabFilter = "all" | "openai" | "google" | "anthropic" | "thinkingmachines" | "synthetic";
@@ -10067,6 +10097,14 @@ export function PrototypeApp() {
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [endOfRun, setEndOfRun] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const isScrubbingRef = useRef(false);
+  isScrubbingRef.current = isScrubbing;
+  const lastAct1AdvanceTsRef = useRef(0);
+  const afterlifeSeriesRef = useRef<AfterlifeSeries | null>(afterlifeSeries);
+  afterlifeSeriesRef.current = afterlifeSeries;
+  const afterlifeLoadStatusRef = useRef<AfterlifeLoadState["status"]>(afterlifeLoad.status);
+  afterlifeLoadStatusRef.current = afterlifeLoad.status;
   const [selectedCartSnap, setSelectedCartSnap] = useState<{ cart: CartTrip; dayCaptured: number } | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
     w: typeof window !== "undefined" ? window.innerWidth : 1440,
@@ -10604,18 +10642,48 @@ export function PrototypeApp() {
     return () => window.clearTimeout(timer);
   }, [frame, state.sourceId, currentCanonicalUrl]);
 
+  // Scalar catalog values for the active run so background 3.5s `runs` polls NEVER reset timeline loads or playback timers!
+  const activeCatalogMatch = useMemo(
+    () => runs.find((r) => r.id === state.sourceId) ?? null,
+    [runs, state.sourceId],
+  );
+  const activeCatalogDays = activeCatalogMatch?.days ?? 100;
+  const activeCatalogAfterlifeLastDay = activeCatalogMatch?.afterlifeLastDay ?? 0;
+
   // Lazily load lightweight per-day timeline summary for the full-width sparkline scrubber & Scores screen
   useEffect(() => {
     if (!state.sourceId || state.sourceId === "auto") return;
     let alive = true;
-    const totalDays = frame?.totalDays ?? runs.find((r) => r.id === state.sourceId)?.days ?? 100;
+    const totalDays = frame?.totalDays ?? activeCatalogDays;
     loadTimelineSummary(state.sourceId, totalDays)
       .then((pts) => { if (alive) setTimeline(pts); })
       .catch(() => { if (alive) setTimeline([]); });
     return () => { alive = false; };
-  }, [state.sourceId, frame?.totalDays, runs]);
+  }, [state.sourceId, frame?.totalDays, activeCatalogDays]);
 
-  // Authoritative Two-Act playback timer: smoothly advances Act I (1->100) AND valid Act II (101->lastRecordedDay); strictly blocks invalid continuations!
+  // Reset Act I deadline clock whenever playback starts, speed changes, run changes, or a scrub drag finishes.
+  useEffect(() => {
+    if (state.playing && !isScrubbing) {
+      lastAct1AdvanceTsRef.current = performance.now();
+    }
+  }, [state.playing, state.speed, state.sourceId, isScrubbing]);
+
+  const inAct2Playback = afterlifeDay != null;
+
+  // Keep `endOfRun` cleanly synced during manual Act II scrubbing without tearing down the Act II interval on every tick.
+  useEffect(() => {
+    if (afterlifeDay == null || !frame || frame.totalDays <= 1) return;
+    const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
+    if (!validAfter) return;
+    const atEnd = afterlifeDay >= validAfter.lastDay && validAfter.lastDay > frame.totalDays;
+    setEndOfRun(atEnd);
+    if (atEnd && stateRef.current.playing && !isScrubbingRef.current) {
+      setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+    }
+  }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
+
+  // Authoritative Two-Act playback timer: smoothly advances Act I (1->100) AND valid Act II (101->lastRecordedDay);
+  // suspends cleanly during active scrubbing without clobbering `state.playing`, and never depends on `runs` array identity!
   useEffect(() => {
     if (!frame || frame.totalDays <= 1) {
       setEndOfRun(false);
@@ -10623,26 +10691,27 @@ export function PrototypeApp() {
     }
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     const afterlifeRejected = Boolean(afterlifeSeries && !validAfter) || afterlifeLoad.status === "error";
-    const runAfterlifeLastDay = runs.find((r) => r.id === state.sourceId)?.afterlifeLastDay ?? 0;
-    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : runAfterlifeLastDay);
+    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : activeCatalogAfterlifeLastDay);
     const hasAfter = !afterlifeRejected && maxAfter > frame.totalDays;
-    if (afterlifeDay != null) {
+
+    if (inAct2Playback) {
       if (afterlifeLoad.status === "error" || (afterlifeLoad.status === "ok" && !validAfter)) {
         setEndOfRun(false);
         if (state.playing) setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         return;
       }
       if (afterlifeLoad.status !== "ok" || !validAfter) return;
-      if (afterlifeDay >= maxAfter && maxAfter > frame.totalDays) {
+      if (isScrubbing) return;
+      if ((afterlifeDayRef.current ?? 0) >= maxAfter && maxAfter > frame.totalDays) {
         setEndOfRun(true);
         if (state.playing) setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         return;
       }
       setEndOfRun(false);
       if (!state.playing) return;
-      const ms = Math.max(140, Math.round(900 / state.speed));
-      const step = state.speed >= 8 ? 6 : state.speed >= 4 ? 3 : state.speed >= 2 ? 2 : 1;
+      const { ms, step } = act2PlaybackStepSpec(state.speed);
       const timer = window.setInterval(() => {
+        if (isScrubbingRef.current) return;
         setAfterlifeDay((prev) => {
           if (prev == null) return prev;
           const next = Math.min(maxAfter, prev + step);
@@ -10655,6 +10724,9 @@ export function PrototypeApp() {
       }, ms);
       return () => clearInterval(timer);
     }
+
+    // Suspend Act I ticks while the user is actively dragging the timeline scrubber (without mutating `state.playing`!).
+    if (isScrubbing) return;
 
     // Sol #1 (P0 Race Gate): NEVER advance Act I or transition Act I -> Act II while the current day frame is mid-fetch or unsettled!
     if (loading || frame.day !== state.day) return;
@@ -10673,15 +10745,31 @@ export function PrototypeApp() {
       setEndOfRun(false);
     }
     if (!state.playing) return;
-    const ms = Math.max(240, Math.round(2400 / state.speed));
-    const timer = window.setInterval(() => {
-      if (loadingRef.current) return;
+
+    const { ms, step } = act1PlaybackStepSpec(state.speed, frame.totalDays);
+    // Warm the next step (and +2 steps at high speed) in RAM so 4×/8× hit cache in <2ms!
+    if (state.day < frame.totalDays) {
+      const nextStepDay = Math.min(frame.totalDays, state.day + step);
+      prefetchResearchDay(state.sourceId, nextStepDay);
+      if (state.speed >= 4 && nextStepDay < frame.totalDays) {
+        prefetchResearchDay(state.sourceId, Math.min(frame.totalDays, nextStepDay + step));
+      }
+    }
+
+    const now = performance.now();
+    const elapsed = lastAct1AdvanceTsRef.current > 0 ? Math.max(0, now - lastAct1AdvanceTsRef.current) : 0;
+    // Subtract fetch/rebuild latency from the target beat (minimum 40ms paint yield so every frame visibly renders).
+    const targetMs = state.day >= frame.totalDays && hasAfter ? Math.min(ms, 450) : ms;
+    const delay = Math.max(40, Math.round(targetMs - elapsed));
+    const timer = window.setTimeout(() => {
+      if (loadingRef.current || isScrubbingRef.current) return;
       const curFrame = frameRef.current;
       if (!curFrame || curFrame.day !== stateRef.current.day) return;
       if (curFrame.eventsUnavailable) {
         setState((cur) => (cur.playing ? { ...cur, playing: false } : cur));
         return;
       }
+      lastAct1AdvanceTsRef.current = performance.now();
       const maxDay = curFrame.totalDays;
       if (stateRef.current.day >= maxDay) {
         if (hasAfter) {
@@ -10692,10 +10780,24 @@ export function PrototypeApp() {
         }
         return;
       }
-      setState((prev) => ({ ...prev, day: Math.min(maxDay, prev.day + 1) }));
-    }, ms);
-    return () => clearInterval(timer);
-  }, [state.playing, state.speed, state.day, loading, frame?.day, frame?.totalDays, frame?.eventsUnavailable, afterlifeDay, afterlifeLoad.status, afterlifeSeries?.lastDay, runs, state.sourceId]);
+      setState((prev) => ({ ...prev, day: Math.min(maxDay, prev.day + step) }));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [
+    state.playing,
+    state.speed,
+    state.day,
+    isScrubbing,
+    loading,
+    frame?.day,
+    frame?.totalDays,
+    frame?.eventsUnavailable,
+    inAct2Playback,
+    afterlifeLoad.status,
+    afterlifeSeries?.lastDay,
+    activeCatalogAfterlifeLastDay,
+    state.sourceId,
+  ]);
 
   // Capture a stable snapshot of the clicked cart so advancing days never mutates the Cart Inspector into another trip
   useEffect(() => {
@@ -11219,6 +11321,61 @@ export function PrototypeApp() {
     });
   }, [patchState, launchClassicMaxedCity]);
 
+  const handleScrubbingChange = useCallback((active: boolean) => {
+    setIsScrubbing(active);
+    if (!active) {
+      lastAct1AdvanceTsRef.current = performance.now();
+    }
+  }, []);
+
+  // Unified Play/Pause toggle (used by BOTH bottom dock orb AND Spacebar):
+  // rewinds cleanly to Day 1 (or Act II start) when pressing Play at the end of a run, and disables live-frontier snap when playing!
+  const togglePlayback = useCallback(() => {
+    if (loadErrorRef.current || !frameRef.current) return;
+    if (stateRef.current.playing) {
+      patchState({ playing: false });
+      return;
+    }
+    const curFrame = frameRef.current;
+    const safeTotal = Math.max(1, curFrame.totalDays ?? stateRef.current.day);
+    const curSeries = afterlifeSeriesRef.current;
+    const validAfter = isValidAfterlifeSeries(curSeries) ? curSeries : null;
+    const loadStatus = afterlifeLoadStatusRef.current;
+    const afterlifeRejected = Boolean(curSeries && !validAfter) || loadStatus === "error" || loadStatus === "missing";
+    const catalogAfterMax = runsRef.current.find((r) => r.id === stateRef.current.sourceId)?.afterlifeLastDay ?? 0;
+    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : catalogAfterMax);
+    const hasAfter = !afterlifeRejected && maxAfter > safeTotal;
+
+    lastAct1AdvanceTsRef.current = performance.now();
+    if (afterlifeDayRef.current != null) {
+      if (afterlifeRejected) return;
+      if (maxAfter > safeTotal && afterlifeDayRef.current >= maxAfter) {
+        setAfterlifeDay(safeTotal + 1);
+        setEndOfRun(false);
+        patchState({ playing: true });
+        return;
+      }
+      setEndOfRun(false);
+      patchState({ playing: true });
+      return;
+    }
+
+    setFollowingLive(false);
+    if (stateRef.current.day >= safeTotal) {
+      if (hasAfter) {
+        setAfterlifeDay(safeTotal + 1);
+        setEndOfRun(false);
+        patchState({ day: safeTotal, playing: true });
+      } else {
+        setEndOfRun(false);
+        patchState({ day: 1, playing: true });
+      }
+      return;
+    }
+    setEndOfRun(false);
+    patchState({ playing: true });
+  }, [patchState]);
+
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
     const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen || blueprintStudioOpen || shareOpen;
@@ -11348,13 +11505,12 @@ export function PrototypeApp() {
       else if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       else if (e.key === " " && !target.closest("button")) {
         e.preventDefault();
-        if (loadErrorRef.current || !frameRef.current) return;
-        setState((prev) => ({ ...prev, playing: !prev.playing }));
+        togglePlayback();
       }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, runStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [patchState, togglePlayback, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, runStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -11753,12 +11909,32 @@ export function PrototypeApp() {
       if (runnerCaps.localRunner) {
         latestJobs = await fetchRunnerJobs();
         if (!alive) return;
-        setRunnerJobs(latestJobs);
+        setRunnerJobs((prev) => {
+          if (
+            prev.length === latestJobs!.length &&
+            prev.every((p, i) => {
+              const q = latestJobs![i]!;
+              return (
+                p.id === q.id &&
+                p.status === q.status &&
+                p.committedDays === q.committedDays &&
+                p.updatedAt === q.updatedAt &&
+                p.logs.length === q.logs.length &&
+                p.error === q.error
+              );
+            })
+          ) {
+            return prev;
+          }
+          return latestJobs!;
+        });
       }
       try {
         const freshRuns = await refreshRunsCatalog();
         if (!alive) return;
-        setRuns(freshRuns);
+        if (runsCatalogSignature(freshRuns) !== runsCatalogSignature(runsRef.current)) {
+          setRuns(freshRuns);
+        }
         setCatalogError(null);
 
         const pendingRunId = pendingAutoWatchRunIdRef.current;
@@ -12002,8 +12178,8 @@ export function PrototypeApp() {
     const maxA = activeRunEnriched?.afterlifeLastDay ?? afterlifeSeries?.lastDay ?? 400;
     const clamped = Math.max(total + 1, Math.min(maxA, Math.round(d)));
     setAfterlifeDay(clamped);
-    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly!
-    patchState({ day: total, playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
+    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly — preserving user play/pause state!
+    patchState({ day: total, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
   }, [activeRunEnriched?.afterlifeLastDay, afterlifeSeries?.lastDay, patchState]);
 
   const validAfterlifeSeries = useMemo(
@@ -13903,7 +14079,8 @@ export function PrototypeApp() {
           {(() => {
             const transportDisabled = Boolean(loadError || !frame);
             const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
-            const curAct1Day = frame?.day ?? state.day;
+            // Use authoritative requested `state.day` (clamped) for the timeline head so scrubbing uncached days NEVER snaps back while loading!
+            const curAct1Day = Math.max(1, Math.min(safeTotal, state.day));
             const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
             const maxAfter = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? safeTotal) : safeTotal;
             const continuation = resolveDeckContinuation({
@@ -13954,14 +14131,7 @@ export function PrototypeApp() {
                 loadFailed={Boolean(loadError && !frame)}
                 onTogglePlay={() => {
                   if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
-                  const maxA = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
-                  if (afterlifeDay != null && maxA > 0 && afterlifeDay >= maxA) {
-                    setAfterlifeDay(safeTotal + 1);
-                    setEndOfRun(false);
-                    patchState({ playing: true });
-                  } else {
-                    patchState({ playing: !state.playing });
-                  }
+                  togglePlayback();
                 }}
                 onSetSpeed={(spd) => patchState({ speed: spd })}
                 onStepBack={() => {
@@ -14039,12 +14209,20 @@ export function PrototypeApp() {
                 onScrubDay={(d) => {
                   setClampedNotice(null);
                   setAfterlifeDay(null);
+                  lastAct1AdvanceTsRef.current = performance.now();
                   if (activeLiveStatus.isLiveRun) {
                     setFollowingLive(d >= activeLiveStatus.committedDays);
                   }
-                  patchState({ day: d, playing: false });
+                  // Preserve user `playing` state cleanly when scrubbing (dragging already suspends timer via `onScrubbingChange`)!
+                  patchState({ day: d });
                 }}
                 onScrubAfterlifeDay={scrubAfterlifeDay}
+                onExitAgentsRemoved={() => {
+                  setClampedNotice(null);
+                  setAfterlifeDay(null);
+                  patchState({ day: safeTotal, playing: false });
+                }}
+                onScrubbingChange={handleScrubbingChange}
                 onRetryAfterlife={retryAfterlife}
                 onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
                 productionOpen={productionOpen}

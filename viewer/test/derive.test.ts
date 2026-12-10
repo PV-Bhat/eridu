@@ -42,6 +42,8 @@ import {
   filterAgents,
   filterAndSortRuns,
   filterPoliciesByTab,
+  act1PlaybackStepSpec,
+  act2PlaybackStepSpec,
   filterSpeechBubbles,
   findMessageIdForBubble,
   formatBoardPostDateLabel,
@@ -78,6 +80,7 @@ import {
   resolveSelectedCartState,
   rollupPieSlices,
   rulerPortraitForAgent,
+  runsCatalogSignature,
   selectFig2RepresentativeRuns,
   signalLayerCounts,
   splitViewTags,
@@ -3170,5 +3173,45 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const futureStringBp = { ...mockBp, designedDay: "65" as unknown as number };
     expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 30)).toHaveLength(0);
     expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 65)).toHaveLength(1);
+  });
+
+  it("Timeline playback speeds scale strictly across 1x/2x/4x/8x and runsCatalogSignature prevents spurious poll resets", () => {
+    const rate = (spec: { ms: number; step: number }) => (spec.step * 1000) / spec.ms;
+
+    // Act I (100-day run): strictly monotonic ~1 -> ~2 -> ~4 -> ~8+ days/sec
+    const a1 = act1PlaybackStepSpec(1, 100);
+    const a2 = act1PlaybackStepSpec(2, 100);
+    const a4 = act1PlaybackStepSpec(4, 100);
+    const a8 = act1PlaybackStepSpec(8, 100);
+    expect(rate(a1)).toBeCloseTo(1.0, 2);
+    expect(rate(a2)).toBeGreaterThan(rate(a1) * 1.8);
+    expect(rate(a4)).toBeGreaterThan(rate(a2) * 1.8);
+    expect(rate(a8)).toBeGreaterThan(rate(a4) * 1.9);
+    // Short sandbox (<=25 days) keeps single-day steps even at 8x
+    expect(act1PlaybackStepSpec(8, 12).step).toBe(1);
+    expect(rate(act1PlaybackStepSpec(8, 12))).toBeGreaterThan(rate(act1PlaybackStepSpec(4, 12)) * 1.8);
+
+    // Act II (300-day horizon): strictly monotonic across 1x/2x/4x/8x
+    const m1 = act2PlaybackStepSpec(1);
+    const m2 = act2PlaybackStepSpec(2);
+    const m4 = act2PlaybackStepSpec(4);
+    const m8 = act2PlaybackStepSpec(8);
+    expect(rate(m2)).toBeGreaterThan(rate(m1) * 1.8);
+    expect(rate(m4)).toBeGreaterThan(rate(m2) * 1.8);
+    expect(rate(m8)).toBeGreaterThan(rate(m4) * 1.8);
+
+    // runsCatalogSignature: equal across cloned identical polls, distinct when a live day or Act II finishes
+    const baseRun = {
+      id: "runs/astra-contrib-n3-01/live",
+      name: "astra-contrib-n3-01",
+      kind: "real" as const,
+      agents: 3,
+      days: 96,
+      status: "in progress",
+      finalScore: 255375,
+    };
+    expect(runsCatalogSignature([baseRun])).toBe(runsCatalogSignature([{ ...baseRun }]));
+    expect(runsCatalogSignature([baseRun])).not.toBe(runsCatalogSignature([{ ...baseRun, days: 97 }]));
+    expect(runsCatalogSignature([baseRun])).not.toBe(runsCatalogSignature([{ ...baseRun, afterlifeLastDay: 400 }]));
   });
 });

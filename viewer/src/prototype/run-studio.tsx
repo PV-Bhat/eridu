@@ -199,8 +199,8 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
   {
     id: "sandbox_bot",
     title: "Bot Sandbox",
-    badge: "0-Key · Live",
-    summary: "Steward or Builder bots streaming live into 3D.",
+    badge: "Live",
+    summary: "Steward or Builder bots",
     patch: {
       presetId: "sandbox_bot",
       mode: "sandbox_bot",
@@ -215,7 +215,7 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
     id: "classic_castle",
     title: "Classic N=10",
     badge: "Benchmark",
-    summary: "100-day Castle run + live exporter + D400 afterlife.",
+    summary: "100-day Castle swarm",
     patch: {
       presetId: "classic_castle",
       mode: "llm_classic",
@@ -231,7 +231,7 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
     id: "coop_prompt",
     title: "Co-op Prompt",
     badge: "Prompt Lab",
-    summary: "Cooperative prompt harness with live 45s snapshots.",
+    summary: "Co-op prompt harness",
     patch: {
       presetId: "coop_prompt",
       mode: "llm_coop_prompt",
@@ -248,7 +248,7 @@ export const STUDIO_PRESETS: readonly StudioPresetCard[] = [
     id: "custom",
     title: "Custom Run",
     badge: "Full Control",
-    summary: "Tune seats (1–20), horizon, rules, model & seed.",
+    summary: "Custom seats & rules",
     patch: {
       presetId: "custom",
     },
@@ -1095,11 +1095,11 @@ export function NewRunStudio({
       <header class="rs-studio-header">
         <div class="rs-studio-title-group">
           <div class="rs-studio-kicker">
-            <span class={`rs-env-dot ${caps.localRunner ? "is-local" : "is-static"}`} aria-hidden="true" />
+            <span class={`rs-env-mark ${caps.localRunner ? "is-local" : "is-static"}`} aria-hidden="true">■</span>
             <span>
               {caps.localRunner
                 ? caps.pythonAvailable
-                  ? "Local Runner Ready · 1-Click Live Sandbox"
+                  ? "Local Runner · Instant Sandbox Ready"
                   : "Localhost Viewer · Python Unavailable"
                 : "Static Observatory · CLI & Agent Handoff"}
             </span>
@@ -1126,7 +1126,7 @@ export function NewRunStudio({
         {activeCityTemplate && (
           <div class={`rs-fork-strip ${forkApplied ? "is-applied" : ""}`}>
             <div class="rs-fork-copy">
-              <span class="rs-fork-eyebrow">Active City</span>
+              <span class="rs-fork-eyebrow">Active</span>
               <strong class="rs-fork-name" title={activeCityTemplate.runName}>
                 {activeCityTemplate.displayTitle || activeCityTemplate.runName}
               </strong>
@@ -1141,8 +1141,8 @@ export function NewRunStudio({
               title={`Pre-fill Studio from ${activeCityTemplate.runName} with Seed #${incrementSeedValue(activeCityTemplate.seed)}`}
             >
               {forkApplied
-                ? `Forked · Seed #${cfg.seed} ✓`
-                : `Fork Seed #${incrementSeedValue(activeCityTemplate.seed)} →`}
+                ? `Seed #${cfg.seed} ✓`
+                : `Fork #${incrementSeedValue(activeCityTemplate.seed)} →`}
             </button>
           </div>
         )}
@@ -1161,7 +1161,6 @@ export function NewRunStudio({
                 >
                   <div class="rs-preset-top">
                     <span class="rs-preset-name">{preset.title}</span>
-                    <span class="rs-preset-badge">{preset.badge}</span>
                   </div>
                   <span class="rs-preset-desc">{preset.summary}</span>
                 </button>
@@ -1173,27 +1172,29 @@ export function NewRunStudio({
         {/* Mode & Runner Configuration */}
         <section class="rs-section rs-section-compact" aria-label="Simulation parameters">
 
-          {/* Mode Tabs (crisp single-line labels — C7-AP-2) */}
-          <div class="rs-segmented" role="tablist" aria-label="Execution mode">
-            {(
-              [
-                { id: "sandbox_bot", label: "Bot Sandbox" },
-                { id: "llm_classic", label: "LLM Classic" },
-                { id: "llm_coop_prompt", label: "Co-op Prompt" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={cfg.mode === tab.id}
-                class={`rs-seg-btn ${cfg.mode === tab.id ? "is-active" : ""}`}
-                onClick={() => updateCfg({ mode: tab.id, presetId: tab.id === "sandbox_bot" ? "sandbox_bot" : "custom" }, true)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {/* Engine selector shown ONLY in Custom Run mode (2×2 preset cards above are the single primary mode selector) */}
+          {cfg.presetId === "custom" && (
+            <div class="rs-segmented" role="tablist" aria-label="Execution engine">
+              {(
+                [
+                  { id: "sandbox_bot", label: "Bot Sandbox" },
+                  { id: "llm_classic", label: "LLM Classic" },
+                  { id: "llm_coop_prompt", label: "Co-op Prompt" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={cfg.mode === tab.id}
+                  class={`rs-seg-btn ${cfg.mode === tab.id ? "is-active" : ""}`}
+                  onClick={() => updateCfg({ mode: tab.id, presetId: "custom" }, true)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Bot selector OR Model + Effort */}
           {cfg.mode === "sandbox_bot" ? (
@@ -1259,7 +1260,6 @@ export function NewRunStudio({
             <div class="rs-field">
               <div class="rs-field-head">
                 <label class="rs-field-label">Agents (N)</label>
-                <span class="rs-field-val">N={cfg.seats}</span>
               </div>
               <div class="rs-chip-row rs-chip-compact">
                 {SEAT_CHIPS.filter((n) => n <= maxSeats).map((n) => (
@@ -1278,7 +1278,6 @@ export function NewRunStudio({
             <div class="rs-field">
               <div class="rs-field-head">
                 <label class="rs-field-label">Act I Days</label>
-                <span class="rs-field-val">{cfg.days}d</span>
               </div>
               <div class="rs-chip-row rs-chip-compact">
                 {DAY_CHIPS.map((d) => (
@@ -1328,11 +1327,21 @@ export function NewRunStudio({
                 />
                 <button
                   type="button"
-                  class="rs-mini-btn"
+                  class="rs-mini-btn rs-shuffle-btn"
                   title="Pick random seed"
+                  aria-label="Pick random seed"
                   onClick={() => updateCfg({ seed: String(Math.floor(10 + Math.random() * 89)) })}
                 >
-                  🎲
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <path
+                      d="M2.5 5h2.2l5.6 6h3.2M11.5 9l2 2-2 2M2.5 11h2.2l1.8-2M9.5 6.8l.8-.8h3.2M11.5 3l2 2-2 2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -1342,7 +1351,7 @@ export function NewRunStudio({
           <div class="rs-field-row">
             <div class="rs-field-head">
               <label class="rs-field-label" htmlFor="rs-slug-input">
-                Run ID (output folder: <code>runs/{cfg.runId || "..."}</code>)
+                Run ID
               </label>
               <button
                 type="button"
@@ -1368,6 +1377,7 @@ export function NewRunStudio({
                 setCfg((prev) => ({ ...prev, runId: val }));
               }}
             />
+            <span class="rs-field-hint">Output folder: <code>runs/{cfg.runId || "..."}</code></span>
             {!validation.valid && validation.reason && (
               <div class="rs-validation-err" role="alert">
                 {validation.reason}
@@ -1567,6 +1577,10 @@ export interface LiveActivityDockProps {
   liveRuns: readonly LiveCatalogRunSummary[];
   activeRunName?: string | null;
   theme?: "dark" | "light";
+  /** Controlled open state from North Marginalia `Live (N)` trigger. When provided & false, renders nothing over the map! */
+  open?: boolean;
+  /** Called when closing the controlled Mission Control drawer (`×` or `Escape`). */
+  onClose?: () => void;
   /** True when the localhost runner bridge is available for `/api/live-tail` streaming. */
   localRunnerAvailable?: boolean;
   /** Hide the collapsed floating pill while adjacent bottom-right panels (e.g. Economic Production) are open unless the user expanded the dock. */
@@ -1606,6 +1620,8 @@ export function LiveActivityDock({
   liveRuns,
   activeRunName,
   theme,
+  open,
+  onClose,
   localRunnerAvailable = true,
   suppressCollapsedPill = false,
   onExpandedChange,
@@ -1615,12 +1631,31 @@ export function LiveActivityDock({
   onRefreshCatalog,
   onOpenNewRun,
 }: LiveActivityDockProps) {
-  const [expanded, setExpanded] = useState(false);
+  const isControlled = open !== undefined;
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+  const expanded = isControlled ? Boolean(open) : uncontrolledExpanded;
   const [selection, setSelection] = useState<DockSelection>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [diskTail, setDiskTail] = useState<LiveRunTailResponse | null>(null);
   const [diskTailLoading, setDiskTailLoading] = useState(false);
   const logTailRef = useRef<HTMLPreElement | null>(null);
+
+  const closeDock = useCallback(() => {
+    if (isControlled) onClose?.();
+    else setUncontrolledExpanded(false);
+  }, [isControlled, onClose]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeDock();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, closeDock]);
 
   // Deduplicate live catalog runs that are already represented in `jobs`
   const jobRunNames = useMemo(() => new Set(jobs.map((j) => j.runId.toLowerCase())), [jobs]);
@@ -1700,8 +1735,12 @@ export function LiveActivityDock({
     }
   }, [expanded, inspectedJob?.logs.length, diskTail?.lines.length]);
 
-  // 0px clutter when nothing is live or tracked, or when collapsed pill is suppressed behind open Production chart
-  if (totalEntries === 0 || (!expanded && suppressCollapsedPill)) return null;
+  // Controlled Archival Atlas mode: render NOTHING hovering over the map when closed!
+  if (isControlled) {
+    if (!expanded) return null;
+  } else if (totalEntries === 0 || (!expanded && suppressCollapsedPill)) {
+    return null;
+  }
 
   const pillLabel = headlineJob
     ? headlineJob.mode === "afterlife"
@@ -1732,9 +1771,9 @@ export function LiveActivityDock({
         >
           <header class="rs-live-panel-head">
             <div class="rs-live-panel-title">
-              <span class={`rs-live-dot ${totalLiveCount > 0 ? "is-pulsing" : "is-idle"}`} aria-hidden="true" />
-              <span>Active Jobs &amp; Live Runs</span>
-              <span class="rs-live-count">{totalLiveCount} live</span>
+              <span class={`rs-live-mark ${totalLiveCount > 0 ? "is-active" : "is-idle"}`} aria-hidden="true">■</span>
+              <span class="rs-live-heading">Live Simulations</span>
+              <span class="rs-live-count">{totalLiveCount} active</span>
             </div>
             <div class="rs-live-panel-actions">
               {onRefreshCatalog && (
@@ -1753,20 +1792,23 @@ export function LiveActivityDock({
                   class="rs-mini-cta"
                   onClick={onOpenNewRun}
                 >
-                  + New Run
+                  + Run
                 </button>
               )}
               <button
                 type="button"
                 class="rs-icon-btn rs-icon-btn-sm"
-                onClick={() => setExpanded(false)}
-                aria-label="Collapse Live Activity"
+                onClick={closeDock}
+                aria-label="Close Live Simulations"
               >
                 ✕
               </button>
             </div>
           </header>
 
+          {totalEntries === 0 ? (
+            <div class="rs-live-empty">No live simulations running right now.</div>
+          ) : (
           <div class="rs-live-list">
             {jobs.map((job) => {
               const active = isJobActive(job.status);
@@ -1894,6 +1936,7 @@ export function LiveActivityDock({
               );
             })}
           </div>
+          )}
 
           {/* Live Output Tail: Local Runner Job OR External LIVE DISK Run (`C6-AP-3`) */}
           {inspectedJob ? (
@@ -1973,23 +2016,25 @@ export function LiveActivityDock({
         </section>
       )}
 
-      {/* Collapsed / Toggle Floating Pill */}
-      <button
-        type="button"
-        class="rs-live-pill"
-        onClick={() => setExpanded((prev) => !prev)}
-        aria-expanded={expanded}
-        aria-label={expanded ? "Collapse Live Activity Dock" : "Expand Live Activity Dock"}
-      >
-        <span class={`rs-live-dot ${totalLiveCount > 0 ? "is-pulsing" : "is-idle"}`} aria-hidden="true" />
-        <span class="rs-pill-tag">{totalLiveCount > 0 ? "LIVE" : "RUNS"}</span>
-        <span class="rs-pill-label">{pillLabel}</span>
-        {totalEntries > 1 && <span class="rs-pill-more">+{totalEntries - 1}</span>}
-        <span class="rs-pill-meter" aria-hidden="true">
-          <span class="rs-pill-meter-fill" style={{ width: `${pillProgress}%` }} />
-        </span>
-        <span class="rs-pill-caret" aria-hidden="true">{expanded ? "▾" : "▴"}</span>
-      </button>
+      {/* Uncontrolled fallback toggle trigger only (controlled mode lives cleanly in North Marginalia) */}
+      {!isControlled && (
+        <button
+          type="button"
+          class="rs-live-pill"
+          onClick={() => setUncontrolledExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse Live Activity Dock" : "Expand Live Activity Dock"}
+        >
+          <span class={`rs-live-mark ${totalLiveCount > 0 ? "is-active" : "is-idle"}`} aria-hidden="true">■</span>
+          <span class="rs-pill-tag">{totalLiveCount > 0 ? "LIVE" : "RUNS"}</span>
+          <span class="rs-pill-label">{pillLabel}</span>
+          {totalEntries > 1 && <span class="rs-pill-more">+{totalEntries - 1}</span>}
+          <span class="rs-pill-meter" aria-hidden="true">
+            <span class="rs-pill-meter-fill" style={{ width: `${pillProgress}%` }} />
+          </span>
+          <span class="rs-pill-caret" aria-hidden="true">{expanded ? "▾" : "▴"}</span>
+        </button>
+      )}
     </div>
   );
 }

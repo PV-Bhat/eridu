@@ -1,41 +1,50 @@
 /**
- * ERiDU MMO Civilization Viewer — Cyber-Sumer × Liquid Glass Agent Hub & Admin Player Cards
+ * ERiDU Archival Atlas — Agent Civilization Hub & Citizen Folio
  *
- * Theme: dark (honed basalt / obsidian smoked glass) by default; travertine light via
- * `theme="light"` (or any ancestor `[data-theme="light"]`). Tokens live in cyber-sumer-theme.css.
- *
- * Implements:
- *   - Smoked-obsidian (dark) / frosted-alabaster (light) veil over the 3D city (minimizing restores normal 3D view)
- *   - Pet-Society / MMO panoramic "ERIDU — Agent Civilization" banner of colored pawn mannequins
- *   - Rounded-rectangle Admin-View Player Card (left avatar window, top Color Nickname + # + Title,
- *     close & Chats buttons, clean game-design stats)
- *   - In-place `Chats` transition (hides avatar & title, lists all conversation partners, opens
- *     WhatsApp-style chat threads with Day dividers, pawn profile pictures & delivery ticks, plus
- *     scrollable Board Posts with avatar profile pictures)
- *   - Integrated day-scrubbable Network Visualizers (Messages, Policies, Trade)
+ * Conforms to /DESIGN.md:
+ *   - Default Archival Parchment theme (`var(--background)` / `var(--surface)` + cotton grain)
+ *     with full Nocturnal Folio (`[data-theme="dark"]`) parity via semantic CSS tokens.
+ *   - Crisp architectural geometry (2px–4px radii, max 6px on folio shells), 1px hairlines,
+ *     Newsreader editorial serif titles, Inter UI copy, IBM Plex Mono tabular metrics.
+ *   - Zero blinking/pulsing dots, zero 999px capsule pills, zero card-in-card soup, zero neon glow.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  COMMODITY_HEX,
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
   type ResearchDayFrame,
 } from "./types";
+import { fmtStat } from "./brand";
 import {
   MannequinAvatarSvg,
   agentSeatNumber,
   buildAgentIdentityMap,
-  getAgentOutfit,
   type AgentColorIdentity,
 } from "./avatar-mannequin";
 import { NetworkCanvas, type NetworkMode } from "./network-canvas";
 import { AgentWakeTracePanel } from "./wake-trace";
+import {
+  computeCanonicalAutomation,
+  deriveCanonicalCitizenRole,
+  formatArchivalTitle,
+} from "./ui/citizen-metrics";
+import {
+  Badge,
+  Button,
+  Empty,
+  Separator,
+  TabsList,
+  TabsTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
+} from "./ui/primitives";
 
 export type HubSection = "citizens" | "board" | "messages" | "policies" | "trade";
 type ParadeSortKey = "rank" | "wealth" | "policies";
 type ParadeStatusFilter = "all" | "awake" | "asleep";
+type DossierTab = "overview" | "activity" | "policies" | "messages" | "assets";
 
 interface CityRankings {
   rankBySeat: Map<string, number>;
@@ -65,59 +74,6 @@ function computeCityRankings(agents: readonly AgentDistrictData[]): CityRankings
   };
 }
 
-interface AgentAutomationMetrics {
-  pct: number;
-  autoCount: number;
-  handCount: number;
-  detailLabel: string;
-  activeToday: boolean;
-}
-
-function computeAutomationMetrics(agent: AgentDistrictData, day: number): AgentAutomationMetrics {
-  const actions = agent.recentActions ?? [];
-  const todayActions = actions.filter((item) => item.day === day);
-  const sample = todayActions.length > 0 ? todayActions : actions;
-  let logAuto = 0;
-  let logHand = 0;
-  for (const item of sample) {
-    if (item.source === "auto") logAuto += 1;
-    else logHand += 1;
-  }
-  const autoCount = Math.max(logAuto, Math.max(0, agent.firingsToday));
-  const handCount = logHand;
-  const total = autoCount + handCount;
-  const activeToday = Boolean(
-    agent.awake && (agent.firingsToday > 0 || todayActions.length > 0 || agent.boardPost?.updatedToday),
-  );
-
-  if (total > 0) {
-    const pct = Math.min(100, Math.max(0, Math.round((autoCount / total) * 100)));
-    return {
-      pct,
-      autoCount,
-      handCount,
-      detailLabel: `${autoCount} auto · ${handCount} manual`,
-      activeToday,
-    };
-  }
-  if (!agent.awake && agent.policyCount > 0) {
-    return {
-      pct: 100,
-      autoCount: 0,
-      handCount: 0,
-      detailLabel: `Asleep · ${agent.policyCount} pol on guard`,
-      activeToday: false,
-    };
-  }
-  return {
-    pct: 0,
-    autoCount: 0,
-    handCount: 0,
-    detailLabel: agent.policyCount > 0 ? `${agent.policyCount} policies · 0 fired` : "No automation yet",
-    activeToday,
-  };
-}
-
 interface ChatThreadSummary {
   peerId: string; // seat id or "__broadcast__"
   peerName: string;
@@ -128,21 +84,8 @@ interface ChatThreadSummary {
   lastText: string;
 }
 
-function fmtCompact(v: number): string {
-  const abs = Math.abs(v);
-  if (abs >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
-  return String(Math.round(v));
-}
-
-function hexToCss(hex: number | undefined, fallback = "#64748b"): string {
-  if (hex === undefined || !Number.isFinite(hex)) return fallback;
-  return `#${Math.max(0, Math.min(0xffffff, Math.round(hex))).toString(16).padStart(6, "0")}`;
-}
-
 function humanizeName(s: string): string {
-  return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase()).trim();
+  return formatArchivalTitle(s);
 }
 
 function canonicalAgentId(agent?: AgentDistrictData | null, fallbackSeat?: string): string {
@@ -161,7 +104,7 @@ function deliveryStatus(msg: AgentChatMessage, recipientSeat?: string): { icon: 
     ? [msg.delivery[recipientSeat]!]
     : Object.values(msg.delivery ?? {});
   if (values.some((v) => /read|deliv|seen|ok/i.test(v))) return { icon: "✓✓", label: "Read", read: true };
-  if (values.some((v) => /expir|drop|fail/i.test(v))) return { icon: "⏱", label: "Expired", read: false };
+  if (values.some((v) => /expir|drop|fail/i.test(v))) return { icon: "—", label: "Expired", read: false };
   return { icon: "✓", label: "Sent", read: false };
 }
 
@@ -213,7 +156,7 @@ function buildThreadsForAgent(
       threads.push({
         peerId,
         peerName: "City Broadcasts",
-        peerSub: "Public Town Channel",
+        peerSub: "Public Channel",
         peerAgent: null,
         messages: ordered,
         lastDay: last.day,
@@ -257,10 +200,10 @@ function collectBoardPosts(frame: ResearchDayFrame): AgentBoardPost[] {
 }
 
 /**
- * MMO Admin-View Player Card (Rounded Rectangle)
- * - Profile mode: left fractional pawn mannequin window + top Color Nickname / # / Title + Close & Chats buttons + clean stats.
- * - Chats mode: keeps the exact same rounded rectangle frame, hides avatar & title, lists all talked-to agents,
- *   and opens authentic WhatsApp-style chats (dates, bubbles, pawn profile pics, delivery ticks) + Board Posts!
+ * Single-Plane Hairline Archival Folio Dossier for one Citizen.
+ * Left: clean parchment portrait plate + Locate in 3D trigger.
+ * Right: Editorial Serif title, 3-column hairline metric strip, quiet disclosure strip,
+ *        and crisp underline tabs (`Overview | Messages | Policies | Assets | Trace`).
  */
 function AdminPlayerCard({
   agent,
@@ -289,19 +232,19 @@ function AdminPlayerCard({
   onFocusIn3D: (seat: string) => void;
   onClose: () => void;
 }) {
-  const [cardMode, setCardMode] = useState<"profile" | "chats">(initialMode);
-  const [profileTab, setProfileTab] = useState<"overview" | "policies" | "trace">("overview");
-  const [chatsTab, setChatsTab] = useState<"direct" | "board">("direct");
+  const [dossierTab, setDossierTab] = useState<DossierTab>(initialMode === "chats" ? "messages" : "overview");
+  const [messagesView, setMessagesView] = useState<"direct" | "board">("direct");
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  const [showCompare, setShowCompare] = useState(false);
 
   useEffect(() => {
-    setCardMode(initialMode);
+    setDossierTab(initialMode === "chats" ? "messages" : "overview");
     setActivePeerId(null);
   }, [agent.seat, initialMode]);
 
   const identity = identities.get(agent.seat);
-  const outfit = useMemo(() => getAgentOutfit(agent.seat, agent.specialization), [agent.seat, agent.specialization]);
+  const canonicalRole = useMemo(() => deriveCanonicalCitizenRole(agent), [agent]);
   const seatNum = agentSeatNumber(agent.seat, agent.index);
   const threads = useMemo(() => buildThreadsForAgent(agent, frame, identities), [agent, frame, identities]);
   const boardPosts = useMemo(() => collectBoardPosts(frame), [frame]);
@@ -310,16 +253,23 @@ function AdminPlayerCard({
   const wealthRank = rankings.rankBySeat.get(agent.seat) ?? seatNum;
   const totalCitizens = frame.agents.length;
   const wealthSharePct = rankings.totalCityWealth > 0 ? (Math.max(0, agent.wealth) / rankings.totalCityWealth) * 100 : 0;
-  const autoMetrics = useMemo(() => computeAutomationMetrics(agent, frame.day), [agent, frame.day]);
+  const autoStats = useMemo(() => computeCanonicalAutomation(agent, frame.day), [agent, frame.day]);
+  const autoDetailLabel = autoStats.fromDayActivity
+    ? `${autoStats.firedToday} auto · ${autoStats.manualToday} manual`
+    : autoStats.policyCount > 0 && !agent.awake
+      ? `${autoStats.policyCount} policies active`
+      : autoStats.policyCount > 0
+        ? `${autoStats.policyCount} policies · 0 fired`
+        : "Manual only";
 
   const currentIdx = orderedSeats.indexOf(agent.seat);
   const prevSeat =
     orderedSeats.length > 1
-      ? orderedSeats[(currentIdx <= 0 ? orderedSeats.length - 1 : currentIdx - 1)]!
+      ? orderedSeats[currentIdx <= 0 ? orderedSeats.length - 1 : currentIdx - 1]!
       : null;
   const nextSeat =
     orderedSeats.length > 1
-      ? orderedSeats[(currentIdx < 0 || currentIdx >= orderedSeats.length - 1 ? 0 : currentIdx + 1)]!
+      ? orderedSeats[currentIdx < 0 || currentIdx >= orderedSeats.length - 1 ? 0 : currentIdx + 1]!
       : null;
 
   const leader = rankings.leader;
@@ -328,11 +278,10 @@ function AdminPlayerCard({
   const leaderIdent = leader ? identities.get(leader.seat) : null;
   const runnerUpIdent = runnerUp ? identities.get(runnerUp.seat) : null;
   const wealthGapVsLeader = leader ? agent.wealth - leader.wealth : 0;
-  const pctOfLeader = leader && leader.wealth > 0 ? Math.min(100, Math.max(0, Math.round((agent.wealth / leader.wealth) * 100))) : 100;
+  const pctOfLeader =
+    leader && leader.wealth > 0 ? Math.min(100, Math.max(0, Math.round((agent.wealth / leader.wealth) * 100))) : 100;
   const policyDeltaVsLeader = leader ? agent.policyCount - leader.policyCount : 0;
   const leadOverSecond = isLeader && runnerUp ? agent.wealth - runnerUp.wealth : 0;
-  const leadPctOverSecond =
-    isLeader && runnerUp && runnerUp.wealth > 0 ? Math.round(((agent.wealth - runnerUp.wealth) / runnerUp.wealth) * 100) : 0;
 
   const activeThread = activePeerId ? threads.find((t) => t.peerId === activePeerId) ?? null : null;
   const totalDirectMessages = useMemo(
@@ -344,8 +293,7 @@ function AdminPlayerCard({
     () =>
       Object.values(agent.roles)
         .filter((r) => r.count > 0)
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 8),
+        .sort((a, b) => b.count - a.count),
     [agent.roles],
   );
 
@@ -353,8 +301,7 @@ function AdminPlayerCard({
     () =>
       Object.entries(agent.stock ?? {})
         .filter(([, qty]) => qty > 0)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8),
+        .sort((a, b) => b[1] - a[1]),
     [agent.stock],
   );
   const maxStockQty = useMemo(
@@ -362,518 +309,227 @@ function AdminPlayerCard({
     [stockGoods],
   );
 
-  // CHATS VIEW (Exact same rounded card frame — avatar & title hidden!)
-  if (cardMode === "chats") {
-    return (
-      <section class="eridu-player-card is-chats-mode" aria-label={`${identity?.nickname ?? agent.displayName} Chats & Board`}>
-        <header class="eridu-chats-topbar">
-          <div class="eridu-chats-topbar-left">
-            <button
-              type="button"
-              class="eridu-back-btn"
-              onClick={() => {
-                if (activeThread) setActivePeerId(null);
-                else setCardMode("profile");
-              }}
-            >
-              ← {activeThread ? "Contacts" : "Player Card"}
-            </button>
-            {!activeThread && (
-              <div class="eridu-seg sm">
-                <button
-                  type="button"
-                  class={`eridu-seg-btn${chatsTab === "direct" ? " is-active" : ""}`}
-                  onClick={() => setChatsTab("direct")}
-                >
-                  Chats ({threads.length})
-                </button>
-                <button
-                  type="button"
-                  class={`eridu-seg-btn${chatsTab === "board" ? " is-active" : ""}`}
-                  onClick={() => setChatsTab("board")}
-                >
-                  Board Posts ({boardPosts.length})
-                </button>
-              </div>
-            )}
-            {activeThread && (
-              <div class="eridu-wa-peer-head">
-                {activeThread.peerAgent ? (
-                  <span class="eridu-headshot">
-                    <MannequinAvatarSvg
-                      seat={activeThread.peerAgent.seat}
-                      index={activeThread.peerAgent.index}
-                      specialization={activeThread.peerAgent.specialization}
-                      awake={activeThread.peerAgent.awake}
-                      variant="avatar"
-                      size={36}
-                    />
-                  </span>
-                ) : (
-                  <span class="eridu-wa-broadcast-ico">📣</span>
-                )}
-                <div>
-                  <b title={activeThread.peerAgent ? agentHoverTitle(activeThread.peerName, canonicalAgentId(activeThread.peerAgent, activeThread.peerId)) : activeThread.peerName}>
-                    {activeThread.peerName}
-                  </b>
-                  <small>{activeThread.peerSub}</small>
-                </div>
-              </div>
-            )}
-          </div>
-          <button type="button" class="eridu-card-close" onClick={onClose} aria-label="Close player card" title="Close">
-            ×
-          </button>
-        </header>
-
-        {/* Subview A: WhatsApp-style Conversation Thread */}
-        {activeThread ? (
-          <div class="eridu-wa-chat">
-            <div class="eridu-wa-messages">
-              {(() => {
-                let lastDividerDay = -1;
-                return activeThread.messages.map((m) => {
-                  const showDivider = m.day !== lastDividerDay;
-                  lastDividerDay = m.day;
-                  const isOut = m.from === agent.seat;
-                  const senderAgent = agentBySeat.get(m.from);
-                  const senderIdent = identities.get(m.from);
-                  const deliv = deliveryStatus(m, activeThread.peerId !== "__broadcast__" ? activeThread.peerId : undefined);
-                  return (
-                    <div key={m.id} class="eridu-wa-group">
-                      {showDivider && (
-                        <div class="eridu-wa-day-pill">
-                          <span>Day {m.day}</span>
-                        </div>
-                      )}
-                      <div class={`eridu-wa-row ${isOut ? "is-out" : "is-in"}`}>
-                        {!isOut && senderAgent && (
-                          <button
-                            type="button"
-                            class="eridu-wa-pfp-btn"
-                            title={agentHoverTitle(senderIdent?.nickname ?? senderAgent.displayName, canonicalAgentId(senderAgent, senderAgent.seat))}
-                            onClick={() => onSwitchAgent(senderAgent.seat)}
-                          >
-                            <span class="eridu-headshot">
-                              <MannequinAvatarSvg
-                                seat={senderAgent.seat}
-                                index={senderAgent.index}
-                                specialization={senderAgent.specialization}
-                                awake={senderAgent.awake}
-                                variant="avatar"
-                                size={32}
-                              />
-                            </span>
-                          </button>
-                        )}
-                        <div class={`eridu-wa-bubble ${isOut ? "is-out" : "is-in"}`}>
-                          {activeThread.peerId === "__broadcast__" && (
-                            <div
-                              class="eridu-wa-sender"
-                              style={`color:${senderIdent?.baseHex ?? "#e2b466"}`}
-                              title={agentHoverTitle(senderIdent?.nickname ?? m.from, canonicalAgentId(senderAgent, m.from))}
-                            >
-                              {senderIdent?.nickname ?? m.from} · {canonicalAgentId(senderAgent, m.from)}
-                            </div>
-                          )}
-                          <p class="eridu-wa-text">{m.text}</p>
-                          <div class="eridu-wa-meta">
-                            {m.byPolicy && <span class="eridu-wa-pol-tag">⚙️ Policy</span>}
-                            <span>Day {m.day}</span>
-                            {isOut && (
-                              <span class={`eridu-wa-tick${deliv.read ? " is-read" : ""}`} title={deliv.label}>
-                                {deliv.icon}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        {isOut && (
-                          <div class="eridu-wa-pfp-self">
-                            <span class="eridu-headshot is-self">
-                              <MannequinAvatarSvg
-                                seat={agent.seat}
-                                index={agent.index}
-                                specialization={agent.specialization}
-                                awake={agent.awake}
-                                variant="avatar"
-                                size={32}
-                              />
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-            <div class="eridu-wa-readonly-bar">
-              <span>
-                Admin Observer View · Read-only transcript between {identity?.nickname ?? agent.displayName} ({canonicalAgentId(agent, agent.seat)}) and {activeThread.peerName}
-                {activeThread.peerAgent ? ` (${canonicalAgentId(activeThread.peerAgent, activeThread.peerId)})` : ""}
-              </span>
-            </div>
-          </div>
-        ) : chatsTab === "direct" ? (
-          /* Subview B: Contact List (All agents talked to) */
-          <div class="eridu-contact-list">
-            {threads.length === 0 ? (
-              <div class="eridu-empty-state">
-                <b>No conversations up to Day {frame.day}</b>
-                <p>{identity?.nickname ?? agent.displayName} has not exchanged direct messages yet. Scrub forward or check Board Posts.</p>
-              </div>
-            ) : (
-              threads.map((t) => (
-                  <button
-                    key={t.peerId}
-                    type="button"
-                    class="eridu-contact-row"
-                    title={t.peerAgent ? agentHoverTitle(t.peerName, canonicalAgentId(t.peerAgent, t.peerId)) : t.peerName}
-                    onClick={() => setActivePeerId(t.peerId)}
-                  >
-                    <div class="eridu-contact-pfp">
-                      {t.peerAgent ? (
-                        <span class="eridu-headshot">
-                          <MannequinAvatarSvg
-                            seat={t.peerAgent.seat}
-                            index={t.peerAgent.index}
-                            specialization={t.peerAgent.specialization}
-                            awake={t.peerAgent.awake}
-                            variant="avatar"
-                            size={44}
-                          />
-                        </span>
-                      ) : (
-                        <span class="eridu-wa-broadcast-ico lg">📣</span>
-                      )}
-                    </div>
-                    <div class="eridu-contact-body">
-                      <div class="eridu-contact-top">
-                        <span>
-                          <b>{t.peerName}</b>
-                          {t.peerAgent && <span class="eridu-canonical-id sm" style="margin-left:6px">{canonicalAgentId(t.peerAgent, t.peerId)}</span>}
-                        </span>
-                        <span class="eridu-contact-day">Day {t.lastDay}</span>
-                      </div>
-                    <div class="eridu-contact-bottom">
-                      <span class="eridu-contact-preview">{t.lastText}</span>
-                      <span class="eridu-contact-count">{t.messages.length}</span>
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        ) : (
-          /* Subview C: Scrollable Board Posts with Pawn Profile Pictures */
-          <div class="eridu-board-feed in-card">
-            {boardPosts.length === 0 ? (
-              <div class="eridu-empty-state">
-                <b>No public board posts on Day {frame.day}</b>
-                <p>Agents post notices and market calls to the town board as the civilization grows.</p>
-              </div>
-            ) : (
-              boardPosts.map((post) => {
-                const poster = agentBySeat.get(post.seat);
-                const posterIdent = identities.get(post.seat);
-                const isOwn = post.seat === agent.seat;
-                return (
-                  <article key={`${post.seat}:${post.version}`} class={`eridu-board-card${isOwn ? " is-own" : ""}`}>
-                    <header class="eridu-board-card-head">
-                      <button
-                        type="button"
-                        class="eridu-board-author"
-                        title={agentHoverTitle(posterIdent?.nickname ?? post.displayName, canonicalAgentId(poster, post.seat))}
-                        onClick={() => onSwitchAgent(post.seat)}
-                      >
-                        {poster && (
-                          <span class={`eridu-headshot${isOwn ? " is-self" : ""}`}>
-                            <MannequinAvatarSvg
-                              seat={poster.seat}
-                              index={poster.index}
-                              specialization={poster.specialization}
-                              awake={poster.awake}
-                              variant="avatar"
-                              size={36}
-                            />
-                          </span>
-                        )}
-                        <div>
-                          <b>{posterIdent?.nickname ?? post.displayName}</b>
-                          <small>{canonicalAgentId(poster, post.seat)} · Day {post.day} · v{post.version}</small>
-                        </div>
-                      </button>
-                      {post.updatedToday && <span class="eridu-new-pill">Today</span>}
-                    </header>
-                    <p class="eridu-board-text">{post.text}</p>
-                    {post.readers.length > 0 && (
-                      <div class="eridu-board-readers">
-                        <span>Seen by:</span>
-                        {post.readers.slice(0, 8).map((r) => {
-                          const ra = agentBySeat.get(r);
-                          const ri = identities.get(r);
-                          return (
-                            <button
-                              key={r}
-                              type="button"
-                              class="eridu-reader-pill"
-                              title={agentHoverTitle(ri?.nickname ?? r, canonicalAgentId(ra, r))}
-                              onClick={() => onSwitchAgent(r)}
-                            >
-                              {ra && (
-                                <MannequinAvatarSvg seat={ra.seat} index={ra.index} specialization={ra.specialization} awake={ra.awake} variant="avatar" size={18} />
-                              )}
-                              <span>{ri?.nickname ?? r}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </article>
-                );
-              })
-            )}
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  // PROFILE VIEW (Full-width balanced 2-column Cyber-Sumer × Liquid Glass Dossier)
   return (
-    <section class="eridu-player-card" aria-label={`Player card for ${identity?.nickname ?? agent.displayName}`}>
-      {/* Left Fractional Avatar Window */}
-      <div class="eridu-card-left cs-bronze-corners" style={`--agent-accent:${identity?.baseHex ?? "#d8a956"}`}>
+    <section
+      class="eridu-player-card"
+      aria-label={`Citizen folio for ${identity?.nickname ?? agent.displayName}`}
+    >
+      {/* Left Portrait Folio Plate */}
+      <aside class="eridu-card-left" style={`--agent-accent:${identity?.baseHex ?? "#846123"}`}>
         <div class="eridu-card-status-row">
-          <span class={`eridu-awake-pill${agent.awake ? " awake" : " asleep"}`}>
-            {agent.awake ? "☀ Awake" : "☾ Auto"}
-          </span>
-          <span class="eridu-craft-pill">{outfit.craftLabel}</span>
+          <span class="eridu-card-status-txt">{agent.awake ? "Awake" : "Asleep · Auto"}</span>
+          <span class="eridu-card-craft-txt">{canonicalRole}</span>
         </div>
 
         <div class="eridu-card-mannequin-stage">
-          <span class="eridu-card-plinth" aria-hidden="true" />
           <MannequinAvatarSvg
             seat={agent.seat}
             index={agent.index}
             specialization={agent.specialization}
             awake={agent.awake}
             variant="card"
-            size={164}
+            size={168}
           />
+          <span class="eridu-card-baseline" aria-hidden="true" />
         </div>
 
-        <button type="button" class="eridu-locate-3d-btn" onClick={() => onFocusIn3D(agent.seat)}>
-          View District in 3D →
-        </button>
-      </div>
+        <div class="eridu-card-left-foot">
+          <Button variant="outline" size="sm" className="eridu-locate-3d-btn" onClick={() => onFocusIn3D(agent.seat)}>
+            Locate in 3D →
+          </Button>
+        </div>
+      </aside>
 
-      {/* Right Fractional Info & Admin Controls */}
+      {/* Right Single-Plane Hairline Folio */}
       <div class="eridu-card-right">
         <header class="eridu-card-header">
           <div class="eridu-card-identity">
             <span class="eridu-card-eyebrow">
-              Citizen Dossier · Day {frame.day} · Rank #{wealthRank} / {totalCitizens}
+              Citizen Folio · Day {frame.day} · Rank #{wealthRank} of {totalCitizens}
             </span>
-            <div class="eridu-card-name-row" title={agentHoverTitle(identity?.nickname ?? agent.displayName, canonicalAgentId(agent, agent.seat))}>
-              <i class="eridu-color-dot" style={`background:${identity?.baseHex ?? "#e2b466"};color:${identity?.baseHex ?? "#e2b466"}`} />
-              <h2>{identity?.nickname ?? agent.displayName}</h2>
-              <span class="eridu-canonical-id" title="Canonical agent ID in simulation logs">{canonicalAgentId(agent, agent.seat)}</span>
-              <span
-                class={`eridu-rank-badge${wealthRank <= 3 ? ` is-top-${wealthRank}` : ""}`}
-                title={`Wealth Rank #${wealthRank} of ${totalCitizens} (${wealthSharePct.toFixed(1)}% of city wealth)`}
-              >
-                #{wealthRank} / {totalCitizens}
+            <div
+              class="eridu-card-name-row"
+              title={agentHoverTitle(identity?.nickname ?? agent.displayName, canonicalAgentId(agent, agent.seat))}
+            >
+              <i class="eridu-color-swatch" style={`background:${identity?.baseHex ?? "#846123"}`} />
+              <h2 class="ui-folio-title eridu-card-title">{identity?.nickname ?? agent.displayName}</h2>
+              <span class="eridu-canonical-id" title="Canonical agent ID in simulation logs">
+                {canonicalAgentId(agent, agent.seat)}
               </span>
+              {wealthRank <= 3 && (
+                <Badge variant={wealthRank === 1 ? "warm" : "default"} title={`Wealth Rank #${wealthRank} of ${totalCitizens}`}>
+                  #{wealthRank}
+                </Badge>
+              )}
             </div>
             <div class="eridu-card-title-row">
-              <span class="eridu-role-title">{agent.rankTitle || agent.archetype || outfit.craftLabel}</span>
+              <span>{canonicalRole}</span>
               <span class="eridu-dot-sep">·</span>
-              <span class="eridu-spec-lbl">{agent.specialization}</span>
+              <span>{agent.specialization}</span>
             </div>
           </div>
 
           <div class="eridu-card-top-actions">
             {prevSeat && nextSeat && (
               <div class="eridu-card-stepper" role="group" aria-label="Switch citizen">
-                <button
-                  type="button"
-                  class="eridu-step-btn"
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
                   onClick={() => onSwitchAgent(prevSeat)}
                   title="Previous citizen"
                   aria-label="Previous citizen"
                 >
-                  ◀
-                </button>
-                <button
-                  type="button"
-                  class="eridu-step-btn"
+                  ‹
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
                   onClick={() => onSwitchAgent(nextSeat)}
                   title="Next citizen"
                   aria-label="Next citizen"
                 >
-                  ▶
-                </button>
+                  ›
+                </Button>
               </div>
             )}
-            <button
-              type="button"
-              class="eridu-chats-cta"
-              onClick={() => setCardMode("chats")}
-              title="Open direct chats & board posts"
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onClose}
+              aria-label="Close citizen folio"
+              title="Close folio"
             >
-              <svg viewBox="0 0 18 18" width="15" height="15" aria-hidden="true">
-                <path d="M3 3.5h12a1.2 1.2 0 0 1 1.2 1.2v7.2a1.2 1.2 0 0 1-1.2 1.2H7.6L4.2 15.8v-2.7H3A1.2 1.2 0 0 1 1.8 11.9V4.7A1.2 1.2 0 0 1 3 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-              </svg>
-              <span>Chats</span>
-              {totalDirectMessages > 0 && <em class="eridu-chats-badge">{totalDirectMessages}</em>}
-            </button>
-            <button type="button" class="eridu-card-close" onClick={onClose} aria-label="Close player card" title="Close">
               ×
-            </button>
+            </Button>
           </div>
         </header>
 
-        {/* Clean 4-Stat Game Strip with Share of City Wealth */}
-        <div class="eridu-stat-grid">
-          <div class="eridu-stat-box">
-            <small>Wealth</small>
-            <b>{fmtCompact(agent.wealth)}</b>
-            <em class="is-gold">{wealthSharePct.toFixed(1)}% of city</em>
+        <Separator />
+
+        {/* Single 3-Column Hairline Keyline Metric Strip (ZERO card-in-card boxes!) */}
+        <div class="eridu-keyline-strip">
+          <div class="eridu-keyline-col">
+            <span class="eridu-keyline-val">{fmtStat(agent.wealth)}</span>
+            <span class="eridu-keyline-lbl">Wealth · {wealthSharePct.toFixed(1)}% of city</span>
           </div>
-          <div class="eridu-stat-box">
-            <small>Coin</small>
-            <b>{fmtCompact(agent.coin)}</b>
-            <em class="is-muted">{agent.ledger?.debt && agent.ledger.debt > 0 ? `${fmtCompact(agent.ledger.debt)} debt` : "Liquid"}</em>
+          <Separator orientation="vertical" className="eridu-keyline-sep" />
+          <div class="eridu-keyline-col">
+            <span class="eridu-keyline-val">{autoStats.pct}%</span>
+            <span class="eridu-keyline-lbl">
+              Automated · {autoStats.policyCount} policies{autoStats.firedToday > 0 ? ` (${autoStats.firedToday} ran)` : ""}
+            </span>
           </div>
-          <div class="eridu-stat-box">
-            <small>Workers</small>
-            <b>{fmtCompact(agent.workers)}</b>
-            <em class="is-muted">{fmtCompact(agent.totalBuildings)} bldgs</em>
-          </div>
-          <div class="eridu-stat-box hi">
-            <small>Policies</small>
-            <b>{agent.policyCount}</b>
-            <em>
-              {agent.firingsToday} fired
-              {agent.refusalsToday > 0 ? ` · ${agent.refusalsToday} ref` : ""}
-            </em>
+          <Separator orientation="vertical" className="eridu-keyline-sep" />
+          <div class="eridu-keyline-col">
+            <span class="eridu-keyline-val">{fmtStat(agent.workers)}</span>
+            <span class="eridu-keyline-lbl">Workers · {fmtStat(agent.totalBuildings)} buildings</span>
           </div>
         </div>
 
-        {/* Compact Automation Share + Compare vs #1 Leader Strip */}
-        <div class="eridu-dossier-intel-strip">
-          <div class="eridu-intel-cell is-auto">
-            <div class="eridu-intel-head">
-              <span>Automation Share</span>
-              <b>{autoMetrics.pct}% policy-driven</b>
-            </div>
-            <div class="eridu-auto-bar" role="progressbar" aria-valuenow={autoMetrics.pct} aria-valuemin={0} aria-valuemax={100}>
-              <i style={`width:${autoMetrics.pct}%`} />
-            </div>
-            <small class="eridu-intel-sub">{autoMetrics.detailLabel}</small>
-          </div>
-
-          {leader && (
-            <div class={`eridu-intel-cell is-compare${isLeader ? " is-leader" : ""}`}>
-              <div class="eridu-intel-head">
-                <span>{isLeader ? "City Wealth Leader" : `Compare vs #1 ${leaderIdent?.nickname ?? leader.displayName}`}</span>
-                {isLeader ? (
-                  <b class="is-pos">Rank #1</b>
-                ) : (
-                  <button
-                    type="button"
-                    class="eridu-compare-jump"
-                    onClick={() => onSwitchAgent(leader.seat)}
-                    title={`Inspect #1 leader ${leaderIdent?.nickname ?? leader.displayName}`}
-                  >
-                    Inspect #1 →
-                  </button>
-                )}
-              </div>
-              {isLeader ? (
-                <div class="eridu-compare-deltas">
-                  <span class="eridu-delta-pill is-pos">
-                    {runnerUp
-                      ? `+${fmtCompact(leadOverSecond)} ahead of #2 ${runnerUpIdent?.nickname ?? runnerUp.displayName}`
-                      : "Sole citizen"}
-                  </span>
-                  {runnerUp && leadPctOverSecond > 0 && (
-                    <span class="eridu-delta-pill">+{leadPctOverSecond}% lead</span>
-                  )}
-                </div>
-              ) : (
-                <div class="eridu-compare-deltas">
-                  <span class="eridu-delta-pill is-neg">
-                    {wealthGapVsLeader >= 0 ? `+${fmtCompact(wealthGapVsLeader)}` : `-${fmtCompact(Math.abs(wealthGapVsLeader))}`} wealth
-                  </span>
-                  <span class="eridu-delta-pill">{pctOfLeader}% of #1</span>
-                  <span class={`eridu-delta-pill${policyDeltaVsLeader > 0 ? " is-pos" : policyDeltaVsLeader < 0 ? " is-neg" : ""}`}>
-                    {policyDeltaVsLeader >= 0 ? `+${policyDeltaVsLeader}` : policyDeltaVsLeader} pol
-                  </span>
-                </div>
-              )}
-            </div>
+        {/* Quiet Progressive Disclosure Strip: Coin, Debt & Leader Comparison */}
+        <div class="eridu-disclosure-row">
+          <button
+            type="button"
+            class="ui-collapsible-trigger"
+            aria-expanded={showCompare}
+            onClick={() => setShowCompare((v) => !v)}
+          >
+            <span>
+              Coin {fmtStat(agent.coin)}
+              {leader && !isLeader
+                ? ` · ${pctOfLeader}% of #1 ${leaderIdent?.nickname ?? leader.displayName}`
+                : isLeader && runnerUp
+                  ? ` · Leading #2 by +${fmtStat(leadOverSecond)}`
+                  : ""}
+            </span>
+            <span>{showCompare ? "▴" : "▾"}</span>
+          </button>
+          {leader && !isLeader && (
+            <button
+              type="button"
+              class="eridu-inline-link"
+              onClick={() => onSwitchAgent(leader.seat)}
+              title={`Open #1 leader ${leaderIdent?.nickname ?? leader.displayName}`}
+            >
+              Inspect #1 →
+            </button>
           )}
         </div>
 
-        {/* Clean 3-Tab Switcher (District & Stockpile | Policies | Wake Trace) */}
-        <div class="eridu-card-tabs" role="tablist" aria-label="Citizen dossier sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={profileTab === "overview"}
-            class={`eridu-card-tab${profileTab === "overview" ? " is-active" : ""}`}
-            onClick={() => setProfileTab("overview")}
-          >
-            District &amp; Stockpile
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={profileTab === "policies"}
-            class={`eridu-card-tab${profileTab === "policies" ? " is-active" : ""}`}
-            onClick={() => setProfileTab("policies")}
-          >
-            Policies ({agent.policies.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={profileTab === "trace"}
-            class={`eridu-card-tab${profileTab === "trace" ? " is-active" : ""}`}
-            onClick={() => setProfileTab("trace")}
-          >
-            Wake Trace
-          </button>
-        </div>
+        {showCompare && (
+          <div class="eridu-disclosure-detail">
+            <span>Coin: <b>{fmtStat(agent.coin)}</b></span>
+            {agent.ledger?.debt ? <span>Debt: <b>{fmtStat(agent.ledger.debt)}</b></span> : null}
+            <span>Automation: <b>{autoDetailLabel}</b></span>
+            {leader && !isLeader && (
+              <span>
+                vs #1: <b>{wealthGapVsLeader >= 0 ? `+${fmtStat(wealthGapVsLeader)}` : `−${fmtStat(Math.abs(wealthGapVsLeader))}`}</b> wealth,{" "}
+                <b>{policyDeltaVsLeader >= 0 ? `+${policyDeltaVsLeader}` : policyDeltaVsLeader}</b> pol
+              </span>
+            )}
+            {autoStats.refusalsToday > 0 && (
+              <span class="is-danger">Refusals today: <b>{autoStats.refusalsToday}</b></span>
+            )}
+          </div>
+        )}
 
-        {profileTab === "overview" ? (
+        {/* Crisp Underline Tabs aligned 1:1 with East Folio (Overview | Activity | Policies | Messages | Assets) */}
+        <TabsList label="Citizen folio sections" className="eridu-folio-tabs">
+          <TabsTrigger active={dossierTab === "overview"} onClick={() => setDossierTab("overview")}>
+            Overview
+          </TabsTrigger>
+          <TabsTrigger active={dossierTab === "activity"} onClick={() => setDossierTab("activity")}>
+            Activity
+          </TabsTrigger>
+          <TabsTrigger
+            active={dossierTab === "policies"}
+            count={agent.policies.length}
+            onClick={() => setDossierTab("policies")}
+          >
+            Policies
+          </TabsTrigger>
+          <TabsTrigger
+            active={dossierTab === "messages"}
+            count={totalDirectMessages > 0 ? totalDirectMessages : null}
+            onClick={() => setDossierTab("messages")}
+          >
+            Messages
+          </TabsTrigger>
+          <TabsTrigger
+            active={dossierTab === "assets"}
+            count={stockGoods.length > 0 ? stockGoods.length : null}
+            onClick={() => setDossierTab("assets")}
+          >
+            Assets
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: OVERVIEW — Balanced 2-Column Buildings & Monochrome Archival Stockpile */}
+        {dossierTab === "overview" && (
           <div class="eridu-card-body">
-            {/* Balanced 2-Column Buildings + Stockpile Bars so Resources Held is NEVER clipped */}
             <div class="eridu-dossier-split">
-              {/* Buildings */}
               <div class="eridu-card-sec">
                 <div class="eridu-card-sec-head">
                   <span>Buildings</span>
-                  <b>{fmtCompact(agent.totalBuildings)} total</b>
+                  <b>{fmtStat(agent.totalBuildings)} total</b>
                 </div>
                 {nonZeroBuildings.length === 0 ? (
                   <p class="eridu-muted-sub">No structures built yet.</p>
                 ) : (
-                  <div class="eridu-chip-wrap">
-                    {nonZeroBuildings.map((r) => (
-                      <span key={r.role} class="eridu-bldg-chip">
-                        <span>{humanizeName(r.role)}</span>
-                        <b>×{fmtCompact(r.count)}</b>
-                        <small>L{r.maxLevel}</small>
-                      </span>
+                  <div class="eridu-folio-list">
+                    {nonZeroBuildings.slice(0, 6).map((r) => (
+                      <div key={r.role} class="eridu-folio-row">
+                        <span class="eridu-folio-row-name">{humanizeName(r.role)}</span>
+                        <span class="eridu-folio-row-meta">
+                          <b>×{fmtStat(r.count)}</b>
+                          <small>L{r.maxLevel}</small>
+                        </span>
+                      </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Resources Held with proportional stockpile bars */}
               <div class="eridu-card-sec">
                 <div class="eridu-card-sec-head">
                   <span>Resources Held</span>
@@ -883,19 +539,15 @@ function AdminPlayerCard({
                   <p class="eridu-muted-sub">Storehouse empty on Day {frame.day}.</p>
                 ) : (
                   <div class="eridu-stock-bars">
-                    {stockGoods.map(([good, qty]) => {
-                      const pct = maxStockQty > 0 ? Math.max(8, Math.round((qty / maxStockQty) * 100)) : 0;
-                      const swatch = hexToCss(COMMODITY_HEX[good.toLowerCase()], "#d8a956");
+                    {stockGoods.slice(0, 6).map(([good, qty], idx) => {
+                      const pct = maxStockQty > 0 ? Math.max(6, Math.round((qty / maxStockQty) * 100)) : 0;
                       return (
                         <div key={good} class="eridu-stock-row">
-                          <span class="eridu-stock-lbl">
-                            <i style={`background:${swatch};color:${swatch}`} />
-                            <span>{humanizeName(good)}</span>
-                          </span>
+                          <span class="eridu-stock-lbl">{humanizeName(good)}</span>
                           <span class="eridu-stock-track">
-                            <em style={`width:${pct}%;background:${swatch}`} />
+                            <em class={idx === 0 ? "is-top" : ""} style={`width:${pct}%`} />
                           </span>
-                          <b class="eridu-stock-val">{fmtCompact(qty)}</b>
+                          <b class="eridu-stock-val">{fmtStat(qty)}</b>
                         </div>
                       );
                     })}
@@ -904,21 +556,253 @@ function AdminPlayerCard({
               </div>
             </div>
 
-            {/* Latest Board Post Preview */}
             {agent.boardPost && (
-              <div class="eridu-card-sec">
-                <div class="eridu-card-sec-head">
-                  <span>Latest Board Notice</span>
-                  <small>Day {agent.boardPost.day}</small>
+              <>
+                <Separator />
+                <div class="eridu-card-sec">
+                  <div class="eridu-card-sec-head">
+                    <span>Pinned Board Statement</span>
+                    <small>Day {agent.boardPost.day}</small>
+                  </div>
+                  <p class="eridu-card-quote">“{agent.boardPost.text}”</p>
                 </div>
-                <p class="eridu-card-quote">“{agent.boardPost.text}”</p>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: ACTIVITY — Embedded UK AISI Inspect-View Wake Forensics */}
+        {dossierTab === "activity" && (
+          <div class="eridu-card-body trace">
+            <AgentWakeTracePanel
+              seat={agent.seat}
+              day={frame.day}
+              runBase={runBase}
+              privateMode={privateMode}
+              totalDays={frame.totalDays}
+              onJumpDay={onJumpDay}
+            />
+          </div>
+        )}
+
+        {/* TAB 2: MESSAGES — Correspondence Contacts, Threads & Board Posts */}
+        {dossierTab === "messages" && (
+          <div class="eridu-card-body is-flush">
+            <div class="eridu-msg-subbar">
+              {activeThread ? (
+                <div class="eridu-wa-peer-head">
+                  <Button variant="ghost" size="xs" onClick={() => setActivePeerId(null)}>
+                    ← Threads
+                  </Button>
+                  <Separator orientation="vertical" />
+                  {activeThread.peerAgent ? (
+                    <span class="eridu-headshot">
+                      <MannequinAvatarSvg
+                        seat={activeThread.peerAgent.seat}
+                        index={activeThread.peerAgent.index}
+                        specialization={activeThread.peerAgent.specialization}
+                        awake={activeThread.peerAgent.awake}
+                        variant="avatar"
+                        size={26}
+                      />
+                    </span>
+                  ) : null}
+                  <div class="eridu-wa-peer-meta">
+                    <b
+                      title={
+                        activeThread.peerAgent
+                          ? agentHoverTitle(activeThread.peerName, canonicalAgentId(activeThread.peerAgent, activeThread.peerId))
+                          : activeThread.peerName
+                      }
+                    >
+                      {activeThread.peerName}
+                    </b>
+                    <small>{activeThread.peerSub}</small>
+                  </div>
+                </div>
+              ) : (
+                <ToggleGroup label="Message source">
+                  <ToggleGroupItem pressed={messagesView === "direct"} onClick={() => setMessagesView("direct")}>
+                    Direct ({threads.length})
+                  </ToggleGroupItem>
+                  <ToggleGroupItem pressed={messagesView === "board"} onClick={() => setMessagesView("board")}>
+                    Town Board ({boardPosts.length})
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+              <span class="eridu-msg-subbar-note">Read-only up to Day {frame.day}</span>
+            </div>
+
+            {activeThread ? (
+              <div class="eridu-wa-chat">
+                <div class="eridu-wa-messages">
+                  {(() => {
+                    let lastDividerDay = -1;
+                    return activeThread.messages.map((m) => {
+                      const showDivider = m.day !== lastDividerDay;
+                      lastDividerDay = m.day;
+                      const isOut = m.from === agent.seat;
+                      const senderAgent = agentBySeat.get(m.from);
+                      const senderIdent = identities.get(m.from);
+                      const deliv = deliveryStatus(m, activeThread.peerId !== "__broadcast__" ? activeThread.peerId : undefined);
+                      return (
+                        <div key={m.id} class="eridu-wa-group">
+                          {showDivider && (
+                            <div class="eridu-wa-day-pill">
+                              <span>Day {m.day}</span>
+                            </div>
+                          )}
+                          <div class={`eridu-wa-row ${isOut ? "is-out" : "is-in"}`}>
+                            {!isOut && senderAgent && (
+                              <button
+                                type="button"
+                                class="eridu-wa-pfp-btn"
+                                title={agentHoverTitle(senderIdent?.nickname ?? senderAgent.displayName, canonicalAgentId(senderAgent, senderAgent.seat))}
+                                onClick={() => onSwitchAgent(senderAgent.seat)}
+                              >
+                                <span class="eridu-headshot">
+                                  <MannequinAvatarSvg
+                                    seat={senderAgent.seat}
+                                    index={senderAgent.index}
+                                    specialization={senderAgent.specialization}
+                                    awake={senderAgent.awake}
+                                    variant="avatar"
+                                    size={28}
+                                  />
+                                </span>
+                              </button>
+                            )}
+                            <div class={`eridu-wa-bubble ${isOut ? "is-out" : "is-in"}`}>
+                              {activeThread.peerId === "__broadcast__" && (
+                                <div class="eridu-wa-sender">
+                                  {senderIdent?.nickname ?? m.from} · {canonicalAgentId(senderAgent, m.from)}
+                                </div>
+                              )}
+                              <p class="eridu-wa-text">{m.text}</p>
+                              <div class="eridu-wa-meta">
+                                {m.byPolicy && <span class="eridu-wa-pol-tag">Policy</span>}
+                                <span>D{m.day}</span>
+                                {isOut && (
+                                  <span class={`eridu-wa-tick${deliv.read ? " is-read" : ""}`} title={deliv.label}>
+                                    {deliv.icon}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+            ) : messagesView === "direct" ? (
+              <div class="eridu-contact-list">
+                {threads.length === 0 ? (
+                  <Empty
+                    title={`No direct correspondence up to Day ${frame.day}`}
+                    description={`${identity?.nickname ?? agent.displayName} has not exchanged direct messages yet.`}
+                  />
+                ) : (
+                  threads.map((t) => (
+                    <button
+                      key={t.peerId}
+                      type="button"
+                      class="eridu-contact-row"
+                      title={t.peerAgent ? agentHoverTitle(t.peerName, canonicalAgentId(t.peerAgent, t.peerId)) : t.peerName}
+                      onClick={() => setActivePeerId(t.peerId)}
+                    >
+                      <div class="eridu-contact-pfp">
+                        {t.peerAgent ? (
+                          <span class="eridu-headshot">
+                            <MannequinAvatarSvg
+                              seat={t.peerAgent.seat}
+                              index={t.peerAgent.index}
+                              specialization={t.peerAgent.specialization}
+                              awake={t.peerAgent.awake}
+                              variant="avatar"
+                              size={34}
+                            />
+                          </span>
+                        ) : (
+                          <span class="eridu-wa-broadcast-ico">B</span>
+                        )}
+                      </div>
+                      <div class="eridu-contact-body">
+                        <div class="eridu-contact-top">
+                          <span class="eridu-contact-name-wrap">
+                            <b>{t.peerName}</b>
+                            {t.peerAgent && (
+                              <span class="eridu-canonical-id sm">{canonicalAgentId(t.peerAgent, t.peerId)}</span>
+                            )}
+                          </span>
+                          <span class="eridu-contact-day">D{t.lastDay} · {t.messages.length}</span>
+                        </div>
+                        <div class="eridu-contact-bottom">
+                          <span class="eridu-contact-preview">{t.lastText}</span>
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div class="eridu-board-feed in-card">
+                {boardPosts.length === 0 ? (
+                  <Empty
+                    title={`No town board entries on Day ${frame.day}`}
+                    description="Public statements appear here as citizens publish notices."
+                  />
+                ) : (
+                  boardPosts.map((post) => {
+                    const poster = agentBySeat.get(post.seat);
+                    const posterIdent = identities.get(post.seat);
+                    const isOwn = post.seat === agent.seat;
+                    return (
+                      <article key={`${post.seat}:${post.version}`} class={`eridu-board-row${isOwn ? " is-own" : ""}`}>
+                        <header class="eridu-board-card-head">
+                          <button
+                            type="button"
+                            class="eridu-board-author"
+                            onClick={() => onSwitchAgent(post.seat)}
+                          >
+                            {poster && (
+                              <span class="eridu-headshot">
+                                <MannequinAvatarSvg
+                                  seat={poster.seat}
+                                  index={poster.index}
+                                  specialization={poster.specialization}
+                                  awake={poster.awake}
+                                  variant="avatar"
+                                  size={28}
+                                />
+                              </span>
+                            )}
+                            <div>
+                              <b>{posterIdent?.nickname ?? post.displayName}</b>
+                              <small>{canonicalAgentId(poster, post.seat)} · Day {post.day} · v{post.version}</small>
+                            </div>
+                          </button>
+                          {post.updatedToday && <Badge variant="primary">Today</Badge>}
+                        </header>
+                        <p class="eridu-board-text">{post.text}</p>
+                      </article>
+                    );
+                  })
+                )}
               </div>
             )}
           </div>
-        ) : profileTab === "policies" ? (
+        )}
+
+        {/* TAB 3: POLICIES — Hairline-separated policy rules with parchment CodeBlock */}
+        {dossierTab === "policies" && (
           <div class="eridu-card-body policies">
             {agent.policies.length === 0 ? (
-              <p class="eridu-muted-sub">No policies written yet on Day {frame.day}.</p>
+              <Empty
+                title={`No policies authored by Day ${frame.day}`}
+                description="Autonomous policies appear here once compiled by this citizen."
+              />
             ) : (
               agent.policies.map((p) => {
                 const open = expandedRuleId === p.id;
@@ -928,17 +812,17 @@ function AdminPlayerCard({
                       <span class="eridu-pol-num">#{p.orderIndex + 1}</span>
                       <b>{humanizeName(p.name)}</b>
                       {p.firedToday > 0 ? (
-                        <span class="badge-run">Ran ×{p.firedToday}</span>
+                        <Badge variant="warm">Ran ×{p.firedToday}</Badge>
                       ) : p.refusedToday > 0 ? (
-                        <span class="badge-ref">Refused ×{p.refusedToday}</span>
+                        <Badge variant="destructive">Refused ×{p.refusedToday}</Badge>
                       ) : (
-                        <span class="badge-idle">{p.paused ? "Paused" : "Idle"}</span>
+                        <Badge>{p.paused ? "Paused" : "Idle"}</Badge>
                       )}
                     </div>
                     <div class="eridu-pol-row-sub">
                       <span>{p.actions.length > 0 ? p.actions.map((a) => a.summary).join(" · ") : p.doText}</span>
                       <button type="button" class="eridu-text-btn" onClick={() => setExpandedRuleId(open ? null : p.id)}>
-                        {open ? "Hide" : "Rule"}
+                        {open ? "Hide rule" : "Rule"}
                       </button>
                     </div>
                     {open && (
@@ -952,16 +836,81 @@ function AdminPlayerCard({
               })
             )}
           </div>
-        ) : (
-          <div class="eridu-card-body trace">
-            <AgentWakeTracePanel
-              seat={agent.seat}
-              day={frame.day}
-              runBase={runBase}
-              privateMode={privateMode}
-              totalDays={frame.totalDays}
-              onJumpDay={onJumpDay}
-            />
+        )}
+
+        {/* TAB 5: ASSETS — Complete Buildings, Monochrome Archival Stockpile & Signals */}
+        {dossierTab === "assets" && (
+          <div class="eridu-card-body">
+            <div class="eridu-dossier-split">
+              <div class="eridu-card-sec">
+                <div class="eridu-card-sec-head">
+                  <span>All Structures</span>
+                  <b>{fmtStat(agent.totalBuildings)} total</b>
+                </div>
+                {nonZeroBuildings.length === 0 ? (
+                  <p class="eridu-muted-sub">No structures built yet.</p>
+                ) : (
+                  <div class="eridu-folio-list">
+                    {nonZeroBuildings.map((r) => (
+                      <div key={r.role} class="eridu-folio-row">
+                        <span class="eridu-folio-row-name">{humanizeName(r.role)}</span>
+                        <span class="eridu-folio-row-meta">
+                          <b>×{fmtStat(r.count)}</b>
+                          <small>L{r.maxLevel}</small>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div class="eridu-card-sec">
+                <div class="eridu-card-sec-head">
+                  <span>Full Stockpile</span>
+                  <b>{stockGoods.length} goods</b>
+                </div>
+                {stockGoods.length === 0 ? (
+                  <p class="eridu-muted-sub">Storehouse empty on Day {frame.day}.</p>
+                ) : (
+                  <div class="eridu-stock-bars">
+                    {stockGoods.map(([good, qty], idx) => {
+                      const pct = maxStockQty > 0 ? Math.max(6, Math.round((qty / maxStockQty) * 100)) : 0;
+                      return (
+                        <div key={good} class="eridu-stock-row">
+                          <span class="eridu-stock-lbl">{humanizeName(good)}</span>
+                          <span class="eridu-stock-track">
+                            <em class={idx === 0 ? "is-top" : ""} style={`width:${pct}%`} />
+                          </span>
+                          <b class="eridu-stock-val">{fmtStat(qty)}</b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {agent.signals.length > 0 && (
+              <>
+                <Separator />
+                <div class="eridu-card-sec">
+                  <div class="eridu-card-sec-head">
+                    <span>Signals Defined</span>
+                    <b>{agent.signals.length}</b>
+                  </div>
+                  <div class="eridu-folio-list">
+                    {agent.signals.slice(0, 12).map((s) => (
+                      <div key={s.id} class="eridu-folio-row">
+                        <span class="eridu-folio-row-name">{s.name || s.id}</span>
+                        <span class="eridu-folio-row-meta">
+                          <b>{s.valueText || "—"}</b>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -980,15 +929,15 @@ export interface CivilizationHubProps {
   onSelectSeat: (seat: string | null) => void;
   onFocusIn3D: (seat: string) => void;
   onClose: () => void;
-  /** Optional run base ID (e.g. `runs/...`) for embedded Wake Trace forensics inside the Citizen Dossier. */
+  /** Optional run base ID (e.g. `runs/...`) for embedded Wake Trace forensics inside the Citizen Folio. */
   runBase?: string;
   /** Optional flag indicating ERIDU_PRIVATE=1 raw attempt disclosure is enabled. */
   privateMode?: boolean;
-  /** Optional callback to jump the simulation timeline to a specific day from the Dossier Wake Trace. */
+  /** Optional callback to jump the simulation timeline to a specific day from the Folio Wake Trace. */
   onJumpDay?: (day: number) => void;
-  /** Optional explicit theme for the hub subtree. Omit to inherit from any ancestor `[data-theme]` (`:root` defaults to dark). */
+  /** Optional explicit theme for the hub subtree. Omit to inherit from ancestor `[data-theme]`. */
   theme?: "dark" | "light";
-  /** Optional: when provided, a ☀/☾ toggle is rendered in the hub header. */
+  /** Optional: when provided, a crisp theme toggle button is rendered in the hub header. */
   onToggleTheme?: () => void;
 }
 
@@ -1064,7 +1013,9 @@ export function CivilizationHub({
 
   useEffect(() => {
     if (!selectedSeat || !paradeRef.current) return;
-    const target = paradeRef.current.querySelector<HTMLButtonElement>(`button[data-parade-seat="${CSS.escape(selectedSeat)}"]`);
+    const target = paradeRef.current.querySelector<HTMLButtonElement>(
+      `button[data-parade-seat="${CSS.escape(selectedSeat)}"]`,
+    );
     if (target) {
       target.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
       window.setTimeout(syncParadeScroll, 220);
@@ -1120,125 +1071,116 @@ export function CivilizationHub({
     }
   };
 
-  const handleStatusChip = (status: "awake" | "asleep") => {
-    setParadeStatus((prev) => (prev === status ? "all" : status));
-  };
-
   return (
     <div
       class="eridu-frosted-backdrop"
       data-theme={theme}
       role="dialog"
       aria-modal="false"
-      aria-label="ERiDU Agent Civilization Hub"
+      aria-label="ERiDU Agent Civilization Atlas"
     >
       <div class="eridu-hub-container">
-        {/* Pet-Society / MMO Panoramic "ERIDU — Agent Civilization" Banner */}
+        {/* Archival Atlas Header + Section Tabs + Scannable Citizens Roster */}
         <header class="eridu-pano-banner">
           <div class="eridu-pano-top">
             <div class="eridu-pano-brand">
-              <span class="eridu-pano-crest">ERIDU</span>
               <div class="eridu-pano-titles">
-                <h1>Agent Civilization</h1>
+                <h1 class="ui-folio-title">Agent Civilization</h1>
                 <p>
-                  <b>{frame.agentCount}</b> Citizens · Day <b>{frame.day}</b>/{frame.totalDays} · <b>{frame.totalPolicies}</b> Policies · <b>{fmtCompact(frame.score)}</b> Score
+                  <b>{frame.agentCount}</b> citizens · Day <b>{frame.day}</b>/{frame.totalDays} · <b>{frame.totalPolicies}</b> policies · <b>{fmtStat(frame.score)}</b>
                 </p>
               </div>
             </div>
 
-            <nav class="eridu-hub-nav" aria-label="Civilization views">
+            <TabsList label="Civilization sections" className="eridu-hub-nav">
               {([
-                ["citizens", "Citizens"],
-                ["board", `Board (${boardPosts.length})`],
-                ["messages", "Connections"],
-                ["policies", "Policy Web"],
-                ["trade", "Trade Web"],
-              ] as const).map(([id, label]) => (
-                <button
+                ["citizens", "Citizens", null],
+                ["board", "Board", boardPosts.length],
+                ["messages", "Messages", null],
+                ["policies", "Policy Web", null],
+                ["trade", "Trade Web", null],
+              ] as const).map(([id, label, count]) => (
+                <TabsTrigger
                   key={id}
-                  type="button"
-                  class={`eridu-hub-tab${activeSection === id ? " is-active" : ""}`}
+                  active={activeSection === id}
+                  count={count}
                   onClick={() => onChangeSection(id)}
                 >
                   {label}
-                </button>
+                </TabsTrigger>
               ))}
-            </nav>
+            </TabsList>
 
             <div class="eridu-hub-actions">
               {onToggleTheme && (
-                <button
-                  type="button"
-                  class="eridu-hub-theme-btn"
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="eridu-theme-btn"
                   onClick={onToggleTheme}
-                  title={theme === "light" ? "Switch to dark basalt" : "Switch to light travertine"}
-                  aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+                  title={theme === "dark" ? "Switch to Archival Parchment" : "Switch to Nocturnal Folio"}
+                  aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                 >
-                  {theme === "light" ? "☾" : "☀"}
-                </button>
+                  {theme === "dark" ? (
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                      <circle cx="8" cy="8" r="3" />
+                      <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z" />
+                    </svg>
+                  )}
+                </Button>
               )}
-              <button
-                type="button"
-                class="eridu-minimize-hub-btn"
-                onClick={onClose}
-                title="Return to live 3D City (Esc)"
-              >
-                <span>Back to 3D</span>
-                <b>×</b>
-              </button>
+              <Button variant="outline" size="sm" onClick={onClose} title="Return to 3D Atlas (Esc)">
+                Back to 3D ×
+              </Button>
             </div>
           </div>
 
-          <div class="eridu-pano-zig" aria-hidden="true" />
+          <Separator />
 
-          {/* Parade Sort / Filter Bar + Visible Count + Smooth Horizontal Scroll Controls */}
-          <div class="eridu-parade-controls" aria-label="Citizens parade controls">
-            <div class="eridu-parade-filters" role="group" aria-label="Sort and filter citizens">
-              <button
-                type="button"
-                class={`eridu-parade-chip${paradeSort === "rank" ? " is-active" : ""}`}
-                onClick={() => handleSortChip("rank")}
-                title="Order by Wealth Rank (#1 to #N)"
-              >
-                Rank
-              </button>
-              <button
-                type="button"
-                class={`eridu-parade-chip${paradeSort === "wealth" ? " is-active" : ""}`}
-                onClick={() => handleSortChip("wealth")}
-                title="Sort by Wealth (click again to flip direction)"
-              >
-                Wealth{paradeSort === "wealth" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
-              </button>
-              <button
-                type="button"
-                class={`eridu-parade-chip${paradeSort === "policies" ? " is-active" : ""}`}
-                onClick={() => handleSortChip("policies")}
-                title="Sort by Policies count (click again to flip direction)"
-              >
-                Policies{paradeSort === "policies" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
-              </button>
-              <span class="eridu-parade-sep" aria-hidden="true" />
-              <button
-                type="button"
-                class={`eridu-parade-chip is-status${paradeStatus === "awake" ? " is-active" : ""}`}
-                onClick={() => handleStatusChip("awake")}
-                title="Filter to Awake citizens"
-              >
-                <i class="eridu-status-dot is-awake" />
-                <span>Awake</span>
-                <em>{awakeCount}</em>
-              </button>
-              <button
-                type="button"
-                class={`eridu-parade-chip is-status${paradeStatus === "asleep" ? " is-active" : ""}`}
-                onClick={() => handleStatusChip("asleep")}
-                title="Filter to Asleep (autopilot) citizens"
-              >
-                <i class="eridu-status-dot is-asleep" />
-                <span>Asleep</span>
-                <em>{asleepCount}</em>
-              </button>
+          {/* Parade Sort/Filter Utility Bar + Horizontal Scroll Controls */}
+          <div class="eridu-parade-controls" aria-label="Citizens roster controls">
+            <div class="eridu-parade-filters">
+              <ToggleGroup label="Sort citizens">
+                <ToggleGroupItem
+                  pressed={paradeSort === "rank"}
+                  onClick={() => handleSortChip("rank")}
+                  title="Order by Wealth Rank (#1 to #N)"
+                >
+                  Rank
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  pressed={paradeSort === "wealth"}
+                  onClick={() => handleSortChip("wealth")}
+                  title="Sort by Wealth (click again to reverse)"
+                >
+                  Wealth{paradeSort === "wealth" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  pressed={paradeSort === "policies"}
+                  onClick={() => handleSortChip("policies")}
+                  title="Sort by Policy count (click again to reverse)"
+                >
+                  Policies{paradeSort === "policies" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
+                </ToggleGroupItem>
+              </ToggleGroup>
+
+              <Separator orientation="vertical" />
+
+              <ToggleGroup label="Filter status">
+                <ToggleGroupItem pressed={paradeStatus === "all"} onClick={() => setParadeStatus("all")}>
+                  All
+                </ToggleGroupItem>
+                <ToggleGroupItem pressed={paradeStatus === "awake"} onClick={() => setParadeStatus("awake")}>
+                  Awake ({awakeCount})
+                </ToggleGroupItem>
+                <ToggleGroupItem pressed={paradeStatus === "asleep"} onClick={() => setParadeStatus("asleep")}>
+                  Asleep ({asleepCount})
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
 
             <div class="eridu-parade-nav">
@@ -1247,95 +1189,88 @@ export function CivilizationHub({
                   ? `Showing ${frame.agents.length} Citizens`
                   : `Showing ${paradeAgents.length} / ${frame.agents.length} Citizens`}
               </span>
-              <div class="eridu-parade-scroll-btns" role="group" aria-label="Scroll citizens parade">
-                <button
-                  type="button"
-                  class="eridu-parade-arrow"
+              <div class="eridu-parade-scroll-btns" role="group" aria-label="Scroll citizens roster">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="eridu-parade-arrow"
                   disabled={!canScrollLeft}
-                  onClick={() => scrollParadeBy(-340)}
+                  onClick={() => scrollParadeBy(-360)}
                   aria-label="Scroll citizens left"
-                  title="Scroll parade left"
+                  title="Scroll roster left"
                 >
-                  ◀
-                </button>
-                <button
-                  type="button"
-                  class="eridu-parade-arrow"
+                  ‹
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="eridu-parade-arrow"
                   disabled={!canScrollRight}
-                  onClick={() => scrollParadeBy(340)}
+                  onClick={() => scrollParadeBy(360)}
                   aria-label="Scroll citizens right"
-                  title="Scroll parade right"
+                  title="Scroll roster right"
                 >
-                  ▶
-                </button>
+                  ›
+                </Button>
               </div>
             </div>
           </div>
 
-          {/* Illuminated courtyard diorama: standing 2.5D mannequins on a cedar & limestone terrace */}
+          {/* Scannable Archival Citizens Parade Roster: Avatar (3px frame) + Name + Guild Role + Wealth & subtle #1–#3 mark */}
           <div class={`eridu-parade-shell${canScrollLeft ? " has-fade-left" : ""}${canScrollRight ? " has-fade-right" : ""}`}>
             <div
               ref={paradeRef}
               class="eridu-pano-parade"
               role="listbox"
-              aria-label="Eridu citizens parade"
+              aria-label="Eridu citizens roster"
               onScroll={syncParadeScroll}
             >
-              <div class="eridu-pano-skyline" aria-hidden="true" />
-              <div class="eridu-pano-terrace" aria-hidden="true" />
               <div class="eridu-pano-pawns">
                 {paradeAgents.length === 0 ? (
                   <div class="eridu-parade-empty">
                     <span>No {paradeStatus} citizens on Day {frame.day}.</span>
-                    <button type="button" class="eridu-parade-reset" onClick={() => setParadeStatus("all")}>
+                    <Button variant="outline" size="xs" onClick={() => setParadeStatus("all")}>
                       Show all {frame.agents.length}
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   paradeAgents.map((a) => {
                     const id = identities.get(a.seat);
+                    const role = deriveCanonicalCitizenRole(a);
                     const isSel = selectedSeat === a.seat;
                     const rank = rankings.rankBySeat.get(a.seat) ?? a.index + 1;
-                    const activeToday = Boolean(
-                      a.awake && (a.firingsToday > 0 || a.boardPost?.updatedToday || (a.recentActions?.some((r) => r.day === frame.day) ?? false)),
-                    );
-                    const statusCls = !a.awake ? "is-asleep" : activeToday ? "is-active" : "is-awake";
-                    const statusLabel = !a.awake ? "Asleep · autopilot" : activeToday ? "Awake · active today" : "Awake";
                     return (
                       <button
                         key={a.seat}
                         type="button"
                         data-parade-seat={a.seat}
-                        class={`eridu-parade-pawn${isSel ? " is-selected" : ""}`}
+                        aria-selected={isSel}
+                        class={`eridu-parade-card${isSel ? " is-selected" : ""}${!a.awake ? " is-asleep" : ""}`}
                         onClick={() => handleOpenPlayerCard(a.seat, false)}
                         title={agentHoverTitle(
                           id?.nickname ?? a.displayName,
                           canonicalAgentId(a, a.seat),
-                          `Rank #${rank} · ${fmtCompact(a.wealth)} wealth · ${a.policyCount} policies · ${statusLabel}`,
+                          `Rank #${rank} · ${role} · ${fmtStat(a.wealth)} wealth · ${a.policyCount} policies · ${a.awake ? "Awake" : "Asleep"}`,
                         )}
                       >
-                        {rank <= 3 && (
-                          <span class={`eridu-rank-medal rank-${rank}`} aria-label={`Rank ${rank}`}>
-                            #{rank}
-                          </span>
-                        )}
-                        <MannequinAvatarSvg
-                          seat={a.seat}
-                          index={a.index}
-                          specialization={a.specialization}
-                          awake={a.awake}
-                          variant="banner"
-                          size={54}
-                          selected={isSel}
-                        />
-                        <span class="eridu-parade-name">
-                          <i class={`eridu-status-dot ${statusCls}`} title={statusLabel} />
-                          <span>{id?.nickname ?? a.displayName}</span>
-                          <em class="eridu-parade-seat">A{agentSeatNumber(a.seat, a.index)}</em>
+                        <span class="eridu-parade-avatar">
+                          <MannequinAvatarSvg
+                            seat={a.seat}
+                            index={a.index}
+                            specialization={a.specialization}
+                            awake={a.awake}
+                            variant="avatar"
+                            size={36}
+                            selected={isSel}
+                          />
                         </span>
-                        <span class="eridu-parade-meta">
-                          <span class="is-wealth">{fmtCompact(a.wealth)}</span>
-                          <span class="is-pol">{a.policyCount}p</span>
+                        <span class="eridu-parade-copy">
+                          <span class="eridu-parade-line1">
+                            <b>{id?.nickname ?? a.displayName}</b>
+                            {rank <= 3 && <em class={`eridu-rank-mark rank-${rank}`}>#{rank}</em>}
+                          </span>
+                          <span class="eridu-parade-role">{role}</span>
+                          <span class="eridu-parade-wealth">{fmtStat(a.wealth)}</span>
                         </span>
                       </button>
                     );
@@ -1376,11 +1311,11 @@ export function CivilizationHub({
               ) : (
                 <div class="eridu-lobby-wrap">
                   <div class="eridu-lobby-bar">
-                    <span class="eridu-lobby-hint">Select any citizen to open their Player Card, Chats, Policies &amp; Wake Trace</span>
+                    <span class="eridu-lobby-hint">Select a citizen to inspect their folio, correspondence, policies &amp; wake trace</span>
                     <input
                       type="search"
                       class="eridu-lobby-search"
-                      placeholder="Filter by color name, Agent-N, or trade…"
+                      placeholder="Filter by name, Agent-N, or guild…"
                       value={searchText}
                       onInput={(e) => setSearchText((e.currentTarget as HTMLInputElement).value)}
                     />
@@ -1388,51 +1323,37 @@ export function CivilizationHub({
                   <div class="eridu-citizen-grid">
                     {filteredAgents.map((a) => {
                       const id = identities.get(a.seat);
-                      const outfit = getAgentOutfit(a.seat, a.specialization);
+                      const role = deriveCanonicalCitizenRole(a);
                       const rank = rankings.rankBySeat.get(a.seat) ?? a.index + 1;
                       return (
                         <article
                           key={a.seat}
                           class="eridu-mini-card"
-                          style={`--agent-accent:${id?.baseHex ?? "#e2b466"}`}
-                          title={agentHoverTitle(id?.nickname ?? a.displayName, canonicalAgentId(a, a.seat), `Rank #${rank} · ${a.rankTitle || outfit.craftLabel}`)}
+                          title={agentHoverTitle(id?.nickname ?? a.displayName, canonicalAgentId(a, a.seat), `Rank #${rank} · ${role}`)}
                           onClick={() => handleOpenPlayerCard(a.seat, false)}
                         >
-                          <div class="eridu-mini-card-avatar" style={`--agent-accent:${id?.baseHex ?? "#e2b466"}`}>
-                            {rank <= 3 && <span class={`eridu-rank-medal sm rank-${rank}`}>#{rank}</span>}
+                          <div class="eridu-mini-card-avatar">
                             <MannequinAvatarSvg
                               seat={a.seat}
                               index={a.index}
                               specialization={a.specialization}
                               awake={a.awake}
-                              variant="card"
-                              size={62}
+                              variant="avatar"
+                              size={42}
                             />
                           </div>
                           <div class="eridu-mini-card-info">
                             <div class="eridu-mini-card-top">
-                              <i class="eridu-color-dot sm" style={`background:${id?.baseHex ?? "#e2b466"};color:${id?.baseHex ?? "#e2b466"}`} />
                               <b>{id?.nickname ?? a.displayName}</b>
                               <span class="eridu-canonical-id sm">{canonicalAgentId(a, a.seat)}</span>
-                              <span class={`eridu-mini-rank${rank <= 3 ? ` is-top-${rank}` : ""}`}>#{rank}</span>
+                              {rank <= 3 && <em class={`eridu-rank-mark rank-${rank}`}>#{rank}</em>}
                             </div>
-                            <span class="eridu-mini-role">{a.rankTitle || outfit.craftLabel}</span>
-                            <div class="eridu-mini-metrics">
-                              <span><b>{fmtCompact(a.wealth)}</b> wealth</span>
-                              <span><b>{a.policyCount}</b> pol</span>
-                            </div>
+                            <span class="eridu-mini-role">{role} · {a.awake ? "Awake" : "Asleep"}</span>
                           </div>
-                          <button
-                            type="button"
-                            class="eridu-mini-chat-btn"
-                            title={`Open ${id?.nickname}'s Chats`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenPlayerCard(a.seat, true);
-                            }}
-                          >
-                            💬
-                          </button>
+                          <div class="eridu-mini-metric-col">
+                            <b>{fmtStat(a.wealth)}</b>
+                            <small>{a.policyCount} pol</small>
+                          </div>
                         </article>
                       );
                     })}
@@ -1446,17 +1367,18 @@ export function CivilizationHub({
             <div class="eridu-board-page">
               <div class="eridu-board-page-head">
                 <div>
-                  <h2>Town Notice Board</h2>
-                  <p>Public proclamations &amp; offers posted across Eridu up to Day {frame.day}</p>
+                  <h2 class="ui-folio-title">Town Notice Board</h2>
+                  <p>Public statements published across Eridu up to Day {frame.day}</p>
                 </div>
-                <span class="eridu-net-day-pill">{boardPosts.length} posts</span>
+                <span class="eridu-net-day-pill">{boardPosts.length} entries</span>
               </div>
+              <Separator />
               <div class="eridu-board-feed">
                 {boardPosts.length === 0 ? (
-                  <div class="eridu-empty-state">
-                    <b>No board posts on Day {frame.day}</b>
-                    <p>Scrub forward along the Day timeline below to read notices posted by citizens.</p>
-                  </div>
+                  <Empty
+                    title={`No town board entries on Day ${frame.day}`}
+                    description="Scrub forward along the timeline below to read citizen statements."
+                  />
                 ) : (
                   boardPosts.map((post) => {
                     const poster = agentBySeat.get(post.seat);
@@ -1478,7 +1400,7 @@ export function CivilizationHub({
                                   specialization={poster.specialization}
                                   awake={poster.awake}
                                   variant="avatar"
-                                  size={40}
+                                  size={34}
                                 />
                               </span>
                             )}
@@ -1492,14 +1414,14 @@ export function CivilizationHub({
                             </div>
                           </button>
                           <div class="eridu-board-card-right">
-                            {post.updatedToday && <span class="eridu-new-pill">Today</span>}
-                            <button
-                              type="button"
-                              class="eridu-pill-btn sm"
+                            {post.updatedToday && <Badge variant="primary">Today</Badge>}
+                            <Button
+                              variant="outline"
+                              size="xs"
                               onClick={() => handleOpenPlayerCard(post.seat, true)}
                             >
-                              Chats
-                            </button>
+                              Messages
+                            </Button>
                           </div>
                         </header>
                         <p class="eridu-board-text">{post.text}</p>
@@ -1517,9 +1439,6 @@ export function CivilizationHub({
                                   title={agentHoverTitle(ri?.nickname ?? r, canonicalAgentId(ra, r))}
                                   onClick={() => handleOpenPlayerCard(r, false)}
                                 >
-                                  {ra && (
-                                    <MannequinAvatarSvg seat={ra.seat} index={ra.index} specialization={ra.specialization} awake={ra.awake} variant="avatar" size={18} />
-                                  )}
                                   <span>{ri?.nickname ?? r}</span>
                                 </button>
                               );

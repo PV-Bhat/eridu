@@ -98,6 +98,25 @@ const CivilizationHubWithWake = CivilizationHub as (
 ) => ReturnType<typeof CivilizationHub>;
 import { BlueprintStudioModal } from "./blueprint-studio";
 import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, getLiveRunMeta, type StrategicGapStory } from "./run-funnel";
+import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
+import { computeCanonicalAutomation, deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
+
+const TopNavigationBarAtlas = TopNavigationBar as (
+  props: Parameters<typeof TopNavigationBar>[0] & {
+    onOpenCityCraft?: () => void;
+    cityCraftLevel?: number;
+    onOpenStudio?: () => void;
+    studioCount?: number;
+    onOpenShare?: () => void;
+    onEnterPhotoMode?: () => void;
+    onToggleSplitCompare?: () => void;
+    splitCompareActive?: boolean;
+    onTriggerSkyline?: () => void;
+    hasSkyscrapers?: boolean;
+    onToggleLiveDock?: () => void;
+    liveDockOpen?: boolean;
+  },
+) => ReturnType<typeof TopNavigationBar>;
 import {
   LiveActivityDock,
   NewRunStudio,
@@ -7404,12 +7423,10 @@ function SpeechBubblesLayer({
   return (
     <div class="obs-bubbles-layer" aria-label="Agent Speech Bubbles">
       {visibleBubbles.map((b) => {
-        const polCount = policyCountBySeat.get(b.seat) ?? 0;
         const ag = agentBySeat.get(b.seat);
         const ident = identityMap.get(b.seat);
         const speakerName = ident?.nickname ?? b.displayName;
         const dotColor = ident?.baseHex ?? b.colorCss;
-        const glyph = ag ? guildRoleGlyph(ag.specialization) : null;
         const isAwake = ag ? ag.awake : true;
         return (
           <button
@@ -7418,14 +7435,12 @@ function SpeechBubblesLayer({
             class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}${isAwake ? " is-awake" : " is-asleep"}`}
             style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%);--sb-accent:${dotColor}`}
             onClick={() => onClickBubble(b)}
-            title={`${b.displayName} (${speakerName})${ag ? ` · ${ag.specialization} · ${isAwake ? "Awake" : "Asleep"}` : ""} — Open Character Card`}
+            title={`${b.displayName} (${speakerName})${ag ? ` · ${deriveCanonicalCitizenRole(ag)} · ${isAwake ? "Awake" : "Asleep"}` : ""} — Open Citizen Folio`}
           >
             <div class="sb-head">
               <i class={`sb-dot${isAwake ? " awake" : " asleep"}`} style={`background:${dotColor}`} />
-              {glyph && <span class="sb-guild" aria-hidden="true">{glyph}</span>}
               <b>{speakerName}</b>
-              <span class="sb-seat" style="font-size:10px;opacity:0.78;font-family:var(--cs-font-mono,monospace);">{b.displayName}</span>
-              {polCount > 0 && <span class="sb-pol" title={`${polCount} compiled policies`}>{polCount} pol</span>}
+              <span class="sb-seat">{b.displayName}</span>
               <span class={`sb-to kind-${b.kind}`}>{formatToLabel(b.toLabel)}</span>
               {!b.isToday && <em class="sb-day">Day {b.day}</em>}
             </div>
@@ -8526,7 +8541,7 @@ function groupMonumentNames(names: readonly string[]): Array<{ name: string; cou
   return [...counts.entries()].map(([name, count]) => ({ name, count }));
 }
 
-/** Cities: Skylines-Style Floating 3D Building Inspector Card (Role Buildings, Skyscrapers, Megacomplexes, Castle, Harbor, Monuments). */
+/** Archival Atlas Single-Plane Building Inspector Sheet (shares .ef-folio 368px hairline grammar). */
 function BuildingInspectorCard({
   building,
   frame,
@@ -8575,12 +8590,10 @@ function BuildingInspectorCard({
   const idle = liveRoleAgg?.idle ?? building.idle;
   const statusTotal = Math.max(1, working + starved + idle);
   const totalRoleCount = liveRoleAgg?.count ?? building.totalRoleCount;
-  const lotLevel = building.level > 0 ? building.level : (liveRoleAgg?.maxLevel ?? 1);
 
   const relatedPolicies = useMemo(() => {
     if (building.kind !== "role" || !building.role || !ownerAgent) return [];
     const matched = policiesRelatedToRole(ownerAgent, building.role);
-    // Prioritize active/firing policies at the top while keeping deterministic orderIndex within each group
     return [...matched].sort((a, b) => {
       const aAct = a.firedToday > 0 && !a.paused ? 1 : 0;
       const bAct = b.firedToday > 0 && !b.paused ? 1 : 0;
@@ -8595,25 +8608,27 @@ function BuildingInspectorCard({
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
   const liveDistrictRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(liveRoleAgg?.maxLevel ?? building.level ?? 1)));
-  const renderedLotLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
-  // `building.level` is already kept in sync with the visible tapered 3D lot via `reResolveSelectedBuilding()`,
-  // so keep badge, progression bar, and floor count truthful to the actual visible building even on outer tapered lots!
-  const effectiveRoleLevel = renderedLotLevel;
+  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
   const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
+  const activeLevel = building.kind === "castle" ? effectiveCastleLevel : effectiveRoleLevel;
+  const activeMilestone = BUILDING_LEVEL_MILESTONES[activeLevel - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+  const nextMilestoneObj = activeLevel < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[activeLevel] ?? null : null;
+
   const headerDisplayName =
-    building.kind === "castle" && levelPreviewOverride != null
-      ? "Eridu Sovereign Citadel"
+    building.kind === "castle"
+      ? "Eridu Citadel"
       : building.displayName;
 
-  const tierBadge = building.kind === "skyscraper"
-    ? `Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
-    : building.kind === "role"
-      ? (building.countRepresented > 1 ? building.tierLabel : `L${effectiveRoleLevel}`)
-      : building.kind === "castle"
-        ? `L${effectiveCastleLevel}`
-        : building.kind === "harbor"
-          ? "Port"
-          : "Monument";
+  const categoryLabel =
+    building.kind === "castle"
+      ? "Civic Landmark · Classic Eridu"
+      : building.kind === "harbor"
+        ? "Trade Port · Classic Eridu"
+        : building.kind === "monument"
+          ? "Civic Monument · Classic Eridu"
+          : building.kind === "skyscraper"
+            ? `Architectural Tower · Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
+            : `${formatArchivalTitle(building.role ?? "Building")} · Classic Eridu`;
 
   const monumentBuilt = building.kind === "monument" && !!building.monumentName
     ? frame.castle.monumentsBuilt.includes(building.monumentName)
@@ -8622,268 +8637,295 @@ function BuildingInspectorCard({
     ? frame.castle.monumentsInProgress.includes(building.monumentName)
     : false;
 
-  const swatch = buildingSwatchColor(building);
+  const subtitleText =
+    building.kind === "castle"
+      ? `Level ${effectiveCastleLevel} of 10 · ${activeMilestone.visualUnlock}`
+      : building.kind === "role"
+        ? `Level ${effectiveRoleLevel} of 10 · ${building.roleTierTitle || activeMilestone.visualUnlock}`
+        : building.kind === "harbor"
+          ? `Settlement Trade Port · Day ${frame.day}`
+          : building.kind === "monument"
+            ? `${monumentInProg && !monumentBuilt ? "Under construction" : "Completed"} · Castle L${frame.castle.level}`
+            : `Designed Day ${tw?.builtDay ?? bp?.designedDay ?? frame.day} · Craft ${bp ? Math.round(bp.craftScore) : tw ? Math.round(tw.craftScore) : "—"}/100`;
+
+  const keylineMetrics: Array<{ val: string; lbl: string; title?: string }> =
+    building.kind === "castle"
+      ? [
+          { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
+          { val: String(frame.castle.openOrders), lbl: "Open Orders" },
+          { val: String(frame.castle.openTraders), lbl: "Open Traders" },
+        ]
+      : building.kind === "role"
+        ? [
+            { val: `×${formatCompact(Math.max(1, building.countRepresented))}`, lbl: "Lot" },
+            { val: formatCompact(totalRoleCount), lbl: "District Total" },
+            {
+              val: working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—",
+              lbl: "Utilization",
+              title: `${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`,
+            },
+          ]
+        : building.kind === "harbor"
+          ? [
+              { val: String(frame.castle.openTraders), lbl: "Open Traders" },
+              { val: String(frame.carts.length), lbl: "Active Carts" },
+              { val: formatCompact(totalGoodsMoved), lbl: "Goods Moved" },
+            ]
+          : building.kind === "monument"
+            ? [
+                { val: `L${frame.castle.level}`, lbl: "Castle Level" },
+                { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
+                { val: String(frame.castle.openOrders), lbl: "Open Orders" },
+              ]
+            : [
+                { val: bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—", lbl: "Height" },
+                { val: `×${(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}`, lbl: "Multiplier" },
+                { val: bp ? `${Math.round(bp.craftScore)}/100` : tw ? `${Math.round(tw.craftScore)}/100` : "—", lbl: "Craft Score" },
+              ];
 
   return (
     <aside
-      class="obs-inspector building-only"
-      style="bottom:auto;height:auto;max-height:calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 26px);overflow-y:auto;"
-      aria-label={`${building.displayName} Building Inspector`}
+      class="obs-inspector building-only ef-folio"
+      aria-label={`${headerDisplayName} Building Inspector`}
     >
-      <header class="obs-card-head">
-        <div class="obs-head-title" style="align-items:flex-start;">
-          <i class="obs-swatch" style={`background:${swatch};margin-top:4px;`} />
-          <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
-            <h3 title={headerDisplayName} style="white-space:normal;line-height:1.2;">{headerDisplayName}</h3>
-            <span class={`obs-bldg-tier${building.countRepresented >= 100 ? " mega" : ""}`} style="align-self:flex-start;">{tierBadge}</span>
-          </div>
+      {/* 1. Top Utility Bar (36px) */}
+      <div class="ef-util-bar">
+        <div class="ef-util-left">
+          <span class="ef-rank">{categoryLabel}</span>
         </div>
-        <div class="obs-head-actions">
+        <div class="ef-util-right">
           {onFocusBuilding && (
-            <button
-              type="button"
-              class="obs-focus-btn"
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ef-icon-btn"
               onClick={() => onFocusBuilding(building)}
-              title="Smoothly glide camera onto this building"
-              aria-label={`Focus camera on ${building.displayName}`}
+              title="Locate building in 3D"
+              aria-label={`Locate ${headerDisplayName} in 3D`}
             >
-              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                <circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.45" />
-                <circle cx="8" cy="8" r="1.4" fill="currentColor" />
-                <path d="M8 1.4v2M8 12.6v2M1.4 8h2M12.6 8h2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
+                <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
               </svg>
-              <span>Focus</span>
-            </button>
+            </Button>
           )}
-          <button type="button" class="obs-x" onClick={onClose} aria-label="Close building inspector">×</button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onClose}
+            title="Close (Esc)"
+            aria-label="Close building inspector"
+          >
+            ×
+          </Button>
         </div>
+      </div>
+
+      <Separator />
+
+      {/* 2. Editorial Serif Header (Single level mention, zero redundant pills) */}
+      <header class="ef-bldg-head">
+        <h3 class="ui-folio-title" title={headerDisplayName}>{headerDisplayName}</h3>
+        <p class="ef-bldg-sub">{subtitleText}</p>
       </header>
 
-      <div class="obs-bldg-body">
-        {/* Owner District Row (Agent Buildings) */}
+      <Separator />
+
+      {/* 3. Single 3-Column 1px Hairline Keyline Strip */}
+      <section class="ef-keyline-strip" aria-label="Primary building metrics">
+        <div class="ef-keyline-grid">
+          {keylineMetrics.map((m) => (
+            <div key={m.lbl} class="ef-kv" title={m.title}>
+              <b class="ef-kv-val">{m.val}</b>
+              <span class="ef-kv-lbl">{m.lbl}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. Scrollable Single-Plane Hairline Body */}
+      <div class="ef-bldg-body">
+        {/* Owner Row (Agent Buildings) */}
         {ownerAgent && (() => {
           const ownerIdent = getAgentColorIdentity(ownerAgent.seat, ownerAgent.index);
-          const ownerLabel =
-            ownerIdent.nickname && ownerIdent.nickname !== ownerAgent.displayName
-              ? `${ownerIdent.nickname} (${ownerAgent.displayName})`
-              : ownerAgent.displayName;
+          const ownerRole = deriveCanonicalCitizenRole(ownerAgent);
           return (
-            <div class="obs-bldg-owner">
-              <div class="obs-bldg-owner-left">
+            <div class="ef-bldg-sec ef-bldg-owner-row">
+              <div class="ef-bldg-owner-copy">
                 <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
                   <i class="obs-swatch sm" style={`background:${ownerIdent.baseHex}`} />
-                  {ownerLabel}
+                  <span>{ownerIdent.nickname}</span>
+                  <small class="ef-seat-id">{ownerAgent.displayName}</small>
                 </button>
-                <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
-              </div>
-              <div class="obs-bldg-owner-right">
-                <button
-                  type="button"
-                  class="obs-bldg-trace-btn"
-                  onClick={() => onJumpSeat(ownerAgent.seat, "trace")}
-                  title={`Open ${ownerAgent.displayName} UK AISI Wake Forensics & Policy Trace`}
-                >
-                  Wake Trace →
-                </button>
-                <span
-                  class={`obs-awake-pill${ownerAgent.awake ? " awake" : working > 0 ? " auto-policy" : " asleep"}`}
-                  title={
-                    ownerAgent.awake
-                      ? "Agent is awake and actively reasoning"
-                      : working > 0
-                        ? "Agent is asleep while compiled automated policies keep this building operating"
-                        : "Agent is asleep between deliberation turns"
-                  }
-                >
-                  {ownerAgent.awake ? "Awake" : working > 0 ? "Automated Policy" : "Asleep"}
+                <span class="ef-bldg-owner-meta">
+                  {ownerRole} · {ownerAgent.awake ? "Awake" : working > 0 ? "Automated" : "Asleep"}
                 </span>
               </div>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onJumpSeat(ownerAgent.seat, "trace")}
+                title={`Open ${ownerAgent.displayName} Wake Trace`}
+              >
+                Wake Trace
+              </Button>
             </div>
           );
         })()}
 
-        {/* Real Eridu Telemetry by Building Kind */}
+        {/* Flat Hairline Level Progression (Castle & Role) */}
+        {(building.kind === "castle" || building.kind === "role") && (
+          <section class="ef-bldg-sec ef-prog-sec" aria-label="Level progression">
+            <div class="ef-prog-head">
+              <span class="ef-sec-kicker">
+                Progression{levelPreviewOverride != null ? " · Preview" : ""}
+              </span>
+              {onPreviewLevel ? (
+                <select
+                  class="ef-level-select"
+                  aria-label="Preview building level"
+                  value={String(activeLevel)}
+                  onChange={(ev) => onPreviewLevel(Number((ev.currentTarget as HTMLSelectElement).value))}
+                >
+                  {BUILDING_LEVEL_MILESTONES.map((m) => (
+                    <option key={m.level} value={String(m.level)}>
+                      Level {m.level}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span class="ef-rank">L{activeLevel} / 10</span>
+              )}
+            </div>
+            <p class="ef-bldg-note">{activeMilestone.title}</p>
+
+            {nextMilestoneObj ? (
+              <div class="ef-next-row">
+                <div class="ef-next-copy">
+                  <span class="ef-next-lbl">Next Unlock · L{nextMilestoneObj.level}</span>
+                  <span class="ef-next-desc">
+                    {building.nextMilestone && levelPreviewOverride == null
+                      ? building.nextMilestone
+                      : `${nextMilestoneObj.title} — ${nextMilestoneObj.visualUnlock}`}
+                  </span>
+                </div>
+                {onPreviewLevel && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onPreviewLevel(nextMilestoneObj.level)}
+                    title={`Preview city at Level ${nextMilestoneObj.level}`}
+                  >
+                    Preview L{nextMilestoneObj.level}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p class="ef-bldg-note">Apex Level 10 achieved · {activeMilestone.throughputNote}</p>
+            )}
+          </section>
+        )}
+
+        {/* Castle Civic Monuments (Clean Single-Line Title-Cased Archival Text — ZERO boxed chips) */}
+        {building.kind === "castle" && (castleBuiltGrouped.length > 0 || castleInProgGrouped.length > 0) && (
+          <div class="ef-bldg-sec ef-monuments-sec" aria-label="Civic monuments">
+            <div class="ef-sec-head">
+              <span class="ef-sec-kicker">Civic Monuments</span>
+            </div>
+            <p class="ef-mon-prose">
+              {[
+                ...castleBuiltGrouped.map((m) =>
+                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""}`,
+                ),
+                ...castleInProgGrouped.map((m) =>
+                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""} (building)`,
+                ),
+              ].join(" · ")}
+            </p>
+          </div>
+        )}
+
+        {/* Role Status Bar & Related Policies */}
         {building.kind === "role" && (
           <>
-            <LevelProgressionTrack
-              level={effectiveRoleLevel}
-              role={building.role}
-              stories={building.stories}
-              maxStories={building.maxStories}
-              roleTierTitle={building.roleTierTitle}
-              levelReason={
-                levelPreviewOverride != null
-                  ? effectiveRoleLevel < levelPreviewOverride
-                    ? `Outer lot tapered to L${effectiveRoleLevel} under L${levelPreviewOverride} city preview (live district ${building.role ?? "role"} is L${liveDistrictRoleLevel})`
-                    : `Visual preview pinned to Level ${levelPreviewOverride} (live district ${building.role ?? "role"} is L${liveDistrictRoleLevel})`
-                  : (building.levelReason ??
-                    (frame.sourceId === CLASSIC_MAXED_CITY_ID || frame.sourceId.startsWith("synthetic:max-")
-                      ? `Classic ERiDU handcrafted L1–L10 showcase (Day ${frame.day})`
-                      : `Derived from district ${building.role ?? "building"} upgrades on Day ${frame.day}`))
-              }
-              nextMilestone={building.nextMilestone}
-              isPreview={levelPreviewOverride != null}
-              heading={`${headerDisplayName} Level`}
-              onPreviewLevel={onPreviewLevel}
-            />
-
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Lot</small><b>×{formatCompact(Math.max(1, building.countRepresented))}</b></div>
-              <div><small>District Total</small><b>{formatCompact(totalRoleCount)}</b></div>
-              <div title={`${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`}>
-                <small>Utilization</small>
-                <b>{working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—"}</b>
-              </div>
-            </div>
-
-            <div class="obs-bldg-status">
-              <div class="obs-bldg-status-head">
-                <span>Role Status</span>
-                <span class="obs-bldg-role-tag">{building.role}</span>
+            <section class="ef-bldg-sec" aria-label="Role utilization">
+              <div class="ef-sec-head">
+                <span class="ef-sec-kicker">Operational Status</span>
+                <span class="ef-rank">{formatArchivalTitle(building.role ?? "Role")}</span>
               </div>
               <div class="obs-bldg-bar" aria-hidden="true">
                 {working > 0 && <i class="st-work" style={`width:${(working / statusTotal) * 100}%`} />}
                 {starved > 0 && <i class="st-starve" style={`width:${(starved / statusTotal) * 100}%`} />}
                 {idle > 0 && <i class="st-idle" style={`width:${(idle / statusTotal) * 100}%`} />}
               </div>
-              <div class="obs-bldg-legend">
-                <span><i class="dot work" />Working <b>{formatCompact(working)}</b></span>
-                <span class={starved > 0 ? "bad" : ""}><i class="dot starve" />Starved <b>{formatCompact(starved)}</b></span>
-                <span><i class="dot idle" />Idle <b>{formatCompact(idle)}</b></span>
+              <div class="ef-status-legend">
+                <span>Working <b>{formatCompact(working)}</b></span>
+                <span class={starved > 0 ? "is-bad" : ""}>Starved <b>{formatCompact(starved)}</b></span>
+                <span>Idle <b>{formatCompact(idle)}</b></span>
               </div>
-            </div>
+            </section>
 
-            {/* Related Policies for this Role */}
             {ownerAgent && building.role && (
-              <div class="obs-bldg-pols">
-                <div class="obs-sec-head">
-                  <h4>Related Policies ({relatedPolicies.length})</h4>
+              <section class="ef-bldg-sec" aria-label="Related policies">
+                <div class="ef-sec-head">
+                  <span class="ef-sec-kicker">Related Policies ({relatedPolicies.length})</span>
                   {relatedPolicies.length > 4 && (
-                    <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ownerAgent.seat)}>
+                    <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ownerAgent.seat, "policies")}>
                       All {ownerAgent.policyCount}
                     </button>
                   )}
                 </div>
                 {relatedPolicies.length === 0 ? (
-                  <p class="obs-muted">No district policies explicitly reference {building.role}.</p>
+                  <p class="ef-bldg-note">No district policies explicitly reference {formatArchivalTitle(building.role)}.</p>
                 ) : (
-                  <div class="obs-bldg-pol-list">
-                    {relatedPolicies.slice(0, 4).map((p) => {
-                      const cb = policyCircuitBadges(p);
-                      const isActiveGreen = p.firedToday > 0 && p.refusedToday === 0 && !p.paused;
-                      return (
-                        <button
-                          type="button"
-                          class={`obs-pol-row compact st-${p.outcomeToday}${isActiveGreen ? " cs-active" : ""}${p.paused ? " paused" : ""}`}
-                          onClick={() => onInspectPolicy(ownerAgent.seat, p.id)}
-                          title={`Inspect ${p.name} 3D policy circuit`}
-                        >
-                          <span class="p-idx">#{p.orderIndex + 1}</span>
-                          <div class="p-main">
-                            <div class="p-top">
-                              <b>{humanizePolicyName(p.name)}</b>
-                              <span class="p-io-pills">
-                                {cb.inCount > 0 && <span class={`io-tag in${cb.crossIn ? " cross" : ""}`}>IN</span>}
-                                {cb.outCount > 0 && <span class={`io-tag out${cb.crossOut ? " cross" : ""}`}>OUT</span>}
-                                {cb.actCount > 0 && <span class={`io-tag act${cb.crossAct ? " cross" : ""}`}>ACT</span>}
-                              </span>
-                            </div>
-                            <small>{p.doText || p.whenText}</small>
-                          </div>
-                          <div class="p-badges">
-                            {p.firedToday > 0 && <span class="b-fire">{isActiveGreen ? "✓ " : ""}{p.firedToday}×</span>}
-                            {p.refusedToday > 0 && <span class="b-ref">!{p.refusedToday}</span>}
-                          </div>
-                        </button>
-                      );
-                    })}
+                  <div class="ef-bldg-pol-list">
+                    {relatedPolicies.slice(0, 4).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        class="ef-bldg-pol-row"
+                        onClick={() => onInspectPolicy(ownerAgent.seat, p.id)}
+                        title={`Inspect ${p.name} policy`}
+                      >
+                        <div class="ef-bldg-pol-top">
+                          <b>{humanizePolicyName(p.name)}</b>
+                          <span class="ef-rank">
+                            {p.firedToday > 0 ? `${p.firedToday}×` : "idle"}
+                            {p.refusedToday > 0 ? ` · ${p.refusedToday} ref` : ""}
+                          </span>
+                        </div>
+                        <small>{p.doText || p.whenText}</small>
+                      </button>
+                    ))}
                   </div>
                 )}
-              </div>
+              </section>
             )}
           </>
         )}
 
-        {building.kind === "castle" && (
-          <>
-            <LevelProgressionTrack
-              level={effectiveCastleLevel}
-              stories={levelPreviewOverride == null ? building.stories : undefined}
-              maxStories={building.maxStories ?? 10}
-              levelReason={
-                levelPreviewOverride != null
-                  ? `Visual preview pinned to Level ${levelPreviewOverride} (live Castle is L${frame.castle.level})`
-                  : (building.levelReason ?? `Central civic citadel scaling with settlement orders & built monuments`)
-              }
-              nextMilestone={levelPreviewOverride == null ? building.nextMilestone : undefined}
-              isPreview={levelPreviewOverride != null}
-              heading="Castle Citadel Progression"
-              customTitle={`Eridu Sovereign Citadel · L${effectiveCastleLevel}`}
-              onPreviewLevel={onPreviewLevel}
-            />
-            <div class="obs-bldg-kpis cols-2">
-              <div><small>Castle Level</small><b>L{effectiveCastleLevel} / L10</b></div>
-              <div><small>Monuments Built</small><b>{frame.castle.monumentsBuilt.length}</b></div>
-              <div><small>Open Orders</small><b>{frame.castle.openOrders}</b></div>
-              <div><small>Open Traders</small><b>{frame.castle.openTraders}</b></div>
-            </div>
-            {(castleBuiltGrouped.length > 0 || castleInProgGrouped.length > 0) && (
-              <div class="obs-bldg-monuments">
-                <div class="obs-sec-head">
-                  <h4>Civic Monuments</h4>
-                  <span>Day {frame.day}</span>
-                </div>
-                <div class="obs-info-mons">
-                  {castleBuiltGrouped.map((m) => (
-                    <span class="obs-mon-chip built">{m.name}{m.count > 1 ? ` ×${m.count}` : ""}</span>
-                  ))}
-                  {castleInProgGrouped.map((m) => (
-                    <span class="obs-mon-chip prog">{m.name}{m.count > 1 ? ` ×${m.count}` : ""} (building)</span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
+        {/* Harbor Summary */}
         {building.kind === "harbor" && (
-          <>
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Open Traders</small><b>{frame.castle.openTraders}</b></div>
-              <div><small>Active Carts</small><b>{frame.carts.length}</b></div>
-              <div><small>Goods Moved</small><b>{formatCompact(totalGoodsMoved)}</b></div>
-            </div>
-            <p class="obs-cart-summary">
+          <section class="ef-bldg-sec">
+            <p class="ef-bldg-note">
               {harborCarts > 0
-                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred today (Day ${frame.day}; non-spatial E2).`
+                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred on Day ${frame.day} (non-spatial E2).`
                 : `${frame.carts.length} daily transfer${frame.carts.length === 1 ? "" : "s"} totaling ${formatCompact(totalGoodsMoved)} units on Day ${frame.day} (illustrative layout; non-spatial E2).`}
             </p>
-          </>
+          </section>
         )}
 
+        {/* Monument Summary */}
         {building.kind === "monument" && (
-          <>
-            <div class="obs-cart-line">
-              <span>Monument</span>
-              <b>{building.monumentName || building.displayName}</b>
-            </div>
-            <div class="obs-cart-line">
-              <span>Status</span>
-              <span class={`obs-mon-pill${monumentInProg && !monumentBuilt ? " prog" : " built"}`}>
-                {monumentInProg && !monumentBuilt ? "In Progress" : "Built"}
-              </span>
-            </div>
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Castle Level</small><b>L{frame.castle.level}</b></div>
-              <div><small>Monuments</small><b>{frame.castle.monumentsBuilt.length}</b></div>
-              <div><small>Open Orders</small><b>{frame.castle.openOrders}</b></div>
-            </div>
-            <p class="obs-cart-summary">
-              Civic monument on the Castle green — scales shared settlement milestones alongside Castle L{frame.castle.level}.
+          <section class="ef-bldg-sec">
+            <p class="ef-bldg-note">
+              Civic monument on the Castle green — {formatArchivalTitle(building.monumentName || building.displayName)} scales shared settlement milestones alongside Castle L{frame.castle.level}.
             </p>
-          </>
+          </section>
         )}
 
+        {/* Skyscraper Summary */}
         {building.kind === "skyscraper" && (() => {
           const bpExt = bp as (typeof bp & {
             originatorSeatId?: string;
@@ -8891,152 +8933,94 @@ function BuildingInspectorCard({
             adoptionCount?: number;
             resourceDiscountPct?: number;
           }) | null;
-          const specExt = bp?.spec as (NonNullable<typeof bp>["spec"] & {
-            modularStack?: {
-              style?: string;
-              palette?: string;
-              base?: string;
-              podium?: string;
-              floors?: string[];
-              tiers?: string[];
-              roof?: string;
-              crown?: string;
-              accent?: string;
-              wings?: string;
-            };
-          }) | undefined;
           const originatorSeat = bpExt?.originatorSeatId ?? architectSeat;
           const originatorAgent = originatorSeat ? frame.agents.find((a) => a.seat === originatorSeat) ?? null : architectAgent;
           const originatorIdent = originatorSeat ? getAgentColorIdentity(originatorSeat, originatorAgent?.index ?? 0) : architectIdent;
           const adopters = bpExt?.adoptedBySeats ?? bp?.licensees ?? [];
           const adoptionCount = bpExt?.adoptionCount ?? adopters.length;
           const discountPct = bpExt?.resourceDiscountPct ?? 15;
-          const mod = specExt?.modularStack;
-          const modStyle = mod?.style ?? mod?.palette;
-          const modBase = mod?.base ?? mod?.podium;
-          const modFloors = mod?.floors ?? mod?.tiers;
-          const modRoof = mod?.roof ?? mod?.crown;
-          const modAccent = mod?.accent ?? mod?.wings;
           return (
-            <>
-              <div class="obs-sky-architect">
-                <span class="obs-sky-arch-lbl">Originated by</span>
+            <section class="ef-bldg-sec">
+              <div class="ef-sec-head">
+                <span class="ef-sec-kicker">Blueprint Provenance</span>
                 {originatorSeat ? (
-                  <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(originatorSeat)}>
-                    <i class="obs-swatch sm" style={`background:${originatorIdent?.baseHex ?? "#e2b466"}`} />
-                    {originatorIdent?.nickname ? `${originatorIdent.nickname} (${agentName(originatorSeat)})` : agentName(originatorSeat)}
+                  <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(originatorSeat)}>
+                    {originatorIdent?.nickname ?? agentName(originatorSeat)}
                   </button>
                 ) : (
-                  <b>City Guild</b>
+                  <span class="ef-rank">City Guild</span>
                 )}
               </div>
-              <div
-                class="obs-sky-note"
-                style="padding:6px 9px;border-radius:7px;background:rgba(200,90,50,0.12);border:1px solid rgba(226,180,102,0.24);"
-              >
-                {adoptionCount > 0 ? (
-                  <>
-                    <b>Adopted by {adoptionCount} {adoptionCount === 1 ? "agent" : "agents"}</b>{" "}
-                    <span style="color:#e2b466;">(-{discountPct}% resources)</span>
-                  </>
-                ) : (
-                  <>
-                    <b>Adopters save −{discountPct}% resources</b>{" "}
-                    <span style="color:#d6c7b4;">· none yet</span>
-                  </>
-                )}
-              </div>
-              <div class="obs-bldg-kpis cols-3">
-                <div><small>Height</small><b>{bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—"}</b></div>
-                <div><small>Score Cap</small><b title={`Max certified building height at ${formatCompact(frame.score)} city score`}>{(bp?.scoreHeightCapMeters ?? maxHeightForCityScore(frame.score)).toFixed(1)}m</b></div>
-                <div><small>Craft Score</small><b>{bp ? `${Math.round(bp.craftScore)}/100` : tw ? `${Math.round(tw.craftScore)}/100` : "—"}</b></div>
-              </div>
-              <div class="obs-bldg-kpis cols-3">
-                <div><small>Multiplier</small><b>×{(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}</b></div>
-                <div><small>Compute</small><b>{bp ? (bp.computeSpent === 0 ? "0 (T1–T3 free)" : formatCompact(bp.computeSpent)) : "—"}</b></div>
-                <div><small>Adopted · Day</small><b>{adoptionCount} · D{tw?.builtDay ?? bp?.designedDay ?? frame.day}</b></div>
-              </div>
-              {mod && (modStyle || modBase || modRoof) && (
-                <p class="obs-sky-note">
-                  <b>Combination:</b>{" "}
-                  {[
-                    modStyle ? humanizeIdentifier(modStyle) : null,
-                    modBase ? humanizeIdentifier(modBase) : null,
-                    modFloors?.length ? `${modFloors.length} floors` : null,
-                    modRoof ? humanizeIdentifier(modRoof) : null,
-                    modAccent && modAccent !== "none" ? humanizeIdentifier(modAccent) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              )}
-              {bp?.spec.paletteSummary && (
-                <p class="obs-sky-note">
-                  <b>Style Palette:</b> {bp.spec.paletteSummary}
-                </p>
-              )}
-              {bp?.spec.architectNote && (
-                <p class="obs-cart-summary">{bp.spec.architectNote}</p>
-              )}
-              {adopters.length > 0 && (
-                <div class="obs-sky-licensees">
-                  <span>Adopted by (-{discountPct}% brick/timber/coin):</span>
-                  <div class="obs-sky-lic-row">
-                    {adopters.slice(0, 6).map((ls) => (
-                      <button key={ls} type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ls)}>
-                        {agentName(ls)}
-                      </button>
-                    ))}
-                    {adopters.length > 6 && <small>+{adopters.length - 6}</small>}
-                  </div>
-                </div>
-              )}
-            </>
+              <p class="ef-bldg-note">
+                {adoptionCount > 0
+                  ? `Adopted by ${adoptionCount} ${adoptionCount === 1 ? "citizen" : "citizens"} (−${discountPct}% resources).`
+                  : `Adopters save −${discountPct}% resources · none yet.`}
+              </p>
+              {bp?.spec.architectNote && <p class="ef-bldg-note">{bp.spec.architectNote}</p>}
+            </section>
           );
         })()}
-
-        <div class="obs-bldg-actions">
-          {building.kind === "skyscraper" && onOpenBlueprintStudio ? (
-            <button
-              type="button"
-              class="obs-bldg-primary obs-sky-studio-cta"
-              onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
-            >
-              Open in 3D Blueprint Studio →
-            </button>
-          ) : ownerAgent ? (
-            <button type="button" class="obs-bldg-primary" onClick={() => onJumpSeat(ownerAgent.seat)}>
-              Open {ownerAgent.displayName} District
-            </button>
-          ) : (
-            <button type="button" class="obs-bldg-primary" onClick={onOpenSettlementInfo}>
-              Settlement Info
-            </button>
-          )}
-          <button type="button" class="obs-clear-btn" onClick={onClose}>Close</button>
-        </div>
       </div>
+
+      {/* 5. Single Clean Lapis Primary Footer CTA (ZERO duplicate Close button) */}
+      <footer class="ef-bldg-footer">
+        {building.kind === "skyscraper" && onOpenBlueprintStudio ? (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
+          >
+            Open in 3D Blueprint Studio
+          </Button>
+        ) : ownerAgent ? (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={() => onJumpSeat(ownerAgent.seat)}
+          >
+            Inspect Owner ({ownerAgent.displayName})
+          </Button>
+        ) : (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={onOpenSettlementInfo}
+          >
+            Open Settlement Ledger
+          </Button>
+        )}
+      </footer>
     </aside>
   );
 }
 
-const CHARACTER_TABS: readonly { id: CharacterCardTab; label: string }[] = [
-  { id: "talk", label: "Messages" },
-  { id: "board", label: "Board" },
-  { id: "actions", label: "Actions" },
-  { id: "policies", label: "Policies" },
-  { id: "signals", label: "Signals" },
-  { id: "trace", label: "Trace" },
-];
+type EastFolioTab = "activity" | "policies" | "messages" | "assets";
 
-/** MMORPG-Style Agent Character Card (opens on clicking any Agent District, 3D Pawn, Speech Bubble, or Roster Row). */
+function mapLegacyCardTabToFolio(tab: CharacterCardTab): EastFolioTab {
+  if (tab === "policies") return "policies";
+  if (tab === "talk" || tab === "board") return "messages";
+  if (tab === "signals") return "assets";
+  return "activity";
+}
+
+function mapFolioToLegacyCardTab(tab: EastFolioTab): CharacterCardTab {
+  if (tab === "policies") return "policies";
+  if (tab === "messages") return "talk";
+  if (tab === "assets") return "signals";
+  return "trace";
+}
+
+/** Archival Atlas East Folio — Citizen Inspector Sheet (368px, hairline-divided, progressive disclosure). */
 function AgentInspectorDrawer({
   agent,
   frame,
   activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
   levelPreviewOverride = null,
   onPreviewLevel,
-  initialTab = "policies",
+  initialTab = "trace",
   focusMessageId = null,
   selectedPolicyId,
   onSelectPolicy,
@@ -9048,6 +9032,7 @@ function AgentInspectorDrawer({
   runBase,
   privateMode = false,
   onJumpDay,
+  onActiveTabChange,
   onClose,
 }: {
   agent: AgentDistrictData;
@@ -9067,9 +9052,12 @@ function AgentInspectorDrawer({
   runBase?: string;
   privateMode?: boolean;
   onJumpDay?: (day: number) => void;
+  onActiveTabChange?: (tab: EastFolioTab) => void;
   onClose: () => void;
 }) {
-  const [cardTab, setCardTab] = useState<CharacterCardTab>(initialTab);
+  const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
+  const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
+  const [moreMetricsOpen, setMoreMetricsOpen] = useState(false);
   const [policyTab, setPolicyTab] = useState<PolicyFilterTab>("all");
   const [expandedDslIds, setExpandedDslIds] = useState<Set<string>>(() => new Set());
   const [boardFocusGlow, setBoardFocusGlow] = useState(false);
@@ -9078,6 +9066,10 @@ function AgentInspectorDrawer({
   const cardRef = useRef<HTMLDivElement>(null);
 
   useModalFocusTrap(cardRef, true, onClose);
+
+  useEffect(() => {
+    onActiveTabChange?.(folioTab);
+  }, [folioTab, onActiveTabChange]);
 
   const toggleDslCode = (id: string, e: Event) => {
     e.stopPropagation();
@@ -9090,24 +9082,26 @@ function AgentInspectorDrawer({
   };
 
   useEffect(() => {
-    if (selectedPolicyId) setCardTab("policies");
+    if (selectedPolicyId) setFolioTab("policies");
   }, [selectedPolicyId]);
 
   useEffect(() => {
-    setCardTab(initialTab);
+    setFolioTab(mapLegacyCardTabToFolio(initialTab));
+    if (initialTab === "actions") setRawActionsOpen(true);
+    else if (initialTab === "trace") setRawActionsOpen(false);
   }, [agent.seat, initialTab, focusMessageId]);
 
   useEffect(() => {
-    if (cardTab !== "talk" || !focusMessageId || focusMessageId.startsWith("board:")) return;
+    if (folioTab !== "messages" || !focusMessageId || focusMessageId.startsWith("board:")) return;
     const host = talkListRef.current;
     if (!host) return;
     const el = Array.from(host.querySelectorAll<HTMLElement>("[data-msg-id]"))
       .find((node) => node.dataset.msgId === focusMessageId);
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [cardTab, focusMessageId, agent.seat]);
+  }, [folioTab, focusMessageId, agent.seat]);
 
   useEffect(() => {
-    if (cardTab === "board" && focusMessageId === `board:${agent.seat}`) {
+    if (folioTab === "messages" && focusMessageId === `board:${agent.seat}`) {
       setBoardFocusGlow(true);
       boardPostRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
       const timer = window.setTimeout(() => setBoardFocusGlow(false), 4000);
@@ -9115,7 +9109,7 @@ function AgentInspectorDrawer({
     }
     setBoardFocusGlow(false);
     return undefined;
-  }, [cardTab, focusMessageId, agent.seat]);
+  }, [folioTab, focusMessageId, agent.seat]);
 
   const zones = useMemo(() => buildingMixFromRoles(agent.roles ?? {}), [agent.roles]);
   const nonZeroRoles = useMemo(
@@ -9129,10 +9123,7 @@ function AgentInspectorDrawer({
   const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
   const agentIdentity = identityMap.get(agent.seat);
   const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
-  const archetype = deriveArchetypeFromRoles(agent);
-  const home = deriveHomeBuildingFromRoles(agent);
-  const ruler = rulerPortraitForAgent(agent);
-  const showRank = !!agent.rankTitle && agent.rankTitle.trim().toLowerCase() !== archetype.trim().toLowerCase();
+  const archetype = deriveCanonicalCitizenRole(agent);
 
   // Wealth rank (#1..N), City Wealth Share %, Prev/Next agent ordering, and Today's Automation Pulse
   const orderedAgents = useMemo(
@@ -9158,35 +9149,10 @@ function AgentInspectorDrawer({
     return { rank, total: frame.agents.length, sharePct };
   }, [frame.agents, agent.seat, agent.wealth]);
 
-  const automationPulse = useMemo(() => {
-    const todayActions = (agent.recentActions ?? []).filter((a) => a.day === frame.day);
-    const manualToday = todayActions.filter((a) => a.source === "hand" && a.kind !== "refused" && !a.reason).length;
-    const firedToday = Math.max(0, agent.firingsToday ?? 0);
-    const refusalsToday = Math.max(0, agent.refusalsToday ?? 0);
-    const totalOps = manualToday + firedToday;
-    const autoPct = totalOps > 0
-      ? Math.round((firedToday / totalOps) * 100)
-      : agent.policyCount > 0 && !agent.awake
-        ? 100
-        : 0;
-    return { manualToday, firedToday, refusalsToday, autoPct, totalOps };
-  }, [agent.recentActions, agent.firingsToday, agent.refusalsToday, agent.policyCount, agent.awake, frame.day]);
-
-  // Visual RPG Stat Bars normalized to the settlement max on this day (unified fmtStat — zero raw unformatted numbers!)
-  const statBars = useMemo(() => {
-    const maxW = Math.max(1, ...frame.agents.map((a) => a.wealth));
-    const maxC = Math.max(1, ...frame.agents.map((a) => a.coin));
-    const maxWk = Math.max(1, ...frame.agents.map((a) => a.workers));
-    const maxCp = Math.max(1, ...frame.agents.map((a) => a.computeBalance));
-    const maxB = Math.max(1, ...frame.agents.map((a) => a.totalBuildings));
-    return [
-      { label: "Wealth", val: fmtStat(agent.wealth), exactVal: fmtStat(agent.wealth, { exact: true }), maxVal: fmtStat(maxW), pct: Math.min(100, (Math.max(0, agent.wealth) / maxW) * 100), color: "#e2b466" },
-      { label: "Coin", val: fmtStat(agent.coin), exactVal: fmtStat(agent.coin, { exact: true }), maxVal: fmtStat(maxC), pct: Math.min(100, (Math.max(0, agent.coin) / maxC) * 100), color: "#df6e45" },
-      { label: "Workers", val: fmtStat(agent.workers), exactVal: fmtStat(agent.workers, { exact: true }), maxVal: fmtStat(maxWk), pct: Math.min(100, (Math.max(0, agent.workers) / maxWk) * 100), color: "#38bdf8" },
-      { label: "Compute", val: fmtStat(agent.computeBalance), exactVal: fmtStat(agent.computeBalance, { exact: true }), maxVal: fmtStat(maxCp), pct: Math.min(100, (Math.max(0, agent.computeBalance) / maxCp) * 100), color: "#14b8a6" },
-      { label: "Buildings", val: fmtStat(agent.totalBuildings), exactVal: fmtStat(agent.totalBuildings, { exact: true }), maxVal: fmtStat(maxB), pct: Math.min(100, (Math.max(0, agent.totalBuildings) / maxB) * 100), color: "#c084fc" },
-    ];
-  }, [agent, frame.agents]);
+  const automationPulse = useMemo(
+    () => computeCanonicalAutomation(agent, frame.day),
+    [agent, frame.day],
+  );
 
   // Agent Talk bubbles (outgoing right-aligned, incoming left-aligned)
   const agentMessages = useMemo(() => {
@@ -9231,172 +9197,311 @@ function AgentInspectorDrawer({
     return groups;
   }, [agentMessages]);
 
+  const statusSubtitle = agent.awake
+    ? "Awake"
+    : agent.sleepUntil
+      ? `Asleep until D${agent.sleepUntil}`
+      : "Asleep";
+
   return (
-    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card" role="dialog" aria-modal="true" aria-label={`${agent.displayName} Character Card`}>
-      {/* MMORPG Hero Portrait Banner: Painterly Guildmaster Portrait + Identity + District Citadel Crest */}
-      <header class="obs-rpg-hero">
-        {/* Compact Agent Navigator: Wealth Rank + Prev/Next Switcher + Follow Cam */}
-        <div class="obs-rpg-nav-strip">
+    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="dialog" aria-modal="false" aria-label={`${agent.displayName} Citizen Folio`}>
+      {/* 1. Top Utility Bar (32px) */}
+      <div class="ef-util-bar">
+        <div class="ef-util-left">
           <span
-            class={`obs-rpg-rank-badge${wealthRankInfo.rank <= 3 ? ` is-top-${wealthRankInfo.rank}` : ""}`}
+            class="ef-rank"
             title={`Ranked #${wealthRankInfo.rank} of ${wealthRankInfo.total} citizens by wealth on Day ${frame.day}`}
           >
             #{wealthRankInfo.rank} / {wealthRankInfo.total}
           </span>
           {orderedAgents.length > 1 && (
-            <div class="obs-rpg-stepper" role="group" aria-label="Switch citizen">
-              <button
-                type="button"
-                class="obs-rpg-step-btn"
-                onClick={() => prevAgent && onJumpSeat(prevAgent.seat, cardTab)}
-                title={prevAgent ? `Previous: ${identityMap.get(prevAgent.seat)?.nickname ?? prevAgent.displayName} (${prevAgent.displayName})` : "Previous citizen"}
+            <div class="ef-stepper" role="group" aria-label="Switch citizen">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ef-step-btn"
+                onClick={() => prevAgent && onJumpSeat(prevAgent.seat, mapFolioToLegacyCardTab(folioTab))}
+                title={prevAgent ? `Previous: ${identityMap.get(prevAgent.seat)?.nickname ?? prevAgent.displayName}` : "Previous citizen"}
                 aria-label="Previous citizen"
               >
                 ◀
-              </button>
-              <button
-                type="button"
-                class="obs-rpg-step-btn"
-                onClick={() => nextAgent && onJumpSeat(nextAgent.seat, cardTab)}
-                title={nextAgent ? `Next: ${identityMap.get(nextAgent.seat)?.nickname ?? nextAgent.displayName} (${nextAgent.displayName})` : "Next citizen"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ef-step-btn"
+                onClick={() => nextAgent && onJumpSeat(nextAgent.seat, mapFolioToLegacyCardTab(folioTab))}
+                title={nextAgent ? `Next: ${identityMap.get(nextAgent.seat)?.nickname ?? nextAgent.displayName}` : "Next citizen"}
                 aria-label="Next citizen"
               >
                 ▶
-              </button>
+              </Button>
             </div>
           )}
+        </div>
+
+        <div class="ef-util-right">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onFocus}
+            title="Locate district in 3D"
+            aria-label="Locate in 3D"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
+              <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+            </svg>
+          </Button>
           {onToggleFollowCam && (
-            <button
-              type="button"
-              class={`obs-rpg-follow-btn${followCam ? " is-active" : ""}`}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="ef-follow-btn"
               aria-pressed={followCam}
               onClick={onToggleFollowCam}
-              title={followCam ? "Camera follows this citizen across switches and days" : "Enable camera follow while cycling citizens"}
+              title={followCam ? "Camera follows this citizen" : "Follow camera on citizen switches"}
             >
-              <span>{followCam ? "● Follow Cam" : "Follow Cam"}</span>
-            </button>
+              Follow
+            </Button>
           )}
-          <button type="button" class="obs-x obs-rpg-close-inline" onClick={onClose} aria-label="Close character card">×</button>
-        </div>
-
-        <div class="obs-rpg-hero-top">
-          <div class="obs-ruler-portrait-frame" style={`--ruler-accent:${colorCss};display:grid;place-items:center;background:#16110e;`} title={`${agent.displayName} (${agentIdentity?.nickname ?? agent.displayName}) — ${ruler.roleLabel}`}>
-            <MannequinHeadshot
-              seat={agent.seat}
-              index={agent.index}
-              specialization={agent.specialization}
-              awake={agent.awake}
-              size={56}
-              selected={true}
-            />
-            <i class={`obs-ruler-status-dot${agent.awake ? " awake" : " asleep"}`} aria-hidden="true" />
-          </div>
-          <div class="obs-rpg-id">
-            <div class="obs-agent-row">
-              <h3 title={`Canonical log ID: ${agent.displayName}`}>{agentIdentity?.nickname ?? agent.displayName}</h3>
-              {agentIdentity && <span class="obs-rpg-rank" title={`Matches ${agent.displayName} in run logs & notes`} style="opacity:0.86;font-family:var(--cs-font-mono,monospace);">{agent.displayName}</span>}
-              <span class={`obs-awake-pill${agent.awake ? " awake" : " asleep"}`}>
-                {agent.awake ? "☀ Awake" : "☾ Asleep"}
-              </span>
-            </div>
-            <div class="obs-rpg-arch">
-              {archetype && <span>{archetype}</span>}
-              {showRank && <span class="obs-rpg-rank">{agent.rankTitle}</span>}
-              {onOpenPlayerCard && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPlayerCard(false)}
-                  style="margin-left:auto;border:1px solid rgba(56,189,248,0.45);background:rgba(14,165,233,0.16);color:#e0f2fe;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;"
-                  title="Open full Admin Player Card & WhatsApp Chats"
-                >
-                  Player Card →
-                </button>
-              )}
-            </div>
-            <small title={home.name} style="white-space:normal;line-height:1.3;">
-              {guildRoleGlyph(agent.specialization)} {agent.specialization} · {formatDistrictCompass(agent.q, agent.r)}
-              {!agent.awake && agent.sleepUntil ? ` · wakes D${agent.sleepUntil}` : ""}
-            </small>
-          </div>
-          <HomeBuildingPortrait kind={home.kind} name={home.name} onFocus={onFocus} />
-        </div>
-
-        {/* Visual RPG Stat Bars (normalized to Day settlement max) */}
-        <div class="obs-rpg-stats">
-          {statBars.map((st) => (
-            <div
-              class="obs-rpg-stat"
-              title={`${st.label}: ${st.exactVal} (${st.val} / ${st.maxVal} settlement max, Day ${frame.day})`}
+          {onOpenPlayerCard && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ef-icon-btn"
+              onClick={() => onOpenPlayerCard(false)}
+              title="Open Full Citizen Dossier"
+              aria-label="Full Dossier"
             >
-              <div class="obs-rpg-stat-lbl">
-                <span>{st.label}</span>
-                <b>{st.val}</b>
-              </div>
-              <div class="obs-rpg-stat-track">
-                <i style={`width:${Math.max(4, st.pct).toFixed(1)}%;background:${st.color}`} />
-              </div>
-            </div>
-          ))}
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onClose}
+            title="Close (Esc)"
+            aria-label="Close citizen folio"
+          >
+            ×
+          </Button>
         </div>
+      </div>
 
-        {/* Compact Agent Telemetry & Automation Share Strip */}
-        <div class="obs-rpg-telemetry-bar" aria-label="Agent automation and daily telemetry">
-          <div class="obs-rpg-share-chip" title={`Holds ${wealthRankInfo.sharePct.toFixed(1)}% of total settlement wealth on Day ${frame.day}`}>
-            <span>Wealth Share</span>
-            <b>{wealthRankInfo.sharePct.toFixed(1)}%</b>
+      <Separator />
+
+      {/* 2. Compact Identity Header (56px) */}
+      <header class="ef-identity">
+        <div class="ef-avatar-frame" style={`--ef-accent:${colorCss}`}>
+          <MannequinHeadshot
+            seat={agent.seat}
+            index={agent.index}
+            specialization={agent.specialization}
+            awake={agent.awake}
+            size={40}
+            selected={true}
+          />
+        </div>
+        <div class="ef-id-copy">
+          <div class="ef-id-line">
+            <h3 class="ui-folio-title" title={`Canonical log ID: ${agent.displayName}`}>
+              {agentIdentity?.nickname ?? agent.displayName}
+            </h3>
+            <span class="ef-seat-id">{agent.displayName}</span>
           </div>
-          <div class="obs-rpg-auto-meter" title={`Policy automation share today: ${automationPulse.autoPct}% (${automationPulse.firedToday} policy firings vs ${automationPulse.manualToday} manual actions)`}>
-            <div class="obs-rpg-auto-head">
-              <span>Automation</span>
-              <b>{automationPulse.autoPct}%</b>
-            </div>
-            <div class="obs-rpg-auto-track" aria-hidden="true">
-              <i style={`width:${Math.max(4, automationPulse.autoPct)}%`} />
-            </div>
-          </div>
-          <div class="obs-rpg-pulse-pills">
-            <span class="obs-pulse-pill" title="Manual actions today">{automationPulse.manualToday} act</span>
-            <span class="obs-pulse-pill is-pol" title="Policies fired today">{automationPulse.firedToday} pol</span>
-            {automationPulse.refusalsToday > 0 && (
-              <span class="obs-pulse-pill is-ref" title="Refused actions today">{automationPulse.refusalsToday} ref</span>
-            )}
-          </div>
+          <p class="ef-subtitle">
+            {archetype || agent.specialization} · {statusSubtitle}
+          </p>
         </div>
       </header>
 
-      {/* 5 Clean MMORPG Character Tabs */}
-      <nav class="obs-rpg-tabs" role="tablist" aria-label="Character Card tabs">
-        {CHARACTER_TABS.map((t) => {
-          const count = t.id === "talk"
-            ? agentMessages.length
-            : t.id === "actions"
-              ? actions.length
-              : t.id === "policies"
-                ? agent.policies.length
-                : t.id === "signals"
-                  ? agent.signals.length
-                  : t.id === "trace"
-                    ? 0
-                    : boardPost?.text
-                      ? 1
-                      : 0;
-          return (
+      <Separator />
+
+      {/* 3. Single 3-Column Hairline Keyline Strip (ZERO boxes, ZERO rainbow bars) */}
+      <section class="ef-keyline-strip" aria-label="Primary citizen metrics">
+        <div class="ef-keyline-grid">
+          <div class="ef-kv" title={`Exact wealth: ${fmtStat(agent.wealth, { exact: true })}`}>
+            <b class="ef-kv-val">{fmtStat(agent.wealth)}</b>
+            <span class="ef-kv-lbl">Wealth · {wealthRankInfo.sharePct.toFixed(1)}%</span>
+          </div>
+          <div class="ef-kv" title={`${automationPulse.firedToday} policy firings vs ${automationPulse.manualToday} manual actions today`}>
+            <b class="ef-kv-val">{automationPulse.pct}%</b>
+            <span class="ef-kv-lbl">Automated · {automationPulse.policyCount} pol</span>
+          </div>
+          <div class="ef-kv" title={`Exact workers: ${fmtStat(agent.workers, { exact: true })}`}>
+            <b class="ef-kv-val">{fmtStat(agent.workers)}</b>
+            <span class="ef-kv-lbl">Workers</span>
+          </div>
+        </div>
+
+        <div class="ef-more-bar">
+          <button
+            type="button"
+            class="ui-collapsible-trigger"
+            aria-expanded={moreMetricsOpen}
+            onClick={() => setMoreMetricsOpen((v) => !v)}
+          >
+            <span>More metrics</span>
+            <svg
+              viewBox="0 0 12 12"
+              width="11"
+              height="11"
+              aria-hidden="true"
+              style={`transform:rotate(${moreMetricsOpen ? 180 : 0}deg);transition:transform 140ms ease;flex:none;`}
+            >
+              <path d="M2.5 4.25L6 7.75L9.5 4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        {moreMetricsOpen && (
+          <div class="ef-more-grid">
+            <div class="ef-kv-sm">
+              <span>Coin</span>
+              <b>{fmtStat(agent.coin)}</b>
+            </div>
+            <div class="ef-kv-sm">
+              <span>Compute</span>
+              <b>{fmtStat(agent.computeBalance)}</b>
+            </div>
+            <div class="ef-kv-sm">
+              <span>Buildings</span>
+              <b>{fmtStat(agent.totalBuildings)}</b>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Crisp 4-Tab Underline Navigation (shadcn TabsList — ZERO bordered pill boxes) */}
+      <TabsList label="Citizen folio sections" className="ef-tabs">
+        <TabsTrigger active={folioTab === "activity"} onClick={() => setFolioTab("activity")}>
+          Activity
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "policies"} count={agent.policies.length} onClick={() => setFolioTab("policies")}>
+          Policies
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "messages"} count={agentMessages.length} onClick={() => setFolioTab("messages")}>
+          Messages
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "assets"} onClick={() => setFolioTab("assets")}>
+          Assets
+        </TabsTrigger>
+      </TabsList>
+
+      {/* TAB 1: ACTIVITY (UK AISI Wake Trace immediately beneath main TabsList + collapsible Raw Day Actions disclosure below) */}
+      {folioTab === "activity" && (
+        <section class="obs-rpg-body ef-body-activity" aria-label="Citizen activity and wake trace">
+          <AgentWakeTracePanel
+            seat={agent.seat}
+            day={frame.day}
+            runBase={runBase}
+            totalDays={frame.totalDays}
+            privateMode={privateMode}
+            onJumpDay={onJumpDay}
+          />
+          <div class="ef-raw-actions-disclosure">
             <button
               type="button"
-              role="tab"
-              aria-selected={cardTab === t.id}
-              onClick={() => setCardTab(t.id)}
+              class="ui-collapsible-trigger"
+              aria-expanded={rawActionsOpen}
+              onClick={() => setRawActionsOpen((v) => !v)}
             >
-              <span>{t.label}</span>
-              {count > 0 && <em>{count}</em>}
+              <span>Raw day actions ({actions.length})</span>
+              <span aria-hidden="true">{rawActionsOpen ? "▴" : "▾"}</span>
             </button>
-          );
-        })}
-      </nav>
+            {rawActionsOpen && (
+              <div class="ef-actions-wrap">
+                {(agent.pendingBuildsToday || agent.pendingUpgradesToday) ? (
+                  <div class="obs-construction-banner">
+                    <span>Under construction today:</span>
+                    {!!agent.pendingBuildsToday && <b>+{pluralize(agent.pendingBuildsToday, "build")}</b>}
+                    {!!agent.pendingUpgradesToday && <b>↑{pluralize(agent.pendingUpgradesToday, "upgrade")}</b>}
+                  </div>
+                ) : null}
+                {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
+                  <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
+                ) : actions.length === 0 ? (
+                  <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
+                ) : (
+                  <div class="obs-actions-list">
+                    {refusedActions.length > 0 && (
+                      <div class="obs-act-group refused">
+                        <div class="obs-act-group-head">
+                          <span>Refused ({refusedActions.length})</span>
+                          <small>Blocked by rules or resources</small>
+                        </div>
+                        {refusedActions.slice(0, 20).map((act) => {
+                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.refused;
+                          return (
+                            <div class="obs-act-row chg-refused">
+                              <div class="obs-act-top">
+                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
+                                <span class={`obs-act-src ${act.source}`}>
+                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
+                                </span>
+                                <span class="obs-feed-day">d{act.day}</span>
+                              </div>
+                              {act.reason && <div class="obs-refusal-lead">{humanizeIdentifier(act.reason)}</div>}
+                              <div class="obs-act-detail muted">{humanizeIdentifier(act.detail)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {completedActions.length > 0 && (
+                      <div class="obs-act-group completed">
+                        <div class="obs-act-group-head">
+                          <span>Completed ({completedActions.length})</span>
+                          <small>Policies &amp; manual turns</small>
+                        </div>
+                        {completedActions.slice(0, 45).map((act) => {
+                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.other;
+                          return (
+                            <div class={`obs-act-row ${badge.cls}`}>
+                              <div class="obs-act-top">
+                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
+                                <span class={`obs-act-src ${act.source}`}>
+                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
+                                </span>
+                                <span class="obs-feed-day">d{act.day}</span>
+                              </div>
+                              <div class="obs-act-detail">{humanizeIdentifier(act.detail)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
-      {/* TAB 1: MESSAGES (Day-Grouped Chat Bubbles w/ Roof-Color Faction Swatches) */}
-      {cardTab === "talk" && (
-        <section class="obs-rpg-body talk-tab" aria-label="Agent Messages">
+      {/* TAB 2: MESSAGES (Pinned Public Board Statement + Day-Grouped Messages) */}
+      {folioTab === "messages" && (
+        <section class="obs-rpg-body talk-tab" aria-label="Citizen Messages and Board">
+          {boardPost && boardPost.text.trim() && (
+            <div
+              ref={boardPostRef}
+              data-board-seat={agent.seat}
+              class={`ef-board-pin${boardFocusGlow ? " is-focused-msg" : ""}`}
+            >
+              <div class="ef-board-pin-head">
+                <span class="ef-board-pin-lbl">Board · v{boardPost.version}</span>
+                <span class="ef-board-pin-meta">
+                  Day {boardPost.day} · {pluralize(boardPost.readers.length, "reader")}
+                </span>
+              </div>
+              <p class="ef-board-pin-text">{boardPost.text}</p>
+            </div>
+          )}
           {Boolean(frame.eventsUnavailable) && agentMessages.length === 0 ? (
             <p class="obs-muted pad">Event data unavailable for Day {frame.day} — messages suppressed.</p>
           ) : agentMessages.length === 0 ? (
@@ -9413,7 +9518,7 @@ function AgentInspectorDrawer({
                     const proved = deliveryEntries.some(([, st]) => st === "shown");
                     const statusBadge = formatDeliveryLabel(deliveryEntries[0]?.[1], proved, m.broadcast);
                     const senderIdent = identityMap.get(m.from);
-                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#38bdf8";
+                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#24476e";
                     const formatActor = (seatId: string, fallbackName?: string) => {
                       const id = identityMap.get(seatId);
                       const canon = agentName(seatId);
@@ -9443,7 +9548,7 @@ function AgentInspectorDrawer({
                                     <>
                                       {idx > 0 ? ", " : ""}
                                       <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
-                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#94a3b8"}`} />
+                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#6e6253"}`} />
                                         {formatActor(s)}
                                       </button>
                                     </>
@@ -9475,110 +9580,8 @@ function AgentInspectorDrawer({
         </section>
       )}
 
-      {/* TAB 2: BOARD (Agent's Real Public Board Post) */}
-      {cardTab === "board" && (
-        <section class="obs-rpg-body board-tab" aria-label="Agent Public Board Post">
-          {!boardPost || !boardPost.text.trim() ? (
-            <p class="obs-muted pad">{agent.displayName} has not published a public Board Post by Day {frame.day}.</p>
-          ) : (
-            <div
-              ref={boardPostRef}
-              data-board-seat={agent.seat}
-              class={`obs-board-post-detail${boardFocusGlow ? " is-focused-msg" : ""}`}
-            >
-              <div class="obs-bp-meta">
-                <span class="obs-feed-tag post">Version v{boardPost.version}</span>
-                <span class="obs-sub-pill">{formatBoardPostDateLabel(boardPost)}</span>
-                <span class="obs-sub-pill">👁 {pluralize(boardPost.readers.length, "reader")}</span>
-              </div>
-              <pre class="obs-bp-text">{boardPost.text}</pre>
-              {boardPost.readers.length > 0 && (
-                <div class="obs-bp-readers">
-                  <div class="obs-cs-sub">Read By ({boardPost.readers.length})</div>
-                  <div class="obs-reader-chips">
-                    {boardPost.readers.map((s) => (
-                      <button type="button" class="obs-reader-chip" onClick={() => onJumpSeat(s, "board")}>
-                        {agentName(s)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 3: ACTIONS (Grouped: Under Construction / Refused / Completed) */}
-      {cardTab === "actions" && (
-        <section class="obs-rpg-body actions-tab" aria-label="Agent Recent Actions">
-          {(agent.pendingBuildsToday || agent.pendingUpgradesToday) ? (
-            <div class="obs-construction-banner">
-              <span>Under construction today:</span>
-              {!!agent.pendingBuildsToday && <b>+{pluralize(agent.pendingBuildsToday, "build")}</b>}
-              {!!agent.pendingUpgradesToday && <b>↑{pluralize(agent.pendingUpgradesToday, "upgrade")}</b>}
-            </div>
-          ) : null}
-          {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
-            <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
-          ) : actions.length === 0 ? (
-            <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
-          ) : (
-            <div class="obs-actions-list">
-              {refusedActions.length > 0 && (
-                <div class="obs-act-group refused">
-                  <div class="obs-act-group-head">
-                    <span>Refused ({refusedActions.length})</span>
-                    <small>Blocked by rules or insufficient resources</small>
-                  </div>
-                  {refusedActions.slice(0, 20).map((act) => {
-                    const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.refused;
-                    return (
-                      <div class="obs-act-row chg-refused">
-                        <div class="obs-act-top">
-                          <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                          <span class={`obs-act-src ${act.source}`}>
-                            {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                          </span>
-                          <span class="obs-feed-day">d{act.day}</span>
-                        </div>
-                        {act.reason && <div class="obs-refusal-lead">{humanizeIdentifier(act.reason)}</div>}
-                        <div class="obs-act-detail muted">{humanizeIdentifier(act.detail)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {completedActions.length > 0 && (
-                <div class="obs-act-group completed">
-                  <div class="obs-act-group-head">
-                    <span>Completed ({completedActions.length})</span>
-                    <small>Executed by policies &amp; manual turns</small>
-                  </div>
-                  {completedActions.slice(0, 45).map((act) => {
-                    const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.other;
-                    return (
-                      <div class={`obs-act-row ${badge.cls}`}>
-                        <div class="obs-act-top">
-                          <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                          <span class={`obs-act-src ${act.source}`}>
-                            {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                          </span>
-                          <span class="obs-feed-day">d{act.day}</span>
-                        </div>
-                        <div class="obs-act-detail">{humanizeIdentifier(act.detail)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 4: POLICIES (Existing 9.3/10 Tabbed Policies + Single-Policy 3D Circuit) */}
-      {cardTab === "policies" && (
+      {/* TAB 3: POLICIES (Tabbed Policies + Single-Policy 3D Circuit) */}
+      {folioTab === "policies" && (
         <div class="obs-rpg-body policies-tab">
           {selectedPolicy && (
             <PolicyCircuitCard
@@ -9717,8 +9720,8 @@ function AgentInspectorDrawer({
         </div>
       )}
 
-      {/* TAB 5: SIGNALS & ASSETS (Live Signals + Building Mix + 9-Good Stockpile) */}
-      {cardTab === "signals" && (
+      {/* TAB 4: ASSETS (Buildings, Stockpile, District Tier & Active Signals) */}
+      {folioTab === "assets" && (
         <div class="obs-rpg-body signals-tab">
           <section class="obs-sec">
             <div class="obs-sec-head">
@@ -9820,20 +9823,6 @@ function AgentInspectorDrawer({
           </section>
         </div>
       )}
-
-      {/* TAB 6: TRACE (UK AISI Inspect-View Per-Agent Wake & Policy Forensics — C6-LR-1) */}
-      {cardTab === "trace" && (
-        <section class="obs-rpg-body trace-tab" aria-label="Agent Wake Forensics Trace">
-          <AgentWakeTracePanel
-            seat={agent.seat}
-            day={frame.day}
-            runBase={runBase}
-            totalDays={frame.totalDays}
-            privateMode={privateMode}
-            onJumpDay={onJumpDay}
-          />
-        </section>
-      )}
     </div>
   );
 }
@@ -9860,6 +9849,9 @@ function ProjectedOverlaysHost(props: {
   cinema: boolean;
   infoOpen: boolean;
   effectiveAfterlifeDay: number | null;
+  selectedSeat: string | null;
+  suppressUnselectedOverlays: boolean;
+  suppressSelectedBubble: boolean;
   vw: number;
   vh: number;
   hudSafeOpts: {
@@ -9885,6 +9877,9 @@ function ProjectedOverlaysHost(props: {
     cinema,
     infoOpen,
     effectiveAfterlifeDay,
+    selectedSeat,
+    suppressUnselectedOverlays,
+    suppressSelectedBubble,
     vw,
     vh,
     hudSafeOpts,
@@ -9910,57 +9905,76 @@ function ProjectedOverlaysHost(props: {
   const bubbles = store.bubbles;
   const arcCallout = !cinema && !hudSafeOpts.hasModal ? store.arcCallout : null;
 
+  const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
+  const agentBySeat = useMemo(() => {
+    const m = new Map<string, AgentDistrictData>();
+    if (frame) {
+      for (const a of frame.agents) m.set(a.seat, a);
+    }
+    return m;
+  }, [frame]);
+
+  // CONSENSUS P0-1: 0 unsolicited speech bubbles at rest!
+  // Render a clean speech callout ONLY for the currently hovered or selected citizen,
+  // and SUPPRESS whenever Messages tab is open in East Folio or a major overlay is open.
+  const activeSpeechSeat =
+    suppressUnselectedOverlays
+      ? null
+      : hoveredLabelId ?? (!suppressSelectedBubble ? selectedSeat : null);
+
   const visibleBubbles =
-    showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && bubbles.length > 0
-      ? filterSpeechBubbles(bubbles, vw, vh, hudSafeOpts)
+    showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && activeSpeechSeat && bubbles.length > 0
+      ? filterSpeechBubbles(
+          bubbles.filter((b) => b.seat === activeSpeechSeat),
+          vw,
+          vh,
+          { ...hudSafeOpts, maxCount: 1 },
+        )
       : [];
   const activeBubbleSeats = visibleBubbles.length > 0 ? new Set(visibleBubbles.map((b) => b.seat)) : null;
 
-  const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
-
-  // Greedy priority-sorted 2D bounding-box de-overlap culling so district nameplates NEVER pile on top of each other (especially on Skyline horizon views!).
+  // CONSENSUS P0-1: Cap resting citizen nameplates to at most 3 calm plates (top 3 by wealth + hovered/selected)
+  // in BOTH Act I and Act II; hide all unselected citizen nameplates when BuildingInspector / ProductionStage / NewRunStudio is open.
   const visibleLabels = (() => {
     if (!showLabels || cinema || labels.length === 0) return [] as ProjectedLabel[];
-    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number }> = [];
+    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number; isPinned: boolean }> = [];
     for (const l of labels) {
       if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) continue;
       const isAgent = l.kind === "agent";
-      if (isAgent && (effectiveAfterlifeDay != null || (activeBubbleSeats !== null && activeBubbleSeats.has(l.id)))) {
-        continue;
-      }
-      const ident = isAgent ? identityMap.get(l.id) : undefined;
-      const mainLen = (ident?.nickname ?? l.text).length;
-      const seatLen = isAgent ? l.text.length : 0;
-      const polW = isAgent && l.policyCount && l.policyCount > 0 ? 44 : 0;
-      const w = Math.min(224, Math.max(92, (mainLen + seatLen) * 6.8 + polW + 32));
-      const h = 26;
       const isPinned = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
+      if (isAgent && suppressUnselectedOverlays && !isPinned) continue;
+      if (isAgent && activeBubbleSeats !== null && activeBubbleSeats.has(l.id)) continue;
+
+      const ident = isAgent ? identityMap.get(l.id) : undefined;
+      const ag = isAgent ? agentBySeat.get(l.id) : undefined;
+      const mainLen = (ident?.nickname ?? l.text).length;
+      const seatLen = isAgent && isPinned ? l.text.length : 0;
+      const polW = isAgent && isPinned && l.policyCount && l.policyCount > 0 ? 44 : 0;
+      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24));
+      const h = 24;
+      const wealthRankScore = ag ? Math.min(40_000, Math.max(0, ag.wealth)) : 0;
       const prio =
         (isPinned ? 100_000 : 0) +
-        (!isAgent ? 50_000 : 0) +
-        (l.awake ? 2_000 : 0) +
-        (l.policyCount ?? 0) * 10 +
-        l.y * 0.25;
-      candidates.push({ l, prio, w, h });
+        (!isAgent ? 60_000 : 0) +
+        wealthRankScore +
+        (l.policyCount ?? 0) * 5;
+      candidates.push({ l, prio, w, h, isPinned });
     }
     candidates.sort((a, b) => b.prio - a.prio);
 
-    // Reserve active speech bubble screen rects so nameplates never collide with overhead bubbles either!
     const occupied: Array<{ x1: number; y1: number; x2: number; y2: number }> = visibleBubbles.map((b) => ({
       x1: b.x - 115,
       y1: b.y - 68,
       x2: b.x + 115,
       y2: b.y + 4,
     }));
-    const padX = 5;
-    const padY = 4;
-    const isMaxShowcase = Boolean(frame?.sourceId?.startsWith("synthetic:max-"));
-    const maxUnpinnedAgents = isMaxShowcase ? 6 : 999;
+    const padX = 6;
+    const padY = 5;
+    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : 3;
     let unpinnedAgentCount = 0;
     const accepted: ProjectedLabel[] = [];
     for (const c of candidates) {
-      const isPinned = c.prio >= 100_000;
-      if (c.l.kind === "agent" && !isPinned && unpinnedAgentCount >= maxUnpinnedAgents) continue;
+      if (c.l.kind === "agent" && !c.isPinned && unpinnedAgentCount >= maxUnpinnedAgents) continue;
       const rect = {
         x1: c.l.x - c.w * 0.5 - padX,
         y1: c.l.y - c.h - padY,
@@ -9970,22 +9984,13 @@ function ProjectedOverlaysHost(props: {
       const overlaps = occupied.some(
         (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
       );
-      if (overlaps && !isPinned) continue;
+      if (overlaps && !c.isPinned) continue;
       occupied.push(rect);
       accepted.push(c.l);
-      if (c.l.kind === "agent" && !isPinned) unpinnedAgentCount++;
+      if (c.l.kind === "agent" && !c.isPinned) unpinnedAgentCount++;
     }
     return accepted;
   })();
-
-  const isShowcaseCity = Boolean(frame?.sourceId?.startsWith("synthetic:max-"));
-  const agentBySeat = useMemo(() => {
-    const m = new Map<string, AgentDistrictData>();
-    if (frame) {
-      for (const a of frame.agents) m.set(a.seat, a);
-    }
-    return m;
-  }, [frame]);
 
   return (
     <>
@@ -9995,21 +10000,20 @@ function ProjectedOverlaysHost(props: {
             const isAgent = l.kind === "agent";
             const ag = isAgent ? agentBySeat.get(l.id) : undefined;
             const ident = isAgent ? identityMap.get(l.id) : undefined;
-            const seatTag = isAgent ? l.text : null;
-            const guildGlyph = ag ? guildRoleGlyph(ag.specialization) : null;
+            const isExpanded = Boolean(l.selected || hoveredLabelId === l.id || focusedLabelId === l.id);
+            const seatTag = isAgent && isExpanded ? l.text : null;
             const labelText =
               l.kind === "castle" && levelPreviewOverride != null
                 ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
                 : l.text;
             const hoverTitle = isAgent
-              ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${ag.specialization}` : ""} · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
+              ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
               : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
-            const muteShowcase = isShowcaseCity && isAgent && !l.selected && hoveredLabelId !== l.id && focusedLabelId !== l.id;
             return (
               <button
                 key={l.id}
                 type="button"
-                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}${muteShowcase ? " is-showcase-muted" : ""}`}
+                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
                 onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
@@ -10021,16 +10025,9 @@ function ProjectedOverlaysHost(props: {
                 aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
-                {guildGlyph && <span class="np-guild" aria-hidden="true">{guildGlyph}</span>}
                 <span class="np-text">{ident?.nickname ?? labelText}</span>
                 {seatTag && <span class="np-seat">{seatTag}</span>}
-                {isAgent && (
-                  <i
-                    class={`np-state-dot${l.awake ? " awake" : " asleep"}`}
-                    aria-hidden="true"
-                  />
-                )}
-                {isAgent && l.policyCount !== undefined && l.policyCount > 0 && (
+                {isAgent && isExpanded && l.policyCount !== undefined && l.policyCount > 0 && (
                   <span class="np-pol">{l.policyCount} pol</span>
                 )}
               </button>
@@ -10184,6 +10181,7 @@ export function PrototypeApp() {
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [runStudioOpen, setRunStudioOpen] = useState(false);
+  const [liveDockOpen, setLiveDockOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [followAgentCam, setFollowAgentCam] = useState(false);
   const [runnerCaps, setRunnerCaps] = useState<RunnerCapabilities>(STATIC_FALLBACK_CAPABILITIES);
@@ -10223,18 +10221,18 @@ export function PrototypeApp() {
   const [cacheResetTick, setCacheResetTick] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
-      const saved = window.localStorage.getItem("eridu.theme");
+      const saved = window.localStorage.getItem("eridu.atlas.theme");
       if (saved === "light" || saved === "dark") return saved;
     } catch {
       // ignore storage errors
     }
-    return "dark";
+    return "light";
   });
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
       const next = t === "dark" ? "light" : "dark";
       try {
-        window.localStorage.setItem("eridu.theme", next);
+        window.localStorage.setItem("eridu.atlas.theme", next);
       } catch {
         // ignore storage errors
       }
@@ -10245,7 +10243,8 @@ export function PrototypeApp() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   const [leftDrawer, setLeftDrawer] = useState<"none" | "agents" | "board">("none");
-  const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("policies");
+  const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("trace");
+  const [eastFolioTab, setEastFolioTab] = useState<EastFolioTab>("activity");
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineDayPoint[]>([]);
   const [afterlifeLoad, setAfterlifeLoad] = useState<AfterlifeLoadState>({ status: "idle", series: null });
@@ -11705,8 +11704,8 @@ export function PrototypeApp() {
   const activeCartFilter: CartFilterMode = state.cartFilter ?? "all";
   const splitRatio = clampSplitRatio(state.splitRatio ?? 0.5);
   const splitPct = (splitRatio * 100).toFixed(2);
-  const railWidth = 56;
-  const railLeftOffset = 82;
+  const railWidth = 44;
+  const railLeftOffset = 68;
   const activeRunEnriched = useMemo(() => {
     const match = runs.find((r) => r.id === state.sourceId);
     if (match) return enrichRunOption(match);
@@ -11847,8 +11846,8 @@ export function PrototypeApp() {
     const hasInspector = Boolean(state.selectedSeat || state.selectedBuilding || state.selectedCartId);
     const right = Math.max(
       runStudioOpen ? 464 : 0,
-      dockExpanded ? 444 : 0,
-      hasInspector ? 404 : 0,
+      liveDockOpen || dockExpanded ? 436 : 0,
+      hasInspector ? 384 : 0,
     );
     const bottom = productionOpen ? 296 : 0;
     const left = hubSection !== null ? 440 : 0;
@@ -11858,6 +11857,7 @@ export function PrototypeApp() {
     state.cinema,
     productionOpen,
     runStudioOpen,
+    liveDockOpen,
     dockExpanded,
     hubSection,
     state.selectedSeat,
@@ -13013,19 +13013,6 @@ export function PrototypeApp() {
           </div>
         )}
 
-        {/* Minimal Honest Act II Spatial-Expansion Micro-Caption (hides whenever ANY modal, Production pop-out, Run Spec, OR inspector is open!) */}
-        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && !blueprintStudioOpen && !shareOpen && !productionOpen && hubSection === null && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
-          <div class="obs-act2-canvas-badge" style={`left:${railLeftOffset}px;`} aria-label="Act II autonomous machine economy note">
-            {machineDisplay.status === "invalid"
-              ? `D${frame.totalDays} Snapshot · Continuation Validation Failed`
-              : afterlifeLoad.status === "error"
-                ? `D${frame.totalDays} Snapshot · Continuation Unavailable`
-                : afterlifeLoad.status === "missing"
-                  ? `D${frame.totalDays} Snapshot · No Continuation Recorded`
-                  : `Act II · D${effectiveAfterlifeDay} Machine Economy (${machineDisplay.multVsD100Text}) · Illustrative Spatial Expansion (Non-Spatial E2)`}
-          </div>
-        )}
-
         {/* Pixel-Locked Draggable Split Compare Divider + Tags (hidden cleanly in Photo Mode!) */}
         {state.splitCompare && !state.cinema && (
           <div class="obs-split-overlay">
@@ -13134,6 +13121,9 @@ export function PrototypeApp() {
           cinema={state.cinema}
           infoOpen={infoOpen}
           effectiveAfterlifeDay={effectiveAfterlifeDay}
+          selectedSeat={state.selectedSeat}
+          suppressUnselectedOverlays={Boolean(state.selectedBuilding || productionOpen || runStudioOpen)}
+          suppressSelectedBubble={Boolean(state.selectedSeat && eastFolioTab === "messages")}
           vw={vw}
           vh={vh}
           hudSafeOpts={hudSafeOpts}
@@ -13196,76 +13186,131 @@ export function PrototypeApp() {
       {/* Minimal Game-UI HUD Overlay */}
       {!state.cinema && (
         <div class="obs-hud">
-          {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain; hidden cleanly behind full-screen modals!) */}
-          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
-            <TopNavigationBar
-              activeRun={activeRunEnriched ?? null}
-              day={frame?.day ?? state.day}
-              totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
-              agentCount={frame?.agentCount ?? 0}
-              act1Score={frame?.score}
-              effectiveAfterlifeDay={effectiveAfterlifeDay}
-              protocolTargetDay={protocolTargetDay}
-              machineDisplay={machineDisplay}
-              afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
-              onRetryAfterlife={retryAfterlife}
-              onOpenRunSelector={openArchiveModal}
-              runSelectorOpen={archiveOpen}
-              runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
-              hubSection={hubSection}
-              onOpenCitizens={() => toggleHubSection("citizens", false)}
-              onOpenNetworks={() => toggleHubSection("messages", false)}
-              onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); }}
-              runSpecOpen={infoOpen}
-              onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
-              economyOpen={scoresOpen}
-              zoom={telemetry?.detectedZoom ?? state.zoom}
-              onZoom={triggerZoom}
-              agents={frame?.agents ?? []}
-              identityMap={frameIdentityMap}
-              onFocusAgent={jumpToSeat}
-              selectedSeat={state.selectedSeat}
-              searchQuery={state.searchQuery}
-              onSearchQueryChange={(q) => patchState({ searchQuery: q })}
-              searchInputRef={searchInputRef}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              levelPreviewOverride={state.levelPreviewOverride ?? null}
-              hubOpen={hubSection !== null}
-              isLiveRun={activeLiveStatus.isLiveRun}
-              liveCommittedDays={activeLiveStatus.committedDays}
-              liveTargetDays={activeLiveStatus.targetDays}
-              activeLiveCount={activeLiveCount}
-              onOpenNewRun={openNewRunStudio}
-            />
-          )}
+          {/* North Marginalia (Archival Atlas 44px Identity, Canonical Score & Tools Popover) */}
+          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (() => {
+            const liveCityMaxLvl = frame
+              ? Math.max(
+                  1,
+                  Math.min(
+                    MAX_BUILDING_LEVEL,
+                    Math.round(
+                      frame.cityTierLevel ??
+                        Math.max(
+                          frame.castle.level || 1,
+                          ...frame.agents.map((a) => a.maxHouseLevel || 1),
+                        ),
+                    ),
+                  ),
+                )
+              : 1;
+            const shownLvl = state.levelPreviewOverride ?? liveCityMaxLvl;
+            const bpCount = frame?.blueprints?.length ?? 0;
+            const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
+            return (
+              <TopNavigationBarAtlas
+                activeRun={activeRunEnriched ?? null}
+                day={frame?.day ?? state.day}
+                totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
+                agentCount={frame?.agentCount ?? 0}
+                act1Score={frame?.score}
+                effectiveAfterlifeDay={effectiveAfterlifeDay}
+                protocolTargetDay={protocolTargetDay}
+                machineDisplay={machineDisplay}
+                afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
+                onRetryAfterlife={retryAfterlife}
+                onOpenRunSelector={openArchiveModal}
+                runSelectorOpen={archiveOpen}
+                runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
+                hubSection={hubSection}
+                onOpenCitizens={() => toggleHubSection("citizens", false)}
+                onOpenNetworks={() => toggleHubSection("messages", false)}
+                onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); setLiveDockOpen(false); }}
+                runSpecOpen={infoOpen}
+                onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
+                economyOpen={scoresOpen}
+                zoom={telemetry?.detectedZoom ?? state.zoom}
+                onZoom={triggerZoom}
+                agents={frame?.agents ?? []}
+                identityMap={frameIdentityMap}
+                onFocusAgent={jumpToSeat}
+                selectedSeat={state.selectedSeat}
+                searchQuery={state.searchQuery}
+                onSearchQueryChange={(q) => patchState({ searchQuery: q })}
+                searchInputRef={searchInputRef}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                levelPreviewOverride={state.levelPreviewOverride ?? null}
+                hubOpen={hubSection !== null}
+                isLiveRun={activeLiveStatus.isLiveRun}
+                liveCommittedDays={activeLiveStatus.committedDays}
+                liveTargetDays={activeLiveStatus.targetDays}
+                activeLiveCount={activeLiveCount}
+                onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
+                onOpenCityCraft={() => {
+                  setCraftOpen((v) => !v);
+                  setShareOpen(false);
+                  setRailMenu("none");
+                  setInfoOpen(false);
+                  setLiveDockOpen(false);
+                }}
+                cityCraftLevel={shownLvl}
+                onOpenStudio={() => { setLiveDockOpen(false); openBlueprintStudio(null); }}
+                studioCount={bpCount}
+                onOpenShare={() => {
+                  setShareOpen((v) => !v);
+                  setCraftOpen(false);
+                  setRailMenu("none");
+                  setInfoOpen(false);
+                  setLiveDockOpen(false);
+                }}
+                onEnterPhotoMode={enterPhotoMode}
+                onToggleSplitCompare={() => {
+                  const nextSplit = !state.splitCompare;
+                  patchState({
+                    splitCompare: nextSplit,
+                    view: nextSplit && state.view === "city" ? "trade" : state.view,
+                  });
+                }}
+                splitCompareActive={state.splitCompare}
+                onTriggerSkyline={triggerSkylineCamera}
+                hasSkyscrapers={hasSkyscrapers}
+                onToggleLiveDock={() => {
+                  setLiveDockOpen((v) => !v);
+                  setRunStudioOpen(false);
+                  setCraftOpen(false);
+                  setShareOpen(false);
+                }}
+                liveDockOpen={liveDockOpen}
+              />
+            );
+          })()}
 
-          {/* Antigravity-Style Minimal Rounded-Square Left Icon Rail (click opens, re-click minimizes!) */}
+          {/* West Index Rail — 44px Archival Parchment Vertical Strip (5 Quiet Monochrome Icon Destinations) */}
           <nav class="obs-left-rail is-minimal-rail" aria-label="ERiDU Primary Views">
             <button
               type="button"
-              class="eridu-rail-emblem has-wordmark"
+              class="eridu-rail-emblem"
               onClick={() => {
                 setHubSection(null);
                 setRailMenu("none");
                 setFindingsOpen(false);
                 setScoresOpen(false);
                 setArchiveOpen(false);
+                setLiveDockOpen(false);
                 patchState({ view: "city" });
               }}
-              title="Project ERiDU — Return to 3D City"
+              title="Project ERiDU — Return to 3D Atlas"
               aria-label="Project ERiDU Home"
             >
               <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="ERiDU" />
-              <span class="eridu-rail-wordmark" aria-hidden="true">ERiDU</span>
             </button>
 
             <div class="eridu-rail-divider" />
 
-            {/* 1. World Lenses */}
+            {/* 1. World Lenses (1–5) */}
             <button
               type="button"
-              class={`eridu-rail-tile${railMenu === "lenses" ? " is-active" : ""}${state.view !== "city" ? " has-lens-dot" : ""}`}
+              class={`eridu-rail-tile${railMenu === "lenses" || state.view !== "city" ? " is-active" : ""}`}
               aria-pressed={railMenu === "lenses"}
               onClick={() => {
                 setHubSection(null);
@@ -13274,31 +13319,31 @@ export function PrototypeApp() {
               title="World Lenses — City, Trade, Policies, Signals (1–5)"
               aria-label="World Lenses"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               <span class="eridu-rail-tip" aria-hidden="true"><b>Lenses</b><kbd>1–5</kbd></span>
             </button>
 
-            {/* 2. Citizens / MMO Agent Civilization Hub */}
+            {/* 2. Citizens (G) */}
             <button
               type="button"
               class={`eridu-rail-tile${hubSection === "citizens" || hubSection === "board" ? " is-active" : ""}`}
               aria-pressed={hubSection === "citizens" || hubSection === "board"}
               onClick={() => toggleHubSection("citizens", false)}
-              title="Agent Civilization — Player Cards, Chats & Board (G)"
+              title="Citizens — Dossiers, Chats & Board (G)"
               aria-label="Agent Civilization"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <circle cx="10" cy="6.2" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                <path d="M4.5 16.8C5.2 13 7.2 11.4 10 11.4C12.8 11.4 14.8 13 15.5 16.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <circle cx="10" cy="6.2" r="3" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M4.6 16.6C5.3 13 7.3 11.5 10 11.5C12.7 11.5 14.7 13 15.4 16.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
               </svg>
               <span class="eridu-rail-tip" aria-hidden="true"><b>Citizens</b><kbd>G</kbd></span>
             </button>
 
-            {/* 3. Networks (Connections, Policy Web & Trade Web — live day-scrubbable!) */}
+            {/* 3. Networks */}
             <button
               type="button"
               class={`eridu-rail-tile${hubSection === "messages" || hubSection === "policies" || hubSection === "trade" ? " is-active" : ""}`}
@@ -13307,16 +13352,16 @@ export function PrototypeApp() {
               title="Networks — Connections, Policy Web & Trade Flows"
               aria-label="Interaction Networks"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <circle cx="10" cy="4.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <circle cx="4.6" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <circle cx="10" cy="4.2" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="4.6" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="15.4" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
               </svg>
               <span class="eridu-rail-tip" aria-hidden="true"><b>Networks</b></span>
             </button>
 
-            {/* 4. Research Findings */}
+            {/* 4. Research Findings (F) */}
             <button
               type="button"
               class={`eridu-rail-tile${findingsOpen ? " is-active" : ""}`}
@@ -13328,59 +13373,16 @@ export function PrototypeApp() {
               title="Research Findings & Scaling Analysis (F)"
               aria-label="Research Findings"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               <span class="eridu-rail-tip" aria-hidden="true"><b>Findings</b><kbd>F</kbd></span>
             </button>
 
-            {/* 5. OpenEridu 3D Blueprint Studio & Skyline Catalog */}
-            <button
-              type="button"
-              class={`eridu-rail-tile obs-rail-tower${blueprintStudioOpen ? " is-active" : ""}`}
-              aria-pressed={blueprintStudioOpen}
-              onClick={() => {
-                if (blueprintStudioOpen) setBlueprintStudioOpen(false);
-                else openBlueprintStudio(null);
-              }}
-              title="3D Blueprint Studio & Skyline Catalog — Inspect & Author Classic ERiDU Landmarks"
-              aria-label="3D Blueprint Studio"
-            >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M10 2.2L11.4 4.5H13.6V8.4H15.6V17.4H4.4V8.4H6.4V4.5H8.6L10 2.2Z" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" />
-                <path d="M7.5 17.4V11.2H12.5V17.4M10 4.5V8.4M6.4 11.2H13.6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
-              </svg>
-              {(frame?.blueprints?.length ?? 0) > 0 && (
-                <span class="obs-rail-badge">{frame!.blueprints!.length}</span>
-              )}
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Studio</b></span>
-            </button>
-
-            {/* 5B. Run Lab — Launch Live Bot Sandbox or Generate CLI / Agent Launch Brief (Shift+N) */}
-            <button
-              type="button"
-              class={`eridu-rail-tile obs-rail-runlab${runStudioOpen ? " is-active" : ""}`}
-              aria-pressed={runStudioOpen}
-              onClick={() => {
-                if (runStudioOpen) setRunStudioOpen(false);
-                else openNewRunStudio();
-              }}
-              title="Run Lab — Launch Live Simulation or Copy Agent Brief (Shift+N)"
-              aria-label="Run Lab — New Simulation"
-            >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M10 4.2V15.8M4.2 10H15.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-              </svg>
-              {activeLiveCount > 0 && (
-                <span class="eridu-rail-live-dot" aria-label={`${activeLiveCount} live simulation running`} />
-              )}
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Run Lab</b><kbd>Shift+N</kbd></span>
-            </button>
-
             <div class="eridu-rail-divider" />
 
-            {/* 6. Display & Settings */}
+            {/* 5. Display & Settings */}
             <button
               type="button"
               class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
@@ -13392,11 +13394,11 @@ export function PrototypeApp() {
               title="Display, Atmosphere & Cache Settings"
               aria-label="Display & Settings"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                <circle cx="7.5" cy="6" r="1.8" fill="currentColor" />
-                <circle cx="13" cy="10" r="1.8" fill="currentColor" />
-                <circle cx="8.5" cy="14" r="1.8" fill="currentColor" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                <circle cx="7.5" cy="6" r="1.6" fill="currentColor" />
+                <circle cx="13" cy="10" r="1.6" fill="currentColor" />
+                <circle cx="8.5" cy="14" r="1.6" fill="currentColor" />
               </svg>
               <span class="eridu-rail-tip" aria-hidden="true"><b>Display</b></span>
             </button>
@@ -13729,101 +13731,7 @@ export function PrototypeApp() {
             </div>
           )}
 
-          {/* Crisp Floating Classic ERiDU City Craft & OpenEridu Quick Pill: City Craft + Skyline + Studio + Share */}
-          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
-            const hasSkyscrapers = (frame.towers?.length ?? 0) > 0 || (frame.blueprints?.length ?? 0) > 0;
-            const bpCount = frame.blueprints?.length ?? 0;
-            const lvlOverride = state.levelPreviewOverride ?? null;
-            const liveCityMaxLvl = Math.max(
-              1,
-              Math.min(
-                MAX_BUILDING_LEVEL,
-                Math.round(
-                  frame.cityTierLevel ??
-                    Math.max(
-                      frame.castle.level || 1,
-                      ...frame.agents.map((a) => a.maxHouseLevel || 1),
-                    ),
-                ),
-              ),
-            );
-            const shownLvl = lvlOverride ?? liveCityMaxLvl;
-            return (
-              <div class="obs-openeridu-pill" role="toolbar" aria-label="City Craft, Skyline & Sharing">
-                <button
-                  type="button"
-                  class={`obs-oe-btn obs-oe-craft${craftOpen ? " is-active" : ""}`}
-                  style="--style-accent:#d9a24b"
-                  onClick={() => {
-                    setCraftOpen((v) => !v);
-                    setShareOpen(false);
-                    setRailMenu("none");
-                    setInfoOpen(false);
-                  }}
-                  aria-expanded={craftOpen}
-                  title="ERiDU City Craft — Handcrafted L1→L10 Progression, Road Level Surfacing & L10 Metropolis Showcase"
-                >
-                  <ClassicTempleIcon size={14} className="obs-oe-style-ico" />
-                  <span class="obs-oe-style-lbl">City Craft</span>
-                  <em class={`obs-oe-count${lvlOverride != null ? " is-preview" : ""}`}>L{shownLvl}</em>
-                </button>
-                <span class="obs-oe-sep" aria-hidden="true" />
-                {hasSkyscrapers && (
-                  <button
-                    type="button"
-                    class={`obs-oe-btn${skylineActive ? " is-active" : ""}`}
-                    onClick={triggerSkylineCamera}
-                    title="Dramatic low-angle Skyline Horizon Camera"
-                    aria-pressed={skylineActive}
-                  >
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                      <path d="M2 13.5H14M4 13.5V7.5H6.2V13.5M6.8 13.5V4L8 2.2L9.2 4V13.5M10 13.5V6.5H12.2V13.5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" />
-                    </svg>
-                    <span>Skyline</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  class="obs-oe-btn"
-                  onClick={() => openBlueprintStudio(null)}
-                  title="Open 3D Blueprint Studio & Skyline Catalog"
-                >
-                  <span>Studio</span>
-                  {bpCount > 0 && <em class="obs-oe-count">{bpCount}</em>}
-                </button>
-                <button
-                  type="button"
-                  class="obs-oe-btn obs-oe-photo"
-                  onClick={enterPhotoMode}
-                  title="Photo Mode — hide all UI chrome for unobstructed 3D showcase (H)"
-                  aria-label="Enter Photo Mode (H)"
-                >
-                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                    <path d="M2.2 5.2h2.2l1-1.6h5.2l1 1.6h2.2a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H2.2A1.2 1.2 0 0 1 1 12.2V6.4a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
-                    <circle cx="8" cy="9.2" r="2.3" fill="none" stroke="currentColor" stroke-width="1.35" />
-                  </svg>
-                  <span class="obs-oe-photo-lbl">Photo</span>
-                </button>
-                <button
-                  type="button"
-                  class={`obs-oe-btn primary${shareOpen ? " is-active" : ""}`}
-                  onClick={() => { setShareOpen((v) => !v); setCraftOpen(false); setRailMenu("none"); setInfoOpen(false); }}
-                  aria-expanded={shareOpen}
-                  title="Share Direct Permalink & Submit Your City PR"
-                >
-                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                    <circle cx="12" cy="3.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
-                    <circle cx="4" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
-                    <circle cx="12" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
-                    <path d="M5.8 7L10.2 4.5M5.8 9L10.2 11.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-                  </svg>
-                  <span>Share</span>
-                </button>
-              </div>
-            );
-          })()}
-
-          {/* Clean, Focused Classic ERiDU City Craft Drawer (Handcrafted L1-L10 Explorer + Road Level Surfacing — ZERO Scrollbar at 1440x900 & 1024x640!) */}
+          {/* Clean, Focused Classic ERiDU City Craft Drawer (opened from North Marginalia Tools ▾) */}
           {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
             const activeRoadId: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
             const activeRoadMeta = ROAD_APPEARANCES.find((r) => r.id === activeRoadId) ?? ROAD_APPEARANCES[0]!;
@@ -14177,7 +14085,8 @@ export function PrototypeApp() {
                 setAfterlifeDay(null);
                 patchState({ day: d, playing: false });
               }}
-              onClose={() => { setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
+              onActiveTabChange={setEastFolioTab}
+              onClose={() => { setEastFolioTab("activity"); setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
             />
           ) : null)}
 
@@ -14469,21 +14378,23 @@ export function PrototypeApp() {
             onRefreshCatalog={handleRefreshCatalog}
           />
 
-          {/* Cycle 5/6: Trigger-and-Detach Live Activity Pill & Log-Tail Drawer (0px when idle; collapsed pill suppressed while Economic Production is open!) */}
+          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest — opened via North Marginalia `Live (N)`) */}
           {!runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
             <LiveActivityDock
+              open={liveDockOpen}
+              onClose={() => setLiveDockOpen(false)}
               jobs={runnerJobs}
               liveRuns={liveCatalogRuns}
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               theme={theme}
               localRunnerAvailable={runnerCaps.localRunner}
-              suppressCollapsedPill={productionOpen || Boolean(state.selectedSeat) || Boolean(state.selectedBuilding) || Boolean(state.selectedCartId)}
+              suppressCollapsedPill={true}
               onExpandedChange={setDockExpanded}
               onWatchRun={handleWatchLiveRun}
               onOpenFinalRun={handleOpenFinalRun}
               onStopJob={handleStopJob}
               onRefreshCatalog={handleRefreshCatalog}
-              onOpenNewRun={openNewRunStudio}
+              onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
             />
           )}
 

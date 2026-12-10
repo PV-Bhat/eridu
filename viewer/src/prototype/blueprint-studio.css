@@ -1007,12 +1007,94 @@
 }
 .oe-adoption-pill {
   padding: 8px 11px;
-  border-radius: 11px;
-  background: rgba(226, 180, 102, 0.12);
-  border: 1px solid rgba(226, 180, 102, 0.34);
-  font: 600 12px/1.45 var(--cs-font, system-ui, sans-serif);
-  color: var(--cs-gold-ink, #f0cb84);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--accent-brass-soft, rgba(132, 97, 35, 0.11));
+  border: 1px solid var(--border-strong, #b8aa92);
+  font: 500 12px/1.45 var(--font-sans, system-ui, sans-serif);
+  color: var(--foreground, #1e1914);
 }
+
+/* ============================================================================
+ * Archival Atlas Parchment Overrides (DESIGN.md — 2–4px radii, 6px modal cap)
+ * ============================================================================ */
+.oe-studio-backdrop {
+  background: var(--veil, rgba(242, 235, 222, 0.84)) !important;
+  -webkit-backdrop-filter: var(--backdrop-subtle, blur(8px)) !important;
+  backdrop-filter: var(--backdrop-subtle, blur(8px)) !important;
+  color: var(--foreground, #1e1914);
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+.oe-studio-modal {
+  border-radius: var(--radius-lg, 6px) !important;
+  background: var(--atlas-grain), var(--surface, #faf6ee) !important;
+  border: 1px solid var(--border, #d5cbb8) !important;
+  box-shadow: var(--shadow-popover) !important;
+}
+.oe-studio-head {
+  background: var(--background, #f5efe3) !important;
+  border-bottom: 1px solid var(--border, #d5cbb8);
+}
+.oe-studio-head::after {
+  display: none !important;
+}
+.oe-studio-crest {
+  border-radius: var(--radius-xs, 2px) !important;
+  background: var(--muted, #ece4d3) !important;
+  border: 1px solid var(--border-strong, #b8aa92) !important;
+  color: var(--foreground, #1e1914) !important;
+  font-family: var(--font-mono, monospace) !important;
+  font-weight: 600 !important;
+}
+.oe-studio-titles h2 {
+  font-family: var(--font-serif, Georgia, serif) !important;
+  font-weight: 500 !important;
+  color: var(--foreground, #1e1914) !important;
+}
+.oe-studio-titles p {
+  color: var(--muted-foreground, #6e6253) !important;
+}
+.oe-studio-titles p b {
+  color: var(--foreground, #1e1914) !important;
+}
+.oe-studio-tabs {
+  border-radius: var(--radius-sm, 3px) !important;
+  background: var(--muted, #ece4d3) !important;
+  border: 1px solid var(--border, #d5cbb8) !important;
+}
+.oe-studio-tab,
+.oe-studio-modal button {
+  border-radius: var(--radius-sm, 3px);
+}
+.oe-studio-tab.is-active {
+  background: var(--surface, #faf6ee) !important;
+  color: var(--primary, #24476e) !important;
+  border-color: var(--border-strong, #b8aa92) !important;
+}
+.oe-studio-modal [class*="pill"],
+.oe-studio-modal [class*="badge"],
+.oe-studio-modal [class*="chip"],
+.oe-studio-modal [class*="tag"] {
+  border-radius: var(--radius-xs, 2px) !important;
+}
+.oe-studio-modal [class*="card"],
+.oe-studio-modal [class*="panel"],
+.oe-studio-modal [class*="stage"],
+.oe-studio-modal [class*="inspector"] {
+  border-radius: var(--radius-md, 4px) !important;
+  border-color: var(--border, #d5cbb8);
+}
+.oe-score-cap-banner {
+  border-radius: var(--radius-sm, 3px) !important;
+  background: var(--primary-soft) !important;
+  border-color: var(--primary) !important;
+  color: var(--foreground) !important;
+}
+.oe-score-cap-banner.is-over {
+  background: var(--destructive-soft) !important;
+  border-color: var(--destructive) !important;
+  color: var(--destructive) !important;
+}
+
 
 
 

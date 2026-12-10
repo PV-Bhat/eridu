@@ -88,6 +88,14 @@ import {
 } from "./run-adapter";
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
+
+const CivilizationHubWithWake = CivilizationHub as (
+  props: Parameters<typeof CivilizationHub>[0] & {
+    runBase?: string;
+    privateMode?: boolean;
+    onJumpDay?: (day: number) => void;
+  },
+) => ReturnType<typeof CivilizationHub>;
 import { BlueprintStudioModal } from "./blueprint-studio";
 import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, getLiveRunMeta, type StrategicGapStory } from "./run-funnel";
 import {
@@ -7358,15 +7366,29 @@ function BoardDrawer({
   );
 }
 
+/** Compact guild emblem derived from an agent's real dominant economic specialization. */
+function guildRoleGlyph(specialization?: string | null): string {
+  const s = (specialization ?? "").toLowerCase();
+  if (s.includes("kiln") || s.includes("brick") || s.includes("clay") || s.includes("mason")) return "⚒";
+  if (s.includes("farm") || s.includes("baker") || s.includes("grain") || s.includes("bread")) return "🌾";
+  if (s.includes("wine") || s.includes("vine") || s.includes("vint")) return "🍷";
+  if (s.includes("flax") || s.includes("cloth") || s.includes("weav")) return "🧵";
+  if (s.includes("wood") || s.includes("timber") || s.includes("join") || s.includes("furn")) return "🪵";
+  if (s.includes("guild") || s.includes("civic") || s.includes("citadel") || s.includes("compound")) return "🏛";
+  return "⚖";
+}
+
 /** Live Overhead MMO Comic Speech Bubbles anchored above talking agents' glowing 3D pawns. */
 function SpeechBubblesLayer({
   visibleBubbles,
   policyCountBySeat,
+  agentBySeat,
   identityMap,
   onClickBubble,
 }: {
   visibleBubbles: readonly SpeechBubbleAnchor[];
   policyCountBySeat: ReadonlyMap<string, number>;
+  agentBySeat: ReadonlyMap<string, AgentDistrictData>;
   identityMap: ReadonlyMap<string, AgentColorIdentity>;
   onClickBubble: (bubble: SpeechBubbleAnchor) => void;
 }) {
@@ -7383,20 +7405,24 @@ function SpeechBubblesLayer({
     <div class="obs-bubbles-layer" aria-label="Agent Speech Bubbles">
       {visibleBubbles.map((b) => {
         const polCount = policyCountBySeat.get(b.seat) ?? 0;
+        const ag = agentBySeat.get(b.seat);
         const ident = identityMap.get(b.seat);
         const speakerName = ident?.nickname ?? b.displayName;
         const dotColor = ident?.baseHex ?? b.colorCss;
+        const glyph = ag ? guildRoleGlyph(ag.specialization) : null;
+        const isAwake = ag ? ag.awake : true;
         return (
           <button
             key={`${b.seat}-${b.day}-${b.kind}`}
             type="button"
-            class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}`}
-            style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%)`}
+            class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}${isAwake ? " is-awake" : " is-asleep"}`}
+            style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%);--sb-accent:${dotColor}`}
             onClick={() => onClickBubble(b)}
-            title={`${b.displayName} (${speakerName}) — Open Player Card`}
+            title={`${b.displayName} (${speakerName})${ag ? ` · ${ag.specialization} · ${isAwake ? "Awake" : "Asleep"}` : ""} — Open Character Card`}
           >
             <div class="sb-head">
-              <i class="sb-dot" style={`background:${dotColor}`} />
+              <i class={`sb-dot${isAwake ? " awake" : " asleep"}`} style={`background:${dotColor}`} />
+              {glyph && <span class="sb-guild" aria-hidden="true">{glyph}</span>}
               <b>{speakerName}</b>
               <span class="sb-seat" style="font-size:10px;opacity:0.78;font-family:var(--cs-font-mono,monospace);">{b.displayName}</span>
               {polCount > 0 && <span class="sb-pol" title={`${polCount} compiled policies`}>{polCount} pol</span>}
@@ -8518,7 +8544,7 @@ function BuildingInspectorCard({
   levelPreviewOverride?: number | null;
   onPreviewLevel?: (lvl: number) => void;
   onFocusBuilding?: (building: SelectedBuilding) => void;
-  onJumpSeat: (seat: string) => void;
+  onJumpSeat: (seat: string, tab?: CharacterCardTab) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
   onOpenBlueprintStudio?: (blueprintId?: string | null) => void;
@@ -8650,18 +8676,28 @@ function BuildingInspectorCard({
                 </button>
                 <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
               </div>
-              <span
-                class={`obs-awake-pill${ownerAgent.awake ? " awake" : working > 0 ? " auto-policy" : " asleep"}`}
-                title={
-                  ownerAgent.awake
-                    ? "Agent is awake and actively reasoning"
-                    : working > 0
-                      ? "Agent is asleep while compiled automated policies keep this building operating"
-                      : "Agent is asleep between deliberation turns"
-                }
-              >
-                {ownerAgent.awake ? "Awake" : working > 0 ? "Automated Policy" : "Asleep"}
-              </span>
+              <div class="obs-bldg-owner-right">
+                <button
+                  type="button"
+                  class="obs-bldg-trace-btn"
+                  onClick={() => onJumpSeat(ownerAgent.seat, "trace")}
+                  title={`Open ${ownerAgent.displayName} UK AISI Wake Forensics & Policy Trace`}
+                >
+                  Wake Trace →
+                </button>
+                <span
+                  class={`obs-awake-pill${ownerAgent.awake ? " awake" : working > 0 ? " auto-policy" : " asleep"}`}
+                  title={
+                    ownerAgent.awake
+                      ? "Agent is awake and actively reasoning"
+                      : working > 0
+                        ? "Agent is asleep while compiled automated policies keep this building operating"
+                        : "Agent is asleep between deliberation turns"
+                  }
+                >
+                  {ownerAgent.awake ? "Awake" : working > 0 ? "Automated Policy" : "Asleep"}
+                </span>
+              </div>
             </div>
           );
         })()}
@@ -8694,7 +8730,10 @@ function BuildingInspectorCard({
             <div class="obs-bldg-kpis cols-3">
               <div><small>Lot</small><b>×{formatCompact(Math.max(1, building.countRepresented))}</b></div>
               <div><small>District Total</small><b>{formatCompact(totalRoleCount)}</b></div>
-              <div><small>Level / Max</small><b>L{effectiveRoleLevel} / L10</b></div>
+              <div title={`${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`}>
+                <small>Utilization</small>
+                <b>{working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—"}</b>
+              </div>
             </div>
 
             <div class="obs-bldg-status">
@@ -9003,6 +9042,8 @@ function AgentInspectorDrawer({
   onSelectPolicy,
   onJumpSeat,
   onFocus,
+  followCam = false,
+  onToggleFollowCam,
   onOpenPlayerCard,
   runBase,
   privateMode = false,
@@ -9020,6 +9061,8 @@ function AgentInspectorDrawer({
   onSelectPolicy: (id: string | null) => void;
   onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
   onFocus: () => void;
+  followCam?: boolean;
+  onToggleFollowCam?: () => void;
   onOpenPlayerCard?: (openChats?: boolean) => void;
   runBase?: string;
   privateMode?: boolean;
@@ -9091,6 +9134,44 @@ function AgentInspectorDrawer({
   const ruler = rulerPortraitForAgent(agent);
   const showRank = !!agent.rankTitle && agent.rankTitle.trim().toLowerCase() !== archetype.trim().toLowerCase();
 
+  // Wealth rank (#1..N), City Wealth Share %, Prev/Next agent ordering, and Today's Automation Pulse
+  const orderedAgents = useMemo(
+    () => [...frame.agents].sort((a, b) => a.index - b.index || a.seat.localeCompare(b.seat)),
+    [frame.agents],
+  );
+  const currentAgentIdx = useMemo(
+    () => orderedAgents.findIndex((a) => a.seat === agent.seat),
+    [orderedAgents, agent.seat],
+  );
+  const prevAgent = orderedAgents.length > 1
+    ? orderedAgents[(currentAgentIdx - 1 + orderedAgents.length) % orderedAgents.length] ?? null
+    : null;
+  const nextAgent = orderedAgents.length > 1
+    ? orderedAgents[(currentAgentIdx + 1) % orderedAgents.length] ?? null
+    : null;
+
+  const wealthRankInfo = useMemo(() => {
+    const byWealth = [...frame.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index);
+    const rank = Math.max(1, byWealth.findIndex((a) => a.seat === agent.seat) + 1);
+    const totalWealth = frame.agents.reduce((s, a) => s + Math.max(0, a.wealth), 0);
+    const sharePct = totalWealth > 0 ? (Math.max(0, agent.wealth) / totalWealth) * 100 : 0;
+    return { rank, total: frame.agents.length, sharePct };
+  }, [frame.agents, agent.seat, agent.wealth]);
+
+  const automationPulse = useMemo(() => {
+    const todayActions = (agent.recentActions ?? []).filter((a) => a.day === frame.day);
+    const manualToday = todayActions.filter((a) => a.source === "hand" && a.kind !== "refused" && !a.reason).length;
+    const firedToday = Math.max(0, agent.firingsToday ?? 0);
+    const refusalsToday = Math.max(0, agent.refusalsToday ?? 0);
+    const totalOps = manualToday + firedToday;
+    const autoPct = totalOps > 0
+      ? Math.round((firedToday / totalOps) * 100)
+      : agent.policyCount > 0 && !agent.awake
+        ? 100
+        : 0;
+    return { manualToday, firedToday, refusalsToday, autoPct, totalOps };
+  }, [agent.recentActions, agent.firingsToday, agent.refusalsToday, agent.policyCount, agent.awake, frame.day]);
+
   // Visual RPG Stat Bars normalized to the settlement max on this day (unified fmtStat — zero raw unformatted numbers!)
   const statBars = useMemo(() => {
     const maxW = Math.max(1, ...frame.agents.map((a) => a.wealth));
@@ -9154,6 +9235,50 @@ function AgentInspectorDrawer({
     <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card" role="dialog" aria-modal="true" aria-label={`${agent.displayName} Character Card`}>
       {/* MMORPG Hero Portrait Banner: Painterly Guildmaster Portrait + Identity + District Citadel Crest */}
       <header class="obs-rpg-hero">
+        {/* Compact Agent Navigator: Wealth Rank + Prev/Next Switcher + Follow Cam */}
+        <div class="obs-rpg-nav-strip">
+          <span
+            class={`obs-rpg-rank-badge${wealthRankInfo.rank <= 3 ? ` is-top-${wealthRankInfo.rank}` : ""}`}
+            title={`Ranked #${wealthRankInfo.rank} of ${wealthRankInfo.total} citizens by wealth on Day ${frame.day}`}
+          >
+            #{wealthRankInfo.rank} / {wealthRankInfo.total}
+          </span>
+          {orderedAgents.length > 1 && (
+            <div class="obs-rpg-stepper" role="group" aria-label="Switch citizen">
+              <button
+                type="button"
+                class="obs-rpg-step-btn"
+                onClick={() => prevAgent && onJumpSeat(prevAgent.seat, cardTab)}
+                title={prevAgent ? `Previous: ${identityMap.get(prevAgent.seat)?.nickname ?? prevAgent.displayName} (${prevAgent.displayName})` : "Previous citizen"}
+                aria-label="Previous citizen"
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                class="obs-rpg-step-btn"
+                onClick={() => nextAgent && onJumpSeat(nextAgent.seat, cardTab)}
+                title={nextAgent ? `Next: ${identityMap.get(nextAgent.seat)?.nickname ?? nextAgent.displayName} (${nextAgent.displayName})` : "Next citizen"}
+                aria-label="Next citizen"
+              >
+                ▶
+              </button>
+            </div>
+          )}
+          {onToggleFollowCam && (
+            <button
+              type="button"
+              class={`obs-rpg-follow-btn${followCam ? " is-active" : ""}`}
+              aria-pressed={followCam}
+              onClick={onToggleFollowCam}
+              title={followCam ? "Camera follows this citizen across switches and days" : "Enable camera follow while cycling citizens"}
+            >
+              <span>{followCam ? "● Follow Cam" : "Follow Cam"}</span>
+            </button>
+          )}
+          <button type="button" class="obs-x obs-rpg-close-inline" onClick={onClose} aria-label="Close character card">×</button>
+        </div>
+
         <div class="obs-rpg-hero-top">
           <div class="obs-ruler-portrait-frame" style={`--ruler-accent:${colorCss};display:grid;place-items:center;background:#16110e;`} title={`${agent.displayName} (${agentIdentity?.nickname ?? agent.displayName}) — ${ruler.roleLabel}`}>
             <MannequinHeadshot
@@ -9189,12 +9314,11 @@ function AgentInspectorDrawer({
               )}
             </div>
             <small title={home.name} style="white-space:normal;line-height:1.3;">
-              {agent.specialization} · {formatDistrictCompass(agent.q, agent.r)}
+              {guildRoleGlyph(agent.specialization)} {agent.specialization} · {formatDistrictCompass(agent.q, agent.r)}
               {!agent.awake && agent.sleepUntil ? ` · wakes D${agent.sleepUntil}` : ""}
             </small>
           </div>
           <HomeBuildingPortrait kind={home.kind} name={home.name} onFocus={onFocus} />
-          <button type="button" class="obs-x obs-rpg-close" onClick={onClose} aria-label="Close character card">×</button>
         </div>
 
         {/* Visual RPG Stat Bars (normalized to Day settlement max) */}
@@ -9213,6 +9337,30 @@ function AgentInspectorDrawer({
               </div>
             </div>
           ))}
+        </div>
+
+        {/* Compact Agent Telemetry & Automation Share Strip */}
+        <div class="obs-rpg-telemetry-bar" aria-label="Agent automation and daily telemetry">
+          <div class="obs-rpg-share-chip" title={`Holds ${wealthRankInfo.sharePct.toFixed(1)}% of total settlement wealth on Day ${frame.day}`}>
+            <span>Wealth Share</span>
+            <b>{wealthRankInfo.sharePct.toFixed(1)}%</b>
+          </div>
+          <div class="obs-rpg-auto-meter" title={`Policy automation share today: ${automationPulse.autoPct}% (${automationPulse.firedToday} policy firings vs ${automationPulse.manualToday} manual actions)`}>
+            <div class="obs-rpg-auto-head">
+              <span>Automation</span>
+              <b>{automationPulse.autoPct}%</b>
+            </div>
+            <div class="obs-rpg-auto-track" aria-hidden="true">
+              <i style={`width:${Math.max(4, automationPulse.autoPct)}%`} />
+            </div>
+          </div>
+          <div class="obs-rpg-pulse-pills">
+            <span class="obs-pulse-pill" title="Manual actions today">{automationPulse.manualToday} act</span>
+            <span class="obs-pulse-pill is-pol" title="Policies fired today">{automationPulse.firedToday} pol</span>
+            {automationPulse.refusalsToday > 0 && (
+              <span class="obs-pulse-pill is-ref" title="Refused actions today">{automationPulse.refusalsToday} ref</span>
+            )}
+          </div>
         </div>
       </header>
 
@@ -9831,6 +9979,13 @@ function ProjectedOverlaysHost(props: {
   })();
 
   const isShowcaseCity = Boolean(frame?.sourceId?.startsWith("synthetic:max-"));
+  const agentBySeat = useMemo(() => {
+    const m = new Map<string, AgentDistrictData>();
+    if (frame) {
+      for (const a of frame.agents) m.set(a.seat, a);
+    }
+    return m;
+  }, [frame]);
 
   return (
     <>
@@ -9838,14 +9993,16 @@ function ProjectedOverlaysHost(props: {
         <div class="obs-labels-layer" aria-label="District Nameplates">
           {visibleLabels.map((l) => {
             const isAgent = l.kind === "agent";
+            const ag = isAgent ? agentBySeat.get(l.id) : undefined;
             const ident = isAgent ? identityMap.get(l.id) : undefined;
             const seatTag = isAgent ? l.text : null;
+            const guildGlyph = ag ? guildRoleGlyph(ag.specialization) : null;
             const labelText =
               l.kind === "castle" && levelPreviewOverride != null
                 ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
                 : l.text;
             const hoverTitle = isAgent
-              ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
+              ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${ag.specialization}` : ""} · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
               : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
             const muteShowcase = isShowcaseCity && isAgent && !l.selected && hoveredLabelId !== l.id && focusedLabelId !== l.id;
             return (
@@ -9864,6 +10021,7 @@ function ProjectedOverlaysHost(props: {
                 aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
+                {guildGlyph && <span class="np-guild" aria-hidden="true">{guildGlyph}</span>}
                 <span class="np-text">{ident?.nickname ?? labelText}</span>
                 {seatTag && <span class="np-seat">{seatTag}</span>}
                 {isAgent && (
@@ -9885,6 +10043,7 @@ function ProjectedOverlaysHost(props: {
         <SpeechBubblesLayer
           visibleBubbles={visibleBubbles}
           policyCountBySeat={policyCountBySeat}
+          agentBySeat={agentBySeat}
           identityMap={identityMap}
           onClickBubble={(bubble) => {
             const msgId = findMessageIdForBubble(frame, bubble);
@@ -10026,6 +10185,7 @@ export function PrototypeApp() {
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [runStudioOpen, setRunStudioOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
+  const [followAgentCam, setFollowAgentCam] = useState(false);
   const [runnerCaps, setRunnerCaps] = useState<RunnerCapabilities>(STATIC_FALLBACK_CAPABILITIES);
   const [runnerJobs, setRunnerJobs] = useState<RunnerJobInfo[]>([]);
   const [followingLive, setFollowingLive] = useState(true);
@@ -11704,6 +11864,12 @@ export function PrototypeApp() {
     state.selectedBuilding,
     state.selectedCartId,
   ]);
+
+  // Smoothly track selected agent in 3D when Follow Cam is enabled in AgentInspectorDrawer
+  useEffect(() => {
+    if (!followAgentCam || !state.selectedSeat || !frame) return;
+    sceneRef.current?.focusSeat(state.selectedSeat);
+  }, [followAgentCam, state.selectedSeat, frame?.day]);
 
   // Reset per-source live override when switching runs
   useEffect(() => {
@@ -13471,13 +13637,20 @@ export function PrototypeApp() {
 
           {/* Full-Screen Cyber-Sumer × Liquid Glass MMO Civilization & Network Hub */}
           {hubSection !== null && frame && (
-            <CivilizationHub
+            <CivilizationHubWithWake
               frame={frame}
               activeSection={hubSection}
               selectedSeat={state.selectedSeat}
               initialOpenChats={hubOpenChats}
               cartFilter={activeCartFilter}
               theme={theme}
+              runBase={state.sourceId}
+              privateMode={runnerCaps.privateMode}
+              onJumpDay={(d) => {
+                setFollowingLive(false);
+                setAfterlifeDay(null);
+                patchState({ day: d, playing: false });
+              }}
               onToggleTheme={toggleTheme}
               onCartFilter={(f) => patchState({ cartFilter: f })}
               onChangeSection={(s) => {
@@ -13984,6 +14157,14 @@ export function PrototypeApp() {
               onSelectPolicy={(id) => patchState({ selectedPolicyId: id })}
               onJumpSeat={jumpToSeat}
               onFocus={() => sceneRef.current?.focusSeat(selectedAgent.seat)}
+              followCam={followAgentCam}
+              onToggleFollowCam={() => {
+                setFollowAgentCam((prev) => {
+                  const next = !prev;
+                  if (next) sceneRef.current?.focusSeat(selectedAgent.seat);
+                  return next;
+                });
+              }}
               onOpenPlayerCard={(openChats) => {
                 setRailMenu("none");
                 setHubOpenChats(Boolean(openChats));

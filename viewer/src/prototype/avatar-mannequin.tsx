@@ -66,9 +66,39 @@ const COLOR_SWATCHES: readonly NamedColorSwatch[] = [
   { name: "Rose",       hex: "#db2777", light: "#f472b6", dark: "#9d174d", softBg: "#fdf2f8" },
 ];
 
-export type HeadgearKind = "hood" | "beret" | "mason_cap" | "scribe_cap" | "merchant_hat" | "kettle_helm" | "toque" | "circlet";
-export type AttireKind = "apron" | "cloak" | "tabard" | "sash" | "stole" | "tunic";
-export type PropKind = "hammer" | "saw" | "scroll" | "satchel" | "sheaf" | "trowel" | "shuttle" | "goblet";
+export type HeadgearKind =
+  | "hood"
+  | "beret"
+  | "mason_cap"
+  | "scribe_cap"
+  | "merchant_hat"
+  | "kettle_helm"
+  | "toque"
+  | "circlet"
+  | "olive_wreath";
+export type AttireKind =
+  | "apron"
+  | "cloak"
+  | "tabard"
+  | "sash"
+  | "stole"
+  | "tunic"
+  | "sovereign_mantle"
+  | "brocade_coat"
+  | "mason_harness"
+  | "weaver_shawl";
+export type PropKind =
+  | "hammer"
+  | "saw"
+  | "scroll"
+  | "satchel"
+  | "sheaf"
+  | "trowel"
+  | "shuttle"
+  | "goblet"
+  | "astrolabe"
+  | "scales"
+  | "compass";
 export type FaceExpression = "serene" | "focused" | "cheerful" | "clever" | "noble" | "mischievous";
 
 export interface AgentOutfit {
@@ -78,6 +108,9 @@ export interface AgentOutfit {
   craftLabel: string;
   trimHex: string;
   clothHex: string;
+  capeHex: string;
+  hasCape: boolean;
+  hasPauldron: boolean;
 }
 
 function hashSeat(seat: string): number {
@@ -144,40 +177,168 @@ export function buildAgentIdentityMap(agents: readonly AgentDistrictData[]): Map
 }
 
 /**
- * Deterministic, coherent medieval guild outfit per agent ID.
- * Coherent combinations (e.g., carpenter gets beret + apron + saw; scribe gets cap + stole + scroll)
- * stay sticky to `seat` while lightly reflecting real medieval trades.
+ * Deterministic, coherent Mesopotamian-Mediterranean Guildmaster outfit per agent seat.
+ * Cycles cleanly across 9 genuinely distinct silhouettes (Sovereign Mantle + Cape + Diadem,
+ * Brocade Merchant Coat + Sash + Turban, Scholar's Lapis Stole + Scroll, Master Mason's Embossed
+ * Bronze Pauldron + Stone-Tablet Harness, Vintner's Wine Tunic + Olive Wreath, Weaver's Patterned
+ * Shawl + Cowl, Architect's Cloak + Brass Compass, Provisioner's Woven Guild Tunic, Artificer's
+ * Bronze-Helm Tabard) so a 20-citizen parade NEVER collapses into identical brown-apron clones,
+ * while staying 100% 1-to-1 matched between 3D plazas and Citizens Hub portraits.
  */
 export function getAgentOutfit(seat: string, specialization?: string): AgentOutfit {
   const h = hashSeat(seat);
   const spec = (specialization ?? "").toLowerCase();
+  const seatNum = agentSeatNumber(seat, h % 24);
 
-  const COHERENT_SETS: readonly Omit<AgentOutfit, "trimHex" | "clothHex">[] = [
-    { headgear: "mason_cap",    attire: "apron",  prop: "trowel",  craftLabel: "Mason" },
-    { headgear: "beret",        attire: "apron",  prop: "saw",     craftLabel: "Carpenter" },
-    { headgear: "kettle_helm",  attire: "tabard", prop: "hammer",  craftLabel: "Builder" },
-    { headgear: "merchant_hat", attire: "sash",   prop: "satchel", craftLabel: "Merchant" },
-    { headgear: "scribe_cap",   attire: "stole",  prop: "scroll",  craftLabel: "Scribe" },
-    { headgear: "toque",        attire: "apron",  prop: "sheaf",   craftLabel: "Baker" },
-    { headgear: "hood",         attire: "cloak",  prop: "shuttle", craftLabel: "Weaver" },
-    { headgear: "circlet",      attire: "cloak",  prop: "goblet",  craftLabel: "Vintner" },
+  interface GuildArchetypeSpec {
+    headgear: HeadgearKind;
+    attire: AttireKind;
+    prop: PropKind;
+    craftLabel: string;
+    clothHex: string;
+    trimHex: string;
+    capeHex: string;
+    hasCape: boolean;
+    hasPauldron: boolean;
+  }
+
+  const GUILD_ARCHETYPES: readonly GuildArchetypeSpec[] = [
+    // 0: Fluted Sovereign Mantle + Flowing Cape + Sunburst Diadem + Brass Astrolabe
+    {
+      headgear: "circlet",
+      attire: "sovereign_mantle",
+      prop: "astrolabe",
+      craftLabel: "Sovereign",
+      clothHex: "#f4ede0",
+      trimHex: "#c9922c",
+      capeHex: "#1e3a6d",
+      hasCape: true,
+      hasPauldron: false,
+    },
+    // 1: Pleated Brocade Merchant Coat + Gold Sash + Silk Turban + Brass Scales
+    {
+      headgear: "merchant_hat",
+      attire: "brocade_coat",
+      prop: "scales",
+      craftLabel: "Merchant",
+      clothHex: "#eee3cf",
+      trimHex: "#9e3b24",
+      capeHex: "#7c2d12",
+      hasCape: false,
+      hasPauldron: false,
+    },
+    // 2: Scholar's Lapis-Trimmed Stole + Scribe Cap + Glowing Stylus & Clay Tablet
+    {
+      headgear: "scribe_cap",
+      attire: "stole",
+      prop: "scroll",
+      craftLabel: "Scribe",
+      clothHex: "#e8eef2",
+      trimHex: "#1d4e89",
+      capeHex: "#1b365d",
+      hasCape: true,
+      hasPauldron: false,
+    },
+    // 3: Master Mason's Embossed Bronze Pauldron + Stone-Tablet Harness + Fluted Cap + Square/Trowel
+    {
+      headgear: "mason_cap",
+      attire: "mason_harness",
+      prop: "trowel",
+      craftLabel: "Mason",
+      clothHex: "#e9dfd1",
+      trimHex: "#a35b2a",
+      capeHex: "#5b4432",
+      hasCape: false,
+      hasPauldron: true,
+    },
+    // 4: Vintner's Wine-Trimmed Tunic + Olive Wreath + Flowing Cloak + Gilded Chalice
+    {
+      headgear: "olive_wreath",
+      attire: "cloak",
+      prop: "goblet",
+      craftLabel: "Vintner",
+      clothHex: "#f2e9dc",
+      trimHex: "#7f1d3a",
+      capeHex: "#6e1d36",
+      hasCape: true,
+      hasPauldron: false,
+    },
+    // 5: Weaver's Patterned Terracotta-Lapis Shawl + Sculpted Cowl + Cedar Shuttle
+    {
+      headgear: "hood",
+      attire: "weaver_shawl",
+      prop: "shuttle",
+      craftLabel: "Weaver",
+      clothHex: "#f0e6d8",
+      trimHex: "#0f6e6e",
+      capeHex: "#16575c",
+      hasCape: true,
+      hasPauldron: false,
+    },
+    // 6: Grand Architect's Slate-Lapis Cloak + Beret & Quill + Brass Drafting Compass
+    {
+      headgear: "beret",
+      attire: "cloak",
+      prop: "compass",
+      craftLabel: "Architect",
+      clothHex: "#e6eaef",
+      trimHex: "#334e68",
+      capeHex: "#243b53",
+      hasCape: true,
+      hasPauldron: true,
+    },
+    // 7: Master Provisioner / Baker's Woven Guild Tunic + Pleated Guild Cap + Golden Sheaf
+    {
+      headgear: "toque",
+      attire: "tunic",
+      prop: "sheaf",
+      craftLabel: "Provisioner",
+      clothHex: "#f6f0e4",
+      trimHex: "#b87a24",
+      capeHex: "#4d6b3c",
+      hasCape: false,
+      hasPauldron: false,
+    },
+    // 8: Master Artificer / Builder's Heraldic Tabard + Fluted Bronze Helm + Bronze Hammer
+    {
+      headgear: "kettle_helm",
+      attire: "tabard",
+      prop: "hammer",
+      craftLabel: "Artificer",
+      clothHex: "#e6dfd5",
+      trimHex: "#3f6212",
+      capeHex: "#2f4f2f",
+      hasCape: true,
+      hasPauldron: true,
+    },
   ];
 
-  let chosen = COHERENT_SETS[h % COHERENT_SETS.length]!;
-  if (spec.includes("brick") || spec.includes("kiln") || spec.includes("clay")) chosen = COHERENT_SETS[0]!;
-  else if (spec.includes("timber") || spec.includes("joiner") || spec.includes("wood")) chosen = COHERENT_SETS[1]!;
-  else if (spec.includes("guild") || spec.includes("compound")) chosen = COHERENT_SETS[4]!;
-  else if (spec.includes("bread") || spec.includes("farm") || spec.includes("grain")) chosen = COHERENT_SETS[5]!;
-  else if (spec.includes("cloth") || spec.includes("weav") || spec.includes("flax")) chosen = COHERENT_SETS[6]!;
-  else if (spec.includes("wine") || spec.includes("vint")) chosen = COHERENT_SETS[7]!;
+  // Spread consecutive seats across all 9 distinct archetypes (guaranteed zero cloning in 20-agent parades!)
+  const archetypeIdx = Math.abs(seatNum - 1) % GUILD_ARCHETYPES.length;
+  const base = GUILD_ARCHETYPES[archetypeIdx]!;
 
-  const CLOTH_TONES = ["#f5efe6", "#e7dfd3", "#dbe4ee", "#efe7d6", "#e5e7eb", "#ede9fe"];
-  const TRIM_TONES = ["#d97706", "#b45309", "#92400e", "#64748b", "#0f766e", "#a16207"];
+  // Lightly flavor cloth/cape hue per seat using traitHash so repeat archetypes beyond seat 9 still look distinct
+  const ALT_CLOTHS = [base.clothHex, "#f5efe4", "#e8dfd2", "#e4ebf0", "#efe5d4", "#ebe7e0"];
+  const ALT_CAPES = [base.capeHex, "#1e3a6d", "#7c2d12", "#14533b", "#581c67", "#155e68", "#74212e", "#2e4057"];
+  const cycleTier = Math.floor(Math.max(0, seatNum - 1) / GUILD_ARCHETYPES.length);
+  const clothHex = cycleTier === 0 ? base.clothHex : ALT_CLOTHS[traitHash(h, 7) % ALT_CLOTHS.length]!;
+  const capeHex = cycleTier === 0 ? base.capeHex : ALT_CAPES[(traitHash(h, 9) % (ALT_CAPES.length - 1)) + 1]!;
+
+  // Subtle trade craft label resonance ONLY when specialization is strongly non-generic, without overriding silhouette diversity
+  let craftLabel = base.craftLabel;
+  if (spec.includes("wine") || spec.includes("vint")) craftLabel = base.craftLabel === "Vintner" ? "Grand Vintner" : base.craftLabel;
+  else if (spec.includes("guild") || spec.includes("compound")) craftLabel = base.craftLabel === "Sovereign" ? "Guildmaster" : base.craftLabel;
 
   return {
-    ...chosen,
-    clothHex: CLOTH_TONES[(h >>> 4) % CLOTH_TONES.length]!,
-    trimHex: TRIM_TONES[(h >>> 8) % TRIM_TONES.length]!,
+    headgear: base.headgear,
+    attire: base.attire,
+    prop: base.prop,
+    craftLabel,
+    clothHex,
+    trimHex: base.trimHex,
+    capeHex,
+    hasCape: base.hasCape,
+    hasPauldron: base.hasPauldron,
   };
 }
 
@@ -199,6 +360,8 @@ export interface MannequinAvatarProps {
   variant?: "card" | "banner" | "avatar";
   size?: number;
   selected?: boolean;
+  /** Optional 1-based wealth/civic rank (1, 2, 3 renders subtle sovereign laurel/crown accent). */
+  rank?: number;
   className?: string;
 }
 
@@ -272,6 +435,7 @@ export function MannequinAvatarSvg({
   variant = "card",
   size = 112,
   selected = false,
+  rank,
   className = "",
 }: MannequinAvatarProps) {
   const rawUid = useId();
@@ -287,12 +451,20 @@ export function MannequinAvatarSvg({
 
   // ---- deterministic per-seat traits ----
   const expression: FaceExpression | "asleep" = awake ? FACE_EXPRESSIONS[traitHash(h, 1) % FACE_EXPRESSIONS.length]! : "asleep";
-  const guild = GUILD_TONES[traitHash(h, 2) % GUILD_TONES.length]!;
-  const basaltPlinth = traitHash(h, 3) % 3 !== 0; // mostly sleek dark Cyber-Sumer basalt, some warm travertine
-  const wearsBoots = outfit.headgear === "kettle_helm" || outfit.headgear === "mason_cap" || outfit.headgear === "beret" || outfit.headgear === "toque";
+  const guild = outfit.capeHex || GUILD_TONES[traitHash(h, 2) % GUILD_TONES.length]!;
+  const basaltPlinth = false; // Warm carved travertine & inlaid bronze octagonal guild plinth matching 3D plazas!
+  const wearsBoots =
+    outfit.headgear === "kettle_helm" ||
+    outfit.headgear === "mason_cap" ||
+    outfit.headgear === "beret" ||
+    outfit.headgear === "merchant_hat";
   const wearsTorque =
-    outfit.headgear === "circlet" || outfit.headgear === "merchant_hat" || outfit.headgear === "scribe_cap" || traitHash(h, 4) % 3 === 0;
-  const linenApron = outfit.craftLabel === "Baker";
+    outfit.headgear === "circlet" ||
+    outfit.headgear === "olive_wreath" ||
+    outfit.headgear === "merchant_hat" ||
+    outfit.headgear === "scribe_cap" ||
+    outfit.attire === "sovereign_mantle";
+  const linenApron = outfit.craftLabel === "Provisioner" || outfit.craftLabel === "Baker";
 
   // OLED visor color harmony: crisp luminous cyan-ice, Sumerian gold, or bright luminance-boosted tint of agent's color
   const ledPaletteMode = traitHash(h, 5) % 3;
@@ -525,7 +697,9 @@ export function MannequinAvatarSvg({
         ? lin("ps", [[0, "#374151"], [0.22, "#4b5563"], [0.55, "#1f2937"], [0.88, "#0b101b"], [1, "#334155"]])
         : lin("ps", [[0, "#d8c7a7"], [0.24, "#ece0cb"], [0.58, "#bfa880"], [0.9, "#877150"], [1, "#c8b38f"]]))}
       {full && rad("sh", [[0, "#050812", 0.36], [0.58, "#050812", 0.14], [1, "#050812", 0]], "50%", "50%", "50%")}
-      {full && rad("pg", [[0, id.lightHex, 0.28], [0.6, id.baseHex, 0.08], [1, id.baseHex, 0]], "50%", "50%", "50%")}
+      {full && rad("pg", [[0, id.lightHex, 0.24], [0.6, id.baseHex, 0.08], [1, id.baseHex, 0]], "50%", "50%", "50%")}
+      {/* Subtle rim-lit studio backdrop halo for full card */}
+      {variant === "card" && rad("bg", [[0, id.lightHex, 0.2], [0.55, gold, 0.07], [1, "#000000", 0]], "50%", "42%", "56%")}
       {/* Circular headshot medallion backdrop */}
       {isAvatar && rad("md", [[0, "#243046"], [0.5, "#0f172a"], [0.88, "#060a14"], [1, "#02040a"]], "36%", "28%", "78%")}
       {isAvatar && rad("gl", [[0, id.lightHex, 0.52], [0.5, id.baseHex, 0.18], [1, id.baseHex, 0]], "50%", "96%", "68%")}
@@ -538,36 +712,47 @@ export function MannequinAvatarSvg({
   );
 
   // ---------------------------------------------------------------------------------------------
-  // Illuminated Chamfered Cyber-Sumer Plinth
+  // Warm Carved-Travertine & Inlaid-Bronze Octagonal Guild Plinth (matches 3D Plazas 1-to-1!)
   // ---------------------------------------------------------------------------------------------
   const renderPlinth = () => (
     <g>
       {/* Soft ambient floor shadow */}
-      <ellipse cx="90" cy="252.5" rx="74" ry="7.2" fill={url("sh")} />
-      {/* Lower beveled tier */}
-      <path d="M28 242.5 L31 249 A59 9 0 0 0 149 249 L152 242.5 Z" fill={url("ps")} />
-      <ellipse cx="90" cy="242.5" rx="62" ry="9.4" fill={url("pt")} />
-      <path d="M29 242.5 A61 9.2 0 0 0 151 242.5" fill="none" stroke="#ffffff" stroke-opacity={basaltPlinth ? 0.18 : 0.6} stroke-width="0.8" />
-      {/* Subtle luminous agent-color accent channel between tiers */}
-      <path d="M37 239.8 A53 8.4 0 0 0 143 239.8" fill="none" stroke={id.lightHex} stroke-width="1.6" stroke-opacity="0.72" />
-      {/* Upper beveled pedestal */}
-      <path d="M39 230.5 L41 239 A49 8 0 0 0 139 239 L141 230.5 Z" fill={url("ps")} />
-      <path d="M40 235.2 A50 8.2 0 0 0 140 235.2" fill="none" stroke={gold} stroke-width="1.05" opacity="0.92" />
-      <ellipse cx="90" cy="230.5" rx="51" ry="8.4" fill={url("pt")} />
+      <ellipse cx="90" cy="252.5" rx="72" ry="7.4" fill={url("sh")} />
+      {/* Lower beveled octagonal travertine base */}
+      <polygon points="30,242 52,250.5 128,250.5 150,242 150,247.5 128,255.5 52,255.5 30,247.5" fill={url("ps")} />
+      <polygon points="30,242 52,235.5 128,235.5 150,242 128,250.5 52,250.5" fill={url("pt")} stroke="#8f7a58" stroke-opacity="0.45" stroke-width="0.7" />
+      {/* Recessed antique-bronze chamfer band (glows warm burnished gold when selected!) */}
+      <polygon
+        points="40,238.4 58,244.8 122,244.8 140,238.4 140,240.8 122,247 58,247 40,240.8"
+        fill={selected ? gold : "#7b6240"}
+        opacity={selected ? 0.96 : 0.85}
+      />
+      {/* Upper octagonal carved-travertine dais */}
+      <polygon points="41,231 59,237.5 121,237.5 139,231 139,238.5 121,244.5 59,244.5 41,238.5" fill={url("ps")} />
+      <polygon points="41,231 59,224.8 121,224.8 139,231 121,237.5 59,237.5" fill={url("pt")} />
       {/* Soft luminous bounce on plinth top */}
-      <ellipse cx="90" cy="230.5" rx="44" ry="6.4" fill={url("pg")} />
-      <path d="M40 230.5 A50 8.2 0 0 0 140 230.5" fill="none" stroke="#ffffff" stroke-opacity={basaltPlinth ? 0.25 : 0.65} stroke-width="0.9" />
+      <ellipse cx="90" cy="231" rx="40" ry="5.6" fill={url("pg")} />
+      {/* Inlaid bronze octagonal top bezel */}
+      <polygon
+        points="46,231 62,226.2 118,226.2 134,231 118,235.8 62,235.8"
+        fill="none"
+        stroke={selected ? goldHi : "#9a7a4a"}
+        stroke-width={selected ? 1.55 : 1.05}
+        opacity={selected ? 0.98 : 0.78}
+      />
+      {/* Subtle carved travertine facet catchlights */}
+      <path d="M41 231 L59 237.5 L121 237.5 L139 231" fill="none" stroke="#ffffff" stroke-opacity="0.58" stroke-width="0.9" />
       {/* Engraved gold cuneiform nameplate */}
-      <rect x="78.5" y="236.2" width="23" height="5.2" rx="1.4" fill={url("au")} stroke={goldSh} stroke-width="0.45" />
+      <rect x="78.5" y="238" width="23" height="5.2" rx="1.4" fill={url("au")} stroke={goldSh} stroke-width="0.45" />
       <path
-        d="M82 237.8 l1.5 0.9 l-1.5 0.9 M86 237.8 l1.5 0.9 l-1.5 0.9 M90 237.8 l1.5 0.9 l-1.5 0.9 M94 237.8 l1.5 0.9 l-1.5 0.9 M98.5 237.8 l-1.5 0.9 l1.5 0.9"
+        d="M82 239.6 l1.5 0.9 l-1.5 0.9 M86 239.6 l1.5 0.9 l-1.5 0.9 M90 239.6 l1.5 0.9 l-1.5 0.9 M94 239.6 l1.5 0.9 l-1.5 0.9 M98.5 239.6 l-1.5 0.9 l1.5 0.9"
         fill="none"
         stroke={goldSh}
         stroke-width="0.55"
       />
       {/* Planted foot contact shadows */}
-      <ellipse cx="73" cy="232.6" rx="13" ry="2.7" fill="#02040a" opacity="0.34" />
-      <ellipse cx="109.5" cy="232.6" rx="13.5" ry="2.7" fill="#02040a" opacity="0.34" />
+      <ellipse cx="73" cy="232.6" rx="13" ry="2.7" fill="#1a120a" opacity="0.34" />
+      <ellipse cx="109.5" cy="232.6" rx="13.5" ry="2.7" fill="#1a120a" opacity="0.34" />
     </g>
   );
 
@@ -894,16 +1079,29 @@ export function MannequinAvatarSvg({
     </g>
   );
 
-  const renderShoulderMantel = () => (
-    <g>
-      {/* 3D Sculpted curved shoulder pauldron / draped wrap hugging the right deltoid */}
-      <path d="M104 71 C113.5 67.5 125 71 128.5 80.5 C129.2 85.5 126.5 89.5 122 90.2 C118.2 86 113 79.5 104.5 75.5 Z" fill={url("cl")} />
-      {/* Cast shadow underneath mantel onto upper arm */}
-      <path d="M128.5 80.5 C129.2 85.5 126.5 89.5 122 90.2" fill="none" stroke={clothDeep} stroke-opacity="0.45" stroke-width="2.2" stroke-linecap="round" />
-      <path d="M128 79.8 C128.8 84.8 126.2 88.6 122 89.2" fill="none" stroke={url("au")} stroke-width="1.35" stroke-linecap="round" />
-      <path d="M109 73.5 C115.5 75.2 120.8 79.6 123.5 85.6" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1" stroke-linecap="round" />
-    </g>
-  );
+  const renderShoulderMantel = () => {
+    if (outfit.hasPauldron) {
+      return (
+        <g>
+          {/* Embossed hammered-bronze guildmaster shoulder pauldron (Master Mason / Architect / Artificer) */}
+          <path d="M103 70.5 C113.5 66.5 126.5 71 129.8 81.5 C130.5 87.2 127 91.5 121.5 92.2 C117.5 87.5 112 80.5 103.5 76 Z" fill={url("br")} stroke={goldSh} stroke-width="0.6" />
+          <path d="M107 73.5 C114.5 74.5 121 79.5 124.2 87" fill="none" stroke={goldHi} stroke-opacity="0.72" stroke-width="1.2" stroke-linecap="round" />
+          <path d="M112 72 Q120.5 75.5 126.2 83.2" fill="none" stroke="#5b2a0a" stroke-opacity="0.5" stroke-width="0.85" />
+          <circle cx="117.5" cy="77.5" r="1.4" fill={goldHi} />
+          <circle cx="123" cy="83.5" r="1.4" fill={goldHi} />
+        </g>
+      );
+    }
+    return (
+      <g>
+        {/* 3D Sculpted curved shoulder drape hugging the right deltoid */}
+        <path d="M104 71 C113.5 67.5 125 71 128.5 80.5 C129.2 85.5 126.5 89.5 122 90.2 C118.2 86 113 79.5 104.5 75.5 Z" fill={url("cl")} />
+        <path d="M128.5 80.5 C129.2 85.5 126.5 89.5 122 90.2" fill="none" stroke={clothDeep} stroke-opacity="0.45" stroke-width="2.2" stroke-linecap="round" />
+        <path d="M128 79.8 C128.8 84.8 126.2 88.6 122 89.2" fill="none" stroke={url("au")} stroke-width="1.35" stroke-linecap="round" />
+        <path d="M109 73.5 C115.5 75.2 120.8 79.6 123.5 85.6" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1" stroke-linecap="round" />
+      </g>
+    );
+  };
 
   const renderCloakBack = () => (
     <g>
@@ -1050,10 +1248,105 @@ export function MannequinAvatarSvg({
           </g>
         );
       }
+      case "sovereign_mantle":
+        return (
+          <g>
+            {/* Fluted royal Cyber-Sumer Sovereign Mantle with gold-inlaid chest breastplate drape */}
+            <path d="M64 73.5 Q90 83 116 73.5 L118 106 Q90 116 62 106 Z" fill={url("gd")} />
+            <path d="M64 73.5 Q90 83 116 73.5 L118 106 Q90 116 62 106 Z" fill={url("cs")} />
+            <path d="M63 103.5 Q90 113.5 117 103.5" fill="none" stroke={url("au")} stroke-width="2.4" />
+            <path d="M72 78 L72 106 M81 80.5 L81 108.5 M90 81.5 L90 109.5 M99 80.5 L99 108.5 M108 78 L108 106" stroke={goldHi} stroke-opacity="0.42" stroke-width="0.85" />
+            {/* Sovereign front ceremonial lappet hanging cleanly below belt */}
+            {full && (
+              <g>
+                <path d="M81 124 L99 124 L103 184 Q90 189 77 184 Z" fill={url("gd")} />
+                <path d="M82.8 126 L97.2 126 L100.8 181.6 Q90 186 79.2 181.6 Z" fill="none" stroke={url("au")} stroke-width="1.1" />
+                <circle cx="90" cy="146" r="4.8" fill={url("au")} stroke={goldSh} stroke-width="0.5" />
+                <circle cx="90" cy="146" r="2.2" fill="#1d4ed8" />
+                <path d={zigguratBand(80, 100, (x) => 182 + 2.2 * (1 - ((x - 90) / 11) ** 2) - 1, 2.2, 6.4)} fill="none" stroke={goldHi} stroke-width="0.8" />
+              </g>
+            )}
+          </g>
+        );
+      case "brocade_coat":
+        return (
+          <g>
+            {/* Pleated 3D brocade merchant coat panels flanking the ivory linen under-tunic */}
+            <path d="M61 74 C67 72 77 72 82 73.5 L84 122 L82 181 Q70 182 58 175 C59 152 61 130 63 114 C61 100 60 86 61 74 Z" fill={url("tr")} />
+            <path d="M119 74 C113 72 103 72 98 73.5 L96 122 L98 181 Q110 182 122 175 C121 152 119 130 117 114 C119 100 120 86 119 74 Z" fill={url("tr")} />
+            <path d="M82 74 L84 122 L82 181 M98 74 L96 122 L98 181" fill="none" stroke={url("au")} stroke-width="1.6" />
+            {/* Gold brocade diamond motifs */}
+            {full && (
+              <g fill="none" stroke={goldHi} stroke-opacity="0.55" stroke-width="0.7">
+                <polygon points="71,134 75,140 71,146 67,140" />
+                <polygon points="70,154 74,160 70,166 66,160" />
+                <polygon points="109,134 113,140 109,146 105,140" />
+                <polygon points="110,154 114,160 110,166 106,160" />
+              </g>
+            )}
+            {/* Wide diagonal gold-trimmed silk merchant sash across chest */}
+            <path d="M105.5 71.5 C110 71.5 115 73 118 76.5 L77 152.5 C73.5 151.5 69.5 149.8 66.5 147 Z" fill={url("gd")} />
+            <path d="M107.2 74 L70 147.2 M115.6 77.2 L76 150.2" fill="none" stroke={goldHi} stroke-width="0.7" stroke-dasharray="2.2 1.2" />
+            <circle cx="91.5" cy="109" r="5.2" fill={url("au")} stroke={goldSh} stroke-width="0.55" />
+            <circle cx="91.5" cy="109" r="2.5" fill="#1d4ed8" />
+            <circle cx="90.7" cy="108.1" r="0.85" fill="#ffffff" opacity="0.9" />
+          </g>
+        );
+      case "mason_harness":
+        return (
+          <g>
+            {/* Master Mason's sculpted cross-chest stone-tablet harness with embossed bronze medallions */}
+            <path d="M68 74 L112 121 L107 125 L63 79 Z" fill={url("le")} />
+            <path d="M112 74 L68 121 L73 125 L117 79 Z" fill={url("le")} />
+            <path d="M67 76 L110 122 M113 76 L70 122" fill="none" stroke={goldHi} stroke-opacity="0.55" stroke-width="0.7" stroke-dasharray="1.8 1.4" />
+            {/* Central embossed bronze mason guild emblem */}
+            <circle cx="90" cy="99" r="6.2" fill="#050812" opacity="0.3" />
+            <circle cx="90" cy="98" r="6" fill={url("br")} stroke={goldSh} stroke-width="0.6" />
+            <path d="M87 100 L90 94 L93 100 M86.5 98.5 L93.5 98.5" fill="none" stroke={goldHi} stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+            {/* Stone-tablet hip pouch & sculpted bronze-studded belt lappets */}
+            {full && (
+              <g>
+                <path d="M72 124 L82 124 L80 156 L70 154 Z M98 124 L108 124 L110 154 L100 156 Z" fill={url("le")} stroke={goldSh} stroke-width="0.5" />
+                <rect x="73.5" y="130" width="5.5" height="20" rx="1" fill="none" stroke={goldHi} stroke-opacity="0.65" stroke-width="0.6" />
+                <rect x="101" y="130" width="5.5" height="20" rx="1" fill="none" stroke={goldHi} stroke-opacity="0.65" stroke-width="0.6" />
+              </g>
+            )}
+          </g>
+        );
+      case "weaver_shawl":
+        return (
+          <g>
+            {/* Patterned terracotta & lapis woven shawl draped asymmetrically across shoulders & chest */}
+            <path d="M60 76 Q90 87 120 76 L124 108 C108 119 88 123 64 114 Z" fill={url("tr")} />
+            <path d="M60 76 Q90 87 120 76 L124 108 C108 119 88 123 64 114 Z" fill={url("cs")} />
+            <path d="M62 94 Q90 105 122 93" fill="none" stroke={url("gd")} stroke-width="5.2" />
+            <path d="M62.5 91.5 Q90 102.5 121.5 90.5 M63 96.8 Q90 107.8 122 95.8" fill="none" stroke={goldHi} stroke-width="0.9" stroke-dasharray="2.4 1.6" />
+            {/* Flowing tasseled shawl end hanging gracefully on left side */}
+            {full && (
+              <g>
+                <path d="M63 111 L79 116 L76 168 L59 164 Z" fill={url("tr")} />
+                <path d="M61 154 L76.5 157.5" stroke={url("gd")} stroke-width="3.6" />
+                <path d="M60 164 L59 172 M63.5 165 L62.8 173 M67 166 L66.6 174 M70.5 167 L70.4 175 M74 167.5 L74.2 175.5" stroke={goldHi} stroke-width="0.95" stroke-linecap="round" />
+              </g>
+            )}
+          </g>
+        );
       case "cloak":
       case "tunic":
       default:
-        return null;
+        return (
+          <g>
+            {/* Rich indigo/terracotta woven chest band + braided waist lappets for Provisioner / Vintner / Architect */}
+            <path d="M66 90 Q90 98 114 86" fill="none" stroke={url("tr")} stroke-width="3.4" stroke-linecap="round" />
+            <path d="M66 90 Q90 98 114 86" fill="none" stroke={goldHi} stroke-width="0.7" stroke-dasharray="2 2" stroke-linecap="round" />
+            {full && outfit.attire === "tunic" && (
+              <g>
+                <path d="M84 125 L96 125 L98 164 Q90 168 82 164 Z" fill={url("tr")} opacity="0.92" />
+                <path d="M85.6 127 L94.4 127 L96 162 Q90 165.5 84 162 Z" fill="none" stroke={goldHi} stroke-width="0.8" />
+              </g>
+            )}
+          </g>
+        );
     }
   };
 
@@ -1405,6 +1698,33 @@ export function MannequinAvatarSvg({
             <path d="M85.5 25.8 l1.3 -1.5 l1.3 1.5 M89.8 25.3 l1.3 -1.5 l1.3 1.5 M94.1 25.8 l1.3 -1.5 l1.3 1.5" fill="none" stroke="#ca8a04" stroke-width="0.65" />
           </g>
         );
+      case "olive_wreath": {
+        const bandY = (x: number) => {
+          const t = (x - 69.5) / 41;
+          return 27.5 - 13.5 * t * (1 - t);
+        };
+        const leafXs = [72, 76.5, 81.5, 86.5, 93.5, 98.5, 103.5, 108];
+        return (
+          <g>
+            <path d="M70 28.4 Q90 21.8 110 28.4" fill="none" stroke="#050812" stroke-opacity="0.34" stroke-width="3.4" stroke-linecap="round" />
+            <path d="M70 27.2 Q90 20.6 110 27.2" fill="none" stroke="#657a3a" stroke-width="2.4" stroke-linecap="round" />
+            {leafXs.map((x, i) => {
+              const y = bandY(x);
+              const ang = x < 90 ? -42 + i * 7 : 18 + (i - 4) * 7;
+              return (
+                <g key={x}>
+                  <ellipse cx={x} cy={r2(y - 2)} rx="3.8" ry="1.6" transform={`rotate(${ang} ${x} ${r2(y - 2)})`} fill={i % 2 === 0 ? "#4d7c3f" : url("au")} stroke="#1e3a1e" stroke-width="0.35" />
+                  <ellipse cx={x} cy={r2(y + 0.8)} rx="2.9" ry="1.2" transform={`rotate(${ang + 22} ${x} ${r2(y + 0.8)})`} fill="#739c4c" stroke="#1e3a1e" stroke-width="0.3" />
+                </g>
+              );
+            })}
+            {/* Center jeweled wine-ruby & gold grape clasp */}
+            <circle cx="90" cy="20.6" r="3.4" fill={url("au")} stroke={goldSh} stroke-width="0.45" />
+            <circle cx="90" cy="20.6" r="1.7" fill="#881337" />
+            <circle cx="89.3" cy="19.9" r="0.6" fill="#ffffff" />
+          </g>
+        );
+      }
       case "circlet": {
         const bandY = (x: number) => {
           const t = (x - 70.5) / 39;
@@ -1529,6 +1849,42 @@ export function MannequinAvatarSvg({
             <path d="M-13.5 -1.7 C-6 -4.2 6 -4.2 13.5 -1.7" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.75" />
           </g>
         );
+      case "astrolabe":
+        return (
+          <g transform={at(-10)}>
+            {/* Finely crafted Mesopotamian brass astrolabe with glowing lapis core */}
+            <rect x="-1.6" y="-2" width="3.2" height="14" rx="1.4" fill={url("au")} />
+            <circle cx="0" cy="-16" r="13.5" fill="none" stroke={goldSh} stroke-width="3.1" />
+            <circle cx="0" cy="-16" r="13.5" fill="none" stroke={url("au")} stroke-width="2" />
+            <ellipse cx="0" cy="-16" rx="11.5" ry="5.5" transform="rotate(-24 0 -16)" fill="none" stroke={goldHi} stroke-width="1.2" />
+            <ellipse cx="0" cy="-16" rx="5.5" ry="11.5" transform="rotate(18 0 -16)" fill="none" stroke={url("au")} stroke-width="1.1" />
+            <circle cx="0" cy="-16" r="3.8" fill="#1d4ed8" stroke={goldHi} stroke-width="0.7" />
+            <circle cx="-1" cy="-17" r="1.2" fill="#93c5fd" />
+            <circle cx="0" cy="-30.8" r="2.1" fill="none" stroke={url("au")} stroke-width="1.2" />
+          </g>
+        );
+      case "scales":
+        return (
+          <g transform={at(0)}>
+            {/* Merchant brass balance scales with hanging bronze weighing pans */}
+            <rect x="-1.5" y="-26" width="3" height="36" rx="1.2" fill={url("au")} />
+            <rect x="-15" y="-25.5" width="30" height="2.4" rx="1" fill={url("au")} stroke={goldSh} stroke-width="0.4" />
+            <circle cx="0" cy="-24.3" r="2.4" fill={url("au")} stroke={goldSh} stroke-width="0.4" />
+            <path d="M-13.5 -23 L-17.5 -9 M-13.5 -23 L-9.5 -9 M13.5 -23 L9.5 -9 M13.5 -23 L17.5 -9" stroke={goldHi} stroke-width="0.7" />
+            <path d="M-18.5 -9 Q-13.5 -3.5 -8.5 -9 Z" fill={url("br")} stroke={goldSh} stroke-width="0.45" />
+            <path d="M8.5 -9 Q13.5 -3.5 18.5 -9 Z" fill={url("br")} stroke={goldSh} stroke-width="0.45" />
+          </g>
+        );
+      case "compass":
+        return (
+          <g transform={at(12)}>
+            {/* Grand Architect's brass drafting compass / dividers */}
+            <path d="M0 -24 L-9 18 L-6.2 18 L0 -16 L6.2 18 L9 18 Z" fill={url("au")} stroke={goldSh} stroke-width="0.5" />
+            <path d="M-6 -2 Q0 2 6 -2" fill="none" stroke={goldHi} stroke-width="1.2" />
+            <circle cx="0" cy="-24" r="3.4" fill={url("br")} stroke={goldHi} stroke-width="0.6" />
+            <circle cx="0" cy="-24" r="1.2" fill="#1d4ed8" />
+          </g>
+        );
       case "goblet":
         return (
           <g transform={at(4)}>
@@ -1546,8 +1902,20 @@ export function MannequinAvatarSvg({
   // ---------------------------------------------------------------------------------------------
   // Shared Upper-Body & Head Assembly (exact same robot character in both full-body and headshot!)
   // ---------------------------------------------------------------------------------------------
-  const isCloak = outfit.attire === "cloak";
-  const beltOverAttire = outfit.attire === "tabard";
+  const isCloak = outfit.hasCape || outfit.attire === "cloak";
+  const beltOverAttire = outfit.attire === "tabard" || outfit.attire === "brocade_coat";
+
+  const renderRankCrest = (cx: number, cy: number, scale = 1) => {
+    if (!rank || rank > 3) return null;
+    const fill = rank === 1 ? "#fbbf24" : rank === 2 ? "#e2e8f0" : "#d97706";
+    const stroke = rank === 1 ? "#78350f" : rank === 2 ? "#475569" : "#5b2a0a";
+    return (
+      <g transform={`translate(${cx} ${cy}) scale(${scale})`}>
+        <path d="M-7 3 L-9 -4 L-3.5 -0.5 L0 -6 L3.5 -0.5 L9 -4 L7 3 Z" fill={fill} stroke={stroke} stroke-width="0.8" stroke-linejoin="round" />
+        <circle cx="0" cy="-6.8" r="1.2" fill="#ffffff" opacity="0.85" />
+      </g>
+    );
+  };
 
   const renderUpperBody = () => (
     <g>
@@ -1603,6 +1971,7 @@ export function MannequinAvatarSvg({
         <circle cx="90" cy="46" r="40.8" fill="none" stroke={gold} stroke-width="1.65" />
         <path d="M58.4 21.8 A40.8 40.8 0 0 1 111 11" fill="none" stroke={goldHi} stroke-width="0.85" stroke-linecap="round" opacity="0.92" />
         <circle cx="90" cy="46" r="38.9" fill="none" stroke={selected ? id.lightHex : id.ringHex} stroke-width={selected ? 2.4 : 1.3} opacity="0.96" />
+        {renderRankCrest(90, 9.5, 0.85)}
       </svg>
     );
   }
@@ -1620,8 +1989,15 @@ export function MannequinAvatarSvg({
       aria-hidden="true"
     >
       {defs}
+      {/* Subtle rim-lit Cyber-Sumer studio arch backdrop on card variant */}
+      {variant === "card" && (
+        <g opacity="0.9">
+          <ellipse cx="90" cy="118" rx="68" ry="96" fill={url("bg")} />
+          <path d="M36 226 L36 92 C36 42 60 14 90 14 C120 14 144 42 144 92 L144 226" fill="none" stroke={gold} stroke-opacity="0.16" stroke-width="1.2" />
+        </g>
+      )}
       {selected && (
-        <ellipse cx="90" cy="236" rx="64" ry="14" fill={id.baseHex} fill-opacity="0.12" stroke={id.lightHex} stroke-width="2.6" stroke-dasharray="7 4" />
+        <ellipse cx="90" cy="236" rx="64" ry="14" fill={id.baseHex} fill-opacity="0.12" stroke={goldHi} stroke-width="2.4" stroke-dasharray="7 4" />
       )}
       {renderPlinth()}
       {isCloak && renderCloakBack()}
@@ -1630,6 +2006,7 @@ export function MannequinAvatarSvg({
       {renderProp()}
       {renderRightHand()}
       {renderHeadBlock()}
+      {renderRankCrest(90, 10, 1.15)}
 
       {/* Quiet sleep moon pip when automated/asleep */}
       {!awake && (

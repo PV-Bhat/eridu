@@ -1846,31 +1846,33 @@ function valueNoise2D(x: number, z: number): number {
   return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
 }
 
-/** 4-octave rotated Ridged FBM (1 - |noise|) for crisp craggy Mediterranean mountain ridgelines & spurs. */
-function ridgedFbm2D(x: number, z: number): number {
-  let px = x * 0.0024 + 3.1;
-  let pz = z * 0.0024 - 1.7;
+/** 5-octave domain-warped rotated Sharp Ridged Multifractal for craggy Zagros / Mediterranean arêtes & spurs. */
+function ridgedFbm2D(x: number, z: number, baseFreq = 0.0026): number {
+  const warpX = valueNoise2D(x * 0.0014 + 4.3, z * 0.0014 - 2.9) * 145.0;
+  const warpZ = valueNoise2D(x * 0.0014 - 6.1, z * 0.0014 + 3.7) * 145.0;
+  let px = (x + warpX) * baseFreq + 3.1;
+  let pz = (z + warpZ) * baseFreq - 1.7;
   let sum = 0;
-  let amp = 0.56;
+  let amp = 0.54;
   let weight = 1.0;
   // Rotation matrix ~37 deg breaks all cardinal grid alignment!
   const c = 0.7986;
   const s = 0.6018;
-  for (let oct = 0; oct < 4; oct++) {
-    let n = 1.0 - Math.abs(valueNoise2D(px, pz));
-    n = n * n * weight;
-    weight = Math.max(0.22, Math.min(1.0, n * 1.65));
-    sum += n * amp;
-    const nx = (px * c - pz * s) * 2.15 + 1.7;
-    const nz = (px * s + pz * c) * 2.15 - 2.3;
+  for (let oct = 0; oct < 5; oct++) {
+    const raw = Math.max(0.0, 1.0 - Math.abs(valueNoise2D(px, pz)));
+    const ridge = Math.pow(raw, 1.65) * weight;
+    weight = Math.max(0.24, Math.min(1.0, ridge * 1.75));
+    sum += ridge * amp;
+    const nx = (px * c - pz * s) * 2.08 + 1.73;
+    const nz = (px * s + pz * c) * 2.08 - 2.31;
     px = nx;
     pz = nz;
-    amp *= 0.48;
+    amp *= 0.50;
   }
   return sum;
 }
 
-/** Exact deterministic dry valley & craggy mountain height sampler (100% flat `y = 0` inside dry valley & wide river gorge!). */
+/** Exact deterministic dry valley & 3-tier sculpted Zagros/Mediterranean mountain height sampler (100% flat `y = 0` inside dry valley & wide river gorge!). */
 export function sampleValleyHeight(x: number, z: number, flatRadius: number): number {
   const rx = riverCenterX(z);
   const rw = riverHalfWidth(z);
@@ -1882,37 +1884,55 @@ export function sampleValleyHeight(x: number, z: number, flatRadius: number): nu
   if (dist <= flatRadius) return 0.0;
 
   // Wide natural river valley pass through the northern & southern mountain rims
-  const riverPass = smoothstep(Math.max(48.0, rw + 40.0), Math.max(190.0, rw + 180.0), riverDist);
+  const riverPass = smoothstep(Math.max(48.0, rw + 40.0), Math.max(195.0, rw + 185.0), riverDist);
   if (riverPass <= 1e-4) return 0.0;
 
-  // Stage 1: Gentle rolling forested foothill apron (rises softly over 135u — zero sheer cliff off flat valley!)
-  const foothillRamp = smoothstep(flatRadius, flatRadius + 135, dist);
-  const rollingUndulation = 0.55 + 0.45 * Math.sin(x * 0.009 + z * 0.007) * Math.cos(z * 0.008 - x * 0.006);
-  const foothillH = foothillRamp * (12.0 + 18.0 * rollingUndulation);
+  // Shared subtle tectonic domain warp for cliff escarpments & incised V-shaped ravines
+  const wx = x + valueNoise2D(x * 0.0017 - 1.9, z * 0.0017 + 3.4) * 90.0;
+  const wz = z + valueNoise2D(x * 0.0017 + 5.2, z * 0.0017 - 4.1) * 90.0;
 
-  // Stage 2: Craggy multi-octave ridged limestone alpine peaks behind the forested foothills!
-  const alpineRamp = Math.pow(smoothstep(flatRadius + 85, flatRadius + 460, dist), 1.42);
-  const crags = ridgedFbm2D(x, z);
-  const spurDetail = (1.0 - Math.abs(valueNoise2D(x * 0.014, z * 0.014))) * 14.0;
-  const mountainH = alpineRamp * (28.0 + crags * 155.0 + spurDetail);
+  // Tier A: Olive-pine terraced foothills gently rising from the valley rim (soft sedimentary benching, zero sheer cliff off valley!)
+  const foothillRamp = smoothstep(flatRadius, flatRadius + 150, dist);
+  const foothillNoise = 0.5 + 0.5 * valueNoise2D(wx * 0.0068 + 1.9, wz * 0.0068 - 2.4);
+  const terracedFoothill = foothillNoise * 17.0 + Math.sin(foothillNoise * 8.5) * 1.25;
+  const foothillH = foothillRamp * (8.5 + terracedFoothill);
 
-  return riverPass * (foothillH + mountainH);
+  // Tier B: Angular craggy limestone mid-range ridges with directional cliff escarpments & incised shadowed ravines!
+  const midRamp = Math.pow(smoothstep(flatRadius + 70, flatRadius + 440, dist), 1.28);
+  const midCrags = ridgedFbm2D(x, z, 0.0029);
+  // Tectonic limestone strike escarpments (asymmetric stepped cliff faces along Zagros fold axis)
+  const strikePhase = (wx * 0.62 + wz * 0.78) * 0.0115;
+  const escarpment = Math.pow(0.5 + 0.5 * Math.sin(strikePhase), 2.2) * 18.0;
+  // Incised V-shaped ravines carving deep cool gullies across mid-range slopes
+  const ravineField = Math.abs(valueNoise2D(wx * 0.0064 + 3.1, wz * 0.0064 - 5.2));
+  const ravineCut = Math.pow(Math.max(0.0, 1.0 - ravineField * 1.38), 2.4) * 28.0;
+  const midH = midRamp * Math.max(6.0, 20.0 + midCrags * 112.0 + escarpment - ravineCut);
+
+  // Tier C: Dramatic distant alpine Zagros silhouettes rising behind mid-range ridges for true multi-layer parallax!
+  const farRamp = Math.pow(smoothstep(flatRadius + 280, flatRadius + 960, dist), 1.32);
+  const farCrags = ridgedFbm2D(x + 340, z - 260, 0.00185);
+  const hornSpur =
+    Math.pow(Math.max(0.0, 1.0 - Math.abs(valueNoise2D(wx * 0.0048 - 2.3, wz * 0.0048 + 4.7))), 2.4) * 46.0;
+  const farH = farRamp * (24.0 + farCrags * 138.0 + hornSpur);
+
+  return riverPass * (foothillH + midH + farH);
 }
 
 /**
- * River-Split Sculpted Flat-Valley & Craggy Mediterranean Mountain-Ridge Terrain Mesh:
+ * River-Split Sculpted Flat-Valley & 3-Tier Zagros / Mediterranean Mountain-Ridge Terrain Mesh:
  *   - Splits cleanly along BOTH exact curved riverbanks (`|x - riverCenterX(z)| >= riverHalfWidth(z) + 3.55`)
  *     so ZERO terrain triangles EVER exist inside the river channel -> IMPOSSIBLE to bury water or Z-fight at ANY zoom!
  *   - 100% MATHEMATICALLY FLAT (`y = 0.0`) everywhere within `cityExtentRadius + 32u` -> IMPOSSIBLE to clip roads or buildings!
- *   - Gentle rolling olive-pine forested foothill apron transitioning into 4-octave ridged limestone crags!
+ *   - High-resolution outer ridge triangulation (`xSegs = 104`, `zOuterN = 64`) sculpting 3 distinct tiers:
+ *     olive-pine terraced foothills -> angular craggy limestone mid-range ridges -> distant alpine Zagros peaks!
  */
 function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   const flatRadius = Math.max(150, cityExtentRadius + 32);
   const halfSpan = Math.max(1660, flatRadius + 1040);
 
-  // Non-uniform Z samples: crisp resolution inside city/river corridor (`[-340, +340]`) + smooth outer stretch to `±halfSpan`!
+  // Non-uniform Z samples: crisp resolution inside city/river corridor (`[-340, +340]`) + dense outer ridge triangulation (`zOuterN = 64`)!
   const zVals: number[] = [];
-  const zOuterN = 40;
+  const zOuterN = 64;
   const zInnerN = 96;
   const innerZ = 340;
   for (let i = 0; i < zOuterN; i++) {
@@ -1930,7 +1950,7 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   }
 
   const zCount = zVals.length;
-  const xSegs = 68;
+  const xSegs = 104;
   const colsPerSide = xSegs + 1;
   const vertsPerSide = zCount * colsPerSide;
   const totalVerts = vertsPerSide * 2;
@@ -1945,12 +1965,14 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   const cSunlitGrass = new Color(0x7da157); // Warm sunlit clover meadow patch
   const cWheatTerrace = new Color(0x9d9c58);// Warm golden-ochre terraced farmland patchwork
   const cOchreSoil = new Color(0x888d4f);   // Sun-baked terraced harvest field
-  const cForest = new Color(0x426635);      // Deep olive-pine forested foothills
-  const cSlate = new Color(0x736f64);       // Rugged dark-slate rocky crag faces
-  const cShadowCrag = new Color(0x5a6370);  // Cool shaded mountain ravine rock
-  const cLimestone = new Color(0xaa9e89);   // Warm exposed Mediterranean limestone
-  const cSunlitCliff = new Color(0xc8b594); // Sun-drenched southern limestone cliff highlight
-  const cCrest = new Color(0xf0ece2);       // Sunlit snow-dusted highland alpine summits!
+  const cForest = new Color(0x38572d);      // Deep olive-cypress lower mountain slopes
+  const cUpperForest = new Color(0x4b6539); // Sunlit Mediterranean pine-maquis upper foothills
+  const cScree = new Color(0x94795c);       // Warm weathered sandstone / ochre talus scree
+  const cLimestone = new Color(0x83715d);   // Sculpted mid-tone Zagros limestone rock
+  const cBasaltCliff = new Color(0x4d5460); // Rugged dark slate-basalt steep cliff faces
+  const cShadowCrag = new Color(0x475368);  // Cool shadow-ravine indigo-slate gullies
+  const cSunlitCliff = new Color(0xa88f70); // Restrained warm sunlit ochre-limestone ridge catch-light
+  const cCrest = new Color(0xe8e4db);       // Restrained crisp snow accents strictly on highest crests (y > 165)
   const tmp = new Color();
 
   const bankSeamPad = 3.55;
@@ -1968,8 +1990,8 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
       for (let ix = 0; ix <= xSegs; ix++) {
         // Order ix strictly left-to-right (+X) on BOTH halves so triangle winding is uniformly +Y upward!
         const fracFromBank = sideIdx === 0 ? 1 - ix / xSegs : ix / xSegs;
-        // Quadratic spacing keeps crisp detail near riverbanks & city while reaching `±halfSpan` smoothly!
-        const stretch = fracFromBank * (0.22 + 0.78 * fracFromBank);
+        // Balanced quadratic spacing preserves crisp bank/city edge while giving dense vertex detail on mid & far ridges!
+        const stretch = fracFromBank * (0.28 + 0.72 * fracFromBank);
         const x = bankX + (farX - bankX) * stretch;
         const y = sampleValleyHeight(x, z, flatRadius);
         const idx = sideOffset + iz * colsPerSide + ix;
@@ -1983,7 +2005,7 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
       }
     }
 
-    // Assign organic multi-scale anti-tiled Mediterranean meadow & directional limestone mountain vertex colors per side
+    // Assign organic multi-scale anti-tiled Mediterranean meadow & geological Zagros mountain vertex colors per side
     for (let iz = 0; iz < zCount; iz++) {
       const z = zVals[iz]!;
       for (let ix = 0; ix <= xSegs; ix++) {
@@ -2022,42 +2044,66 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
           const idxXp = sideOffset + iz * colsPerSide + xp;
           const idxZm = sideOffset + zm * colsPerSide + ix;
           const idxZp = sideOffset + zp * colsPerSide + ix;
+          const hXm = heights[idxXm]!;
+          const hXp = heights[idxXp]!;
+          const hZm = heights[idxZm]!;
+          const hZp = heights[idxZp]!;
           const dxSpan = Math.max(1.0, Math.abs(pos[idxXp * 3]! - pos[idxXm * 3]!));
           const dzSpan = Math.max(1.0, Math.abs(pos[idxZp * 3 + 2]! - pos[idxZm * 3 + 2]!));
-          const gx = (heights[idxXp]! - heights[idxXm]!) / dxSpan;
-          const gz = (heights[idxZp]! - heights[idxZm]!) / dzSpan;
+          const gx = (hXp - hXm) / dxSpan;
+          const gz = (hZp - hZm) / dzSpan;
           const slope = Math.hypot(gx, gz);
-          // Multi-scale irregular strata noise breaks up elevation contour banding completely!
+          // 4-neighbor concavity: positive inside shadowed V-ravines/gullies, negative on sharp exposed arêtes!
+          const concavity = 0.25 * (hXm + hXp + hZm + hZp) - y;
+          // Multi-scale irregular strata noise + sedimentary bedding bands
           const rockNoise =
-            valueNoise2D(x * 0.019 + 2.1, z * 0.019 - 1.4) * 0.11 +
-            valueNoise2D(x * 0.047 - 3.2, z * 0.047 + 5.1) * 0.05;
-          const elevPerturb = valueNoise2D(x * 0.0085, z * 0.0085) * 18.0 + rockNoise * 42.0;
-          // Sun-facing limestone highlight aspect (sun sits SE `+X, +Z`)
-          const sunAspect = (-gx * 0.72 - gz * 0.69) / Math.max(0.35, slope + 0.35);
+            valueNoise2D(x * 0.018 + 2.1, z * 0.018 - 1.4) * 0.12 +
+            valueNoise2D(x * 0.045 - 3.2, z * 0.045 + 5.1) * 0.06;
+          const elevPerturb = valueNoise2D(x * 0.0082, z * 0.0082) * 16.0 + rockNoise * 36.0;
+          const strataBand = 0.5 + 0.5 * Math.sin((y + elevPerturb * 0.55) * 0.22);
+          // Sun-facing directional aspect (sun sits SE `+X, +Z`)
+          const sunAspect = (-gx * 0.72 - gz * 0.69) / Math.max(0.32, slope + 0.32);
 
-          const forestT = smoothstep(1.2, 28, y + elevPerturb * 0.35);
+          // 1. Deep olive-cypress lower slopes -> sunlit Mediterranean pine-maquis upper foothills
+          const forestT = smoothstep(0.8, 22, y + elevPerturb * 0.25);
           tmp.copy(cValley).lerp(cForest, forestT);
+          tmp.lerp(cUpperForest, smoothstep(14, 38, y + elevPerturb * 0.3) * (0.45 + 0.35 * strataBand));
 
-          const slateT = Math.max(
-            smoothstep(0.28, 0.54, slope + rockNoise),
-            smoothstep(48, 86, y + elevPerturb) * 0.70,
+          // 2. Warm weathered sandstone / ochre talus scree & sculpted mid-tone Zagros limestone
+          const screeT = Math.max(
+            smoothstep(0.24, 0.46, slope + rockNoise) * smoothstep(10, 32, y + elevPerturb * 0.4),
+            smoothstep(28, 68, y + elevPerturb * 0.85) * 0.88,
           );
-          tmp.lerp(cSlate, slateT);
+          tmp.lerp(cScree, screeT);
 
-          const limeT = Math.max(
-            smoothstep(0.42, 0.70, slope + rockNoise) * smoothstep(24, 58, y + elevPerturb * 0.5),
-            smoothstep(74, 126, y + elevPerturb) * 0.84,
-          );
+          const limeT = smoothstep(56, 118, y + elevPerturb * 0.8) * (0.55 + 0.35 * strataBand);
           tmp.lerp(cLimestone, limeT);
 
-          if (sunAspect > 0.12 && (slateT > 0.25 || limeT > 0.25)) {
-            tmp.lerp(cSunlitCliff, Math.min(0.45, (sunAspect - 0.12) * 0.55));
-          } else if (sunAspect < -0.15 && slateT > 0.20) {
-            tmp.lerp(cShadowCrag, Math.min(0.34, (-sunAspect - 0.15) * 0.45));
+          // 3. Rugged dark slate-basalt steep cliff faces & sedimentary stratification bands
+          const cliffT = Math.max(
+            smoothstep(0.36, 0.64, slope + rockNoise * 1.15) * smoothstep(18, 46, y + elevPerturb * 0.35),
+            smoothstep(84, 148, y + elevPerturb * 0.7) * (0.28 + 0.34 * (1.0 - strataBand)),
+          );
+          tmp.lerp(cBasaltCliff, Math.min(0.86, cliffT));
+
+          // 4. Cool shadow-ravine indigo-slate crevices (incised gullies + shadow-facing back-slopes)
+          const ravineT = smoothstep(0.35, 3.8, concavity) * smoothstep(16, 48, y);
+          const shadowSideT = sunAspect < -0.06 ? Math.min(0.52, (-sunAspect - 0.06) * 0.72) : 0.0;
+          tmp.lerp(cShadowCrag, Math.min(0.74, ravineT * 0.68 + shadowSideT * (0.35 + 0.65 * Math.max(screeT, cliffT))));
+
+          // 5. Restrained warm sunlit ridge catch-light on sharp exposed SE-facing limestone arêtes (NEVER washed-out cream!)
+          const ridgeCatch = smoothstep(-0.2, -2.6, concavity) * 0.32;
+          if (sunAspect > 0.14 && (screeT > 0.25 || limeT > 0.25)) {
+            tmp.lerp(cSunlitCliff, Math.min(0.36, (sunAspect - 0.14) * 0.42 + ridgeCatch * 0.5));
           }
 
-          const peakT = smoothstep(126, 178, y + elevPerturb * 0.9);
-          tmp.lerp(cCrest, peakT * 0.78);
+          // 6. Restrained crisp alpine snow accents STRICTLY on the very highest crests (`y > 165`, never bleaching lower flanks or vertical cliffs!)
+          if (y > 160) {
+            const snowElevT = smoothstep(165, 206, y + elevPerturb * 0.28);
+            const snowSlopeMask = 1.0 - smoothstep(0.55, 0.88, slope);
+            const snowCreviceBoost = Math.max(0.0, Math.min(0.28, concavity * 0.12));
+            tmp.lerp(cCrest, Math.min(0.76, snowElevT * (snowSlopeMask * 0.72 + snowCreviceBoost)));
+          }
         }
         col[idx * 3] = tmp.r;
         col[idx * 3 + 1] = tmp.g;
@@ -3912,11 +3958,12 @@ export function createCityArchitecture(
   bargeWakeMesh.renderOrder = 3;
   group.add(bargeWakeMesh);
 
-  // ---------------------------------------------------------------- 7e. Round 37 (Opus P2-1): Pure Organic 3D Countryside Landmarks atop Seamless Terrain Tapestry (2 Instanced Draw Calls — ZERO walls or box slabs!)
-  const MAX_PASTORAL_CYPRESS = 320;
+  // ---------------------------------------------------------------- 7e. Round 37 (Opus P2-1) + Zagros Foothill Forests: Pure Organic 3D Countryside & Foothill Forest Skirts!
+  const MAX_PASTORAL_CYPRESS = 680;
+  const MAX_PASTORAL_OLIVE = 280;
   const MAX_PASTORAL_FARMS = 48;
 
-  // Reuse ultra-light 32-tri Vice City alpha-cutout cypress canopy cards directly for distant countryside hedgerows (1 draw call, lush emerald silhouettes!)
+  // Reuse ultra-light 32-tri Vice City alpha-cutout cypress canopy cards directly for valley hedgerows & grounded foothill forests (1 draw call!)
   const pastoralCypressGeo: BufferGeometry | null = assets.treeCypress.roof
     ? null
     : buildBoxySilhouetteGeometry(assets.treeCypress.body, "tree_cypress");
@@ -3932,6 +3979,23 @@ export function createCityArchitecture(
   pastoralCypressMesh.visible = false;
   pastoralCypressMesh.count = 0;
   group.add(pastoralCypressMesh);
+
+  // Companion ultra-light olive/broadleaf canopy mesh for lush grounded Mediterranean foothill forest skirts (1 draw call!)
+  const pastoralOliveGeo: BufferGeometry | null = assets.treeBroadleaf.roof
+    ? null
+    : buildBoxySilhouetteGeometry(assets.treeBroadleaf.body, "tree_broadleaf");
+  const pastoralOliveMesh = new InstancedMesh(
+    assets.treeBroadleaf.roof ?? pastoralOliveGeo ?? assets.treeBroadleaf.body,
+    treeCanopyBroadleafMat,
+    MAX_PASTORAL_OLIVE,
+  );
+  pastoralOliveMesh.name = "PastoralOliveFoothillMesh";
+  pastoralOliveMesh.castShadow = false;
+  pastoralOliveMesh.receiveShadow = true;
+  pastoralOliveMesh.frustumCulled = false;
+  pastoralOliveMesh.visible = false;
+  pastoralOliveMesh.count = 0;
+  group.add(pastoralOliveMesh);
 
   const buildPastoralFarmsteadGeo = (): BufferGeometry => {
     // Ultra-lightweight 2-piece Mediterranean stone cottage + pitched terracotta roof (single vertex-colored BufferGeometry, 1 draw call!)
@@ -4847,6 +4911,7 @@ export function createCityArchitecture(
 
   function setPastoralVisible(show: boolean) {
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
+    pastoralOliveMesh.visible = show && pastoralOliveMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
   }
 
@@ -5994,7 +6059,8 @@ export function createCityArchitecture(
       const cz = Math.sin(a) * dist;
       if (isInRiver(cx, cz, 12.5)) continue;
       const cty = sampleValleyHeight(cx, cz, flatRadius);
-      if (cty > 40) continue;
+      // Keep 1c pool copses on lower valley rim so isolated solitary clumps never perch on steep upper bare slopes!
+      if (cty > 22) continue;
       if (band < 3 && !isClearCountrysideSpot(cx, cz, 5.2, 6.4)) continue;
       let nearFarm = false;
       for (const fc of farmCenters) {
@@ -6035,11 +6101,13 @@ export function createCityArchitecture(
         }
         if (treeHitsSuburb) continue;
         const ty = sampleValleyHeight(tx, tz, flatRadius);
-        if (ty > 44) continue;
+        if (ty > 24) continue;
+        // Seat trunks firmly into rising valley-rim slopes so zero trees ever float on tilted terrain triangles!
+        const groundSink = ty > 0.4 ? 0.42 : 0.12;
         const key = hash01(treeSerial * 23) > 0.38 ? "treeBroadleaf" : "treeCypress";
         pools.get(key)!.push({
           x: tx,
-          y: Math.max(0, ty - 0.12),
+          y: Math.max(0, ty - groundSink),
           z: tz,
           ry: hash01(treeSerial * 73) * Math.PI * 2,
           sx: s,
@@ -6091,6 +6159,7 @@ export function createCityArchitecture(
     }
     {
       let cypIdx = 0;
+      let oliveIdx = 0;
       let farmIdx = 0;
       const estateR = Math.max(120, Math.min(flatRadius + 22, graph.cityExtentRadius + 16));
 
@@ -6211,8 +6280,62 @@ export function createCityArchitecture(
         }
       }
 
+      // Grounded Mediterranean Foothill Forest Skirts (lush olive-pine & cypress belts hugging rising foothills 360° around the valley rim — ZERO isolated floating hill trees!)
+      const foothillGroves = 52;
+      for (let fg = 0; fg < foothillGroves && (cypIdx < MAX_PASTORAL_CYPRESS || oliveIdx < MAX_PASTORAL_OLIVE); fg++) {
+        const baseAng = (fg / foothillGroves) * Math.PI * 2 + (hash01(fg * 37 + 11) - 0.5) * 0.09;
+        const bandT = (fg % 3) / 2; // staggered 3-tier skirt climbing gently from flatRadius+6 to flatRadius+108
+        const baseDist = flatRadius + 8 + bandT * 82 + hash01(fg * 59 + 3) * 24;
+        const gx = Math.cos(baseAng) * baseDist;
+        const gz = Math.sin(baseAng) * baseDist;
+        const riverGap = Math.abs(gx - riverCenterX(gz));
+        if (riverGap < Math.max(54.0, riverHalfWidth(gz) + 46.0)) continue;
+        if (hitsAqueductLine(gx, gz, 10.0)) continue;
+        const gy = sampleValleyHeight(gx, gz, flatRadius);
+        if (gy < 0.8 || gy > 34.0) continue;
+
+        const treesInGrove = 7 + (fg % 4);
+        const groveSpread = 16.0 + hash01(fg * 71 + 5) * 14.0;
+        for (let k = 0; k < treesInGrove; k++) {
+          const seed = fg * 97 + k * 19 + 7;
+          const ta = hash01(seed) * Math.PI * 2;
+          const tr = Math.sqrt(hash01(seed + 31)) * groveSpread;
+          const tx = gx + Math.cos(ta) * tr;
+          const tz = gz + Math.sin(ta) * tr;
+          if (Math.abs(tx - riverCenterX(tz)) < Math.max(50.0, riverHalfWidth(tz) + 42.0)) continue;
+          const ty = sampleValleyHeight(tx, tz, flatRadius);
+          if (ty < 0.6 || ty > 36.0) continue;
+          // Reject sheer cliff scarps so every tree stands cleanly on forested foothill slopes
+          const sxSlope = (sampleValleyHeight(tx + 4, tz, flatRadius) - sampleValleyHeight(tx - 4, tz, flatRadius)) / 8;
+          const szSlope = (sampleValleyHeight(tx, tz + 4, flatRadius) - sampleValleyHeight(tx, tz - 4, flatRadius)) / 8;
+          const localSlope = Math.hypot(sxSlope, szSlope);
+          if (localSlope > 0.52) continue;
+
+          // Sink trunk solidly into sloped hillside terrain (`-0.55 - localSlope * 1.4`) so ZERO trees ever float!
+          const groundedY = Math.max(0.0, ty - 0.55 - localSlope * 1.4);
+          const preferOlive = hash01(seed + 53) > 0.56 && oliveIdx < MAX_PASTORAL_OLIVE;
+          if (preferOlive) {
+            const os = 1.95 + hash01(seed + 71) * 1.45;
+            _pos.set(tx, groundedY, tz);
+            _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
+            _scale.set(os * 1.12, os * (0.90 + hash01(seed + 97) * 0.25), os * 1.12);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralOliveMesh.setMatrixAt(oliveIdx++, _mat4);
+          } else if (cypIdx < MAX_PASTORAL_CYPRESS) {
+            const cs = 2.05 + hash01(seed + 71) * 1.35;
+            _pos.set(tx, groundedY, tz);
+            _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
+            _scale.set(cs, cs * (1.12 + hash01(seed + 97) * 0.24), cs);
+            _mat4.compose(_pos, _quat, _scale);
+            pastoralCypressMesh.setMatrixAt(cypIdx++, _mat4);
+          }
+        }
+      }
+
       pastoralCypressMesh.count = cypIdx;
       pastoralCypressMesh.instanceMatrix.needsUpdate = true;
+      pastoralOliveMesh.count = oliveIdx;
+      pastoralOliveMesh.instanceMatrix.needsUpdate = true;
       pastoralFarmMesh.count = farmIdx;
       pastoralFarmMesh.instanceMatrix.needsUpdate = true;
     }
@@ -11099,6 +11222,7 @@ export function createCityArchitecture(
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
     pastoralCypressGeo?.dispose();
+    pastoralOliveGeo?.dispose();
     pastoralFarmGeo.dispose();
     sailingBargeGeo?.dispose();
     bargeWakeGeo.dispose();

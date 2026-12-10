@@ -2632,7 +2632,7 @@ float eriduCloudShade(vec3 viewPos) {
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
   meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v12_meadow_craft";
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v13_zagros_geology";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
@@ -2643,7 +2643,7 @@ float eriduCloudShade(vec3 viewPos) {
     shader.uniforms.uEraCopper = eraCopperUniform;
     shader.uniforms.uEraOvercast = eraOvercastUniform;
     shader.vertexShader =
-      "uniform float uWhiteout;\nvarying vec3 vTerrainWorldPos;\nvarying float vCamDist;\n" +
+      "uniform float uWhiteout;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying float vCamDist;\n" +
       shader.vertexShader
         .replace(
           "#include <uv_vertex>",
@@ -2651,6 +2651,7 @@ float eriduCloudShade(vec3 viewPos) {
           #include <uv_vertex>
           vec3 wTerPos = (modelMatrix * vec4(position, 1.0)).xyz;
           vTerrainWorldPos = wTerPos;
+          vTerrainWorldNormal = normalize(mat3(modelMatrix) * normal);
           vCamDist = length((modelViewMatrix * vec4(position, 1.0)).xyz);
           vec2 baseTerUv = wTerPos.xz * 0.025;
           #ifdef USE_MAP
@@ -2686,6 +2687,7 @@ uniform float uEraNight;
 uniform float uEraCopper;
 uniform float uEraOvercast;
 varying vec3 vTerrainWorldPos;
+varying vec3 vTerrainWorldNormal;
 varying float vCamDist;
 float eriduHash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -2707,6 +2709,12 @@ float eriduFbm2(vec2 p) {
   p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07 + vec2(17.3, -11.9);
   v += 0.38 * eriduVNoise(p);
   return v;
+}
+float eriduRidge2(vec2 p) {
+  float n1 = 1.0 - abs(eriduVNoise(p) * 2.0 - 1.0);
+  p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.13 + vec2(-13.1, 9.7);
+  float n2 = 1.0 - abs(eriduVNoise(p) * 2.0 - 1.0);
+  return n1 * n1 * 0.62 + n2 * n2 * 0.38;
 }
 ` +
       shader.fragmentShader
@@ -2782,27 +2790,68 @@ float eriduFbm2(vec2 p) {
             painterlyTint = mix(painterlyTint, wfCol, wfMask * 0.58);
           }
 
-          // Textured warm Mediterranean limestone rock strata + sunlit snow-dusted high peaks (STRICTLY skipped on flat valley floor!)
-          float screeHeight = smoothstep(10.0, 52.0, max(0.0, vTerrainWorldPos.y));
-          vec3 hillTint = vec3(0.95 + 0.09 * fbmMed);
-          if (screeHeight > 0.004) {
-            float rockMacro = eriduFbm2(tp * 0.0095 + vec2(vTerrainWorldPos.y * 0.014, -vTerrainWorldPos.y * 0.011));
-            float strataVeins = smoothstep(0.25, 0.75, eriduVNoise(vec2(tp.x * 0.018 + rockMacro * 2.0, (vTerrainWorldPos.y + fbmMed * 14.0) * 0.075)));
-            float cragMask = smoothstep(0.22, 0.78, 0.50 * rockMacro + 0.25 * fbmMed + 0.25 * strataVeins);
-            vec3 rockUmber = vec3(0.80, 0.75, 0.68);
-            vec3 rockLimestone = vec3(1.15, 1.06, 0.90);
-            vec3 snowDust = vec3(1.22, 1.20, 1.16);
-            vec3 organicRock = mix(rockUmber, rockLimestone, cragMask);
-            float snowMask = smoothstep(104.0, 152.0, vTerrainWorldPos.y + (rockMacro - 0.35) * 34.0);
-            organicRock = mix(organicRock, snowDust, snowMask * 0.76);
-            hillTint = mix(hillTint, organicRock, screeHeight);
-          }
-
-          vec3 finalTint = mix(hillTint, painterlyTint, meadowZone);
+          // Sculpted Zagros / Mediterranean Mountain Geological Shader (strictly active for y > 1.5; ZERO impact on flat valley floor or whiteout!)
+          float mtnMask = smoothstep(1.5, 18.0, vTerrainWorldPos.y) * (1.0 - uWhiteout);
+          vec3 finalTint = mix(vec3(1.0), painterlyTint, meadowZone);
           vec3 litBase = diffuseColor.rgb * finalTint;
           // Gently desaturate valley grass toward warm sunlit olive-meadow green so golden-hour stone buildings & roads stay hero!
           float valleyGrassLum = dot(litBase, vec3(0.32, 0.56, 0.12));
           litBase = mix(litBase, vec3(valleyGrassLum) * vec3(1.05, 1.00, 0.82), meadowZone * 0.30 * (1.0 - uWhiteout));
+
+          if (mtnMask > 0.004) {
+            vec3 mtnN = normalize(vTerrainWorldNormal + vec3(0.0, 0.0001, 0.0));
+            float mtnFlat = clamp(mtnN.y, 0.0, 1.0);
+            float mtnSlope = 1.0 - mtnFlat;
+            float mtnSunAspect = dot(mtnN, normalize(vec3(0.62, 0.45, 0.52)));
+            float rockMacro = eriduFbm2(tp * 0.0082 + vec2(vTerrainWorldPos.y * 0.012, -vTerrainWorldPos.y * 0.010));
+            float rockRidge = eriduRidge2(tp * 0.0135 + vec2(rockMacro * 1.6, -fbmMed * 1.4));
+
+            // Tilted sedimentary limestone & basalt geological stratification bands
+            float strataWarp = rockMacro * 16.0 + fbmBroad * 9.0;
+            float strataY = vTerrainWorldPos.y * 0.24 + strataWarp + dot(tp, vec2(0.006, -0.004));
+            float strataBand = 0.5 + 0.5 * sin(strataY);
+            float strataFine = 0.5 + 0.5 * sin(strataY * 2.7 + rockRidge * 2.4);
+            float strataMod = mix(0.76, 1.14, smoothstep(0.18, 0.82, strataBand * 0.65 + strataFine * 0.35));
+
+            // 1. Lush Mediterranean cypress/olive foothill forest skirt (y = 1.5..56u on gentler slopes)
+            float forestTop = 44.0 + (rockMacro - 0.5) * 28.0 + (fbmBroad - 0.5) * 18.0;
+            float foothillForestMask = (1.0 - smoothstep(14.0, forestTop, vTerrainWorldPos.y)) * (1.0 - smoothstep(0.24, 0.50, mtnSlope));
+            vec3 forestDeep = vec3(0.068, 0.118, 0.044);
+            vec3 forestSunlit = vec3(0.165, 0.215, 0.078);
+            vec3 forestCol = mix(forestDeep, forestSunlit, smoothstep(0.22, 0.78, fbmMed * 0.55 + rockRidge * 0.45));
+
+            // 2. Warm sun-baked Zagros ochre-sandstone & weathered limestone scree slopes
+            vec3 ochreScree = vec3(0.36, 0.26, 0.165);
+            vec3 warmLimestone = vec3(0.52, 0.43, 0.31);
+            vec3 screeCol = mix(ochreScree, warmLimestone, smoothstep(0.20, 0.82, rockMacro * 0.55 + strataBand * 0.45)) * strataMod;
+
+            // 3. Exposed dark slate-basalt steep cliff escarpments
+            float cliffMask = smoothstep(0.24, 0.54, mtnSlope + (rockRidge - 0.5) * 0.22) * smoothstep(8.0, 34.0, vTerrainWorldPos.y);
+            vec3 darkBasalt = vec3(0.145, 0.160, 0.190);
+            vec3 ironSlate = vec3(0.265, 0.235, 0.215);
+            vec3 cliffCol = mix(darkBasalt, ironSlate, smoothstep(0.25, 0.78, strataBand * 0.60 + rockRidge * 0.40)) * mix(0.84, 1.12, strataFine);
+
+            // 4. Deep cool indigo-slate shadowed ravines & sheltered gullies
+            float ravineMask = smoothstep(0.52, 0.88, (1.0 - rockRidge) * 0.65 + (1.0 - smoothstep(-0.35, 0.45, mtnSunAspect)) * 0.45) * smoothstep(12.0, 52.0, vTerrainWorldPos.y);
+            vec3 ravineCol = vec3(0.115, 0.148, 0.208);
+
+            // 5. Restrained crisp alpine snow accents ONLY on the highest peaks & sheltered upper ledges (y > 142u — never bleaching flanks!)
+            float snowElev = smoothstep(142.0, 198.0, vTerrainWorldPos.y + (rockMacro - 0.45) * 26.0 + (rockRidge - 0.5) * 14.0);
+            float snowLedge = smoothstep(0.32, 0.68, mtnFlat + strataFine * 0.14);
+            float snowMask = snowElev * snowLedge;
+            vec3 snowCol = mix(vec3(0.76, 0.82, 0.90), vec3(0.98, 0.96, 0.92), smoothstep(-0.1, 0.65, mtnSunAspect));
+
+            vec3 geoCol = mix(screeCol, cliffCol, cliffMask);
+            geoCol = mix(geoCol, forestCol, foothillForestMask * 0.88);
+            geoCol = mix(geoCol, ravineCol, ravineMask * 0.48);
+            // Warm sunlit limestone crest accent on sun-facing mid/high ridges
+            geoCol *= mix(vec3(0.84, 0.88, 0.98), vec3(1.14, 1.05, 0.92), smoothstep(-0.45, 0.70, mtnSunAspect));
+            geoCol = mix(geoCol, snowCol, snowMask * 0.86);
+
+            // Harmonize with sculpted vertex-color biome palette while eliminating flat beige wash
+            vec3 blendedMtn = mix(litBase * mix(0.72, 1.05, strataMod), geoCol, 0.72);
+            litBase = mix(litBase, blendedMtn, mtnMask);
+          }
 
           // Multi-octave organic boundary warp (±36u — ZERO elliptical lawn moat!) reusing shared noise!
           float edgeOrganicWarp = (fbmCross - 0.5) * 52.0 + (fbmMed - 0.5) * 20.0;
@@ -2893,11 +2942,15 @@ float eriduFbm2(vec2 p) {
             litBase *= mix(vec3(1.0), vec3(0.30, 0.40, 0.62), uEraNight * 0.90);
           }
 
-          // Warm apricot-gold / sapphire-night atmospheric horizon haze blends distant mountains seamlessly into sky!
-          float horizonDist = smoothstep(290.0, 1080.0, radialDist);
-          float lowHorizonMask = 1.0 - smoothstep(45.0, 185.0, vTerrainWorldPos.y);
-          float hazeT = horizonDist * (0.42 + 0.42 * lowHorizonMask) * (1.0 - uWhiteout);
-          litBase = mix(litBase, uHorizonHazeCol, clamp(hazeT, 0.0, 0.78));
+          // Layered Rayleigh atmospheric aerial perspective: keeps foreground foothills razor-crisp, separates mid-ridges in dusty
+          // Mediterranean azure-lavender, and blends distant Zagros silhouettes gracefully into the glowing horizon!
+          float midRidges = smoothstep(380.0, 920.0, radialDist);
+          float farRidges = smoothstep(760.0, 1550.0, radialDist);
+          float lowHorizonMask = 1.0 - smoothstep(28.0, 165.0, vTerrainWorldPos.y);
+          vec3 azureAerial = mix(vec3(0.34, 0.44, 0.58), uHorizonHazeCol, 0.42 + 0.42 * lowHorizonMask);
+          vec3 nightAwareAerial = mix(azureAerial, uHorizonHazeCol, clamp(uEraNight + uEraOvercast * 0.7 + uEraWarmth * 0.45, 0.0, 1.0));
+          float hazeT = (midRidges * (0.16 + 0.22 * lowHorizonMask) + farRidges * 0.30) * (1.0 - uWhiteout);
+          litBase = mix(litBase, nightAwareAerial, clamp(hazeT, 0.0, 0.62));
           diffuseColor.rgb = mix(litBase, uInfoTerCol, uWhiteout * 0.42);
           `,
         )
@@ -2938,13 +2991,28 @@ float eriduFbm2(vec2 p) {
           #elif defined( USE_BUMPMAP )
             normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
           #endif
-          // Sculpted rocky limestone crag normal relief on upper hillsides & mountain peaks
-          float rockReliefMask = smoothstep(14.0, 58.0, max(0.0, vTerrainWorldPos.y)) * (1.0 - uWhiteout);
-          if (rockReliefMask > 0.01) {
-            float n0 = eriduFbm2(vTerrainWorldPos.xz * 0.022 + vec2(vTerrainWorldPos.y * 0.015, 0.0));
-            float n1 = eriduFbm2(vTerrainWorldPos.xz * 0.022 + vec2(0.20 + vTerrainWorldPos.y * 0.015, 0.0));
-            float n2 = eriduFbm2(vTerrainWorldPos.xz * 0.022 + vec2(vTerrainWorldPos.y * 0.015, 0.20));
-            vec3 worldCragBump = vec3((n1 - n0) * 1.55, (n0 - 0.5) * 0.30, (n2 - n0) * 1.55) * rockReliefMask;
+          // Multi-scale craggy geological limestone/basalt facet & strata normal relief on mountain slopes & ridges (y > 1.5)
+          float mtnNormMask = smoothstep(1.5, 18.0, vTerrainWorldPos.y) * (1.0 - uWhiteout);
+          if (mtnNormMask > 0.01) {
+            vec3 mN = normalize(vTerrainWorldNormal + vec3(0.0, 0.0001, 0.0));
+            float mSlope = 1.0 - clamp(mN.y, 0.0, 1.0);
+            // 1. Macro angular ridge facets (bold sunlit vs shadowed rock planes visible from city overview!)
+            vec2 rmP = vTerrainWorldPos.xz * 0.0085 + vec2(vTerrainWorldPos.y * 0.006, -vTerrainWorldPos.y * 0.005);
+            float rm0 = eriduRidge2(rmP);
+            float rm1 = eriduRidge2(rmP + vec2(0.08, 0.0));
+            float rm2 = eriduRidge2(rmP + vec2(0.0, 0.08));
+            // 2. Mid-scale craggy rock fracture micro-normals
+            vec2 rfP = vTerrainWorldPos.xz * 0.028 + vec2(vTerrainWorldPos.y * 0.018, -vTerrainWorldPos.y * 0.014);
+            float rf0 = eriduFbm2(rfP);
+            float rf1 = eriduFbm2(rfP + vec2(0.16, 0.0));
+            float rf2 = eriduFbm2(rfP + vec2(0.0, 0.16));
+            // 3. Horizontal sedimentary cliff-strata ledge step relief on steeper rock faces
+            float strataStep = cos(vTerrainWorldPos.y * 0.34 + rm0 * 3.2) * smoothstep(0.22, 0.58, mSlope) * 0.36;
+            vec3 worldCragBump = vec3(
+              (rm1 - rm0) * 3.4 + (rf1 - rf0) * 1.9,
+              strataStep + (rm0 - 0.5) * 0.25,
+              (rm2 - rm0) * 3.4 + (rf2 - rf0) * 1.9
+            ) * mtnNormMask * (0.45 + 0.75 * mSlope);
             normal = normalize(normal + (viewMatrix * vec4(worldCragBump, 0.0)).xyz);
           }
           `,
@@ -4582,16 +4650,17 @@ export function createLightingAndPost(
     fog: false,
     toneMapped: true,
     uniforms: {
-      uZenithColor: { value: new Color(0x3b72b5) },
-      uHorizonColor: { value: new Color(0xcde2f5) },
-      uGroundColor: { value: new Color(0xc2cfbb) },
-      uSunColor: { value: new Color(0xfff1d6) },
+      uZenithColor: { value: new Color(0x2862b0) },
+      uHorizonColor: { value: new Color(0xf6cfa0) },
+      uGroundColor: { value: new Color(0xd4c1a4) },
+      uSunColor: { value: new Color(0xffe7b8) },
       uSunDir: { value: new Vector3(0.55, 0.72, 0.42).normalize() },
       uSkyMap: { value: skyFallbackTex as Texture },
       uSkyMapMix: { value: 0.0 },
       uSkyRotation: { value: 0.0 },
       uSkyTint: { value: new Color(1.06, 0.99, 0.90) },
       uSkyExposure: { value: 1.02 },
+      uSkyCityMode: { value: 1.0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -4611,12 +4680,15 @@ export function createLightingAndPost(
       uniform float uSkyRotation;
       uniform vec3 uSkyTint;
       uniform float uSkyExposure;
+      uniform float uSkyCityMode;
       varying vec3 vWorldDir;
 
       const float PI = 3.14159265359;
 
       float skyHash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
       }
       float skyNoise(vec2 p) {
         vec2 i = floor(p);
@@ -4628,45 +4700,119 @@ export function createLightingAndPost(
           u.y
         );
       }
+      float skyFbm(vec2 p) {
+        float v = 0.52 * skyNoise(p);
+        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.08 + vec2(11.3, -7.9);
+        v += 0.28 * skyNoise(p);
+        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.11 + vec2(-6.4, 14.2);
+        v += 0.14 * skyNoise(p);
+        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.05 + vec2(5.1, 8.7);
+        v += 0.06 * skyNoise(p);
+        return v;
+      }
 
       void main() {
         vec3 dir = normalize(vWorldDir);
         float y = dir.y;
-        // Procedural cloud-gradient sky (instant-load fallback & crisp studio backdrop in whiteout analysis views)
-        vec3 warmBand = mix(uHorizonColor, uSunColor, 0.24);
-        vec3 procSky = y >= 0.0
-          ? mix(warmBand, uZenithColor, pow(clamp(y, 0.0, 1.0), 0.52))
-          : mix(warmBand, uGroundColor, pow(clamp(-y * 2.2, 0.0, 1.0), 0.62));
-        if (y > 0.01 && uSkyMapMix < 0.99) {
-          vec2 cUv = dir.xz / (y + 0.16) * 0.45 + vec2(uSkyRotation * 2.2, uSkyRotation * 0.8);
-          float cN = skyNoise(cUv) * 0.58 + skyNoise(cUv * 2.3 + vec2(4.1, 1.7)) * 0.28 + skyNoise(cUv * 5.1) * 0.14;
-          float cMask = smoothstep(0.50, 0.78, cN) * smoothstep(0.01, 0.18, y) * (1.0 - smoothstep(0.65, 0.98, y)) * 0.34;
-          procSky = mix(procSky, mix(uHorizonColor, vec3(1.0), 0.55), cMask);
-        }
-        float hazeBelt = exp(-pow((y - 0.015) / 0.095, 2.0)) * 0.16;
-        procSky = mix(procSky, warmBand, hazeBelt);
-        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-        float halo = pow(sunDot, 16.0) * 0.14 + pow(sunDot, 220.0) * 0.65;
-        procSky += uSunColor * halo;
+        float yPos = clamp(y, 0.0, 1.0);
+        vec3 sunDirN = normalize(uSunDir);
+        float sunDot = max(dot(dir, sunDirN), 0.0);
 
-        vec3 sky = procSky;
-        if (uSkyMapMix > 0.001) {
-          // Sample equirectangular photographic CC0 cloud skybox with gentle horizontal cloud drift
+        // Detect bright daytime vs twilight/night sky cleanly in linear RGB (blue linear zenith luma is ~0.08..0.18)
+        float zenithLuma = dot(uZenithColor, vec3(0.2126, 0.7152, 0.0722));
+        float dayMask = smoothstep(0.018, 0.105, zenithLuma) * uSkyCityMode;
+
+        // 1. Calibrated linear-RGB Mediterranean Rayleigh sky (rich cerulean zenith -> sunlit azure -> warm apricot horizon!)
+        vec3 horizonGlow = mix(
+          mix(uHorizonColor, uSunColor, 0.20 * uSkyCityMode),
+          vec3(0.68, 0.46, 0.27),
+          0.52 * dayMask
+        );
+        vec3 midSky = mix(
+          mix(horizonGlow, uZenithColor, 0.70),
+          vec3(0.085, 0.245, 0.56),
+          0.68 * dayMask
+        );
+        vec3 zenithRich = mix(
+          uZenithColor,
+          vec3(0.032, 0.125, 0.42),
+          0.74 * dayMask
+        );
+
+        vec3 rayleighSky = y >= 0.0
+          ? mix(mix(horizonGlow, midSky, pow(yPos, 0.34)), zenithRich, smoothstep(0.08, 0.46, yPos))
+          : mix(horizonGlow, uGroundColor, pow(clamp(-y * 2.2, 0.0, 1.0), 0.62));
+
+        // 2. Crisp Mie forward-scattering solar aureole & warm solar horizon bloom
+        float mieBroad = pow(sunDot, 5.5) * (0.14 + 0.15 * (1.0 - yPos)) * uSkyCityMode;
+        float mieTight = pow(sunDot, 40.0) * 0.26 * uSkyCityMode;
+        float sunDisc = pow(sunDot, 460.0) * 1.15 * uSkyCityMode;
+        rayleighSky += uSunColor * (mieBroad + mieTight + sunDisc);
+
+        // Tight warm-gold atmospheric belt right along the lower valley rim (keeps upper sky deep azure!)
+        float horizonMist = exp(-pow((y - 0.008) / 0.036, 2.0)) * (0.24 + 0.10 * mieBroad);
+        rayleighSky = mix(rayleighSky, mix(horizonGlow, uSunColor, 0.22 * uSkyCityMode), horizonMist * uSkyCityMode);
+
+        vec3 sky = rayleighSky;
+
+        // 3. Harmonize optional CC0 photographic skybox cloud highlights & shadows over the rich Rayleigh dome
+        if (uSkyMapMix > 0.001 && uSkyCityMode > 0.5) {
           float cs = cos(uSkyRotation);
           float sn = sin(uSkyRotation);
           vec3 rdir = vec3(dir.x * cs - dir.z * sn, dir.y, dir.x * sn + dir.z * cs);
           float u = fract(atan(rdir.z, rdir.x) / (2.0 * PI) + 0.5);
-          // Slight elevation lift keeps crisp clouds prominently visible right behind the Great Castle & Ziggurats at low horizon tilt!
           float v = clamp(asin(clamp(rdir.y, -1.0, 1.0)) / PI + 0.5, 0.002, 0.998);
           vec3 photo = texture2D(uSkyMap, vec2(u, v)).rgb * uSkyTint * uSkyExposure;
-          // Seamless lower-horizon atmospheric mist blend -> ZERO hard void seam where mountains meet the skybox!
-          float horizonFade = smoothstep(-0.025, 0.125, y);
-          vec3 lowerFill = mix(warmBand, uGroundColor, smoothstep(0.0, -0.35, y));
-          vec3 photoBlended = mix(lowerFill, photo, horizonFade);
-          // Soft aerial perspective belt hugging the horizon line
-          float seamMist = exp(-pow((y - 0.012) / 0.062, 2.0)) * 0.24;
-          photoBlended = mix(photoBlended, warmBand, seamMist);
-          sky = mix(procSky, photoBlended, uSkyMapMix);
+          float photoLuma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
+          // High-contrast cloud extraction so real photographic cloud formations stand out crisply over cerulean sky
+          float photoCloud = smoothstep(0.32, 0.74, photoLuma) * smoothstep(0.022, 0.12, y) * (1.0 - smoothstep(0.70, 0.96, y));
+          float photoShade = smoothstep(0.30, 0.78, photoLuma);
+          vec3 photoBelly = mix(midSky * 0.62, vec3(0.20, 0.27, 0.40), 0.58);
+          vec3 photoCrown = mix(vec3(0.92, 0.84, 0.72), uSunColor * 1.05, 0.32 + 0.36 * pow(sunDot, 2.4));
+          vec3 photoCloudLit = mix(photoBelly, photoCrown, clamp(photoShade * 0.82 + 0.18 * pow(sunDot, 2.0), 0.0, 1.0));
+          sky = mix(sky, photoCloudLit, photoCloud * 0.54 * uSkyMapMix);
+        }
+
+        // 4. Layered backlit volumetric cirrus & sculpted golden-rimmed Mediterranean cumulus clouds (city mode only!)
+        if (y > 0.008 && uSkyCityMode > 0.5) {
+          float domeScale = 1.0 / (y + 0.135);
+          vec2 windDrift = vec2(uSkyRotation * 2.4, uSkyRotation * 0.85);
+          vec2 cBase = dir.xz * domeScale * 0.42 + windDrift;
+
+          // Layer A: High-altitude wind-swept sunlit cirrus streaks
+          vec2 cirrusUv = vec2(cBase.x * 1.50 + cBase.y * 0.42, cBase.y * 0.58 - cBase.x * 0.22) * 1.25;
+          float cWarp = skyNoise(cirrusUv * 0.65) * 1.25;
+          float cirrusN = skyFbm(cirrusUv + vec2(cWarp, -cWarp * 0.5));
+          float cirrusMask = smoothstep(0.51, 0.75, cirrusN) * smoothstep(0.035, 0.14, y) * (1.0 - smoothstep(0.66, 0.94, y));
+          vec3 cirrusBase = mix(uHorizonColor * 0.92, vec3(0.92, 0.87, 0.78), 0.28 + 0.72 * dayMask);
+          vec3 cirrusCol = mix(cirrusBase, uSunColor * 1.06, 0.24 + 0.44 * pow(sunDot, 3.0));
+          sky = mix(sky, cirrusCol, cirrusMask * (0.24 + 0.30 * dayMask));
+
+          // Layer B: Sculpted sunlit cumulus banks with deep cool azure-slate undersides & warm golden crowns
+          vec2 cumUv = cBase * 0.84 + vec2(4.7, -2.3);
+          float cumWarp = skyNoise(cumUv * 0.85 + vec2(-2.1, 3.4));
+          float cumD = skyFbm(cumUv + vec2(cumWarp * 0.52, -cumWarp * 0.40));
+          float cumMask = smoothstep(0.45, 0.68, cumD) * smoothstep(0.025, 0.10, y) * (1.0 - smoothstep(0.42, 0.80, y));
+
+          vec2 sunStep = normalize(sunDirN.xz + vec2(0.001, 0.001)) * 0.22;
+          float cumSunD = skyFbm(cumUv + sunStep + vec2(cumWarp * 0.52, -cumWarp * 0.40));
+          float litSide = clamp(0.46 + (cumD - cumSunD) * 3.4 + pow(sunDot, 2.6) * 0.34, 0.0, 1.0);
+          float silverRim = smoothstep(0.44, 0.58, cumD) * (1.0 - smoothstep(0.60, 0.74, cumD)) * pow(sunDot, 4.0);
+
+          vec3 cumBelly = mix(vec3(0.16, 0.23, 0.36), horizonGlow * 0.52, 0.24) * (0.35 + 0.65 * dayMask);
+          vec3 cumCrownBase = mix(horizonGlow * 1.04, vec3(0.96, 0.88, 0.74), 0.25 + 0.75 * dayMask);
+          vec3 cumCrown = mix(cumCrownBase, uSunColor * 1.08, 0.28 + 0.28 * (1.0 - yPos));
+          vec3 cumCol = mix(cumBelly, cumCrown, litSide) + uSunColor * silverRim * (0.28 + 0.32 * dayMask);
+          sky = mix(sky, cumCol, cumMask * (0.52 + 0.38 * dayMask));
+
+          // Subtle low horizon mist kiss keeping mountain silhouettes crisp against the glowing rim
+          float lowHorizonKiss = exp(-pow((y - 0.004) / 0.024, 2.0)) * 0.15;
+          sky = mix(sky, mix(horizonGlow, uSunColor, 0.16), lowHorizonKiss);
+        }
+
+        // Below-horizon fill seamlessly matches valley ground mist
+        if (y < 0.0) {
+          sky = mix(horizonGlow, uGroundColor, pow(clamp(-y * 2.4, 0.0, 1.0), 0.62));
         }
 
         gl_FragColor = vec4(sky, 1.0);
@@ -4860,11 +5006,12 @@ export function createLightingAndPost(
 
   const setInfoViewLighting = (view: InfoView): void => {
     if (view === "city") {
-      skyMat.uniforms.uZenithColor!.value.setHex(0x3b72b5);
-      skyMat.uniforms.uHorizonColor!.value.setHex(0xf2d2ad);
-      skyMat.uniforms.uGroundColor!.value.setHex(0xd6c7ae);
+      skyMat.uniforms.uZenithColor!.value.setHex(0x2862b0);
+      skyMat.uniforms.uHorizonColor!.value.setHex(0xf6cfa0);
+      skyMat.uniforms.uGroundColor!.value.setHex(0xd4c1a4);
+      skyMat.uniforms.uSkyCityMode!.value = 1.0;
       fog.color.setHex(0xedd9be);
-      fog.density = 0.00030;
+      fog.density = 0.00024;
       sunLight.intensity = 3.15;
       fillLight.intensity = 0.42;
       hemiLight.color.setHex(0x9bc4f0);
@@ -4876,6 +5023,7 @@ export function createLightingAndPost(
       skyMat.uniforms.uZenithColor!.value.setHex(0xb8c8da);
       skyMat.uniforms.uHorizonColor!.value.setHex(0xe5eaef);
       skyMat.uniforms.uGroundColor!.value.setHex(0xd6dce2);
+      skyMat.uniforms.uSkyCityMode!.value = 0.0;
       fog.color.setHex(0xe2e7ec);
       fog.density = 0.00022;
       sunLight.intensity = 2.65;

@@ -3,13 +3,15 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  CanvasTexture,
   CircleGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Group,
-  IcosahedronGeometry,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -20,6 +22,10 @@ import {
   Quaternion,
   Ray,
   RingGeometry,
+  ShaderMaterial,
+  SRGBColorSpace,
+  UniformsLib,
+  UniformsUtils,
   Vector3,
   type Material,
 } from "three";
@@ -450,6 +456,12 @@ interface ActiveCart {
   worldY: number;
   worldZ: number;
   yaw: number;
+  /** Cumulative road distance traveled (world units) for physically synced spoked wheel rotation. */
+  distTraveled: number;
+  /** Smoothed angular turning velocity (rad/s) for subtle curve-banking roll. */
+  turnRate: number;
+  /** Latest headway speed factor (`0..1`) gating wheel spin, piston chug & suspension bob when halted. */
+  curSpeedFactor: number;
   visible: boolean;
 }
 
@@ -482,15 +494,171 @@ interface ActiveGiftRider {
   worldY: number;
   worldZ: number;
   yaw: number;
+  /** Cumulative distance traveled for gallop cadence & pennant slipstream. */
+  distTraveled: number;
+  /** Smoothed angular turning velocity (rad/s) for inward corner banking. */
+  turnRate: number;
+  /** Latest headway speed factor (`0..1`). */
+  curSpeedFactor: number;
   visible: boolean;
 }
 
-function lerpAngle(cur: number, target: number, alpha: number): number {
-  let diff = target - cur;
+function wrapAngleDelta(target: number, current: number): number {
+  let diff = target - current;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
-  return cur + diff * Math.max(0, Math.min(1, alpha));
+  return diff;
 }
+
+function lerpAngle(cur: number, target: number, alpha: number): number {
+  return cur + wrapAngleDelta(target, cur) * Math.max(0, Math.min(1, alpha));
+}
+
+/** Soft radial-feathered warm-umber contact-shadow texture grounding carts, riders & walkers (SSR-safe). */
+function makeCartContactShadowTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 58);
+  g.addColorStop(0.0, "rgba(26, 20, 16, 0.94)");
+  g.addColorStop(0.45, "rgba(28, 22, 17, 0.62)");
+  g.addColorStop(0.76, "rgba(32, 25, 20, 0.22)");
+  g.addColorStop(1.0, "rgba(32, 25, 20, 0.0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Unit-radius (`r = 1`) 8-spoke wheel star & proud central axle hubcap for 1-draw-call spinning cart wheels. */
+function buildSpinningWheelSpokesGeo(): BufferGeometry {
+  const parts: BufferGeometry[] = [
+    new BoxGeometry(1.0, 1.72, 0.145),
+    new BoxGeometry(1.0, 0.145, 1.72),
+    new BoxGeometry(1.0, 1.66, 0.13).rotateX(Math.PI / 4),
+    new BoxGeometry(1.0, 1.66, 0.13).rotateX(-Math.PI / 4),
+    new CylinderGeometry(0.26, 0.28, 1.36, 6).rotateZ(Math.PI / 2),
+  ];
+  return mergeParts(parts);
+}
+
+/** Tapered courier pennant streaming backward (`-Z`) from a horse-courier's lance tip. */
+function buildCourierPennantGeo(): BufferGeometry {
+  const verts = new Float32Array([
+    0.0, 0.15, 0.0,
+    0.0, -0.15, 0.0,
+    0.0, 0.0, -0.78,
+    0.0, -0.15, 0.0,
+    0.0, 0.15, 0.0,
+    0.0, 0.0, -0.78,
+  ]);
+  const norms = new Float32Array([
+    1, 0, 0, 1, 0, 0, 1, 0, 0,
+    -1, 0, 0, -1, 0, 0, -1, 0, 0,
+  ]);
+  const uvs = new Float32Array([
+    0, 1, 0, 0, 1, 0.5,
+    0, 0, 0, 1, 1, 0.5,
+  ]);
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(verts, 3));
+  g.setAttribute("normal", new BufferAttribute(norms, 3));
+  g.setAttribute("uv", new BufferAttribute(uvs, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
+const STEAM_WISP_VERT = /* glsl */ `
+  attribute vec3 aPuffPos;
+  attribute vec4 aPuffParams; // x: age (0..1), y: size, z: seed, w: rot
+  varying vec2 vUv;
+  varying float vAge;
+  varying float vSeed;
+  varying float vDistFade;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+  #endif
+
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(aPuffPos, 1.0);
+    float cr = cos(aPuffParams.w);
+    float sr = sin(aPuffParams.w);
+    vec2 corner = vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr);
+    mv.xy += corner * aPuffParams.y;
+    float dist = length(mv.xyz);
+    vDistFade = 1.0 - smoothstep(170.0, 275.0, dist);
+    vUv = uv;
+    vAge = aPuffParams.x;
+    vSeed = aPuffParams.z;
+    #ifdef USE_FOG
+      vFogDepth = -mv.z;
+    #endif
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const STEAM_WISP_FRAG = /* glsl */ `
+  uniform vec3 uColorTop;
+  uniform vec3 uColorShade;
+  uniform vec3 fogColor;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+    #ifdef FOG_EXP2
+      uniform float fogDensity;
+    #else
+      uniform float fogNear;
+      uniform float fogFar;
+    #endif
+  #endif
+  varying vec2 vUv;
+  varying float vAge;
+  varying float vSeed;
+  varying float vDistFade;
+
+  void main() {
+    vec2 q = vUv * 2.0 - 1.0;
+    vec2 qs = vec2(q.x * (1.0 - 0.16 * vAge), q.y * (1.0 + 0.14 * vAge));
+    float r2 = dot(qs, qs);
+    if (r2 > 1.0) discard;
+    // Painterly 3-lobe swirling warm-ivory steam wisp (ZERO chunky snowballs or hard discs!)
+    float ph = vSeed * 6.2831;
+    vec2 o1 = vec2(cos(ph), sin(ph)) * 0.22;
+    vec2 o2 = vec2(cos(ph + 2.2), sin(ph + 2.2)) * 0.25;
+    vec2 o3 = vec2(cos(ph + 4.3), sin(ph + 4.3)) * 0.18;
+    float lobes = clamp(
+      exp(-dot(qs - o1, qs - o1) * 4.5) * 0.56 +
+      exp(-dot(qs - o2, qs - o2) * 5.2) * 0.46 +
+      exp(-dot(qs - o3, qs - o3) * 5.8) * 0.40,
+      0.0,
+      1.0
+    );
+    float swirl = 0.5 + 0.5 * sin(qs.x * 5.4 + cos(qs.y * 4.8 + ph) + vAge * 1.8);
+    float edge = 1.0 - smoothstep(0.42, 0.98, r2);
+    float lifeFade = smoothstep(0.0, 0.14, vAge) * pow(1.0 - smoothstep(0.24, 1.0, vAge), 1.45);
+    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.32;
+    if (a < 0.003) discard;
+    vec3 col = mix(uColorShade, uColorTop, clamp(0.45 + qs.y * 0.38 + swirl * 0.20, 0.0, 1.0));
+    #ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      #else
+        float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+      #endif
+      col = mix(col, fogColor, fogF);
+    #endif
+    gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
 
 interface IndexedBuildingAnchor {
   anchor: EconomicBuildingAnchor;
@@ -977,7 +1145,7 @@ export function createCityMotion(
   const cartEmissiveMat = new MeshBasicMaterial({
     color: 0xffffff,
     vertexColors: true,
-    toneMapped: false,
+    toneMapped: true,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -1044,27 +1212,69 @@ export function createCityMotion(
     leveledCartPools.push({ level: lvl, body, metal, cargo, emissive });
   }
 
-  // Rising warm sunlit ivory steam plumes trailing behind L6–L10 steam-carriages, foundry tractions & articulated steam-trams!
-  const MAX_STEAM_PUFFS = 420;
-  const steamPuffGeo = new IcosahedronGeometry(0.22, 0);
-  const steamPuffMat = new MeshBasicMaterial({
-    color: 0xf7f1e5,
-    transparent: true,
-    opacity: 0.46,
-    depthWrite: false,
+  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
+  const MAX_WHEEL_SPOKES = MAX_CARTS * 8;
+  const wheelSpokeGeo = buildSpinningWheelSpokesGeo();
+  const wheelSpokeMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.44,
+    metalness: 0.42,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.72,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
-  const steamPuffMesh = new InstancedMesh(steamPuffGeo, steamPuffMat, MAX_STEAM_PUFFS);
+  const wheelSpokeMesh = new InstancedMesh(wheelSpokeGeo, wheelSpokeMat, MAX_WHEEL_SPOKES);
+  wheelSpokeMesh.name = "LeveledCartSpinningWheels";
+  wheelSpokeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  wheelSpokeMesh.castShadow = false;
+  wheelSpokeMesh.receiveShadow = true;
+  wheelSpokeMesh.count = 0;
+  wheelSpokeMesh.frustumCulled = false;
+  for (let j = 0; j < MAX_WHEEL_SPOKES; j++) wheelSpokeMesh.setColorAt(j, _white);
+  if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
+  group.add(wheelSpokeMesh);
+
+  // Airy radial-feathered translucent warm-ivory steam wisp billboards trailing L6–L10 steam-carriages & trams (1 draw call, ZERO snowballs!)
+  const MAX_STEAM_PUFFS = 420;
+  const steamQuadGeo = new PlaneGeometry(1, 1);
+  const steamPuffGeo = new InstancedBufferGeometry();
+  steamPuffGeo.index = steamQuadGeo.index;
+  steamPuffGeo.setAttribute("position", steamQuadGeo.getAttribute("position"));
+  steamPuffGeo.setAttribute("uv", steamQuadGeo.getAttribute("uv"));
+  const steamPuffPosAttr = new InstancedBufferAttribute(new Float32Array(MAX_STEAM_PUFFS * 3), 3);
+  steamPuffPosAttr.setUsage(DynamicDrawUsage);
+  const steamPuffParamAttr = new InstancedBufferAttribute(new Float32Array(MAX_STEAM_PUFFS * 4), 4);
+  steamPuffParamAttr.setUsage(DynamicDrawUsage);
+  steamPuffGeo.setAttribute("aPuffPos", steamPuffPosAttr);
+  steamPuffGeo.setAttribute("aPuffParams", steamPuffParamAttr);
+  steamPuffGeo.instanceCount = 0;
+  const steamUniforms = UniformsUtils.merge([UniformsLib.fog]);
+  steamUniforms.uColorTop = { value: new Color(0xfbf4e6) };
+  steamUniforms.uColorShade = { value: new Color(0xded0bc) };
+  const steamPuffMat = new ShaderMaterial({
+    name: "LeveledCartSteamWisps",
+    uniforms: steamUniforms,
+    vertexShader: STEAM_WISP_VERT,
+    fragmentShader: STEAM_WISP_FRAG,
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    side: DoubleSide,
+  });
+  const steamPuffMesh = new Mesh(steamPuffGeo, steamPuffMat);
   steamPuffMesh.name = "LeveledCartSteamPuffs";
-  steamPuffMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   steamPuffMesh.castShadow = false;
   steamPuffMesh.receiveShadow = false;
-  steamPuffMesh.count = 0;
   steamPuffMesh.frustumCulled = false;
+  steamPuffMesh.matrixAutoUpdate = false;
   steamPuffMesh.renderOrder = 8;
+  steamPuffMesh.visible = false;
   group.add(steamPuffMesh);
   void ALL_CART_KINDS;
 
-  // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender!)
+  // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender + fluttering pennant!)
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
   let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
   if (riderBundle) {
@@ -1091,14 +1301,39 @@ export function createCityMotion(
     giftRiderPool = { body: rBody, roof: rRoof, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
   }
 
-  // 1 Single Instanced Soft Contact-Shadow Blob Pool tracking cleanly beneath EVERY visible cart, rider & walker (0 frozen ghost shadows!)
+  // Fluttering silk courier pennant pool (1 draw call tinted per sender agent!)
+  const riderPennantGeo = buildCourierPennantGeo();
+  const riderPennantMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.04,
+    side: DoubleSide,
+  });
+  const riderPennantMesh = new InstancedMesh(riderPennantGeo, riderPennantMat, MAX_GIFT_RIDERS);
+  riderPennantMesh.name = "CourierFlutterPennants";
+  riderPennantMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  riderPennantMesh.castShadow = false;
+  riderPennantMesh.receiveShadow = true;
+  riderPennantMesh.count = 0;
+  riderPennantMesh.frustumCulled = false;
+  for (let j = 0; j < MAX_GIFT_RIDERS; j++) riderPennantMesh.setColorAt(j, _white);
+  if (riderPennantMesh.instanceColor) riderPennantMesh.instanceColor.needsUpdate = true;
+  group.add(riderPennantMesh);
+
+  // 1 Single Instanced Soft Radial-Feathered Warm-Umber Contact-Shadow Pool tracking cleanly beneath EVERY visible cart, rider & walker!
   const MAX_CONTACT_SHADOWS = MAX_CARTS + MAX_GIFT_RIDERS + MAX_WALKERS;
-  const contactShadowGeo = new CylinderGeometry(0.5, 0.5, 0.01, 12);
+  const contactShadowTex = makeCartContactShadowTex();
+  const contactShadowGeo = new PlaneGeometry(1.18, 1.18);
+  contactShadowGeo.rotateX(-Math.PI * 0.5);
   const contactShadowMat = new MeshBasicMaterial({
-    color: 0x1a1c1e,
+    color: 0x261f1a,
+    ...(contactShadowTex ? { map: contactShadowTex } : {}),
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const contactShadowMesh = new InstancedMesh(contactShadowGeo, contactShadowMat, MAX_CONTACT_SHADOWS);
   contactShadowMesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -1947,6 +2182,9 @@ export function createCityMotion(
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
         yaw: sample.yaw,
+        distTraveled: useT * pathLen,
+        turnRate: 0,
+        curSpeedFactor: 1.0,
         visible: delay <= 0,
       };
     };
@@ -1991,6 +2229,9 @@ export function createCityMotion(
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
         yaw: sample.yaw,
+        distTraveled: useT * pathLen,
+        turnRate: 0,
+        curSpeedFactor: 1.0,
         visible: delay <= 0,
       };
     };
@@ -3396,10 +3637,29 @@ export function createCityMotion(
   }
 
   const _levelCounts = new Int32Array(MAX_CART_LEVEL);
+  const _wheelQuat = new Quaternion();
+  const _wheelSpinQuat = new Quaternion();
+  const _wheelOffset = new Vector3();
+  const _pennantQuat = new Quaternion();
+  const _pennantOffset = new Vector3();
+  const _brassSpokeCol = new Color(0xc29648);
+  const _woodSpokeCol = new Color(0xa67c4f);
+
+  function sampleRoadSlopePitch(x: number, z: number, yaw: number): number {
+    const sinY = Math.sin(yaw);
+    const cosY = Math.cos(yaw);
+    const aheadY = roadElevationAt(x + sinY * 1.15, z + cosY * 1.15);
+    const behindY = roadElevationAt(x - sinY * 1.15, z - cosY * 1.15);
+    const dzElev = aheadY - behindY;
+    if (Math.abs(dzElev) < 0.005) return 0;
+    // Right-hand +X rotation pitches +Z nose down, so negative angle lifts nose climbing a bridge ramp!
+    return Math.max(-0.28, Math.min(0.28, -Math.atan2(dzElev, 2.3)));
+  }
 
   function syncCartMeshes() {
     let foundSelected = false;
-    const closeBob = currentAltitude < 105;
+    const closeBob = currentAltitude < 120;
+    const showWheels = !analysisHideTraffic && conduitView === "city" && currentAltitude < 185;
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
     _levelCounts.fill(0);
@@ -3411,8 +3671,11 @@ export function createCityMotion(
     const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
     const zoomLift = cartZoomScaleLift();
     const updateCargoColors = cartColorsDirty;
+    const puffPosArr = steamPuffPosAttr.array as Float32Array;
+    const puffParamArr = steamPuffParamAttr.array as Float32Array;
     let lanternIdx = 0;
     let puffIdx = 0;
+    let wheelIdx = 0;
 
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
@@ -3424,26 +3687,30 @@ export function createCityMotion(
       if (idx >= MAX_CARTS) continue;
 
       const baseY = roadElevationAt(c.worldX, c.worldZ);
+      const slopePitch = sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
+      const moveWeight = Math.max(0, Math.min(1, c.curSpeedFactor));
       let bobY = 0;
-      let pitchRad = 0;
+      let pitchRad = slopePitch;
       let rollRad = 0;
       if (closeBob) {
         if (asset.isRail) {
-          // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence)
-          const rp = simClock * 5.2 + c.runtimeId * 1.3;
-          bobY = Math.abs(Math.sin(rp)) * 0.008;
-          pitchRad = Math.sin(rp) * 0.005;
+          // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
+          const rp = c.distTraveled * 0.92 + c.runtimeId * 1.3;
+          bobY = Math.abs(Math.sin(rp)) * 0.010 * moveWeight;
+          pitchRad += Math.sin(rp) * 0.008 * moveWeight;
+          rollRad = Math.max(-0.045, Math.min(0.045, -c.turnRate * 0.022 * moveWeight));
         } else if (asset.isSteam) {
-          // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration
-          const sp = simClock * 13.5 + c.runtimeId * 1.9;
-          bobY = Math.abs(Math.sin(sp)) * 0.026;
-          pitchRad = Math.sin(sp) * 0.015;
-          rollRad = Math.sin(sp * 2.0) * 0.008;
+          // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration + outward curve lean
+          const sp = simClock * 13.0 * (0.25 + 0.75 * moveWeight) + c.runtimeId * 1.9;
+          bobY = Math.abs(Math.sin(sp)) * (0.008 + 0.022 * moveWeight);
+          pitchRad += Math.sin(sp) * 0.018 * (0.3 + 0.7 * moveWeight);
+          rollRad = Math.sin(sp * 2.0) * 0.008 * moveWeight + Math.max(-0.075, Math.min(0.075, c.turnRate * 0.044 * moveWeight));
         } else {
-          // Tactile timber/draft cart suspension bounce on stone cobbles
-          const cp = simClock * 9.5 + c.runtimeId * 1.7;
-          bobY = Math.abs(Math.sin(cp)) * 0.042;
-          pitchRad = Math.sin(cp) * 0.020;
+          // Tactile timber/draft cart spring suspension bounce on stone cobbles + natural curve-banking roll!
+          const cp = c.distTraveled * 1.45 + c.runtimeId * 1.7;
+          bobY = Math.abs(Math.sin(cp)) * 0.044 * moveWeight;
+          pitchRad += Math.sin(cp) * 0.024 * moveWeight;
+          rollRad = Math.max(-0.085, Math.min(0.085, c.turnRate * 0.052 * moveWeight));
         }
       }
       const railSeatLift = asset.isRail && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
@@ -3455,13 +3722,13 @@ export function createCityMotion(
       const sc = (isSel ? 1.24 : 0.94) * zoomLift;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      if (closeBob) {
+      if (pitchRad !== 0) {
         _cartBobQuat.setFromAxisAngle(_cartXAxis, pitchRad);
         _quat.multiply(_cartBobQuat);
-        if (rollRad !== 0) {
-          _cartRollQuat.setFromAxisAngle(_cartZAxis, rollRad);
-          _quat.multiply(_cartRollQuat);
-        }
+      }
+      if (rollRad !== 0) {
+        _cartRollQuat.setFromAxisAngle(_cartZAxis, rollRad);
+        _quat.multiply(_cartRollQuat);
       }
       _scale.set(sc, sc, sc);
       _mat4.compose(_pos, _quat, _scale);
@@ -3478,32 +3745,57 @@ export function createCityMotion(
       }
       _levelCounts[lvlIdx] = idx + 1;
 
-      // Billowing warm sunlit ivory steam plumes trailing behind L6–L10 exhaust stacks (`~1.5×` enhanced presence)!
+      // Physically distance-synced spinning spoked wheels across every axle of every visible cart!
+      if (showWheels && asset.wheelAxles.length > 0) {
+        const cosPi10 = Math.cos(Math.PI / 10);
+        for (let ai = 0; ai < asset.wheelAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
+          const ax = asset.wheelAxles[ai]!;
+          const spinRad = c.distTraveled / Math.max(0.18, ax.radius);
+          const cy = ax.radius * cosPi10;
+          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+          _wheelQuat.copy(_quat).multiply(_wheelSpinQuat);
+          const spThick = (ax.thick + 0.044) * sc;
+          const spRad = ax.radius * sc;
+          const spCol = ax.isMetal ? _brassSpokeCol : _woodSpokeCol;
+          for (const side of [-1, 1] as const) {
+            _wheelOffset.set(side * ax.halfTrack * sc, cy * sc, ax.z * sc).applyQuaternion(_quat);
+            _pos.set(c.worldX + _wheelOffset.x, y + _wheelOffset.y, c.worldZ + _wheelOffset.z);
+            _scale.set(spThick, spRad, spRad);
+            _mat4.compose(_pos, _wheelQuat, _scale);
+            wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
+            wheelSpokeMesh.setColorAt(wheelIdx, spCol);
+            wheelIdx++;
+          }
+        }
+      }
+
+      // Airy radial-feathered warm-ivory steam wisp billboards curling gracefully aft behind L6–L10 stacks (ZERO snowballs!)
       if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
         const sinY = Math.sin(c.yaw);
         const cosY = Math.cos(c.yaw);
-        const puffsPerVent = asset.steamVents.length > 1 ? 3 : 4;
+        const puffsPerVent = asset.steamVents.length > 1 ? 4 : 5;
+        const aftFactor = 0.25 + 0.75 * moveWeight;
         for (let v = 0; v < asset.steamVents.length; v++) {
           const [vx, vy, vz] = asset.steamVents[v]!;
           const worldVentX = c.worldX + (vx * cosY + vz * sinY) * sc;
           const worldVentY = y + vy * sc;
           const worldVentZ = c.worldZ + (-vx * sinY + vz * cosY) * sc;
           for (let p = 0; p < puffsPerVent && puffIdx < MAX_STEAM_PUFFS; p++) {
-            const age = (((simClock * 0.64 + c.runtimeId * 0.23 + v * 0.37 + p / puffsPerVent) % 1) + 1) % 1;
-            const rise = (0.12 + age * 2.05) * sc;
-            const driftAft = age * 1.50 * sc;
-            const sway = Math.sin(simClock * 2.4 + c.runtimeId + p * 2.1) * 0.16 * age * sc;
-            const puffSc = Math.sin(age * Math.PI) * (0.58 + age * 1.22) * sc;
-            if (puffSc < 0.04) continue;
-            _pos.set(
-              worldVentX - sinY * driftAft + cosY * sway,
-              worldVentY + rise,
-              worldVentZ - cosY * driftAft - sinY * sway,
-            );
-            _quat.setFromAxisAngle(_up, age * 2.6 + c.runtimeId);
-            _scale.set(puffSc * 1.18, puffSc * 0.88, puffSc * 1.18);
-            _mat4.compose(_pos, _quat, _scale);
-            steamPuffMesh.setMatrixAt(puffIdx++, _mat4);
+            const age = (((simClock * 0.56 + c.runtimeId * 0.23 + v * 0.37 + p / puffsPerVent) % 1) + 1) % 1;
+            const rise = (0.10 + Math.pow(age, 0.88) * 2.15) * sc;
+            const driftAft = Math.pow(age, 1.08) * 1.85 * aftFactor * sc;
+            const sway = Math.sin(simClock * 2.1 + c.runtimeId + p * 2.1 + age * 2.4) * 0.22 * age * sc;
+            const puffSize = (0.38 + Math.pow(age, 0.75) * 1.15) * sc;
+            const seed = ((c.runtimeId * 0.371 + v * 0.217 + p * 0.618) % 1 + 1) % 1;
+            const rot = seed * 6.2831 + age * (seed > 0.5 ? 1.4 : -1.4);
+            puffPosArr[puffIdx * 3] = worldVentX - sinY * driftAft + cosY * sway;
+            puffPosArr[puffIdx * 3 + 1] = worldVentY + rise;
+            puffPosArr[puffIdx * 3 + 2] = worldVentZ - cosY * driftAft - sinY * sway;
+            puffParamArr[puffIdx * 4] = age;
+            puffParamArr[puffIdx * 4 + 1] = puffSize;
+            puffParamArr[puffIdx * 4 + 2] = seed;
+            puffParamArr[puffIdx * 4 + 3] = rot;
+            puffIdx++;
           }
         }
       }
@@ -3525,9 +3817,19 @@ export function createCityMotion(
       }
     }
 
+    wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
+    wheelSpokeMesh.count = wheelIdx;
+    if (wheelIdx > 0) {
+      wheelSpokeMesh.instanceMatrix.needsUpdate = true;
+      if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
+    }
+
+    steamPuffGeo.instanceCount = puffIdx;
     steamPuffMesh.visible = showSteam && puffIdx > 0;
-    steamPuffMesh.count = puffIdx;
-    if (puffIdx > 0) steamPuffMesh.instanceMatrix.needsUpdate = true;
+    if (puffIdx > 0) {
+      steamPuffPosAttr.needsUpdate = true;
+      steamPuffParamAttr.needsUpdate = true;
+    }
 
     convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
     convoyLanternMesh.count = lanternIdx;
@@ -3560,24 +3862,35 @@ export function createCityMotion(
 
   function syncGiftRiderMeshes() {
     if (!giftRiderPool) return;
-    const closeBob = currentAltitude < 135;
+    const closeBob = currentAltitude < 145;
+    const showPennants = !analysisHideTraffic && currentAltitude < 195;
     const updateRoofColors = giftRiderColorsDirty;
     let cnt = 0;
     for (let i = 0; i < activeGiftRiders.length && cnt < MAX_GIFT_RIDERS; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
       const baseY = roadElevationAt(r.worldX, r.worldZ);
-      const canterPhase = simClock * 11.5 + r.runtimeId * 1.9;
-      const bobY = closeBob ? Math.abs(Math.sin(canterPhase)) * 0.08 : 0;
+      const slopePitch = sampleRoadSlopePitch(r.worldX, r.worldZ, r.yaw);
+      const moveWeight = Math.max(0, Math.min(1, r.curSpeedFactor));
+      // Lively 3-beat galloping stride + saddle pitch + inward corner banking lean!
+      const gallopPhase = r.distTraveled * 1.48 + r.runtimeId * 1.9;
+      const bobY = closeBob ? Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight : 0;
+      const gallopPitch = closeBob ? Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight : 0;
+      const bankRoll = closeBob ? Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) : 0;
       r.worldY = baseY + bobY;
 
       const isSel = selectedCartId === r.trip.id;
       const sc = giftRiderPool.isDedicated ? (isSel ? 1.38 : 1.08) : 0.88;
       _pos.set(r.worldX, r.worldY, r.worldZ);
       _quat.setFromAxisAngle(_up, r.yaw);
-      if (closeBob) {
-        _cartBobQuat.setFromAxisAngle(_cartXAxis, Math.sin(canterPhase) * 0.045);
+      const totalPitch = slopePitch + gallopPitch;
+      if (totalPitch !== 0) {
+        _cartBobQuat.setFromAxisAngle(_cartXAxis, totalPitch);
         _quat.multiply(_cartBobQuat);
+      }
+      if (bankRoll !== 0) {
+        _cartRollQuat.setFromAxisAngle(_cartZAxis, bankRoll);
+        _quat.multiply(_cartRollQuat);
       }
       _scale.set(sc, sc, sc);
       _mat4.compose(_pos, _quat, _scale);
@@ -3588,6 +3901,24 @@ export function createCityMotion(
         if (updateRoofColors) {
           _col.setHex(r.senderColorHex);
           giftRiderPool.roof.setColorAt(cnt, _col);
+        }
+      }
+      if (showPennants) {
+        const flutterYaw = Math.sin(simClock * 10.5 + r.runtimeId * 2.1) * (0.14 + 0.18 * moveWeight);
+        const flutterPitch = Math.cos(simClock * 7.8 + r.runtimeId * 1.3) * 0.07;
+        _pennantOffset.set(0.22 * sc, 1.36 * sc, -0.14 * sc).applyQuaternion(_quat);
+        _pos.set(r.worldX + _pennantOffset.x, r.worldY + _pennantOffset.y, r.worldZ + _pennantOffset.z);
+        _pennantQuat.copy(_quat);
+        _cartBobQuat.setFromAxisAngle(_up, flutterYaw);
+        _pennantQuat.multiply(_cartBobQuat);
+        _cartRollQuat.setFromAxisAngle(_cartXAxis, flutterPitch);
+        _pennantQuat.multiply(_cartRollQuat);
+        _scale.set(sc, sc, sc * (0.85 + 0.25 * moveWeight));
+        _mat4.compose(_pos, _pennantQuat, _scale);
+        riderPennantMesh.setMatrixAt(cnt, _mat4);
+        if (updateRoofColors) {
+          _col.setHex(r.senderColorHex);
+          riderPennantMesh.setColorAt(cnt, _col);
         }
       }
       cnt++;
@@ -3609,6 +3940,14 @@ export function createCityMotion(
         if (updateRoofColors && giftRiderPool.roof.instanceColor) {
           giftRiderPool.roof.instanceColor.needsUpdate = true;
         }
+      }
+    }
+    riderPennantMesh.visible = showPennants && cnt > 0;
+    riderPennantMesh.count = showPennants ? cnt : 0;
+    if (showPennants && (cnt > 0 || prevCnt > 0)) {
+      riderPennantMesh.instanceMatrix.needsUpdate = true;
+      if (updateRoofColors && riderPennantMesh.instanceColor) {
+        riderPennantMesh.instanceColor.needsUpdate = true;
       }
     }
     giftRiderColorsDirty = false;
@@ -3862,7 +4201,10 @@ export function createCityMotion(
         }
       }
 
-      c.t += (c.worldSpeed * speedFactor * dt) / c.pathLen;
+      const stepDist = c.worldSpeed * speedFactor * dt;
+      c.t += stepDist / c.pathLen;
+      c.distTraveled += stepDist;
+      c.curSpeedFactor = speedFactor;
       if (c.t >= 1.0) {
         completedTripsCount++;
         cartColorsDirty = true;
@@ -3874,6 +4216,7 @@ export function createCityMotion(
           c.t = 0.0;
           c.waitSec = 0;
           c.escapeTimer = 0;
+          c.turnRate = 0;
           c.spawnDelay = 1.8 + (c.runtimeId % 5) * 0.35;
         }
       }
@@ -3882,8 +4225,11 @@ export function createCityMotion(
         const sample = samplePolyline(c.path, Math.min(1, c.t));
         c.worldX = sample.x;
         c.worldZ = sample.z;
-        // Smooth look-ahead tangent yaw smoothing (ZERO 22.5° corner jitter!)
+        // Smooth look-ahead tangent yaw smoothing + tracked turn rate for curve-banking roll!
+        const prevYaw = c.yaw;
         c.yaw = lerpAngle(c.yaw, sample.yaw, Math.min(1, dt * 11.5));
+        const rawTurn = dt > 1e-4 ? wrapAngleDelta(c.yaw, prevYaw) / dt : 0;
+        c.turnRate += (Math.max(-2.5, Math.min(2.5, rawTurn)) - c.turnRate) * Math.min(1, dt * 8.0);
       }
     }
 
@@ -4002,7 +4348,10 @@ export function createCityMotion(
         }
       }
 
-      r.t += (r.worldSpeed * rSpeedFactor * dt) / r.pathLen;
+      const rStepDist = r.worldSpeed * rSpeedFactor * dt;
+      r.t += rStepDist / r.pathLen;
+      r.distTraveled += rStepDist;
+      r.curSpeedFactor = rSpeedFactor;
       if (r.t >= 1.0) {
         completedTripsCount++;
         giftRiderColorsDirty = true;
@@ -4013,6 +4362,7 @@ export function createCityMotion(
           r.t = 0.0;
           r.waitSec = 0;
           r.escapeTimer = 0;
+          r.turnRate = 0;
           r.spawnDelay = 1.6 + (r.runtimeId % 4) * 0.35;
         }
       }
@@ -4020,7 +4370,10 @@ export function createCityMotion(
         const sample = samplePolyline(r.path, Math.min(1, r.t));
         r.worldX = sample.x;
         r.worldZ = sample.z;
+        const prevYaw = r.yaw;
         r.yaw = lerpAngle(r.yaw, sample.yaw, Math.min(1, dt * 12.5));
+        const rawTurn = dt > 1e-4 ? wrapAngleDelta(r.yaw, prevYaw) / dt : 0;
+        r.turnRate += (Math.max(-2.8, Math.min(2.8, rawTurn)) - r.turnRate) * Math.min(1, dt * 9.0);
       }
     }
 
@@ -5573,6 +5926,8 @@ export function createCityMotion(
     }
     if (!showVehicles) {
       steamPuffMesh.visible = false;
+      wheelSpokeMesh.visible = false;
+      riderPennantMesh.visible = false;
     }
     if (giftRiderPool) {
       giftRiderPool.body.visible = showVehicles;
@@ -5866,7 +6221,9 @@ export function createCityMotion(
         dynamicUnits += p.body.count + p.metal.count + p.cargo.count + (p.emissive ? p.emissive.count : 0);
       }
     }
-    if (steamPuffMesh.visible) dynamicUnits += steamPuffMesh.count;
+    if (wheelSpokeMesh.visible) dynamicUnits += wheelSpokeMesh.count;
+    if (steamPuffMesh.visible) dynamicUnits += steamPuffGeo.instanceCount;
+    if (riderPennantMesh.visible) dynamicUnits += riderPennantMesh.count;
     if (giftRiderPool && giftRiderPool.body.visible) {
       dynamicUnits += giftRiderPool.body.count + (giftRiderPool.roof ? giftRiderPool.roof.count : 0);
     }
@@ -5906,10 +6263,16 @@ export function createCityMotion(
     cartMetalMat.dispose();
     cartCargoMat.dispose();
     cartEmissiveMat.dispose();
+    wheelSpokeGeo.dispose();
+    wheelSpokeMat.dispose();
+    steamQuadGeo.dispose();
     steamPuffGeo.dispose();
     steamPuffMat.dispose();
+    riderPennantGeo.dispose();
+    riderPennantMat.dispose();
     contactShadowGeo.dispose();
     contactShadowMat.dispose();
+    contactShadowTex?.dispose();
     segGeo.dispose();
     arrowGeo.dispose();
     coverageGeo.dispose();

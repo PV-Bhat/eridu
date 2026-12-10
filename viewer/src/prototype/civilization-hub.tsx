@@ -15,7 +15,7 @@
  *   - Integrated day-scrubbable Network Visualizers (Messages, Policies, Trade)
  */
 
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   COMMODITY_HEX,
   type AgentBoardPost,
@@ -31,8 +31,92 @@ import {
   type AgentColorIdentity,
 } from "./avatar-mannequin";
 import { NetworkCanvas, type NetworkMode } from "./network-canvas";
+import { AgentWakeTracePanel } from "./wake-trace";
 
 export type HubSection = "citizens" | "board" | "messages" | "policies" | "trade";
+type ParadeSortKey = "rank" | "wealth" | "policies";
+type ParadeStatusFilter = "all" | "awake" | "asleep";
+
+interface CityRankings {
+  rankBySeat: Map<string, number>;
+  orderedByWealth: AgentDistrictData[];
+  leader: AgentDistrictData | null;
+  runnerUp: AgentDistrictData | null;
+  totalCityWealth: number;
+}
+
+function computeCityRankings(agents: readonly AgentDistrictData[]): CityRankings {
+  const orderedByWealth = [...agents].sort(
+    (a, b) => b.wealth - a.wealth || b.policyCount - a.policyCount || a.index - b.index,
+  );
+  const rankBySeat = new Map<string, number>();
+  let totalCityWealth = 0;
+  for (let i = 0; i < orderedByWealth.length; i++) {
+    const a = orderedByWealth[i]!;
+    rankBySeat.set(a.seat, i + 1);
+    if (Number.isFinite(a.wealth) && a.wealth > 0) totalCityWealth += a.wealth;
+  }
+  return {
+    rankBySeat,
+    orderedByWealth,
+    leader: orderedByWealth[0] ?? null,
+    runnerUp: orderedByWealth[1] ?? null,
+    totalCityWealth,
+  };
+}
+
+interface AgentAutomationMetrics {
+  pct: number;
+  autoCount: number;
+  handCount: number;
+  detailLabel: string;
+  activeToday: boolean;
+}
+
+function computeAutomationMetrics(agent: AgentDistrictData, day: number): AgentAutomationMetrics {
+  const actions = agent.recentActions ?? [];
+  const todayActions = actions.filter((item) => item.day === day);
+  const sample = todayActions.length > 0 ? todayActions : actions;
+  let logAuto = 0;
+  let logHand = 0;
+  for (const item of sample) {
+    if (item.source === "auto") logAuto += 1;
+    else logHand += 1;
+  }
+  const autoCount = Math.max(logAuto, Math.max(0, agent.firingsToday));
+  const handCount = logHand;
+  const total = autoCount + handCount;
+  const activeToday = Boolean(
+    agent.awake && (agent.firingsToday > 0 || todayActions.length > 0 || agent.boardPost?.updatedToday),
+  );
+
+  if (total > 0) {
+    const pct = Math.min(100, Math.max(0, Math.round((autoCount / total) * 100)));
+    return {
+      pct,
+      autoCount,
+      handCount,
+      detailLabel: `${autoCount} auto · ${handCount} manual`,
+      activeToday,
+    };
+  }
+  if (!agent.awake && agent.policyCount > 0) {
+    return {
+      pct: 100,
+      autoCount: 0,
+      handCount: 0,
+      detailLabel: `Asleep · ${agent.policyCount} pol on guard`,
+      activeToday: false,
+    };
+  }
+  return {
+    pct: 0,
+    autoCount: 0,
+    handCount: 0,
+    detailLabel: agent.policyCount > 0 ? `${agent.policyCount} policies · 0 fired` : "No automation yet",
+    activeToday,
+  };
+}
 
 interface ChatThreadSummary {
   peerId: string; // seat id or "__broadcast__"
@@ -182,6 +266,11 @@ function AdminPlayerCard({
   agent,
   frame,
   identities,
+  rankings,
+  orderedSeats,
+  runBase,
+  privateMode = false,
+  onJumpDay,
   initialMode = "profile",
   onSwitchAgent,
   onFocusIn3D,
@@ -190,13 +279,18 @@ function AdminPlayerCard({
   agent: AgentDistrictData;
   frame: ResearchDayFrame;
   identities: Map<string, AgentColorIdentity>;
+  rankings: CityRankings;
+  orderedSeats: readonly string[];
+  runBase?: string;
+  privateMode?: boolean;
+  onJumpDay?: (day: number) => void;
   initialMode?: "profile" | "chats";
   onSwitchAgent: (seat: string) => void;
   onFocusIn3D: (seat: string) => void;
   onClose: () => void;
 }) {
   const [cardMode, setCardMode] = useState<"profile" | "chats">(initialMode);
-  const [profileTab, setProfileTab] = useState<"overview" | "policies">("overview");
+  const [profileTab, setProfileTab] = useState<"overview" | "policies" | "trace">("overview");
   const [chatsTab, setChatsTab] = useState<"direct" | "board">("direct");
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
@@ -212,6 +306,33 @@ function AdminPlayerCard({
   const threads = useMemo(() => buildThreadsForAgent(agent, frame, identities), [agent, frame, identities]);
   const boardPosts = useMemo(() => collectBoardPosts(frame), [frame]);
   const agentBySeat = useMemo(() => new Map(frame.agents.map((a) => [a.seat, a] as const)), [frame.agents]);
+
+  const wealthRank = rankings.rankBySeat.get(agent.seat) ?? seatNum;
+  const totalCitizens = frame.agents.length;
+  const wealthSharePct = rankings.totalCityWealth > 0 ? (Math.max(0, agent.wealth) / rankings.totalCityWealth) * 100 : 0;
+  const autoMetrics = useMemo(() => computeAutomationMetrics(agent, frame.day), [agent, frame.day]);
+
+  const currentIdx = orderedSeats.indexOf(agent.seat);
+  const prevSeat =
+    orderedSeats.length > 1
+      ? orderedSeats[(currentIdx <= 0 ? orderedSeats.length - 1 : currentIdx - 1)]!
+      : null;
+  const nextSeat =
+    orderedSeats.length > 1
+      ? orderedSeats[(currentIdx < 0 || currentIdx >= orderedSeats.length - 1 ? 0 : currentIdx + 1)]!
+      : null;
+
+  const leader = rankings.leader;
+  const runnerUp = rankings.runnerUp;
+  const isLeader = Boolean(leader && leader.seat === agent.seat);
+  const leaderIdent = leader ? identities.get(leader.seat) : null;
+  const runnerUpIdent = runnerUp ? identities.get(runnerUp.seat) : null;
+  const wealthGapVsLeader = leader ? agent.wealth - leader.wealth : 0;
+  const pctOfLeader = leader && leader.wealth > 0 ? Math.min(100, Math.max(0, Math.round((agent.wealth / leader.wealth) * 100))) : 100;
+  const policyDeltaVsLeader = leader ? agent.policyCount - leader.policyCount : 0;
+  const leadOverSecond = isLeader && runnerUp ? agent.wealth - runnerUp.wealth : 0;
+  const leadPctOverSecond =
+    isLeader && runnerUp && runnerUp.wealth > 0 ? Math.round(((agent.wealth - runnerUp.wealth) / runnerUp.wealth) * 100) : 0;
 
   const activeThread = activePeerId ? threads.find((t) => t.peerId === activePeerId) ?? null : null;
   const totalDirectMessages = useMemo(
@@ -235,6 +356,10 @@ function AdminPlayerCard({
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8),
     [agent.stock],
+  );
+  const maxStockQty = useMemo(
+    () => stockGoods.reduce((m, [, qty]) => (qty > m ? qty : m), 0),
+    [stockGoods],
   );
 
   // CHATS VIEW (Exact same rounded card frame — avatar & title hidden!)
@@ -514,7 +639,7 @@ function AdminPlayerCard({
     );
   }
 
-  // PROFILE VIEW (Rounded rectangle: left avatar window + top Nickname / # / Title + Close & Chats + clean stats)
+  // PROFILE VIEW (Full-width balanced 2-column Cyber-Sumer × Liquid Glass Dossier)
   return (
     <section class="eridu-player-card" aria-label={`Player card for ${identity?.nickname ?? agent.displayName}`}>
       {/* Left Fractional Avatar Window */}
@@ -534,7 +659,7 @@ function AdminPlayerCard({
             specialization={agent.specialization}
             awake={agent.awake}
             variant="card"
-            size={176}
+            size={164}
           />
         </div>
 
@@ -547,12 +672,19 @@ function AdminPlayerCard({
       <div class="eridu-card-right">
         <header class="eridu-card-header">
           <div class="eridu-card-identity">
-            <span class="eridu-card-eyebrow">Citizen Dossier · Day {frame.day}</span>
+            <span class="eridu-card-eyebrow">
+              Citizen Dossier · Day {frame.day} · Rank #{wealthRank} / {totalCitizens}
+            </span>
             <div class="eridu-card-name-row" title={agentHoverTitle(identity?.nickname ?? agent.displayName, canonicalAgentId(agent, agent.seat))}>
               <i class="eridu-color-dot" style={`background:${identity?.baseHex ?? "#e2b466"};color:${identity?.baseHex ?? "#e2b466"}`} />
               <h2>{identity?.nickname ?? agent.displayName}</h2>
               <span class="eridu-canonical-id" title="Canonical agent ID in simulation logs">{canonicalAgentId(agent, agent.seat)}</span>
-              <span class="eridu-seat-num">#{seatNum}</span>
+              <span
+                class={`eridu-rank-badge${wealthRank <= 3 ? ` is-top-${wealthRank}` : ""}`}
+                title={`Wealth Rank #${wealthRank} of ${totalCitizens} (${wealthSharePct.toFixed(1)}% of city wealth)`}
+              >
+                #{wealthRank} / {totalCitizens}
+              </span>
             </div>
             <div class="eridu-card-title-row">
               <span class="eridu-role-title">{agent.rankTitle || agent.archetype || outfit.craftLabel}</span>
@@ -562,6 +694,28 @@ function AdminPlayerCard({
           </div>
 
           <div class="eridu-card-top-actions">
+            {prevSeat && nextSeat && (
+              <div class="eridu-card-stepper" role="group" aria-label="Switch citizen">
+                <button
+                  type="button"
+                  class="eridu-step-btn"
+                  onClick={() => onSwitchAgent(prevSeat)}
+                  title="Previous citizen"
+                  aria-label="Previous citizen"
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  class="eridu-step-btn"
+                  onClick={() => onSwitchAgent(nextSeat)}
+                  title="Next citizen"
+                  aria-label="Next citizen"
+                >
+                  ▶
+                </button>
+              </div>
+            )}
             <button
               type="button"
               class="eridu-chats-cta"
@@ -580,31 +734,95 @@ function AdminPlayerCard({
           </div>
         </header>
 
-        {/* Clean 4-Stat Game Strip */}
+        {/* Clean 4-Stat Game Strip with Share of City Wealth */}
         <div class="eridu-stat-grid">
           <div class="eridu-stat-box">
             <small>Wealth</small>
             <b>{fmtCompact(agent.wealth)}</b>
+            <em class="is-gold">{wealthSharePct.toFixed(1)}% of city</em>
           </div>
           <div class="eridu-stat-box">
             <small>Coin</small>
             <b>{fmtCompact(agent.coin)}</b>
+            <em class="is-muted">{agent.ledger?.debt && agent.ledger.debt > 0 ? `${fmtCompact(agent.ledger.debt)} debt` : "Liquid"}</em>
           </div>
           <div class="eridu-stat-box">
             <small>Workers</small>
             <b>{fmtCompact(agent.workers)}</b>
+            <em class="is-muted">{fmtCompact(agent.totalBuildings)} bldgs</em>
           </div>
           <div class="eridu-stat-box hi">
             <small>Policies</small>
             <b>{agent.policyCount}</b>
-            {agent.firingsToday > 0 && <em>{agent.firingsToday} fired</em>}
+            <em>
+              {agent.firingsToday} fired
+              {agent.refusalsToday > 0 ? ` · ${agent.refusalsToday} ref` : ""}
+            </em>
           </div>
         </div>
 
-        {/* Clean Sub-tab Switcher (Overview | Policies) */}
-        <div class="eridu-card-tabs">
+        {/* Compact Automation Share + Compare vs #1 Leader Strip */}
+        <div class="eridu-dossier-intel-strip">
+          <div class="eridu-intel-cell is-auto">
+            <div class="eridu-intel-head">
+              <span>Automation Share</span>
+              <b>{autoMetrics.pct}% policy-driven</b>
+            </div>
+            <div class="eridu-auto-bar" role="progressbar" aria-valuenow={autoMetrics.pct} aria-valuemin={0} aria-valuemax={100}>
+              <i style={`width:${autoMetrics.pct}%`} />
+            </div>
+            <small class="eridu-intel-sub">{autoMetrics.detailLabel}</small>
+          </div>
+
+          {leader && (
+            <div class={`eridu-intel-cell is-compare${isLeader ? " is-leader" : ""}`}>
+              <div class="eridu-intel-head">
+                <span>{isLeader ? "City Wealth Leader" : `Compare vs #1 ${leaderIdent?.nickname ?? leader.displayName}`}</span>
+                {isLeader ? (
+                  <b class="is-pos">Rank #1</b>
+                ) : (
+                  <button
+                    type="button"
+                    class="eridu-compare-jump"
+                    onClick={() => onSwitchAgent(leader.seat)}
+                    title={`Inspect #1 leader ${leaderIdent?.nickname ?? leader.displayName}`}
+                  >
+                    Inspect #1 →
+                  </button>
+                )}
+              </div>
+              {isLeader ? (
+                <div class="eridu-compare-deltas">
+                  <span class="eridu-delta-pill is-pos">
+                    {runnerUp
+                      ? `+${fmtCompact(leadOverSecond)} ahead of #2 ${runnerUpIdent?.nickname ?? runnerUp.displayName}`
+                      : "Sole citizen"}
+                  </span>
+                  {runnerUp && leadPctOverSecond > 0 && (
+                    <span class="eridu-delta-pill">+{leadPctOverSecond}% lead</span>
+                  )}
+                </div>
+              ) : (
+                <div class="eridu-compare-deltas">
+                  <span class="eridu-delta-pill is-neg">
+                    {wealthGapVsLeader >= 0 ? `+${fmtCompact(wealthGapVsLeader)}` : `-${fmtCompact(Math.abs(wealthGapVsLeader))}`} wealth
+                  </span>
+                  <span class="eridu-delta-pill">{pctOfLeader}% of #1</span>
+                  <span class={`eridu-delta-pill${policyDeltaVsLeader > 0 ? " is-pos" : policyDeltaVsLeader < 0 ? " is-neg" : ""}`}>
+                    {policyDeltaVsLeader >= 0 ? `+${policyDeltaVsLeader}` : policyDeltaVsLeader} pol
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Clean 3-Tab Switcher (District & Stockpile | Policies | Wake Trace) */}
+        <div class="eridu-card-tabs" role="tablist" aria-label="Citizen dossier sections">
           <button
             type="button"
+            role="tab"
+            aria-selected={profileTab === "overview"}
             class={`eridu-card-tab${profileTab === "overview" ? " is-active" : ""}`}
             onClick={() => setProfileTab("overview")}
           >
@@ -612,55 +830,78 @@ function AdminPlayerCard({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={profileTab === "policies"}
             class={`eridu-card-tab${profileTab === "policies" ? " is-active" : ""}`}
             onClick={() => setProfileTab("policies")}
           >
             Policies ({agent.policies.length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profileTab === "trace"}
+            class={`eridu-card-tab${profileTab === "trace" ? " is-active" : ""}`}
+            onClick={() => setProfileTab("trace")}
+          >
+            Wake Trace
+          </button>
         </div>
 
         {profileTab === "overview" ? (
           <div class="eridu-card-body">
-            {/* Buildings */}
-            <div class="eridu-card-sec">
-              <div class="eridu-card-sec-head">
-                <span>Buildings</span>
-                <b>{fmtCompact(agent.totalBuildings)} total</b>
-              </div>
-              {nonZeroBuildings.length === 0 ? (
-                <p class="eridu-muted-sub">No structures built yet.</p>
-              ) : (
-                <div class="eridu-chip-wrap">
-                  {nonZeroBuildings.map((r) => (
-                    <span key={r.role} class="eridu-bldg-chip">
-                      <span>{humanizeName(r.role)}</span>
-                      <b>×{fmtCompact(r.count)}</b>
-                      <small>L{r.maxLevel}</small>
-                    </span>
-                  ))}
+            {/* Balanced 2-Column Buildings + Stockpile Bars so Resources Held is NEVER clipped */}
+            <div class="eridu-dossier-split">
+              {/* Buildings */}
+              <div class="eridu-card-sec">
+                <div class="eridu-card-sec-head">
+                  <span>Buildings</span>
+                  <b>{fmtCompact(agent.totalBuildings)} total</b>
                 </div>
-              )}
-            </div>
+                {nonZeroBuildings.length === 0 ? (
+                  <p class="eridu-muted-sub">No structures built yet.</p>
+                ) : (
+                  <div class="eridu-chip-wrap">
+                    {nonZeroBuildings.map((r) => (
+                      <span key={r.role} class="eridu-bldg-chip">
+                        <span>{humanizeName(r.role)}</span>
+                        <b>×{fmtCompact(r.count)}</b>
+                        <small>L{r.maxLevel}</small>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-            {/* Resources */}
-            <div class="eridu-card-sec">
-              <div class="eridu-card-sec-head">
-                <span>Resources Held</span>
-                <b>{stockGoods.length} goods</b>
-              </div>
-              {stockGoods.length === 0 ? (
-                <p class="eridu-muted-sub">Storehouse empty on Day {frame.day}.</p>
-              ) : (
-                <div class="eridu-chip-wrap">
-                  {stockGoods.map(([good, qty]) => (
-                    <span key={good} class="eridu-good-chip">
-                      <i style={`background:${hexToCss(COMMODITY_HEX[good.toLowerCase()], "#64748b")}`} />
-                      <span>{humanizeName(good)}</span>
-                      <b>{fmtCompact(qty)}</b>
-                    </span>
-                  ))}
+              {/* Resources Held with proportional stockpile bars */}
+              <div class="eridu-card-sec">
+                <div class="eridu-card-sec-head">
+                  <span>Resources Held</span>
+                  <b>{stockGoods.length} goods</b>
                 </div>
-              )}
+                {stockGoods.length === 0 ? (
+                  <p class="eridu-muted-sub">Storehouse empty on Day {frame.day}.</p>
+                ) : (
+                  <div class="eridu-stock-bars">
+                    {stockGoods.map(([good, qty]) => {
+                      const pct = maxStockQty > 0 ? Math.max(8, Math.round((qty / maxStockQty) * 100)) : 0;
+                      const swatch = hexToCss(COMMODITY_HEX[good.toLowerCase()], "#d8a956");
+                      return (
+                        <div key={good} class="eridu-stock-row">
+                          <span class="eridu-stock-lbl">
+                            <i style={`background:${swatch};color:${swatch}`} />
+                            <span>{humanizeName(good)}</span>
+                          </span>
+                          <span class="eridu-stock-track">
+                            <em style={`width:${pct}%;background:${swatch}`} />
+                          </span>
+                          <b class="eridu-stock-val">{fmtCompact(qty)}</b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Latest Board Post Preview */}
@@ -674,7 +915,7 @@ function AdminPlayerCard({
               </div>
             )}
           </div>
-        ) : (
+        ) : profileTab === "policies" ? (
           <div class="eridu-card-body policies">
             {agent.policies.length === 0 ? (
               <p class="eridu-muted-sub">No policies written yet on Day {frame.day}.</p>
@@ -711,6 +952,17 @@ function AdminPlayerCard({
               })
             )}
           </div>
+        ) : (
+          <div class="eridu-card-body trace">
+            <AgentWakeTracePanel
+              seat={agent.seat}
+              day={frame.day}
+              runBase={runBase}
+              privateMode={privateMode}
+              totalDays={frame.totalDays}
+              onJumpDay={onJumpDay}
+            />
+          </div>
         )}
       </div>
     </section>
@@ -728,6 +980,12 @@ export interface CivilizationHubProps {
   onSelectSeat: (seat: string | null) => void;
   onFocusIn3D: (seat: string) => void;
   onClose: () => void;
+  /** Optional run base ID (e.g. `runs/...`) for embedded Wake Trace forensics inside the Citizen Dossier. */
+  runBase?: string;
+  /** Optional flag indicating ERIDU_PRIVATE=1 raw attempt disclosure is enabled. */
+  privateMode?: boolean;
+  /** Optional callback to jump the simulation timeline to a specific day from the Dossier Wake Trace. */
+  onJumpDay?: (day: number) => void;
   /** Optional explicit theme for the hub subtree. Omit to inherit from any ancestor `[data-theme]` (`:root` defaults to dark). */
   theme?: "dark" | "light";
   /** Optional: when provided, a ☀/☾ toggle is rendered in the hub header. */
@@ -745,14 +1003,80 @@ export function CivilizationHub({
   onSelectSeat,
   onFocusIn3D,
   onClose,
+  runBase,
+  privateMode = false,
+  onJumpDay,
   theme,
   onToggleTheme,
 }: CivilizationHubProps) {
   const [openCardChats, setOpenCardChats] = useState(initialOpenChats);
   const [searchText, setSearchText] = useState("");
+  const [paradeSort, setParadeSort] = useState<ParadeSortKey>("rank");
+  const [paradeSortAsc, setParadeSortAsc] = useState(false);
+  const [paradeStatus, setParadeStatus] = useState<ParadeStatusFilter>("all");
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const paradeRef = useRef<HTMLDivElement | null>(null);
+
   const identities = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
   const agentBySeat = useMemo(() => new Map(frame.agents.map((a) => [a.seat, a] as const)), [frame.agents]);
   const boardPosts = useMemo(() => collectBoardPosts(frame), [frame]);
+  const rankings = useMemo(() => computeCityRankings(frame.agents), [frame.agents]);
+
+  const awakeCount = useMemo(() => frame.agents.reduce((n, a) => n + (a.awake ? 1 : 0), 0), [frame.agents]);
+  const asleepCount = frame.agents.length - awakeCount;
+
+  const paradeAgents = useMemo(() => {
+    const filtered = frame.agents.filter((a) => {
+      if (paradeStatus === "awake") return a.awake;
+      if (paradeStatus === "asleep") return !a.awake;
+      return true;
+    });
+    const dir = paradeSortAsc ? -1 : 1;
+    return filtered.sort((a, b) => {
+      if (paradeSort === "policies") {
+        return (b.policyCount - a.policyCount || b.firingsToday - a.firingsToday || b.wealth - a.wealth) * dir;
+      }
+      if (paradeSort === "wealth") {
+        return (b.wealth - a.wealth || b.coin - a.coin || a.index - b.index) * dir;
+      }
+      const ra = rankings.rankBySeat.get(a.seat) ?? a.index + 1;
+      const rb = rankings.rankBySeat.get(b.seat) ?? b.index + 1;
+      return ra - rb;
+    });
+  }, [frame.agents, paradeStatus, paradeSort, paradeSortAsc, rankings.rankBySeat]);
+
+  const orderedParadeSeats = useMemo(() => paradeAgents.map((a) => a.seat), [paradeAgents]);
+
+  const syncParadeScroll = useCallback(() => {
+    const el = paradeRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    syncParadeScroll();
+    const onResize = () => syncParadeScroll();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [syncParadeScroll, paradeAgents.length, frame.day]);
+
+  useEffect(() => {
+    if (!selectedSeat || !paradeRef.current) return;
+    const target = paradeRef.current.querySelector<HTMLButtonElement>(`button[data-parade-seat="${CSS.escape(selectedSeat)}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+      window.setTimeout(syncParadeScroll, 220);
+    }
+  }, [selectedSeat, syncParadeScroll]);
+
+  const scrollParadeBy = (delta: number) => {
+    const el = paradeRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+    window.setTimeout(syncParadeScroll, 260);
+  };
 
   useEffect(() => {
     setOpenCardChats(initialOpenChats);
@@ -765,8 +1089,9 @@ export function CivilizationHub({
 
   const filteredAgents = useMemo(() => {
     const q = searchText.trim().toLowerCase();
-    if (!q) return frame.agents;
-    return frame.agents.filter((a) => {
+    const base = paradeAgents;
+    if (!q) return base;
+    return base.filter((a) => {
       const id = identities.get(a.seat);
       return (
         (id?.nickname.toLowerCase().includes(q) ?? false) ||
@@ -775,12 +1100,28 @@ export function CivilizationHub({
         a.specialization.toLowerCase().includes(q)
       );
     });
-  }, [frame.agents, identities, searchText]);
+  }, [paradeAgents, identities, searchText]);
 
   const handleOpenPlayerCard = (seat: string, openChats = false) => {
     setOpenCardChats(openChats);
     onSelectSeat(seat);
     onChangeSection("citizens");
+  };
+
+  const handleSortChip = (key: ParadeSortKey) => {
+    if (key === "rank") {
+      setParadeSort("rank");
+      setParadeSortAsc(false);
+    } else if (paradeSort === key) {
+      setParadeSortAsc((v) => !v);
+    } else {
+      setParadeSort(key);
+      setParadeSortAsc(false);
+    }
+  };
+
+  const handleStatusChip = (status: "awake" | "asleep") => {
+    setParadeStatus((prev) => (prev === status ? "all" : status));
   };
 
   return (
@@ -850,41 +1191,157 @@ export function CivilizationHub({
 
           <div class="eridu-pano-zig" aria-hidden="true" />
 
+          {/* Parade Sort / Filter Bar + Visible Count + Smooth Horizontal Scroll Controls */}
+          <div class="eridu-parade-controls" aria-label="Citizens parade controls">
+            <div class="eridu-parade-filters" role="group" aria-label="Sort and filter citizens">
+              <button
+                type="button"
+                class={`eridu-parade-chip${paradeSort === "rank" ? " is-active" : ""}`}
+                onClick={() => handleSortChip("rank")}
+                title="Order by Wealth Rank (#1 to #N)"
+              >
+                Rank
+              </button>
+              <button
+                type="button"
+                class={`eridu-parade-chip${paradeSort === "wealth" ? " is-active" : ""}`}
+                onClick={() => handleSortChip("wealth")}
+                title="Sort by Wealth (click again to flip direction)"
+              >
+                Wealth{paradeSort === "wealth" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
+              </button>
+              <button
+                type="button"
+                class={`eridu-parade-chip${paradeSort === "policies" ? " is-active" : ""}`}
+                onClick={() => handleSortChip("policies")}
+                title="Sort by Policies count (click again to flip direction)"
+              >
+                Policies{paradeSort === "policies" ? (paradeSortAsc ? " ↑" : " ↓") : ""}
+              </button>
+              <span class="eridu-parade-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class={`eridu-parade-chip is-status${paradeStatus === "awake" ? " is-active" : ""}`}
+                onClick={() => handleStatusChip("awake")}
+                title="Filter to Awake citizens"
+              >
+                <i class="eridu-status-dot is-awake" />
+                <span>Awake</span>
+                <em>{awakeCount}</em>
+              </button>
+              <button
+                type="button"
+                class={`eridu-parade-chip is-status${paradeStatus === "asleep" ? " is-active" : ""}`}
+                onClick={() => handleStatusChip("asleep")}
+                title="Filter to Asleep (autopilot) citizens"
+              >
+                <i class="eridu-status-dot is-asleep" />
+                <span>Asleep</span>
+                <em>{asleepCount}</em>
+              </button>
+            </div>
+
+            <div class="eridu-parade-nav">
+              <span class="eridu-parade-count" data-testid="parade-count-badge">
+                {paradeAgents.length === frame.agents.length
+                  ? `Showing ${frame.agents.length} Citizens`
+                  : `Showing ${paradeAgents.length} / ${frame.agents.length} Citizens`}
+              </span>
+              <div class="eridu-parade-scroll-btns" role="group" aria-label="Scroll citizens parade">
+                <button
+                  type="button"
+                  class="eridu-parade-arrow"
+                  disabled={!canScrollLeft}
+                  onClick={() => scrollParadeBy(-340)}
+                  aria-label="Scroll citizens left"
+                  title="Scroll parade left"
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  class="eridu-parade-arrow"
+                  disabled={!canScrollRight}
+                  onClick={() => scrollParadeBy(340)}
+                  aria-label="Scroll citizens right"
+                  title="Scroll parade right"
+                >
+                  ▶
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Illuminated courtyard diorama: standing 2.5D mannequins on a cedar & limestone terrace */}
-          <div class="eridu-pano-parade" role="listbox" aria-label="Eridu citizens parade">
-            <div class="eridu-pano-skyline" aria-hidden="true" />
-            <div class="eridu-pano-terrace" aria-hidden="true" />
-            <div class="eridu-pano-pawns">
-              {frame.agents.slice(0, 24).map((a) => {
-                const id = identities.get(a.seat);
-                const isSel = selectedSeat === a.seat;
-                return (
-                  <button
-                    key={a.seat}
-                    type="button"
-                    class={`eridu-parade-pawn${isSel ? " is-selected" : ""}`}
-                    onClick={() => handleOpenPlayerCard(a.seat, false)}
-                    title={agentHoverTitle(id?.nickname ?? a.displayName, canonicalAgentId(a, a.seat), a.specialization)}
-                  >
-                    <MannequinAvatarSvg
-                      seat={a.seat}
-                      index={a.index}
-                      specialization={a.specialization}
-                      awake={a.awake}
-                      variant="banner"
-                      size={60}
-                      selected={isSel}
-                    />
-                    <span class="eridu-parade-name">
-                      <span>{id?.nickname ?? a.displayName}</span>
-                      <em class="eridu-parade-seat">{canonicalAgentId(a, a.seat)}</em>
-                    </span>
-                  </button>
-                );
-              })}
-              {frame.agents.length > 24 && (
-                <span class="eridu-parade-more">+{frame.agents.length - 24} more</span>
-              )}
+          <div class={`eridu-parade-shell${canScrollLeft ? " has-fade-left" : ""}${canScrollRight ? " has-fade-right" : ""}`}>
+            <div
+              ref={paradeRef}
+              class="eridu-pano-parade"
+              role="listbox"
+              aria-label="Eridu citizens parade"
+              onScroll={syncParadeScroll}
+            >
+              <div class="eridu-pano-skyline" aria-hidden="true" />
+              <div class="eridu-pano-terrace" aria-hidden="true" />
+              <div class="eridu-pano-pawns">
+                {paradeAgents.length === 0 ? (
+                  <div class="eridu-parade-empty">
+                    <span>No {paradeStatus} citizens on Day {frame.day}.</span>
+                    <button type="button" class="eridu-parade-reset" onClick={() => setParadeStatus("all")}>
+                      Show all {frame.agents.length}
+                    </button>
+                  </div>
+                ) : (
+                  paradeAgents.map((a) => {
+                    const id = identities.get(a.seat);
+                    const isSel = selectedSeat === a.seat;
+                    const rank = rankings.rankBySeat.get(a.seat) ?? a.index + 1;
+                    const activeToday = Boolean(
+                      a.awake && (a.firingsToday > 0 || a.boardPost?.updatedToday || (a.recentActions?.some((r) => r.day === frame.day) ?? false)),
+                    );
+                    const statusCls = !a.awake ? "is-asleep" : activeToday ? "is-active" : "is-awake";
+                    const statusLabel = !a.awake ? "Asleep · autopilot" : activeToday ? "Awake · active today" : "Awake";
+                    return (
+                      <button
+                        key={a.seat}
+                        type="button"
+                        data-parade-seat={a.seat}
+                        class={`eridu-parade-pawn${isSel ? " is-selected" : ""}`}
+                        onClick={() => handleOpenPlayerCard(a.seat, false)}
+                        title={agentHoverTitle(
+                          id?.nickname ?? a.displayName,
+                          canonicalAgentId(a, a.seat),
+                          `Rank #${rank} · ${fmtCompact(a.wealth)} wealth · ${a.policyCount} policies · ${statusLabel}`,
+                        )}
+                      >
+                        {rank <= 3 && (
+                          <span class={`eridu-rank-medal rank-${rank}`} aria-label={`Rank ${rank}`}>
+                            #{rank}
+                          </span>
+                        )}
+                        <MannequinAvatarSvg
+                          seat={a.seat}
+                          index={a.index}
+                          specialization={a.specialization}
+                          awake={a.awake}
+                          variant="banner"
+                          size={54}
+                          selected={isSel}
+                        />
+                        <span class="eridu-parade-name">
+                          <i class={`eridu-status-dot ${statusCls}`} title={statusLabel} />
+                          <span>{id?.nickname ?? a.displayName}</span>
+                          <em class="eridu-parade-seat">A{agentSeatNumber(a.seat, a.index)}</em>
+                        </span>
+                        <span class="eridu-parade-meta">
+                          <span class="is-wealth">{fmtCompact(a.wealth)}</span>
+                          <span class="is-pol">{a.policyCount}p</span>
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         </header>
@@ -899,6 +1356,11 @@ export function CivilizationHub({
                     agent={selectedAgent}
                     frame={frame}
                     identities={identities}
+                    rankings={rankings}
+                    orderedSeats={orderedParadeSeats}
+                    runBase={runBase}
+                    privateMode={privateMode}
+                    onJumpDay={onJumpDay}
                     initialMode={openCardChats ? "chats" : "profile"}
                     onSwitchAgent={(seat) => {
                       setOpenCardChats(false);
@@ -914,7 +1376,7 @@ export function CivilizationHub({
               ) : (
                 <div class="eridu-lobby-wrap">
                   <div class="eridu-lobby-bar">
-                    <span class="eridu-lobby-hint">Select any citizen to open their Player Card, Chats &amp; Policies</span>
+                    <span class="eridu-lobby-hint">Select any citizen to open their Player Card, Chats, Policies &amp; Wake Trace</span>
                     <input
                       type="search"
                       class="eridu-lobby-search"
@@ -927,15 +1389,17 @@ export function CivilizationHub({
                     {filteredAgents.map((a) => {
                       const id = identities.get(a.seat);
                       const outfit = getAgentOutfit(a.seat, a.specialization);
+                      const rank = rankings.rankBySeat.get(a.seat) ?? a.index + 1;
                       return (
                         <article
                           key={a.seat}
                           class="eridu-mini-card"
                           style={`--agent-accent:${id?.baseHex ?? "#e2b466"}`}
-                          title={agentHoverTitle(id?.nickname ?? a.displayName, canonicalAgentId(a, a.seat), a.rankTitle || outfit.craftLabel)}
+                          title={agentHoverTitle(id?.nickname ?? a.displayName, canonicalAgentId(a, a.seat), `Rank #${rank} · ${a.rankTitle || outfit.craftLabel}`)}
                           onClick={() => handleOpenPlayerCard(a.seat, false)}
                         >
                           <div class="eridu-mini-card-avatar" style={`--agent-accent:${id?.baseHex ?? "#e2b466"}`}>
+                            {rank <= 3 && <span class={`eridu-rank-medal sm rank-${rank}`}>#{rank}</span>}
                             <MannequinAvatarSvg
                               seat={a.seat}
                               index={a.index}
@@ -950,6 +1414,7 @@ export function CivilizationHub({
                               <i class="eridu-color-dot sm" style={`background:${id?.baseHex ?? "#e2b466"};color:${id?.baseHex ?? "#e2b466"}`} />
                               <b>{id?.nickname ?? a.displayName}</b>
                               <span class="eridu-canonical-id sm">{canonicalAgentId(a, a.seat)}</span>
+                              <span class={`eridu-mini-rank${rank <= 3 ? ` is-top-${rank}` : ""}`}>#{rank}</span>
                             </div>
                             <span class="eridu-mini-role">{a.rankTitle || outfit.craftLabel}</span>
                             <div class="eridu-mini-metrics">

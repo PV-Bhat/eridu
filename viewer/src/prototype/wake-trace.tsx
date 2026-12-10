@@ -3,6 +3,7 @@ import type { ObserverEvent } from "../events.gen";
 import { openCachedRun } from "../load";
 import type { AutoSnapshot, MachinePolicy, Snapshot } from "../types";
 import { resolvePublicUrl } from "./run-adapter";
+import { Button, Empty, Separator, ToggleGroup, ToggleGroupItem, cn } from "./ui/primitives";
 import "./wake-trace.css";
 
 export interface AgentWakeTraceCompute {
@@ -105,6 +106,46 @@ function formatCompactExpr(val: unknown, maxLen = 180): string {
   }
 }
 
+/** Pretty-print E-10 AST objects or JSON strings with clean 2-space indentation for human-readable inspection. */
+function formatPrettyE10(val: unknown, maxLen = 1800): string {
+  if (val === null || val === undefined) return "—";
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        const pretty = JSON.stringify(parsed, null, 2);
+        return pretty.length > maxLen ? `${pretty.slice(0, maxLen - 1)}\n…` : pretty;
+      } catch {
+        // Not valid JSON; render raw string cleanly
+      }
+    }
+    return val.length > maxLen ? `${val.slice(0, maxLen - 1)}…` : val;
+  }
+  try {
+    const pretty = JSON.stringify(val, null, 2);
+    return pretty.length > maxLen ? `${pretty.slice(0, maxLen - 1)}\n…` : pretty;
+  } catch {
+    return String(val);
+  }
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      class={cn("wt-chevron", open && "is-open")}
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  );
+}
+
 function extractSignalReads(
   rawReads: unknown,
   auto: AutoSnapshot | undefined,
@@ -171,12 +212,12 @@ function resolvePolicySource(
     }
     if (found) {
       const rawSteps = branchLabel === "else" ? found.else : found.do;
-      const stepsArr = Array.isArray(rawSteps) ? rawSteps.map((s) => formatCompactExpr(s, 180)) : [];
+      const stepsArr = Array.isArray(rawSteps) ? rawSteps.map((s) => formatPrettyE10(s, 1600)) : [];
       return {
         policyId: found.id || policyId,
         name: found.name || policyName,
         version: typeof found.version === "number" ? found.version : undefined,
-        triggerText: formatCompactExpr(found.when, 220),
+        triggerText: formatPrettyE10(found.when, 1600),
         branchLabel,
         branchSteps: stepsArr,
         importedFrom: found.import ? String(found.import) : undefined,
@@ -192,9 +233,9 @@ function resolvePolicySource(
       return {
         policyId: legacy.id || policyId,
         name: policyName,
-        triggerText: legacy.trigger ? `${legacy.trigger}: ${legacy.when}` : String(legacy.when ?? "—"),
+        triggerText: legacy.trigger ? `${legacy.trigger}: ${formatPrettyE10(legacy.when, 1200)}` : formatPrettyE10(legacy.when, 1200),
         branchLabel: "do",
-        branchSteps: [formatCompactExpr(legacy.do, 180)],
+        branchSteps: [formatPrettyE10(legacy.do, 1600)],
       };
     }
   }
@@ -441,6 +482,8 @@ export function AgentWakeTracePanel({
   const [loadedSnapshot, setLoadedSnapshot] = useState<Snapshot | null>(null);
   const [loadingTrace, setLoadingTrace] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [computeOpen, setComputeOpen] = useState(false);
+  const [jumpsOpen, setJumpsOpen] = useState(false);
   const [anomalyIndex, setAnomalyIndex] = useState<SeatAnomalyIndex | null>(null);
   const [scanningAnomalies, setScanningAnomalies] = useState(false);
 
@@ -672,88 +715,184 @@ export function AgentWakeTracePanel({
   const firstSleepDay = anomalyIndex && anomalyIndex.sleepDays.length > 0 ? anomalyIndex.sleepDays[0]! : null;
   const peakNodesDay = anomalyIndex?.peakNodesDay ?? null;
 
-  const effortCls =
-    trace.effort.toLowerCase() === "high"
-      ? "is-high"
-      : trace.effort.toLowerCase() === "low"
-        ? "is-low"
-        : "";
+  const effortWord = trace.effort
+    ? `${trace.effort.charAt(0).toUpperCase()}${trace.effort.slice(1).toLowerCase()} effort`
+    : "Medium effort";
+  const hasJumps = Boolean(onJumpDay && isRealBase);
 
   return (
     <div class="wt-root" data-testid="agent-wake-trace">
-      <div class="wt-header">
-        <div class="wt-status-group">
-          <span class={`wt-pill ${trace.awake ? "is-awake" : "is-sleeping"}`}>
-            {trace.awake ? "● Awake" : "◐ Sleeping"}
+      {/* Line 1: Day + effort on left · Compute & Jumps collapsible disclosures on right */}
+      <div class="wt-summary-line">
+        <div class="wt-summary-left">
+          <span class="wt-day-inline">
+            {onJumpDay ? (
+              <>
+                <button
+                  type="button"
+                  class="wt-day-step"
+                  disabled={day <= 1}
+                  onClick={() => onJumpDay(Math.max(1, day - 1))}
+                  title="Previous day trace"
+                  aria-label="Previous day trace"
+                >
+                  ‹
+                </button>
+                <strong class="wt-day-num">Day {day}</strong>
+                <button
+                  type="button"
+                  class="wt-day-step"
+                  disabled={typeof totalDays === "number" && day >= totalDays}
+                  onClick={() => onJumpDay(typeof totalDays === "number" ? Math.min(totalDays, day + 1) : day + 1)}
+                  title="Next day trace"
+                  aria-label="Next day trace"
+                >
+                  ›
+                </button>
+              </>
+            ) : (
+              <strong class="wt-day-num">Day {day}</strong>
+            )}
           </span>
-          <span class={`wt-pill ${effortCls}`}>Effort · {trace.effort}</span>
-          <span class="wt-cause">
-            {trace.awake
-              ? `Trigger: ${trace.wakeCause}`
-              : trace.sleepUntil
-                ? `Until ${trace.sleepUntil}`
-                : "Asleep (policies active)"}
+          <span class="wt-sep-dot" aria-hidden="true">·</span>
+          <span
+            class="wt-summary-item"
+            title={
+              trace.awake
+                ? `Wake trigger: ${trace.wakeCause}`
+                : trace.sleepUntil
+                  ? `Sleeping until ${trace.sleepUntil}`
+                  : "Sleeping (autonomous policies active)"
+            }
+          >
+            {trace.awake ? effortWord : trace.sleepUntil ? `Asleep until ${trace.sleepUntil}` : "Asleep"}
           </span>
         </div>
-        {onJumpDay && (
-          <div class="wt-day-nav">
+
+        <div class="wt-disclosures">
+          {trace.compute && (
             <button
               type="button"
-              class="wt-day-btn"
-              disabled={day <= 1}
-              onClick={() => onJumpDay(Math.max(1, day - 1))}
-              title="Previous day trace"
+              class="ui-collapsible-trigger wt-disclosure-btn"
+              aria-expanded={computeOpen}
+              onClick={() => setComputeOpen((v) => !v)}
+              title="Toggle compute ledger & E-10 node telemetry"
             >
-              ◀
+              <span>Compute</span>
+              <span class="wt-mono">{trace.compute.closing} cr</span>
+              <ChevronIcon open={computeOpen} />
             </button>
-            <span class="wt-day-label">D{day}</span>
+          )}
+          {hasJumps && (
             <button
               type="button"
-              class="wt-day-btn"
-              disabled={typeof totalDays === "number" && day >= totalDays}
-              onClick={() => onJumpDay(typeof totalDays === "number" ? Math.min(totalDays, day + 1) : day + 1)}
-              title="Next day trace"
+              class="ui-collapsible-trigger wt-disclosure-btn"
+              aria-expanded={jumpsOpen}
+              onClick={() => setJumpsOpen((v) => !v)}
+              title="Jump to refusal, sleep, or peak E-10 node days"
             >
-              ▶
+              <span>Jumps</span>
+              <ChevronIcon open={jumpsOpen} />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {onJumpDay && isRealBase && (anomalyIndex || scanningAnomalies) && (
-        <div class="wt-anomaly-bar" data-testid="wake-trace-anomaly-bar">
-          <button
-            type="button"
-            class={`wt-jump-chip ${prevRefusalDay !== null ? "is-alert" : ""}`}
+      {/* Line 2: Full-width shadcn ToggleGroup carrying canonical counts */}
+      <div class="wt-utility-bar">
+        <ToggleGroup label="Filter trace steps" className="wt-filter-group">
+          <ToggleGroupItem pressed={filter === "all"} onClick={() => setFilter("all")}>
+            <span>All</span>
+            <span class="wt-filter-count wt-mono">{trace.steps.length}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem pressed={filter === "manual"} onClick={() => setFilter("manual")}>
+            <span>Manual</span>
+            <span class="wt-filter-count wt-mono">{trace.manualCount}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem pressed={filter === "policies"} onClick={() => setFilter("policies")}>
+            <span>Policies</span>
+            <span class="wt-filter-count wt-mono">{trace.policyCount}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            pressed={filter === "refusals"}
+            onClick={() => setFilter("refusals")}
+            className={trace.refusalCount > 0 ? "is-has-refusals" : undefined}
+          >
+            <span>Refusals</span>
+            <span class="wt-filter-count wt-mono">{trace.refusalCount}</span>
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+
+      {/* Collapsible Disclosure 1: Hairline Compute Ledger */}
+      {computeOpen && trace.compute && (
+        <div class="wt-disclosure-panel" data-testid="wake-trace-compute-panel">
+          <div class="wt-ledger-row">
+            <span class="wt-field-label">Compute</span>
+            <span class="wt-ledger-flow wt-mono">
+              Open <strong>{trace.compute.opening}</strong>
+              <span>→</span>
+              <span>+{trace.compute.grant} grant</span>
+              {trace.compute.received > 0 && <span>+{trace.compute.received} recv</span>}
+              {trace.compute.bonus > 0 && <span>+{trace.compute.bonus} bonus</span>}
+              {trace.compute.sent > 0 && <span>−{trace.compute.sent} sent</span>}
+              <span>−{trace.compute.spent} spent</span>
+              <span>→</span>
+              <strong class="wt-ledger-closing">{trace.compute.closing} cr</strong>
+            </span>
+          </div>
+          {(trace.totalLoopPasses > 0 || trace.totalEvalNodes > 0 || trace.wakeCause) && (
+            <div class="wt-ledger-sub wt-mono">
+              {trace.awake ? `Trigger: ${trace.wakeCause}` : trace.sleepUntil ? `Sleep until ${trace.sleepUntil}` : "Sleeping"}
+              {(trace.totalLoopPasses > 0 || trace.totalEvalNodes > 0) && (
+                <span>
+                  {" "}· {trace.totalLoopPasses} loops · {trace.totalEvalNodes} nodes
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Collapsible Disclosure 2: Hairline Cross-Day Anomaly Jumps */}
+      {jumpsOpen && hasJumps && (
+        <div class="wt-disclosure-panel wt-jumps-panel" data-testid="wake-trace-anomaly-bar">
+          <Button
+            variant="outline"
+            size="xs"
+            className={cn("wt-jump-btn", prevRefusalDay !== null && "is-refusal")}
             disabled={prevRefusalDay === null}
-            onClick={() => prevRefusalDay !== null && onJumpDay(prevRefusalDay)}
+            onClick={() => prevRefusalDay !== null && onJumpDay?.(prevRefusalDay)}
             title={prevRefusalDay !== null ? `Jump to previous refusal day (D${prevRefusalDay})` : "No earlier refusal day"}
           >
-            ◀ Refusal{prevRefusalDay !== null ? ` D${prevRefusalDay}` : ""}
-          </button>
-          <button
-            type="button"
-            class={`wt-jump-chip ${nextRefusalDay !== null ? "is-alert" : ""}`}
+            ‹ Refusal{prevRefusalDay !== null ? ` D${prevRefusalDay}` : ""}
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            className={cn("wt-jump-btn", nextRefusalDay !== null && "is-refusal")}
             disabled={nextRefusalDay === null}
-            onClick={() => nextRefusalDay !== null && onJumpDay(nextRefusalDay)}
+            onClick={() => nextRefusalDay !== null && onJumpDay?.(nextRefusalDay)}
             title={nextRefusalDay !== null ? `Jump to next refusal day (D${nextRefusalDay})` : "No later refusal day"}
           >
-            Refusal ▶{nextRefusalDay !== null ? ` D${nextRefusalDay}` : ""}
-          </button>
-          <button
-            type="button"
-            class={`wt-jump-chip ${firstSleepDay !== null ? "is-gold" : ""}`}
+            Refusal{nextRefusalDay !== null ? ` D${nextRefusalDay}` : ""} ›
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            className="wt-jump-btn"
             disabled={firstSleepDay === null || firstSleepDay === day}
-            onClick={() => firstSleepDay !== null && onJumpDay(firstSleepDay)}
+            onClick={() => firstSleepDay !== null && onJumpDay?.(firstSleepDay)}
             title={firstSleepDay !== null ? `Jump to first sleep day (D${firstSleepDay})` : "Agent stayed awake across scanned days"}
           >
             {firstSleepDay !== null ? `First Sleep D${firstSleepDay}` : scanningAnomalies ? "Scanning…" : "No Sleep"}
-          </button>
-          <button
-            type="button"
-            class={`wt-jump-chip ${peakNodesDay !== null ? "is-emerald" : ""}`}
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            className="wt-jump-btn"
             disabled={peakNodesDay === null || peakNodesDay === day}
-            onClick={() => peakNodesDay !== null && onJumpDay(peakNodesDay)}
+            onClick={() => peakNodesDay !== null && onJumpDay?.(peakNodesDay)}
             title={
               peakNodesDay !== null
                 ? `Jump to peak E-10 eval nodes day (D${peakNodesDay}, ${anomalyIndex?.peakNodesValue ?? 0} nodes)`
@@ -761,78 +900,22 @@ export function AgentWakeTracePanel({
             }
           >
             {peakNodesDay !== null ? `Peak Nodes D${peakNodesDay}` : "Peak Nodes —"}
-          </button>
+          </Button>
         </div>
       )}
 
-      {trace.compute && (
-        <div class="wt-ledger">
-          <span class="wt-ledger-title">Compute Ledger</span>
-          <span class="wt-ledger-flow">
-            Open <strong>{trace.compute.opening}</strong>
-            <span>→</span>
-            <span>+{trace.compute.grant} grant</span>
-            {trace.compute.received > 0 && <span>+{trace.compute.received} recv</span>}
-            {trace.compute.bonus > 0 && <span>+{trace.compute.bonus} bonus</span>}
-            {trace.compute.sent > 0 && <span>−{trace.compute.sent} sent</span>}
-            <span>−{trace.compute.spent} spent</span>
-            <span>→</span>
-            <span class="wt-ledger-closing">{trace.compute.closing} cr</span>
-          </span>
-        </div>
-      )}
+      <Separator />
 
-      <div class="wt-kpi-grid">
-        <div class="wt-kpi">
-          <span class="wt-kpi-label">Manual</span>
-          <span class="wt-kpi-val">{trace.manualCount}</span>
-        </div>
-        <div class="wt-kpi">
-          <span class="wt-kpi-label">Policies</span>
-          <span class="wt-kpi-val">{trace.policyCount}</span>
-        </div>
-        <div class="wt-kpi">
-          <span class="wt-kpi-label">Loops / Nodes</span>
-          <span class="wt-kpi-val">
-            {trace.totalLoopPasses}
-            {trace.totalEvalNodes > 0 ? ` · ${trace.totalEvalNodes}` : ""}
-          </span>
-        </div>
-        <div class={`wt-kpi ${trace.refusalCount > 0 ? "is-alert" : ""}`}>
-          <span class="wt-kpi-label">Refusals</span>
-          <span class="wt-kpi-val">{trace.refusalCount}</span>
-        </div>
-      </div>
-
-      <div class="wt-filter-row">
-        {(
-          [
-            ["all", `All (${trace.steps.length})`],
-            ["manual", `Manual (${trace.manualCount})`],
-            ["policies", `Policies (${trace.policyCount})`],
-            ["refusals", `Refusals (${trace.refusalCount})`],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            class={`wt-filter-btn ${filter === key ? "is-active" : ""}`}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div class="wt-steps">
+      {/* Immediate Above-the-Fold Hairline Chronological Trace */}
+      <div class="wt-trace-list" role="list">
         {loadingTrace ? (
-          <div class="wt-empty">Loading Day {day} execution trace…</div>
+          <Empty title={`Loading Day ${day} trace…`} className="wt-empty-compact" />
         ) : visibleSteps.length === 0 ? (
-          <div class="wt-empty">
-            {filter === "all"
-              ? `No recorded manual actions or policy firings for ${seat} on Day ${day}.`
-              : `No ${filter} events for ${seat} on Day ${day}.`}
-          </div>
+          <Empty
+            title={filter === "all" ? `No trace steps on Day ${day}` : `No ${filter} on Day ${day}`}
+            description={filter === "all" ? `${seat} recorded no manual actions or policy firings.` : undefined}
+            className="wt-empty-compact"
+          />
         ) : (
           visibleSteps.map((step) => {
             const stepKey = `${step.order}-${step.label}`;
@@ -840,18 +923,49 @@ export function AgentWakeTracePanel({
               step.kind === "policy_fired" &&
               Boolean(step.policySource || (step.reads && step.reads.length > 0) || typeof step.failedStep === "number");
             const isExpanded = Boolean(expandedSteps[stepKey]);
-            const cls =
-              step.outcome === "refused"
-                ? "is-refused"
-                : step.kind === "manual_action"
-                  ? "is-manual"
-                  : step.kind === "policy_fired"
-                    ? "is-policy"
-                    : "";
+            const isRefused = step.outcome === "refused";
+            const kindLabel =
+              step.kind === "manual_action"
+                ? "Manual"
+                : step.kind === "policy_fired"
+                  ? step.outcome === "applied"
+                    ? "Policy"
+                    : step.outcome
+                  : step.kind === "refusal" || step.kind === "reply_invalid"
+                    ? "Refused"
+                    : "Sleep";
+
+            let primaryMeta = "";
+            const techNotes: string[] = [];
+            if (step.kind === "policy_fired") {
+              const branchTxt = step.branch ? `Triggered ${step.branch} branch` : "Triggered policy";
+              let stepsTxt = "";
+              if (typeof step.stepsOk === "number" && typeof step.stepsTotal === "number") {
+                if (step.stepsTotal === 1) {
+                  stepsTxt = step.stepsOk === 1 ? "1 step" : "0 of 1 step";
+                } else if (step.stepsOk === step.stepsTotal) {
+                  stepsTxt = `${step.stepsTotal} steps`;
+                } else {
+                  stepsTxt = `${step.stepsOk} of ${step.stepsTotal} steps`;
+                }
+              }
+              primaryMeta = stepsTxt ? `${branchTxt} · ${stepsTxt}` : branchTxt;
+              if (typeof step.loopPasses === "number") techNotes.push(`${step.loopPasses} loops`);
+              if (typeof step.evalNodes === "number") techNotes.push(`${step.evalNodes} nodes`);
+              if (typeof step.allowanceLeft === "number") techNotes.push(`${step.allowanceLeft} slots`);
+            } else if (step.detail) {
+              primaryMeta = step.detail;
+            }
+            const techNoteText = techNotes.join(" · ");
+
             return (
-              <div key={stepKey} class={`wt-step ${cls} ${hasE10Peek ? "is-expandable" : ""}`}>
+              <div
+                key={stepKey}
+                role="listitem"
+                class={cn("wt-trace-row", isRefused && "is-refused", hasE10Peek && "is-expandable", isExpanded && "is-expanded")}
+              >
                 <div
-                  class="wt-step-top"
+                  class="wt-trace-head"
                   onClick={
                     hasE10Peek
                       ? () => setExpandedSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }))
@@ -859,6 +973,7 @@ export function AgentWakeTracePanel({
                   }
                   role={hasE10Peek ? "button" : undefined}
                   tabIndex={hasE10Peek ? 0 : undefined}
+                  aria-expanded={hasE10Peek ? isExpanded : undefined}
                   onKeyDown={
                     hasE10Peek
                       ? (e) => {
@@ -870,53 +985,48 @@ export function AgentWakeTracePanel({
                       : undefined
                   }
                 >
-                  <span class="wt-step-title">{step.label}</span>
-                  <span class="wt-step-top-right">
+                  <span class="wt-trace-title">{step.label}</span>
+                  <span class="wt-trace-right">
                     {hasE10Peek && (
-                      <span class="wt-e10-cue">{isExpanded ? "▾ E-10" : "▸ E-10"}</span>
+                      <span class="wt-e10-cue">{isExpanded ? "Hide E-10" : "E-10"}</span>
                     )}
-                    <span class="wt-step-badge">
-                      {step.kind === "manual_action"
-                        ? "manual"
-                        : step.kind === "policy_fired"
-                          ? step.outcome
-                          : step.kind === "refusal"
-                            ? "refused"
-                            : step.phase || "trace"}
-                    </span>
+                    <span class={cn("wt-kind-stamp", isRefused && "is-refused")}>{kindLabel}</span>
                   </span>
                 </div>
-                <div class="wt-step-meta">
-                  {step.branch && <span>branch: {step.branch}</span>}
-                  {typeof step.stepsOk === "number" && typeof step.stepsTotal === "number" && (
-                    <span>
-                      steps: {step.stepsOk}/{step.stepsTotal}
+
+                {(primaryMeta || techNoteText || typeof step.failedStep === "number") && (
+                  <div class="wt-trace-meta">
+                    <span class="wt-trace-meta-main">
+                      {typeof step.failedStep === "number" && (
+                        <span class="wt-failed-step-tag">Failed step #{step.failedStep}{primaryMeta ? " · " : ""}</span>
+                      )}
+                      {primaryMeta}
                     </span>
-                  )}
-                  {typeof step.failedStep === "number" && (
-                    <span class="wt-failed-step-tag">failed step #{step.failedStep}</span>
-                  )}
-                  {typeof step.loopPasses === "number" && <span>loops: {step.loopPasses}</span>}
-                  {typeof step.evalNodes === "number" && <span>nodes: {step.evalNodes}</span>}
-                  {typeof step.allowanceLeft === "number" && <span>slots left: {step.allowanceLeft}</span>}
-                  {step.detail && <span>{step.detail}</span>}
-                </div>
-                {step.reason && <div class="wt-step-reason">{step.reason}</div>}
+                    {techNoteText && (
+                      <span class="wt-trace-meta-tech wt-mono" title={techNoteText}>
+                        {techNoteText}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {step.reason && <div class="wt-trace-reason">{step.reason}</div>}
+
                 {hasE10Peek && isExpanded && (
                   <div class="wt-e10-drawer" data-testid="policy-e10-drawer">
                     {step.policySource?.importedFrom && (
-                      <div class={`wt-e10-import ${step.policySource.importBroken ? "is-broken" : ""}`}>
+                      <div class={cn("wt-e10-import", step.policySource.importBroken && "is-broken")}>
                         {step.policySource.importBroken
                           ? `Broken library import (${step.policySource.importedFrom}): ${step.policySource.importError ?? "mismatch"}`
-                          : `Imported library policy · ${step.policySource.importedFrom}`}
+                          : `Imported · ${step.policySource.importedFrom}`}
                       </div>
                     )}
                     {step.reads && step.reads.length > 0 && (
                       <div class="wt-e10-section">
-                        <span class="wt-e10-label">Signal Reads ({step.reads.length})</span>
+                        <span class="wt-field-label">Signal Reads ({step.reads.length})</span>
                         <div class="wt-e10-reads">
                           {step.reads.map((r) => (
-                            <span key={`${r.ref}-${r.valueText}`} class="wt-read-chip" title={r.ref}>
+                            <span key={`${r.ref}-${r.valueText}`} class="wt-read-stamp" title={r.ref}>
                               <strong>{r.name ?? r.ref}</strong> = {r.valueText}
                             </span>
                           ))}
@@ -926,24 +1036,25 @@ export function AgentWakeTracePanel({
                     {step.policySource && (
                       <>
                         <div class="wt-e10-section">
-                          <span class="wt-e10-label">
-                            When Trigger{typeof step.policySource.version === "number" ? ` (v${step.policySource.version})` : ""}
+                          <span class="wt-field-label">
+                            When{typeof step.policySource.version === "number" ? ` · v${step.policySource.version}` : ""}
                           </span>
-                          <code class="wt-e10-code">{step.policySource.triggerText}</code>
+                          <pre class="wt-code-block">{step.policySource.triggerText}</pre>
                         </div>
                         {step.policySource.branchSteps.length > 0 && (
                           <div class="wt-e10-section">
-                            <span class="wt-e10-label">
-                              {step.policySource.branchLabel.toUpperCase()} Branch ({step.policySource.branchSteps.length} steps)
+                            <span class="wt-field-label">
+                              {step.policySource.branchLabel.toUpperCase()} ({step.policySource.branchSteps.length}{" "}
+                              {step.policySource.branchSteps.length === 1 ? "step" : "steps"})
                             </span>
                             <ol class="wt-e10-steps">
                               {step.policySource.branchSteps.map((stText, idx) => {
                                 const isFailed = typeof step.failedStep === "number" && step.failedStep === idx;
                                 return (
-                                  <li key={idx} class={`wt-e10-step-line ${isFailed ? "is-failed-step" : ""}`}>
+                                  <li key={idx} class={cn("wt-e10-step-line", isFailed && "is-failed-step")}>
                                     <span class="wt-e10-step-idx">#{idx}</span>
-                                    <code class="wt-e10-step-body">{stText}</code>
-                                    {isFailed && <span class="wt-e10-step-fail">← failed</span>}
+                                    <pre class="wt-e10-step-body">{stText}</pre>
+                                    {isFailed && <span class="wt-e10-step-fail">failed</span>}
                                   </li>
                                 );
                               })}
@@ -961,39 +1072,32 @@ export function AgentWakeTracePanel({
       </div>
 
       {privateMode && isRealBase && (
-        <div class="wt-private-box">
+        <div class="wt-private-section">
           <button
             type="button"
-            class="wt-private-toggle"
+            class="ui-collapsible-trigger wt-private-toggle"
+            aria-expanded={privateOpen}
             onClick={() => setPrivateOpen((prev) => !prev)}
           >
             <span>Raw Prompt &amp; Reply (ERIDU_PRIVATE=1)</span>
-            <span>{privateOpen ? "▾ Hide" : "▸ Inspect"}</span>
+            <ChevronIcon open={privateOpen} />
           </button>
           {privateOpen && (
             <div class="wt-private-body">
               {privateLoading ? (
-                <div class="wt-empty">Reading private attempt…</div>
+                <div class="wt-private-note">Reading private attempt…</div>
               ) : privateNote ? (
-                <div class="wt-empty">{privateNote}</div>
+                <div class="wt-private-note">{privateNote}</div>
               ) : privateData ? (
                 <>
-                  <div class="wt-private-tabs">
-                    <button
-                      type="button"
-                      class={`wt-filter-btn ${privateTab === "reply" ? "is-active" : ""}`}
-                      onClick={() => setPrivateTab("reply")}
-                    >
+                  <ToggleGroup label="Private attempt view">
+                    <ToggleGroupItem pressed={privateTab === "reply"} onClick={() => setPrivateTab("reply")}>
                       Reply JSON
-                    </button>
-                    <button
-                      type="button"
-                      class={`wt-filter-btn ${privateTab === "prompt" ? "is-active" : ""}`}
-                      onClick={() => setPrivateTab("prompt")}
-                    >
+                    </ToggleGroupItem>
+                    <ToggleGroupItem pressed={privateTab === "prompt"} onClick={() => setPrivateTab("prompt")}>
                       Prompt
-                    </button>
-                  </div>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
                   <pre class="wt-pre">
                     {privateTab === "reply"
                       ? typeof privateData.reply === "string"

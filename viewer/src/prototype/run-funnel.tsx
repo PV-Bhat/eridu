@@ -24,9 +24,10 @@ import {
 } from "./types";
 import type { EnrichedRunOption, MachineDayDisplay } from "./index";
 import type { HubSection } from "./civilization-hub";
-import { buildAgentIdentityMap, type AgentColorIdentity } from "./avatar-mannequin";
+import type { AgentColorIdentity } from "./avatar-mannequin";
 import { isCorpusOnlyRun, resolvePublicUrl } from "./run-adapter";
 import { RIVAL_ALL_LABS_ID } from "./timeline-deck";
+import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import "./run-funnel.css";
 
 /* ───────────────────────────── Shared helpers ───────────────────────────── */
@@ -442,28 +443,67 @@ export interface TopNavigationBarProps {
   isLiveRun?: boolean;
   liveCommittedDays?: number;
   liveTargetDays?: number;
-  /** C5-EX-2 / C5-AP-5: Number of active live runs on disk (shows subtle pulsing indicator on Browse Runs). */
+  /** C5-EX-2 / C5-AP-5: Number of active live runs on disk (shows quiet static Live (N) trigger). */
   activeLiveCount?: number;
   /** Optional quick trigger to open New Run Studio (`C5-AP-5`). */
   onOpenNewRun?: () => void;
+  /** North Marginalia Tools menu callbacks (all optional for full backwards compatibility). */
+  onOpenCityCraft?: () => void;
+  cityCraftLevel?: number | null;
+  onOpenStudio?: () => void;
+  studioCount?: number;
+  onOpenShare?: () => void;
+  onEnterPhotoMode?: () => void;
+  onToggleSplitCompare?: () => void;
+  splitCompareActive?: boolean;
+  onTriggerSkyline?: () => void;
+  hasSkyscrapers?: boolean;
+  onToggleLiveDock?: () => void;
+  liveDockOpen?: boolean;
   class?: string;
 }
 
-const NAV_ZOOMS: readonly { id: ZoomTier; label: string; key: string; title: string }[] = [
-  { id: "street", label: "Street", key: "Z", title: "Street" },
-  { id: "district", label: "District", key: "X", title: "District" },
-  { id: "macro", label: "Region", key: "C", title: "Regional Map" },
-];
+/** Crisp 12px chevron for North Marginalia menus and collapsible bars. */
+function ChevronDownIcon({ open = false }: { open?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      width="12"
+      height="12"
+      aria-hidden="true"
+      class={`rf-ico rf-chevron${open ? " is-open" : ""}`}
+    >
+      <path d="M2.5 4.25L6 7.75L9.5 4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  );
+}
 
-const COLLAPSE_STORAGE_KEY = "eridu.topnav.collapsed";
-
-function readStoredCollapsed(fallback: boolean): boolean {
-  try {
-    const v = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
-    return v === "1" ? true : v === "0" ? false : fallback;
-  } catch {
-    return fallback;
+/** Monochrome 14px Sun / Moon line icon for Archival Parchment ↔ Nocturnal Folio switch. */
+function ThemeIcon({ isDark }: { isDark: boolean }) {
+  if (isDark) {
+    return (
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
+        <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4" />
+        <path
+          d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"
+          stroke="currentColor"
+          stroke-width="1.35"
+          stroke-linecap="round"
+        />
+      </svg>
+    );
   }
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
+      <path
+        d="M12.7 10.1A5.2 5.2 0 0 1 5.9 3.3a5.4 5.4 0 1 0 6.8 6.8Z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
 }
 
 /** Act II readout copy strictly derived from `machineDisplay` (status-honest; `—` on error / invalid / missing). */
@@ -516,15 +556,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     onOpenRunSelector,
     runSelectorOpen = false,
     runLoadError = null,
-    hubSection = null,
-    onOpenCitizens,
-    onOpenNetworks,
     onOpenRunSpec,
     runSpecOpen = false,
     onOpenEconomy,
     economyOpen = false,
-    zoom,
-    onZoom,
     theme,
     onToggleTheme,
     levelPreviewOverride = null,
@@ -533,29 +568,48 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     liveCommittedDays,
     liveTargetDays,
     activeLiveCount = 0,
+    onOpenNewRun,
+    onOpenCityCraft,
+    cityCraftLevel = null,
+    onOpenStudio,
+    studioCount = 0,
+    onOpenShare,
+    onEnterPhotoMode,
+    onToggleSplitCompare,
+    splitCompareActive = false,
+    onTriggerSkyline,
+    hasSkyscrapers = true,
+    onToggleLiveDock,
+    liveDockOpen = false,
   } = props;
 
-  const isControlled = typeof props.collapsed === "boolean";
-  const [innerCollapsed, setInnerCollapsed] = useState<boolean>(() => readStoredCollapsed(props.defaultCollapsed ?? false));
-  const collapsed = isControlled ? Boolean(props.collapsed) : innerCollapsed;
   const [toolsOpen, setToolsOpen] = useState<boolean>(props.defaultToolsOpen ?? false);
+  const toolsWrapRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (props.searchQuery && props.searchQuery.trim()) setToolsOpen(true);
   }, [props.searchQuery]);
-  const setCollapsed = useCallback(
-    (next: boolean) => {
-      if (!isControlled) {
-        setInnerCollapsed(next);
-        try {
-          window.localStorage.setItem(COLLAPSE_STORAGE_KEY, next ? "1" : "0");
-        } catch {
-          /* storage unavailable — keep in-memory state */
-        }
+
+  // Dismiss Tools popover on outside click or Escape key.
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const root = toolsWrapRef.current;
+      if (root && !root.contains(e.target as Node)) setToolsOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setToolsOpen(false);
       }
-      props.onCollapsedChange?.(next);
-    },
-    [isControlled, props.onCollapsedChange],
-  );
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toolsOpen]);
 
   const isAct2 = effectiveAfterlifeDay != null;
   const era = isAct2 ? "machine" : "swarm";
@@ -563,8 +617,6 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const telemetryOk = afterlifeTelemetryValid ?? machineDisplay?.status === "ok";
   const safeTotal = Math.max(1, totalDays || 100);
   const shownDay = isAct2 ? effectiveAfterlifeDay! : Math.min(Math.max(0, Math.round(day)), safeTotal);
-  const dayTarget = isAct2 ? protocolTargetDay : safeTotal;
-  const eraProgress = Math.max(0, Math.min(1, isAct2 ? (shownDay - safeTotal) / Math.max(1, protocolTargetDay - safeTotal) : shownDay / safeTotal));
 
   const liveMeta = getLiveRunMeta(activeRun);
   const sandboxId = resolveSandboxIdentity(activeRun);
@@ -575,538 +627,304 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const isClassicMaxShowcase = Boolean(
     activeRun && (activeRun.id === CLASSIC_MAXED_CITY_ID || activeRun.id.startsWith("synthetic:max-")),
   );
-  const showcaseEra = Math.min(10, 1 + Math.floor(((Math.max(1, shownDay) - 1) / 94) * 9));
-  const commAuthor = activeRun?.submissionAuthor?.trim() || "";
-  const title = isAct2 ? "Only Policies and Signals Remain" : "Agents Playing";
-  const eraRegimePill: { code: "0 LLM" | "BOT" | "SIM" | "LLM"; cls: string; title: string } = isAct2
-    ? { code: "0 LLM", cls: "is-zero-llm", title: "Autonomous Machine era — 0 LLM calls; only compiled policies & signals execute" }
+
+  const eraRegimeCode: "0 LLM" | "BOT" | "SIM" | "LLM" = isAct2
+    ? "0 LLM"
     : isBotSandbox
-      ? { code: "BOT", cls: "is-bot", title: "Deterministic 0-API-key local bot sandbox (no LLM calls)" }
+      ? "BOT"
       : isClassicMaxShowcase || isRefRun
-        ? { code: "SIM", cls: "is-bot", title: "Deterministic reference policy simulation (no LLM calls)" }
-        : { code: "LLM", cls: "is-llm", title: "LLM multi-agent swarm active" };
+        ? "SIM"
+        : "LLM";
+
   const liveCommittedShow = Math.max(1, Math.round(liveCommittedDays ?? liveMeta.committed));
   const liveTargetShow = Math.max(liveCommittedShow, Math.round(liveTargetDays ?? Math.max(safeTotal, liveMeta.target)));
-  const subtitle = isAct2
-    ? isBotSandbox
-      ? `Day ${shownDay} / ${protocolTargetDay} · Deterministic Bot Policy Engine · Autonomous Machine`
-      : isRefRun
-        ? `Day ${shownDay} / ${protocolTargetDay} · Reference Policy Engine · Autonomous Machine`
-        : `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls" : "LLM Calls —"} · Autonomous Machine`
-    : isLiveStreaming
-      ? isBotSandbox
-        ? `LIVE · Day ${shownDay} (${liveCommittedShow}/${liveTargetShow}) · Deterministic Bot Sandbox · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-        : `LIVE · Day ${shownDay} (committed ${liveCommittedShow}/${liveTargetShow}) · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-      : isBotSandbox
-        ? `Day ${shownDay} / ${safeTotal} · Deterministic Bot Sandbox · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-        : isClassicMaxShowcase
-          ? `Day ${shownDay} / ${safeTotal} · ${CLASSIC_MAXED_CITY_NAME} · ${agentCount} districts`
-          : isCommActive && commAuthor
-            ? `Day ${shownDay} / ${safeTotal} · ${commAuthor} · ${isRefRun ? "Reference" : "LLM"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-            : isRefRun
-              ? `Day ${shownDay} / ${safeTotal} · Reference Swarm · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
-              : `Day ${shownDay} / ${safeTotal} · LLM Swarm Active · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`;
 
-  const citizensActive = hubSection === "citizens" || hubSection === "board";
-  const networksActive = hubSection === "messages" || hubSection === "policies" || hubSection === "trade";
-  const seedKey = activeRun ? funnelSeedKey(activeRun) : null;
-  const runLabColor = isClassicMaxShowcase ? "#d9a24b" : (activeRun?.labColor ?? "#c85a32");
-  const panelId = "rf-topnav-panel";
-  const toolsId = "rf-topnav-tools";
+  const runDisplayName = runLoadError
+    ? runLoadError
+    : isClassicMaxShowcase
+      ? CLASSIC_MAXED_CITY_NAME
+      : sandboxId
+        ? sandboxId.modelName
+        : isCommActive
+          ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
+          : (activeRun?.modelName ?? "Choose a run");
 
-  const runPill = (compact: boolean) => (
-    <button
-      type="button"
-      class={`rf-run-pill${compact ? " is-compact" : ""}${runLoadError ? " has-error" : ""}`}
-      style={`--lab-color:${runLabColor}`}
-      onClick={onOpenRunSelector}
-      aria-haspopup="dialog"
-      aria-expanded={runSelectorOpen}
-      title="Browse simulation runs (R)"
-      data-active-run={activeRun?.name ?? undefined}
-    >
-      <span class="rf-run-stripe" aria-hidden="true" />
-      {isClassicMaxShowcase ? (
-        <span class={`rf-logo rf-logo-${compact ? "xs" : "sm"}`} style="--lab-color:#d9a24b;color:#d9a24b" aria-hidden="true">
-          <ClassicTempleIcon size={compact ? 13 : 17} />
-        </span>
-      ) : (
-        <LabLogo
-          src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
-          labId={activeRun?.labId}
-          labName={activeRun?.labName ?? "ERiDU"}
-          size={compact ? "xs" : "sm"}
-          decorative
-        />
-      )}
-      <span class="rf-run-text">
-        <b>
-          {runLoadError
-            ? runLoadError
-            : isClassicMaxShowcase
-              ? CLASSIC_MAXED_CITY_NAME
-              : sandboxId
-                ? sandboxId.modelName
-                : isCommActive
-                  ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
-                  : (activeRun?.modelName ?? "Choose a run")}
-        </b>
-        {!compact && (
-          <small>
-            {runLoadError
-              ? "Open the archive to choose a recorded run"
-              : levelPreviewOverride != null
-                ? `Previewing L${levelPreviewOverride} · Day ${shownDay} City`
-                : isClassicMaxShowcase
-                  ? (shownDay >= 96
-                      ? `Classic Eridu · L10 Max · ${activeRun?.agents ?? agentCount ?? 12} districts`
-                      : `Day ${shownDay} (L${showcaseEra}) · ${activeRun?.agents ?? agentCount ?? 12} districts`)
-                  : activeRun
-                    ? [
-                        sandboxId
-                          ? sandboxId.labShort
-                          : isCommActive
-                            ? `${activeRun.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
-                            : (activeRun.labShort || activeRun.labName),
-                        activeRun.agents != null ? `${activeRun.agents} ${activeRun.agents === 1 ? "agent" : "agents"}` : null,
-                        seedKey ? `Seed #${seedKey}` : activeRun.kind === "synthetic" ? "Scale Benchmark" : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "Simulation archive"}
-          </small>
-        )}
-      </span>
-      <span class="rf-run-cta">
-        <FunnelIcon />
-        {!compact && <span>Browse Runs</span>}
-        {activeLiveCount > 0 && (
-          <span class="rf-run-live-pill" title={`${activeLiveCount} live ${activeLiveCount === 1 ? "simulation" : "simulations"} streaming now`}>
-            <i class="rf-live-dot" aria-hidden="true" />
-            {activeLiveCount}
-          </span>
-        )}
-        <span class="rf-caret" aria-hidden="true">▾</span>
-      </span>
-    </button>
-  );
+  const runScaleTag = runLoadError
+    ? null
+    : levelPreviewOverride != null
+      ? `L${levelPreviewOverride} Preview`
+      : isClassicMaxShowcase
+        ? `N=${activeRun?.agents ?? agentCount ?? 12}`
+        : activeRun?.agents != null
+          ? `N=${activeRun.agents}`
+          : agentCount > 0
+            ? `N=${agentCount}`
+            : null;
+
+  const runLabColor = isClassicMaxShowcase ? "#846123" : (activeRun?.labColor ?? "#994226");
+
+  const scoreText = isAct2
+    ? readout.score
+    : act1Score != null && Number.isFinite(act1Score)
+      ? fmtStat(act1Score)
+      : "—";
+
+  const scoreMultText = isAct2 && readout.status === "ok" && readout.mult && readout.mult !== "—" ? readout.mult : null;
+
+  const scoreTooltip = isAct2
+    ? readout.status === "ok"
+      ? `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls · Autonomous Machine" : "Machine Continuation"} · Score ${readout.score} (${readout.mult} vs D${safeTotal}) · ${readout.gain}`
+      : `Day ${shownDay} / ${protocolTargetDay} · ${readout.note ?? "Continuation unavailable"}`
+    : `Day ${shownDay} / ${safeTotal} · ${
+        isBotSandbox
+          ? "Deterministic Bot Sandbox (0 LLM calls)"
+          : isRefRun
+            ? "Reference Policy Simulation"
+            : "LLM Swarm Active"
+      } · Score ${scoreText}`;
+
+  const runActionAndClose = (fn?: () => void) => {
+    setToolsOpen(false);
+    fn?.();
+  };
+
+  const isDarkTheme = theme === "dark";
+  const toolsMenuId = "rf-tools-popover";
+  const hasSecondaryActions = Boolean(onEnterPhotoMode || onOpenShare || onOpenRunSpec);
 
   return (
     <nav
-      class={`rf-topnav era-${era}${collapsed ? " is-collapsed" : ""}${hubOpen ? " is-hub" : ""}${props.class ? ` ${props.class}` : ""}`}
+      class={`rf-topnav ui-atlas-surface era-${era}${hubOpen ? " is-hub" : ""}${props.class ? ` ${props.class}` : ""}`}
       aria-label="Observatory navigation"
       data-era={era}
       data-theme={theme}
     >
-      {collapsed ? (
-        <div class="rf-topnav-pill">
-          <span class="rf-era-dot" aria-hidden="true" />
-          <span class="rf-pill-title" role="status" aria-live="polite">
-            <b>{isAct2 ? "Policies & Signals" : "Agents Playing"}</b>
-            <small>
-              Day {shownDay}/{dayTarget}
-              {isAct2 && readout.status === "ok" ? ` · ${readout.score}` : ""}
-            </small>
-          </span>
-          {runPill(true)}
-          <button
-            type="button"
-            class="rf-collapse-btn"
-            aria-expanded="false"
-            aria-controls={panelId}
-            aria-label="Expand navigation bar"
-            title="Expand navigation"
-            onClick={() => setCollapsed(false)}
-          >
-            ▾
-          </button>
+      {/* ── LEFT GROUP: Active Run Identity & Single Canonical Score ── */}
+      <div class="rf-nm-left">
+        <button
+          type="button"
+          class={`rf-nm-run${runLoadError ? " has-error" : ""}`}
+          style={`--lab-color:${runLabColor}`}
+          onClick={onOpenRunSelector}
+          aria-haspopup="dialog"
+          aria-expanded={runSelectorOpen}
+          title="Browse simulation runs (R)"
+          data-active-run={activeRun?.name ?? undefined}
+        >
+          {isClassicMaxShowcase ? (
+            <span class="rf-logo rf-logo-xs" style="--lab-color:#846123;color:var(--accent-brass)" aria-hidden="true">
+              <ClassicTempleIcon size={13} />
+            </span>
+          ) : (
+            <LabLogo
+              src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
+              labId={activeRun?.labId}
+              labName={activeRun?.labName ?? "ERiDU"}
+              size="xs"
+              decorative
+            />
+          )}
+          <span class="rf-nm-run-name">{runDisplayName}</span>
+          {runScaleTag && <span class="rf-nm-run-scale">{runScaleTag}</span>}
+          <ChevronDownIcon open={runSelectorOpen} />
+        </button>
+
+        <Separator orientation="vertical" className="rf-nm-sep" />
+
+        <div
+          class={`rf-nm-score${levelPreviewOverride != null ? " is-preview-dim" : ""}`}
+          role="status"
+          aria-live="polite"
+          title={scoreTooltip}
+          data-regime-pill={eraRegimeCode}
+          data-machine-status={isAct2 ? readout.status : undefined}
+        >
+          <span class="rf-nm-score-lbl">Score</span>
+          <span class="rf-nm-score-val">{scoreText}</span>
+          {scoreMultText && <span class="rf-nm-score-mult">{scoreMultText}</span>}
+          {isAct2 && readout.note && readout.status !== "ok" && (
+            <span class={`rf-nm-score-note st-${readout.status}`}>
+              {readout.note}
+              {readout.status === "error" && onRetryAfterlife && (
+                <button type="button" class="rf-retry-btn" onClick={onRetryAfterlife}>
+                  Retry
+                </button>
+              )}
+            </span>
+          )}
+          {isLiveStreaming && (
+            <span class="rf-nm-live-tag" data-live-indicator="topnav">
+              <i class="rf-live-mark" aria-hidden="true" />
+              Live D{liveCommittedShow}/{liveTargetShow}
+            </span>
+          )}
         </div>
-      ) : (
-        <div class={`rf-topnav-panel${toolsOpen ? " is-tools-open" : ""}`} id={panelId}>
-          <div class="rf-topnav-row is-main">
-            <div class={`rf-era-badge${isLiveStreaming ? " is-live" : ""}`} data-era={era}>
-              <span class="rf-era-dot" aria-hidden="true" />
-              <div class="rf-era-text" role="status" aria-live="polite">
-                <div class="rf-era-title-row">
-                  <b class="rf-era-title">{title}</b>
-                  <span
-                    class={`rf-regime-chip ${eraRegimePill.cls}`}
-                    data-regime-pill={eraRegimePill.code}
-                    title={eraRegimePill.title}
-                  >
-                    {eraRegimePill.code}
-                  </span>
-                  {isLiveStreaming && (
-                    <span class="rf-topnav-live-badge" data-live-indicator="topnav">
-                      <i class="rf-live-dot" aria-hidden="true" />
-                      LIVE
-                    </span>
-                  )}
-                </div>
-                <small class="rf-era-sub">{subtitle}</small>
-              </div>
-              <div class={`rf-era-readout${levelPreviewOverride != null ? " is-preview-dim" : ""}`} data-machine-status={isAct2 ? readout.status : undefined}>
-                {isAct2 ? (
-                  <>
-                    <div class="rf-readout-cell">
-                      <small>Score</small>
-                      <b>{readout.score}</b>
-                    </div>
-                    <div class="rf-readout-cell">
-                      <small>vs D{safeTotal}</small>
-                      <b>{readout.mult}</b>
-                    </div>
-                    {readout.note ? (
-                      <span class={`rf-readout-note st-${readout.status}`}>
-                        {readout.note}
-                        {readout.status === "error" && onRetryAfterlife && (
-                          <button type="button" class="rf-retry-btn" onClick={onRetryAfterlife}>
-                            Retry
-                          </button>
-                        )}
-                      </span>
-                    ) : (
-                      <span class="rf-readout-note st-ok">{readout.gain}</span>
-                    )}
-                  </>
-                ) : (
-                  <div class="rf-readout-cell">
-                    <small>Score</small>
-                    <b>{act1Score != null && Number.isFinite(act1Score) ? fmtStat(act1Score) : "—"}</b>
-                  </div>
-                )}
-              </div>
-              <span class="rf-era-progress" aria-hidden="true">
-                <i style={`width:${(eraProgress * 100).toFixed(1)}%`} />
-              </span>
-            </div>
 
-            <div class="rf-topnav-spacer" />
-
-            <div class="rf-quick-icons" role="group" aria-label="Quick hub views">
-              <button
-                type="button"
-                class={`rf-icon-btn${citizensActive ? " is-on" : ""}`}
-                aria-pressed={citizensActive}
-                aria-label="Citizens"
-                title="Citizens (G)"
-                onClick={onOpenCitizens}
-              >
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-                  <circle cx="5.4" cy="5.2" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                  <circle cx="11" cy="5.8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-                  <path d="M1.6 13.2c.4-2.4 2-3.7 3.8-3.7s3.4 1.3 3.8 3.7M9.6 9.9c.5-.3 1-.4 1.6-.4 1.5 0 2.7 1.1 3 3.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class={`rf-icon-btn${networksActive ? " is-on" : ""}`}
-                aria-pressed={networksActive}
-                aria-label="Networks"
-                title="Networks — Connections, Policy Web & Trade Flows"
-                onClick={onOpenNetworks}
-              >
-                <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" class="rf-ico">
-                  <circle cx="10" cy="4.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                  <circle cx="4.6" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                  <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                  <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                </svg>
-              </button>
-            </div>
-
-            {runPill(false)}
-
-            <button
-              type="button"
-              class={`rf-tools-toggle${toolsOpen ? " is-on" : ""}`}
-              aria-expanded={toolsOpen}
-              aria-controls={toolsId}
-              title={toolsOpen ? "Hide quick actions & agent search" : "Show Run Spec, Economy, Zoom & Find Agent"}
-              onClick={() => setToolsOpen((v) => !v)}
+        {activeLiveCount > 0 && (
+          <>
+            <Separator orientation="vertical" className="rf-nm-sep" />
+            <Button
+              variant="ghost"
+              size="sm"
+              class={`rf-nm-live-btn${liveDockOpen ? " is-active" : ""}`}
+              aria-pressed={onToggleLiveDock ? liveDockOpen : undefined}
+              title={`${activeLiveCount} live ${activeLiveCount === 1 ? "simulation" : "simulations"} running`}
+              onClick={() => {
+                if (onToggleLiveDock) onToggleLiveDock();
+                else if (onOpenNewRun) onOpenNewRun();
+                else onOpenRunSelector();
+              }}
             >
-              <span class="rf-caret" aria-hidden="true">{toolsOpen ? "▴" : "▾"}</span>
-              <span>Tools</span>
-            </button>
+              <i class="rf-live-mark" aria-hidden="true" />
+              <span>Live ({activeLiveCount})</span>
+            </Button>
+          </>
+        )}
+      </div>
 
-            {onToggleTheme && (
-              <button
-                type="button"
-                class="rf-theme-btn"
-                onClick={onToggleTheme}
-                aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-                title={theme === "light" ? "Dark mode" : "Light mode"}
-              >
-                <span aria-hidden="true">{theme === "light" ? "☾" : "☀"}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              class="rf-collapse-btn"
-              aria-expanded="true"
-              aria-controls={panelId}
-              aria-label="Collapse navigation bar"
-              title="Collapse to pill"
-              onClick={() => setCollapsed(true)}
-            >
-              ▴
-            </button>
-          </div>
+      {/* ── RIGHT GROUP: Max 3 crisp 28px controls (Tools ▾ · + Run · Theme) ── */}
+      <div class="rf-nm-right">
+        <div class="rf-tools-wrap" ref={toolsWrapRef}>
+          <Button
+            variant="outline"
+            size="sm"
+            class={`rf-nm-tools-btn${toolsOpen ? " is-open" : ""}`}
+            aria-expanded={toolsOpen}
+            aria-haspopup="menu"
+            aria-controls={toolsMenuId}
+            onClick={() => setToolsOpen((v) => !v)}
+          >
+            <span>Tools</span>
+            <ChevronDownIcon open={toolsOpen} />
+          </Button>
 
           {toolsOpen && (
-            <div class="rf-topnav-row is-tools" id={toolsId} role="toolbar" aria-label="Agent navigation and view controls">
-              <div class="rf-tool-group" role="group" aria-label="Civilization Hub">
-                <button type="button" class={`rf-tool-btn${citizensActive ? " is-on" : ""}`} aria-pressed={citizensActive} onClick={onOpenCitizens} title="Citizens (G)">
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-                    <circle cx="5.4" cy="5.2" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                    <circle cx="11" cy="5.8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-                    <path d="M1.6 13.2c.4-2.4 2-3.7 3.8-3.7s3.4 1.3 3.8 3.7M9.6 9.9c.5-.3 1-.4 1.6-.4 1.5 0 2.7 1.1 3 3.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                  </svg>
-                  <span>Citizens</span>
-                </button>
-                <button type="button" class={`rf-tool-btn${networksActive ? " is-on" : ""}`} aria-pressed={networksActive} onClick={onOpenNetworks} title="Networks — Connections, Policy Web & Trade Flows">
-                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" class="rf-ico">
-                    <circle cx="10" cy="4.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                    <circle cx="4.6" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                    <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                    <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                  </svg>
-                  <span>Networks</span>
-                </button>
-              </div>
-
-              <span class="rf-tool-sep" aria-hidden="true" />
-
-              <div class="rf-tool-group" role="group" aria-label="Run details">
-                <button type="button" class={`rf-tool-btn${runSpecOpen ? " is-on" : ""}`} aria-expanded={runSpecOpen} onClick={onOpenRunSpec} title="Run Specification & Provenance (I)">
-                  <span class="rf-key-glyph" aria-hidden="true">i</span>
-                  <span>Run Spec</span>
-                  <kbd>I</kbd>
-                </button>
-                <button type="button" class={`rf-tool-btn${economyOpen ? " is-on" : ""}`} aria-pressed={economyOpen} onClick={onOpenEconomy} title="Economy & Statistics (E)">
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-                    <path d="M2 13.5h12M3.5 11V8M7 11V5M10.5 11V7M14 11V3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-                  </svg>
-                  <span>Economy</span>
-                  <kbd>E</kbd>
-                </button>
-              </div>
-
-              <span class="rf-tool-sep" aria-hidden="true" />
-
-              <div class="rf-zoom-seg" role="group" aria-label="Camera Zoom">
-                {NAV_ZOOMS.map((z) => (
-                  <button type="button" key={z.id} aria-pressed={zoom === z.id} onClick={() => onZoom(z.id)} title={`${z.title} (${z.key})`}>
-                    {z.label}
+            <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
+              <div class="rf-tools-section">
+                <div class="rf-tools-heading">Observatory Tools</div>
+                {onOpenCityCraft && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class={`rf-tools-item${cityCraftLevel != null ? " is-on" : ""}`}
+                    onClick={() => runActionAndClose(onOpenCityCraft)}
+                  >
+                    <span>
+                      City Craft
+                      {cityCraftLevel != null && <span class="rf-tools-inline-meta"> · L{cityCraftLevel}</span>}
+                    </span>
                   </button>
-                ))}
+                )}
+                {onOpenStudio && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="rf-tools-item"
+                    onClick={() => runActionAndClose(onOpenStudio)}
+                  >
+                    <span>3D Blueprint Studio</span>
+                    {studioCount > 0 && <span class="rf-tools-meta">{studioCount}</span>}
+                  </button>
+                )}
+                {onTriggerSkyline && hasSkyscrapers && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="rf-tools-item"
+                    onClick={() => runActionAndClose(onTriggerSkyline)}
+                  >
+                    <span>Skyline Camera</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={`rf-tools-item${economyOpen ? " is-on" : ""}`}
+                  onClick={() => runActionAndClose(onOpenEconomy)}
+                >
+                  <span>Economy Ledger</span>
+                  <kbd class="ui-kbd">E</kbd>
+                </button>
+                {onToggleSplitCompare && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class={`rf-tools-item${splitCompareActive ? " is-on" : ""}`}
+                    onClick={() => runActionAndClose(onToggleSplitCompare)}
+                  >
+                    <span>Split Compare</span>
+                    {splitCompareActive && <span class="rf-tools-meta">On</span>}
+                  </button>
+                )}
               </div>
 
-              <div class="rf-topnav-spacer" />
-
-              <AgentFinder
-                agents={props.agents}
-                identityMap={props.identityMap}
-                onFocusAgent={props.onFocusAgent}
-                selectedSeat={props.selectedSeat ?? null}
-                query={props.searchQuery}
-                onQueryChange={props.onSearchQueryChange}
-                inputRef={props.searchInputRef}
-              />
+              {hasSecondaryActions && (
+                <>
+                  <Separator />
+                  <div class="rf-tools-section">
+                    {onEnterPhotoMode && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="rf-tools-item"
+                        onClick={() => runActionAndClose(onEnterPhotoMode)}
+                      >
+                        <span>Photo Mode</span>
+                        <kbd class="ui-kbd">H</kbd>
+                      </button>
+                    )}
+                    {onOpenShare && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="rf-tools-item"
+                        onClick={() => runActionAndClose(onOpenShare)}
+                      >
+                        <span>Share &amp; Cite</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class={`rf-tools-item${runSpecOpen ? " is-on" : ""}`}
+                      onClick={() => runActionAndClose(onOpenRunSpec)}
+                    >
+                      <span>Run Spec &amp; Provenance</span>
+                      <kbd class="ui-kbd">I</kbd>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
-      )}
+
+        {onOpenNewRun && (
+          <Button
+            variant="secondary"
+            size="sm"
+            class="rf-nm-new-btn"
+            onClick={onOpenNewRun}
+            title="Open New Run Studio (Shift+N)"
+          >
+            + Run
+          </Button>
+        )}
+
+        {onToggleTheme && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="rf-nm-theme-btn"
+            onClick={onToggleTheme}
+            aria-label={isDarkTheme ? "Switch to Archival Parchment light mode" : "Switch to Nocturnal Folio dark mode"}
+            title={isDarkTheme ? "Archival Parchment (Light)" : "Nocturnal Folio (Dark)"}
+          >
+            <ThemeIcon isDark={isDarkTheme} />
+          </Button>
+        )}
+      </div>
     </nav>
-  );
-}
-
-/** ARIA 1.2 combobox role on the input (preact's strict input typings only allow it alongside `list`, so spread it). */
-const COMBOBOX_ROLE = { role: "combobox" } as Record<string, string>;
-
-/** Find Agent combobox with Color-Nickname autocomplete (`Cobalt`, `Amber`, `Sage`, …). */
-function AgentFinder({
-  agents,
-  identityMap,
-  onFocusAgent,
-  selectedSeat,
-  query,
-  onQueryChange,
-  inputRef,
-}: {
-  agents: readonly AgentDistrictData[];
-  identityMap?: ReadonlyMap<string, AgentColorIdentity>;
-  onFocusAgent: (seat: string) => void;
-  selectedSeat: string | null;
-  query?: string;
-  onQueryChange?: (q: string) => void;
-  inputRef?: RefBox<HTMLInputElement>;
-}) {
-  const [innerQuery, setInnerQuery] = useState("");
-  const q = query ?? innerQuery;
-  const setQ = (v: string) => {
-    if (query === undefined) setInnerQuery(v);
-    onQueryChange?.(v);
-  };
-  const [open, setOpen] = useState(false);
-  const [hi, setHi] = useState(0);
-  const localRef = useRef<HTMLInputElement>(null);
-  const setRefs = useCallback(
-    (el: HTMLInputElement | null) => {
-      (localRef as RefBox<HTMLInputElement>).current = el;
-      if (inputRef) inputRef.current = el;
-    },
-    [inputRef],
-  );
-  const ownIdentity = useMemo(
-    () => (identityMap ? null : buildAgentIdentityMap(agents)),
-    [identityMap, agents],
-  );
-  const idMap: ReadonlyMap<string, AgentColorIdentity> = identityMap ?? ownIdentity ?? new Map();
-
-  const matches = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const compactNeedle = needle.replace(/[\s_-]+/g, "");
-    const scored: Array<{ a: AgentDistrictData; rank: number }> = [];
-    for (const a of agents) {
-      const nick = idMap.get(a.seat)?.nickname.toLowerCase() ?? "";
-      const name = a.displayName.toLowerCase();
-      const seat = a.seat.toLowerCase();
-      const seatNum = /\d+/.exec(a.seat)?.[0] ?? /\d+/.exec(a.displayName)?.[0] ?? String((a.index ?? 0) + 1);
-      const shortAlias = `a${seatNum}`;
-      const agentAlias = `agent-${seatNum}`;
-      const compactName = name.replace(/[\s_-]+/g, "");
-      const spec = (a.specialization ?? "").toLowerCase();
-      if (!needle) {
-        scored.push({ a, rank: 3 });
-        continue;
-      }
-      let rank = -1;
-      if (
-        nick.startsWith(needle) ||
-        name.startsWith(needle) ||
-        seat === needle ||
-        shortAlias === compactNeedle ||
-        seatNum === compactNeedle ||
-        agentAlias.startsWith(needle)
-      ) {
-        rank = 0;
-      } else if (
-        nick.includes(needle) ||
-        name.includes(needle) ||
-        compactName.includes(compactNeedle) ||
-        agentAlias.includes(needle) ||
-        shortAlias.includes(compactNeedle)
-      ) {
-        rank = 1;
-      } else if (seat.includes(needle) || spec.includes(needle)) {
-        rank = 2;
-      }
-      if (rank >= 0) scored.push({ a, rank });
-    }
-    scored.sort((x, y) => x.rank - y.rank || y.a.wealth - x.a.wealth);
-    return scored.slice(0, 8).map((s) => s.a);
-  }, [agents, idMap, q]);
-
-  useEffect(() => setHi(0), [q]);
-
-  const pick = (seat: string) => {
-    onFocusAgent(seat);
-    setOpen(false);
-    localRef.current?.blur();
-  };
-
-  const listId = "rf-agent-finder-list";
-  const showMenu = open && matches.length > 0;
-  const activeOpt = showMenu ? matches[Math.min(hi, matches.length - 1)] : undefined;
-
-  return (
-    <div class={`rf-finder${showMenu ? " is-open" : ""}`}>
-      <SearchIcon />
-      <input
-        ref={setRefs}
-        type="search"
-        class="rf-finder-input"
-        placeholder={`Find agent (${agents.length}) — name or Agent-N…`}
-        aria-label="Find agent"
-        {...COMBOBOX_ROLE}
-        aria-autocomplete="list"
-        aria-expanded={showMenu}
-        aria-controls={listId}
-        aria-activedescendant={activeOpt ? `rf-agent-opt-${activeOpt.seat}` : undefined}
-        value={q}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 140)}
-        onInput={(e) => {
-          setQ((e.currentTarget as HTMLInputElement).value);
-          setOpen(true);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setOpen(true);
-            setHi((h) => Math.min(matches.length - 1, h + 1));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setHi((h) => Math.max(0, h - 1));
-          } else if (e.key === "Enter") {
-            const target = matches[Math.min(hi, matches.length - 1)];
-            if (target) {
-              e.preventDefault();
-              pick(target.seat);
-            }
-          } else if (e.key === "Escape" && open) {
-            e.stopPropagation();
-            setOpen(false);
-          }
-        }}
-      />
-      {showMenu && (
-        <div class="rf-finder-menu" role="listbox" id={listId} aria-label="Matching agents">
-          {matches.map((a, i) => {
-            const ident = idMap.get(a.seat);
-            const canonicalId = a.displayName || a.seat;
-            const swatch = ident?.baseHex ?? `#${a.colorHex.toString(16).padStart(6, "0")}`;
-            return (
-              <button
-                type="button"
-                key={a.seat}
-                id={`rf-agent-opt-${a.seat}`}
-                role="option"
-                aria-selected={i === hi}
-                tabIndex={-1}
-                title={ident ? `${canonicalId} (${ident.nickname}) · canonical log ID` : `${canonicalId} · canonical log ID`}
-                class={`rf-finder-item${i === hi ? " is-hi" : ""}${selectedSeat === a.seat ? " is-selected" : ""}`}
-                onMouseEnter={() => setHi(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(a.seat);
-                }}
-              >
-                <i class="rf-swatch" style={`background:${swatch};--ring:${ident?.ringHex ?? swatch}`} />
-                <span class="rf-finder-names">
-                  <span class="rf-finder-title">
-                    <b>{ident ? ident.nickname : canonicalId}</b>
-                    {ident && (
-                      <>
-                        <span class="rf-finder-sep" aria-hidden="true">·</span>
-                        <code class="rf-finder-id">{canonicalId}</code>
-                      </>
-                    )}
-                  </span>
-                  <small>{a.specialization}</small>
-                </span>
-                <span class="rf-finder-meta" title={`${a.policyCount} active policies · wealth ${fmtStat(a.wealth)}`}>
-                  <em>{fmtStat(a.wealth)}</em>
-                  <small>{a.policyCount} pol</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -1493,10 +1311,11 @@ export function RunSelectorFunnel({
   onOpenFindings,
   onClose,
   initialQuery,
-  initialView = "cards",
+  initialView = "list",
   theme,
 }: RunSelectorFunnelProps) {
   const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
+  const [activeTab, setActiveTab] = useState<"all" | "featured" | "live">(() => (initialQuery?.liveOnly ? "live" : "all"));
   const [view, setView] = useState<FunnelView>(initialView);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -1504,6 +1323,7 @@ export function RunSelectorFunnel({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [refineOpen, setRefineOpen] = useState(false);
   const patch = useCallback((p: Partial<RunFunnelQuery>) => setQuery((cur) => ({ ...cur, ...p })), []);
 
   useFunnelFocusTrap(dialogRef, true, onClose);
@@ -1827,21 +1647,26 @@ export function RunSelectorFunnel({
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
       >
-        {/* ── Header: emblem · title · counts · search · findings · close ── */}
+        {/* ── Header: emblem · title · consistent count · search · actions · close ── */}
         <header class="rf-head">
           <div class="rf-head-brand">
             <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="rf-emblem" />
             <div class="rf-head-titles">
-              <div class="rf-head-title-row">
-                <h2>SIMULATION RUNS</h2>
-                <span class="rf-ver">ERiDU v11</span>
-              </div>
+              <h2>Simulation Runs</h2>
               <small aria-live="polite">
-                <b>{counts.aiLabRuns}</b> AI-lab runs · <b>{counts.labCount}</b> Labs
-                {counts.communityCities > 0 ? ` · ${counts.communityCities} OpenEridu ${counts.communityCities === 1 ? "city" : "cities"}` : ""}
-                {counts.benchmarks > 0 ? ` · ${counts.benchmarks} benchmarks` : ""}
-                {counts.smoke > 0 ? ` · ${counts.smoke} smoke (${query.hideSmoke ? "hidden" : "shown"})` : ""}
-                {" · "}Showing <b>{visible.length}</b> of {counts.total}
+                {(() => {
+                  const poolTotal = query.hideSmoke ? Math.max(0, counts.total - counts.smoke) : counts.total;
+                  const narrowed = visible.length !== poolTotal || activeChips.length > 0;
+                  return narrowed ? (
+                    <>
+                      Showing <b>{visible.length}</b> of {poolTotal} runs · <b>{counts.labCount}</b> labs
+                    </>
+                  ) : (
+                    <>
+                      <b>{visible.length}</b> runs · <b>{counts.labCount}</b> labs
+                    </>
+                  );
+                })()}
               </small>
             </div>
           </div>
@@ -1850,7 +1675,7 @@ export function RunSelectorFunnel({
             <input
               ref={searchRef}
               type="search"
-              placeholder="Search model, lab, seed, run ID, prompt…"
+              placeholder="Search runs, models, labs, seeds…"
               aria-label="Search simulation archive"
               value={query.search}
               onInput={(e) => patch({ search: (e.currentTarget as HTMLInputElement).value })}
@@ -1888,347 +1713,244 @@ export function RunSelectorFunnel({
           </div>
         </header>
 
-        {/* ── C5-EX-2 / C6-EX-2: Single-Row Live Simulations Running Now Strip ── */}
-        {liveRows.length > 0 && (!needle || liveRows.some((r) => r.hay.includes(needle))) && (
-          <section class="rf-live-strip" aria-label="Live simulations running now">
-            <span class="rf-live-strip-eyebrow">
-              <i class="rf-live-dot" aria-hidden="true" />
-              Live Now ({liveTotalCount})
-            </span>
-            <div class="rf-live-strip-items">
-              {liveRows
-                .filter((row) => !needle || row.hay.includes(needle))
-                .slice(0, 3)
-                .map((row) => {
-                  const sb = resolveSandboxIdentity(row.run);
-                  const shortTitle = sb ? sb.modelShort : row.run.modelShort;
-                  return (
-                    <button
-                      key={row.run.id}
-                      type="button"
-                      class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
-                      style={`--lab-color:${row.run.labColor}`}
-                      onClick={() => select(row.run)}
-                      data-watch-live={row.run.name}
-                      title={`Watch ${sb ? sb.modelName : row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
-                    >
-                      <span class="rf-live-item-main">
-                        <i class="rf-lab-dot" aria-hidden="true" />
-                        <b>{shortTitle}</b>
-                        <small>
-                          {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
-                        </small>
-                      </span>
-                      <span class="rf-live-item-cta">
-                        {row.run.id === activeSourceId ? "Live ✓" : "Watch →"}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
-            {liveRows.length > 3 && (
-              <button
-                type="button"
-                class="rf-live-all-link"
-                onClick={() => patch({ liveOnly: true, lab: "all", tag: "all" })}
-              >
-                All live →
-              </button>
-            )}
-          </section>
-        )}
-
-        {/* ── Above-the-Fold Classic ERiDU Handcrafted L1–L10 Showcase Banner ── */}
-        {(!needle ||
-          `${CLASSIC_MAXED_CITY_NAME} classic eridu l1 l10 handcrafted metropolis citadel roads carts trams showcase`
-            .toLowerCase()
-            .includes(needle)) && (
-          <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1–L10 Showcase">
-            <div class={`rf-classic-banner${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}>
-              <span class="rf-classic-ribbon" aria-hidden="true" />
-              <span class="rf-classic-ico" aria-hidden="true">
-                <ClassicTempleIcon size={20} />
-              </span>
-              <div class="rf-classic-copy">
-                <div class="rf-classic-top-row">
-                  <span class="rf-maxed-eyebrow">Classic ERiDU Showcase</span>
-                  <span class="rf-classic-pill">Handcrafted L1–L10</span>
-                </div>
-                <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1–L10 Evolution</h3>
-                <p>
-                  All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1–L10 · 4 Road Levels · L1–L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
-                </p>
-              </div>
-              <div class="rf-classic-actions">
-                <span class="rf-maxed-kbd">Alt+1</span>
-                <button
-                  type="button"
-                  class={`rf-classic-cta${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}
-                  onClick={launchClassicMetropolis}
-                  data-maxed-city={CLASSIC_MAXED_CITY_ID}
-                  aria-current={activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? "true" : undefined}
-                >
-                  {activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-")
-                    ? "Active ✓"
-                    : "Open L10 Metropolis →"}
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ── C3-EX-3: Curated Strategic Gap Stories Quick-Launch Strip ── */}
-        {gapStories.length > 0 && (
-          <section class="rf-stories-strip" aria-label="Curated Strategic Gap Stories">
-            <div class="rf-stories-head">
-              <span class="rf-stories-eyebrow">Strategic Gap Stories</span>
-              <small>1-click empirical jump · live recorded runs</small>
-            </div>
-            <div class="rf-stories-grid">
-              {gapStories.map((story) => (
-                <button
-                  key={story.id}
-                  type="button"
-                  class={`rf-story-card accent-${story.accent}${activeSourceId === story.run.id ? " is-active" : ""}`}
-                  style={`--lab-color:${story.run.labColor}`}
-                  onClick={() => launchStory(story)}
-                  data-gap-story={story.id}
-                  title={`${story.title} — ${story.caption}`}
-                >
-                  <div class="rf-story-top">
-                    <span class="rf-story-eyebrow">{story.eyebrow}</span>
-                    <span class="rf-story-metric">{story.metric}</span>
-                  </div>
-                  <strong class="rf-story-title">{story.title}</strong>
-                  <span class="rf-story-foot">
-                    <small>{story.caption}</small>
-                    <em aria-hidden="true">→</em>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ── Step 1: Provider / Lab ── */}
-        <section class="rf-step" aria-label="Step 1: Model provider">
-          <span class="rf-step-label">
-            <i>1</i>Provider
-          </span>
-          <div class="rf-chip-row rf-lab-row" role="group" aria-label="Filter by AI Lab">
-            <button
-              type="button"
-              class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" && !query.liveOnly ? " is-on" : ""}`}
-              aria-pressed={query.lab === "all" && query.tag !== "community" && !query.liveOnly}
-              onClick={() => patch({ lab: "all", liveOnly: false, tag: query.tag === "community" ? "all" : query.tag })}
+        {/* ── Top-Level shadcn Underline Tabs: All Runs | Featured & Showcase | Live Now ── */}
+        <div class="rf-tabs-bar">
+          <TabsList label="Simulation archive views" className="rf-tabs-list">
+            <TabsTrigger
+              active={activeTab === "all"}
+              count={visible.length}
+              onClick={() => {
+                setActiveTab("all");
+                if (query.liveOnly) patch({ liveOnly: false });
+              }}
             >
-              <span class="rf-lab-all-ico" aria-hidden="true">
-                <img src={resolvePublicUrl("/brand/eridu-sunburst-64.png")} alt="" />
-              </span>
-              <span>All Labs</span>
-              <em>{facets.labAll}</em>
-            </button>
-            {liveRows.length > 0 && (
-              <button
-                type="button"
-                class={`rf-lab-pill is-live-pill${query.liveOnly ? " is-on" : ""}`}
-                style="--lab-color:#e87a4f"
-                aria-pressed={Boolean(query.liveOnly)}
-                onClick={() => patch({ liveOnly: !query.liveOnly, lab: "all", tag: "all" })}
-                title="Show only live in-progress simulations streaming on disk"
-              >
-                <i class="rf-live-dot" aria-hidden="true" />
-                <span>Live Now</span>
-                <em>{liveRows.length}</em>
-              </button>
-            )}
-            <button
-              type="button"
-              class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
-              style="--lab-color:#e2b466"
-              aria-pressed={query.tag === "community"}
-              onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
-              title="Filter verified OpenEridu community skyscraper cities"
+              All Runs
+            </TabsTrigger>
+            <TabsTrigger
+              active={activeTab === "featured"}
+              count={1 + gapStories.length}
+              onClick={() => setActiveTab("featured")}
             >
-              <span class="rf-lab-all-ico" aria-hidden="true">
-                <img src={resolvePublicUrl("/brand/eridu-sunburst-64.png")} alt="" />
-              </span>
-              <span>OpenEridu Cities</span>
-              <em>{facets.tag.get("community") ?? counts.communityCities}</em>
-            </button>
-            {universe.labs.map((lab) => {
-              const cnt = facets.lab.get(lab.id) ?? 0;
-              const on = query.lab === lab.id;
-              return (
-                <button
-                  type="button"
-                  key={lab.id}
-                  class={`rf-lab-pill${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                  style={`--lab-color:${lab.color}`}
-                  aria-pressed={on}
-                  onClick={() => patch({ lab: on ? "all" : lab.id })}
-                >
-                  <LabLogo src={lab.logo} labId={lab.id} labName={lab.label} size="xs" decorative />
-                  <i class="rf-lab-dot" aria-hidden="true" />
-                  <span>{lab.label}</span>
-                  <em>{cnt}</em>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+              Featured &amp; Showcase
+            </TabsTrigger>
+            <TabsTrigger
+              active={activeTab === "live"}
+              count={liveTotalCount}
+              className={liveTotalCount === 0 ? "is-muted-tab" : undefined}
+              onClick={() => setActiveTab("live")}
+            >
+              Live Now
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
-        {/* ── Step 2: Scale · Seed · Scenario ── */}
-        <section class="rf-step rf-step-2" aria-label="Step 2: Scale, seed and scenario">
-          <span class="rf-step-label">
-            <i>2</i>Refine
-          </span>
-          <div class="rf-facet-grid">
-            <div class="rf-facet">
-              <span class="rf-facet-lbl">Agents</span>
-              <div class="rf-chip-row" role="group" aria-label="Filter by agent count">
-                <button type="button" class={`rf-chip${query.agents === "all" ? " is-on" : ""}`} aria-pressed={query.agents === "all"} onClick={() => patch({ agents: "all" })}>
-                  All N <em>{facets.agentsAll}</em>
-                </button>
-                {universe.scales.map((n) => {
-                  const cnt = facets.agents.get(n) ?? 0;
-                  const on = query.agents === n;
-                  return (
-                    <button
-                      type="button"
-                      key={n}
-                      class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                      aria-pressed={on}
-                      aria-label={`${n} ${n === 1 ? "agent" : "agents"} (${cnt} runs)`}
-                      onClick={() => patch({ agents: on ? "all" : n })}
-                    >
-                      {n} <em>{cnt}</em>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {universe.seeds.length > 0 && (
-              <div class="rf-facet">
-                <span class="rf-facet-lbl">Seed</span>
-                <div class="rf-chip-row" role="group" aria-label="Filter by seed">
-                  <button type="button" class={`rf-chip${query.seed === "all" ? " is-on" : ""}`} aria-pressed={query.seed === "all"} onClick={() => patch({ seed: "all" })}>
-                    All Seeds <em>{facets.seedAll}</em>
+        {/* ── Single Ultra-Compact Unnumbered Toolbar (All Runs tab ONLY) ── */}
+        {activeTab === "all" && (() => {
+          const refineActiveCount =
+            (query.agents !== "all" ? 1 : 0) +
+            (query.seed !== "all" ? 1 : 0) +
+            (query.tag !== "all" && query.tag !== "community" ? 1 : 0) +
+            (!query.hideSmoke && counts.smoke > 0 ? 1 : 0);
+          return (
+            <section class="rf-toolbar-zone" aria-label="Filter and sort simulations">
+              <div class="rf-toolbar-bar">
+                <div class="rf-chip-row rf-lab-row" role="group" aria-label="Filter by AI Lab">
+                  <button
+                    type="button"
+                    class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" ? " is-on" : ""}`}
+                    aria-pressed={query.lab === "all" && query.tag !== "community"}
+                    onClick={() => patch({ lab: "all", liveOnly: false, tag: query.tag === "community" ? "all" : query.tag })}
+                  >
+                    <span>All Labs</span>
+                    <em>{facets.labAll}</em>
                   </button>
-                  {universe.seeds.map((s) => {
-                    const cnt = facets.seed.get(s) ?? 0;
-                    const on = query.seed === s;
+                  <button
+                    type="button"
+                    class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
+                    aria-pressed={query.tag === "community"}
+                    onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
+                    title="Filter verified OpenEridu community skyscraper cities"
+                  >
+                    <span>OpenEridu</span>
+                    <em>{facets.tag.get("community") ?? counts.communityCities}</em>
+                  </button>
+                  {universe.labs.map((lab) => {
+                    const cnt = facets.lab.get(lab.id) ?? 0;
+                    const on = query.lab === lab.id;
                     return (
                       <button
                         type="button"
-                        key={s}
-                        class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
+                        key={lab.id}
+                        class={`rf-lab-pill${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
                         aria-pressed={on}
-                        onClick={() => patch({ seed: on ? "all" : s })}
+                        onClick={() => patch({ lab: on ? "all" : lab.id, tag: query.tag === "community" ? "all" : query.tag })}
                       >
-                        #{s} <em>{cnt}</em>
+                        <LabLogo src={lab.logo} labId={lab.id} labName={lab.label} size="xs" decorative />
+                        <span>{lab.label}</span>
+                        <em>{cnt}</em>
                       </button>
                     );
                   })}
                 </div>
+
+                <div class="rf-toolbar-controls">
+                  <button
+                    type="button"
+                    class={`rf-refine-btn${refineOpen || refineActiveCount > 0 ? " is-on" : ""}`}
+                    aria-expanded={refineOpen}
+                    onClick={() => setRefineOpen((v) => !v)}
+                  >
+                    <span>Refine</span>
+                    {refineActiveCount > 0 && <em>{refineActiveCount}</em>}
+                    <ChevronDownIcon open={refineOpen} />
+                  </button>
+
+                  <label class="rf-sort-select-wrap" title="Sort simulations">
+                    <span class="rf-sort-lbl">Sort</span>
+                    <select
+                      class="rf-sort-select"
+                      aria-label="Sort simulations"
+                      value={query.sort}
+                      onChange={(e) => patch({ sort: (e.currentTarget as HTMLSelectElement).value as FunnelSort })}
+                    >
+                      {FUNNEL_SORTS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
+                    <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
+                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
+                        <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" fill="currentColor" />
+                        <rect x="9" y="1.5" width="5.5" height="5.5" rx="1" fill="currentColor" />
+                        <rect x="1.5" y="9" width="5.5" height="5.5" rx="1" fill="currentColor" />
+                        <rect x="9" y="9" width="5.5" height="5.5" rx="1" fill="currentColor" />
+                      </svg>
+                      <span>Cards</span>
+                    </button>
+                    <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} title="Compact list">
+                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
+                        <path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                      </svg>
+                      <span>Compact List</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            )}
-            <div class="rf-facet">
-              <span class="rf-facet-lbl">Scenario</span>
-              <div class="rf-chip-row" role="group" aria-label="Filter by scenario">
-                <button type="button" class={`rf-chip${query.tag === "all" ? " is-on" : ""}`} aria-pressed={query.tag === "all"} onClick={() => patch({ tag: "all" })}>
-                  All <em>{facets.tagAll}</em>
-                </button>
-                {universe.tags.map((t) => {
-                  const cnt = facets.tag.get(t) ?? 0;
-                  const on = query.tag === t;
-                  return (
+
+              {refineOpen && (
+                <div class="rf-refine-drawer">
+                  <div class="rf-facet-grid">
+                    <div class="rf-facet">
+                      <span class="rf-facet-lbl">Agents</span>
+                      <div class="rf-chip-row" role="group" aria-label="Filter by agent count">
+                        <button type="button" class={`rf-chip${query.agents === "all" ? " is-on" : ""}`} aria-pressed={query.agents === "all"} onClick={() => patch({ agents: "all" })}>
+                          All N <em>{facets.agentsAll}</em>
+                        </button>
+                        {universe.scales.map((n) => {
+                          const cnt = facets.agents.get(n) ?? 0;
+                          const on = query.agents === n;
+                          return (
+                            <button
+                              type="button"
+                              key={n}
+                              class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
+                              aria-pressed={on}
+                              aria-label={`${n} ${n === 1 ? "agent" : "agents"} (${cnt} runs)`}
+                              onClick={() => patch({ agents: on ? "all" : n })}
+                            >
+                              {n} <em>{cnt}</em>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {universe.seeds.length > 0 && (
+                      <div class="rf-facet">
+                        <span class="rf-facet-lbl">Seed</span>
+                        <div class="rf-chip-row" role="group" aria-label="Filter by seed">
+                          <button type="button" class={`rf-chip${query.seed === "all" ? " is-on" : ""}`} aria-pressed={query.seed === "all"} onClick={() => patch({ seed: "all" })}>
+                            All Seeds <em>{facets.seedAll}</em>
+                          </button>
+                          {universe.seeds.map((s) => {
+                            const cnt = facets.seed.get(s) ?? 0;
+                            const on = query.seed === s;
+                            return (
+                              <button
+                                type="button"
+                                key={s}
+                                class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
+                                aria-pressed={on}
+                                onClick={() => patch({ seed: on ? "all" : s })}
+                              >
+                                #{s} <em>{cnt}</em>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <div class="rf-facet">
+                      <span class="rf-facet-lbl">Scenario</span>
+                      <div class="rf-chip-row" role="group" aria-label="Filter by scenario">
+                        <button type="button" class={`rf-chip${query.tag === "all" ? " is-on" : ""}`} aria-pressed={query.tag === "all"} onClick={() => patch({ tag: "all" })}>
+                          All <em>{facets.tagAll}</em>
+                        </button>
+                        {universe.tags.map((t) => {
+                          const cnt = facets.tag.get(t) ?? 0;
+                          const on = query.tag === t;
+                          return (
+                            <button
+                              type="button"
+                              key={t}
+                              class={`rf-chip tag-${t}${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
+                              aria-pressed={on}
+                              onClick={() => patch({ tag: on ? "all" : t })}
+                            >
+                              {funnelTagLabel(t)} <em>{cnt}</em>
+                            </button>
+                          );
+                        })}
+                        <label class="rf-smoke-toggle" title={`${counts.smoke} short smoke tests in the catalog`}>
+                          <input
+                            type="checkbox"
+                            checked={query.hideSmoke}
+                            onChange={(e) => patch({ hideSmoke: (e.currentTarget as HTMLInputElement).checked })}
+                          />
+                          <span>Hide Smoke Tests ({counts.smoke})</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeChips.length > 0 && (
+                <div class="rf-active-chips" aria-label="Active filters">
+                  <FunnelIcon />
+                  {activeChips.map((c) => (
                     <button
                       type="button"
-                      key={t}
-                      class={`rf-chip tag-${t}${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                      aria-pressed={on}
-                      onClick={() => patch({ tag: on ? "all" : t })}
+                      key={c.key}
+                      class="rf-active-chip"
+                      onClick={c.clear}
+                      aria-label={`Remove filter ${c.label}`}
                     >
-                      {funnelTagLabel(t)} <em>{cnt}</em>
+                      {c.label}
+                      <span aria-hidden="true">×</span>
                     </button>
-                  );
-                })}
-                <label class="rf-smoke-toggle" title={`${counts.smoke} short smoke tests in the catalog`}>
-                  <input
-                    type="checkbox"
-                    checked={query.hideSmoke}
-                    onChange={(e) => patch({ hideSmoke: (e.currentTarget as HTMLInputElement).checked })}
-                  />
-                  <span>Hide Smoke Tests ({counts.smoke})</span>
-                </label>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ── Step 3: Sort · View · Active funnel chips ── */}
-        <section class="rf-step rf-step-3" aria-label="Step 3: Sort and view">
-          <span class="rf-step-label">
-            <i>3</i>Sort
-          </span>
-          <div class="rf-toolbar">
-            <div class="rf-seg" role="group" aria-label="Sort simulations">
-              {FUNNEL_SORTS.map((s) => (
-                <button type="button" key={s.id} aria-pressed={query.sort === s.id} onClick={() => patch({ sort: s.id })} title={s.title}>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            <div class="rf-toolbar-right">
-              <span
-                class="rf-scale-note"
-                title="Score bars use one fixed global log10 scale across the entire archive (they never rescale when filtering)"
-              >
-                Score bars: global log<sub>10</sub>{" "}scale
-              </span>
-              <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
-                <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
-                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                    <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                    <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                    <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                    <rect x="9" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" />
-                  </svg>
-                  Cards
-                </button>
-                <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} title="Compact list">
-                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                    <path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                  </svg>
-                  Compact List
-                </button>
-              </div>
-            </div>
-          </div>
-          {activeChips.length > 0 && (
-            <div class="rf-active-chips" aria-label="Active filters">
-              <FunnelIcon />
-              {activeChips.map((c) => (
-                <button
-                  type="button"
-                  key={c.key}
-                  class="rf-active-chip"
-                  style={c.color ? `--lab-color:${c.color}` : undefined}
-                  onClick={c.clear}
-                  aria-label={`Remove filter ${c.label}`}
-                >
-                  {c.color && <i class="rf-lab-dot" aria-hidden="true" />}
-                  {c.label}
-                  <span aria-hidden="true">×</span>
-                </button>
-              ))}
-              <button type="button" class="rf-reset" onClick={() => resetFunnel(false)}>
-                Reset Funnel
-              </button>
-            </div>
-          )}
-        </section>
+                  ))}
+                  <button type="button" class="rf-reset" onClick={() => resetFunnel(false)}>
+                    Reset
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* ── Persistent catalog error banner ── */}
         {catalogError && (
@@ -2245,7 +1967,153 @@ export function RunSelectorFunnel({
           </div>
         )}
 
-        {/* ── Results ── */}
+        {/* ── Tab Body: All Runs | Featured & Showcase | Live Now ── */}
+        {activeTab === "featured" ? (
+          <div class="rf-body rf-featured-body">
+            <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1–L10 Showcase">
+              <div class={`rf-classic-banner${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}>
+                <span class="rf-classic-ribbon" aria-hidden="true" />
+                <span class="rf-classic-ico" aria-hidden="true">
+                  <ClassicTempleIcon size={20} />
+                </span>
+                <div class="rf-classic-copy">
+                  <div class="rf-classic-top-row">
+                    <span class="rf-maxed-eyebrow">Classic ERiDU Showcase</span>
+                    <span class="rf-classic-pill">Handcrafted L1–L10</span>
+                  </div>
+                  <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1–L10 Evolution</h3>
+                  <p>
+                    All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1–L10 · 4 Road Levels · L1–L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
+                  </p>
+                </div>
+                <div class="rf-classic-actions">
+                  <span class="rf-maxed-kbd">Alt+1</span>
+                  <button
+                    type="button"
+                    class={`rf-classic-cta${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}
+                    onClick={launchClassicMetropolis}
+                    data-maxed-city={CLASSIC_MAXED_CITY_ID}
+                    aria-current={activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? "true" : undefined}
+                  >
+                    {activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-")
+                      ? "Active ✓"
+                      : "Open L10 Metropolis →"}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {gapStories.length > 0 && (
+              <section class="rf-stories-strip" aria-label="Curated Strategic Gap Stories">
+                <div class="rf-stories-head">
+                  <span class="rf-stories-eyebrow">Strategic Gap Stories</span>
+                  <small>1-click empirical jump · live recorded runs</small>
+                </div>
+                <div class="rf-stories-grid">
+                  {gapStories.map((story) => (
+                    <button
+                      key={story.id}
+                      type="button"
+                      class={`rf-story-card accent-${story.accent}${activeSourceId === story.run.id ? " is-active" : ""}`}
+                      onClick={() => launchStory(story)}
+                      data-gap-story={story.id}
+                      title={`${story.title} — ${story.caption}`}
+                    >
+                      <div class="rf-story-top">
+                        <span class="rf-story-eyebrow">{story.eyebrow}</span>
+                        <span class="rf-story-metric">{story.metric}</span>
+                      </div>
+                      <strong class="rf-story-title">{story.title}</strong>
+                      <span class="rf-story-foot">
+                        <small>{story.caption}</small>
+                        <em aria-hidden="true">→</em>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        ) : activeTab === "live" ? (
+          <div class="rf-body rf-live-body">
+            {liveRows.length === 0 ? (
+              <div class="rf-empty">
+                <p>No live simulations are streaming on disk right now.</p>
+                {onOpenNewRun && (
+                  <button
+                    type="button"
+                    class="rf-new-run-btn"
+                    onClick={() => {
+                      onClose();
+                      onOpenNewRun();
+                    }}
+                  >
+                    + Start a Live Run
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <section class="rf-live-strip" aria-label="Live simulations running now">
+                  <span class="rf-live-strip-eyebrow">
+                    <i class="rf-live-mark" aria-hidden="true" />
+                    Live Now ({liveTotalCount})
+                  </span>
+                  <div class="rf-live-strip-items">
+                    {liveRows
+                      .filter((row) => !needle || row.hay.includes(needle))
+                      .slice(0, 3)
+                      .map((row) => {
+                        const sb = resolveSandboxIdentity(row.run);
+                        const shortTitle = sb ? sb.modelShort : row.run.modelShort;
+                        return (
+                          <button
+                            key={row.run.id}
+                            type="button"
+                            class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
+                            onClick={() => select(row.run)}
+                            data-watch-live={row.run.name}
+                            title={`Watch ${sb ? sb.modelName : row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
+                          >
+                            <span class="rf-live-item-main">
+                              <b>{shortTitle}</b>
+                              <small>
+                                {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
+                              </small>
+                            </span>
+                            <span class="rf-live-item-cta">
+                              {row.run.id === activeSourceId ? "Live ✓" : "Watch →"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </section>
+                <div class="rf-grid">
+                  {liveRows
+                    .filter((row) => !needle || row.hay.includes(needle))
+                    .map((row) => {
+                      const slotIdx = compareIds.indexOf(row.run.id);
+                      const compareSlot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
+                      return (
+                        <RunListingCard
+                          key={row.run.id}
+                          row={row}
+                          isActive={row.run.id === activeSourceId}
+                          compareSlot={compareSlot}
+                          barPct={logBarPct(row.run.finalScore, gMin, gMax)}
+                          copied={copiedId === row.run.id}
+                          onSelect={select}
+                          onToggleCompare={toggleCompare}
+                          onCopy={copyRunLink}
+                        />
+                      );
+                    })}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
         <div class={`rf-body view-${view}`}>
           {visible.length === 0 ? (
             <div class="rf-empty">
@@ -2380,6 +2248,7 @@ export function RunSelectorFunnel({
             </table>
           )}
         </div>
+        )}
 
         {/* ── C7-RF-1: Sticky Head-to-Head Compare A vs B Tray ── */}
         {compareA && (() => {
@@ -2485,7 +2354,7 @@ export function RunSelectorFunnel({
               onClick={() => setSubmitGuideOpen((v) => !v)}
             >
               <span>Submit Your City (PR)</span>
-              <span class="rf-caret" aria-hidden="true">{submitGuideOpen ? "▾" : "▴"}</span>
+              <ChevronDownIcon open={submitGuideOpen} />
             </button>
           </div>
           {submitGuideOpen && (
@@ -2569,7 +2438,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           data-live-badge="true"
           title={`Streaming live on disk · Day ${row.live.committed} of ${row.live.target} committed`}
         >
-          <i class="rf-live-dot" aria-hidden="true" />
+          <i class="rf-live-mark" aria-hidden="true" />
           LIVE · D{row.live.committed}/{row.live.target}
         </span>
       )}
@@ -2579,7 +2448,6 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           <span
             class="rf-badge is-self-reported"
             data-verified-badge="self_reported"
-            style="background:rgba(217,119,6,0.18);border:1px solid rgba(245,158,11,0.48);color:#fcd34d;"
             title="Integrity & ArchCode recompiled; live LLM run not replayed"
           >
             ◇ Self-Reported (LLM)
@@ -2689,10 +2557,7 @@ function RunListingCard({
       <header class="rf-card-head">
         <LabLogo src={r.labLogo} labId={r.labId} labName={cardLabEyebrow} size="lg" />
         <div class="rf-card-titles">
-          <span class="rf-card-eyebrow">
-            <i class="rf-lab-dot" aria-hidden="true" />
-            {cardLabEyebrow}
-          </span>
+          <span class="rf-card-eyebrow">{cardLabEyebrow}</span>
           <h3 class="rf-card-model">
             <button
               type="button"

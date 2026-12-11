@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { districtCsv, download, fieldGuide, lenses, metro, readRiver, type City, type Lens, type River } from "./model";
+import { districtCsv, download, fieldGuide, fmt, lenses, metro, readRiver, type City, type Lens, type River } from "./model";
 import { Clock, Inspector } from "./inspector";
 import { Icon, RiverMap } from "./map";
 import "./river.css";
@@ -100,6 +100,7 @@ function Replay({run,city}:{run:River; city?:City}) {
         <p>{city ? city.runMode==="reference" ? "OpenEridu reference simulation. Scripted policies control the agents." : "Self-reported community run." : "Local replay · Unverified. Data stays in this tab."}</p>
         <code>{run.run}</code>
         <p>Seed {run.seed} · Rules <span title={run.rules}>{run.rules.slice(0,12)}</span></p>
+        {d.compute!=null && <p>Compute surplus · {fmt(d.compute)}</p>}
         <p>Locations and architecture are illustrative. Counts, balances and links come from observer records.</p>
       </section>
     </aside>
@@ -162,7 +163,7 @@ export function Atlas() {
       {run && <span class="ri-kind">{city?city.runMode==="reference"?city.verifiedStatus==="verified_custom_mod"?"Modded reference":"Reference swarm":"Community":"Local file"} · N={run.seats.length}</span>}
       <nav>
         <a href="?prototype=1&studio=1"><Icon id="Plus"/>New run</a>
-        <a href="?panel=findings"><Icon id="Lab"/>Findings</a>
+        <a href="?lab=1"><Icon id="Lab"/>Benchmark lab</a>
       </nav>
     </header>
     {run ? <Replay key={revision} run={run} city={city}/> :

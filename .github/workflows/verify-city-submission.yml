@@ -177,6 +177,7 @@ jobs:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
         run: |
           npm run build
+          npm run classroom
           test -f dist/cities/registry.json
           mkdir -p /tmp/pw-check
           npm --prefix /tmp/pw-check install --no-save playwright@1.51.0
@@ -356,6 +357,7 @@ jobs:
                         });
                         const errors = [];
                         try {
+                          await require(process.env.ATLAS_CHECK)(browser, `http://127.0.0.1:${port}${prefix}`, process.env.ATLAS_FILE);
                           for (const c of cities) {
                             const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
                             const badResponses = [];
@@ -431,6 +433,8 @@ jobs:
                   env["NODE_PATH"] = str(pw_dir / "node_modules")
                   env["SMOKE_PORT"] = str(port)
                   env["SMOKE_PREFIX"] = prefix
+                  env["ATLAS_CHECK"] = str(pathlib.Path("scripts/smoke-atlas.cjs").resolve())
+                  env["ATLAS_FILE"] = str(pathlib.Path("output/Eridu.html").resolve())
                   env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "title": c.get("title", c["slug"]), "days": c.get("days", 100)} for c in smoke_cities_list])
                   pw_proc = subprocess.run(
                       ["node", str(pw_script)],

@@ -1680,7 +1680,12 @@ export default defineConfig({
             },
             {
               name: "vendor-ui",
-              test: /[\\/]node_modules[\\/](?:preact|uplot|d3-)/,
+              test: /[\\/]node_modules[\\/]preact[\\/]/,
+              priority: 25,
+            },
+            {
+              name: "vendor-charts",
+              test: /[\\/]node_modules[\\/](?:uplot[\\/]|d3-)/,
               priority: 25,
             },
             {

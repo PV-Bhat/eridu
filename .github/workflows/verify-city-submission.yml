@@ -220,7 +220,14 @@ jobs:
           with tempfile.TemporaryDirectory() as tmp:
               mount_root = pathlib.Path(tmp)
               os.symlink(dist, mount_root / repo, target_is_directory=True)
-              handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(mount_root))
+              class PagesHandler(http.server.SimpleHTTPRequestHandler):
+                  # Module scripts require JavaScript MIME types regardless of
+                  # the runner's /etc/mime.types or Python's host registry.
+                  extensions_map = {
+                      **http.server.SimpleHTTPRequestHandler.extensions_map,
+                      ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+                  }
+              handler = functools.partial(PagesHandler, directory=str(mount_root))
               httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
               port = httpd.server_address[1]
               t = threading.Thread(target=httpd.serve_forever, daemon=True)

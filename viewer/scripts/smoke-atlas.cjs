@@ -6,7 +6,11 @@ const { dirname, join } = require("node:path");
 module.exports = async function checkAtlas(browser, root, classroom) {
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   const errors = [];
-  page.on("pageerror", e => errors.push(e.message));
+  page.on("pageerror", e => errors.push(e.stack || e.message));
+  page.on("console", msg => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  page.on("requestfailed", req => console.error("Request failed", req.url(), req.failure()));
   page.on("response", res => {
     if (res.url().startsWith("http") && (!res.url().startsWith(root) || res.status() >= 400)) {
       errors.push(res.status() + " " + res.url());
@@ -77,6 +81,10 @@ module.exports = async function checkAtlas(browser, root, classroom) {
     assert.deepEqual(await page.evaluate(() => performance.getEntriesByType("resource").map(e=>e.name)), []);
     assert.deepEqual(errors, []);
     console.log("Atlas, pair comparison, offline lesson and offline lab imports passed");
+  } catch (error) {
+    // Surface boot errors even when the first UI assertion times out.
+    console.error("Atlas check failed at", page.url(), errors);
+    throw error;
   } finally {
     await page.close();
   }

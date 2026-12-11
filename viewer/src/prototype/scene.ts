@@ -2257,7 +2257,9 @@ export function mountObservatoryScene(
       return;
     }
 
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    // Clamp only the physics step. Clamping telemetry too hid sub-20 FPS stalls.
+    const elapsed = Math.max(0.001, (ts - lastTs) / 1000);
+    const dt = Math.min(0.05, elapsed);
     lastTs = ts;
     elapsedSec += dt;
 
@@ -2338,7 +2340,7 @@ export function mountObservatoryScene(
 
       renderFrame();
 
-      fpsAccum += dt;
+      fpsAccum += elapsed;
       fpsFrames++;
       if (fpsAccum >= 0.4) {
         currentFps = fpsFrames / fpsAccum;
@@ -2357,7 +2359,7 @@ export function mountObservatoryScene(
       emitProjectedLabels();
       emitSpeechBubbles();
     }
-    if (ts - lastTelemetryEmit > 250) {
+    if (shouldRender && ts - lastTelemetryEmit > 250) {
       lastTelemetryEmit = ts;
       callbacks.onTelemetry?.(currentTelemetry());
     }
@@ -2455,10 +2457,9 @@ export function mountObservatoryScene(
       } else {
         applyCameraPreset(state.zoom, true);
       }
-      // Pre-warm all shader variants, GPU buffers, shadow map & EffectComposer pipelines synchronously BEFORE first interactive FPS sample (Opus P3-3 + Sol P2!)
-      renderer.compile(scene, camera);
-      renderFrame();
-      renderFrame();
+      // The dirty frame below schedules the first visible draw. Compiling even
+      // culled materials and rendering two throwaway passes blocked the UI
+      // before a new city could be inspected, including behind opaque dialogs.
       fpsAccum = 0;
       fpsFrames = 0;
       currentFps = 0;

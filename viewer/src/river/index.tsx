@@ -26,6 +26,8 @@ function Replay({run,city}:{run:River; city?:City}) {
     return city && Number.isInteger(n) && n>=1 && n<=max ? n : null;
   });
   const [playing,play]=useState(false);
+  const [night,setNight]=useState(query.get("light")==="dusk");
+  const [reframe,resetView]=useState(0);
   const [speed,onSpeed]=useState(1);
   const [step,guide]=useState<number|null>(null);
   const [copied,copy]=useState("");
@@ -38,6 +40,8 @@ function Replay({run,city}:{run:River; city?:City}) {
   const visit=(i:number)=>{
     const s=stops[i];
     if(!s){guide(null);return;}
+    setPin(null);
+    resetView(v=>v+1);
     guide(i);go(s.day);setLens(s.lens);select(s.seat??null);
   };
   useEffect(()=>{
@@ -49,8 +53,8 @@ function Replay({run,city}:{run:River; city?:City}) {
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
       if(e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]") ||
-        (e.target as HTMLElement)?.closest?.("input,select,textarea,button,a")) return;
-      if(e.key===" "){e.preventDefault();toggle();}
+        (e.target as HTMLElement)?.closest?.("input,select,textarea")) return;
+      if(e.key===" " && !(e.target as HTMLElement).closest?.("button,a")){e.preventDefault();toggle();}
       if(e.key==="ArrowLeft")go(day-1);
       if(e.key==="ArrowRight")go(day+1);
       if(e.key==="Escape"){select(null);guide(null);}
@@ -65,9 +69,10 @@ function Replay({run,city}:{run:River; city?:City}) {
   const search=new URLSearchParams({atlas:city?.slug??"",day:String(day),lens});
   if(seat!==null)search.set("seat",run.seats[seat]!);
   if(pin!==null)search.set("pin",String(pin));
+  if(night)search.set("light","dusk");
   useEffect(()=>{
     if(city && !playing)history.replaceState(null,"","?"+search);
-  },[city,day,lens,seat,pin,playing]);
+  },[city,day,lens,seat,pin,playing,night]);
   const copyLink=async()=>{
     const url=new URL("?"+search,location.href).href;
     try{await navigator.clipboard.writeText(url);copy("Copied");setTimeout(()=>copy(""),2000);}
@@ -80,7 +85,8 @@ function Replay({run,city}:{run:River; city?:City}) {
   useEffect(()=>{panel.current?.scrollTo(0,0);},[lens,seat,step]);
   return <>
     <main class="ri-world">
-      <RiverMap run={run} day={d} lens={lens} seat={seat} select={select} pin={pinned}/>
+      <RiverMap run={run} day={d} lens={lens} seat={seat} select={select} pin={pinned}
+        night={night} lighting={()=>setNight(v=>!v)} playing={playing} reframe={reframe}/>
       <nav class="ri-lenses" aria-label="Map layers">{lenses.map((l,i)=>
         <button key={l} aria-pressed={l===lens} title={l+" ("+(i+1)+")"} onClick={()=>{setLens(l);guide(null);}}>
           <Icon id={l}/>{l}</button>)}</nav>

@@ -40,6 +40,22 @@ body { margin:0; background:#efe8d8 }
 .ri-map:active {cursor:grabbing}
 .ri-board,.ri-board canvas,.ri-shade,.ri-routes {position:absolute;top:0;left:0;pointer-events:none}
 .ri-board {transform-origin:0 0}
+.ri-life {position:absolute;pointer-events:none;left:0;top:0;overflow:visible}
+.ri-board canvas {transition:filter .45s}
+.ri-night canvas:first-child {filter:brightness(.62) saturate(.88) hue-rotate(25deg)}
+.ri-night canvas:nth-child(2) {filter:brightness(.87) saturate(1.05)}
+.ri-night:after {content:"";position:absolute;left:-640px;top:-440px;width:2560px;height:1680px;
+  background:linear-gradient(164deg,#ca5f39a1 12%,#372a66a1 46%,#10193eaf 68%);pointer-events:none}
+.ri-life {z-index:1}
+.ri-ripples {opacity:.5;animation:river-shine 4.8s ease-in-out infinite paused}
+.ri-flock {animation:river-flight 22s linear -9s infinite paused}
+.ri-playing :is(.ri-ripples,.ri-flock) {animation-play-state:running}
+@keyframes river-shine {0%{opacity:0;transform:translate(5px,-14px)}50%{opacity:.9}100%{opacity:0;transform:translate(-5px,14px)}}
+@keyframes river-flight {0%{transform:translate(-20px,575px)}48%{transform:translate(634px,318px)}100%{transform:translate(1450px,55px)}}
+@media(prefers-reduced-motion:reduce) {
+  .ri-board canvas {transition:none}
+  .ri-life :is(.ri-ripples,.ri-flock) {animation:none}
+}
 .ri-dim {filter:saturate(.55) brightness(.78)}
 .ri-shade {inset:0;box-shadow:inset 0 0 75px #55341736;background:linear-gradient(180deg,#663b1919,transparent 23%,transparent 86%,#54361430)}
 .ri-routes {overflow:visible}
@@ -170,6 +186,11 @@ body { margin:0; background:#efe8d8 }
   .ri-header {padding:0 9px}
   .ri-header .ri-logo {font-size:0;gap:0}
   .ri-header nav a {font-size:12px;padding:6px 5px}
+  .ri-header .ri-switch svg {min-width:12px}
+  .ri-header .ri-switch {padding-left:6px;gap:2px}
+  .ri-header .ri-switch span {font-size:12px}
+  .ri-header nav {font-size:11px}
+  .ri-app .ri-kind {display:none}
   .ri-header nav a svg {display:none}
   .ri-app .ri-guide {font-size:0;gap:0;width:37px}
   .ri-lenses {max-width:calc(100% - 60px);width:320px}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { getAgentColorIdentity } from "../prototype/identity";
-import { H, W, landscape, settlement, plan, type Point } from "./landscape";
+import { H, W, landscape, settlement, plan, stream, type Point } from "./landscape";
 import { compact, countBuildings, fmt, type Day, type Lens, type River } from "./model";
 
 export const identity = (index: number) => getAgentColorIdentity("", index);
@@ -23,6 +23,8 @@ const icons = {
   Next: "M8 5l7 7-7 7",
   Back: "M16 5l-7 7 7 7",
   Close: "M5 5l14 14m0-14L5 19",
+  Dusk: "M20 14a9 9 0 0 1-10-11A9 9 0 1 0 20 14Z",
+  Day: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2",
 };
 export function Icon({ id }: { id: keyof typeof icons }) {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -32,6 +34,7 @@ export function Icon({ id }: { id: keyof typeof icons }) {
 type MapProps = {
   run: River; day: Day; lens: Lens; seat: number | null;
   select: (i: number | null) => void; pin?: Day;
+  night: boolean; lighting: () => void; playing: boolean; reframe: number;
 };
 
 function overlay(day: Day, lens: Lens, seat: number | null) {
@@ -50,7 +53,7 @@ function overlay(day: Day, lens: Lens, seat: number | null) {
 const fit = { x: 640, y: 400, z: 1 };
 const clamp = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 
-export function RiverMap({ run, day, lens, seat, select, pin }: MapProps) {
+export function RiverMap({ run, day, lens, seat, select, pin, night, lighting, playing, reframe }: MapProps) {
   const container = useRef<HTMLDivElement>(null);
   const land = useRef<HTMLCanvasElement>(null);
   const city = useRef<HTMLCanvasElement>(null);
@@ -63,9 +66,12 @@ export function RiverMap({ run, day, lens, seat, select, pin }: MapProps) {
   const base = Math.max(ratio, Math.min(size.w / W, .52), size.h / 1580);
   const unit = base * cam.z;
   const screen = (p: Point) => ({ x: size.w/2 + (p.x-cam.x)*unit, y: size.h/2 + (p.y-cam.y)*unit });
-  const focus = (p: Point, z: number) => move({
-    x: clamp(p.x, 40, W-40), y: clamp(p.y, 0, H), z: clamp(z, 1, 3.8),
-  });
+  const focus = (p: Point, z: number) => {
+    const halfW = Math.min(1280, size.w/(2*base*z));
+    const halfH = Math.min(840, size.h/(2*base*z));
+    move({ x:clamp(p.x,Math.max(40,halfW-640),Math.min(W-40,1920-halfW)),
+      y:clamp(p.y,Math.max(0,halfH-440),Math.min(H,1240-halfH)), z });
+  };
   const zoom = (by: number, x=0, y=0) => {
     const z=clamp(cam.z*by, 1, 3.8);
     const delta=1/unit - 1/(base*z);
@@ -99,6 +105,7 @@ export function RiverMap({ run, day, lens, seat, select, pin }: MapProps) {
     const s = screen(p);
     if (s.x<70 || s.x>size.w-70 || s.y<110 || s.y>size.h-100) focus(p,Math.max(cam.z,1.45));
   }, [seat]);
+  useLayoutEffect(()=>{if(reframe)move(fit);},[reframe]);
   const peak = Math.max(1,...day.districts.map(d => d.wealth));
   const dimmed = lens !== "City";
   const labels = lots.map(screen);
@@ -138,10 +145,43 @@ export function RiverMap({ run, day, lens, seat, select, pin }: MapProps) {
       const found=labels.findIndex(p=>Math.hypot((e.clientX-r.left-p.x)/115,(e.clientY-r.top-p.y+18*unit*scale)/77)<unit*scale);
       select(found<0 || found===seat ? null : found);
     }}>
-    <div class={'ri-board'+(dimmed?' ri-dim':'')} style={{transform:
+    <div class={'ri-board'+(dimmed?' ri-dim':'')+(night?' ri-night':'')+(playing?' ri-playing':'')} style={{transform:
       'translate('+(size.w/2-cam.x*unit)+'px,'+(size.h/2-cam.y*unit)+'px) scale('+unit+')'}}>
       <canvas ref={land} width={3200} height={2100} style="left:-640px;top:-440px;width:2560px;height:1680px" />
       <canvas ref={city} width={W*2} height={H*2} style="width:1280px;height:800px" />
+      <svg class="ri-life" width={W} height={H} aria-hidden="true">
+        <defs>
+          <radialGradient id="lantern">
+            <stop stop-color="#fffdd5" offset="0%"/>
+            <stop stop-color="#ffbf48" offset="18%"/>
+            <stop stop-color="#f99732" stop-opacity=".42" offset="38%"/>
+            <stop stop-color="#f99732" stop-opacity="0" offset="100%"/>
+          </radialGradient>
+        </defs>
+        {night && <>
+          {lots.map((p,i)=><g transform={'translate('+p.x+' '+p.y+') scale('+scale+')'}>
+            {Array.from({length:Math.min(countBuildings(day.districts[i]!),12)},(_,j)=>{
+              const x=((j*43+11)%161)-80, y=18-Math.abs(x)*.25-(j%3)*15;
+              return <g><circle cx={x} cy={y} r={8+j%5} fill="url(#lantern)"/>
+                <path d={'M'+x+' '+y+'v3'} stroke="#fff9b8" stroke-width="2"/></g>;
+            })}
+          </g>)}
+          {!!day.castle && [0,1,2,3].map(i=><g>{[-1,1].map(side=>
+            <circle cx={640+side*(52-i*11)} cy={390-i*21} r="18" fill="url(#lantern)"/>)}</g>)}
+          {[122,404,697].map(y=><g>{[-1,1].map(side=>
+            <circle cx={stream(y)+side*(y===404?179:87)} cy={y-22} r="12" fill="url(#lantern)"/>)}</g>)}
+        </>}
+        {[0,1,2].map(j=><g class="ri-ripples" style={{animationDelay:-j*1.6+"s"}}>
+          {Array.from({length:26},(_,i)=>{
+            const y=(i*67+j*13)%800;
+            return <path d={'M'+(stream(y)+(i*47)%110-60)+' '+y+'l'+(5+i%13)+' -1'} stroke={night?"#b6faff":"#fffae5"} stroke-width="1.7"/>;
+          })}
+        </g>)}
+        <g class="ri-flock" fill="none" stroke={night?"#ffedcd":"#433323"} stroke-width="1.9" stroke-linecap="round">
+          {[0,1,2,3,4].map(i=><path transform={'translate('+(-i*13)+' '+(i%2===0?i*6:-i*6)+')'}
+            d="M-8 -3Q-3 -4 0 1Q4 -4 8 -3"/>)}
+        </g>
+      </svg>
     </div>
     <div class="ri-shade"/>
     <svg class="ri-routes" width={size.w} height={size.h} aria-hidden="true">
@@ -188,6 +228,7 @@ export function RiverMap({ run, day, lens, seat, select, pin }: MapProps) {
     })}
     {!!day.castle && !dimmed && <div class="ri-citadel" style={{left:screen({x:640,y:400}).x+"px",top:screen({x:640,y:481}).y+"px"}}>Citadel · {day.castle}</div>}
     <div class="ri-controls">
+      <button onClick={lighting} title={night?"Daylight":"Dusk"} aria-label={night?"Daylight":"Dusk"}><Icon id={night?"Day":"Dusk"}/></button>
       <button onClick={()=>zoom(1.35)} aria-label="Zoom in"><Icon id="Plus"/></button>
       <button onClick={()=>zoom(1/1.35)} aria-label="Zoom out"><Icon id="Minus"/></button>
       <button onClick={()=>move(fit)} aria-label="Recenter city"><Icon id="Fit"/></button>

@@ -14101,7 +14101,8 @@ export function PrototypeApp() {
               <div class="obs-welcome-pill" role="region" aria-label="First-visit orientation">
                 <span class="obs-welcome-dot" aria-hidden="true" />
                 <p class="obs-welcome-copy">
-                  <b>AI agents build &amp; automate this city</b>
+                  <b>{activeRunEnriched?.runMode==="reference" ? "Scripted agents build this reference city" :
+                    frame.isSynthetic ? "Synthetic city preview" : "AI agents build & automate this city"}</b>
                   <span> · Click any building · Scrub Day 1→{maxHorizonDay} · Press <kbd>H</kbd> for Photo Mode</span>
                 </p>
                 <div class="obs-welcome-actions">

@@ -782,8 +782,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         )}
       </div>
 
-      {/* ── RIGHT GROUP: Max 3 crisp 28px controls (Tools ▾ · + Run · Theme) ── */}
       <div class="rf-nm-right">
+        {activeRun?.communitySlug && onOpenShare && (
+          <Button variant="outline" size="sm" onClick={onOpenShare} title="Share this city and day">Share</Button>
+        )}
         <div class="rf-tools-wrap" ref={toolsWrapRef}>
           <Button
             variant="outline"

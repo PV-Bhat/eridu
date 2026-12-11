@@ -1655,6 +1655,10 @@ export default defineConfig({
         fs.mkdirSync(outDir, { recursive: true });
         // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
         fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+        // The dev server answers this route dynamically. Static hosts need a
+        // successful read-only response too, including on project subpaths.
+        fs.mkdirSync(path.join(outDir, "api"), { recursive: true });
+        fs.writeFileSync(path.join(outDir, "api", "capabilities"), '{"localRunner":false}\n', "utf8");
         const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
         if (!fs.existsSync(corpusSrc)) return;
         const corpusDestDir = path.join(outDir, "corpus");

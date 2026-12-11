@@ -215,10 +215,19 @@ class TestReplies(unittest.TestCase):
         self.assertEqual(RN.decode('Plan: {"actions": []} then {"post": "x"}'), "unparseable")
 
     def test_deep_nesting_in_a_cli_reply_is_unparseable_not_a_crash(self):
-        meta = {}
-        reply, out = llm._parse('{"actions": ' + "[" * 3000 + "]" * 3000 + "}", meta)
-        self.assertIsNone(reply)
-        self.assertIn("unparseable", out.get("error", ""))
+        # The decoder's recursion ceiling depends on the Python build and
+        # native stack. 3.12.16 on Linux can decode the original 3000 levels.
+        for depth in (3000, 100_000):
+            text = '{"actions": ' + "[" * depth + "]" * depth + "}"
+            reply, out = llm._parse(text, {})
+            try:
+                json.JSONDecoder(strict=False).raw_decode(text)
+            except RecursionError:
+                self.assertIsNone(reply)
+                self.assertIn("unparseable", out.get("error", ""))
+                return
+            self.assertIsInstance(reply["actions"], list)
+        self.fail("The test did not exercise a decoder recursion error")
 
     def test_null_fields_are_refusals(self):
         s, _ = E.play_day(E.new_state(seats(3), 1), {"S00": {"actions": None, "settings": None}})

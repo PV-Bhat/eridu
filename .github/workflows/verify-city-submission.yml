@@ -116,7 +116,8 @@ jobs:
 
   verify-openeridu:
     name: Verify Engine, Adversarial Verifier, Submissions & Static Subpath Viewer
-    runs-on: ubuntu-latest
+    # Playwright 1.51 cannot install Chromium on the Ubuntu 26.04 runner.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:

@@ -4,6 +4,12 @@ import { Run } from "./load";
 import { PrototypeApp } from "./prototype";
 import "./style.css";
 
+// Keep optional web fonts off the atlas, lab and file-only teaching routes.
+const fonts = document.createElement("link");
+fonts.rel = "stylesheet";
+fonts.href = "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap";
+document.head.append(fonts);
+
 // The Observatory retains the existing replay routes and the classic hex viewer.
 // `?prototype=1` and `/prototype` continue to launch the Observatory identically.
 const params = new URLSearchParams(location.search);

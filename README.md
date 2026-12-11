@@ -14,6 +14,19 @@
 
 ---
 
+## Explore a swarm in five minutes
+
+With Node 22.12+ installed, run `cd viewer`, `npm ci`, then `npm run dev`. Open the local URL printed by Vite.
+
+| Start here | Try this |
+|---|---|
+| **River Atlas** at `/` | Follow the guided tour of a 12-agent reference city. At day 39, step back to see the first borrowed design disappear. Pin a day, change the date and inspect an agent to measure the difference. |
+| **3D city** | Visit the same gallery city, day and selected seat in the full Observatory. Existing links with `?city=`, `?run=`, `?prototype=1` and `?classic=1` still work. |
+| **Benchmark lab** at `?lab=1` | Compare autonomous growth after the models leave. The lab opens on two matched v11 runs with different stopping days. Drag across the chart or export the recorded pair. |
+| **Offline lesson** | Run `npm run classroom` inside `viewer/` and open `output/Eridu.html`. The interactive file works without a web server or internet connection. |
+
+The opening city is an **OpenEridu scripted reference**. The lab uses a separate archive of model runs. [Read the field guide](docs/river-atlas.md) for measurements, file formats, limitations and a reproducible two-control experiment.
+
 ## Overview
 
 **Project ERiDU** is an open research testbed and interactive 3D civilization observatory for studying **swarm intelligence**, emergent division of labor, institutional code reuse, and autonomous economic machines.
@@ -81,11 +94,11 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/vite.config.ts`; pass `--port 5176` if you prefer an alternate port).
+Open `http://localhost:5173/?prototype=1` for direct access to the 3D Observatory, or choose **3D city** from the atlas.
 
 ### Clean-Checkout Data, Static Hosting & Reproducibility
 
-- **Works out of the box on a fresh clone (and plain static hosting):** both `npm run dev` and static `dist/` builds (`npm run build`, which emits `dist/runs.json` and `dist/corpus/eridu-v11-corpus.json`) launch immediately with interactive Stress Benchmarks (`Synthetic N=37` / `N=100`) and hydrate the complete tracked benchmark corpus in [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (`98` complete runs, `76` continuations, `22,365` daily points, SHA-256 verified by `npm test` without requiring `runs/`) directly into **Findings** (`F`) and CSV/JSON/BibTeX exports.
+- **Fresh clone and static hosting** support the public city gallery, atlas and benchmark lab. The full Observatory also contains synthetic stress scenes and **Findings** (`F`). The [tracked corpus](docs/eridu-v11-corpus.json) contains 98 complete runs, 76 continuations and 22,365 daily points. Its SHA-256 is checked by `npm test` without requiring local journals.
 - **Full 3D replays of recorded runs** (including flagship `astra-castle-n20-01`) read exported observer folders from `runs/<run-id>/export/observer/` and `runs/<run-id>/machine_only.json`. The multi-GB `runs/` replay directory is gitignored locally; populate `runs/` from the published benchmark archive or by running simulations locally via `python tools/run_game.py` and `python tools/machine_only.py`.
 
 ### Observatory Controls & Deep Links
@@ -104,8 +117,11 @@ Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/
 ## Running Simulations & Verification
 
 ```bash
-# Install the Python engine package & test dependencies (Python 3.11+)
+# Install the Python engine package & test dependencies (Python 3.12+)
 pip install -e ".[dev]"
+
+# Play two deterministic controls on the same seed and export portable replays
+python tools/river_benchmark.py
 
 # Run the full Python simulation test suite (780+ tests)
 pytest -q

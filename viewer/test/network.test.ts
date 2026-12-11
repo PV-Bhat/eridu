@@ -194,6 +194,16 @@ describe("Sol R3 P1-1 trade ledger provenance & corridor units", () => {
     expect(GAME_CACHE_SCHEMA_VERSION).toBe(5);
   });
 
+  it("renders directed reference-city trades and sales without inventing a return leg", () => {
+    const flow = (to: string, cause: string) => ev(100, "policies", "resource_flow", "S00",
+      { from: "S00", to, good: "bread", qty: 10, cause, policy: "export_bread" });
+    const frame = buildFrameFromRealDay("cities/demo", "demo", makeRealRun(SEATS), 100,
+      makeSnap(SEATS, 100), null, [flow("S01", "give"), flow("harbor", "sale"), flow("missing", "give")]);
+    expect(frame.carts).toHaveLength(2);
+    expect(frame.carts[0]).toMatchObject({ fromSeat: "S00", toSeat: "S01", good: "bread", qty: 10, policyId: "export_bread" });
+    expect(frame.carts[1]).toMatchObject({ fromSeat: "S00", toKind: "harbor", qty: 10 });
+  });
+
   it("resolves order-independent multi-policy cause_eid provenance, exact ledger leg counts, and corridor units", () => {
     const seats = ["Agent-3", "Agent-17", "Agent-5"];
     const run = makeRealRun(seats);

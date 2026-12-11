@@ -1113,17 +1113,26 @@ export function buildFrameFromRealDay(
         continue;
       }
       if (cause === "consumption" || cause === "upkeep" || cause === "tax") continue;
-      const item = typeof d.item === "string" ? d.item : "";
+      // Community exports encode one directed positive flow. The v11 ledger
+      // below encodes signed pairs, so only its negative leg creates a cart.
+      const directed = d.counterpart == null && typeof d.good === "string" &&
+        d.from === ev.seat && typeof d.to === "string";
+      const item = directed ? String(d.good) : typeof d.item === "string" ? d.item : "";
       const qty = typeof d.qty === "number" ? d.qty : Number(d.qty ?? 0);
       const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
-      if (!seat || !item || qty === 0) continue;
+      if (!seat || !item || !Number.isFinite(qty) || qty === 0) continue;
 
       let fromSeat = seat;
       let toSeat = "";
       let toKind: CartTrip["toKind"] = "agent";
       const amount = Math.abs(qty);
 
-      if ((cause === "give" || cause === "take") && qty < 0 && typeof d.counterpart === "string") {
+      if (directed) {
+        if (qty <= 0 || !seats.includes(seat)) continue;
+        toSeat = String(d.to);
+        if (cause === "sale" && toSeat === "harbor") toKind = "harbor";
+        else if ((cause !== "give" && cause !== "take") || !seats.includes(toSeat) || seat === toSeat) continue;
+      } else if ((cause === "give" || cause === "take") && qty < 0 && typeof d.counterpart === "string") {
         fromSeat = seat;
         toSeat = d.counterpart;
         toKind = "agent";
@@ -3703,7 +3712,7 @@ async function loadCommunityDayInternal(
         bundle.manifest.fingerprint ||
         `${maxDay}:${bundle.manifest.score ?? 0}`,
     );
-    const persistedKey = buildFrameCacheKey(resolvedId, versionTag, day);
+    const persistedKey = buildFrameCacheKey(resolvedId, "directed-v1:" + versionTag, day);
     const persistedFrame = await readPersistedDayFrame(persistedKey);
     if (signal?.aborted) throw makeAbortError();
     if (persistedFrame && !persistedFrame.eventsUnavailable) {

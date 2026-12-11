@@ -28,6 +28,8 @@ describe("portable observer projection", () => {
   it("keeps unavailable events distinct from a recorded quiet day", () => {
     const d = projectDay(snapshot, null, seats);
     expect(d.trades).toBeNull();
+    expect(d.compute).toBeNull();
+    expect(projectDay({ ...snapshot, compute_surplus: 0 }, [], seats).compute).toBe(0);
     expect(districtCsv(readRiver({ ...pack, days: [d] }))).toContain("1,1,-3,30,4,0,false,,,,0,0");
     expect(projectDay(snapshot, [], seats).trades).toEqual([]);
   });

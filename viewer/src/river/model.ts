@@ -13,6 +13,7 @@ export interface Tower { from: number; to: number; built: number; adopted: boole
 export interface Day {
   day: number;
   score: number;
+  compute?: number | null;
   castle: number;
   districts: District[];
   trades: Trade[] | null;
@@ -54,6 +55,7 @@ export function readRiver(raw: unknown): River {
   const seat = (i: number) => whole(i) && i < r.seats.length;
   for (const [i, d] of r.days.entries()) {
     if (d?.day !== i + 1 || !Number.isSafeInteger(d.score) || !whole(d.castle) ||
+        (d.compute != null && !Number.isFinite(d.compute)) ||
         !Array.isArray(d.districts) || d.districts.length !== r.seats.length ||
         !d.districts.every(s => Number.isSafeInteger(s.wealth) && whole(s.workers) &&
           (s.awake === null || typeof s.awake === "boolean") && (s.fired === null || whole(s.fired)) &&

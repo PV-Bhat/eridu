@@ -44,7 +44,8 @@ export function projectDay(snapshot, events, seats) {
     from: index.get(t.originatorSeatId), to: index.get(t.ownerSeat), tier: t.tier,
     built: t.builtDay, adopted: t.adopted, design: t.blueprintId,
   }));
-  return { day, score, castle: snapshot.castle?.level ?? 0, districts, trades: events ? trades : null, towers };
+  return { day, score, compute: snapshot.compute_surplus ?? null,
+    castle: snapshot.castle?.level ?? 0, districts, trades: events ? trades : null, towers };
 }
 
 export function packObserver(dir) {

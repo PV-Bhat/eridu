@@ -34,7 +34,7 @@ function Pace({rows,choose,a,b}:{rows:Series[];choose:(s:Series)=>void;a:Series;
   </section>;
 }
 
-function Bench({rows,local}:{rows:Series[];local:boolean}) {
+function Bench({rows,local,offline}:{rows:Series[];local:boolean;offline:boolean}) {
   const initialA=rows.find(s=>!local && s.id===(query.get("a")||"sol-castle-n3-01"))??rows[0]!;
   const initialB=rows.find(s=>s!==initialA && !local && s.id===(query.get("b")||"neon-castle-n3-01"))??
     rows.find(s=>matches(initialA,s))??rows.find(s=>s!==initialA)!;
@@ -63,8 +63,8 @@ function Bench({rows,local}:{rows:Series[];local:boolean}) {
     return {px,py,lines,low,range};
   },[a,b,metric]);
   useEffect(()=>{
-    if(!local)history.replaceState(null,"","?"+new URLSearchParams({lab:"1",a:a.id,b:b.id,metric,at:String(day)}));
-  },[local,a,b,metric,day]);
+    if(!local && !offline)history.replaceState(null,"","?"+new URLSearchParams({lab:"1",a:a.id,b:b.id,metric,at:String(day)}));
+  },[local,offline,a,b,metric,day]);
   const x=path.px(day)*100;
   const first=value(a,day,metric), second=value(b,day,metric);
   const options=rows.filter(s=>s!==a).sort((l,r)=>+matches(a,r)-+matches(a,l));
@@ -122,14 +122,15 @@ function Bench({rows,local}:{rows:Series[];local:boolean}) {
         {overlap<last && " Hatching starts where one series ends. Missing observations stay blank."}</p>
       <div class="ri-lab-actions">
         <button class="ri-primary" onClick={()=>download("eridu-pair.csv",comparisonCsv(a,b))}><Icon id="Download"/>Paired CSV</button>
-        {!local && <button onClick={share}><Icon id="Link"/>{copied?"Copied":"Share comparison"}</button>}
+        {!local && !offline && <button onClick={share}><Icon id="Link"/>{copied?"Copied":"Share comparison"}</button>}
       </div>
     </section>
     <Pace rows={rows} a={a} b={b} choose={selectA}/>
   </div>;
 }
 
-export function Lab() {
+export function Lab({archive}:{archive?:string}) {
+  const offline=archive!==undefined;
   const [rows,setRows]=useState<Series[]>([]);
   const [files,loadFiles]=useState<Series[]>([]);
   const [revision,refresh]=useState(0);
@@ -138,28 +139,36 @@ export function Lab() {
   const picker=useRef<HTMLInputElement>(null);
   useEffect(()=>{
     const ctrl=new AbortController();
-    fetch(import.meta.env.BASE_URL+"corpus/eridu-v11-corpus.json",{signal:ctrl.signal}).then(async res=>{
+    async function readArchive() {
+      if(archive!==undefined)return JSON.parse(archive);
+      const res=await fetch(import.meta.env.BASE_URL+"corpus/eridu-v11-corpus.json",{signal:ctrl.signal});
       if(!res.ok)throw Error("Corpus HTTP "+res.status);
-      const doc=await res.json();
+      return res.json();
+    }
+    readArchive().then(doc=>{
+      if(ctrl.signal.aborted)return;
       const runs=continuations(doc);
       describe(runs.length+" continuations from "+doc.runs.length+" runs · "+(doc.runs.length-runs.length)+" without Act II · Series SHA-256 "+doc.fullSeriesSha256.slice(0,12));
       setRows(runs);
     }).catch(e=>{if(!ctrl.signal.aborted)fail(String(e));});
     return ()=>ctrl.abort();
-  },[]);
+  },[archive]);
   const open=async(list:File[])=>{
     try{
       if(list.length<2 || list.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw Error("Select at least two .river.json files, up to 64 MiB total.");
       const next:Series[]=[];
       for(const f of list)next.push(localSeries(JSON.parse(await f.text())));
       if(new Set(next.map(s=>s.id)).size!==next.length)throw Error("Each observer run needs a distinct run id.");
-      fail("");refresh(n=>n+1);loadFiles(next);history.replaceState(null,"","?lab=1");
+      fail("");refresh(n=>n+1);loadFiles(next);
+      if(!offline)history.replaceState(null,"","?lab=1");
     }catch(e){fail(String(e));}
   };
   return <div class="ri-app ri-lab">
     <header class="ri-header">
-      <a class="ri-logo" href="?">ERiDU</a><a href="?"><Icon id="Back"/>River Atlas</a>
-      <nav><a href="?panel=findings">Findings ↗</a></nav>
+      {offline ? <><strong class="ri-offline-brand">ERiDU</strong> Offline benchmark lab</> : <>
+        <a class="ri-logo" href="?">ERiDU</a><a href="?"><Icon id="Back"/>River Atlas</a>
+        <nav><a href="?panel=findings">Findings ↗</a></nav>
+      </>}
     </header>
     <div class="ri-lab-bar">
       <span>{files.length?files.length+" local series":meta}</span>
@@ -176,7 +185,7 @@ export function Lab() {
       }}/>
     </div>
     {error && <p role="alert">{error}</p>}
-    {files.length ? <Bench key={revision} rows={files} local/> :
-      rows.length ? <Bench rows={rows} local={false}/> : !error && <p>Loading continuations…</p>}
+    {files.length ? <Bench key={revision} rows={files} local offline={offline}/> :
+      rows.length ? <Bench rows={rows} local={false} offline={offline}/> : !error && <p>Loading continuations…</p>}
   </div>;
 }

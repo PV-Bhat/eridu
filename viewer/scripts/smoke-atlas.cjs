@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
+const { dirname, join } = require("node:path");
 
 // Reuse the browser already installed by the static city audit.
 module.exports = async function checkAtlas(browser, root, classroom) {
@@ -55,8 +56,27 @@ module.exports = async function checkAtlas(browser, root, classroom) {
     await click("Previous day");
     assert.equal(await day(), "38");
     assert.deepEqual(await page.evaluate(() => performance.getEntriesByType("resource").map(e=>e.name)), []);
+    // Use two short fixtures from the lesson to exercise the local-only file
+    // reader and an early stop without requiring journals in a fresh clone.
+    const example = await page.evaluate(() => {
+      const replay = JSON.parse(document.getElementById("observations").textContent);
+      return {...replay, days:replay.days.slice(0, 3)};
+    });
+    await page.goto(pathToFileURL(join(dirname(classroom), "Benchmark lab.html")).href);
+    await page.getByRole("button", {name:/Last shared day.*163/}).waitFor();
+    assert.equal(await page.getByText("Share comparison").count(), 0);
+    await page.locator("input[type=file]").setInputFiles([2,3].map(n=>({
+      name:"sample"+n+".river.json", mimeType:"application/json",
+      buffer:Buffer.from(JSON.stringify({...example, run:"example"+n, days:example.days.slice(0,n)}))
+    })));
+    await page.getByRole("button", {name:/Last shared day.*D2$/}).waitFor();
+    await page.getByRole("slider", {name:"Comparison day"}).press("End");
+    await page.getByText("Outside shared days").waitFor();
+    await click("Show archive");
+    await page.getByRole("button", {name:/Last shared day.*163/}).waitFor();
+    assert.deepEqual(await page.evaluate(() => performance.getEntriesByType("resource").map(e=>e.name)), []);
     assert.deepEqual(errors, []);
-    console.log("Atlas, pair comparison and offline lesson passed");
+    console.log("Atlas, pair comparison, offline lesson and offline lab imports passed");
   } finally {
     await page.close();
   }

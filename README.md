@@ -23,7 +23,7 @@ With Node 22.12+ installed, run `cd viewer`, `npm ci`, then `npm run dev`. Open 
 | **River Atlas** at `/` | Follow the guided tour of a 12-agent reference city. At day 39, step back to see the first borrowed design disappear. Pin a day, change the date and inspect an agent to measure the difference. |
 | **3D city** | Visit the same gallery city, day and selected seat in the full Observatory. Existing links with `?city=`, `?run=`, `?prototype=1` and `?classic=1` still work. |
 | **Benchmark lab** at `?lab=1` | Compare autonomous growth after the models leave. The lab opens on two matched v11 runs with different stopping days. Drag across the chart or export the recorded pair. |
-| **Offline lesson** | Run `npm run classroom` inside `viewer/` and open `output/Eridu.html`. The interactive file works without a web server or internet connection. |
+| **Offline lesson** | In `viewer/`, run `npm run classroom` for `output/Eridu.html` and `npm run classroom -- --lab` for `output/Benchmark lab.html`. Both interactive files work without a web server or internet connection. |
 
 The opening city is an **OpenEridu scripted reference**. The lab uses a separate archive of model runs. [Read the field guide](docs/river-atlas.md) for measurements, file formats, limitations and a reproducible two-control experiment.
 

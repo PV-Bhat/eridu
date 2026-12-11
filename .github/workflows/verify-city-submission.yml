@@ -179,6 +179,7 @@ jobs:
         run: |
           npm run build
           npm run classroom
+          npm run classroom -- --lab
           test -f dist/cities/registry.json
           mkdir -p /tmp/pw-check
           npm --prefix /tmp/pw-check install --no-save playwright@1.51.0

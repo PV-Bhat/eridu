@@ -802,6 +802,13 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
               <div class="rf-tools-section">
                 <div class="rf-tools-heading">Observatory Tools</div>
+                <button type="button" class="rf-tools-item" role="menuitem" onClick={() => {
+                  location.search = activeRun?.communitySlug
+                    ? "?" + new URLSearchParams({ atlas: activeRun.communitySlug, day: String(day) })
+                    : "?atlas";
+                }}>
+                  <span>{activeRun?.communitySlug ? "View in River Atlas" : "River Atlas gallery"}</span>
+                </button>
                 {onOpenCityCraft && (
                   <button
                     type="button"

@@ -10180,7 +10180,7 @@ export function PrototypeApp() {
   const [storyAuto, setStoryAuto] = useState(true);
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
-  const [runStudioOpen, setRunStudioOpen] = useState(false);
+  const [runStudioOpen, setRunStudioOpen] = useState(() => new URLSearchParams(location.search).get("studio") === "1");
   const [liveDockOpen, setLiveDockOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [followAgentCam, setFollowAgentCam] = useState(false);

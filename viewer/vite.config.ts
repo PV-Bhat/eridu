@@ -13,6 +13,7 @@ import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 // @ts-expect-error: a plain ES module, tested by test/guard.test.js
 import { allowedFile } from "./data-guard.js";
+import { gallery } from "./scripts/river.mjs";
 import { classifyAfterlifeSeries } from "./src/prototype/brand";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1611,6 +1612,23 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
   plugins: [
     preact(),
+    {
+      name: "eridu-river",
+      configureServer(server) {
+        const packs = new Map<string, string>(gallery(path.join(here, "public/cities")));
+        server.middlewares.use("/river", (req, res, next) => {
+          const bytes = packs.get(req.url?.slice(1).split("?")[0] ?? "");
+          if (!bytes) return next();
+          res.setHeader("Content-Type", "application/json");
+          res.end(bytes);
+        });
+      },
+      generateBundle() {
+        for (const [file, source] of gallery(path.join(here, "public/cities"))) {
+          this.emitFile({ type: "asset", fileName: "river/" + file, source });
+        }
+      },
+    },
     {
       name: "eridu-data",
       transformIndexHtml: {

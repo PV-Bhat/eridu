@@ -3,3 +3,5 @@ dist/
 
 .qa-shots/
 .eridu-cache/
+output/playwright/
+*.river.json

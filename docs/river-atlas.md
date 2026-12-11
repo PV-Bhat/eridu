@@ -39,6 +39,8 @@ python tools/river_benchmark.py --seeds 1 2 --agents 3 --days 12
 
 The first tokenizer load may require network access. No provider keys or model calls are used. Select **Benchmark lab → Compare local runs** and choose the resulting `.river.json` files together. For a single map, open the city chooser in the atlas and select one file. Use a fresh `--out` directory to repeat a benchmark.
 
+The frozen v11 engine has a platform limitation for separate experiments using model CLIs. On Windows, timeout cleanup uses `taskkill /T` to stop the whole process tree. On POSIX, it kills the direct process only. A surviving descendant can hold the output pipes open and delay return. The two deterministic controls do not launch model CLIs.
+
 Both controls run the unchanged `castle` preset. Steward issues actions directly. StewardMachine compiles a plan into policies. Compare the resulting implementations as controls. They can differ along several dimensions. With three agents, seed 1 and twelve days, the current controls both reach 618 points and the respective compute surpluses are 0 and 66. Recheck that observation in `benchmark.csv` alongside the rules fingerprint and replay digest. Keep the audit journal for replication.
 
 ### Reading the comparison

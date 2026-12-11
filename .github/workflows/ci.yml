@@ -24,6 +24,18 @@ jobs:
       - name: Independently verify all OpenEridu city submissions
         run: python tools/verify_submission.py --all
 
+  windows-cli:
+    name: Windows CLI process tree and reply handling
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - name: Exercise the Windows taskkill branch and nested JSON replies
+        run: python -m pytest -q tests/test_codex_retry.py tests/test_review3.py::TestReplies
+
   observatory-viewer:
     name: 3D Observatory Viewer (Fresh-Clone & Static Build)
     runs-on: ubuntu-latest

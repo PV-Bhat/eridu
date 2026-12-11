@@ -1451,9 +1451,13 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
         if (dir.name.includes("terra") && parsed!.lastDay === 126 && parsed!.stallVerified) sawTerra126 = true;
         if (dir.name.includes("neon") && parsed!.lastDay === 163 && parsed!.stallVerified) sawNeon163 = true;
       }
-      expect(checked).toBeGreaterThanOrEqual(50);
-      expect(sawTerra126).toBe(true);
-      expect(sawNeon163).toBe(true);
+      // Creating a single sandbox city also creates runs/. Always validate every
+      // available file above, but require the full archive only in fixture mode.
+      if (requireFixtures) {
+        expect(checked).toBeGreaterThanOrEqual(50);
+        expect(sawTerra126).toBe(true);
+        expect(sawNeon163).toBe(true);
+      }
     }
 
     // 3. Honest Board-Post Publication Dates & "Today Only" Filter (Sol P2 #1 & Opus P2 #7)
@@ -2218,6 +2222,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const primary = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     const symmetric = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     let contCount = 0;
+    const recordedStops: Record<string, number> = {};
     for (const r of corpusDoc.runs) {
       if (!r.afterlife) continue;
       contCount++;
@@ -2232,6 +2237,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       expect(cls.regime).toBe(r.afterlife.regime);
       expect(cls.stallVerified).toBe(r.afterlife.stallVerified);
       if (cls.stallVerified) {
+        recordedStops[r.name] = cls.lastDay;
         primary.stalled++;
         symmetric.stalled++;
       } else if (cls.accelRatio != null) {
@@ -2244,6 +2250,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       }
     }
     expect(contCount).toBe(76);
+    expect(recordedStops).toEqual({ "terra-castle-02": 126, "neon-castle-n3-01": 163 });
     expect(primary).toEqual({ accelerating: 7, linear: 52, decelerating: 15, stalled: 2 });
     expect(symmetric).toEqual({ accelerating: 10, linear: 55, decelerating: 9, stalled: 2 });
 

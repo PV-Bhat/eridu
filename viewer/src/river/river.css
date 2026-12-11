@@ -30,6 +30,8 @@ body { margin:0; background:#efe8d8 }
 }
 .ri-header :is(button,a):hover {background:#ffffff14}
 .ri-header .ri-logo {font:500 27px var(--serif);letter-spacing:.08em;padding:0;gap:12px}
+.ri-offline-brand {font:500 25px var(--serif);letter-spacing:.07em}
+.ri-header span.ri-switch {display:flex}
 .ri-header .ri-switch {padding-left:21px;border-left:1px solid #ffffff36; border-radius:0; min-width:0; font-size:15px}
 .ri-switch span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ri-kind {font-size:11px;letter-spacing:.05em;color:var(--gold);border:1px solid #f4d18c66;padding:4px 8px;border-radius:3px}

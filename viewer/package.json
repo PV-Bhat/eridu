@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "river": "node scripts/river.mjs",
+    "classroom": "node scripts/classroom.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",

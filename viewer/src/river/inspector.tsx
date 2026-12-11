@@ -82,7 +82,7 @@ export function Inspector({ run, day:d, seat, lens, select, go, pin }: Props) {
         trades.map(t=><div class="ri-record">{peer(t.from)} → {peer(t.to)} <b>{fmt(t.qty)} {t.good}</b></div>)}
     </>}
     {lens==="Designs" && <>
-      <h3>{copies.length} copied · {towers.length} linked towers</h3>
+      <h3>{copies.length} copied · {towers.length} linked {towers.length===1?"tower":"towers"}</h3>
       <p>Links trace a standing tower back to its designer. Pick a build day to rewind to that moment.</p>
       {towers.length===0 && <p>No matching towers on this day.</p>}
       {towers.slice().sort((a,b)=>b.built-a.built).map(t=>

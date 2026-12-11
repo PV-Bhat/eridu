@@ -1610,8 +1610,22 @@ function attachEriduMiddleware(
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
+  // Keep the locale compatibility transform active during dev as well.
+  optimizeDeps: { exclude: ["uplot"] },
   plugins: [
     preact(),
+    {
+      name: "eridu-uplot-default-locale",
+      enforce: "pre",
+      transform(source, id) {
+        if (!/[\\/]uplot[\\/]dist[\\/]uPlot\.esm\.js(?:\?|$)/.test(id)) return;
+        // uPlot 1.6.32 passes navigator.language to Intl at module evaluation.
+        // Linux Chromium can report "C", which throws before any chart mounts.
+        // Let Intl choose its own default without modifying browser globals.
+        return source.replace("new Intl.NumberFormat(domEnv ? nav.language : 'en-US')",
+                              "new Intl.NumberFormat()");
+      },
+    },
     {
       name: "eridu-river",
       configureServer(server) {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { getAgentColorIdentity } from "../prototype/avatar-mannequin";
+import { getAgentColorIdentity } from "../prototype/identity";
 import { H, W, landscape, settlement, plan, type Point } from "./landscape";
 import { compact, countBuildings, fmt, type Day, type Lens, type River } from "./model";
 

@@ -1,7 +1,6 @@
 import { render } from "preact";
-import { App, type RunEntry } from "./app";
-import { Run } from "./load";
-import { PrototypeApp } from "./prototype";
+import type { RunEntry } from "./app";
+import type { Run } from "./load";
 import "./style.css";
 
 // Keep optional web fonts off the atlas, lab and file-only teaching routes.
@@ -16,8 +15,13 @@ const params = new URLSearchParams(location.search);
 const root = document.getElementById("app")!;
 
 if (!params.has("classic") || location.pathname.startsWith("/prototype") || params.has("prototype")) {
-  render(<PrototypeApp />, root);
+  void import("./prototype").then(({ PrototypeApp }) => render(<PrototypeApp />, root));
 } else {
+  void openClassic();
+}
+
+async function openClassic() {
+  const [{ App }, { Run }] = await Promise.all([import("./app"), import("./load")]);
   const asked = (params.get("run") ?? "latest").replace(/^\/+|\/+$/g, "");
   let base = asked;
   let runs: RunEntry[] = [];

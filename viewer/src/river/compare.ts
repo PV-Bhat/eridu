@@ -51,7 +51,8 @@ export function localSeries(file: unknown): Series {
 
 export const end = (s: Series) => s.start+s.scores.length-1;
 export const matches = (a: Series,b: Series) =>
-  a.id!==b.id && a.seats===b.seats && a.seed===b.seed && a.rules===b.rules && a.start===b.start;
+  a.id!==b.id && a.seats===b.seats && a.seed!=="unknown" && a.seed===b.seed &&
+  a.rules!=="unknown" && a.rules===b.rules && a.start===b.start;
 
 export function value(s: Series, day: number, metric: Metric): number | null {
   const i=day-s.start;

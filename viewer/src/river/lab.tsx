@@ -91,7 +91,7 @@ function Bench({rows,local}:{rows:Series[];local:boolean}) {
           {!local && <small>{s.id}</small>}
           <p title={s.rules}>Rules {s.rules.slice(0,10)} · Pin {s.pin}</p>
         </div>)}</div>
-      <p class={"ri-matching"+(same?"":" warning")}>{same?"Same seed, agent count and rules hash.":"Different "+[a.seed!==b.seed?"seeds":"",a.seats!==b.seats?"agent counts":"",a.rules!==b.rules?"rules":""].filter(Boolean).join(", ")+". Treat as exploratory."} One pair cannot establish a model effect.</p>
+      <p class={"ri-matching"+(same?"":" warning")}>{same?"Same seed, agent count and rules hash.":"Different or unknown "+[a.seed!==b.seed||a.seed==="unknown"?"seeds":"",a.seats!==b.seats?"agent counts":"",a.rules!==b.rules||a.rules==="unknown"?"rules":""].filter(Boolean).join(", ")+". Treat as exploratory."} One pair cannot establish a model effect.</p>
       <div class="ri-measures">{choices.map(m=><button aria-pressed={m===metric} onClick={()=>measure(m)}>{m}</button>)}</div>
       {local && a.compute && b.compute && first!==null && first===second && metric==="Score" &&
         <p>Same score today. Compute surplus is {fmt(a.compute[day-start]!)} for A and {fmt(b.compute[day-start]!)} for B.</p>}

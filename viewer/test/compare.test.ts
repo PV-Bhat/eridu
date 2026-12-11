@@ -10,6 +10,7 @@ describe("paired evidence",()=>{
   it("uses only recorded machine series and explicitly matches rules, N and world",()=>{
     expect(runs).toHaveLength(76);
     expect(matches(sol,neon)).toBe(true);
+    expect(matches({...sol,rules:"unknown"},{...neon,rules:"unknown"})).toBe(false);
     for(const delta of [{seed:"2"},{seats:20},{rules:"different"},{id:sol.id}]){
       expect(matches(sol,{...neon,...delta})).toBe(false);
     }

@@ -51,7 +51,8 @@ export function projectDay(snapshot, events, seats) {
 export function packObserver(dir) {
   const read = name => fs.readFileSync(path.join(dir, name), 'utf8');
   const m = JSON.parse(read('run_manifest.json'));
-  const summary = JSON.parse(read('aggregates/daily_summary.json')).days;
+  const rawSummary = JSON.parse(read('aggregates/daily_summary.json'));
+  const summary = Array.isArray(rawSummary) ? rawSummary : rawSummary.days;
   const days = [];
   if (!Number.isInteger(m.committed_days) || m.committed_days < 1) throw Error('No committed days');
   for (let day = 1; day <= m.committed_days; day++) {
@@ -66,7 +67,7 @@ export function packObserver(dir) {
     days.push(projectDay(snapshot, events, m.seats));
   }
   return {
-    format: 'eridu.river/1', run: m.run_id, rules: m.rules_sha256, seed: String(m.seed),
+    format: 'eridu.river/1', run: m.run_id ?? m.name, rules: m.rules_sha256 ?? 'unknown', seed: String(m.seed ?? 'unknown'),
     seats: m.seats, days,
   };
 }
@@ -75,7 +76,7 @@ export function packObserver(dir) {
 export function gallery(root) {
   const { cities } = JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8'));
   return cities.map(({ slug }) => {
-    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) throw Error('Invalid city slug');
+    if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(slug)) throw Error('Invalid city slug');
     const pack = packObserver(path.join(root, slug, 'cache/export/observer'));
     return [slug + '.json', JSON.stringify(pack)];
   });

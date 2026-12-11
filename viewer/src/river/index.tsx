@@ -12,7 +12,7 @@ async function get(path: string, signal: AbortSignal) {
   return res.json();
 }
 
-function Replay({run,city}:{run:River; city?:City}) {
+export function Replay({run,city}:{run:River; city?:City}) {
   const max=run.days.length;
   const initial=city ? Number(query.get("day")) : 0;
   const [day,setDay]=useState(Number.isInteger(initial) && initial>=1 && initial<=max ? initial : Math.min(max,156));
@@ -136,10 +136,10 @@ export function Atlas() {
       setCities(list);
       const slug=query.get("atlas") || metro;
       const chosen=list.find(c=>c.slug===slug);
-      if(!chosen || !/^[a-z0-9_-]+$/i.test(slug))throw Error("This city is absent from the public gallery.");
+      if(!chosen || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(slug))throw Error("This city is absent from the public gallery.");
       const r=readRiver(await get("river/"+slug+".json",ctrl.signal));
       if(r.run!==slug || r.days.at(-1)?.score!==chosen.score || r.days.length!==chosen.days ||
-          r.seats.length!==chosen.agents || r.seed!==String(chosen.seed)) throw Error("City metadata and replay disagree.");
+          r.seats.length!==chosen.agents || (chosen.seed!=null && r.seed!==String(chosen.seed))) throw Error("City metadata and replay disagree.");
       if(!ctrl.signal.aborted){setCity(chosen);setRun(r);}
     };
     load().catch(e=>{if(!ctrl.signal.aborted)setError(String(e));});

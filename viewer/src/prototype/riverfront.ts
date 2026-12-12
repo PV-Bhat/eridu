@@ -754,6 +754,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   // Preserve the D100 buildings. Express observed score growth through an
   // illustrative peripheral works layer, without creating any observer IDs.
   let ratio=1;
+  let flagStreets:readonly AvenueLight[]|undefined;
   function setWorks(){
     const growth=Math.min(1,Math.log(Math.max(1,ratio))/Math.log(40));
     era.value=growth;
@@ -851,6 +852,11 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       orchards.plant((works as Park).plots??[]);
       guilds.geometry.dispose();
       guilds.geometry=towers.geometry();
+      annex.geometry.dispose();
+      annex.geometry=works.geometry();
+      setWorks();
+      if(flagStreets===avenues)return;
+      flagStreets=avenues;
       // A hanging, split-tail vermilion standard per avenue cluster. The
       // braziers follow the existing curb positions, never the active lanes.
       for(const {x,z,ux,uz} of avenues ?? []){
@@ -872,9 +878,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         flags.triangle(point(1.13,3.8),point(2.13,3.8),point(2.13,4.84),0xc03815);
         flags.flutter(silkStart,1.24);
       }
-      for(const o of [standards,annex,beacons])o.geometry.dispose();
+      for(const o of [standards,beacons])o.geometry.dispose();
       standards.geometry=flags.geometry();
-      annex.geometry=works.geometry();
       beacons.geometry=new BufferGeometry().setAttribute("position",new Float32BufferAttribute(points,3));
       setWorks();
     },

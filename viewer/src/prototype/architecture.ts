@@ -1,3 +1,4 @@
+import { neighborhood } from "./neighborhood";
 import type { Site } from "./score-columns";
 import { continuesJourney } from "./playback";
 import {
@@ -5448,6 +5449,19 @@ export function createCityArchitecture(
   }
 
   let lastStructureKey = "";
+  // The hillside samples are deterministic across days, including the
+  // slope probes under every tree. Bound the cache to a single valley.
+  const heights=new Map<number,{z:number;y:number}>();
+  let heightRadius=NaN;
+  function ground(x:number,z:number,r:number) {
+    if(x*x+z*z<=r*r)return 0;
+    if(r!==heightRadius || heights.size>65536){heights.clear();heightRadius=r}
+    const hit=heights.get(x);
+    if(hit?.z===z)return hit.y;
+    const y=sampleValleyHeight(x,z,r);
+    heights.set(x,{z,y});
+    return y;
+  }
 
   function computeStructureKey(graph: CityRoadGraph, frame: ResearchDayFrame): string {
     // Capture every meaningful visual/architectural tier, construction & farm transition while skipping unchanged day ticks!
@@ -5455,6 +5469,7 @@ export function createCityArchitecture(
       frame.sourceId,
       String(frame.agentCount),
       String(graph.cityBlocks.length),
+      frame.day>=frame.totalDays || machineEraVisual.active ? 'annex' : 'founding',
       String(frame.castle.level),
       String(frame.castle.monumentsBuilt.length),
       String(frame.castle.monumentsInProgress.length),
@@ -5465,13 +5480,17 @@ export function createCityArchitecture(
       const bBucket = Math.floor(Math.log2(Math.max(1, a.totalBuildings)) * 2);
       const gBucket = a.roles["guild hall"].count >= 500 ? 4 : a.roles["guild hall"].count >= 100 ? 3 : a.roles["guild hall"].count >= 10 ? 2 : a.roles["guild hall"].maxLevel;
       const hBucket = a.roles.house.count >= 500 ? 4 : a.roles.house.count >= 100 ? 3 : a.roles.house.count >= 10 ? 2 : a.roles.house.maxLevel;
-      const farmCount = a.roles.farm.count + a.roles["flax field"].count;
+      // These match the visible farm estate decisions below. Extra units past
+      // six clusters change the ledger but cannot add another model.
+      const farm = a.roles.farm, flax = a.roles["flax field"];
+      const farmCount = `${Math.min(16,farm.count+flax.count)}:${flax.count>farm.count}:${Math.min(3,Math.max(farm.maxLevel,flax.maxLevel))}`;
       // Strictly snapshot-derived pending count (100% invariant to `day-XXX.jsonl` event-404!)
       let snapPending = 0;
       for (const r of Object.values(a.roles)) snapPending += r.pending;
       // Note: `a.awake` is intentionally EXCLUDED from structural key — awake/sleep state updates smoothly without tearing down the city!
       parts.push(`${bBucket}:${gBucket}:${hBucket}:${farmCount}:${snapPending > 0 ? 1 : 0}`);
     }
+    parts.push("estates:"+Math.min(36,Math.ceil(frame.agents.reduce((n,a)=>n+a.roles.farm.count+a.roles["flax field"].count,0)/2)));
     if (frame.towers && frame.towers.length > 0) {
       const builtTowers = frame.towers
         .filter((t) => t.builtDay <= frame.day)
@@ -5824,12 +5843,16 @@ export function createCityArchitecture(
     };
 
     // Fast countryside clearance check (keeps ALL copses, wheat patches & orchards strictly clear of roads, blocks, Castle, Aqueducts & river!)
+    const candidateBlocks=neighborhood(graph.cityBlocks,b=>({x:b.x,z:b.z,r:Math.max(b.width,b.depth)/2}));
+    const candidateRoads=neighborhood(graph.roadSegments,s=>{
+      const a=graph.roadNodes[s.u]!,b=graph.roadNodes[s.v]!;
+      return {x:(a.x+b.x)/2,z:(a.z+b.z)/2,r:Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))/2};
+    });
     const isClearCountrysideSpot = (wx: number, wz: number, blockMargin: number, roadMargin: number): boolean => {
       if (isInRiver(wx, wz, blockMargin + 10.5)) return false;
       if (hitsAqueductLine(wx, wz, 3.6 + blockMargin)) return false;
       if (Math.hypot(wx - castleNode.x, wz - castleNode.z) < 34 + blockMargin) return false;
-      for (let b = 0; b < graph.cityBlocks.length; b++) {
-        const blk = graph.cityBlocks[b]!;
+      for (const blk of candidateBlocks(wx,wz,blockMargin)) {
         if (
           Math.abs(wx - blk.x) < blk.width * 0.5 + blockMargin &&
           Math.abs(wz - blk.z) < blk.depth * 0.5 + blockMargin
@@ -5838,8 +5861,7 @@ export function createCityArchitecture(
         }
       }
       const rSq = roadMargin * roadMargin;
-      for (let s = 0; s < graph.roadSegments.length; s++) {
-        const seg = graph.roadSegments[s]!;
+      for (const seg of candidateRoads(wx,wz,roadMargin)) {
         const nu = graph.roadNodes[seg.u]!;
         const nv = graph.roadNodes[seg.v]!;
         const dx = nv.x - nu.x;
@@ -6116,7 +6138,7 @@ export function createCityArchitecture(
         if (isInRiver(cx, cz, 11.5)) return false;
         if (hitsAqueductLine(cx, cz, 8.5)) return false;
         if (!isClearCountrysideSpot(cx, cz, 3.4, 5.8)) return false;
-        if (sampleValleyHeight(cx, cz, flatRadius) > 3.2) return false;
+        if (ground(cx, cz, flatRadius) > 3.2) return false;
         // Strict OBB check against EVERY paved road + junction fillet circle (guarantees 100% Round 38 zero road clipping!)
         const testOBB: OBB2D = { x: cx, z: cz, yaw, halfW: 3.1, halfD: 3.1 };
         const testR = 4.4;
@@ -6326,7 +6348,7 @@ export function createCityArchitecture(
       const cx = Math.cos(a) * dist;
       const cz = Math.sin(a) * dist;
       if (isInRiver(cx, cz, 12.5)) continue;
-      const cty = sampleValleyHeight(cx, cz, flatRadius);
+      const cty = ground(cx, cz, flatRadius);
       // Keep 1c pool copses on lower valley rim so isolated solitary clumps never perch on steep upper bare slopes!
       if (cty > 22) continue;
       if (band < 3 && !isClearCountrysideSpot(cx, cz, 5.2, 6.4)) continue;
@@ -6368,7 +6390,7 @@ export function createCityArchitecture(
           }
         }
         if (treeHitsSuburb) continue;
-        const ty = sampleValleyHeight(tx, tz, flatRadius);
+        const ty = ground(tx, tz, flatRadius);
         if (ty > 24) continue;
         // Seat trunks firmly into rising valley-rim slopes so zero trees ever float on tilted terrain triangles!
         const groundSink = ty > 0.4 ? 0.42 : 0.12;
@@ -6398,7 +6420,7 @@ export function createCityArchitecture(
         if (isInRiver(rx, rz, 9.0)) continue;
         const rs = 1.1 + hash01(c * 97 + r) * 1.15;
         if (hitsAqueductLine(rx, rz, 3.4 + 1.3 * rs)) continue;
-        const ry = sampleValleyHeight(rx, rz, flatRadius);
+        const ry = ground(rx, rz, flatRadius);
         if (ry > 44) continue;
         pools.get("rockOutcrop")!.push({
           x: rx,
@@ -6444,7 +6466,7 @@ export function createCityArchitecture(
         if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 10.0) {
           return { ok: false, y: 0 };
         }
-        const y = sampleValleyHeight(cx, cz, flatRadius);
+        const y = ground(cx, cz, flatRadius);
         if (y > 9.5) return { ok: false, y };
         for (let i = 0; i < farmCenters.length; i++) {
           const fc = farmCenters[i]!;
@@ -6559,7 +6581,7 @@ export function createCityArchitecture(
         const riverGap = Math.abs(gx - riverCenterX(gz));
         if (riverGap < Math.max(54.0, riverHalfWidth(gz) + 46.0)) continue;
         if (hitsAqueductLine(gx, gz, 10.0)) continue;
-        const gy = sampleValleyHeight(gx, gz, flatRadius);
+        const gy = ground(gx, gz, flatRadius);
         if (gy < 0.8 || gy > 34.0) continue;
 
         const treesInGrove = 7 + (fg % 4);
@@ -6571,11 +6593,11 @@ export function createCityArchitecture(
           const tx = gx + Math.cos(ta) * tr;
           const tz = gz + Math.sin(ta) * tr;
           if (Math.abs(tx - riverCenterX(tz)) < Math.max(50.0, riverHalfWidth(tz) + 42.0)) continue;
-          const ty = sampleValleyHeight(tx, tz, flatRadius);
+          const ty = ground(tx, tz, flatRadius);
           if (ty < 0.6 || ty > 36.0) continue;
           // Reject sheer cliff scarps so every tree stands cleanly on forested foothill slopes
-          const sxSlope = (sampleValleyHeight(tx + 4, tz, flatRadius) - sampleValleyHeight(tx - 4, tz, flatRadius)) / 8;
-          const szSlope = (sampleValleyHeight(tx, tz + 4, flatRadius) - sampleValleyHeight(tx, tz - 4, flatRadius)) / 8;
+          const sxSlope = (ground(tx + 4, tz, flatRadius) - ground(tx - 4, tz, flatRadius)) / 8;
+          const szSlope = (ground(tx, tz + 4, flatRadius) - ground(tx, tz - 4, flatRadius)) / 8;
           const localSlope = Math.hypot(sxSlope, szSlope);
           if (localSlope > 0.52) continue;
 
@@ -7222,6 +7244,7 @@ export function createCityArchitecture(
         }
       }
     };
+    const nearbyFootprints=neighborhood(placedFootprints,p=>p);
     const isSpotClearOfBuildings = (wx: number, wz: number, margin: number): boolean => {
       if (isInRiver(wx, wz, margin + 3.2)) return false;
       if (Math.abs(wx - castleNode.x) < 16.5 && Math.abs(wz - castleNode.z) < 16.5) return false;
@@ -7232,8 +7255,7 @@ export function createCityArchitecture(
           return false;
         }
       }
-      for (let k = 0; k < placedFootprints.length; k++) {
-        const f = placedFootprints[k]!;
+      for (const f of nearbyFootprints(wx,wz,margin)) {
         const minD = f.r + margin;
         if ((wx - f.x) ** 2 + (wz - f.z) ** 2 < minD * minD) return false;
       }
@@ -9407,6 +9429,8 @@ export function createCityArchitecture(
         ro,
         r: Math.hypot(ro.halfW, ro.halfD),
       }));
+      const roadLookup=neighborhood(roadCircles,c=>({x:c.ro.x,z:c.ro.z,r:c.r}));
+      const junctionLookup=neighborhood(pavedJunctionCircles,c=>c);
       type RoadHit =
         | { kind: "road"; ro: OBB2D }
         | { kind: "junction"; x: number; z: number };
@@ -9420,16 +9444,14 @@ export function createCityArchitecture(
       ): RoadHit | null => {
         const testOBB: OBB2D = { x, z, yaw, halfW, halfD };
         const testR = Math.hypot(halfW + pad, halfD + pad);
-        for (let r = 0; r < roadCircles.length; r++) {
-          const rc = roadCircles[r]!;
+        for (const rc of roadLookup(x,z,testR)) {
           const maxR = testR + rc.r;
           const dx = x - rc.ro.x;
           const dz = z - rc.ro.z;
           if (dx * dx + dz * dz > maxR * maxR) continue;
           if (obbsOverlap(testOBB, rc.ro, pad)) return { kind: "road", ro: rc.ro };
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(x,z,testR)) {
           const maxR = testR + jc.r;
           const dx = x - jc.x;
           const dz = z - jc.z;
@@ -9906,14 +9928,20 @@ export function createCityArchitecture(
           makeInfillIm(tpl.glass, "glass", false, false);
         }
       }
+      type Obstacle={obb:OBB2D;r:number};
+      const obstacles=new WeakMap<readonly Obstacle[],ReturnType<typeof neighborhood<Obstacle>>>();
       const overlapsAnyOBB = (
         cand: OBB2D,
         candR: number,
         list: ReadonlyArray<{ obb: OBB2D; r: number }>,
         margin: number,
       ): boolean => {
-        for (let i = 0; i < list.length; i++) {
-          const b = list[i]!;
+        let nearby=obstacles.get(list);
+        if(!nearby){
+          nearby=neighborhood(list,p=>({x:p.obb.x,z:p.obb.z,r:p.r}));
+          obstacles.set(list,nearby);
+        }
+        for(const b of nearby(cand.x,cand.z,candR+margin)){
           const maxR = candR + b.r + margin;
           const dx = cand.x - b.obb.x;
           const dz = cand.z - b.obb.z;
@@ -10439,6 +10467,9 @@ export function createCityArchitecture(
       // Sol R3 P1-3 + #619: Collect deterministic, strictly road/riverbank/Castle/OBB-building/decor/tree-clear interior urban parcels
       // across ALL active agent districts (strict >= 10.5u river setback so real ERiDU expansion buildings NEVER line narrow riverbank strips!).
       act2AnnexSpots.length = 0;
+      // Only the terminal layout can host the second act. Clear stale
+      // annexes on a rewind, but defer the parcel search until then.
+      if (frame.day>=frame.totalDays || machineEraVisual.active) {
       const maxAnnexCityR = Math.max(120, graph.cityExtentRadius + 18);
       const isClearForAnnex = (cx: number, cz: number, yaw: number): boolean => {
         if (cx * cx + cz * cz > maxAnnexCityR * maxAnnexCityR) return false;
@@ -10542,6 +10573,7 @@ export function createCityArchitecture(
         }
         if (!addedAny) break;
         layer++;
+      }
       }
       syncAct2Annexes();
     }

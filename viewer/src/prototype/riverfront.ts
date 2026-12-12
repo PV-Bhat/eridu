@@ -1,3 +1,4 @@
+import {partition,stageTiles} from "./city-visibility";
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
   CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
@@ -567,7 +568,7 @@ function unpackSurface(arrays:Surface) {
 export function makeCourts({map,lots,stage,revision}:CourtRequest){
   const works:Park=new Masonry(),plots:Planting[]=[];
   const court=plantCourtyards(map,lots,stage,works,null,plots);
-  return {revision,court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:works.plots??[]};
+  return {revision,tiles:partition(court,21),court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:works.plots??[]};
 }
 type CourtResult=ReturnType<typeof makeCourts>;
 
@@ -843,6 +844,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
     canopy.geometry.dispose();
     annex.geometry.dispose();
     canopy.geometry=unpackSurface(data.court);
+    stageTiles(canopy.geometry,data.tiles);
     annex.geometry=unpackSurface(data.works);
     inCourts=data.plots;
     grove.plant(onShore,inCourts);

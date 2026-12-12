@@ -3,16 +3,22 @@ import {
   BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Frustum, Group,
   InstancedMesh, Matrix4, MeshBasicMaterial, PerspectiveCamera,
 } from "three";
-import { cityVisibility, tileSurface } from "./city-visibility";
+import { cityVisibility, partition, stageTiles, tileSurface } from "./city-visibility";
 
 describe("Camera submission", () => {
   const camera = new PerspectiveCamera(65,1,1,100);
-  it("keeps crossing faces and restores the entire terrain for shadow and split views", () => {
+  it.each([false,true])("keeps crossing faces and restores the entire terrain for shadow and split views (worker=%s)", (worker) => {
     const geo = new BufferGeometry();
     geo.setAttribute("position",new Float32BufferAttribute([
       -50,0,-10, 0,1,-10, 0,0,-10,
       50,1,-10, 51,0,-10, 50,0,-10,
     ],3));
+    if(worker){
+      const transfer:ArrayBuffer[]=[];
+      const tiles=partition(geo,10,transfer);
+      stageTiles(geo,structuredClone(tiles,{transfer}));
+      expect(tiles.ids.byteLength).toBe(0);
+    }
     const submit=tileSurface(geo,10);
     submit(new Frustum().setFromProjectionMatrix(camera.projectionMatrix));
     expect(geo.drawRange.count).toBe(3);

@@ -120,8 +120,13 @@ function plate(c:Ink,w:number){
   }
 }
 
+// Keep the engraved plate and all its little wing paths in the same CPU
+// raster backend. Otherwise the loading screen competes with the first
+// WebGL uploads, particularly on machines with software graphics.
+export const inkOptions = { alpha: false, willReadFrequently: true } as const;
+
 export function paintFlock(canvas:Surface,createLayer:(w:number,h:number)=>Surface){
-  const c=canvas.getContext("2d",{alpha:false}) as Ink;
+  const c=canvas.getContext("2d",inkOptions) as Ink;
   const rand=randomSource(731);
   const flock=Array.from({length:680},(_,i)=>({
     side:i<410?1:-1,offset:rand(),size:rand()**3*3.1+1.15,
@@ -133,7 +138,7 @@ export function paintFlock(canvas:Surface,createLayer:(w:number,h:number)=>Surfa
     half=canvas.width/2;center=canvas.height*.49;
     scale=Math.min(canvas.height/800,Math.max(canvas.width/1060,Math.min(canvas.width/650,canvas.height/1080)));
     back=createLayer(canvas.width,canvas.height);
-    const ctx=back.getContext("2d",{alpha:false}) as Ink;
+    const ctx=back.getContext("2d",inkOptions) as Ink;
     ctx.fillStyle=paper;ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.translate(half,center);ctx.scale(scale,scale);
     plate(ctx,Math.ceil(half/scale)+4);
@@ -158,4 +163,24 @@ export function paintFlock(canvas:Surface,createLayer:(w:number,h:number)=>Surfa
     }
   }
   return {resize,draw};
+}
+
+// Schedule only one frame at a time. If the compositor stalls while the
+// city is being built, resume at the current wing phase without catch-up.
+export function startFlock(view: ReturnType<typeof paintFlock>, still: boolean) {
+  if (still) {
+    view.draw(0);
+    return () => {};
+  }
+  let last = performance.now();
+  view.draw(last / 1000);
+  const tick = (now: number) => {
+    if (now - last >= 1000 / 30 - 1) {
+      last = now;
+      view.draw(now / 1000);
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  let frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
 }

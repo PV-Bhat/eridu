@@ -1,4 +1,4 @@
-import { paintFlock } from "./swarm-art";
+import { inkOptions, paintFlock, startFlock } from "./swarm-art";
 
 // This module also runs before the Preact/Three.js bundle has arrived.
 // The plate is decorative. Its four marks track real work, never a timer.
@@ -22,24 +22,20 @@ export function beginArrival() {
   canvas.setAttribute("aria-hidden", "true");
   panel.prepend(canvas);
   let worker: Worker | undefined;
-  let raf = 0;
+  let stop: (() => void) | undefined;
   let local: ReturnType<typeof paintFlock> | undefined;
   let surface: HTMLCanvasElement = canvas;
 
-  function tick(now: number) {
-    local?.draw(now / 1000);
-    raf = requestAnimationFrame(tick);
-  }
   function size() {
     return { width: innerWidth, height: innerHeight, scale: Math.min(1.5, devicePixelRatio), still: motion.matches };
   }
   function resize() {
     if (worker) return worker.postMessage(size());
     const { width, height, scale, still } = size();
-    cancelAnimationFrame(raf);
-    local?.resize(width, height, scale);
-    if (still) local?.draw(0);
-    else tick(performance.now());
+    stop?.();
+    if (!local) return;
+    local.resize(width, height, scale);
+    stop = startFlock(local, still);
   }
   function fallback() {
     worker?.terminate();
@@ -47,7 +43,7 @@ export function beginArrival() {
     // A transferred canvas cannot be reused on the main thread.
     surface = canvas.cloneNode(false) as HTMLCanvasElement;
     canvas.replaceWith(surface);
-    if (!surface.getContext("2d", { alpha: false })) return;
+    if (!surface.getContext("2d", inkOptions)) return;
     local = paintFlock(surface, (w, h) => {
       const layer = document.createElement("canvas");
       layer.width = w;
@@ -74,7 +70,7 @@ export function beginArrival() {
     motion.removeEventListener("change", resize);
     worker?.terminate();
     worker = undefined;
-    cancelAnimationFrame(raf);
+    stop?.();
     surface.remove();
   };
 }

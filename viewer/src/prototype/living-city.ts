@@ -102,14 +102,14 @@ export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePal
   },
   // Crisp, warm Original ERiDU Golden Hour sunlight (sculptural late-afternoon sun, azure-to-warm-sand sky & clear valley air).
   golden_hour: {
-    sunColor: 0xffe3b3,
-    sunIntensity: 3.30,
+    sunColor: 0xffe1ae,
+    sunIntensity: 3.48,
     sunOffset: [216, 138, 138],
-    fillColor: 0x89b7ec,
-    fillIntensity: 0.44,
-    hemiSky: 0x9bc8fb,
-    hemiGround: 0x7e6244,
-    hemiIntensity: 0.64,
+    fillColor: 0x739fea,
+    fillIntensity: 0.58,
+    hemiSky: 0x95bafa,
+    hemiGround: 0x827379,
+    hemiIntensity: 0.76,
     zenith: 0x3474c4,
     horizon: 0xf7dfc4,
     sunHalo: 0xffe0a8,
@@ -211,9 +211,9 @@ export interface AtmosphereLutParams {
 
 export const ATMOSPHERE_LUT_PRESETS: Readonly<Record<AtmospherePreset, AtmosphereLutParams>> = {
   golden_hour: {
-    shadowTint: [0.955, 0.985, 1.045],
+    shadowTint: [0.842, 0.956, 1.21],
     midtoneTint: [1.03, 0.995, 0.955],
-    highlightTint: [1.065, 1.015, 0.925],
+    highlightTint: [1.10, 1.036, 0.91],
     contrast: 0.13,
     saturation: 1.07,
     terracottaRichness: 0.16,
@@ -278,6 +278,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uSaturation: { value: init.saturation },
       uTerracottaRichness: { value: init.terracottaRichness },
       uMicroContrast: { value: init.microContrast },
+      uDayBloom: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -298,6 +299,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform float uSaturation;
       uniform float uTerracottaRichness;
       uniform float uMicroContrast;
+      uniform float uDayBloom;
       uniform sampler2D uCityDepth;
       uniform vec2 uProjection;
       uniform float uCameraHeight;
@@ -375,6 +377,10 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           float edge = smoothstep(0.10,0.65,abs(eriduLuma(col-blur)) / (0.036 + eriduLuma(blur+col)));
           col = max(mix(col + detail * uMicroContrast, blur, edge * 0.42), vec3(0.0));
 
+          // Daylight halation uses the HDR neighborhood already gathered
+          // by the edge filter. Keep strong and defocused bloom separate.
+          vec3 halo=max(blur-vec3(1.32),vec3(.0));
+          col+=uDayBloom*halo*vec3(1.14,1.04,.94);
           float d = eyeDistance(vUv);
           col = riverReflection(col,d,maxU);
           float span = clamp(uResolution.y * 1.2 / max(1.0,d), 1.8, 8.0);
@@ -384,11 +390,16 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
                           + contact(vec2(0.0,offset.y),d,maxU,radius)
                           + contact(offset * 0.42,d,maxU,radius * 0.58)
                           + contact(offset * vec2(-0.42,0.42),d,maxU,radius * 0.58);
-          col *= 1.0 - vec3(0.51,0.46,0.37) * min(1.0,occlusion * 0.31);
+          col *= 1.0 - vec3(.63,.56,.43) * min(1.0,occlusion * .36);
           // Aerial perspective above the focal plane, leaving close detail
           // and the skybox alone even at regional zoom.
           float air = smoothstep(34.0,310.0, d - uCameraHeight * 1.06);
-          col = mix(col,uAirColor,0.26 * air * (1.0 - smoothstep(500.0,1100.0,d)));
+          // Resolve elevation above the river with the same depth ray.
+          // Let towers rise out of a cooler layer over the alluvial plain.
+          float elevation = uCameraHeight+d*dot(vec3((vUv*2.-1.)*uRayScale,-1.),uViewUp);
+          float mist=(1.-smoothstep(-2.,26.,elevation))*smoothstep(68.,335.,d);
+          float horizon=1.-smoothstep(780.,1600.,d);
+          col=mix(col,uAirColor,(.25*air+.094*mist)*horizon);
         }
 
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)
@@ -596,7 +607,7 @@ const PARTICLE_VERT = /* glsl */ `
       float rise = maxRise * pow(t, 0.92);
       c.y += rise;
       float bend = smoothstep(0.20, 0.96, t);
-      float gust = 0.72 + 0.28 * sin(uTime * 0.16 + aOrigin.x * 0.025 + aOrigin.z * 0.02);
+      float gust = .74 + .26*sin(aOrigin.x*.23 + aOrigin.z*.18 - uTime*1.41);
       float driftLen = (3.8 + 3.2 * fract(seed * 3.13)) * uSmokeRiseScale * gust;
       float sway1 = sin(uTime * 0.28 + seed * 6.283 + t * 2.4) * 0.55;
       float sway2 = cos(uTime * 0.14 + seed * 11.7 - t * 1.6) * 0.35;

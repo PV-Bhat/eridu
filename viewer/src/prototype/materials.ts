@@ -2113,7 +2113,8 @@ float eriduCloudShade(vec3 viewPos) {
             // Natural weathered Mediterranean roof patina & subtle eave darkening (no glossy green plastic!)
             float _rMacro = sin(vEriduWorldPos.x * 0.13 + cos(vEriduWorldPos.z * 0.11) * 1.3) * cos(vEriduWorldPos.z * 0.14 - vEriduWorldPos.y * 0.25);
             float _rMicro = sin(vEriduWorldPos.x * 0.62 + vEriduWorldPos.z * 0.58) * 0.035;
-            float _rPatina = 1.0 + _rMacro * 0.055 + _rMicro;
+            float _rPatina = 1.0 + _rMacro * .085 + _rMicro;
+            _rPatina *= .955+.082*smoothstep(-.86,.45,_rMacro-_rMicro);
             float _greenSat = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 3.2, 0.0, 1.0);
             vec3 _sageDesat = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.32, 0.56, 0.12))) * vec3(0.95, 1.00, 0.88), _greenSat * 0.34);
             float _brickMask = clamp((_sageDesat.r - max(_sageDesat.g, _sageDesat.b) * 0.94) * 2.8, 0.0, 1.0);
@@ -2125,7 +2126,7 @@ float eriduCloudShade(vec3 viewPos) {
           if (uWhiteout < 0.99) {
             float _wCity = 1.0 - uWhiteout;
             // Subtle architectural grounding gradient: gentle damp splash near y = 0..0.7 + warm sunlit upper masonry
-            float _gAo = mix(0.80, 1.0, smoothstep(0.0, 0.74, max(0.0, vEriduWorldPos.y)));
+            float _gAo = mix(.66, 1.0, smoothstep(0.0, 1.02, max(0.0, vEriduWorldPos.y)));
             vec3 _sunLift = mix(vec3(1.0), vec3(1.032, 1.020, 0.992), smoothstep(2.0, 7.5, max(0.0, vEriduWorldPos.y)));
             // Multi-scale world-space plaster/masonry patina variation
             float _pMacro = sin(vEriduWorldPos.x * 0.11 + cos(vEriduWorldPos.z * 0.09) * 1.4) * cos(vEriduWorldPos.z * 0.12 - vEriduWorldPos.y * 0.35);
@@ -2209,7 +2210,7 @@ float eriduCloudShade(vec3 viewPos) {
             float roughnessFactor = roughness * eriduRelief.a;
             float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
             float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
-            float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.70" : "0.48"}, 0.98);
+            float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.53" : "0.48"}, 0.98);
             _baseR = mix(_baseR, 0.82, _mTimber);
             _baseR = mix(_baseR, 0.90, _mEarthFlat);
             _baseR = mix(_baseR, 0.86, _mFoliage);
@@ -3279,8 +3280,10 @@ float eriduRidge2(vec2 p) {
             float _qWetMoss = (1.0 - smoothstep(-0.46, -0.06, _qRelY)) * _qSideMask;
             float _qDampBand = (1.0 - smoothstep(-0.22, 0.10, _qRelY)) * _qSideMask;
             float _qCrownLift = smoothstep(0.03, 0.17, vQuayWorldPos.y) * _qSideMask;
-            _qCol *= mix(1.0, 0.68, _qDampBand);
-            _qCol = mix(_qCol, vec3(0.15, 0.20, 0.12), _qWetMoss * 0.66);
+            float colony=.5+.5*sin(vQuayWorldPos.z*6.4+sin(vQuayWorldPos.z*1.65)*2.3+_qRelY*3.1);
+            _qCol*=mix(1.,.51,_qDampBand);
+            _qCol=mix(_qCol,mix(vec3(.048,.072,.036),vec3(.146,.173,.042),colony),_qWetMoss*.88);
+            _qCol+=vec3(.09,.086,.057)*_qSideMask*(1.-smoothstep(.0,.038,abs(_qRelY+.36)));
             _qCol *= (1.0 + _qCrownLift * 0.10);
 
             diffuseColor.rgb = mix(diffuseColor.rgb, _qCol, _qCity);
@@ -5180,8 +5183,10 @@ export function createLightingAndPost(
   const setBloomStrength = (strength: number): void => {
     requestedBloom = strength;
     const s = Math.max(0, Math.min(0.25, Math.max(strength, lensPass.enabled ? lensBloomFloor : 0)));
+    const daylight=lutActive && !lensPass.enabled && s<=.022;
+    lutPass.uniforms.uDayBloom!.value=daylight ? s : 0;
     bloomPass.strength = s;
-    bloomPass.enabled = s > 0.005;
+    bloomPass.enabled = !daylight && s > 0.005;
     syncPostPassRouting();
   };
 
@@ -5209,10 +5214,10 @@ export function createLightingAndPost(
     u.uSaturation!.value = cfg.saturation;
     u.uTerracottaRichness!.value = cfg.terracottaRichness;
     u.uMicroContrast!.value = cfg.microContrast;
-    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xdcd9d6 : 0xb6d5e0);
+    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xc0d6ed : 0xb6d5e0);
     u.uStrength!.value = enabled ? Math.max(0, Math.min(1, strength)) : 0;
     lutActive = enabled && strength > 0.005;
-    syncPostPassRouting();
+    setBloomStrength(requestedBloom);
   };
 
   // Local CC0 2K equirectangular photographic cloud skyboxes + PMREM IBL reflection cache

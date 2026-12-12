@@ -783,9 +783,12 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         )}
       </div>
 
-      {/* ── RIGHT GROUP: Max 3 crisp 28px controls (Tools ▾ · + Run · Theme) ── */}
       {props.lensBar}
       <div class="rf-nm-right">
+        {onOpenShare && <Button variant="outline" size="sm" class="rf-city-share"
+          onClick={() => runActionAndClose(onOpenShare)} title="Share this city and cite the run">
+          Share
+        </Button>}
         <div class="rf-tools-wrap" ref={toolsWrapRef}>
           <Button
             variant="outline"

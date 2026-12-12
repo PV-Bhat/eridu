@@ -14079,7 +14079,7 @@ export function PrototypeApp() {
           {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
             <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
               atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
-              hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen ||
+              hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
                 productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
               setOpen={setStudyOpen} patch={patchState}
               focus={jumpToSeat} inspect={inspectPolicy}

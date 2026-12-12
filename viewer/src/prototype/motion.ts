@@ -2160,7 +2160,7 @@ export function createCityMotion(
       if (delay <= 0) {
         let clear = false;
         const maxTries = machineEraVisual.active ? 20 : 10;
-        const initMinDist = machineEraVisual.active ? MIN_CART_HEADWAY * 0.80 : MIN_CART_HEADWAY * 0.96;
+        const initMinDist = MIN_CART_HEADWAY*(machineEraVisual.active ? .88 : 1.04 + .17*Math.sin(idx*3.79)**2);
         for (let tries = 0; tries < maxTries; tries++) {
           const cand = samplePolyline(path, useT);
           if (isClearOfExistingVehicles(cand.x, cand.z, initMinDist)) {
@@ -4170,8 +4170,9 @@ export function createCityMotion(
                   if (lat >= 1.15) continue;
                   if (oSeesC && c.runtimeId < o.runtimeId) continue;
                   behindConvoy = true;
-                  const gap = Math.max(0, ahead - 4.15);
-                  speedFactor = Math.min(speedFactor, gap / (MIN_CART_HEADWAY - 4.15),
+                  const stopGap=4.15+.52*(.5+.5*Math.sin(13.71*c.runtimeId));
+                  const gap = Math.max(0, ahead - stopGap);
+                  speedFactor = Math.min(speedFactor, gap / (MIN_CART_HEADWAY - stopGap),
                     gap / Math.max(0.001, c.worldSpeed * dt));
                   if (speedFactor === 0) break outerCart;
                 } else if (headingDot > -0.35 && dSq < 20.25 && lat < 2.2) {

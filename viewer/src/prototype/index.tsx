@@ -8399,7 +8399,11 @@ function CartInspectorCard({
   onPreviewLevel?: (lvl: number) => void;
   onClose: () => void;
 }) {
-  const destLabel = cart.toKind === "castle" ? "Castle" : cart.toKind === "harbor" ? "Harbor" : agentName(cart.toSeat);
+  const district = (seat:string)=>{
+    const a=frame?.agents.find(item=>item.seat===seat);
+    return a ? getAgentColorIdentity(a.seat,a.index).nickname : agentName(seat);
+  };
+  const destLabel=cart.toKind==="castle"?"Citadel":cart.toKind==="harbor"?"Harbor":district(cart.toSeat);
   const statusText = status === "in_transit"
     ? `Transferred today${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
     : status === "completed"
@@ -8417,47 +8421,14 @@ function CartInspectorCard({
     <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
       <header class="obs-card-head">
         <div class="obs-head-title">
-          <i class="obs-swatch" style={`background:${commodityColor(cart.good)}`} />
-          <h3>{agentName(cart.fromSeat)} Cart</h3>
-          <span class="obs-bldg-tier">L{effectiveCartLevel}</span>
-          {statusText && <span class={`obs-cart-status st-${status}`}>{statusText}</span>}
+          <h3>{district(cart.fromSeat)} → {destLabel}</h3>
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
       </header>
       <div class="obs-cart-body">
+        <div class="shipment-lead"><b>{cart.qty.toLocaleString("en-US")} {cart.good}</b><span>{statusText ?? "Day "+frame?.day}</span></div>
         {status !== "completed" && (
           <JourneyButton key={cart.id} scene={scene} id={cart.id} ready={ready} onPrepare={onPrepare} />
-        )}
-        <CartEvolutionTrack
-          cartLevel={effectiveCartLevel}
-          isPreview={levelPreviewOverride != null}
-          onPreviewLevel={onPreviewLevel}
-        />
-        <div class="obs-cart-line">
-          <span>Owner</span>
-          <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(cart.fromSeat)}>
-            {agentName(cart.fromSeat)}
-          </button>
-        </div>
-        <div class="obs-cart-line">
-          <span>Cargo</span>
-          <b>{cart.qty.toLocaleString("en-US")} {cart.good}</b>
-        </div>
-        <div class="obs-cart-line">
-          <span>Destination</span>
-          {cart.toKind === "agent" ? (
-            <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(cart.toSeat)}>{destLabel}</button>
-          ) : (
-            <b>{destLabel}</b>
-          )}
-        </div>
-        {cart.eventCount != null && (
-          <div class="obs-cart-line">
-            <span>Ledger Legs</span>
-            <b>
-              {cart.eventCount} {cart.eventCount === 1 ? "ledger leg" : "ledger legs"} grouped into 1 route
-            </b>
-          </div>
         )}
         {cart.policyRefs && cart.policyRefs.length > 0 ? (
           <div class="obs-cart-policies">
@@ -8473,7 +8444,7 @@ function CartInspectorCard({
                   onClick={() => onInspectPolicy(ref.seat, ref.policyId)}
                   title={`Inspect policy ${ref.policyName} owned by ${agentName(ref.seat)}`}
                 >
-                  {ref.policyName} ({ref.seat}) · {ref.qty.toLocaleString("en-US")} {cart.good}
+                  {ref.policyName || ref.policyId} · {district(ref.seat)}{cart.policyRefs!.length>1 ? " · "+ref.qty.toLocaleString("en-US")+" "+cart.good : ""}
                 </button>
               ))}
             </div>
@@ -8494,6 +8465,11 @@ function CartInspectorCard({
             )}
           </div>
         )}
+        <details class="shipment-record">
+          <summary>Route record · {cart.eventCount ?? 1} ledger {(cart.eventCount ?? 1)===1?"leg":"legs"} · L{effectiveCartLevel}</summary>
+          <div class="obs-cart-line"><span>Sender</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.fromSeat)}>{district(cart.fromSeat)} · {cart.fromSeat}</button></div>
+          {cart.toKind==="agent" && <div class="obs-cart-line"><span>Recipient</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.toSeat)}>{destLabel} · {cart.toSeat}</button></div>}
+          <CartEvolutionTrack cartLevel={effectiveCartLevel} isPreview={levelPreviewOverride!=null} onPreviewLevel={onPreviewLevel}/>
         {cart.legs && cart.legs.length > 1 && (
           <div class="obs-cart-legs">
             <span class="obs-cart-sub-lbl">Ledger Breakdown ({cart.legs.length} legs)</span>
@@ -8510,7 +8486,7 @@ function CartInspectorCard({
           </div>
         )}
         <p class="obs-cart-summary">{cart.label}</p>
-        <button type="button" class="obs-clear-btn" onClick={onClose}>Clear route</button>
+        </details>
       </div>
     </aside>
   );
@@ -14060,8 +14036,8 @@ export function PrototypeApp() {
             <CartInspectorCard
               cart={selectedCartResolved.cart}
               scene={sceneRef.current}
-              ready={state.view === "city" && !state.splitCompare && !state.playing}
-              onPrepare={() => patchState({view:"city",playing:false,splitCompare:false})}
+              ready={(state.view==="city" || state.view==="trade") && !state.splitCompare && !state.playing}
+              onPrepare={() => patchState({view:state.view==="trade"?"trade":"city",playing:false,splitCompare:false})}
               frame={frame}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               status={selectedCartResolved.status}

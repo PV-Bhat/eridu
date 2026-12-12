@@ -151,12 +151,12 @@ export function CityStudy(p:Props) {
   const name = (seat:string) => seat==="castle"?"Citadel":seat==="harbor"?"Harbor":p.identities.get(seat)?.nickname ?? agentName(seat);
   const dot = (seat:string)=><i title={agentName(seat)} style={{background:p.identities.get(seat)?.baseHex ?? colors(lookup(seat)?.colorHex ?? 0xb98942)}} />;
   function select(t: CartTrip) {
-    patch({view:"city",playing:false,selectedCartId:t.id,selectedPolicyId:null,selectedSeat:null,selectedBuilding:null,splitCompare:false});
+    patch({view:view==="trade"?"trade":"city",playing:false,selectedCartId:t.id,selectedPolicyId:null,selectedSeat:null,selectedBuilding:null,splitCompare:false});
     p.setOpen(false);
   }
   function followActive(trips: CartTrip[]) {
     const active=new Set(p.activeTrips().map(t=>t.id));
-    const t = trips.find(t=>active.has(t.id) && t.policyId) ?? trips.find(t=>active.has(t.id)) ?? trips[0];
+    const t = trips.find(t=>active.has(t.id) && (t.policyId || t.policyRefs?.length)) ?? trips.find(t=>active.has(t.id)) ?? trips[0];
     if (t) select(t);
   }
   if (p.hidden) return null;

@@ -716,6 +716,10 @@
 
 /* ── Expandable Pop-Out Production Stage (Archival Parchment Folio) ──────── */
 .etd-stage {
+  --chart-paper: rgba(250, 246, 238, .94);
+}
+[data-theme="dark"] .etd-stage { --chart-paper: rgba(34, 29, 24, .96); }
+.etd-stage {
   position: absolute;
   left: -1px;
   right: -1px;
@@ -724,12 +728,12 @@
   z-index: 20;
   border-radius: var(--radius-md);
   color: var(--foreground);
-  background-color: var(--surface-elevated);
+  background-color: var(--chart-paper);
   background-image: var(--atlas-grain);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-popover);
-  -webkit-backdrop-filter: var(--backdrop-subtle);
-  backdrop-filter: var(--backdrop-subtle);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .etd-stage:has(.etd-stage-body.is-sectors) {
   height: 294px;

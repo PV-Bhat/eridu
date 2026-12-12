@@ -126,7 +126,7 @@
 }
 
 /* Neutralize legacy viewer/src/style.css:148 bare <section> box inside Archival Atlas views */
-:is(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
+:where(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
   background: transparent;
   border: 0;
   padding: 0;

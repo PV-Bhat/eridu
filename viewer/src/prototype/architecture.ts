@@ -966,7 +966,7 @@ class AssetPool {
     return list;
   }
 
-  prepareView(camera: Camera, frustum: Frustum | null, shadow: boolean, range: number) {
+  prepareView(camera: Camera, frustum: Frustum | null, shadow: boolean, range: number, excluded?:Map<PoolBucket,Set<number>>) {
     for (const {mesh} of this.viewLists.values()) {
       mesh.visible=false;
       mesh.count=0;
@@ -1019,7 +1019,9 @@ class AssetPool {
     };
     for (const b of this.buckets) {
       if (!b.body.visible || !b.body.count) continue;
+      const hide=excluded?.get(b);
       for (let i=0;i<b.body.count;i++) {
+        if(hide?.has(i))continue;
         const slot=b.entryIndices[i]!;
         b.body.getMatrixAt(i,_mat4);
         viewSphere.center.set(0,halfHeight,0).applyMatrix4(_mat4);
@@ -2787,7 +2789,7 @@ export interface CityArchitecture {
   setBuildingQuality(quality:BuildingQuality):void;
   setLodAltitude(altitude: number): void;
   setCameraFocus(focusX: number, focusZ: number): void;
-  prepareParcels(camera: Camera, enabled: boolean, shadow: boolean): void;
+  prepareParcels(camera: Camera, enabled: boolean, shadow: boolean, columns?:ReadonlyMap<string,unknown>): void;
   getLodStats(): ArchitectureLodStats;
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
@@ -11617,13 +11619,23 @@ export function createCityArchitecture(
     getCastleCrownY: () => lastStyledCastleCrownY,
     getHarborCrownY: () => lastHarborCrownY,
     getSteampunkSteamAnchors: () => steampunkSteamAnchors,
-    prepareParcels(camera,enabled,shadow) {
+    prepareParcels(camera,enabled,shadow,columns) {
+      // Exclude the precise recorded slot before compacting it into a
+      // view list, just as drawWithColumns masks the unbatched fallback.
+      const hidden=columns?.size?new Map<PoolBucket,Set<number>>():undefined;
+      if(hidden && columns)for(const seat of columns.keys()){
+        const site=sites.get(seat);
+        if(!site)continue;
+        let slots=hidden.get(site.bucket);
+        if(!slots)hidden.set(site.bucket,slots=new Set());
+        slots.add(site.index);
+      }
       viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       viewFrustum.setFromProjectionMatrix(viewProjection);
       const sparse=(cachedFrame?.totalBuildings ?? 0)<1200;
       const range=(sparse ? 154 : 57)*Math.sqrt(renderDistMult);
       for (const pool of pools.values()) pool.prepareView(camera,
-        enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range);
+        enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range,hidden);
     },
     getLodStats,
     setShowAgentPawns,

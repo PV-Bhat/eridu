@@ -43,6 +43,12 @@ export function createScoreColumns(){
   const trim=new Masonry();
   for(const x of [-.483,.483])for(const z of [-.483,.483])
     trim.box(x,0,z,.056,1,.056,brass);
+  // Three flutes on each elevation catch light when a cap is viewed
+  // almost edge-on. The unbroken shaft remains the quantitative mark.
+  for(const s of [-1,1])for(const offset of [-.25,0,.25]){
+    trim.box(.501*s,0,offset,.012,1,.022,0xd7ac64);
+    trim.box(offset,0,.501*s,.022,1,.012,0xd7ac64);
+  }
   const pigment = new MeshStandardMaterial({roughness:.55,metalness:.06});
   const gilt = new MeshStandardMaterial({vertexColors:true,metalness:.3,roughness:.4});
   const capacity=256;
@@ -85,10 +91,10 @@ export function createScoreColumns(){
       rows.push(row);
     }
     if(showsColumns(state)){
-      for(const a of frame.agents)append(a.seat,a.wealth,62*scaled(a.wealth,max,layers.logarithmic),a.colorHex);
+      for(const a of frame.agents)append(a.seat,a.wealth,74*scaled(a.wealth,max,layers.logarithmic),a.colorHex);
     }
     if(layers.citadel && (state.view==="score"||state.view==="custom"))
-      append("castle",frame.score,82*scaled(frame.score,max*Math.max(1,frame.agentCount),layers.logarithmic),0xb76528);
+      append("castle",frame.score,96*scaled(frame.score,max*Math.max(1,frame.agentCount),layers.logarithmic),0xb76528);
     source=frame.sourceId;
     markers.clear();
     rows.forEach(row=>markers.set(row.seat,row));

@@ -165,7 +165,8 @@ const MIN_PITCH = Math.PI * 0.5 - MAX_POLAR_ANGLE;
 const MAX_PITCH = (82 * Math.PI) / 180;
 const MIN_TARGET_Y = 0.4;
 const MIN_CAMERA_Y = 3.2;
-const MIN_DIST = 24;
+// Let street inspection resolve a handcart beneath the standard orbit.
+const MIN_DIST = 6.5;
 const MAX_DIST = 1320;
 
 const _groundPlane = new Plane(new Vector3(0, 1, 0), 0);
@@ -731,7 +732,7 @@ export function mountObservatoryScene(
     // Smooth horizon gaze lift ONLY when tilted low (< ~15° elevation) so sweeping down to 86° frames a dramatic skyline + huge cloud sky!
     // Preserves 100% identical framing at all standard presets (`street` 0.44, `macro` 0.48, `district` 0.60).
     const lowTiltT = clamp((0.26 - pitch) / Math.max(0.001, 0.26 - MIN_PITCH), 0, 1);
-    const skyLookLift = lowTiltT * lowTiltT * clamp(dist * 0.16, 4, 24);
+    const skyLookLift = lowTiltT * lowTiltT * clamp(dist * 0.16, 4, 24) * Math.min(1, (dist-MIN_DIST)/(24-MIN_DIST));
     _lookAtPt.set(target.x, target.y + skyLookLift, target.z);
     camera.lookAt(_lookAtPt);
     camera.updateMatrixWorld();
@@ -739,7 +740,7 @@ export function mountObservatoryScene(
     lighting.skyDome.position.set(camera.position.x, 0, camera.position.z);
 
     // Dynamic altitude-scaled near plane -> 11x depth-buffer precision at N=100 Macro (zero river Z-fighting!)
-    const desiredNear = Math.max(0.8, alt * 0.015);
+    const desiredNear = Math.max(Math.min(.8,dist*.04), alt * 0.015);
     if (Math.abs(camera.near - desiredNear) > 0.15) {
       camera.near = desiredNear;
       camera.updateProjectionMatrix();
@@ -902,6 +903,19 @@ export function mountObservatoryScene(
     yaw = Math.atan2(dx, dz);
     desiredYaw = yaw;
     syncCameraFromSpherical();
+  }
+
+  function frameColumns() {
+    // Look along the river rather than across the nearest row of seats.
+    // Leave room for the open ledger at left and the time ruler below.
+    const seats=Array.from(score.markers.values());
+    if(!seats.length)return;
+    const xs=seats.map(s=>s.x), zs=seats.map(s=>s.z);
+    const left=Math.min(...xs),right=Math.max(...xs),back=Math.min(...zs),front=Math.max(...zs);
+    const wide=camera.aspect>1.15;
+    const d=Math.min(MAX_DIST,Math.max(165,(front-back)*1.51,(right-left)*2.12/camera.aspect));
+    const x=(left+right)*.5-(wide ? .117:0)*d,z=(front+back)*.5+.076*d;
+    setCameraPose([x+.068*d,19+.554*d,z+.83*d],[x,19,z]);
   }
 
   function focusSeat(seat: string) {
@@ -2263,10 +2277,11 @@ export function mountObservatoryScene(
     const city = !state.splitCompare && state.view==="city" && !galleryMode;
     if(graphics.shadows==='off')shadowDirty=false;
     const shadows = renderer.shadowMap.needsUpdate || shadowDirty;
-    arch.prepareParcels(camera,city,shadows);
+    const analysis=!state.splitCompare && (state.view==="score" || state.view==="custom");
+    arch.prepareParcels(camera,city||analysis,shadows,analysis?score.markers:undefined);
     riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare || state.view==="custom" || state.view==="score");
-    paint(camera, city && !shadows, drawScene, state.renderDistance==="ultra");
+    paint(camera, (city||analysis) && !shadows, drawScene, state.renderDistance==="ultra");
     if (pendingPresentation && frame) {
       pendingPresentation = false;
       callbacks.onPresented?.(frame);
@@ -2737,7 +2752,7 @@ export function mountObservatoryScene(
       } else if (restorePose && initialPose) {
         setCameraPose([initialPose[0]!,initialPose[1]!,initialPose[2]!],[initialPose[3]!,initialPose[4]!,initialPose[5]!]);
       } else if (showsColumns(state)) {
-        setCameraPose([94,173,237],[0,19,0]);
+        frameColumns();
       } else if (state.zoom === "district" && !nextFrame.isSynthetic && state.view === "city" &&
         !state.splitCompare && !new URLSearchParams(location.search).has("zoom") && camera.aspect > 1.15) {
         // Establish the two city landmarks on opposite sides of the
@@ -2855,9 +2870,9 @@ export function mountObservatoryScene(
 
     if (needsFullVisualRebuild) {
       shadowDirty = true;
-      if(!showsColumns(prev) && showsColumns(state) && !state.splitCompare && camera.position.y<115)
-        setCameraPose([94,173,237],[0,19,0]);
       applyVisualView(state.view);
+      if(!showsColumns(prev) && showsColumns(state) && !state.splitCompare &&
+        prev.view!=="custom" && prev.view!=="score")frameColumns();
       applyMachineEraLighting();
     } else if (needsOverlayOnly) {
       // Fast `<1ms` overlay + route-house-tint refresh (recolors Origin/Destination/Hub houses without geometry rebuild!)

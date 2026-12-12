@@ -4814,7 +4814,7 @@ export function createCityMotion(
       const bx = from.x + dx * t1 + perpX * lateralBend * arch1;
       const bz = from.z + dz * t1 + perpZ * lateralBend * arch1;
       const by = baseY + arcOffsetY + apexY * arch1;
-      const taperedWidth = width * arcWidthTaper(tMid);
+      const taperedWidth = width * arcWidthTaper(tMid) * (conduitView==="custom" ? 1.65 : 1);
       segs.push({ ax, ay, az, bx, by, bz, width: taperedWidth, colorHex, isArc: true, corridorId });
 
       if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {

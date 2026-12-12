@@ -1021,6 +1021,7 @@ export interface ObservatoryState {
   signalFilter: "all" | "direct" | "market";
   tradeProducerGood: "none" | "all" | "grain" | "bread" | "cloth" | "bricks" | "timber" | "wine";
   /** Studio & Settings: viewer render distance (default `"far"`). */
+  graphics?: import('./graphics').Graphics;
   renderDistance?: RenderDistancePreset;
   /** Studio & Settings: city lighting & sky preset (default `"golden_hour"`). */
   atmospherePreset?: AtmospherePreset;
@@ -1162,6 +1163,9 @@ export interface ObservatoryDebugApi {
   setAtmospherePreset?: (preset: AtmospherePreset) => void;
   setCinematicLens?: (enabled: boolean) => void;
   getRenderSettings?: () => {
+    graphics: import('./graphics').Graphics;
+    pixelRatio: number;
+    shadowSize: number;
     renderDistance: RenderDistancePreset;
     renderDistanceMultiplier: number;
     atmospherePreset: AtmospherePreset;

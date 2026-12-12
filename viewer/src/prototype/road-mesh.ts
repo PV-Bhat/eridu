@@ -278,7 +278,7 @@ function pushTramwayRailSpan(
   hw: number,
 ): void {
   if (spanLen < 1.2) return;
-  const inset = Math.min(0.28, spanLen * 0.12);
+  const inset = 0;
   const railLen = spanLen - inset * 2;
   if (railLen < 0.6) return;
   const mid = inset + railLen * 0.5;
@@ -397,6 +397,46 @@ interface IncidentArm {
   cw: number;
   armLen: number;
   trim: number;
+}
+
+// Rails used to terminate on both sides of the junction paving. Connect
+// the opposing rails, then join unpaired branches through curved turnouts.
+// The rail mesh already follows the city's L1–L10 surfacing and LOD rules.
+function junctionTracks(buf: MeshBuf, x: number, z: number, arms: IncidentArm[]) {
+  const tracks = arms.filter(a=>a.tier==="avenue" || a.tier==="highway");
+  if (tracks.length < 2) return;
+  const connected = new Set<IncidentArm>();
+  const pairs = tracks.flatMap((a,i)=>tracks.slice(i+1).map(b=>({a,b,dot:a.ux*b.ux+a.uz*b.uz})));
+  pairs.sort((a,b)=>a.dot-b.dot);
+  for (const {a,b,dot} of pairs) {
+    if (dot>0.38 || (connected.has(a) && connected.has(b))) continue;
+    if (dot>-0.92 && (connected.has(a)||connected.has(b)) &&
+        pairs.some(p=>!connected.has(p.a) && !connected.has(p.b) && p.dot<dot+0.001)) continue;
+    connected.add(a);
+    connected.add(b);
+    const wide = a.hw>=1.95 || b.hw>=1.95;
+    const steps = dot < -0.998 ? 1 : 7;
+    for (const lane of wide ? [-RAIL_LANE_CENTER, RAIL_LANE_CENTER] : [0]) {
+      for (const side of [-1,1]) {
+        const offset = lane + side*RAIL_HALF_GAUGE;
+        // The second arm points out of the junction, so its transverse
+        // coordinate is reversed. Cubic handles parallel both approaches.
+        const edge = (off: number,t: number) => {
+          const s=1-t, A=s*s*(1+2*t), B=t*t*(1+2*s);
+          const da=a.trim*s*s*(s+1.35*t), db=b.trim*t*t*(t+1.35*s);
+          const wa=A*(a.hw>=1.95?off:off-lane), wb=B*(b.hw>=1.95?off:off-lane);
+          return [x+a.ux*da+b.ux*db+a.rx*wa-b.rx*wb,
+            z+a.uz*da+b.uz*db+a.rz*wa-b.rz*wb] as const;
+        };
+        let l=edge(offset-0.072,0), r=edge(offset+0.072,0);
+        for(let i=1;i<=steps;i++) {
+          const t=i/steps, nl=edge(offset-0.072,t), nr=edge(offset+0.072,t);
+          buf.upQuad(...l,0,0,...r,1,0,...nr,1,1,...nl,0,1,RAIL_TOP_Y);
+          l=nl; r=nr;
+        }
+      }
+    }
+  }
 }
 
 export function buildUnifiedRoadGeometries(
@@ -562,6 +602,7 @@ export function buildUnifiedRoadGeometries(
       maxNodeRad = Math.max(maxNodeRad, Math.hypot(a.trim, a.hw + a.cw));
     }
     nodeRadii[nIdx] = maxNodeRad;
+    junctionTracks(railBuf,node.x,node.z,arms);
 
     const polyPts: { x: number; z: number }[] = [];
 

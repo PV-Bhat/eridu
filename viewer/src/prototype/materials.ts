@@ -14,6 +14,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshDepthMaterial,
   MeshStandardMaterial,
   NoColorSpace,
@@ -62,6 +63,7 @@ export interface ObservatoryMaterials {
   riverWaterMat: MeshStandardMaterial;
 
   // Architectural & extractor materials (unique PBR surfaces — zero bricks on trees, plaster, wood, roofs, or carts!)
+  districtMasonry?: { wall: MeshLambertMaterial; roof: MeshLambertMaterial };
   assetBodyMat: MeshStandardMaterial;
   assetRoofMat: MeshStandardMaterial;
   assetBodyFlatMat: MeshStandardMaterial;
@@ -309,10 +311,11 @@ function deriveNormalAndRoughness(
       nImg.data[idx] = Math.round((nx * inv * 0.5 + 0.5) * 255);
       nImg.data[idx + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
       nImg.data[idx + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
-      nImg.data[idx + 3] = 255;
-
       // Recessed mortar/crevices stay rougher; raised faces slightly smoother
       const rVal = Math.round((maxRough - (maxRough - minRough) * Math.max(0, Math.min(1, height[y * size + x]!))) * 255);
+      // The matching relief and roughness share wrap, pitch and UVs.
+      // Carry roughness in the unused normal alpha for architecture shading.
+      nImg.data[idx + 3] = rVal;
       rImg.data[idx] = rVal;
       rImg.data[idx + 1] = rVal;
       rImg.data[idx + 2] = rVal;
@@ -327,7 +330,9 @@ function deriveNormalAndRoughness(
   normal.wrapS = RepeatWrapping;
   normal.wrapT = RepeatWrapping;
   normal.repeat.set(repeat[0], repeat[1]);
-  normal.anisotropy = anisotropy;
+  // Average subpixel relief sooner at grazing angles to suppress specular
+  // sparkle. Preserve full anisotropic filtering on the painted albedo.
+  normal.anisotropy = Math.min(4,anisotropy);
   normal.minFilter = LinearMipmapLinearFilter;
   normal.needsUpdate = true;
 
@@ -336,7 +341,7 @@ function deriveNormalAndRoughness(
   roughness.wrapS = RepeatWrapping;
   roughness.wrapT = RepeatWrapping;
   roughness.repeat.set(repeat[0], repeat[1]);
-  roughness.anisotropy = anisotropy;
+  roughness.anisotropy = normal.anisotropy;
   roughness.minFilter = LinearMipmapLinearFilter;
   roughness.needsUpdate = true;
 
@@ -1832,6 +1837,57 @@ float eriduCloudShade(vec3 viewPos) {
     );
   };
 
+  const arcade = `
+              // Far townhouses retain their arcaded piano nobile and room
+              // lights. Filter against pixel coverage before the film pass.
+              vec2 bay = fract(pane);
+              vec2 aa = clamp(footprint*.55,vec2(.008),vec2(.35));
+              float x = abs(bay.x-.5);
+              float ground = 1.-step(1.,pane.y);
+              float arch = .47+sqrt(max(.0,.117-x*x));
+              float lintel = mix(.755,arch,ground);
+              float openX = 1.-smoothstep(.195-aa.x,.195+aa.x,x-.14*ground);
+              float openY = 1.-smoothstep(-aa.y,aa.y,max(bay.y-lintel,.245-.24*ground-bay.y));
+              float reveal = openX*openY;
+              float rail = smoothstep(.0,.034+aa.x,x)*smoothstep(.0,.029+aa.y,abs(bay.y-.58));
+              float recess = smoothstep(.0,.11+aa.y,lintel-bay.y);
+              float sill = 1.-smoothstep(.0,.065+aa.y,abs(bay.y-.2));
+              float edge = 1.-smoothstep(.0,.09+aa.y,1.-bay.y);
+              diffuseColor.rgb *= 1.-.17*ground-.21*edge-.25*sill*openX;
+              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.023,.026,.032),.96*reveal);
+              float room = .5+.5*sin(dot(vEriduWorldPos,vec3(.36,.6,.4))+floor(pane.x)*2.12+floor(pane.y)*3.91);
+              float lamp = min(1.,uLanterns*2.7)*smoothstep(.53,.86,room);
+              vec3 glass = mix(vec3(.018,.049,.075),vec3(1.7,.76,.19),lamp);
+              totalEmissiveRadiance += glass*reveal*mix(rail,.79,smoothstep(.04,.18,aa.x))*recess;
+  `;
+
+  // At district range masonry relief becomes smaller than a pixel. Shade
+  // those hulls with the actual daylight rig, cloud field and PCF sun map,
+  // skipping the close-up surface classifiers and microfacet calculations.
+  const districtMasonry = {
+    wall: new MeshLambertMaterial({vertexColors:true, color:new Color(1.09,1.065,1.03)}),
+    roof: new MeshLambertMaterial({vertexColors:true, color:new Color(1.19,1.14,1.09),map:roofShingle.albedo}),
+  };
+  districtMasonry.roof.onBeforeCompile=shader=>{
+    shader.fragmentShader=injectDisableShadows(shader,shader.fragmentShader);
+  };
+  districtMasonry.wall.onBeforeCompile=shader=>{
+    shader.uniforms.uLanterns=eraNightUniform;
+    const varying="varying vec2 vBays; varying vec3 vEriduWorldPos;\n";
+    shader.vertexShader=varying+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      vBays=uv-vec2(64.,0.);
+      vEriduWorldPos=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+    `);
+    shader.fragmentShader=injectDisableShadows(shader,varying+"uniform float uLanterns;\n"+
+      shader.fragmentShader.replace("#include <emissivemap_fragment>",`
+        #include <emissivemap_fragment>
+        vec2 pane=vBays;
+        vec2 footprint=fwidth(pane);
+        if (pane.x>=31.99) { ${arcade} }
+      `));
+  };
+
   const applyShadowSuppressShader = (mat: MeshStandardMaterial): void => {
     mat.customProgramCacheKey = () => "eridu_shadow_suppress_v1";
     mat.onBeforeCompile = (shader) => {
@@ -1850,6 +1906,7 @@ float eriduCloudShade(vec3 viewPos) {
     infoRoughness = 0.94,
     surfaceTag: AssetSurfaceTag = "body",
   ): void => {
+    mat.roughnessMap = null;
     const key = flattenable
       ? `eridu_whiteout_flat_v9_model_${surfaceTag}_${infoRoughness}`
       : `eridu_whiteout_v9_model_${surfaceTag}_${infoRoughness}`;
@@ -2108,7 +2165,8 @@ float eriduCloudShade(vec3 viewPos) {
           .replace(
             "#include <roughnessmap_fragment>",
             `
-            #include <roughnessmap_fragment>
+            vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
+            float roughnessFactor = roughness * eriduRelief.a;
             float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
             float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
             float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.70" : "0.48"}, 0.98);
@@ -2142,7 +2200,7 @@ float eriduCloudShade(vec3 viewPos) {
               #endif
               normal = normalize( normalMatrix * normal );
             #elif defined( USE_NORMALMAP_TANGENTSPACE )
-              vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+              vec3 mapN = eriduRelief.xyz * 2.0 - 1.0;
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
@@ -2185,28 +2243,7 @@ float eriduCloudShade(vec3 viewPos) {
             vec2 pane = vGlassUV;
             vec2 footprint = fwidth(pane);
             if (uWhiteout < .01 && pane.x >= 31.99) {
-              // Far townhouses retain their arcaded piano nobile and room
-              // lights. Filter against pixel coverage before the film pass.
-              vec2 bay = fract(pane);
-              vec2 aa = clamp(footprint*.55,vec2(.008),vec2(.35));
-              float x = abs(bay.x-.5);
-              float ground = 1.-step(1.,pane.y);
-              float arch = .47+sqrt(max(.0,.117-x*x));
-              float lintel = mix(.755,arch,ground);
-              float openX = 1.-smoothstep(.195-aa.x,.195+aa.x,x-.14*ground);
-              float openY = 1.-smoothstep(-aa.y,aa.y,max(bay.y-lintel,.245-.24*ground-bay.y));
-              float reveal = openX*openY;
-              float rail = smoothstep(.0,.034+aa.x,x)*smoothstep(.0,.029+aa.y,abs(bay.y-.58));
-              float recess = smoothstep(.0,.11+aa.y,lintel-bay.y);
-              float sill = 1.-smoothstep(.0,.065+aa.y,abs(bay.y-.2));
-              float edge = 1.-smoothstep(.0,.09+aa.y,1.-bay.y);
-              diffuseColor.rgb *= 1.-.17*ground-.21*edge-.25*sill*openX;
-              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.023,.026,.032),.96*reveal);
-              float room = .5+.5*sin(dot(vEriduWorldPos,vec3(.36,.6,.4))+floor(pane.x)*2.12+floor(pane.y)*3.91);
-              float lamp = min(1.,uLanterns*2.7)*smoothstep(.53,.86,room);
-              vec3 glass = mix(vec3(.018,.049,.075),vec3(1.7,.76,.19),lamp);
-              totalEmissiveRadiance += glass*reveal*mix(rail,.79,smoothstep(.04,.18,aa.x))*recess;
-            } else if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
+              ${arcade}            } else if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
               vec2 dist = abs(pane-vec2(0.5,0.65));
               vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
               vec2 border = min(pane,1.0-pane);
@@ -4536,6 +4573,8 @@ float eriduRidge2(vec2 p) {
 
   const dispose = (): void => {
     for (const tex of trackedTextures) tex.dispose();
+    districtMasonry.wall.dispose();
+    districtMasonry.roof.dispose();
     assetBodyMat.dispose();
     assetRoofMat.dispose();
     assetBodyFlatMat.dispose();
@@ -4602,6 +4641,7 @@ float eriduRidge2(vec2 p) {
   };
 
   return {
+    districtMasonry,
     assetBodyMat,
     assetRoofMat,
     assetBodyFlatMat,

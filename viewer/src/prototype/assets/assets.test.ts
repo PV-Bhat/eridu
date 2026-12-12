@@ -1,3 +1,4 @@
+import {BRIDGE_WIDTH_SCALE,FOOTWAY,KERB} from "../bridge-section";
 import { Box3, Vector3, type BufferGeometry } from "three";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAssetRegistry, disposeAssetRegistry } from "./index";
@@ -235,7 +236,10 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
     expect(bridge.bounds.width).toBeCloseTo(6.0, 5);
     expect(bridge.bounds.depth).toBeCloseTo(14.0, 5);
 
-    // Check every triangle whose horizontal projection overlaps the central roadway corridor (|x| <= 2.2, |z| <= 5.6)
+    // Test the same physical carriageway as the original 1.06-wide
+    // bridge. Check the raised outer paths separately on both sides.
+    const clear=2.2*1.06;
+    const steps=[-Infinity,-Infinity];
     const pos = bridge.body.getAttribute("position");
     let maxCorridorY = -Infinity;
     for (let i = 0; i < pos.count; i += 3) {
@@ -243,12 +247,17 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       const maxX = Math.max(pos.getX(i), pos.getX(i + 1), pos.getX(i + 2));
       const minZ = Math.min(pos.getZ(i), pos.getZ(i + 1), pos.getZ(i + 2));
       const maxZ = Math.max(pos.getZ(i), pos.getZ(i + 1), pos.getZ(i + 2));
-      if (maxX >= -2.2 && minX <= 2.2 && maxZ >= -5.6 && minZ <= 5.6) {
+      for(const [j,x] of [-FOOTWAY,FOOTWAY].entries()){
+        if(minX*BRIDGE_WIDTH_SCALE<=x && maxX*BRIDGE_WIDTH_SCALE>=x && minZ<=0 && maxZ>=0)
+          steps[j]=Math.max(steps[j]!,pos.getY(i),pos.getY(i+1),pos.getY(i+2));
+      }
+      if (maxX*BRIDGE_WIDTH_SCALE>=-clear && minX*BRIDGE_WIDTH_SCALE<=clear && maxZ >= -5.6 && minZ <= 5.6) {
         const triMaxY = Math.max(pos.getY(i), pos.getY(i + 1), pos.getY(i + 2));
         if (triMaxY > maxCorridorY) maxCorridorY = triMaxY;
       }
     }
     expect(maxCorridorY).toBeCloseTo(1.35, 3);
+    for(const step of steps)expect((step-1.35)*.92).toBeCloseTo(KERB,3);
   });
 
   it("provides separate agent-tintable roof geometry on agentMeeple, cartWood, and civic landmarks", () => {

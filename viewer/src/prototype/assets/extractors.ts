@@ -3106,10 +3106,10 @@ function buildBridgeArch(): AssetBundle {
   b.box(4.92, 0.12, 11.90, ACCENT.travertine, 0, deckY - 0.12, 0);
   // Raised limestone pedestrian path, with a continuous ochre nosing.
   for(const side of [-1,1]){
-    b.box(.92,.122,11.90,PALETTE.stoneLight,side*2,deckY,0);
-    b.box(.067,.129,11.90,ACCENT.brassBright,side*1.572,deckY,0);
-    for(const dir of [-1,1])addWedge(b,.92,deckY+.082,1.05,PALETTE.stoneLight,
-      side*2,.04,dir*6.475,dir>0?Math.PI:0);
+    b.box(.74,.122,11.90,PALETTE.stoneLight,side*2.09,deckY,0);
+    b.box(.067,.129,11.90,ACCENT.brassBright,side*1.754,deckY,0);
+    for(const dir of [-1,1])addWedge(b,.74,deckY+.082,1.05,PALETTE.stoneLight,
+      side*2.09,.04,dir*6.475,dir>0?Math.PI:0);
   }
 
   // Smooth Honey-Travertine Approach Ramps sloping cleanly from y = 1.35 at z = ±5.95 to y = 0.04 at z = ±7.0

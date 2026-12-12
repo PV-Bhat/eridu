@@ -1,9 +1,9 @@
 import type {RiverBridge} from "./grid";
 
 // Distances in world units. The outer edge of the tender wheels is 1.58,
-// the kerb starts at 2.04 and clear space ends at the plinth at 3.15.
-export const BRIDGE_WIDTH_SCALE=1.32;
-export const FOOTWAY=2.58;
+// the kerb starts at 2.35 and clear space ends at the plinth at 3.27.
+export const BRIDGE_WIDTH_SCALE=1.37;
+export const FOOTWAY=2.815;
 export const KERB=.112;
 
 export function footwayLift(k:number){

@@ -35,6 +35,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep the scrubber reachable from the center on large maps. Let the
+   full production stage and the East folio claim their own available width. */
+@media (min-width: 1240px) {
+  .obs-bottom-dock.eridu-timeline-dock:not(.bars-open) {
+    max-width: 1110px;
+    margin-inline: auto;
+  }
+}
+
 /* Override legacy prototype.css orange paused border/shadow so South Chronometer stays calm Archival Parchment */
 .obs-bottom-dock.eridu-timeline-dock.is-paused {
   border-color: var(--border);

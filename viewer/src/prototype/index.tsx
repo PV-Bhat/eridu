@@ -5099,7 +5099,7 @@ function FindingsModal({
                 <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-findings-logo" />
                 <div>
                   <div class="obs-archive-title-row">
-                    <h1>EMPIRICAL FINDINGS</h1>
+                    <h1>Empirical findings</h1>
                     <span class="obs-ver-badge">ERiDU v11</span>
                   </div>
                   <p class="obs-findings-sub">

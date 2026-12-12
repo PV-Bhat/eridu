@@ -13,7 +13,28 @@
 .pace-key .slower {color:var(--accent-warm)}
 .pace-key .faster {color:var(--primary)}
 .pace-plate .censored {background:repeating-linear-gradient(130deg,var(--border-strong) 0 1px,transparent 1px 4px)}
-.pace-list {overflow:auto;max-height:48vh}
+.pace-list {overflow:auto;max-height:clamp(170px,calc(100vh - 520px),52vh)}
+.obs-findings-modal :is(.obs-findings-banner-bg,.obs-findings-banner-scrim) {display:none}
+.obs-findings-modal :is(.obs-findings-hero,.obs-findings-jump) {
+  background:var(--surface);color:var(--foreground);border-bottom:1px solid var(--border)
+}
+.obs-findings-modal .obs-findings-hero h1 {
+  font:500 22px/1.1 var(--font-serif);text-transform:none;color:var(--foreground);letter-spacing:0;text-shadow:none
+}
+.obs-findings-modal :is(.obs-findings-sub,.obs-cohort-lbl,.obs-ver-badge) {
+  color:var(--muted-foreground);background:none;border:0;text-shadow:none
+}
+.obs-findings-modal .obs-findings-logo {box-shadow:none;border-radius:var(--radius-sm)}
+.obs-findings-modal :is(.obs-findings-btn,.obs-jump-pill,.obs-cohort-pill) {
+  background:none;color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius-sm);
+  box-shadow:none;font-weight:500;min-height:26px
+}
+.obs-findings-modal .obs-findings-btn.primary {
+  background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)
+}
+.obs-findings-modal :is(.obs-findings-btn,.obs-jump-pill,.obs-cohort-pill):is(:hover,[aria-pressed=true],.active) {
+  border-color:var(--primary);background:var(--primary-soft);color:var(--primary)
+}
 .pace-plate .pace-line {display:grid;grid-template-columns:240px repeat(30,minmax(9px,1fr)) 72px;gap:1px;text-align:left;width:100%;min-width:660px;border:0;color:inherit;background:transparent;padding:3px 4px;cursor:pointer}
 .pace-plate .pace-line:is([aria-pressed=true],[data-pair=true],:hover) {background:var(--accent)}
 .pace-plate .pace-line[aria-pressed=true] {box-shadow:inset 3px 0 var(--primary)}

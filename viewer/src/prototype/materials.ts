@@ -3866,9 +3866,10 @@ float eriduRidge2(vec2 p) {
             float rv = clamp(vRoadLocalUv.y, 0.0, 1.0);
             float edge = min(rv, 1.0 - rv);
             // Subtle worn cart wheel ruts along lanes (v ~ 0.32 and 0.68)
-            float rutL = exp(-pow((rv - 0.32) / 0.048, 2.0));
-            float rutR = exp(-pow((rv - 0.68) / 0.048, 2.0));
-            diffuseColor.rgb *= 1.0 - 0.055 * (rutL + rutR) * impCity;
+            vec2 ruts = (rv - vec2(0.32,0.68)) / 0.075;
+            vec2 wear = exp(-ruts*ruts);
+            float verge = 1.0-smoothstep(0.045,0.21,edge);
+            diffuseColor.rgb *= 1.0 - (0.13 * (wear.x + wear.y) + 0.24 * verge) * impCity;
 
             // Soft-feathered runner strips + burnished bronze trim + optional cobalt-lapis tramway median & brass rails
             float stoneJoint = 0.90 + 0.10 * smoothstep(0.0, 0.14, abs(fract(vRoadLocalUv.x * 3.5) - 0.5));
@@ -3882,7 +3883,8 @@ float eriduRidge2(vec2 p) {
             // Parallel gleaming brass steam-tram rails & stone sleepers when uTramTrack > 0.5 (lapis_tramway)
             float railDistL = abs(rv - 0.31);
             float railDistR = abs(rv - 0.69);
-            float railMask = (1.0 - smoothstep(0.009, 0.017, min(railDistL, railDistR))) * uTramTrack;
+            float railAA = min(0.05,0.45*fwidth(rv));
+            float railMask = (1.0 - smoothstep(0.009-railAA, 0.017+railAA, min(railDistL, railDistR))) * uTramTrack;
             float railGroove = (1.0 - smoothstep(0.016, 0.026, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
             float sleeperMask = step(0.45, fract(vRoadLocalUv.x * 4.5)) * smoothstep(0.23, 0.27, rv) * (1.0 - smoothstep(0.73, 0.77, rv)) * uTramTrack;
 
@@ -3898,7 +3900,7 @@ float eriduRidge2(vec2 p) {
             highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92 * uBronzeTrim);
             highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.26, uBronzeTrim));
             highwayCol = mix(highwayCol, vec3(0.11, 0.095, 0.08), railGroove * 0.78);
-            highwayCol = mix(highwayCol, bronzeCol * 1.24, railMask * 0.96);
+            highwayCol = mix(highwayCol, bronzeCol, railMask * 0.66);
             diffuseColor.rgb = mix(highwayCol, uInfoRoadCol, uWhiteout);
             `,
           )
@@ -4044,11 +4046,11 @@ float eriduRidge2(vec2 p) {
     normalMap: brassRailPbr.normal,
     normalScale: new Vector2(0.68, 0.68),
     roughnessMap: brassRailPbr.roughness,
-    color: new Color(0xffe084),
+    color: new Color(0xe4b878),
     emissive: new Color(0x725014),
-    emissiveIntensity: 0.44,
-    roughness: 0.18,
-    metalness: 0.90,
+    emissiveIntensity: 0.18,
+    roughness: 0.34,
+    metalness: 0.78,
     envMap,
     envMapIntensity: 1.55,
     polygonOffset: true,

@@ -1098,7 +1098,8 @@ class AssetPool {
   readonly baseBodyMat: Material;
   readonly baseRoofMat: Material;
   readonly producerHighlightMat: Material;
-  readonly entries: AssetEntry[] = [];
+  entries: AssetEntry[] = [];
+  private prior?:AssetEntry[];
   readonly capacity: number;
   private visibleFlag = true;
   private animVisibleFlag = true;
@@ -1357,18 +1358,11 @@ class AssetPool {
   }
 
   clear() {
-    this.bands.fill(0);
-    this.entries.length = 0;
-    for (let q = 0; q < this.buckets.length; q++) {
-      const b = this.buckets[q]!;
-      b.entryIndices.length = 0;
-      b.body.count = 0;
-      b.body.visible = false;
-      if (b.roof) { b.roof.count = 0; b.roof.visible = false; }
-      if (b.anim) { b.anim.count = 0; b.anim.visible = false; }
-    }
-    this.matricesDirty = true;
-    this.lastView = null;
+    // Defer invalidation until after all placement and exclusion passes.
+    // Buckets and their GPU ranges are still valid for unchanged assets.
+    this.prior=this.entries;
+    this.entries=[];
+    this.matricesDirty=true;
     this.hasRisingEntries = false;
   }
 
@@ -1421,9 +1415,27 @@ class AssetPool {
     routeRevision = 0,
   ) {
     const n = this.entries.length;
+    const before=this.prior;
+    if(before){
+      this.prior=undefined;
+      const unchanged=view==="city" && this.lastView==="city" &&
+        this.key!=="agentMeeple" && !this.hasRisingEntries &&
+        before.length===n && this.entries.every((e,i)=>{
+          const p=before[i]!;
+          return p.riseStartSec===undefined && p.x===e.x && p.y===e.y && p.z===e.z &&
+            p.sx===e.sx && p.sy===e.sy && p.sz===e.sz && p.ry===e.ry &&
+            p.tiltX===e.tiltX && p.seatIndex===e.seatIndex && p.roofColorHex===e.roofColorHex &&
+            p.phase===e.phase && p.isFlattenable===e.isFlattenable;
+        });
+      if(unchanged){
+        this.matricesDirty=false;
+        this.lastRouteRevision=routeRevision;
+      }else this.bands.fill(0);
+    }
     if (n === 0) {
       for (let q = 0; q < this.buckets.length; q++) {
         const b = this.buckets[q]!;
+        b.entryIndices.length=0;
         b.body.count = 0;
         b.body.visible = false;
         if (b.roof) { b.roof.count = 0; b.roof.visible = false; }

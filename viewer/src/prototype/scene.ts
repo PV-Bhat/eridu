@@ -661,6 +661,7 @@ export function mountObservatoryScene(
   let lastShadowAlt = -1;
   let lastLodTier: ZoomTier = "district";
   let shadowDirty = true;
+  let followupSun=false;
   let yaw = 0.56;
   let desiredYaw = 0.56;
   let pitch = 0.62; // ~35.5 deg daylight Caesar III / Cities: Skylines angle
@@ -2288,6 +2289,15 @@ export function mountObservatoryScene(
     riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare || state.view==="custom" || state.view==="score");
     paint(camera, (city||analysis) && !shadows, drawScene, state.renderDistance==="ultra");
+    if(followupSun) {
+      // The first presented frame already has the new measurements and
+      // parcels. Re-light them on the next beat to avoid two upload peaks.
+      followupSun=false;
+      if(!shadows && graphics.shadows!=="off"){
+        syncSunPositionForTarget();
+        shadowDirty=true;
+      }
+    }
     if (pendingPresentation && frame) {
       pendingPresentation = false;
       callbacks.onPresented?.(frame);
@@ -2663,6 +2673,8 @@ export function mountObservatoryScene(
     const buildT0 = performance.now();
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
+    const advancing=state.playing && frame && frame.sourceId===nextFrame.sourceId &&
+      frame.agentCount===nextFrame.agentCount && nextFrame.day>frame.day && nextFrame.day-frame.day<=2;
     frame = nextFrame;
     pendingPresentation = true;
 
@@ -2697,7 +2709,7 @@ export function mountObservatoryScene(
     syncPhotoModeHidden();
     applyCityThemeOverride(nextFrame.cityTheme);
     const skyline = arch.getSkylineBounds();
-    if (skyline.maxHeight > 18) {
+    if (skyline.maxHeight > 18 && !advancing) {
       const neededFar = clamp(Math.max(camera.far, 5600), 5600, 9600);
       if (Math.abs(camera.far - neededFar) > 1) {
         camera.far = neededFar;
@@ -2740,7 +2752,9 @@ export function mountObservatoryScene(
     agentChars.sync(nextFrame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     applyVisualView(state.view);
     applyMachineEraLighting();
-    if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
+    if(advancing && rebuiltStructure){
+      followupSun=true;
+    } else if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
       shadowDirty = true;
     }
 

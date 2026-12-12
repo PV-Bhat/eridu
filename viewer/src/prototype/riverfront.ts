@@ -768,6 +768,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   };
   const guilds = new Mesh(new BufferGeometry(),guildMaterial);
   let spires="";
+  const towers=new Map<number,{key:string;surface:Surface}>();
   const courses:{seat:number;start:number;end:number;last:number}[]=[];
   const tone=new Color();
   guilds.name="Guild belltowers";
@@ -952,19 +953,37 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       if (!footprints) return;
       const seats=new Map<number,BuildingRoadFootprint>();
       if(stage>=2)for(const b of footprints)if(b.guild && !seats.has(b.guild.seat))seats.set(b.guild.seat,b);
-      const signature=Array.from(seats.values(),b=>[b.guild!.seat,b.x,b.z,b.halfW,b.halfD,b.guild!.top,b.guild!.tile].join(",")).join("|");
+      const signatures=Array.from(seats.values(),b=>[b.guild!.seat,b.x,b.z,
+        Math.min(2.48,Math.min(b.halfW,b.halfD)*.65),b.guild!.top,b.guild!.tile].join(","));
+      const signature=signatures.join("|");
       if(spires!==signature){
         spires=signature;
-        const towers=new Masonry();
+        let size=0;
         courses.length=0;
         for(const [seat,b] of seats){
-          const start=towers.positions.length/3;
-          guildLantern(towers,b);
-          courses.push({seat,start,end:towers.positions.length/3,last:-1});
+          const key=signatures[courses.length]!;
+          let item=towers.get(seat);
+          if(item?.key!==key){
+            const builder=new Masonry();
+            guildLantern(builder,b);
+            item={key,surface:packSurface(builder.geometry())};
+            towers.set(seat,item);
+          }
+          const end=size+item.surface.position!.data.length/3;
+          courses.push({seat,start:size,end,last:-1});
+          size=end;
         }
+        // Pack surviving surfaces into one draw without retessellating
+        // their arches, caps, lanterns and normals on a neighbor's promotion.
+        const mesh=new BufferGeometry();
+        for(const channel of ["position","normal","color"]){
+          const data=new Float32Array(size*3);
+          for(const row of courses)data.set(towers.get(row.seat)!.surface[channel]!.data,row.start*3);
+          mesh.setAttribute(channel,new BufferAttribute(data,3));
+        }
+        mesh.setAttribute("district",new BufferAttribute(new Float32Array(size*3).fill(1),3));
         guilds.geometry.dispose();
-        guilds.geometry=towers.geometry();
-        guilds.geometry.setAttribute("district",new BufferAttribute(new Float32Array(towers.positions.length).fill(1),3));
+        guilds.geometry=mesh;
       }
       const {cityBlocks,castleForum,roadNodes,roadSegments}=graph;
       const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments},lots:footprints,stage};

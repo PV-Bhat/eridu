@@ -5504,6 +5504,26 @@ export function createCityArchitecture(
   }
 
   let lastStructureKey = "";
+  // Static road constraints are owned by the graph. Retain the last
+  // solution at each parcel, including failed fits. Re-evaluate only
+  // after a change of position, orientation or authored mesh envelope.
+  type Fit = {x:number;z:number;ry:number;sx:number;sz:number;hx:number;hz:number;
+    result:Pick<AssetEntry,"x"|"z"|"sx"|"sz">|null};
+  const fits=new Map<number,Fit>();
+  function survey(graph:CityRoadGraph){
+    const roads:OBB2D[]=[];
+    for(const seg of graph.roadSegments){
+      if(seg.tier==="lane")continue;
+      const a=graph.roadNodes[seg.u]!,b=graph.roadNodes[seg.v]!;
+      roads.push(segmentToOBB(a.x,a.z,b.x,b.z,seg.width+curbWidthForTier(seg.tier)*2+.14,0));
+    }
+    const circles=computePavedJunctionCircles(graph.roadNodes,graph.roadSegments);
+    const lookup=neighborhood(roads.map(ro=>({ro,r:Math.hypot(ro.halfW,ro.halfD)})),c=>({x:c.ro.x,z:c.ro.z,r:c.r}));
+    const junctions=neighborhood(circles,c=>c);
+    const blocks=neighborhood(graph.cityBlocks,b=>({x:b.x,z:b.z,r:Math.hypot(b.width,b.depth)*.5+9}));
+    return {graph,lookup,junctions,blocks};
+  }
+  let surveyCache:ReturnType<typeof survey>|undefined;
   function ground(x:number,z:number,_radius?:number):number {
     return valleyGeo.userData.surface(x,z);
   }
@@ -5590,6 +5610,7 @@ export function createCityArchitecture(
 
   function rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean {
     const structKey = computeStructureKey(graph, frame);
+    if(fits.size>16384)fits.clear();
     const sameGraph = cachedGraph === graph;
     const isConsecutiveAdvance = lastBuiltSourceId === frame.sourceId && frame.day > lastBuiltDay && continuesJourney(lastBuiltDay, frame.day);
     // Reset placed-lot memory on run switch, backward scrub, or ANY non-consecutive day jump (`!isConsecutiveAdvance`)!
@@ -5706,18 +5727,11 @@ export function createCityArchitecture(
     }
     const styledPlacements: StyledLotPlacement[] = [];
 
-    // Precompute exact paved-road OBBs & curved-junction fillet clearance circles ONCE per rebuild!
-    const pavedRoadOBBs: OBB2D[] = [];
-    for (let s = 0; s < graph.roadSegments.length; s++) {
-      const seg = graph.roadSegments[s]!;
-      if (seg.tier === "lane") continue;
-      const nu = graph.roadNodes[seg.u]!;
-      const nv = graph.roadNodes[seg.v]!;
-      const cw = curbWidthForTier(seg.tier);
-      pavedRoadOBBs.push(segmentToOBB(nu.x, nu.z, nv.x, nv.z, seg.width + cw * 2 + 0.14, 0));
+    if(surveyCache?.graph!==graph){
+      surveyCache=survey(graph);
+      fits.clear();
     }
-    const pavedJunctionCircles = computePavedJunctionCircles(graph.roadNodes, graph.roadSegments);
-
+    const {lookup:roadLookup,junctions:junctionLookup,blocks:landmarkBlocks}=surveyCache;
     const fitQuarterBlockInsideBlock = (
       blk: CityRoadGraph["cityBlocks"][number],
       qx: number,
@@ -5767,8 +5781,7 @@ export function createCityArchitecture(
         const testOBB: OBB2D = { x: qx, z: qz, yaw, halfW: halfW + pad, halfD: halfD + pad };
         let roadHit = false;
         const testR = Math.hypot(testOBB.halfW, testOBB.halfD);
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          const ro = pavedRoadOBBs[r]!;
+        for (const {ro} of roadLookup(qx,qz,testR)) {
           const maxR = testR + Math.hypot(ro.halfW, ro.halfD);
           const dx = testOBB.x - ro.x;
           const dz = testOBB.z - ro.z;
@@ -5779,8 +5792,7 @@ export function createCityArchitecture(
           }
         }
         if (!roadHit) {
-          for (let j = 0; j < pavedJunctionCircles.length; j++) {
-            const jc = pavedJunctionCircles[j]!;
+          for (const jc of junctionLookup(qx,qz,testR)) {
             const maxR = testR + jc.r;
             const dx = testOBB.x - jc.x;
             const dz = testOBB.z - jc.z;
@@ -6187,16 +6199,14 @@ export function createCityArchitecture(
         // Strict OBB check against EVERY paved road + junction fillet circle (guarantees 100% Round 38 zero road clipping!)
         const testOBB: OBB2D = { x: cx, z: cz, yaw, halfW: 3.1, halfD: 3.1 };
         const testR = 4.4;
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          const ro = pavedRoadOBBs[r]!;
+        for (const {ro} of roadLookup(cx,cz,7)) {
           const maxR = testR + Math.hypot(ro.halfW, ro.halfD) + 1.65;
           const dx = cx - ro.x;
           const dz = cz - ro.z;
           if (dx * dx + dz * dz > maxR * maxR) continue;
           if (obbsOverlap(testOBB, ro, 1.65)) return false;
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(cx,cz,7)) {
           const maxR = testR + jc.r + 1.65;
           const dx = cx - jc.x;
           const dz = cz - jc.z;
@@ -6501,8 +6511,7 @@ export function createCityArchitecture(
       const isClearLandmarkSpot = (cx: number, cz: number, boundR: number): { ok: boolean; y: number } => {
         if (isInRiver(cx, cz, boundR + 11.0)) return { ok: false, y: 0 };
         if (hitsAqueductLine(cx, cz, boundR + 10.0)) return { ok: false, y: 0 };
-        for (let i = 0; i < graph.cityBlocks.length; i++) {
-          const blk = graph.cityBlocks[i]!;
+        for (const blk of landmarkBlocks(cx,cz,boundR)) {
           const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 9.0;
           if ((cx - blk.x) ** 2 + (cz - blk.z) ** 2 < blkR * blkR) return { ok: false, y: 0 };
         }
@@ -7088,11 +7097,10 @@ export function createCityArchitecture(
           return false;
         }
         const testOBB: OBB2D = { x: fx, z: fz, yaw: 0, halfW: pad, halfD: pad };
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          if (obbsOverlap(testOBB, pavedRoadOBBs[r]!, 0.45)) return false;
+        for (const {ro} of roadLookup(fx,fz,(pad+.45)*Math.SQRT2)) {
+          if (obbsOverlap(testOBB, ro, 0.45)) return false;
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(fx,fz,(pad+.45)*Math.SQRT2)) {
           if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, 0.45)) return false;
         }
         return true;
@@ -7199,8 +7207,7 @@ export function createCityArchitecture(
     if (aqueductPool && (frame.totalBuildings >= 500 || (isMaxedStyleCity && effCityTier >= 5)) && !isLargeCity) {
       // Helper: ensure neither aqueduct pier (`ax ± 3.6`) drops onto a paved road!
       const pierHitsRoad = (px: number, pz: number): boolean => {
-        for (let s = 0; s < graph.roadSegments.length; s++) {
-          const seg = graph.roadSegments[s]!;
+        for (const seg of candidateRoads(px,pz,7)) {
           if (seg.tier === "lane") continue;
           const nu = graph.roadNodes[seg.u]!;
           const nv = graph.roadNodes[seg.v]!;
@@ -8902,11 +8909,10 @@ export function createCityArchitecture(
         const spotClearOfRoads = (px: number, pz: number, pad: number): boolean => {
           if (isInRiver(px, pz, pad + 2.0)) return false;
           const tOBB: OBB2D = { x: px, z: pz, yaw: 0, halfW: pad, halfD: pad };
-          for (let r = 0; r < pavedRoadOBBs.length; r++) {
-            if (obbsOverlap(tOBB, pavedRoadOBBs[r]!, 0.35)) return false;
+          for (const {ro} of roadLookup(px,pz,(pad+.35)*Math.SQRT2)) {
+            if (obbsOverlap(tOBB,ro,0.35)) return false;
           }
-          for (let j = 0; j < pavedJunctionCircles.length; j++) {
-            const jc = pavedJunctionCircles[j]!;
+          for (const jc of junctionLookup(px,pz,(pad+.35)*Math.SQRT2)) {
             if (obbIntersectsCircle(tOBB, jc.x, jc.z, jc.r, 0.35)) return false;
           }
           return true;
@@ -9472,12 +9478,14 @@ export function createCityArchitecture(
     // actual 3D mesh corners clearing EVERY paved road+curb OBB AND EVERY curved-junction fillet circle by >= 0.28u!
     {
       const ROAD_CLEAR_PAD = 0.28;
-      const roadCircles = pavedRoadOBBs.map((ro) => ({
-        ro,
-        r: Math.hypot(ro.halfW, ro.halfD),
-      }));
-      const roadLookup=neighborhood(roadCircles,c=>({x:c.ro.x,z:c.ro.z,r:c.r}));
-      const junctionLookup=neighborhood(pavedJunctionCircles,c=>c);
+      function syncFootprint(e:AssetEntry,hx:number,hz:number){
+        if(!e.selectable)return;
+        e.selectable.worldPos=[e.x,e.y,e.z];
+        e.selectable.footprintRadius=Math.max(hx*e.sx,hz*e.sz);
+        e.selectable.footprintHalfW=Math.max(.65,hx*e.sx);
+        e.selectable.footprintHalfD=Math.max(.65,hz*e.sz);
+        e.selectable.footprintYaw=e.ry;
+      }
       type RoadHit =
         | { kind: "road"; ro: OBB2D }
         | { kind: "junction"; x: number; z: number };
@@ -9534,8 +9542,25 @@ export function createCityArchitecture(
         const writeEntries: AssetEntry[] = [];
         for (let ei = 0; ei < pool.entries.length; ei++) {
           const e = pool.entries[ei]!;
+          const address=e.x*8192+e.z;
+          const previous=fits.get(address);
+          if(previous && previous.x===e.x && previous.z===e.z && previous.ry===e.ry
+            && previous.hx===hx && previous.hz===hz && previous.sx===e.sx && previous.sz===e.sz){
+            if(previous.result){
+              const {x,z,sx,sz}=previous.result;
+              if(x!==e.x || z!==e.z || sx!==e.sx || sz!==e.sz){
+                e.x=x;e.z=z;e.sx=sx;e.sz=sz;
+                syncFootprint(e,hx,hz);
+              }
+              writeEntries.push(e);
+            }
+            continue;
+          }
+          const fit:Fit={x:e.x,z:e.z,sx:e.sx,sz:e.sz,ry:e.ry,hx,hz,result:null};
+          fits.set(address,fit);
           const firstHit = hitsAnyRoad(e.x, e.z, e.ry, hx * e.sx, hz * e.sz, ROAD_CLEAR_PAD);
           if (!firstHit) {
+            fit.result={x:e.x,z:e.z,sx:e.sx,sz:e.sz};
             writeEntries.push(e);
             continue;
           }
@@ -9638,14 +9663,8 @@ export function createCityArchitecture(
 
           // If a lot is completely trapped inside a paved road intersection (no valid clear placement), prune it cleanly instead of clipping pavement!
           if (!resolved) continue;
-
-          if (e.selectable) {
-            e.selectable.worldPos = [e.x, e.y, e.z];
-            e.selectable.footprintRadius = Math.max(hx * e.sx, hz * e.sz);
-            e.selectable.footprintHalfW = Math.max(0.65, hx * e.sx);
-            e.selectable.footprintHalfD = Math.max(0.65, hz * e.sz);
-            e.selectable.footprintYaw = e.ry;
-          }
+          fit.result={x:e.x,z:e.z,sx:e.sx,sz:e.sz};
+          syncFootprint(e,hx,hz);
           writeEntries.push(e);
         }
         if (writeEntries.length !== pool.entries.length) {

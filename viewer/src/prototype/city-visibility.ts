@@ -53,6 +53,14 @@ export function tileSurface(g:BufferGeometry, span:number) {
   };
 }
 
+// Only geometry authored in map coordinates belongs here. Scaled annexes
+// and animated meshes need their own transformed bounds.
+const citySurfaces = new Map([
+  ["ValleyFloor", 140], ["UnifiedLimestoneCurbs", 28], ["UnifiedBrassTramRails", 28],
+  ["UnifiedRoadsideAccents", 32], ["UnifiedLocalStreets", 32],
+  ["CityCourts", 21], ["RiverMarkets", 21],
+]);
+
 type Backup={matrices:Float32Array; colors?:Float32Array; count:number; mesh:InstancedMesh};
 
 // The observer indexes shipments by original instance slot. Only compact
@@ -64,17 +72,18 @@ export function cityVisibility(groups:Group[]) {
   const changed:Backup[]=[];
   let active:Frustum|null=null;
   function visit(o:Object3D) {
-    if(o instanceof Mesh && (o.name==="ValleyFloor" || o.name==="UnifiedLimestoneCurbs")) {
+    const span = citySurfaces.get(o.name);
+    if(span && o instanceof Mesh && o.geometry.hasAttribute("position")) {
       let clip=surfaces.get(o.geometry);
       if(!clip) {
-        clip=tileSurface(o.geometry,o.name==="ValleyFloor"?140:34);
+        clip=tileSurface(o.geometry,span);
         surfaces.set(o.geometry,clip);
       }
       clip(active);
       return;
     }
     if(!active || !(o instanceof InstancedMesh) || o.count<5 || !o.layers.isEnabled(0))return;
-    if(!o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew"))return;
+    if(!o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew") && !o.name.startsWith("Pastoral"))return;
     const geo=o.geometry as BufferGeometry;
     if(!geo.boundingSphere)geo.computeBoundingSphere();
     const src=o.instanceMatrix.array, tint=o.instanceColor?.array;

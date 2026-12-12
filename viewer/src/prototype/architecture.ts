@@ -929,6 +929,12 @@ class AssetPool {
     if (!list) {
       const mesh=new InstancedMesh(geometry,source.material,this.capacity);
       mesh.name="Parcels · "+this.key;
+      // Give nearer masonry the first depth write, ahead of the land and
+      // distant hulls. Leave transparent painter order alone.
+      if (!(source.material as Material).transparent) {
+        mesh.renderOrder = geometry===this.lodBodyGeo || geometry===this.lodRoofGeo ? -1
+          : geometry===this.middleBody ? -2 : -3;
+      }
       mesh.count=0; // Constructor capacity is not the first frame's visible count.
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -949,7 +955,8 @@ class AssetPool {
       mesh.visible=false;
       mesh.count=0;
     }
-    const compact=!!frustum && !!this.lodBodyGeo && this.entries.length>=2;
+    const compact=!!frustum && this.entries.length>=2 &&
+      (!!this.lodBodyGeo || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
     if (compact!==this.drawingLists) {
       for (const b of this.buckets) {
         for (const m of [b.body,b.roof]) if (m) {
@@ -983,7 +990,7 @@ class AssetPool {
         // Keep off-screen casters when updating the cached sun map.
         if (!shadow && !frustum.intersectsSphere(viewSphere)) continue;
         const distance=camera.position.distanceToSquared(viewSphere.center);
-        const far=this.usingLodGeo || distance>(range*2+viewSphere.radius)**2;
+        const far=this.lodBodyGeo && (this.usingLodGeo || distance>(range*2+viewSphere.radius)**2);
         const medium=distance>(range+viewSphere.radius)**2;
         const surface=far ? this.lodBodyGeo! : medium ? this.middleBody ?? full : full;
         add(this.drawList(surface,b.body),b.body,i,slot);
@@ -1138,7 +1145,8 @@ class AssetPool {
     // Retain full building contours, glazing and roof textures through the
     // middle distance. Thin trim stops contributing before whole wings do.
     this.middleBody = this.streetBodyGeo && this.lodBodyGeo
-      ? buildStreetOptimizedGeometry(bundle.body,0.12) : null;
+      ? buildStreetOptimizedGeometry(bundle.body,0.12)
+      : isHero && key!=="bridgeArch" ? buildStreetOptimizedGeometry(bundle.body,.024) : null;
     indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
     indexDrawSurface(this.streetRoofGeo);

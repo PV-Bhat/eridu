@@ -398,12 +398,15 @@ jobs:
                             // Share lives in Tools. Exercise the visible controls and verify
                             // the link a visitor gets on the static project subpath.
                             try {
-                              await page.getByRole('button', { name: 'Tools', exact: true }).click({ timeout: 15000 });
+                              // SwiftShader can take over 15 s to produce two stable
+                              // frames in a large city. Keep normal actionability checks.
+                              const actionTimeout = 90000;
+                              await page.getByRole('button', { name: 'Tools', exact: true }).click({ timeout: actionTimeout });
                               const tools = page.getByRole('menu', { name: 'Observatory tools' });
-                              await tools.getByRole('menuitem', { name: 'Share & Cite' }).click({ timeout: 15000 });
+                              await tools.getByRole('menuitem', { name: 'Share & Cite' }).click({ timeout: actionTimeout });
                               const share = page.getByRole('dialog', { name: 'Share City & Submit PR' });
                               const link = share.getByRole('textbox', { name: /Direct Permalink/i });
-                              await link.waitFor({ state: 'visible', timeout: 15000 });
+                              await link.waitFor({ state: 'visible', timeout: actionTimeout });
                               const url = new URL(await link.inputValue());
                               if (url.origin !== new URL(targetUrl).origin || !url.pathname.startsWith(prefix) ||
                                   url.searchParams.get('city') !== c.slug || url.searchParams.get('day') !== String(c.days)) {

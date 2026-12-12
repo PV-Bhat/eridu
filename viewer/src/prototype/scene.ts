@@ -1218,6 +1218,7 @@ export function mountObservatoryScene(
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
     arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
     arch.setRouteContext({
+      tradeGood: state.tradeGood,
       selectedSeat: state.selectedSeat,
       cartFilter: state.cartFilter ?? "all",
       signalFilter: state.signalFilter ?? "all",
@@ -2459,6 +2460,7 @@ export function mountObservatoryScene(
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
     arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
     arch.setRouteContext({
+      tradeGood: state.tradeGood,
       selectedSeat: state.selectedSeat,
       cartFilter: state.cartFilter ?? "all",
       signalFilter: state.signalFilter ?? "all",
@@ -2646,6 +2648,7 @@ export function mountObservatoryScene(
       // Fast `<1ms` overlay + route-house-tint refresh (recolors Origin/Destination/Hub houses without geometry rebuild!)
       const activeOverlayView: InfoView = state.splitCompare && state.view === "city" ? "policies" : state.view;
       arch.setRouteContext({
+        tradeGood: state.tradeGood,
         selectedSeat: state.selectedSeat,
         cartFilter: state.cartFilter ?? "all",
         signalFilter: state.signalFilter ?? "all",

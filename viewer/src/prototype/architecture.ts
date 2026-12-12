@@ -2634,6 +2634,7 @@ export interface CityArchitecture {
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
   setRouteContext(next: {
+    tradeGood?: string;
     selectedSeat: string | null;
     cartFilter: "all" | "policy" | "hand";
     signalFilter: "all" | "direct" | "market";
@@ -4433,6 +4434,7 @@ export function createCityArchitecture(
   let harborRouteHex = 0;
   let routeRevision = 0;
   let routeContext: {
+    tradeGood?: string;
     selectedSeat: string | null;
     cartFilter: "all" | "policy" | "hand";
     signalFilter: "all" | "direct" | "market";
@@ -4998,6 +5000,7 @@ export function createCityArchitecture(
     if (view === "trade") {
       const cf = routeContext.cartFilter;
       for (const c of frame.carts) {
+        if (routeContext.tradeGood && c.good !== routeContext.tradeGood) continue;
         if (cf === "policy" && c.by !== "policy") continue;
         if (cf === "hand" && c.by !== "hand") continue;
         if (sel && c.fromSeat !== sel && c.toSeat !== sel) continue;
@@ -5047,6 +5050,7 @@ export function createCityArchitecture(
   }
 
   function setRouteContext(next: {
+    tradeGood?: string;
     selectedSeat: string | null;
     cartFilter: "all" | "policy" | "hand";
     signalFilter: "all" | "direct" | "market";
@@ -5054,6 +5058,7 @@ export function createCityArchitecture(
     const changed =
       routeContext.selectedSeat !== next.selectedSeat ||
       routeContext.cartFilter !== next.cartFilter ||
+      routeContext.tradeGood !== next.tradeGood ||
       routeContext.signalFilter !== next.signalFilter;
     routeContext = { ...next };
     if (changed && cachedFrame && (activeView === "trade" || activeView === "policies" || activeView === "signals")) {

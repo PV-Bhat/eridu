@@ -37,6 +37,7 @@ import {
   disposeClassicHighTierRegistry,
   type ClassicHighTierKey,
 } from "./assets";
+import { BRIDGE_WIDTH_SCALE } from "./bridge-section";
 import { valleySurface } from "./valley-surface";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
 import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
@@ -6702,7 +6703,7 @@ export function createCityArchitecture(
         bridgePool.push({
           x: b.x, y: 0, z: b.z,
           ry: Math.PI / 2 - b.angle,
-          sx: 1.06, sy: 0.92, sz,
+          sx: BRIDGE_WIDTH_SCALE, sy: 0.92, sz,
           seatIndex: -1, roofColorHex: 0xffffff,
           isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: i,
         });

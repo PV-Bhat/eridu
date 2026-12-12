@@ -3104,9 +3104,13 @@ function buildBridgeArch(): AssetBundle {
 
   // 4. Crisp Flat Honey-Travertine Flagstone Roadway Deck: top surface at EXACTLY y = 1.35 across z in [-5.95, +5.95]!
   b.box(4.92, 0.12, 11.90, ACCENT.travertine, 0, deckY - 0.12, 0);
-  // Subtle dressed limestone road curb stones flush at y = 1.35 along roadway edges
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, -2.36, deckY - 0.14, 0);
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, 2.36, deckY - 0.14, 0);
+  // Raised limestone pedestrian path, with a continuous ochre nosing.
+  for(const side of [-1,1]){
+    b.box(.92,.122,11.90,PALETTE.stoneLight,side*2,deckY,0);
+    b.box(.067,.129,11.90,ACCENT.brassBright,side*1.572,deckY,0);
+    for(const dir of [-1,1])addWedge(b,.92,deckY+.082,1.05,PALETTE.stoneLight,
+      side*2,.04,dir*6.475,dir>0?Math.PI:0);
+  }
 
   // Smooth Honey-Travertine Approach Ramps sloping cleanly from y = 1.35 at z = ±5.95 to y = 0.04 at z = ±7.0
   addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.travertine, 0, 0.04, -6.475, 0);
@@ -3134,35 +3138,19 @@ function buildBridgeArch(): AssetBundle {
 
     // 4 Sculpted Cutwater Pier & Bridgehead Pedestals per side (`z = -5.75, -2.25, +2.25, +5.75`)
     for (const bz of [-5.75, -2.25, 2.25, 5.75]) {
-      const isRiverPier = Math.abs(bz) < 3.0;
       b.box(0.52, 0.68, 0.56, sandstoneWall, sx, deckY, bz);
       b.box(0.56, 0.10, 0.60, ACCENT.lapisDeep, sx, deckY + 0.54, bz);
       b.box(0.58, 0.10, 0.62, PALETTE.plasterCream, sx, deckY + 0.68, bz);
 
       const capTopY = deckY + 0.78; // 2.13
-      if (isRiverPier) {
-        // Wrought-iron & burnished-brass classical bridge lamp bollard with warm honey-parchment glass (ZERO neon yellow!)
-        b.cyl(0.10, 0.15, 0.12, 6, PALETTE.iron, sx, capTopY, bz);
-        b.cyl(0.115, 0.115, 0.05, 6, PALETTE.brass, sx, capTopY + 0.12, bz);
-        b.cyl(0.055, 0.075, 0.16, 6, PALETTE.iron, sx, capTopY + 0.16, bz);
-        // Muted warm honey-parchment lantern core framed by 4 wrought-iron corner bars
-        b.cyl(0.115, 0.095, 0.24, 6, lanternParchment, sx, capTopY + 0.32, bz);
-        b.cyl(0.125, 0.125, 0.035, 6, PALETTE.iron, sx, capTopY + 0.30, bz);
-        for (const lx of [-0.085, 0.085]) {
-          for (const lz of [-0.085, 0.085]) {
-            b.box(0.026, 0.25, 0.026, PALETTE.iron, sx + lx, capTopY + 0.32, bz + lz);
-          }
-        }
-        // Stepped antique-iron pyramidal lantern hood + gilded brass finial (peak y = 2.90 <= 2.95!)
-        b.cone(0.175, 0.14, 6, PALETTE.iron, sx, capTopY + 0.56, bz);
-        b.cyl(0.02, 0.04, 0.09, 5, ACCENT.brassBright, sx, capTopY + 0.68, bz);
-      } else {
-        // Sculpted classical travertine & burnished-brass bridgehead amphora urn bollard (peak y = 2.56!)
-        b.box(0.36, 0.09, 0.36, ACCENT.travertine, sx, capTopY, bz);
-        b.cyl(0.14, 0.08, 0.16, 8, PALETTE.brass, sx, capTopY + 0.09, bz);
-        b.cyl(0.16, 0.14, 0.06, 8, ACCENT.brassBright, sx, capTopY + 0.25, bz);
-        b.cone(0.10, 0.12, 6, ACCENT.brassBright, sx, capTopY + 0.31, bz);
-      }
+      // Squared lanterns on keyed stone sockets. Narrow the depth
+      // along the bridge to compensate for the span stretch.
+      b.box(.31,.117,.146,ACCENT.travertine,sx,capTopY,bz);
+      b.box(.235,.287,.104,lanternParchment,sx,capTopY+.117,bz);
+      for(const sign of [-1,1])b.box(.032,.306,.122,PALETTE.iron,sx+sign*.116,capTopY+.11,bz);
+      b.box(.305,.069,.154,PALETTE.iron,sx,capTopY+.4,bz);
+      b.hipRoof(.332,.132,.18,.088,.053,ACCENT.lapisDeep,sx,capTopY+.469,bz);
+      b.box(.088,.073,.053,PALETTE.brass,sx,capTopY+.601,bz);
     }
   }
 

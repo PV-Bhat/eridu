@@ -33,6 +33,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
 import { distantModel } from "./city-visibility";
+import { FOOTWAY, followFootway } from "./bridge-section";
 import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
 import { defaults } from "./score-columns";
 import { createPorters } from "./street-life";
@@ -2659,7 +2660,7 @@ export function createCityMotion(
           const len = Math.hypot(dx, dz) || 1;
           const nx = -dz / len;
           const nz = dx / len;
-          const off = (edge?.isBridge ? 2.25 : (edge?.width ?? 4.0) * 0.5 + 0.34) * sideSign;
+          const off = (edge?.isBridge ? FOOTWAY : (edge?.width ?? 4.0) * 0.5 + 0.34) * sideSign;
           const trimA = i === startIdx ? 0.7 : Math.min(1.05, len * 0.16);
           const trimB = i === endIdx - 1 ? 0.7 : Math.min(1.05, len * 0.16);
           pushUnique(na.x + (dx / len) * trimA + nx * off, na.z + (dz / len) * trimA + nz * off, 0.45);
@@ -2753,7 +2754,7 @@ export function createCityMotion(
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len;
       const nz = dx / len;
-      const off = (edgeBridges[i] ? 2.25 : edgeWidths[i]! * 0.5 + 0.34) * curSide;
+      const off = (edgeBridges[i] ? FOOTWAY : edgeWidths[i]! * 0.5 + 0.34) * curSide;
       const trimA = i === 0 ? 0.9 : Math.min(1.15, len * 0.16);
       const trimB = i === nodeChain.length - 2 ? 0.9 : Math.min(1.15, len * 0.16);
       const ax = na.x + (dx / len) * trimA + nx * off;
@@ -3580,7 +3581,8 @@ export function createCityMotion(
 
       w.worldX = sample.x + rX * w.lateralBias;
       w.worldZ = sample.z + rZ * w.lateralBias;
-      w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05;
+      const kerb=cachedGraph?followFootway(w,cachedGraph.bridges):0;
+      w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05+kerb;
     }
 
     syncWalkerMeshes();
@@ -3731,7 +3733,7 @@ export function createCityMotion(
 
       const isSel = selectedCartId === c.trip.id;
       // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
-      const sc = (isSel ? 1.24 : 0.94) * zoomLift;
+      const sc = baseY>.12 ? .94 : (isSel ? 1.24 : 0.94) * zoomLift;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (pitchRad !== 0) {

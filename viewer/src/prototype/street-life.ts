@@ -1,3 +1,4 @@
+import { FOOTWAY, footwayLift } from "./bridge-section";
 import {
   Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3, PlaneGeometry, ShaderMaterial,
 } from "three";
@@ -292,10 +293,10 @@ export function createPorters() {
           const riding=stage>=2 && i===(side>0?1:5);
           const travel=(i+parcelSeed(i,side)*.39)*14*scale/count+t*1.38;
           const k=side*((travel/scale)%14-7);
-          const u=k*scale,v=side*2.08;
+          const u=k*scale,v=side*FOOTWAY;
           const c=Math.cos(b.angle),s=Math.sin(b.angle);
           const y=Math.max(.11,1.242-1.2052*Math.max(0,Math.abs(k)-5.95)/1.05);
-          person(b.x+u*c-v*s,y,b.z+u*s+v*c,side*Math.PI/2-b.angle,riding?4:i%3===0?3:i%3===1?1:0,travel);
+          person(b.x+u*c-v*s,y+footwayLift(k),b.z+u*s+v*c,side*Math.PI/2-b.angle,riding?4:i%3===0?3:i%3===1?1:0,travel);
         }
       }
       const f=graph.castleForum;

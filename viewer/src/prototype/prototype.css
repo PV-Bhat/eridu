@@ -249,7 +249,7 @@
 .obs-cinema-exit.faded {
   opacity: 0;
 }
-.obs-cinema-exit b { color: #f8fafc; font-weight: 700; }
+.obs-cinema-exit b { color: inherit; font-weight: 700; }
 .obs-cinema-ico { width: 16px; height: 16px; border-radius: 4px; flex: none; object-fit: cover; }
 .obs-cinema-exit:hover,
 .obs-cinema-exit.faded:hover {

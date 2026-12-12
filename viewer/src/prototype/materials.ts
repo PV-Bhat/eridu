@@ -40,7 +40,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
-import { atmosphereLut, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
+import { atmosphereLut, createCinematicLensShaderConfig, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
 import {
   createPolishedBrassRailMaps,
   createRoadAppearanceTextureSets,
@@ -5110,64 +5110,8 @@ export function createLightingAndPost(
     console.warn("[Eridu] Falling back to unfused LUT + OutputPass:", err);
   }
 
-  // Social-media Cinematic Lens (tilt-shift miniature focus band + vignette + vibrance) in linear HDR before OutputPass.
-  const lensPass = new ShaderPass({
-    name: "EriduCinematicLensShader",
-    uniforms: {
-      tDiffuse: { value: null },
-      uResolution: { value: new Vector2(Math.max(1, w * pixelRatio), Math.max(1, h * pixelRatio)) },
-      uFocusY: { value: 0.46 },
-      uBand: { value: 0.16 },
-      uBlurPx: { value: 3.2 },
-      uVignette: { value: 0.42 },
-      uVibrance: { value: 0.22 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D tDiffuse;
-      uniform vec2 uResolution;
-      uniform float uFocusY;
-      uniform float uBand;
-      uniform float uBlurPx;
-      uniform float uVignette;
-      uniform float uVibrance;
-      varying vec2 vUv;
-      void main() {
-        vec4 base = texture2D(tDiffuse, vUv);
-        vec3 col = base.rgb;
-        float d = abs(vUv.y - uFocusY);
-        float blurAmt = smoothstep(uBand, uBand + 0.34, d) * uBlurPx;
-        if (blurAmt > 0.05) {
-          vec2 px = blurAmt / uResolution;
-          vec3 acc = col * 0.16;
-          acc += texture2D(tDiffuse, vUv + px * vec2(1.0, 0.0)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(-1.0, 0.0)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(0.0, 1.0)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(0.0, -1.0)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(1.41, 1.41)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(-1.41, 1.41)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(1.41, -1.41)).rgb * 0.105;
-          acc += texture2D(tDiffuse, vUv + px * vec2(-1.41, -1.41)).rgb * 0.105;
-          col = acc;
-        }
-        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        float maxC = max(col.r, max(col.g, col.b));
-        float minC = min(col.r, min(col.g, col.b));
-        float sat = (maxC - minC) / max(maxC, 1e-4);
-        col = mix(vec3(luma), col, 1.0 + uVibrance * (1.0 - sat));
-        vec2 q = (vUv - 0.5) * vec2(1.0, 0.86);
-        float vig = smoothstep(0.82, 0.18, length(q));
-        col *= mix(1.0, vig, uVignette);
-        gl_FragColor = vec4(max(col, vec3(0.0)), base.a);
-      }
-    `,
-  });
+  // Use one aperture and one set of split-aware taps in both modes.
+  const lensPass = new ShaderPass(createCinematicLensShaderConfig(w*pixelRatio,h*pixelRatio));
   lensPass.enabled = false;
   composer.addPass(lensPass);
   outputPass.enabled = false;

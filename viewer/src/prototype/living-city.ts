@@ -436,9 +436,9 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
     uniforms: {
       tDiffuse: { value: null as unknown },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
-      uFocusY: { value: 0.46 },
-      uBand: { value: 0.16 },
-      uBlurPx: { value: 3.2 },
+      uFocusY: { value: 0.49 },
+      uBand: { value: 0.105 },
+      uBlurPx: { value: 6.3 },
       uVignette: { value: 0.42 },
       uVibrance: { value: 0.22 },
       uSplitX: { value: 1.0 },
@@ -477,15 +477,16 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
         if (blurAmt > 0.05) {
           vec2 px = blurAmt / max(uResolution, vec2(1.0));
           float maxU = max(0.0, uSplitX - 1.5 / max(uResolution.x, 1.0));
-          vec3 acc = col * 0.16;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.0, 0.0), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.0, 0.0), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(0.0, 1.0), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(0.0, -1.0), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.41, 1.41), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.41, 1.41), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(1.41, -1.41), maxU)).rgb * 0.105;
-          acc += texture2D(tDiffuse, clampCityUv(vUv + px * vec2(-1.41, -1.41), maxU)).rgb * 0.105;
+          // A golden-angle aperture avoids radial copies of lamps and
+          // roof lines. Clamp every sample on the city side of a split.
+          vec3 acc=col;
+          vec2 r=vec2(1.,0.);
+          for(int i=1;i<=40;i++){
+            r=mat2(-.73737,.67549,-.67549,-.73737)*r;
+            vec2 uv=clampCityUv(vUv+r*sqrt(float(i)/40.)*px,maxU);
+            acc+=texture2D(tDiffuse,uv).rgb;
+          }
+          acc/=41.;
           col = acc;
         }
         float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -494,7 +495,7 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
         float sat = (maxC - minC) / max(maxC, 1e-4);
         col = mix(vec3(luma), col, 1.0 + uVibrance * (1.0 - sat));
         vec2 q = (vUv - 0.5) * vec2(1.0, 0.86);
-        float vig = smoothstep(0.82, 0.18, length(q));
+        float vig = 1.0 - smoothstep(0.18, 0.82, length(q));
         col *= mix(1.0, vig, uVignette);
         gl_FragColor = vec4(max(col, vec3(0.0)), base.a);
       }

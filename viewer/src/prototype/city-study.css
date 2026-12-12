@@ -138,6 +138,25 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .obs-hud .v-trade .eridu-house-legend {padding-bottom:12px;border-bottom:1px solid var(--border)}
 .obs-hud .v-trade :is(.tb-name,.eridu-house-swatch) i {width:10px;height:3px;border-radius:0}
 .obs-hud .v-trade .obs-trade-head {border-top:1px solid var(--border);padding-top:12px}
-.obs-hud .obs-inspector.cart-only {max-height:calc(100dvh - 180px);overflow:auto}
+.obs-hud .v-trade .obs-trade-unit-sub span {background:none;border:0;border-radius:0;color:var(--foreground-secondary);padding:0}
+.obs-hud .v-trade .obs-flow-solid-track i {background:var(--primary)}
+.obs-hud .v-trade .obs-trade-unit-sub {justify-content:flex-start}
+.obs-hud .obs-inspector.cart-only {
+  width:min(340px,calc(100vw - 90px));max-height:calc(100dvh - 180px);overflow:auto;
+  border-radius:4px;background:var(--surface);font-size:12px;
+}
+.obs-hud .cart-only .obs-card-head {border-bottom:1px solid var(--border);background:transparent;padding:12px 16px}
+.obs-hud .cart-only .obs-head-title h3 {font:500 19px var(--font-serif,Georgia,serif);color:var(--foreground)}
+.obs-hud .cart-only .obs-cart-body {padding:12px 16px;display:grid;gap:12px}
+.obs-hud .cart-only :is(.obs-cart-line,.obs-cart-policies,.obs-cart-summary,.obs-cart-legs,.obs-cart-pol-btn) {
+  padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;
+}
+.obs-hud .cart-only .obs-cart-pol-btn {text-align:left;overflow-wrap:anywhere;white-space:normal;line-height:1.45}
+.shipment-lead {display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.shipment-lead b {font:600 14px var(--rf-mono,monospace)}
+.shipment-lead span {font-size:11px;color:var(--muted-foreground)}
+.shipment-record {border-top:1px solid var(--border)}
+.shipment-record summary {cursor:pointer;padding:12px 0 0;color:var(--primary);font-weight:550}
+.shipment-record[open] summary {padding-bottom:12px}
 .obs-hud .obs-inspector .obs-pol-row .p-sel-pill {color:var(--primary-foreground);background:var(--primary)}
 .obs-hud .obs-inspector :is(.io-tag,.obs-outcome) {color:var(--foreground)}

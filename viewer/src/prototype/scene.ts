@@ -554,25 +554,40 @@ export function mountObservatoryScene(
   // ---------------------------------------------------------------- Cities: Skylines Camera Controller
   const target = new Vector3(0, MIN_TARGET_Y, 0);
   const desiredTarget = new Vector3(0, MIN_TARGET_Y, 0);
+  let returning=false;
   let journey: {
+    origin:{target:Vector3; pitch:number; dist:number; yaw:number};
+    elapsed:number;
     id: string;
     moving: boolean;
     report: (progress: number | null, queued: boolean) => void;
     lastPercent: number;
   } | null = null;
-  function stopJourney() {
-    const previous = journey;
-    journey = null;
-    previous?.report(null, false);
+  function stopJourney(restore=true) {
+    const previous=journey;
+    journey=null;
+    if (previous && restore) {
+      const o=previous.origin;
+      desiredTarget.copy(o.target);
+      desiredDist=o.dist;
+      desiredYaw=o.yaw;
+      desiredPitch=o.pitch;
+      returning=true;
+      markFrameDirty();
+    }
+    previous?.report(null,false);
   }
   function watchJourney(id: string, report: (progress: number | null, queued: boolean) => void) {
-    stopJourney();
+    stopJourney(false);
     const at = motion.journeyTarget(id);
-    if (!at || state.playing || state.selectedCartId !== id || state.view !== "city" || state.splitCompare) return false;
-    journey = {id, moving: !at.queued, report, lastPercent: -1};
-    desiredTarget.set(at.x, MIN_TARGET_Y + 1.1, at.z);
-    desiredDist = 38;
-    desiredPitch = 0.79;
+    if (!at || state.playing || state.selectedCartId!==id || state.splitCompare ||
+      (state.view!=="city" && state.view!=="trade"))return false;
+    returning=false;
+    const origin={target:target.clone(),dist,pitch,yaw};
+    journey={id,origin,elapsed:0,moving:!at.queued,report,lastPercent:-1};
+    desiredTarget.set(at.x,MIN_TARGET_Y+1.1,at.z);
+    desiredDist=state.view==="trade"?30:37;
+    desiredPitch=state.view==="trade"?.615:.81;
     markFrameDirty();
     return true;
   }
@@ -2334,8 +2349,9 @@ export function mountObservatoryScene(
     // pinned. The ledger, event time and agent state never advance here.
     if (journey) {
       const at = motion.journeyTarget(journey.id);
-      if (!at || keys.size || (journey.moving && at.queued)) stopJourney();
+      if (!at || keys.size || (journey.moving && at.queued)) stopJourney(!keys.size);
       else {
+        journey.elapsed+=dt;
         journey.moving ||= !at.queued;
         desiredTarget.set(at.x, MIN_TARGET_Y+1.1, at.z);
         const pct = Math.floor(at.progress*100);
@@ -2382,7 +2398,10 @@ export function mountObservatoryScene(
     const cameraMoving =
       cameraDirty || keys.size > 0 || targetErrSq > 1e-6 || yawErr > 1e-4 || pitchErr > 1e-4 || distErr > 1e-3;
     if (cameraMoving) {
-      const smooth = 1 - Math.exp(-11.5 * dt);
+      // Ease into a moving target, then tighten the spring to prevent lag.
+      const k=journey ? 2.4+Math.min(1,journey.elapsed/1.35)*8 : returning?4.6:11.5;
+      const smooth = 1 - Math.exp(-k * dt);
+      if(returning && distErr<.01 && targetErrSq<.001)returning=false;
       if (targetErrSq <= 1e-4) target.copy(desiredTarget);
       else target.lerp(desiredTarget, smooth);
       if (yawErr <= 2e-4) yaw = desiredYaw;
@@ -2420,7 +2439,7 @@ export function mountObservatoryScene(
       if(livingCityOn && !galleryMode && !frame?.isSynthetic && (state.view==="city" || state.splitCompare))riverfront.animate(animSec);
       harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
-      motion.animate(dt, state.playing || journey !== null, journey ? 1 : state.speed * machineCartSpeedMult);
+      motion.animate(dt, state.playing || journey !== null, journey ? .42 : state.speed * machineCartSpeedMult);
 
       renderFrame();
 
@@ -2453,7 +2472,7 @@ export function mountObservatoryScene(
   let lastBuildMs = 0;
 
   function setFrame(nextFrame: ResearchDayFrame) {
-    if (frame !== nextFrame) stopJourney();
+    if (frame !== nextFrame) stopJourney(false);
     const buildT0 = performance.now();
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
@@ -2590,7 +2609,7 @@ export function mountObservatoryScene(
 
   function updateState(nextState: ObservatoryState) {
     if (journey && (nextState.selectedCartId !== journey.id || nextState.playing ||
-      nextState.view !== "city" || nextState.splitCompare || nextState.day !== state.day)) stopJourney();
+      nextState.view !== state.view || nextState.splitCompare || nextState.day !== state.day)) stopJourney(false);
     const prev = state;
     state = { ...nextState };
     markFrameDirty();

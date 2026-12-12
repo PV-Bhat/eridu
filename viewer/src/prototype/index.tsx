@@ -151,6 +151,8 @@ import {
 } from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
+import { CityStudy, JourneyButton } from "./city-study";
+import "./city-study.css";
 
 const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: string }[] = [
   { id: "city", label: "City", short: "City", key: "1" },
@@ -3497,6 +3499,7 @@ function InfoViewLegendCard({
   cartFilter,
   signalFilter,
   tradeProducerGood,
+  pathMode, good, onPaths,
   showTrafficInAnalysis,
   frame,
   telemetry,
@@ -3517,6 +3520,9 @@ function InfoViewLegendCard({
   cartFilter: CartFilterMode;
   signalFilter: SignalFilterMode;
   tradeProducerGood: TradeProducerGood;
+  pathMode: "corridors" | "streets";
+  good: string;
+  onPaths: (mode: "corridors" | "streets", good:string) => void;
   showTrafficInAnalysis: boolean;
   frame: ResearchDayFrame | null;
   telemetry: (ObservatoryTelemetry & { signalsEdgesTotal?: number; signalsEdgesDrawn?: number }) | null;
@@ -3538,14 +3544,15 @@ function InfoViewLegendCard({
   const [rightDockCollapsed, setRightDockCollapsed] = useState(false);
   const eventsUnavailable = Boolean(frame?.eventsUnavailable);
   const pStats = useMemo(() => policyMetricStats(frame, policyMetric), [frame, policyMetric]);
-  const tradeMix = useMemo(() => commodityMixOf(frame?.carts ?? [], cartFilter), [frame?.carts, cartFilter]);
+  const trips = useMemo(()=> (frame?.carts??[]).filter(t=>!good || t.good===good),[frame,good]);
+  const tradeMix = useMemo(() => commodityMixOf(trips, cartFilter), [trips, cartFilter]);
   const tradeSlices = useMemo(() => rollupPieSlices(tradeMix.slices, 6), [tradeMix.slices]);
   const sigCounts = useMemo(() => signalLayerCounts(frame), [frame]);
-  const policyCarts = useMemo(() => frame?.carts.filter((c) => c.by === "policy").length ?? 0, [frame]);
-  const totalRoutes = frame?.carts.length ?? 0;
+  const policyCarts = useMemo(() => trips.filter((c) => c.by === "policy").length, [trips]);
+  const totalRoutes = trips.length;
   const totalLedgerLegs = useMemo(
-    () => (frame?.carts ?? []).reduce((s, c) => s + (c.eventCount ?? 1), 0),
-    [frame],
+    () => trips.reduce((s, c) => s + (c.eventCount ?? 1), 0),
+    [trips],
   );
   const handCarts = totalRoutes - policyCarts;
 
@@ -3665,7 +3672,7 @@ function InfoViewLegendCard({
               <span>District Color</span>
               <span>Policy Density Ramp</span>
             </div>
-            <div class="eridu-color-rule">One scale: active metric below (not agent name)</div>
+            <div class="eridu-color-rule">Darker districts have higher values of the selected metric.</div>
             <div class="eridu-ramp-bar" style="height:8px;border-radius:999px;background:linear-gradient(90deg,#d8cfc4 0%,#d9a75c 38%,#c85a32 74%,#9b2c1a 100%);margin:5px 0 4px;" aria-hidden="true" />
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#d8cfc4" />0 (None)</span>
@@ -3708,7 +3715,7 @@ function InfoViewLegendCard({
               <span>District Color</span>
               <span>Net Signal Role</span>
             </div>
-            <div class="eridu-color-rule">Districts = signal role (not agent name)</div>
+            <div class="eridu-color-rule">District colors show each agent’s role in the network.</div>
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#d8a956" />Net Source</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Reader</span>
@@ -3803,7 +3810,7 @@ function InfoViewLegendCard({
               <span>District Color</span>
               <span>Net Trade Flow</span>
             </div>
-            <div class="eridu-color-rule">Districts = net flow (not agent name) · Lines = good transferred (E2 non-spatial)</div>
+            <div class="eridu-color-rule">Districts show net flow. Line colors identify the goods transferred.</div>
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#2d8a7e" />Net Exporter</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Importer</span>
@@ -3813,6 +3820,16 @@ function InfoViewLegendCard({
           </div>
 
           {/* Calm Solid Policy Automation Gauge */}
+          <div class="study-heading">
+            <div class="study-tabs">
+              <button type="button" aria-pressed={pathMode==="corridors"} onClick={()=>onPaths("corridors",good)}>Corridors</button>
+              <button type="button" aria-pressed={pathMode==="streets"} onClick={()=>onPaths("streets",good)}>Streets</button>
+            </div>
+            <select aria-label="Show routes for commodity" value={good} onChange={e=>onPaths(pathMode,e.currentTarget.value)}>
+              <option value="">All goods</option>
+              {Array.from(new Set([...(frame?.carts.map(t=>t.good)??[]),...(good?[good]:[])])).sort().map(g=><option value={g}>{g}</option>)}
+            </select>
+          </div>
           <div class="obs-flow-gauge">
             <div class="obs-flow-top">
               <span>Policy-driven routes</span>
@@ -3826,7 +3843,7 @@ function InfoViewLegendCard({
           {/* Cart Dispatch Filter */}
           <div class="obs-cart-filters" role="group" aria-label="Cart dispatch filter">
             {([
-              ["all", `All (${eventsUnavailable ? "—" : (frame?.carts.length ?? 0)})`],
+              ["all", `All (${eventsUnavailable ? "—" : totalRoutes})`],
               ["policy", `Policy (${eventsUnavailable ? "—" : policyCarts})`],
               ["hand", `Direct (${eventsUnavailable ? "—" : handCarts})`],
             ] as const).map(([id, lbl]) => (
@@ -3866,7 +3883,7 @@ function InfoViewLegendCard({
           {/* Dynamic Trade Route Color Legend (driven from ALL active rendered routes including Furniture!) */}
           <div class="obs-trade-legend" aria-label="Trade route color key">
             {(() => {
-              const activeGoods = [...new Set((frame?.carts ?? []).map((c) => c.good.toLowerCase()))];
+              const activeGoods = [...new Set(trips.map((c) => c.good.toLowerCase()))];
               const baseGoods = TRADE_PRODUCER_OPTIONS.filter((o) => !!o.color).map((o) => o.id);
               const merged = [...new Set([...activeGoods, ...baseGoods])];
               return merged.map((g) => (
@@ -3906,13 +3923,13 @@ function InfoViewLegendCard({
               ));
             })()}
           </div>
-          <p class="obs-hint">Click any transfer route or cart to inspect daily recorded transfers (illustrative layout; non-spatial E2).</p>
+          <p class="obs-hint">Select a route or cart for its ledger. E2 records transfers. The city illustrates their paths.</p>
         </div>
       )}
 
       {view === "awake" && (
         <div class="obs-legend-body">
-          <div class="eridu-color-rule" style="margin-bottom:4px;">District color = deliberation state (not agent name)</div>
+          <div class="eridu-color-rule" style="margin-bottom:4px;">Colors show which agents are awake.</div>
           <div class="obs-stat-strip">
             <span>Awake: <b>{frame?.awakeCount ?? 0}</b></span>
             <span>Asleep: <b>{frame?.asleepCount ?? 0}</b></span>
@@ -8390,6 +8407,9 @@ function CartEvolutionTrack({
 /** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status & L1->L10 Cart Evolution bar. */
 function CartInspectorCard({
   cart,
+  scene,
+  onPrepare,
+  ready,
   frame,
   levelPreviewOverride,
   status = "active",
@@ -8400,6 +8420,9 @@ function CartInspectorCard({
   onClose,
 }: {
   cart: CartTrip;
+  scene: MountedObservatoryScene | null;
+  onPrepare: () => void;
+  ready: boolean;
   frame?: ResearchDayFrame | null;
   levelPreviewOverride?: number | null;
   status?: SelectedCartStatus;
@@ -8435,6 +8458,9 @@ function CartInspectorCard({
         <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
       </header>
       <div class="obs-cart-body">
+        {status !== "completed" && (
+          <JourneyButton key={cart.id} scene={scene} id={cart.id} ready={ready} onPrepare={onPrepare} />
+        )}
         <CartEvolutionTrack
           cartLevel={effectiveCartLevel}
           isPreview={levelPreviewOverride != null}
@@ -10215,6 +10241,7 @@ export function PrototypeApp() {
   const [studioCardBusy, setStudioCardBusy] = useState(false);
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
+  const [studyOpen, setStudyOpen] = useState(false);
   const [tourMenuOpen, setTourMenuOpen] = useState(false);
   const [welcomeVisible, setWelcomeVisible] = useState<boolean>(() => !shouldSuppressWelcomePill(location.search));
   const welcomeTourTimersRef = useRef<number[]>([]);
@@ -13208,6 +13235,25 @@ export function PrototypeApp() {
             const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
             return (
               <TopNavigationBarAtlas
+                lensBar={frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
+                  <nav class="city-lenses" aria-label="City views">
+                    {INFO_VIEWS.map(v => {
+                      const count = v.id === "policies" ? frame.totalPolicies : v.id === "signals" ? frame.signalEdges.length :
+                        v.id === "trade" ? frame.carts.length : v.id === "awake" ? frame.asleepCount : null;
+                      return <button type="button" key={v.id} aria-pressed={state.view === v.id}
+                        title={v.label + " (" + v.key + ")"} onClick={() => {
+                          patchState({view:v.id, ...(v.id === "city" ? {splitCompare:false} : {})});
+                          setRailMenu("none");
+                        }}>
+                        <ViewIcon id={v.id}/><span>{v.short}</span>{count != null && <small>{count}</small>}
+                      </button>;
+                    })}
+                    <button type="button" aria-pressed={state.splitCompare} title="Compare with the city (V)"
+                      aria-label="Compare with the city" onClick={() => patchState({splitCompare: !state.splitCompare})}>
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M10 3v14"/><path d="M4 5h4v10H4z" fill="currentColor" stroke="none"/></svg>
+                    </button>
+                  </nav>
+                )}
                 activeRun={activeRunEnriched ?? null}
                 day={frame?.day ?? state.day}
                 totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
@@ -13680,6 +13726,8 @@ export function PrototypeApp() {
               cartFilter={activeCartFilter}
               signalFilter={state.signalFilter ?? "all"}
               tradeProducerGood={state.tradeProducerGood ?? "none"}
+              pathMode={state.tradePathMode ?? "corridors"} good={state.tradeGood ?? ""}
+              onPaths={(tradePathMode,tradeGood)=>patchState({tradePathMode,tradeGood,selectedCartId:null})}
               showTrafficInAnalysis={state.showTrafficInAnalysis ?? false}
               frame={frame}
               telemetry={telemetry}
@@ -14027,10 +14075,24 @@ export function PrototypeApp() {
             );
           })()}
 
+          {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
+            <CityStudy key={frame.sourceId} frame={frame} view={state.view} preset={activeCameraPreset}
+              atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen}
+              hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen ||
+                productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
+              setOpen={setStudyOpen} patch={patchState}
+              focus={jumpToSeat} inspect={inspectPolicy}
+              camera={(p) => { stopWelcomeTour(); triggerShowcaseCameraPreset(p,true); }}
+              activeTrips={() => window.__ERIDU_PROTO__?.getActiveCarts?.() ?? []}
+            />
+          )}
           {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
           {hubSection === null && !blueprintStudioOpen && (selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
+              scene={sceneRef.current}
+              ready={state.view === "city" && !state.splitCompare && !state.playing}
+              onPrepare={() => patchState({view:"city",playing:false,splitCompare:false})}
               frame={frame}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               status={selectedCartResolved.status}
@@ -14102,11 +14164,11 @@ export function PrototypeApp() {
                 <span class="obs-welcome-dot" aria-hidden="true" />
                 <p class="obs-welcome-copy">
                   <b>AI agents build &amp; automate this city</b>
-                  <span> · Click any building · Scrub Day 1→{maxHorizonDay} · Press <kbd>H</kbd> for Photo Mode</span>
+                  <span> · Inspect a building or scrub days 1–{maxHorizonDay} · <kbd>H</kbd> Photo</span>
                 </p>
                 <div class="obs-welcome-actions">
                   <button type="button" class="obs-welcome-btn primary" onClick={startStoryWalkthrough}>
-                    4-Beat Story Tour
+                    Guided tour
                   </button>
                   <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
                     Got it

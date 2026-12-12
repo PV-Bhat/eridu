@@ -1004,6 +1004,8 @@ export interface ObservatoryState {
   splitRatio: number;
   /** Trade & Carts filter synced between HUD and 3D Trade map. */
   cartFilter: "all" | "policy" | "hand";
+  tradePathMode?: "corridors" | "streets";
+  tradeGood?: string;
   selectedSeat: string | null;
   selectedPolicyId: string | null;
   selectedCartId: string | null;

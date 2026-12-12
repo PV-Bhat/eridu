@@ -822,6 +822,7 @@ export interface CityMotionAndOverlays {
     signalsEdgesDrawn: number;
   };
   getActiveCarts(): ActiveCartSnapshot[];
+  journeyTarget(id: string): { x: number; z: number; progress: number; queued: boolean } | null;
   getActiveWalkers(): ActiveWalkerSnapshot[];
   getCompletedCartTrips(): number;
   getInstanceCount(): number;
@@ -5331,6 +5332,7 @@ export function createCityMotion(
     if (view === "trade") {
       const cf = state.cartFilter ?? "all";
       const matchesFilter = (trip: CartTrip): boolean => {
+        if (state.tradeGood && trip.good !== state.tradeGood) return false;
         if (cf === "policy" && trip.by !== "policy") return false;
         if (cf === "hand" && trip.by !== "hand") return false;
         return true;
@@ -5374,8 +5376,16 @@ export function createCityMotion(
           });
         }
       };
-      for (let i = 0; i < activeCarts.length; i++) pushTrip(activeCarts[i]!.trip, activeCarts[i]!.path);
-      for (let i = 0; i < activeGiftRiders.length; i++) pushTrip(activeGiftRiders[i]!.trip, activeGiftRiders[i]!.path);
+      // Actor pools are capped and can contain earlier-day traffic finishing
+      // a journey. Reconcile against today's recorded legs before bundling.
+      const byTrip = new Map<string,readonly Point2D[]>();
+      for (const actor of activeCarts) byTrip.set(actor.trip.id,actor.path);
+      for (const actor of activeGiftRiders) byTrip.set(actor.trip.id,actor.path);
+      for (const trip of cachedFrame.carts) {
+        if (!matchesFilter(trip)) continue;
+        const path = byTrip.get(trip.id) ?? findSeatRoadPath(cachedGraph, trip.fromSeat, trip.toSeat, RAIL_LANE_CENTER);
+        pushTrip(trip,path);
+      }
 
       const bundled = [...bundleMap.values()].sort((a, b) => b.qty - a.qty);
       const makeTradeCorridorMeta = (tr: BundledTrade): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
@@ -5405,7 +5415,16 @@ export function createCityMotion(
         };
       };
 
-      if (state.selectedSeat) {
+      if (state.tradePathMode === "streets") {
+        for (const tr of bundled) {
+          if (state.selectedSeat && tr.fromSeat !== state.selectedSeat && tr.toSeat !== state.selectedSeat) continue;
+          if (tr.path.length < 2) continue;
+          const width = 0.46 + 0.11 * Math.min(5,Math.log10(1+tr.qty));
+          addPolylineToOverlay(tr.path,tr.colorHex,width,0.19,segs,arrows,1.05,true);
+          pushSourceMarker(tr.fromSeat,tr.path[0]!,tr.colorHex,4.2);
+          pushDestMarker(tr.toSeat,tr.path[tr.path.length-1]!,tr.colorHex);
+        }
+      } else if (state.selectedSeat) {
         // Focused Selected-Agent Trade Mode: fade unrelated city routes to subtle 12% muted slate; elevate selected agent's outgoing SOLID & incoming DASHED arcs!
         let bgCount = 0;
         for (const tr of bundled) {
@@ -6219,6 +6238,13 @@ export function createCityMotion(
     return out;
   }
 
+  function journeyTarget(id: string) {
+    const actor = activeCarts.find(c => c.trip.id === id) ?? activeGiftRiders.find(c => c.trip.id === id);
+    if (!actor || (!actor.visible && actor.spawnDelay <= 0)) return null;
+    const at = actor.visible ? { x: actor.worldX, z: actor.worldZ } : actor.path[0]!;
+    return { x: at.x, z: at.z, progress: actor.t, queued: !actor.visible };
+  }
+
   function getCompletedCartTrips(): number {
     return completedTripsCount;
   }
@@ -6332,6 +6358,7 @@ export function createCityMotion(
     getActiveWalkersCount,
     getOverlayCounts,
     getActiveCarts,
+    journeyTarget,
     getActiveWalkers,
     getCompletedCartTrips,
     getInstanceCount,

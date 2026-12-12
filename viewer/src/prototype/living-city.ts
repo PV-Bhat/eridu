@@ -387,8 +387,8 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           col *= 1.0 - vec3(0.51,0.46,0.37) * min(1.0,occlusion * 0.31);
           // Aerial perspective above the focal plane, leaving close detail
           // and the skybox alone even at regional zoom.
-          float air = smoothstep(48.0,380.0, d - uCameraHeight * 1.13);
-          col = mix(col,uAirColor,0.20 * air * (1.0 - smoothstep(500.0,1100.0,d)));
+          float air = smoothstep(34.0,310.0, d - uCameraHeight * 1.06);
+          col = mix(col,uAirColor,0.26 * air * (1.0 - smoothstep(500.0,1100.0,d)));
         }
 
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)
@@ -1583,8 +1583,8 @@ export function createLivingCity(): LivingCity {
       birdLight.value = 0.92;
       pennantLight.value = 1.05;
     }
-    const maxSmokeOp = machineEraVisual.active ? 0.54 : 0.32;
-    smoke.opacity.value = Math.min(maxSmokeOp, smoke.opacity.value * smokeOpacityMult);
+    const maxSmokeOp = machineEraVisual.active ? 0.54 : 0.41;
+    smoke.opacity.value = Math.min(maxSmokeOp, smoke.opacity.value * smokeOpacityMult * 1.25);
     syncVisibility();
   }
 

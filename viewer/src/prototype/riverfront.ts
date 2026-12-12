@@ -405,6 +405,38 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
 
 // Replant the interior of a block only where the current day's built
 // footprint leaves enough space. Existing parcels and roads remain intact.
+// Silhouette vocabulary for the three guild forms. The lantern joins the
+// existing roof, with a matching tiled drum and a bronze finial above it.
+function guildLantern(m:Masonry, b:BuildingRoadFootprint) {
+  const gild=b.guild!;
+  const seat=gild.seat, form=seat%3, x=b.x, z=b.z;
+  const r=Math.min(1.75,Math.min(b.halfW,b.halfD)*.45);
+  const y=gild.top, h=2.2+form*1.35+parcelSeed(x,z)*1.8;
+  const deck=y+h;
+  const sides=form===2?4:8;
+  const tile=new Color(gild.tile).lerp(new Color(form===1?0x376168:0xb55237),.42).getHex();
+  m.taper(x,y*.57,z,r*.97,r*.82,h+y*.43,stone,sides);
+  for(const band of [deck-2.2,deck-.43,deck])
+    m.taper(x,band,z,r,r,.21,band===deck?gold:coping,sides);
+  // Four arched louvres face the cardinal streets.
+  for(let i=0;i<4;i++){
+    const a=i*tau/4,s=Math.sin(a),c=Math.cos(a);
+    const dist=r*.84;
+    const bx=x+s*dist,bz=z+c*dist;
+    m.box(bx,deck-1.88,bz,r*.54,1.17,.11,0x35312d,a);
+    m.box(bx+s*.065,deck-1.88,bz+c*.065,.09,1.17,.09,coping,a);
+  }
+  if(form===0) {
+    for(let i=0;i<5;i++){
+      const radius=(j:number)=>Math.cos(j*.30)*r*1.09;
+      m.taper(x,deck+.21+i*.44,z,radius(i),radius(i+1),.44,tile,12);
+    }
+  } else m.taper(x,deck+.21,z,r*1.18,.15,form===1?3.9:2.9,tile,sides);
+  const peak=deck+(form===0?2.36:form===1?4.06:3.06);
+  m.taper(x,peak,z,.29,.26,.49,gold,6);
+  m.taper(x,peak+.49,z,.13,0,1.14,bronze,6);
+}
+
 export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3) {
   const m = new Masonry();
   const taken = new Set<number>();
@@ -413,7 +445,12 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
     for(let i=Math.floor((x-w)/2);i<=Math.floor((x+w)/2);i++)
       for(let j=Math.floor((z-d)/2);j<=Math.floor((z+d)/2);j++) taken.add(key(i,j));
   };
+  const guilds=new Set<number>();
   for (const b of footprints) {
+    if(stage>=2 && b.guild && !guilds.has(b.guild.seat)){
+      guildLantern(m,b);
+      guilds.add(b.guild.seat);
+    }
     const s = Math.abs(Math.sin(b.yaw)), c = Math.abs(Math.cos(b.yaw));
     mark(b.x,b.z,b.halfW*c+b.halfD*s+0.91,b.halfD*c+b.halfW*s+0.91);
   }

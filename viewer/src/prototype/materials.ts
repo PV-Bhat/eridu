@@ -9,7 +9,7 @@ import {
   EquirectangularReflectionMapping,
   DepthTexture,
   FogExp2,
-  HalfFloatType,
+  HalfFloatType, RGBFormat, UnsignedInt101111Type,
   HemisphereLight,
   LinearMipmapLinearFilter,
   Mesh,
@@ -2184,7 +2184,29 @@ float eriduCloudShade(vec3 viewPos) {
             // sash and transom only when the view can distinguish them.
             vec2 pane = vGlassUV;
             vec2 footprint = fwidth(pane);
-            if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
+            if (uWhiteout < .01 && pane.x >= 31.99) {
+              // Far townhouses retain their arcaded piano nobile and room
+              // lights. Filter against pixel coverage before the film pass.
+              vec2 bay = fract(pane);
+              vec2 aa = clamp(footprint*.55,vec2(.008),vec2(.35));
+              float x = abs(bay.x-.5);
+              float ground = 1.-step(1.,pane.y);
+              float arch = .47+sqrt(max(.0,.117-x*x));
+              float lintel = mix(.755,arch,ground);
+              float openX = 1.-smoothstep(.195-aa.x,.195+aa.x,x-.14*ground);
+              float openY = 1.-smoothstep(-aa.y,aa.y,max(bay.y-lintel,.245-.24*ground-bay.y));
+              float reveal = openX*openY;
+              float rail = smoothstep(.0,.034+aa.x,x)*smoothstep(.0,.029+aa.y,abs(bay.y-.58));
+              float recess = smoothstep(.0,.11+aa.y,lintel-bay.y);
+              float sill = 1.-smoothstep(.0,.065+aa.y,abs(bay.y-.2));
+              float edge = 1.-smoothstep(.0,.09+aa.y,1.-bay.y);
+              diffuseColor.rgb *= 1.-.17*ground-.21*edge-.25*sill*openX;
+              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.023,.026,.032),.96*reveal);
+              float room = .5+.5*sin(dot(vEriduWorldPos,vec3(.36,.6,.4))+floor(pane.x)*2.12+floor(pane.y)*3.91);
+              float lamp = min(1.,uLanterns*2.7)*smoothstep(.53,.86,room);
+              vec3 glass = mix(vec3(.018,.049,.075),vec3(1.7,.76,.19),lamp);
+              totalEmissiveRadiance += glass*reveal*mix(rail,.79,smoothstep(.04,.18,aa.x))*recess;
+            } else if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
               vec2 dist = abs(pane-vec2(0.5,0.65));
               vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
               vec2 border = min(pane,1.0-pane);
@@ -4938,7 +4960,11 @@ export function createLightingAndPost(
     Math.max(1, Math.floor(w * pixelRatio)),
     Math.max(1, Math.floor(h * pixelRatio)),
     {
-      type: HalfFloatType,
+      // The city fills the target. An opaque, filterable floating-point
+      // light buffer halves read/write traffic while retaining HDR glints.
+      ...(renderer.extensions.has("EXT_color_buffer_float")
+        ? {format:RGBFormat,type:UnsignedInt101111Type}
+        : {type:HalfFloatType}),
       samples: useComposerSamples,
       depthTexture: new DepthTexture(Math.max(1, Math.floor(w * pixelRatio)), Math.max(1, Math.floor(h * pixelRatio))),
       stencilBuffer: false,

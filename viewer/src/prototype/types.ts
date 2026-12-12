@@ -23,6 +23,168 @@ export const ATMOSPHERE_PRESET_IDS: readonly AtmospherePreset[] = ["golden_hour"
 export const DEFAULT_RENDER_DISTANCE: RenderDistancePreset = "far";
 export const DEFAULT_ATMOSPHERE_PRESET: AtmospherePreset = "golden_hour";
 
+/** 4 parallel, cross-stackable yet visually distinct Sumer-steampunk mid-rise architectural styles (L1..L10 + Castles). */
+export type ArchitecturalStyleId =
+  | "bastion_fort"
+  | "rotunda_arcade"
+  | "samarra_spiral"
+  | "aqueduct_conservatory";
+
+export const DEFAULT_ARCHITECTURAL_STYLE: ArchitecturalStyleId = "rotunda_arcade";
+
+export interface CrossStyleStack {
+  base: ArchitecturalStyleId;
+  body: ArchitecturalStyleId;
+  crown: ArchitecturalStyleId;
+}
+
+export interface ArchitecturalStyleMeta {
+  id: ArchitecturalStyleId;
+  name: string;
+  shortName: string;
+  silhouette: string;
+  tagline: string;
+  castleName: string;
+  defaultRoad: Exclude<RoadAppearanceId, "auto">;
+  accentHex: string;
+  maxedCityId: string;
+  maxedCityName: string;
+}
+
+/** Style-aware & era-aware Sumer-steampunk street/avenue/tramway appearances. */
+export type RoadAppearanceId =
+  | "auto"
+  | "earth_cobble"
+  | "travertine_avenue"
+  | "basalt_bastion"
+  | "lapis_tramway";
+
+export const DEFAULT_ROAD_APPEARANCE: RoadAppearanceId = "auto";
+
+export interface RoadAppearanceMeta {
+  id: RoadAppearanceId;
+  name: string;
+  shortName: string;
+  description: string;
+  accentHex: string;
+}
+
+export const ARCHITECTURAL_STYLES: readonly ArchitecturalStyleMeta[] = [
+  {
+    id: "bastion_fort",
+    name: "Bastion Fort",
+    shortName: "Bastion Fort",
+    silhouette: "Boxy Fortified Keep",
+    tagline: "Battered limestone & basalt blocks, corner watch-turrets, riveted bronze buttresses & crenellated ramparts",
+    castleName: "Ur-Kish Star Bastion",
+    defaultRoad: "basalt_bastion",
+    accentHex: "#c87d44",
+    maxedCityId: "synthetic:max-bastion_fort",
+    maxedCityName: "Ur-Kish · Bastion Fort",
+  },
+  {
+    id: "rotunda_arcade",
+    name: "Rotunda Dome",
+    shortName: "Rotunda Dome",
+    silhouette: "Round Arched Drums",
+    tagline: "Sculptural travertine drums, semicircular colonnaded arcades, ribbed cobalt-lapis domes & brass oculus bays",
+    castleName: "Eridu Grand Rotunda",
+    defaultRoad: "travertine_avenue",
+    accentHex: "#3b82b6",
+    maxedCityId: "synthetic:max-rotunda_arcade",
+    maxedCityName: "Eridu · Rotunda Dome",
+  },
+  {
+    id: "samarra_spiral",
+    name: "Samarra Spiral",
+    shortName: "Samarra Spiral",
+    silhouette: "Twisted Stepped Ramp",
+    tagline: "Malwiya-inspired bold twisting stories, exterior sandstone-and-copper spiral ramps & terracotta-cobalt glaze",
+    castleName: "Malwiya Helical Citadel",
+    defaultRoad: "lapis_tramway",
+    accentHex: "#d99b38",
+    maxedCityId: "synthetic:max-samarra_spiral",
+    maxedCityName: "Malwiya · Samarra Spiral",
+  },
+  {
+    id: "aqueduct_conservatory",
+    name: "Aqueduct Terrace",
+    shortName: "Aqueduct Terrace",
+    silhouette: "Arched Hanging Terraces",
+    tagline: "Connecting arched sandstone viaducts, cantilevered cypress garden terraces, copper water-lifts & verdigris conservatories",
+    castleName: "Enki Viaduct Palace",
+    defaultRoad: "lapis_tramway",
+    accentHex: "#3f9c82",
+    maxedCityId: "synthetic:max-aqueduct_conservatory",
+    maxedCityName: "Enki · Aqueduct Terrace",
+  },
+] as const;
+
+export const ARCHITECTURAL_STYLE_BY_ID: Readonly<Record<ArchitecturalStyleId, ArchitecturalStyleMeta>> = {
+  bastion_fort: ARCHITECTURAL_STYLES[0]!,
+  rotunda_arcade: ARCHITECTURAL_STYLES[1]!,
+  samarra_spiral: ARCHITECTURAL_STYLES[2]!,
+  aqueduct_conservatory: ARCHITECTURAL_STYLES[3]!,
+};
+
+/** Flagship handcrafted Classic ERiDU L1–L10 evolution & maxed metropolis showcase run ID. */
+export const CLASSIC_MAXED_CITY_ID = "synthetic:max-eridu";
+export const CLASSIC_MAXED_CITY_NAME = "Eridu Grand Metropolis";
+
+export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
+  { id: "auto", name: "Match Era Level", shortName: "Auto", description: "Evolves streets naturally from sunlit country lanes to travertine avenues, bronze flagstones & brass tramways", accentHex: "#d8b470" },
+  { id: "earth_cobble", name: "Sunlit Country Lane", shortName: "Country Lane", description: "Warm sandy-buff packed earth road bordered by worn pale limestone kerbstones", accentHex: "#cdb998" },
+  { id: "travertine_avenue", name: "Dressed Travertine Avenue", shortName: "Travertine", description: "Herringbone warm limestone pavers, carved curbs & brass bollards", accentHex: "#d4be96" },
+  { id: "basalt_bastion", name: "Basalt & Riveted Bronze", shortName: "Basalt Bronze", description: "Volcanic basalt flagstones inlaid with riveted bronze expansion strips", accentHex: "#7b8085" },
+  { id: "lapis_tramway", name: "Royal Lapis Brass Tramway", shortName: "Brass Rails", description: "Travertine & deep Babylonian lapis promenade fitted with dual-lane brass steam-tram rails", accentHex: "#28538a" },
+] as const;
+
+export const MAX_BUILDING_LEVEL = 10;
+export const MAX_CART_LEVEL = 10;
+
+export interface LevelMilestoneInfo {
+  level: number;
+  stories: number;
+  eraTag: string;
+  title: string;
+  visualUnlock: string;
+  throughputNote: string;
+}
+
+export const BUILDING_LEVEL_MILESTONES: readonly LevelMilestoneInfo[] = [
+  { level: 1, stories: 1, eraTag: "Founding", title: "Timber & Clay Homestead", visualUnlock: "Handcrafted mudbrick cottages, granaries & country lanes", throughputNote: "Classic Eridu · Tier 1" },
+  { level: 2, stories: 2, eraTag: "Founding", title: "Stone-Plinth Townhouse", visualUnlock: "Limestone plinths, pitched terracotta eaves & wooden shutters", throughputNote: "Classic Eridu · Tier 2" },
+  { level: 3, stories: 2, eraTag: "Guild", title: "Courtyard Villa & Craft Hall", visualUnlock: "Peristyle courtyards, spinning windmills & twin brick kilns", throughputNote: "Classic Eridu · Tier 3" },
+  { level: 4, stories: 3, eraTag: "Guild", title: "Atrium Insula & Workshop", visualUnlock: "Multi-story atrium villas, shop awnings & travertine avenues", throughputNote: "Classic Eridu · Tier 4" },
+  { level: 5, stories: 4, eraTag: "Civic", title: "Terraced Mediterranean Block", visualUnlock: "Stepped tiled roofs, cedar pergolas, belvederes & granary mills", throughputNote: "Classic Eridu · Tier 5" },
+  { level: 6, stories: 5, eraTag: "Civic", title: "Colonnaded Courtyard Mid-Rise", visualUnlock: "Connected 4–5F urban blocks, arched loggias & boiler carts", throughputNote: "Classic Eridu · Tier 6" },
+  { level: 7, stories: 6, eraTag: "High-Guild", title: "Hanging-Garden Terrace Hall", visualUnlock: "Hanging cypress terraces, copper stills, jib cranes & steam carriages", throughputNote: "Classic Eridu · Tier 7" },
+  { level: 8, stories: 7, eraTag: "High-Guild", title: "Grand Arcade Residence", visualUnlock: "Stepped 6–7F Bologna-Babylon arcades, clock towers & bronze streets", throughputNote: "Classic Eridu · Tier 8" },
+  { level: 9, stories: 8, eraTag: "Metropolis", title: "Lapis-Trimmed Grand Mid-Rise", visualUnlock: "Deep royal lapis friezes, hanging gardens & rail-coach tramways", throughputNote: "Classic Eridu · Tier 9" },
+  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Classic Eridu Landmark", visualUnlock: "Full 8–10F handcrafted residences, domed guild halls & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10 Apex" },
+] as const;
+
+export interface CartLevelMilestone {
+  level: number;
+  name: string;
+  propulsion: string;
+  visualSignature: string;
+  speedMult: number;
+}
+
+export const CART_LEVEL_MILESTONES: readonly CartLevelMilestone[] = [
+  { level: 1, name: "Timber Handcart", propulsion: "Manual", visualSignature: "Two-wheel wooden barrow with raw cargo sacks", speedMult: 1.0 },
+  { level: 2, name: "Oxen Plank Cart", propulsion: "Draft", visualSignature: "Heavy cedar bed with iron-banded spoked wheels", speedMult: 1.06 },
+  { level: 3, name: "Canvas Merchant Wagon", propulsion: "Draft", visualSignature: "Ribbed linen canopy & hanging brass oil lantern", speedMult: 1.12 },
+  { level: 4, name: "Painted Guild Dray", propulsion: "Dual-Axle", visualSignature: "Four-wheel plank freighter with glazed commodity crates", speedMult: 1.18 },
+  { level: 5, name: "Bronze-Banded Freighter", propulsion: "Geared Axle", visualSignature: "Riveted copper corner plates & brass leaf-springs", speedMult: 1.24 },
+  { level: 6, name: "Pressurized Boiler Cart", propulsion: "Early Steam", visualSignature: "Compact upright copper boiler & slender exhaust stack", speedMult: 1.32 },
+  { level: 7, name: "Sumer Steam-Carriage", propulsion: "Steam Engine", visualSignature: "Horizontal riveted brass boiler, spoked flywheels & amber headlamps", speedMult: 1.4 },
+  { level: 8, name: "Armored Foundry Traction", propulsion: "Twin-Piston Steam", visualSignature: "Basalt-and-brass engine cab, glowing firebox & steam plume", speedMult: 1.48 },
+  { level: 9, name: "Lapis Guild Rail-Coach", propulsion: "Rail Steam", visualSignature: "Glazed cobalt-lapis freight body with brass cowcatcher & twin stacks", speedMult: 1.56 },
+  { level: 10, name: "Apex Articulated Steam-Tram", propulsion: "Pneumatic Rail-Steam", visualSignature: "Sleek dual-bay copper-and-lapis steam-tram with gilded dome & rail lanterns", speedMult: 1.65 },
+] as const;
+
 export const BUILDING_ROLES = [
   "house",
   "great house",
@@ -195,6 +357,24 @@ export interface SpeechBubbleAnchor {
   colorCss: string;
 }
 
+export interface CartPolicyRef {
+  seat: string;
+  policyId: string;
+  policyName: string;
+  qty: number;
+  eventId?: string;
+}
+
+export interface CartLedgerLeg {
+  qty: number;
+  cause: string;
+  eventId?: string;
+  causeEid?: string;
+  policySeat?: string;
+  policyId?: string;
+  policyName?: string;
+}
+
 export interface CartTrip {
   id: string;
   fromSeat: string;
@@ -203,8 +383,18 @@ export interface CartTrip {
   good: string;
   qty: number;
   by: "policy" | "hand";
+  /** Number of counted ledger resource_flow legs aggregated into this route. */
+  eventCount?: number;
+  /** Primary policy owner seat (may differ from fromSeat on pull/"take" policies!). */
+  policySeat?: string;
   policyId?: string;
   policyName?: string;
+  /** All distinct policy references contributing to this aggregated route. */
+  policyRefs?: CartPolicyRef[];
+  /** Individual ledger legs contributing to this aggregated route. */
+  legs?: CartLedgerLeg[];
+  /** Visual & mechanical cart evolution level (`1..10`), derived from sender/city progression. */
+  cartLevel?: number;
   label: string;
 }
 
@@ -269,7 +459,7 @@ export const COMMODITY_HEX: Record<string, number> = {
   flax: 0xa3e635,
   cloth: 0x1e3a8a,
   wine: 0xc026d3,
-  coin: 0xf8fafc,
+  coin: 0x986c16,
   signal: 0x0ea5e9,
 };
 
@@ -341,6 +531,8 @@ export interface MachineEraVisualState {
   gainRatio: number;
   /** Optional real score multiplier vs Day 100 baseline (e.g. 1.0 -> 18.1 @ D250 -> 37.7 @ D400, 1.8 @ Neon D163). */
   scoreMultiplier?: number;
+  /** Strictly causal high-water peak multiplier observed over [D100..selectedDay] (never leaks future days on rewind!). */
+  peakScoreMultiplier?: number;
 }
 
 export interface RisingLotDebug {
@@ -355,6 +547,244 @@ export interface RisingLotDebug {
   movedRetainedIds: string[];
   newRisingIds: string[];
   sampleIds: string[];
+}
+
+export type BlueprintPlanShape =
+  | "rect"
+  | "chamfered_oct"
+  | "cruciform"
+  | "u_courtyard"
+  | "o_atrium"
+  | "twin_tower"
+  | "tri_wing"
+  | "hex_prism"
+  | "battered_ziggurat";
+
+export type BlueprintFacadeStyle =
+  | "fluted_ribs"
+  | "colonnade_arcade"
+  | "recessed_lancet"
+  | "bronze_diagrid"
+  | "stepped_curtain"
+  | "hanging_terrace"
+  | "vertical_fins"
+  | "carved_relief";
+
+export type BlueprintWindowPattern =
+  | "amber_lanterns"
+  | "lapis_strips"
+  | "furnace_slits"
+  | "grand_arch_bays"
+  | "observatory_oculus";
+
+export type BlueprintAppendageKind =
+  | "skybridge"
+  | "buttresses"
+  | "cantilever_balcony"
+  | "corner_turrets"
+  | "hanging_garden"
+  | "water_cascade"
+  | "wind_catcher"
+  | "astronomical_dome"
+  | "obelisk_spire"
+  | "bronze_beacon";
+
+export type CyberSumerMaterialId =
+  | "travertine"
+  | "fired_terracotta"
+  | "kiln_basalt"
+  | "glazed_lapis"
+  | "verdigris_copper"
+  | "burnished_bronze"
+  | "alabaster_gold"
+  | "smoked_obsidian_glass"
+  | "cedar_lattice"
+  | "sandstone_ashlar";
+
+export interface BlueprintSection {
+  widthRatio: number;
+  depthRatio: number;
+  height: number;
+  offsetX?: number;
+  offsetZ?: number;
+  twistDeg?: number;
+  taperTop?: number;
+  facade: BlueprintFacadeStyle;
+  windowPattern: BlueprintWindowPattern;
+  materialPrimary: CyberSumerMaterialId;
+  materialTrim: CyberSumerMaterialId;
+  materialAccent: CyberSumerMaterialId;
+  emissiveColor?: string;
+}
+
+export interface BlueprintAppendage {
+  kind: BlueprintAppendageKind;
+  atSection: number;
+  scale?: number;
+  material?: CyberSumerMaterialId;
+}
+
+export type ArchPrimitiveKind =
+  | "box"
+  | "cylinder"
+  | "cone"
+  | "prism"
+  | "sphere"
+  | "dome"
+  | "torus"
+  | "arch"
+  | "extrude_polygon"
+  | "loft"
+  | "tube_path";
+
+export interface ArchMaterialSpec {
+  color: string; // ANY valid #rrggbb hex color!
+  roughness?: number; // 0..1
+  metalness?: number; // 0..1
+  emissive?: string; // optional #rrggbb emissive glow
+  emissiveIntensity?: number; // 0..4
+  opacity?: number; // 0.1..1.0 (translucent glass/water supported!)
+  preset?: CyberSumerMaterialId;
+  texture?: string; // optional procedural PBR texture hint
+}
+
+export type ModularSlot = "podium" | "body" | "setback" | "crown" | "wings";
+
+export interface ModularStackSpec {
+  /** Cohesive Cyber-Sumer palette ID (e.g. "sumerian_travertine", "kiln_basalt"). */
+  style: string;
+  /** Grounded podium module ID (6 podium modules). */
+  base: string;
+  /** Ordered bottom-to-top list of body and setback module IDs (16 modules). */
+  floors: string[];
+  /** Crown/roof module ID (6 crown modules). */
+  roof: string;
+  /** Side wing / corner accent module ID ("none" default; 4 wing modules). */
+  accent?: string;
+  /** Optional legacy alias fallbacks accepted during normalization (always serialized as style/base/floors/roof/accent). */
+  schemaVersion?: "modular_v1";
+  palette?: string;
+  paletteId?: string;
+  podium?: string;
+  tiers?: string[];
+  crown?: string;
+  wings?: string;
+  scale?: number;
+}
+
+export interface ArchPrimitiveOp {
+  kind: ArchPrimitiveKind;
+  pos: [number, number, number]; // [x, y, z] in meters (y=0 is ground)
+  rot?: [number, number, number]; // Euler radians [rx, ry, rz]
+  scale?: [number, number, number];
+  /** Primitive-specific geometry params (w, d, h, rBot, rTop, sides, tube, arc, points, slices, etc.). */
+  w?: number;
+  d?: number;
+  h?: number;
+  rBot?: number;
+  rTop?: number;
+  r?: number;
+  tube?: number;
+  sides?: number;
+  points?: Array<[number, number]>; // for extrude_polygon
+  path?: Array<[number, number, number]>; // for tube_path
+  slices?: Array<{ y: number; points: Array<[number, number]> }>; // for loft
+  material: ArchMaterialSpec;
+  tag?: string; // optional constituent kit tag (e.g. "skybridge_span", "hanging_garden_terrace")
+}
+
+export interface BlueprintSpec {
+  id: string;
+  name: string;
+  tier: number; // 1..6+ (T3=14-36m, T4=32-68m, T5=68-125m, T6=125-260m+)
+  /** Primary blueprint representation format (`modular_v1` stackable kit vs legacy `archcode_v1`). */
+  format?: "modular_v1" | "archcode_v1";
+  /** Stackable Cyber-Sumer modular building specification (primary OpenEridu v1 format). */
+  modularStack?: ModularStackSpec;
+  plan: BlueprintPlanShape;
+  baseWidth: number;
+  baseDepth: number;
+  sections: BlueprintSection[];
+  appendages: BlueprintAppendage[];
+  /** Optional custom hex color overrides on top of Cyber-Sumer presets (unlimited creative palette!). */
+  customColors?: Record<string, string>;
+  /** Safe, deterministic OpenEridu ArchCode procedural building program authored by an agent or human! */
+  archCode?: string;
+  /** Crash-safe compiled primitive IR emitted by executing `archCode` (up to 6,000 primitives!). */
+  primitives?: ArchPrimitiveOp[];
+  /** Named constituent architectural kit models used in this design. */
+  constituentModels?: string[];
+  /** Optional relative path or data URL of the 4-view architectural preview sheet rendered by the agent. */
+  previewImageUrl?: string;
+  paletteSummary?: string;
+  architectNote?: string;
+}
+
+export interface BlueprintRecord {
+  spec: BlueprintSpec;
+  format?: "modular_v1" | "archcode_v1";
+  modularStack?: ModularStackSpec;
+  authorSeat: string;
+  authorNickname?: string;
+  /** Cultural origination & peer adoption metadata (OpenEridu modular_v1 -15% resource discount mechanic). */
+  originatorSeatId?: string;
+  adoptedBySeats?: string[];
+  adoptionCount?: number;
+  resourceDiscountPct?: number;
+  designedDay: number;
+  computeSpent: number;
+  licenseFeeCoin: number;
+  licenseFeeCompute: number;
+  licensees: string[];
+  builtCount: number;
+  craftScore: number; // 0..100 deterministic structural/aesthetic score
+  daylightScore: number; // 0..100
+  throughputMultiplier: number;
+  totalHeightMeters: number;
+  /** Strict score-gated architectural height cap (`max_height_for_score`) in meters when certified. */
+  scoreHeightCapMeters?: number;
+  blueprintHash: string;
+  structuralNotes?: string[];
+}
+
+export interface CityTowerPlacement {
+  id: string;
+  blueprintId: string;
+  ownerSeat: string;
+  authorSeat: string;
+  tier: number;
+  builtDay: number;
+  level: number;
+  craftScore: number;
+  throughputMultiplier: number;
+}
+
+export interface OpenEriduTheme {
+  id: string;
+  name: string;
+  skyTopHex?: string;
+  skyHorizonHex?: string;
+  fogHex?: string;
+  sunHex?: string;
+  ambientHex?: string;
+  accentHex?: string;
+  waterHex?: string;
+  mood?: "golden_hour" | "kiln_twilight" | "lapis_dawn" | "desert_noon";
+}
+
+export interface CommunitySubmissionMeta {
+  slug: string;
+  title: string;
+  tagline?: string;
+  author: string;
+  engineVersion: string;
+  verifiedStatus: "verified_vanilla" | "verified_custom_mod" | "self_reported";
+  customMods?: string[];
+  bundleSha256?: string;
+  highestTier?: number;
+  uniqueBlueprints?: number;
+  sourceRepoUrl?: string;
+  submittedAt?: string;
 }
 
 export interface ResearchDayFrame {
@@ -418,6 +848,19 @@ export interface ResearchDayFrame {
   eventsLoadError?: string | null;
   /** Real recorded Act I timeline milestones (Castle L1/L2/L3, wealth crossings, monuments, policy surge). */
   milestones?: TimelineMilestone[];
+  /** Sumer-steampunk architectural style, road appearance & city level (`1..10`) metadata. */
+  architecturalStyle?: ArchitecturalStyleId;
+  defaultRoadAppearance?: Exclude<RoadAppearanceId, "auto">;
+  cityTierLevel?: number;
+  /** OpenEridu: Agent-designed skyscraper blueprints, constructed towers, custom visual theme & PR provenance. */
+  blueprints?: BlueprintRecord[];
+  towers?: CityTowerPlacement[];
+  cityTheme?: OpenEriduTheme | null;
+  submission?: CommunitySubmissionMeta | null;
+  highestArchitecturalTier?: number;
+  urbanCongestionEfficiency?: number;
+  runMode?: "reference" | "llm";
+  totalTowers?: number;
 }
 
 export interface RunOption {
@@ -459,6 +902,19 @@ export interface RunOption {
   afterlifeRegime?: AfterlifeRegime;
   afterlifeStalled?: boolean;
   afterlifeStallVerified?: boolean;
+  /** OpenEridu community city submission & architectural evolution metadata. */
+  isCommunityCity?: boolean;
+  communitySlug?: string;
+  submissionAuthor?: string;
+  submissionTagline?: string;
+  verifiedStatus?: "verified_vanilla" | "verified_custom_mod" | "self_reported";
+  customMods?: string[];
+  highestTier?: number;
+  uniqueBlueprints?: number;
+  totalTowers?: number;
+  runMode?: "reference" | "llm";
+  cityThemeName?: string;
+  bundleSha256?: string;
 }
 
 export interface EconomicBuildingAnchor {
@@ -496,7 +952,7 @@ export interface ActiveWalkerSnapshot {
 
 export interface SelectedBuilding {
   id: string;
-  kind: "role" | "castle" | "harbor" | "monument";
+  kind: "role" | "castle" | "harbor" | "monument" | "skyscraper";
   seat?: string;
   displayName: string;
   role?: BuildingRole;
@@ -513,6 +969,26 @@ export interface SelectedBuilding {
   idle: number;
   worldPos: [number, number, number];
   footprintRadius: number;
+  /** Exact scaled oriented base footprint half-extents (world units) & Y-rotation for Cities: Skylines perimeter outlines. */
+  footprintHalfW?: number;
+  footprintHalfD?: number;
+  footprintYaw?: number;
+  footprintShape?: "rect" | "circle";
+  /** OpenEridu skyscraper provenance when `kind === "skyscraper"`. */
+  blueprint?: BlueprintRecord;
+  tower?: CityTowerPlacement;
+  /** Active architectural style & L1..L10 levelling metadata for Goal-Gradient Inspector UX. */
+  styleId?: ArchitecturalStyleId;
+  maxLevel?: number;
+  /** Actual rendered story count of the 3D mesh (matches `compiled.stories`, e.g. 6 for L10 Winery, 10 for L10 Guild Hall). */
+  stories?: number;
+  /** Role-specific L10 story ceiling (e.g. 4 for Farm, 6 for Winery, 8 for House, 10 for Guild Hall). */
+  maxStories?: number;
+  /** Role-specific architectural title (e.g. "Steam Distillery", "Botanical Conservatory", "Civic Guild Hall"). */
+  roleTierTitle?: string;
+  /** Honest explanation of why this lot is at its current level & what drives progression. */
+  levelReason?: string;
+  nextMilestone?: string;
 }
 
 export interface ObservatoryState {
@@ -528,6 +1004,8 @@ export interface ObservatoryState {
   splitRatio: number;
   /** Trade & Carts filter synced between HUD and 3D Trade map. */
   cartFilter: "all" | "policy" | "hand";
+  tradePathMode?: "corridors" | "streets";
+  tradeGood?: string;
   selectedSeat: string | null;
   selectedPolicyId: string | null;
   selectedCartId: string | null;
@@ -550,9 +1028,22 @@ export interface ObservatoryState {
   cinematicLens?: boolean;
   /** Studio & Settings: living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows; default `true`). */
   livingCity?: boolean;
+  /** Active modular architectural style across buildings, castles & bridges (default `"rotunda_arcade"`). */
+  architecturalStyle?: ArchitecturalStyleId;
+  /** Optional interactive cross-style modular stack override (mix any Base + Body + Crown across the 4 styles). */
+  crossStyleStack?: CrossStyleStack | null;
+  /** Active road surfacing appearance (`"auto"` matches style & level, or explicit override). */
+  roadAppearance?: RoadAppearanceId;
+  /** Interactive Level Progression Explorer (`null` = live run levels, or `1..10` to inspect any city at that exact level). */
+  levelPreviewOverride?: number | null;
+  /** Optional subtle Web Audio tactile micro-feedback chimes on level-up / style switch (default `false`). */
+  soundFeedback?: boolean;
+  /** Photo / Showcase Mode (`H`): hides HUD chrome and floating 3D-projected nameplates for clean screenshots. */
+  hideHud?: boolean;
 }
 
 export interface ProjectedLabel {
+  change?: number;
   id: string;
   kind: "agent" | "castle" | "harbor";
   text: string;
@@ -611,6 +1102,11 @@ export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
   atmospherePreset: "golden_hour",
   cinematicLens: false,
   livingCity: true,
+  architecturalStyle: DEFAULT_ARCHITECTURAL_STYLE,
+  crossStyleStack: null,
+  roadAppearance: DEFAULT_ROAD_APPEARANCE,
+  levelPreviewOverride: null,
+  soundFeedback: false,
 };
 
 /** Public QA & debug hook on window.__ERIDU_PROTO__ for deterministic verification. */
@@ -621,7 +1117,20 @@ export interface ObservatoryDebugApi {
   getTelemetry: () => ObservatoryTelemetry;
   getRuns: () => RunOption[];
   focusSeat: (seat: string) => void;
-  setCameraPreset: (preset: ZoomTier | "hero" | "street_close" | "river_bridge") => void;
+  focusBuilding?: (worldPos: readonly [number, number, number], radius?: number) => void;
+  setHideHud?: (hidden: boolean) => void;
+  setCameraPreset: (
+    preset:
+      | ZoomTier
+      | "hero"
+      | "street_close"
+      | "river_bridge"
+      | "skyline"
+      | "overview"
+      | "citadel"
+      | "harbor"
+      | "suburbs",
+  ) => void;
   setCameraPose: (pos: [number, number, number], target: [number, number, number]) => void;
   captureDataUrl: () => string | null;
   /** Optional Round 9/15/16 QA hooks for verifying persistent carts+riders, live world coords & deadlock-free wait times. */
@@ -662,6 +1171,11 @@ export interface ObservatoryDebugApi {
     fogDensity: number;
   };
   getLivingCityStats?: () => Record<string, unknown>;
+  /** Sumer-steampunk style, cross-style stacker, road appearance & L1..L10 progression explorer QA hooks. */
+  setArchitecturalStyle?: (style: ArchitecturalStyleId) => void;
+  setCrossStyleStack?: (stack: CrossStyleStack | null) => void;
+  setRoadAppearance?: (road: RoadAppearanceId) => void;
+  setLevelPreviewOverride?: (level: number | null) => void;
 }
 
 declare global {

@@ -1,0 +1,5 @@
+{"eid":"e792","day":116,"phase":"policies","type":"policy_fired","seat":"S00","data":{"policy":"p_S00_bread","name":"export_bread","outcome":"applied"}}
+{"eid":"e793","day":116,"phase":"policies","type":"resource_flow","seat":"S00","cause_eid":"e792","data":{"eventKind":"policy_transfer","from":"S00","to":"S01","good":"bread","qty":10,"requestedQty":10,"clamped":false,"cause":"give","policy":"p_S00_bread"}}
+{"eid":"e794","day":116,"phase":"policies","type":"policy_fired","seat":"S04","data":{"policy":"p_S04_wine","name":"export_wine","outcome":"applied"}}
+{"eid":"e795","day":116,"phase":"policies","type":"resource_flow","seat":"S04","cause_eid":"e794","data":{"eventKind":"policy_transfer","from":"S04","to":"S08","good":"wine","qty":4,"requestedQty":4,"clamped":false,"cause":"give","policy":"p_S04_wine"}}
+{"eid":"e796","day":116,"phase":"traders","type":"resource_flow","seat":"S04","data":{"eventKind":"harbor_sale","from":"S04","to":"harbor","good":"wine","qty":35,"cause":"sale"}}

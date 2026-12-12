@@ -1,28 +1,38 @@
+import { settlementStage } from "./riverfront";
 import {
   AdditiveBlending,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  CanvasTexture,
   CircleGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   OctahedronGeometry,
   PlaneGeometry,
   Quaternion,
   Ray,
   RingGeometry,
+  ShaderMaterial,
+  SRGBColorSpace,
+  UniformsLib,
+  UniformsUtils,
   Vector3,
   type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
+import { buildLeveledCartSet, sumerianCargoHexFor, type LeveledCartSet } from "./assets/leveled-carts";
 import type { AssetBundle, AssetRegistry } from "./assets/types";
 import {
   ROLE_SLOTS,
@@ -35,10 +45,19 @@ import {
   type Point2D,
 } from "./grid";
 import type { ObservatoryMaterials } from "./materials";
-import { buildUnifiedRoadMeshes, type UnifiedRoadMeshes } from "./road-mesh";
 import {
+  RAIL_LANE_CENTER,
+  buildUnifiedRoadMeshes,
+  type ConcreteRoadAppearanceId,
+  type UnifiedRoadMeshes,
+} from "./road-mesh";
+import {
+  CART_LEVEL_MILESTONES,
   COMMODITY_HEX,
+  DEFAULT_ARCHITECTURAL_STYLE,
+  MAX_CART_LEVEL,
   type ActiveWalkerSnapshot,
+  type ArchitecturalStyleId,
   type BuildingRole,
   type CartTrip,
   type EconomicBuildingAnchor,
@@ -47,6 +66,7 @@ import {
   type ObservatoryState,
   type PolicyRecord,
   type ResearchDayFrame,
+  type RoadAppearanceId,
   type WalkerMissionKind,
 } from "./types";
 
@@ -72,13 +92,92 @@ const MAX_COVERAGE = 140;
 const MIN_CART_HEADWAY = 6.2;
 
 const _mat4 = new Matrix4();
+const _basisMat = new Matrix4();
 const _pos = new Vector3();
 const _quat = new Quaternion();
 const _scale = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _dir = new Vector3();
+const _side = new Vector3();
+const _norm = new Vector3();
+const _arrowNorm = new Vector3();
 const _xAxis = new Vector3(1, 0, 0);
 const _col = new Color();
+const _hlWhite = new Color(0xffffff);
+const _dimSlate = new Color(0x94a3b8);
+const _pickCenter = new Vector3();
+const _pickA = new Vector3();
+const _pickB = new Vector3();
+const _pickRayPt = new Vector3();
+const _pickSegPt = new Vector3();
+
+/** Smooth cubic endpoint taper for elevated parabolic flow ribbons (`t < 0.14` / `t > 0.86`). */
+function arcWidthTaper(t: number): number {
+  const edge = 0.14;
+  if (t < edge) {
+    const u = Math.max(0, t / edge);
+    return 0.24 + 0.76 * (u * u * (3 - 2 * u));
+  }
+  if (t > 1 - edge) {
+    const u = Math.max(0, (1 - t) / edge);
+    return 0.24 + 0.76 * (u * u * (3 - 2 * u));
+  }
+  return 1.0;
+}
+
+/**
+ * Twist-free, right-handed 3D ribbon/chevron basis:
+ *   - Local `+X` = unit 3D tangent `(tx, ty, tz)` (exact climbing/descending slope!)
+ *   - Local `+Z` = strictly horizontal right vector (ZERO lateral bank/roll!)
+ *   - Local `+Y` = upward-facing surface normal perpendicular to the arc
+ */
+function setRibbonBasisQuat(
+  tx: number,
+  ty: number,
+  tz: number,
+  outQuat: Quaternion,
+  outNormal?: Vector3,
+): void {
+  const len = Math.hypot(tx, ty, tz);
+  if (len < 1e-6) {
+    outQuat.identity();
+    if (outNormal) outNormal.set(0, 1, 0);
+    return;
+  }
+  _dir.set(tx / len, ty / len, tz / len);
+  const sLen = Math.hypot(-_dir.z, _dir.x);
+  if (sLen > 1e-5) {
+    _side.set(-_dir.z / sLen, 0, _dir.x / sLen);
+  } else {
+    _side.set(0, 0, 1);
+  }
+  _norm.crossVectors(_side, _dir);
+  _basisMat.makeBasis(_dir, _norm, _side);
+  outQuat.setFromRotationMatrix(_basisMat);
+  if (outNormal) outNormal.copy(_norm);
+}
+
+function formatCompactCorridorValue(n: number): string {
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function titleCaseToken(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function resolveSeatLabel(frame: ResearchDayFrame | null, seat: string): string {
+  if (seat === "castle") return "Citadel";
+  if (seat === "harbor") return "Harbor";
+  const agent = frame?.agents.find((a) => a.seat === seat);
+  if (agent?.displayName) return agent.displayName;
+  return titleCaseToken(seat);
+}
 
 export type CartCargoKind =
   | "cartTimber"
@@ -108,6 +207,141 @@ export function cargoKindForGood(good: string): CartCargoKind {
   if (g === "bread" || g === "food") return "cartBread";
   if (g === "cloth" || g === "linen" || g === "furniture") return "cartCloth";
   return "cartWood";
+}
+
+/**
+ * Resolve a trade cart's Sumer-Steampunk evolution level (`1..10`) from:
+ *   1. Explicit `levelPreviewOverride` (Level Progression Explorer),
+ *   2. Explicit `trip.cartLevel`,
+ *   3. Frame `cityTierLevel` (e.g., L10 maxed showcase cities), or
+ *   4. Organic progression from sender agent's max building level, district scale, day & Act II surge.
+ */
+export function resolveCartLevel(
+  trip: CartTrip,
+  frame: ResearchDayFrame,
+  levelOverride: number | null,
+  machineEraActive = false,
+  scoreMultiplier = 1,
+): number {
+  if (levelOverride !== null && Number.isFinite(levelOverride)) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(levelOverride)));
+  }
+  if (typeof trip.cartLevel === "number" && Number.isFinite(trip.cartLevel)) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(trip.cartLevel)));
+  }
+  if (typeof frame.cityTierLevel === "number" && Number.isFinite(frame.cityTierLevel) && frame.cityTierLevel >= 1) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(frame.cityTierLevel)));
+  }
+
+  let senderMaxRoleLvl = 1;
+  let senderBuildings = 0;
+  let senderGuildHalls = 0;
+  for (let i = 0; i < frame.agents.length; i++) {
+    const a = frame.agents[i]!;
+    if (a.seat === trip.fromSeat || (trip.fromSeat === "castle" && a.seat === trip.toSeat)) {
+      senderBuildings = a.totalBuildings;
+      senderGuildHalls = a.guildHallCount;
+      senderMaxRoleLvl = Math.max(senderMaxRoleLvl, a.maxHouseLevel || 1);
+      for (const agg of Object.values(a.roles)) {
+        if (agg && agg.maxLevel > senderMaxRoleLvl) senderMaxRoleLvl = agg.maxLevel;
+      }
+      break;
+    }
+  }
+  // If the simulation frame itself already uses full 1..10 building levels, honor directly!
+  if (senderMaxRoleLvl >= 4) {
+    return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(senderMaxRoleLvl)));
+  }
+
+  // Smooth progression mapping for classic Eridu v11 runs (L1..L3 buildings -> L1..L10 cart fleet)
+  const dayTier =
+    frame.day <= 5
+      ? 1
+      : frame.day <= 12
+        ? 2
+        : frame.day <= 22
+          ? 3
+          : frame.day <= 36
+            ? 4
+            : frame.day <= 54
+              ? 5
+              : frame.day <= 74
+                ? 6
+                : 7;
+  const senderBonus =
+    (senderMaxRoleLvl >= 3 ? 1 : 0) +
+    (senderBuildings >= 70 ? 1 : 0) +
+    (senderGuildHalls >= 3 ? 1 : 0);
+  const act2Bonus = machineEraActive ? (scoreMultiplier >= 12 ? 3 : scoreMultiplier >= 3 ? 2 : 1) : 0;
+  const raw = Math.max(senderMaxRoleLvl, dayTier + Math.min(2, senderBonus) + act2Bonus);
+  return Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(raw)));
+}
+
+/**
+ * Resolve the concrete Classic ERiDU road surfacing & 3D rail mode from `"auto"` or explicit choice.
+ * When `roadPref === "auto"`, surfacing evolves smoothly across all 4 clean road levels as any city levels up (`L1 → L10`):
+ *   - `L1–L3`  → `"earth_cobble"` (Sunlit Country Lane — warm sandy-buff packed limestone lane)
+ *   - `L4–L6`  → `"travertine_avenue"` (Dressed Travertine Avenue & brass bollards)
+ *   - `L7–L8`  → `"basalt_bastion"` (Basalt & Riveted Bronze)
+ *   - `L9–L10` → `"lapis_tramway"` (Royal Lapis & Dual-Lane Brass Steam-Tramway)
+ */
+export function resolveConcreteRoadAppearance(
+  roadPref: RoadAppearanceId,
+  styleId: ArchitecturalStyleId,
+  frame: ResearchDayFrame | null,
+  levelOverride: number | null = null,
+): ConcreteRoadAppearanceId {
+  void styleId;
+  if (roadPref !== "auto") return roadPref;
+  if (frame && !frame.isSynthetic && settlementStage(frame.totalBuildings)<2) return "earth_cobble";
+
+  let effectiveLevel: number;
+  if (typeof levelOverride === "number" && Number.isFinite(levelOverride)) {
+    effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(levelOverride)));
+  } else if (typeof frame?.cityTierLevel === "number" && Number.isFinite(frame.cityTierLevel) && frame.cityTierLevel >= 1) {
+    effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(frame.cityTierLevel)));
+  } else if (frame) {
+    let maxBldg = frame.castle?.level ?? 1;
+    for (let i = 0; i < frame.agents.length; i++) {
+      const a = frame.agents[i]!;
+      if (a.maxHouseLevel > maxBldg) maxBldg = a.maxHouseLevel;
+      for (const agg of Object.values(a.roles)) {
+        if (agg && agg.maxLevel > maxBldg) maxBldg = agg.maxLevel;
+      }
+    }
+    if (maxBldg >= 4) {
+      effectiveLevel = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(maxBldg)));
+    } else {
+      const dayTier =
+        frame.day <= 12
+          ? 1
+          : frame.day <= 24
+            ? 2
+            : frame.day <= 36
+              ? 3
+              : frame.day <= 52
+                ? 4
+                : frame.day <= 68
+                  ? 5
+                  : frame.day <= 82
+                    ? 6
+                    : frame.day <= 94
+                      ? 7
+                      : frame.day <= 110
+                        ? 8
+                        : frame.day <= 200
+                          ? 9
+                          : 10;
+      effectiveLevel = Math.max(maxBldg, dayTier);
+    }
+  } else {
+    effectiveLevel = 4;
+  }
+
+  if (effectiveLevel <= 3) return "earth_cobble";
+  if (effectiveLevel <= 6) return "travertine_avenue";
+  if (effectiveLevel <= 8) return "basalt_bastion";
+  return "lapis_tramway";
 }
 
 function normGeo(src: BufferGeometry): BufferGeometry {
@@ -153,14 +387,32 @@ function makeRectOutlineGeometry(
 }
 
 function makeChevronGeo(): BufferGeometry {
+  // Sleek 2-triangle notched chevron dart (`>` silhouette pointing along `+X`, wings on `±Z`, normal `+Y`).
   const g = new BufferGeometry();
   const verts = new Float32Array([
-    1.15, 0.0, 0.0,
-    -0.75, 0.0, -0.82,
-    -0.75, 0.0, 0.82,
+    1.18, 0.0, 0.0,
+    -0.82, 0.0, -0.84,
+    -0.28, 0.0, 0.0,
+    1.18, 0.0, 0.0,
+    -0.28, 0.0, 0.0,
+    -0.82, 0.0, 0.84,
   ]);
-  const norms = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]);
-  const uvs = new Float32Array([1, 0.5, 0, 0, 0, 1]);
+  const norms = new Float32Array([
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0,
+  ]);
+  const uvs = new Float32Array([
+    1, 0.5,
+    0, 0,
+    0.27, 0.5,
+    1, 0.5,
+    0.27, 0.5,
+    0, 1,
+  ]);
   g.setAttribute("position", new BufferAttribute(verts, 3));
   g.setAttribute("normal", new BufferAttribute(norms, 3));
   g.setAttribute("uv", new BufferAttribute(uvs, 2));
@@ -180,8 +432,12 @@ interface ActiveCart {
   daySpawned: number;
   trip: CartTrip;
   cargoKind: CartCargoKind;
+  /** Resolved Sumer-Steampunk cart evolution level (`1..10`). */
+  cartLevel: number;
   path: Point2D[];
   pathLen: number;
+  /** Base speed before level speed multiplier (`worldSpeed = baseWorldSpeed * milestone.speedMult`). */
+  baseWorldSpeed: number;
   /** World-units-per-second travel speed along the road polyline. */
   worldSpeed: number;
   /** Continuous progress `t ∈ [0, 1]` along the trip polyline. */
@@ -192,11 +448,22 @@ interface ActiveCart {
   waitSec: number;
   /** Persistent deadlock-escape timer (> 0 forces steady 0.78 speed until junction clears!). */
   escapeTimer: number;
+  /** Right-hand road lane offset (`RAIL_LANE_CENTER = 0.85` for L9/L10 rail-trams). */
+  laneOffset: number;
+  /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
+  /** Warm authentic Sumerian pigment for 3D cart cargo crates (zero neon magenta!). */
+  cargoColorHex: number;
   worldX: number;
   worldY: number;
   worldZ: number;
   yaw: number;
+  /** Cumulative road distance traveled (world units) for physically synced spoked wheel rotation. */
+  distTraveled: number;
+  /** Smoothed angular turning velocity (rad/s) for subtle curve-banking roll. */
+  turnRate: number;
+  /** Latest headway speed factor (`0..1`) gating wheel spin, piston chug & suspension bob when halted. */
+  curSpeedFactor: number;
   visible: boolean;
 }
 
@@ -229,15 +496,171 @@ interface ActiveGiftRider {
   worldY: number;
   worldZ: number;
   yaw: number;
+  /** Cumulative distance traveled for gallop cadence & pennant slipstream. */
+  distTraveled: number;
+  /** Smoothed angular turning velocity (rad/s) for inward corner banking. */
+  turnRate: number;
+  /** Latest headway speed factor (`0..1`). */
+  curSpeedFactor: number;
   visible: boolean;
 }
 
-function lerpAngle(cur: number, target: number, alpha: number): number {
-  let diff = target - cur;
+function wrapAngleDelta(target: number, current: number): number {
+  let diff = target - current;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
-  return cur + diff * Math.max(0, Math.min(1, alpha));
+  return diff;
 }
+
+function lerpAngle(cur: number, target: number, alpha: number): number {
+  return cur + wrapAngleDelta(target, cur) * Math.max(0, Math.min(1, alpha));
+}
+
+/** Soft radial-feathered warm-umber contact-shadow texture grounding carts, riders & walkers (SSR-safe). */
+function makeCartContactShadowTex(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 58);
+  g.addColorStop(0.0, "rgba(26, 20, 16, 0.94)");
+  g.addColorStop(0.45, "rgba(28, 22, 17, 0.62)");
+  g.addColorStop(0.76, "rgba(32, 25, 20, 0.22)");
+  g.addColorStop(1.0, "rgba(32, 25, 20, 0.0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Unit-radius (`r = 1`) 8-spoke wheel star & proud central axle hubcap for 1-draw-call spinning cart wheels. */
+function buildSpinningWheelSpokesGeo(): BufferGeometry {
+  const parts: BufferGeometry[] = [
+    new BoxGeometry(1.0, 1.72, 0.145),
+    new BoxGeometry(1.0, 0.145, 1.72),
+    new BoxGeometry(1.0, 1.66, 0.13).rotateX(Math.PI / 4),
+    new BoxGeometry(1.0, 1.66, 0.13).rotateX(-Math.PI / 4),
+    new CylinderGeometry(0.26, 0.28, 1.36, 6).rotateZ(Math.PI / 2),
+  ];
+  return mergeParts(parts);
+}
+
+/** Tapered courier pennant streaming backward (`-Z`) from a horse-courier's lance tip. */
+function buildCourierPennantGeo(): BufferGeometry {
+  const verts = new Float32Array([
+    0.0, 0.15, 0.0,
+    0.0, -0.15, 0.0,
+    0.0, 0.0, -0.78,
+    0.0, -0.15, 0.0,
+    0.0, 0.15, 0.0,
+    0.0, 0.0, -0.78,
+  ]);
+  const norms = new Float32Array([
+    1, 0, 0, 1, 0, 0, 1, 0, 0,
+    -1, 0, 0, -1, 0, 0, -1, 0, 0,
+  ]);
+  const uvs = new Float32Array([
+    0, 1, 0, 0, 1, 0.5,
+    0, 0, 0, 1, 1, 0.5,
+  ]);
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(verts, 3));
+  g.setAttribute("normal", new BufferAttribute(norms, 3));
+  g.setAttribute("uv", new BufferAttribute(uvs, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
+const STEAM_WISP_VERT = /* glsl */ `
+  attribute vec3 aPuffPos;
+  attribute vec4 aPuffParams; // x: age (0..1), y: size, z: seed, w: rot
+  varying vec2 vUv;
+  varying float vAge;
+  varying float vSeed;
+  varying float vDistFade;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+  #endif
+
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(aPuffPos, 1.0);
+    float cr = cos(aPuffParams.w);
+    float sr = sin(aPuffParams.w);
+    vec2 corner = vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr);
+    mv.xy += corner * aPuffParams.y;
+    float dist = length(mv.xyz);
+    vDistFade = 1.0 - smoothstep(170.0, 275.0, dist);
+    vUv = uv;
+    vAge = aPuffParams.x;
+    vSeed = aPuffParams.z;
+    #ifdef USE_FOG
+      vFogDepth = -mv.z;
+    #endif
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const STEAM_WISP_FRAG = /* glsl */ `
+  uniform vec3 uColorTop;
+  uniform vec3 uColorShade;
+  uniform vec3 fogColor;
+  #ifdef USE_FOG
+    varying float vFogDepth;
+    #ifdef FOG_EXP2
+      uniform float fogDensity;
+    #else
+      uniform float fogNear;
+      uniform float fogFar;
+    #endif
+  #endif
+  varying vec2 vUv;
+  varying float vAge;
+  varying float vSeed;
+  varying float vDistFade;
+
+  void main() {
+    vec2 q = vUv * 2.0 - 1.0;
+    vec2 qs = vec2(q.x * (1.0 - 0.16 * vAge), q.y * (1.0 + 0.14 * vAge));
+    float r2 = dot(qs, qs);
+    if (r2 > 1.0) discard;
+    // Painterly 3-lobe swirling warm-ivory steam wisp (ZERO chunky snowballs or hard discs!)
+    float ph = vSeed * 6.2831;
+    vec2 o1 = vec2(cos(ph), sin(ph)) * 0.22;
+    vec2 o2 = vec2(cos(ph + 2.2), sin(ph + 2.2)) * 0.25;
+    vec2 o3 = vec2(cos(ph + 4.3), sin(ph + 4.3)) * 0.18;
+    float lobes = clamp(
+      exp(-dot(qs - o1, qs - o1) * 4.5) * 0.56 +
+      exp(-dot(qs - o2, qs - o2) * 5.2) * 0.46 +
+      exp(-dot(qs - o3, qs - o3) * 5.8) * 0.40,
+      0.0,
+      1.0
+    );
+    float swirl = 0.5 + 0.5 * sin(qs.x * 5.4 + cos(qs.y * 4.8 + ph) + vAge * 1.8);
+    float edge = 1.0 - smoothstep(0.42, 0.98, r2);
+    float lifeFade = smoothstep(0.0, 0.14, vAge) * pow(1.0 - smoothstep(0.24, 1.0, vAge), 1.45);
+    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.32;
+    if (a < 0.003) discard;
+    vec3 col = mix(uColorShade, uColorTop, clamp(0.45 + qs.y * 0.38 + swirl * 0.20, 0.0, 1.0));
+    #ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      #else
+        float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+      #endif
+      col = mix(col, fogColor, fogF);
+    #endif
+    gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
 
 interface IndexedBuildingAnchor {
   anchor: EconomicBuildingAnchor;
@@ -288,6 +711,37 @@ interface ActiveWalker {
   pauseTimer: number;
 }
 
+export type OverlayCorridorKind = "trade" | "policies" | "signals";
+
+export interface OverlayArcPickInfo {
+  /** Stable deterministic corridor ID (e.g. `trade|agent_4|castle|bread`). */
+  id: string;
+  kind: OverlayCorridorKind;
+  fromSeat: string;
+  toSeat: string;
+  fromName: string;
+  toName: string;
+  /** Commodity name for Trade corridors. */
+  good?: string;
+  /** Channel subtype for Policies (`action` | `import` | `signal`) or Signals (`signal` | `import` | `order` | `trader` | `market`). */
+  channel?: string;
+  /** Aggregate daily volume (Trade units) or edge weight (Policies/Signals). */
+  volume: number;
+  /** True when corridor is predominantly policy-driven or fired today. */
+  policyDriven: boolean;
+  policyVolume?: number;
+  handVolume?: number;
+  broken?: boolean;
+  /** Number of trips / policies / links bundled into this corridor. */
+  count: number;
+  /** Corridor RGB hex (`0xRRGGBB`) for UI swatch styling. */
+  colorHex: number;
+  /** World-space apex anchor for steady callout projection. */
+  worldAnchor: { x: number; y: number; z: number };
+  /** Concise human-readable metric readout (e.g. `18.4k Bread · Policy-driven`). */
+  summary: string;
+}
+
 interface OverlaySegment {
   ax: number;
   ay: number;
@@ -297,15 +751,25 @@ interface OverlaySegment {
   bz: number;
   width: number;
   colorHex: number;
+  isArc?: boolean;
+  corridorId?: string;
 }
 
 interface OverlayArrow {
   x: number;
   y: number;
   z: number;
+  roadY: number;
+  routeIdx: number;
+  slot: number;
+  isArc: boolean;
   angle: number;
+  tanX?: number;
+  tanY?: number;
+  tanZ?: number;
   scale: number;
   colorHex: number;
+  corridorId?: string;
 }
 
 export interface ActiveCartSnapshot {
@@ -314,6 +778,7 @@ export interface ActiveCartSnapshot {
   runtimeId: number;
   daySpawned: number;
   good: string;
+  cartLevel?: number;
   t: number;
   fromSeat: string;
   toSeat: string;
@@ -324,6 +789,7 @@ export interface ActiveCartSnapshot {
 
 export interface CityMotionAndOverlays {
   group: Group;
+  getAvenueLights(): readonly import("./road-mesh").AvenueLight[] | undefined;
   rebuild(
     graph: CityRoadGraph,
     frame: ResearchDayFrame,
@@ -332,12 +798,23 @@ export interface CityMotionAndOverlays {
   ): void;
   updateOverlay(state: ObservatoryState, viewOverride?: InfoView): void;
   setOverlayVisible(visible: boolean): void;
+  setHideHud(hidden: boolean): void;
   setAnalysisTrafficHidden(hidden: boolean): void;
   setHoveredHex(graph: CityRoadGraph | null, hexId: string | null): void;
   setLodAltitude(altitude: number): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
+  setRoadAppearance(
+    appearance: RoadAppearanceId,
+    styleId?: ArchitecturalStyleId,
+    levelOverride?: number | null,
+  ): void;
+  setLevelPreviewOverride(level: number | null): void;
   animate(dtSec: number, playing: boolean, speed: number): void;
   pickCart(ray: Ray): string | null;
+  pickOverlayArc(ray: Ray): OverlayArcPickInfo | null;
+  setHoveredOverlayArc(id: string | null): boolean;
+  getHoveredOverlayArc(): OverlayArcPickInfo | null;
+  getPickableOverlayArcCount(): number;
   getActiveCartCount(): number;
   getActiveGiftRidersCount(): number;
   getActiveWalkersCount(): number;
@@ -348,6 +825,7 @@ export interface CityMotionAndOverlays {
     signalsEdgesDrawn: number;
   };
   getActiveCarts(): ActiveCartSnapshot[];
+  journeyTarget(id: string): { x: number; z: number; progress: number; queued: boolean } | null;
   getActiveWalkers(): ActiveWalkerSnapshot[];
   getCompletedCartTrips(): number;
   getInstanceCount(): number;
@@ -635,7 +1113,7 @@ export function createCityMotion(
   group.add(roadGroup);
   let unifiedRoads: UnifiedRoadMeshes | null = null;
 
-  // ---------------------------------------------------------------- 2. 7 Commodity-Specific Horse-Drawn Cargo Cart Pools + Horseback Gift Couriers + 4 Tiered Living Walkers!
+  // ---------------------------------------------------------------- 2. 10-Level Evolving Sumer-Steampunk Cart Fleet (`L1 → L10`) + Rising Steam Puffs + Gift Couriers + 4 Tiered Walkers!
   const assetsAny = assets as
     | (AssetRegistry &
         Partial<Record<CartCargoKind, AssetBundle>> &
@@ -643,52 +1121,164 @@ export function createCityMotion(
           walkerHorseRider?: AssetBundle;
         })
     | undefined;
-  const fallbackChassisGeo = assets?.cartWood
-    ? null
-    : mergeParts([
-        new BoxGeometry(1.35, 0.28, 2.1).translate(0, 0.56, 0),
-        new CylinderGeometry(0.48, 0.48, 0.16, 10).rotateZ(Math.PI / 2).translate(-0.76, 0.48, 0),
-        new CylinderGeometry(0.48, 0.48, 0.16, 10).rotateZ(Math.PI / 2).translate(0.76, 0.48, 0),
-      ]);
-  const fallbackCargoGeo = assets?.cartWood
-    ? null
-    : new BoxGeometry(0.95, 0.68, 1.4).translate(0, 1.06, 0);
+  const matsExt = mats as ObservatoryMaterials & {
+    roadRailMat?: Material;
+    setRoadAppearance?: (appearance: ConcreteRoadAppearanceId) => void;
+  };
 
-  interface CartPoolPair {
+  const leveledCartSet: LeveledCartSet = buildLeveledCartSet();
+  const cartMetalMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.58,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.85,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const cartCargoMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.78,
+    metalness: 0.04,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.40,
+  });
+  const cartEmissiveMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    toneMapped: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  interface LeveledCartPool {
+    level: number;
     body: InstancedMesh;
-    roof: InstancedMesh | null;
-    isDedicatedCommodity: boolean;
+    metal: InstancedMesh;
+    cargo: InstancedMesh;
+    emissive: InstancedMesh | null;
   }
 
-  const cartPools = new Map<CartCargoKind, CartPoolPair>();
-  for (const kind of ALL_CART_KINDS) {
-    const dedicated = Boolean(assetsAny?.[kind]);
-    const bundle = assetsAny?.[kind] ?? assets?.cartWood;
-    const bodyGeo = bundle?.body ?? fallbackChassisGeo!;
-    const roofGeo = bundle ? bundle.roof ?? null : fallbackCargoGeo!;
-    const body = new InstancedMesh(bodyGeo, bundle ? mats.assetBodyMat : mats.timberMat, MAX_CARTS);
+  const _white = new Color(0xffffff);
+
+  const leveledCartPools: LeveledCartPool[] = [];
+  for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
+    const asset = leveledCartSet.get(lvl);
+    const body = new InstancedMesh(asset.body, mats.assetBodyMat, MAX_CARTS);
+    body.name = `LeveledCartL${lvl}Body`;
     body.instanceMatrix.setUsage(DynamicDrawUsage);
-    // P0-7: NEVER cast baked directional shadow-map shadows from moving vehicles (prevents frozen ghost shadows on empty stone!)
     body.castShadow = false;
     body.receiveShadow = true;
     body.count = 0;
     body.frustumCulled = false;
+    for (let j = 0; j < MAX_CARTS; j++) body.setColorAt(j, _white);
+    if (body.instanceColor) body.instanceColor.needsUpdate = true;
     group.add(body);
 
-    let roof: InstancedMesh | null = null;
-    if (roofGeo) {
-      roof = new InstancedMesh(roofGeo, bundle ? mats.assetRoofMat : mats.agentMeepleMat, MAX_CARTS);
-      roof.instanceMatrix.setUsage(DynamicDrawUsage);
-      roof.castShadow = false;
-      roof.receiveShadow = true;
-      roof.count = 0;
-      roof.frustumCulled = false;
-      group.add(roof);
+    const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
+    metal.name = `LeveledCartL${lvl}Metal`;
+    metal.instanceMatrix.setUsage(DynamicDrawUsage);
+    metal.castShadow = false;
+    metal.receiveShadow = true;
+    metal.count = 0;
+    metal.frustumCulled = false;
+    for (let j = 0; j < MAX_CARTS; j++) metal.setColorAt(j, _white);
+    if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
+    group.add(metal);
+
+    const cargo = new InstancedMesh(asset.cargo, cartCargoMat, MAX_CARTS);
+    cargo.name = `LeveledCartL${lvl}Cargo`;
+    cargo.instanceMatrix.setUsage(DynamicDrawUsage);
+    cargo.castShadow = false;
+    cargo.receiveShadow = true;
+    cargo.count = 0;
+    cargo.frustumCulled = false;
+    group.add(cargo);
+
+    let emissive: InstancedMesh | null = null;
+    if (asset.emissive) {
+      emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
+      emissive.name = `LeveledCartL${lvl}Emissive`;
+      emissive.instanceMatrix.setUsage(DynamicDrawUsage);
+      emissive.castShadow = false;
+      emissive.receiveShadow = false;
+      emissive.count = 0;
+      emissive.frustumCulled = false;
+      for (let j = 0; j < MAX_CARTS; j++) emissive.setColorAt(j, _white);
+      if (emissive.instanceColor) emissive.instanceColor.needsUpdate = true;
+      group.add(emissive);
     }
-    cartPools.set(kind, { body, roof, isDedicatedCommodity: dedicated && kind !== "cartWood" });
+
+    leveledCartPools.push({ level: lvl, body, metal, cargo, emissive });
   }
 
-  // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender!)
+  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
+  const MAX_WHEEL_SPOKES = MAX_CARTS * 8;
+  const wheelSpokeGeo = buildSpinningWheelSpokesGeo();
+  const wheelSpokeMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.44,
+    metalness: 0.42,
+    ...(mats.envMap ? { envMap: mats.envMap } : {}),
+    envMapIntensity: 0.72,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const wheelSpokeMesh = new InstancedMesh(wheelSpokeGeo, wheelSpokeMat, MAX_WHEEL_SPOKES);
+  wheelSpokeMesh.name = "LeveledCartSpinningWheels";
+  wheelSpokeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  wheelSpokeMesh.castShadow = false;
+  wheelSpokeMesh.receiveShadow = true;
+  wheelSpokeMesh.count = 0;
+  wheelSpokeMesh.frustumCulled = false;
+  for (let j = 0; j < MAX_WHEEL_SPOKES; j++) wheelSpokeMesh.setColorAt(j, _white);
+  if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
+  group.add(wheelSpokeMesh);
+
+  // Airy radial-feathered translucent warm-ivory steam wisp billboards trailing L6–L10 steam-carriages & trams (1 draw call, ZERO snowballs!)
+  const MAX_STEAM_PUFFS = 420;
+  const steamQuadGeo = new PlaneGeometry(1, 1);
+  const steamPuffGeo = new InstancedBufferGeometry();
+  steamPuffGeo.index = steamQuadGeo.index;
+  steamPuffGeo.setAttribute("position", steamQuadGeo.getAttribute("position"));
+  steamPuffGeo.setAttribute("uv", steamQuadGeo.getAttribute("uv"));
+  const steamPuffPosAttr = new InstancedBufferAttribute(new Float32Array(MAX_STEAM_PUFFS * 3), 3);
+  steamPuffPosAttr.setUsage(DynamicDrawUsage);
+  const steamPuffParamAttr = new InstancedBufferAttribute(new Float32Array(MAX_STEAM_PUFFS * 4), 4);
+  steamPuffParamAttr.setUsage(DynamicDrawUsage);
+  steamPuffGeo.setAttribute("aPuffPos", steamPuffPosAttr);
+  steamPuffGeo.setAttribute("aPuffParams", steamPuffParamAttr);
+  steamPuffGeo.instanceCount = 0;
+  const steamUniforms = UniformsUtils.merge([UniformsLib.fog]);
+  steamUniforms.uColorTop = { value: new Color(0xfbf4e6) };
+  steamUniforms.uColorShade = { value: new Color(0xded0bc) };
+  const steamPuffMat = new ShaderMaterial({
+    name: "LeveledCartSteamWisps",
+    uniforms: steamUniforms,
+    vertexShader: STEAM_WISP_VERT,
+    fragmentShader: STEAM_WISP_FRAG,
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    side: DoubleSide,
+  });
+  const steamPuffMesh = new Mesh(steamPuffGeo, steamPuffMat);
+  steamPuffMesh.name = "LeveledCartSteamPuffs";
+  steamPuffMesh.castShadow = false;
+  steamPuffMesh.receiveShadow = false;
+  steamPuffMesh.frustumCulled = false;
+  steamPuffMesh.matrixAutoUpdate = false;
+  steamPuffMesh.renderOrder = 8;
+  steamPuffMesh.visible = false;
+  group.add(steamPuffMesh);
+  void ALL_CART_KINDS;
+
+  // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender + fluttering pennant!)
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
   let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
   if (riderBundle) {
@@ -698,6 +1288,9 @@ export function createCityMotion(
     rBody.receiveShadow = true;
     rBody.count = 0;
     rBody.frustumCulled = false;
+    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
+    for (let j = 0; j < MAX_GIFT_RIDERS; j++) rBody.setColorAt(j, _white);
+    if (rBody.instanceColor) rBody.instanceColor.needsUpdate = true;
     group.add(rBody);
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
@@ -712,14 +1305,39 @@ export function createCityMotion(
     giftRiderPool = { body: rBody, roof: rRoof, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
   }
 
-  // 1 Single Instanced Soft Contact-Shadow Blob Pool tracking cleanly beneath EVERY visible cart, rider & walker (0 frozen ghost shadows!)
+  // Fluttering silk courier pennant pool (1 draw call tinted per sender agent!)
+  const riderPennantGeo = buildCourierPennantGeo();
+  const riderPennantMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.04,
+    side: DoubleSide,
+  });
+  const riderPennantMesh = new InstancedMesh(riderPennantGeo, riderPennantMat, MAX_GIFT_RIDERS);
+  riderPennantMesh.name = "CourierFlutterPennants";
+  riderPennantMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  riderPennantMesh.castShadow = false;
+  riderPennantMesh.receiveShadow = true;
+  riderPennantMesh.count = 0;
+  riderPennantMesh.frustumCulled = false;
+  for (let j = 0; j < MAX_GIFT_RIDERS; j++) riderPennantMesh.setColorAt(j, _white);
+  if (riderPennantMesh.instanceColor) riderPennantMesh.instanceColor.needsUpdate = true;
+  group.add(riderPennantMesh);
+
+  // 1 Single Instanced Soft Radial-Feathered Warm-Umber Contact-Shadow Pool tracking cleanly beneath EVERY visible cart, rider & walker!
   const MAX_CONTACT_SHADOWS = MAX_CARTS + MAX_GIFT_RIDERS + MAX_WALKERS;
-  const contactShadowGeo = new CylinderGeometry(0.5, 0.5, 0.01, 12);
+  const contactShadowTex = makeCartContactShadowTex();
+  const contactShadowGeo = new PlaneGeometry(1.18, 1.18);
+  contactShadowGeo.rotateX(-Math.PI * 0.5);
   const contactShadowMat = new MeshBasicMaterial({
-    color: 0x1a1c1e,
+    color: 0x261f1a,
+    ...(contactShadowTex ? { map: contactShadowTex } : {}),
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const contactShadowMesh = new InstancedMesh(contactShadowGeo, contactShadowMat, MAX_CONTACT_SHADOWS);
   contactShadowMesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -740,6 +1358,9 @@ export function createCityMotion(
     wBody.receiveShadow = true;
     wBody.count = 0;
     wBody.frustumCulled = false;
+    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
+    for (let j = 0; j < PER_TIER_WALKER_CAP; j++) wBody.setColorAt(j, _white);
+    if (wBody.instanceColor) wBody.instanceColor.needsUpdate = true;
     group.add(wBody);
     let wRoof: InstancedMesh | null = null;
     if (bundle.roof) {
@@ -754,14 +1375,33 @@ export function createCityMotion(
     walkerPools.set(kind, { body: wBody, roof: wRoof });
   }
 
-  // ---------------------------------------------------------------- 3. Crisp Non-Blooming Vector Overlays
-  const vectorLineMat = new MeshBasicMaterial({
+  // ---------------------------------------------------------------- 3. Crisp Translucent Vector Overlays (C2-NP-1, 100% Zero Z-Fighting!)
+  const vectorSegMat = new MeshBasicMaterial({
     color: 0xffffff,
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
     toneMapped: false,
     side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  const segGeo = new BoxGeometry(1.0, 0.05, 1.0);
-  const segMesh = new InstancedMesh(segGeo, vectorLineMat, MAX_OVERLAY_SEGS);
+  const vectorArrowMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    toneMapped: false,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  // Single-sheet flat ribbon plane in XZ (`+X` length, `±Z` tapered width, `+Y` normal) -> true 0.84 single-pass translucency!
+  const segGeo = new PlaneGeometry(1.0, 1.0);
+  segGeo.rotateX(-Math.PI / 2);
+  const segMesh = new InstancedMesh(segGeo, vectorSegMat, MAX_OVERLAY_SEGS);
   segMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   segMesh.count = 0;
   segMesh.frustumCulled = false;
@@ -769,11 +1409,11 @@ export function createCityMotion(
   group.add(segMesh);
 
   const arrowGeo = makeChevronGeo();
-  const arrowMesh = new InstancedMesh(arrowGeo, vectorLineMat, MAX_OVERLAY_ARROWS);
+  const arrowMesh = new InstancedMesh(arrowGeo, vectorArrowMat, MAX_OVERLAY_ARROWS);
   arrowMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   arrowMesh.count = 0;
   arrowMesh.frustumCulled = false;
-  arrowMesh.renderOrder = 11;
+  arrowMesh.renderOrder = 13;
   group.add(arrowMesh);
 
   const coverageGeo = new BoxGeometry(36.0, 0.04, 30.0);
@@ -809,7 +1449,7 @@ export function createCityMotion(
   zoneRingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   zoneRingMesh.count = 0;
   zoneRingMesh.frustumCulled = false;
-  zoneRingMesh.renderOrder = 13;
+  zoneRingMesh.renderOrder = 11;
   group.add(zoneRingMesh);
 
   // 2. Solid Glowing Filled Disc (`FROM` / Source Emitter marker — visually unmistakable vs hollow TO ring!)
@@ -831,7 +1471,7 @@ export function createCityMotion(
   sourceDiscMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   sourceDiscMesh.count = 0;
   sourceDiscMesh.frustumCulled = false;
-  sourceDiscMesh.renderOrder = 12;
+  sourceDiscMesh.renderOrder = 11;
   group.add(sourceDiscMesh);
 
   // 3. Solid Vertical Emitter Pins (`FROM` / Source pins!)
@@ -839,7 +1479,7 @@ export function createCityMotion(
   const beaconPinGeo = new CylinderGeometry(0.36, 0.64, 1.0, 10);
   beaconPinGeo.translate(0, 0.5, 0);
   const matAny = mats as ObservatoryMaterials & { agentGlowMat?: Material };
-  const beaconPinMat = matAny.agentGlowMat ?? vectorLineMat;
+  const beaconPinMat = matAny.agentGlowMat ?? vectorSegMat;
   const beaconPinMesh = new InstancedMesh(beaconPinGeo, beaconPinMat, MAX_BEACON_PINS);
   beaconPinMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   beaconPinMesh.count = 0;
@@ -883,7 +1523,25 @@ export function createCityMotion(
   hoveredHexOutline.renderOrder = 14;
   group.add(selectedHexOutline, hoveredHexOutline);
 
-  const cartRingMesh = new Mesh(new RingGeometry(1.75, 2.4, 24).rotateX(-Math.PI / 2), mats.circuitActionMat);
+  // A fine enamel inlay between brass edges, with four compass marks.
+  const cartRingMesh = new Mesh(new RingGeometry(2.06,2.38,80).rotateX(-Math.PI/2),new ShaderMaterial({
+    transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
+    vertexShader:`
+      varying vec2 plane;
+      void main(){
+        plane=position.xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 plane;
+      void main(){
+        float r=length(plane);
+        float spoke=1.-smoothstep(.06,.12,min(abs(plane.x),abs(plane.y)));
+        float fillet=smoothstep(.04,.084,abs(r-2.22));
+        float alpha=1.-smoothstep(.096,.14,abs(r-2.22));
+        gl_FragColor=vec4(mix(vec3(.09,.2,.34),vec3(.99,.78,.39),max(fillet,spoke)),max(spoke,alpha));
+      }`
+  }));
   cartRingMesh.visible = false;
   cartRingMesh.renderOrder = 15;
   group.add(cartRingMesh);
@@ -987,10 +1645,26 @@ export function createCityMotion(
   let lastVisWalkers: boolean | null = null;
   let lastVisMacroRoads: boolean | null = null;
   let lastVisRoadDetails: boolean | null = null;
+  let lastVisRails: boolean | null = null;
+  let activeRoadPref: RoadAppearanceId = "auto";
+  let activeStyleId: ArchitecturalStyleId = DEFAULT_ARCHITECTURAL_STYLE;
+  let activeRoadAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
+  let levelPreviewOverride: number | null = null;
   const _cartBobQuat = new Quaternion();
+  const _cartRollQuat = new Quaternion();
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
-  const _white = new Color(0xffffff);
+  // Dirty flags to eliminate redundant per-frame GPU color/matrix uploads when paused or unchanged
+  let cartColorsDirty = true;
+  let giftRiderColorsDirty = true;
+  let walkerColorsDirty = true;
+  let lastUploadedCartZoomLift = -1;
+  let lastUploadedShadowZoomLift = -1;
+  let lastUploadedShadowWalkers = false;
+  let hudHidden = false;
+  let selectedHexDesiredVisible = false;
+  let hoveredHexDesiredVisible = false;
+  let cartRingDesiredVisible = false;
 
   function roadElevationAt(x: number, z: number): number {
     if (!cachedGraph) return 0.11;
@@ -1016,8 +1690,108 @@ export function createCityMotion(
     return 0.11;
   }
 
+  function applyRoadAppearanceAndLodVisibility() {
+    const useMacroRoads = currentAltitude >= 340;
+    const showRoadDetails = currentAltitude < 165;
+    const showRails = currentAltitude < 235;
+    lastVisMacroRoads = useMacroRoads;
+    lastVisRoadDetails = showRoadDetails;
+    lastVisRails = showRails;
+    if (unifiedRoads) {
+      unifiedRoads.setRoadAppearance(activeRoadAppearance);
+      unifiedRoads.highwayMesh.visible = !useMacroRoads;
+      unifiedRoads.localMesh.visible = !useMacroRoads;
+      unifiedRoads.junctionMesh.visible = !useMacroRoads;
+      unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
+      unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
+      unifiedRoads.railMesh.visible = unifiedRoads.railMesh.visible && !useMacroRoads && showRails;
+      unifiedRoads.accentMesh.visible = unifiedRoads.accentMesh.visible && !useMacroRoads && showRoadDetails;
+    }
+    if (macroRoads) {
+      macroRoads.setRoadAppearance(activeRoadAppearance);
+      macroRoads.highwayMesh.visible = useMacroRoads;
+      macroRoads.localMesh.visible = useMacroRoads;
+      macroRoads.junctionMesh.visible = useMacroRoads;
+      macroRoads.railMesh.visible = false;
+      macroRoads.accentMesh.visible = false;
+    }
+  }
+
+  function setRoadAppearance(
+    appearance: RoadAppearanceId,
+    styleId?: ArchitecturalStyleId,
+    levelOverride?: number | null,
+  ) {
+    activeRoadPref = appearance;
+    if (styleId !== undefined) activeStyleId = styleId;
+    const effLevelOverride = levelOverride !== undefined ? levelOverride : levelPreviewOverride;
+    const resolved = resolveConcreteRoadAppearance(activeRoadPref, activeStyleId, cachedFrame, effLevelOverride);
+    activeRoadAppearance = resolved;
+    matsExt.setRoadAppearance?.(resolved);
+    applyRoadAppearanceAndLodVisibility();
+  }
+
+  function setLevelPreviewOverride(level: number | null) {
+    const next = level === null ? null : Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(level)));
+    const changed = levelPreviewOverride !== next;
+    levelPreviewOverride = next;
+    // Refresh 4-level era-aware `"auto"` road surfacing & 3D brass rails immediately when Level Preview changes!
+    if (activeRoadPref === "auto") {
+      const nextRoad = resolveConcreteRoadAppearance("auto", activeStyleId, cachedFrame, levelPreviewOverride);
+      if (nextRoad !== activeRoadAppearance) {
+        activeRoadAppearance = nextRoad;
+        matsExt.setRoadAppearance?.(nextRoad);
+        applyRoadAppearanceAndLodVisibility();
+      }
+    }
+    if (!changed) return;
+    if (cachedFrame && activeCarts.length > 0) {
+      for (let i = 0; i < activeCarts.length; i++) {
+        const c = activeCarts[i]!;
+        const resolved = resolveCartLevel(
+          c.trip,
+          cachedFrame,
+          levelPreviewOverride,
+          machineEraVisual.active,
+          machineEraVisual.scoreMultiplier ?? 1,
+        );
+        c.cartLevel = resolved;
+        const speedMult = CART_LEVEL_MILESTONES[resolved - 1]?.speedMult ?? 1.0;
+        c.worldSpeed = c.baseWorldSpeed * speedMult;
+        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track!
+        if (leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
+          const railPath = findSeatRoadPath(cachedGraph, c.trip.fromSeat, c.trip.toSeat, RAIL_LANE_CENTER);
+          if (railPath.length >= 2) {
+            c.path = railPath;
+            c.pathLen = polylineLength(railPath);
+            c.laneOffset = RAIL_LANE_CENTER;
+            const s = samplePolyline(railPath, Math.max(0, Math.min(1, c.t)));
+            c.worldX = s.x;
+            c.worldZ = s.z;
+            c.yaw = s.yaw;
+          }
+        }
+      }
+      cartColorsDirty = true;
+      syncCartMeshes();
+      syncContactShadows();
+    }
+  }
+
   function buildRoadNetwork(graph: CityRoadGraph, frame: ResearchDayFrame) {
-    const { segments, maskKey } = selectEraActiveRoadSegments(graph, frame);
+    const active = selectEraActiveRoadSegments(graph, frame);
+    const stage = frame.isSynthetic ? 3 : settlementStage(frame.totalBuildings);
+    const maskKey=active.maskKey+"@"+stage;
+    // Keep graph node IDs and bridge alignment intact while differentiating
+    // country lanes from intensively paved civic streets.
+    const segments = stage===3 ? active.segments : active.segments.map(seg=>{
+      if(seg.bridge || seg.tier==="lane")return seg;
+      const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
+      const dist=Math.hypot((a.x+b.x)*.5-graph.castleForum.cx,(a.z+b.z)*.5-graph.castleForum.cz);
+      if(dist>34+stage*32 && (stage<2 || seg.tier!=="highway"))
+        return {...seg,tier:"lane" as const,width:Math.min(seg.width,seg.tier==="highway"?3.34:2.24)};
+      return {...seg,width:Math.max(2.4,seg.width*(.63+stage*.12))};
+    });
     if (unifiedRoads && maskKey === lastRoadMaskKey) return;
     lastRoadMaskKey = maskKey;
 
@@ -1028,6 +1802,8 @@ export function createCityMotion(
         unifiedRoads.laneMesh,
         unifiedRoads.junctionMesh,
         unifiedRoads.curbMesh,
+        unifiedRoads.railMesh,
+        unifiedRoads.accentMesh,
       );
       unifiedRoads.dispose();
       unifiedRoads = null;
@@ -1044,6 +1820,7 @@ export function createCityMotion(
       roadJunctionMat: mats.roadJunctionMat,
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
+      roadRailMat: matsExt.roadRailMat,
     });
     // Round 28/29 Region/Macro connected arterial + bridge + riverfront boulevard mesh (ZERO bridges terminating in bare grass, ZERO open-field dead-end stubs!)
     const macroSegments = selectMacroRegionRoadSegments(segments, graph);
@@ -1053,6 +1830,7 @@ export function createCityMotion(
       roadJunctionMat: mats.roadJunctionMat,
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
+      roadRailMat: matsExt.roadRailMat,
     });
 
     roadGroup.add(
@@ -1061,22 +1839,13 @@ export function createCityMotion(
       unifiedRoads.laneMesh,
       unifiedRoads.junctionMesh,
       unifiedRoads.curbMesh,
+      unifiedRoads.railMesh,
+      unifiedRoads.accentMesh,
       macroRoads.highwayMesh,
       macroRoads.localMesh,
       macroRoads.junctionMesh,
     );
-    const useMacroRoads = currentAltitude >= 340;
-    const showRoadDetails = currentAltitude < 165;
-    lastVisMacroRoads = useMacroRoads;
-    lastVisRoadDetails = showRoadDetails;
-    unifiedRoads.highwayMesh.visible = !useMacroRoads;
-    unifiedRoads.localMesh.visible = !useMacroRoads;
-    unifiedRoads.junctionMesh.visible = !useMacroRoads;
-    unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
-    unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
-    macroRoads.highwayMesh.visible = useMacroRoads;
-    macroRoads.localMesh.visible = useMacroRoads;
-    macroRoads.junctionMesh.visible = useMacroRoads;
+    applyRoadAppearanceAndLodVisibility();
 
     // Cache main arterial highway + riverfront boulevard + bridge segments for Act II Luminous Trade-Flow Conduits
     conduitSegs.length = 0;
@@ -1390,8 +2159,17 @@ export function createCityMotion(
     };
 
     const makeCart = (trip: CartTrip, idx: number, initialT: number, spawnDelay: number): ActiveCart | null => {
-      // Dedicated outer right-hand lane (`0.78..0.88`, clamped inside every street tier in grid.ts -> ZERO curb overhang!)
-      const lane = 0.78 + (idx % 2) * 0.10;
+      const cartLevel = resolveCartLevel(
+        trip,
+        frame,
+        levelPreviewOverride,
+        machineEraVisual.active,
+        machineEraVisual.scoreMultiplier ?? 1,
+      );
+      const isRailLevel = leveledCartSet.get(cartLevel).isRail;
+      // L9/L10 rail-coaches & steam-trams lock dead-center onto the `+0.85u` 3D brass tramway track;
+      // L1–L8 wheeled carts roll smoothly in the right-hand carriageway lane (`0.78..0.88`, ZERO curb overhang!).
+      const lane = isRailLevel ? RAIL_LANE_CENTER : 0.78 + (idx % 2) * 0.10;
       const path = findSeatRoadPath(graph, trip.fromSeat, trip.toSeat, lane);
       if (path.length < 2) return null;
       const pathLen = polylineLength(path);
@@ -1400,7 +2178,7 @@ export function createCityMotion(
       if (delay <= 0) {
         let clear = false;
         const maxTries = machineEraVisual.active ? 20 : 10;
-        const initMinDist = machineEraVisual.active ? MIN_CART_HEADWAY * 0.80 : MIN_CART_HEADWAY * 0.96;
+        const initMinDist = MIN_CART_HEADWAY*(machineEraVisual.active ? .88 : 1.04 + .17*Math.sin(idx*3.79)**2);
         for (let tries = 0; tries < maxTries; tries++) {
           const cand = samplePolyline(path, useT);
           if (isClearOfExistingVehicles(cand.x, cand.z, initMinDist)) {
@@ -1415,23 +2193,32 @@ export function createCityMotion(
         }
       }
       const sample = samplePolyline(path, useT);
+      const baseWorldSpeed = 9.4 + (idx % 5) * 0.95;
+      const speedMult = CART_LEVEL_MILESTONES[cartLevel - 1]?.speedMult ?? 1.0;
       return {
         runtimeId: nextRuntimeId++,
         daySpawned: frame.day,
         trip,
         cargoKind: cargoKindForGood(trip.good),
+        cartLevel,
         path,
         pathLen,
-        worldSpeed: 9.8 + (idx % 5) * 1.15,
+        baseWorldSpeed,
+        worldSpeed: baseWorldSpeed * speedMult,
         t: useT,
         spawnDelay: delay,
         waitSec: 0,
         escapeTimer: 0,
+        laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
+        cargoColorHex: sumerianCargoHexFor(trip.good, 0xc99642),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
         yaw: sample.yaw,
+        distTraveled: useT * pathLen,
+        turnRate: 0,
+        curSpeedFactor: 1.0,
         visible: delay <= 0,
       };
     };
@@ -1476,6 +2263,9 @@ export function createCityMotion(
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
         yaw: sample.yaw,
+        distTraveled: useT * pathLen,
+        turnRate: 0,
+        curSpeedFactor: 1.0,
         visible: delay <= 0,
       };
     };
@@ -1523,6 +2313,8 @@ export function createCityMotion(
       }
     }
 
+    cartColorsDirty = true;
+    giftRiderColorsDirty = true;
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -2466,6 +3258,7 @@ export function createCityMotion(
 
     if (walkerActiveNodes.length === 0) {
       activeWalkers = [];
+      walkerColorsDirty = true;
       syncWalkerMeshes();
       syncContactShadows();
       return;
@@ -2476,6 +3269,7 @@ export function createCityMotion(
       // Only trim gracefully if targetCount shrank materially, or top-up below if the city grew.
       if (activeWalkers.length > targetCount + 8) {
         activeWalkers.length = targetCount;
+        walkerColorsDirty = true;
       }
       if (activeWalkers.length >= targetCount) {
         syncWalkerMeshes();
@@ -2484,6 +3278,7 @@ export function createCityMotion(
       }
     } else {
       activeWalkers = [];
+      walkerColorsDirty = true;
     }
 
     // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
@@ -2543,6 +3338,7 @@ export function createCityMotion(
       }
 
       if (activeWalkers.length > 0) {
+        walkerColorsDirty = true;
         syncWalkerMeshes();
         syncContactShadows();
         return;
@@ -2676,6 +3472,7 @@ export function createCityMotion(
       });
     }
 
+    walkerColorsDirty = true;
     syncWalkerMeshes();
     syncContactShadows();
   }
@@ -2823,6 +3620,12 @@ export function createCityMotion(
     syncWalkerMeshes();
   }
 
+  /** Gentle far-zoom scale lift so carts stay legible in District/Wide views while locking millimeter-exact to rails at Street zoom! */
+  function cartZoomScaleLift(): number {
+    const altT = Math.max(0, Math.min(1, (currentAltitude - 75) / 140));
+    return 1.0 + altT * 0.28;
+  }
+
   /** Sync the single instanced soft contact-shadow pool beneath ALL visible carts, riders & walkers (ZERO ghost baked shadows!). */
   function syncContactShadows() {
     if (analysisHideTraffic || currentAltitude >= 275) {
@@ -2830,13 +3633,15 @@ export function createCityMotion(
       return;
     }
     contactShadowMesh.visible = true;
+    const zoomLift = cartZoomScaleLift();
     let idx = 0;
     for (let i = 0; i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
+      const asset = leveledCartSet.get(c.cartLevel);
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(1.55, 1, 2.95);
+      _scale.set(asset.shadowScale[0] * zoomLift, 1, asset.shadowScale[1] * zoomLift);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
@@ -2861,64 +3666,177 @@ export function createCityMotion(
     }
     contactShadowMesh.count = idx;
     contactShadowMesh.instanceMatrix.needsUpdate = true;
+    lastUploadedShadowZoomLift = zoomLift;
+    lastUploadedShadowWalkers = currentAltitude < WALKER_CULL_ALT;
   }
 
-  const _poolCounts = new Map<CartCargoKind, number>();
-  const _cartPoolColorInited = new Set<CartCargoKind>();
+  const _levelCounts = new Int32Array(MAX_CART_LEVEL);
+  const _wheelQuat = new Quaternion();
+  const _wheelSpinQuat = new Quaternion();
+  const _wheelOffset = new Vector3();
+  const _pennantQuat = new Quaternion();
+  const _pennantOffset = new Vector3();
+  const _brassSpokeCol = new Color(0xc29648);
+  const _woodSpokeCol = new Color(0xa67c4f);
+
+  function sampleRoadSlopePitch(x: number, z: number, yaw: number): number {
+    const sinY = Math.sin(yaw);
+    const cosY = Math.cos(yaw);
+    const aheadY = roadElevationAt(x + sinY * 1.15, z + cosY * 1.15);
+    const behindY = roadElevationAt(x - sinY * 1.15, z - cosY * 1.15);
+    const dzElev = aheadY - behindY;
+    if (Math.abs(dzElev) < 0.005) return 0;
+    // Right-hand +X rotation pitches +Z nose down, so negative angle lifts nose climbing a bridge ramp!
+    return Math.max(-0.28, Math.min(0.28, -Math.atan2(dzElev, 2.3)));
+  }
 
   function syncCartMeshes() {
     let foundSelected = false;
-    const closeBob = currentAltitude < 90;
+    const closeBob = currentAltitude < 120;
+    const showWheels = !analysisHideTraffic && conduitView === "city" && currentAltitude < 185;
 
-    // Zero-alloc count reset across all 7 commodity pools
-    for (const kind of ALL_CART_KINDS) _poolCounts.set(kind, 0);
+    // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
+    _levelCounts.fill(0);
     const showLanterns =
       machineEraVisual.active &&
       conduitView === "city" &&
       !analysisHideTraffic &&
       currentAltitude < 175;
+    const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
+    const zoomLift = cartZoomScaleLift();
+    const updateCargoColors = cartColorsDirty;
+    const puffPosArr = steamPuffPosAttr.array as Float32Array;
+    const puffParamArr = steamPuffParamAttr.array as Float32Array;
     let lanternIdx = 0;
+    let puffIdx = 0;
+    let wheelIdx = 0;
 
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const pool = cartPools.get(c.cargoKind)!;
-      const idx = _poolCounts.get(c.cargoKind)!;
+      const lvlIdx = Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1));
+      const pool = leveledCartPools[lvlIdx]!;
+      const asset = leveledCartSet.levels[lvlIdx]!;
+      const idx = _levelCounts[lvlIdx]!;
       if (idx >= MAX_CARTS) continue;
 
       const baseY = roadElevationAt(c.worldX, c.worldZ);
-      const bobY = closeBob ? Math.abs(Math.sin(simClock * 9.5 + c.runtimeId * 1.7)) * 0.045 : 0;
-      const y = baseY + bobY;
+      const slopePitch = sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
+      const moveWeight = Math.max(0, Math.min(1, c.curSpeedFactor));
+      let bobY = 0;
+      let pitchRad = slopePitch;
+      let rollRad = 0;
+      if (closeBob) {
+        if (asset.isRail) {
+          // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
+          const rp = c.distTraveled * 0.92 + c.runtimeId * 1.3;
+          bobY = Math.abs(Math.sin(rp)) * 0.010 * moveWeight;
+          pitchRad += Math.sin(rp) * 0.008 * moveWeight;
+          rollRad = Math.max(-0.045, Math.min(0.045, -c.turnRate * 0.022 * moveWeight));
+        } else if (asset.isSteam) {
+          // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration + outward curve lean
+          const sp = simClock * 13.0 * (0.25 + 0.75 * moveWeight) + c.runtimeId * 1.9;
+          bobY = Math.abs(Math.sin(sp)) * (0.008 + 0.022 * moveWeight);
+          pitchRad += Math.sin(sp) * 0.018 * (0.3 + 0.7 * moveWeight);
+          rollRad = Math.sin(sp * 2.0) * 0.008 * moveWeight + Math.max(-0.075, Math.min(0.075, c.turnRate * 0.044 * moveWeight));
+        } else {
+          // Tactile timber/draft cart spring suspension bounce on stone cobbles + natural curve-banking roll!
+          const cp = c.distTraveled * 1.45 + c.runtimeId * 1.7;
+          bobY = Math.abs(Math.sin(cp)) * 0.044 * moveWeight;
+          pitchRad += Math.sin(cp) * 0.024 * moveWeight;
+          rollRad = Math.max(-0.085, Math.min(0.085, c.turnRate * 0.052 * moveWeight));
+        }
+      }
+      const railSeatLift = asset.isRail && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
+      const y = baseY + railSeatLift + bobY;
       c.worldY = y;
 
       const isSel = selectedCartId === c.trip.id;
-      // P0-6: `0.94×` scale keeps heavy freight wagons (`1.41u` wide) strictly INSIDE `3.4u` local streets with zero curb overhang!
-      const sc = isSel ? 1.28 : 0.94;
+      // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
+      const sc = (isSel ? 1.24 : 0.94) * zoomLift;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      if (closeBob) {
-        _cartBobQuat.setFromAxisAngle(_cartXAxis, Math.sin(simClock * 9.5 + c.runtimeId * 1.7) * 0.02);
+      if (pitchRad !== 0) {
+        _cartBobQuat.setFromAxisAngle(_cartXAxis, pitchRad);
         _quat.multiply(_cartBobQuat);
+      }
+      if (rollRad !== 0) {
+        _cartRollQuat.setFromAxisAngle(_cartZAxis, rollRad);
+        _quat.multiply(_cartRollQuat);
       }
       _scale.set(sc, sc, sc);
       _mat4.compose(_pos, _quat, _scale);
 
       pool.body.setMatrixAt(idx, _mat4);
-      if (!pool.isDedicatedCommodity) {
-        pool.body.setColorAt(idx, _white);
-        if (pool.roof) {
-          pool.roof.setMatrixAt(idx, _mat4);
-          _col.setHex(c.goodColorHex);
-          pool.roof.setColorAt(idx, _col);
-        }
-      } else if (pool.roof) {
-        pool.roof.setMatrixAt(idx, _mat4);
+      pool.metal.setMatrixAt(idx, _mat4);
+      pool.cargo.setMatrixAt(idx, _mat4);
+      if (updateCargoColors) {
+        _col.setHex(c.cargoColorHex);
+        pool.cargo.setColorAt(idx, _col);
       }
-      _poolCounts.set(c.cargoKind, idx + 1);
+      if (pool.emissive) {
+        pool.emissive.setMatrixAt(idx, _mat4);
+      }
+      _levelCounts[lvlIdx] = idx + 1;
+
+      // Physically distance-synced spinning spoked wheels across every axle of every visible cart!
+      if (showWheels && asset.wheelAxles.length > 0) {
+        const cosPi10 = Math.cos(Math.PI / 10);
+        for (let ai = 0; ai < asset.wheelAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
+          const ax = asset.wheelAxles[ai]!;
+          const spinRad = c.distTraveled / Math.max(0.18, ax.radius);
+          const cy = ax.radius * cosPi10;
+          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+          _wheelQuat.copy(_quat).multiply(_wheelSpinQuat);
+          const spThick = (ax.thick + 0.044) * sc;
+          const spRad = ax.radius * sc;
+          const spCol = ax.isMetal ? _brassSpokeCol : _woodSpokeCol;
+          for (const side of [-1, 1] as const) {
+            _wheelOffset.set(side * ax.halfTrack * sc, cy * sc, ax.z * sc).applyQuaternion(_quat);
+            _pos.set(c.worldX + _wheelOffset.x, y + _wheelOffset.y, c.worldZ + _wheelOffset.z);
+            _scale.set(spThick, spRad, spRad);
+            _mat4.compose(_pos, _wheelQuat, _scale);
+            wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
+            wheelSpokeMesh.setColorAt(wheelIdx, spCol);
+            wheelIdx++;
+          }
+        }
+      }
+
+      // Airy radial-feathered warm-ivory steam wisp billboards curling gracefully aft behind L6–L10 stacks (ZERO snowballs!)
+      if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
+        const sinY = Math.sin(c.yaw);
+        const cosY = Math.cos(c.yaw);
+        const puffsPerVent = asset.steamVents.length > 1 ? 4 : 5;
+        const aftFactor = 0.25 + 0.75 * moveWeight;
+        for (let v = 0; v < asset.steamVents.length; v++) {
+          const [vx, vy, vz] = asset.steamVents[v]!;
+          const worldVentX = c.worldX + (vx * cosY + vz * sinY) * sc;
+          const worldVentY = y + vy * sc;
+          const worldVentZ = c.worldZ + (-vx * sinY + vz * cosY) * sc;
+          for (let p = 0; p < puffsPerVent && puffIdx < MAX_STEAM_PUFFS; p++) {
+            const age = (((simClock * 0.56 + c.runtimeId * 0.23 + v * 0.37 + p / puffsPerVent) % 1) + 1) % 1;
+            const rise = (0.10 + Math.pow(age, 0.88) * 2.15) * sc;
+            const driftAft = Math.pow(age, 1.08) * 1.85 * aftFactor * sc;
+            const sway = Math.sin(simClock * 2.1 + c.runtimeId + p * 2.1 + age * 2.4) * 0.22 * age * sc;
+            const puffSize = (0.38 + Math.pow(age, 0.75) * 1.15) * sc;
+            const seed = ((c.runtimeId * 0.371 + v * 0.217 + p * 0.618) % 1 + 1) % 1;
+            const rot = seed * 6.2831 + age * (seed > 0.5 ? 1.4 : -1.4);
+            puffPosArr[puffIdx * 3] = worldVentX - sinY * driftAft + cosY * sway;
+            puffPosArr[puffIdx * 3 + 1] = worldVentY + rise;
+            puffPosArr[puffIdx * 3 + 2] = worldVentZ - cosY * driftAft - sinY * sway;
+            puffParamArr[puffIdx * 4] = age;
+            puffParamArr[puffIdx * 4 + 1] = puffSize;
+            puffParamArr[puffIdx * 4 + 2] = seed;
+            puffParamArr[puffIdx * 4 + 3] = rot;
+            puffIdx++;
+          }
+        }
+      }
 
       if (showLanterns && lanternIdx < MAX_CARTS) {
         const lPulse = 0.88 + 0.16 * Math.sin(simClock * 6.0 + c.runtimeId * 1.3);
-        _pos.set(c.worldX, y + 1.52, c.worldZ);
+        _pos.set(c.worldX, y + asset.bounds.height * sc * 0.82 + 0.35, c.worldZ);
         _quat.identity();
         _scale.set(lPulse, lPulse, lPulse);
         _mat4.compose(_pos, _quat, _scale);
@@ -2927,87 +3845,146 @@ export function createCityMotion(
 
       if (isSel) {
         cartRingMesh.position.set(c.worldX, y + 0.14, c.worldZ);
-        cartRingMesh.visible = true;
+        cartRingDesiredVisible = true;
+        cartRingMesh.visible = !hudHidden;
         foundSelected = true;
       }
+    }
+
+    wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
+    wheelSpokeMesh.count = wheelIdx;
+    if (wheelIdx > 0) {
+      wheelSpokeMesh.instanceMatrix.needsUpdate = true;
+      if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
+    }
+
+    steamPuffGeo.instanceCount = puffIdx;
+    steamPuffMesh.visible = showSteam && puffIdx > 0;
+    if (puffIdx > 0) {
+      steamPuffPosAttr.needsUpdate = true;
+      steamPuffParamAttr.needsUpdate = true;
     }
 
     convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
     convoyLanternMesh.count = lanternIdx;
     if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
-    if (!foundSelected) cartRingMesh.visible = false;
+    if (!foundSelected) {
+      cartRingDesiredVisible = false;
+      cartRingMesh.visible = false;
+    }
 
-    for (const kind of ALL_CART_KINDS) {
-      const pool = cartPools.get(kind)!;
-      const cnt = _poolCounts.get(kind)!;
+    for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
+      const pool = leveledCartPools[lvlIdx]!;
+      const cnt = _levelCounts[lvlIdx]!;
+      const prevCnt = pool.body.count;
       pool.body.count = cnt;
-      pool.body.instanceMatrix.needsUpdate = true;
-      if (pool.isDedicatedCommodity) {
-        if (!_cartPoolColorInited.has(kind)) {
-          for (let j = 0; j < MAX_CARTS; j++) {
-            pool.body.setColorAt(j, _white);
-            if (pool.roof) pool.roof.setColorAt(j, _white);
-          }
-          if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-          if (pool.roof?.instanceColor) pool.roof.instanceColor.needsUpdate = true;
-          _cartPoolColorInited.add(kind);
-        }
-      } else {
-        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-        if (pool.roof?.instanceColor) pool.roof.instanceColor.needsUpdate = true;
-      }
-      if (pool.roof) {
-        pool.roof.count = cnt;
-        pool.roof.instanceMatrix.needsUpdate = true;
+      pool.metal.count = cnt;
+      pool.cargo.count = cnt;
+      if (pool.emissive) pool.emissive.count = cnt;
+      if (cnt > 0 || prevCnt > 0) {
+        pool.body.instanceMatrix.needsUpdate = true;
+        pool.metal.instanceMatrix.needsUpdate = true;
+        pool.cargo.instanceMatrix.needsUpdate = true;
+        if (updateCargoColors && pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
+        if (pool.emissive) pool.emissive.instanceMatrix.needsUpdate = true;
       }
     }
+    cartColorsDirty = false;
+    lastUploadedCartZoomLift = zoomLift;
   }
 
   function syncGiftRiderMeshes() {
     if (!giftRiderPool) return;
-    const closeBob = currentAltitude < 135;
+    const closeBob = currentAltitude < 145;
+    const showPennants = !analysisHideTraffic && currentAltitude < 195;
+    const updateRoofColors = giftRiderColorsDirty;
     let cnt = 0;
     for (let i = 0; i < activeGiftRiders.length && cnt < MAX_GIFT_RIDERS; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
       const baseY = roadElevationAt(r.worldX, r.worldZ);
-      const canterPhase = simClock * 11.5 + r.runtimeId * 1.9;
-      const bobY = closeBob ? Math.abs(Math.sin(canterPhase)) * 0.08 : 0;
+      const slopePitch = sampleRoadSlopePitch(r.worldX, r.worldZ, r.yaw);
+      const moveWeight = Math.max(0, Math.min(1, r.curSpeedFactor));
+      // Lively 3-beat galloping stride + saddle pitch + inward corner banking lean!
+      const gallopPhase = r.distTraveled * 1.48 + r.runtimeId * 1.9;
+      const bobY = closeBob ? Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight : 0;
+      const gallopPitch = closeBob ? Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight : 0;
+      const bankRoll = closeBob ? Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) : 0;
       r.worldY = baseY + bobY;
 
       const isSel = selectedCartId === r.trip.id;
       const sc = giftRiderPool.isDedicated ? (isSel ? 1.38 : 1.08) : 0.88;
       _pos.set(r.worldX, r.worldY, r.worldZ);
       _quat.setFromAxisAngle(_up, r.yaw);
-      if (closeBob) {
-        _cartBobQuat.setFromAxisAngle(_cartXAxis, Math.sin(canterPhase) * 0.045);
+      const totalPitch = slopePitch + gallopPitch;
+      if (totalPitch !== 0) {
+        _cartBobQuat.setFromAxisAngle(_cartXAxis, totalPitch);
         _quat.multiply(_cartBobQuat);
+      }
+      if (bankRoll !== 0) {
+        _cartRollQuat.setFromAxisAngle(_cartZAxis, bankRoll);
+        _quat.multiply(_cartRollQuat);
       }
       _scale.set(sc, sc, sc);
       _mat4.compose(_pos, _quat, _scale);
 
       giftRiderPool.body.setMatrixAt(cnt, _mat4);
-      giftRiderPool.body.setColorAt(cnt, _white);
       if (giftRiderPool.roof) {
         giftRiderPool.roof.setMatrixAt(cnt, _mat4);
-        _col.setHex(r.senderColorHex);
-        giftRiderPool.roof.setColorAt(cnt, _col);
+        if (updateRoofColors) {
+          _col.setHex(r.senderColorHex);
+          giftRiderPool.roof.setColorAt(cnt, _col);
+        }
+      }
+      if (showPennants) {
+        const flutterYaw = Math.sin(simClock * 10.5 + r.runtimeId * 2.1) * (0.14 + 0.18 * moveWeight);
+        const flutterPitch = Math.cos(simClock * 7.8 + r.runtimeId * 1.3) * 0.07;
+        _pennantOffset.set(0.22 * sc, 1.36 * sc, -0.14 * sc).applyQuaternion(_quat);
+        _pos.set(r.worldX + _pennantOffset.x, r.worldY + _pennantOffset.y, r.worldZ + _pennantOffset.z);
+        _pennantQuat.copy(_quat);
+        _cartBobQuat.setFromAxisAngle(_up, flutterYaw);
+        _pennantQuat.multiply(_cartBobQuat);
+        _cartRollQuat.setFromAxisAngle(_cartXAxis, flutterPitch);
+        _pennantQuat.multiply(_cartRollQuat);
+        _scale.set(sc, sc, sc * (0.85 + 0.25 * moveWeight));
+        _mat4.compose(_pos, _pennantQuat, _scale);
+        riderPennantMesh.setMatrixAt(cnt, _mat4);
+        if (updateRoofColors) {
+          _col.setHex(r.senderColorHex);
+          riderPennantMesh.setColorAt(cnt, _col);
+        }
       }
       cnt++;
       if (isSel) {
         cartRingMesh.position.set(r.worldX, r.worldY + 0.14, r.worldZ);
-        cartRingMesh.visible = true;
+        cartRingDesiredVisible = true;
+        cartRingMesh.visible = !hudHidden;
       }
     }
+    const prevCnt = giftRiderPool.body.count;
     giftRiderPool.body.count = cnt;
-    giftRiderPool.body.instanceMatrix.needsUpdate = true;
-    if (giftRiderPool.body.instanceColor) giftRiderPool.body.instanceColor.needsUpdate = true;
+    if (cnt > 0 || prevCnt > 0) {
+      giftRiderPool.body.instanceMatrix.needsUpdate = true;
+    }
     if (giftRiderPool.roof) {
       giftRiderPool.roof.count = cnt;
-      giftRiderPool.roof.instanceMatrix.needsUpdate = true;
-      if (giftRiderPool.roof.instanceColor) giftRiderPool.roof.instanceColor.needsUpdate = true;
+      if (cnt > 0 || prevCnt > 0) {
+        giftRiderPool.roof.instanceMatrix.needsUpdate = true;
+        if (updateRoofColors && giftRiderPool.roof.instanceColor) {
+          giftRiderPool.roof.instanceColor.needsUpdate = true;
+        }
+      }
     }
+    riderPennantMesh.visible = showPennants && cnt > 0;
+    riderPennantMesh.count = showPennants ? cnt : 0;
+    if (showPennants && (cnt > 0 || prevCnt > 0)) {
+      riderPennantMesh.instanceMatrix.needsUpdate = true;
+      if (updateRoofColors && riderPennantMesh.instanceColor) {
+        riderPennantMesh.instanceColor.needsUpdate = true;
+      }
+    }
+    giftRiderColorsDirty = false;
   }
 
   const _walkerCounts = new Map<WalkerTierKind, number>();
@@ -3016,6 +3993,7 @@ export function createCityMotion(
     if (walkerPools.size === 0) return;
     if (currentAltitude >= WALKER_CULL_ALT) return;
 
+    const updateRoofColors = walkerColorsDirty;
     for (const kind of ALL_WALKER_KINDS) _walkerCounts.set(kind, 0);
 
     for (let i = 0; i < activeWalkers.length; i++) {
@@ -3037,11 +4015,12 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
 
       pool.body.setMatrixAt(idx, _mat4);
-      pool.body.setColorAt(idx, _white);
       if (pool.roof) {
         pool.roof.setMatrixAt(idx, _mat4);
-        _col.setHex(w.seatColorHex);
-        pool.roof.setColorAt(idx, _col);
+        if (updateRoofColors) {
+          _col.setHex(w.seatColorHex);
+          pool.roof.setColorAt(idx, _col);
+        }
       }
       _walkerCounts.set(w.kind, idx + 1);
     }
@@ -3050,15 +4029,22 @@ export function createCityMotion(
       const pool = walkerPools.get(kind);
       if (!pool) continue;
       const cnt = _walkerCounts.get(kind)!;
+      const prevCnt = pool.body.count;
       pool.body.count = cnt;
-      pool.body.instanceMatrix.needsUpdate = true;
-      if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+      if (cnt > 0 || prevCnt > 0) {
+        pool.body.instanceMatrix.needsUpdate = true;
+      }
       if (pool.roof) {
         pool.roof.count = cnt;
-        pool.roof.instanceMatrix.needsUpdate = true;
-        if (pool.roof.instanceColor) pool.roof.instanceColor.needsUpdate = true;
+        if (cnt > 0 || prevCnt > 0) {
+          pool.roof.instanceMatrix.needsUpdate = true;
+          if (updateRoofColors && pool.roof.instanceColor) {
+            pool.roof.instanceColor.needsUpdate = true;
+          }
+        }
       }
     }
+    walkerColorsDirty = false;
   }
 
   /**
@@ -3068,7 +4054,7 @@ export function createCityMotion(
    *     and clean depot turnaround pause instead of `t % 1.0` teleportation!
    *   - P1-4 FIX: Analytic curve tangent `yaw` (zero sideways crabbing!).
    */
-  function stepCarts(dtSec: number, speed: number) {
+  function stepCarts(dtSec: number, speed: number, upload: boolean) {
     const dt = dtSec * Math.max(0.5, speed);
     const headwaySq = MIN_CART_HEADWAY * MIN_CART_HEADWAY;
 
@@ -3135,6 +4121,7 @@ export function createCityMotion(
           const p0 = c.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, MIN_CART_HEADWAY + 1.2)) {
             c.visible = true;
+            cartColorsDirty = true;
             c.t = 0.0;
             c.waitSec = 0;
             c.escapeTimer = 0;
@@ -3157,12 +4144,11 @@ export function createCityMotion(
       if (!c.visible) continue;
 
       let speedFactor = 1.0;
-      if (c.escapeTimer > 0) {
-        // Persistent deadlock escape: glide cleanly at 0.78 speed until junction clears (NEVER self-resets!)
-        c.escapeTimer = Math.max(0, c.escapeTimer - dt);
-        c.waitSec = 0;
-        speedFactor = 0.78;
-      } else {
+      // Avoid advancing straight through the vehicle ahead when a depot
+      // queue lasts longer than the junction tie-break timer.
+      let behindConvoy = false;
+      c.escapeTimer = Math.max(0, c.escapeTimer - dt);
+      {
         const fwdX = Math.sin(c.yaw);
         const fwdZ = Math.cos(c.yaw);
         const gx = Math.floor(c.worldX / cellSize);
@@ -3201,11 +4187,15 @@ export function createCityMotion(
                   // Same-heading convoy: filter parallel lanes (`lat < 1.15`) + deterministic mutual-block tiebreak!
                   if (lat >= 1.15) continue;
                   if (oSeesC && c.runtimeId < o.runtimeId) continue;
-                  speedFactor = dSq < 20.25 ? 0.0 : 0.30;
-                  break outerCart;
+                  behindConvoy = true;
+                  const stopGap=4.15+.52*(.5+.5*Math.sin(13.71*c.runtimeId));
+                  const gap = Math.max(0, ahead - stopGap);
+                  speedFactor = Math.min(speedFactor, gap / (MIN_CART_HEADWAY - stopGap),
+                    gap / Math.max(0.001, c.worldSpeed * dt));
+                  if (speedFactor === 0) break outerCart;
                 } else if (headingDot > -0.35 && dSq < 20.25 && lat < 2.2) {
                   // Crossing junction: higher runtimeId yields unless already escaping
-                  if (o.runtimeId < c.runtimeId) {
+                  if (o.runtimeId < c.runtimeId && (c.escapeTimer <= 0 || o.escapeTimer > 0)) {
                     speedFactor = 0.0;
                     break outerCart;
                   }
@@ -3238,7 +4228,7 @@ export function createCityMotion(
 
         if (speedFactor < 0.05) {
           c.waitSec += dt;
-          if (c.waitSec >= 1.2) {
+          if (!behindConvoy && c.waitSec >= 1.2) {
             c.escapeTimer = 1.65;
             c.waitSec = 0;
             speedFactor = 0.78;
@@ -3248,9 +4238,16 @@ export function createCityMotion(
         }
       }
 
-      c.t += (c.worldSpeed * speedFactor * dt) / c.pathLen;
+      // Brake immediately, then roll back into motion without snapping
+      // wheel rotation and body roll to cruising speed in a single frame.
+      speedFactor = Math.min(speedFactor, c.curSpeedFactor + dt * 2.85);
+      const stepDist = c.worldSpeed * speedFactor * dt;
+      c.t += stepDist / c.pathLen;
+      c.distTraveled += stepDist;
+      c.curSpeedFactor = speedFactor;
       if (c.t >= 1.0) {
         completedTripsCount++;
+        cartColorsDirty = true;
         if (c.daySpawned < lastDay) {
           c.visible = false;
         } else {
@@ -3259,6 +4256,7 @@ export function createCityMotion(
           c.t = 0.0;
           c.waitSec = 0;
           c.escapeTimer = 0;
+          c.turnRate = 0;
           c.spawnDelay = 1.8 + (c.runtimeId % 5) * 0.35;
         }
       }
@@ -3267,8 +4265,11 @@ export function createCityMotion(
         const sample = samplePolyline(c.path, Math.min(1, c.t));
         c.worldX = sample.x;
         c.worldZ = sample.z;
-        // Smooth look-ahead tangent yaw smoothing (ZERO 22.5° corner jitter!)
+        // Smooth look-ahead tangent yaw smoothing + tracked turn rate for curve-banking roll!
+        const prevYaw = c.yaw;
         c.yaw = lerpAngle(c.yaw, sample.yaw, Math.min(1, dt * 11.5));
+        const rawTurn = dt > 1e-4 ? wrapAngleDelta(c.yaw, prevYaw) / dt : 0;
+        c.turnRate += (Math.max(-2.5, Math.min(2.5, rawTurn)) - c.turnRate) * Math.min(1, dt * 8.0);
       }
     }
 
@@ -3283,6 +4284,7 @@ export function createCityMotion(
           const p0 = r.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, 4.4)) {
             r.visible = true;
+            giftRiderColorsDirty = true;
             r.t = 0.0;
             r.waitSec = 0;
             r.escapeTimer = 0;
@@ -3386,9 +4388,13 @@ export function createCityMotion(
         }
       }
 
-      r.t += (r.worldSpeed * rSpeedFactor * dt) / r.pathLen;
+      const rStepDist = r.worldSpeed * rSpeedFactor * dt;
+      r.t += rStepDist / r.pathLen;
+      r.distTraveled += rStepDist;
+      r.curSpeedFactor = rSpeedFactor;
       if (r.t >= 1.0) {
         completedTripsCount++;
+        giftRiderColorsDirty = true;
         if (r.daySpawned < lastDay) {
           r.visible = false;
         } else {
@@ -3396,6 +4402,7 @@ export function createCityMotion(
           r.t = 0.0;
           r.waitSec = 0;
           r.escapeTimer = 0;
+          r.turnRate = 0;
           r.spawnDelay = 1.6 + (r.runtimeId % 4) * 0.35;
         }
       }
@@ -3403,7 +4410,10 @@ export function createCityMotion(
         const sample = samplePolyline(r.path, Math.min(1, r.t));
         r.worldX = sample.x;
         r.worldZ = sample.z;
+        const prevYaw = r.yaw;
         r.yaw = lerpAngle(r.yaw, sample.yaw, Math.min(1, dt * 12.5));
+        const rawTurn = dt > 1e-4 ? wrapAngleDelta(r.yaw, prevYaw) / dt : 0;
+        r.turnRate += (Math.max(-2.8, Math.min(2.8, rawTurn)) - r.turnRate) * Math.min(1, dt * 9.0);
       }
     }
 
@@ -3414,6 +4424,7 @@ export function createCityMotion(
       if (!c.visible && c.daySpawned < lastDay) continue;
       activeCarts[write++] = c;
     }
+    if (write !== activeCarts.length) cartColorsDirty = true;
     activeCarts.length = write;
 
     let rWrite = 0;
@@ -3422,11 +4433,13 @@ export function createCityMotion(
       if (!r.visible && r.daySpawned < lastDay) continue;
       activeGiftRiders[rWrite++] = r;
     }
+    if (rWrite !== activeGiftRiders.length) giftRiderColorsDirty = true;
     activeGiftRiders.length = rWrite;
 
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
-    stepWalkers(dt);
+    if (!upload) return;
 
+    // Note: cartColorsDirty & giftRiderColorsDirty are already gated strictly on spawn/completion/compaction above!
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -3435,6 +4448,7 @@ export function createCityMotion(
   interface AnimatedPolylineSample {
     x: number;
     y: number;
+    roadY: number;
     z: number;
     angle: number;
     cumDist: number;
@@ -3444,6 +4458,7 @@ export function createCityMotion(
   interface AnimatedPolylineTrack {
     kind: "poly";
     samples: AnimatedPolylineSample[];
+    routeIdx: number;
     totalLen: number;
     spacing: number;
     speed: number;
@@ -3457,32 +4472,89 @@ export function createCityMotion(
     fromZ: number;
     dx: number;
     dz: number;
+    perpX: number;
+    perpZ: number;
+    lateralBend: number;
+    baseY: number;
     apexY: number;
+    arcOffsetY: number;
+    routeIdx: number;
     yaw: number;
     count: number;
     speed: number;
     scale: number;
     colorHex: number;
+    corridorId?: string;
+  }
+
+  interface PickableOverlayArc {
+    info: OverlayArcPickInfo;
+    fromX: number;
+    fromZ: number;
+    dx: number;
+    dz: number;
+    perpX: number;
+    perpZ: number;
+    lateralBend: number;
+    baseY: number;
+    apexY: number;
+    arcOffsetY: number;
+    hitRadius: number;
+    boundCenterX: number;
+    boundCenterY: number;
+    boundCenterZ: number;
+    boundRadiusSq: number;
   }
 
   type AnimatedArrowTrack = AnimatedPolylineTrack | AnimatedArcTrack;
   const animatedArrowTracks: AnimatedArrowTrack[] = [];
+  const pickableArcs: PickableOverlayArc[] = [];
+  let hoveredOverlayArcId: string | null = null;
   let overlayArrowClock = 0;
+  let overlayRouteCounter = 0;
+
+  interface RingSpec {
+    x: number;
+    z: number;
+    scale: number;
+    colorHex: number;
+    seatKey?: string;
+  }
+
+  let cachedOverlaySegs: OverlaySegment[] = [];
+  let cachedOverlayArrows: OverlayArrow[] = [];
+  let cachedOverlayRings: RingSpec[] = [];
+  let cachedOverlayBeacons: BeaconPinSpec[] = [];
+  let cachedOverlaySourceDiscs: SourceDiscSpec[] = [];
+  let cachedOverlaySelfDiamonds: SelfDiamondSpec[] = [];
+
+  function findHoveredArcInfo(): OverlayArcPickInfo | null {
+    if (!hoveredOverlayArcId) return null;
+    for (let i = 0; i < pickableArcs.length; i++) {
+      const a = pickableArcs[i]!;
+      if (a.info.id === hoveredOverlayArcId) return a.info;
+    }
+    return null;
+  }
 
   function syncAnimatedOverlayArrows() {
     if (animatedArrowTracks.length === 0) return;
+    const hasHover = hoveredOverlayArcId !== null;
     let outIdx = 0;
     for (let ti = 0; ti < animatedArrowTracks.length && outIdx < MAX_OVERLAY_ARROWS; ti++) {
       const tr = animatedArrowTracks[ti]!;
-      _col.setHex(tr.colorHex);
       if (tr.kind === "poly") {
+        _col.setHex(tr.colorHex);
+        if (hasHover) _col.lerp(_dimSlate, 0.58);
         const samples = tr.samples;
         const sCount = samples.length;
         if (sCount < 2 || tr.totalLen < 2.0) continue;
         const spacing = tr.spacing;
         const phase = (overlayArrowClock * tr.speed) % spacing;
         const startDist = tr.totalLen < spacing ? ((overlayArrowClock * tr.speed) % tr.totalLen) : phase;
+        const effScale = hasHover ? tr.scale * 0.80 : tr.scale;
         let sampleCursor = 1;
+        let arrowSlot = 0;
         for (let d = startDist; d < tr.totalLen - 0.8 && outIdx < MAX_OVERLAY_ARROWS; d += spacing) {
           while (sampleCursor < sCount - 1 && samples[sampleCursor]!.cumDist < d) {
             sampleCursor++;
@@ -3492,29 +4564,55 @@ export function createCityMotion(
           if (b.overWater) continue;
           const span = Math.max(1e-4, b.cumDist - a.cumDist);
           const frac = Math.max(0, Math.min(1, (d - a.cumDist) / span));
+          const roadElev = a.roadY + (b.roadY - a.roadY) * frac;
+          // Strictly above the highest non-wrapping route plane (`0.90u`) with non-wrapping per-route + per-slot separation!
+          const arrowY = roadElev + 0.94 + Math.min(48, tr.routeIdx) * 0.012 + (arrowSlot % 4) * 0.004;
           _pos.set(
             a.x + (b.x - a.x) * frac,
-            a.y + (b.y - a.y) * frac + 0.055,
+            arrowY,
             a.z + (b.z - a.z) * frac,
           );
+          if (selectedCartId && cartRingMesh.visible &&
+            Math.hypot(_pos.x-cartRingMesh.position.x,_pos.z-cartRingMesh.position.z)<3.15+effScale)continue;
           _quat.setFromAxisAngle(_up, b.angle);
-          _scale.set(tr.scale, 1, tr.scale);
+          _scale.set(effScale, 1, effScale);
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
           arrowMesh.setColorAt(outIdx, _col);
+          arrowSlot++;
           outIdx++;
         }
       } else {
+        const isHighlighted = hasHover && tr.corridorId !== undefined && tr.corridorId === hoveredOverlayArcId;
+        const isDimmed = hasHover && !isHighlighted;
+        _col.setHex(tr.colorHex);
+        if (isHighlighted) _col.lerp(_hlWhite, 0.34);
+        else if (isDimmed) _col.lerp(_dimSlate, 0.58);
         const count = tr.count;
+        const effSpeed = isHighlighted ? tr.speed * 1.22 : tr.speed;
+        const highlightScaleMult = isHighlighted ? 1.28 : isDimmed ? 0.78 : 1.0;
         for (let k = 0; k < count && outIdx < MAX_OVERLAY_ARROWS; k++) {
-          const rawT = (overlayArrowClock * tr.speed + k / count) % 1;
-          const t = 0.08 + rawT * 0.84;
-          const px = tr.fromX + tr.dx * t;
-          const pz = tr.fromZ + tr.dz * t;
-          const py = 1.6 + 4 * tr.apexY * t * (1 - t) + 0.14;
-          _pos.set(px, py, pz);
-          _quat.setFromAxisAngle(_up, tr.yaw);
-          _scale.set(tr.scale, 1, tr.scale);
+          const rawT = (overlayArrowClock * effSpeed + k / count) % 1;
+          const t = 0.07 + rawT * 0.86;
+          const arch = 4 * t * (1 - t);
+          const archSlope = 4 * (1 - 2 * t);
+          const bend = tr.lateralBend * arch;
+          const px = tr.fromX + tr.dx * t + tr.perpX * bend;
+          const pz = tr.fromZ + tr.dz * t + tr.perpZ * bend;
+          const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch + (isHighlighted ? 0.38 : 0);
+          // True 3D parabolic tangent `(tanX, tanY, tanZ)` so chevrons pitch cleanly up on climb & down on descent!
+          const tanX = tr.dx + tr.perpX * tr.lateralBend * archSlope;
+          const tanY = tr.apexY * archSlope;
+          const tanZ = tr.dz + tr.perpZ * tr.lateralBend * archSlope;
+          setRibbonBasisQuat(tanX, tanY, tanZ, _quat, _arrowNorm);
+          const normalLift = 0.20 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
+          _pos.set(
+            px + _arrowNorm.x * normalLift,
+            ribbonY + _arrowNorm.y * normalLift,
+            pz + _arrowNorm.z * normalLift,
+          );
+          const envScale = tr.scale * highlightScaleMult * (0.72 + 0.28 * arcWidthTaper(t));
+          _scale.set(envScale, 1, envScale);
           _mat4.compose(_pos, _quat, _scale);
           arrowMesh.setMatrixAt(outIdx, _mat4);
           arrowMesh.setColorAt(outIdx, _col);
@@ -3536,15 +4634,19 @@ export function createCityMotion(
     arrows: OverlayArrow[],
     arrowScale = 1.0,
     includeArrows = true,
+    pulseSpeed = 5.2,
   ) {
     if (path.length < 2) return;
-    // Keep ribbons strictly above raised stone quay walls (`0.20`) & guild/castle plazas (`0.18`) so ZERO ribbons bury leaving orphan arrowheads!
-    const effYOffset = Math.max(yOffset, 0.25);
+    // Non-wrapping deterministic per-route height (`0.18..0.90u` above road surface) so all 28+ corridors sit on strictly distinct planes!
+    const routeIdx = overlayRouteCounter++;
+    const routeY = 0.18 + Math.min(48, routeIdx) * 0.015;
+    const effYOffset = Math.max(yOffset, routeY);
     let accum = 0;
     const stepLen = 3.8;
     const arrowSpacing = 24.0;
     let emittedSegCount = 0;
-    let lastVisibleMid: { x: number; y: number; z: number; angle: number } | null = null;
+    let emittedArrowSlot = 0;
+    let lastVisibleMid: { x: number; y: number; roadY: number; z: number; angle: number } | null = null;
     const isOverOpenRiver = (x: number, z: number) =>
       isInRiver(x, z, 0.8) && roadElevationAt(x, z) < 0.45;
 
@@ -3561,11 +4663,13 @@ export function createCityMotion(
       const subCount = Math.max(1, Math.ceil(legLen / stepLen));
       let prevX = a.x;
       let prevZ = a.z;
-      let prevY = roadElevationAt(prevX, prevZ) + effYOffset;
+      let prevRoadY = roadElevationAt(prevX, prevZ);
+      let prevY = prevRoadY + effYOffset;
       if (animSamples && animSamples.length === 0) {
         animSamples.push({
           x: prevX,
           y: prevY,
+          roadY: prevRoadY,
           z: prevZ,
           angle: -angle,
           cumDist: 0,
@@ -3577,7 +4681,8 @@ export function createCityMotion(
         const f = s / subCount;
         const curX = a.x + (b.x - a.x) * f;
         const curZ = a.z + (b.z - a.z) * f;
-        const curY = roadElevationAt(curX, curZ) + effYOffset;
+        const curRoadY = roadElevationAt(curX, curZ);
+        const curY = curRoadY + effYOffset;
         const subLen = Math.hypot(curX - prevX, curZ - prevZ);
         if (subLen < 0.25) continue;
 
@@ -3590,16 +4695,18 @@ export function createCityMotion(
 
         const mx = (prevX + curX) * 0.5;
         const mz = (prevZ + curZ) * 0.5;
-        const my = (prevY + curY) * 0.5 + 0.045;
+        const my = (prevY + curY) * 0.5;
+        const mRoadY = (prevRoadY + curRoadY) * 0.5;
         const overWater = isOverOpenRiver(mx, mz);
         if (!overWater) {
-          lastVisibleMid = { x: mx, y: my, z: mz, angle: -angle };
+          lastVisibleMid = { x: mx, y: my, roadY: mRoadY, z: mz, angle: -angle };
         }
         totalCumDist += subLen;
         if (animSamples) {
           animSamples.push({
             x: curX,
             y: curY,
+            roadY: curRoadY,
             z: curZ,
             angle: -angle,
             cumDist: totalCumDist,
@@ -3609,10 +4716,22 @@ export function createCityMotion(
 
         accum += subLen;
         if (includeArrows && accum >= arrowSpacing && subLen >= 1.4 && !overWater) {
-          arrows.push({ x: mx, y: my, z: mz, angle: -angle, scale: arrowScale, colorHex });
+          arrows.push({
+            x: mx,
+            y: my,
+            z: mz,
+            roadY: mRoadY,
+            routeIdx,
+            slot: emittedArrowSlot++,
+            isArc: false,
+            angle: -angle,
+            scale: arrowScale,
+            colorHex,
+          });
           accum = 0;
         }
         prevX = curX;
+        prevRoadY = curRoadY;
         prevY = curY;
         prevZ = curZ;
       }
@@ -3622,9 +4741,10 @@ export function createCityMotion(
       animatedArrowTracks.push({
         kind: "poly",
         samples: animSamples,
+        routeIdx,
         totalLen: totalCumDist,
         spacing: arrowSpacing,
-        speed: 5.2,
+        speed: pulseSpeed,
         scale: arrowScale,
         colorHex,
       });
@@ -3640,8 +4760,12 @@ export function createCityMotion(
     ) {
       arrows.push({
         x: lastVisibleMid.x,
-        y: lastVisibleMid.y + 0.01,
+        y: lastVisibleMid.y,
         z: lastVisibleMid.z,
+        roadY: lastVisibleMid.roadY,
+        routeIdx,
+        slot: emittedArrowSlot++,
+        isArc: false,
         angle: lastVisibleMid.angle,
         scale: arrowScale * 1.05,
         colorHex,
@@ -3649,10 +4773,21 @@ export function createCityMotion(
     }
   }
 
+  interface ParabolicArcOptions {
+    baseY?: number;
+    minApex?: number;
+    maxApex?: number;
+    arrowCount?: number;
+    lateralBend?: number;
+    corridorMeta?: Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex">;
+  }
+
   /**
-   * Elevated parabolic arc connecting Source -> Destination for selected-agent focused inspection:
-   *   - `dashed = false`: luminous SOLID arc (outgoing FROM selected agent!)
-   *   - `dashed = true`: crisp DASHED arc (incoming TO selected agent!)
+   * C2-NP-1 Tapered Translucent Elevated Parabolic Flow Arc connecting Source -> Destination:
+   *   - Smooth endpoint width taper (`t < 0.14` / `t > 0.86`) with single-sheet 0.84 translucency & zero z-fighting.
+   *   - True 3D-pitched directional chevrons aligned to the exact climbing/descending parabolic tangent.
+   *   - Optional `lateralBend` bows reciprocal A->B / B->A arcs cleanly apart.
+   *   - Optional `corridorMeta` registers the arc in `pickableArcs` for interactive hover/click picking & highlight!
    */
   function addParabolicArcToOverlay(
     from: Point2D,
@@ -3663,14 +4798,59 @@ export function createCityMotion(
     segs: OverlaySegment[],
     arrows: OverlayArrow[],
     arrowScale = 1.35,
+    opts?: ParabolicArcOptions,
   ) {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const horizDist = Math.hypot(dx, dz);
     if (horizDist < 2.0) return;
-    const apexY = Math.min(26.0, Math.max(7.5, 5.5 + horizDist * 0.14));
-    const steps = Math.max(12, Math.min(28, Math.round(horizDist / 4.2)));
+    const routeIdx = overlayRouteCounter++;
+    const arcOffsetY = Math.min(48, routeIdx) * 0.036;
+    const baseY = opts?.baseY ?? 1.6;
+    const minApex = opts?.minApex ?? 7.5;
+    const maxApex = opts?.maxApex ?? 26.0;
+    const apexY = Math.min(maxApex, Math.max(minApex, 5.5 + horizDist * 0.145));
+    const steps = Math.max(16, Math.min(32, Math.round(horizDist / 3.4)));
     const yawAngle = -Math.atan2(dz, dx);
+    const perpX = -dz / horizDist;
+    const perpZ = dx / horizDist;
+    const lateralBend = opts?.lateralBend ?? 0;
+    const arrowCount = opts?.arrowCount ?? 3;
+    const corridorId = opts?.corridorMeta?.id;
+
+    if (opts?.corridorMeta) {
+      const apexX = from.x + dx * 0.5 + perpX * lateralBend;
+      const apexZ = from.z + dz * 0.5 + perpZ * lateralBend;
+      const apexWorldY = baseY + arcOffsetY + apexY;
+      const boundCenterX = from.x + dx * 0.5 + perpX * lateralBend * 0.5;
+      const boundCenterY = baseY + arcOffsetY + apexY * 0.5;
+      const boundCenterZ = from.z + dz * 0.5 + perpZ * lateralBend * 0.5;
+      const boundRadius =
+        Math.hypot(horizDist * 0.5, apexY * 0.5, Math.abs(lateralBend) * 0.5) +
+        Math.max(4.5, width * 3.0);
+      pickableArcs.push({
+        info: {
+          ...opts.corridorMeta,
+          colorHex,
+          worldAnchor: { x: apexX, y: apexWorldY, z: apexZ },
+        },
+        fromX: from.x,
+        fromZ: from.z,
+        dx,
+        dz,
+        perpX,
+        perpZ,
+        lateralBend,
+        baseY,
+        apexY,
+        arcOffsetY,
+        hitRadius: Math.max(0.75, width),
+        boundCenterX,
+        boundCenterY,
+        boundCenterZ,
+        boundRadiusSq: boundRadius * boundRadius,
+      });
+    }
 
     animatedArrowTracks.push({
       kind: "arc",
@@ -3678,34 +4858,55 @@ export function createCityMotion(
       fromZ: from.z,
       dx,
       dz,
+      perpX,
+      perpZ,
+      lateralBend,
+      baseY,
       apexY,
+      arcOffsetY,
+      routeIdx,
       yaw: yawAngle,
-      count: 3,
+      count: arrowCount,
       speed: 0.13,
       scale: arrowScale,
       colorHex,
+      corridorId,
     });
 
+    let arcArrowSlot = 0;
     for (let s = 0; s < steps; s++) {
       if (dashed && s % 2 === 1) continue;
       const t0 = s / steps;
       const t1 = (s + (dashed ? 0.72 : 1.0)) / steps;
-      const ax = from.x + dx * t0;
-      const az = from.z + dz * t0;
-      const ay = 1.6 + 4 * apexY * t0 * (1 - t0);
-      const bx = from.x + dx * t1;
-      const bz = from.z + dz * t1;
-      const by = 1.6 + 4 * apexY * t1 * (1 - t1);
-      segs.push({ ax, ay, az, bx, by, bz, width, colorHex });
+      const tMid = (t0 + t1) * 0.5;
+      const arch0 = 4 * t0 * (1 - t0);
+      const arch1 = 4 * t1 * (1 - t1);
+      const ax = from.x + dx * t0 + perpX * lateralBend * arch0;
+      const az = from.z + dz * t0 + perpZ * lateralBend * arch0;
+      const ay = baseY + arcOffsetY + apexY * arch0;
+      const bx = from.x + dx * t1 + perpX * lateralBend * arch1;
+      const bz = from.z + dz * t1 + perpZ * lateralBend * arch1;
+      const by = baseY + arcOffsetY + apexY * arch1;
+      const taperedWidth = width * arcWidthTaper(tMid);
+      segs.push({ ax, ay, az, bx, by, bz, width: taperedWidth, colorHex, isArc: true, corridorId });
 
       if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {
+        const segYaw = lateralBend !== 0 ? -Math.atan2(bz - az, bx - ax) : yawAngle;
         arrows.push({
           x: (ax + bx) * 0.5,
-          y: (ay + by) * 0.5 + 0.12,
+          y: (ay + by) * 0.5,
           z: (az + bz) * 0.5,
-          angle: yawAngle,
+          roadY: 0,
+          routeIdx,
+          slot: arcArrowSlot++,
+          isArc: true,
+          angle: segYaw,
+          tanX: bx - ax,
+          tanY: by - ay,
+          tanZ: bz - az,
           scale: arrowScale,
           colorHex,
+          corridorId,
         });
       }
     }
@@ -3717,6 +4918,7 @@ export function createCityMotion(
     height: number;
     radius: number;
     colorHex: number;
+    seatKey?: string;
   }
 
   interface SourceDiscSpec {
@@ -3724,6 +4926,7 @@ export function createCityMotion(
     z: number;
     scale: number;
     colorHex: number;
+    seatKey?: string;
   }
 
   interface SelfDiamondSpec {
@@ -3734,14 +4937,13 @@ export function createCityMotion(
     colorHex: number;
   }
 
-  function commitOverlayBuffers(
-    segs: readonly OverlaySegment[],
-    arrows: readonly OverlayArrow[],
-    rings: readonly { x: number; z: number; scale: number; colorHex: number }[],
-    beacons: readonly BeaconPinSpec[] = [],
-    sourceDiscs: readonly SourceDiscSpec[] = [],
-    selfDiamonds: readonly SelfDiamondSpec[] = [],
-  ) {
+  function applyOverlayVisuals() {
+    const hoveredInfo = findHoveredArcInfo();
+    const hasHover = hoveredInfo !== null;
+    const hoverFrom = hoveredInfo?.fromSeat ?? null;
+    const hoverTo = hoveredInfo?.toSeat ?? null;
+
+    const segs = cachedOverlaySegs;
     const sn = Math.min(MAX_OVERLAY_SEGS, segs.length);
     segMesh.count = sn;
     for (let i = 0; i < sn; i++) {
@@ -3751,13 +4953,19 @@ export function createCityMotion(
       const dz = s.bz - s.az;
       const len = Math.hypot(dx, dy, dz);
       if (len < 1e-4) continue;
-      _pos.set((s.ax + s.bx) * 0.5, (s.ay + s.by) * 0.5, (s.az + s.bz) * 0.5);
-      _dir.set(dx / len, dy / len, dz / len);
-      _quat.setFromUnitVectors(_xAxis, _dir);
-      _scale.set(len + s.width * 0.25, 1, s.width);
+      const isHighlighted = hasHover && s.corridorId !== undefined && s.corridorId === hoveredOverlayArcId;
+      const isDimmed = hasHover && !isHighlighted;
+      const liftY = isHighlighted ? 0.38 : 0;
+      const widthScale = isHighlighted ? s.width * 1.46 : isDimmed ? s.width * 0.82 : s.width;
+      const lenScale = s.isArc ? len * 1.014 : len + widthScale * 0.14;
+      _pos.set((s.ax + s.bx) * 0.5, (s.ay + s.by) * 0.5 + liftY, (s.az + s.bz) * 0.5);
+      setRibbonBasisQuat(dx, dy, dz, _quat);
+      _scale.set(lenScale, 1, widthScale);
       _mat4.compose(_pos, _quat, _scale);
       segMesh.setMatrixAt(i, _mat4);
       _col.setHex(s.colorHex);
+      if (isHighlighted) _col.lerp(_hlWhite, 0.24);
+      else if (isDimmed) _col.lerp(_dimSlate, 0.56);
       segMesh.setColorAt(i, _col);
     }
     segMesh.instanceMatrix.needsUpdate = true;
@@ -3766,67 +4974,103 @@ export function createCityMotion(
     if (animatedArrowTracks.length > 0) {
       syncAnimatedOverlayArrows();
     } else {
+      const arrows = cachedOverlayArrows;
       const an = Math.min(MAX_OVERLAY_ARROWS, arrows.length);
       arrowMesh.count = an;
       for (let i = 0; i < an; i++) {
         const a = arrows[i]!;
-        _pos.set(a.x, a.y, a.z);
-        _quat.setFromAxisAngle(_up, a.angle);
-        _scale.set(a.scale, 1, a.scale);
+        const isHighlighted = hasHover && a.corridorId !== undefined && a.corridorId === hoveredOverlayArcId;
+        const isDimmed = hasHover && !isHighlighted;
+        const scaleMult = isHighlighted ? 1.28 : isDimmed ? 0.78 : 1.0;
+        if (a.isArc && a.tanX !== undefined && a.tanY !== undefined && a.tanZ !== undefined) {
+          setRibbonBasisQuat(a.tanX, a.tanY, a.tanZ, _quat, _arrowNorm);
+          const lift = 0.20 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
+          _pos.set(
+            a.x + _arrowNorm.x * lift,
+            a.y + (isHighlighted ? 0.38 : 0) + _arrowNorm.y * lift,
+            a.z + _arrowNorm.z * lift,
+          );
+        } else {
+          const arrowY = a.isArc
+            ? a.y + (isHighlighted ? 0.38 : 0) + 0.16 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004
+            : a.roadY + 0.94 + Math.min(48, a.routeIdx) * 0.012 + (a.slot % 4) * 0.004;
+          _pos.set(a.x, arrowY, a.z);
+          _quat.setFromAxisAngle(_up, a.angle);
+        }
+        _scale.set(a.scale * scaleMult, 1, a.scale * scaleMult);
         _mat4.compose(_pos, _quat, _scale);
         arrowMesh.setMatrixAt(i, _mat4);
         _col.setHex(a.colorHex);
+        if (isHighlighted) _col.lerp(_hlWhite, 0.34);
+        else if (isDimmed) _col.lerp(_dimSlate, 0.58);
         arrowMesh.setColorAt(i, _col);
       }
       arrowMesh.instanceMatrix.needsUpdate = true;
       if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
     }
 
+    const rings = cachedOverlayRings;
     const rn = Math.min(MAX_ZONE_RINGS, rings.length);
     zoneRingMesh.count = rn;
     for (let i = 0; i < rn; i++) {
       const r = rings[i]!;
-      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17, r.z);
+      const isEndpoint = hasHover && r.seatKey !== undefined && (r.seatKey === hoverTo || r.seatKey === hoverFrom);
+      const ringScale = isEndpoint ? r.scale * 1.24 : hasHover ? r.scale * 0.90 : r.scale;
+      _pos.set(r.x, roadElevationAt(r.x, r.z) + 0.17 + Math.min(24, i) * 0.016, r.z);
       _quat.identity();
-      _scale.set(r.scale, 1, r.scale);
+      _scale.set(ringScale, 1, ringScale);
       _mat4.compose(_pos, _quat, _scale);
       zoneRingMesh.setMatrixAt(i, _mat4);
       _col.setHex(r.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       zoneRingMesh.setColorAt(i, _col);
     }
     zoneRingMesh.instanceMatrix.needsUpdate = true;
     if (zoneRingMesh.instanceColor) zoneRingMesh.instanceColor.needsUpdate = true;
 
+    const sourceDiscs = cachedOverlaySourceDiscs;
     const dn = Math.min(MAX_SOURCE_DISCS, sourceDiscs.length);
     sourceDiscMesh.count = dn;
     for (let i = 0; i < dn; i++) {
       const d = sourceDiscs[i]!;
-      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.19, d.z);
+      const isEndpoint = hasHover && d.seatKey !== undefined && (d.seatKey === hoverFrom || d.seatKey === hoverTo);
+      const discScale = isEndpoint ? d.scale * 1.24 : hasHover ? d.scale * 0.90 : d.scale;
+      _pos.set(d.x, roadElevationAt(d.x, d.z) + 0.195 + Math.min(24, i) * 0.016, d.z);
       _quat.identity();
-      _scale.set(d.scale, 1, d.scale);
+      _scale.set(discScale, 1, discScale);
       _mat4.compose(_pos, _quat, _scale);
       sourceDiscMesh.setMatrixAt(i, _mat4);
       _col.setHex(d.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       sourceDiscMesh.setColorAt(i, _col);
     }
     sourceDiscMesh.instanceMatrix.needsUpdate = true;
     if (sourceDiscMesh.instanceColor) sourceDiscMesh.instanceColor.needsUpdate = true;
 
+    const beacons = cachedOverlayBeacons;
     const bn = Math.min(MAX_BEACON_PINS, beacons.length);
     beaconPinMesh.count = bn;
     for (let i = 0; i < bn; i++) {
       const b = beacons[i]!;
+      const isEndpoint = hasHover && b.seatKey !== undefined && (b.seatKey === hoverFrom || b.seatKey === hoverTo);
+      const radScale = isEndpoint ? b.radius * 1.25 : hasHover ? b.radius * 0.85 : b.radius;
+      const hScale = isEndpoint ? b.height * 1.18 : hasHover ? b.height * 0.85 : b.height;
       _pos.set(b.x, roadElevationAt(b.x, b.z) + 0.18, b.z);
       _quat.identity();
-      _scale.set(b.radius, b.height, b.radius);
+      _scale.set(radScale, hScale, radScale);
       _mat4.compose(_pos, _quat, _scale);
       beaconPinMesh.setMatrixAt(i, _mat4);
       _col.setHex(b.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.25);
+      else if (hasHover) _col.lerp(_dimSlate, 0.48);
       beaconPinMesh.setColorAt(i, _col);
     }
     beaconPinMesh.instanceMatrix.needsUpdate = true;
     if (beaconPinMesh.instanceColor) beaconPinMesh.instanceColor.needsUpdate = true;
 
+    const selfDiamonds = cachedOverlaySelfDiamonds;
     const sdn = Math.min(MAX_SELF_DIAMONDS, selfDiamonds.length);
     selfDiamondMesh.count = sdn;
     for (let i = 0; i < sdn; i++) {
@@ -3843,6 +5087,27 @@ export function createCityMotion(
     if (selfDiamondMesh.instanceColor) selfDiamondMesh.instanceColor.needsUpdate = true;
   }
 
+  function commitOverlayBuffers(
+    segs: OverlaySegment[],
+    arrows: OverlayArrow[],
+    rings: RingSpec[],
+    beacons: BeaconPinSpec[] = [],
+    sourceDiscs: SourceDiscSpec[] = [],
+    selfDiamonds: SelfDiamondSpec[] = [],
+  ) {
+    cachedOverlaySegs = segs;
+    cachedOverlayArrows = arrows;
+    cachedOverlayRings = rings;
+    cachedOverlayBeacons = beacons;
+    cachedOverlaySourceDiscs = sourceDiscs;
+    cachedOverlaySelfDiamonds = selfDiamonds;
+    // Drop stale hovered corridor if the active day/view/filter no longer contains it
+    if (hoveredOverlayArcId !== null && !findHoveredArcInfo()) {
+      hoveredOverlayArcId = null;
+    }
+    applyOverlayVisuals();
+  }
+
   function seatWorldCenter(graph: CityRoadGraph, seat: string): Point2D | null {
     if (seat === "castle") return { x: graph.nodes[0]!.x, z: graph.nodes[0]!.z };
     if (seat === "harbor") return { x: graph.harborPos.x, z: graph.harborPos.z };
@@ -3857,15 +5122,16 @@ export function createCityMotion(
     policy: PolicyRecord,
     segs: OverlaySegment[],
     arrows: OverlayArrow[],
-    rings: { x: number; z: number; scale: number; colorHex: number }[],
+    rings: RingSpec[],
     beacons: BeaconPinSpec[],
     sourceDiscs: SourceDiscSpec[],
   ) {
     const ownerNodeIdx = graph.byId.get(policy.seat);
     if (ownerNodeIdx === undefined) return;
     const ownerNode = graph.nodes[ownerNodeIdx]!;
-    sourceDiscs.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.25, colorHex: 0x0ea5e9 });
-    beacons.push({ x: ownerNode.x, z: ownerNode.z, height: 9.5, radius: 1.0, colorHex: 0x0ea5e9 });
+    const ownerName = resolveSeatLabel(cachedFrame, policy.seat);
+    sourceDiscs.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.25, colorHex: 0x0ea5e9, seatKey: policy.seat });
+    beacons.push({ x: ownerNode.x, z: ownerNode.z, height: 9.5, radius: 1.0, colorHex: 0x0ea5e9, seatKey: policy.seat });
 
     let externalLegs = 0;
 
@@ -3876,10 +5142,25 @@ export function createCityMotion(
       const col = sig.broken ? 0xef4444 : 0x0ea5e9;
       const srcPt = seatWorldCenter(graph, sig.ownerSeat);
       if (srcPt) {
-        addParabolicArcToOverlay(srcPt, ownerNode, col, 0.72, true, segs, arrows, 1.35);
-        sourceDiscs.push({ x: srcPt.x, z: srcPt.z, scale: 1.15, colorHex: col });
-        beacons.push({ x: srcPt.x, z: srcPt.z, height: 7.4, radius: 0.82, colorHex: col });
-        rings.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.35, colorHex: col });
+        addParabolicArcToOverlay(srcPt, ownerNode, col, 0.72, true, segs, arrows, 1.35, {
+          corridorMeta: {
+            id: `policies|${sig.ownerSeat}|${policy.seat}|inward`,
+            kind: "policies",
+            fromSeat: sig.ownerSeat,
+            toSeat: policy.seat,
+            fromName: resolveSeatLabel(cachedFrame, sig.ownerSeat),
+            toName: ownerName,
+            channel: "signal",
+            volume: 1,
+            policyDriven: !sig.broken,
+            broken: sig.broken,
+            count: 1,
+            summary: sig.broken ? "Broken Input Signal" : "Policy Input Signal",
+          },
+        });
+        sourceDiscs.push({ x: srcPt.x, z: srcPt.z, scale: 1.15, colorHex: col, seatKey: sig.ownerSeat });
+        beacons.push({ x: srcPt.x, z: srcPt.z, height: 7.4, radius: 0.82, colorHex: col, seatKey: sig.ownerSeat });
+        rings.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.35, colorHex: col, seatKey: policy.seat });
         externalLegs++;
       }
     }
@@ -3891,8 +5172,22 @@ export function createCityMotion(
         seenOut.add(target);
         const dstPt = seatWorldCenter(graph, target);
         if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0x10b981, 0.72, false, segs, arrows, 1.35);
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981 });
+          addParabolicArcToOverlay(ownerNode, dstPt, 0x10b981, 0.72, false, segs, arrows, 1.35, {
+            corridorMeta: {
+              id: `policies|${policy.seat}|${target}|broadcast`,
+              kind: "policies",
+              fromSeat: policy.seat,
+              toSeat: target,
+              fromName: ownerName,
+              toName: resolveSeatLabel(cachedFrame, target),
+              channel: "import",
+              volume: 1,
+              policyDriven: true,
+              count: 1,
+              summary: "Policy Broadcast",
+            },
+          });
+          rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981, seatKey: target });
           externalLegs++;
         }
       }
@@ -3905,8 +5200,22 @@ export function createCityMotion(
         seenAct.add(act.targetSeat);
         const dstPt = seatWorldCenter(graph, act.targetSeat);
         if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0xf59e0b, 0.78, false, segs, arrows, 1.4);
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: act.targetSeat === "castle" ? 1.7 : 1.35, colorHex: 0xf59e0b });
+          addParabolicArcToOverlay(ownerNode, dstPt, 0xf59e0b, 0.78, false, segs, arrows, 1.4, {
+            corridorMeta: {
+              id: `policies|${policy.seat}|${act.targetSeat}|action`,
+              kind: "policies",
+              fromSeat: policy.seat,
+              toSeat: act.targetSeat,
+              fromName: ownerName,
+              toName: resolveSeatLabel(cachedFrame, act.targetSeat),
+              channel: "action",
+              volume: Math.max(1, policy.firedToday),
+              policyDriven: policy.firedToday > 0,
+              count: 1,
+              summary: policy.firedToday > 0 ? `Policy Action · Fired ${policy.firedToday}×` : "Policy Action · Armed",
+            },
+          });
+          rings.push({ x: dstPt.x, z: dstPt.z, scale: act.targetSeat === "castle" ? 1.7 : 1.35, colorHex: 0xf59e0b, seatKey: act.targetSeat });
           externalLegs++;
         }
       }
@@ -3946,10 +5255,16 @@ export function createCityMotion(
   let lastSignalsEdgesDrawn = 0;
 
   function updateOverlay(state: ObservatoryState, viewOverride?: InfoView) {
+    const cartSelChanged = selectedCartId !== state.selectedCartId;
     selectedCartId = state.selectedCartId;
+    if (cartSelChanged && cachedFrame) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+    }
     if (!cachedGraph || !cachedFrame) return;
     lastSignalsEdgesTotal = cachedFrame.signalEdges.length;
     lastSignalsEdgesDrawn = 0;
+    overlayRouteCounter = 0;
 
     const view = viewOverride ?? state.view;
     if (conduitView !== view) {
@@ -3959,7 +5274,8 @@ export function createCityMotion(
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
     animatedArrowTracks.length = 0;
-    const rings: { x: number; z: number; scale: number; colorHex: number }[] = [];
+    pickableArcs.length = 0;
+    const rings: RingSpec[] = [];
     const beacons: BeaconPinSpec[] = [];
     const sourceDiscs: SourceDiscSpec[] = [];
     const selfDiamonds: SelfDiamondSpec[] = [];
@@ -3976,10 +5292,10 @@ export function createCityMotion(
       if (count >= 2) return;
       sourceSeen.set(seatKey, count + 1);
       if (count === 0) {
-        sourceDiscs.push({ x: pt.x, z: pt.z, scale: seatKey === "castle" ? 1.45 : 1.12, colorHex });
+        sourceDiscs.push({ x: pt.x, z: pt.z, scale: seatKey === "castle" ? 1.45 : 1.12, colorHex, seatKey });
       }
       const offX = count === 0 ? -1.4 : 1.4;
-      beacons.push({ x: pt.x + offX, z: pt.z, height: pinHeight, radius: 0.78, colorHex });
+      beacons.push({ x: pt.x + offX, z: pt.z, height: pinHeight, radius: 0.78, colorHex, seatKey });
     };
 
     const pushDestMarker = (seatKey: string, pt: Point2D | null, colorHex: number) => {
@@ -3990,7 +5306,7 @@ export function createCityMotion(
       const idx = colors.length;
       colors.push(colorHex);
       const base = seatKey === "castle" ? 1.55 : 1.12;
-      rings.push({ x: pt.x, z: pt.z, scale: base + idx * 0.34, colorHex });
+      rings.push({ x: pt.x, z: pt.z, scale: base + idx * 0.34, colorHex, seatKey });
     };
 
     if (state.selectedSeat) {
@@ -3999,11 +5315,14 @@ export function createCityMotion(
         const n = cachedGraph.nodes[idx]!;
         selectedHexOutline.position.set(n.x, 0.14, n.z);
         selectedHexOutline.rotation.set(0, n.rotY, 0);
-        selectedHexOutline.visible = true;
+        selectedHexDesiredVisible = true;
+        selectedHexOutline.visible = !hudHidden;
       } else {
+        selectedHexDesiredVisible = false;
         selectedHexOutline.visible = false;
       }
     } else {
+      selectedHexDesiredVisible = false;
       selectedHexOutline.visible = false;
     }
 
@@ -4036,7 +5355,7 @@ export function createCityMotion(
         }
       }
       if (routePath && routePath.length >= 2) {
-        addPolylineToOverlay(routePath, routeColor, 0.96, 0.16, segs, arrows, 1.45, true);
+        addPolylineToOverlay(routePath, routeColor, 0.58, 0.12, segs, arrows, 1.0, true);
         const start = routePath[0]!;
         const end = routePath[routePath.length - 1]!;
         sourceDiscs.push({ x: start.x, z: start.z, scale: 1.25, colorHex: routeColor });
@@ -4050,6 +5369,7 @@ export function createCityMotion(
     if (view === "trade") {
       const cf = state.cartFilter ?? "all";
       const matchesFilter = (trip: CartTrip): boolean => {
+        if (state.tradeGood && trip.good !== state.tradeGood) return false;
         if (cf === "policy" && trip.by !== "policy") return false;
         if (cf === "hand" && trip.by !== "hand") return false;
         return true;
@@ -4062,6 +5382,9 @@ export function createCityMotion(
         good: string;
         colorHex: number;
         qty: number;
+        policyQty: number;
+        handQty: number;
+        tripCount: number;
         path: readonly Point2D[];
       }
       const bundleMap = new Map<string, BundledTrade>();
@@ -4070,18 +5393,76 @@ export function createCityMotion(
         const col = commodityHexFor(trip.good, 0xf59e0b);
         const key = `${trip.fromSeat}|${trip.toSeat}|${trip.good}`;
         const prev = bundleMap.get(key);
+        const isPol = trip.by === "policy";
         if (prev) {
           prev.qty += trip.qty;
+          if (isPol) prev.policyQty += trip.qty;
+          else prev.handQty += trip.qty;
+          prev.tripCount++;
         } else {
-          bundleMap.set(key, { fromSeat: trip.fromSeat, toSeat: trip.toSeat, good: trip.good, colorHex: col, qty: trip.qty, path });
+          bundleMap.set(key, {
+            fromSeat: trip.fromSeat,
+            toSeat: trip.toSeat,
+            good: trip.good,
+            colorHex: col,
+            qty: trip.qty,
+            policyQty: isPol ? trip.qty : 0,
+            handQty: isPol ? 0 : trip.qty,
+            tripCount: 1,
+            path,
+          });
         }
       };
-      for (let i = 0; i < activeCarts.length; i++) pushTrip(activeCarts[i]!.trip, activeCarts[i]!.path);
-      for (let i = 0; i < activeGiftRiders.length; i++) pushTrip(activeGiftRiders[i]!.trip, activeGiftRiders[i]!.path);
+      // Actor pools are capped and can contain earlier-day traffic finishing
+      // a journey. Reconcile against today's recorded legs before bundling.
+      const byTrip = new Map<string,readonly Point2D[]>();
+      for (const actor of activeCarts) byTrip.set(actor.trip.id,actor.path);
+      for (const actor of activeGiftRiders) byTrip.set(actor.trip.id,actor.path);
+      for (const trip of cachedFrame.carts) {
+        if (!matchesFilter(trip)) continue;
+        const path = byTrip.get(trip.id) ?? findSeatRoadPath(cachedGraph, trip.fromSeat, trip.toSeat, RAIL_LANE_CENTER);
+        pushTrip(trip,path);
+      }
 
       const bundled = [...bundleMap.values()].sort((a, b) => b.qty - a.qty);
+      const makeTradeCorridorMeta = (tr: BundledTrade): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const goodLabel = titleCaseToken(tr.good);
+        const policyPct = tr.qty > 0 ? Math.round((tr.policyQty / tr.qty) * 100) : 0;
+        const policyDriven = tr.policyQty > 0 && tr.policyQty >= tr.handQty;
+        const modeTag =
+          tr.policyQty > 0 && tr.handQty === 0
+            ? "Policy-driven"
+            : tr.handQty > 0 && tr.policyQty === 0
+              ? "Manual"
+              : `${policyPct}% Policy`;
+        return {
+          id: `trade|${tr.fromSeat}|${tr.toSeat}|${tr.good}`,
+          kind: "trade",
+          fromSeat: tr.fromSeat,
+          toSeat: tr.toSeat,
+          fromName: resolveSeatLabel(cachedFrame, tr.fromSeat),
+          toName: resolveSeatLabel(cachedFrame, tr.toSeat),
+          good: tr.good,
+          volume: tr.qty,
+          policyDriven,
+          policyVolume: tr.policyQty,
+          handVolume: tr.handQty,
+          count: tr.tripCount,
+          summary: `${formatCompactCorridorValue(tr.qty)} ${goodLabel} · ${modeTag}`,
+        };
+      };
 
-      if (state.selectedSeat) {
+      if (state.tradePathMode === "streets") {
+        for (const tr of bundled) {
+          if (state.selectedSeat && tr.fromSeat !== state.selectedSeat && tr.toSeat !== state.selectedSeat) continue;
+          if (tr.path.length < 2) continue;
+          const volume = Math.min(1,Math.log10(1+Math.max(0,tr.qty))/5);
+          const width = .46+.55*volume;
+          addPolylineToOverlay(tr.path,tr.colorHex,width,.19,segs,arrows,.88+.36*volume,true,3.8+3.1*volume);
+          pushSourceMarker(tr.fromSeat,tr.path[0]!,tr.colorHex,4.2);
+          pushDestMarker(tr.toSeat,tr.path[tr.path.length-1]!,tr.colorHex);
+        }
+      } else if (state.selectedSeat) {
         // Focused Selected-Agent Trade Mode: fade unrelated city routes to subtle 12% muted slate; elevate selected agent's outgoing SOLID & incoming DASHED arcs!
         let bgCount = 0;
         for (const tr of bundled) {
@@ -4097,45 +5478,154 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, 0.72, isIncoming, segs, arrows, 1.35);
+            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, 0.72, isIncoming, segs, arrows, 1.35, {
+              corridorMeta: makeTradeCorridorMeta(tr),
+            });
             pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 7.2);
             pushDestMarker(tr.toSeat, toPt, tr.colorHex);
           }
         }
       } else {
-        // Overview Bundled Trade Corridors (max 28 clearest corridors + unambiguous FROM solid disc vs TO hollow ring!)
+        // NP-1 + C2-NP-1: Overview Bundled Trade Corridors — promote top 14 highest-volume arteries into rooftop-clearing
+        // tapered translucent parabolic arcs with 3D-pitched chevrons & hover picking while keeping secondary corridors (15..28) as subtle road filaments!
         const topRoutes = bundled.slice(0, 28);
-        for (const tr of topRoutes) {
-          const w = 0.54 + Math.min(0.46, Math.log10(Math.max(1, tr.qty)) * 0.16);
-          addPolylineToOverlay(tr.path, tr.colorHex, w, 0.15, segs, arrows, 1.18, true);
-          pushSourceMarker(tr.fromSeat, seatWorldCenter(cachedGraph, tr.fromSeat), tr.colorHex, 6.4);
-          pushDestMarker(tr.toSeat, seatWorldCenter(cachedGraph, tr.toSeat), tr.colorHex);
+        const primaryCount = Math.min(14, topRoutes.length);
+        const primaryPairSet = new Set<string>();
+        for (let i = 0; i < primaryCount; i++) {
+          const tr = topRoutes[i]!;
+          primaryPairSet.add(`${tr.fromSeat}|${tr.toSeat}`);
+        }
+        const pairMultiIdx = new Map<string, number>();
+        for (let i = 0; i < topRoutes.length; i++) {
+          const tr = topRoutes[i]!;
+          const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
+          if (i < primaryCount && fromPt && toPt) {
+            const logVol = Math.log10(Math.max(1, tr.qty));
+            const w = 0.52 + Math.min(0.46, logVol * 0.16);
+            const arrowScale = 1.12 + Math.min(0.32, logVol * 0.10);
+            const hasReciprocal = primaryPairSet.has(`${tr.toSeat}|${tr.fromSeat}`);
+            const dirKey = `${tr.fromSeat}|${tr.toSeat}`;
+            const multiSlot = pairMultiIdx.get(dirKey) ?? 0;
+            pairMultiIdx.set(dirKey, multiSlot + 1);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const baseBend = hasReciprocal ? Math.min(5.2, span * 0.075) : 0;
+            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
+            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, w, false, segs, arrows, arrowScale, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: tr.qty >= 20 ? 3 : 2,
+              lateralBend,
+              corridorMeta: makeTradeCorridorMeta(tr),
+            });
+            pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 6.8);
+            pushDestMarker(tr.toSeat, toPt, tr.colorHex);
+          } else {
+            // Secondary corridors (15..28): subtle low-profile road filaments without competing arrows
+            addPolylineToOverlay(tr.path, tr.colorHex, 0.34, 0.15, segs, arrows, 0.9, false);
+          }
         }
       }
     } else if (view === "policies") {
       // Render live inter-agent Policy interaction corridors (cross-agent policy actions + signal/import reads) with slowly flowing arrows!
-      const polBundles = new Map<string, { fromSeat: string; toSeat: string; colorHex: number; weight: number }>();
-      const pushPolEdge = (fromSeat: string, toSeat: string, colorHex: number, weight = 1) => {
+      interface BundledPolicyEdge {
+        fromSeat: string;
+        toSeat: string;
+        colorHex: number;
+        weight: number;
+        actionCount: number;
+        firedCount: number;
+        signalCount: number;
+        broken: boolean;
+        channel: string;
+      }
+      const polBundles = new Map<string, BundledPolicyEdge>();
+      const pushPolEdge = (
+        fromSeat: string,
+        toSeat: string,
+        colorHex: number,
+        weight: number,
+        kind: "action" | "import" | "signal",
+        fired: boolean,
+        broken: boolean,
+      ) => {
         if (!fromSeat || !toSeat || fromSeat === toSeat) return;
         const k = `${fromSeat}|${toSeat}`;
         const prev = polBundles.get(k);
-        if (prev) prev.weight += weight;
-        else polBundles.set(k, { fromSeat, toSeat, colorHex, weight });
+        if (prev) {
+          prev.weight += weight;
+          if (kind === "action") prev.actionCount++;
+          else prev.signalCount++;
+          if (fired) prev.firedCount++;
+          if (broken) prev.broken = true;
+          if (kind === "action" && prev.channel !== "action") prev.channel = "action";
+        } else {
+          polBundles.set(k, {
+            fromSeat,
+            toSeat,
+            colorHex,
+            weight,
+            actionCount: kind === "action" ? 1 : 0,
+            firedCount: fired ? 1 : 0,
+            signalCount: kind === "action" ? 0 : 1,
+            broken,
+            channel: kind,
+          });
+        }
       };
       for (const a of cachedFrame.agents) {
         for (const p of a.policies) {
           for (const act of p.actions) {
             if (act.targetSeat && act.targetSeat !== a.seat) {
-              pushPolEdge(a.seat, act.targetSeat, act.executedToday || p.firedToday > 0 ? 0xf97316 : 0x38bdf8, p.firedToday > 0 ? 2 : 1);
+              const fired = Boolean(act.executedToday || p.firedToday > 0);
+              pushPolEdge(a.seat, act.targetSeat, fired ? 0xf97316 : 0x38bdf8, fired ? 2 : 1, "action", fired, false);
             }
           }
         }
       }
       for (const e of cachedFrame.signalEdges) {
         const col = e.broken ? 0xef4444 : e.kind === "import" ? 0x10b981 : 0x0ea5e9;
-        pushPolEdge(e.fromSeat, e.toSeat, col, e.count ?? 1);
+        pushPolEdge(
+          e.fromSeat,
+          e.toSeat,
+          col,
+          e.count ?? 1,
+          e.kind === "import" ? "import" : "signal",
+          Boolean(e.activeToday),
+          Boolean(e.broken),
+        );
       }
       const ranked = [...polBundles.values()].sort((a, b) => b.weight - a.weight);
+      const makePolicyCorridorMeta = (edge: BundledPolicyEdge): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const totalLinks = Math.max(1, edge.actionCount + edge.signalCount);
+        const statusTag = edge.broken
+          ? "Broken Link"
+          : edge.firedCount > 0
+            ? "Fired today"
+            : "Armed";
+        const kindLabel =
+          edge.actionCount > 0
+            ? `${edge.actionCount} ${edge.actionCount === 1 ? "Policy" : "Policies"}`
+            : edge.channel === "import"
+              ? `${totalLinks} ${totalLinks === 1 ? "Import" : "Imports"}`
+              : `${totalLinks} ${totalLinks === 1 ? "Signal Link" : "Signal Links"}`;
+        return {
+          id: `policies|${edge.fromSeat}|${edge.toSeat}|${edge.channel}`,
+          kind: "policies",
+          fromSeat: edge.fromSeat,
+          toSeat: edge.toSeat,
+          fromName: resolveSeatLabel(cachedFrame, edge.fromSeat),
+          toName: resolveSeatLabel(cachedFrame, edge.toSeat),
+          channel: edge.channel,
+          volume: edge.weight,
+          policyDriven: edge.firedCount > 0 || edge.actionCount > 0,
+          broken: edge.broken,
+          count: totalLinks,
+          summary: `${kindLabel} · ${statusTag}`,
+        };
+      };
+
       if (state.selectedSeat) {
         for (const edge of ranked) {
           const isOut = edge.fromSeat === state.selectedSeat;
@@ -4144,18 +5634,47 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35);
+            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35, {
+              corridorMeta: makePolicyCorridorMeta(edge),
+            });
             pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 7.2);
             pushDestMarker(edge.toSeat, toPt, 0xf97316);
           }
         }
       } else {
-        for (const edge of ranked.slice(0, 26)) {
-          const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
-          const w = 0.52 + Math.min(0.42, Math.log2(edge.weight + 1) * 0.14);
-          addPolylineToOverlay(path, edge.colorHex, w, 0.16, segs, arrows, 1.18, true);
-          pushSourceMarker(edge.fromSeat, seatWorldCenter(cachedGraph, edge.fromSeat), 0x10b981, 6.4);
-          pushDestMarker(edge.toSeat, seatWorldCenter(cachedGraph, edge.toSeat), 0xf97316);
+        // NP-1 + C2-NP-1: Top 14 inter-agent policy corridors rise cleanly above rooftops as tapered translucent arcs;
+        // secondary corridors (15..26) stay as subtle low-profile road filaments.
+        const topPols = ranked.slice(0, 26);
+        const primaryPolCount = Math.min(14, topPols.length);
+        const primaryPolPairs = new Set<string>();
+        for (let i = 0; i < primaryPolCount; i++) {
+          const e = topPols[i]!;
+          primaryPolPairs.add(`${e.fromSeat}|${e.toSeat}`);
+        }
+        for (let i = 0; i < topPols.length; i++) {
+          const edge = topPols[i]!;
+          const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
+          if (i < primaryPolCount && fromPt && toPt) {
+            const logW = Math.log2(edge.weight + 1);
+            const w = 0.50 + Math.min(0.42, logW * 0.14);
+            const hasReciprocal = primaryPolPairs.has(`${edge.toSeat}|${edge.fromSeat}`);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const lateralBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
+            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, w, false, segs, arrows, 1.18, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: 2,
+              lateralBend,
+              corridorMeta: makePolicyCorridorMeta(edge),
+            });
+            pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 6.8);
+            pushDestMarker(edge.toSeat, toPt, 0xf97316);
+          } else {
+            const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
+            addPolylineToOverlay(path, edge.colorHex, 0.32, 0.16, segs, arrows, 0.9, false);
+          }
         }
       }
     } else if (view === "signals") {
@@ -4224,6 +5743,42 @@ export function createCityMotion(
       const eligible = cachedFrame.signalEdges.filter((e) => matchesSigFilter(e.kind));
       lastSignalsEdgesTotal = eligible.length;
 
+      const makeSignalCorridorMeta = (
+        fromSeat: string,
+        toSeat: string,
+        kind: string | undefined,
+        weight: number,
+        activeToday: boolean,
+        broken: boolean,
+      ): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
+        const ch = kind ?? "signal";
+        const chLabel =
+          ch === "import"
+            ? "Library Import"
+            : ch === "market"
+              ? "Market Feed"
+              : ch === "order"
+                ? "Market Order"
+                : ch === "trader"
+                  ? "Trader Feed"
+                  : "Direct Signal";
+        const stateTag = broken ? "Broken" : activeToday ? "Active" : "Passive";
+        return {
+          id: `signals|${fromSeat}|${toSeat}|${ch}`,
+          kind: "signals",
+          fromSeat,
+          toSeat,
+          fromName: resolveSeatLabel(cachedFrame, fromSeat),
+          toName: resolveSeatLabel(cachedFrame, toSeat),
+          channel: ch,
+          volume: weight,
+          policyDriven: activeToday && !broken,
+          broken,
+          count: weight,
+          summary: `${chLabel} · ${stateTag} (${weight})`,
+        };
+      };
+
       if (state.selectedSeat) {
         // Focused Selected-Agent Signals Mode:
         //   - Outgoing (`fromSeat === selectedSeat`): luminous SOLID parabolic arcs -> TO hollow target rings
@@ -4247,7 +5802,10 @@ export function createCityMotion(
           const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
           const toPt = seatWorldCenter(cachedGraph, e.toSeat);
           if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, col, 0.76, isIn, segs, arrows, 1.38);
+            const wCount = e.count ?? e.signals.length ?? 1;
+            addParabolicArcToOverlay(fromPt, toPt, col, 0.76, isIn, segs, arrows, 1.38, {
+              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, wCount, e.activeToday, e.broken),
+            });
             pushSourceMarker(e.fromSeat, fromPt, col, 7.6);
             pushDestMarker(e.toSeat, toPt, col);
             focusedDrawn++;
@@ -4307,15 +5865,45 @@ export function createCityMotion(
         }
 
         lastSignalsEdgesDrawn = ranked.length;
+        // NP-1 + C2-NP-1: Top 14 highest-priority sensing channels rise as tapered translucent parabolic arcs;
+        // secondary channels (15..30) render as subtle low-profile road filaments.
+        const primarySigCount = Math.min(14, ranked.length);
+        const primarySigPairs = new Set<string>();
+        for (let i = 0; i < primarySigCount; i++) {
+          const s = ranked[i]!;
+          primarySigPairs.add(`${s.fromSeat}|${s.toSeat}`);
+        }
+        const sigPairMulti = new Map<string, number>();
         for (let i = 0; i < ranked.length; i++) {
           const e = ranked[i]!;
-          const lane = e.kind === "order" ? 0.65 : e.kind === "trader" ? -0.65 : e.kind === "market" ? 0.0 : ((i % 3) - 1) * 0.45;
-          const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, lane);
           const col = channelColor(e.kind, e.activeToday, e.broken);
-          const w = 0.56 + Math.min(0.42, Math.log2(e.weight + 1) * 0.14);
-          addPolylineToOverlay(path, col, w, 0.16, segs, arrows, 1.24, true);
-          pushSourceMarker(e.fromSeat, seatWorldCenter(cachedGraph, e.fromSeat), col, 6.8);
-          pushDestMarker(e.toSeat, seatWorldCenter(cachedGraph, e.toSeat), col);
+          const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
+          const toPt = seatWorldCenter(cachedGraph, e.toSeat);
+          if (i < primarySigCount && fromPt && toPt) {
+            const logW = Math.log2(e.weight + 1);
+            const w = 0.52 + Math.min(0.40, logW * 0.14);
+            const hasReciprocal = primarySigPairs.has(`${e.toSeat}|${e.fromSeat}`);
+            const dirKey = `${e.fromSeat}|${e.toSeat}`;
+            const multiSlot = sigPairMulti.get(dirKey) ?? 0;
+            sigPairMulti.set(dirKey, multiSlot + 1);
+            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+            const baseBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
+            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
+            addParabolicArcToOverlay(fromPt, toPt, col, w, e.broken, segs, arrows, 1.2, {
+              baseY: 2.6,
+              minApex: 13.5,
+              maxApex: 30.0,
+              arrowCount: 2,
+              lateralBend,
+              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, e.weight, e.activeToday, e.broken),
+            });
+            pushSourceMarker(e.fromSeat, fromPt, col, 6.8);
+            pushDestMarker(e.toSeat, toPt, col);
+          } else {
+            const lane = e.kind === "order" ? 0.65 : e.kind === "trader" ? -0.65 : e.kind === "market" ? 0.0 : ((i % 3) - 1) * 0.45;
+            const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, lane);
+            addPolylineToOverlay(path, col, 0.32, 0.16, segs, arrows, 0.9, false);
+          }
         }
       }
     }
@@ -4339,7 +5927,19 @@ export function createCityMotion(
       lastRoadMaskKey = "";
       lastWalkerMaskKey = "";
     }
+    if (state.levelPreviewOverride !== undefined) {
+      levelPreviewOverride =
+        state.levelPreviewOverride === null
+          ? null
+          : Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(state.levelPreviewOverride)));
+    }
+    activeRoadPref = state.roadAppearance ?? "auto";
+    activeStyleId = state.architecturalStyle ?? frame.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
+    const nextRoadAppearance = resolveConcreteRoadAppearance(activeRoadPref, activeStyleId, frame, levelPreviewOverride);
+    activeRoadAppearance = nextRoadAppearance;
+    matsExt.setRoadAppearance?.(nextRoadAppearance);
     buildRoadNetwork(graph, frame);
+    applyRoadAppearanceAndLodVisibility();
     syncCartsForFrame(graph, frame);
     syncWalkersForFrame(graph, frame, buildingAnchors);
     updateOverlay(state);
@@ -4347,18 +5947,29 @@ export function createCityMotion(
 
   function setHoveredHex(graph: CityRoadGraph | null, hexId: string | null) {
     if (!graph || !hexId || hexId === "castle") {
+      hoveredHexDesiredVisible = false;
       hoveredHexOutline.visible = false;
       return;
     }
     const idx = graph.byId.get(hexId);
     if (idx === undefined) {
+      hoveredHexDesiredVisible = false;
       hoveredHexOutline.visible = false;
       return;
     }
     const n = graph.nodes[idx]!;
     hoveredHexOutline.position.set(n.x, 0, n.z);
     hoveredHexOutline.rotation.set(0, n.rotY, 0);
-    hoveredHexOutline.visible = true;
+    hoveredHexDesiredVisible = true;
+    hoveredHexOutline.visible = !hudHidden;
+  }
+
+  function setHideHud(hidden: boolean) {
+    if (hudHidden === hidden) return;
+    hudHidden = hidden;
+    selectedHexOutline.visible = selectedHexDesiredVisible && !hudHidden;
+    hoveredHexOutline.visible = hoveredHexDesiredVisible && !hudHidden;
+    cartRingMesh.visible = cartRingDesiredVisible && !hudHidden;
   }
 
   function applyDynamicVisibility() {
@@ -4368,9 +5979,17 @@ export function createCityMotion(
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
     lastVisWalkers = showWalkers;
-    for (const pool of cartPools.values()) {
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const pool = leveledCartPools[i]!;
       pool.body.visible = showVehicles;
-      if (pool.roof) pool.roof.visible = showVehicles;
+      pool.metal.visible = showVehicles;
+      pool.cargo.visible = showVehicles;
+      if (pool.emissive) pool.emissive.visible = showVehicles;
+    }
+    if (!showVehicles) {
+      steamPuffMesh.visible = false;
+      wheelSpokeMesh.visible = false;
+      riderPennantMesh.visible = false;
     }
     if (giftRiderPool) {
       giftRiderPool.body.visible = showVehicles;
@@ -4384,10 +6003,15 @@ export function createCityMotion(
       syncContactShadows();
     }
     if (!showVehicles) {
+      cartRingDesiredVisible = false;
       cartRingMesh.visible = false;
       convoyLanternMesh.visible = false;
-    } else if (machineEraVisual.active && conduitView === "city") {
-      syncCartMeshes();
+    } else if (conduitView === "city") {
+      // Skip redundant GPU cart matrix re-uploads on every tiny orbit/zoom tick while paused unless visibility or zoom-lift meaningfully changed!
+      const zoomLiftNow = cartZoomScaleLift();
+      if (changed || Math.abs(zoomLiftNow - lastUploadedCartZoomLift) > 0.008) {
+        syncCartMeshes();
+      }
     }
   }
 
@@ -4407,27 +6031,22 @@ export function createCityMotion(
     const prevShowWalkers = currentAltitude < walkerCullAlt;
     currentAltitude = altitude;
     // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
-    // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, and switching to connected `macroRoads` at `>= 340u`!
+    // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, keeping gleaming brass rails visible to `235u`, and switching to connected `macroRoads` at `>= 340u`!
     const useMacroRoads = altitude >= 340;
     const showRoadDetails = altitude < 165;
+    const showRails = altitude < 235;
     const showWalkers = !analysisHideTraffic && altitude < walkerCullAlt;
-    if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails) {
-      lastVisMacroRoads = useMacroRoads;
-      lastVisRoadDetails = showRoadDetails;
-      if (unifiedRoads) {
-        unifiedRoads.highwayMesh.visible = !useMacroRoads;
-        unifiedRoads.localMesh.visible = !useMacroRoads;
-        unifiedRoads.junctionMesh.visible = !useMacroRoads;
-        unifiedRoads.laneMesh.visible = !useMacroRoads && showRoadDetails;
-        unifiedRoads.curbMesh.visible = !useMacroRoads && showRoadDetails;
-      }
-      if (macroRoads) {
-        macroRoads.highwayMesh.visible = useMacroRoads;
-        macroRoads.localMesh.visible = useMacroRoads;
-        macroRoads.junctionMesh.visible = useMacroRoads;
-      }
+    if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails || showRails !== lastVisRails) {
+      applyRoadAppearanceAndLodVisibility();
     }
     applyDynamicVisibility();
+    const zoomLiftNow = cartZoomScaleLift();
+    if (
+      Math.abs(zoomLiftNow - lastUploadedShadowZoomLift) > 0.008 ||
+      showWalkers !== lastUploadedShadowWalkers
+    ) {
+      syncContactShadows();
+    }
     if (showWalkers && !prevShowWalkers) {
       syncWalkerMeshes();
     }
@@ -4459,7 +6078,12 @@ export function createCityMotion(
     if (!playing) return;
     simClock += dtSec * Math.max(0.5, speed);
     if (analysisHideTraffic) return;
-    stepCarts(dtSec, speed);
+    // At 8×, a single large step could skip an entire junction before
+    // rebuilding its spatial buckets. Keep the physical sampling interval
+    // bounded while retaining the user's playback rate.
+    const steps = Math.max(1, Math.ceil(dtSec * speed / 0.045));
+    stepWalkers(dtSec * Math.max(0.5,speed));
+    for (let i=0; i<steps; i++) stepCarts(dtSec/steps, speed, i === steps-1);
   }
 
   function pickCart(ray: Ray): string | null {
@@ -4486,6 +6110,77 @@ export function createCityMotion(
       }
     }
     return bestId;
+  }
+
+  function pickOverlayArc(ray: Ray): OverlayArcPickInfo | null {
+    if (pickableArcs.length === 0) return null;
+    let bestInfo: OverlayArcPickInfo | null = null;
+    let bestScore = Infinity;
+    let bestCamDist = Infinity;
+    const SAMPLES = 16;
+
+    for (let i = 0; i < pickableArcs.length; i++) {
+      const arc = pickableArcs[i]!;
+      _pickCenter.set(arc.boundCenterX, arc.boundCenterY, arc.boundCenterZ);
+      if (ray.distanceSqToPoint(_pickCenter) > arc.boundRadiusSq) continue;
+
+      let prevT = 0.04;
+      let prevArch = 4 * prevT * (1 - prevT);
+      _pickA.set(
+        arc.fromX + arc.dx * prevT + arc.perpX * arc.lateralBend * prevArch,
+        arc.baseY + arc.arcOffsetY + arc.apexY * prevArch,
+        arc.fromZ + arc.dz * prevT + arc.perpZ * arc.lateralBend * prevArch,
+      );
+
+      for (let s = 1; s <= SAMPLES; s++) {
+        const t = 0.04 + (0.92 * s) / SAMPLES;
+        const arch = 4 * t * (1 - t);
+        _pickB.set(
+          arc.fromX + arc.dx * t + arc.perpX * arc.lateralBend * arch,
+          arc.baseY + arc.arcOffsetY + arc.apexY * arch,
+          arc.fromZ + arc.dz * t + arc.perpZ * arc.lateralBend * arch,
+        );
+        const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+        const camDist = _pickRayPt.distanceTo(ray.origin);
+        const tol = Math.max(2.1, arc.hitRadius * 2.6 + camDist * 0.013);
+        const tolSq = tol * tol;
+        if (dSq <= tolSq) {
+          // Normalized ray-proximity score (0 = dead center on ribbon, 1 = edge of hit tube); tie-break closer to camera!
+          const score = dSq / tolSq;
+          if (score < bestScore - 0.08 || (Math.abs(score - bestScore) <= 0.08 && camDist < bestCamDist)) {
+            bestScore = score;
+            bestCamDist = camDist;
+            bestInfo = arc.info;
+          }
+        }
+        _pickA.copy(_pickB);
+      }
+    }
+    return bestInfo;
+  }
+
+  function setHoveredOverlayArc(id: string | null): boolean {
+    let normalized: string | null = null;
+    if (id !== null) {
+      for (let i = 0; i < pickableArcs.length; i++) {
+        if (pickableArcs[i]!.info.id === id) {
+          normalized = id;
+          break;
+        }
+      }
+    }
+    if (hoveredOverlayArcId === normalized) return false;
+    hoveredOverlayArcId = normalized;
+    applyOverlayVisuals();
+    return true;
+  }
+
+  function getHoveredOverlayArc(): OverlayArcPickInfo | null {
+    return findHoveredArcInfo();
+  }
+
+  function getPickableOverlayArcCount(): number {
+    return pickableArcs.length;
   }
 
   function getActiveCartCount(): number {
@@ -4552,6 +6247,7 @@ export function createCityMotion(
         runtimeId: c.runtimeId,
         daySpawned: c.daySpawned,
         good: c.trip.good,
+        cartLevel: c.cartLevel,
         t: Math.round(c.t * 1000) / 1000,
         fromSeat: c.trip.fromSeat,
         toSeat: c.trip.toSeat,
@@ -4580,23 +6276,41 @@ export function createCityMotion(
     return out;
   }
 
+  function journeyTarget(id: string) {
+    const actor = activeCarts.find(c => c.trip.id === id) ?? activeGiftRiders.find(c => c.trip.id === id);
+    if (!actor || (!actor.visible && actor.spawnDelay <= 0)) return null;
+    const at = actor.visible ? { x: actor.worldX, z: actor.worldZ } : actor.path[0]!;
+    return { x: at.x, z: at.z, progress: actor.t, queued: !actor.visible };
+  }
+
   function getCompletedCartTrips(): number {
     return completedTripsCount;
   }
 
   function getInstanceCount(): number {
     let dynamicUnits = 0;
-    for (const p of cartPools.values()) {
-      if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const p = leveledCartPools[i]!;
+      if (p.body.visible) {
+        dynamicUnits += p.body.count + p.metal.count + p.cargo.count + (p.emissive ? p.emissive.count : 0);
+      }
     }
+    if (wheelSpokeMesh.visible) dynamicUnits += wheelSpokeMesh.count;
+    if (steamPuffMesh.visible) dynamicUnits += steamPuffGeo.instanceCount;
+    if (riderPennantMesh.visible) dynamicUnits += riderPennantMesh.count;
     if (giftRiderPool && giftRiderPool.body.visible) {
       dynamicUnits += giftRiderPool.body.count + (giftRiderPool.roof ? giftRiderPool.roof.count : 0);
     }
     for (const p of walkerPools.values()) {
       if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
     }
+    const roadMeshCount = unifiedRoads
+      ? (unifiedRoads.curbMesh.visible ? 5 : 3) +
+        (unifiedRoads.railMesh.visible ? 1 : 0) +
+        (unifiedRoads.accentMesh.visible ? 1 : 0)
+      : 0;
     return (
-      (unifiedRoads ? (unifiedRoads.curbMesh.visible ? 5 : 3) : 0) +
+      roadMeshCount +
       dynamicUnits +
       (contactShadowMesh.visible ? contactShadowMesh.count : 0) +
       (segMesh.visible ? segMesh.count : 0) +
@@ -4619,10 +6333,20 @@ export function createCityMotion(
       macroRoads.dispose();
       macroRoads = null;
     }
-    fallbackChassisGeo?.dispose();
-    fallbackCargoGeo?.dispose();
+    leveledCartSet.dispose();
+    cartMetalMat.dispose();
+    cartCargoMat.dispose();
+    cartEmissiveMat.dispose();
+    wheelSpokeGeo.dispose();
+    wheelSpokeMat.dispose();
+    steamQuadGeo.dispose();
+    steamPuffGeo.dispose();
+    steamPuffMat.dispose();
+    riderPennantGeo.dispose();
+    riderPennantMat.dispose();
     contactShadowGeo.dispose();
     contactShadowMat.dispose();
+    contactShadowTex?.dispose();
     segGeo.dispose();
     arrowGeo.dispose();
     coverageGeo.dispose();
@@ -4634,10 +6358,12 @@ export function createCityMotion(
     beaconPinGeo.dispose();
     selfDiamondGeo.dispose();
     rectOutlineGeo.dispose();
-    vectorLineMat.dispose();
+    vectorSegMat.dispose();
+    vectorArrowMat.dispose();
     selectedHexMat.dispose();
     hoveredHexMat.dispose();
     cartRingMesh.geometry.dispose();
+    cartRingMesh.material.dispose();
     conduitRibbonGeo.dispose();
     conduitRibbonMat.dispose();
     conduitPulseGeo.dispose();
@@ -4650,20 +6376,29 @@ export function createCityMotion(
 
   return {
     group,
+    getAvenueLights: () => unifiedRoads?.geometries.avenueLights,
     rebuild,
     updateOverlay,
     setOverlayVisible,
+    setHideHud,
     setAnalysisTrafficHidden,
     setHoveredHex,
     setLodAltitude,
     setMachineEraVisual,
+    setRoadAppearance,
+    setLevelPreviewOverride,
     animate,
     pickCart,
+    pickOverlayArc,
+    setHoveredOverlayArc,
+    getHoveredOverlayArc,
+    getPickableOverlayArcCount,
     getActiveCartCount,
     getActiveGiftRidersCount,
     getActiveWalkersCount,
     getOverlayCounts,
     getActiveCarts,
+    journeyTarget,
     getActiveWalkers,
     getCompletedCartTrips,
     getInstanceCount,

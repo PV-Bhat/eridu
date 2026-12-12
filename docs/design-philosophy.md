@@ -90,6 +90,32 @@ Project ERiDU's Observatory is not a generic dashboard or a thin debug viewer. I
 
 ---
 
+## 7. OpenEridu Platform Vision — Agent-Designed Skyscrapers & Community City Registry
+
+*Extended from Owner Pruthvi Bhat's OpenEridu roadmap (2026-12-07).*
+
+> *"We are building a platform where people will be able to submit runs and the engine will be able to show runs with custom changes made to it. OpenEridu will essentially be a project that will allow people to run their own agent swarms, get cities made from scratch and with brand new buildings and looks, and then basically share it using a git pull that will do independent checks, and perhaps clone and merge their run cache and visual assets, and will allow hosting and people to share these links to such cities."*
+
+### Core Game-Design Taste — Architectural Evolution Replacing Infinite Spam
+- **Logarithmic Architectural Tier Ceilings:** Building density faces steep diminishing congestion drag above each tier's logarithmic ceiling (`T1: 12`, `T2: 36`, `T3: 110`, `T4: 330`, `T5: 1000`, `T6: 3200`), making infinite Guild Hall copy-paste acceleration mathematically impossible.
+- **High-Compute Skyscraper Engineering:** Breaking into Tiers 4–6 requires investing **high compute** (`35 / 75 / 140` compute) to design, certify, and publish taller **Cyber-Sumer skyscrapers** (35m–210m stepped ziggurat towers, twin-spire skybridge citadels, hanging-garden arcologies, bronze-diagrid obelisks) using a rich composable architectural grammar validated deterministically for structural setbacks, daylight/airflow, and craft prestige.
+- **Zero-Sum Peer Blueprint Licensing:** Architects publish certified blueprints to the civilization registry and earn royalties (coin, goods, or peer-transferred compute—never minted compute) when peers license and construct their skyscrapers across the skyline.
+
+### Procedural Skyscraper Generation Engine & Studio (10-Generation Future-Proof)
+- **Code-Representable Architecture (`ArchCode` DSL + Compiled Primitive IR):** Buildings are representable directly as safe, sandboxed procedural code (`archCode`) — supporting loops, radial arrays, symmetries, arbitrary hex colors & full PBR material parameters (`color`, `roughness`, `metalness`, `emissive`, `emissiveIntensity`, `opacity`), arbitrary 3D geometric primitives (`box`, `cylinder`, `cone`, `prism`, `sphere`, `dome`, `torus`, `arch`, `extrude_polygon`, `loft`, `tube_path`), and **25+ high-level constituent architectural kit models** (`ziggurat_tier`, `colonnade_ring`, `arch_portal`, `lancet_window_bay`, `diagrid_shell`, `flying_buttress`, `skybridge_span`, `cantilever_deck`, `hanging_garden_terrace`, `water_cascade_basin`, `wind_catcher_tower`, `onion_dome`, `geodesic_dome`, `ribbed_spire`, `obelisk_finial`, `observatory_armillary`, `courtyard_cloister`, `helical_stair_ribbon`, `lantern_crown`, `palm_grove_planter`, `statue_plinth`, `aqueduct_arcade`, `solar_vane_array`, `crystalline_prism_crown`, `stepped_pylon`).
+- **High-Level Defaults + Unbounded Creative Freedom Under Crash-Safety Budgets:** Simple models can build gorgeous Cyber-Sumer towers in 2 lines using high-level defaults, while frontier models 10 generations ahead can author hyper-detailed bespoke megastructures up to generous crash-safety budgets (`50,000` sandbox ops, `6,000` primitives, `60,000` triangles with automatic WebGL LOD decimation, bounded spatial envelope, zero `eval`/XSS/crash risk).
+- **Agent Self-Render & Visual Feedback (`openeridu/renderer.py`):** Agents can invoke `preview_building(...)` during design turns to render a crisp 4-view shaded architectural sheet PNG (Sunlit 3/4 Hero, Meter-Scaled Elevation, Top Plan, Twilight Glow) so multimodal agents can literally **see and iterate on the buildings they design** before submitting.
+- **Parametric Cyber-Sumer Compiler (`blueprint-compiler.ts`):** Compiles BOTH declarative `BlueprintSpec` JSON AND code-compiled `primitives[]` IR (with arbitrary custom RGB/hex colors, PBR roughness/metalness/opacity, and emissive channels) into instanced 60 FPS Three.js geometry with automatic LOD.
+- **Warm Kiln-Obsidian Act II Twilight (Zero Cold Cyber-Navy):** Act II transitions smoothly from sunlit travertine (D100) through warm amber dusk (D200) to deep kiln-basalt & terracotta ember twilight (D400), preserving complete brand cohesion with the carved-clay ERiDU seal while making late industrial & skyscraper silhouettes shine.
+- **3D Blueprint Studio & Provenance:** Clicking any skyscraper displays its architect (`Nickname (Agent-N)`), day designed, compute invested, craft score, and licensees; the interactive 3D Blueprint Studio lets humans spin every tower in a run, inspect its live `archCode` & grammar, and author/edit/preview custom building code directly in 3D!
+
+### Open-Source Submission, Independent PR Verification & Shareable Hosting
+- **Portable Submission Bundles (`submissions/<slug>/`):** Compact, inspectable run caches, `blueprints.json`, optional validated `city_theme.json`, and transparent `customMods` declarations—zero executable code.
+- **Independent Automated Verification (`tools/verify_submission.py` + GitHub Actions):** Re-verifies every blueprint's structural physics, compute cost, SHA-256 hash, theme safety, and replay accounting integrity on every PR before merging into the static hosted registry (`viewer/public/cities/registry.json`).
+- **Shareable Deep City Links (`?city=<slug>&day=<d>&view=<v>&zoom=<z>`):** Every verified city (vanilla or custom-modded) gets an instant static-hosted permalink and one-click Share modal.
+
+---
+
 ## Quality Bar & Adversarial Review Mandate
 
-Every major UI release is evaluated live at `1440×900` against this document by independent adversarial reviewers (**GPT-6.2 Sol** and **Claude Opus 5.5**) across visual fidelity, Cyber-Sumer × Liquid Glass coherence, NetLogo information clarity, 3D Cities: Skylines liveliness, and data/accounting honesty — targeting **≥ 9.0 / 10 from both reviewers with zero P0 regressions**.
+Every major release is evaluated live at `1440×900` against this document by independent adversarial reviewers (**GPT-6.2 Sol** and **Claude Opus 5.5**) across **OSS readiness, visual appeal, UI/UX design for humans, game design taste, alignment with owner intent, and scientific/accounting honesty** — targeting **≥ 9.0 / 10 from both reviewers with zero P0 regressions**.

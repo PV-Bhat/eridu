@@ -17,10 +17,24 @@ jobs:
           python-version: "3.12"
       - name: Install Python package and test dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[dev]"
-      - name: Run ERiDU engine test suite
+      - name: Run ERiDU & OpenEridu test suites
         run: pytest -q
       - name: Run end-to-end offline game, audit, export & machine smoke test
         run: python tools/smoke_test.py
+      - name: Independently verify all OpenEridu city submissions
+        run: python tools/verify_submission.py --all
+
+  windows-cli:
+    name: Windows CLI process tree and reply handling
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - name: Exercise the Windows taskkill branch and nested JSON replies
+        run: python -m pytest -q tests/test_codex_retry.py tests/test_review3.py::TestReplies
 
   observatory-viewer:
     name: 3D Observatory Viewer (Fresh-Clone & Static Build)
@@ -46,3 +60,36 @@ jobs:
           npm run build
           test -f dist/runs.json
           test -f dist/corpus/eridu-v11-corpus.json
+
+  v11-2-analysis-verify:
+    name: ERiDU v11.2 Release & Unit Verification (Linux LF, Py ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned v11.2 analysis environment
+        run: python -m pip install --upgrade pip && pip install -e ".[analysis]"
+      - name: Verify committed v11.2 LF release pointer, gitattributes, manifest, results & mirror
+        run: |
+          git check-attr text -- docs/v11.2/CURRENT_RELEASE.json docs/v11.2/eridu-v11.2-results.json docs/v11.2/tables/runs_master.csv | grep -c "text: unset" | grep -qx "3"
+          if [ -f docs/v11.2/CURRENT_RELEASE.json ]; then
+            python -B -m tools.v11_2.cli --verify
+          else
+            echo "Skipping v11.2 release verification: docs/v11.2/CURRENT_RELEASE.json is not yet committed on this branch."
+          fi
+      - name: Verify v11.2 archive-free test subset (offline stats, accounting, viewer parity & release verification; full 85-test archive suite runs locally with runs/)
+        run: |
+          if [ -f tests/test_v11_2.py ]; then
+            python -B -m pytest tests/test_v11_2.py -k "(accounting or guarded_surplus or jsd or gini or weighted_fe or censored or geo_port or js_round or no_runtime_asserts or viewer_parity or test_generated_v112_artifacts_invariants_and_report_parity or test_round17 or test_round18 or test_round19 or test_round20 or test_round21 or test_round22 or test_round23 or test_round24 or test_round25 or test_round26 or test_round27 or test_round28 or test_round29 or test_round30 or test_round31 or test_round32 or test_round33 or test_round34 or test_round35 or test_round36 or test_round37 or test_round38 or test_round39 or test_round40 or test_round41) and not archive_full_path_replays" -v -W error -p no:cacheprovider
+          else
+            echo "Skipping v11.2 archive-free unit subset: tests/test_v11_2.py is not yet committed on this branch."
+          fi

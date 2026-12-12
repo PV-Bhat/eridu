@@ -3,3 +3,6 @@ dist/
 
 .qa-shots/
 .eridu-cache/
+output/playwright/
+output/replays/
+output/*.html

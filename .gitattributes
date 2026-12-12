@@ -1,0 +1,19 @@
+# Preserve v11.2 release artifacts with text: unset (Sol P1-2 parity)
+docs/v11.2/** -text
+
+# Enforce exact LF byte-preservation on cryptographically signed OpenEridu city bundles
+# and cross-language golden fixtures so Windows core.autocrlf=true checkouts never alter SHA-256 hashes.
+submissions/** text eol=lf
+submissions/**/*.png binary
+submissions/**/*.jpg binary
+submissions/**/*.jpeg binary
+submissions/**/*.webp binary
+
+viewer/public/cities/** text eol=lf
+viewer/public/cities/**/*.png binary
+viewer/public/cities/**/*.jpg binary
+viewer/public/cities/**/*.jpeg binary
+viewer/public/cities/**/*.webp binary
+
+openeridu/modular_catalog.json text eol=lf
+tests/fixtures/*.json text eol=lf

@@ -1,0 +1,538 @@
+/* ============================================================================
+ * Project ERiDU — Archival Atlas Design System Tokens & shadcn Primitives
+ * Authoritative specification: /DESIGN.md
+ * Style reference: shadcn/ui (lyra × sera) — crisp 2–4px architectural corners,
+ * editorial serif + crisp sans + tabular mono, warm archival cotton parchment
+ * default with Nocturnal Folio [data-theme="dark"] counterpart.
+ * Zero blinking dots · Zero 999px pills · Zero neon glow · Zero card soup.
+ * ============================================================================ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* --- shadcn/ui Semantic Color Tokens (Archival Parchment Default) --- */
+  --background: #f5efe3;
+  --foreground: #1e1914;
+  --card: #faf6ee;
+  --card-foreground: #1e1914;
+  --popover: #faf6ee;
+  --popover-foreground: #1e1914;
+  --primary: #24476e;
+  --primary-foreground: #faf6ee;
+  --secondary: #ece4d3;
+  --secondary-foreground: #1e1914;
+  --muted: #ece4d3;
+  --muted-foreground: #6e6253;
+  --accent: #e5dbc7;
+  --accent-foreground: #1e1914;
+  --destructive: #a63128;
+  --destructive-foreground: #faf6ee;
+  --border: #d5cbb8;
+  --border-strong: #b8aa92;
+  --input: #cbbfa9;
+  --ring: #24476e;
+
+  /* --- ERiDU Restrained Cartographic Accents (strictly scoped) --- */
+  --surface: #faf6ee;
+  --surface-translucent: rgba(246, 240, 229, 0.97);
+  --surface-elevated: rgba(250, 246, 238, 0.97);
+  --surface-recessed: #ece4d3;
+  --foreground-secondary: #53493d;
+  --accent-warm: #994226;
+  --accent-warm-soft: rgba(153, 66, 38, 0.10);
+  --accent-brass: #846123;
+  --accent-brass-soft: rgba(132, 97, 35, 0.11);
+  --primary-soft: rgba(36, 71, 110, 0.10);
+  --destructive-soft: rgba(166, 49, 40, 0.10);
+  --code-bg: #efe8d8;
+  --veil: rgba(242, 235, 222, 0.84);
+
+  /* --- Archival Cotton Rag Texture (2.5% subtle paper fiber) --- */
+  --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.34  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
+
+  /* --- Typography --- */
+  --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* --- Architectural Radius Scale (lyra × sera — hard cap 6px, zero 999px pills) --- */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius: 3px;
+
+  /* --- Control Heights & Spacing --- */
+  --ctl-sm: 28px;
+  --ctl-md: 32px;
+
+  /* --- Subtle Print-Sheet Elevation (hairlines carry separation, never neon glow) --- */
+  --shadow-flat: none;
+  --shadow-sheet: 0 1px 2px rgba(26, 20, 14, 0.08), 0 8px 24px -12px rgba(26, 20, 14, 0.18);
+  --shadow-popover: 0 2px 6px rgba(26, 20, 14, 0.10), 0 12px 28px -10px rgba(26, 20, 14, 0.22);
+  /* The vellum is nearly opaque. Keep the map out of the compositor's
+     backdrop readback path when the camera moves behind the marginalia. */
+  --backdrop-subtle: none;
+
+  /* --- Motion --- */
+  --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* --- Nocturnal Folio (Lamp-lit dark archival cloth) --- */
+  --background: #171411;
+  --foreground: #efe8da;
+  --card: #1f1b17;
+  --card-foreground: #efe8da;
+  --popover: #221d18;
+  --popover-foreground: #efe8da;
+  --primary: #7ea6cf;
+  --primary-foreground: #12161b;
+  --secondary: #2a241e;
+  --secondary-foreground: #efe8da;
+  --muted: #29231d;
+  --muted-foreground: #9c8f7d;
+  --accent: #322b24;
+  --accent-foreground: #efe8da;
+  --destructive: #d96359;
+  --destructive-foreground: #1a0f0e;
+  --border: #383028;
+  --border-strong: #54483c;
+  --input: #473d33;
+  --ring: #7ea6cf;
+
+  --surface: #1f1b17;
+  --surface-translucent: rgba(27, 23, 19, 0.97);
+  --surface-elevated: rgba(34, 29, 24, 0.97);
+  --surface-recessed: #26201a;
+  --foreground-secondary: #c2b6a4;
+  --accent-warm: #d47652;
+  --accent-warm-soft: rgba(212, 118, 82, 0.14);
+  --accent-brass: #cca054;
+  --accent-brass-soft: rgba(204, 160, 84, 0.14);
+  --primary-soft: rgba(126, 166, 207, 0.14);
+  --destructive-soft: rgba(217, 99, 89, 0.14);
+  --code-bg: #14110e;
+  --veil: rgba(18, 15, 12, 0.80);
+
+  --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.94  0 0 0 0 0.84  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
+
+  --shadow-sheet: 0 1px 2px rgba(0, 0, 0, 0.34), 0 10px 28px -12px rgba(0, 0, 0, 0.56);
+  --shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.42), 0 14px 32px -10px rgba(0, 0, 0, 0.64);
+}
+
+/* Neutralize legacy viewer/src/style.css:148 bare <section> box inside Archival Atlas views */
+:is(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+/* ───────────────────── Global Accessible Focus Ring ───────────────────── */
+:is(
+  button,
+  a[href],
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="tab"],
+  [role="slider"],
+  [role="switch"]
+):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ───────────────────── shadcn/ui Primitive Styles ───────────────────── */
+
+/* Button */
+.ui-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ctl-md);
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 120ms var(--ease-atlas),
+    border-color 120ms var(--ease-atlas),
+    color 120ms var(--ease-atlas);
+}
+.ui-btn:disabled {
+  opacity: 0.44;
+  cursor: default;
+  pointer-events: none;
+}
+.ui-btn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.ui-btn--sm {
+  height: var(--ctl-sm);
+  padding: 0 9px;
+  font-size: 11.5px;
+  gap: 5px;
+}
+.ui-btn--xs {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  gap: 4px;
+}
+.ui-btn--icon {
+  width: var(--ctl-md);
+  height: var(--ctl-md);
+  padding: 0;
+}
+.ui-btn--icon-sm {
+  width: var(--ctl-sm);
+  height: var(--ctl-sm);
+  padding: 0;
+}
+
+.ui-btn--default {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.ui-btn--default:hover {
+  filter: brightness(1.06);
+}
+.ui-btn--secondary {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  border-color: var(--border);
+}
+.ui-btn--secondary:hover {
+  background: var(--accent);
+  border-color: var(--border-strong);
+}
+.ui-btn--outline {
+  background: var(--surface);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.ui-btn--outline:hover {
+  background: var(--muted);
+  border-color: var(--border-strong);
+}
+.ui-btn--ghost {
+  background: transparent;
+  color: var(--foreground-secondary);
+  border-color: transparent;
+}
+.ui-btn--ghost:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.ui-btn--ghost[aria-pressed="true"],
+.ui-btn--ghost[aria-expanded="true"],
+.ui-btn--outline[aria-pressed="true"],
+.ui-btn--outline[aria-expanded="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.ui-btn--warm {
+  background: var(--accent-warm);
+  color: var(--primary-foreground);
+  border-color: var(--accent-warm);
+}
+.ui-btn--destructive {
+  background: var(--destructive-soft);
+  color: var(--destructive);
+  border-color: var(--destructive);
+}
+
+/* Separator */
+.ui-sep {
+  flex: none;
+  background: var(--border);
+  border: 0;
+  margin: 0;
+}
+.ui-sep--horizontal {
+  width: 100%;
+  height: 1px;
+}
+.ui-sep--vertical {
+  width: 1px;
+  height: 16px;
+  align-self: center;
+}
+
+/* Tabs (Underline Cartographic Style — zero bordered pill clutter) */
+.ui-tabs-list {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 14px;
+  background: transparent;
+}
+.ui-tabs-trigger {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+.ui-tabs-trigger:hover {
+  color: var(--foreground);
+}
+.ui-tabs-trigger.is-active,
+.ui-tabs-trigger[data-state="active"] {
+  color: var(--foreground);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+.ui-tabs-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+/* ToggleGroup (Segmented architectural control) */
+.ui-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 1px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+.ui-toggle-item {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
+}
+.ui-toggle-item:hover {
+  color: var(--foreground);
+}
+.ui-toggle-item[aria-pressed="true"],
+.ui-toggle-item[data-state="on"] {
+  background: var(--surface);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(26, 20, 14, 0.10);
+}
+.ui-toggle-item.is-warm[aria-pressed="true"],
+.ui-toggle-item.is-warm[data-state="on"] {
+  color: var(--accent-warm);
+}
+
+/* Badge (Sharp 2px archival stamp — NEVER 999px bubble pills) */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ui-badge--primary {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.ui-badge--warm {
+  background: var(--accent-warm-soft);
+  border-color: var(--accent-warm);
+  color: var(--accent-warm);
+}
+.ui-badge--destructive {
+  background: var(--destructive-soft);
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+/* Collapsible Disclosure Trigger */
+.ui-collapsible-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas);
+}
+.ui-collapsible-trigger:hover {
+  color: var(--foreground);
+}
+.ui-collapsible-trigger[aria-expanded="true"] {
+  color: var(--primary);
+}
+
+/* Popover / Sheet Shared Parchment Surface */
+.ui-atlas-surface {
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  -webkit-backdrop-filter: var(--backdrop-subtle);
+  backdrop-filter: var(--backdrop-subtle);
+}
+
+/* Editorial Folio Title */
+.ui-folio-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+/* Empty State */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.ui-empty-title {
+  color: var(--foreground);
+  font-weight: 500;
+  font-size: 12.5px;
+}
+
+/* Keyboard Shortcut Stamp */
+.ui-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* ───────────────────── Global Thin Archival Scrollbars ───────────────────── */
+.obs-shell *,
+.rf-funnel *,
+.eridu-frosted-backdrop *,
+.rs-studio-drawer *,
+.oe-studio-modal * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.obs-shell *::-webkit-scrollbar,
+.rf-funnel *::-webkit-scrollbar,
+.eridu-frosted-backdrop *::-webkit-scrollbar,
+.rs-studio-drawer *::-webkit-scrollbar,
+.oe-studio-modal *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.obs-shell *::-webkit-scrollbar-track,
+.rf-funnel *::-webkit-scrollbar-track,
+.eridu-frosted-backdrop *::-webkit-scrollbar-track,
+.rs-studio-drawer *::-webkit-scrollbar-track,
+.oe-studio-modal *::-webkit-scrollbar-track {
+  background: transparent;
+}
+.obs-shell *::-webkit-scrollbar-thumb,
+.rf-funnel *::-webkit-scrollbar-thumb,
+.eridu-frosted-backdrop *::-webkit-scrollbar-thumb,
+.rs-studio-drawer *::-webkit-scrollbar-thumb,
+.oe-studio-modal *::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+.obs-shell *::-webkit-scrollbar-thumb:hover,
+.rf-funnel *::-webkit-scrollbar-thumb:hover,
+.eridu-frosted-backdrop *::-webkit-scrollbar-thumb:hover,
+.rs-studio-drawer *::-webkit-scrollbar-thumb:hover,
+.oe-studio-modal *::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+.obs-shell *::-webkit-scrollbar-button,
+.rf-funnel *::-webkit-scrollbar-button,
+.eridu-frosted-backdrop *::-webkit-scrollbar-button,
+.rs-studio-drawer *::-webkit-scrollbar-button,
+.oe-studio-modal *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+

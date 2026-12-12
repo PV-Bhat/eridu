@@ -21,12 +21,21 @@ import {
 } from "./brand";
 import {
   ATMOSPHERE_PRESET_IDS,
+  BUILDING_LEVEL_MILESTONES,
   BUILDING_ROLES,
+  CART_LEVEL_MILESTONES,
+  CLASSIC_MAXED_CITY_ID,
+  CLASSIC_MAXED_CITY_NAME,
   COMMODITY_HEX,
+  DEFAULT_ARCHITECTURAL_STYLE,
   DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
   DEFAULT_RENDER_DISTANCE,
+  DEFAULT_ROAD_APPEARANCE,
+  MAX_BUILDING_LEVEL,
+  MAX_CART_LEVEL,
   RENDER_DISTANCE_PRESETS,
+  ROAD_APPEARANCES,
   ROLE_ZONE,
   type AfterlifeLoadResult,
   type AfterlifeRegime,
@@ -35,9 +44,11 @@ import {
   type AgentBoardPost,
   type AgentChatMessage,
   type AgentDistrictData,
+  type ArchitecturalStyleId,
   type AtmospherePreset,
   type BuildingRole,
   type CartTrip,
+  type CrossStyleStack,
   type InfoView,
   type MachineEraVisualState,
   type ObservatoryState,
@@ -47,6 +58,7 @@ import {
   type ProjectedLabel,
   type RenderDistancePreset,
   type ResearchDayFrame,
+  type RoadAppearanceId,
   type RoleAggregate,
   type RoleZone,
   type RunOption,
@@ -60,22 +72,88 @@ import {
   clearAfterlifeCache,
   clearResearchDayCache,
   getGameCacheStats,
+  isCommunitySourceId,
   isCorpusOnlyRun,
   isResearchDayCached,
   listAvailableRuns,
   loadResearchDay,
   loadRunAfterlife,
   loadRunAfterlifeResult,
+  prefetchResearchDay,
+  refreshLiveRunState,
+  refreshRunsCatalog,
   resolveInitialSource,
+  resolvePublicUrl,
   RunLoadError,
 } from "./run-adapter";
 import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
 import { CivilizationHub, type HubSection } from "./civilization-hub";
-import { TopNavigationBar, RunSelectorFunnel } from "./run-funnel";
-import { BottomTimelineDeck, resolveDeckContinuation } from "./timeline-deck";
-import { mountObservatoryScene, type MountedObservatoryScene, type ObservatoryCallbacks } from "./scene";
+
+const CivilizationHubWithWake = CivilizationHub as (
+  props: Parameters<typeof CivilizationHub>[0] & {
+    runBase?: string;
+    privateMode?: boolean;
+    onJumpDay?: (day: number) => void;
+  },
+) => ReturnType<typeof CivilizationHub>;
+import { BlueprintStudioModal } from "./blueprint-studio";
+import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, getLiveRunMeta, type StrategicGapStory } from "./run-funnel";
+import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
+import { computeCanonicalAutomation, deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
+
+const TopNavigationBarAtlas = TopNavigationBar as (
+  props: Parameters<typeof TopNavigationBar>[0] & {
+    onOpenCityCraft?: () => void;
+    cityCraftLevel?: number;
+    onOpenStudio?: () => void;
+    studioCount?: number;
+    onOpenShare?: () => void;
+    onEnterPhotoMode?: () => void;
+    onToggleSplitCompare?: () => void;
+    splitCompareActive?: boolean;
+    onTriggerSkyline?: () => void;
+    hasSkyscrapers?: boolean;
+    onToggleLiveDock?: () => void;
+    liveDockOpen?: boolean;
+  },
+) => ReturnType<typeof TopNavigationBar>;
+import {
+  LiveActivityDock,
+  NewRunStudio,
+  STATIC_FALLBACK_CAPABILITIES,
+  fetchRunnerCapabilities,
+  fetchRunnerJobs,
+  startAfterlifeJob,
+  stopRunnerJob,
+  type ActiveCityForkTemplate,
+  type LiveCatalogRunSummary,
+  type RunnerCapabilities,
+  type RunnerJobInfo,
+} from "./run-studio";
+import { AgentWakeTracePanel } from "./wake-trace";
+import {
+  BottomTimelineDeck,
+  formatGapRatio,
+  resolveDeckContinuation,
+  RIVAL_ALL_LABS_ID,
+  selectTopDistinctLabRivals,
+  SHOWCASE_CAMERA_BOOKMARKS,
+  type RivalComparisonRun,
+  type ShowcaseCameraPreset,
+} from "./timeline-deck";
+import { StoryWalkthroughCard, STORY_BEAT_IDS, type StoryWalkthroughContext } from "./story-walkthrough";
+import { composeStudioCardPng, formatShareSummary, type StudioCardMeta, type StudioCardRivalGap } from "./studio-card";
+import {
+  mountObservatoryScene,
+  type MountedObservatoryScene,
+  type ObservatoryCallbacks,
+  type ProjectedOverlayArcCallout,
+} from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
+import { PacePlate } from "./pace-plate";
+import { CityStudy, JourneyButton } from "./city-study";
+import "./city-study.css";
 
 const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: string }[] = [
   { id: "city", label: "City", short: "City", key: "1" },
@@ -88,7 +166,7 @@ const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: st
 export type SignalFilterMode = ObservatoryState["signalFilter"];
 export type TradeProducerGood = ObservatoryState["tradeProducerGood"];
 export type SocialFeedFilter = "all" | "posts" | "chat" | "today";
-export type CharacterCardTab = "talk" | "board" | "actions" | "policies" | "signals";
+export type CharacterCardTab = "talk" | "board" | "actions" | "policies" | "signals" | "trace";
 export type ObservatoryModalTab = "overview" | "trends" | "matrix";
 
 const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] = [
@@ -97,9 +175,131 @@ const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] 
   { id: "market", label: "Market & Orders" },
 ];
 
+// High-contrast antique burnished gold for Coin trade routes & legend swatches:
+// WCAG vs dark #181412 = 3.91 (>=3.5), WCAG vs light #efe7db = 3.81 (>=3.0), min pairwise CIE ΔE2000 = 23.03 (>=20.0)!
+COMMODITY_HEX.coin = 0x986c16;
+
+/** Strict OpenEridu logarithmic Score -> Max Building Height ceiling (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
+export function maxHeightForCityScore(score: number): number {
+  if (!Number.isFinite(score) || score <= 10_000) return 14.0;
+  const x = Math.log10(Math.max(10_000, score)) - 4.0;
+  return Math.round(Math.min(260.0, 14.0 + 11.0 * x + 4.5 * x * x) * 10) / 10;
+}
+
+/** Safe Web Audio synthesized Sumer-Steampunk brass bell & soft pneumatic steam micro-feedback (zero external audio files). */
+let sharedAudioCtx: AudioContext | null = null;
+function playSteampunkFeedback(
+  enabled: boolean | undefined,
+  kind: "style" | "level" | "apex" | "road",
+  levelHint = 5,
+): void {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtor();
+    const ctx = sharedAudioCtx;
+    if (ctx.state === "suspended") void ctx.resume();
+    const now = ctx.currentTime;
+
+    const ringBrass = (freq: number, delay: number, dur: number, peakGain: number) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc1.type = "triangle";
+      osc2.type = "sine";
+      osc1.frequency.setValueAtTime(freq, now + delay);
+      osc2.frequency.setValueAtTime(freq * 2.756, now + delay); // bronze bell harmonic
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      osc1.start(now + delay);
+      osc2.start(now + delay);
+      osc1.stop(now + delay + dur + 0.02);
+      osc2.stop(now + delay + dur + 0.02);
+    };
+
+    const puffSteam = (delay: number, dur: number, peakGain: number) => {
+      const sampleCount = Math.max(256, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) data[i] = (Math.random() * 2 - 1) * 0.65;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1650, now + delay);
+      filter.Q.setValueAtTime(1.4, now + delay);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(peakGain, now + delay + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now + delay);
+      src.stop(now + delay + dur + 0.02);
+    };
+
+    if (kind === "apex") {
+      ringBrass(440, 0, 0.34, 0.055);
+      ringBrass(659.25, 0.085, 0.42, 0.06);
+      puffSteam(0.02, 0.16, 0.025);
+    } else if (kind === "level") {
+      const clamped = Math.max(1, Math.min(10, Math.round(levelHint)));
+      const baseFreq = 310 + (clamped - 1) * 34;
+      ringBrass(baseFreq, 0, 0.24, 0.048);
+      if (clamped >= 5) puffSteam(0.015, 0.12, 0.024);
+    } else if (kind === "road") {
+      ringBrass(246.94, 0, 0.15, 0.036);
+    } else {
+      ringBrass(392, 0, 0.28, 0.05);
+      puffSteam(0.01, 0.11, 0.018);
+    }
+  } catch {
+    /* Web Audio unavailable in headless/restricted environment */
+  }
+}
+
+export function parseArchitecturalStyleParam(raw: string | null | undefined): ArchitecturalStyleId | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "bastion_fort" || s === "rotunda_arcade" || s === "samarra_spiral" || s === "aqueduct_conservatory") {
+    return s;
+  }
+  return null;
+}
+
+export function parseRoadAppearanceParam(raw: string | null | undefined): RoadAppearanceId | null {
+  const r = (raw ?? "").trim().toLowerCase();
+  if (r === "auto" || r === "earth_cobble" || r === "travertine_avenue" || r === "basalt_bastion" || r === "lapis_tramway") {
+    return r;
+  }
+  return null;
+}
+
+export function parseLevelPreviewParam(raw: string | null | undefined): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n)) return null;
+  return Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(n)));
+}
+
+export function inferStyleFromSourceId(sourceId: string | null | undefined): ArchitecturalStyleId | null {
+  const clean = (sourceId ?? "").trim().toLowerCase();
+  const m = /(?:^|[:/])max-(bastion_fort|rotunda_arcade|samarra_spiral|aqueduct_conservatory)$/.exec(clean);
+  return m ? (m[1] as ArchitecturalStyleId) : null;
+}
+
 /** High-contrast commodity color hex CSS matched 1:1 with 3D Trade map & producer highlights. */
 export function commodityColor(good: string): string {
-  const hex = COMMODITY_HEX[good.toLowerCase()];
+  const key = good.toLowerCase();
+  if (key === "coin") return "#986c16";
+  const hex = COMMODITY_HEX[key];
   if (hex !== undefined) return `#${hex.toString(16).padStart(6, "0")}`;
   return GOOD_COLOR[good] ?? "#94a3b8";
 }
@@ -228,6 +428,35 @@ const ZONE_META: readonly { zone: RoleZone; label: string; color: string; maxCap
 
 const SPEEDS = [1, 2, 4, 8] as const;
 
+/** Proportional Act I day-advancement cadence (deadline-compensated so 1×/2×/4×/8× scale cleanly even on N=20 cities). */
+export function act1PlaybackStepSpec(speed: number, totalDays: number): { ms: number; step: number } {
+  const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  if (s >= 8) return totalDays > 25 ? { ms: 240, step: 2 } : { ms: 130, step: 1 };
+  if (s >= 4) return { ms: 250, step: 1 };
+  if (s >= 2) return { ms: 500, step: 1 };
+  return { ms: 1000, step: 1 };
+}
+
+/** Proportional Act II (D101→D400) machine-era cadence across 1×/2×/4×/8×. */
+export function act2PlaybackStepSpec(speed: number): { ms: number; step: number } {
+  const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  if (s >= 8) return { ms: 180, step: 4 };
+  if (s >= 4) return { ms: 200, step: 2 };
+  if (s >= 2) return { ms: 225, step: 1 };
+  return { ms: 450, step: 1 };
+}
+
+/** Lightweight structural signature so unchanged 3.5s live catalog polls never trigger state churn or reset timers. */
+export function runsCatalogSignature(list: readonly RunOption[]): string {
+  let out = `${list.length}`;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i]!;
+    const meta = getLiveRunMeta(r);
+    out += `;${r.id}|${r.status ?? ""}|${r.days}|${meta.committed}|${meta.target}|${r.mtime ?? ""}|${r.finalScore ?? ""}|${r.afterlifeLastDay ?? ""}|${r.afterlifeRegime ?? ""}`;
+  }
+  return out;
+}
+
 export type RunArchiveSort = "score" | "newest" | "model" | "scale";
 export type RunArchiveLabFilter = "all" | "openai" | "google" | "anthropic" | "thinkingmachines" | "synthetic";
 export type RunArchiveScaleFilter = "all" | "20" | "10" | "5" | "3";
@@ -282,8 +511,8 @@ export function enrichRunOption(run: RunOption): EnrichedRunOption {
     ...run,
     labId,
     labName: run.labName ?? brand.labName,
-    labShort: brand.labShort,
-    labLogo: run.labLogo ?? brand.logoUrl,
+    labShort: run.isCommunityCity ? (run.submissionAuthor || "OpenEridu") : brand.labShort,
+    labLogo: resolvePublicUrl(run.labLogo ?? brand.logoUrl),
     labColor: run.labColor ?? brand.accentHex,
     seriesHex: brand.seriesHex,
     markerShape: brand.markerShape,
@@ -593,7 +822,7 @@ export function resolveMachineDayDisplay(
 export function countRuns(runs: readonly RunOption[]) {
   const enriched = runs.map(enrichRunOption);
   const realRuns = enriched.filter((r) => r.kind === "real");
-  const aiLabRuns = realRuns.filter((r) => !r.isSmoke);
+  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && r.scenario !== "OpenEridu");
   const smokeRuns = realRuns.filter((r) => r.isSmoke);
   const benchmarkRuns = enriched.filter((r) => r.kind === "synthetic");
   const aiLabCount = new Set(
@@ -650,23 +879,43 @@ export function buildBibtexCitation(opts?: {
   rulesSha?: string;
   day?: number;
   score?: number;
+  isSandbox?: boolean;
+  isLive?: boolean;
+  committedDays?: number;
+  targetDays?: number;
 }): string {
   const key = opts?.runName
     ? `eridu_v11_${opts.runName.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`
     : "project_eridu_v11_2026";
+  const isSandbox = Boolean(
+    opts?.isSandbox ||
+      /^sandbox-/i.test(opts?.runName ?? "") ||
+      /^mock:/i.test(opts?.modelId ?? ""),
+  );
   const noteParts: string[] = [];
   if (opts?.runName) noteParts.push(`Run: ${opts.runName}`);
-  if (opts?.modelId) noteParts.push(`Model: ${opts.modelId}`);
+  if (isSandbox) {
+    noteParts.push("Regime: Deterministic Bot Sandbox (0 API keys)");
+  } else if (opts?.modelId) {
+    noteParts.push(`Model: ${opts.modelId}`);
+  }
   if (opts?.seed) noteParts.push(`Seed: ${opts.seed}`);
   if (opts?.rulesSha) noteParts.push(`Rules SHA: ${opts.rulesSha.slice(0, 12)}`);
+  if (opts?.isLive) {
+    const c = opts.committedDays ?? opts.day ?? 1;
+    const t = opts.targetDays ?? Math.max(c, 100);
+    noteParts.push(`Status: Live In-Progress Run (Day ${c}/${t})`);
+  }
   if (opts?.score !== undefined && opts?.day !== undefined) {
     noteParts.push(`Day ${opts.day} Score: ${Math.round(opts.score).toLocaleString("en-US")}`);
   }
-  noteParts.push(
-    opts?.pinStatus === "verified"
-      ? "Model snapshot pin verified"
-      : "Reproducibility note: model recorded under live provider alias (immutable digest unpinned)",
-  );
+  if (!isSandbox) {
+    noteParts.push(
+      opts?.pinStatus === "verified"
+        ? "Model snapshot pin verified"
+        : "Reproducibility note: model recorded under live provider alias (immutable digest unpinned)",
+    );
+  }
   const title = opts?.title
     ? `Project ERiDU v11: ${opts.title}`
     : "Project ERiDU v11: Multi-Agent Civilization Benchmark and Observatory";
@@ -807,7 +1056,7 @@ export function computeCausalAct2VisualState(
   series: Pick<AfterlifeSeries, "points" | "d100Score">,
   afterlifeDay: number,
   act1TotalDays = 100,
-): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number } {
+): { progress: number; regime: AfterlifeRegime; gainRatio: number; scoreMultiplier: number; peakScoreMultiplier: number } {
   const protoSpan = Math.max(1, 400 - act1TotalDays);
   const progress = Math.max(0, Math.min(1, (afterlifeDay - act1TotalDays) / protoSpan));
   const observed = series.points
@@ -819,6 +1068,8 @@ export function computeCausalAct2VisualState(
   const d100Base = Math.max(1, byDay.get(act1TotalDays) ?? observed[0]?.score ?? series.d100Score ?? 1);
   const exactScore = byDay.get(afterlifeDay);
   const scoreMultiplier = exactScore != null ? Math.max(1, exactScore / d100Base) : 1;
+  // Sol R3 P0-1: Strictly causal high-water peak multiplier over observed [D100..afterlifeDay] (zero future leak on rewind).
+  const peakScoreMultiplier = observed.reduce((m, p) => Math.max(m, p.score / d100Base), 1);
 
   // Strictly causal trailing contiguous `<0.1%/day` flat streak computed ONLY from `observed` (zero future lookahead!).
   let flatStreak = 0;
@@ -835,9 +1086,9 @@ export function computeCausalAct2VisualState(
     const lastPt = observed[observed.length - 1]!;
     const tenAgo = observed[observed.length - 11]!;
     if (lastPt.score < tenAgo.score) {
-      return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+      return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier, peakScoreMultiplier };
     }
-    return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier };
+    return { progress, regime: "stalled", gainRatio: 0.1, scoreMultiplier, peakScoreMultiplier };
   }
 
   const preCapDay = afterlifeDay === 400 && byDay.has(399) ? 399 : afterlifeDay;
@@ -864,14 +1115,14 @@ export function computeCausalAct2VisualState(
   const recentMean = (sRecEnd - sRecStart) / Math.max(1, preCapDay - recentStart);
 
   if (!Number.isFinite(earlyMean) || earlyMean <= 0) {
-    return { progress, regime: "undefined", gainRatio: 0.5, scoreMultiplier };
+    return { progress, regime: "undefined", gainRatio: 0.5, scoreMultiplier, peakScoreMultiplier };
   }
   if (!Number.isFinite(recentMean) || recentMean <= 0) {
-    return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier };
+    return { progress, regime: "reversal", gainRatio: 0.15, scoreMultiplier, peakScoreMultiplier };
   }
   const ratio = Math.round((recentMean / earlyMean) * 1000) / 1000;
   const regime: AfterlifeRegime = ratio > 1.5 ? "accelerating" : ratio >= 0.9 ? "linear" : "decelerating";
-  return { progress, regime, gainRatio: ratio, scoreMultiplier };
+  return { progress, regime, gainRatio: ratio, scoreMultiplier, peakScoreMultiplier };
 }
 
 export interface PublishedContinuationSummary {
@@ -951,6 +1202,7 @@ export function resolveArchiveRunDisplay(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
   loadError?: UnavailableContinuationArg,
@@ -1093,6 +1345,7 @@ export function resolvePublishedContinuationSummary(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
   loadError?: UnavailableContinuationArg,
@@ -1122,7 +1375,7 @@ export function resolvePublishedContinuationSummary(
     };
   }
   if (loadedSeries) {
-    const targetDay = 400;
+    const targetDay = run.isCommunityCity ? (loadedSeries.targetDay || run.afterlifeTargetDay || 400) : 400;
     const isContiguous = loadedSeries.contiguous !== false;
     // R34 (Sol P1 #1): Exact ±1 rounding-unit Day 100 baseline parity (matching brand.ts & all 76 on-disk corpus runs!).
     const d100Drift = Boolean(
@@ -1202,7 +1455,9 @@ export function resolvePublishedContinuationSummary(
     };
   }
 
-  const targetDay = Math.max(400, run.afterlifeTargetDay ?? 400);
+  const targetDay = run.isCommunityCity
+    ? (run.afterlifeTargetDay ?? run.afterlifeLastDay ?? 400)
+    : Math.max(400, run.afterlifeTargetDay ?? 400);
   const hasContinuation = run.afterlifeLastDay != null && run.afterlifeLastDay > 100;
   const lastDay = hasContinuation ? run.afterlifeLastDay! : null;
   const stallVerified = hasContinuation && isVerifiedStallRun(run);
@@ -1421,6 +1676,7 @@ export function formatDockMachineChipBadge(
     | "afterlifeAccel"
     | "afterlifeRegime"
     | "afterlifeStallVerified"
+    | "isCommunityCity"
   >,
   loadedSeries?: MaybeValidatedSeries | null,
 ): { text: string; cls: string; lastDay: number | null; targetDay: number; isValid: boolean; stallVerified: boolean; isIncomplete: boolean } {
@@ -1630,42 +1886,75 @@ export function buildFullProvenanceText(opts: {
   ].join("\n");
 }
 
-/** Build a canonical shareable deep-link URL preserving run, era, day, lens, panel, agent, zoom & split. */
+/** Build a canonical shareable deep-link URL preserving city/run, era/act, day, view/lens, panel, seat/agent, zoom, split & Sumer-Steampunk craft params. */
 export function buildDeepLinkUrl(
   baseOriginPath: string,
   params: {
     run: string;
+    city?: string | null;
     era?: ObservatoryEra;
+    act?: 1 | 2;
     day?: number;
     view?: InfoView;
     lens?: InfoView;
     panel?: ObservatoryPanel;
     agent?: string | null;
-    zoom?: ZoomTier;
+    seat?: string | null;
+    zoom?: ZoomTier | "skyline";
     split?: boolean;
+    style?: ArchitecturalStyleId;
+    road?: RoadAppearanceId;
+    lvl?: number | null;
+    rival?: string | null;
+    prod?: boolean;
     keepPrototype?: boolean;
   },
 ): string {
   const sp = new URLSearchParams();
   if (params.keepPrototype) sp.set("prototype", "1");
-  if (params.run && params.run !== "auto") sp.set("run", params.run);
-  if (params.era === "machine") sp.set("era", "machine");
-  if (params.day && params.day > 0) sp.set("day", String(params.day));
+  const cleanCity = (params.city ?? "").trim();
+  const isCityMode = Boolean(cleanCity);
+  if (isCityMode) {
+    sp.set("city", cleanCity);
+  } else if (params.run && params.run !== "auto") {
+    sp.set("run", params.run);
+  }
+  const effectiveAct: 1 | 2 = params.act ?? (params.era === "machine" ? 2 : 1);
+  if (isCityMode) {
+    if (params.day && params.day > 0) sp.set("day", String(params.day));
+    if (effectiveAct === 2) sp.set("act", "2");
+  } else {
+    if (effectiveAct === 2) sp.set("era", "machine");
+    if (params.day && params.day > 0) sp.set("day", String(params.day));
+  }
   const lens = params.lens ?? params.view;
-  if (lens && lens !== "city") sp.set("lens", lens);
+  if (lens && lens !== "city") sp.set(isCityMode ? "view" : "lens", lens);
   if (params.panel && params.panel !== "none") sp.set("panel", params.panel);
-  if (params.agent) sp.set("agent", params.agent);
+  const targetSeat = params.seat ?? params.agent;
+  if (targetSeat) sp.set(isCityMode ? "seat" : "agent", targetSeat);
   if (params.zoom && params.zoom !== "district") sp.set("zoom", params.zoom);
   if (params.split) sp.set("split", "1");
+  if (params.style && params.style !== DEFAULT_ARCHITECTURAL_STYLE) sp.set("style", params.style);
+  if (params.road && params.road !== DEFAULT_ROAD_APPEARANCE) sp.set("road", params.road);
+  if (params.lvl != null && Number.isFinite(params.lvl)) {
+    const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(params.lvl)));
+    sp.set("lvl", String(clamped));
+  }
+  if (params.prod) sp.set("prod", "1");
+  const cleanRival = (params.rival ?? "").trim();
+  if (cleanRival) sp.set("rival", cleanRival);
   const qs = sp.toString();
   return qs ? `${baseOriginPath}?${qs}` : baseOriginPath;
 }
 
-/** Parse canonical panel & Act II era overrides from URL query (`?panel=findings`, `?view=findings`, `?era=machine&day=250`). */
+/** Parse canonical panel, Act II era, Production Stage & Rival Comparison overrides from URL query. */
 export function initialPanelAndEraFromSearch(search: string): {
   panel: ObservatoryPanel;
   era: ObservatoryEra;
   machineDay: number | null;
+  skylineZoom?: boolean;
+  productionOpen?: boolean;
+  rivalParam?: string;
 } {
   const p = new URLSearchParams(search);
   const rawPanel = (p.get("panel") ?? "").trim().toLowerCase();
@@ -1677,11 +1966,27 @@ export function initialPanelAndEraFromSearch(search: string): {
     panel = rawView;
   }
   const rawEra = (p.get("era") ?? "").trim().toLowerCase();
+  const rawAct = (p.get("act") ?? "").trim();
+  const hasCity = Boolean(p.get("city"));
   const rawDay = p.get("day");
   const dayNum = rawDay !== null && Number.isFinite(Number(rawDay)) ? Math.floor(Number(rawDay)) : null;
-  const era: ObservatoryEra = rawEra === "machine" || (dayNum !== null && dayNum > 100) ? "machine" : "swarm";
+  const era: ObservatoryEra =
+    rawEra === "machine" || rawAct === "2" || (!hasCity && rawAct !== "1" && rawEra !== "swarm" && dayNum !== null && dayNum > 100)
+      ? "machine"
+      : "swarm";
   const machineDay = era === "machine" ? Math.max(101, dayNum ?? 250) : null;
-  return { panel, era, machineDay };
+  const skylineZoom = (p.get("zoom") ?? "").trim().toLowerCase() === "skyline";
+  const rawProd = (p.get("prod") ?? "").trim().toLowerCase();
+  const productionOpen = rawProd === "1" || rawProd === "true";
+  const rivalParam = (p.get("rival") ?? "").trim();
+  return {
+    panel,
+    era,
+    machineDay,
+    ...(skylineZoom ? { skylineZoom: true } : {}),
+    ...(productionOpen ? { productionOpen: true } : {}),
+    ...(rivalParam ? { rivalParam } : {}),
+  };
 }
 
 /** Human compass direction from axial hex coordinates (e.g. (-1, 0) -> "W District · (-1, 0)"). */
@@ -1777,12 +2082,12 @@ export function plainEnglishPolicySummary(policy: PolicyRecord): string {
 }
 
 const RULER_PORTRAIT_SRC = {
-  sovereign: "/brand/rulers/sovereign.png",
-  merchant: "/brand/rulers/merchant.png",
-  vintner: "/brand/rulers/vintner.png",
-  artisan: "/brand/rulers/artisan.png",
-  weaver: "/brand/rulers/weaver.png",
-  mason: "/brand/rulers/mason.png",
+  sovereign: resolvePublicUrl("/brand/rulers/sovereign.png"),
+  merchant: resolvePublicUrl("/brand/rulers/merchant.png"),
+  vintner: resolvePublicUrl("/brand/rulers/vintner.png"),
+  artisan: resolvePublicUrl("/brand/rulers/artisan.png"),
+  weaver: resolvePublicUrl("/brand/rulers/weaver.png"),
+  mason: resolvePublicUrl("/brand/rulers/mason.png"),
 } as const;
 
 /** Map an agent's dominant industry/archetype to its distinct painterly Guildmaster portrait (all 6 portraits). */
@@ -2141,7 +2446,8 @@ export function isLabelInHudSafeZone(
   if (opts.hasLegend && label.x < railRight + (opts.legendWidth ?? 330) + 56 && label.y < (opts.legendHeight ?? 475) + 26) {
     return false; // Top-left Info-View Legend card
   }
-  if (opts.hasInspector && label.x > vw - 404 - 58) return false; // Right Inspector / MMORPG Character Card
+  if (opts.hasInspector && label.x > vw - 404 - 108) return false; // Right Inspector / MMORPG Character Card
+  if (!opts.hasInspector && label.x > vw - 360 && label.y < 126) return false; // Top-right City Craft / Studio / Share pill
   if (opts.splitDividerX !== undefined && Math.abs(label.x - opts.splitDividerX) < 58) return false; // Split Compare vertical seam
   if (label.y > vh - 108 || label.y < 26) return false; // Bottom two-row Replay Deck & top edge
   return true;
@@ -2581,24 +2887,52 @@ export function formatCompact(n: number): string {
 }
 
 /** Parse clean URL overrides for deep links & public sharing (`?run=...&era=machine&day=...&lens=...&panel=...&agent=...`). */
+export function isMaxShowcaseParam(raw: string | null | undefined): boolean {
+  const clean = (raw ?? "").trim().toLowerCase();
+  return clean === "max-eridu" || clean === CLASSIC_MAXED_CITY_ID || clean.startsWith("max-") || clean.startsWith("synthetic:max-");
+}
+
 export function initialObservatoryStateFromSearch(search: string): ObservatoryState {
   const p = new URLSearchParams(search);
   const next: ObservatoryState = { ...DEFAULT_OBSERVATORY_STATE };
+  const cityParam = (p.get("city") ?? "").trim();
   const src = p.get("run") ?? p.get("source") ?? p.get("sourceId");
-  if (src && src.trim()) {
+  const isMaxShowcase = isMaxShowcaseParam(cityParam) || isMaxShowcaseParam(src);
+  if (cityParam) {
+    if (isMaxShowcaseParam(cityParam)) {
+      next.sourceId = CLASSIC_MAXED_CITY_ID;
+    } else {
+      next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
+    }
+  } else if (src && src.trim()) {
     const clean = src.trim();
     const synthNum = /^synthetic:(\d+)$/i.exec(clean);
     if (synthNum) {
       next.sourceId = `synthetic:n${synthNum[1]}`;
+    } else if (isMaxShowcaseParam(clean)) {
+      next.sourceId = CLASSIC_MAXED_CITY_ID;
     } else {
       next.sourceId = clean.includes("/") || clean.startsWith("synthetic:") ? clean : `runs/${clean}/export`;
     }
   }
   const day = p.get("day");
+  const rawEraParam = (p.get("era") ?? "").trim().toLowerCase();
+  const rawActParam = (p.get("act") ?? "").trim();
   if (day !== null && Number.isFinite(Number(day)) && Number(day) >= 0) {
     const parsedDay = Math.floor(Number(day));
-    // Clamp Act I frame day to 100 when URL requests Machine Era day > 100 (Act II state handled by initialPanelAndEraFromSearch)
-    next.day = parsedDay > 100 ? 100 : parsedDay;
+    // Only clamp Act I day to 100 for classic E11 Machine Era deep links (NEVER clamp 160/200+ day OpenEridu community cities!)
+    const isClassicMachineDay = !cityParam && rawActParam !== "1" && rawEraParam !== "swarm" && parsedDay > 100;
+    next.day = isClassicMachineDay ? 100 : parsedDay;
+    if (p.get("play") !== "1" && p.get("play") !== "true") {
+      next.playing = false;
+    }
+  } else if (isMaxShowcase || next.sourceId === CLASSIC_MAXED_CITY_ID || next.sourceId.startsWith("synthetic:max-")) {
+    next.day = 100;
+    if (p.get("play") !== "1" && p.get("play") !== "true") {
+      next.playing = false;
+    }
+  } else if (cityParam && p.get("play") !== "1" && p.get("play") !== "true") {
+    next.playing = false;
   }
   const view = p.get("lens") ?? p.get("view");
   if (view === "city" || view === "policies" || view === "signals" || view === "trade" || view === "awake") next.view = view;
@@ -2625,6 +2959,11 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     ? clampSplitRatio(Number(sr))
     : clampSplitRatio(next.splitRatio ?? 0.5);
   const cf = p.get("cartFilter");
+  if (p.get("paths")==="streets") next.tradePathMode="streets";
+  const good = p.get("good");
+  if (good && /^[a-z0-9_ -]{1,48}$/i.test(good)) next.tradeGood=good;
+  const sky = p.get("sky");
+  if (sky==="golden_hour" || sky==="cyber_dusk" || sky==="mediterranean") next.atmospherePreset=sky;
   next.cartFilter = (cf === "all" || cf === "policy" || cf === "hand")
     ? cf
     : (next.cartFilter ?? "all");
@@ -2638,9 +2977,38 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   if (prod === "none" || prod === "all" || prod === "grain" || prod === "bread" || prod === "cloth" || prod === "bricks" || prod === "timber" || prod === "wine") {
     next.tradeProducerGood = prod;
   }
-  if (p.get("cinema") === "1" || p.get("cinema") === "true") next.cinema = true;
+  const styleParam = parseArchitecturalStyleParam(p.get("style"));
+  if (styleParam) next.architecturalStyle = styleParam;
+  const roadParam = parseRoadAppearanceParam(p.get("road"));
+  if (roadParam) next.roadAppearance = roadParam;
+  const lvlParam = parseLevelPreviewParam(p.get("lvl") ?? p.get("level"));
+  if (lvlParam != null) next.levelPreviewOverride = lvlParam;
+  if (p.get("sound") === "1" || p.get("sound") === "true") next.soundFeedback = true;
+  if (p.get("cinema") === "1" || p.get("cinema") === "true" || p.get("hideHud") === "1" || p.get("photo") === "1") next.cinema = true;
   if (p.get("playing") === "0" || p.get("playing") === "false") next.playing = false;
   return next;
+}
+
+const WELCOME_STORAGE_KEY = "eridu_welcome_dismissed_v1";
+
+/** Suppress the first-visit orientation pill when dismissed, in gallery/QA mode, or in Photo Mode. */
+export function shouldSuppressWelcomePill(search: string): boolean {
+  const p = new URLSearchParams(search);
+  if (
+    p.has("gallery") ||
+    p.has("qa") ||
+    p.get("cinema") === "1" ||
+    p.get("cinema") === "true" ||
+    p.get("hideHud") === "1" ||
+    p.get("photo") === "1"
+  ) {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(WELCOME_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 /** Pure summary stats for the active Policy Density metric across all agents in a day frame. */
@@ -2711,8 +3079,30 @@ async function loadObservatoryHistory(sourceId: string, totalDays: number): Prom
       ],
     };
   }
-  const run = await openCachedRun(sourceId);
-  const rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  let rows: Array<{
+    day: number;
+    score: number;
+    wealth: number;
+    components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
+    workers?: number;
+    automation?: { policies?: number; signals?: number };
+    orders_settled?: number;
+    refusals?: number;
+    gives?: number;
+    takes?: number;
+  }> = [];
+  if (isCommunitySourceId(sourceId)) {
+    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
+    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as { days?: typeof rows } | typeof rows;
+      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
+    }
+    rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  } else {
+    const run = await openCachedRun(sourceId);
+    rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+  }
   const days = rows.map((r) => r.day);
   return {
     days,
@@ -2730,29 +3120,21 @@ async function loadObservatoryHistory(sourceId: string, totalDays: number): Prom
 }
 
 /** Load lightweight per-day summary points for the full-width sparkline scrubber & Economy Scores header. */
-async function loadTimelineSummary(sourceId: string, totalDays: number): Promise<TimelineDayPoint[]> {
-  if (!sourceId || sourceId === "auto") return [];
-  if (sourceId.startsWith("synthetic:")) {
-    const maxDay = Math.max(1, totalDays);
-    const step = maxDay > 24 ? Math.ceil(maxDay / 24) : 1;
-    const days: number[] = [];
-    for (let d = 1; d <= maxDay; d += step) days.push(d);
-    if (days[days.length - 1] !== maxDay) days.push(maxDay);
-    const frames = await Promise.all(days.map((d) => loadResearchDay(sourceId, d)));
-    return frames.map((f, idx) => ({
-      day: f.day,
-      score: f.score,
-      wealth: f.agents.reduce((s, a) => s + a.wealth, 0),
-      buildingsValue: f.totalBuildings,
-      workers: f.agents.reduce((s, a) => s + a.workers, 0),
-      policies: f.totalPolicies,
-      ordersSettled: 0,
-      refusals: f.totalRefusalsToday,
-      milestone: idx === 0 || idx === frames.length - 1 || f.totalPolicies > (frames[idx - 1]?.totalPolicies ?? 0) + 8,
-    }));
-  }
-  const run = await openCachedRun(sourceId);
-  const rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
+type RawSummaryTimelineRow = {
+  day: number;
+  score: number;
+  wealth: number;
+  components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
+  workers?: number;
+  automation?: { policies?: number; signals?: number };
+  orders_settled?: number;
+  refusals?: number;
+  gives?: number;
+  takes?: number;
+};
+
+function mapSummaryRowsToTimelinePoints(rawRows: readonly RawSummaryTimelineRow[]): TimelineDayPoint[] {
+  const rows = [...rawRows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
   const thresholds = [10_000, 100_000, 1_000_000, 10_000_000];
   let nextThreshIdx = 0;
   let sawPolicies = false;
@@ -2780,6 +3162,42 @@ async function loadTimelineSummary(sourceId: string, totalDays: number): Promise
       milestone,
     };
   });
+}
+
+async function loadTimelineSummary(sourceId: string, totalDays: number): Promise<TimelineDayPoint[]> {
+  if (!sourceId || sourceId === "auto") return [];
+  if (sourceId.startsWith("synthetic:")) {
+    const maxDay = Math.max(1, totalDays);
+    const step = maxDay > 24 ? Math.ceil(maxDay / 24) : 1;
+    const days: number[] = [];
+    for (let d = 1; d <= maxDay; d += step) days.push(d);
+    if (days[days.length - 1] !== maxDay) days.push(maxDay);
+    const frames = await Promise.all(days.map((d) => loadResearchDay(sourceId, d)));
+    return frames.map((f, idx) => ({
+      day: f.day,
+      score: f.score,
+      wealth: f.agents.reduce((s, a) => s + a.wealth, 0),
+      buildingsValue: f.totalBuildings,
+      workers: f.agents.reduce((s, a) => s + a.workers, 0),
+      policies: f.totalPolicies,
+      ordersSettled: 0,
+      refusals: f.totalRefusalsToday,
+      milestone: idx === 0 || idx === frames.length - 1 || f.totalPolicies > (frames[idx - 1]?.totalPolicies ?? 0) + 8,
+    }));
+  }
+  let rows: RawSummaryTimelineRow[] = [];
+  if (isCommunitySourceId(sourceId)) {
+    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
+    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as { days?: RawSummaryTimelineRow[] } | RawSummaryTimelineRow[];
+      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
+    }
+  } else {
+    const run = await openCachedRun(sourceId);
+    rows = [...run.summary];
+  }
+  return mapSummaryRowsToTimelinePoints(rows);
 }
 
 /** Pure SVG Pie Chart (Cities: Skylines District / Outside Connections / City Information style). */
@@ -2962,11 +3380,11 @@ function MeepleAvatarSvg({
 }
 
 const HOME_PORTRAIT_SRC: Record<HomeBuildingKind, string> = {
-  ziggurat: "/brand/buildings/ziggurat.png",
-  citadel: "/brand/buildings/basilica.png",
-  mega: "/brand/buildings/basilica.png",
-  guild: "/brand/buildings/guild_hall.png",
-  house: "/brand/buildings/townhouse.png",
+  ziggurat: resolvePublicUrl("/brand/buildings/ziggurat.png"),
+  citadel: resolvePublicUrl("/brand/buildings/basilica.png"),
+  mega: resolvePublicUrl("/brand/buildings/basilica.png"),
+  guild: resolvePublicUrl("/brand/buildings/guild_hall.png"),
+  house: resolvePublicUrl("/brand/buildings/townhouse.png"),
 };
 
 /** Museum-grade Anno/Civ-style painterly architectural miniature portrait with CTA cleanly below artwork. */
@@ -3087,6 +3505,7 @@ function InfoViewLegendCard({
   cartFilter,
   signalFilter,
   tradeProducerGood,
+  pathMode, good, onPaths,
   showTrafficInAnalysis,
   frame,
   telemetry,
@@ -3107,6 +3526,9 @@ function InfoViewLegendCard({
   cartFilter: CartFilterMode;
   signalFilter: SignalFilterMode;
   tradeProducerGood: TradeProducerGood;
+  pathMode: "corridors" | "streets";
+  good: string;
+  onPaths: (mode: "corridors" | "streets", good:string) => void;
   showTrafficInAnalysis: boolean;
   frame: ResearchDayFrame | null;
   telemetry: (ObservatoryTelemetry & { signalsEdgesTotal?: number; signalsEdgesDrawn?: number }) | null;
@@ -3125,37 +3547,86 @@ function InfoViewLegendCard({
   if (view === "city") return null;
 
   const [collapsedInSplit, setCollapsedInSplit] = useState(false);
+  const [rightDockCollapsed, setRightDockCollapsed] = useState(false);
   const eventsUnavailable = Boolean(frame?.eventsUnavailable);
   const pStats = useMemo(() => policyMetricStats(frame, policyMetric), [frame, policyMetric]);
-  const tradeMix = useMemo(() => commodityMixOf(frame?.carts ?? [], cartFilter), [frame?.carts, cartFilter]);
-  const tradeSlices = useMemo(() => rollupPieSlices(tradeMix.slices, 6), [tradeMix.slices]);
+  const trips = useMemo(()=> (frame?.carts??[]).filter(t=>!good || t.good===good),[frame,good]);
+  const tradeMix = useMemo(() => commodityMixOf(trips, cartFilter), [trips, cartFilter]);
+  const tradeSlices = useMemo(() => {
+    const ink:Record<string,string>={
+      coin:"#996b20", bricks:"#a44730", furniture:"#446775", cloth:"#6c5375",
+      timber:"#826043", bread:"#667046", wine:"#89394a", grain:"#b68a3a",
+    };
+    return rollupPieSlices(tradeMix.slices,6).map(s=>({...s,color:ink[s.label.toLowerCase()]??"#81796b"}));
+  }, [tradeMix.slices]);
   const sigCounts = useMemo(() => signalLayerCounts(frame), [frame]);
-  const policyCarts = useMemo(() => frame?.carts.filter((c) => c.by === "policy").length ?? 0, [frame]);
-  const handCarts = (frame?.carts.length ?? 0) - policyCarts;
+  const policyCarts = useMemo(() => trips.filter((c) => c.by === "policy").length, [trips]);
+  const totalRoutes = trips.length;
+  const totalLedgerLegs = useMemo(
+    () => tradeMix.filtered.reduce((s, c) => s + (c.eventCount ?? 1), 0),
+    [tradeMix],
+  );
+  const handCarts = totalRoutes - policyCarts;
+
+  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const clampedRatio = clampSplitRatio(splitRatio);
   const splitPct = (clampedRatio * 100).toFixed(2);
   const rightPanePct = ((1 - clampedRatio) * 100).toFixed(2);
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+  const vw = viewportWidth;
   const rightPanePx = (1 - clampedRatio) * vw;
   const isSplitNarrow = splitCompare && clampedRatio > 0.7;
-  const tightWithInspector = splitCompare && rightInspectorKind !== "none" && rightPanePx < 690;
+  const tightWithInspector = splitCompare && rightInspectorKind !== "none" && rightPanePx < 780;
   const dockBottomInSplit = tightWithInspector && (rightInspectorKind === "cart" || rightInspectorKind === "building");
   const compactPillInSplit = tightWithInspector && rightInspectorKind === "agent" && !collapsedInSplit;
+  // Sol R3 P1-2: Guarantee mathematically 0px overlap between expanded legend and right 404px Agent Inspector at all split ratios.
+  const rightAvailBesideAgentInspector = rightPanePx - 446;
+  const dockLeftInSplit = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector < 280;
+  const constrainRightForAgentInspector = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector >= 280;
   const viewLabel = INFO_VIEWS.find((v) => v.id === view)?.label ?? "Lens";
 
-  // Reset manual expand/collapse whenever exiting tight agent-drawer Split state
+  // Reset manual expand/collapse whenever exiting tight agent-drawer Split state or exiting Split Compare
   useEffect(() => {
     if (!(tightWithInspector && rightInspectorKind === "agent")) setCollapsedInSplit(false);
   }, [tightWithInspector, rightInspectorKind]);
+  useEffect(() => {
+    if (!splitCompare) setRightDockCollapsed(false);
+  }, [splitCompare]);
+
+  const flushRightInSplit = splitCompare && rightInspectorKind === "none";
+
+  if (flushRightInSplit && rightDockCollapsed) {
+    return (
+      <button
+        type="button"
+        class="obs-legend-pill is-right-docked"
+        style="right:14px;left:auto;top:calc(var(--topnav-bottom, 68px) + 46px);"
+        onClick={() => setRightDockCollapsed(false)}
+        title={`Expand ${viewLabel} legend`}
+        aria-expanded="false"
+      >
+        <span class="obs-legend-pill-dot" aria-hidden="true" />
+        <span>{viewLabel}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+    );
+  }
 
   if (compactPillInSplit) {
-    const pillLeft = Math.max(railLeftOffset, Math.min(vw - 520, Math.round(clampedRatio * vw) + 10));
+    const pillLeft = dockLeftInSplit
+      ? railLeftOffset
+      : Math.max(railLeftOffset, Math.min(vw - 560, Math.round(clampedRatio * vw) + 10));
     return (
       <button
         type="button"
         class="obs-legend-pill"
-        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 52px);`}
+        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 82px);`}
         onClick={() => setCollapsedInSplit(true)}
         title={`Expand ${viewLabel} legend`}
       >
@@ -3166,22 +3637,39 @@ function InfoViewLegendCard({
   }
 
   const cardStyle = splitCompare
-    ? dockBottomInSplit
-      ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
-      : isSplitNarrow
-        ? `left:calc(${splitPct}% + 10px);width:min(344px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
-        : `left:calc(${splitPct}% + 14px);width:min(344px, calc(${rightPanePct}% - 28px));top:calc(var(--topnav-bottom, 68px) + 52px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 204px);overflow-y:auto;`
+    ? flushRightInSplit
+      ? `right:14px;left:auto;width:min(264px, calc(${rightPanePct}% - 22px));top:calc(var(--topnav-bottom, 68px) + 46px);max-height:calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 58px);overflow-y:auto;`
+      : dockBottomInSplit
+        ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
+        : dockLeftInSplit
+          ? `left:${railLeftOffset}px;width:min(252px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+          : constrainRightForAgentInspector
+            ? `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+            : isSplitNarrow
+              ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
+              : `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 24px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
     : `left:${railLeftOffset}px;`;
 
   return (
     <section
-      class={`obs-legend-card v-${view}${splitCompare ? " in-split" : ""}${isSplitNarrow ? " in-split-narrow" : ""}${dockBottomInSplit ? " split-dock-bottom" : ""}`}
+      class={`obs-legend-card v-${view}${splitCompare ? " in-split" : ""}${flushRightInSplit ? " is-right-docked" : ""}${isSplitNarrow ? " in-split-narrow" : ""}${dockBottomInSplit ? " split-dock-bottom" : ""}`}
       style={cardStyle}
       aria-label="Info-View Legend"
     >
       <header class="obs-card-head">
         <h3>{viewLabel}</h3>
         <div class="obs-head-actions">
+          {flushRightInSplit && (
+            <button
+              type="button"
+              class="obs-x obs-legend-collapse-btn"
+              onClick={() => setRightDockCollapsed(true)}
+              aria-label={`Collapse ${viewLabel} legend`}
+              title="Collapse legend to compact pill"
+            >
+              ▴
+            </button>
+          )}
           {tightWithInspector && rightInspectorKind === "agent" && (
             <button type="button" class="obs-x" onClick={() => setCollapsedInSplit(false)} aria-label="Collapse legend" title="Collapse legend">▴</button>
           )}
@@ -3196,7 +3684,7 @@ function InfoViewLegendCard({
               <span>District Color</span>
               <span>Policy Density Ramp</span>
             </div>
-            <div class="eridu-color-rule">One scale: active metric below (not agent name)</div>
+            <div class="eridu-color-rule">Darker districts have higher values of the selected metric.</div>
             <div class="eridu-ramp-bar" style="height:8px;border-radius:999px;background:linear-gradient(90deg,#d8cfc4 0%,#d9a75c 38%,#c85a32 74%,#9b2c1a 100%);margin:5px 0 4px;" aria-hidden="true" />
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#d8cfc4" />0 (None)</span>
@@ -3239,7 +3727,7 @@ function InfoViewLegendCard({
               <span>District Color</span>
               <span>Net Signal Role</span>
             </div>
-            <div class="eridu-color-rule">Districts = signal role (not agent name)</div>
+            <div class="eridu-color-rule">District colors show each agent’s role in the network.</div>
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#d8a956" />Net Source</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Reader</span>
@@ -3331,10 +3819,9 @@ function InfoViewLegendCard({
           {/* Colored Houses Legend (Origin vs Destination vs Hub vs Inactive!) */}
           <div class="eridu-house-legend" aria-label="Trade route house color key">
             <div class="eridu-house-legend-head">
-              <span>District Color</span>
-              <span>Net Trade Flow</span>
+              <span>District balance</span>
             </div>
-            <div class="eridu-color-rule">Districts = net flow (not agent name) · Lines = good transferred (E2 non-spatial)</div>
+
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#2d8a7e" />Net Exporter</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Importer</span>
@@ -3344,76 +3831,48 @@ function InfoViewLegendCard({
           </div>
 
           {/* Calm Solid Policy Automation Gauge */}
+          <div class="study-heading">
+            <div class="study-tabs">
+              <button type="button" aria-pressed={pathMode==="corridors"} onClick={()=>onPaths("corridors",good)}>Corridors</button>
+              <button type="button" aria-pressed={pathMode==="streets"} onClick={()=>onPaths("streets",good)}>Streets</button>
+            </div>
+            <select aria-label="Show routes for commodity" value={good} onChange={e=>onPaths(pathMode,e.currentTarget.value)}>
+              <option value="">All goods</option>
+              {Array.from(new Set([...(frame?.carts.map(t=>t.good)??[]),...(good?[good]:[])])).sort().map(g=><option value={g}>{g}</option>)}
+            </select>
+          </div>
           <div class="obs-flow-gauge">
             <div class="obs-flow-top">
-              <span>Policy-driven carts</span>
-              <b>{eventsUnavailable ? "— (events unavailable)" : `${policyCarts} of ${frame?.carts.length ?? 0} (${tradeMix.policyPct}%)`}</b>
+              <span>Policy-driven routes</span>
+              <b>{eventsUnavailable ? "— (events unavailable)" : `${policyCarts} of ${totalRoutes} (${tradeMix.policyPct}%)`}</b>
             </div>
             <div class="obs-flow-solid-track">
               <i style={`width:${eventsUnavailable ? 0 : tradeMix.policyPct}%`} />
             </div>
           </div>
 
-          {/* Cart Dispatch Filter */}
-          <div class="obs-cart-filters" role="group" aria-label="Cart dispatch filter">
-            {([
-              ["all", `All (${eventsUnavailable ? "—" : (frame?.carts.length ?? 0)})`],
-              ["policy", `Policy (${eventsUnavailable ? "—" : policyCarts})`],
-              ["hand", `Direct (${eventsUnavailable ? "—" : handCarts})`],
-            ] as const).map(([id, lbl]) => (
-              <button
-                type="button"
-                class="obs-chk-btn"
-                aria-pressed={cartFilter === id}
-                onClick={() => onCartFilter(id)}
-              >
-                <span class="chk-box" />
-                <span>{lbl}</span>
-              </button>
-            ))}
+          <div class="study-tabs" role="group" aria-label="Cart dispatch filter">
+            {([["all","All"],["policy","Policy"],["hand","Direct"]] as const).map(([id,label])=>
+              <button type="button" aria-pressed={cartFilter===id} onClick={()=>onCartFilter(id)}>
+                {label} {eventsUnavailable?"—":id==="all"?totalRoutes:id==="policy"?policyCarts:handCarts}
+              </button>)}
           </div>
-
-          {/* Producer Highlight Toggle */}
-          <div class="obs-prod-block">
-            <div class="obs-trade-head">
-              <span>Highlight Producers</span>
-              <b>{tradeProducerGood === "none" ? "Off" : tradeProducerGood === "all" ? "All goods" : tradeProducerGood}</b>
-            </div>
-            <div class="obs-prod-chips" role="group" aria-label="Highlight producer buildings by good">
-              {TRADE_PRODUCER_OPTIONS.map((opt) => (
-                <button
-                  type="button"
-                  class="obs-prod-btn"
-                  aria-pressed={tradeProducerGood === opt.id}
-                  onClick={() => onTradeProducer(opt.id)}
-                >
-                  {opt.color && <i style={`background:${opt.color}`} />}
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Dynamic Trade Route Color Legend (driven from ALL active rendered routes including Furniture!) */}
-          <div class="obs-trade-legend" aria-label="Trade route color key">
-            {(() => {
-              const activeGoods = [...new Set((frame?.carts ?? []).map((c) => c.good.toLowerCase()))];
-              const baseGoods = TRADE_PRODUCER_OPTIONS.filter((o) => !!o.color).map((o) => o.id);
-              const merged = [...new Set([...activeGoods, ...baseGoods])];
-              return merged.map((g) => (
-                <span key={g} class={tradeProducerGood === g ? "is-hi" : undefined}>
-                  <i style={`background:${commodityColor(g)}`} />
-                  {g[0]!.toUpperCase() + g.slice(1)}
-                </span>
-              ));
-            })()}
-          </div>
-
+          <label class="study-heading">Highlight producers
+            <select aria-label="Highlight producer buildings by good" value={tradeProducerGood}
+              onChange={e=>onTradeProducer(e.currentTarget.value as TradeProducerGood)}>
+              {TRADE_PRODUCER_OPTIONS.map(opt=><option value={opt.id}>{opt.label}</option>)}
+            </select>
+          </label>
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
             <span>Transferred today · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
+          {!eventsUnavailable && tradeMix.filtered.length > 0 && (
+            <div class="obs-trade-unit-sub">
+              <span>{tradeMix.filtered.length} {tradeMix.filtered.length === 1 ? "route" : "routes"} · {totalLedgerLegs} {totalLedgerLegs === 1 ? "ledger leg" : "ledger legs"}</span>
+            </div>
+          )}
           <div class="obs-trade-bars">
             {eventsUnavailable ? (
               <span class="obs-muted">Event data unavailable — live cart cargo suppressed.</span>
@@ -3432,13 +3891,13 @@ function InfoViewLegendCard({
               ));
             })()}
           </div>
-          <p class="obs-hint">Click any trade route or cart to inspect live cargo and depots.</p>
+          <p class="obs-hint">Select a route or cart for its ledger. E2 records transfers. The city illustrates their paths.</p>
         </div>
       )}
 
       {view === "awake" && (
         <div class="obs-legend-body">
-          <div class="eridu-color-rule" style="margin-bottom:4px;">District color = deliberation state (not agent name)</div>
+          <div class="eridu-color-rule" style="margin-bottom:4px;">Colors show which agents are awake.</div>
           <div class="obs-stat-strip">
             <span>Awake: <b>{frame?.awakeCount ?? 0}</b></span>
             <span>Asleep: <b>{frame?.asleepCount ?? 0}</b></span>
@@ -3463,11 +3922,11 @@ function InfoViewLegendCard({
 
 const ARCHIVE_LAB_FILTERS: readonly { id: RunArchiveLabFilter; label: string; logo?: string }[] = [
   { id: "all", label: "All Runs" },
-  { id: "openai", label: "OpenAI", logo: "/brand/models/openai.svg" },
-  { id: "google", label: "DeepMind", logo: "/brand/models/gemini-color.svg" },
-  { id: "anthropic", label: "Anthropic", logo: "/brand/models/claude-color.svg" },
-  { id: "thinkingmachines", label: "Thinking Machines", logo: "/brand/models/thinkingmachines.svg" },
-  { id: "synthetic", label: "Stress Benchmarks", logo: "/brand/eridu-sunburst-128.png" },
+  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg") },
+  { id: "google", label: "DeepMind", logo: resolvePublicUrl("/brand/models/gemini-color.svg") },
+  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg") },
+  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg") },
+  { id: "synthetic", label: "Stress Benchmarks", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png") },
 ];
 
 const ARCHIVE_SCALES: readonly { id: RunArchiveScaleFilter; label: string }[] = [
@@ -3611,7 +4070,7 @@ function RunArchiveModal({
       <div ref={dialogRef} tabIndex={-1} class="obs-archive-modal" role="dialog" aria-modal="true" aria-label="ERiDU v11 Simulation Archive" onClick={(e) => e.stopPropagation()}>
         <header class="obs-archive-head">
           <div class="obs-archive-brand">
-            <img src="/brand/eridu-logo-sm.png" alt="Project ERiDU" class="obs-archive-tablet" />
+            <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-archive-tablet" />
             <div class="obs-archive-title-col">
               <div class="obs-archive-title-row">
                 <h2>SIMULATION ARCHIVE</h2>
@@ -4050,7 +4509,14 @@ function FindingsModal({
   const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const [unavailableAfterlifeCount, setUnavailableAfterlifeCount] = useState(0);
   const [loadingAfterlife, setLoadingAfterlife] = useState(false);
-  const fetchedNamesRef = useRef<Set<string>>(new Set());
+  const inFlightNamesRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const pendingAfterlifeFetchRef = useRef<Promise<void> | null>(null);
   const effectiveSeriesMapRef = useRef<Map<string, AfterlifeSeries>>(new Map());
   const effectiveFailedMapRef = useRef<Map<string, UnavailableContinuationInfo>>(new Map());
@@ -4060,6 +4526,7 @@ function FindingsModal({
   const fig1Ref = useRef<HTMLElement>(null);
   const fig2Ref = useRef<HTMLElement>(null);
   const fig3Ref = useRef<HTMLElement>(null);
+  const paceRef = useRef<HTMLElement>(null);
 
   const closeClusterPicker = useCallback((restoreFocus = true) => {
     setClusterPicker(null);
@@ -4188,36 +4655,39 @@ function FindingsModal({
   );
 
   useEffect(() => {
-    let alive = true;
     const toFetch = fig2Targets.filter(
-      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !fetchedNamesRef.current.has(r.name),
+      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !inFlightNamesRef.current.has(r.name),
     );
     if (!toFetch.length) {
       const missingCount = fig2Targets.filter((r) => !effectiveLoadedSeriesMap.has(r.name)).length + effectiveFailedMap.size;
       setUnavailableAfterlifeCount(missingCount);
-      setLoadingAfterlife(false);
+      if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       return;
     }
-    for (const r of toFetch) fetchedNamesRef.current.add(r.name);
+    for (const r of toFetch) inFlightNamesRef.current.add(r.name);
     setLoadingAfterlife(true);
     const job = Promise.all(
       toFetch.map(async (run) => {
-        const res = await loadRunAfterlifeResult(run.name, {
-          expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
-          expectedTargetDay: 400,
-        });
-        if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
-        if (res.status === "error") {
-          return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
+        try {
+          const res = await loadRunAfterlifeResult(run.name, {
+            expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
+            expectedTargetDay: run.afterlifeTargetDay ?? 400,
+          });
+          if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
+          if (res.status === "error") {
+            return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
+          }
+          if (res.status === "missing") {
+            return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
+          }
+          return null;
+        } finally {
+          inFlightNamesRef.current.delete(run.name);
         }
-        if (res.status === "missing") {
-          return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
-        }
-        return null;
       }),
     )
       .then((res) => {
-        if (!alive) return;
+        if (!mountedRef.current) return;
         const okEntries: Array<readonly [string, AfterlifeSeries]> = [];
         const errEntries: Array<readonly [string, UnavailableContinuationInfo]> = [];
         for (const item of res) {
@@ -4247,14 +4717,13 @@ function FindingsModal({
             return copy;
           });
         }
-        setLoadingAfterlife(false);
+        if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       })
       .catch(() => {
-        if (alive) setLoadingAfterlife(false);
+        if (mountedRef.current && inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
       });
     pendingAfterlifeFetchRef.current = job;
-    return () => { alive = false; };
-  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap]);
+  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap, onSeriesFetched, onSeriesFailed]);
 
   const afterlifeCurves = useMemo(() => {
     const out: Array<{ run: EnrichedRunOption; series: AfterlifeSeries }> = [];
@@ -4419,24 +4888,51 @@ function FindingsModal({
   };
   const f1YPows = Array.from({ length: Math.max(2, fig1Data.maxPow - fig1Data.minPow + 1) }, (_, i) => fig1Data.minPow + i);
 
-  // Place right-end labels for 20-agent series at the right margin, and series ending at <=10 agents cleanly next to their last real point (NO misleading horizontal lines across 20 agents!)
+  // Place right-end labels for 20-agent series at the right margin, and series ending at <=10 agents cleanly next to their last real point — nudged clear of nearby plotted seed dots (e.g. Inkling 2S)!
   const fig1RightLabels = useMemo(() => {
     const rightCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
     const inlineCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
-    for (const m of fig1Data.models) {
+    const plottedDots: Array<{ cx: number; cy: number }> = [];
+    fig1Data.models.forEach((m, mi) => {
+      for (const [n, list] of m.cells.entries()) {
+        list.forEach((p, si) => {
+          const jitter = (si - (list.length - 1) / 2) * 5.2 + ((mi % 3) - 1) * 2.2;
+          plottedDots.push({ cx: f1X(n) + jitter, cy: f1Y(p.val) });
+        });
+      }
       const present = nTicks.filter((n) => (m.cells.get(n)?.length ?? 0) > 0);
-      if (!present.length) continue;
+      if (!present.length) return;
       const lastN = present[present.length - 1]!;
       const med = computeMedian(m.cells.get(lastN)!.map((p) => p.val));
       const item = { id: m.model, x: f1X(lastN), y: f1Y(med), lastN, label: m.short, color: m.color };
       if (lastN === 20) rightCol.push(item);
       else inlineCol.push(item);
-    }
+    });
     const rightY = spreadLabelYs(rightCol.map((r) => ({ id: r.id, y: r.y })), 13.5, PT + 8, PT + plotH - 4);
-    const inlineY = spreadLabelYs(inlineCol.map((r) => ({ id: r.id, y: r.y })), 13.5, PT + 8, PT + plotH - 4);
+    const inlineY = spreadLabelYs(inlineCol.map((r) => ({ id: r.id, y: r.y })), 14.5, PT + 8, PT + plotH - 4);
+    const inlinePlaced = inlineCol.map((r) => {
+      const lx = r.x + 17;
+      let ly = inlineY.get(r.id) ?? r.y;
+      const labelW = Math.max(46, r.label.length * 5.8);
+      const hitsDot = (candY: number) =>
+        plottedDots.some((d) => d.cx >= lx - 9 && d.cx <= lx + labelW + 6 && Math.abs(d.cy - candY) < 11.5);
+      // Also avoid resting directly on top of a neighboring series line at the same Y (e.g. Inkling 2S vs Inkling 2M dashed line)
+      const hitsLine = (candY: number) =>
+        rightCol.some((rc) => Math.abs(rc.y - candY) < 9.5);
+      if (hitsDot(ly) || hitsLine(ly)) {
+        for (const dy of [-13, -18, 14, -24, 22, -30, 30]) {
+          const cand = Math.max(PT + 9, Math.min(PT + plotH - 4, ly + dy));
+          if (!hitsDot(cand) && !hitsLine(cand)) {
+            ly = cand;
+            break;
+          }
+        }
+      }
+      return { ...r, lx, ly, isRightEdge: false, hasLeader: Math.abs(ly - r.y) > 2.5 || lx - r.x > 14 };
+    });
     return [
-      ...rightCol.map((r) => ({ ...r, lx: FW - PR + 9, ly: rightY.get(r.id) ?? r.y, isRightEdge: true })),
-      ...inlineCol.map((r) => ({ ...r, lx: r.x + 11, ly: inlineY.get(r.id) ?? r.y, isRightEdge: false })),
+      ...rightCol.map((r) => ({ ...r, lx: FW - PR + 9, ly: rightY.get(r.id) ?? r.y, isRightEdge: true, hasLeader: true })),
+      ...inlinePlaced,
     ];
   }, [fig1Data]);
 
@@ -4475,9 +4971,46 @@ function FindingsModal({
         const v = fig2Indexed ? last.score / base : last.score;
         return { id: run.id, y: f2Y(v), label: `${run.modelShort}`, color: run.seriesHex };
       });
-    // Generous 14.5px minGap vertically de-collides Inkling 2M / Inkling 2S / Opus 5.5!
-    const yMap = spreadLabelYs(raw.map((r) => ({ id: r.id, y: r.y })), 14.5, PT + 7, PT + plotH - 3);
+    // Generous 16px minGap vertically de-collides Inkling 2M / Inkling 2S / Opus 5.5 cleanly clear of adjacent curves!
+    const yMap = spreadLabelYs(raw.map((r) => ({ id: r.id, y: r.y })), 16, PT + 8, PT + plotH - 4);
     return raw.map((r) => ({ ...r, ly: yMap.get(r.id) ?? r.y }));
+  }, [afterlifeCurves, fig2Indexed, f2Meta]);
+
+  // De-collided early-stop / incomplete endpoint labels in Figure 2 (prevents `Neon D139` / `Neon D145` / `Neon D163` collisions!)
+  const fig2StubLabelPos = useMemo(() => {
+    const raw = afterlifeCurves
+      .filter(({ series }) => {
+        const { isVerifiedStall, isIncomplete } = formatFig2SeriesStatus(series);
+        return (isVerifiedStall || isIncomplete) && series.points.length > 0;
+      })
+      .map(({ run, series }) => {
+        const base = Math.max(1, series.d100Score);
+        const last = series.points[series.points.length - 1]!;
+        const v = fig2Indexed ? last.score / base : last.score;
+        return { id: run.id, day: last.day, x: f2X(last.day), y: f2Y(v) };
+      });
+    // Cluster nearby X stubs (< 115 SVG px apart) and vertically spread each cluster with 16.5px clearance + subtle horizontal stagger!
+    const sorted = [...raw].sort((a, b) => a.x - b.x || a.y - b.y);
+    const out = new Map<string, { lx: number; ly: number; y: number }>();
+    let cluster: typeof sorted = [];
+    const flush = () => {
+      if (!cluster.length) return;
+      const byY = [...cluster].sort((a, b) => a.y - b.y || a.x - b.x);
+      const yMap = spreadLabelYs(byY.map((c) => ({ id: c.id, y: c.y })), 16.5, PT + 10, PT + plotH - 5);
+      const maxX = FW - PR - 72;
+      byY.forEach((c, idx) => {
+        const stagger = byY.length >= 2 && c.day >= 130 && c.day <= 175 ? (idx % 2) * 14 : 0;
+        const lx = Math.min(maxX, c.x + 12 + stagger);
+        out.set(c.id, { lx, ly: yMap.get(c.id) ?? c.y, y: c.y });
+      });
+      cluster = [];
+    };
+    for (const item of sorted) {
+      if (cluster.length > 0 && item.x - cluster[cluster.length - 1]!.x > 115) flush();
+      cluster.push(item);
+    }
+    flush();
+    return out;
   }, [afterlifeCurves, fig2Indexed, f2Meta]);
 
   // Fig 3 mappers: TRUE dynamic Y-axis enclosing EVERY positive run (0 clipped dots, 0 overflow chevrons!)
@@ -4548,7 +5081,7 @@ function FindingsModal({
   };
 
   const scrollToRef = (ref: { current: HTMLElement | null }) => {
-    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    ref.current?.scrollIntoView({ behavior: ref === paceRef ? "instant" : "smooth", block: "start" });
   };
 
   return (
@@ -4564,19 +5097,19 @@ function FindingsModal({
       >
         {/* Compact Atmospheric Key-Art Hero Header (never clips Fig 2 x-axis on scroll!) */}
         <header class="obs-findings-hero">
-          <img src="/brand/eridu-hero-banner.jpg" alt="" class="obs-findings-banner-bg" aria-hidden="true" />
+          <img src={resolvePublicUrl("/brand/eridu-hero-banner.jpg")} alt="" class="obs-findings-banner-bg" aria-hidden="true" />
           <div class="obs-findings-banner-scrim" />
           <div class="obs-findings-hero-content">
             <div class="obs-findings-top-row">
               <div class="obs-findings-brand">
-                <img src="/brand/eridu-logo-sm.png" alt="Project ERiDU" class="obs-findings-logo" />
+                <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="Project ERiDU" class="obs-findings-logo" />
                 <div>
                   <div class="obs-archive-title-row">
-                    <h1>EMPIRICAL FINDINGS</h1>
+                    <h1>Empirical findings</h1>
                     <span class="obs-ver-badge">ERiDU v11</span>
                   </div>
                   <p class="obs-findings-sub">
-                    Autonomous civilization scaling across <b>{allAiLabRuns.length}</b> AI-lab runs (<b>{allAiLabRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length}</b> complete ≥100d · <b>{cohortWithAfterlife.length}</b> with Days 100–400 continuations) and <b>{aiLabCount}</b> frontier AI labs.
+                    Autonomous civilization scaling across <b>{cohortRuns.length}</b> AI-lab runs (<b>{cohortRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length}</b> complete ≥100d · <b>{cohortWithAfterlife.length}</b> with Days 100–400 continuations) and <b>{aiLabCount}</b> frontier AI labs.
                   </p>
                 </div>
               </div>
@@ -4601,6 +5134,7 @@ function FindingsModal({
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig1Ref)}>Fig 1 · Scaling</button>
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig2Ref)}>Fig 2 · Afterlife</button>
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig3Ref)}>Fig 3 · Regimes</button>
+            <button type="button" class="obs-jump-pill" onClick={()=>scrollToRef(paceRef)}>Fig 4 · Machine pace</button>
           </div>
           {rulesCohorts.length > 0 && (
             <div class="obs-cohort-pills" role="group" aria-label="Filter by rules version">
@@ -4710,7 +5244,7 @@ function FindingsModal({
                   const y = f1Y(Math.pow(10, pw));
                   return (
                     <g>
-                      <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                      <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                       <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{fmtStat(Math.pow(10, pw))}</text>
                     </g>
                   );
@@ -4720,7 +5254,7 @@ function FindingsModal({
                   const nCount = fig1Data.pts.filter((p) => p.n === n).length;
                   return (
                     <g>
-                      <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                      <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                       <text x={x} y={FH - 15} text-anchor="middle" class="st-axis">{n} agents</text>
                       <text x={x} y={FH - 3} text-anchor="middle" class="fig-sub-axis">n={nCount} runs</text>
                     </g>
@@ -4757,7 +5291,7 @@ function FindingsModal({
                 {/* Direct endpoint labels (right margin for 20-agent series; inline next to last point for <=10-agent series — NEVER crosses 20 agents!) */}
                 {fig1RightLabels.map((lbl) => (
                   <g key={`lbl-${lbl.id}`}>
-                    {lbl.isRightEdge && (
+                    {(lbl.isRightEdge || lbl.hasLeader) && (
                       <line x1={lbl.x + 5} x2={lbl.lx - 3} y1={lbl.y} y2={lbl.ly} stroke={lbl.color} stroke-width="0.7" opacity="0.45" />
                     )}
                     <text x={lbl.lx} y={lbl.ly + 3} fill={lbl.color} font-size="9.5" font-weight="700">{lbl.label}</text>
@@ -4883,7 +5417,7 @@ function FindingsModal({
                       const y = f2Y(val);
                       return (
                         <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                           <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">
                             {fig2Indexed ? `${val >= 1 ? fmtStat(val) : val}×` : fmtStat(val)}
                           </text>
@@ -4894,7 +5428,7 @@ function FindingsModal({
                       const x = f2X(d);
                       return (
                         <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
                           <text x={x} y={FH - 10} text-anchor="middle" class="st-axis">Day {d}</text>
                         </g>
                       );
@@ -4990,11 +5524,21 @@ function FindingsModal({
                                 stroke={isVerifiedStall ? "#fda4af" : isIncomplete ? run.seriesHex : "#0d131e"}
                                 strokeWidth={isIncomplete ? 1.8 : 1.2}
                               />
-                              {(isVerifiedStall || isIncomplete) && (
-                                <text x={lx + 7} y={ly + 3.5} class="fig-end-lbl">
-                                  {isVerifiedStall ? `${run.modelShort} D${series.lastDay}` : `${run.modelShort} Inc. D${series.lastDay}`}
-                                </text>
-                              )}
+                              {(isVerifiedStall || isIncomplete) && (() => {
+                                const pos = fig2StubLabelPos.get(run.id);
+                                const tx = pos ? pos.lx : lx + 10;
+                                const ty = pos ? pos.ly : ly;
+                                return (
+                                  <>
+                                    {Math.abs(ty - ly) > 1.5 && (
+                                      <line x1={lx + 4} y1={ly} x2={tx - 2} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
+                                    )}
+                                    <text x={tx} y={ty + 3.2} class="fig-end-lbl">
+                                      {isVerifiedStall ? `${run.modelShort} D${series.lastDay}` : `${run.modelShort} Inc. D${series.lastDay}`}
+                                    </text>
+                                  </>
+                                );
+                              })()}
                             </>
                           )}
                         </g>
@@ -5109,28 +5653,41 @@ function FindingsModal({
                               </g>
                             );
                           })}
-                          {/* Early-stopped stub curves (e.g. Terra D126) anchored directly beside their stub endpoint on the left — NEVER in the Day 400 right column! */}
-                          {earlyStopInset.map(({ run, series }) => {
-                            const last = series.points[series.points.length - 1]!;
-                            const sx = f2X(last.day);
-                            const sy = iY(last.score);
-                            return (
-                              <g key={`istub-${run.id}`} data-inset-stub={run.name} opacity={fig2HoveredId && fig2HoveredId !== run.id ? 0.25 : 1}>
-                                <SvgMarkerGlyph
-                                  shape="cross"
-                                  cx={sx}
-                                  cy={sy}
-                                  r={3.8}
-                                  fill="#f43f5e"
-                                  stroke="#fda4af"
-                                  strokeWidth={1.3}
-                                />
-                                <text x={sx + 7} y={sy + 3} fill="#fda4af" font-size="9" font-weight="700">
-                                  {run.modelShort} D{series.lastDay} ({fmtInsetScore(last.score)})
-                                </text>
-                              </g>
+                          {/* Early-stopped stub curves (e.g. Terra D126, Neon D145/D163) de-collided cleanly beside their endpoints! */}
+                          {(() => {
+                            const insetStubRaw = earlyStopInset.map(({ run, series }) => {
+                              const last = series.points[series.points.length - 1]!;
+                              return { id: run.id, run, series, last, sx: f2X(last.day), sy: iY(last.score) };
+                            });
+                            const insetStubYMap = spreadLabelYs(
+                              insetStubRaw.map((s) => ({ id: s.id, y: s.sy })),
+                              13.5,
+                              IPT + 7,
+                              IPT + iPlotH - 3,
                             );
-                          })}
+                            return insetStubRaw.map(({ id, run, series, last, sx, sy }) => {
+                              const ty = insetStubYMap.get(id) ?? sy;
+                              return (
+                                <g key={`istub-${id}`} data-inset-stub={run.name} opacity={fig2HoveredId && fig2HoveredId !== id ? 0.25 : 1}>
+                                  <SvgMarkerGlyph
+                                    shape="cross"
+                                    cx={sx}
+                                    cy={sy}
+                                    r={3.8}
+                                    fill="#f43f5e"
+                                    stroke="#fda4af"
+                                    strokeWidth={1.3}
+                                  />
+                                  {Math.abs(ty - sy) > 1.5 && (
+                                    <line x1={sx + 4} y1={sy} x2={sx + 9} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
+                                  )}
+                                  <text x={sx + 10} y={ty + 3} fill="#fda4af" font-size="9" font-weight="700">
+                                    {run.modelShort} D{series.lastDay} ({fmtInsetScore(last.score)})
+                                  </text>
+                                </g>
+                              );
+                            });
+                          })()}
                           {insetRightRaw.map((lbl) => {
                             const ly = insetYMap.get(lbl.id) ?? lbl.y;
                             return (
@@ -5226,7 +5783,7 @@ function FindingsModal({
                       if (y < PT - 2 || y > PT + plotH + 2) return null;
                       return (
                         <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
+                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
                           <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{v >= 1 ? `${fmtStat(v)}×` : `${v}×`}</text>
                         </g>
                       );
@@ -5249,7 +5806,7 @@ function FindingsModal({
                       const x = f3X(Math.pow(10, pw));
                       return (
                         <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
                           <text x={x} y={FH - 19} text-anchor="middle" class="st-axis">{fmtStat(Math.pow(10, pw))}/ag</text>
                         </g>
                       );
@@ -5374,6 +5931,9 @@ function FindingsModal({
                 </>
               )}
             </div>
+          </section>
+          <section ref={paceRef} id="findings-fig-4" aria-label="Archived machine pace">
+            <PacePlate url={resolvePublicUrl("/corpus/eridu-v11-corpus.json")} active={activeRunName} cohort={rulesCohort}/>
           </section>
         </div>
       </div>
@@ -6815,15 +7375,29 @@ function BoardDrawer({
   );
 }
 
+/** Compact guild emblem derived from an agent's real dominant economic specialization. */
+function guildRoleGlyph(specialization?: string | null): string {
+  const s = (specialization ?? "").toLowerCase();
+  if (s.includes("kiln") || s.includes("brick") || s.includes("clay") || s.includes("mason")) return "⚒";
+  if (s.includes("farm") || s.includes("baker") || s.includes("grain") || s.includes("bread")) return "🌾";
+  if (s.includes("wine") || s.includes("vine") || s.includes("vint")) return "🍷";
+  if (s.includes("flax") || s.includes("cloth") || s.includes("weav")) return "🧵";
+  if (s.includes("wood") || s.includes("timber") || s.includes("join") || s.includes("furn")) return "🪵";
+  if (s.includes("guild") || s.includes("civic") || s.includes("citadel") || s.includes("compound")) return "🏛";
+  return "⚖";
+}
+
 /** Live Overhead MMO Comic Speech Bubbles anchored above talking agents' glowing 3D pawns. */
 function SpeechBubblesLayer({
   visibleBubbles,
   policyCountBySeat,
+  agentBySeat,
   identityMap,
   onClickBubble,
 }: {
   visibleBubbles: readonly SpeechBubbleAnchor[];
   policyCountBySeat: ReadonlyMap<string, number>;
+  agentBySeat: ReadonlyMap<string, AgentDistrictData>;
   identityMap: ReadonlyMap<string, AgentColorIdentity>;
   onClickBubble: (bubble: SpeechBubbleAnchor) => void;
 }) {
@@ -6839,24 +7413,24 @@ function SpeechBubblesLayer({
   return (
     <div class="obs-bubbles-layer" aria-label="Agent Speech Bubbles">
       {visibleBubbles.map((b) => {
-        const polCount = policyCountBySeat.get(b.seat) ?? 0;
+        const ag = agentBySeat.get(b.seat);
         const ident = identityMap.get(b.seat);
         const speakerName = ident?.nickname ?? b.displayName;
         const dotColor = ident?.baseHex ?? b.colorCss;
+        const isAwake = ag ? ag.awake : true;
         return (
           <button
             key={`${b.seat}-${b.day}-${b.kind}`}
             type="button"
-            class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}`}
-            style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%)`}
+            class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}${isAwake ? " is-awake" : " is-asleep"}`}
+            style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%);--sb-accent:${dotColor}`}
             onClick={() => onClickBubble(b)}
-            title={`${b.displayName} (${speakerName}) — Open Player Card`}
+            title={`${b.displayName} (${speakerName})${ag ? ` · ${deriveCanonicalCitizenRole(ag)} · ${isAwake ? "Awake" : "Asleep"}` : ""} — Open Citizen Folio`}
           >
             <div class="sb-head">
-              <i class="sb-dot" style={`background:${dotColor}`} />
+              <i class={`sb-dot${isAwake ? " awake" : " asleep"}`} style={`background:${dotColor}`} />
               <b>{speakerName}</b>
-              <span class="sb-seat" style="font-size:10px;opacity:0.68;font-family:var(--cs-font-mono,monospace);">{b.displayName.replace(/^Agent-/i, "A")}</span>
-              {polCount > 0 && <span class="sb-pol" title={`${polCount} compiled policies`}>{polCount} pol</span>}
+              <span class="sb-seat">{b.displayName}</span>
               <span class={`sb-to kind-${b.kind}`}>{formatToLabel(b.toLabel)}</span>
               {!b.isToday && <em class="sb-day">Day {b.day}</em>}
             </div>
@@ -7547,79 +8121,386 @@ function PolicyCircuitCard({
   );
 }
 
-/** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status across day advances. */
+const ROLE_LEVEL_FALLBACK: Readonly<Record<BuildingRole, { maxStories: number; title: string }>> = {
+  "guild hall": { maxStories: 10, title: "Grand Civic Guild Hall" },
+  "great house": { maxStories: 9, title: "Grand Terrace Manor" },
+  house: { maxStories: 9, title: "Courtyard Residence" },
+  kiln: { maxStories: 6, title: "Terracotta Brickworks" },
+  bakery: { maxStories: 6, title: "Grand Hearth Bakery" },
+  weavery: { maxStories: 6, title: "Linen & Dye Weavery" },
+  joinery: { maxStories: 6, title: "Cedar Timber Joinery" },
+  winery: { maxStories: 6, title: "Amphora Terrace Winery" },
+  farm: { maxStories: 4, title: "Irrigated Grain Farmstead" },
+  "flax field": { maxStories: 4, title: "Canal-Fed Flax Estate" },
+  "clay pit": { maxStories: 4, title: "Stepped Clay Quarry" },
+  woodlot: { maxStories: 4, title: "Cedar Grove Woodlot" },
+};
+
+/** Miniature progressive Classic ERiDU building silhouette (L1 hut -> L10 stepped mid-rise) for visual goal-gradient steppers. */
+function LevelSilhouetteGlyph({ level }: { level: number }) {
+  const lvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+  const totalH = Math.round(5 + ((lvl - 1) / 9) * 16); // 5px -> 21px
+  const baseY = 23;
+  const topY = baseY - totalH;
+  const hasSetback = lvl >= 6;
+  const hasCrown = lvl >= 8;
+  const midY = Math.round(baseY - totalH * 0.56);
+  return (
+    <svg viewBox="0 0 18 24" width="16" height="22" aria-hidden="true" class="obs-lvl-sil-svg">
+      {hasSetback ? (
+        <>
+          <rect x="2.5" y={midY} width="13" height={baseY - midY} rx="0.8" fill="currentColor" opacity="0.88" />
+          <rect x="4.5" y={topY + (hasCrown ? 3 : 0)} width="9" height={Math.max(2, midY - topY - (hasCrown ? 3 : 0) + 0.5)} rx="0.7" fill="currentColor" />
+          {hasCrown && <path d={`M6.5 ${topY + 3.2} L9 ${topY} L11.5 ${topY + 3.2} Z`} fill="currentColor" />}
+        </>
+      ) : (
+        <>
+          <rect x={lvl >= 4 ? "3.2" : "4"} y={topY + (lvl >= 4 ? 1.5 : 0)} width={lvl >= 4 ? "11.6" : "10"} height={Math.max(3, totalH - (lvl >= 4 ? 1.5 : 0))} rx="0.8" fill="currentColor" />
+          {lvl >= 4 && <rect x="6" y={topY} width="6" height="2" rx="0.5" fill="currentColor" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Goal-Gradient & Zeigarnik 10-Step Building Level Progression Bar (L1 -> L10) with Role-Accurate Floors, Era tag & honest unlock reason. */
+function LevelProgressionTrack({
+  level,
+  role,
+  stories,
+  maxStories,
+  roleTierTitle,
+  levelReason,
+  nextMilestone,
+  isPreview = false,
+  heading = "Level Progression",
+  customTitle,
+  compact = false,
+  onPreviewLevel,
+}: {
+  level: number;
+  styleId?: ArchitecturalStyleId;
+  role?: BuildingRole;
+  stories?: number;
+  maxStories?: number;
+  roleTierTitle?: string;
+  levelReason?: string;
+  nextMilestone?: string;
+  isPreview?: boolean;
+  heading?: string;
+  customTitle?: string;
+  compact?: boolean;
+  onPreviewLevel?: (lvl: number) => void;
+}) {
+  const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+  const cur = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+  const next = clamped < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[clamped] ?? null : null;
+  const isApex = clamped >= MAX_BUILDING_LEVEL;
+  const roleFb = role ? ROLE_LEVEL_FALLBACK[role] : undefined;
+  const resolvedMaxStories = maxStories ?? roleFb?.maxStories ?? 10;
+  const resolvedStories =
+    stories != null && Number.isFinite(stories)
+      ? Math.max(1, Math.min(resolvedMaxStories, Math.round(stories)))
+      : roleFb
+        ? Math.max(1, Math.min(resolvedMaxStories, Math.round(1 + ((clamped - 1) / 9) * (resolvedMaxStories - 1))))
+        : Math.min(resolvedMaxStories, cur.stories);
+  const resolvedTitle =
+    customTitle ??
+    (roleTierTitle
+      ? `${roleTierTitle}${isApex ? " (L10 Cap)" : ""}`
+      : roleFb
+        ? `${roleFb.title}${isApex ? " (L10 Cap)" : ""}`
+        : cur.title);
+
+  return (
+    <div class={`obs-lvl-prog${compact ? " is-compact" : ""}${isApex ? " is-apex" : ""}`} style="--style-accent:#d9a24b">
+      <div class="obs-lvl-prog-head">
+        <div class="obs-lvl-prog-left">
+          <span class="obs-lvl-era-pill">
+            <i class="obs-lvl-era-dot" aria-hidden="true" />
+            {cur.eraTag}
+          </span>
+          <b class="obs-lvl-num">L{clamped}</b>
+          <span class="obs-lvl-floors">
+            {resolvedStories} / {resolvedMaxStories} {resolvedMaxStories === 1 ? "floor" : "floors"}
+          </span>
+          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
+        </div>
+        <span class="obs-lvl-style-chip" title="Handcrafted Classic ERiDU Mediterranean-Mesopotamian Architecture">
+          <ClassicTempleIcon size={13} className="obs-lvl-style-ico" />
+          <span>Classic Eridu</span>
+        </span>
+      </div>
+
+      <div class="obs-lvl-steps" role="meter" aria-label={`${heading}: Level ${clamped} of ${MAX_BUILDING_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_BUILDING_LEVEL} aria-valuenow={clamped}>
+        {BUILDING_LEVEL_MILESTONES.map((m) => {
+          const achieved = m.level <= clamped;
+          const isCur = m.level === clamped;
+          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
+          return onPreviewLevel ? (
+            <button
+              key={m.level}
+              type="button"
+              class={cls}
+              onClick={() => onPreviewLevel(m.level)}
+              title={`Preview L${m.level}: ${m.title} — ${m.visualUnlock}`}
+              aria-label={`Preview Level ${m.level}: ${m.title}`}
+            >
+              <span>{m.level}</span>
+            </button>
+          ) : (
+            <span key={m.level} class={cls} title={`L${m.level}: ${m.title}`}>
+              <span>{m.level}</span>
+            </span>
+          );
+        })}
+      </div>
+
+      <div class="obs-lvl-current">
+        <b>{resolvedTitle}</b>
+        <small>{cur.visualUnlock} · <em>{cur.throughputNote}</em></small>
+        {levelReason && <small class="obs-lvl-reason"><b>Why this level:</b> {levelReason}</small>}
+      </div>
+
+      {next ? (
+        <div class="obs-lvl-next">
+          <div class="obs-lvl-next-copy">
+            <span class="obs-lvl-next-kicker">Next Unlock</span>
+            <span>
+              {nextMilestone ? (
+                <><b>L{next.level}</b> — {nextMilestone}</>
+              ) : (
+                <><b>L{next.level} {next.title}</b> — {next.visualUnlock}</>
+              )}
+            </span>
+          </div>
+          {onPreviewLevel && (
+            <button
+              type="button"
+              class="obs-lvl-next-btn"
+              onClick={() => onPreviewLevel(next.level)}
+              title={`Preview city at Level ${next.level}`}
+            >
+              Preview L{next.level}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="obs-lvl-apex-banner">
+          <span>★ Apex {resolvedMaxStories}-Floor Classic Eridu Achieved</span>
+          <small>Handcrafted Master Tier · L10 Cap</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Goal-Gradient 10-Step Cart Evolution Bar (L1 Timber Handcart -> L10 Apex Articulated Steam-Tram). */
+function CartEvolutionTrack({
+  cartLevel,
+  isPreview = false,
+  onPreviewLevel,
+}: {
+  cartLevel: number;
+  isPreview?: boolean;
+  onPreviewLevel?: (lvl: number) => void;
+}) {
+  const clamped = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(cartLevel)));
+  const cur = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
+  const next = clamped < MAX_CART_LEVEL ? CART_LEVEL_MILESTONES[clamped] ?? null : null;
+  const isApex = clamped >= MAX_CART_LEVEL;
+
+  return (
+    <div class={`obs-lvl-prog is-cart${isApex ? " is-apex" : ""}`}>
+      <div class="obs-lvl-prog-head">
+        <div class="obs-lvl-prog-left">
+          <span class="obs-lvl-era-pill">
+            <i class="obs-lvl-era-dot" aria-hidden="true" />
+            {cur.propulsion}
+          </span>
+          <b class="obs-lvl-num">L{clamped}</b>
+          <span class="obs-lvl-floors">{cur.speedMult.toFixed(2)}× speed</span>
+          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
+        </div>
+        <span class="obs-lvl-style-chip">Cart Tier</span>
+      </div>
+
+      <div class="obs-lvl-steps" role="meter" aria-label={`Cart Evolution: Level ${clamped} of ${MAX_CART_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_CART_LEVEL} aria-valuenow={clamped}>
+        {CART_LEVEL_MILESTONES.map((m) => {
+          const achieved = m.level <= clamped;
+          const isCur = m.level === clamped;
+          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
+          return onPreviewLevel ? (
+            <button
+              key={m.level}
+              type="button"
+              class={cls}
+              onClick={() => onPreviewLevel(m.level)}
+              title={`Preview L${m.level}: ${m.name} (${m.propulsion}, ${m.speedMult.toFixed(2)}×)`}
+            >
+              <span>{m.level}</span>
+            </button>
+          ) : (
+            <span key={m.level} class={cls} title={`L${m.level}: ${m.name}`}>
+              <span>{m.level}</span>
+            </span>
+          );
+        })}
+      </div>
+
+      <div class="obs-lvl-current">
+        <b>L{cur.level} {cur.name}</b>
+        <small>{cur.visualSignature}</small>
+      </div>
+
+      {next ? (
+        <div class="obs-lvl-next">
+          <div class="obs-lvl-next-copy">
+            <span class="obs-lvl-next-kicker">Next Cart Tier</span>
+            <span>
+              <b>L{next.level} {next.name}</b> · {next.propulsion} · {next.speedMult.toFixed(2)}×
+            </span>
+          </div>
+          {onPreviewLevel && (
+            <button type="button" class="obs-lvl-next-btn" onClick={() => onPreviewLevel(next.level)}>
+              Preview L{next.level}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="obs-lvl-apex-banner">
+          <span>★ Apex Articulated Steam-Tram</span>
+          <small>1.65× pneumatic rail-steam</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status & L1->L10 Cart Evolution bar. */
 function CartInspectorCard({
   cart,
+  scene,
+  onPrepare,
+  ready,
+  frame,
+  levelPreviewOverride,
   status = "active",
   dayCaptured,
   onJumpSeat,
   onInspectPolicy,
+  onPreviewLevel,
   onClose,
 }: {
   cart: CartTrip;
+  scene: MountedObservatoryScene | null;
+  onPrepare: () => void;
+  ready: boolean;
+  frame?: ResearchDayFrame | null;
+  levelPreviewOverride?: number | null;
   status?: SelectedCartStatus;
   dayCaptured?: number;
   onJumpSeat: (seat: string) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
+  onPreviewLevel?: (lvl: number) => void;
   onClose: () => void;
 }) {
-  const destLabel = cart.toKind === "castle" ? "Castle" : cart.toKind === "harbor" ? "Harbor" : agentName(cart.toSeat);
+  const district = (seat:string)=>{
+    const a=frame?.agents.find(item=>item.seat===seat);
+    return a ? getAgentColorIdentity(a.seat,a.index).nickname : agentName(seat);
+  };
+  const destLabel=cart.toKind==="castle"?"Citadel":cart.toKind==="harbor"?"Harbor":district(cart.toSeat);
   const statusText = status === "in_transit"
     ? `Transferred today${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
     : status === "completed"
       ? `Transferred${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
       : null;
+  const senderAgent = frame?.agents.find((a) => a.seat === cart.fromSeat);
+  const senderMaxLvl = senderAgent
+    ? Math.max(1, senderAgent.maxHouseLevel || 1, ...Object.values(senderAgent.roles ?? {}).map((r) => r?.maxLevel ?? 0))
+    : 1;
+  const effectiveCartLevel = Math.max(
+    1,
+    Math.min(MAX_CART_LEVEL, Math.round(levelPreviewOverride ?? cart.cartLevel ?? frame?.cityTierLevel ?? senderMaxLvl)),
+  );
   return (
     <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
       <header class="obs-card-head">
         <div class="obs-head-title">
-          <i class="obs-swatch" style={`background:${commodityColor(cart.good)}`} />
-          <h3>{agentName(cart.fromSeat)} Cart</h3>
-          {statusText && <span class={`obs-cart-status st-${status}`}>{statusText}</span>}
+          <h3><button class="shipment-sender" type="button" onClick={()=>onJumpSeat(cart.fromSeat)}
+            title={`Inspect ${district(cart.fromSeat)}`}>{district(cart.fromSeat)}</button> → {destLabel}</h3>
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
       </header>
       <div class="obs-cart-body">
-        <div class="obs-cart-line">
-          <span>Owner</span>
-          <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(cart.fromSeat)}>
-            {agentName(cart.fromSeat)}
-          </button>
-        </div>
-        <div class="obs-cart-line">
-          <span>Cargo</span>
-          <b>{cart.qty.toLocaleString("en-US")} {cart.good}</b>
-        </div>
-        <div class="obs-cart-line">
-          <span>Destination</span>
-          {cart.toKind === "agent" ? (
-            <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(cart.toSeat)}>{destLabel}</button>
-          ) : (
-            <b>{destLabel}</b>
-          )}
-        </div>
-        <div class="obs-cart-line">
-          <span>Dispatch</span>
-          {cart.by === "policy" && cart.policyId ? (
-            <button
-              type="button"
-              class="obs-inline-jump"
-              onClick={() => onInspectPolicy(cart.fromSeat, cart.policyId!)}
-            >
-              Policy: {cart.policyName ?? cart.policyId}
-            </button>
-          ) : (
-            <b>{cart.by === "policy" ? `Policy: ${cart.policyName ?? "automated"}` : "Manual (by hand)"}</b>
-          )}
-        </div>
+        <div class="shipment-lead"><b>{cart.qty.toLocaleString("en-US")} {cart.good}</b><span>{statusText ?? "Day "+frame?.day}</span></div>
+        {status !== "completed" && (
+          <JourneyButton key={cart.id} scene={scene} id={cart.id} ready={ready} onPrepare={onPrepare} />
+        )}
+        {cart.policyRefs && cart.policyRefs.length > 0 ? (
+          <div class="obs-cart-policies">
+            <span class="obs-cart-sub-lbl">
+              {cart.policyRefs.length === 1 ? "Dispatch Policy" : `Contributing Policies (${cart.policyRefs.length})`}
+            </span>
+            <div class="obs-cart-policy-list">
+              {cart.policyRefs.map((ref) => (
+                <button
+                  key={`${ref.seat}:${ref.policyId}`}
+                  type="button"
+                  class="obs-inline-jump obs-cart-pol-btn"
+                  onClick={() => onInspectPolicy(ref.seat, ref.policyId)}
+                  title={`Inspect policy ${ref.policyName} owned by ${agentName(ref.seat)}`}
+                >
+                  {ref.policyName || ref.policyId} · {district(ref.seat)}{cart.policyRefs!.length>1 ? " · "+ref.qty.toLocaleString("en-US")+" "+cart.good : ""}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div class="obs-cart-line">
+            <span>Dispatch</span>
+            {cart.by === "policy" && cart.policyId ? (
+              <button
+                type="button"
+                class="obs-inline-jump"
+                onClick={() => onInspectPolicy(cart.policySeat ?? cart.fromSeat, cart.policyId!)}
+              >
+                Policy: {cart.policyName ?? cart.policyId}
+              </button>
+            ) : (
+              <b>{cart.by === "policy" ? `Policy: ${cart.policyName ?? "automated"}` : "Manual (by hand)"}</b>
+            )}
+          </div>
+        )}
+        <details class="shipment-record">
+          <summary>Route record · {cart.eventCount ?? 1} ledger {(cart.eventCount ?? 1)===1?"leg":"legs"} · L{effectiveCartLevel}</summary>
+          <div class="obs-cart-line"><span>Sender</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.fromSeat)}>{district(cart.fromSeat)} · {cart.fromSeat}</button></div>
+          {cart.toKind==="agent" && <div class="obs-cart-line"><span>Recipient</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.toSeat)}>{destLabel} · {cart.toSeat}</button></div>}
+          <CartEvolutionTrack cartLevel={effectiveCartLevel} isPreview={levelPreviewOverride!=null} onPreviewLevel={onPreviewLevel}/>
+        {cart.legs && cart.legs.length > 1 && (
+          <div class="obs-cart-legs">
+            <span class="obs-cart-sub-lbl">Ledger Breakdown ({cart.legs.length} legs)</span>
+            <ul class="obs-cart-leg-list">
+              {cart.legs.map((leg, idx) => (
+                <li key={leg.eventId ?? `${leg.cause}-${idx}`} class="obs-cart-leg-row">
+                  <b>{leg.qty.toLocaleString("en-US")} {cart.good}</b>
+                  <span class="leg-cause">{leg.cause}</span>
+                  <span class="leg-pol">{leg.policyName ?? "manual"}</span>
+                  {leg.eventId && <code class="leg-eid">{leg.eventId}</code>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p class="obs-cart-summary">{cart.label}</p>
-        <button type="button" class="obs-clear-btn" onClick={onClose}>Clear route</button>
+        </details>
       </div>
     </aside>
   );
 }
 
 function buildingSwatchColor(building: SelectedBuilding): string {
+  if (building.kind === "skyscraper") return "#e2b466";
   if (building.kind === "castle") return "#eab308";
   if (building.kind === "harbor") return "#38bdf8";
   if (building.kind === "monument") return "#c084fc";
@@ -7636,25 +8517,45 @@ function groupMonumentNames(names: readonly string[]): Array<{ name: string; cou
   return [...counts.entries()].map(([name, count]) => ({ name, count }));
 }
 
-/** Cities: Skylines-Style Floating 3D Building Inspector Card (Role Buildings, Megacomplexes, Castle, Harbor, Monuments). */
+/** Archival Atlas Single-Plane Building Inspector Sheet (shares .ef-folio 368px hairline grammar). */
 function BuildingInspectorCard({
   building,
   frame,
+  levelPreviewOverride = null,
+  onPreviewLevel,
+  onFocusBuilding,
   onJumpSeat,
   onInspectPolicy,
   onOpenSettlementInfo,
+  onOpenBlueprintStudio,
   onClose,
 }: {
   building: SelectedBuilding;
   frame: ResearchDayFrame;
-  onJumpSeat: (seat: string) => void;
+  levelPreviewOverride?: number | null;
+  onPreviewLevel?: (lvl: number) => void;
+  onFocusBuilding?: (building: SelectedBuilding) => void;
+  onJumpSeat: (seat: string, tab?: CharacterCardTab) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
+  onOpenBlueprintStudio?: (blueprintId?: string | null) => void;
   onClose: () => void;
 }) {
+  const bp = building.blueprint ?? null;
+  const tw = building.tower ?? null;
+  const effectiveOwnerSeat = building.seat ?? tw?.ownerSeat ?? bp?.authorSeat ?? null;
   const ownerAgent = useMemo(
-    () => (building.seat ? frame.agents.find((a) => a.seat === building.seat) ?? null : null),
-    [building.seat, frame.agents],
+    () => (effectiveOwnerSeat ? frame.agents.find((a) => a.seat === effectiveOwnerSeat) ?? null : null),
+    [effectiveOwnerSeat, frame.agents],
+  );
+  const architectSeat = bp?.authorSeat ?? tw?.authorSeat ?? tw?.ownerSeat ?? building.seat ?? null;
+  const architectAgent = useMemo(
+    () => (architectSeat ? frame.agents.find((a) => a.seat === architectSeat) ?? null : null),
+    [architectSeat, frame.agents],
+  );
+  const architectIdent = useMemo(
+    () => (architectSeat ? getAgentColorIdentity(architectSeat, architectAgent?.index ?? 0) : null),
+    [architectSeat, architectAgent?.index],
   );
   const liveRoleAgg = building.kind === "role" && building.role && ownerAgent
     ? ownerAgent.roles?.[building.role] ?? null
@@ -7665,12 +8566,10 @@ function BuildingInspectorCard({
   const idle = liveRoleAgg?.idle ?? building.idle;
   const statusTotal = Math.max(1, working + starved + idle);
   const totalRoleCount = liveRoleAgg?.count ?? building.totalRoleCount;
-  const maxLevel = liveRoleAgg?.maxLevel ?? building.level;
 
   const relatedPolicies = useMemo(() => {
     if (building.kind !== "role" || !building.role || !ownerAgent) return [];
     const matched = policiesRelatedToRole(ownerAgent, building.role);
-    // Prioritize active/firing policies at the top while keeping deterministic orderIndex within each group
     return [...matched].sort((a, b) => {
       const aAct = a.firedToday > 0 && !a.paused ? 1 : 0;
       const bAct = b.firedToday > 0 && !b.paused ? 1 : 0;
@@ -7684,13 +8583,28 @@ function BuildingInspectorCard({
   const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
   const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
 
-  const tierBadge = building.kind === "role"
-    ? (building.countRepresented > 1 ? building.tierLabel : `L${Math.max(1, maxLevel)}`)
-    : building.kind === "castle"
-      ? `L${frame.castle.level}`
+  const liveDistrictRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(liveRoleAgg?.maxLevel ?? building.level ?? 1)));
+  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
+  const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
+  const activeLevel = building.kind === "castle" ? effectiveCastleLevel : effectiveRoleLevel;
+  const activeMilestone = BUILDING_LEVEL_MILESTONES[activeLevel - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+  const nextMilestoneObj = activeLevel < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[activeLevel] ?? null : null;
+
+  const headerDisplayName =
+    building.kind === "castle"
+      ? "Eridu Citadel"
+      : building.displayName;
+
+  const categoryLabel =
+    building.kind === "castle"
+      ? "Civic Landmark · Classic Eridu"
       : building.kind === "harbor"
-        ? "Port"
-        : "Monument";
+        ? "Trade Port · Classic Eridu"
+        : building.kind === "monument"
+          ? "Civic Monument · Classic Eridu"
+          : building.kind === "skyscraper"
+            ? `Architectural Tower · Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
+            : `${formatArchivalTitle(building.role ?? "Building")} · Classic Eridu`;
 
   const monumentBuilt = building.kind === "monument" && !!building.monumentName
     ? frame.castle.monumentsBuilt.includes(building.monumentName)
@@ -7699,228 +8613,427 @@ function BuildingInspectorCard({
     ? frame.castle.monumentsInProgress.includes(building.monumentName)
     : false;
 
-  const swatch = buildingSwatchColor(building);
+  const subtitleText =
+    building.kind === "castle"
+      ? `Level ${effectiveCastleLevel} of 10 · ${activeMilestone.visualUnlock}`
+      : building.kind === "role"
+        ? `Level ${effectiveRoleLevel} of 10 · ${building.roleTierTitle || activeMilestone.visualUnlock}`
+        : building.kind === "harbor"
+          ? `Settlement Trade Port · Day ${frame.day}`
+          : building.kind === "monument"
+            ? `${monumentInProg && !monumentBuilt ? "Under construction" : "Completed"} · Castle L${frame.castle.level}`
+            : `Designed Day ${tw?.builtDay ?? bp?.designedDay ?? frame.day} · Craft ${bp ? Math.round(bp.craftScore) : tw ? Math.round(tw.craftScore) : "—"}/100`;
+
+  const keylineMetrics: Array<{ val: string; lbl: string; title?: string }> =
+    building.kind === "castle"
+      ? [
+          { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
+          { val: String(frame.castle.openOrders), lbl: "Open Orders" },
+          { val: String(frame.castle.openTraders), lbl: "Open Traders" },
+        ]
+      : building.kind === "role"
+        ? [
+            { val: `×${formatCompact(Math.max(1, building.countRepresented))}`, lbl: "Lot" },
+            { val: formatCompact(totalRoleCount), lbl: "District Total" },
+            {
+              val: working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—",
+              lbl: "Utilization",
+              title: `${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`,
+            },
+          ]
+        : building.kind === "harbor"
+          ? [
+              { val: String(frame.castle.openTraders), lbl: "Open Traders" },
+              { val: String(frame.carts.length), lbl: "Active Carts" },
+              { val: formatCompact(totalGoodsMoved), lbl: "Goods Moved" },
+            ]
+          : building.kind === "monument"
+            ? [
+                { val: `L${frame.castle.level}`, lbl: "Castle Level" },
+                { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
+                { val: String(frame.castle.openOrders), lbl: "Open Orders" },
+              ]
+            : [
+                { val: bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—", lbl: "Height" },
+                { val: `×${(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}`, lbl: "Multiplier" },
+                { val: bp ? `${Math.round(bp.craftScore)}/100` : tw ? `${Math.round(tw.craftScore)}/100` : "—", lbl: "Craft Score" },
+              ];
 
   return (
-    <aside class="obs-inspector building-only" aria-label={`${building.displayName} Building Inspector`}>
-      <header class="obs-card-head">
-        <div class="obs-head-title">
-          <i class="obs-swatch" style={`background:${swatch}`} />
-          <h3 title={building.displayName}>{building.displayName}</h3>
-          <span class={`obs-bldg-tier${building.countRepresented >= 100 ? " mega" : ""}`}>{tierBadge}</span>
+    <aside
+      class="obs-inspector building-only ef-folio"
+      aria-label={`${headerDisplayName} Building Inspector`}
+    >
+      {/* 1. Top Utility Bar (36px) */}
+      <div class="ef-util-bar">
+        <div class="ef-util-left">
+          <span class="ef-rank">{categoryLabel}</span>
         </div>
-        <button type="button" class="obs-x" onClick={onClose} aria-label="Close building inspector">×</button>
+        <div class="ef-util-right">
+          {onFocusBuilding && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ef-icon-btn"
+              onClick={() => onFocusBuilding(building)}
+              title="Locate building in 3D"
+              aria-label={`Locate ${headerDisplayName} in 3D`}
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
+                <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onClose}
+            title="Close (Esc)"
+            aria-label="Close building inspector"
+          >
+            ×
+          </Button>
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* 2. Editorial Serif Header (Single level mention, zero redundant pills) */}
+      <header class="ef-bldg-head">
+        <h3 class="ui-folio-title" title={headerDisplayName}>{headerDisplayName}</h3>
+        <p class="ef-bldg-sub">{subtitleText}</p>
       </header>
 
-      <div class="obs-bldg-body">
-        {/* Owner District Row (Agent Buildings) */}
-        {ownerAgent && (
-          <div class="obs-bldg-owner">
-            <div class="obs-bldg-owner-left">
-              <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
-                <i class="obs-swatch sm" style={`background:#${ownerAgent.colorHex.toString(16).padStart(6, "0")}`} />
-                {ownerAgent.displayName}
-              </button>
-              <span class="obs-bldg-spec">{ownerAgent.specialization}</span>
+      <Separator />
+
+      {/* 3. Single 3-Column 1px Hairline Keyline Strip */}
+      <section class="ef-keyline-strip" aria-label="Primary building metrics">
+        <div class="ef-keyline-grid">
+          {keylineMetrics.map((m) => (
+            <div key={m.lbl} class="ef-kv" title={m.title}>
+              <b class="ef-kv-val">{m.val}</b>
+              <span class="ef-kv-lbl">{m.lbl}</span>
             </div>
-            <span class={`obs-awake-pill${ownerAgent.awake ? " awake" : " asleep"}`}>
-              {ownerAgent.awake ? "Awake" : "Asleep"}
-            </span>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. Scrollable Single-Plane Hairline Body */}
+      <div class="ef-bldg-body">
+        {/* Owner Row (Agent Buildings) */}
+        {ownerAgent && (() => {
+          const ownerIdent = getAgentColorIdentity(ownerAgent.seat, ownerAgent.index);
+          const ownerRole = deriveCanonicalCitizenRole(ownerAgent);
+          return (
+            <div class="ef-bldg-sec ef-bldg-owner-row">
+              <div class="ef-bldg-owner-copy">
+                <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
+                  <i class="obs-swatch sm" style={`background:${ownerIdent.baseHex}`} />
+                  <span>{ownerIdent.nickname}</span>
+                  <small class="ef-seat-id">{ownerAgent.displayName}</small>
+                </button>
+                <span class="ef-bldg-owner-meta">
+                  {ownerRole} · {ownerAgent.awake ? "Awake" : working > 0 ? "Automated" : "Asleep"}
+                </span>
+              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onJumpSeat(ownerAgent.seat, "trace")}
+                title={`Open ${ownerAgent.displayName} Wake Trace`}
+              >
+                Wake Trace
+              </Button>
+            </div>
+          );
+        })()}
+
+        {/* Flat Hairline Level Progression (Castle & Role) */}
+        {(building.kind === "castle" || building.kind === "role") && (
+          <section class="ef-bldg-sec ef-prog-sec" aria-label="Level progression">
+            <div class="ef-prog-head">
+              <span class="ef-sec-kicker">
+                Progression{levelPreviewOverride != null ? " · Preview" : ""}
+              </span>
+              {onPreviewLevel ? (
+                <select
+                  class="ef-level-select"
+                  aria-label="Preview building level"
+                  value={String(activeLevel)}
+                  onChange={(ev) => onPreviewLevel(Number((ev.currentTarget as HTMLSelectElement).value))}
+                >
+                  {BUILDING_LEVEL_MILESTONES.map((m) => (
+                    <option key={m.level} value={String(m.level)}>
+                      Level {m.level}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span class="ef-rank">L{activeLevel} / 10</span>
+              )}
+            </div>
+            <p class="ef-bldg-note">{activeMilestone.title}</p>
+
+            {nextMilestoneObj ? (
+              <div class="ef-next-row">
+                <div class="ef-next-copy">
+                  <span class="ef-next-lbl">Next Unlock · L{nextMilestoneObj.level}</span>
+                  <span class="ef-next-desc">
+                    {building.nextMilestone && levelPreviewOverride == null
+                      ? building.nextMilestone
+                      : `${nextMilestoneObj.title} — ${nextMilestoneObj.visualUnlock}`}
+                  </span>
+                </div>
+                {onPreviewLevel && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onPreviewLevel(nextMilestoneObj.level)}
+                    title={`Preview city at Level ${nextMilestoneObj.level}`}
+                  >
+                    Preview L{nextMilestoneObj.level}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p class="ef-bldg-note">Apex Level 10 achieved · {activeMilestone.throughputNote}</p>
+            )}
+          </section>
+        )}
+
+        {/* Castle Civic Monuments (Clean Single-Line Title-Cased Archival Text — ZERO boxed chips) */}
+        {building.kind === "castle" && (castleBuiltGrouped.length > 0 || castleInProgGrouped.length > 0) && (
+          <div class="ef-bldg-sec ef-monuments-sec" aria-label="Civic monuments">
+            <div class="ef-sec-head">
+              <span class="ef-sec-kicker">Civic Monuments</span>
+            </div>
+            <p class="ef-mon-prose">
+              {[
+                ...castleBuiltGrouped.map((m) =>
+                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""}`,
+                ),
+                ...castleInProgGrouped.map((m) =>
+                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""} (building)`,
+                ),
+              ].join(" · ")}
+            </p>
           </div>
         )}
 
-        {/* Real Eridu Telemetry by Building Kind */}
+        {/* Role Status Bar & Related Policies */}
         {building.kind === "role" && (
           <>
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Lot</small><b>×{formatCompact(Math.max(1, building.countRepresented))}</b></div>
-              <div><small>District Total</small><b>{formatCompact(totalRoleCount)}</b></div>
-              <div><small>Max Level</small><b>L{Math.max(1, maxLevel)}</b></div>
-            </div>
-
-            <div class="obs-bldg-status">
-              <div class="obs-bldg-status-head">
-                <span>Role Status</span>
-                <span class="obs-bldg-role-tag">{building.role}</span>
+            <section class="ef-bldg-sec" aria-label="Role utilization">
+              <div class="ef-sec-head">
+                <span class="ef-sec-kicker">Operational Status</span>
+                <span class="ef-rank">{formatArchivalTitle(building.role ?? "Role")}</span>
               </div>
               <div class="obs-bldg-bar" aria-hidden="true">
                 {working > 0 && <i class="st-work" style={`width:${(working / statusTotal) * 100}%`} />}
                 {starved > 0 && <i class="st-starve" style={`width:${(starved / statusTotal) * 100}%`} />}
                 {idle > 0 && <i class="st-idle" style={`width:${(idle / statusTotal) * 100}%`} />}
               </div>
-              <div class="obs-bldg-legend">
-                <span><i class="dot work" />Working <b>{formatCompact(working)}</b></span>
-                <span class={starved > 0 ? "bad" : ""}><i class="dot starve" />Starved <b>{formatCompact(starved)}</b></span>
-                <span><i class="dot idle" />Idle <b>{formatCompact(idle)}</b></span>
+              <div class="ef-status-legend">
+                <span>Working <b>{formatCompact(working)}</b></span>
+                <span class={starved > 0 ? "is-bad" : ""}>Starved <b>{formatCompact(starved)}</b></span>
+                <span>Idle <b>{formatCompact(idle)}</b></span>
               </div>
-            </div>
+            </section>
 
-            {/* Related Policies for this Role */}
             {ownerAgent && building.role && (
-              <div class="obs-bldg-pols">
-                <div class="obs-sec-head">
-                  <h4>Related Policies ({relatedPolicies.length})</h4>
+              <section class="ef-bldg-sec" aria-label="Related policies">
+                <div class="ef-sec-head">
+                  <span class="ef-sec-kicker">Related Policies ({relatedPolicies.length})</span>
                   {relatedPolicies.length > 4 && (
-                    <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ownerAgent.seat)}>
+                    <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ownerAgent.seat, "policies")}>
                       All {ownerAgent.policyCount}
                     </button>
                   )}
                 </div>
                 {relatedPolicies.length === 0 ? (
-                  <p class="obs-muted">No district policies explicitly reference {building.role}.</p>
+                  <p class="ef-bldg-note">No district policies explicitly reference {formatArchivalTitle(building.role)}.</p>
                 ) : (
-                  <div class="obs-bldg-pol-list">
-                    {relatedPolicies.slice(0, 4).map((p) => {
-                      const cb = policyCircuitBadges(p);
-                      const isActiveGreen = p.firedToday > 0 && p.refusedToday === 0 && !p.paused;
-                      return (
-                        <button
-                          type="button"
-                          class={`obs-pol-row compact st-${p.outcomeToday}${isActiveGreen ? " cs-active" : ""}${p.paused ? " paused" : ""}`}
-                          onClick={() => onInspectPolicy(ownerAgent.seat, p.id)}
-                          title={`Inspect ${p.name} 3D policy circuit`}
-                        >
-                          <span class="p-idx">#{p.orderIndex + 1}</span>
-                          <div class="p-main">
-                            <div class="p-top">
-                              <b>{humanizePolicyName(p.name)}</b>
-                              <span class="p-io-pills">
-                                {cb.inCount > 0 && <span class={`io-tag in${cb.crossIn ? " cross" : ""}`}>IN</span>}
-                                {cb.outCount > 0 && <span class={`io-tag out${cb.crossOut ? " cross" : ""}`}>OUT</span>}
-                                {cb.actCount > 0 && <span class={`io-tag act${cb.crossAct ? " cross" : ""}`}>ACT</span>}
-                              </span>
-                            </div>
-                            <small>{p.doText || p.whenText}</small>
-                          </div>
-                          <div class="p-badges">
-                            {p.firedToday > 0 && <span class="b-fire">{isActiveGreen ? "✓ " : ""}{p.firedToday}×</span>}
-                            {p.refusedToday > 0 && <span class="b-ref">!{p.refusedToday}</span>}
-                          </div>
-                        </button>
-                      );
-                    })}
+                  <div class="ef-bldg-pol-list">
+                    {relatedPolicies.slice(0, 4).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        class="ef-bldg-pol-row"
+                        onClick={() => onInspectPolicy(ownerAgent.seat, p.id)}
+                        title={`Inspect ${p.name} policy`}
+                      >
+                        <div class="ef-bldg-pol-top">
+                          <b>{humanizePolicyName(p.name)}</b>
+                          <span class="ef-rank">
+                            {p.firedToday > 0 ? `${p.firedToday}×` : "idle"}
+                            {p.refusedToday > 0 ? ` · ${p.refusedToday} ref` : ""}
+                          </span>
+                        </div>
+                        <small>{p.doText || p.whenText}</small>
+                      </button>
+                    ))}
                   </div>
                 )}
-              </div>
+              </section>
             )}
           </>
         )}
 
-        {building.kind === "castle" && (
-          <>
-            <div class="obs-bldg-kpis cols-2">
-              <div><small>Castle Level</small><b>L{frame.castle.level}</b></div>
-              <div><small>Monuments Built</small><b>{frame.castle.monumentsBuilt.length}</b></div>
-              <div><small>Open Orders</small><b>{frame.castle.openOrders}</b></div>
-              <div><small>Open Traders</small><b>{frame.castle.openTraders}</b></div>
-            </div>
-            {(castleBuiltGrouped.length > 0 || castleInProgGrouped.length > 0) && (
-              <div class="obs-bldg-monuments">
-                <div class="obs-sec-head">
-                  <h4>Civic Monuments</h4>
-                  <span>Day {frame.day}</span>
-                </div>
-                <div class="obs-info-mons">
-                  {castleBuiltGrouped.map((m) => (
-                    <span class="obs-mon-chip built">{m.name}{m.count > 1 ? ` ×${m.count}` : ""}</span>
-                  ))}
-                  {castleInProgGrouped.map((m) => (
-                    <span class="obs-mon-chip prog">{m.name}{m.count > 1 ? ` ×${m.count}` : ""} (building)</span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
+        {/* Harbor Summary */}
         {building.kind === "harbor" && (
-          <>
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Open Traders</small><b>{frame.castle.openTraders}</b></div>
-              <div><small>Active Carts</small><b>{frame.carts.length}</b></div>
-              <div><small>Goods Moved</small><b>{formatCompact(totalGoodsMoved)}</b></div>
-            </div>
-            <p class="obs-cart-summary">
+          <section class="ef-bldg-sec">
+            <p class="ef-bldg-note">
               {harborCarts > 0
-                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred today (Day ${frame.day}; non-spatial E2).`
+                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred on Day ${frame.day} (non-spatial E2).`
                 : `${frame.carts.length} daily transfer${frame.carts.length === 1 ? "" : "s"} totaling ${formatCompact(totalGoodsMoved)} units on Day ${frame.day} (illustrative layout; non-spatial E2).`}
             </p>
-          </>
+          </section>
         )}
 
+        {/* Monument Summary */}
         {building.kind === "monument" && (
-          <>
-            <div class="obs-cart-line">
-              <span>Monument</span>
-              <b>{building.monumentName || building.displayName}</b>
-            </div>
-            <div class="obs-cart-line">
-              <span>Status</span>
-              <span class={`obs-mon-pill${monumentInProg && !monumentBuilt ? " prog" : " built"}`}>
-                {monumentInProg && !monumentBuilt ? "In Progress" : "Built"}
-              </span>
-            </div>
-            <div class="obs-bldg-kpis cols-3">
-              <div><small>Castle Level</small><b>L{frame.castle.level}</b></div>
-              <div><small>Monuments</small><b>{frame.castle.monumentsBuilt.length}</b></div>
-              <div><small>Open Orders</small><b>{frame.castle.openOrders}</b></div>
-            </div>
-            <p class="obs-cart-summary">
-              Civic monument on the Castle green — scales shared settlement milestones alongside Castle L{frame.castle.level}.
+          <section class="ef-bldg-sec">
+            <p class="ef-bldg-note">
+              Civic monument on the Castle green — {formatArchivalTitle(building.monumentName || building.displayName)} scales shared settlement milestones alongside Castle L{frame.castle.level}.
             </p>
-          </>
+          </section>
         )}
 
-        <div class="obs-bldg-actions">
-          {ownerAgent ? (
-            <button type="button" class="obs-bldg-primary" onClick={() => onJumpSeat(ownerAgent.seat)}>
-              Open {ownerAgent.displayName} District
-            </button>
-          ) : (
-            <button type="button" class="obs-bldg-primary" onClick={onOpenSettlementInfo}>
-              Settlement Info
-            </button>
-          )}
-          <button type="button" class="obs-clear-btn" onClick={onClose}>Close</button>
-        </div>
+        {/* Skyscraper Summary */}
+        {building.kind === "skyscraper" && (() => {
+          const bpExt = bp as (typeof bp & {
+            originatorSeatId?: string;
+            adoptedBySeats?: string[];
+            adoptionCount?: number;
+            resourceDiscountPct?: number;
+          }) | null;
+          const originatorSeat = bpExt?.originatorSeatId ?? architectSeat;
+          const originatorAgent = originatorSeat ? frame.agents.find((a) => a.seat === originatorSeat) ?? null : architectAgent;
+          const originatorIdent = originatorSeat ? getAgentColorIdentity(originatorSeat, originatorAgent?.index ?? 0) : architectIdent;
+          const adopters = bpExt?.adoptedBySeats ?? bp?.licensees ?? [];
+          const adoptionCount = bpExt?.adoptionCount ?? adopters.length;
+          const discountPct = bpExt?.resourceDiscountPct ?? 15;
+          return (
+            <section class="ef-bldg-sec">
+              <div class="ef-sec-head">
+                <span class="ef-sec-kicker">Blueprint Provenance</span>
+                {originatorSeat ? (
+                  <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(originatorSeat)}>
+                    {originatorIdent?.nickname ?? agentName(originatorSeat)}
+                  </button>
+                ) : (
+                  <span class="ef-rank">City Guild</span>
+                )}
+              </div>
+              <p class="ef-bldg-note">
+                {adoptionCount > 0
+                  ? `Adopted by ${adoptionCount} ${adoptionCount === 1 ? "citizen" : "citizens"} (−${discountPct}% resources).`
+                  : `Adopters save −${discountPct}% resources · none yet.`}
+              </p>
+              {bp?.spec.architectNote && <p class="ef-bldg-note">{bp.spec.architectNote}</p>}
+            </section>
+          );
+        })()}
       </div>
+
+      {/* 5. Single Clean Lapis Primary Footer CTA (ZERO duplicate Close button) */}
+      <footer class="ef-bldg-footer">
+        {building.kind === "skyscraper" && onOpenBlueprintStudio ? (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
+          >
+            Open in 3D Blueprint Studio
+          </Button>
+        ) : ownerAgent ? (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={() => onJumpSeat(ownerAgent.seat)}
+          >
+            Inspect Owner ({ownerAgent.displayName})
+          </Button>
+        ) : (
+          <Button
+            variant="default"
+            size="sm"
+            className="ef-bldg-cta"
+            onClick={onOpenSettlementInfo}
+          >
+            Open Settlement Ledger
+          </Button>
+        )}
+      </footer>
     </aside>
   );
 }
 
-const CHARACTER_TABS: readonly { id: CharacterCardTab; label: string }[] = [
-  { id: "talk", label: "Messages" },
-  { id: "board", label: "Board" },
-  { id: "actions", label: "Actions" },
-  { id: "policies", label: "Policies" },
-  { id: "signals", label: "Signals & Assets" },
-];
+type EastFolioTab = "activity" | "policies" | "messages" | "assets";
 
-/** MMORPG-Style Agent Character Card (opens on clicking any Agent District, 3D Pawn, Speech Bubble, or Roster Row). */
+function mapLegacyCardTabToFolio(tab: CharacterCardTab): EastFolioTab {
+  if (tab === "policies") return "policies";
+  if (tab === "talk" || tab === "board") return "messages";
+  if (tab === "signals") return "assets";
+  return "activity";
+}
+
+function mapFolioToLegacyCardTab(tab: EastFolioTab): CharacterCardTab {
+  if (tab === "policies") return "policies";
+  if (tab === "messages") return "talk";
+  if (tab === "assets") return "signals";
+  return "trace";
+}
+
+/** Archival Atlas East Folio — Citizen Inspector Sheet (368px, hairline-divided, progressive disclosure). */
 function AgentInspectorDrawer({
   agent,
   frame,
-  initialTab = "policies",
+  activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
+  levelPreviewOverride = null,
+  onPreviewLevel,
+  initialTab = "trace",
   focusMessageId = null,
   selectedPolicyId,
   onSelectPolicy,
   onJumpSeat,
   onFocus,
+  followCam = false,
+  onToggleFollowCam,
   onOpenPlayerCard,
+  runBase,
+  privateMode = false,
+  onJumpDay,
+  onActiveTabChange,
   onClose,
 }: {
   agent: AgentDistrictData;
   frame: ResearchDayFrame;
+  activeStyle?: ArchitecturalStyleId;
+  levelPreviewOverride?: number | null;
+  onPreviewLevel?: (lvl: number) => void;
   initialTab?: CharacterCardTab;
   focusMessageId?: string | null;
   selectedPolicyId: string | null;
   onSelectPolicy: (id: string | null) => void;
   onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
   onFocus: () => void;
+  followCam?: boolean;
+  onToggleFollowCam?: () => void;
   onOpenPlayerCard?: (openChats?: boolean) => void;
+  runBase?: string;
+  privateMode?: boolean;
+  onJumpDay?: (day: number) => void;
+  onActiveTabChange?: (tab: EastFolioTab) => void;
   onClose: () => void;
 }) {
-  const [cardTab, setCardTab] = useState<CharacterCardTab>(initialTab);
+  const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
+  const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
+  const [moreMetricsOpen, setMoreMetricsOpen] = useState(false);
   const [policyTab, setPolicyTab] = useState<PolicyFilterTab>("all");
   const [expandedDslIds, setExpandedDslIds] = useState<Set<string>>(() => new Set());
   const [boardFocusGlow, setBoardFocusGlow] = useState(false);
@@ -7929,6 +9042,10 @@ function AgentInspectorDrawer({
   const cardRef = useRef<HTMLDivElement>(null);
 
   useModalFocusTrap(cardRef, true, onClose);
+
+  useEffect(() => {
+    onActiveTabChange?.(folioTab);
+  }, [folioTab, onActiveTabChange]);
 
   const toggleDslCode = (id: string, e: Event) => {
     e.stopPropagation();
@@ -7941,24 +9058,26 @@ function AgentInspectorDrawer({
   };
 
   useEffect(() => {
-    if (selectedPolicyId) setCardTab("policies");
+    if (selectedPolicyId) setFolioTab("policies");
   }, [selectedPolicyId]);
 
   useEffect(() => {
-    setCardTab(initialTab);
+    setFolioTab(mapLegacyCardTabToFolio(initialTab));
+    if (initialTab === "actions") setRawActionsOpen(true);
+    else if (initialTab === "trace") setRawActionsOpen(false);
   }, [agent.seat, initialTab, focusMessageId]);
 
   useEffect(() => {
-    if (cardTab !== "talk" || !focusMessageId || focusMessageId.startsWith("board:")) return;
+    if (folioTab !== "messages" || !focusMessageId || focusMessageId.startsWith("board:")) return;
     const host = talkListRef.current;
     if (!host) return;
     const el = Array.from(host.querySelectorAll<HTMLElement>("[data-msg-id]"))
       .find((node) => node.dataset.msgId === focusMessageId);
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [cardTab, focusMessageId, agent.seat]);
+  }, [folioTab, focusMessageId, agent.seat]);
 
   useEffect(() => {
-    if (cardTab === "board" && focusMessageId === `board:${agent.seat}`) {
+    if (folioTab === "messages" && focusMessageId === `board:${agent.seat}`) {
       setBoardFocusGlow(true);
       boardPostRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
       const timer = window.setTimeout(() => setBoardFocusGlow(false), 4000);
@@ -7966,7 +9085,7 @@ function AgentInspectorDrawer({
     }
     setBoardFocusGlow(false);
     return undefined;
-  }, [cardTab, focusMessageId, agent.seat]);
+  }, [folioTab, focusMessageId, agent.seat]);
 
   const zones = useMemo(() => buildingMixFromRoles(agent.roles ?? {}), [agent.roles]);
   const nonZeroRoles = useMemo(
@@ -7980,26 +9099,36 @@ function AgentInspectorDrawer({
   const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
   const agentIdentity = identityMap.get(agent.seat);
   const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
-  const archetype = deriveArchetypeFromRoles(agent);
-  const home = deriveHomeBuildingFromRoles(agent);
-  const ruler = rulerPortraitForAgent(agent);
-  const showRank = !!agent.rankTitle && agent.rankTitle.trim().toLowerCase() !== archetype.trim().toLowerCase();
+  const archetype = deriveCanonicalCitizenRole(agent);
 
-  // Visual RPG Stat Bars normalized to the settlement max on this day (unified fmtStat — zero raw unformatted numbers!)
-  const statBars = useMemo(() => {
-    const maxW = Math.max(1, ...frame.agents.map((a) => a.wealth));
-    const maxC = Math.max(1, ...frame.agents.map((a) => a.coin));
-    const maxWk = Math.max(1, ...frame.agents.map((a) => a.workers));
-    const maxCp = Math.max(1, ...frame.agents.map((a) => a.computeBalance));
-    const maxB = Math.max(1, ...frame.agents.map((a) => a.totalBuildings));
-    return [
-      { label: "Wealth", val: fmtStat(agent.wealth), exactVal: fmtStat(agent.wealth, { exact: true }), maxVal: fmtStat(maxW), pct: Math.min(100, (Math.max(0, agent.wealth) / maxW) * 100), color: "#e2b466" },
-      { label: "Coin", val: fmtStat(agent.coin), exactVal: fmtStat(agent.coin, { exact: true }), maxVal: fmtStat(maxC), pct: Math.min(100, (Math.max(0, agent.coin) / maxC) * 100), color: "#df6e45" },
-      { label: "Workers", val: fmtStat(agent.workers), exactVal: fmtStat(agent.workers, { exact: true }), maxVal: fmtStat(maxWk), pct: Math.min(100, (Math.max(0, agent.workers) / maxWk) * 100), color: "#38bdf8" },
-      { label: "Compute", val: fmtStat(agent.computeBalance), exactVal: fmtStat(agent.computeBalance, { exact: true }), maxVal: fmtStat(maxCp), pct: Math.min(100, (Math.max(0, agent.computeBalance) / maxCp) * 100), color: "#14b8a6" },
-      { label: "Buildings", val: fmtStat(agent.totalBuildings), exactVal: fmtStat(agent.totalBuildings, { exact: true }), maxVal: fmtStat(maxB), pct: Math.min(100, (Math.max(0, agent.totalBuildings) / maxB) * 100), color: "#c084fc" },
-    ];
-  }, [agent, frame.agents]);
+  // Wealth rank (#1..N), City Wealth Share %, Prev/Next agent ordering, and Today's Automation Pulse
+  const orderedAgents = useMemo(
+    () => [...frame.agents].sort((a, b) => a.index - b.index || a.seat.localeCompare(b.seat)),
+    [frame.agents],
+  );
+  const currentAgentIdx = useMemo(
+    () => orderedAgents.findIndex((a) => a.seat === agent.seat),
+    [orderedAgents, agent.seat],
+  );
+  const prevAgent = orderedAgents.length > 1
+    ? orderedAgents[(currentAgentIdx - 1 + orderedAgents.length) % orderedAgents.length] ?? null
+    : null;
+  const nextAgent = orderedAgents.length > 1
+    ? orderedAgents[(currentAgentIdx + 1) % orderedAgents.length] ?? null
+    : null;
+
+  const wealthRankInfo = useMemo(() => {
+    const byWealth = [...frame.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index);
+    const rank = Math.max(1, byWealth.findIndex((a) => a.seat === agent.seat) + 1);
+    const totalWealth = frame.agents.reduce((s, a) => s + Math.max(0, a.wealth), 0);
+    const sharePct = totalWealth > 0 ? (Math.max(0, agent.wealth) / totalWealth) * 100 : 0;
+    return { rank, total: frame.agents.length, sharePct };
+  }, [frame.agents, agent.seat, agent.wealth]);
+
+  const automationPulse = useMemo(
+    () => computeCanonicalAutomation(agent, frame.day),
+    [agent, frame.day],
+  );
 
   // Agent Talk bubbles (outgoing right-aligned, incoming left-aligned)
   const agentMessages = useMemo(() => {
@@ -8044,103 +9173,311 @@ function AgentInspectorDrawer({
     return groups;
   }, [agentMessages]);
 
+  const statusSubtitle = agent.awake
+    ? "Awake"
+    : agent.sleepUntil
+      ? `Asleep until D${agent.sleepUntil}`
+      : "Asleep";
+
   return (
-    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card" role="dialog" aria-modal="true" aria-label={`${agent.displayName} Character Card`}>
-      {/* MMORPG Hero Portrait Banner: Painterly Guildmaster Portrait + Identity + District Citadel Crest */}
-      <header class="obs-rpg-hero">
-        <div class="obs-rpg-hero-top">
-          <div class="obs-ruler-portrait-frame" style={`--ruler-accent:${colorCss};display:grid;place-items:center;background:#16110e;`} title={`${agent.displayName} (${agentIdentity?.nickname ?? agent.displayName}) — ${ruler.roleLabel}`}>
-            <MannequinHeadshot
-              seat={agent.seat}
-              index={agent.index}
-              specialization={agent.specialization}
-              awake={agent.awake}
-              size={56}
-              selected={true}
-            />
-            <i class={`obs-ruler-status-dot${agent.awake ? " awake" : " asleep"}`} aria-hidden="true" />
-          </div>
-          <div class="obs-rpg-id">
-            <div class="obs-agent-row">
-              <h3 title={`Canonical log ID: ${agent.displayName}`}>{agentIdentity?.nickname ?? agent.displayName}</h3>
-              {agentIdentity && <span class="obs-rpg-rank" title={`Matches ${agent.displayName} in run logs & notes`} style="opacity:0.86;font-family:var(--cs-font-mono,monospace);">{agent.displayName}</span>}
-              <span class={`obs-awake-pill${agent.awake ? " awake" : " asleep"}`}>
-                {agent.awake ? "☀ Awake" : "☾ Asleep"}
-              </span>
+    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="dialog" aria-modal="false" aria-label={`${agent.displayName} Citizen Folio`}>
+      {/* 1. Top Utility Bar (32px) */}
+      <div class="ef-util-bar">
+        <div class="ef-util-left">
+          <span
+            class="ef-rank"
+            title={`Ranked #${wealthRankInfo.rank} of ${wealthRankInfo.total} citizens by wealth on Day ${frame.day}`}
+          >
+            #{wealthRankInfo.rank} / {wealthRankInfo.total}
+          </span>
+          {orderedAgents.length > 1 && (
+            <div class="ef-stepper" role="group" aria-label="Switch citizen">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ef-step-btn"
+                onClick={() => prevAgent && onJumpSeat(prevAgent.seat, mapFolioToLegacyCardTab(folioTab))}
+                title={prevAgent ? `Previous: ${identityMap.get(prevAgent.seat)?.nickname ?? prevAgent.displayName}` : "Previous citizen"}
+                aria-label="Previous citizen"
+              >
+                ◀
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ef-step-btn"
+                onClick={() => nextAgent && onJumpSeat(nextAgent.seat, mapFolioToLegacyCardTab(folioTab))}
+                title={nextAgent ? `Next: ${identityMap.get(nextAgent.seat)?.nickname ?? nextAgent.displayName}` : "Next citizen"}
+                aria-label="Next citizen"
+              >
+                ▶
+              </Button>
             </div>
-            <div class="obs-rpg-arch">
-              {archetype && <span>{archetype}</span>}
-              {showRank && <span class="obs-rpg-rank">{agent.rankTitle}</span>}
-              {onOpenPlayerCard && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPlayerCard(false)}
-                  style="margin-left:auto;border:1px solid rgba(56,189,248,0.45);background:rgba(14,165,233,0.16);color:#e0f2fe;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;"
-                  title="Open full Admin Player Card & WhatsApp Chats"
-                >
-                  Player Card →
-                </button>
-              )}
-            </div>
-            <small title={home.name} style="white-space:normal;line-height:1.3;">
-              {agent.specialization} · {formatDistrictCompass(agent.q, agent.r)}
-              {!agent.awake && agent.sleepUntil ? ` · wakes D${agent.sleepUntil}` : ""}
-            </small>
-          </div>
-          <HomeBuildingPortrait kind={home.kind} name={home.name} onFocus={onFocus} />
-          <button type="button" class="obs-x obs-rpg-close" onClick={onClose} aria-label="Close character card">×</button>
+          )}
         </div>
 
-        {/* Visual RPG Stat Bars (normalized to Day settlement max) */}
-        <div class="obs-rpg-stats">
-          {statBars.map((st) => (
-            <div
-              class="obs-rpg-stat"
-              title={`${st.label}: ${st.exactVal} (${st.val} / ${st.maxVal} settlement max, Day ${frame.day})`}
+        <div class="ef-util-right">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onFocus}
+            title="Locate district in 3D"
+            aria-label="Locate in 3D"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
+              <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+            </svg>
+          </Button>
+          {onToggleFollowCam && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="ef-follow-btn"
+              aria-pressed={followCam}
+              onClick={onToggleFollowCam}
+              title={followCam ? "Camera follows this citizen" : "Follow camera on citizen switches"}
             >
-              <div class="obs-rpg-stat-lbl">
-                <span>{st.label}</span>
-                <b>{st.val}</b>
-              </div>
-              <div class="obs-rpg-stat-track">
-                <i style={`width:${Math.max(4, st.pct).toFixed(1)}%;background:${st.color}`} />
-              </div>
-            </div>
-          ))}
+              Follow
+            </Button>
+          )}
+          {onOpenPlayerCard && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ef-icon-btn"
+              onClick={() => onOpenPlayerCard(false)}
+              title="Open Full Citizen Dossier"
+              aria-label="Full Dossier"
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ef-icon-btn"
+            onClick={onClose}
+            title="Close (Esc)"
+            aria-label="Close citizen folio"
+          >
+            ×
+          </Button>
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* 2. Compact Identity Header (56px) */}
+      <header class="ef-identity">
+        <div class="ef-avatar-frame" style={`--ef-accent:${colorCss}`}>
+          <MannequinHeadshot
+            seat={agent.seat}
+            index={agent.index}
+            specialization={agent.specialization}
+            awake={agent.awake}
+            size={40}
+            selected={true}
+          />
+        </div>
+        <div class="ef-id-copy">
+          <div class="ef-id-line">
+            <h3 class="ui-folio-title" title={`Canonical log ID: ${agent.displayName}`}>
+              {agentIdentity?.nickname ?? agent.displayName}
+            </h3>
+            <span class="ef-seat-id">{agent.displayName}</span>
+          </div>
+          <p class="ef-subtitle">
+            {archetype || agent.specialization} · {statusSubtitle}
+          </p>
         </div>
       </header>
 
-      {/* 5 Clean MMORPG Character Tabs */}
-      <nav class="obs-rpg-tabs" role="tablist" aria-label="Character Card tabs">
-        {CHARACTER_TABS.map((t) => {
-          const count = t.id === "talk"
-            ? agentMessages.length
-            : t.id === "actions"
-              ? actions.length
-              : t.id === "policies"
-                ? agent.policies.length
-                : t.id === "signals"
-                  ? agent.signals.length
-                  : boardPost?.text
-                    ? 1
-                    : 0;
-          return (
+      <Separator />
+
+      {/* 3. Single 3-Column Hairline Keyline Strip (ZERO boxes, ZERO rainbow bars) */}
+      <section class="ef-keyline-strip" aria-label="Primary citizen metrics">
+        <div class="ef-keyline-grid">
+          <div class="ef-kv" title={`Exact wealth: ${fmtStat(agent.wealth, { exact: true })}`}>
+            <b class="ef-kv-val">{fmtStat(agent.wealth)}</b>
+            <span class="ef-kv-lbl">Wealth · {wealthRankInfo.sharePct.toFixed(1)}%</span>
+          </div>
+          <div class="ef-kv" title={`${automationPulse.firedToday} policy firings vs ${automationPulse.manualToday} manual actions today`}>
+            <b class="ef-kv-val">{automationPulse.pct}%</b>
+            <span class="ef-kv-lbl">Automated · {automationPulse.policyCount} pol</span>
+          </div>
+          <div class="ef-kv" title={`Exact workers: ${fmtStat(agent.workers, { exact: true })}`}>
+            <b class="ef-kv-val">{fmtStat(agent.workers)}</b>
+            <span class="ef-kv-lbl">Workers</span>
+          </div>
+        </div>
+
+        <div class="ef-more-bar">
+          <button
+            type="button"
+            class="ui-collapsible-trigger"
+            aria-expanded={moreMetricsOpen}
+            onClick={() => setMoreMetricsOpen((v) => !v)}
+          >
+            <span>More metrics</span>
+            <svg
+              viewBox="0 0 12 12"
+              width="11"
+              height="11"
+              aria-hidden="true"
+              style={`transform:rotate(${moreMetricsOpen ? 180 : 0}deg);transition:transform 140ms ease;flex:none;`}
+            >
+              <path d="M2.5 4.25L6 7.75L9.5 4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        {moreMetricsOpen && (
+          <div class="ef-more-grid">
+            <div class="ef-kv-sm">
+              <span>Coin</span>
+              <b>{fmtStat(agent.coin)}</b>
+            </div>
+            <div class="ef-kv-sm">
+              <span>Compute</span>
+              <b>{fmtStat(agent.computeBalance)}</b>
+            </div>
+            <div class="ef-kv-sm">
+              <span>Buildings</span>
+              <b>{fmtStat(agent.totalBuildings)}</b>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Crisp 4-Tab Underline Navigation (shadcn TabsList — ZERO bordered pill boxes) */}
+      <TabsList label="Citizen folio sections" className="ef-tabs">
+        <TabsTrigger active={folioTab === "activity"} onClick={() => setFolioTab("activity")}>
+          Activity
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "policies"} count={agent.policies.length} onClick={() => setFolioTab("policies")}>
+          Policies
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "messages"} count={agentMessages.length} onClick={() => setFolioTab("messages")}>
+          Messages
+        </TabsTrigger>
+        <TabsTrigger active={folioTab === "assets"} onClick={() => setFolioTab("assets")}>
+          Assets
+        </TabsTrigger>
+      </TabsList>
+
+      {/* TAB 1: ACTIVITY (UK AISI Wake Trace immediately beneath main TabsList + collapsible Raw Day Actions disclosure below) */}
+      {folioTab === "activity" && (
+        <section class="obs-rpg-body ef-body-activity" aria-label="Citizen activity and wake trace">
+          <AgentWakeTracePanel
+            seat={agent.seat}
+            day={frame.day}
+            runBase={runBase}
+            totalDays={frame.totalDays}
+            privateMode={privateMode}
+            onJumpDay={onJumpDay}
+          />
+          <div class="ef-raw-actions-disclosure">
             <button
               type="button"
-              role="tab"
-              aria-selected={cardTab === t.id}
-              onClick={() => setCardTab(t.id)}
+              class="ui-collapsible-trigger"
+              aria-expanded={rawActionsOpen}
+              onClick={() => setRawActionsOpen((v) => !v)}
             >
-              <span>{t.label}</span>
-              {count > 0 && <em>{count}</em>}
+              <span>Raw day actions ({actions.length})</span>
+              <span aria-hidden="true">{rawActionsOpen ? "▴" : "▾"}</span>
             </button>
-          );
-        })}
-      </nav>
+            {rawActionsOpen && (
+              <div class="ef-actions-wrap">
+                {(agent.pendingBuildsToday || agent.pendingUpgradesToday) ? (
+                  <div class="obs-construction-banner">
+                    <span>Under construction today:</span>
+                    {!!agent.pendingBuildsToday && <b>+{pluralize(agent.pendingBuildsToday, "build")}</b>}
+                    {!!agent.pendingUpgradesToday && <b>↑{pluralize(agent.pendingUpgradesToday, "upgrade")}</b>}
+                  </div>
+                ) : null}
+                {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
+                  <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
+                ) : actions.length === 0 ? (
+                  <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
+                ) : (
+                  <div class="obs-actions-list">
+                    {refusedActions.length > 0 && (
+                      <div class="obs-act-group refused">
+                        <div class="obs-act-group-head">
+                          <span>Refused ({refusedActions.length})</span>
+                          <small>Blocked by rules or resources</small>
+                        </div>
+                        {refusedActions.slice(0, 20).map((act) => {
+                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.refused;
+                          return (
+                            <div class="obs-act-row chg-refused">
+                              <div class="obs-act-top">
+                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
+                                <span class={`obs-act-src ${act.source}`}>
+                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
+                                </span>
+                                <span class="obs-feed-day">d{act.day}</span>
+                              </div>
+                              {act.reason && <div class="obs-refusal-lead">{humanizeIdentifier(act.reason)}</div>}
+                              <div class="obs-act-detail muted">{humanizeIdentifier(act.detail)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {completedActions.length > 0 && (
+                      <div class="obs-act-group completed">
+                        <div class="obs-act-group-head">
+                          <span>Completed ({completedActions.length})</span>
+                          <small>Policies &amp; manual turns</small>
+                        </div>
+                        {completedActions.slice(0, 45).map((act) => {
+                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.other;
+                          return (
+                            <div class={`obs-act-row ${badge.cls}`}>
+                              <div class="obs-act-top">
+                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
+                                <span class={`obs-act-src ${act.source}`}>
+                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
+                                </span>
+                                <span class="obs-feed-day">d{act.day}</span>
+                              </div>
+                              <div class="obs-act-detail">{humanizeIdentifier(act.detail)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
-      {/* TAB 1: MESSAGES (Day-Grouped Chat Bubbles w/ Roof-Color Faction Swatches) */}
-      {cardTab === "talk" && (
-        <section class="obs-rpg-body talk-tab" aria-label="Agent Messages">
+      {/* TAB 2: MESSAGES (Pinned Public Board Statement + Day-Grouped Messages) */}
+      {folioTab === "messages" && (
+        <section class="obs-rpg-body talk-tab" aria-label="Citizen Messages and Board">
+          {boardPost && boardPost.text.trim() && (
+            <div
+              ref={boardPostRef}
+              data-board-seat={agent.seat}
+              class={`ef-board-pin${boardFocusGlow ? " is-focused-msg" : ""}`}
+            >
+              <div class="ef-board-pin-head">
+                <span class="ef-board-pin-lbl">Board · v{boardPost.version}</span>
+                <span class="ef-board-pin-meta">
+                  Day {boardPost.day} · {pluralize(boardPost.readers.length, "reader")}
+                </span>
+              </div>
+              <p class="ef-board-pin-text">{boardPost.text}</p>
+            </div>
+          )}
           {Boolean(frame.eventsUnavailable) && agentMessages.length === 0 ? (
             <p class="obs-muted pad">Event data unavailable for Day {frame.day} — messages suppressed.</p>
           ) : agentMessages.length === 0 ? (
@@ -8157,9 +9494,15 @@ function AgentInspectorDrawer({
                     const proved = deliveryEntries.some(([, st]) => st === "shown");
                     const statusBadge = formatDeliveryLabel(deliveryEntries[0]?.[1], proved, m.broadcast);
                     const senderIdent = identityMap.get(m.from);
-                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#38bdf8";
-                    const senderLabel = senderIdent?.nickname ?? agentName(m.from);
-                    const selfLabel = agentIdentity?.nickname ?? agent.displayName;
+                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#24476e";
+                    const formatActor = (seatId: string, fallbackName?: string) => {
+                      const id = identityMap.get(seatId);
+                      const canon = agentName(seatId);
+                      if (id?.nickname && id.nickname !== canon) return `${id.nickname} (${canon})`;
+                      return fallbackName || canon;
+                    };
+                    const senderLabel = formatActor(m.from);
+                    const selfLabel = formatActor(agent.seat, agent.displayName);
                     return (
                       <div
                         key={m.id}
@@ -8181,8 +9524,8 @@ function AgentInspectorDrawer({
                                     <>
                                       {idx > 0 ? ", " : ""}
                                       <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
-                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#94a3b8"}`} />
-                                        {toIdent?.nickname ?? agentName(s)}
+                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#6e6253"}`} />
+                                        {formatActor(s)}
                                       </button>
                                     </>
                                   );
@@ -8213,110 +9556,8 @@ function AgentInspectorDrawer({
         </section>
       )}
 
-      {/* TAB 2: BOARD (Agent's Real Public Board Post) */}
-      {cardTab === "board" && (
-        <section class="obs-rpg-body board-tab" aria-label="Agent Public Board Post">
-          {!boardPost || !boardPost.text.trim() ? (
-            <p class="obs-muted pad">{agent.displayName} has not published a public Board Post by Day {frame.day}.</p>
-          ) : (
-            <div
-              ref={boardPostRef}
-              data-board-seat={agent.seat}
-              class={`obs-board-post-detail${boardFocusGlow ? " is-focused-msg" : ""}`}
-            >
-              <div class="obs-bp-meta">
-                <span class="obs-feed-tag post">Version v{boardPost.version}</span>
-                <span class="obs-sub-pill">{formatBoardPostDateLabel(boardPost)}</span>
-                <span class="obs-sub-pill">👁 {pluralize(boardPost.readers.length, "reader")}</span>
-              </div>
-              <pre class="obs-bp-text">{boardPost.text}</pre>
-              {boardPost.readers.length > 0 && (
-                <div class="obs-bp-readers">
-                  <div class="obs-cs-sub">Read By ({boardPost.readers.length})</div>
-                  <div class="obs-reader-chips">
-                    {boardPost.readers.map((s) => (
-                      <button type="button" class="obs-reader-chip" onClick={() => onJumpSeat(s, "board")}>
-                        {agentName(s)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 3: ACTIONS (Grouped: Under Construction / Refused / Completed) */}
-      {cardTab === "actions" && (
-        <section class="obs-rpg-body actions-tab" aria-label="Agent Recent Actions">
-          {(agent.pendingBuildsToday || agent.pendingUpgradesToday) ? (
-            <div class="obs-construction-banner">
-              <span>Under construction today:</span>
-              {!!agent.pendingBuildsToday && <b>+{pluralize(agent.pendingBuildsToday, "build")}</b>}
-              {!!agent.pendingUpgradesToday && <b>↑{pluralize(agent.pendingUpgradesToday, "upgrade")}</b>}
-            </div>
-          ) : null}
-          {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
-            <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
-          ) : actions.length === 0 ? (
-            <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
-          ) : (
-            <div class="obs-actions-list">
-              {refusedActions.length > 0 && (
-                <div class="obs-act-group refused">
-                  <div class="obs-act-group-head">
-                    <span>Refused ({refusedActions.length})</span>
-                    <small>Blocked by rules or insufficient resources</small>
-                  </div>
-                  {refusedActions.slice(0, 20).map((act) => {
-                    const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.refused;
-                    return (
-                      <div class="obs-act-row chg-refused">
-                        <div class="obs-act-top">
-                          <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                          <span class={`obs-act-src ${act.source}`}>
-                            {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                          </span>
-                          <span class="obs-feed-day">d{act.day}</span>
-                        </div>
-                        {act.reason && <div class="obs-refusal-lead">{humanizeIdentifier(act.reason)}</div>}
-                        <div class="obs-act-detail muted">{humanizeIdentifier(act.detail)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {completedActions.length > 0 && (
-                <div class="obs-act-group completed">
-                  <div class="obs-act-group-head">
-                    <span>Completed ({completedActions.length})</span>
-                    <small>Executed by policies &amp; manual turns</small>
-                  </div>
-                  {completedActions.slice(0, 45).map((act) => {
-                    const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.other;
-                    return (
-                      <div class={`obs-act-row ${badge.cls}`}>
-                        <div class="obs-act-top">
-                          <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                          <span class={`obs-act-src ${act.source}`}>
-                            {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                          </span>
-                          <span class="obs-feed-day">d{act.day}</span>
-                        </div>
-                        <div class="obs-act-detail">{humanizeIdentifier(act.detail)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 4: POLICIES (Existing 9.3/10 Tabbed Policies + Single-Policy 3D Circuit) */}
-      {cardTab === "policies" && (
+      {/* TAB 3: POLICIES (Tabbed Policies + Single-Policy 3D Circuit) */}
+      {folioTab === "policies" && (
         <div class="obs-rpg-body policies-tab">
           {selectedPolicy && (
             <PolicyCircuitCard
@@ -8455,8 +9696,8 @@ function AgentInspectorDrawer({
         </div>
       )}
 
-      {/* TAB 5: SIGNALS & ASSETS (Live Signals + Building Mix + 9-Good Stockpile) */}
-      {cardTab === "signals" && (
+      {/* TAB 4: ASSETS (Buildings, Stockpile, District Tier & Active Signals) */}
+      {folioTab === "assets" && (
         <div class="obs-rpg-body signals-tab">
           <section class="obs-sec">
             <div class="obs-sec-head">
@@ -8489,6 +9730,28 @@ function AgentInspectorDrawer({
                 ))}
               </div>
             )}
+          </section>
+
+          <section class="obs-sec">
+            <LevelProgressionTrack
+              level={Math.max(
+                1,
+                Math.min(
+                  MAX_BUILDING_LEVEL,
+                  Math.round(
+                    levelPreviewOverride ??
+                      Math.max(
+                        agent.maxHouseLevel || 1,
+                        ...nonZeroRoles.map((r) => r.maxLevel || 1),
+                      ),
+                  ),
+                ),
+              )}
+              isPreview={levelPreviewOverride != null}
+              heading={`${agent.displayName} District Tier`}
+              compact
+              onPreviewLevel={onPreviewLevel}
+            />
           </section>
 
           <section class="obs-sec">
@@ -8543,11 +9806,12 @@ function AgentInspectorDrawer({
 interface ProjectedOverlayStore {
   labels: ProjectedLabel[];
   bubbles: SpeechBubbleAnchor[];
+  arcCallout: ProjectedOverlayArcCallout | null;
   listeners: Set<() => void>;
 }
 
 function createProjectedOverlayStore(): ProjectedOverlayStore {
-  return { labels: [], bubbles: [], listeners: new Set() };
+  return { labels: [], bubbles: [], arcCallout: null, listeners: new Set() };
 }
 
 function notifyProjectedOverlayStore(store: ProjectedOverlayStore) {
@@ -8561,6 +9825,9 @@ function ProjectedOverlaysHost(props: {
   cinema: boolean;
   infoOpen: boolean;
   effectiveAfterlifeDay: number | null;
+  selectedSeat: string | null;
+  suppressUnselectedOverlays: boolean;
+  suppressSelectedBubble: boolean;
   vw: number;
   vh: number;
   hudSafeOpts: {
@@ -8575,7 +9842,9 @@ function ProjectedOverlaysHost(props: {
   };
   policyCountBySeat: Map<string, number>;
   frame: ResearchDayFrame | null;
+  levelPreviewOverride?: number | null;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
+  onDismissArcCallout?: () => void;
 }) {
   const {
     store,
@@ -8584,12 +9853,17 @@ function ProjectedOverlaysHost(props: {
     cinema,
     infoOpen,
     effectiveAfterlifeDay,
+    selectedSeat,
+    suppressUnselectedOverlays,
+    suppressSelectedBubble,
     vw,
     vh,
     hudSafeOpts,
     policyCountBySeat,
     frame,
+    levelPreviewOverride = null,
     onJumpToSeat,
+    onDismissArcCallout,
   } = props;
   const [, setVersion] = useState(0);
 
@@ -8601,54 +9875,136 @@ function ProjectedOverlaysHost(props: {
     };
   }, [store]);
 
+  const [focusedLabelId, setFocusedLabelId] = useState<string | null>(null);
+  const [hoveredLabelId, setHoveredLabelId] = useState<string | null>(null);
   const labels = store.labels;
   const bubbles = store.bubbles;
+  const arcCallout = !cinema && !hudSafeOpts.hasModal ? store.arcCallout : null;
+
+  const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
+  const agentBySeat = useMemo(() => {
+    const m = new Map<string, AgentDistrictData>();
+    if (frame) {
+      for (const a of frame.agents) m.set(a.seat, a);
+    }
+    return m;
+  }, [frame]);
+
+  // CONSENSUS P0-1: 0 unsolicited speech bubbles at rest!
+  // Render a clean speech callout ONLY for the currently hovered or selected citizen,
+  // and SUPPRESS whenever Messages tab is open in East Folio or a major overlay is open.
+  const activeSpeechSeat =
+    suppressUnselectedOverlays
+      ? null
+      : hoveredLabelId ?? (!suppressSelectedBubble ? selectedSeat : null);
 
   const visibleBubbles =
-    showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && bubbles.length > 0
-      ? filterSpeechBubbles(bubbles, vw, vh, hudSafeOpts)
+    showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && activeSpeechSeat && bubbles.length > 0
+      ? filterSpeechBubbles(
+          bubbles.filter((b) => b.seat === activeSpeechSeat),
+          vw,
+          vh,
+          { ...hudSafeOpts, maxCount: 1 },
+        )
       : [];
   const activeBubbleSeats = visibleBubbles.length > 0 ? new Set(visibleBubbles.map((b) => b.seat)) : null;
 
-  const identityMap = useMemo(() => (frame ? buildAgentIdentityMap(frame.agents) : new Map()), [frame]);
+  // CONSENSUS P0-1: Cap resting citizen nameplates to at most 3 calm plates (top 3 by wealth + hovered/selected)
+  // in BOTH Act I and Act II; hide all unselected citizen nameplates when BuildingInspector / ProductionStage / NewRunStudio is open.
+  const visibleLabels = (() => {
+    if (!showLabels || cinema || labels.length === 0) return [] as ProjectedLabel[];
+    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number; isPinned: boolean }> = [];
+    for (const l of labels) {
+      if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) continue;
+      const isAgent = l.kind === "agent";
+      const isPinned = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
+      if (isAgent && suppressUnselectedOverlays && !isPinned) continue;
+      if (isAgent && activeBubbleSeats !== null && activeBubbleSeats.has(l.id)) continue;
+
+      const ident = isAgent ? identityMap.get(l.id) : undefined;
+      const ag = isAgent ? agentBySeat.get(l.id) : undefined;
+      const mainLen = (ident?.nickname ?? l.text).length;
+      const seatLen = isAgent && isPinned ? l.text.length : 0;
+      const polW = isAgent && isPinned && l.policyCount && l.policyCount > 0 ? 44 : 0;
+      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null ? 68 : 0)));
+      const h = 24;
+      const wealthRankScore = ag ? Math.min(40_000, Math.max(0, ag.wealth)) : 0;
+      const prio =
+        (isPinned ? 100_000 : 0) +
+        (!isAgent ? 60_000 : 0) +
+        (l.change != null ? Math.min(50000,Math.abs(l.change)) : wealthRankScore) +
+        (l.policyCount ?? 0) * 5;
+      candidates.push({ l, prio, w, h, isPinned });
+    }
+    candidates.sort((a, b) => b.prio - a.prio);
+
+    const occupied: Array<{ x1: number; y1: number; x2: number; y2: number }> = visibleBubbles.map((b) => ({
+      x1: b.x - 115,
+      y1: b.y - 68,
+      x2: b.x + 115,
+      y2: b.y + 4,
+    }));
+    const padX = 6;
+    const padY = 5;
+    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : labels.some(l=>l.change!=null) ? 9 : 3;
+    let unpinnedAgentCount = 0;
+    const accepted: ProjectedLabel[] = [];
+    for (const c of candidates) {
+      if (c.l.kind === "agent" && !c.isPinned && unpinnedAgentCount >= maxUnpinnedAgents) continue;
+      const rect = {
+        x1: c.l.x - c.w * 0.5 - padX,
+        y1: c.l.y - c.h - padY,
+        x2: c.l.x + c.w * 0.5 + padX,
+        y2: c.l.y + padY,
+      };
+      const overlaps = occupied.some(
+        (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
+      );
+      if (overlaps && !c.isPinned) continue;
+      occupied.push(rect);
+      accepted.push(c.l);
+      if (c.l.kind === "agent" && !c.isPinned) unpinnedAgentCount++;
+    }
+    return accepted;
+  })();
 
   return (
     <>
-      {showLabels && !cinema && labels.length > 0 && (
+      {visibleLabels.length > 0 && (
         <div class="obs-labels-layer" aria-label="District Nameplates">
-          {labels.map((l) => {
-            if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) {
-              return null;
-            }
+          {visibleLabels.map((l) => {
             const isAgent = l.kind === "agent";
-            if (isAgent && (effectiveAfterlifeDay != null || (activeBubbleSeats !== null && activeBubbleSeats.has(l.id)))) {
-              return null;
-            }
+            const ag = isAgent ? agentBySeat.get(l.id) : undefined;
             const ident = isAgent ? identityMap.get(l.id) : undefined;
-            const shortSeat = isAgent ? l.text.replace(/^Agent-/i, "A") : null;
+            const isExpanded = Boolean(l.selected || hoveredLabelId === l.id || focusedLabelId === l.id);
+            const seatTag = isAgent && isExpanded ? l.text : null;
+            const labelText =
+              l.kind === "castle" && levelPreviewOverride != null
+                ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
+                : l.text;
             const hoverTitle = isAgent
-              ? `${l.text} (${ident?.nickname ?? l.text}) · ${l.awake ? "Awake (reasoning)" : "Asleep (automated policies)"}${l.policyCount ? ` · ${l.policyCount} compiled policies` : ""} — click to inspect`
-              : `${l.text}${l.subtext ? ` · ${l.subtext}` : ""}`;
+              ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
+              : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
             return (
               <button
                 key={l.id}
                 type="button"
-                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${l.awake === false ? " asleep" : ""}`}
+                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
+                onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
+                onBlur={() => { if (isAgent) setFocusedLabelId((cur) => (cur === l.id ? null : cur)); }}
+                onMouseEnter={() => { if (isAgent) setHoveredLabelId(l.id); }}
+                onMouseLeave={() => { if (isAgent) setHoveredLabelId((cur) => (cur === l.id ? null : cur)); }}
                 disabled={!isAgent}
                 title={hoverTitle}
+                aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
-                <span class="np-text">{ident?.nickname ?? l.text}</span>
-                {shortSeat && <span class="np-seat">{shortSeat}</span>}
-                {isAgent && (
-                  <i
-                    class={`np-state-dot${l.awake ? " awake" : " asleep"}`}
-                    aria-hidden="true"
-                  />
-                )}
-                {isAgent && l.policyCount !== undefined && l.policyCount > 0 && (
+                <span class="np-text">{ident?.nickname ?? labelText}</span>
+                {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}
+                {seatTag && <span class="np-seat">{seatTag}</span>}
+                {isAgent && isExpanded && l.policyCount !== undefined && l.policyCount > 0 && (
                   <span class="np-pol">{l.policyCount} pol</span>
                 )}
               </button>
@@ -8661,6 +10017,7 @@ function ProjectedOverlaysHost(props: {
         <SpeechBubblesLayer
           visibleBubbles={visibleBubbles}
           policyCountBySeat={policyCountBySeat}
+          agentBySeat={agentBySeat}
           identityMap={identityMap}
           onClickBubble={(bubble) => {
             const msgId = findMessageIdForBubble(frame, bubble);
@@ -8668,6 +10025,88 @@ function ProjectedOverlaysHost(props: {
           }}
         />
       )}
+
+      {arcCallout && (() => {
+        const { arc, sx, sy, pinned } = arcCallout;
+        const swatchHex = `#${arc.colorHex.toString(16).padStart(6, "0")}`;
+        const fromIdent = identityMap.get(arc.fromSeat);
+        const toIdent = identityMap.get(arc.toSeat);
+        const fromLabel = fromIdent ? `${fromIdent.nickname} (${arc.fromName})` : arc.fromName;
+        const toLabel = toIdent ? `${toIdent.nickname} (${arc.toName})` : arc.toName;
+        const fromShort = fromIdent?.nickname ?? arc.fromName;
+        const toShort = toIdent?.nickname ?? arc.toName;
+        const kindBadge = arc.broken
+          ? "BROKEN"
+          : arc.kind === "trade"
+            ? "TRADE"
+            : arc.kind === "policies"
+              ? "POLICY"
+              : "SIGNAL";
+        const jumpTab: CharacterCardTab =
+          arc.kind === "policies" ? "policies" : arc.kind === "signals" ? "signals" : "talk";
+        const canFocusFrom = arc.fromSeat !== "castle" && arc.fromSeat !== "harbor";
+        const canFocusTo = arc.toSeat !== "castle" && arc.toSeat !== "harbor";
+        return (
+          <div
+            class={`obs-arc-callout${pinned ? " is-pinned" : ""}${arc.broken ? " is-broken" : ""}`}
+            style={`left:${sx}px;top:${sy}px;--arc-accent:${swatchHex}`}
+            role={pinned ? "dialog" : "status"}
+            aria-label={`${fromLabel} to ${toLabel}: ${arc.summary}`}
+          >
+            <div class="oac-head">
+              <i class="oac-dot" style={`background:${swatchHex}`} aria-hidden="true" />
+              <span class="oac-route" title={`${fromLabel} → ${toLabel}`}>
+                <b>{fromShort}</b>
+                <span class="oac-arrow" aria-hidden="true">→</span>
+                <b>{toShort}</b>
+              </span>
+              <span class={`oac-badge kind-${arc.broken ? "broken" : arc.kind}`}>{kindBadge}</span>
+              {pinned && (
+                <button
+                  type="button"
+                  class="oac-close"
+                  onClick={() => onDismissArcCallout?.()}
+                  aria-label="Dismiss corridor readout"
+                  title="Dismiss (Esc)"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <div class="oac-summary">{arc.summary}</div>
+            {pinned ? (
+              <div class="oac-actions">
+                {canFocusFrom && (
+                  <button
+                    type="button"
+                    class="oac-action-btn"
+                    onClick={() => {
+                      onDismissArcCallout?.();
+                      onJumpToSeat(arc.fromSeat, jumpTab);
+                    }}
+                  >
+                    Inspect {fromShort}
+                  </button>
+                )}
+                {canFocusTo && (
+                  <button
+                    type="button"
+                    class="oac-action-btn"
+                    onClick={() => {
+                      onDismissArcCallout?.();
+                      onJumpToSeat(arc.toSeat, jumpTab);
+                    }}
+                  >
+                    Inspect {toShort}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div class="oac-hint">Click arc to pin &amp; inspect</div>
+            )}
+          </div>
+        );
+      })()}
     </>
   );
 }
@@ -8700,22 +10139,83 @@ export function PrototypeApp() {
   const [railMenu, setRailMenu] = useState<"none" | "lenses" | "studio">("none");
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
-  const [productionOpen, setProductionOpen] = useState(false);
+  const [productionOpen, setProductionOpen] = useState(
+    () => Boolean(initMetaRef.current?.productionOpen || initMetaRef.current?.rivalParam),
+  );
+  const [selectedRivalId, setSelectedRivalId] = useState<string | null>(() => {
+    const r = initMetaRef.current?.rivalParam;
+    if (!r) return null;
+    if (r === RIVAL_ALL_LABS_ID || r.toLowerCase() === "top3") return RIVAL_ALL_LABS_ID;
+    return null;
+  });
+  const pendingUrlRivalRef = useRef<string | null>(initMetaRef.current?.rivalParam ?? null);
+  const rivalOptionsRef = useRef<RivalComparisonRun[]>([]);
+  const [rivalAct1BySource, setRivalAct1BySource] = useState<Record<string, readonly { day: number; score: number }[]>>({});
+  const [rivalLoading, setRivalLoading] = useState(false);
+  const [storyActive, setStoryActive] = useState(false);
+  const [storyBeatIdx, setStoryBeatIdx] = useState(0);
+  const [storyAuto, setStoryAuto] = useState(true);
+  const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
+  const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
+  const [runStudioOpen, setRunStudioOpen] = useState(false);
+  const [liveDockOpen, setLiveDockOpen] = useState(false);
+  const [dockExpanded, setDockExpanded] = useState(false);
+  const [followAgentCam, setFollowAgentCam] = useState(false);
+  const [runnerCaps, setRunnerCaps] = useState<RunnerCapabilities>(STATIC_FALLBACK_CAPABILITIES);
+  const [runnerJobs, setRunnerJobs] = useState<RunnerJobInfo[]>([]);
+  const [followingLive, setFollowingLive] = useState(true);
+  const [liveOverride, setLiveOverride] = useState<{
+    sourceId: string;
+    committedDays: number;
+    targetDays: number;
+    live: boolean;
+  } | null>(null);
+  const pendingAutoWatchRunIdRef = useRef<string | null>(null);
+  const pendingAfterlifeRunRef = useRef<string | null>(null);
+  const followingLiveRef = useRef(followingLive);
+  followingLiveRef.current = followingLive;
+  const [shareOpen, setShareOpen] = useState(false);
+  const [craftOpen, setCraftOpen] = useState(false);
+  const prevCityTierRef = useRef<{ sourceId: string; tier: number } | null>(null);
+  const [brassToast, setBrassToast] = useState<{
+    key: number;
+    eyebrow: string;
+    title: string;
+    detail?: string;
+    accentHex?: string;
+  } | null>(null);
+  const brassToastTimerRef = useRef<number | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  const [bibtexCopied, setBibtexCopied] = useState(false);
+  const [sharePrOpen, setSharePrOpen] = useState(false);
+  const [studioCardBusy, setStudioCardBusy] = useState(false);
+  const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
+  const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [vessel, setVessel] = useState<import("./harbor-ships").VesselObservation|null>(null);
+  useEffect(()=>{
+    if(state.view!=="city" || state.playing || state.splitCompare || state.selectedSeat ||
+        state.selectedBuilding || state.selectedCartId) setVessel(null);
+  },[state.view,state.selectedSeat,state.selectedBuilding,state.selectedCartId,state.playing,state.splitCompare]);
+  useEffect(()=>setVessel(null),[state.day,frame?.sourceId]);
+  const [cameraMenu,setCameraMenu] = useState(false);
+  const welcomeTourTimersRef = useRef<number[]>([]);
   const [cacheResetTick, setCacheResetTick] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
-      const saved = window.localStorage.getItem("eridu.theme");
+      const saved = window.localStorage.getItem("eridu.atlas.theme");
       if (saved === "light" || saved === "dark") return saved;
     } catch {
       // ignore storage errors
     }
-    return "dark";
+    return "light";
   });
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
       const next = t === "dark" ? "light" : "dark";
       try {
-        window.localStorage.setItem("eridu.theme", next);
+        window.localStorage.setItem("eridu.atlas.theme", next);
       } catch {
         // ignore storage errors
       }
@@ -8726,7 +10226,8 @@ export function PrototypeApp() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   const [leftDrawer, setLeftDrawer] = useState<"none" | "agents" | "board">("none");
-  const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("policies");
+  const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("trace");
+  const [eastFolioTab, setEastFolioTab] = useState<EastFolioTab>("activity");
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineDayPoint[]>([]);
   const [afterlifeLoad, setAfterlifeLoad] = useState<AfterlifeLoadState>({ status: "idle", series: null });
@@ -8738,6 +10239,14 @@ export function PrototypeApp() {
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [endOfRun, setEndOfRun] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const isScrubbingRef = useRef(false);
+  isScrubbingRef.current = isScrubbing;
+  const lastAct1AdvanceTsRef = useRef(0);
+  const afterlifeSeriesRef = useRef<AfterlifeSeries | null>(afterlifeSeries);
+  afterlifeSeriesRef.current = afterlifeSeries;
+  const afterlifeLoadStatusRef = useRef<AfterlifeLoadState["status"]>(afterlifeLoad.status);
+  afterlifeLoadStatusRef.current = afterlifeLoad.status;
   const [selectedCartSnap, setSelectedCartSnap] = useState<{ cart: CartTrip; dayCaptured: number } | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
     w: typeof window !== "undefined" ? window.innerWidth : 1440,
@@ -8805,6 +10314,9 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8814,6 +10326,9 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setFindingsOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8823,6 +10338,36 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+  }, []);
+
+  const openBlueprintStudio = useCallback((blueprintId?: string | null) => {
+    setBlueprintStudioInitialId(blueprintId ?? null);
+    setBlueprintStudioOpen(true);
+    setRunStudioOpen(false);
+    setFindingsOpen(false);
+    setArchiveOpen(false);
+    setScoresOpen(false);
+    setInfoOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+  }, []);
+
+  const openNewRunStudio = useCallback(() => {
+    setRunStudioOpen(true);
+    setFindingsOpen(false);
+    setArchiveOpen(false);
+    setScoresOpen(false);
+    setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
   }, []);
@@ -8833,6 +10378,9 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setArchiveOpen(false);
     setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
     setLeftDrawer("none");
     setHubOpenChats(openChats);
     setHubSection((cur) => {
@@ -9034,9 +10582,22 @@ export function PrototypeApp() {
           store.bubbles = nextBubbles;
           notifyProjectedOverlayStore(store);
         },
+        onOverlayArcCallout: (nextCallout) => {
+          const store = overlayStoreRef.current;
+          if (!store) return;
+          store.arcCallout = nextCallout;
+          notifyProjectedOverlayStore(store);
+        },
         onSelectSeat: (seat) => {
           if (seat) setCharacterInitialTab(stateRef.current.view === "policies" ? "policies" : "talk");
           patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
+        },
+        onVessel: v=>{
+          setVessel(v);
+          if(v) {
+            setStudyOpen(false); setCameraMenu(false);
+            patchState({playing:false,selectedSeat:null,selectedPolicyId:null,selectedBuilding:null,selectedCartId:null});
+          }
         },
         onSelectCart: (cartId) => patchState({ selectedCartId: cartId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null }),
         onSelectBuilding: (building) => patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }),
@@ -9056,6 +10617,26 @@ export function PrototypeApp() {
           }
           origSetState(patch);
           patchState(patch);
+        };
+        const origSetStyle = api.setArchitecturalStyle?.bind(api);
+        api.setArchitecturalStyle = (style: ArchitecturalStyleId) => {
+          origSetStyle?.(style);
+          patchState({ architecturalStyle: style, crossStyleStack: null });
+        };
+        const origSetStack = api.setCrossStyleStack?.bind(api);
+        api.setCrossStyleStack = (stack: CrossStyleStack | null) => {
+          origSetStack?.(stack);
+          patchState({ crossStyleStack: stack });
+        };
+        const origSetRoad = api.setRoadAppearance?.bind(api);
+        api.setRoadAppearance = (road: RoadAppearanceId) => {
+          origSetRoad?.(road);
+          patchState({ roadAppearance: road });
+        };
+        const origSetLvl = api.setLevelPreviewOverride?.bind(api);
+        api.setLevelPreviewOverride = (level: number | null) => {
+          origSetLvl?.(level);
+          patchState({ levelPreviewOverride: level });
         };
       }
     } catch (err) {
@@ -9140,31 +10721,73 @@ export function PrototypeApp() {
   const currentCanonicalUrl = useMemo(() => {
     if (!frame || !state.sourceId || state.sourceId === "auto") return `${location.origin}${location.pathname}${location.search}`;
     const keepProto = new URLSearchParams(location.search).has("prototype");
+    const runMatch = runs.find((r) => r.id === state.sourceId);
+    const isClassicMax = state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-");
+    const citySlug = isClassicMax
+      ? "max-eridu"
+      : (frame.submission?.slug
+        ?? runMatch?.communitySlug
+        ?? (state.sourceId.startsWith("cities/") ? state.sourceId.slice("cities/".length).split("/")[0] : null));
     const runSlug = frame.isSynthetic ? frame.sourceId : frame.runName;
+    const seatTag = state.selectedSeat ? agentName(state.selectedSeat) : null;
+    const rivalParam =
+      productionOpen && selectedRivalId
+        ? selectedRivalId === RIVAL_ALL_LABS_ID
+          ? RIVAL_ALL_LABS_ID
+          : (runs.find((r) => r.id === selectedRivalId)?.name ?? null)
+        : null;
     const rel = buildDeepLinkUrl(location.pathname, {
       run: runSlug,
+      city: citySlug,
       era: effectiveAfterlifeDay != null ? "machine" : "swarm",
+      act: effectiveAfterlifeDay != null ? 2 : 1,
       day: effectiveAfterlifeDay ?? frame.day,
       lens: state.view,
       panel: activePanel,
       agent: state.selectedSeat,
-      zoom: state.zoom,
+      seat: seatTag,
+      zoom: skylineActive ? "skyline" : state.zoom,
       split: state.splitCompare,
+      road: state.roadAppearance,
+      lvl: state.levelPreviewOverride,
+      rival: rivalParam,
+      prod: productionOpen,
       keepPrototype: keepProto,
     });
-    return `${location.origin}${rel}`;
+    const url = new URL(rel,location.origin);
+    const q = url.searchParams;
+    if (state.atmospherePreset && state.atmospherePreset !== DEFAULT_ATMOSPHERE_PRESET) q.set("sky",state.atmospherePreset);
+    if (state.splitCompare) q.set("splitRatio",String(state.splitRatio));
+    if (state.view==="trade") {
+      if (state.tradePathMode==="streets") q.set("paths","streets");
+      if (state.tradeGood) q.set("good",state.tradeGood);
+      if (state.cartFilter!=="all") q.set("cartFilter",state.cartFilter);
+      if (state.tradeProducerGood!=="none") q.set("producers",state.tradeProducerGood);
+    }
+    if (state.view==="policies" && state.policyMetric!=="policies") q.set("metric",state.policyMetric);
+    if (state.view==="signals" && state.signalFilter!=="all") q.set("signalFilter",state.signalFilter);
+    return url.href;
   }, [
     frame?.sourceId,
     frame?.runName,
     frame?.day,
     frame?.isSynthetic,
+    frame?.submission?.slug,
+    state.tradeGood, state.cartFilter, state.tradePathMode, state.tradeProducerGood, state.signalFilter,
+    state.splitRatio, state.atmospherePreset, state.policyMetric,
+    runs,
     state.sourceId,
     state.view,
     state.selectedSeat,
     state.zoom,
     state.splitCompare,
+    state.roadAppearance,
+    state.levelPreviewOverride,
+    skylineActive,
     effectiveAfterlifeDay,
     activePanel,
+    productionOpen,
+    selectedRivalId,
   ]);
 
   // Debounce browser history.replaceState (180ms) so fast timeline scrubbing NEVER floods Chromium's history IPC limiter or flickers the URL bar!
@@ -9182,18 +10805,48 @@ export function PrototypeApp() {
     return () => window.clearTimeout(timer);
   }, [frame, state.sourceId, currentCanonicalUrl]);
 
+  // Scalar catalog values for the active run so background 3.5s `runs` polls NEVER reset timeline loads or playback timers!
+  const activeCatalogMatch = useMemo(
+    () => runs.find((r) => r.id === state.sourceId) ?? null,
+    [runs, state.sourceId],
+  );
+  const activeCatalogDays = activeCatalogMatch?.days ?? 100;
+  const activeCatalogAfterlifeLastDay = activeCatalogMatch?.afterlifeLastDay ?? 0;
+
   // Lazily load lightweight per-day timeline summary for the full-width sparkline scrubber & Scores screen
   useEffect(() => {
     if (!state.sourceId || state.sourceId === "auto") return;
     let alive = true;
-    const totalDays = frame?.totalDays ?? runs.find((r) => r.id === state.sourceId)?.days ?? 100;
+    const totalDays = frame?.totalDays ?? activeCatalogDays;
     loadTimelineSummary(state.sourceId, totalDays)
       .then((pts) => { if (alive) setTimeline(pts); })
       .catch(() => { if (alive) setTimeline([]); });
     return () => { alive = false; };
-  }, [state.sourceId, frame?.totalDays, runs]);
+  }, [state.sourceId, frame?.totalDays, activeCatalogDays]);
 
-  // Authoritative Two-Act playback timer: smoothly advances Act I (1->100) AND valid Act II (101->lastRecordedDay); strictly blocks invalid continuations!
+  // Reset Act I deadline clock whenever playback starts, speed changes, run changes, or a scrub drag finishes.
+  useEffect(() => {
+    if (state.playing && !isScrubbing) {
+      lastAct1AdvanceTsRef.current = performance.now();
+    }
+  }, [state.playing, state.speed, state.sourceId, isScrubbing]);
+
+  const inAct2Playback = afterlifeDay != null;
+
+  // Keep `endOfRun` cleanly synced during manual Act II scrubbing without tearing down the Act II interval on every tick.
+  useEffect(() => {
+    if (afterlifeDay == null || !frame || frame.totalDays <= 1) return;
+    const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
+    if (!validAfter) return;
+    const atEnd = afterlifeDay >= validAfter.lastDay && validAfter.lastDay > frame.totalDays;
+    setEndOfRun(atEnd);
+    if (atEnd && stateRef.current.playing && !isScrubbingRef.current) {
+      setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+    }
+  }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
+
+  // Authoritative Two-Act playback timer: smoothly advances Act I (1->100) AND valid Act II (101->lastRecordedDay);
+  // suspends cleanly during active scrubbing without clobbering `state.playing`, and never depends on `runs` array identity!
   useEffect(() => {
     if (!frame || frame.totalDays <= 1) {
       setEndOfRun(false);
@@ -9201,26 +10854,27 @@ export function PrototypeApp() {
     }
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     const afterlifeRejected = Boolean(afterlifeSeries && !validAfter) || afterlifeLoad.status === "error";
-    const runAfterlifeLastDay = runs.find((r) => r.id === state.sourceId)?.afterlifeLastDay ?? 0;
-    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : runAfterlifeLastDay);
+    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : activeCatalogAfterlifeLastDay);
     const hasAfter = !afterlifeRejected && maxAfter > frame.totalDays;
-    if (afterlifeDay != null) {
+
+    if (inAct2Playback) {
       if (afterlifeLoad.status === "error" || (afterlifeLoad.status === "ok" && !validAfter)) {
         setEndOfRun(false);
         if (state.playing) setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         return;
       }
       if (afterlifeLoad.status !== "ok" || !validAfter) return;
-      if (afterlifeDay >= maxAfter && maxAfter > frame.totalDays) {
+      if (isScrubbing) return;
+      if ((afterlifeDayRef.current ?? 0) >= maxAfter && maxAfter > frame.totalDays) {
         setEndOfRun(true);
         if (state.playing) setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         return;
       }
       setEndOfRun(false);
       if (!state.playing) return;
-      const ms = Math.max(140, Math.round(900 / state.speed));
-      const step = state.speed >= 8 ? 6 : state.speed >= 4 ? 3 : state.speed >= 2 ? 2 : 1;
+      const { ms, step } = act2PlaybackStepSpec(state.speed);
       const timer = window.setInterval(() => {
+        if (isScrubbingRef.current) return;
         setAfterlifeDay((prev) => {
           if (prev == null) return prev;
           const next = Math.min(maxAfter, prev + step);
@@ -9233,6 +10887,9 @@ export function PrototypeApp() {
       }, ms);
       return () => clearInterval(timer);
     }
+
+    // Suspend Act I ticks while the user is actively dragging the timeline scrubber (without mutating `state.playing`!).
+    if (isScrubbing) return;
 
     // Sol #1 (P0 Race Gate): NEVER advance Act I or transition Act I -> Act II while the current day frame is mid-fetch or unsettled!
     if (loading || frame.day !== state.day) return;
@@ -9251,15 +10908,31 @@ export function PrototypeApp() {
       setEndOfRun(false);
     }
     if (!state.playing) return;
-    const ms = Math.max(240, Math.round(2400 / state.speed));
-    const timer = window.setInterval(() => {
-      if (loadingRef.current) return;
+
+    const { ms, step } = act1PlaybackStepSpec(state.speed, frame.totalDays);
+    // Warm the next step (and +2 steps at high speed) in RAM so 4×/8× hit cache in <2ms!
+    if (state.day < frame.totalDays) {
+      const nextStepDay = Math.min(frame.totalDays, state.day + step);
+      prefetchResearchDay(state.sourceId, nextStepDay);
+      if (state.speed >= 4 && nextStepDay < frame.totalDays) {
+        prefetchResearchDay(state.sourceId, Math.min(frame.totalDays, nextStepDay + step));
+      }
+    }
+
+    const now = performance.now();
+    const elapsed = lastAct1AdvanceTsRef.current > 0 ? Math.max(0, now - lastAct1AdvanceTsRef.current) : 0;
+    // Subtract fetch/rebuild latency from the target beat (minimum 40ms paint yield so every frame visibly renders).
+    const targetMs = state.day >= frame.totalDays && hasAfter ? Math.min(ms, 450) : ms;
+    const delay = Math.max(40, Math.round(targetMs - elapsed));
+    const timer = window.setTimeout(() => {
+      if (loadingRef.current || isScrubbingRef.current) return;
       const curFrame = frameRef.current;
       if (!curFrame || curFrame.day !== stateRef.current.day) return;
       if (curFrame.eventsUnavailable) {
         setState((cur) => (cur.playing ? { ...cur, playing: false } : cur));
         return;
       }
+      lastAct1AdvanceTsRef.current = performance.now();
       const maxDay = curFrame.totalDays;
       if (stateRef.current.day >= maxDay) {
         if (hasAfter) {
@@ -9270,10 +10943,24 @@ export function PrototypeApp() {
         }
         return;
       }
-      setState((prev) => ({ ...prev, day: Math.min(maxDay, prev.day + 1) }));
-    }, ms);
-    return () => clearInterval(timer);
-  }, [state.playing, state.speed, state.day, loading, frame?.day, frame?.totalDays, frame?.eventsUnavailable, afterlifeDay, afterlifeLoad.status, afterlifeSeries?.lastDay, runs, state.sourceId]);
+      setState((prev) => ({ ...prev, day: Math.min(maxDay, prev.day + step) }));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [
+    state.playing,
+    state.speed,
+    state.day,
+    isScrubbing,
+    loading,
+    frame?.day,
+    frame?.totalDays,
+    frame?.eventsUnavailable,
+    inAct2Playback,
+    afterlifeLoad.status,
+    afterlifeSeries?.lastDay,
+    activeCatalogAfterlifeLastDay,
+    state.sourceId,
+  ]);
 
   // Capture a stable snapshot of the clicked cart so advancing days never mutates the Cart Inspector into another trip
   useEffect(() => {
@@ -9305,16 +10992,16 @@ export function PrototypeApp() {
   // Sync golden-dusk Autonomous Machine Era 3D atmospheric & spatial progression state with scene.ts (strictly gated on isValidAfterlifeSeries + 300d protocol span!)
   useEffect(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & {
-      setMachineEraVisual?: (st: MachineEraVisualState & { scoreMultiplier?: number }) => void;
+      setMachineEraVisual?: (st: MachineEraVisualState) => void;
     }) | null;
     if (!sc?.setMachineEraVisual) return;
     const total = Math.max(1, frame?.totalDays ?? 100);
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     if (afterlifeDay == null || afterlifeDay <= total || !validAfter) {
-      sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1 });
+      sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1, peakScoreMultiplier: 1 });
       return;
     }
-    // R35 (Opus P2-1): Strictly causal Act II visual state derived ONLY from observed points `<= afterlifeDay` (zero future lookahead; matches full-run endpoint ratio at D400!).
+    // R35 + Sol R3 P0-1: Strictly causal Act II visual state + causal peakScoreMultiplier derived ONLY from observed points `<= afterlifeDay` (zero future lookahead on rewind!).
     const causal = computeCausalAct2VisualState(validAfter, afterlifeDay, total);
     sc.setMachineEraVisual({ active: true, ...causal });
   }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
@@ -9335,18 +11022,212 @@ export function PrototypeApp() {
   }, [patchState]);
 
   const triggerZoom = useCallback((zoom: ZoomTier) => {
+    setSkylineActive(false);
+    setActiveCameraPreset(null);
     patchState({ zoom });
     sceneRef.current?.setCameraPreset(zoom);
   }, [patchState]);
+
+  const triggerSkylineCamera = useCallback(() => {
+    setSkylineActive(true);
+    setActiveCameraPreset(null);
+    const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (preset: string) => void }) | null;
+    sc?.setCameraPreset?.("skyline");
+  }, []);
+
+  // Honor `?zoom=skyline` deep links as soon as the initial 3D frame is mounted.
+  const appliedInitialSkylineRef = useRef(false);
+  useEffect(() => {
+    if (!frame || appliedInitialSkylineRef.current) return;
+    if (initMetaRef.current?.skylineZoom) {
+      appliedInitialSkylineRef.current = true;
+      const t = window.setTimeout(() => triggerSkylineCamera(), 120);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [frame, triggerSkylineCamera]);
+
+  // Capture an explicit viewpoint only for Share. Orbiting never writes to
+  // history. A selected seat or the skyline preset already owns the camera.
+  const framedLink = useMemo(()=>{
+    if (!shareOpen || state.selectedSeat || skylineActive || !sceneRef.current) return currentCanonicalUrl;
+    const url = new URL(currentCanonicalUrl);
+    url.searchParams.set("pose",sceneRef.current.getCameraPose().map(x=>x.toFixed(3)).join(","));
+    return url.href;
+  },[shareOpen,currentCanonicalUrl,state.selectedSeat,skylineActive]);
+  const copySharePermalink = useCallback(async () => {
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(framedLink);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      document.querySelector<HTMLInputElement>("#obs-share-url-input")?.select();
+    }
+  }, [framedLink]);
+
+  const buildStudioCardMeta = useCallback((): StudioCardMeta => {
+    const curFrame = frameRef.current;
+    const afterDay = afterlifeDayRef.current;
+    const isAct2 = afterDay != null;
+    const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
+    const act1Total = curFrame?.totalDays ?? stateRef.current.day;
+    const runMatch = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+    const enriched = runMatch ? enrichRunOption(runMatch) : null;
+    const totalHorizon = isAct2
+      ? Math.max(400, curFrame?.afterlife?.lastDay ?? enriched?.afterlifeLastDay ?? afterDay!)
+      : act1Total;
+    const isMaxShowcase =
+      stateRef.current.sourceId === CLASSIC_MAXED_CITY_ID ||
+      stateRef.current.sourceId.startsWith("synthetic:max-");
+    const modelName = isMaxShowcase
+      ? CLASSIC_MAXED_CITY_NAME
+      : (enriched?.displayTitle ?? enriched?.modelName ?? curFrame?.modelName ?? curFrame?.runName ?? "ERiDU City");
+    const labName = isMaxShowcase ? "Classic ERiDU" : (enriched?.labName ?? null);
+    const labColor = isMaxShowcase ? "#d9a24b" : (enriched?.labColor ?? "#d9a24b");
+    const act2Valid = isAct2 && curFrame?.afterlife && isValidAfterlifeSeries(curFrame.afterlife);
+    const act2Pt = act2Valid
+      ? curFrame!.afterlife!.points.find((p) => p.day === afterDay) ?? null
+      : null;
+    const scoreText = isAct2
+      ? (act2Pt ? fmtStat(act2Pt.score) : "—")
+      : (curFrame?.score != null && Number.isFinite(curFrame.score) ? fmtStat(curFrame.score) : "—");
+    const d100 = curFrame?.afterlife?.d100Score ?? curFrame?.score ?? 0;
+    const multText = isAct2 && act2Pt && d100 > 0
+      ? `${(act2Pt.score / d100).toFixed(act2Pt.score / d100 >= 10 ? 1 : 2)}×`
+      : null;
+    const viewLabel = INFO_VIEWS.find((v) => v.id === stateRef.current.view)?.label ?? "City";
+
+    // C4-EX-3: Live cross-lab strategic-gap comparison pills + wealth trajectory sparkline
+    const activeScoreNum = isAct2 ? (act2Pt?.score ?? Number.NaN) : (curFrame?.score ?? Number.NaN);
+    const curRivalOptions = rivalOptionsRef.current;
+    const activeRivals =
+      selectedRivalId === RIVAL_ALL_LABS_ID
+        ? selectTopDistinctLabRivals(curRivalOptions, 3, isAct2)
+        : selectedRivalId
+          ? curRivalOptions.filter((r) => r.sourceId === selectedRivalId)
+          : [];
+    const rivalGaps: StudioCardRivalGap[] = [];
+    for (const r of activeRivals) {
+      const rLastDay = r.act2Series?.lastDay ?? r.afterlifeLastDay ?? null;
+      if (isAct2 && r.stallVerified && rLastDay != null && activeDay > rLastDay) {
+        rivalGaps.push({ label: r.shortLabel, gapText: `Stalled D${rLastDay}`, color: r.color });
+        continue;
+      }
+      const rVal = isAct2
+        ? (r.act2Series?.points.find((p) => p.day === activeDay)?.score ?? null)
+        : (r.act1Points?.find((p) => p.day === activeDay)?.score ?? null);
+      if (rVal != null && Number.isFinite(rVal) && rVal > 0 && Number.isFinite(activeScoreNum) && activeScoreNum > 0) {
+        rivalGaps.push({ label: r.shortLabel, gapText: formatGapRatio(activeScoreNum / rVal), color: r.color });
+      }
+    }
+
+    const rawSeries: Array<{ day: number; score: number }> =
+      isAct2 && act2Valid && curFrame!.afterlife!.points.length >= 2
+        ? curFrame!.afterlife!.points.map((p) => ({ day: p.day, score: p.score }))
+        : timeline.map((p) => ({ day: p.day, score: p.score }));
+    const sparkline: number[] = [];
+    let sparklineActiveIdx: number | undefined;
+    if (rawSeries.length >= 2) {
+      const step = Math.max(1, Math.floor(rawSeries.length / 44));
+      let bestDist = Infinity;
+      for (let i = 0; i < rawSeries.length; i += step) {
+        const pt = rawSeries[i]!;
+        if (!Number.isFinite(pt.score)) continue;
+        const idx = sparkline.length;
+        sparkline.push(pt.score);
+        const dist = Math.abs(pt.day - activeDay);
+        if (dist < bestDist) { bestDist = dist; sparklineActiveIdx = idx; }
+      }
+      const tail = rawSeries[rawSeries.length - 1]!;
+      if (Number.isFinite(tail.score) && (rawSeries.length - 1) % step !== 0) {
+        const idx = sparkline.length;
+        sparkline.push(tail.score);
+        if (Math.abs(tail.day - activeDay) < bestDist) sparklineActiveIdx = idx;
+      }
+    }
+
+    return {
+      modelName,
+      labName,
+      labColor,
+      runName: curFrame?.runName ?? "city",
+      agents: curFrame?.agentCount ?? enriched?.agents ?? null,
+      day: activeDay,
+      totalDays: totalHorizon,
+      isAct2,
+      scoreText,
+      multText,
+      llmCallsText: isAct2
+        ? (act2Valid ? "0 LLM Calls" : "Autonomous Machine")
+        : (/^sandbox-/i.test(curFrame?.runName ?? runMatch?.name ?? "") || /^mock:/i.test(enriched?.rawModel ?? ""))
+          ? "0 API Keys (Bot)"
+          : "LLM Swarm",
+      viewLabel,
+      splitCompare: stateRef.current.splitCompare,
+      ...(rivalGaps.length > 0 ? { rivalGaps } : {}),
+      ...(sparkline.length >= 2 ? { sparkline, sparklineActiveIdx } : {}),
+      permalink: currentCanonicalUrl,
+      emblemUrl: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    };
+  }, [currentCanonicalUrl, selectedRivalId, timeline]);
+
+  const copyShareSummary = useCallback(() => {
+    try {
+      const blurb = formatShareSummary(buildStudioCardMeta());
+      void navigator.clipboard?.writeText(blurb);
+      setSummaryCopied(true);
+      window.setTimeout(() => setSummaryCopied(false), 2000);
+    } catch { /* ignore clipboard denial */ }
+  }, [buildStudioCardMeta]);
+
+  const copyShareBibtex = useCallback(() => {
+    try {
+      const curFrame = frameRef.current;
+      const afterDay = afterlifeDayRef.current;
+      const isAct2 = afterDay != null;
+      const runMatch = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+      const enriched = runMatch ? enrichRunOption(runMatch) : null;
+      const activeDay = afterDay ?? curFrame?.day ?? stateRef.current.day;
+      const act2Valid = isAct2 && curFrame?.afterlife && isValidAfterlifeSeries(curFrame.afterlife);
+      const act2Pt = act2Valid
+        ? curFrame!.afterlife!.points.find((p) => p.day === afterDay) ?? null
+        : null;
+      const scoreVal = isAct2
+        ? (act2Pt?.score ?? undefined)
+        : (curFrame?.score != null && Number.isFinite(curFrame.score) ? curFrame.score : undefined);
+      const runName = curFrame?.runName ?? runMatch?.name ?? undefined;
+      const rawModelId = enriched?.rawModel ?? curFrame?.modelName ?? undefined;
+      const isSandboxRun = Boolean(
+        /^sandbox-/i.test(runName ?? "") || /^mock:/i.test(rawModelId ?? ""),
+      );
+      const liveMeta = getLiveRunMeta(runMatch);
+      const bibtex = buildBibtexCitation({
+        runName,
+        title: curFrame?.submission?.title ?? enriched?.displayTitle ?? enriched?.modelName ?? undefined,
+        modelId: rawModelId,
+        pinStatus: enriched?.pinStatus,
+        seed: runMatch?.seed != null ? String(runMatch.seed) : undefined,
+        rulesSha: curFrame?.submission?.bundleSha256 ?? curFrame?.rulesSha ?? undefined,
+        day: activeDay,
+        score: scoreVal,
+        isSandbox: isSandboxRun,
+        isLive: liveMeta.isLive || /(?:^|\/)live\/?$/i.test(stateRef.current.sourceId),
+        committedDays: liveMeta.isLive ? liveMeta.committed : activeDay,
+        targetDays: liveMeta.isLive ? liveMeta.target : (curFrame?.totalDays ?? activeDay),
+      });
+      void navigator.clipboard?.writeText(bibtex);
+      setBibtexCopied(true);
+      window.setTimeout(() => setBibtexCopied(false), 2000);
+    } catch { /* ignore clipboard denial */ }
+  }, []);
 
   const captureStill = useCallback(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { captureSnapshotPng?: () => string | null }) | null;
     const rawUrl = sc?.captureSnapshotPng?.() ?? sc?.captureDataUrl?.();
     if (!rawUrl) return;
-    const curFrame = frameRef.current;
-    const modelLabel = curFrame?.modelName ?? curFrame?.runName ?? "City";
-    const stamp = `ERiDU v11  ·  ${modelLabel}  ·  Day ${stateRef.current.day}/${curFrame?.totalDays ?? stateRef.current.day}`;
-    const filename = `eridu-v11-${curFrame?.runName ?? "city"}-d${stateRef.current.day}-${stateRef.current.view}.png`;
+    const meta = buildStudioCardMeta();
+    const filename = `eridu-v11-${meta.runName}-${meta.isAct2 ? `m${meta.day}` : `d${meta.day}`}-${stateRef.current.view}.png`;
 
     const download = (href: string) => {
       const a = document.createElement("a");
@@ -9355,49 +11236,238 @@ export function PrototypeApp() {
       a.click();
     };
 
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const out = document.createElement("canvas");
-        out.width = img.naturalWidth || img.width;
-        out.height = img.naturalHeight || img.height;
-        const ctx = out.getContext("2d");
-        if (!ctx) { download(rawUrl); return; }
-        ctx.drawImage(img, 0, 0);
-        // Subtle creator studio stamp in bottom-right corner
-        const fontSize = Math.max(12, Math.round(out.height * 0.015));
-        ctx.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-        const padX = Math.round(fontSize * 0.9);
-        const padY = Math.round(fontSize * 0.55);
-        const textW = ctx.measureText(stamp).width;
-        const boxW = textW + padX * 2;
-        const boxH = fontSize + padY * 2;
-        const bx = out.width - boxW - 18;
-        const by = out.height - boxH - 16;
-        ctx.fillStyle = "rgba(11, 17, 28, 0.78)";
-        ctx.strokeStyle = "rgba(224, 116, 64, 0.52)";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#f1f5f9";
-        ctx.textBaseline = "middle";
-        ctx.fillText(stamp, bx + padX, by + boxH / 2 + 0.5);
-        download(out.toDataURL("image/png"));
-      } catch {
-        download(rawUrl);
-      }
-    };
-    img.onerror = () => download(rawUrl);
-    img.src = rawUrl;
+    setStudioCardBusy(true);
+    void composeStudioCardPng(rawUrl, meta)
+      .then((cardUrl) => download(cardUrl))
+      .catch(() => download(rawUrl))
+      .finally(() => setStudioCardBusy(false));
+  }, [buildStudioCardMeta]);
+
+  const showBrassToast = useCallback((eyebrow: string, title: string, detail?: string, accentHex?: string) => {
+    if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
+    setBrassToast({ key: Date.now() + Math.random(), eyebrow, title, detail, accentHex });
+    brassToastTimerRef.current = window.setTimeout(() => {
+      setBrassToast(null);
+      brassToastTimerRef.current = null;
+    }, 2400);
   }, []);
+
+  useEffect(() => () => {
+    if (brassToastTimerRef.current != null) window.clearTimeout(brassToastTimerRef.current);
+  }, []);
+
+  const stopWelcomeTour = useCallback(() => {
+    for (const id of welcomeTourTimersRef.current) window.clearTimeout(id);
+    welcomeTourTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    const cancelIfTouring = (e: Event) => {
+      if (!welcomeTourTimersRef.current.length) return;
+      if (e.type === "keydown") {
+        const ke = e as KeyboardEvent;
+        const target = ke.target instanceof Element ? ke.target : null;
+        if (target?.closest("input, select, textarea")) return;
+        const k = ke.key.toLowerCase();
+        const cancelsTour =
+          ke.key === "Escape" ||
+          k === "w" ||
+          k === "a" ||
+          k === "s" ||
+          k === "d" ||
+          ke.key === "ArrowUp" ||
+          ke.key === "ArrowDown" ||
+          ke.key === "ArrowLeft" ||
+          ke.key === "ArrowRight";
+        if (!cancelsTour) return;
+      }
+      if (e.type === "pointerdown") {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target && !target.closest("canvas")) return;
+      }
+      stopWelcomeTour();
+    };
+    window.addEventListener("pointerdown", cancelIfTouring, { passive: true });
+    window.addEventListener("wheel", cancelIfTouring, { passive: true });
+    window.addEventListener("keydown", cancelIfTouring);
+    return () => {
+      window.removeEventListener("pointerdown", cancelIfTouring);
+      window.removeEventListener("wheel", cancelIfTouring);
+      window.removeEventListener("keydown", cancelIfTouring);
+      stopWelcomeTour();
+    };
+  }, [stopWelcomeTour]);
+
+  const triggerShowcaseCameraPreset = useCallback((preset: ShowcaseCameraPreset, quiet = false) => {
+    if (!quiet) stopWelcomeTour();
+    setSkylineActive(false);
+    setActiveCameraPreset(preset);
+    const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (p: string) => void }) | null;
+    sc?.setCameraPreset?.(preset);
+    if (!quiet) {
+      const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
+      if (meta) showBrassToast("Showcase Camera", meta.label, meta.subtitle, "#d9a24b");
+    }
+  }, [stopWelcomeTour, showBrassToast]);
+
+  const startWelcomeTour = useCallback(() => {
+    stopWelcomeTour();
+    const stops: readonly ShowcaseCameraPreset[] = ["overview", "citadel", "harbor", "street", "suburbs"];
+    const stepMs = 4000;
+    stops.forEach((preset, idx) => {
+      const id = window.setTimeout(() => {
+        triggerShowcaseCameraPreset(preset, true);
+        const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
+        if (meta) {
+          showBrassToast(
+            `20s Guided Tour · ${idx + 1}/${stops.length}`,
+            meta.label,
+            meta.subtitle,
+            "#d9a24b",
+          );
+        }
+      }, idx * stepMs);
+      welcomeTourTimersRef.current.push(id);
+    });
+    const endId = window.setTimeout(() => {
+      welcomeTourTimersRef.current = [];
+    }, stops.length * stepMs);
+    welcomeTourTimersRef.current.push(endId);
+  }, [stopWelcomeTour, triggerShowcaseCameraPreset, showBrassToast]);
+
+  const focusSelectedBuilding = useCallback((b: SelectedBuilding) => {
+    stopWelcomeTour();
+    setSkylineActive(false);
+    setActiveCameraPreset(null);
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      focusBuilding?: (worldPos: [number, number, number], radius?: number) => void;
+    }) | null;
+    const bExt = b as SelectedBuilding & {
+      footprintHalfW?: number;
+      footprintHalfD?: number;
+    };
+    if (b.worldPos && sc?.focusBuilding) {
+      const radius = Math.max(
+        bExt.footprintHalfW ?? 0,
+        bExt.footprintHalfD ?? 0,
+        b.kind === "castle" ? 13 : b.kind === "harbor" ? 11 : b.kind === "skyscraper" ? 9 : 5,
+      );
+      sc.focusBuilding(b.worldPos, radius);
+    } else if (b.seat) {
+      sceneRef.current?.focusSeat(b.seat);
+    }
+  }, [stopWelcomeTour]);
+
+  const enterPhotoMode = useCallback(() => {
+    setCraftOpen(false);
+    setShareOpen(false);
+    setRailMenu("none");
+    setInfoOpen(false);
+    setHelpOpen(false);
+    patchState({ cinema: true });
+  }, [patchState]);
+
+  // Keep 3D scene's optional hideHud flag synced cleanly with Photo Mode (`state.cinema`)
+  useEffect(() => {
+    const sc = sceneRef.current as (MountedObservatoryScene & { setHideHud?: (hidden: boolean) => void }) | null;
+    sc?.setHideHud?.(state.cinema);
+  }, [state.cinema]);
+
+  // Celebratory Peak-End toast + chime when scrubbing/playing across city tier level-ups on maxed showcase cities!
+  useEffect(() => {
+    if (!frame || (frame.sourceId !== CLASSIC_MAXED_CITY_ID && !frame.sourceId.startsWith("synthetic:max-"))) {
+      prevCityTierRef.current = null;
+      return;
+    }
+    const curTier = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(frame.cityTierLevel ?? 1)));
+    const prev = prevCityTierRef.current;
+    prevCityTierRef.current = { sourceId: frame.sourceId, tier: curTier };
+    if (stateRef.current.levelPreviewOverride != null) return;
+    if (prev && prev.sourceId === frame.sourceId && curTier > prev.tier) {
+      const m = BUILDING_LEVEL_MILESTONES[curTier - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+      const cm = CART_LEVEL_MILESTONES[curTier - 1] ?? CART_LEVEL_MILESTONES[0]!;
+      playSteampunkFeedback(stateRef.current.soundFeedback, curTier >= MAX_BUILDING_LEVEL ? "apex" : "level", curTier);
+      showBrassToast(
+        `Day ${frame.day} · Level ${curTier} Reached`,
+        m.title,
+        `${m.eraTag} Era · ${cm.name} (${cm.speedMult.toFixed(2)}×)`,
+      );
+    }
+  }, [frame?.sourceId, frame?.day, frame?.cityTierLevel, showBrassToast]);
+
+  const selectRoadAppearance = useCallback((roadId: RoadAppearanceId) => {
+    const meta = ROAD_APPEARANCES.find((r) => r.id === roadId);
+    patchState({ roadAppearance: roadId });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setRoadAppearance?: (r: RoadAppearanceId) => void;
+    }) | null;
+    sc?.setRoadAppearance?.(roadId);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "road");
+    if (meta) showBrassToast("Road Surfacing", meta.name, meta.description, meta.accentHex);
+  }, [patchState, showBrassToast]);
+
+  const selectLevelPreview = useCallback((level: number | null) => {
+    const clamped = level == null ? null : Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
+    patchState({ levelPreviewOverride: clamped });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setLevelPreviewOverride?: (lvl: number | null) => void;
+    }) | null;
+    sc?.setLevelPreviewOverride?.(clamped);
+    if (clamped == null) {
+      playSteampunkFeedback(stateRef.current.soundFeedback, "road");
+      showBrassToast("Level Explorer", "Live Run Levels", "Showing actual recorded building & cart tiers");
+    } else {
+      const m = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+      const cm = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
+      playSteampunkFeedback(stateRef.current.soundFeedback, clamped >= MAX_BUILDING_LEVEL ? "apex" : "level", clamped);
+      showBrassToast(
+        `Level ${clamped} · ${m.eraTag} Era`,
+        m.title,
+        `${m.stories} / 10 floors · ${cm.name} (${cm.speedMult.toFixed(2)}×)`,
+      );
+    }
+  }, [patchState, showBrassToast]);
+
+  const launchClassicMaxedCity = useCallback(() => {
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    setCraftOpen(false);
+    setArchiveOpen(false);
+    patchState({
+      sourceId: CLASSIC_MAXED_CITY_ID,
+      day: 100,
+      playing: false,
+      roadAppearance: "auto",
+      levelPreviewOverride: null,
+      selectedSeat: null,
+      selectedPolicyId: null,
+      selectedCartId: null,
+      selectedBuilding: null,
+    });
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setRoadAppearance?: (r: RoadAppearanceId) => void;
+      setLevelPreviewOverride?: (lvl: number | null) => void;
+    }) | null;
+    sc?.setRoadAppearance?.("auto");
+    sc?.setLevelPreviewOverride?.(null);
+    playSteampunkFeedback(stateRef.current.soundFeedback, "apex");
+    showBrassToast(
+      "Classic ERiDU L1–L10 Showcase",
+      CLASSIC_MAXED_CITY_NAME,
+      "All 12 handcrafted roles at L10 · Sovereign Citadel · Brass-Rail Steam-Trams",
+      "#d9a24b",
+    );
+  }, [patchState, showBrassToast]);
 
   const selectRunOption = useCallback((run: RunOption) => {
     if (isCorpusOnlyRun(run)) {
       setCorpusNotice(
         `Recorded 3D replay requires local runs/${run.name}/ — showing benchmark metrics from tracked corpus`,
       );
+      return;
+    }
+    if (isMaxShowcaseParam(run.id) || isMaxShowcaseParam(run.name)) {
+      launchClassicMaxedCity();
       return;
     }
     setCorpusNotice(null);
@@ -9411,14 +11481,74 @@ export function PrototypeApp() {
       selectedCartId: null,
       selectedBuilding: null,
     });
+  }, [patchState, launchClassicMaxedCity]);
+
+  const handleScrubbingChange = useCallback((active: boolean) => {
+    setIsScrubbing(active);
+    if (!active) {
+      lastAct1AdvanceTsRef.current = performance.now();
+    }
+  }, []);
+
+  // Unified Play/Pause toggle (used by BOTH bottom dock orb AND Spacebar):
+  // rewinds cleanly to Day 1 (or Act II start) when pressing Play at the end of a run, and disables live-frontier snap when playing!
+  const togglePlayback = useCallback(() => {
+    if (loadErrorRef.current || !frameRef.current) return;
+    if (stateRef.current.playing) {
+      patchState({ playing: false });
+      return;
+    }
+    const curFrame = frameRef.current;
+    const safeTotal = Math.max(1, curFrame.totalDays ?? stateRef.current.day);
+    const curSeries = afterlifeSeriesRef.current;
+    const validAfter = isValidAfterlifeSeries(curSeries) ? curSeries : null;
+    const loadStatus = afterlifeLoadStatusRef.current;
+    const afterlifeRejected = Boolean(curSeries && !validAfter) || loadStatus === "error" || loadStatus === "missing";
+    const catalogAfterMax = runsRef.current.find((r) => r.id === stateRef.current.sourceId)?.afterlifeLastDay ?? 0;
+    const maxAfter = validAfter ? validAfter.lastDay : (afterlifeRejected ? 0 : catalogAfterMax);
+    const hasAfter = !afterlifeRejected && maxAfter > safeTotal;
+
+    lastAct1AdvanceTsRef.current = performance.now();
+    if (afterlifeDayRef.current != null) {
+      if (afterlifeRejected) return;
+      if (maxAfter > safeTotal && afterlifeDayRef.current >= maxAfter) {
+        setAfterlifeDay(safeTotal + 1);
+        setEndOfRun(false);
+        patchState({ playing: true });
+        return;
+      }
+      setEndOfRun(false);
+      patchState({ playing: true });
+      return;
+    }
+
+    setFollowingLive(false);
+    if (stateRef.current.day >= safeTotal) {
+      if (hasAfter) {
+        setAfterlifeDay(safeTotal + 1);
+        setEndOfRun(false);
+        patchState({ day: safeTotal, playing: true });
+      } else {
+        setEndOfRun(false);
+        patchState({ day: 1, playing: true });
+      }
+      return;
+    }
+    setEndOfRun(false);
+    patchState({ playing: true });
   }, [patchState]);
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
-    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen;
+    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen || blueprintStudioOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
+        if (runStudioOpen) { setRunStudioOpen(false); return; }
+        if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
+        if (storyActive) { setStoryActive(false); return; }
+        if (shareOpen) { setShareOpen(false); return; }
+        if (craftOpen) { setCraftOpen(false); return; }
         if (hubSection !== null) { setHubSection(null); return; }
         if (railMenu !== "none") { setRailMenu("none"); return; }
         if (findingsOpen) { setFindingsOpen(false); return; }
@@ -9427,6 +11557,7 @@ export function PrototypeApp() {
         if (infoOpen) { setInfoOpen(false); return; }
         if (leftDrawer !== "none") { setLeftDrawer("none"); return; }
         setHelpOpen(false);
+        if(!stateRef.current.cinema)setVessel(null);
         setState((prev) => (prev.cinema
           ? { ...prev, cinema: false }
           : prev.selectedPolicyId
@@ -9450,6 +11581,10 @@ export function PrototypeApp() {
       else if (k === "x") triggerZoom("district");
       else if (k === "c") triggerZoom("macro");
       else if (k === "v" && !e.repeat) setState((prev) => ({ ...prev, splitCompare: !prev.splitCompare }));
+      else if (e.shiftKey && k === "n" && !e.repeat) {
+        e.preventDefault();
+        setRunStudioOpen((open) => !open);
+      }
       else if (k === "n") setState((prev) => ({ ...prev, showLabels: !prev.showLabels }));
       else if (k === "g" && !e.repeat) toggleHubSection("citizens");
       else if (k === "b" && !e.repeat) toggleHubSection("board");
@@ -9510,6 +11645,7 @@ export function PrototypeApp() {
           if (afterlifeDayRef.current <= total + 1) setAfterlifeDay(null);
           else setAfterlifeDay(afterlifeDayRef.current - 1);
         } else {
+          setFollowingLive(false);
           patchState({ day: Math.max(1, stateRef.current.day - 1), playing: false });
         }
       }
@@ -9518,6 +11654,7 @@ export function PrototypeApp() {
         if (loadErrorRef.current || !frameRef.current) return;
         e.preventDefault();
         setAfterlifeDay(null);
+        setFollowingLive(false);
         patchState({ day: 1, playing: false });
       }
       else if (e.key === "End") {
@@ -9531,13 +11668,12 @@ export function PrototypeApp() {
       else if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       else if (e.key === " " && !target.closest("button")) {
         e.preventDefault();
-        if (loadErrorRef.current || !frameRef.current) return;
-        setState((prev) => ({ ...prev, playing: !prev.playing }));
+        togglePlayback();
       }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [patchState, togglePlayback, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, runStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -9562,7 +11698,7 @@ export function PrototypeApp() {
     }
     return resolveSelectedCartState(state.selectedCartId, frame, selectedCartSnap, inFlight);
   }, [state.selectedCartId, frame, selectedCartSnap, telemetry?.activeCarts, telemetry?.giftRiderCount]);
-  const rightInspectorKind: "none" | "cart" | "building" | "agent" = selectedCartResolved
+  const rightInspectorKind: "none" | "cart" | "building" | "agent" = selectedCartResolved || vessel
     ? "cart"
     : state.selectedBuilding && frame
       ? "building"
@@ -9572,8 +11708,8 @@ export function PrototypeApp() {
   const activeCartFilter: CartFilterMode = state.cartFilter ?? "all";
   const splitRatio = clampSplitRatio(state.splitRatio ?? 0.5);
   const splitPct = (splitRatio * 100).toFixed(2);
-  const railWidth = 56;
-  const railLeftOffset = 82;
+  const railWidth = 44;
+  const railLeftOffset = 68;
   const activeRunEnriched = useMemo(() => {
     const match = runs.find((r) => r.id === state.sourceId);
     if (match) return enrichRunOption(match);
@@ -9599,6 +11735,506 @@ export function PrototypeApp() {
     }
     return null;
   }, [runs, state.sourceId, frame, timeline]);
+
+  // ── Cycle 5/6 Coupled Live Simulation Studio, Runner Bridge & Incremental Live Streaming ──
+  const existingRunNames = useMemo(() => runs.map((r) => r.name), [runs]);
+  const studioInitialConfig = useMemo(
+    () => (activeRunEnriched ? { baselineRunName: activeRunEnriched.name } : undefined),
+    [activeRunEnriched?.name],
+  );
+  const activeCityTemplate = useMemo<ActiveCityForkTemplate | null>(() => {
+    if (!activeRunEnriched || activeRunEnriched.kind === "synthetic") return null;
+    const rawName = activeRunEnriched.name;
+    const rawModel = activeRunEnriched.rawModel ?? activeRunEnriched.modelId;
+    const isSandbox = /^sandbox-/i.test(rawName) || /^mock:/i.test(rawModel ?? "");
+    const isCoopPrompt = !isSandbox && /coop|contrib|prompt/i.test(`${rawName} ${activeRunEnriched.scenario ?? ""}`);
+    const daysCandidate = Math.max(5, Math.min(100, activeRunEnriched.days || frame?.totalDays || 100));
+    return {
+      runName: rawName,
+      displayTitle: activeRunEnriched.displayTitle || activeRunEnriched.modelName || rawName,
+      modelId: rawModel,
+      seats: activeRunEnriched.agents ?? frame?.agentCount ?? 10,
+      days: daysCandidate,
+      seed: activeRunEnriched.seed != null ? String(activeRunEnriched.seed) : undefined,
+      isSandbox,
+      isCoopPrompt,
+    };
+  }, [
+    activeRunEnriched?.kind,
+    activeRunEnriched?.name,
+    activeRunEnriched?.displayTitle,
+    activeRunEnriched?.modelName,
+    activeRunEnriched?.rawModel,
+    activeRunEnriched?.modelId,
+    activeRunEnriched?.agents,
+    activeRunEnriched?.days,
+    activeRunEnriched?.seed,
+    activeRunEnriched?.scenario,
+    frame?.agentCount,
+    frame?.totalDays,
+  ]);
+
+  const liveCatalogRuns = useMemo<LiveCatalogRunSummary[]>(() => {
+    const out: LiveCatalogRunSummary[] = [];
+    for (const r of runs) {
+      const meta = getLiveRunMeta(r);
+      if (!meta.isLive) continue;
+      out.push({
+        id: r.id,
+        name: r.name,
+        modelName: r.modelName,
+        agents: r.agents,
+        days: meta.target,
+        status: r.status,
+        finalScore: r.finalScore,
+        committedDays: meta.committed,
+        live: true,
+      });
+    }
+    return out;
+  }, [runs]);
+
+  const activeLiveJobCount = useMemo(
+    () => runnerJobs.filter((j) => j.status === "starting" || j.status === "running" || j.status === "exporting").length,
+    [runnerJobs],
+  );
+
+  const activeLiveCount = useMemo(() => {
+    const jobNames = new Set(runnerJobs.map((j) => j.runId.toLowerCase()));
+    const extCount = liveCatalogRuns.filter((r) => !jobNames.has(r.name.toLowerCase())).length;
+    return activeLiveJobCount + extCount;
+  }, [runnerJobs, liveCatalogRuns, activeLiveJobCount]);
+
+  const activeLiveStatus = useMemo(() => {
+    const matchedRun = runs.find((r) => r.id === state.sourceId);
+    const catalogMeta = getLiveRunMeta(matchedRun);
+    const matchedJob = runnerJobs.find(
+      (j) =>
+        j.runId.toLowerCase() === (matchedRun?.name ?? "").toLowerCase() ||
+        state.sourceId.includes(`runs/${j.runId}/`),
+    );
+    const jobActive = Boolean(
+      matchedJob && (matchedJob.status === "starting" || matchedJob.status === "running" || matchedJob.status === "exporting"),
+    );
+    const ov = liveOverride && liveOverride.sourceId === state.sourceId ? liveOverride : null;
+    const isLiveRun = ov ? ov.live : (catalogMeta.isLive || jobActive || /(?:^|\/)live\/?$/i.test(state.sourceId));
+    const committedDays = Math.max(
+      1,
+      ov?.committedDays ?? 0,
+      matchedJob?.committedDays ?? 0,
+      catalogMeta.isLive ? catalogMeta.committed : 0,
+      frame?.totalDays ?? 1,
+    );
+    // Bug A: Prioritize authoritative target horizon (manifest override -> active runner job -> catalog target -> frame total)
+    // and NEVER let a fallback 100 override a shorter run (e.g. a 20-day sandbox).
+    const explicitRunTarget = (matchedRun as (RunOption & { targetDays?: number }) | undefined)?.targetDays;
+    const authoritativeTarget =
+      (ov && ov.targetDays > 0 ? ov.targetDays : null) ??
+      (matchedJob && matchedJob.days > 0 ? matchedJob.days : null) ??
+      (typeof explicitRunTarget === "number" && explicitRunTarget > 0 ? explicitRunTarget : null) ??
+      (catalogMeta.isLive ? catalogMeta.target : null) ??
+      frame?.totalDays ??
+      committedDays;
+    const targetDays = Math.max(committedDays, authoritativeTarget);
+    return { isLiveRun, committedDays, targetDays };
+  }, [runs, state.sourceId, runnerJobs, liveOverride, frame?.totalDays]);
+
+  // C7-SK-1: Push active HUD drawer safe-zone insets into Three.js 3D bubble & nameplate culling
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    if (state.cinema) {
+      sc.setHudSafeInsets({ top: 0, right: 0, bottom: 0, left: 0 });
+      return;
+    }
+    const hasInspector = Boolean(vessel || studyOpen || cameraMenu || state.selectedSeat || state.selectedBuilding || state.selectedCartId);
+    const right = Math.max(
+      runStudioOpen ? 464 : 0,
+      liveDockOpen || dockExpanded ? 436 : 0,
+      hasInspector ? 384 : 0,
+    );
+    const bottom = productionOpen ? 296 : 0;
+    const left = hubSection !== null ? 440 : 0;
+    sc.setHudSafeInsets({ top: 0, right, bottom, left });
+  }, [
+    Boolean(frame),
+    studyOpen, cameraMenu,
+    state.cinema,
+    productionOpen,
+    runStudioOpen,
+    liveDockOpen,
+    dockExpanded,
+    hubSection,
+    state.selectedSeat,
+    state.selectedBuilding,
+    state.selectedCartId,
+  ]);
+
+  // Smoothly track selected agent in 3D when Follow Cam is enabled in AgentInspectorDrawer
+  useEffect(() => {
+    if (!followAgentCam || !state.selectedSeat || !frame) return;
+    sceneRef.current?.focusSeat(state.selectedSeat);
+  }, [followAgentCam, state.selectedSeat, frame?.day]);
+
+  // Reset per-source live override when switching runs
+  useEffect(() => {
+    setLiveOverride(null);
+    setFollowingLive(true);
+  }, [state.sourceId]);
+
+  // Probe local runner bridge capabilities once on mount (404 on static hosts -> graceful fallback)
+  useEffect(() => {
+    let alive = true;
+    void fetchRunnerCapabilities().then((caps) => {
+      if (!alive) return;
+      setRunnerCaps(caps);
+      if (caps.localRunner) {
+        void fetchRunnerJobs().then((jobs) => {
+          if (alive) setRunnerJobs(jobs);
+        });
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleWatchLiveRun = useCallback(
+    (runNameOrId: string) => {
+      const needle = runNameOrId.trim().toLowerCase();
+      if (!needle) return;
+      const list = runsRef.current;
+      const matched =
+        list.find((r) => r.id.toLowerCase() === needle) ??
+        list.find((r) => r.name.toLowerCase() === needle && getLiveRunMeta(r).isLive) ??
+        list.find((r) => r.name.toLowerCase() === needle);
+      const targetSourceId = matched
+        ? matched.id
+        : runNameOrId.includes("/")
+          ? runNameOrId
+          : `runs/${runNameOrId}/live`;
+      const meta = getLiveRunMeta(matched);
+      const targetDay = matched ? Math.max(1, meta.isLive ? meta.committed : matched.days) : 1;
+
+      setRunStudioOpen(false);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setBlueprintStudioOpen(false);
+      setHubSection(null);
+      setCorpusNotice(null);
+      setAfterlifeDay(null);
+      setFollowingLive(true);
+      setFocusMessageId(null);
+      patchState({
+        sourceId: targetSourceId,
+        day: targetDay,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    },
+    [patchState],
+  );
+
+  const handleRefreshCatalog = useCallback(() => {
+    void refreshRunsCatalog()
+      .then((fresh) => {
+        setRuns(fresh);
+        setCatalogError(null);
+      })
+      .catch(() => {
+        // Keep existing catalog intact on transient refresh errors
+      });
+    if (runnerCaps.localRunner) {
+      void fetchRunnerJobs().then((jobs) => setRunnerJobs(jobs));
+    }
+  }, [runnerCaps.localRunner]);
+
+  const handleJobStarted = useCallback(
+    (job: RunnerJobInfo) => {
+      setRunnerJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
+      pendingAutoWatchRunIdRef.current = job.runId;
+      setFollowingLive(true);
+      setRunStudioOpen(false);
+      showBrassToast(
+        "Live Sandbox Launched",
+        job.runId,
+        `${job.bot} · N=${job.seats} · ${job.days} days — auto-switching once Day 1 commits`,
+        "#34d399",
+      );
+      handleRefreshCatalog();
+    },
+    [showBrassToast, handleRefreshCatalog],
+  );
+
+  const handleStopJob = useCallback(async (jobId: string) => {
+    const res = await stopRunnerJob(jobId);
+    if (res.ok && res.job) {
+      setRunnerJobs((prev) => prev.map((j) => (j.id === jobId ? res.job! : j)));
+    } else {
+      const fresh = await fetchRunnerJobs();
+      setRunnerJobs(fresh);
+    }
+  }, []);
+
+  const handleOpenFinalRun = useCallback(
+    (runId: string, openAct2 = false) => {
+      const cleanId = runId.trim();
+      if (!cleanId) return;
+      clearAfterlifeCache(cleanId);
+      const exportId = cleanId.includes("/") ? cleanId.replace(/\/live\/?$/i, "/export") : `runs/${cleanId}/export`;
+      setRunStudioOpen(false);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setBlueprintStudioOpen(false);
+      setHubSection(null);
+      setCorpusNotice(null);
+      setFollowingLive(false);
+      setLiveOverride(null);
+      setFocusMessageId(null);
+
+      void refreshRunsCatalog()
+        .then((fresh) => {
+          setRuns(fresh);
+          setCatalogError(null);
+          const matched = fresh.find(
+            (r) => r.id.toLowerCase() === exportId.toLowerCase() || r.name.toLowerCase() === cleanId.toLowerCase(),
+          );
+          const targetDay = matched ? Math.max(1, matched.days) : Math.max(1, frameRef.current?.totalDays ?? 100);
+          patchState({
+            sourceId: matched?.id ?? exportId,
+            day: targetDay,
+            playing: false,
+            selectedSeat: null,
+            selectedPolicyId: null,
+            selectedCartId: null,
+            selectedBuilding: null,
+          });
+          setAfterlifeRetryNonce((n) => n + 1);
+          if (openAct2) {
+            void loadRunAfterlifeResult(matched?.name ?? cleanId).then((res) => {
+              if (res.status === "ok" && res.series && res.series.lastDay > targetDay) {
+                setAfterlifeDay(res.series.lastDay);
+              }
+            });
+          } else {
+            setAfterlifeDay(null);
+          }
+        })
+        .catch(() => {
+          patchState({ sourceId: exportId, playing: false });
+          setAfterlifeRetryNonce((n) => n + 1);
+        });
+    },
+    [patchState],
+  );
+
+  const handleTriggerAfterlife = useCallback(async () => {
+    const runName = activeRunEnriched?.name;
+    if (!runName || !runnerCaps.localRunner) return;
+    const res = await startAfterlifeJob(runName, 400);
+    if (!res.ok) {
+      showBrassToast("0-LLM Act II Unavailable", runName, res.error, "#f87171");
+      return;
+    }
+    setRunnerJobs((prev) => [res.job, ...prev.filter((j) => j.id !== res.job.id)]);
+    pendingAfterlifeRunRef.current = runName;
+    showBrassToast(
+      "0-LLM Act II Started",
+      runName,
+      "Simulating autonomous policy continuation to Day 400 with 0 API calls",
+      "#34d399",
+    );
+    handleRefreshCatalog();
+  }, [activeRunEnriched?.name, runnerCaps.localRunner, showBrassToast, handleRefreshCatalog]);
+
+  const handleToggleFollowLive = useCallback(() => {
+    setFollowingLive((prev) => {
+      const next = !prev;
+      if (next) {
+        setAfterlifeDay(null);
+        patchState({ day: activeLiveStatus.committedDays, playing: false });
+      }
+      return next;
+    });
+  }, [activeLiveStatus.committedDays, patchState]);
+
+  // Lightweight catalog & jobs poller (3.5s) — active ONLY while jobs/live runs exist or Studio/Browse is open
+  const shouldPollCatalog =
+    activeLiveJobCount > 0 ||
+    liveCatalogRuns.length > 0 ||
+    runStudioOpen ||
+    archiveOpen ||
+    pendingAutoWatchRunIdRef.current !== null ||
+    pendingAfterlifeRunRef.current !== null;
+
+  useEffect(() => {
+    if (!shouldPollCatalog) return;
+    let alive = true;
+    const poll = async () => {
+      let latestJobs: RunnerJobInfo[] | null = null;
+      if (runnerCaps.localRunner) {
+        latestJobs = await fetchRunnerJobs();
+        if (!alive) return;
+        setRunnerJobs((prev) => {
+          if (
+            prev.length === latestJobs!.length &&
+            prev.every((p, i) => {
+              const q = latestJobs![i]!;
+              return (
+                p.id === q.id &&
+                p.status === q.status &&
+                p.committedDays === q.committedDays &&
+                p.updatedAt === q.updatedAt &&
+                p.logs.length === q.logs.length &&
+                p.error === q.error
+              );
+            })
+          ) {
+            return prev;
+          }
+          return latestJobs!;
+        });
+      }
+      try {
+        const freshRuns = await refreshRunsCatalog();
+        if (!alive) return;
+        if (runsCatalogSignature(freshRuns) !== runsCatalogSignature(runsRef.current)) {
+          setRuns(freshRuns);
+        }
+        setCatalogError(null);
+
+        const pendingRunId = pendingAutoWatchRunIdRef.current;
+        if (pendingRunId) {
+          const pendingJob = latestJobs?.find((j) => j.runId === pendingRunId);
+          const pendingCatalog = freshRuns.find((r) => r.name.toLowerCase() === pendingRunId.toLowerCase());
+          const jobReady = Boolean(pendingJob && (pendingJob.committedDays >= 1 || pendingJob.status === "complete"));
+          if (jobReady || pendingCatalog) {
+            pendingAutoWatchRunIdRef.current = null;
+            const targetId = pendingCatalog
+              ? pendingCatalog.id
+              : pendingJob?.status === "complete"
+                ? `runs/${pendingRunId}/export`
+                : `runs/${pendingRunId}/live`;
+            handleWatchLiveRun(targetId);
+          } else if (pendingJob && (pendingJob.status === "failed" || pendingJob.status === "stopped")) {
+            pendingAutoWatchRunIdRef.current = null;
+          }
+        }
+
+        const pendingAfterlife = pendingAfterlifeRunRef.current;
+        if (pendingAfterlife) {
+          const aftJob = latestJobs?.find(
+            (j) => j.mode === "afterlife" && j.runId.toLowerCase() === pendingAfterlife.toLowerCase(),
+          );
+          if (aftJob?.status === "complete") {
+            pendingAfterlifeRunRef.current = null;
+            clearAfterlifeCache(pendingAfterlife);
+            setAfterlifeRetryNonce((n) => n + 1);
+            showBrassToast(
+              "Act II Ready (0 LLM Calls)",
+              pendingAfterlife,
+              "Autonomous machine continuation to Day 400 is now unlocked",
+              "#dfad56",
+            );
+          } else if (aftJob && (aftJob.status === "failed" || aftJob.status === "stopped")) {
+            pendingAfterlifeRunRef.current = null;
+          }
+        }
+      } catch {
+        // Never disrupt the mounted 3D scene on transient poll failure
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [shouldPollCatalog, runnerCaps.localRunner, handleWatchLiveRun, showBrassToast]);
+
+  // Active live-run incremental horizon poller (4s) — refreshes manifest + summary without clearing cached past days
+  useEffect(() => {
+    if (
+      !activeLiveStatus.isLiveRun ||
+      !state.sourceId ||
+      state.sourceId === "auto" ||
+      state.sourceId.startsWith("synthetic:") ||
+      isCommunitySourceId(state.sourceId)
+    ) {
+      return;
+    }
+    let alive = true;
+    const sourceId = state.sourceId;
+    const pollLiveHorizon = async () => {
+      try {
+        const refreshed = await refreshLiveRunState(sourceId);
+        if (!alive || !refreshed || stateRef.current.sourceId !== sourceId) return;
+
+        // C6-LR-3: Seamless live -> export auto-promotion & instant Act II awakening!
+        if (refreshed.promotedExportId && refreshed.promotedExportId !== sourceId) {
+          const runNameMatch = /^runs\/([^/]+)\//i.exec(refreshed.promotedExportId);
+          const promotedName = runNameMatch?.[1] ?? activeRunEnriched?.name ?? "";
+          if (promotedName) clearAfterlifeCache(promotedName);
+          setFollowingLive(false);
+          setLiveOverride(null);
+          handleRefreshCatalog();
+          patchState({
+            sourceId: refreshed.promotedExportId,
+            day: Math.max(1, refreshed.committedDays),
+            playing: false,
+          });
+          if (refreshed.afterlifeReady) {
+            setAfterlifeRetryNonce((n) => n + 1);
+            showBrassToast(
+              "Simulation Complete · Act II Ready",
+              promotedName || "Finalized City",
+              "Promoted to final export — Day 400 autonomous machine Act II unlocked",
+              "#dfad56",
+            );
+          }
+          return;
+        }
+
+        setLiveOverride({
+          sourceId,
+          committedDays: refreshed.committedDays,
+          targetDays: refreshed.targetDays,
+          live: refreshed.live,
+        });
+        if (refreshed.summary.length > 0) {
+          setTimeline(mapSummaryRowsToTimelinePoints(refreshed.summary));
+        }
+        if (refreshed.advanced) {
+          if (followingLiveRef.current && afterlifeDayRef.current == null) {
+            if (stateRef.current.day === refreshed.committedDays) {
+              setRetryNonce((n) => n + 1);
+            } else {
+              patchState({ day: refreshed.committedDays, playing: false });
+            }
+          }
+        }
+        if (!refreshed.live && refreshed.status === "complete") {
+          handleRefreshCatalog();
+        }
+      } catch {
+        // Ignore transient Windows live-swap rename races; next tick retries cleanly
+      }
+    };
+    void pollLiveHorizon();
+    const timer = window.setInterval(() => {
+      void pollLiveHorizon();
+    }, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [activeLiveStatus.isLiveRun, state.sourceId, patchState, handleRefreshCatalog, showBrassToast, activeRunEnriched?.name]);
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
@@ -9654,8 +12290,10 @@ export function PrototypeApp() {
       activeRunEnriched?.finalScore && activeRunEnriched.finalScore > 0
         ? activeRunEnriched.finalScore
         : undefined;
-    // R33 (Sol P1 #1): Strict protocol target `400` (NOT floor!) so `{to: 401}` / `{to: 450}` is rejected as `exceeds_target_day`!
-    const expectedTargetDay = 400;
+    // R33 (Sol P1 #1): Strict protocol target `400` for E11 runs; honor community run's recorded continuation target cleanly!
+    const expectedTargetDay = activeRunEnriched?.isCommunityCity
+      ? (activeRunEnriched.afterlifeTargetDay ?? activeRunEnriched.afterlifeLastDay ?? 400)
+      : 400;
     loadRunAfterlifeResult(runName, { expectedD100Score, expectedTargetDay })
       .then((res) => {
         if (!alive) return;
@@ -9711,8 +12349,8 @@ export function PrototypeApp() {
     const maxA = activeRunEnriched?.afterlifeLastDay ?? afterlifeSeries?.lastDay ?? 400;
     const clamped = Math.max(total + 1, Math.min(maxA, Math.round(d)));
     setAfterlifeDay(clamped);
-    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly!
-    patchState({ day: total, playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
+    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly — preserving user play/pause state!
+    patchState({ day: total, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
   }, [activeRunEnriched?.afterlifeLastDay, afterlifeSeries?.lastDay, patchState]);
 
   const validAfterlifeSeries = useMemo(
@@ -9753,7 +12391,12 @@ export function PrototypeApp() {
     }
     return map;
   }, [failedAfterlifeByRun, activeRunEnriched?.name, frame?.runName, activeAfterlifeUnavailable, afterlifeLoad.status]);
-  const protocolTargetDay = 400;
+  const protocolTargetDay =
+    activeRunEnriched?.afterlifeTargetDay
+    ?? validAfterlifeSeries?.targetDay
+    ?? (activeRunEnriched?.isCommunityCity && activeRunEnriched.afterlifeLastDay && activeRunEnriched.afterlifeLastDay > (frame?.totalDays ?? 100)
+      ? activeRunEnriched.afterlifeLastDay
+      : 400);
   const showEndOfRun = endOfRun || (!!frame && frame.totalDays > 1 && state.day >= frame.totalDays);
   const hudScoreTrack = useMemo(() => {
     const pts: Array<{ day: number; score: number }> = timeline.map((p) => ({ day: p.day, score: p.score }));
@@ -9811,6 +12454,412 @@ export function PrototypeApp() {
     }
   }, [tourStops, tourIdx, scrubAfterlifeDay, patchState]);
 
+  // ── EX-2 / C3-EX-1 / C3-EX-2: Matched-scale empirical Rival Comparison Overlay, Permalink Restore & Same-Day Model Swap ──
+  const pendingSwapRivalRef = useRef<string | null>(null);
+  const prevRivalSourceRef = useRef<string>(state.sourceId);
+  useEffect(() => {
+    const prev = prevRivalSourceRef.current;
+    prevRivalSourceRef.current = state.sourceId;
+    if (pendingSwapRivalRef.current) {
+      const nextRival = pendingSwapRivalRef.current;
+      pendingSwapRivalRef.current = null;
+      setSelectedRivalId(nextRival !== state.sourceId ? nextRival : null);
+      return;
+    }
+    // Preserve URL-bootstrapped `?rival=...` while initial sourceId settles from `"auto"` to the resolved run.
+    if (prev === state.sourceId || prev === "auto") return;
+    setSelectedRivalId(null);
+  }, [state.sourceId]);
+
+  // C3-EX-2: Resolve `?rival=<runName|__top3_labs__>` once catalog loads.
+  useEffect(() => {
+    const raw = pendingUrlRivalRef.current;
+    if (!raw || !runs.length || !state.sourceId || state.sourceId === "auto") return;
+    pendingUrlRivalRef.current = null;
+    if (raw === RIVAL_ALL_LABS_ID || raw.toLowerCase() === "top3") {
+      setSelectedRivalId(RIVAL_ALL_LABS_ID);
+      return;
+    }
+    const lower = raw.toLowerCase();
+    const matched = runs.find(
+      (r) => r.id === raw || r.name === raw || r.name.toLowerCase() === lower,
+    );
+    if (matched && matched.id !== state.sourceId) {
+      setSelectedRivalId(matched.id);
+    }
+  }, [runs, state.sourceId]);
+
+  const rivalOptions = useMemo<RivalComparisonRun[]>(() => {
+    const activeN = activeRunEnriched?.agents ?? frame?.agentCount ?? 0;
+    const activeLabId = activeRunEnriched?.labId ?? frame?.labId ?? null;
+    const realRuns = runs.filter((r) => r.kind === "real" && !r.isSmoke && r.id !== state.sourceId);
+    const sameScale = activeN > 0 ? realRuns.filter((r) => (r.agents ?? 0) === activeN) : [];
+    const pool = sameScale.length > 0 ? sameScale : realRuns.filter((r) => (r.agents ?? 0) >= 5);
+    const enriched = pool.map((r) => enrichRunOption(r));
+    enriched.sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
+
+    const hasAct2 = (r: EnrichedRunOption) =>
+      (r.afterlifeLastDay ?? 0) > (r.days || 100) && (r.afterlifeLastScore ?? 0) > 0;
+    const byAct2Desc = [...enriched]
+      .filter(hasAct2)
+      .sort((a, b) => (b.afterlifeLastScore ?? 0) - (a.afterlifeLastScore ?? 0));
+
+    // C3-EX-1: Guarantee contrasting frontier labs FIRST with BOTH Act II continuation coverage (e.g. Claude Opus 5.5)
+    // AND Day 100 leaders (e.g. Fable 5.2), before filling same-lab siblings.
+    const picked: EnrichedRunOption[] = [];
+    const pickedIds = new Set<string>();
+    const addPicked = (r: EnrichedRunOption) => {
+      if (pickedIds.has(r.id)) return false;
+      pickedIds.add(r.id);
+      picked.push(r);
+      return true;
+    };
+    const seenAct2Labs = new Set<string>();
+    const seenD100Labs = new Set<string>();
+    const seenModels = new Set<string>();
+
+    // Pass 1A: strongest Act II continuation run from each CONTRASTING lab
+    for (const r of byAct2Desc) {
+      if (activeLabId && r.labId === activeLabId) continue;
+      if (seenAct2Labs.has(r.labId)) continue;
+      seenAct2Labs.add(r.labId);
+      seenModels.add(r.modelName);
+      addPicked(r);
+      if (picked.length >= 6) break;
+    }
+    // Pass 1B: highest Day 100 run from each CONTRASTING lab (if distinct from Pass 1A)
+    for (const r of enriched) {
+      if (activeLabId && r.labId === activeLabId) continue;
+      if (seenD100Labs.has(r.labId)) continue;
+      seenD100Labs.add(r.labId);
+      seenModels.add(r.modelName);
+      addPicked(r);
+      if (picked.length >= 9) break;
+    }
+    // Pass 2: distinct contrasting-lab & same-lab sibling models (preferring Act II runs first)
+    for (const r of [...byAct2Desc, ...enriched]) {
+      if (picked.length >= 11) break;
+      if (seenModels.has(r.modelName)) continue;
+      seenModels.add(r.modelName);
+      addPicked(r);
+    }
+    // Pass 3: additional seeds up to 12
+    for (const r of enriched) {
+      if (picked.length >= 12) break;
+      addPicked(r);
+    }
+    // C7-RF-1: Always include explicitly selected head-to-head rival (even across scales or custom seeds)
+    if (selectedRivalId && selectedRivalId !== RIVAL_ALL_LABS_ID && selectedRivalId !== state.sourceId && !pickedIds.has(selectedRivalId)) {
+      const explicitMatch = runs.find((r) => r.id === selectedRivalId);
+      if (explicitMatch) {
+        addPicked(enrichRunOption(explicitMatch));
+      }
+    }
+
+    return picked.map((r) => {
+      const rawSeries = effectiveLoadedSeriesMap.get(r.name);
+      const validSeries = isValidAfterlifeSeries(rawSeries) ? rawSeries : null;
+      const shortModel = r.modelName.replace(/^Claude\s+/i, "").replace(/^Gemini\s+/i, "").replace(/^GPT-/i, "GPT-");
+      const seedSuffix = r.seed ? ` · #${r.seed}` : "";
+      return {
+        sourceId: r.id,
+        runName: r.name,
+        label: `${r.modelName}${seedSuffix}`,
+        shortLabel: shortModel,
+        color: r.labColor || "#e2b466",
+        labId: r.labId,
+        labName: r.labName,
+        agentCount: r.agents ?? activeN,
+        act1Points: rivalAct1BySource[r.id] ?? null,
+        act2Series: validSeries,
+        finalScore: r.finalScore ?? null,
+        afterlifeLastScore: validSeries ? validSeries.lastScore : (r.afterlifeLastScore ?? null),
+        afterlifeLastDay: validSeries ? validSeries.lastDay : (r.afterlifeLastDay ?? null),
+        stallVerified: validSeries ? validSeries.stallVerified === true : r.afterlifeStallVerified === true,
+      };
+    });
+  }, [runs, state.sourceId, selectedRivalId, activeRunEnriched?.agents, activeRunEnriched?.labId, frame?.agentCount, frame?.labId, effectiveLoadedSeriesMap, rivalAct1BySource]);
+  rivalOptionsRef.current = rivalOptions;
+
+  useEffect(() => {
+    if (!selectedRivalId) {
+      setRivalLoading(false);
+      return;
+    }
+    // C3-EX-1: In multi-lab mode, preload BOTH Act I and Act II top distinct-lab representatives so switching acts is instant.
+    const targetIds =
+      selectedRivalId === RIVAL_ALL_LABS_ID
+        ? Array.from(
+            new Set([
+              ...selectTopDistinctLabRivals(rivalOptions, 3, true).map((r) => r.sourceId),
+              ...selectTopDistinctLabRivals(rivalOptions, 3, false).map((r) => r.sourceId),
+            ]),
+          )
+        : [selectedRivalId];
+    const targetRuns = targetIds
+      .map((id) => runs.find((r) => r.id === id))
+      .filter((r): r is RunOption => Boolean(r));
+    if (!targetRuns.length) return;
+    let alive = true;
+    const tasks: Promise<void>[] = [];
+    for (const targetRun of targetRuns) {
+      if (!rivalAct1BySource[targetRun.id] && !isCorpusOnlyRun(targetRun)) {
+        tasks.push(
+          loadTimelineSummary(targetRun.id, Math.max(1, targetRun.days || 100))
+            .then((pts) => {
+              if (!alive || !pts.length) return;
+              setRivalAct1BySource((prev) => ({
+                ...prev,
+                [targetRun.id]: pts.map((d) => ({ day: d.day, score: d.score })),
+              }));
+            })
+            .catch(() => { /* keep honest empty state */ }),
+        );
+      }
+      const hasAfterlifeCatalog = (targetRun.afterlifeLastDay ?? 0) > (targetRun.days || 100);
+      if (hasAfterlifeCatalog && !effectiveLoadedSeriesMap.get(targetRun.name)) {
+        tasks.push(
+          loadRunAfterlifeResult(targetRun.name)
+            .then((res) => {
+              if (!alive) return;
+              if (res.status === "ok" && res.series && isValidAfterlifeSeries(res.series)) {
+                handleSharedSeriesFetched([[targetRun.name, res.series]]);
+              }
+            })
+            .catch(() => { /* keep honest empty state */ }),
+        );
+      }
+    }
+    if (!tasks.length) {
+      setRivalLoading(false);
+      return;
+    }
+    setRivalLoading(true);
+    Promise.allSettled(tasks).finally(() => {
+      if (alive) setRivalLoading(false);
+    });
+    return () => { alive = false; };
+  }, [selectedRivalId, rivalOptions, runs, rivalAct1BySource, effectiveLoadedSeriesMap, handleSharedSeriesFetched]);
+
+  const handleSelectRivalAtDay = useCallback((rivalSourceId: string, day: number, inAct2: boolean) => {
+    const targetRun = runsRef.current.find((r) => r.id === rivalSourceId);
+    if (!targetRun) return;
+    if (isCorpusOnlyRun(targetRun)) {
+      selectRunOption(targetRun);
+      return;
+    }
+    const prevSource = stateRef.current.sourceId;
+    const prevIsReal = runsRef.current.some((r) => r.id === prevSource && r.kind === "real");
+    pendingSwapRivalRef.current = prevIsReal ? prevSource : null;
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    const resolved = resolveInitialSource(runsRef.current, targetRun.id);
+    const maxAct1 = Math.max(1, targetRun.days || 100);
+    const rivalMaxAfter = targetRun.afterlifeLastDay ?? 0;
+    if (inAct2 && rivalMaxAfter > maxAct1) {
+      const clampedAfter = Math.max(maxAct1 + 1, Math.min(rivalMaxAfter, Math.round(day)));
+      patchState({
+        sourceId: resolved.sourceId,
+        day: maxAct1,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+      setAfterlifeDay(clampedAfter);
+    } else {
+      setAfterlifeDay(null);
+      patchState({
+        sourceId: resolved.sourceId,
+        day: Math.max(1, Math.min(maxAct1, Math.round(day))),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    }
+  }, [patchState, selectRunOption]);
+
+  // ── C3-EX-3: Launch curated Strategic Gap Story from RunSelectorFunnel ──
+  const handleLaunchStory = useCallback((story: StrategicGapStory) => {
+    const targetRun = runsRef.current.find((r) => r.id === story.run.id) ?? story.run;
+    if (isCorpusOnlyRun(targetRun)) {
+      selectRunOption(targetRun);
+      return;
+    }
+    setStoryActive(false);
+    setCorpusNotice(null);
+    setFocusMessageId(null);
+    const resolved = resolveInitialSource(runsRef.current, targetRun.id);
+    const maxAct1 = Math.max(1, targetRun.days || 100);
+    const maxAfter = targetRun.afterlifeLastDay ?? 0;
+    const nextRival = story.rivalId && story.rivalId !== resolved.sourceId ? story.rivalId : null;
+    if (resolved.sourceId === stateRef.current.sourceId) {
+      setSelectedRivalId(nextRival);
+    } else {
+      pendingSwapRivalRef.current = nextRival;
+    }
+    setProductionOpen(Boolean(story.productionOpen));
+    if (story.era === "machine" && maxAfter > maxAct1) {
+      const clampedAfter = Math.max(maxAct1 + 1, Math.min(maxAfter, Math.round(story.day)));
+      patchState({
+        sourceId: resolved.sourceId,
+        day: maxAct1,
+        view: story.view,
+        splitCompare: Boolean(story.splitCompare),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+      setAfterlifeDay(clampedAfter);
+    } else {
+      setAfterlifeDay(null);
+      patchState({
+        sourceId: resolved.sourceId,
+        day: Math.max(1, Math.min(maxAct1, Math.round(story.day))),
+        view: story.view,
+        splitCompare: Boolean(story.splitCompare),
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    }
+  }, [patchState, selectRunOption]);
+
+  // C7-RF-1: 1-click Head-to-Head "Compare A vs B" launch from Browse Runs
+  const handleCompareRuns = useCallback(
+    (runA: RunOption, runB: RunOption) => {
+      const targetA = runsRef.current.find((r) => r.id === runA.id) ?? runA;
+      const targetB = runsRef.current.find((r) => r.id === runB.id) ?? runB;
+      if (isCorpusOnlyRun(targetA)) {
+        selectRunOption(targetA);
+        return;
+      }
+      setStoryActive(false);
+      setCorpusNotice(null);
+      setFocusMessageId(null);
+      setArchiveOpen(false);
+      setFindingsOpen(false);
+      setScoresOpen(false);
+      setRunStudioOpen(false);
+      setAfterlifeDay(null);
+      const resolvedA = resolveInitialSource(runsRef.current, targetA.id);
+      const nextRival = targetB.id && targetB.id !== resolvedA.sourceId ? targetB.id : null;
+      if (resolvedA.sourceId === stateRef.current.sourceId) {
+        setSelectedRivalId(nextRival);
+      } else {
+        pendingSwapRivalRef.current = nextRival;
+      }
+      setProductionOpen(true);
+      patchState({
+        sourceId: resolvedA.sourceId,
+        day: resolvedA.defaultDay,
+        playing: false,
+        selectedSeat: null,
+        selectedPolicyId: null,
+        selectedCartId: null,
+        selectedBuilding: null,
+      });
+    },
+    [patchState, selectRunOption],
+  );
+
+  // ── EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough ──
+  const applyStoryBeat = useCallback((beatIdx: number) => {
+    const safeIdx = Math.max(0, Math.min(STORY_BEAT_IDS.length - 1, beatIdx));
+    const beatId = STORY_BEAT_IDS[safeIdx]!;
+    const safeTotal = Math.max(1, frameRef.current?.totalDays ?? 100);
+    const curMaxAfter = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
+    const canEnterAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable && curMaxAfter > safeTotal;
+
+    if (beatId === "agents-policies") {
+      setAfterlifeDay(null);
+      setProductionOpen(false);
+      const midDay = Math.max(1, Math.min(safeTotal, Math.round(safeTotal * 0.55)));
+      patchState({ day: midDay, view: "policies", splitCompare: false, playing: false });
+      triggerShowcaseCameraPreset("overview", true);
+    } else if (beatId === "division-of-labor") {
+      setAfterlifeDay(null);
+      setProductionOpen(false);
+      patchState({ view: "trade", splitCompare: true, playing: false });
+    } else if (beatId === "agents-removed") {
+      patchState({ view: "city", splitCompare: false, playing: false });
+      if (canEnterAct2) {
+        const targetAct2 = Math.max(safeTotal + 1, Math.min(curMaxAfter, Math.round(safeTotal + (curMaxAfter - safeTotal) * 0.55)));
+        scrubAfterlifeDay(targetAct2);
+        setProductionOpen(true);
+      } else {
+        setProductionOpen(true);
+      }
+    } else if (beatId === "compare-models") {
+      patchState({ view: "city", splitCompare: false, playing: false });
+      setProductionOpen(true);
+      if (rivalOptions.length > 0 && !selectedRivalId) {
+        const distinct = selectTopDistinctLabRivals(rivalOptions, 3);
+        setSelectedRivalId(distinct.length >= 2 ? RIVAL_ALL_LABS_ID : rivalOptions[0]!.sourceId);
+      }
+    }
+  }, [validAfterlifeSeries?.lastDay, activeRunEnriched?.afterlifeLastDay, afterlifeInvalid, activeAfterlifeUnavailable, patchState, triggerShowcaseCameraPreset, scrubAfterlifeDay, rivalOptions, selectedRivalId]);
+
+  const startStoryWalkthrough = useCallback(() => {
+    stopWelcomeTour();
+    setHubSection(null);
+    setRailMenu("none");
+    setShareOpen(false);
+    setCraftOpen(false);
+    setInfoOpen(false);
+    setHelpOpen(false);
+    setStoryActive(true);
+    setStoryAuto(true);
+    setStoryBeatIdx(0);
+    applyStoryBeat(0);
+  }, [stopWelcomeTour, applyStoryBeat]);
+
+  const selectStoryBeat = useCallback((idx: number, manual = true) => {
+    const clamped = Math.max(0, Math.min(STORY_BEAT_IDS.length - 1, idx));
+    if (manual) setStoryAuto(false);
+    setStoryBeatIdx(clamped);
+    applyStoryBeat(clamped);
+  }, [applyStoryBeat]);
+
+  const closeStoryWalkthrough = useCallback(() => {
+    setStoryActive(false);
+    setStoryAuto(false);
+    patchState({ splitCompare: false, view: "city" });
+  }, [patchState]);
+
+  const loadRecordedAct2RunForStory = useCallback(() => {
+    const candidates = runsRef.current
+      .filter((r) => r.kind === "real" && !r.isSmoke && !isCorpusOnlyRun(r) && (r.afterlifeLastDay ?? 0) > (r.days || 100))
+      .sort((a, b) => (b.afterlifeLastScore ?? b.finalScore ?? 0) - (a.afterlifeLastScore ?? a.finalScore ?? 0));
+    const best = candidates[0];
+    if (!best) {
+      openArchiveModal();
+      return;
+    }
+    const maxA = best.afterlifeLastDay ?? 400;
+    const midAfter = Math.round(((best.days || 100) + maxA) / 2);
+    handleSelectRivalAtDay(best.id, midAfter, true);
+    setProductionOpen(true);
+  }, [handleSelectRivalAtDay, openArchiveModal]);
+
+  useEffect(() => {
+    if (!storyActive || !storyAuto) return;
+    if (storyBeatIdx >= STORY_BEAT_IDS.length - 1) return;
+    const id = window.setTimeout(() => {
+      const next = storyBeatIdx + 1;
+      setStoryBeatIdx(next);
+      applyStoryBeat(next);
+    }, 11000);
+    return () => window.clearTimeout(id);
+  }, [storyActive, storyAuto, storyBeatIdx, applyStoryBeat]);
+
   const buildingScaleRatio = useMemo(() => {
     const apiRatio = window.__ERIDU_PROTO__?.getBuildingScaleRatio?.();
     if (apiRatio && apiRatio > 0) return apiRatio;
@@ -9820,12 +12869,12 @@ export function PrototypeApp() {
   const vw = viewport.w;
   const vh = viewport.h;
   const splitDividerX = state.splitCompare ? splitRatio * vw : undefined;
-  const legendWidth = state.view === "trade" ? 344 : 284;
+  const legendWidth = state.splitCompare ? 252 : state.view === "trade" ? 344 : 284;
   const legendHeight = state.view === "signals" ? 495 : state.view === "trade" ? 470 : 340;
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
-    hasInspector: !!(selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen || hubSection !== null,
+    hasInspector: !!(studyOpen || cameraMenu || runStudioOpen || liveDockOpen || dockExpanded || selectedCartResolved || state.selectedBuilding || selectedAgent),
+    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || craftOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -9968,21 +13017,8 @@ export function PrototypeApp() {
           </div>
         )}
 
-        {/* Minimal Honest Act II Spatial-Expansion Micro-Caption (hides whenever ANY modal, Production pop-out, Run Spec, OR inspector is open!) */}
-        {!state.cinema && !scoresOpen && !findingsOpen && !archiveOpen && !infoOpen && !productionOpen && hubSection === null && rightInspectorKind === "none" && effectiveAfterlifeDay != null && frame && (
-          <div class="obs-act2-canvas-badge" style={`left:${railLeftOffset}px;`} aria-label="Act II autonomous machine economy note">
-            {machineDisplay.status === "invalid"
-              ? `D${frame.totalDays} Snapshot · Continuation Validation Failed`
-              : afterlifeLoad.status === "error"
-                ? `D${frame.totalDays} Snapshot · Continuation Unavailable`
-                : afterlifeLoad.status === "missing"
-                  ? `D${frame.totalDays} Snapshot · No Continuation Recorded`
-                  : `Act II · D${effectiveAfterlifeDay} Machine Economy (${machineDisplay.multVsD100Text}) · Illustrative Spatial Expansion (Non-Spatial E2)`}
-          </div>
-        )}
-
-        {/* Pixel-Locked Draggable Split Compare Divider + Tags */}
-        {state.splitCompare && (
+        {/* Pixel-Locked Draggable Split Compare Divider + Tags (hidden cleanly in Photo Mode!) */}
+        {state.splitCompare && !state.cinema && (
           <div class="obs-split-overlay">
             <div
               class="obs-split-divider"
@@ -10089,12 +13125,17 @@ export function PrototypeApp() {
           cinema={state.cinema}
           infoOpen={infoOpen}
           effectiveAfterlifeDay={effectiveAfterlifeDay}
+          selectedSeat={state.selectedSeat}
+          suppressUnselectedOverlays={Boolean(state.selectedBuilding || productionOpen || runStudioOpen)}
+          suppressSelectedBubble={Boolean(state.selectedSeat && eastFolioTab === "messages")}
           vw={vw}
           vh={vh}
           hudSafeOpts={hudSafeOpts}
           policyCountBySeat={policyCountBySeat}
           frame={frame}
+          levelPreviewOverride={state.levelPreviewOverride ?? null}
           onJumpToSeat={jumpToSeat}
+          onDismissArcCallout={() => sceneRef.current?.clearPinnedOverlayArc()}
         />
       </div>
 
@@ -10119,7 +13160,7 @@ export function PrototypeApp() {
       {error && !loadError && <div class="obs-error" role="alert">{error}</div>}
       {loading && !frame && !error && !loadError && <div class="obs-loading">Loading ERiDU v11 observatory…</div>}
 
-      {/* Clean HUD / Creator Mode: Crisp Dark-Obsidian Show HUD (H) + Capture PNG Pill (excluded from canvas-only captureSnapshotPng!) */}
+      {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (excluded from canvas-only captureSnapshotPng!) */}
       {state.cinema && (
         <div class="obs-cinema-bar" style="position:fixed;right:16px;bottom:14px;z-index:15;display:inline-flex;gap:8px;align-items:center;">
           <button
@@ -10137,11 +13178,11 @@ export function PrototypeApp() {
             class={`obs-cinema-exit subtle-pill${cinemaToastFaded ? " faded" : ""}`}
             style="position:static;"
             onClick={() => patchState({ cinema: false })}
-            title="Restore HUD (H or Tab)"
-            aria-label="Show HUD (H)"
+            title="Restore UI (H, Tab, or Escape)"
+            aria-label="Photo Mode — Press H to restore UI"
           >
-            <img src="/brand/eridu-sunburst-128.png" alt="" class="obs-cinema-ico" />
-            <span><b>Show HUD</b> (H)</span>
+            <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="" class="obs-cinema-ico" />
+            <span><b>Photo Mode</b> · Press H to restore UI</span>
           </button>
         </div>
       )}
@@ -10149,45 +13190,111 @@ export function PrototypeApp() {
       {/* Minimal Game-UI HUD Overlay */}
       {!state.cinema && (
         <div class="obs-hud">
-          {/* Collapsible Cyber-Sumer × Liquid Glass Top Command Bar (Agents Playing ↔ Only Policies & Signals Remain) */}
-          {hubSection === null && (
-            <TopNavigationBar
-              activeRun={activeRunEnriched ?? null}
-              day={frame?.day ?? state.day}
-              totalDays={frame?.totalDays ?? 100}
-              agentCount={frame?.agentCount ?? 0}
-              act1Score={frame?.score}
-              effectiveAfterlifeDay={effectiveAfterlifeDay}
-              protocolTargetDay={protocolTargetDay}
-              machineDisplay={machineDisplay}
-              afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
-              onRetryAfterlife={retryAfterlife}
-              onOpenRunSelector={openArchiveModal}
-              runSelectorOpen={archiveOpen}
-              runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
-              hubSection={hubSection}
-              onOpenCitizens={() => toggleHubSection("citizens", false)}
-              onOpenNetworks={() => toggleHubSection("messages", false)}
-              onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); }}
-              runSpecOpen={infoOpen}
-              onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
-              economyOpen={scoresOpen}
-              zoom={telemetry?.detectedZoom ?? state.zoom}
-              onZoom={triggerZoom}
-              agents={frame?.agents ?? []}
-              identityMap={frameIdentityMap}
-              onFocusAgent={jumpToSeat}
-              selectedSeat={state.selectedSeat}
-              searchQuery={state.searchQuery}
-              onSearchQueryChange={(q) => patchState({ searchQuery: q })}
-              searchInputRef={searchInputRef}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              hubOpen={hubSection !== null}
-            />
-          )}
+          {/* North Marginalia (Archival Atlas 44px Identity, Canonical Score & Tools Popover) */}
+          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (() => {
+            const liveCityMaxLvl = frame
+              ? Math.max(
+                  1,
+                  Math.min(
+                    MAX_BUILDING_LEVEL,
+                    Math.round(
+                      frame.cityTierLevel ??
+                        Math.max(
+                          frame.castle.level || 1,
+                          ...frame.agents.map((a) => a.maxHouseLevel || 1),
+                        ),
+                    ),
+                  ),
+                )
+              : 1;
+            const shownLvl = state.levelPreviewOverride ?? liveCityMaxLvl;
+            const bpCount = frame?.blueprints?.length ?? 0;
+            const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
+            return (
+              <TopNavigationBarAtlas
+                onOpenCamera={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
+                  setStudyOpen(false);
+                  setCameraMenu(true);
+                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null});
+                } : undefined}
+                activeRun={activeRunEnriched ?? null}
+                day={frame?.day ?? state.day}
+                totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
+                agentCount={frame?.agentCount ?? 0}
+                act1Score={frame?.score}
+                effectiveAfterlifeDay={effectiveAfterlifeDay}
+                protocolTargetDay={protocolTargetDay}
+                machineDisplay={machineDisplay}
+                afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
+                onRetryAfterlife={retryAfterlife}
+                onOpenRunSelector={openArchiveModal}
+                runSelectorOpen={archiveOpen}
+                runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
+                hubSection={hubSection}
+                onOpenCitizens={() => toggleHubSection("citizens", false)}
+                onOpenNetworks={() => toggleHubSection("messages", false)}
+                onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); setLiveDockOpen(false); }}
+                runSpecOpen={infoOpen}
+                onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
+                economyOpen={scoresOpen}
+                zoom={telemetry?.detectedZoom ?? state.zoom}
+                onZoom={triggerZoom}
+                agents={frame?.agents ?? []}
+                identityMap={frameIdentityMap}
+                onFocusAgent={jumpToSeat}
+                selectedSeat={state.selectedSeat}
+                searchQuery={state.searchQuery}
+                onSearchQueryChange={(q) => patchState({ searchQuery: q })}
+                searchInputRef={searchInputRef}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                levelPreviewOverride={state.levelPreviewOverride ?? null}
+                hubOpen={hubSection !== null}
+                isLiveRun={activeLiveStatus.isLiveRun}
+                liveCommittedDays={activeLiveStatus.committedDays}
+                liveTargetDays={activeLiveStatus.targetDays}
+                activeLiveCount={activeLiveCount}
+                onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
+                onOpenCityCraft={() => {
+                  setCraftOpen((v) => !v);
+                  setShareOpen(false);
+                  setRailMenu("none");
+                  setInfoOpen(false);
+                  setLiveDockOpen(false);
+                }}
+                cityCraftLevel={shownLvl}
+                onOpenStudio={() => { setLiveDockOpen(false); openBlueprintStudio(null); }}
+                studioCount={bpCount}
+                onOpenShare={() => {
+                  setShareOpen((v) => !v);
+                  setCraftOpen(false);
+                  setRailMenu("none");
+                  setInfoOpen(false);
+                  setLiveDockOpen(false);
+                }}
+                onEnterPhotoMode={enterPhotoMode}
+                onToggleSplitCompare={() => {
+                  const nextSplit = !state.splitCompare;
+                  patchState({
+                    splitCompare: nextSplit,
+                    view: nextSplit && state.view === "city" ? "trade" : state.view,
+                  });
+                }}
+                splitCompareActive={state.splitCompare}
+                onTriggerSkyline={triggerSkylineCamera}
+                hasSkyscrapers={hasSkyscrapers}
+                onToggleLiveDock={() => {
+                  setLiveDockOpen((v) => !v);
+                  setRunStudioOpen(false);
+                  setCraftOpen(false);
+                  setShareOpen(false);
+                }}
+                liveDockOpen={liveDockOpen}
+              />
+            );
+          })()}
 
-          {/* Antigravity-Style Minimal Rounded-Square Left Icon Rail (click opens, re-click minimizes!) */}
+          {/* West Index Rail — 44px Archival Parchment Vertical Strip (5 Quiet Monochrome Icon Destinations) */}
           <nav class="obs-left-rail is-minimal-rail" aria-label="ERiDU Primary Views">
             <button
               type="button"
@@ -10198,20 +13305,21 @@ export function PrototypeApp() {
                 setFindingsOpen(false);
                 setScoresOpen(false);
                 setArchiveOpen(false);
+                setLiveDockOpen(false);
                 patchState({ view: "city" });
               }}
-              title="Project ERiDU — Return to 3D City"
+              title="Project ERiDU — Return to 3D Atlas"
               aria-label="Project ERiDU Home"
             >
-              <img src="/brand/eridu-sunburst-128.png" alt="ERiDU" />
+              <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="ERiDU" />
             </button>
 
             <div class="eridu-rail-divider" />
 
-            {/* 1. World Lenses */}
+            {/* 1. World Lenses (1–5) */}
             <button
               type="button"
-              class={`eridu-rail-tile${railMenu === "lenses" ? " is-active" : ""}${state.view !== "city" ? " has-lens-dot" : ""}`}
+              class={`eridu-rail-tile${railMenu === "lenses" || state.view !== "city" ? " is-active" : ""}`}
               aria-pressed={railMenu === "lenses"}
               onClick={() => {
                 setHubSection(null);
@@ -10220,29 +13328,31 @@ export function PrototypeApp() {
               title="World Lenses — City, Trade, Policies, Signals (1–5)"
               aria-label="World Lenses"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Lenses</b><kbd>1–5</kbd></span>
             </button>
 
-            {/* 2. Citizens / MMO Agent Civilization Hub */}
+            {/* 2. Citizens (G) */}
             <button
               type="button"
               class={`eridu-rail-tile${hubSection === "citizens" || hubSection === "board" ? " is-active" : ""}`}
               aria-pressed={hubSection === "citizens" || hubSection === "board"}
               onClick={() => toggleHubSection("citizens", false)}
-              title="Agent Civilization — Player Cards, Chats & Board (G)"
+              title="Citizens — Dossiers, Chats & Board (G)"
               aria-label="Agent Civilization"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <circle cx="10" cy="6.2" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7" />
-                <path d="M4.5 16.8C5.2 13 7.2 11.4 10 11.4C12.8 11.4 14.8 13 15.5 16.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <circle cx="10" cy="6.2" r="3" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M4.6 16.6C5.3 13 7.3 11.5 10 11.5C12.7 11.5 14.7 13 15.4 16.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Citizens</b><kbd>G</kbd></span>
             </button>
 
-            {/* 3. Networks (Connections, Policy Web & Trade Web — live day-scrubbable!) */}
+            {/* 3. Networks */}
             <button
               type="button"
               class={`eridu-rail-tile${hubSection === "messages" || hubSection === "policies" || hubSection === "trade" ? " is-active" : ""}`}
@@ -10251,15 +13361,16 @@ export function PrototypeApp() {
               title="Networks — Connections, Policy Web & Trade Flows"
               aria-label="Interaction Networks"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <circle cx="10" cy="4.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <circle cx="4.6" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <circle cx="15.4" cy="14.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <circle cx="10" cy="4.2" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="4.6" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="15.4" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Networks</b></span>
             </button>
 
-            {/* 4. Research Findings */}
+            {/* 4. Research Findings (F) */}
             <button
               type="button"
               class={`eridu-rail-tile${findingsOpen ? " is-active" : ""}`}
@@ -10271,15 +13382,16 @@ export function PrototypeApp() {
               title="Research Findings & Scaling Analysis (F)"
               aria-label="Research Findings"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6" />
-                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Findings</b><kbd>F</kbd></span>
             </button>
 
             <div class="eridu-rail-divider" />
 
-            {/* 5. Studio & Settings */}
+            {/* 5. Display & Settings */}
             <button
               type="button"
               class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
@@ -10288,15 +13400,16 @@ export function PrototypeApp() {
                 setHubSection(null);
                 setRailMenu((m) => (m === "studio" ? "none" : "studio"));
               }}
-              title="Studio, Economy & Cache Settings"
-              aria-label="Studio & Settings"
+              title="Display, Atmosphere & Cache Settings"
+              aria-label="Display & Settings"
             >
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                <circle cx="7.5" cy="6" r="1.8" fill="currentColor" />
-                <circle cx="13" cy="10" r="1.8" fill="currentColor" />
-                <circle cx="8.5" cy="14" r="1.8" fill="currentColor" />
+              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                <circle cx="7.5" cy="6" r="1.6" fill="currentColor" />
+                <circle cx="13" cy="10" r="1.6" fill="currentColor" />
+                <circle cx="8.5" cy="14" r="1.6" fill="currentColor" />
               </svg>
+              <span class="eridu-rail-tip" aria-hidden="true"><b>Display</b></span>
             </button>
           </nav>
 
@@ -10324,7 +13437,9 @@ export function PrototypeApp() {
                   >
                     <span class="eridu-pop-item-ico"><ViewIcon id={v.id} /></span>
                     <span class="eridu-pop-item-text">
-                      <b>{v.label}</b>
+                      <b>{v.label}{frame && !frame.isSynthetic && effectiveAfterlifeDay==null && v.id!=="city" &&
+                        <span class="lens-count"> {v.id==="policies" ? frame.totalPolicies : v.id==="signals" ? frame.signalEdges.length :
+                          v.id==="trade" ? frame.carts.length : frame.asleepCount}</span>}</b>
                       <small>
                         {v.id === "city"
                           ? "Full-color sunlit civilization"
@@ -10377,6 +13492,24 @@ export function PrototypeApp() {
                   <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Studio">×</button>
                 </div>
                 <div class="eridu-pop-list">
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openBlueprintStudio(null); }}>
+                    <span class="eridu-pop-item-ico">🏛</span>
+                    <span class="eridu-pop-item-text"><b>3D Blueprint Studio</b><small>Inspect skyscrapers &amp; live ArchCode</small></span>
+                  </button>
+                  {((frame?.towers?.length ?? 0) > 0 || (frame?.blueprints?.length ?? 0) > 0) && (
+                    <button
+                      type="button"
+                      class={`eridu-pop-item${skylineActive ? " is-active" : ""}`}
+                      onClick={() => { setRailMenu("none"); triggerSkylineCamera(); }}
+                    >
+                      <span class="eridu-pop-item-ico">🌇</span>
+                      <span class="eridu-pop-item-text"><b>Skyline Horizon Camera</b><small>Low-angle dramatic tower panorama</small></span>
+                    </button>
+                  )}
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); setShareOpen(true); }}>
+                    <span class="eridu-pop-item-ico">🔗</span>
+                    <span class="eridu-pop-item-text"><b>Share City &amp; Submit PR</b><small>Copy permalink &amp; OpenEridu guide</small></span>
+                  </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openArchiveModal(); }}>
                     <span class="eridu-pop-item-ico">🗂</span>
                     <span class="eridu-pop-item-text"><b>Simulation Archive</b><small>Switch model runs &amp; seeds</small></span>
@@ -10436,7 +13569,7 @@ export function PrototypeApp() {
                 <div class="eridu-seg-row" role="group" aria-label="3D Atmosphere Preset">
                   {ATMOSPHERE_PRESET_IDS.map((ap: AtmospherePreset) => {
                     const activeAp = state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET;
-                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Cyber Dusk";
+                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Brass Dusk";
                     return (
                       <button
                         key={ap}
@@ -10453,7 +13586,7 @@ export function PrototypeApp() {
 
                 <div class="eridu-pop-list" style="margin-top:4px;">
                   <label class="eridu-toggle-row">
-                    <span>Dark Cyber-Sumer UI</span>
+                    <span>Dark Sumer-Steampunk UI</span>
                     <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
                   </label>
                   <label class="eridu-toggle-row">
@@ -10461,8 +13594,20 @@ export function PrototypeApp() {
                     <input type="checkbox" checked={state.livingCity ?? true} onChange={(e) => patchState({ livingCity: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">
-                    <span>Cinematic Lens (Tilt-Shift)</span>
+                    <span>Tilt-shift diorama</span>
                     <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
+                  </label>
+                  <label class="eridu-toggle-row">
+                    <span>Brass &amp; Steam Audio Feedback</span>
+                    <input
+                      type="checkbox"
+                      checked={state.soundFeedback ?? false}
+                      onChange={(e) => {
+                        const on = (e.currentTarget as HTMLInputElement).checked;
+                        patchState({ soundFeedback: on });
+                        if (on) playSteampunkFeedback(true, "style");
+                      }}
+                    />
                   </label>
                 </div>
 
@@ -10505,13 +13650,20 @@ export function PrototypeApp() {
 
           {/* Full-Screen Cyber-Sumer × Liquid Glass MMO Civilization & Network Hub */}
           {hubSection !== null && frame && (
-            <CivilizationHub
+            <CivilizationHubWithWake
               frame={frame}
               activeSection={hubSection}
               selectedSeat={state.selectedSeat}
               initialOpenChats={hubOpenChats}
               cartFilter={activeCartFilter}
               theme={theme}
+              runBase={state.sourceId}
+              privateMode={runnerCaps.privateMode}
+              onJumpDay={(d) => {
+                setFollowingLive(false);
+                setAfterlifeDay(null);
+                patchState({ day: d, playing: false });
+              }}
               onToggleTheme={toggleTheme}
               onCartFilter={(f) => patchState({ cartFilter: f })}
               onChangeSection={(s) => {
@@ -10539,6 +13691,8 @@ export function PrototypeApp() {
               cartFilter={activeCartFilter}
               signalFilter={state.signalFilter ?? "all"}
               tradeProducerGood={state.tradeProducerGood ?? "none"}
+              pathMode={state.tradePathMode ?? "corridors"} good={state.tradeGood ?? ""}
+              onPaths={(tradePathMode,tradeGood)=>patchState({tradePathMode,tradeGood,selectedCartId:null})}
               showTrafficInAnalysis={state.showTrafficInAnalysis ?? false}
               frame={frame}
               telemetry={telemetry}
@@ -10572,48 +13726,462 @@ export function PrototypeApp() {
             />
           )}
 
+          {/* Celebratory Brass Toast Banner (Peak-End Rule: non-blocking 2.4s feedback on style switch, L10 city launch, or level-up) */}
+          {brassToast && !state.cinema && (
+            <div
+              key={brassToast.key}
+              class="obs-toast-brass"
+              role="status"
+              aria-live="polite"
+              style={brassToast.accentHex ? `--toast-accent:${brassToast.accentHex}` : undefined}
+            >
+              <span class="obs-toast-pip" aria-hidden="true" />
+              <div class="obs-toast-body">
+                <small>{brassToast.eyebrow}</small>
+                <b>{brassToast.title}</b>
+                {brassToast.detail && <span>{brassToast.detail}</span>}
+              </div>
+            </div>
+          )}
+
+          {/* Clean, Focused Classic ERiDU City Craft Drawer (opened from North Marginalia Tools ▾) */}
+          {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
+            const activeRoadId: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
+            const activeRoadMeta = ROAD_APPEARANCES.find((r) => r.id === activeRoadId) ?? ROAD_APPEARANCES[0]!;
+            const lvlOverride = state.levelPreviewOverride ?? null;
+            const liveCityMaxLvl = Math.max(
+              1,
+              Math.min(
+                MAX_BUILDING_LEVEL,
+                Math.round(
+                  frame.cityTierLevel ??
+                    Math.max(
+                      frame.castle.level || 1,
+                      ...frame.agents.map((a) => a.maxHouseLevel || 1),
+                    ),
+                ),
+              ),
+            );
+            const shownLvl = lvlOverride ?? liveCityMaxLvl;
+            const shownMilestone = BUILDING_LEVEL_MILESTONES[shownLvl - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
+            const shownCart = CART_LEVEL_MILESTONES[shownLvl - 1] ?? CART_LEVEL_MILESTONES[0]!;
+            const isMaxCityActive = state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-");
+            return (
+              <div class="obs-craft-popover" role="dialog" aria-label="ERiDU City Craft — Levels, Roads & Carts">
+                <header class="obs-craft-head">
+                  <div>
+                    <span class="obs-share-eyebrow">ERiDU City Craft</span>
+                    <h3>Levels, Roads &amp; Carts</h3>
+                  </div>
+                  <div class="obs-craft-head-actions">
+                    <button
+                      type="button"
+                      class={`obs-craft-audio-pill${state.soundFeedback ? " is-active" : ""}`}
+                      aria-pressed={state.soundFeedback ?? false}
+                      title="Toggle tactile brass & steam micro-audio chimes on level & road changes"
+                      onClick={() => {
+                        const on = !(state.soundFeedback ?? false);
+                        patchState({ soundFeedback: on });
+                        if (on) playSteampunkFeedback(true, "style");
+                      }}
+                    >
+                      <span aria-hidden="true">{state.soundFeedback ? "🔊" : "🔇"}</span>
+                      <span>Audio</span>
+                    </button>
+                    <button type="button" class="obs-x" onClick={() => setCraftOpen(false)} aria-label="Close City Craft drawer">×</button>
+                  </div>
+                </header>
+
+                {/* 1. Handcrafted L1 -> L10 Level Progression Explorer */}
+                <section class="obs-craft-sec" aria-label="Handcrafted L1 to L10 Level Progression Explorer">
+                  <div class="obs-craft-sec-head">
+                    <h4>Handcrafted L1–L10 Progression</h4>
+                    <div class="obs-craft-mode-pills">
+                      <button
+                        type="button"
+                        class={`obs-craft-mode-btn${lvlOverride == null ? " is-active" : ""}`}
+                        aria-pressed={lvlOverride == null}
+                        onClick={() => selectLevelPreview(null)}
+                      >
+                        Live (L{liveCityMaxLvl})
+                      </button>
+                      <button
+                        type="button"
+                        class={`obs-craft-mode-btn${lvlOverride === MAX_BUILDING_LEVEL ? " is-active" : ""}`}
+                        onClick={() => selectLevelPreview(MAX_BUILDING_LEVEL)}
+                      >
+                        Apex L10
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="obs-craft-stepper is-silhouettes" role="group" aria-label="Preview city level 1 to 10">
+                    {BUILDING_LEVEL_MILESTONES.map((m) => {
+                      const isCur = shownLvl === m.level;
+                      const isDone = m.level <= shownLvl;
+                      return (
+                        <button
+                          key={m.level}
+                          type="button"
+                          class={`obs-craft-step-sil${isDone ? " is-done" : ""}${isCur ? " is-current" : ""}${lvlOverride === m.level ? " is-pinned" : ""}`}
+                          aria-pressed={lvlOverride === m.level}
+                          onClick={() => selectLevelPreview(m.level)}
+                          title={`L${m.level} ${m.title} · ${m.visualUnlock} · Carts: ${CART_LEVEL_MILESTONES[m.level - 1]?.name ?? ""}`}
+                        >
+                          <LevelSilhouetteGlyph level={m.level} />
+                          <span>{m.level}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="range"
+                    class="obs-craft-slider"
+                    min={1}
+                    max={MAX_BUILDING_LEVEL}
+                    step={1}
+                    value={shownLvl}
+                    aria-label="Slide city level from 1 to 10"
+                    onInput={(e) => selectLevelPreview(Number((e.currentTarget as HTMLInputElement).value))}
+                  />
+
+                  <div class="obs-craft-milestone-box">
+                    <div class="obs-craft-milestone-top">
+                      <span class="obs-lvl-era-pill">
+                        <i class="obs-lvl-era-dot" aria-hidden="true" />
+                        {shownMilestone.eraTag}
+                      </span>
+                      <b>L{shownLvl} {shownMilestone.title}</b>
+                      <span>Up to {shownMilestone.stories} floors</span>
+                    </div>
+                    <small class="obs-craft-milestone-sub">{shownMilestone.visualUnlock} · {shownMilestone.throughputNote}</small>
+                    <small class="obs-craft-milestone-cart">
+                      Carts: <b>L{shownCart.level} {shownCart.name}</b> ({shownCart.propulsion} · {shownCart.speedMult.toFixed(2)}×)
+                    </small>
+                  </div>
+
+                  <button
+                    type="button"
+                    class={`obs-craft-launch-btn${isMaxCityActive ? " is-active" : ""}`}
+                    onClick={launchClassicMaxedCity}
+                    data-launch-classic-metropolis="1"
+                  >
+                    <ClassicTempleIcon size={15} className="obs-craft-launch-ico" />
+                    <span>{isMaxCityActive ? "Maxed L10 Metropolis Active ✓" : "Launch Maxed L10 Eridu Metropolis ↗"}</span>
+                  </button>
+                </section>
+
+                {/* 2. Road Level Surfacing */}
+                <section class="obs-craft-sec" aria-label="Road Level Surfacing">
+                  <div class="obs-craft-sec-head">
+                    <h4>Road Level Surfacing</h4>
+                    <span>{activeRoadMeta.name}</span>
+                  </div>
+                  <div class="obs-craft-roads" role="group" aria-label="Road level surfacing presets">
+                    {ROAD_APPEARANCES.map((road) => {
+                      const isSel = activeRoadId === road.id;
+                      return (
+                        <button
+                          key={road.id}
+                          type="button"
+                          class={`obs-craft-road-btn${isSel ? " is-active" : ""}`}
+                          aria-pressed={isSel}
+                          onClick={() => selectRoadAppearance(road.id)}
+                          title={road.description}
+                        >
+                          <i class="obs-road-pip" style={`background:${road.accentHex}`} aria-hidden="true" />
+                          <span>{road.shortName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p class="obs-craft-road-desc">{activeRoadMeta.description}</p>
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* Share City & OpenEridu PR Submission Popover */}
+          {shareOpen && frame && (() => {
+            const sub = frame.submission ?? null;
+            const isSelfReported = sub?.verifiedStatus === "self_reported";
+            const isVerifiedCustom = sub?.verifiedStatus === "verified_custom_mod";
+            const isVerifiedVanilla = sub?.verifiedStatus === "verified_vanilla";
+            const badgeText = isVerifiedVanilla
+              ? "✓ Verified Vanilla"
+              : isVerifiedCustom
+                ? "✓ Verified Custom Mod"
+                : isSelfReported
+                  ? "◇ Self-Reported (LLM)"
+                  : frame.isSynthetic
+                    ? "Synthetic Benchmark"
+                    : "Recorded Observatory Run";
+            const badgeTitle = isVerifiedVanilla
+              ? "Full deterministic replay verified"
+              : isVerifiedCustom
+                ? "Replayed with declared mods & rules hash"
+                : isSelfReported
+                  ? "Integrity & ArchCode recompiled; live LLM run not replayed"
+                  : "Recorded ERiDU observatory benchmark";
+            const badgeCls = isVerifiedVanilla ? "vanilla" : isVerifiedCustom ? "custom" : "official";
+            const selfReportedStyle = isSelfReported
+              ? "background:rgba(217,119,6,0.18);border:1px solid rgba(245,158,11,0.48);color:#fcd34d;"
+              : undefined;
+            const shaPreview = sub?.bundleSha256 ?? frame.rulesSha ?? null;
+            return (
+              <div class="obs-share-popover" role="dialog" aria-label="Share City & Submit PR">
+                <header class="obs-share-head">
+                  <div>
+                    <span class="obs-share-eyebrow">OpenEridu Permalink &amp; Provenance</span>
+                    <h3>{sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
+                  </div>
+                  <button type="button" class="obs-x" onClick={() => setShareOpen(false)} aria-label="Close Share dialog">×</button>
+                </header>
+
+                <div class="obs-share-badges">
+                  <span class={`obs-verify-badge ${badgeCls}`} style={selfReportedStyle} title={badgeTitle}>{badgeText}</span>
+                  {sub?.author && <span class="obs-share-author">by <b>{sub.author}</b></span>}
+                  {shaPreview && <code class="obs-share-sha" title={shaPreview}>SHA {shaPreview.slice(0, 12)}</code>}
+                </div>
+                {sub && <p class="obs-share-tagline" style="font-size:11.5px;opacity:0.9;">{badgeTitle}</p>}
+
+                {(() => {
+                  const subExt = sub as (typeof sub & {
+                    modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
+                  }) | null;
+                  const specs = subExt?.modSpecs;
+                  if (!specs || Object.keys(specs).length === 0) return null;
+                  return (
+                    <div class="obs-sky-licensees" style="gap:4px;">
+                      <span style="font-weight:700;color:#e2b466;">Declared Custom Mod Rules:</span>
+                      {Object.entries(specs).map(([modId, spec]) => (
+                        <div key={modId} style="font-size:11px;line-height:1.4;color:#dfd3c2;">
+                          <b>{modId}</b>{spec?.summary ? ` — ${spec.summary}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
+
+                <div class="obs-share-studio-box">
+                  <span class="obs-share-lbl">Creator Studio Card, Social &amp; Academic Citation</span>
+                  <button
+                    type="button"
+                    class="obs-share-studio-btn primary is-full"
+                    disabled={studioCardBusy}
+                    onClick={captureStill}
+                    title="Download branded ERiDU Studio Card PNG with live model, day, score & Act II multiplier"
+                  >
+                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                      <path d="M8 2.2v7.4M5 6.8L8 9.8l3-3M2.5 12.6h11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>{studioCardBusy ? "Rendering Card…" : "Download Studio Card (PNG)"}</span>
+                  </button>
+                  <div class="obs-share-studio-row is-pair">
+                    <button
+                      type="button"
+                      class="obs-share-studio-btn"
+                      onClick={copyShareSummary}
+                      title="Copy ready-to-paste X / YouTube / educator summary with model score & permalink"
+                    >
+                      <span>{summaryCopied ? "Summary Copied ✓" : "Copy Share Summary"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="obs-share-studio-btn"
+                      onClick={copyShareBibtex}
+                      title="Copy academic BibTeX citation with active run, model, seed, rules SHA & score provenance"
+                    >
+                      <span>{bibtexCopied ? "Citation Copied ✓" : "Copy Citation (BibTeX)"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="obs-share-link-box">
+                  <label class="obs-share-lbl" for="obs-share-url-input">Direct Permalink (City, Day, Act, Lens, Camera &amp; Seat)</label>
+                  <div class="obs-share-url-row">
+                    <input
+                      id="obs-share-url-input"
+                      type="text"
+                      readOnly
+                      class="obs-share-url-input"
+                      value={framedLink}
+                      onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
+                    />
+                    <button type="button" class="obs-share-copy-btn" onClick={copySharePermalink}>
+                      {shareCopied ? "Copied ✓" : "Copy Link"}
+                    </button>
+                  </div>
+                </div>
+
+                <div class={`obs-share-pr-box${sharePrOpen ? " is-open" : ""}`}>
+                  <button
+                    type="button"
+                    class="obs-share-pr-toggle"
+                    aria-expanded={sharePrOpen}
+                    onClick={() => setSharePrOpen((v) => !v)}
+                  >
+                    <span class="obs-share-pr-title">Contribute a City via PR</span>
+                    <span class="obs-share-pr-meta">3 steps · CI-verified</span>
+                    <span class="obs-share-pr-caret" aria-hidden="true">{sharePrOpen ? "▴" : "▾"}</span>
+                  </button>
+                  {sharePrOpen && (
+                    <ol class="obs-share-pr-steps">
+                      <li><code>python -m openeridu.cli run --agents 10 --days 100 --slug my-city</code></li>
+                      <li><code>python tools/verify_submission.py submissions/my-city</code></li>
+                      <li><code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code></li>
+                    </ol>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
+            <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
+              atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
+              hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
+                productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
+              cameraMenu={cameraMenu} setCameraMenu={setCameraMenu}
+              setOpen={setStudyOpen} patch={patchState}
+              focus={jumpToSeat} inspect={inspectPolicy}
+              camera={(p) => { stopWelcomeTour(); triggerShowcaseCameraPreset(p,true); }}
+              activeTrips={() => window.__ERIDU_PROTO__?.getActiveCarts?.() ?? []}
+            />
+          )}
           {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
-          {hubSection === null && (selectedCartResolved ? (
+          {hubSection === null && !blueprintStudioOpen && (vessel && frame ? (
+            <aside class="obs-inspector cart-only" aria-label="River vessel">
+              <header class="obs-card-head">
+                <h3>Merchant vessel {vessel.id+1}</h3>
+                <button class="obs-x" type="button" aria-label="Clear vessel" onClick={()=>setVessel(null)}>×</button>
+              </header>
+              <div class="vessel-log">
+                <JourneyButton key={vessel.id} scene={sceneRef.current} id={"barge/"+vessel.id}
+                  ready={!state.playing} onPrepare={()=>patchState({playing:false})} />
+                <small>River traffic · {vessel.state}. The boat illustrates harbor activity on this day.</small>
+                {(()=>{
+                  const trip=frame.carts.find(c=>c.id===vessel.tripId);
+                  return trip ? <button class="shipment-sender" type="button" onClick={()=>{
+                    setVessel(null);patchState({selectedCartId:trip.id});
+                  }}>Open linked transfer · {trip.qty} {trip.good}</button> :
+                  <small>No recorded transfer linked to this vessel.</small>;
+                })()}
+              </div>
+            </aside>
+          ) : selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
+              scene={sceneRef.current}
+              ready={(state.view==="city" || state.view==="trade") && !state.splitCompare && !state.playing}
+              onPrepare={() => patchState({view:state.view==="trade"?"trade":"city",playing:false,splitCompare:false})}
+              frame={frame}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
               status={selectedCartResolved.status}
               dayCaptured={selectedCartResolved.dayCaptured}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
               onClose={() => patchState({ selectedCartId: null })}
             />
           ) : state.selectedBuilding && frame ? (
             <BuildingInspectorCard
               building={state.selectedBuilding}
               frame={frame}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
+              onFocusBuilding={focusSelectedBuilding}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
               onOpenSettlementInfo={() => setInfoOpen(true)}
+              onOpenBlueprintStudio={openBlueprintStudio}
               onClose={() => patchState({ selectedBuilding: null })}
             />
           ) : selectedAgent && frame ? (
             <AgentInspectorDrawer
               agent={selectedAgent}
               frame={frame}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
               initialTab={characterInitialTab}
               focusMessageId={focusMessageId}
               selectedPolicyId={state.selectedPolicyId}
               onSelectPolicy={(id) => patchState({ selectedPolicyId: id })}
               onJumpSeat={jumpToSeat}
               onFocus={() => sceneRef.current?.focusSeat(selectedAgent.seat)}
+              followCam={followAgentCam}
+              onToggleFollowCam={() => {
+                setFollowAgentCam((prev) => {
+                  const next = !prev;
+                  if (next) sceneRef.current?.focusSeat(selectedAgent.seat);
+                  return next;
+                });
+              }}
               onOpenPlayerCard={(openChats) => {
                 setRailMenu("none");
                 setHubOpenChats(Boolean(openChats));
                 setHubSection("citizens");
               }}
-              onClose={() => { setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
+              runBase={state.sourceId}
+              privateMode={runnerCaps.privateMode}
+              onJumpDay={(d) => {
+                setFollowingLive(false);
+                setAfterlifeDay(null);
+                patchState({ day: d, playing: false });
+              }}
+              onActiveTabChange={setEastFolioTab}
+              onClose={() => { setEastFolioTab("activity"); setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
             />
           ) : null)}
+
+          {/* EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough */}
+          {storyActive && frame && (() => {
+            const safeTotal = Math.max(1, frame.totalDays || 100);
+            const totalCarts = frame.carts?.length ?? 0;
+            const policyCarts = frame.carts?.filter((c) => c.by === "policy").length ?? 0;
+            const storyCtx: StoryWalkthroughContext = {
+              modelTitle: activeRunEnriched?.displayTitle ?? frame.displayTitle ?? frame.runName,
+              agentCount: frame.agentCount,
+              day: frame.day,
+              totalDays: safeTotal,
+              score: frame.score,
+              totalPolicies: frame.totalPolicies,
+              asleepCount: frame.asleepCount,
+              policyCartSharePct: totalCarts > 0 ? (policyCarts / totalCarts) * 100 : null,
+              hasAct2: (activeRunEnriched?.afterlifeLastDay ?? validAfterlifeSeries?.lastDay ?? 0) > safeTotal,
+              isShowcaseCity: state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-"),
+              act2Day: effectiveAfterlifeDay,
+              act2ScoreText: machineDisplay.dayScoreText,
+              act2MultText: machineDisplay.multVsD100Text,
+              act2StallDay: validAfterlifeSeries?.stallVerified ? validAfterlifeSeries.lastDay : null,
+            };
+            return (
+              <StoryWalkthroughCard
+                active={storyActive}
+                beatIndex={storyBeatIdx}
+                autoAdvancing={storyAuto}
+                context={storyCtx}
+                productionOpen={productionOpen}
+                theme={theme}
+                onSelectBeat={(i) => selectStoryBeat(i, true)}
+                onPrev={() => selectStoryBeat(storyBeatIdx - 1, true)}
+                onNext={() => selectStoryBeat(storyBeatIdx + 1, true)}
+                onToggleAuto={() => setStoryAuto((v) => !v)}
+                onClose={closeStoryWalkthrough}
+                onLoadRecordedAct2Run={loadRecordedAct2RunForStory}
+                onOpenFindings={() => { setStoryActive(false); openFindingsModal(); }}
+                onOpenBrowseRuns={() => { setStoryActive(false); openArchiveModal(); }}
+              />
+            );
+          })()}
 
           {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
           {helpOpen && (
             <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>F</b> findings · <b>G</b> agents · <b>B</b> feed · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> clean HUD</span>
+              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>Shift+N</b> Run Lab · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> Photo Mode</span>
               <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
             </div>
           )}
@@ -10622,7 +14190,8 @@ export function PrototypeApp() {
           {(() => {
             const transportDisabled = Boolean(loadError || !frame);
             const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
-            const curAct1Day = frame?.day ?? state.day;
+            // Use authoritative requested `state.day` (clamped) for the timeline head so scrubbing uncached days NEVER snaps back while loading!
+            const curAct1Day = Math.max(1, Math.min(safeTotal, state.day));
             const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
             const maxAfter = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? safeTotal) : safeTotal;
             const continuation = resolveDeckContinuation({
@@ -10638,9 +14207,11 @@ export function PrototypeApp() {
               {
                 finalScore: resolveAuthoritativeDay100Score(activeRunEnriched?.finalScore, frame?.day, frame?.totalDays, frame?.score, timeline),
                 afterlifeLastDay: activeRunEnriched?.afterlifeLastDay,
+                afterlifeTargetDay: activeRunEnriched?.afterlifeTargetDay,
                 afterlifeLastScore: activeRunEnriched?.afterlifeLastScore,
                 afterlifeRegime: activeRunEnriched?.afterlifeRegime,
                 afterlifeStallVerified: activeRunEnriched?.afterlifeStallVerified,
+                isCommunityCity: activeRunEnriched?.isCommunityCity,
               },
               afterlifeSeries,
             );
@@ -10671,14 +14242,7 @@ export function PrototypeApp() {
                 loadFailed={Boolean(loadError && !frame)}
                 onTogglePlay={() => {
                   if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
-                  const maxA = validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 0;
-                  if (afterlifeDay != null && maxA > 0 && afterlifeDay >= maxA) {
-                    setAfterlifeDay(safeTotal + 1);
-                    setEndOfRun(false);
-                    patchState({ playing: true });
-                  } else {
-                    patchState({ playing: !state.playing });
-                  }
+                  togglePlayback();
                 }}
                 onSetSpeed={(spd) => patchState({ speed: spd })}
                 onStepBack={() => {
@@ -10687,7 +14251,11 @@ export function PrototypeApp() {
                     if (afterlifeDay <= safeTotal + 1) setAfterlifeDay(null);
                     else setAfterlifeDay(afterlifeDay - 1);
                   } else {
-                    patchState({ day: Math.max(1, curAct1Day - 1), playing: false });
+                    const nextDay = Math.max(1, curAct1Day - 1);
+                    if (activeLiveStatus.isLiveRun && nextDay < activeLiveStatus.committedDays) {
+                      setFollowingLive(false);
+                    }
+                    patchState({ day: nextDay, playing: false });
                   }
                 }}
                 onStepForward={() => {
@@ -10697,12 +14265,56 @@ export function PrototypeApp() {
                   } else if (curAct1Day >= safeTotal && canAct2 && maxAfter > safeTotal) {
                     scrubAfterlifeDay(safeTotal + 1);
                   } else {
-                    patchState({ day: Math.min(safeTotal, curAct1Day + 1), playing: false });
+                    const maxAct1 = activeLiveStatus.isLiveRun ? activeLiveStatus.committedDays : safeTotal;
+                    patchState({ day: Math.min(maxAct1, curAct1Day + 1), playing: false });
                   }
                 }}
                 tourCount={tourStops.length}
                 tourIndex={tourIdx}
                 onStepTour={stepTour}
+                onSelectCameraPreset={triggerShowcaseCameraPreset}
+                activeCameraPreset={activeCameraPreset}
+                studyOpen={studyOpen}
+                onStudy={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
+                  setProductionOpen(false);
+                  setStudyOpen(!studyOpen);
+                  setCameraMenu(false);
+                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null,playing:false,splitCompare:false});
+                } : undefined}
+                onStartStoryWalkthrough={startStoryWalkthrough}
+                storyWalkthroughActive={storyActive}
+                rivalOptions={rivalOptions}
+                selectedRivalId={selectedRivalId}
+                onSelectRivalId={setSelectedRivalId}
+                onSelectRivalAtDay={handleSelectRivalAtDay}
+                rivalLoading={rivalLoading}
+                isLiveRun={activeLiveStatus.isLiveRun}
+                committedDays={activeLiveStatus.committedDays}
+                targetDays={activeLiveStatus.targetDays}
+                followingLive={followingLive}
+                onToggleFollowLive={handleToggleFollowLive}
+                onFollowLiveChange={setFollowingLive}
+                canTriggerAfterlife={Boolean(
+                  runnerCaps.localRunner &&
+                  runnerCaps.pythonAvailable &&
+                  activeRunEnriched &&
+                  activeRunEnriched.kind === "real" &&
+                  !activeRunEnriched.isCommunityCity &&
+                  !activeLiveStatus.isLiveRun &&
+                  /^runs\/[^/]+\/export\/?$/i.test(state.sourceId) &&
+                  !activeRunEnriched.afterlifeLastDay &&
+                  !validAfterlifeSeries,
+                )}
+                afterlifeTriggerRunning={Boolean(
+                  activeRunEnriched &&
+                  runnerJobs.some(
+                    (j) =>
+                      j.mode === "afterlife" &&
+                      j.runId.toLowerCase() === activeRunEnriched.name.toLowerCase() &&
+                      (j.status === "starting" || j.status === "running" || j.status === "exporting"),
+                  ),
+                )}
+                onTriggerAfterlife={handleTriggerAfterlife}
                 showReplay={showEndOfRun}
                 onReplay={replayFromStart}
                 continuation={continuation}
@@ -10711,16 +14323,51 @@ export function PrototypeApp() {
                 machineDisplay={machineDisplay}
                 machineChip={{ text: chip.text, cls: chip.cls }}
                 llmCallsText={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}
-                onScrubDay={(d) => { setClampedNotice(null); setAfterlifeDay(null); patchState({ day: d, playing: false }); }}
+                onScrubDay={(d) => {
+                  setClampedNotice(null);
+                  setAfterlifeDay(null);
+                  lastAct1AdvanceTsRef.current = performance.now();
+                  if (activeLiveStatus.isLiveRun) {
+                    setFollowingLive(d >= activeLiveStatus.committedDays);
+                  }
+                  // Preserve user `playing` state cleanly when scrubbing (dragging already suspends timer via `onScrubbingChange`)!
+                  patchState({ day: d });
+                }}
                 onScrubAfterlifeDay={scrubAfterlifeDay}
+                onExitAgentsRemoved={() => {
+                  setClampedNotice(null);
+                  setAfterlifeDay(null);
+                  patchState({ day: safeTotal, playing: false });
+                }}
+                onScrubbingChange={handleScrubbingChange}
                 onRetryAfterlife={retryAfterlife}
                 onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
                 productionOpen={productionOpen}
                 onProductionOpenChange={setProductionOpen}
+                showcaseBadgeLabel={
+                  state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-")
+                    ? (state.levelPreviewOverride != null
+                        ? `L${state.levelPreviewOverride} Architectural Preview`
+                        : curAct1Day >= 96
+                          ? "L10 Metropolis Showcase"
+                          : `Day ${curAct1Day} · L${Math.min(10, 1 + Math.floor(((Math.max(1, curAct1Day) - 1) / 94) * 9))} Showcase`)
+                    : null
+                }
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
             );
           })()}
+
+          {/* OpenEridu 3D Blueprint Studio & Skyline Catalog Modal */}
+          {blueprintStudioOpen && frame && (
+            <BlueprintStudioModal
+              frame={frame}
+              initialBlueprintId={blueprintStudioInitialId}
+              activeStyle={state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE}
+              theme={theme}
+              onClose={() => setBlueprintStudioOpen(false)}
+            />
+          )}
 
           {/* ERiDU v11 Listing-Search Funnel Run Selector Modal (hotkey R) */}
           {archiveOpen && (
@@ -10733,16 +14380,55 @@ export function PrototypeApp() {
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
               onSelectRun={selectRunOption}
+              onCompareRuns={handleCompareRuns}
+              onLaunchStory={handleLaunchStory}
+              onSelectClassicMetropolis={launchClassicMaxedCity}
+              onOpenNewRun={openNewRunStudio}
+              activeLiveCount={activeLiveCount}
               onOpenFindings={openFindingsModal}
               onClose={() => setArchiveOpen(false)}
               theme={theme}
             />
           )}
 
+          {/* Cycle 5/6: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N) */}
+          <NewRunStudio
+            open={runStudioOpen}
+            theme={theme}
+            capabilities={runnerCaps}
+            existingRunNames={existingRunNames}
+            initialConfig={studioInitialConfig}
+            activeCityTemplate={activeCityTemplate}
+            onClose={() => setRunStudioOpen(false)}
+            onJobStarted={handleJobStarted}
+            onWatchRun={handleWatchLiveRun}
+            onRefreshCatalog={handleRefreshCatalog}
+          />
+
+          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest — opened via North Marginalia `Live (N)`) */}
+          {!runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
+            <LiveActivityDock
+              open={liveDockOpen}
+              onClose={() => setLiveDockOpen(false)}
+              jobs={runnerJobs}
+              liveRuns={liveCatalogRuns}
+              activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
+              theme={theme}
+              localRunnerAvailable={runnerCaps.localRunner}
+              suppressCollapsedPill={true}
+              onExpandedChange={setDockExpanded}
+              onWatchRun={handleWatchLiveRun}
+              onOpenFinalRun={handleOpenFinalRun}
+              onStopJob={handleStopJob}
+              onRefreshCatalog={handleRefreshCatalog}
+              onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
+            />
+          )}
+
           {/* ERiDU v11 Empirical Findings Research Page (hotkey F) */}
           {findingsOpen && (
             <FindingsModal
-              runs={runs}
+              runs={runs.filter((r) => !r.isCommunityCity)}
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               activeAfterlifeSeries={afterlifeSeries}
               sharedSeriesMap={effectiveLoadedSeriesMap}

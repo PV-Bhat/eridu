@@ -1,0 +1,135 @@
+{
+  "contract": 3,
+  "run_id": "crimson-basalt-arcology-02",
+  "seed": "2",
+  "fingerprint": "76b9dee4db0edca4",
+  "rules_sha256": "76b9dee4db0edca4d82ff64a2b46eba106463b01cb9b11966b599b106ab1c4bf",
+  "n": 10,
+  "days": 160,
+  "seats": [
+    "S00",
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08",
+    "S09"
+  ],
+  "phases": [
+    "messages",
+    "signals",
+    "policies",
+    "production",
+    "traders",
+    "consumption"
+  ],
+  "switches": {
+    "machines": true,
+    "castle": true,
+    "open_eridu": true,
+    "urban_congestion": true
+  },
+  "stop_rules": {
+    "failed_seats_abort": 10,
+    "max_tries": 3,
+    "streak_limit": 3,
+    "attempts_per_try": 2
+  },
+  "reference_prices": {
+    "grain": 3,
+    "bread": 7,
+    "flax": 4,
+    "cloth": 9,
+    "clay": 3,
+    "bricks": 8,
+    "wood": 3,
+    "timber": 8,
+    "furniture": 15,
+    "wine": 12
+  },
+  "rules": {
+    "engine_version": "openeridu-1.0.0",
+    "tier_soft_ceilings": {
+      "1": 12,
+      "2": 36,
+      "3": 108,
+      "4": 324,
+      "5": 972,
+      "6": 2916
+    }
+  },
+  "modSpecs": {
+    "obsidian-guild-tax-0.8x": {
+      "growthFactor": 1.08,
+      "towerValueFactor": 1.0,
+      "act2UpkeepFactor": 1.45,
+      "summary": "+8% Act I guild tax throughput, +45% Act II volcanic kiln upkeep"
+    },
+    "tall-spire-setback-curve": {
+      "growthFactor": 1.0,
+      "towerValueFactor": 1.15,
+      "act2UpkeepFactor": 1.0,
+      "summary": "+15% modular landmark score multiplier"
+    }
+  },
+  "models": {
+    "S00": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S01": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S02": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S03": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S04": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S05": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S06": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S07": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S08": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    },
+    "S09": {
+      "requested": "openeridu-reference",
+      "pin_status": "verified"
+    }
+  },
+  "pins": {
+    "openeridu": {
+      "ids": [
+        "openeridu-1.0.0"
+      ],
+      "source": "reference"
+    }
+  },
+  "status": "complete",
+  "stop_reason": null,
+  "committed_days": 160,
+  "aborted_tries": [],
+  "score": 559793,
+  "scoreHeightCapMeters": 47.0,
+  "compute_surplus": 4692
+}

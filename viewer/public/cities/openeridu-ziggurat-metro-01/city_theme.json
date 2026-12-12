@@ -1,0 +1,12 @@
+{
+  "id": "sumer-golden-hour",
+  "name": "Sumerian Golden Hour",
+  "mood": "golden_hour",
+  "accentHex": "#e6a944",
+  "ambientHex": "#8a7a68",
+  "fogHex": "#d8b489",
+  "skyHorizonHex": "#e9bc84",
+  "skyTopHex": "#2e5280",
+  "sunHex": "#ffd896",
+  "waterHex": "#286e75"
+}

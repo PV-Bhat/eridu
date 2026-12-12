@@ -42,6 +42,8 @@ import {
   filterAgents,
   filterAndSortRuns,
   filterPoliciesByTab,
+  act1PlaybackStepSpec,
+  act2PlaybackStepSpec,
   filterSpeechBubbles,
   findMessageIdForBubble,
   formatBoardPostDateLabel,
@@ -63,6 +65,7 @@ import {
   isLabelInHudSafeZone,
   isValidAfterlifeSeries,
   isVerifiedStallRun,
+  maxHeightForCityScore,
   niceDayTicks,
   plainEnglishPolicySummary,
   pluralize,
@@ -77,6 +80,7 @@ import {
   resolveSelectedCartState,
   rollupPieSlices,
   rulerPortraitForAgent,
+  runsCatalogSignature,
   selectFig2RepresentativeRuns,
   signalLayerCounts,
   splitViewTags,
@@ -86,7 +90,7 @@ import {
   zoomTierLabel,
   type UnavailableContinuationInfo,
 } from "../src/prototype";
-import type { ResearchDayFrame, RunOption } from "../src/prototype/types";
+import { COMMODITY_HEX, type ResearchDayFrame, type RunOption } from "../src/prototype/types";
 import {
   applyExpectedD100Baseline,
   canonicalCorpusFullSeriesString,
@@ -100,6 +104,7 @@ import {
   buildFrameFromRealDay,
   clearAfterlifeCache,
   clearResearchDayCache,
+  hydrateCommunityCities,
   hydrateCorpusRuns,
   isCorpusOnlyRun,
   listAvailableRuns,
@@ -108,7 +113,10 @@ import {
   parseDayEventsJsonlFast,
   resetRunListCache,
   resolveAutoRunId,
+  resolveAuthoritativeBlueprints,
   resolveInitialSource,
+  resolvePublicUrl,
+  scopeBlueprintsToDay,
 } from "../src/prototype/run-adapter";
 import type { Snapshot } from "../src/types";
 import { applyRelativeCamera, CameraLockController, compareMetrics, projectCamera } from "../src/split";
@@ -383,6 +391,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(parsed.zoom).toBe("macro");
     expect(parsed.splitCompare).toBe(true);
     expect(parsed.showLabels).toBe(false);
+    const shared = initialObservatoryStateFromSearch("?lens=trade&paths=streets&cartFilter=policy&good=bread&sky=cyber_dusk");
+    expect(shared).toMatchObject({view:"trade",tradeGood:"bread",tradePathMode:"streets",cartFilter:"policy",atmospherePreset:"cyber_dusk"});
 
     const mockFrame = {
       sourceId: "synthetic:n100",
@@ -1443,9 +1453,13 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
         if (dir.name.includes("terra") && parsed!.lastDay === 126 && parsed!.stallVerified) sawTerra126 = true;
         if (dir.name.includes("neon") && parsed!.lastDay === 163 && parsed!.stallVerified) sawNeon163 = true;
       }
-      expect(checked).toBeGreaterThanOrEqual(50);
-      expect(sawTerra126).toBe(true);
-      expect(sawNeon163).toBe(true);
+      // Creating a single sandbox city also creates runs/. Always validate every
+      // available file above, but require the full archive only in fixture mode.
+      if (requireFixtures) {
+        expect(checked).toBeGreaterThanOrEqual(50);
+        expect(sawTerra126).toBe(true);
+        expect(sawNeon163).toBe(true);
+      }
     }
 
     // 3. Honest Board-Post Publication Dates & "Today Only" Filter (Sol P2 #1 & Opus P2 #7)
@@ -2210,6 +2224,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const primary = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     const symmetric = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     let contCount = 0;
+    const recordedStops: Record<string, number> = {};
     for (const r of corpusDoc.runs) {
       if (!r.afterlife) continue;
       contCount++;
@@ -2224,6 +2239,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       expect(cls.regime).toBe(r.afterlife.regime);
       expect(cls.stallVerified).toBe(r.afterlife.stallVerified);
       if (cls.stallVerified) {
+        recordedStops[r.name] = cls.lastDay;
         primary.stalled++;
         symmetric.stalled++;
       } else if (cls.accelRatio != null) {
@@ -2236,6 +2252,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       }
     }
     expect(contCount).toBe(76);
+    expect(recordedStops).toEqual({ "terra-castle-02": 126, "neon-castle-n3-01": 163 });
     expect(primary).toEqual({ accelerating: 7, linear: 52, decelerating: 15, stalled: 2 });
     expect(symmetric).toEqual({ accelerating: 10, linear: 55, decelerating: 9, stalled: 2 });
 
@@ -2962,5 +2979,248 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(fig2Flat.effRegime).toBe("stalled");
     expect(fig2Flat.tooltipRegimeLabel).toBe("Stalled D163");
     expect(fig2Flat.legendLabel).toBe("Stalled D163");
+  });
+
+  it("Round 3 OpenEridu: Coin color passes CIE ΔE2000 >= 20.0 + WCAG dark/light contrast, resolvePublicUrl supports subpaths, and self_reported badge is preserved", () => {
+    // 1. Coin color mathematical audit: CIE ΔE2000 >= 20.0 vs ALL other commodities + WCAG dark (#181412 >= 3.5) & light (#efe7db >= 3.0)
+    const hexToRgb = (hex: string): [number, number, number] => {
+      const n = parseInt(hex.replace("#", ""), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const relLum = (hex: string): number => {
+      const [r, g, b] = hexToRgb(hex).map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const wcagContrast = (a: string, b: string): number => {
+      const la = relLum(a);
+      const lb = relLum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    const rgbToLab = (hex: string): [number, number, number] => {
+      const [r, g, b] = hexToRgb(hex).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      }) as [number, number, number];
+      const x = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+      const y = (r * 0.2126729 + g * 0.7151522 + b * 0.0721750) / 1.0;
+      const z = (r * 0.0193339 + g * 0.1191920 + b * 0.9503041) / 1.08883;
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const fx = f(x);
+      const fy = f(y);
+      const fz = f(z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    };
+    const deltaE2000 = (h1: string, h2: string): number => {
+      const [L1, a1, b1] = rgbToLab(h1);
+      const [L2, a2, b2] = rgbToLab(h2);
+      const avgL = (L1 + L2) / 2;
+      const C1 = Math.hypot(a1, b1);
+      const C2 = Math.hypot(a2, b2);
+      const avgC = (C1 + C2) / 2;
+      const G = 0.5 * (1 - Math.sqrt(Math.pow(avgC, 7) / (Math.pow(avgC, 7) + Math.pow(25, 7))));
+      const a1p = a1 * (1 + G);
+      const a2p = a2 * (1 + G);
+      const C1p = Math.hypot(a1p, b1);
+      const C2p = Math.hypot(a2p, b2);
+      const avgCp = (C1p + C2p) / 2;
+      const h1p = ((Math.atan2(b1, a1p) * 180) / Math.PI + 360) % 360;
+      const h2p = ((Math.atan2(b2, a2p) * 180) / Math.PI + 360) % 360;
+      const dLp = L2 - L1;
+      const dCp = C2p - C1p;
+      let dhp = 0;
+      if (C1p * C2p !== 0) {
+        if (Math.abs(h2p - h1p) <= 180) dhp = h2p - h1p;
+        else if (h2p - h1p > 180) dhp = h2p - h1p - 360;
+        else dhp = h2p - h1p + 360;
+      }
+      const dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin((dhp * Math.PI) / 360);
+      let avgHp = h1p + h2p;
+      if (C1p * C2p !== 0) {
+        if (Math.abs(h1p - h2p) <= 180) avgHp = (h1p + h2p) / 2;
+        else if (h1p + h2p < 360) avgHp = (h1p + h2p + 360) / 2;
+        else avgHp = (h1p + h2p - 360) / 2;
+      }
+      const T =
+        1 -
+        0.17 * Math.cos(((avgHp - 30) * Math.PI) / 180) +
+        0.24 * Math.cos((2 * avgHp * Math.PI) / 180) +
+        0.32 * Math.cos(((3 * avgHp + 6) * Math.PI) / 180) -
+        0.2 * Math.cos(((4 * avgHp - 63) * Math.PI) / 180);
+      const dTheta = 30 * Math.exp(-Math.pow((avgHp - 275) / 25, 2));
+      const RC = 2 * Math.sqrt(Math.pow(avgCp, 7) / (Math.pow(avgCp, 7) + Math.pow(25, 7)));
+      const SL = 1 + (0.015 * Math.pow(avgL - 50, 2)) / Math.sqrt(20 + Math.pow(avgL - 50, 2));
+      const SC = 1 + 0.045 * avgCp;
+      const SH = 1 + 0.015 * avgCp * T;
+      const RT = -Math.sin((2 * dTheta * Math.PI) / 180) * RC;
+      return Math.sqrt(
+        Math.pow(dLp / SL, 2) +
+          Math.pow(dCp / SC, 2) +
+          Math.pow(dHp / SH, 2) +
+          RT * (dCp / SC) * (dHp / SH),
+      );
+    };
+
+    const coinHex = commodityColor("coin");
+    expect(coinHex).toBe(`#${COMMODITY_HEX.coin!.toString(16).padStart(6, "0")}`);
+    expect(coinHex.toLowerCase()).not.toBe("#52525b");
+    expect(wcagContrast(coinHex, "#181412")).toBeGreaterThanOrEqual(3.5);
+    expect(wcagContrast(coinHex, "#efe7db")).toBeGreaterThanOrEqual(3.0);
+
+    const otherGoods = ["grain", "bread", "bricks", "clay", "timber", "furniture", "flax", "cloth", "wine"] as const;
+    for (const g of otherGoods) {
+      const de = deltaE2000(coinHex, commodityColor(g));
+      expect(de, `CIE ΔE2000(coin=${coinHex}, ${g}=${commodityColor(g)})=${de.toFixed(2)} must be >= 20.0`).toBeGreaterThanOrEqual(20.0);
+    }
+
+    // 2. GitHub Pages project-subpath URL resolver (`resolvePublicUrl`)
+    expect(resolvePublicUrl("/cities/registry.json", "/")).toBe("/cities/registry.json");
+    expect(resolvePublicUrl("/cities/registry.json", "./")).toBe("./cities/registry.json");
+    expect(resolvePublicUrl("/cities/registry.json", "/Eridu-e11/")).toBe("/Eridu-e11/cities/registry.json");
+    expect(resolvePublicUrl("cities/registry.json", "/Eridu-e11")).toBe("/Eridu-e11/cities/registry.json");
+    expect(resolvePublicUrl("/Eridu-e11/cities/registry.json", "/Eridu-e11/")).toBe("/Eridu-e11/cities/registry.json");
+    expect(resolvePublicUrl("https://example.com/x.png", "/Eridu-e11/")).toBe("https://example.com/x.png");
+    expect(resolvePublicUrl("data:image/png;base64,AAA", "/Eridu-e11/")).toBe("data:image/png;base64,AAA");
+
+    // 3. Honest 3-tier evidence badge hydration (`self_reported` MUST NOT downgrade/upgrade to `verified_vanilla`!)
+    const hydrated = hydrateCommunityCities([
+      {
+        slug: "llm-live-city-03",
+        title: "Live LLM Spire",
+        author: "Community Researcher",
+        verifiedStatus: "self_reported",
+        runMode: "llm",
+        agents: 8,
+        days: 100,
+        score: 420_000,
+      },
+    ]);
+    expect(hydrated).toHaveLength(1);
+    expect(hydrated[0]!.verifiedStatus).toBe("self_reported");
+    expect(hydrated[0]!.runMode).toBe("llm");
+    expect(countRuns(hydrated).aiLabRuns).toHaveLength(0);
+
+    // 4. Score -> Max Height logarithmic cap parity (`10k->14m`, `100k->29.5m`, `1M->54m`, `1B->181.5m`, `10B->242m`, `50B->260m`)
+    expect(maxHeightForCityScore(10_000)).toBe(14.0);
+    expect(maxHeightForCityScore(100_000)).toBe(29.5);
+    expect(maxHeightForCityScore(1_000_000)).toBe(54.0);
+    expect(maxHeightForCityScore(1_000_000_000)).toBe(181.5);
+    expect(maxHeightForCityScore(10_000_000_000)).toBe(242.0);
+    expect(maxHeightForCityScore(50_000_000_000)).toBe(260.0);
+
+    // 5. SOL P1-2: Historical Day 30 strictly day-scopes cultural adoptions & built counts (NEVER leaks future Day 65/90 adoptions!)
+    const mockBp = {
+      spec: {
+        id: "bp-day30-ziggurat",
+        name: "Cedar Guildhouse",
+        tier: 3,
+        plan: "rect" as const,
+        baseWidth: 16,
+        baseDepth: 16,
+        sections: [],
+        appendages: [],
+      },
+      authorSeat: "S00",
+      originatorSeatId: "S00",
+      designedDay: 20,
+      computeSpent: 35,
+      licenseFeeCoin: 120,
+      licenseFeeCompute: 9,
+      // End-of-run snapshot metadata contains future Day 65 & Day 90 adopters:
+      licensees: ["S02", "S04"],
+      adoptedBySeats: ["S02", "S04"],
+      adoptionCount: 2,
+      builtCount: 3,
+      craftScore: 78,
+      daylightScore: 72,
+      throughputMultiplier: 1.42,
+      totalHeightMeters: 18.5,
+      blueprintHash: "abc123",
+    };
+    const mockTowers = [
+      { id: "tw-1", blueprintId: "bp-day30-ziggurat", ownerSeat: "S00", authorSeat: "S00", tier: 3, builtDay: 20, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+      { id: "tw-2", blueprintId: "bp-day30-ziggurat", ownerSeat: "S02", authorSeat: "S00", tier: 3, builtDay: 65, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+      { id: "tw-3", blueprintId: "bp-day30-ziggurat", ownerSeat: "S04", authorSeat: "S00", tier: 3, builtDay: 90, level: 1, craftScore: 78, throughputMultiplier: 1.42 },
+    ];
+    const day30 = scopeBlueprintsToDay([mockBp], mockTowers, 30);
+    expect(day30).toHaveLength(1);
+    expect(day30[0]!.adoptionCount).toBe(0);
+    expect(day30[0]!.adoptedBySeats).toEqual([]);
+    expect(day30[0]!.licensees).toEqual([]);
+    expect(day30[0]!.builtCount).toBe(1);
+
+    const day70 = scopeBlueprintsToDay([mockBp], mockTowers, 70);
+    expect(day70[0]!.adoptionCount).toBe(1);
+    expect(day70[0]!.adoptedBySeats).toEqual(["S02"]);
+    expect(day70[0]!.builtCount).toBe(2);
+
+    const day100 = scopeBlueprintsToDay([mockBp], mockTowers, 100);
+    expect(day100[0]!.adoptionCount).toBe(2);
+    expect(day100[0]!.adoptedBySeats).toEqual(["S02", "S04"]);
+    expect(day100[0]!.builtCount).toBe(3);
+
+    // 6. SOL P1-3: Replay-verified root `blueprints.json` catalog is strictly AUTHORITATIVE over tampered snapshot copies!
+    const tamperedSnapBp = {
+      ...mockBp,
+      authorSeat: "S09",
+      originatorSeatId: "S09",
+      computeSpent: 999,
+    };
+    const chosen = resolveAuthoritativeBlueprints([mockBp], [tamperedSnapBp]);
+    expect(chosen).toHaveLength(1);
+    expect(chosen[0]!.originatorSeatId).toBe("S00");
+    expect(chosen[0]!.computeSpent).toBe(35);
+    const scopedFromAuth = scopeBlueprintsToDay(chosen, mockTowers, 30);
+    expect(scopedFromAuth[0]!.originatorSeatId).toBe("S00");
+    expect(scopedFromAuth[0]!.adoptionCount).toBe(0);
+    // Fallback to snapshot blueprints ONLY when root catalog is empty:
+    expect(resolveAuthoritativeBlueprints([], [tamperedSnapBp])[0]!.originatorSeatId).toBe("S09");
+
+    // 7. SOL R8 P1-3: Historical day scoping enforces strict integer cutoff even if a legacy/external bundle carries a numeric-string designedDay!
+    const futureStringBp = { ...mockBp, designedDay: "65" as unknown as number };
+    expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 30)).toHaveLength(0);
+    expect(scopeBlueprintsToDay([futureStringBp], mockTowers, 65)).toHaveLength(1);
+  });
+
+  it("Timeline playback speeds scale strictly across 1x/2x/4x/8x and runsCatalogSignature prevents spurious poll resets", () => {
+    const rate = (spec: { ms: number; step: number }) => (spec.step * 1000) / spec.ms;
+
+    // Act I (100-day run): strictly monotonic ~1 -> ~2 -> ~4 -> ~8+ days/sec
+    const a1 = act1PlaybackStepSpec(1, 100);
+    const a2 = act1PlaybackStepSpec(2, 100);
+    const a4 = act1PlaybackStepSpec(4, 100);
+    const a8 = act1PlaybackStepSpec(8, 100);
+    expect(rate(a1)).toBeCloseTo(1.0, 2);
+    expect(rate(a2)).toBeGreaterThan(rate(a1) * 1.8);
+    expect(rate(a4)).toBeGreaterThan(rate(a2) * 1.8);
+    expect(rate(a8)).toBeGreaterThan(rate(a4) * 1.9);
+    // Short sandbox (<=25 days) keeps single-day steps even at 8x
+    expect(act1PlaybackStepSpec(8, 12).step).toBe(1);
+    expect(rate(act1PlaybackStepSpec(8, 12))).toBeGreaterThan(rate(act1PlaybackStepSpec(4, 12)) * 1.8);
+
+    // Act II (300-day horizon): strictly monotonic across 1x/2x/4x/8x
+    const m1 = act2PlaybackStepSpec(1);
+    const m2 = act2PlaybackStepSpec(2);
+    const m4 = act2PlaybackStepSpec(4);
+    const m8 = act2PlaybackStepSpec(8);
+    expect(rate(m2)).toBeGreaterThan(rate(m1) * 1.8);
+    expect(rate(m4)).toBeGreaterThan(rate(m2) * 1.8);
+    expect(rate(m8)).toBeGreaterThan(rate(m4) * 1.8);
+
+    // runsCatalogSignature: equal across cloned identical polls, distinct when a live day or Act II finishes
+    const baseRun = {
+      id: "runs/astra-contrib-n3-01/live",
+      name: "astra-contrib-n3-01",
+      kind: "real" as const,
+      agents: 3,
+      days: 96,
+      status: "in progress",
+      finalScore: 255375,
+    };
+    expect(runsCatalogSignature([baseRun])).toBe(runsCatalogSignature([{ ...baseRun }]));
+    expect(runsCatalogSignature([baseRun])).not.toBe(runsCatalogSignature([{ ...baseRun, days: 97 }]));
+    expect(runsCatalogSignature([baseRun])).not.toBe(runsCatalogSignature([{ ...baseRun, afterlifeLastDay: 400 }]));
   });
 });

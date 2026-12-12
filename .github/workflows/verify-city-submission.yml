@@ -1,0 +1,483 @@
+name: Verify OpenEridu City Submission & Deploy Pages
+
+on:
+  pull_request:
+    paths:
+      - "submissions/**"
+      - "openeridu/**"
+      - "tools/verify_submission.py"
+      - "tools/build_city_registry.py"
+      - "viewer/**"
+      - "tests/test_openeridu.py"
+      - "tests/test_verify_submission.py"
+      - "tests/fixtures/**"
+      - "pyproject.toml"
+      - ".gitattributes"
+      - ".github/workflows/verify-city-submission.yml"
+  push:
+    branches: [main]
+    paths:
+      - "submissions/**"
+      - "openeridu/**"
+      - "tools/verify_submission.py"
+      - "tools/build_city_registry.py"
+      - "viewer/**"
+      - "pyproject.toml"
+      - ".gitattributes"
+      - ".github/workflows/verify-city-submission.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "openeridu-pages"
+  cancel-in-progress: false
+
+jobs:
+  # Isolated PR trust-boundary job: installs Python package & verifier STRICTLY from trusted base SHA
+  # (NEVER installing PR head code before verifying PR submissions!).
+  verify-pr-trusted-base:
+    name: Verify PR Submissions with Trusted Base-Branch Verifier
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted base commit (NEVER PR head code)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Checkout PR head strictly for diff inspection & reading submissions/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .pr-head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Classify PR scope & verify submissions (trusted base for community PRs, CODEOWNERS gate for rules upgrades)
+        run: |
+          shopt -s nullglob
+          git -C .pr-head fetch --no-tags origin ${{ github.event.pull_request.base.sha }} >/dev/null 2>&1 || true
+          CHANGED_FILES=$(git -C .pr-head diff --name-only ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }})
+          echo "Changed files in PR:"
+          echo "$CHANGED_FILES"
+
+          IS_RULES_UPGRADE=0
+          if echo "$CHANGED_FILES" | grep -Eq '^(openeridu/|tools/verify_submission\.py|tools/build_city_registry\.py|\.github/workflows/verify-city-submission\.yml)'; then
+            IS_RULES_UPGRADE=1
+          fi
+
+          AUTHOR_ASSOC="${{ github.event.pull_request.author_association }}"
+          pr_subs=(.pr-head/submissions/*/)
+          if [ "$IS_RULES_UPGRADE" -eq 1 ]; then
+            case "$AUTHOR_ASSOC" in
+              OWNER|MEMBER|COLLABORATOR)
+                echo "NOTICE: Maintainer ($AUTHOR_ASSOC) PR modifies engine/rules/verifier paths protected by .github/CODEOWNERS."
+                echo "Running maintainer rules-upgrade verification against PR head engine + full OpenEridu & adversarial verifier test suites..."
+                python -m pip install --upgrade pip
+                pip install -e ".pr-head[dev]"
+                pytest -q .pr-head/tests/test_openeridu.py .pr-head/tests/test_verify_submission.py
+                if [ ${#pr_subs[@]} -gt 0 ]; then
+                  python .pr-head/tools/verify_submission.py "${pr_subs[@]}"
+                fi
+                exit 0
+                ;;
+              *)
+                echo "ERROR: External PR (author_association=$AUTHOR_ASSOC) modifies protected engine/verifier/workflow files — failing closed! Community city PRs may only touch submissions/."
+                exit 1
+                ;;
+            esac
+          fi
+
+          if [ ${#pr_subs[@]} -eq 0 ]; then
+            echo "No PR submissions/ directories present; trusted base check complete."
+            exit 0
+          fi
+          if [ ! -f tools/verify_submission.py ]; then
+            echo "ERROR: Community PR modifies submissions/ but trusted base commit lacks tools/verify_submission.py (failing closed)."
+            exit 1
+          fi
+          echo "Installing OpenEridu strictly from TRUSTED base SHA (${{ github.event.pull_request.base.sha }})..."
+          python -m pip install --upgrade pip
+          if [ -f pyproject.toml ]; then
+            pip install -e ".[dev]"
+          fi
+          echo "Verifying ${#pr_subs[@]} community PR submission bundle(s) using TRUSTED base verifier..."
+          python tools/verify_submission.py "${pr_subs[@]}"
+
+  verify-openeridu:
+    name: Verify Engine, Adversarial Verifier, Submissions & Static Subpath Viewer
+    # Playwright 1.51 cannot install Chromium on the Ubuntu 26.04 runner.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (PR head / main)
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python package & OpenEridu dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run OpenEridu engine & adversarial verifier unit tests
+        run: pytest -q tests/test_openeridu.py tests/test_verify_submission.py
+
+      - name: Independently verify all city submissions
+        run: python tools/verify_submission.py --all
+
+      - name: Build static city registry (byte-for-byte hash parity)
+        run: python tools/build_city_registry.py
+
+      - name: Re-verify published static city bundles
+        run: |
+          shopt -s nullglob
+          city_dirs=(viewer/public/cities/*/)
+          if [ ${#city_dirs[@]} -gt 0 ]; then
+            python tools/verify_submission.py "${city_dirs[@]}"
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+
+      - name: Install viewer dependencies
+        working-directory: viewer
+        run: npm ci
+
+      - name: Typecheck viewer
+        working-directory: viewer
+        run: npm run typecheck
+
+      - name: Run viewer unit tests
+        working-directory: viewer
+        run: npx vitest run --maxWorkers=1
+
+      - name: Build & live-smoke-test GitHub Pages project-subpath bundle (all cities + headless Chromium)
+        working-directory: viewer
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: |
+          npm run build
+          test -f dist/cities/registry.json
+          mkdir -p /tmp/pw-check
+          npm --prefix /tmp/pw-check install --no-save playwright@1.51.0
+          /tmp/pw-check/node_modules/.bin/playwright install chromium
+          python - <<'PY'
+          import functools
+          import http.server
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import threading
+          import urllib.request
+
+          repo = os.environ["REPO_NAME"]
+          prefix = f"/{repo}/"
+          dist = pathlib.Path("dist").resolve()
+
+          # 1. Verify built index.html references assets under /<repo>/
+          index_html = (dist / "index.html").read_text(encoding="utf-8")
+          if prefix not in index_html:
+              raise SystemExit(f"ERROR: dist/index.html missing project subpath prefix {prefix!r}")
+
+          # 2. Verify zero direct root-only fetch("/cities/...") or hardcoded "/skyboxes/" escapes in built JS
+          bad_hits = []
+          for js_file in sorted((dist / "assets").rglob("*.js")):
+              txt = js_file.read_text(encoding="utf-8", errors="ignore")
+              for pat in (r"""fetch\(\s*['"`]/cities/""", r"""['"`]/skyboxes/"""):
+                  for m in re.finditer(pat, txt):
+                      bad_hits.append(f"{js_file.name}: {m.group(0)}")
+          if bad_hits:
+              raise SystemExit("ERROR: Root-only URL escape(s) in built bundle:\n  - " + "\n  - ".join(bad_hits))
+
+          # 3. Strict subpath-only HTTP server on 127.0.0.1 (ANY root-escaped URL outside /<repo>/ returns 404!)
+          with tempfile.TemporaryDirectory() as tmp:
+              mount_root = pathlib.Path(tmp)
+              os.symlink(dist, mount_root / repo, target_is_directory=True)
+              handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(mount_root))
+              httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+              port = httpd.server_address[1]
+              t = threading.Thread(target=httpd.serve_forever, daemon=True)
+              t.start()
+              try:
+                  def assert_200(rel_url: str) -> bytes:
+                      url = f"http://127.0.0.1:{port}{rel_url}"
+                      with urllib.request.urlopen(url, timeout=10) as resp:
+                          if resp.status != 200:
+                              raise SystemExit(f"ERROR: {rel_url} returned HTTP {resp.status}")
+                          return resp.read()
+
+                  assert_200(prefix)
+                  reg = json.loads(assert_200(f"{prefix}cities/registry.json").decode("utf-8"))
+                  cities = reg.get("cities") or []
+                  if not cities:
+                      raise SystemExit("ERROR: cities/registry.json returned zero cities")
+
+                  # Check EVERY city in registry: manifest (primary or observer fallback), blueprints, optional machine_only, AND EVERY preview PNG!
+                  checked_previews = 0
+                  for city in cities:
+                      slug = city["slug"]
+                      manifest_rel = str(city.get("manifestPath") or "").lstrip("/")
+                      if manifest_rel:
+                          assert_200(f"{prefix}cities/{slug}/{manifest_rel}")
+                      else:
+                          try:
+                              assert_200(f"{prefix}cities/{slug}/cache/export/manifest.json")
+                          except Exception:
+                              assert_200(f"{prefix}cities/{slug}/cache/export/observer/run_manifest.json")
+                      has_afterlife = (
+                          bool(city["hasAfterlife"])
+                          if "hasAfterlife" in city
+                          else bool(
+                              city.get("afterlifeTargetDay")
+                              or str(city.get("verifiedStatus") or "").startswith("verified_")
+                          )
+                      )
+                      if has_afterlife:
+                          assert_200(f"{prefix}cities/{slug}/cache/machine_only.json")
+                      bps = json.loads(assert_200(f"{prefix}cities/{slug}/blueprints.json").decode("utf-8"))
+                      if not isinstance(bps, list):
+                          raise SystemExit(f"ERROR: cities/{slug}/blueprints.json must be a JSON list")
+                      if not bps and str(city.get("verifiedStatus") or "").startswith("verified_") and int(city.get("uniqueBlueprints") or 0) > 0:
+                          raise SystemExit(f"ERROR: cities/{slug}/blueprints.json is empty despite uniqueBlueprints > 0")
+                      for bp in bps:
+                          prev = (bp.get("spec") or {}).get("previewImageUrl")
+                          if prev:
+                              assert_200(f"{prefix}cities/{slug}/{prev}")
+                              checked_previews += 1
+
+                  # Check ALL 3 skyboxes under /<repo>/skyboxes/
+                  for sky in ("golden_hour.jpg", "mediterranean.jpg", "cyber_dusk.jpg"):
+                      assert_200(f"{prefix}skyboxes/{sky}")
+
+                  print(
+                      f"HTTP asset subpath check PASS under {prefix}: {len(cities)} cities, "
+                      f"{checked_previews} preview PNGs, all 3 skyboxes HTTP 200."
+                  )
+
+                  # 3b. Exercise a synthetic optional self_reported bundle shape (observer-only manifest/summary,
+                  #     empty blueprints.json, no city_theme.json, no machine_only.json) end-to-end in Chromium!
+                  opt_slug = "ci-optional-self-reported-smoke"
+                  opt_title = "CI Optional Self-Reported City"
+                  # Replace symlink with a shallow copy of top-level dist entries so we never mutate dist/
+                  (mount_root / repo).unlink()
+                  staged = mount_root / repo
+                  staged.mkdir(parents=True, exist_ok=True)
+                  for child in dist.iterdir():
+                      if child.name == "cities":
+                          continue
+                      os.symlink(child, staged / child.name, target_is_directory=child.is_dir())
+                  staged_cities = staged / "cities"
+                  staged_cities.mkdir(parents=True, exist_ok=True)
+                  for child in (dist / "cities").iterdir():
+                      if child.name == "registry.json":
+                          continue
+                      os.symlink(child, staged_cities / child.name, target_is_directory=child.is_dir())
+                  opt_dir = staged_cities / opt_slug
+                  (opt_dir / "cache" / "export" / "observer" / "aggregates").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "cache" / "export" / "observer" / "snapshots").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "cache" / "export" / "observer" / "events").mkdir(parents=True, exist_ok=True)
+                  (opt_dir / "submission.json").write_text(json.dumps({
+                      "slug": opt_slug, "title": opt_title, "author": "CI Smoke",
+                      "verifiedStatus": "self_reported", "mode": "llm", "agents": 1, "days": 1, "finalScore": 250,
+                  }), encoding="utf-8")
+                  (opt_dir / "blueprints.json").write_text("[]\n", encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "run_manifest.json").write_text(json.dumps({
+                      "name": opt_slug, "status": "complete", "days": 1, "committed_days": 1,
+                      "seats": ["S00"], "score": 250, "seed": "1",
+                      "models": {"S00": {"requested": "ci-llm@medium", "pin_status": "verified"}},
+                  }), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "aggregates" / "daily_summary.json").write_text(json.dumps([
+                      {"day": 1, "score": 250, "wealth": 397, "compute_surplus": 120},
+                  ]), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "snapshots" / "day-001.json").write_text(json.dumps({
+                      "day": 1, "score": 250, "wealth": 397, "compute_surplus": 120,
+                      "seats": {"S00": {
+                          "coin": 120, "stock": {"grain": 10}, "workers": 4,
+                          "ledger": {"coin": 120, "stock": 259, "buildings": 18}, "wealth": 397,
+                          "auto": {"awake": True, "balance": 120, "values": {}, "rose": [], "machine": {"signals": {}, "policies": {}, "policy_order": [], "history": {}}},
+                      }},
+                      "buildings": {"b1": {"owner": "S00", "type": "house", "level": 1, "book_value": 18}},
+                      "castle": {"level": 0, "book_value": 0}, "monuments": {"built": [], "projects": {}},
+                      "orders": {}, "traders": {}, "messages": {}, "towers": [],
+                  }), encoding="utf-8")
+                  (opt_dir / "cache" / "export" / "observer" / "events" / "day-001.jsonl").write_text("", encoding="utf-8")
+                  opt_entry = {
+                      "slug": opt_slug, "title": opt_title, "author": "CI Smoke",
+                      "verifiedStatus": "self_reported", "runMode": "llm",
+                      "hasAfterlife": False, "hasCityTheme": False,
+                      "manifestPath": "cache/export/observer/run_manifest.json",
+                      "summaryPath": "cache/export/observer/aggregates/daily_summary.json",
+                      "agents": 1, "days": 1, "score": 250, "uniqueBlueprints": 0, "totalTowers": 0,
+                  }
+                  smoke_reg = dict(reg)
+                  smoke_reg["cities"] = list(cities) + [opt_entry]
+                  smoke_reg["count"] = len(smoke_reg["cities"])
+                  (staged_cities / "registry.json").write_text(json.dumps(smoke_reg, indent=2), encoding="utf-8")
+                  smoke_cities_list = list(cities) + [opt_entry]
+
+                  # 4. Real headless Chromium Playwright route audit written directly inside /tmp/pw-check/
+                  #    using a raw Python triple-quoted string so JS regex escapes (\b, \s) are preserved verbatim!
+                  pw_dir = pathlib.Path("/tmp/pw-check")
+                  pw_script = pw_dir / "check_subpath.cjs"
+                  pw_script.write_text(
+                      r"""
+                      const { chromium } = require('playwright');
+                      (async () => {
+                        const port = process.env.SMOKE_PORT;
+                        const prefix = process.env.SMOKE_PREFIX;
+                        const cities = JSON.parse(process.env.SMOKE_CITIES);
+                        const browser = await chromium.launch({
+                          headless: true,
+                          args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+                        });
+                        const errors = [];
+                        try {
+                          for (const c of cities) {
+                            const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+                            const badResponses = [];
+                            const rootEscapes = [];
+                            const consoleErrors = [];
+                            page.on('response', (res) => {
+                              const u = res.url();
+                              if (u.startsWith(`http://127.0.0.1:${port}`)) {
+                                const path = new URL(u).pathname;
+                                if (!path.startsWith(prefix)) rootEscapes.push(`${res.status()} ${path}`);
+                                if (res.status() >= 400) badResponses.push(`${res.status()} ${path}`);
+                              }
+                            });
+                            page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+                            page.on('console', (msg) => {
+                              if (msg.type() === 'error') consoleErrors.push(`console.error: ${msg.text()}`);
+                            });
+                            const targetUrl = `http://127.0.0.1:${port}${prefix}?city=${encodeURIComponent(c.slug)}&day=${c.days}`;
+                            await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 45000 });
+                            await page.waitForFunction(
+                              ({ title, days }) => {
+                                const txt = document.body ? document.body.innerText : '';
+                                const hasTitle = !title || txt.toLowerCase().includes(title.toLowerCase());
+                                const hasDay = new RegExp(`Day\\s+${days}\\b`, 'i').test(txt);
+                                return hasTitle && hasDay;
+                              },
+                              { title: c.title || '', days: c.days },
+                              { timeout: 20000 },
+                            ).catch(() => {});
+                            const domErrors = [];
+                            const bodyText = await page.evaluate(() => document.body ? document.body.innerText : '');
+                            if (c.title && !bodyText.toLowerCase().includes(c.title.toLowerCase())) {
+                              domErrors.push(`missing city title "${c.title}" in rendered DOM`);
+                            }
+                            const dayRe = new RegExp(`Day\\s+${c.days}\\b`, 'i');
+                            if (!dayRe.test(bodyText)) {
+                              domErrors.push(`missing "Day ${c.days}" indicator in rendered DOM`);
+                            }
+                            // Share lives in Tools. Exercise the visible controls and verify
+                            // the link a visitor gets on the static project subpath.
+                            try {
+                              // SwiftShader can take over 15 s to produce two stable
+                              // frames in a large city. Keep normal actionability checks.
+                              const actionTimeout = 90000;
+                              await page.getByRole('button', { name: 'Tools', exact: true }).click({ timeout: actionTimeout });
+                              const tools = page.getByRole('menu', { name: 'Observatory tools' });
+                              await tools.getByRole('menuitem', { name: 'Share & Cite' }).click({ timeout: actionTimeout });
+                              const share = page.getByRole('dialog', { name: 'Share City & Submit PR' });
+                              const link = share.getByRole('textbox', { name: /Direct Permalink/i });
+                              await link.waitFor({ state: 'visible', timeout: actionTimeout });
+                              const url = new URL(await link.inputValue());
+                              if (url.origin !== new URL(targetUrl).origin || !url.pathname.startsWith(prefix) ||
+                                  url.searchParams.get('city') !== c.slug || url.searchParams.get('day') !== String(c.days)) {
+                                domErrors.push('unexpected shared city URL: ' + url.href);
+                              }
+                            } catch (error) {
+                              domErrors.push('Tools > Share & Cite failed: ' + error.message);
+                            }
+                            await page.close();
+                            if (rootEscapes.length || badResponses.length || consoleErrors.length || domErrors.length) {
+                              errors.push(JSON.stringify({ slug: c.slug, rootEscapes, badResponses, consoleErrors, domErrors }));
+                            } else {
+                              console.log(`Playwright subpath PASS: ${targetUrl} (title="${c.title}", Day ${c.days}, Share permalink verified, 0 HTTP>=400, 0 root escapes, 0 console errors)`);
+                            }
+                          }
+                        } finally {
+                          await browser.close();
+                        }
+                        if (errors.length) {
+                          console.error('Playwright subpath audit FAILED:', errors.join('\n'));
+                          process.exit(1);
+                        }
+                      })().catch((err) => {
+                        console.error(err);
+                        process.exit(1);
+                      });
+                      """,
+                      encoding="utf-8",
+                  )
+                  chk_proc = subprocess.run(["node", "--check", str(pw_script)], check=False)
+                  if chk_proc.returncode != 0:
+                      raise SystemExit("ERROR: check_subpath.cjs failed node --check syntax validation")
+                  env = dict(os.environ)
+                  env["NODE_PATH"] = str(pw_dir / "node_modules")
+                  env["SMOKE_PORT"] = str(port)
+                  env["SMOKE_PREFIX"] = prefix
+                  env["SMOKE_CITIES"] = json.dumps([{"slug": c["slug"], "title": c.get("title", c["slug"]), "days": c.get("days", 100)} for c in smoke_cities_list])
+                  pw_proc = subprocess.run(
+                      ["node", str(pw_script)],
+                      cwd=str(pw_dir),
+                      env=env,
+                      check=False,
+                  )
+                  if pw_proc.returncode != 0:
+                      raise SystemExit(f"ERROR: Playwright subpath browser audit failed (exit {pw_proc.returncode})")
+              finally:
+                  httpd.shutdown()
+                  httpd.server_close()
+          PY
+
+      - name: Upload static GitHub Pages artifact (main branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: viewer/dist
+
+  deploy-pages:
+    name: Deploy OpenEridu Static Site to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify-openeridu
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

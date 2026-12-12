@@ -1,7 +1,8 @@
 import { expect,it } from "vitest";
 import { InstancedMesh } from "three";
 import { createPorters } from "../src/prototype/street-life";
-import { createFountains } from "../src/prototype/city-craft";
+import { Masonry, parcelSeed } from "../src/prototype/masonry";
+import { createFountains, roofLife } from "../src/prototype/city-craft";
 import { buildCityRoadGraph } from "../src/prototype/grid";
 
 it("poses five pedestrian and rider roles by distance and holds a stable pose when paused",()=>{
@@ -24,6 +25,21 @@ it("poses five pedestrian and rider roles by distance and holds a stable pose wh
   crowd.animate(1.5);
   expect(rider.instanceColor!.getX(0)).toBeGreaterThan(before);
   crowd.dispose();
+});
+
+it("reserves pitched roof terraces for urban parcels regardless of pool order",()=>{
+  const x=Array.from({length:100},(_,i)=>i).find(i=>parcelSeed(i,0)>.75 && parcelSeed(i,0)<.86)!;
+  const block={x,z:0,poolKey:"houseL1",yaw:0,halfW:3,halfD:3,roofSite:{x,y:6,z:0,flat:false}};
+  const m=new Masonry();
+  roofLife(m,[...Array(500).fill(block),{...block,poolKey:"houseL10"}]);
+  const geometry=m.geometry();
+  const positions=geometry.getAttribute("position");
+  expect(positions.count).toBeLessThan(600);
+  expect(geometry.hasAttribute("windWeight")).toBe(true);
+  geometry.computeBoundingBox();
+  expect(geometry.boundingBox!.min.y).toBeLessThan(6);
+  expect(geometry.boundingBox!.max.y).toBeGreaterThan(8);
+  geometry.dispose();
 });
 
 it("clears fountain spray when a new forum has no basins",()=>{

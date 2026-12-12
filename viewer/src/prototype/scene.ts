@@ -20,6 +20,7 @@ import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
 import { createHarborShipsSystem } from "./harbor-ships";
+import { createRiverfront } from "./riverfront";
 import {
   atmospherePalette,
   createCinematicLensShaderConfig,
@@ -279,6 +280,8 @@ export function mountObservatoryScene(
   const arch = createCityArchitecture(mats, assets);
   const motion = createCityMotion(mats, assets);
   const living = createLivingCity();
+  const riverfront = createRiverfront();
+  scene.add(riverfront.group);
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
@@ -1660,6 +1663,7 @@ export function mountObservatoryScene(
   const setTerrainEraUniforms = (warmth: number, night: number, copper: number, overcast: number) => {
     if (terrainUserData?.uEraWarmth) terrainUserData.uEraWarmth.value = warmth;
     if (terrainUserData?.uEraNight) terrainUserData.uEraNight.value = night;
+    riverfront.setNight(night);
     if (terrainUserData?.uEraCopper) terrainUserData.uEraCopper.value = copper;
     if (terrainUserData?.uEraOvercast) terrainUserData.uEraOvercast.value = overcast;
   };
@@ -2066,6 +2070,8 @@ export function mountObservatoryScene(
   }
 
   function renderFrame() {
+    riverfront.group.visible = livingCityOn && !galleryMode && !!frame && !frame.isSynthetic
+      && (state.view === "city" || state.splitCompare);
     frameDirty = false;
     renderCount++;
     (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
@@ -2138,6 +2144,7 @@ export function mountObservatoryScene(
       syncFogDistance();
       mats.setCloudShadows?.(0);
       living.setSplitHalfVisible(false);
+      riverfront.group.visible = false;
       harborShips.setVisible(false);
       arch.setSplitOverlayHalf?.(rightView);
       motion.setOverlayVisible(true);
@@ -2427,6 +2434,7 @@ export function mountObservatoryScene(
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
     if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
       living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
+      if (!nextFrame.isSynthetic && !galleryMode) riverfront.rebuild(graph, arch.getBuildingRoadFootprints());
       living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     }
     harborShips.setFrame(
@@ -2787,6 +2795,7 @@ export function mountObservatoryScene(
     arch.dispose();
     motion.dispose();
     living.dispose();
+    riverfront.dispose();
     harborShips.dispose();
     agentChars.dispose();
     disposeAssetRegistry(assets);

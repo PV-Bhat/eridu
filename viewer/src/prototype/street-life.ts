@@ -158,6 +158,9 @@ export function createPorters() {
   };
   const make=(role:Role)=>{
     const mesh=new InstancedMesh(inhabitant(role),linen,160);
+    // Three chooses the shader defines before drawing the first
+    // instance. A rural replay can start with an empty rider pool.
+    mesh.setColorAt(0,new Color(0,0,0));
     mesh.count=0;
     mesh.name='Promenade crew · '+role;
     mesh.frustumCulled=false;
@@ -251,6 +254,8 @@ export function createPorters() {
     }
     shade.instanceMatrix.needsUpdate=true;
     for(const mesh of walkers) {
+      mesh.visible=mesh.count>0;
+      if(!mesh.visible)continue;
       mesh.instanceMatrix.needsUpdate=true;
       if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }

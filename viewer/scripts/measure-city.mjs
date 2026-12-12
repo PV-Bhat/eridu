@@ -6,7 +6,9 @@ import { join } from "node:path";
 // Optional dependency. No browser binary is needed to install or build the viewer.
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
-const [url, shots] = process.argv.slice(2);
+const [url, mode] = process.argv.slice(2);
+const replay = mode==="--playback";
+const shots = replay ? undefined : mode;
 const target = new URL(url);
 const run = target.searchParams.get("run");
 const day = Number(target.searchParams.get("day"));
@@ -33,7 +35,7 @@ try {
     return frame && !frame.isSynthetic && frame.runName===r && frame.day===d;
   },[run,day],{timeout:150000});
   await page.waitForTimeout(1500);
-  const data = await page.evaluate(async () => {
+  const data = await page.evaluate(async (replay) => {
     const api=window.__ERIDU_PROTO__;
     const frame=api.getFrame();
     const result={
@@ -41,6 +43,7 @@ try {
       policies:frame.totalPolicies, routes:frame.carts.length, settings:api.getRenderSettings(),
       gpu:api.getDebugSceneInfo().gpuRenderer, viewport:[innerWidth,innerHeight], views:[],
     };
+    if(replay)return result;
     for(let pass=0; pass<3; pass++) {
       for (const [height,radius] of [[145,201],[39,100]]) {
         const times=[];
@@ -73,7 +76,8 @@ try {
       }
     }
     return result;
-  });
+  },replay);
+  if(replay)data.playback=await measurePlayback(page);
   if (shots) {
     await mkdir(shots,{recursive:true});
     const capture = async name => {
@@ -106,4 +110,49 @@ try {
   console.log(JSON.stringify({...data,browser:browser.version()},null,2));
 } finally {
   await browser.close();
+}
+
+// Sample the animation driver on a journey through the actual archive.
+// Count presented frames separately from RAF callbacks so a stopped
+// renderer cannot claim high FPS. Camera and observation stay user-set.
+async function measurePlayback(page) {
+  return page.evaluate(async () => {
+    const api=window.__ERIDU_PROTO__;
+    const initial=api.getFrame();
+    if(initial.totalDays-initial.day<24)throw Error("Select a day with at least 24 days remaining");
+    const rows=[];
+    for(const speed of [1,2,4,8]){
+      const day=api.getFrame().day;
+      const start=performance.now(), before=api.getDebugSceneInfo().renderCount;
+      const dayMs=[],frames=[];
+      let last=start,current=day;
+      api.setState({playing:true,speed});
+      try{
+        while(current<day+6){
+          await new Promise(requestAnimationFrame);
+          const f=api.getFrame(), now=performance.now();
+          if(!f || f.isSynthetic || f.sourceId!==initial.sourceId || f.eventsUnavailable)
+            throw Error("Run changed or events unavailable during replay");
+          if(now-start>45000)throw Error("Playback stalled");
+          frames.push(now-last);
+          if(f.day!==current){
+            current=f.day;
+            dayMs.push({day:current,atMs:Math.round(now-start)});
+          }
+          last=now;
+        }
+      }finally{api.setState({playing:false})}
+      const count=api.getDebugSceneInfo().renderCount-before;
+      if(count<dayMs.length)throw Error("No rendered frame for a recorded day");
+      const elapsed=last-start;
+      frames.sort((a,b)=>a-b);
+      rows.push({speed,day,dayMs,rendered:count,elapsedMs:Math.round(elapsed),
+        daysPerSecond:+((current-day)*1000/elapsed).toFixed(2),
+        fps:+(count*1000/elapsed).toFixed(2),
+        p95Ms:+frames[Math.floor(frames.length*.95)].toFixed(1),worstMs:+frames.at(-1).toFixed(1),
+        over100ms:frames.filter(dt=>dt>100).length});
+      await new Promise(resolve=>setTimeout(resolve,750));
+    }
+    return rows;
+  });
 }

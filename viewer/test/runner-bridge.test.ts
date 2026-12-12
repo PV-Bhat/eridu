@@ -453,6 +453,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     await bridgeMod.writeReplayPack(runsDir,out,[name]);
     const read=(file:string)=>fsMod.readFileSync(pathMod.join(out,file),"utf8");
     expect(JSON.parse(read("runs.json")).map((e:{name:string})=>e.name)).toEqual([name]);
+    expect(JSON.parse(read("runs.json"))[0].packed_continuation).toBe(false);
     expect(JSON.parse(read("api/capabilities")).localRunner).toBe(false);
     expect(read("replay.sha256")).toContain("aggregates/delivery_audit.json");
     expect(read("replay.sha256")).toContain("aggregates/compute_summary.json");

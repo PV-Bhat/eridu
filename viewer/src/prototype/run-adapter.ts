@@ -98,6 +98,7 @@ export class RunLoadError extends Error {
 }
 
 interface RawRunEntry {
+  packed_continuation?: boolean;
   base: string;
   name: string;
   live?: boolean;
@@ -846,7 +847,7 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
     if (!r?.base || !r?.name) continue;
     const isLiveInProgress = Boolean(r.live) && (r.status === "in progress" || r.live === true);
     const hasRecordedAfterlife = Boolean(r.afterlife_regime && r.afterlife_regime !== "none");
-    if (isLiveInProgress && !hasRecordedAfterlife) {
+    if (r.packed_continuation === false || (isLiveInProgress && !hasRecordedAfterlife)) {
       liveRunsWithoutAfterlife.add(r.name.trim());
     } else {
       liveRunsWithoutAfterlife.delete(r.name.trim());

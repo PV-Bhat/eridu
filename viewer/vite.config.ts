@@ -1651,7 +1651,7 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
   const rows = names.map(name=>{
     const r=catalog.find(c=>c.name===name);
     if (!r || r.committed_days < 1 || r.committed_days !== r.days) throw new Error("Missing or incomplete run " + name);
-    return r;
+    return {...r,packed_continuation:!!lib.continuation(name)};
   });
   const checksums:string[]=[];
   function write(rel:string, bytes:Buffer|string) {

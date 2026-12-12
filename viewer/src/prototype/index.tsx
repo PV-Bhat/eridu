@@ -3551,8 +3551,8 @@ function InfoViewLegendCard({
   const policyCarts = useMemo(() => trips.filter((c) => c.by === "policy").length, [trips]);
   const totalRoutes = trips.length;
   const totalLedgerLegs = useMemo(
-    () => trips.reduce((s, c) => s + (c.eventCount ?? 1), 0),
-    [trips],
+    () => tradeMix.filtered.reduce((s, c) => s + (c.eventCount ?? 1), 0),
+    [tradeMix],
   );
   const handCarts = totalRoutes - policyCarts;
 
@@ -3900,9 +3900,9 @@ function InfoViewLegendCard({
             <span>Transferred today · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
-          {!eventsUnavailable && totalRoutes > 0 && (
+          {!eventsUnavailable && tradeMix.filtered.length > 0 && (
             <div class="obs-trade-unit-sub">
-              <span>{totalRoutes} {totalRoutes === 1 ? "route" : "routes"} · {totalLedgerLegs} {totalLedgerLegs === 1 ? "ledger leg" : "ledger legs"}</span>
+              <span>{tradeMix.filtered.length} {tradeMix.filtered.length === 1 ? "route" : "routes"} · {totalLedgerLegs} {totalLedgerLegs === 1 ? "ledger leg" : "ledger legs"}</span>
             </div>
           )}
           <div class="obs-trade-bars">

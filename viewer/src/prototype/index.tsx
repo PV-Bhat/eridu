@@ -2528,7 +2528,7 @@ export function buildSocialFeed(
   const colorBySeat = new Map<string, string>();
   const nameBySeat = new Map<string, string>();
   for (const a of frame.agents) {
-    colorBySeat.set(a.seat, `#${a.colorHex.toString(16).padStart(6, "0")}`);
+    colorBySeat.set(a.seat, getAgentColorIdentity(a.seat,a.index).baseHex);
     nameBySeat.set(a.seat, a.displayName);
   }
   const entries: SocialFeedEntry[] = [];
@@ -6670,7 +6670,7 @@ function ScoresModal({
                       <div class="obs-race-list compact-all">
                         {raceRows.map((row) => {
                           const a = row.agent;
-                          const colorCss = `#${a.colorHex.toString(16).padStart(6, "0")}`;
+                          const colorCss = getAgentColorIdentity(a.seat,a.index).baseHex;
                           return (
                             <button
                               type="button"
@@ -7210,7 +7210,7 @@ function AgentsDrawer({
       {/* Live MMORPG Agent Roster */}
       <div class="obs-roster-list">
         {rows.map((a) => {
-          const colorCss = `#${a.colorHex.toString(16).padStart(6, "0")}`;
+          const colorCss = getAgentColorIdentity(a.seat,a.index).baseHex;
           const arch = deriveArchetypeFromRoles(a);
           const home = deriveHomeBuildingFromRoles(a);
           const isSelected = state.selectedSeat === a.seat;
@@ -9170,7 +9170,7 @@ function AgentInspectorDrawer({
 
   const seatColorMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const a of frame.agents) map.set(a.seat, `#${a.colorHex.toString(16).padStart(6, "0")}`);
+    for (const a of frame.agents) map.set(a.seat, getAgentColorIdentity(a.seat,a.index).baseHex);
     return map;
   }, [frame.agents]);
 
@@ -10012,7 +10012,7 @@ function ProjectedOverlaysHost(props: {
                 title={hoverTitle}
                 aria-label={hoverTitle}
               >
-                <i class="np-bar" style={`background:${l.wealth!=null ? l.colorCss : ident?.baseHex ?? l.colorCss}`} />
+                <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
                 <span class="np-text">{ident?.nickname ?? labelText}</span>
                 {l.wealth!=null && <span class="np-value">{l.wealth.toLocaleString("en-US")}</span>}
                 {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}

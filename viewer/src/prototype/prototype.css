@@ -9292,8 +9292,8 @@
   font-family: var(--font-sans);
 }
 .obs-nameplate .np-bar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 1px;
   flex: 0 0 auto;
 }

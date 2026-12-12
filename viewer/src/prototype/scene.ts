@@ -1,3 +1,4 @@
+import { getAgentColorIdentity } from "./avatar-mannequin";
 import {
   Color,
   Group,
@@ -1536,7 +1537,7 @@ export function mountObservatoryScene(
           day,
           isToday,
           moreCount: 0,
-          colorCss: `#${info.agent.colorHex.toString(16).padStart(6, "0")}`,
+          colorCss: getAgentColorIdentity(info.agent.seat,info.agent.index).baseHex,
           priority,
           distSq,
         });
@@ -1733,7 +1734,7 @@ export function mountObservatoryScene(
           n.z,
           a.displayName,
           a.specialization,
-          `#${a.colorHex.toString(16).padStart(6, "0")}`,
+          getAgentColorIdentity(a.seat,a.index).baseHex,
           a.awake,
           true,
           a.policyCount,
@@ -1813,7 +1814,7 @@ export function mountObservatoryScene(
           n.z,
           a.displayName,
           sub,
-          `#${a.colorHex.toString(16).padStart(6, "0")}`,
+          getAgentColorIdentity(a.seat,a.index).baseHex,
           a.awake,
           false,
           a.policyCount,

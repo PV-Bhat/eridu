@@ -1732,6 +1732,9 @@ export default defineConfig({
           await writeReplayPack(process.env.ERIDU_REPLAY_ROOT || path.join(repo,"runs"),outDir,JSON.parse(process.env.ERIDU_PACK_RUNS));
         } else {
           fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+          fs.mkdirSync(path.join(outDir, "api"), {recursive:true});
+          fs.writeFileSync(path.join(outDir,"api","capabilities"),
+            JSON.stringify({localRunner:false,privateMode:false,pythonAvailable:false}));
         }
         const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
         if (!fs.existsSync(corpusSrc)) return;

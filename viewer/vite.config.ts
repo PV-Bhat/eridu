@@ -321,7 +321,37 @@ function listRunsUncached(dirOverride?: string) {
   return out.sort((a, b) => playing(b) - playing(a) || b.mtime - a.mtime);
 }
 
-export function createRunsJsonHandler(dirOverride?: string) {
+// A research checkout can keep its multi-GB observer archive outside the
+// working tree. Only completed exports are eligible. Local names win.
+export function replayLibrary(dir: string, localRoot = path.join(repo, "runs")) {
+  const root = fs.realpathSync.native(path.resolve(dir));
+  const rows = listRuns(root).filter(r => !r.live && r.status === "complete" && /^[\w.-]+$/.test(r.name));
+  const names = new Set(rows.map(r => r.name));
+  function available(name: string) {
+    return names.has(name) && !fs.existsSync(path.join(localRoot, name));
+  }
+  function resolve(name: string, suffix: string) {
+    if (!available(name)) return null;
+    const requested = path.resolve(root, name, suffix);
+    try {
+      // Do not follow links to a sibling run, a private export or another volume.
+      if (fs.realpathSync.native(requested) !== requested || !fs.statSync(requested).isFile()) return null;
+      return requested;
+    } catch { return null; }
+  }
+  return {
+    entries: () => rows.filter(r => available(r.name)),
+    observer(rel: string) {
+      const m = /^runs\/([\w.-]+)\/export\/observer\/(run_manifest\.json|(?:snapshots|aggregates|events)\/[\w-]+\.jsonl?)$/.exec(rel);
+      if (!m) return null;
+      const file = resolve(m[1]!, "export/observer/" + m[2]);
+      return file && allowedFile([root], file, false);
+    },
+    continuation: (name: string) => resolve(name, "machine_only.json"),
+  };
+}
+
+export function createRunsJsonHandler(dirOverride?: string, library?: ReturnType<typeof replayLibrary>) {
   return (
     req: { url?: string },
     res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
@@ -330,7 +360,8 @@ export function createRunsJsonHandler(dirOverride?: string) {
     res.setHeader("Content-Type", "application/json");
     try {
       const bypassCache = typeof req?.url === "string" && /[?&]live=1(?:&|$)/.test(req.url);
-      res.end(JSON.stringify(listRuns(dirOverride, { bypassCache })));
+      const local = listRuns(dirOverride, { bypassCache });
+      res.end(JSON.stringify(library ? [...local, ...library.entries()] : local));
     } catch (err) {
       res.statusCode = 500;
       const message = err instanceof Error ? err.message : String(err ?? "Failed to read runs catalog");
@@ -1523,7 +1554,8 @@ function attachEriduMiddleware(
   middlewares.use("/api/capabilities", runnerBridge.handleCapabilities);
   middlewares.use("/api/live-tail", runnerBridge.handleLiveTail);
   middlewares.use("/api/jobs", runnerBridge.handleJobs);
-  middlewares.use("/runs.json", createRunsJsonHandler());
+  const library = process.env.ERIDU_REPLAY_ROOT ? replayLibrary(process.env.ERIDU_REPLAY_ROOT) : undefined;
+  middlewares.use("/runs.json", createRunsJsonHandler(undefined, library));
   middlewares.use("/corpus/eridu-v11-corpus.json", (_req, res) => {
     const corpusPath = path.resolve(repo, "docs", "eridu-v11-corpus.json");
     if (!fs.existsSync(corpusPath)) {
@@ -1544,8 +1576,10 @@ function attachEriduMiddleware(
       return;
     }
     const runsRoot = path.resolve(repo, "runs");
-    const target = path.resolve(runsRoot, runName, "machine_only.json");
-    if (!target.startsWith(runsRoot + path.sep) || !fs.existsSync(target)) {
+    const localPath = path.resolve(runsRoot, runName, "machine_only.json");
+    const target = localPath.startsWith(runsRoot + path.sep) && fs.existsSync(localPath)
+      ? localPath : library?.continuation(runName);
+    if (!target) {
       res.statusCode = 404;
       res.end();
       return;
@@ -1566,7 +1600,7 @@ function attachEriduMiddleware(
     const baseRel = m[1]!;
     const dayStem = m[2]!;
     const srcRel = `${baseRel}/observer/events/${dayStem}.jsonl`;
-    const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1");
+    const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1") ?? library?.observer(srcRel);
     if (!file) {
       // Transient Windows atomic-swap window while `live_export.py` / `sandbox_run.py` renames `live.new -> live`
       const liveMatch = /^runs\/([a-zA-Z0-9._-]+)\/live$/i.exec(baseRel);
@@ -1595,7 +1629,7 @@ function attachEriduMiddleware(
   });
   middlewares.use("/data/", (req, res) => {
     const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
-    const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1");
+    const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1") ?? library?.observer(rel);
     if (!file) {
       res.statusCode = 404;
       res.end();

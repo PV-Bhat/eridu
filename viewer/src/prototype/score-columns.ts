@@ -1,0 +1,121 @@
+import {
+  BoxGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Raycaster,
+} from "three";
+import { Masonry } from "./masonry";
+import type { ObservatoryState, ResearchDayFrame } from "./types";
+
+export const defaults = {
+  columns: true, citadel: false, logarithmic: false, signals: true,
+  trade: false, policies: false, sleep: false, pawns: true, walkers: true, carts: true,
+};
+export type Layers = typeof defaults;
+export function showsColumns(s:ObservatoryState) {
+  return s.view==="score" || (s.view==="custom" && (s.layers??defaults).columns);
+}
+export function readLayers(query:URLSearchParams):Layers {
+  const values = query.get("layers")?.split(",");
+  if(!values)return defaults;
+  return Object.fromEntries(Object.keys(defaults).map(key=>[key,values.includes(key)])) as Layers;
+}
+export function scaled(value:number, peak:number, log:boolean) {
+  if(!(peak>0) || !(value>0))return 0;
+  return log ? Math.log1p(value)/Math.log1p(peak) : value/peak;
+}
+export type Site = {x:number;z:number;width:number};
+export function createScoreColumns(){
+  const group=new Group();
+  group.name="Recorded wealth · district columns";
+  group.visible=false;
+  const shaft=new BoxGeometry(1,1,1).translate(0,.5,0);
+  const brass=0xe6b35c, marble=0xffefca, ink=0x32353c;
+  // Build the cornice in world-height units so a tiny value never
+  // acquires a giant roof. The top of the shaft is the data mark.
+  const capital=new Masonry();
+  capital.box(0,0,0,1.08,.22,1.08,ink);
+  capital.box(0,.22,0,1.16,.22,1.16,brass);
+  capital.box(0,.44,0,1.09,.24,1.09,marble);
+  capital.box(0,.68,0,.91,.11,.91,ink);
+  capital.box(0,.79,0,.67,.085,.67,brass);
+  const plinth=new Masonry();
+  plinth.box(0,0,0,1.32,.37,1.32,ink);
+  plinth.box(0,.37,0,1.2,.23,1.2,marble);
+  plinth.box(0,.6,0,1.12,.15,1.12,brass);
+  const trim=new Masonry();
+  for(const x of [-.483,.483])for(const z of [-.483,.483])
+    trim.box(x,0,z,.056,1,.056,brass);
+  const pigment = new MeshStandardMaterial({roughness:.55,metalness:.06});
+  const gilt = new MeshStandardMaterial({vertexColors:true,metalness:.3,roughness:.4});
+  const capacity=256;
+  const pillars=new InstancedMesh(shaft,pigment,capacity);
+  const caps=new InstancedMesh(capital.geometry(),gilt,capacity);
+  const feet=new InstancedMesh(plinth.geometry(),gilt,capacity);
+  const bands=new InstancedMesh(trim.geometry(),gilt,capacity);
+  const meshes=[pillars,caps,feet,bands];
+  for(const mesh of meshes){ mesh.frustumCulled=false; mesh.count=0; group.add(mesh); }
+  const matrix=new Matrix4(), color=new Color();
+  type Column = Site & {seat:string;value:number;height:number;target:number;hex:number;top:number};
+  const markers=new Map<string,Column>();
+  let rows:Column[]=[],source="",elapsed=0;
+  function paint(){
+    let i=0;
+    for(const row of rows){
+      const {x,z,width:w,height:h}=row;
+      matrix.makeScale(w,1,w).setPosition(x,.25,z);
+      feet.setMatrixAt(i,matrix);
+      matrix.setPosition(x,1+h,z);
+      caps.setMatrixAt(i,matrix);
+      matrix.makeScale(w,Math.max(.001,h),w).setPosition(x,1,z);
+      pillars.setMatrixAt(i,matrix);
+      bands.setMatrixAt(i,matrix);
+      row.top=h+2.6;
+      i++;
+    }
+    for(const mesh of meshes){mesh.count=i;mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
+  }
+  function update(frame:ResearchDayFrame,state:ObservatoryState,sites:Map<string,Site>){
+    const layers=state.layers??defaults;
+    const max=Math.max(0,...frame.agents.map(a=>a.wealth));
+    rows=[];
+    function append(seat:string,value:number,target:number,hex:number){
+      const site=sites.get(seat);
+      if(!site || rows.length===capacity)return;
+      const previous=source===frame.sourceId?markers.get(seat):undefined;
+      const row={...site,seat,value,target,hex,height:previous?.height??target,top:0};
+      pillars.setColorAt(rows.length,color.setHex(hex));
+      rows.push(row);
+    }
+    if(showsColumns(state)){
+      for(const a of frame.agents)append(a.seat,a.wealth,62*scaled(a.wealth,max,layers.logarithmic),a.colorHex);
+    }
+    if(layers.citadel && (state.view==="score"||state.view==="custom"))
+      append("castle",frame.score,82*scaled(frame.score,max*Math.max(1,frame.agentCount),layers.logarithmic),0xb76528);
+    source=frame.sourceId;
+    markers.clear();
+    rows.forEach(row=>markers.set(row.seat,row));
+    if(pillars.instanceColor)pillars.instanceColor.needsUpdate=true;
+    group.visible=rows.length>0;
+    elapsed=0;
+    paint();
+  }
+  function animate(dt:number){
+    if(!rows.length || elapsed>=.26)return false;
+    const fraction=Math.min(1,dt/(.26-elapsed));
+    elapsed+=dt;
+    let changed=false;
+    for(const row of rows)if(row.height!==row.target){
+      row.height+=(row.target-row.height)*(1-(1-fraction)**2);
+      changed=true;
+    }
+    if(changed)paint();
+    return changed;
+  }
+  function hit(ray:Raycaster){
+    if(!rows.length)return null;
+    const nearest=ray.intersectObjects([pillars,caps,feet],false)[0];
+    return nearest?.instanceId==null?null:rows[nearest.instanceId]?.seat??null;
+  }
+  return {group,markers,animate,update,hit,dispose(){
+    for(const mesh of meshes){mesh.geometry.dispose();mesh.dispose();}
+    pigment.dispose();gilt.dispose();
+  }};
+}

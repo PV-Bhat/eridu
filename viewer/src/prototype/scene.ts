@@ -15,6 +15,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { createScoreColumns, showsColumns, defaults } from "./score-columns";
 import { actorCadence } from "./playback";
 import { createAgentCharacters3D } from "./agent-characters-3d";
 import { cityVisibility } from "./city-visibility";
@@ -143,6 +144,7 @@ export interface MountedObservatoryScene {
 }
 
 export interface ObservatoryCallbacks {
+  onScoreHover?: (seat:string|null)=>void;
   onPresented?: (frame: ResearchDayFrame) => void;
   onTelemetry?: (t: ObservatoryTelemetry) => void;
   onLabels?: (labels: ProjectedLabel[]) => void;
@@ -294,6 +296,25 @@ export function mountObservatoryScene(
   const riverfront = createRiverfront(mats.riverWaterMat);
   let lastStage=-1;
   scene.add(riverfront.group);
+  const score = createScoreColumns();
+  scene.add(score.group);
+  function scoreHit(x:number, rect:DOMRect) {
+    if(!score.markers.size || (state.splitCompare && x-rect.left < rect.width*(state.splitRatio??.5)))return null;
+    return score.hit(_raycaster);
+  }
+  function drawLens(draw:()=>void){
+    score.group.visible=score.markers.size>0;
+    riverfront.guilds.visible=!showsColumns(state);
+    if(score.group.visible)arch.drawWithColumns(score.markers,draw);
+    else draw();
+  }
+  function activity(isLens:boolean){
+    const layers=isLens && state.view==="custom" ? state.layers??defaults : null;
+    const walkers=layers?.walkers??(livingCityOn && graphics.crowds);
+    motion.setStreetActivity(walkers,layers?.carts??true);
+    riverfront.setActivity(walkers,livingCityOn && graphics.fountains);
+    agentChars.setVisible((layers?.pawns??state.showAgentPawns??true) && !machineEraState.active && !galleryMode);
+  }
   const districtStudy = createDistrictStudy();
   scene.add(districtStudy.group);
   function setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure) {
@@ -1121,7 +1142,9 @@ export function mountObservatoryScene(
           if (overlayZone && rect.width > 0 && rect.height > 0) {
             pickedArc = motion.pickOverlayArc(_raycaster.ray);
           }
-          const nextCursor = pickedArc ? "pointer" : "";
+          const hover=scoreHit(e.clientX,rect);
+          callbacks.onScoreHover?.(hover);
+          const nextCursor = hover || pickedArc ? "pointer" : "";
           if (canvas.style.cursor !== nextCursor) canvas.style.cursor = nextCursor;
 
           if (pinnedArcId === null) {
@@ -1178,6 +1201,14 @@ export function mountObservatoryScene(
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       _raycaster.setFromCamera(_ndc, camera);
+      const col=scoreHit(e.clientX,rect);
+      if(col){
+        callbacks.onSelectBuilding?.(null);
+        callbacks.onSelectSeat?.(col==="castle"?null:col);
+        callbacks.onScoreHover?.(col);
+        markFrameDirty();
+        return;
+      }
       if (isOverlayArcPickingActive(e.clientX, rect)) {
         const pickedArc = motion.pickOverlayArc(_raycaster.ray);
         if (pickedArc) {
@@ -1255,6 +1286,7 @@ export function mountObservatoryScene(
 
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLeave = () => {
+    callbacks.onScoreHover?.(null);
     if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
     if (lastHoverHexId !== null || lastHoverBldgId !== null || (pinnedArcId === null && lastHoverArcId !== null)) {
       lastHoverHexId = null;
@@ -1287,6 +1319,13 @@ export function mountObservatoryScene(
   // ---------------------------------------------------------------- View Swapping & Pixel-Locked Split
   function applyVisualView(view: InfoView) {
     const activeOverlayView: InfoView = state.splitCompare && view === "city" ? "policies" : view;
+    const combined=view==="custom" ? state.layers??defaults : null;
+    const ground:InfoView = combined?.sleep ? "awake" : combined?.policies ? "policies"
+      : view==="score" || combined ? "city" : activeOverlayView;
+    if(frame){
+      score.update(frame,state,(showsColumns(state) || combined?.citadel) ? arch.scoreSites() : new Map());
+    }
+    callbacks.onScoreHover?.(null);
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
     arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
     arch.setRouteContext({
@@ -1299,7 +1338,7 @@ export function mountObservatoryScene(
       // Keep Left half pure sunlit City colors while preparing Right half overlays (`policies`/`awake`/`signals`/`trade`)!
       mats.applyInfoViewMaterials(activeOverlayView);
       arch.applyView("city", state.policyMetric);
-      arch.prepareSplitOverlay?.(activeOverlayView, state.policyMetric);
+      arch.prepareSplitOverlay?.(ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
     } else {
       applyShadowSuppression(view === "trade");
@@ -1307,10 +1346,10 @@ export function mountObservatoryScene(
         (view === "signals" || view === "policies") && !(state.showTrafficInAnalysis ?? false),
       );
       mats.applyInfoViewMaterials(view);
-      mats.setSplitViewUniforms?.(view === "city" ? 0.0 : 1.0, view === "trade" ? 1.0 : 0.0);
+      mats.setSplitViewUniforms?.(view === "city" ? 0.0 : view==="score" || view==="custom" ? .62 : 1.0, view === "trade" ? 1.0 : 0.0);
       lighting.setInfoViewLighting(view);
       if (view !== "city") applyNeutralAnalysisLighting();
-      arch.applyView(view, state.policyMetric);
+      arch.applyView(ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
     }
     syncLivingCityView();
@@ -1339,12 +1378,11 @@ export function mountObservatoryScene(
     const isAct1CitySky = (isCity || state.splitCompare) && !machineEraState.active && !galleryMode;
     living.setEnabled(livingCityOn && !galleryMode);
     living.setEffects(graphics);
-    riverfront.setActivity(livingCityOn && graphics.crowds,livingCityOn && graphics.fountains);
+    activity(true);
     actorsDirty=true;
     living.setView(state.view, state.splitCompare);
     living.setSplitHalfVisible(true);
     harborShips.setVisible((isCity || state.splitCompare) && !galleryMode);
-    agentChars.setVisible((state.showAgentPawns ?? true) && !machineEraState.active && !galleryMode);
     mats.setCloudShadows?.(!state.splitCompare && !isCity ? 0 : cityCloudStrength());
     // Photographic CC0 cloud skybox + PMREM IBL in Act I city view (cleanly disabled in whiteout analysis lenses & Act II dynamic twilight!)
     lighting.setSkyboxPreset(atmospherePreset, isAct1CitySky, (envTex) => {
@@ -1615,7 +1653,12 @@ export function mountObservatoryScene(
       policyCount: number | undefined,
       force = false,
     ) => {
-      _proj.set(wx, wy, wz).project(camera);
+      const column=score.markers.get(id);
+      if(column) {
+        _proj.set(column.x,column.top,column.z).project(camera);
+        if(state.splitCompare && _proj.x*.5+.5 < (state.splitRatio??.5))return;
+        if(id==="castle")text="CITY SCORE";
+      } else _proj.set(wx, wy, wz).project(camera);
       if (_proj.z < -1 || _proj.z > 1) return;
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
@@ -1648,6 +1691,7 @@ export function mountObservatoryScene(
         awake,
         selected,
         policyCount,
+        wealth: column?.value,
         change: districtStudy.markers.get(id)?.change,
       });
     };
@@ -1714,7 +1758,7 @@ export function mountObservatoryScene(
 
     // Priority 3: Agent Districts (Smart Nameplate LOD: smoothly hide secondary district pills when zoomed closely < 54u onto street detail!)
     const comparing = districtStudy.markers.size > 0;
-    if (camera.position.y >= 54 || comparing) {
+    if (camera.position.y >= 54 || comparing || score.markers.size) {
       const agentOrder = frame.agents.map((a, i) => {
         const n = graph!.nodes[i + 1]!;
         const dSq = (n.x - camera.position.x) ** 2 + (n.z - camera.position.z) ** 2;
@@ -2219,7 +2263,7 @@ export function mountObservatoryScene(
     const shadows = renderer.shadowMap.needsUpdate || shadowDirty;
     arch.prepareParcels(camera,city,shadows);
     riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
-      && (state.view === "city" || state.splitCompare);
+      && (state.view === "city" || state.splitCompare || state.view==="custom" || state.view==="score");
     paint(camera, city && !shadows, drawScene);
     if (pendingPresentation && frame) {
       pendingPresentation = false;
@@ -2268,7 +2312,9 @@ export function mountObservatoryScene(
       syncFogDistance();
       mats.setCloudShadows?.(cityCloudStrength());
       living.setSplitHalfVisible(true);
-      riverfront.setActivity(livingCityOn && graphics.crowds, livingCityOn && graphics.fountains);
+      score.group.visible=false;
+      riverfront.guilds.visible=true;
+      activity(false);
       harborShips.setVisible(!galleryMode);
       arch.setSplitOverlayHalf?.("city");
       motion.setOverlayVisible(false);
@@ -2294,7 +2340,9 @@ export function mountObservatoryScene(
       motion.setAnalysisTrafficHidden(
         (rightView === "signals" || rightView === "policies") && !(state.showTrafficInAnalysis ?? false),
       );
-      mats.setSplitViewUniforms?.(1.0, rightView === "trade" ? 1.0 : 0.0, rightView === "trade" ? 1.0 : 0.0);
+      // The Trade lens normally flattens lots in the vertex shader.
+      // Compare keeps shared heights and only suppresses shadows.
+      mats.setSplitViewUniforms?.(rightView==="score" || rightView==="custom" ? .62 : 1, 0, rightView === "trade" ? 1.0 : 0.0);
       lighting.setInfoViewLighting(rightView);
       if (!machineEraState.active) lighting.sunLight.color.setHex(0xfff1d6);
       lighting.setSkyboxActive(false);
@@ -2303,9 +2351,11 @@ export function mountObservatoryScene(
       living.setSplitHalfVisible(false);
       // The quay group owns masonry, plazas and guild towers too. Keep
       // their transforms intact across the seam, only mute the activity.
-      riverfront.setActivity(false, false);
+      activity(true);
       harborShips.setVisible(false);
-      arch.setSplitOverlayHalf?.(rightView);
+      const mix=rightView==="custom"?state.layers??defaults:null;
+      arch.setSplitOverlayHalf?.(mix?.sleep ? "awake" : mix?.policies ? "policies"
+        : mix || rightView==="score" ? "city" : rightView);
       motion.setOverlayVisible(true);
       camera.setViewOffset(targetW, targetH, splitPx, 0, targetW - splitPx, targetH);
       if (useSplitComposer) {
@@ -2317,11 +2367,10 @@ export function mountObservatoryScene(
         renderer.setScissor(splitPx, 0, targetW - splitPx, targetH);
       }
       renderer.info.reset();
-      renderer.render(scene, camera);
+      drawLens(()=>renderer.render(scene, camera));
       const rightCalls = renderer.info.render.calls;
       const rightTris = renderer.info.render.triangles;
 
-      riverfront.setActivity(livingCityOn && graphics.crowds, livingCityOn && graphics.fountains);
       harborShips.setVisible(!galleryMode);
       applyShadowSuppression(false);
       camera.clearViewOffset();
@@ -2369,7 +2418,7 @@ export function mountObservatoryScene(
       const prevAutoReset = renderer.info.autoReset;
       renderer.info.autoReset = false;
       renderer.info.reset();
-      lighting.render();
+      drawLens(()=>lighting.render());
       const frameCalls = renderer.info.render.calls;
       const frameTris = renderer.info.render.triangles;
       renderer.info.autoReset = prevAutoReset;
@@ -2524,6 +2573,7 @@ export function mountObservatoryScene(
     // Skips redundant 60 FPS WebGL + EffectComposer passes (~95% GPU savings, especially in 2x-pass Split Compare!)
     // while waking in < 1ms on ANY camera move, hover/selection, state change, rise animation, resize, or Play toggle.
     const hasActiveRise = arch.getRisingLotCount() > 0;
+    if(score.animate(dt)){frameDirty=true;overlaysDirty=true;}
     const shouldRender = state.playing || journey !== null || cameraMoving || frameDirty || shadowDirty || hasActiveRise;
 
     if (shouldRender) {
@@ -2688,6 +2738,8 @@ export function mountObservatoryScene(
         syncCameraFromSpherical();
       } else if (restorePose && initialPose) {
         setCameraPose([initialPose[0]!,initialPose[1]!,initialPose[2]!],[initialPose[3]!,initialPose[4]!,initialPose[5]!]);
+      } else if (showsColumns(state)) {
+        setCameraPose([94,173,237],[0,19,0]);
       } else if (state.zoom === "district" && !nextFrame.isSynthetic && state.view === "city" &&
         !state.splitCompare && !new URLSearchParams(location.search).has("zoom") && camera.aspect > 1.15) {
         // Establish the two city landmarks on opposite sides of the
@@ -2790,7 +2842,7 @@ export function mountObservatoryScene(
       syncLivingCityView();
     }
     const needsFullVisualRebuild =
-      prev.view !== state.view ||
+      prev.view !== state.view || prev.layers !== state.layers ||
       prev.policyMetric !== state.policyMetric ||
       prev.splitCompare !== state.splitCompare ||
       (producerChanged && state.view === "trade");
@@ -2804,6 +2856,9 @@ export function mountObservatoryScene(
       prev.signalFilter !== state.signalFilter;
 
     if (needsFullVisualRebuild) {
+      shadowDirty = true;
+      if(!showsColumns(prev) && showsColumns(state) && !state.splitCompare && camera.position.y<115)
+        setCameraPose([94,173,237],[0,19,0]);
       applyVisualView(state.view);
       applyMachineEraLighting();
     } else if (needsOverlayOnly) {
@@ -2838,6 +2893,7 @@ export function mountObservatoryScene(
       syncPinnedOverlayArcProjection();
     }
     if (
+      prev.layers !== state.layers || prev.splitRatio !== state.splitRatio ||
       prev.showLabels !== state.showLabels ||
       prev.showSpeechBubbles !== state.showSpeechBubbles ||
       prev.cinema !== state.cinema ||
@@ -3043,6 +3099,7 @@ export function mountObservatoryScene(
     motion.dispose();
     living.dispose();
     riverfront.dispose();
+    score.dispose();
     districtStudy.dispose();
     for (const actor of actors) actor.dispose();
     harborShips.dispose();

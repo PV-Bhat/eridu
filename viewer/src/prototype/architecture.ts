@@ -1,3 +1,4 @@
+import type { Site } from "./score-columns";
 import { continuesJourney } from "./playback";
 import {
   AdditiveBlending,
@@ -2789,6 +2790,8 @@ export interface CityArchitecture {
   }): void;
   getAgentPawnPositions(): Map<string, { x: number; y: number; z: number }>;
   getQuarterBlockPlacements(): ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; yaw: number }>;
+  scoreSites():Map<string,Site>;
+  drawWithColumns(seats:ReadonlyMap<string,unknown>,draw:()=>void):void;
   getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint>;
   getEconomicBuildingAnchors(): ReadonlyArray<EconomicBuildingAnchor>;
   setSelectedBuilding(building: SelectedBuilding | null): void;
@@ -4982,6 +4985,62 @@ export function createCityArchitecture(
 
   function getQuarterBlockPlacements(): ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; yaw: number }> {
     return placedQuarterBlocks;
+  }
+
+  // Bind the data mark to the exact authored lot, even when a guild
+  // occupies an overflow parcel away from the nominal district centre.
+  type Target = { bucket:PoolBucket; index:number; rank:number; x:number; z:number; width:number };
+  const sites=new Map<string,Target>();
+  function scoreSites() {
+    sites.clear();
+    for(const pool of pools.values())for(const bucket of pool.buckets){
+      for(let index=0; index<bucket.entryIndices.length;index++){
+        const e=pool.entries[bucket.entryIndices[index]!]!;
+        const castle=e.selectable?.id==="castle-core";
+        if(!castle && (e.seatIndex<0 || e.selectable?.kind!=="role"))continue;
+        const seat=castle?"castle":cachedFrame?.agents[e.seatIndex]?.seat;
+        const n=cachedGraph?.nodes[e.seatIndex+1];
+        if(!seat || !n)continue;
+        const rank=(e.isGuildHall?1e6:0)-Math.hypot(n.x-e.x,n.z-e.z);
+        if((sites.get(seat)?.rank??-Infinity)>=rank)continue;
+        sites.set(seat,{bucket,index,rank,x:e.x,z:e.z,width:castle?12:6.4});
+      }
+    }
+    const result=new Map<string,Site>(sites);
+    cachedFrame?.agents.forEach((a,i)=>{
+      const n=cachedGraph?.nodes[i+1];
+      if(n && !result.has(a.seat))result.set(a.seat,{x:n.x,z:n.z,width:6.4});
+    });
+    return result;
+  }
+
+  // Scores and analytical views use the original unbatched slots. Mask
+  // only during the score pass and restore before picking or the next
+  // left-hand draw. Growth and inspection retain the original transforms.
+  const hiddenSlots:{mesh:InstancedMesh; index:number; matrix:Matrix4}[]=[];
+  const emptySlot=new Matrix4().makeScale(0,0,0);
+  function drawWithColumns(seats:ReadonlyMap<string,unknown>,draw:()=>void){
+    let count=0;
+    try{
+      for(const [seat,{bucket,index}] of sites){
+        if(!seats.has(seat))continue;
+        for(const mesh of [bucket.body,bucket.roof,bucket.anim]){
+          if(!mesh || index>=mesh.count)continue;
+          const slot=hiddenSlots[count++]??={mesh,index,matrix:new Matrix4()};
+          slot.mesh=mesh;slot.index=index;
+          mesh.getMatrixAt(index,slot.matrix);
+          mesh.setMatrixAt(index,emptySlot);
+          mesh.instanceMatrix.needsUpdate=true;
+        }
+      }
+      draw();
+    } finally {
+      for(let i=0;i<count;i++){
+        const {mesh,index,matrix}=hiddenSlots[i]!;
+        mesh.setMatrixAt(index,matrix);
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
   }
 
   function getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint> {
@@ -11532,6 +11591,7 @@ export function createCityArchitecture(
     setRouteContext,
     getAgentPawnPositions,
     getQuarterBlockPlacements,
+    scoreSites,drawWithColumns,
     getBuildingRoadFootprints,
     getEconomicBuildingAnchors,
     setSelectedBuilding,

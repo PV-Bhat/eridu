@@ -11,7 +11,7 @@
 
 import type { ModelLabId } from "./brand";
 
-export type InfoView = "city" | "policies" | "signals" | "trade" | "awake";
+export type InfoView = "city" | "policies" | "signals" | "trade" | "awake" | "score" | "custom";
 export type PolicyMetric = "policies" | "firings" | "loops" | "refusals" | "imports";
 export type ZoomTier = "street" | "district" | "macro";
 /** Viewer render distance (scales LOD thresholds, detail radius, camera far plane, fog, shadow coverage & living-city VFX draw distance). */
@@ -995,6 +995,7 @@ export interface ObservatoryState {
   sourceId: string;
   day: number;
   view: InfoView;
+  layers?: import("./score-columns").Layers;
   policyMetric: PolicyMetric;
   zoom: ZoomTier;
   playing: boolean;
@@ -1044,6 +1045,7 @@ export interface ObservatoryState {
 }
 
 export interface ProjectedLabel {
+  wealth?: number;
   change?: number;
   id: string;
   kind: "agent" | "castle" | "harbor";

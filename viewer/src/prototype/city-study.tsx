@@ -36,7 +36,7 @@ const angles = [
 const skies = [["mediterranean","Noon"],["golden_hour","Gold"],["cyber_dusk","Dusk"]] as const;
 const pages = ["Growth","Policies","Trade","Signals","Sleep"] as const;
 type Page = typeof pages[number];
-const pageForView:Record<InfoView,Page> = {city:"Growth",policies:"Policies",trade:"Trade",signals:"Signals",awake:"Sleep"};
+const pageForView:Record<InfoView,Page> = {score:"Growth",custom:"Growth",city:"Growth",policies:"Policies",trade:"Trade",signals:"Signals",awake:"Sleep"};
 
 export function JourneyButton({scene,id,ready,onPrepare}:{
   scene: MountedObservatoryScene|null; id:string; ready:boolean; onPrepare:()=>void;

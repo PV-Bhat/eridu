@@ -33,6 +33,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
 import { makeFreight, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
+import { defaults } from "./score-columns";
 import { createPorters } from "./street-life";
 import { continuesJourney } from "./playback";
 import { buildLeveledCartSet, type LeveledCartSet } from "./assets/leveled-carts";
@@ -5287,7 +5288,8 @@ export function createCityMotion(
       return;
     }
 
-    if (view === "trade") {
+    const layers=view==="custom" ? state.layers??defaults : null;
+    if (view === "trade" || layers?.trade) {
       const cf = state.cartFilter ?? "all";
       const matchesFilter = (trip: CartTrip): boolean => {
         if (state.tradeGood && trip.good !== state.tradeGood) return false;
@@ -5448,7 +5450,8 @@ export function createCityMotion(
           }
         }
       }
-    } else if (view === "policies") {
+    }
+    if (view === "policies" || layers?.policies) {
       // Render live inter-agent Policy interaction corridors (cross-agent policy actions + signal/import reads) with slowly flowing arrows!
       interface BundledPolicyEdge {
         fromSeat: string;
@@ -5598,7 +5601,8 @@ export function createCityMotion(
           }
         }
       }
-    } else if (view === "signals") {
+    }
+    if (view === "signals" || layers?.signals) {
       // 1. Self-Signal HQ Beacons rendered as crisp Faceted Diamond Spires (`selfDiamondMesh`, clearly distinct from cross-agent FROM/TO!)
       for (let i = 0; i < cachedFrame.agents.length; i++) {
         const a = cachedFrame.agents[i]!;

@@ -8,6 +8,8 @@
  *   - Paused simulation border & day-bar accent, floating clickable District Nameplates, Agent Search Jump, and Free Camera toggle
  */
 
+import { defaults, readLayers } from "./score-columns";
+import { LayerSheet, type LayerControls } from "./layer-sheet";
 import { arrivalStage, beginArrival, finishArrival } from "../arrival";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
@@ -161,6 +163,8 @@ const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: st
   { id: "signals", label: "Signals", short: "Signals", key: "3" },
   { id: "trade", label: "Trade & Carts", short: "Trade", key: "4" },
   { id: "awake", label: "Sleep", short: "Sleep", key: "5" },
+  { id: "score", label: "Score", short: "Score", key: "6" },
+  { id: "custom", label: "Custom", short: "Custom", key: "7" },
 ];
 
 export type SignalFilterMode = ObservatoryState["signalFilter"];
@@ -2935,7 +2939,8 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     next.playing = false;
   }
   const view = p.get("lens") ?? p.get("view");
-  if (view === "city" || view === "policies" || view === "signals" || view === "trade" || view === "awake") next.view = view;
+  if (view === "city" || view === "policies" || view === "signals" || view === "trade" || view === "awake" || view==="score" || view==="custom") next.view = view;
+  next.layers=readLayers(p);
   const agentParam = p.get("agent") ?? p.get("seat");
   if (agentParam && agentParam.trim()) {
     const raw = agentParam.trim();
@@ -3285,6 +3290,9 @@ function ZoneLevelAndPieBlock({ zones }: { zones: readonly ZoneSummary[] }) {
 }
 
 function ViewIcon({ id }: { id: InfoView }) {
+  if(id==="score" || id==="custom")return <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+    {id==="score"?<path d="M2 16h14M3 14V8h2v6m3 0V2h2v12m3 0V5h2v9"/>:<path d="M2 4h14M2 9h14M2 14h14M6 2v4m6 1v4m-5 1v4"/>}
+  </svg>;
   if (id === "city") {
     return (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
@@ -3500,6 +3508,7 @@ function DonutChartSvg({
 
 /** Compact Cities: Skylines Info-View Legend & Metric Card (top-left normally, right-pane docked in Split Compare). */
 function InfoViewLegendCard({
+  layers,
   view,
   policyMetric,
   cartFilter,
@@ -3521,6 +3530,7 @@ function InfoViewLegendCard({
   onToggleTraffic,
   onClose,
 }: {
+  layers: LayerControls;
   view: InfoView;
   policyMetric: PolicyMetric;
   cartFilter: CartFilterMode;
@@ -3677,6 +3687,7 @@ function InfoViewLegendCard({
         </div>
       </header>
 
+      {(view==="score" || view==="custom") && <LayerSheet {...layers}/>}
       {view === "policies" && (
         <div class="obs-legend-body">
           <div class="eridu-house-legend" aria-label="Policy density color scale">
@@ -9926,7 +9937,7 @@ function ProjectedOverlaysHost(props: {
       const mainLen = (ident?.nickname ?? l.text).length;
       const seatLen = isAgent && isPinned ? l.text.length : 0;
       const polW = isAgent && isPinned && l.policyCount && l.policyCount > 0 ? 44 : 0;
-      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null ? 68 : 0)));
+      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null || l.wealth!=null ? 68 : 0)));
       const h = 24;
       const wealthRankScore = ag ? Math.min(40_000, Math.max(0, ag.wealth)) : 0;
       const prio =
@@ -9946,7 +9957,7 @@ function ProjectedOverlaysHost(props: {
     }));
     const padX = 6;
     const padY = 5;
-    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : labels.some(l=>l.change!=null) ? 9 : 3;
+    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : labels.some(l=>l.wealth!=null) ? 14 : labels.some(l=>l.change!=null) ? 9 : 3;
     let unpinnedAgentCount = 0;
     const accepted: ProjectedLabel[] = [];
     for (const c of candidates) {
@@ -10000,8 +10011,9 @@ function ProjectedOverlaysHost(props: {
                 title={hoverTitle}
                 aria-label={hoverTitle}
               >
-                <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
+                <i class="np-bar" style={`background:${l.wealth!=null ? l.colorCss : ident?.baseHex ?? l.colorCss}`} />
                 <span class="np-text">{ident?.nickname ?? labelText}</span>
+                {l.wealth!=null && <span class="np-value">{l.wealth.toLocaleString("en-US")}</span>}
                 {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}
                 {seatTag && <span class="np-seat">{seatTag}</span>}
                 {isAgent && isExpanded && l.policyCount !== undefined && l.policyCount > 0 && (
@@ -10115,6 +10127,7 @@ export function PrototypeApp() {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
   const [state,setState]=useState<ObservatoryState>(()=>restoreDisplay(initialObservatoryStateFromSearch(location.search),location.search));
+  const [hoverScore,setHoverScore]=useState<string|null>(null);
   const [displaySaved,setDisplaySaved]=useState(true);
   useEffect(()=>{
     setDisplaySaved(storeDisplay(state));
@@ -10574,6 +10587,7 @@ export function PrototypeApp() {
         onSelectBuilding?: (b: SelectedBuilding | null) => void;
         onBubbles?: (nextBubbles: SpeechBubbleAnchor[]) => void;
       } = {
+        onScoreHover: setHoverScore,
         onPresented: (f) => {
           if (f.sourceId === stateRef.current.sourceId) finishArrival();
         },
@@ -10783,7 +10797,10 @@ export function PrototypeApp() {
     const q = url.searchParams;
     if (state.atmospherePreset && state.atmospherePreset !== DEFAULT_ATMOSPHERE_PRESET) q.set("sky",state.atmospherePreset);
     if (state.splitCompare) q.set("splitRatio",String(state.splitRatio));
-    if (state.view==="trade") {
+    if(state.view==="score" || state.view==="custom"){
+      q.set("layers",Object.entries(state.layers??defaults).filter(([,on])=>on).map(([k])=>k).join(","));
+    }
+    if (state.view==="trade" || state.view==="custom") {
       if (state.tradePathMode==="streets") q.set("paths","streets");
       if (state.tradeGood) q.set("good",state.tradeGood);
       if (state.cartFilter!=="all") q.set("cartFilter",state.cartFilter);
@@ -10799,7 +10816,7 @@ export function PrototypeApp() {
     frame?.isSynthetic,
     frame?.submission?.slug,
     state.tradeGood, state.cartFilter, state.tradePathMode, state.tradeProducerGood, state.signalFilter,
-    state.splitRatio, state.atmospherePreset, state.policyMetric,
+    state.layers, state.splitRatio, state.atmospherePreset, state.policyMetric,
     runs,
     state.sourceId,
     state.view,
@@ -11602,6 +11619,8 @@ export function PrototypeApp() {
       else if (k === "3") patchState({ view: "signals" });
       else if (k === "4") patchState({ view: "trade" });
       else if (k === "5") patchState({ view: "awake" });
+      else if (k === "6") patchState({ view: "score" });
+      else if (k === "7") patchState({ view: "custom" });
       else if (k === "z") triggerZoom("street");
       else if (k === "x") triggerZoom("district");
       else if (k === "c") triggerZoom("macro");
@@ -13098,7 +13117,7 @@ export function PrototypeApp() {
                   <span class="eridu-split-sep" aria-hidden="true">◧</span>
                   <span class="eridu-split-side-lbl">RIGHT:</span>
                   <div class="eridu-split-lens-group" role="group" aria-label="Right split lens">
-                    {(["policies", "signals", "trade", "awake"] as const).map((lid) => {
+                    {(["policies", "signals", "trade", "awake", "score", "custom"] as const).map((lid) => {
                       const meta = INFO_VIEWS.find((v) => v.id === lid);
                       const isActive = state.view === lid;
                       return (
@@ -13463,12 +13482,14 @@ export function PrototypeApp() {
                   >
                     <span class="eridu-pop-item-ico"><ViewIcon id={v.id} /></span>
                     <span class="eridu-pop-item-text">
-                      <b>{v.label}{frame && !frame.isSynthetic && effectiveAfterlifeDay==null && v.id!=="city" &&
+                      <b>{v.label}{frame && !frame.isSynthetic && effectiveAfterlifeDay==null && v.id!=="city" && v.id!=="custom" && v.id!=="score" &&
                         <span class="lens-count"> {v.id==="policies" ? frame.totalPolicies : v.id==="signals" ? frame.signalEdges.length :
                           v.id==="trade" ? frame.carts.length : frame.asleepCount}</span>}</b>
                       <small>
                         {v.id === "city"
                           ? "Full-color sunlit civilization"
+                          : v.id==="score" ? "Compare district wealth in 3D"
+                          : v.id==="custom" ? "Combine city, networks and scores"
                           : v.id === "trade"
                             ? "Moving routes & Origin/Dest houses"
                             : v.id === "policies"
@@ -13664,6 +13685,7 @@ export function PrototypeApp() {
           {/* Contextual Info-View Legend Card (shown in 3D analysis lenses when frosted hub & popovers are closed) */}
           {hubSection === null && railMenu === "none" && (leftDrawer === "none" || state.splitCompare) && (
             <InfoViewLegendCard
+              layers={{state,patch:patchState,hover:hoverScore,frame}}
               view={state.view}
               policyMetric={state.policyMetric}
               cartFilter={activeCartFilter}

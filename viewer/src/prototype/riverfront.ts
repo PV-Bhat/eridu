@@ -551,7 +551,7 @@ function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) 
   }
 }
 
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry()) {
+export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry(),towers?:Masonry) {
   const m = new Masonry();
   const taken = new Set<number>();
   const key = (i: number,j: number) => i*65536+j;
@@ -562,7 +562,7 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
   const guilds=new Set<number>();
   for (const b of footprints) {
     if(stage>=2 && b.guild && !guilds.has(b.guild.seat)){
-      guildLantern(m,b);
+      guildLantern(towers??m,b);
       guilds.add(b.guild.seat);
     }
     const s = Math.abs(Math.sin(b.yaw)), c = Math.abs(Math.cos(b.yaw));
@@ -732,6 +732,9 @@ export function createRiverfront(water:Material) {
           totalEmissiveRadiance+=vec3(2.4,.93,.14)*max(uLitBays,uEra*.79);
         }`);
   };
+  const guilds = new Mesh(new BufferGeometry(),masonry);
+  guilds.name="Guild belltowers";
+  guilds.castShadow=guilds.receiveShadow=true;
   const canopy = new Mesh(new BufferGeometry(),masonry);
   canopy.name="CityCourts";
   shore.name="RiverMarkets";
@@ -785,12 +788,13 @@ export function createRiverfront(water:Material) {
         gl_FragColor=vec4(vec3(1.,0.46,0.12)*(0.58*falloff+3.8*pow(falloff,14.)),uNight);
       }`,
   }));
-  group.add(shore,canopy,pools,lights,fabric,porters.group,pharos.group);
+  group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group);
   let lastStage=-1,lastLoads=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
   return {
     group,
+    guilds,
     setActivity(crowds:boolean,jets:boolean){
       porters.group.visible=crowds;
       spray=jets;
@@ -840,7 +844,10 @@ export function createRiverfront(water:Material) {
       if (!footprints) return;
       canopy.geometry.dispose();
       const works=new Masonry(),flags=new Masonry(), points:number[]=[];
-      canopy.geometry = plantCourtyards(graph,footprints,stage,works);
+      const towers=new Masonry();
+      canopy.geometry = plantCourtyards(graph,footprints,stage,works,towers);
+      guilds.geometry.dispose();
+      guilds.geometry=towers.geometry();
       // A hanging, split-tail vermilion standard per avenue cluster. The
       // braziers follow the existing curb positions, never the active lanes.
       for(const {x,z,ux,uz} of avenues ?? []){
@@ -877,7 +884,7 @@ export function createRiverfront(water:Material) {
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
-      for (const o of [shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
+      for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
       fountains.dispose();
       porters.dispose();
       pharos.dispose();

@@ -3,8 +3,11 @@ import type { MountedObservatoryScene } from "./scene";
 import type { ShowcaseCameraPreset } from "./timeline-deck";
 import type { AtmospherePreset, CartTrip, InfoView, ObservatoryState, ResearchDayFrame } from "./types";
 import { agentName } from "../names";
+import { compareDistricts, deltaColor, measures, signed as delta, type Measure } from "./district-change";
 
 interface Props {
+  scene: MountedObservatoryScene | null;
+  identities: ReadonlyMap<string,{nickname:string;baseHex:string}>;
   frame: ResearchDayFrame;
   view: InfoView;
   preset: ShowcaseCameraPreset | null;
@@ -20,8 +23,6 @@ interface Props {
 }
 
 const number = (n:number) => n.toLocaleString("en-US");
-const delta = (n:number) => (n>0?"+":"") + number(n);
-const name = (seat:string) => seat==="castle"?"Citadel":seat==="harbor"?"Harbor":agentName(seat);
 const colors = (hex:number) => "#"+hex.toString(16).padStart(6,"0");
 const angles = [
   ["overview","Valley","M2 16l5-9 4 6 3-4 5 7z M14 4h.1"],
@@ -89,8 +90,10 @@ function exportStudy(frame: ResearchDayFrame, pinned:ResearchDayFrame|null) {
     run:frame.runName, day:frame.day, baselineDay:pinned?.day??null,
     seed:frame.seed, rules:frame.rulesSha, fingerprint:frame.fingerprint,
     buildings:frame.totalBuildings, score:frame.score, districts:growth(frame,pinned),
+    eventsUnavailable: !!frame.eventsUnavailable,
+    baseline: pinned ? growth(pinned,null) : null,
     flows:frame.carts.map(({id,fromSeat,toSeat,by,qty,good,eventCount,policyId,policySeat})=>
-      ({id,fromSeat,toSeat,by,qty,good,eventCount,policyId,policySeat})),
+      ({id,fromSeat,toSeat,by,qty,good,eventCount:eventCount??1,policyId,policySeat})),
     links:frame.signalEdges.map(({fromSeat,toSeat,kind,activeToday,broken,count})=>
       ({fromSeat,toSeat,kind,activeToday,broken,count})),
   };
@@ -106,6 +109,7 @@ export function CityStudy(p:Props) {
   const {frame:f, view, patch} = p;
   const [page,setPage] = useState<Page>(pageForView[view]);
   const [anchor,pin] = useState<ResearchDayFrame|null>(null);
+  const [metric,measure] = useState<Measure>("totalBuildings");
   const [choice,choose] = useState<string>("");
   const [good,filter] = useState("");
   const [hint,showHint] = useState("");
@@ -122,19 +126,31 @@ export function CityStudy(p:Props) {
     window.addEventListener("keydown",close);
     return ()=>window.removeEventListener("keydown",close);
   },[p.open,cameraMenu]);
-  const growthRows = useMemo(()=>growth(f,anchor),[f,anchor]);
+  const mapAnchor = p.open && !p.hidden && page === "Growth" ? anchor : null;
+  useEffect(()=>{
+    if (!mapAnchor || !p.scene) return;
+    const scene = p.scene;
+    scene.setDistrictStudy(mapAnchor,metric);
+    return () => scene.setDistrictStudy(null,metric);
+  },[p.scene,mapAnchor,metric]);
+  const growthRows = useMemo(()=>compareDistricts(f,anchor,metric),[f,anchor,metric]);
   const goods = useMemo(()=>Array.from(new Set(f.carts.map(t=>t.good))).sort(),[f]);
-  const selectedGood = goods.includes(good) ? good : "";
+  const selectedGood = good;
+  function focus(seat:string) {
+    if (seat==="castle") p.camera("citadel");
+    else if (seat==="harbor") p.camera("harbor");
+    else p.focus(seat);
+  }
   const cells = useMemo(()=>tradeMatrix(f.carts,selectedGood),[f,selectedGood]);
   const lookup = (seat:string)=>f.agents.find(a=>a.seat===seat);
-  const dot = (seat:string)=><i style={{background:colors(lookup(seat)?.colorHex ?? 0xb98942)}} />;
+  const name = (seat:string) => seat==="castle"?"Citadel":seat==="harbor"?"Harbor":p.identities.get(seat)?.nickname ?? agentName(seat);
+  const dot = (seat:string)=><i title={agentName(seat)} style={{background:p.identities.get(seat)?.baseHex ?? colors(lookup(seat)?.colorHex ?? 0xb98942)}} />;
   function select(t: CartTrip) {
     patch({view:"city",playing:false,selectedCartId:t.id,selectedPolicyId:null,selectedSeat:null,selectedBuilding:null,splitCompare:false});
     p.setOpen(false);
   }
-  function followActive() {
+  function followActive(trips: CartTrip[]) {
     const active=new Set(p.activeTrips().map(t=>t.id));
-    const trips = cells.flatMap(c=>c.trips);
     const t = trips.find(t=>active.has(t.id) && t.policyId) ?? trips.find(t=>active.has(t.id)) ?? trips[0];
     if (t) select(t);
   }
@@ -162,9 +178,10 @@ export function CityStudy(p:Props) {
       <div class="study-heading">
         {trade?<select aria-label="Commodity" value={selectedGood} onChange={e=>{filter(e.currentTarget.value);choose("");}}>
           <option value="">All goods · legs</option>
+          {good && !goods.includes(good) && <option value={good}>{good} · none today</option>}
           {goods.map(g=><option key={g} value={g}>{g} · units</option>)}
         </select>:<strong>{edges.filter(e=>e.active).length} active links</strong>}
-        {trade && cells.length>0 && <button class="study-action" onClick={followActive}>Locate vehicle</button>}
+        {trade && cells.length>0 && <button class="study-action" onClick={()=>followActive(visible.flatMap(e=>e.trips))}>Locate vehicle</button>}
       </div>
       {!edges.length ? <p>No {trade?"transfers":"links"} on day {f.day}.</p> : <>
         <p>Rows send, columns receive. Darker squares show more {units}. Select a pair for its records.</p>
@@ -172,7 +189,7 @@ export function CityStudy(p:Props) {
           <button type="button" class="study-action" onClick={()=>patch({view:"trade",tradeGood:selectedGood,tradePathMode:"streets",cartFilter:"all"})}>
             Map {selectedGood||"all"} routes
           </button>
-          <small>{number(edges.length)} goods corridors</small>
+          <small>{number(cellsByPair.size)} directed pairs</small>
         </div>}
         <div class="matrix-scroll">
           <div class="city-matrix" style={{gridTemplateColumns:"repeat("+(seats.length+1)+", "+width+"px)",gridAutoRows:width+"px"}}>
@@ -192,9 +209,9 @@ export function CityStudy(p:Props) {
           {selected && <button onClick={()=>{choose("");showHint("");}}>Show all</button>}</div>
         {visible.map(e=><section class="study-edge">
           <div class="study-heading">
-            <button onClick={()=>p.focus(e.from)}>{dot(e.from)}{name(e.from)}</button>
+            <button onClick={()=>focus(e.from)}>{dot(e.from)}{name(e.from)}</button>
             <span>→</span>
-            <button onClick={()=>p.focus(e.to)}>{dot(e.to)}{name(e.to)}</button>
+            <button onClick={()=>focus(e.to)}>{dot(e.to)}{name(e.to)}</button>
             <small>{e.broken?"Broken":!e.active?"Idle":number(e.weight)+" "+e.label}</small>
           </div>
           {e.trips.map(t=><button type="button" class="study-row study-trip" onClick={()=>select(t)}>
@@ -208,18 +225,27 @@ export function CityStudy(p:Props) {
   function content(){
     if (page==="Trade" || page==="Signals") return network();
     if (page==="Growth") {
-      const max = Math.max(1,...growthRows.map(a=>Math.abs(a.change??a.buildings)));
+      const max = Math.max(1,...growthRows.map(a=>Math.abs(a.change??a.value)));
+      const total = growthRows.reduce((n,a)=>n+(a.change??a.value),0);
+      const unavailable = metric==="firingsToday" && (f.eventsUnavailable || anchor?.eventsUnavailable);
       return <>
-        <div class="study-heading"><strong>{number(f.totalBuildings)} buildings</strong>
+        <div class="study-heading">
+          <select aria-label="Compare districts by" value={metric} onChange={e=>measure(e.currentTarget.value as Measure)}>
+            {Object.entries(measures).map(([m,label])=><option value={m}>{label}</option>)}
+          </select>
           <button type="button" class="study-action" onClick={()=>pin(anchor?null:f)}>{anchor?"Unpin day "+anchor.day:"Pin day "+f.day}</button></div>
-        <p>{anchor?"Change from day "+anchor.day+" to day "+f.day+" across all seats. Select a row to visit its district.":
-          "Pin a day, then scrub the timeline to see where the city grew or contracted. Counts include buildings represented in groups."}</p>
-        {anchor && <div class="study-heading"><b>{delta(f.totalBuildings-anchor.totalBuildings)} buildings</b><b>{delta(f.totalFiringsToday-anchor.totalFiringsToday)} firings</b></div>}
+        {unavailable ? <p>Event data unavailable. Choose a day with a complete ledger to compare firings.</p> : <>
+        <p>{!anchor?"Pin a day and scrub the timeline to compare districts. Select a row to visit it.":
+          anchor.day===f.day?"Day "+anchor.day+" pinned. Move the timeline to compare districts.":
+          "Day "+anchor.day+" → "+f.day+". Solid bars scale to the largest change. Teal shows gains, red shows losses."}</p>
+        <div class="study-heading"><b>{anchor?delta(total):number(total)} {measures[metric].toLowerCase()}</b>
+          {anchor && anchor.day!==f.day && <button class="study-action" onClick={()=>p.camera("overview")}>See valley</button>}</div>
         {growthRows.map(a=><button type="button" class="study-row" onClick={()=>p.focus(a.seat)}>
           <span>{dot(a.seat)}{name(a.seat)}</span>
-          <span class="study-bar"><i style={{width:100*Math.abs(a.change??a.buildings)/max+"%",background:a.change===null?colors(lookup(a.seat)!.colorHex):a.change<0?"#ba513b":"#267978"}}/></span>
-          <b>{a.change===null?number(a.buildings):delta(a.change)}</b>
+          <span class="study-bar"><i style={{width:100*Math.abs(a.change??a.value)/max+"%",background:a.change===null?colors(lookup(a.seat)!.colorHex):deltaColor(a.change)}}/></span>
+          <b>{a.change===null?number(a.value):delta(a.change)}</b>
         </button>)}
+        </>}
       </>;
     }
     if (page==="Policies") return <>

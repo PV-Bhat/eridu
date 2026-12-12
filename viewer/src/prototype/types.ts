@@ -1043,6 +1043,7 @@ export interface ObservatoryState {
 }
 
 export interface ProjectedLabel {
+  change?: number;
   id: string;
   kind: "agent" | "castle" | "harbor";
   text: string;

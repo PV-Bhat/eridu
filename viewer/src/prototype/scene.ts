@@ -308,6 +308,10 @@ export function mountObservatoryScene(
   function drawLens(draw:()=>void){
     score.group.visible=score.markers.size>0;
     riverfront.guilds.visible=!showsColumns(state);
+    if(riverfront.guilds.visible && (state.view!=="city" || state.splitCompare)){
+      const custom=state.view==="custom" ? state.layers??defaults : null;
+      riverfront.tintGuilds(custom?.sleep?"awake":custom?.policies || state.view==="city"?"policies":state.view,arch.districtPigment);
+    }
     if(score.group.visible)arch.drawWithColumns(score.markers,draw);
     else draw();
   }

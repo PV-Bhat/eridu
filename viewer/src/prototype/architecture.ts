@@ -2822,6 +2822,7 @@ export interface CityArchitecture {
   getQuarterBlockPlacements(): ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; yaw: number }>;
   scoreSites():Map<string,Site>;
   drawWithColumns(seats:ReadonlyMap<string,unknown>,draw:()=>void):void;
+  districtPigment(seat:number,view:InfoView):number;
   getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint>;
   getEconomicBuildingAnchors(): ReadonlyArray<EconomicBuildingAnchor>;
   setSelectedBuilding(building: SelectedBuilding | null): void;
@@ -11663,6 +11664,18 @@ export function createCityArchitecture(
     getAgentPawnPositions,
     getQuarterBlockPlacements,
     scoreSites,drawWithColumns,
+    districtPigment(seat,view) {
+      if(view==="awake") {
+        awakeTintColor(seatAwakeKind[seat]??"asleep",_col);
+        return _col.lerp(_white,.22).getHex();
+      }
+      if(view==="policies") {
+        policyHeatColor(seatPolicyT[seat]??0,_col);
+        return _col.getHex();
+      }
+      if(view==="signals" || view==="trade")return seatRouteHex[seat] || (view==="trade"?0x8d877f:0xffffff);
+      return 0xffffff;
+    },
     getBuildingRoadFootprints,
     getEconomicBuildingAnchors,
     setSelectedBuilding,

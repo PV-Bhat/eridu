@@ -4,7 +4,7 @@ import {
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
-import type { MachineEraVisualState } from "./types";
+import type { InfoView, MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
 import { Masonry, parcelSeed, type Point } from "./masonry";
@@ -756,7 +756,20 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
           totalEmissiveRadiance+=vec3(2.4,.93,.14)*max(uLitBays,uEra*.79);
         }`);
   };
-  const guilds = new Mesh(new BufferGeometry(),masonry);
+  // One shared monument mesh. A second pigment stream follows the seat
+  // owning each triangle, so the split never depends on duplicate models.
+  const guildMaterial=masonry.clone();
+  guildMaterial.onBeforeCompile=(shader,renderer)=>{
+    masonry.onBeforeCompile(shader,renderer);
+    shader.uniforms.uWhiteout=mats.uniforms.uWhiteout;
+    shader.vertexShader="attribute vec3 district; uniform float uWhiteout;\n"+shader.vertexShader.replace(
+      "#include <color_vertex>",`#include <color_vertex>
+      vColor.rgb=mix(vColor.rgb,district*(.78+.22*dot(vColor.rgb,vec3(.21,.72,.07))),uWhiteout);`);
+  };
+  const guilds = new Mesh(new BufferGeometry(),guildMaterial);
+  let spires="";
+  const courses:{seat:number;start:number;end:number;last:number}[]=[];
+  const tone=new Color();
   guilds.name="Guild belltowers";
   guilds.castShadow=guilds.receiveShadow=true;
   const canopy = new Mesh(new BufferGeometry(),masonry);
@@ -869,6 +882,18 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   return {
     group,
     guilds,
+    tintGuilds(view:InfoView,pigment:(seat:number,view:InfoView)=>number){
+      const attr=guilds.geometry.getAttribute("district");
+      if(!attr)return;
+      for(const row of courses){
+        const hex=pigment(row.seat,view);
+        if(row.last===hex)continue;
+        tone.setHex(hex);
+        for(let i=row.start;i<row.end;i++)attr.setXYZ(i,tone.r,tone.g,tone.b);
+        attr.needsUpdate=true;
+        row.last=hex;
+      }
+    },
     setActivity(crowds:boolean,jets:boolean){
       porters.group.visible=crowds;
       spray=jets;
@@ -919,14 +944,22 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         lights.geometry.setAttribute("position",new Float32BufferAttribute(data.lights,3));
       }
       if (!footprints) return;
-      const towers=new Masonry(), seen=new Set<number>();
-      if(stage>=2)for(const b of footprints){
-        if(!b.guild || seen.has(b.guild.seat))continue;
-        guildLantern(towers,b);
-        seen.add(b.guild.seat);
+      const seats=new Map<number,BuildingRoadFootprint>();
+      if(stage>=2)for(const b of footprints)if(b.guild && !seats.has(b.guild.seat))seats.set(b.guild.seat,b);
+      const signature=Array.from(seats.values(),b=>[b.guild!.seat,b.x,b.z,b.halfW,b.halfD,b.guild!.top,b.guild!.tile].join(",")).join("|");
+      if(spires!==signature){
+        spires=signature;
+        const towers=new Masonry();
+        courses.length=0;
+        for(const [seat,b] of seats){
+          const start=towers.positions.length/3;
+          guildLantern(towers,b);
+          courses.push({seat,start,end:towers.positions.length/3,last:-1});
+        }
+        guilds.geometry.dispose();
+        guilds.geometry=towers.geometry();
+        guilds.geometry.setAttribute("district",new BufferAttribute(new Float32Array(towers.positions.length).fill(1),3));
       }
-      guilds.geometry.dispose();
-      guilds.geometry=towers.geometry();
       const {cityBlocks,castleForum,roadNodes,roadSegments}=graph;
       const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments},lots:footprints,stage};
       if(streaming && sameDistrict && !disabled && createWorker){
@@ -983,6 +1016,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       porters.dispose();
       pharos.dispose();
       beacons.material.dispose();
+      guildMaterial.dispose();
       masonry.dispose();
       silkMat.dispose();
       surface.dispose();

@@ -151,6 +151,7 @@ import {
 } from "./scene";
 import "./civilization-hub.css";
 import "./prototype.css";
+import { PacePlate } from "./pace-plate";
 import { CityStudy, JourneyButton } from "./city-study";
 import "./city-study.css";
 
@@ -4519,6 +4520,7 @@ function FindingsModal({
   const fig1Ref = useRef<HTMLElement>(null);
   const fig2Ref = useRef<HTMLElement>(null);
   const fig3Ref = useRef<HTMLElement>(null);
+  const paceRef = useRef<HTMLElement>(null);
 
   const closeClusterPicker = useCallback((restoreFocus = true) => {
     setClusterPicker(null);
@@ -5126,6 +5128,7 @@ function FindingsModal({
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig1Ref)}>Fig 1 · Scaling</button>
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig2Ref)}>Fig 2 · Afterlife</button>
             <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig3Ref)}>Fig 3 · Regimes</button>
+            <button type="button" class="obs-jump-pill" onClick={()=>scrollToRef(paceRef)}>Fig 4 · Machine pace</button>
           </div>
           {rulesCohorts.length > 0 && (
             <div class="obs-cohort-pills" role="group" aria-label="Filter by rules version">
@@ -5922,6 +5925,9 @@ function FindingsModal({
                 </>
               )}
             </div>
+          </section>
+          <section ref={paceRef} id="findings-fig-4" aria-label="Archived machine pace">
+            <PacePlate url={resolvePublicUrl("/corpus/eridu-v11-corpus.json")} active={activeRunName} cohort={rulesCohort}/>
           </section>
         </div>
       </div>

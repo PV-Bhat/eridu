@@ -1,0 +1,63 @@
+# A field guide to the 3D Observatory
+
+## Start with a question
+
+Can a district do more work while its agent sleeps? Pick an exported run and pause on a busy day. Open **Study day → Sleep**. Choose a sleeping agent with a recorded firing. Read its policy and inspect the condition, inputs and actions. Then check **Trade** for a transfer dispatched by that policy. If no such transfer occurred, examine which action the rule took or whether the engine refused it.
+
+In **Growth**, pin the day, then step to the next day. Pick **Firings** and **See valley**. Each stem anchors one district. The height above the pale line measures the absolute change from the pinned day. Teal represents an increase and red a decrease. Heights rescale to the largest change for each pair of days. Read the signed numbers when comparing across frames. Choose a district to visit it. Close the study to clear the bars.
+
+**Export JSON** includes the run, seed, day, rules and fingerprint fields when available, district measurements for the current and pinned days, and the current day's trade and signal records. It contains summaries of the policies. Use the policy inspector for the actual program. Missing event data precludes comparisons of firing counts. A simultaneous rise in workers and policy firings alone cannot establish cause.
+
+## Read the networks
+
+- In the **Trade** matrix, rows send and columns receive. All goods counts observer ledger legs, including multiple legs grouped into one route. Choose one commodity to compare quantities. Select a filled cell to see the records between that pair.
+- Use **Map routes** to locate flows. The map colors districts by net flow for the chosen goods and dispatch filter. The automation percentage compares policy routes with all routes for the chosen goods. Dispatch filters narrow the quantity, route and leg totals underneath. Compare goods in their own units. Adding their quantities gives a unit count with no price weighting.
+- A trace exposes the ledger route. **Follow shipment** works when an active vehicle represents that route. It can wait for departure. Release the camera to stop following. The city animates a bounded fleet, so some recorded transfers have no active vehicle.
+- In **Signals**, inspect the sender and recipient, then open a policy to see its inputs. An available link and a firing are distinct observations. Use **Split** to compare the city and the analytical layer.
+
+The engine is non-spatial. Road geometry, driving time, docking, extra vegetation, light and weather are visual interpretations. Traffic congestion cannot explain an engine refusal. Several recorded buildings may share a model at high density. For counts, use the observer and district totals. A level preview changes the drawing only. Clear it to study the actual run levels. River reflections use the currently visible waterfront and fall back to the sky beyond the screen.
+
+## Run matched controls without a model key
+
+From the repository root with the usual engine environment installed, run the following command. Pick a fresh output directory for each experiment.
+
+```sh
+python tools/city_benchmark.py --seeds 11 19 --agents 3 --days 10 --out research-runs/paired
+```
+
+This plays Steward and StewardMachine separately on the same castle seeds and seat counts. Each export runs the engine audit. Compare score **and** compute surplus within each seed in `benchmark.csv`. The table includes the rules digest and a SHA-256 digest of the final observer snapshot. Keep the SQLite journals locally for independent replay. These are control programs, separate from the published model benchmark.
+
+Point the viewer at the parent directory of the exports. Replace the example path with the archive directory to use other recordings.
+
+```sh
+cd viewer
+npm ci
+export ERIDU_REPLAY_ROOT="$(cd ../research-runs/paired && pwd)"
+npm run dev
+```
+
+In PowerShell use `$env:ERIDU_REPLAY_ROOT = (Resolve-Path ../research-runs/paired).Path` in place of the export command. Open [Steward on day 10](http://localhost:5173/?run=Steward-n3-s11&day=10&play=0) and switch to its paired control from the run chooser. Local recordings take precedence during development if two runs share an ID.
+
+## Share a replay
+
+A link from **Share** assumes the recipient has access to the same recording at the same host. Localhost addresses point to the recipient's own computer. To distribute the viewer and a set of recordings together, keep the same environment variable and run this command in `viewer/` in a second shell.
+
+```sh
+npm run pack:city -- Steward-n3-s11 StewardMachine-n3-s11
+```
+
+The command creates a new folder under `output/replays/`. After a successful build, serve the **whole folder** from a static HTTP server. For a local check, in that folder run `python -m http.server 8080 --bind 127.0.0.1` and open [the packaged recording](http://127.0.0.1:8080/?run=Steward-n3-s11&day=10&play=0). The relative asset paths also work under a site subdirectory. A regular production build does not include local recordings.
+
+**Review the files before sharing.** The pack includes the normal public viewer assets, benchmark corpus and community gallery. For selected runs it contains observer manifests, aggregates, snapshots, projected events and optional machine continuations. Public agent messages and policies can contain sensitive text. The packer checks event types and envelope keys. It does not redact the contents. It excludes the journal, raw event logs and private directories. The `replay.sha256` file covers the selected data and catalog, not the JavaScript build. On systems with GNU coreutils, check it from the pack directory with `sha256sum -c replay.sha256`. A digest checks file integrity. For engine verification retain the original audit trail.
+
+## Measure the renderer on an actual run
+
+Use an optional Playwright installation, for example `npm install --no-save --package-lock=false playwright` then `npx playwright install chromium` in `viewer/`. To use an existing installation set `PLAYWRIGHT_MODULE` to its absolute module directory and optionally `BROWSER_PATH` to a Chromium-compatible executable.
+
+```sh
+npm run measure:city -- "http://localhost:5173/?run=astra-castle-n20-01&day=100" output/review
+```
+
+The script verifies the run and day, then measures three passes at each of two elevations in a 1440 × 900 viewport. Each sweep has 54 measured camera steps after warmup. It requires a rendered frame for every step and rejects day drift. It reports browser, GPU, scene counts, timing, draws and triangles. The optional final directory enables camera captures and a pin, step and export check. Omit it to time an older viewer without Study day.
+
+Compare the same GPU, browser, settings, run and day, one instance at a time. Report the spread as well as the median. These numbers measure camera motion on a paused observation. They do not measure loading time, full-speed playback, model quality or engine throughput.

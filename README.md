@@ -88,6 +88,17 @@ Open `http://localhost:5173/` in your browser (Vite's default port from `viewer/
 - **Works out of the box on a fresh clone (and plain static hosting):** both `npm run dev` and static `dist/` builds (`npm run build`, which emits `dist/runs.json` and `dist/corpus/eridu-v11-corpus.json`) launch immediately with interactive Stress Benchmarks (`Synthetic N=37` / `N=100`) and hydrate the complete tracked benchmark corpus in [`docs/eridu-v11-corpus.json`](docs/eridu-v11-corpus.json) (`98` complete runs, `76` continuations, `22,365` daily points, SHA-256 verified by `npm test` without requiring `runs/`) directly into **Findings** (`F`) and CSV/JSON/BibTeX exports.
 - **Full 3D replays of recorded runs** (including flagship `astra-castle-n20-01`) read exported observer folders from `runs/<run-id>/export/observer/` and `runs/<run-id>/machine_only.json`. The multi-GB `runs/` replay directory is gitignored locally; populate `runs/` from the published benchmark archive or by running simulations locally via `python tools/run_game.py` and `python tools/machine_only.py`.
 
+### Explore a recorded city
+
+Open [Astra on day 100](http://localhost:5173/?run=astra-castle-n20-01&day=100&play=0) with the archive installed, or [make your own recorded city](docs/observatory-field-guide.md) with two deterministic offline controls. For an existing archive, set `ERIDU_REPLAY_ROOT` to the directory containing the run folders before starting Vite. Completed recordings there are readable without moving journals or changing where new local runs are written.
+
+- Use **Camera** to go from the valley to the harbor, then change the light to **Dusk**.
+- Open **Study day** and pin a day. Scrub back or forward to compare buildings, workers, policies and firings by district. Export the two observations as JSON.
+- Open **Trade** and pick a commodity. Switch between **Corridors** and **Streets**. Inspect a transfer and **Follow shipment** to watch the journey while holding the recorded day fixed.
+- Use **Share** to copy a view, or package selected observer exports with the entire city using `npm run pack:city -- RUN_ID` in `viewer/`.
+
+The engine records transfers and building counts. The 3D city illustrates routes and groups large building populations. [Read the field guide](docs/observatory-field-guide.md) for what the map measures, how to check a recording and how to distribute it.
+
 ### Observatory Controls & Deep Links
 
 - **URL Deep Links:** `?run=astra-castle-n20-01&era=machine&day=250&panel=findings&agent=Agent-12` (append `?classic=1` for the legacy KayKit hex viewer).

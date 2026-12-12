@@ -1,6 +1,7 @@
 // Load one exported run. Day files load on demand, with a cache (docs/viewer-design.md, section D.6).
 // `fetchText` is injected so tests can read fixtures without a server.
 
+import { resolvePublicUrl } from "./public-url";
 import { validate } from "./contract";
 import type { ObserverEvent } from "./events.gen";
 import type { ComputeSummary, DaySummary, DeliveryAudit, Manifest, Snapshot } from "./types";
@@ -222,7 +223,7 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
             const url = isLiveBase
               ? `/data/${base}/${path}?_t=${Date.now()}`
               : `/data/${base}/${path}`;
-            const res = await fetch(url, { cache: "no-store" });
+            const res = await fetch(resolvePublicUrl(url), { cache: "no-store" });
             if (res.ok) return await res.text();
             if (attempt < delays.length && (res.status === 404 || res.status === 503)) {
               await new Promise((r) => setTimeout(r, delays[attempt]));

@@ -62,27 +62,8 @@ import {
   type TimelineMilestone,
 } from "./types";
 
-/**
- * Resolve any public/static asset or API path cleanly against Vite's `import.meta.env.BASE_URL`
- * (works identically on root domains `'/'`, relative `'./'`, and GitHub Pages subpaths `'/Eridu-e11/'`).
- */
-export function resolvePublicUrl(rawPath: string, baseOverride?: string): string {
-  const trimmed = rawPath.trim();
-  if (!trimmed) return "";
-  if (/^(?:https?:|data:|blob:)/i.test(trimmed)) return trimmed;
-  const rawBase =
-    baseOverride !== undefined
-      ? baseOverride
-      : ((typeof import.meta !== "undefined" &&
-          (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
-        "/");
-  const normBase = rawBase === "" ? "/" : rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
-  const cleanRel = trimmed.replace(/^\/+/, "");
-  if (normBase !== "/" && normBase !== "./" && trimmed.startsWith(normBase)) {
-    return trimmed;
-  }
-  return `${normBase}${cleanRel}`;
-}
+import {resolvePublicUrl} from "../public-url";
+export {resolvePublicUrl};
 
 /** Typed error thrown when loading a real recorded run fails (NEVER silently swapped with synthetic data!). */
 export class RunLoadError extends Error {
@@ -3132,6 +3113,7 @@ export async function loadDayEventsFast(
   day: number,
   signal?: AbortSignal,
   cacheResult=true,
+  publicBase?:string,
 ): Promise<DayEventsFetchResult> {
   if (signal?.aborted) throw makeAbortError();
   const key = `${resolvedId}|${day}`;
@@ -3144,7 +3126,7 @@ export async function loadDayEventsFast(
       // L1 Server Disk Cache fast path: fetches pre-filtered ~80 KB JSON instead of streaming 54 MB raw JSONL!
       // Falls back transparently to `/data/.../day-XXX.jsonl` on 404/non-2xx so fault-injection tests keep 100% parity.
       try {
-        const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`);
+        const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`,publicBase);
         const cRes = await fetch(cacheUrl, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (cRes.ok) {
@@ -3161,7 +3143,7 @@ export async function loadDayEventsFast(
         // Fall back seamlessly to raw `/data/` endpoint below
       }
       try {
-        const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`);
+        const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`,publicBase);
         const res = await fetch(url, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (res.ok) {
@@ -3821,7 +3803,7 @@ export function loadRunAfterlife(
 }
 
 export interface DayRequest {
-  source:string; name:string; day:number; key:string;
+  source:string; name:string; day:number; key:string; publicBase:string;
   manifest:Manifest; summary:DaySummary[]; afterlife:AfterlifeLoadResult;
 }
 export type DayReader=(request:DayRequest)=>Promise<ResearchDayFrame|null>;
@@ -4004,8 +3986,11 @@ async function loadResearchDayInternal(
         : loadRunAfterlifeResult(runName,{expectedD100Score:expectedD100FromMeta,expectedTargetDay});
       // The final snapshot validates the continuation baseline. Keep that
       // check and live or custom data sources on their authoritative path.
-      if(read && meta && !isLiveSource && day<maxDay && resolvePublicUrl("/")==="/"){
-        const ready=await read({source:resolvedId,name:runName,day,key:persistedKey,
+      if(read && meta && !isLiveSource && day<maxDay && typeof document!=="undefined"){
+        // Relative exports resolve against the viewer document. A worker
+        // runs under assets/ and would otherwise read a different archive.
+        const publicBase=new URL(resolvePublicUrl("/"),document.baseURI).href;
+        const ready=await read({source:resolvedId,name:runName,day,key:persistedKey,publicBase,
           manifest:run.manifest,summary:run.summary,afterlife:await continuation});
         if(ready && ready.sourceId===resolvedId && ready.day===day && !ready.eventsUnavailable){
           dayFrameCache.set(cacheKey,ready);

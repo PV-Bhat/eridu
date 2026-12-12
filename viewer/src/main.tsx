@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { App, type RunEntry } from "./app";
+import {resolvePublicUrl} from "./public-url";
 import { Run } from "./load";
 import { PrototypeApp } from "./prototype";
 import "./style.css";
@@ -18,13 +19,13 @@ if (!params.has("classic") || location.pathname.startsWith("/prototype") || para
   const LIVE_SECONDS = 15; // a run in progress: look for newly committed days this often
 
   async function fetchText(path: string): Promise<string | null> {
-    const res = await fetch(`/data/${base}/${path}`, { cache: "no-store" });
+    const res = await fetch(resolvePublicUrl(`/data/${base}/${path}`), { cache: "no-store" });
     return res.ok ? await res.text() : null;
   }
 
   async function listRuns(): Promise<RunEntry[]> {
     try {
-      const res = await fetch("/runs.json", { cache: "no-store" });
+      const res = await fetch(resolvePublicUrl("/runs.json"), { cache: "no-store" });
       return res.ok ? ((await res.json()) as RunEntry[]) : [];
     } catch { return []; }
   }

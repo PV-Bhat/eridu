@@ -391,6 +391,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(parsed.zoom).toBe("macro");
     expect(parsed.splitCompare).toBe(true);
     expect(parsed.showLabels).toBe(false);
+    const shared = initialObservatoryStateFromSearch("?lens=trade&paths=streets&cartFilter=policy&good=bread&sky=cyber_dusk");
+    expect(shared).toMatchObject({view:"trade",tradeGood:"bread",tradePathMode:"streets",cartFilter:"policy",atmospherePreset:"cyber_dusk"});
 
     const mockFrame = {
       sourceId: "synthetic:n100",

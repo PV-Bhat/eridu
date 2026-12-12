@@ -107,6 +107,7 @@ export interface MountedObservatoryScene {
   clearPinnedOverlayArc(): void;
   setCameraPreset(preset: ShowcaseCameraPreset): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
+  getCameraPose(): number[];
   setPausedRender(paused: boolean): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
   getBuildingScaleRatio(): number;
@@ -582,6 +583,7 @@ export function mountObservatoryScene(
   let dist = 215;
   let desiredDist = 215;
   let hasInitialCameraFramed = false;
+  const initialPose = new URLSearchParams(location.search).get("pose")?.split(",").map(Number);
   let cameraDirty = true;
   let overlaysDirty = true;
   let aqueductVisDirty = true;
@@ -2524,6 +2526,8 @@ export function mountObservatoryScene(
     }
 
     if (!hasInitialCameraFramed || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
+      const restorePose = !hasInitialCameraFramed && initialPose?.length === 6 &&
+        initialPose.every(n=>Number.isFinite(n) && Math.abs(n)<4000) && initialPose[1]! > initialPose[4]!;
       hasInitialCameraFramed = true;
       if (galleryMode) {
         desiredTarget.set(0, 0, 0);
@@ -2532,6 +2536,8 @@ export function mountObservatoryScene(
         desiredPitch = pitch = 0.58;
         desiredYaw = yaw = 0.52;
         syncCameraFromSpherical();
+      } else if (restorePose && initialPose) {
+        setCameraPose([initialPose[0]!,initialPose[1]!,initialPose[2]!],[initialPose[3]!,initialPose[4]!,initialPose[5]!]);
       } else if (state.zoom === "district" && !nextFrame.isSynthetic && state.view === "city" &&
         !state.splitCompare && !new URLSearchParams(location.search).has("zoom") && camera.aspect > 1.15) {
         // Establish the two city landmarks on opposite sides of the
@@ -2905,6 +2911,7 @@ export function mountObservatoryScene(
     clearPinnedOverlayArc,
     setCameraPreset: (preset) => applyCameraPreset(preset, false),
     setCameraPose,
+    getCameraPose: () => [...camera.position.toArray(),...target.toArray()],
     setPausedRender,
     setMachineEraVisual,
     getBuildingScaleRatio: () => arch.getBuildingScaleRatio(),

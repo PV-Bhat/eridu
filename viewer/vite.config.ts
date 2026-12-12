@@ -1644,6 +1644,9 @@ function attachEriduMiddleware(
 // Opt-in only. A regular build must never discover local replays on its own.
 export async function writeReplayPack(dir:string, out:string, names:string[]) {
   const lib = replayLibrary(dir, null);
+  const contract = JSON.parse(fs.readFileSync(path.join(repo,"schemas","events.schema.json"),"utf8"));
+  const eventTypes = new Set(Object.keys(contract.types));
+  const envelope = new Set([...Object.keys(contract.envelope.properties),"eid"]);
   const catalog = lib.entries();
   const rows = names.map(name=>{
     const r=catalog.find(c=>c.name===name);
@@ -1674,8 +1677,16 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
       copy("snapshots/"+day+".json");
       if (d===0) continue;
       const { payload } = await getOrBuildFilteredEventsCache(source("events/"+day+".jsonl"));
-      // Use exactly the viewer's event projection. Drop cache timestamps.
-      write("cache/events/"+r.base+"/"+day+".json",JSON.stringify({events:JSON.parse(payload).events}));
+      // The dev cache is a performance optimization, not a publication
+      // boundary. Unknown envelopes must not leak into a distributable pack.
+      const {events} = JSON.parse(payload);
+      for (const event of events) {
+        if ((!eventTypes.has(event.type) && event.type !== "_eridu_produced_buildings")
+            || Object.keys(event).some(k=>!envelope.has(k))) {
+          throw new Error("Unrecognized observer event in "+r.name+"/"+day);
+        }
+      }
+      write("cache/events/"+r.base+"/"+day+".json",JSON.stringify({events}));
     }
     const continuation=lib.continuation(r.name);
     if (continuation) write("afterlife/"+r.name+".json",fs.readFileSync(continuation));

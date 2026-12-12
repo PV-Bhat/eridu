@@ -1,14 +1,17 @@
 import {
-  InstancedMesh, DynamicDrawUsage, BufferGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  Color, InstancedMesh, DynamicDrawUsage, BufferGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
 } from "three";
 
 type Part = Mesh<BufferGeometry,MeshBasicMaterial | MeshStandardMaterial>;
 
 // Articulated originals still own hierarchy, local transforms, reactions and
 // materials. Submit opaque parts as one instanced draw per shared shape and finish.
-// Keep blended sails, wisps and wakes on Three's normal transparent sort.
+// Each family of waterline decals has one pigment and a distinct render
+// order. Its source-over blend is order independent within that family.
+// Keep other transparent surfaces on Three's normal transparent sort.
 export function createActorBatch(root: Group) {
   const batches: { mesh: InstancedMesh; parts: Part[] }[] = [];
+  const opacity = new Color();
   let children = -1;
   function clear() {
     for (const {mesh,parts} of batches) {
@@ -25,10 +28,12 @@ export function createActorBatch(root: Group) {
     root.traverse(o => {
       if (!(o instanceof Mesh) || "isInstancedMesh" in o) return;
       const m = o.material;
+      const decal = m instanceof MeshBasicMaterial && m.transparent && m.map && m.polygonOffset && !m.depthWrite;
       if (!(m instanceof MeshStandardMaterial || m instanceof MeshBasicMaterial)
-        || m.transparent || m.map || m.vertexColors || !o.layers.isEnabled(0)) return;
+        || (!decal && (m.transparent || m.map)) || m.vertexColors || !o.layers.isEnabled(0)) return;
       const finish = m instanceof MeshStandardMaterial
         ? [m.roughness,m.metalness,m.emissive.getHex(),m.emissiveIntensity] : [];
+      if(decal)finish.push(m.map!.id,o.renderOrder,m.color.getHex(),m.polygonOffsetFactor,m.polygonOffsetUnits);
       const key = [o.geometry.uuid,m.type,m.side,m.toneMapped,o.castShadow,o.receiveShadow,...finish].join("/");
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key)!.push(o as Part);
@@ -37,9 +42,19 @@ export function createActorBatch(root: Group) {
       if (parts.length < 2) continue;
       const first = parts[0]!;
       const material = first.material.clone();
-      material.color.setHex(0xffffff);
+      if (material.transparent) {
+        material.opacity=1;
+        material.onBeforeCompile=shader=>{
+          shader.vertexShader="varying float vWakeAlpha;\n"+shader.vertexShader.replace(
+            "#include <color_vertex>","vWakeAlpha=instanceColor.r;");
+          shader.fragmentShader="varying float vWakeAlpha;\n"+shader.fragmentShader.replace(
+            "#include <color_fragment>","diffuseColor.a*=vWakeAlpha;");
+        };
+      } else material.color.setHex(0xffffff);
       const mesh=new InstancedMesh(first.geometry,material,parts.length);
       mesh.name="Articulation · "+root.name;
+      mesh.renderOrder=first.renderOrder;
+      if(material.transparent)mesh.setColorAt(0,opacity);
       mesh.count=0;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.castShadow=first.castShadow;
@@ -66,7 +81,7 @@ export function createActorBatch(root: Group) {
         for (let o=p.parent;shown && o && o!==root;o=o.parent) shown=o.visible;
         if (!shown) continue;
         mesh.setMatrixAt(mesh.count,p.matrixWorld);
-        mesh.setColorAt(mesh.count++,p.material.color);
+        mesh.setColorAt(mesh.count++,p.material.transparent ? opacity.setScalar(p.material.opacity) : p.material.color);
       }
       mesh.boundingSphere=null;
       mesh.instanceMatrix.needsUpdate=true;

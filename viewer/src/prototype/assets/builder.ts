@@ -71,6 +71,9 @@ export class MeshComposer {
     const botMul = ao.bottom ?? 0.84;
     const topMul = ao.top ?? 1.05;
     const jitter = ao.jitter ?? 0.025;
+    // Both triangles of a single masonry face must share a finish. A diagonal
+    // seam is visible on the broad walls and defeats vertex cache reuse.
+    const faceSize = src instanceof BoxGeometry ? 6 : 3;
 
     // Local Y bounds for crisp per-part vertical shading
     let minY = Infinity;
@@ -97,8 +100,8 @@ export class MeshComposer {
       // Subtle directional architectural shading: roofs/tops brighter, undersides darker, tiny natural variation
       const shadeY = botMul + (topMul - botMul) * fracY;
       const sideShade = 0.94 + 0.08 * Math.max(0, _v.y) - 0.07 * Math.max(0, -_v.y);
-      const triId = Math.floor(i / 3);
-      const hash = Math.sin(triId * 12.9898 + colorHex * 0.0013) * 43758.5453;
+      const face = Math.floor(i / faceSize);
+      const hash = Math.sin(face * 12.9898 + colorHex * 0.0013) * 43758.5453;
       const j = ((hash - Math.floor(hash)) * 2 - 1) * jitter;
       const k = Math.max(0.45, Math.min(1.18, shadeY * sideShade + j));
       this.colors.push(

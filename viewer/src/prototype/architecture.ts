@@ -910,6 +910,46 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
   return geo;
 }
 
+// Run once on private render geometries, after the triangle-based asset
+// analysis. Adjacent faces reuse vertices only when every attribute agrees.
+// In particular, keep the UV seams and flat normals of the roof ridges.
+export function indexDrawSurface(geo: BufferGeometry | null) {
+  if (!geo || geo.index) return;
+  const attrs = Object.entries(geo.attributes);
+  const count = geo.getAttribute("position").count;
+  if (attrs.some(([, a]) => !(a instanceof BufferAttribute) ||
+      !(a.array instanceof Float32Array) || a.count !== count)) return;
+  const indices = count < 65535 ? new Uint16Array(count) : new Uint32Array(count);
+  const representatives = new Uint32Array(count);
+  let size = 0;
+  outer: for (let i = 0; i < count; i++) {
+    // A shared corner of two triangles is at most five vertices away.
+    candidate: for (let j = i - 1; j >= 0 && j >= i - 5; j--) {
+      for (let k = 0; k < attrs.length; k++) {
+        const { itemSize: n, array } = attrs[k]![1];
+        for (let c = 0; c < n; c++) {
+          if (array[i * n + c] !== array[j * n + c]) continue candidate;
+        }
+      }
+      indices[i] = indices[j]!;
+      continue outer;
+    }
+    representatives[size] = i;
+    indices[i] = size++;
+  }
+  if (size >= count * 0.94) return;
+  for (const [name, a] of attrs) {
+    const n = a.itemSize;
+    const packed = new Float32Array(size * n);
+    for (let i = 0; i < size; i++) {
+      const off = representatives[i]! * n;
+      for (let j = 0; j < n; j++) packed[i * n + j] = a.array[off + j]!;
+    }
+    geo.setAttribute(name, new BufferAttribute(packed, n, a.normalized));
+  }
+  geo.setIndex(new BufferAttribute(indices, 1));
+}
+
 class AssetPool {
   readonly key: string;
   readonly bundle: AssetBundle;
@@ -1047,6 +1087,10 @@ class AssetPool {
       ? null
       : buildBoxySilhouetteGeometry(bundle.roof, "building_roof");
 
+    indexDrawSurface(this.streetBodyGeo);
+    indexDrawSurface(this.streetRoofGeo);
+    indexDrawSurface(this.lodBodyGeo);
+    indexDrawSurface(this.lodRoofGeo);
     const initBodyGeo = this.streetBodyGeo ?? bundle.body;
     const initRoofGeo = this.streetRoofGeo ?? bundle.roof;
 
@@ -1298,10 +1342,13 @@ class AssetPool {
             q = gz * 2 + gx;
           }
         }
-        const b = this.buckets[q]!;
-        if (b.entryIndices.length < b.capacity) {
-          b.entryIndices.push(i);
+        // A single district can contain most of an industry. Spill into
+        // another bucket with room before computing bounds and pick IDs.
+        let b = this.buckets[q]!;
+        if (b.entryIndices.length === b.capacity) {
+          b = this.buckets.find(other => other.entryIndices.length < other.capacity)!;
         }
+        b.entryIndices.push(i);
       }
     }
 

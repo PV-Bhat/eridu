@@ -1667,6 +1667,8 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
     const copy = (file:string)=>write("data/"+r.base+"/observer/"+file,fs.readFileSync(source(file)));
     copy("run_manifest.json");
     copy("aggregates/daily_summary.json");
+    copy("aggregates/delivery_audit.json");
+    copy("aggregates/compute_summary.json");
     for (let d=0;d<=r.committed_days;d++) {
       const day="day-"+String(d).padStart(3,"0");
       copy("snapshots/"+day+".json");
@@ -1678,6 +1680,7 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
     const continuation=lib.continuation(r.name);
     if (continuation) write("afterlife/"+r.name+".json",fs.readFileSync(continuation));
   }
+  write("api/capabilities",JSON.stringify({localRunner:false,privateMode:false,pythonAvailable:false}));
   write("runs.json",JSON.stringify(rows));
   fs.writeFileSync(path.join(out,"replay.sha256"),checksums.join("\n")+"\n",{flag:"wx"});
 }

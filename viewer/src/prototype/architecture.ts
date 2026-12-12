@@ -1057,7 +1057,7 @@ class AssetPool {
       body.castShadow = castShadow;
       body.receiveShadow = receiveShadow;
       body.count = 0;
-      body.frustumCulled = splitQuadrants;
+      body.frustumCulled = true;
       body.boundingSphere = sphere;
 
       let roof: InstancedMesh | null = null;
@@ -1068,7 +1068,7 @@ class AssetPool {
         roof.receiveShadow = receiveShadow;
         if (roofDepthMat) roof.customDepthMaterial = roofDepthMat;
         roof.count = 0;
-        roof.frustumCulled = splitQuadrants;
+        roof.frustumCulled = true;
         roof.boundingSphere = sphere;
       }
 
@@ -1079,7 +1079,7 @@ class AssetPool {
         anim.castShadow = false;
         anim.receiveShadow = false;
         anim.count = 0;
-        anim.frustumCulled = splitQuadrants;
+        anim.frustumCulled = true;
         anim.boundingSphere = sphere;
       }
 
@@ -2715,6 +2715,8 @@ export function createCityArchitecture(
   let valleyGeo = buildSculptedValleyGeometry(lastValleyExtent);
   const valleyMesh = new Mesh(valleyGeo, terrainMat);
   valleyMesh.position.y = 0.0;
+  // The layered meadow shader is expensive. Shade only visible ground.
+  valleyMesh.renderOrder = 90;
   valleyMesh.receiveShadow = true;
   group.add(valleyMesh);
 

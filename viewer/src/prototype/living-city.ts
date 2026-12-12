@@ -260,6 +260,10 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
     name: "EriduFilmicLutShader",
     uniforms: {
       tDiffuse: { value: null as unknown },
+      uCityDepth: { value: null as unknown },
+      uProjection: { value: new Vector2() },
+      uCameraHeight: { value: 0 },
+      uAirColor: { value: new Color(0xe7d6bf) },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
       uStrength: { value: 1.0 },
       /** Normalized Split Compare X divider (`1.0` = full screen; `vUv.x >= uSplitX` bypasses LUT cleanly). */
@@ -291,7 +295,26 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform float uSaturation;
       uniform float uTerracottaRichness;
       uniform float uMicroContrast;
+      uniform sampler2D uCityDepth;
+      uniform vec2 uProjection;
+      uniform float uCameraHeight;
+      uniform vec3 uAirColor;
       varying vec2 vUv;
+
+      float eyeDistance(vec2 uv) {
+        float z = texture2D(uCityDepth, uv).x * 2.0 - 1.0;
+        return uProjection.y / (z + uProjection.x);
+      }
+
+      // Opposite taps cancel the slope of a flat road. A positive residual
+      // indicates a concavity. Reject silhouettes across distant blocks.
+      float contact(vec2 delta, float d, float maxU, float radius) {
+        vec2 a = vUv + delta, b = vUv - delta;
+        if (max(a.x,b.x) > maxU || min(a.x,b.x) < 0.0) return 0.0;
+        vec2 offsets = (d - vec2(eyeDistance(a),eyeDistance(b))) / radius;
+        float cavity = max(0.0, clamp(offsets.x,-1.0,1.0) + clamp(offsets.y,-1.0,1.0));
+        return cavity * (1.0 - smoothstep(2.0, 7.0, max(abs(offsets.x),abs(offsets.y))));
+      }
 
       float eriduLuma(vec3 c) {
         return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -305,17 +328,33 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
         }
         vec3 col = max(base.rgb, vec3(0.0));
 
-        // 1. Subtle luminance-clamped micro-contrast sharpening (clamped strictly inside [0, uSplitX] so zero divider bleed!)
+        // Resolve isolated high-contrast roof edges before grading. Preserve
+        // low-contrast masonry and avoid sharpening subpixel rails into glitter.
         if (uMicroContrast > 0.001) {
           vec2 px = 1.0 / max(uResolution, vec2(1.0));
           float maxU = max(0.0, uSplitX - px.x * 1.25);
-          vec3 blur =
-            (texture2D(tDiffuse, vec2(min(maxU, vUv.x + px.x), vUv.y)).rgb +
-             texture2D(tDiffuse, vec2(max(0.0, vUv.x - px.x), vUv.y)).rgb +
-             texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb +
-             texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25;
+          vec3 east = texture2D(tDiffuse, vec2(min(maxU, vUv.x + px.x), vUv.y)).rgb;
+          vec3 west = texture2D(tDiffuse, vec2(max(0.0, vUv.x - px.x), vUv.y)).rgb;
+          vec3 north = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
+          vec3 south = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+          vec3 blur = (east + west + north + south) * 0.25;
           vec3 detail = clamp(col - blur, vec3(-0.08), vec3(0.08));
-          col = max(col + detail * uMicroContrast, vec3(0.0));
+          float edge = smoothstep(0.10,0.65,abs(eriduLuma(col-blur)) / (0.036 + eriduLuma(blur+col)));
+          col = max(mix(col + detail * uMicroContrast, blur, edge * 0.42), vec3(0.0));
+
+          float d = eyeDistance(vUv);
+          float span = clamp(uResolution.y * 1.2 / max(1.0,d), 1.8, 8.0);
+          float radius = max(0.12,span * d / uResolution.y);
+          vec2 offset = span * px;
+          float occlusion = contact(vec2(offset.x,0.0),d,maxU,radius)
+                          + contact(vec2(0.0,offset.y),d,maxU,radius)
+                          + contact(offset * 0.42,d,maxU,radius * 0.58)
+                          + contact(offset * vec2(-0.42,0.42),d,maxU,radius * 0.58);
+          col *= 1.0 - vec3(0.51,0.46,0.37) * min(1.0,occlusion * 0.31);
+          // Aerial perspective above the focal plane, leaving close detail
+          // and the skybox alone even at regional zoom.
+          float air = smoothstep(28.0,325.0, d - uCameraHeight * 1.03);
+          col = mix(col,uAirColor,0.36 * air * (1.0 - smoothstep(500.0,1100.0,d)));
         }
 
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)

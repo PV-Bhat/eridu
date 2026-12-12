@@ -3,7 +3,7 @@ import type { MountedObservatoryScene } from "./scene";
 import type { ShowcaseCameraPreset } from "./timeline-deck";
 import type { AtmospherePreset, CartTrip, InfoView, ObservatoryState, ResearchDayFrame } from "./types";
 import { agentName } from "../names";
-import { compareDistricts, deltaColor, measures, signed as delta, type Measure } from "./district-change";
+import { defaultMeasure, compareDistricts, deltaColor, measures, signed as delta, type Measure } from "./district-change";
 
 interface Props {
   scene: MountedObservatoryScene | null;
@@ -13,6 +13,8 @@ interface Props {
   preset: ShowcaseCameraPreset | null;
   atmosphere: AtmospherePreset;
   open: boolean;
+  cameraMenu: boolean;
+  setCameraMenu: (open:boolean)=>void;
   hidden: boolean;
   setOpen: (open:boolean) => void;
   patch: (s:Partial<ObservatoryState>) => void;
@@ -111,11 +113,12 @@ export function CityStudy(p:Props) {
   const {frame:f, view, patch} = p;
   const [page,setPage] = useState<Page>(pageForView[view]);
   const [anchor,pin] = useState<ResearchDayFrame|null>(null);
-  const [metric,measure] = useState<Measure>("totalBuildings");
+  const [override,measure] = useState<Measure|null>(null);
+  const metric = useMemo(()=>override ?? defaultMeasure(f,anchor),[f,anchor,override]);
   const [choice,choose] = useState<string>("");
   const [good,filter] = useState("");
   const [hint,showHint] = useState("");
-  const [cameraMenu,setCameraMenu] = useState(false);
+  const {cameraMenu,setCameraMenu}=p;
   const panel = useRef<HTMLDivElement>(null);
   useEffect(()=>{setPage(pageForView[view]);choose("");},[view]);
   useEffect(()=>{showHint("");},[f.day,good,page]);
@@ -188,7 +191,7 @@ export function CityStudy(p:Props) {
       {!edges.length ? <p>No {trade?"transfers":"links"} on day {f.day}.</p> : <>
         <p>Rows send, columns receive. Darker squares show more {units}. Select a pair for its records.</p>
         {trade && <div class="study-heading">
-          <button type="button" class="study-action" onClick={()=>patch({view:"trade",tradeGood:selectedGood,tradePathMode:"streets",cartFilter:"all"})}>
+          <button type="button" class="study-quiet" onClick={()=>patch({view:"trade",tradeGood:selectedGood,tradePathMode:"streets",cartFilter:"all"})}>
             Map {selectedGood||"all"} routes
           </button>
           <small>{number(cellsByPair.size)} directed pairs</small>
@@ -235,14 +238,14 @@ export function CityStudy(p:Props) {
           <select aria-label="Compare districts by" value={metric} onChange={e=>measure(e.currentTarget.value as Measure)}>
             {Object.entries(measures).map(([m,label])=><option value={m}>{label}</option>)}
           </select>
-          <button type="button" class="study-action" onClick={()=>pin(anchor?null:f)}>{anchor?"Unpin day "+anchor.day:"Pin day "+f.day}</button></div>
+          <button type="button" class="study-action" onClick={()=>{measure(null);pin(anchor?null:f);}}>{anchor?"Unpin day "+anchor.day:"Pin day "+f.day}</button></div>
         {unavailable ? <p>Event data unavailable. Choose a day with a complete ledger to compare firings.</p> : <>
         <p>{!anchor?"Pin a day and scrub the timeline to compare districts. Select a row to visit it.":
           anchor.day===f.day?"Day "+anchor.day+" pinned. Move the timeline to compare districts.":
-          "Day "+anchor.day+" → "+f.day+". Solid bars scale to the largest change. Teal shows gains, red shows losses."}</p>
-        <div class="study-heading"><b>{anchor?delta(total):number(total)} {measures[metric].toLowerCase()}</b>
-          {anchor && anchor.day!==f.day && <button class="study-action" onClick={()=>p.camera("overview")}>See valley</button>}</div>
-        {growthRows.map(a=><button type="button" class="study-row" onClick={()=>p.focus(a.seat)}>
+          "Day "+anchor.day+" → "+f.day+". Teal shows gains, vermilion shows losses. Bars scale to the largest change."}</p>
+        {(!anchor || anchor.day!==f.day) && <div class="study-heading"><b>{anchor?delta(total):number(total)} {measures[metric].toLowerCase()}</b>
+          {anchor && anchor.day!==f.day && <button class="study-quiet" onClick={()=>p.camera("overview")}>See valley</button>}</div>}
+        {anchor && anchor.day===f.day ? null : anchor && growthRows.every(a=>!a.change) ? <p>No district changed on this measure. Try another metric or day.</p> : growthRows.map(a=><button type="button" class="study-row" onClick={()=>p.focus(a.seat)}>
           <span>{dot(a.seat)}{name(a.seat)}</span>
           <span class="study-bar"><i style={{width:100*Math.abs(a.change??a.value)/max+"%",background:a.change===null?colors(lookup(a.seat)!.colorHex):deltaColor(a.change)}}/></span>
           <b>{a.change===null?number(a.value):delta(a.change)}</b>
@@ -271,15 +274,9 @@ export function CityStudy(p:Props) {
     </>;
   }
   return <div class="city-study" ref={panel}>
-    <div class="study-tools">
-      <button title="Camera and light" aria-expanded={cameraMenu} onClick={()=>{setCameraMenu(!cameraMenu);p.setOpen(false);}}>
-        <svg viewBox="0 0 20 20"><path d="M2 6h4l2-3h4l2 3h4v11H2z"/><circle cx="10" cy="11" r="3.3"/></svg>
-        <span>Camera</span></button>
-      <button aria-expanded={p.open} onClick={()=>{p.setOpen(!p.open);setCameraMenu(false);}}>
-        <svg viewBox="0 0 20 20"><path d="M2 3v14h16M5 14V9m5 5V4m5 10V7"/></svg>
-        {anchor && anchor.day!==f.day?"Day "+anchor.day+" → "+f.day:"Study day"}</button>
-    </div>
-    {cameraMenu && <div class="study-panel camera-list">
+    {cameraMenu && <div class="study-panel camera-list" role="dialog" aria-label="Camera and light">
+      <header class="study-heading"><strong>Camera</strong>
+        <button aria-label="Close camera" onClick={()=>setCameraMenu(false)}>×</button></header>
       <div class="study-tabs">{skies.map(([s,label])=><button aria-pressed={p.atmosphere===s}
         onClick={()=>patch({view:"city",atmospherePreset:s})}>{label}</button>)}</div>
       {angles.map(([id,label,d])=><button type="button" class="study-row" aria-pressed={id===p.preset} onClick={()=>p.camera(id)}>

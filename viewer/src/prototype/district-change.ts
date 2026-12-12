@@ -3,11 +3,24 @@ import type { CityRoadGraph } from "./grid";
 import type { ResearchDayFrame } from "./types";
 
 export const measures = {
-  totalBuildings: "Buildings", workers: "Workers", policyCount: "Policies", firingsToday: "Firings",
+  totalBuildings: "Buildings", workers: "Workers", policyCount: "Policies", firingsToday: "Firings", wealth: "Wealth",
 } as const;
 export type Measure = keyof typeof measures;
 export const deltaColor = (value: number) => value < 0 ? "#cb5236" : "#13877c";
 export const signed = (n: number) => (n > 0 ? "+" : "") + n.toLocaleString("en-US");
+
+// Prefer construction. On quiet days choose the measure that changed
+// across the most seats, without comparing incompatible units.
+export function defaultMeasure(frame: ResearchDayFrame, anchor: ResearchDayFrame|null): Measure {
+  if (!anchor || anchor.day===frame.day || anchor.sourceId!==frame.sourceId) return "totalBuildings";
+  let best:Measure="totalBuildings", count=0;
+  for (const key of ["totalBuildings","firingsToday","wealth","workers","policyCount"] as const) {
+    const n=compareDistricts(frame,anchor,key).filter(row=>!!row.change).length;
+    if (key==="totalBuildings" && n) return key;
+    if (n>count) {best=key;count=n;}
+  }
+  return best;
+}
 
 export function compareDistricts(frame: ResearchDayFrame, anchor: ResearchDayFrame | null, metric: Measure) {
   const prior = new Map((anchor?.sourceId === frame.sourceId ? anchor.agents : []).map(a => [a.seat,a]));

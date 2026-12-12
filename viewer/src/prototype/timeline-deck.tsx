@@ -215,6 +215,8 @@ export interface BottomTimelineDeckProps {
   onTourMenuOpenChange?: (open: boolean) => void;
   /** Launch the interactive 4-beat "Why Policies Compound" Story Walkthrough from the `Tour ▾` menu (EX-1). */
   onStartStoryWalkthrough?: () => void;
+  onStudy?: () => void;
+  studyOpen?: boolean;
   storyWalkthroughActive?: boolean;
   showReplay?: boolean;
   onReplay?: () => void;
@@ -2296,7 +2298,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
     onScrubDay, onScrubAfterlifeDay, onScrubbingChange, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
-    onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false,
+    onTourMenuOpenChange, onStartStoryWalkthrough, storyWalkthroughActive = false, onStudy, studyOpen,
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
     isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive, onFollowLiveChange,
     canTriggerAfterlife = false, afterlifeTriggerRunning = false, onTriggerAfterlife,
@@ -2890,6 +2892,8 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
           <Separator orientation="vertical" />
 
+          {onStudy && <Button variant="ghost" size="sm" aria-expanded={studyOpen}
+            onClick={onStudy} title="Pin a day, compare districts and inspect the ledger">Study day</Button>}
           <Button
             variant="outline"
             size="sm"

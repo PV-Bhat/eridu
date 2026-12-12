@@ -2445,7 +2445,7 @@ export function isLabelInHudSafeZone(
   if (opts.hasLegend && label.x < railRight + (opts.legendWidth ?? 330) + 56 && label.y < (opts.legendHeight ?? 475) + 26) {
     return false; // Top-left Info-View Legend card
   }
-  if (opts.hasInspector && label.x > vw - 404 - 58) return false; // Right Inspector / MMORPG Character Card
+  if (opts.hasInspector && label.x > vw - 404 - 108) return false; // Right Inspector / MMORPG Character Card
   if (!opts.hasInspector && label.x > vw - 360 && label.y < 126) return false; // Top-right City Craft / Studio / Share pill
   if (opts.splitDividerX !== undefined && Math.abs(label.x - opts.splitDividerX) < 58) return false; // Split Compare vertical seam
   if (label.y > vh - 108 || label.y < 26) return false; // Bottom two-row Replay Deck & top edge
@@ -3812,10 +3812,9 @@ function InfoViewLegendCard({
           {/* Colored Houses Legend (Origin vs Destination vs Hub vs Inactive!) */}
           <div class="eridu-house-legend" aria-label="Trade route house color key">
             <div class="eridu-house-legend-head">
-              <span>District Color</span>
-              <span>Net Trade Flow</span>
+              <span>District balance</span>
             </div>
-            <div class="eridu-color-rule">Districts show net flow. Line colors identify the goods transferred.</div>
+            
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#2d8a7e" />Net Exporter</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Importer</span>
@@ -3845,61 +3844,18 @@ function InfoViewLegendCard({
             </div>
           </div>
 
-          {/* Cart Dispatch Filter */}
-          <div class="obs-cart-filters" role="group" aria-label="Cart dispatch filter">
-            {([
-              ["all", `All (${eventsUnavailable ? "—" : totalRoutes})`],
-              ["policy", `Policy (${eventsUnavailable ? "—" : policyCarts})`],
-              ["hand", `Direct (${eventsUnavailable ? "—" : handCarts})`],
-            ] as const).map(([id, lbl]) => (
-              <button
-                type="button"
-                class="obs-chk-btn"
-                aria-pressed={cartFilter === id}
-                onClick={() => onCartFilter(id)}
-              >
-                <span class="chk-box" />
-                <span>{lbl}</span>
-              </button>
-            ))}
+          <div class="study-tabs" role="group" aria-label="Cart dispatch filter">
+            {([["all","All"],["policy","Policy"],["hand","Direct"]] as const).map(([id,label])=>
+              <button type="button" aria-pressed={cartFilter===id} onClick={()=>onCartFilter(id)}>
+                {label} {eventsUnavailable?"—":id==="all"?totalRoutes:id==="policy"?policyCarts:handCarts}
+              </button>)}
           </div>
-
-          {/* Producer Highlight Toggle */}
-          <div class="obs-prod-block">
-            <div class="obs-trade-head">
-              <span>Highlight Producers</span>
-              <b>{tradeProducerGood === "none" ? "Off" : tradeProducerGood === "all" ? "All goods" : tradeProducerGood}</b>
-            </div>
-            <div class="obs-prod-chips" role="group" aria-label="Highlight producer buildings by good">
-              {TRADE_PRODUCER_OPTIONS.map((opt) => (
-                <button
-                  type="button"
-                  class="obs-prod-btn"
-                  aria-pressed={tradeProducerGood === opt.id}
-                  onClick={() => onTradeProducer(opt.id)}
-                >
-                  {opt.color && <i style={`background:${opt.color}`} />}
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Dynamic Trade Route Color Legend (driven from ALL active rendered routes including Furniture!) */}
-          <div class="obs-trade-legend" aria-label="Trade route color key">
-            {(() => {
-              const activeGoods = [...new Set(trips.map((c) => c.good.toLowerCase()))];
-              const baseGoods = TRADE_PRODUCER_OPTIONS.filter((o) => !!o.color).map((o) => o.id);
-              const merged = [...new Set([...activeGoods, ...baseGoods])];
-              return merged.map((g) => (
-                <span key={g} class={tradeProducerGood === g ? "is-hi" : undefined}>
-                  <i style={`background:${commodityColor(g)}`} />
-                  {g[0]!.toUpperCase() + g.slice(1)}
-                </span>
-              ));
-            })()}
-          </div>
-
+          <label class="study-heading">Highlight producers
+            <select aria-label="Highlight producer buildings by good" value={tradeProducerGood}
+              onChange={e=>onTradeProducer(e.currentTarget.value as TradeProducerGood)}>
+              {TRADE_PRODUCER_OPTIONS.map(opt=><option value={opt.id}>{opt.label}</option>)}
+            </select>
+          </label>
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
             <span>Transferred today · Day {frame?.day ?? 0}</span>
@@ -10248,8 +10204,7 @@ export function PrototypeApp() {
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
   const [studyOpen, setStudyOpen] = useState(false);
-  const [tourMenuOpen, setTourMenuOpen] = useState(false);
-  const [welcomeVisible, setWelcomeVisible] = useState<boolean>(() => !shouldSuppressWelcomePill(location.search));
+  const [cameraMenu,setCameraMenu] = useState(false);
   const welcomeTourTimersRef = useRef<number[]>([]);
   const [cacheResetTick, setCacheResetTick] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -11341,15 +11296,6 @@ export function PrototypeApp() {
     };
   }, [stopWelcomeTour]);
 
-  const dismissWelcome = useCallback(() => {
-    setWelcomeVisible(false);
-    try {
-      window.localStorage.setItem(WELCOME_STORAGE_KEY, "1");
-    } catch {
-      /* ignore storage errors */
-    }
-  }, []);
-
   const triggerShowcaseCameraPreset = useCallback((preset: ShowcaseCameraPreset, quiet = false) => {
     if (!quiet) stopWelcomeTour();
     setSkylineActive(false);
@@ -11363,7 +11309,6 @@ export function PrototypeApp() {
   }, [stopWelcomeTour, showBrassToast]);
 
   const startWelcomeTour = useCallback(() => {
-    dismissWelcome();
     stopWelcomeTour();
     const stops: readonly ShowcaseCameraPreset[] = ["overview", "citadel", "harbor", "street", "suburbs"];
     const stepMs = 4000;
@@ -11386,7 +11331,7 @@ export function PrototypeApp() {
       welcomeTourTimersRef.current = [];
     }, stops.length * stepMs);
     welcomeTourTimersRef.current.push(endId);
-  }, [dismissWelcome, stopWelcomeTour, triggerShowcaseCameraPreset, showBrassToast]);
+  }, [stopWelcomeTour, triggerShowcaseCameraPreset, showBrassToast]);
 
   const focusSelectedBuilding = useCallback((b: SelectedBuilding) => {
     stopWelcomeTour();
@@ -11899,7 +11844,7 @@ export function PrototypeApp() {
       sc.setHudSafeInsets({ top: 0, right: 0, bottom: 0, left: 0 });
       return;
     }
-    const hasInspector = Boolean(state.selectedSeat || state.selectedBuilding || state.selectedCartId);
+    const hasInspector = Boolean(studyOpen || cameraMenu || state.selectedSeat || state.selectedBuilding || state.selectedCartId);
     const right = Math.max(
       runStudioOpen ? 464 : 0,
       liveDockOpen || dockExpanded ? 436 : 0,
@@ -11910,6 +11855,7 @@ export function PrototypeApp() {
     sc.setHudSafeInsets({ top: 0, right, bottom, left });
   }, [
     Boolean(frame),
+    studyOpen, cameraMenu,
     state.cinema,
     productionOpen,
     runStudioOpen,
@@ -12859,7 +12805,6 @@ export function PrototypeApp() {
   }, [validAfterlifeSeries?.lastDay, activeRunEnriched?.afterlifeLastDay, afterlifeInvalid, activeAfterlifeUnavailable, patchState, triggerShowcaseCameraPreset, scrubAfterlifeDay, rivalOptions, selectedRivalId]);
 
   const startStoryWalkthrough = useCallback(() => {
-    dismissWelcome();
     stopWelcomeTour();
     setHubSection(null);
     setRailMenu("none");
@@ -12871,7 +12816,7 @@ export function PrototypeApp() {
     setStoryAuto(true);
     setStoryBeatIdx(0);
     applyStoryBeat(0);
-  }, [dismissWelcome, stopWelcomeTour, applyStoryBeat]);
+  }, [stopWelcomeTour, applyStoryBeat]);
 
   const selectStoryBeat = useCallback((idx: number, manual = true) => {
     const clamped = Math.max(0, Math.min(STORY_BEAT_IDS.length - 1, idx));
@@ -12925,7 +12870,7 @@ export function PrototypeApp() {
   const legendHeight = state.view === "signals" ? 495 : state.view === "trade" ? 470 : 340;
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
-    hasInspector: !!(selectedCartResolved || state.selectedBuilding || selectedAgent),
+    hasInspector: !!(studyOpen || cameraMenu || runStudioOpen || liveDockOpen || dockExpanded || selectedCartResolved || state.selectedBuilding || selectedAgent),
     hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || craftOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
@@ -13264,25 +13209,11 @@ export function PrototypeApp() {
             const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
             return (
               <TopNavigationBarAtlas
-                lensBar={frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
-                  <nav class="city-lenses" aria-label="City views">
-                    {INFO_VIEWS.map(v => {
-                      const count = v.id === "policies" ? frame.totalPolicies : v.id === "signals" ? frame.signalEdges.length :
-                        v.id === "trade" ? frame.carts.length : v.id === "awake" ? frame.asleepCount : null;
-                      return <button type="button" key={v.id} aria-pressed={state.view === v.id}
-                        title={v.label + " (" + v.key + ")"} onClick={() => {
-                          patchState({view:v.id, ...(v.id === "city" ? {splitCompare:false} : {})});
-                          setRailMenu("none");
-                        }}>
-                        <ViewIcon id={v.id}/><span>{v.short}</span>{count != null && <small>{count}</small>}
-                      </button>;
-                    })}
-                    <button type="button" aria-pressed={state.splitCompare} title="Compare with the city (V)"
-                      aria-label="Compare with the city" onClick={() => patchState({splitCompare: !state.splitCompare})}>
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M10 3v14"/><path d="M4 5h4v10H4z" fill="currentColor" stroke="none"/></svg>
-                    </button>
-                  </nav>
-                )}
+                onOpenCamera={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
+                  setStudyOpen(false);
+                  setCameraMenu(true);
+                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null});
+                } : undefined}
                 activeRun={activeRunEnriched ?? null}
                 day={frame?.day ?? state.day}
                 totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
@@ -13503,7 +13434,9 @@ export function PrototypeApp() {
                   >
                     <span class="eridu-pop-item-ico"><ViewIcon id={v.id} /></span>
                     <span class="eridu-pop-item-text">
-                      <b>{v.label}</b>
+                      <b>{v.label}{frame && !frame.isSynthetic && effectiveAfterlifeDay==null && v.id!=="city" &&
+                        <span class="lens-count"> {v.id==="policies" ? frame.totalPolicies : v.id==="signals" ? frame.signalEdges.length :
+                          v.id==="trade" ? frame.carts.length : frame.asleepCount}</span>}</b>
                       <small>
                         {v.id === "city"
                           ? "Full-color sunlit civilization"
@@ -14109,6 +14042,7 @@ export function PrototypeApp() {
               atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
               hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
                 productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
+              cameraMenu={cameraMenu} setCameraMenu={setCameraMenu}
               setOpen={setStudyOpen} patch={patchState}
               focus={jumpToSeat} inspect={inspectPolicy}
               camera={(p) => { stopWelcomeTour(); triggerShowcaseCameraPreset(p,true); }}
@@ -14180,32 +14114,6 @@ export function PrototypeApp() {
               onClose={() => { setEastFolioTab("activity"); setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
             />
           ) : null)}
-
-          {/* Non-Blocking First-Visit Orientation Pill (bottom-left above timeline; suppressed in gallery/QA/Photo mode, Story Walkthrough, Tour menu & after dismissal) */}
-          {welcomeVisible && !storyActive && !tourMenuOpen && frame && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && !productionOpen && rightInspectorKind === "none" && !helpOpen && (() => {
-            const maxHorizonDay = Math.max(
-              frame.totalDays || 100,
-              activeRunEnriched?.afterlifeLastDay ?? 0,
-              validAfterlifeSeries?.lastDay ?? 0,
-            );
-            return (
-              <div class="obs-welcome-pill" role="region" aria-label="First-visit orientation">
-                <span class="obs-welcome-dot" aria-hidden="true" />
-                <p class="obs-welcome-copy">
-                  <b>AI agents build &amp; automate this city</b>
-                  <span> · Inspect a building or scrub days 1–{maxHorizonDay} · <kbd>H</kbd> Photo</span>
-                </p>
-                <div class="obs-welcome-actions">
-                  <button type="button" class="obs-welcome-btn primary" onClick={startStoryWalkthrough}>
-                    Guided tour
-                  </button>
-                  <button type="button" class="obs-welcome-btn" onClick={dismissWelcome}>
-                    Got it
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
 
           {/* EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough */}
           {storyActive && frame && (() => {
@@ -14344,7 +14252,13 @@ export function PrototypeApp() {
                 onStepTour={stepTour}
                 onSelectCameraPreset={triggerShowcaseCameraPreset}
                 activeCameraPreset={activeCameraPreset}
-                onTourMenuOpenChange={setTourMenuOpen}
+                studyOpen={studyOpen}
+                onStudy={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
+                  setProductionOpen(false);
+                  setStudyOpen(!studyOpen);
+                  setCameraMenu(false);
+                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null,playing:false,splitCompare:false});
+                } : undefined}
                 onStartStoryWalkthrough={startStoryWalkthrough}
                 storyWalkthroughActive={storyActive}
                 rivalOptions={rivalOptions}

@@ -61,10 +61,13 @@ export function PacePlate({url,active,cohort}:{url:string;active?:string|null;co
   if (!current) return <p role="status">{error || (data.length?"No archived continuations for this rules cohort.":"Reading archived continuations…")}</p>;
   const peers=rows.filter(r=>matched(r.run,current.run));
   const other=peers.find(r=>r.run.name===peer) ?? peers[0];
+  const pinned=other?[current,other]:[current];
+  const ordered=[...pinned,...rows.filter(row=>!pinned.includes(row))];
   const start=100+10*windowIndex;
   return <div class="pace-plate">
     <h3>Figure 4 · Machine pace</h3>
-    <p>{rows.length} of {data.length} archived continuations · Each stripe compares ten days of score gain with that run’s first ten machine days. Day 400 includes settlement.</p>
+    <p>{rows.length} of {data.length} pinned v11 corpus continuations shown below. The header includes local runs.</p>
+    <p>Each stripe compares ten days of score gain with that run’s first ten machine days. Day 400 includes settlement.</p>
     <div class="pace-controls">
       <label>Run <select value={current.run.name} onChange={e=>{select(e.currentTarget.value);setPeer("");}}>
         {rows.map(({run})=><option value={run.name}>{run.name}</option>)}
@@ -91,8 +94,10 @@ export function PacePlate({url,active,cohort}:{url:string;active?:string|null;co
     </div>
     <div class="pace-list">
       <div class="pace-line pace-axis"><span>Run · N</span><span>100</span><span>200</span><span>300</span><span>400</span><span>Last day</span></div>
-      {rows.map(({run,cells})=>
+      {ordered.map(({run,cells},index)=>
         <button key={run.name} type="button" class="pace-line" aria-pressed={current.run.name===run.name}
+          data-pinned={index<pinned.length} data-boundary={index===pinned.length-1}
+          style={index<pinned.length?{top:(index+1)*22+"px"}:undefined}
           data-pair={other?.run.name===run.name} onClick={()=>{select(run.name);setPeer("");}}>
           <span>{run.name} · {run.n}</span>
           {cells.map((c,i)=>{

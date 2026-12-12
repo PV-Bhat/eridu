@@ -5075,7 +5075,7 @@ function FindingsModal({
   };
 
   const scrollToRef = (ref: { current: HTMLElement | null }) => {
-    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    ref.current?.scrollIntoView({ behavior: ref === paceRef ? "instant" : "smooth", block: "start" });
   };
 
   return (
@@ -5096,7 +5096,7 @@ function FindingsModal({
           <div class="obs-findings-hero-content">
             <div class="obs-findings-top-row">
               <div class="obs-findings-brand">
-                <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-findings-logo" />
+                <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="Project ERiDU" class="obs-findings-logo" />
                 <div>
                   <div class="obs-archive-title-row">
                     <h1>Empirical findings</h1>

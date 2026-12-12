@@ -405,6 +405,7 @@ export function mountObservatoryScene(
     arch.setLevelPreviewOverride(next);
     syncResolvedSelectedBuilding();
     motion.setLevelPreviewOverride(next);
+    if (frame) riverfront.setBeacon(arch.getHarborBerthAnchor(),next ?? frame.cityTierLevel ?? frame.castle.level);
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
     shadowDirty = true;
@@ -2416,7 +2417,7 @@ export function mountObservatoryScene(
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
       }
-      riverfront.animate(animSec);
+      if(livingCityOn && !galleryMode && !frame?.isSynthetic && (state.view==="city" || state.splitCompare))riverfront.animate(animSec);
       harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       motion.animate(dt, state.playing || journey !== null, journey ? 1 : state.speed * machineCartSpeedMult);
@@ -2515,7 +2516,8 @@ export function mountObservatoryScene(
     if (!nextFrame.isSynthetic && !galleryMode) {
       const stage=settlementStage(nextFrame.totalBuildings);
       const loads=nextFrame.carts.filter(t=>t.toKind==="harbor" || t.fromSeat==="harbor").length;
-      riverfront.rebuild(graph,newLots || stage!==lastStage ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads);
+      riverfront.rebuild(graph,newLots || stage!==lastStage ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
+        arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level);
       lastStage=stage;
     }
     if (newLots) {

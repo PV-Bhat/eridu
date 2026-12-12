@@ -1904,9 +1904,10 @@ float eriduCloudShade(vec3 viewPos) {
           `,
         );
       }
-      shader.vertexShader = "varying vec2 vGlassUV;\n" + vShader.replace(
+      shader.vertexShader = "varying vec3 vCivicLocal; varying vec2 vGlassUV;\n" + vShader.replace(
         "#include <color_vertex>",
         `
+        vCivicLocal=position;
         vGlassUV = uv - vec2(64.0,0.0);
         #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
           vRawVertCol = color.rgb;
@@ -2178,7 +2179,7 @@ float eriduCloudShade(vec3 viewPos) {
             "#include <emissivemap_fragment>",
             `
             #include <emissivemap_fragment>
-            ${allowMetalHighlight || surfaceTag === "body" ? `
+            ${allowMetalHighlight || surfaceTag === "body" || isTimberPool ? `
             // Classic window UVs carry their own coordinates. Resolve the
             // sash and transom only when the view can distinguish them.
             vec2 pane = vGlassUV;
@@ -2197,15 +2198,25 @@ float eriduCloudShade(vec3 viewPos) {
               float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
               vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
               glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
-              float lamp = dusk*smoothstep(0.45,0.91,room);
+              float lamp = dusk*${isTimberPool ? "(0.52+0.48*room)" : "smoothstep(0.45,0.91,room)"};
               vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
               totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
-            } else if (uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
+            } else if (${isTimberPool?"false":"true"} && uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
                 && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
               vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
               float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
               float glow = smoothstep(0.35,0.87,seed) * _mDarkRecess * min(1.0, uLanterns * 2.45);
               totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
+            }` : ""}
+            ${surfaceTag==="stone" ? `
+            // Grazing pools of amber light climb the keep and gate piers.
+            if (uWhiteout<.01 && uLanterns>.001) {
+              vec2 wall=abs(vCivicLocal.xz);
+              float u=min(wall.x,wall.y),v=max(wall.x,wall.y);
+              float h=max(.0,vCivicLocal.y);
+              float cone=1.-smoothstep(.0,.9+h*.16,min(abs(u-2.2),abs(u-6.65)));
+              float reach=smoothstep(4.5,6.8,v)*(1.-smoothstep(1.,10.,h))*(1.-smoothstep(9.,11.,v));
+              totalEmissiveRadiance+=vec3(.95,.39,.093)*reach*(.11+.69*cone)*min(uLanterns*2.7,1.);
             }` : ""}
             if (_mWater > 0.02 && uWhiteout < 0.99) {
               vec3 _fwV = normalize(vViewPosition);
@@ -2218,7 +2229,7 @@ float eriduCloudShade(vec3 viewPos) {
             }
             `,
           );
-      shader.fragmentShader = injectDisableShadows(shader, "uniform float uLanterns;\nvarying vec2 vGlassUV;\n" + fShader);
+      shader.fragmentShader = injectDisableShadows(shader, "uniform float uLanterns;\nvarying vec3 vCivicLocal; varying vec2 vGlassUV;\n" + fShader);
     };
   };
 

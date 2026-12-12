@@ -1,9 +1,9 @@
 import {
   AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
+  CylinderGeometry, InstancedMesh, Matrix4, Vector3, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
-import type { BuildingRoadFootprint } from "./architecture";
+import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
 type Point = [number, number, number];
@@ -441,7 +441,180 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
   return m.geometry();
 }
 
+
+// Ambient pedestrians are illustrative, separate from recorded guildmasters.
+// Two meshes share the same gait and route clock. The second carries baskets.
+function createPorters() {
+  const group=new Group();
+  const clock={value:0};
+  const linen=new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
+  linen.onBeforeCompile=shader=>{
+    shader.uniforms.uStride=clock;
+    shader.vertexShader="uniform float uStride;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      float stepPhase=uStride*4.85+instanceMatrix[3].x*.35+instanceMatrix[3].z*.18;
+      float stride=sin(stepPhase)*sign(position.x);
+      float legs=1.-smoothstep(.0,.49,position.y);
+      transformed.z+=stride*(.235*legs-.14*smoothstep(.15,.23,abs(position.x))*step(.6,position.y));
+      transformed.y+=abs(stride)*(.031+.055*legs);
+    `);
+  };
+  const make=(porter:boolean)=>{
+    const m=new Masonry();
+    for(const dir of [-1,1]){
+      const x=dir*.113;
+      m.taper(x,.07,0,.074,.096,.52,0x51382f,5);
+      m.box(x,0,.035,.15,.11,.25,0x382a23);
+      m.taper(dir*.23,.76,0,.059,.084,.43,0xc78855,5);
+      m.taper(dir*.22,1.05,0,.085,.081,.21,0xffebcc,5);
+    }
+    m.taper(0,.41,0,.27,.164,.49,0xeed7b2,8);
+    m.taper(0,.88,0,.177,.202,.43,0xffefcf,8);
+    m.taper(0,.88,0,.195,.195,.069,0x6e4432,7);
+    m.taper(0,1.28,0,.086,.099,.12,0xa1603d,6);
+    m.taper(0,1.36,0,.116,.153,.245,0xd19364,7);
+    m.taper(0,1.55,0,.17,.123,.14,0x422a21,7);
+    m.taper(0,1.56,0,porter?.291:.164,.172,.074,porter?0xe1b35e:0xf9eed6,8);
+    if(porter) {
+      m.taper(0,.74,-.248,.145,.243,.51,0xc69151,7);
+      m.taper(0,1.2,-.248,.26,.26,.065,0x704126,7);
+    }
+    const mesh=new InstancedMesh(m.geometry(),linen,160);
+    mesh.count=0;
+    mesh.frustumCulled=false;
+    mesh.castShadow=mesh.receiveShadow=true;
+    group.add(mesh);
+    return mesh;
+  };
+  const walkers=[make(false),make(true)];
+  const matrix=new Matrix4(),col=new Color();
+  const palette=[0xf1dfc2,0xec985d,0x7f9fbe,0xecdd9a,0xd3765e,0x93bdad,0xd8dbdf];
+  let graph:CityRoadGraph|undefined;
+  let stage=0,loads=0;
+  let berth:HarborBerthAnchor;
+  function animate(t:number) {
+    if(!graph)return;
+    clock.value=t;
+    for(const mesh of walkers) mesh.count=0;
+    let n=0;
+    const person=(x:number,y:number,z:number,yaw:number,porter=false)=>{
+      const mesh=walkers[porter?1:0]!;
+      if(mesh.count>=160)return;
+      const i=mesh.count++,seed=parcelSeed(++n,51);
+      const scale=.79+seed*.19;
+      matrix.makeRotationY(yaw).scale(tempScale.set(scale,scale,scale)).setPosition(x,y,z);
+      mesh.setMatrixAt(i,matrix);
+      mesh.setColorAt(i,col.setHex(palette[Math.floor(seed*palette.length)]!));
+    };
+    for(const side of [-1,1]) {
+      // Stay between the mooring bollards and recessed market frontage.
+      for(const dir of [-1,1]) {
+        const count=4+stage*3+Math.min(4,loads);
+        for(let i=0;i<count;i++){
+          const z=((i+parcelSeed(i,side)*.58)*102/count + dir*t*1.14+10200)%102-51;
+          if(side>0 && Math.abs(z-berth.z)<6.2)continue;
+          const bank=(v:number)=>riverCenterX(v)+side*riverHalfWidth(v);
+          const x=bank(z)+side*(1.36+dir*.34);
+          person(x,.19,z,Math.atan((bank(z+1)-bank(z-1))*.5)+(dir<0?Math.PI:0),i%4===0);
+        }
+      }
+      for(const b of graph.bridges){
+        const scale=Math.max(.95,(b.span+2.2)/14);
+        const count=2+stage*2;
+        for(let i=0;i<count;i++){
+          const k=side*(((i+parcelSeed(i,side)*.52)*14/count+t/scale+140)%14-7);
+          const u=k*scale,v=side*2.15;
+          const c=Math.cos(b.angle),s=Math.sin(b.angle);
+          const y=Math.max(.11,1.242-1.2052*Math.max(0,Math.abs(k)-5.95)/1.05);
+          person(b.x+u*c-v*s,y,b.z+u*s+v*c,side*Math.PI/2-b.angle,i%3===0);
+        }
+      }
+      const f=graph.castleForum;
+      const half=(f.maxX-f.minX)*.5-4.8;
+      // Paired walking lanes along the steps. Do not cut through the keep.
+      for(const dir of [-1,1]){
+        const count=3+stage*3;
+        for(let i=0;i<count;i++){
+          const u=(((i+parcelSeed(i,dir)*.53)*2*half/count+dir*t+200*half)%(2*half))-half;
+          person(f.cx+u,.13,f.cz+side*((f.maxZ-f.minZ)*.5-6.28+dir*.52),dir*Math.PI/2);
+        }
+      }
+    }
+    for(const mesh of walkers) {
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    }
+  }
+  const tempScale=new Vector3();
+  return {group,animate,
+    sync(g:CityRoadGraph,s:number,l:number,b:HarborBerthAnchor){graph=g;stage=s;loads=l;berth=b;},
+    dispose(){linen.dispose(); for(const mesh of walkers){mesh.geometry.dispose();mesh.dispose();}}
+  };
+}
+
+// Attach to the actual pier-local lantern chamber in the L7 and L10 models.
+// A fading shaft occupies space, so roofs and rigging occlude it correctly.
+function createPharos() {
+  const group=new Group();
+  const chamber=new Mesh(new CylinderGeometry(1,1,1,8),
+    new MeshBasicMaterial({color:0xffce73,toneMapped:false}));
+  group.add(chamber);
+  const beam=new Mesh(new CylinderGeometry(3.9,.45,39,32,1,true)
+    .translate(0,19.5,0).rotateZ(Math.PI/2),new ShaderMaterial({
+    transparent:true,blending:AdditiveBlending,depthWrite:false,side:DoubleSide,
+    uniforms:{uNight:{value:0}},
+    vertexShader:`
+      varying float range;
+      varying float edge;
+      void main(){
+        range=uv.y;
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        edge=abs(dot(normalize(normalMatrix*normal),normalize(v.xyz)));
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`
+      varying float range;
+      varying float edge;
+      uniform float uNight;
+      void main(){
+        float mist=pow(1.-range,2.)*smoothstep(.0,.76,edge);
+        gl_FragColor=vec4(1.,.59,.18,uNight*.31*mist);
+      }`
+  }));
+  group.add(beam);
+  const halo=new Points(new BufferGeometry().setAttribute("position",new Float32BufferAttribute([0,0,0],3)),
+    new ShaderMaterial({transparent:true,blending:AdditiveBlending,depthWrite:false,
+      uniforms:{uNight:{value:0}},
+      vertexShader:`void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=clamp(10700./gl_Position.w,12.,280.);}`,
+      fragmentShader:`uniform float uNight;void main(){float r=length(gl_PointCoord-.5);
+        gl_FragColor=vec4(1.,.45,.09,uNight*(exp(-r*r*31.)*.62+1.9*exp(-r*r*123.)));}`}));
+  group.add(halo);
+  let dark=0;
+  let enabled=false;
+  return {group,
+    place(b:HarborBerthAnchor,tier:number) {
+      enabled=tier>=7;
+      const x=(tier>=10?-4.22:-4.18)*1.12,z=(tier>=10?-2.48:-2.42)*1.12;
+      const y=.18+(tier>=10?7.84:6.4)*1.12;
+      const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+      group.position.set(b.x+x*c+z*s,y,b.z+z*c-x*s);
+      const r=tier>=10?.764:.7;
+      chamber.scale.set(r,tier>=10?1.34:1.13,r);
+      group.visible=enabled && dark>.01;
+    },
+    setNight(t:number){
+      dark=t;
+      group.visible=enabled && t>.01;
+      beam.material.uniforms.uNight!.value=halo.material.uniforms.uNight!.value=t;
+    },
+    animate(t:number){beam.rotation.y=.35+t*.31;},
+    dispose(){for(const mesh of [beam,chamber,halo]){mesh.geometry.dispose();mesh.material.dispose();}}
+  };
+}
+
 export function createRiverfront(water:Material) {
+  const porters=createPorters(),pharos=createPharos();
   const group = new Group();
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
   const shore = new Mesh(new BufferGeometry(),surface);
@@ -483,14 +656,21 @@ export function createRiverfront(water:Material) {
         gl_FragColor=vec4(vec3(1.,0.46,0.12)*(0.58*falloff+3.8*pow(falloff,14.)),uNight);
       }`,
   }));
-  group.add(shore,canopy,pools,lights,fabric);
+  group.add(shore,canopy,pools,lights,fabric,porters.group,pharos.group);
   let lastStage=-1,lastLoads=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
   return {
     group,
-    animate(time:number) {clock.value=time;},
-    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number) {
+    animate(time:number) {
+      clock.value=time;
+      pharos.animate(time);
+      porters.animate(time);
+    },
+    setBeacon:pharos.place,
+    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number) {
+      pharos.place(berth,tier);
+      porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket);
@@ -523,12 +703,15 @@ export function createRiverfront(water:Material) {
     },
     setNight(night: number) {
       const t = Math.min(1,night*2.7);
+      pharos.setNight(t);
       pools.visible = lights.visible = t > 0.01;
       pools.material.opacity = 0.39*t;
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
       for (const o of [shore,canopy,pools,lights,fabric,...basins]) o.geometry.dispose();
+      porters.dispose();
+      pharos.dispose();
       silkMat.dispose();
       surface.dispose();
       pools.material.dispose();

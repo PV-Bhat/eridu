@@ -158,6 +158,8 @@ function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, i
 }
 const _pickRaycaster = new Raycaster();
 
+import { parcelBand, type BuildingQuality } from "./graphics";
+
 export type LodTierName = "street_full" | "district_clean" | "wide_landmarks" | "macro_regional";
 
 export interface ArchitectureLodStats {
@@ -922,6 +924,10 @@ const viewProjection = new Matrix4();
 const viewFrustum = new Frustum();
 
 class AssetPool {
+  private readonly distantBody:BufferGeometry|null;
+  private readonly bands:Uint8Array;
+  private readonly architectural:boolean;
+  quality:BuildingQuality="adaptive";
   private readonly middleBody: BufferGeometry | null;
   private viewLists = new Map<BufferGeometry,ViewList>();
   private drawingLists = false;
@@ -957,7 +963,7 @@ class AssetPool {
       mesh.visible=false;
       mesh.count=0;
     }
-    const compact=!!frustum && this.entries.length>=2 &&
+    const compact=!!frustum && (this.architectural || this.entries.length>=2) &&
       (!!this.lodBodyGeo || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
     if (compact!==this.drawingLists) {
       for (const b of this.buckets) {
@@ -1013,11 +1019,19 @@ class AssetPool {
         // Keep off-screen casters when updating the cached sun map.
         if (!shadow && !frustum.intersectsSphere(viewSphere)) continue;
         const distance=camera.position.distanceToSquared(viewSphere.center);
-        const far=this.lodBodyGeo && (this.usingLodGeo || distance>(range*2+viewSphere.radius)**2);
-        const medium=distance>(range+viewSphere.radius)**2;
-        const surface=far ? this.lodBodyGeo! : medium ? this.middleBody ?? full : full;
+        const band=this.architectural && this.quality==="full" ? 0
+          : this.architectural && this.quality==="light" ? 4
+          : parcelBand(distance,range,viewSphere.radius,slot,this.bands[slot]!);
+        this.bands[slot]=band;
+        const proxy=band===4 || (!this.architectural && band===3);
+        const surface=proxy ? this.lodBodyGeo ?? this.middleBody ?? full
+          : band===0 ? this.bundle.body : band===1 ? full
+          : band===3 ? this.distantBody ?? this.middleBody ?? full : this.middleBody ?? full;
         add(this.drawList(surface,b.body),b.body,i,slot);
-        if (b.roof && roof) add(this.drawList(far ? this.lodRoofGeo ?? roof : roof,b.roof),b.roof,i,slot);
+        if (b.roof && roof) {
+          const tiles=proxy ? this.lodRoofGeo ?? roof : band===0 ? this.bundle.roof ?? roof : roof;
+          add(this.drawList(tiles,b.roof),b.roof,i,slot);
+        }
       }
     }
     for (const list of this.viewLists.values()) {
@@ -1110,6 +1124,8 @@ class AssetPool {
     this.producerHighlightMat = producerHighlightMat;
     this.producerGood = goodForPoolKey(key);
     this.capacity = capacity;
+    this.bands=new Uint8Array(capacity);
+    this.architectural=lodCategory==="building" || lodCategory==="landmark" || lodCategory==="macro_landmark";
     this.lodCategory = lodCategory;
     this.clickable = clickable;
     this.shaderFlattens = shaderFlattens;
@@ -1181,6 +1197,11 @@ class AssetPool {
     this.middleBody = this.streetBodyGeo && this.lodBodyGeo
       ? buildStreetOptimizedGeometry(bundle.body,0.12)
       : isHero && key!=="bridgeArch" ? buildStreetOptimizedGeometry(bundle.body,.024) : null;
+    // Retire finer trim on the same authored mesh, keeping the real
+    // roof pitch, UV-encoded windows and material at valley scale.
+    this.distantBody=this.architectural && this.middleBody && !isHero
+      ? buildStreetOptimizedGeometry(bundle.body,.34) : null;
+    indexDrawSurface(this.distantBody);
     indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
     indexDrawSurface(this.streetRoofGeo);
@@ -1261,32 +1282,20 @@ class AssetPool {
     this.syncBucketVisibility();
   }
 
-  /**
-   * Instant `<0.01ms` Per-Bucket Distance-Aware LOD Geometry Swap:
-   *  - District/Region (`useGlobalLod = true`): all buckets use lightweight `lodBodyGeo`/`lodRoofGeo`.
-   *  - Street (`useGlobalLod = false`): foreground buckets within `<= 75u` of camera focus render 100% lush Street detail
-   *    (all gardens/flowers/eaves intact!), while far background buckets `> 75u` swap to lightweight `lodBodyGeo`/`lodRoofGeo`!
-   */
-  updateDistanceLod(focusX: number, focusZ: number, useGlobalLod: boolean, detailRadius = 92) {
-    if (useGlobalLod && this.usingLodGeo) return;
-    this.usingLodGeo = useGlobalLod;
-    const baseBody = this.streetBodyGeo ?? this.bundle.body;
-    const baseRoof = this.streetRoofGeo ?? this.bundle.roof;
-    const lodBody = this.lodBodyGeo ?? baseBody;
-    const lodRoof = this.lodRoofGeo ?? baseRoof;
-    const canSwapFar = this.lodBodyGeo !== null;
-    for (let q = 0; q < this.buckets.length; q++) {
-      const b = this.buckets[q]!;
-      let useLod = useGlobalLod;
-      if (!useGlobalLod && canSwapFar && b.entryIndices.length > 0) {
-        const edgeDist =
-          Math.hypot(b.sphere.center.x - focusX, b.sphere.center.z - focusZ) - b.sphere.radius * 0.62;
-        if (edgeDist > detailRadius) useLod = true;
-      }
-      const nextBody = useLod ? lodBody : baseBody;
-      const nextRoof = useLod ? lodRoof : baseRoof;
-      if (b.body.geometry !== nextBody) b.body.geometry = nextBody;
-      if (b.roof && nextRoof && b.roof.geometry !== nextRoof) b.roof.geometry = nextRoof;
+  /** Keep the chosen architecture on unbatched, split and morph frames too. */
+  updateDistanceLod(focusX:number,focusZ:number,global:boolean,detailRadius=92){
+    const useProxy=this.architectural?this.quality==="light":global;
+    if(useProxy && this.usingLodGeo)return;
+    this.usingLodGeo=useProxy;
+    const exact=this.architectural && this.quality==="full";
+    const baseBody=exact?this.bundle.body:this.streetBodyGeo??this.bundle.body;
+    const baseRoof=exact?this.bundle.roof:this.streetRoofGeo??this.bundle.roof;
+    for(const b of this.buckets){
+      const distant=!this.architectural && !!this.lodBodyGeo && b.entryIndices.length>0 &&
+        Math.hypot(b.sphere.center.x-focusX,b.sphere.center.z-focusZ)-b.sphere.radius*.62>detailRadius;
+      const light=useProxy || distant;
+      b.body.geometry=light ? this.lodBodyGeo??this.middleBody??baseBody : baseBody;
+      if(b.roof && baseRoof)b.roof.geometry=light?this.lodRoofGeo??baseRoof:baseRoof;
     }
   }
 
@@ -1298,6 +1307,7 @@ class AssetPool {
   disposeLod() {
     for (const {mesh} of this.viewLists.values()) mesh.dispose();
     this.viewLists.clear();
+    this.distantBody?.dispose();
     this.middleBody?.dispose();
     this.streetBodyGeo?.dispose();
     this.streetRoofGeo?.dispose();
@@ -1313,6 +1323,7 @@ class AssetPool {
   }
 
   clear() {
+    this.bands.fill(0);
     this.entries.length = 0;
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
@@ -2762,6 +2773,7 @@ export interface CityArchitecture {
   applyView(view: InfoView, policyMetric: PolicyMetric): void;
   prepareSplitOverlay(view: InfoView, policyMetric: PolicyMetric): void;
   setSplitOverlayHalf(view: InfoView): void;
+  setBuildingQuality(quality:BuildingQuality):void;
   setLodAltitude(altitude: number): void;
   setCameraFocus(focusX: number, focusZ: number): void;
   prepareParcels(camera: Camera, enabled: boolean, shadow: boolean): void;
@@ -4809,12 +4821,10 @@ export function createCityArchitecture(
   }
 
   function applyLodVisibility(altitude: number) {
+    // Retain individual city lots even at regional altitude. Reserve the
+    // aggregated massing overlay for analytical maps at their furthest zoom.
+    if(activeView==="city")altitude=Math.min(379,altitude);
     currentAltitude = altitude;
-    // Resolution-Not-Presence Cohesive 4-Tier Altitude LOD:
-    //   Tier 0 (< 92u)     : street_full    — Detailed architecture/trees/parks near focus; distant buckets use clean boxy silhouettes.
-    //   Tier 1 (92..165u)  : district_clean — Clean watertight boxy silhouettes across buildings, parks, trees & decor together!
-    //   Tier 2 (165..380u) : wide_landmarks — Keep buildings, parks, trees & countryside PRESENT as ultra-lightweight 10–24-tri boxy silhouettes!
-    //   Tier 3 (>= 380u)   : macro_regional — Macro neighborhood massing + Citadel/Ziggurat/Castle/Aqueduct/Bridge skyline.
     const tier: LodTierName =
       altitude < 92
         ? "street_full"
@@ -11476,6 +11486,10 @@ export function createCityArchitecture(
     applyView,
     prepareSplitOverlay,
     setSplitOverlayHalf,
+    setBuildingQuality(quality){
+      for(const pool of pools.values())pool.quality=quality;
+      applyLodVisibility(rawLodAltitude/renderDistMult);
+    },
     setLodAltitude,
     setCameraFocus,
     setRenderDistanceMultiplier,
@@ -11513,7 +11527,7 @@ export function createCityArchitecture(
       viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       viewFrustum.setFromProjectionMatrix(viewProjection);
       const sparse=(cachedFrame?.totalBuildings ?? 0)<1200;
-      const range=(sparse ? 154 : currentAltitude>90 ? 43 : 57)*Math.sqrt(renderDistMult);
+      const range=(sparse ? 154 : 57)*Math.sqrt(renderDistMult);
       for (const pool of pools.values()) pool.prepareView(camera,
         enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range);
     },

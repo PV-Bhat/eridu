@@ -3126,11 +3126,12 @@ export function isResearchDayCached(sourceId: string, day: number): boolean {
   return dayFrameCache.has(`${sourceId}|${Math.round(day)}`);
 }
 
-async function loadDayEventsFast(
+export async function loadDayEventsFast(
   resolvedId: string,
   run: Run,
   day: number,
   signal?: AbortSignal,
+  cacheResult=true,
 ): Promise<DayEventsFetchResult> {
   if (signal?.aborted) throw makeAbortError();
   const key = `${resolvedId}|${day}`;
@@ -3240,6 +3241,7 @@ async function loadDayEventsFast(
   }).catch(() => {
     if (fastEventsCache.get(key) === p) fastEventsCache.delete(key);
   });
+  if(!cacheResult)return p;
   if (!signal) {
     fastEventsCache.set(key, p);
   } else {
@@ -3818,6 +3820,15 @@ export function loadRunAfterlife(
   return loadRunAfterlifeResult(runName, opts).then((r) => r.series);
 }
 
+export interface DayRequest {
+  source:string; name:string; day:number; key:string;
+  manifest:Manifest; summary:DaySummary[]; afterlife:AfterlifeLoadResult;
+}
+export type DayReader=(request:DayRequest)=>Promise<ResearchDayFrame|null>;
+export function warmPlaybackDay(source:string,day:number,read:DayReader){
+  return loadResearchDayInternal(source,day,false,undefined,read);
+}
+
 const inFlightDayLoads = new Map<string, Promise<ResearchDayFrame>>();
 
 /** Background-prefetch adjacent research days (`day + 1`) sharing in-flight promises -> `<80ms` day steps! */
@@ -3861,6 +3872,7 @@ async function loadResearchDayInternal(
   requestedDay: number,
   autoPrefetchNeighbors: boolean,
   signal?: AbortSignal,
+  read?:DayReader,
 ): Promise<ResearchDayFrame> {
   if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
@@ -3986,14 +3998,22 @@ async function loadResearchDayInternal(
       const skipLiveAfterlife =
         isLiveSource &&
         (!meta?.afterlifeRegime || meta.afterlifeRegime === "none");
-      const [snapshot, evResult, rawAfterlifeRes] = await Promise.all([
-        run.snapshot(day),
-        loadDayEventsFast(resolvedId, run, day, signal),
-        skipLiveAfterlife
-          ? Promise.resolve<AfterlifeLoadResult>({ status: "missing", series: null })
-          : priorAfterlifeErr
-            ? Promise.resolve(priorAfterlifeErr)
-            : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
+      const continuation=skipLiveAfterlife
+        ? Promise.resolve<AfterlifeLoadResult>({status:"missing",series:null})
+        : priorAfterlifeErr?Promise.resolve(priorAfterlifeErr)
+        : loadRunAfterlifeResult(runName,{expectedD100Score:expectedD100FromMeta,expectedTargetDay});
+      // The final snapshot validates the continuation baseline. Keep that
+      // check and live or custom data sources on their authoritative path.
+      if(read && meta && !isLiveSource && day<maxDay && resolvePublicUrl("/")==="/"){
+        const ready=await read({source:resolvedId,name:runName,day,key:persistedKey,
+          manifest:run.manifest,summary:run.summary,afterlife:await continuation});
+        if(ready && ready.sourceId===resolvedId && ready.day===day && !ready.eventsUnavailable){
+          dayFrameCache.set(cacheKey,ready);
+          return ready;
+        }
+      }
+      const [snapshot,evResult,rawAfterlifeRes]=await Promise.all([
+        run.snapshot(day),loadDayEventsFast(resolvedId,run,day,signal),continuation,
       ]);
       if (signal?.aborted) throw makeAbortError();
       const expectedD100 =

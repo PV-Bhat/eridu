@@ -9,6 +9,7 @@
  */
 
 import { defaults, readLayers } from "./score-columns";
+import {workerChannel} from "./worker-channel";
 import { LayerSheet, type LayerControls } from "./layer-sheet";
 import { arrivalStage, beginArrival, finishArrival } from "../arrival";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -79,7 +80,7 @@ import {
   loadResearchDay,
   loadRunAfterlife,
   loadRunAfterlifeResult,
-  prefetchResearchDay,
+  warmPlaybackDay, type DayRequest,
   refreshLiveRunState,
   refreshRunsCatalog,
   resolveInitialSource,
@@ -10412,6 +10413,10 @@ export function PrototypeApp() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<MountedObservatoryScene | null>(null);
+  const dayReader=useMemo(()=>workerChannel<DayRequest,ResearchDayFrame>(
+    ()=>new Worker(new URL("./day.worker.ts",import.meta.url),{type:"module"})
+  ),[state.sourceId]);
+  useEffect(()=>()=>dayReader.dispose(),[dayReader]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const runsRef = useRef(runs);
@@ -10957,9 +10962,11 @@ export function PrototypeApp() {
     // Warm the next step (and +2 steps at high speed) in RAM so 4×/8× hit cache in <2ms!
     if (state.day < frame.totalDays) {
       const nextStepDay = Math.min(frame.totalDays, state.day + step);
-      prefetchResearchDay(state.sourceId, nextStepDay);
+      const warm=(d:number)=>void warmPlaybackDay(state.sourceId,d,dayReader.submit)
+        .catch(()=>{}); // On failure the visible request owns retry and pause.
+      warm(nextStepDay);
       if (state.speed >= 4 && nextStepDay < frame.totalDays) {
-        prefetchResearchDay(state.sourceId, Math.min(frame.totalDays, nextStepDay + step));
+        warm(Math.min(frame.totalDays, nextStepDay + step));
       }
     }
 

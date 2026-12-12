@@ -293,7 +293,7 @@ export function mountObservatoryScene(
   const arch = createCityArchitecture(mats, assets);
   const motion = createCityMotion(mats, assets);
   const living = createLivingCity();
-  const riverfront = createRiverfront(mats.riverWaterMat);
+  const riverfront = createRiverfront(mats.riverWaterMat,assets,mats);
   let lastStage=-1;
   scene.add(riverfront.group);
   const score = createScoreColumns();

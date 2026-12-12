@@ -8,15 +8,16 @@ import type { MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
 import { Masonry, parcelSeed, type Point } from "./masonry";
+import type { AssetRegistry } from "./assets/types";
+import type { ObservatoryMaterials } from "./materials";
+import { createGroves, type Planting } from "./groves";
 import { createPorters } from "./street-life";
 import { crane, portFurniture, roofLife, createFountains } from "./city-craft";
 const tau = Math.PI * 2;
 const stone = 0xe7bf89, coping = 0xffe7b5, cedar = 0x824129, bronze = 0x503635, gold = 0xde9336;
 const silk = [0x98432e,0x446a69,0xb37c3a,0x384e67,0x863e3b];
 
-// Folded, asymmetric leaf masses catch a cool underside and a dry,
-// silver-green sunward edge. No solid hedge cuboids.
-function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:number,segments=7) {
+function shrub(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:number,segments=7) {
   const start=m.positions.length;
   const low:Point[] = [], high:Point[]=[];
   for(let i=0;i<segments;i++){
@@ -34,21 +35,13 @@ function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:numbe
   }
   m.flutter(start,.64);
 }
-function cypress(m:Masonry,x:number,y:number,z:number,h:number) {
-  m.taper(x,y,z,.17,.1,h*.42,0x705038,5);
-  crown(m,x,y+h*.13,z,h*.139,h*.67,0x2f4a36);
-  crown(m,x+.065,y+h*.42,z,h*.095,h*.58,0x2f4a36);
+
+type Park=Masonry & {plots?:Planting[]};
+function cypress(m:Park,x:number,y:number,z:number,h:number) {
+  (m.plots??=[]).push({species:"cypress",x,y,z,height:h});
 }
-function olive(m:Masonry,x:number,y:number,z:number,h:number,small=false){
-  m.taper(x,y,z,h*.08,h*.052,h*.64,0x6a4c34,6);
-  for(let k=0;k<(small?3:6);k++) {
-    const a=k*2.4+x;
-    const r=h*(.18+.08*Math.sin(z+k));
-    const dx=r*Math.sin(a),dz=r*Math.cos(a);
-    const base=y+h*(.35+k*.043);
-    m.triangle([x-.12,y+h*.25,z],[x+.12,y+h*.25,z],[x+dx,base+h*.25,z+dz],0x725336);
-    crown(m,x+dx,base,z+dz,h*.29,h*(.45+.12*parcelSeed(k,z)),k%2?0x63714a:0x5b6e44,small?5:7);
-  }
+function olive(m:Park,x:number,y:number,z:number,h:number,small=false){
+  (m.plots??=[]).push({species:"olive",x,y,z,height:h*(small?.91:1.04)});
 }
 function palm(m:Masonry,x:number,y:number,z:number,h:number) {
   const phase=x*11.3+z;
@@ -89,7 +82,7 @@ function bed(m:Masonry,x:number,y:number,z:number,w:number,d:number,angle=0) {
     const u=(parcelSeed(x+j,z)-.5)*(w-.38),v=(parcelSeed(z-j,x)-.5)*(d-.38);
     const px=x+u*Math.cos(angle)+v*Math.sin(angle),pz=z+v*Math.cos(angle)-u*Math.sin(angle);
     const h=.29+parcelSeed(x,j)*.62;
-    crown(m,px,y+.39,pz,.31+h*.28,h,j%3?0x536040:0x6f7448,5);
+    shrub(m,px,y+.39,pz,.31+h*.28,h,j%3?0x536040:0x6f7448,5);
     if(j%3===2) for(let k=0;k<4;k++) {
       const a=j+k*2.4;
       m.triangle([px,y+.52,pz],[px+.08,y+.44+h,pz],[px+Math.cos(a)*.26,y+.59+h,pz+Math.sin(a)*.26],k%2?0x995742:0xb7806d);
@@ -393,7 +386,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     }
   }
   portFurniture(m,graph,berth);
-  return { masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
+  return { plantings:(m as Park).plots??[], masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
 }
 
 const lampGlass = 0xffb200;
@@ -546,13 +539,14 @@ function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) 
     m.box(x,.02,z,1.88,.32,1.88,0xb57851);
     m.box(x,.34,z,1.68,.22,1.68,0x89854e);
     if(s>.66) cypress(m,x,.56,z,3.2+s*1.9);
-    else crown(m,x,.5,z,.86,1.62,0x737942,6);
+    else shrub(m,x,.5,z,.86,1.62,0x737942,6);
     taken.add(key(i,j));
   }
 }
 
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry(),towers?:Masonry) {
-  const m = new Masonry();
+export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry(),towers?:Masonry,plots:Planting[]=[]) {
+  const m:Park = new Masonry();
+  m.plots=plots;
   const taken = new Set<number>();
   const key = (i: number,j: number) => i*65536+j;
   const mark = (x: number,z: number,w: number,d: number) => {
@@ -679,7 +673,9 @@ function createPharos() {
   };
 }
 
-export function createRiverfront(water:Material) {
+export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials) {
+  const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
+  let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
   const group = new Group();
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
@@ -754,7 +750,7 @@ export function createRiverfront(water:Material) {
   }));
   beacons.visible=annex.visible=standards.visible=false;
   annex.receiveShadow=true;
-  group.add(annex,standards,beacons);
+  group.add(annex,standards,beacons,grove.group,orchards.group);
   // Preserve the D100 buildings. Express observed score growth through an
   // illustrative peripheral works layer, without creating any observer IDs.
   let ratio=1;
@@ -764,6 +760,8 @@ export function createRiverfront(water:Material) {
     beacons.visible=standards.visible=growth>.025;
     annex.visible=growth>.10;
     annex.scale.y=.25+.87*growth;
+    orchards.group.visible=annex.visible;
+    orchards.group.scale.y=annex.scale.y;
     standards.scale.y=.77+.55*growth;
     beacons.scale.y=standards.scale.y;
   }
@@ -816,6 +814,8 @@ export function createRiverfront(water:Material) {
       const bucket=loads>10?11:loads>0?1:0;
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket,berth);
+        onShore=data.plantings;
+        if(!footprints)grove.plant(onShore,inCourts);
         fountains.place(data.basins);
         fountains.water.visible &&= spray;
         lastStage=stage;
@@ -845,7 +845,10 @@ export function createRiverfront(water:Material) {
       canopy.geometry.dispose();
       const works=new Masonry(),flags=new Masonry(), points:number[]=[];
       const towers=new Masonry();
-      canopy.geometry = plantCourtyards(graph,footprints,stage,works,towers);
+      inCourts=[];
+      canopy.geometry = plantCourtyards(graph,footprints,stage,works,towers,inCourts);
+      grove.plant(onShore,inCourts);
+      orchards.plant((works as Park).plots??[]);
       guilds.geometry.dispose();
       guilds.geometry=towers.geometry();
       // A hanging, split-tail vermilion standard per avenue cluster. The
@@ -886,6 +889,8 @@ export function createRiverfront(water:Material) {
     dispose() {
       for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
       fountains.dispose();
+      grove.dispose();
+      orchards.dispose();
       porters.dispose();
       pharos.dispose();
       beacons.material.dispose();
